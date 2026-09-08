@@ -59,10 +59,12 @@ async function coverageEnabledWith(value: string | undefined) {
  * COVERAGE=1, and a direct call silently loses the floor.
  *
  * `/` is in the leading class because a path is how a hook would realistically
- * reach the binary: husky's `_/h` prepends `node_modules/.bin` to PATH, so
- * `./node_modules/.bin/vitest run` and `node node_modules/vitest/vitest.mjs`
- * are both plausible and both were invisible to a class of whitespace and
- * shell operators alone.
+ * reach the binary — `./node_modules/.bin/vitest run` and
+ * `node node_modules/vitest/vitest.mjs` need nothing on PATH at all, and both
+ * were invisible to a class of whitespace and shell operators alone. (Until
+ * #288 husky's `_/h` also put `node_modules/.bin` on PATH for every hook,
+ * which made the bare-name form plausible too; git runs the hooks directly
+ * now, so only these remain.)
  */
 function directVitestCalls(script: string): string[] {
   return script
@@ -183,9 +185,9 @@ describe("the places that invoke the unit suite for its coverage", () => {
     expect(directVitestCalls("if ! vitest run; then exit 1; fi")).toHaveLength(
       1,
     );
-    // Reached by path rather than by name — husky's _/h puts node_modules/.bin
-    // on PATH, so these are the realistic future hook, and a leading class of
-    // whitespace and shell operators alone let all of them through.
+    // Reached by path rather than by name, which needs nothing on PATH: these
+    // are the realistic future hook, and a leading class of whitespace and
+    // shell operators alone let all of them through.
     expect(
       directVitestCalls("./node_modules/.bin/vitest run --allowOnly=false"),
     ).toHaveLength(1);

@@ -10,6 +10,13 @@
 !.yarn/releases
 !.yarn/versions
 
+# git hooks — `core.hooksPath` points at the tracked `.husky` directory, so
+# the hooks themselves are committed. This is husky's generated shim
+# directory from before that (#288): it carried its own `.gitignore` while
+# husky was installed, nothing regenerates it now, and a stale copy on a
+# machine that installed an older commit must stay untracked.
+/.husky/_/
+
 # testing — coverage reports (coverage/) and raw V8 dumps (.coverage/)
 /coverage/
 /.coverage/

@@ -74,10 +74,28 @@ rather than something to scroll back for. It also refuses rather than
 pretends: the gates measure the working tree, so a dirty tracked tree or a
 push of anything but HEAD is turned away with the reason, while a deletion, a
 tag and an already-up-to-date ref are waved through because there is nothing
-for the gates to speak for. The hook adds no bypass of its own — no `SKIP=`,
-no per-step opt-out. Git's `--no-verify` is for a WIP branch nobody will
-merge, and husky's `HUSKY=0` skips every hook for whatever command runs with
-it set.
+for the gates to speak for. The hook adds no bypass of its own: no `SKIP=`,
+no per-step opt-out. Git's `--no-verify` is the only one there is, and it is
+for a WIP branch nobody will merge.
+
+**How the hook reaches you, including in a linked worktree.**
+`core.hooksPath` is `.husky`, a tracked directory, and both hooks are
+committed mode 100755, so the hook exists wherever the repository does. `npm
+install` sets that config once per clone through the `prepare` script; it
+generates nothing, and there is nothing to install per worktree.
+
+It used to be husky, and this is worth knowing because of what it cost.
+`core.hooksPath` pointed at `.husky/_`, a gitignored directory husky's
+`prepare` writes during `npm install`. The path is relative and git config is
+shared between worktrees, so a linked worktree that was never installed had
+the setting and not the directory: git looked for a hook file, found none,
+and pushed with no output and exit 0. Four of the five PRs in the #274 stack
+landed that way, and the coverage floor they broke went unmeasured for a
+week (#288). If you are on a clone from before that change, `npm install`
+once is the whole migration; `tests/unit/pre-push-hook.test.ts` fails with
+the reason if you have not. Everything else about working in a linked
+worktree here, from sharing `node_modules` to the data directory and the
+ports, is #273's, and is deliberately not restated in this file.
 
 Those five minutes are now the cost of `git push` itself, which matters to
 anything that runs one on a deadline: a wrapper, an editor integration or an

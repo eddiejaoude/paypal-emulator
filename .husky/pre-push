@@ -1,3 +1,4 @@
+#!/usr/bin/env sh
 # The machine of record (#170). GitHub Actions is disabled on this repo — the
 # monthly allowance is spent, so every workflow run dies in 2 seconds and #137
 # and #162-#167 merged with zero checks. Until Actions comes back, this hook
@@ -11,16 +12,30 @@
 # you publish, not once per commit. Every step announces itself before it
 # starts, so a long silence reads as "building" rather than as a hang.
 #
-# Bypasses: git's own `--no-verify`, and husky's `HUSKY=0` — .husky/_/h exits 0
-# on it, and sources ~/.config/husky/init.sh before that, so an `export HUSKY=0`
-# in a profile disables every hook in every repo. This file adds NO bypass of
-# its own: no SKIP=, no per-step opt-out, nothing this repo can set and forget.
+# It is git that runs this file, directly: `core.hooksPath` is `.husky`, which
+# is a TRACKED directory, so the hook exists in every clone and every linked
+# worktree without an install having happened there. It used to be `.husky/_`,
+# husky's generated shim directory, which is gitignored and written by `npm
+# install` — so a linked worktree had the config and not the directory, git
+# found no hook file, and the push ran NOTHING and said nothing. Four of the
+# #274 stack's five PRs landed that way (#288). `set -e` below is what husky's
+# `sh -e` used to provide.
+#
+# Bypasses: git's own `--no-verify`, and nothing else. Dropping husky dropped
+# `HUSKY=0` with it, which was a bypass any `export HUSKY=0` in a shell
+# profile could set once and forget in every repository. This file adds none
+# of its own either: no SKIP=, no per-step opt-out.
 # Use `--no-verify` for a WIP branch nobody will merge; anything heading for a
 # PR runs the gate.
+#
+# The exec bit is load-bearing: git IGNORES a hook file that is not
+# executable, with a hint rather than a failure. `.husky/pre-push` is tracked
+# mode 100755 and tests/unit/pre-push-hook.test.ts asserts that.
 #
 # What it does refuse to pretend it proved: see the preamble below. The gates
 # measure the WORKING TREE, while a push publishes a COMMIT, so a dirty tree or
 # a push of anything but HEAD is refused rather than green-lit.
+set -e
 step=0
 total=11
 started=$(date +%s)

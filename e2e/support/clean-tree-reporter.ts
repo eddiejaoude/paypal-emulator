@@ -261,7 +261,8 @@ function isBaseline(entry: string): boolean {
  * absolute `GIT_INDEX_FILE`, under pre-commit) to hooks only when the
  * repository is a LINKED WORKTREE, so none of it reproduces in a plain
  * checkout — see tests/support/git-sandbox.ts, which has the measurements.
- * The suite runs under `.husky/pre-push`, one wrapper away from either.
+ * The suite runs under `.husky/pre-push`, which git executes directly since
+ * #288, so it is exposed to both with nothing in between.
  *
  * `gitSandboxEnv()` is the same allowlist the git-using unit tests are on: it
  * drops every `GIT_*` variable, adds back only its own, and re-checks for

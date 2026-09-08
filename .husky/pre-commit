@@ -1,3 +1,11 @@
+#!/usr/bin/env sh
+# Run by git directly, from the tracked `.husky` hooks directory — see the
+# header of .husky/pre-push for why that is not husky's generated `.husky/_`
+# any more (#288). `set -e` is what husky's `sh -e` used to provide: without
+# it a failing `npm run typecheck` would fall through to the next line and
+# the commit would be made anyway.
+set -e
+
 # prettier + eslint --fix on the staged files only, and re-staged by
 # lint-staged (config in package.json). Whole-tree format:check/lint on every
 # commit cost seconds and reported files the commit never touched.

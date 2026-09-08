@@ -204,9 +204,15 @@ const MODULE_EXTENSIONS = ["", ".ts", ".tsx", ".mts", ".mjs", ".cjs", ".js"];
 
 /**
  * Paths a doc names that legitimately are not in the tree — a file the reader
- * creates, say. Empty today: every path resolves, patterns included.
+ * creates, or one whose ABSENCE is the thing being documented.
  */
-const PATH_ALLOWLIST: Record<string, string> = {};
+const PATH_ALLOWLIST: Record<string, string> = {
+  // husky's generated shim directory, gitignored and no longer generated at
+  // all: README and CONTRIBUTING name it because a push from a linked
+  // worktree found nothing there and ran no gates (#288). The point of the
+  // reference is that the tree does not answer for it.
+  ".husky/_": "husky's generated directory, absent by design since #288",
+};
 
 /** `` `lib/db.ts` `` — inline code spans, which is how docs write a path. */
 function codeSpans(source: string): Array<{ line: number; text: string }> {
