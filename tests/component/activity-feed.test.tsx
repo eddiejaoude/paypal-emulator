@@ -1,0 +1,245 @@
+/**
+ * `components/layout/activity-feed` — the rail's live feed and the unseen
+ * badge beside it (#146, #182).
+ *
+ * The panel is the one surface that has to tell three states apart, and it
+ * used to tell two: a feed with nothing in it, a feed the store could not be
+ * read for, and a feed whose refresh hit a network blip. Until #182 the
+ * middle one drew "No recent activity." over a broken store, which reads as
+ * "nothing happened" — the opposite of what happened.
+ *
+ * The seam is `fetch`, because the hook's whole job is to turn one
+ * `/api/studio/activity` answer into the items and the count together. The
+ * events are dispatched on `window` for real, since that is how the header's
+ * SSE listener and the Activity page reach this hook: it subscribes to
+ * `paypal:synced` and `paypal:activity-seen` and to nothing else, and it
+ * fetches nothing on mount because the layout already rendered these rows.
+ *
+ * `timeAgo` is asserted through the rendered `<time>` rather than directly:
+ * it is module-private on purpose (it closes over `Date.now()`, so only the
+ * post-hydration render may call it) and the element is what a reader sees.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { ActivityFeed, useActivity } from "@/components/layout/activity-feed";
+import type { ActivityItem } from "@/types";
+
+/** One feed row, as /api/studio/activity returns it. */
+function item(over: Partial<ActivityItem> = {}): ActivityItem {
+  return {
+    id: "evt-1",
+    kind: "webhook",
+    label: "PAYMENT.CAPTURE.COMPLETED",
+    sub: "WH-1",
+    href: "/dashboard/webhooks",
+    timestamp: new Date(Date.now() - 3 * 60_000).toISOString(),
+    status: "ok",
+    ...over,
+  };
+}
+
+const fetchMock = vi.fn();
+
+/**
+ * The rail, reduced to the two things that read one answer: the badge on the
+ * Activity nav row and the panel below it. They are 100 lines apart in
+ * sidebar.tsx and they must never disagree, which is why one hook owns both.
+ */
+function Rail({ items, unseen }: { items: ActivityItem[]; unseen: number }) {
+  const feed = useActivity(items, unseen);
+  return (
+    <>
+      <p>unseen: {feed.unseen}</p>
+      <ActivityFeed items={feed.items} unavailable={feed.unavailable} />
+    </>
+  );
+}
+
+/** An answer from /api/studio/activity. */
+function feedResponse(items: ActivityItem[], unseen: number): Response {
+  return new Response(JSON.stringify({ items, unseen }), {
+    status: 200,
+    headers: { "content-type": "application/json" },
+  });
+}
+
+beforeEach(() => {
+  fetchMock.mockReset();
+  vi.stubGlobal("fetch", fetchMock);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("the feed's three states", () => {
+  it("lists the rows the server rendered, and fetches nothing on mount", () => {
+    render(<Rail items={[item()]} unseen={1} />);
+
+    expect(
+      screen.getByRole("link", { name: /PAYMENT\.CAPTURE\.COMPLETED/ }),
+    ).toBeTruthy();
+    expect(screen.getByText("unseen: 1")).toBeTruthy();
+    // The layout already rendered these items (#94): a fetch here would be a
+    // second read of the same feed on every page load.
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("says the feed is empty when it is empty", () => {
+    render(<Rail items={[]} unseen={0} />);
+
+    expect(screen.getByText("No recent activity.")).toBeTruthy();
+    expect(screen.queryByLabelText("Recent activity")).toBeNull();
+  });
+
+  it("says the feed is unavailable when the store cannot be read", async () => {
+    // The route answers 500 { name: "STUDIO_STORE_UNAVAILABLE" }. The
+    // distinction being defended: unavailable is NOT empty.
+    fetchMock.mockResolvedValue(new Response("{}", { status: 500 }));
+    render(<Rail items={[]} unseen={0} />);
+
+    fireEvent(window, new Event("paypal:synced"));
+
+    await waitFor(() =>
+      expect(screen.getByText("Activity unavailable.")).toBeTruthy(),
+    );
+    expect(screen.queryByText("No recent activity.")).toBeNull();
+  });
+});
+
+describe("the live refresh", () => {
+  it("replaces the rows and the count together on paypal:synced", async () => {
+    fetchMock.mockResolvedValue(
+      feedResponse(
+        [item({ id: "evt-2", label: "CHECKOUT.ORDER.APPROVED" })],
+        4,
+      ),
+    );
+    render(<Rail items={[item()]} unseen={1} />);
+
+    fireEvent(window, new Event("paypal:synced"));
+
+    await waitFor(() => expect(screen.getByText("unseen: 4")).toBeTruthy());
+    // One answer, one endpoint: the badge and the list cannot disagree.
+    expect(
+      screen.getByRole("link", { name: /CHECKOUT\.ORDER\.APPROVED/ }),
+    ).toBeTruthy();
+    expect(screen.queryByText(/PAYMENT\.CAPTURE\.COMPLETED/)).toBeNull();
+    expect(fetchMock).toHaveBeenCalledWith("/api/studio/activity", {
+      cache: "no-store",
+    });
+  });
+
+  it("clears the badge on paypal:activity-seen, without a navigation", async () => {
+    // The Activity page moved the watermark and says so; the badge has to
+    // follow without a reload, because the reader is looking at both.
+    fetchMock.mockResolvedValue(feedResponse([item()], 0));
+    render(<Rail items={[item()]} unseen={6} />);
+
+    fireEvent(window, new Event("paypal:activity-seen"));
+
+    await waitFor(() => expect(screen.getByText("unseen: 0")).toBeTruthy());
+  });
+
+  it("keeps the rows on a network blip, and does not accuse the store", async () => {
+    // A rejected fetch is a transient failure, not a broken store: the rows
+    // stay and nothing is said. The boundary against the 500 case above.
+    fetchMock.mockRejectedValue(new Error("network down"));
+    render(<Rail items={[item()]} unseen={2} />);
+
+    fireEvent(window, new Event("paypal:synced"));
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(screen.getByText("unseen: 2")).toBeTruthy();
+    expect(
+      screen.getByRole("link", { name: /PAYMENT\.CAPTURE\.COMPLETED/ }),
+    ).toBeTruthy();
+    expect(screen.queryByText("Activity unavailable.")).toBeNull();
+  });
+
+  it("recovers: a good answer after a 500 puts the rows back", async () => {
+    fetchMock.mockResolvedValueOnce(new Response("{}", { status: 500 }));
+    render(<Rail items={[]} unseen={0} />);
+
+    fireEvent(window, new Event("paypal:synced"));
+    await waitFor(() =>
+      expect(screen.getByText("Activity unavailable.")).toBeTruthy(),
+    );
+
+    fetchMock.mockResolvedValueOnce(feedResponse([item()], 1));
+    fireEvent(window, new Event("paypal:synced"));
+
+    await waitFor(() => expect(screen.getByText("unseen: 1")).toBeTruthy());
+    expect(screen.queryByText("Activity unavailable.")).toBeNull();
+  });
+
+  it("stops listening when the rail unmounts", async () => {
+    fetchMock.mockResolvedValue(feedResponse([item()], 1));
+    const view = render(<Rail items={[]} unseen={0} />);
+
+    view.unmount();
+    fireEvent(window, new Event("paypal:synced"));
+
+    // A listener left behind is a fetch per sync for the rest of the session,
+    // against a tree that no longer exists.
+    await waitFor(() => expect(fetchMock).not.toHaveBeenCalled());
+  });
+
+  it("adopts freshly server-rendered rows without a remount", async () => {
+    // A Server Action's revalidation re-renders the layout with new props
+    // while this tree stays mounted. Seeding state from props alone left the
+    // rail showing the previous feed.
+    const view = render(<Rail items={[item()]} unseen={1} />);
+
+    view.rerender(
+      <Rail
+        items={[item({ id: "evt-3", label: "BILLING.SUBSCRIPTION.CANCELLED" })]}
+        unseen={0}
+      />,
+    );
+
+    expect(
+      screen.getByRole("link", { name: /BILLING\.SUBSCRIPTION\.CANCELLED/ }),
+    ).toBeTruthy();
+    expect(screen.getByText("unseen: 0")).toBeTruthy();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("how long ago each row was", () => {
+  /** The `<time>` text for a row that happened `msAgo` milliseconds ago. */
+  function ago(msAgo: number): string {
+    const stamp = new Date(Date.now() - msAgo).toISOString();
+    const view = render(
+      <Rail items={[item({ timestamp: stamp })]} unseen={0} />,
+    );
+    const text = screen.getByText(/ago$/).textContent ?? "";
+    view.unmount();
+    return text;
+  }
+
+  it("counts in minutes, then hours, then days, and turns over at each limit", () => {
+    const minute = 60_000;
+    const hour = 60 * minute;
+
+    // Each pair is one side of a limit: the naive `<=` and the wrong divisor
+    // both show up here and nowhere else.
+    expect(ago(0)).toBe("0m ago");
+    expect(ago(59 * minute)).toBe("59m ago");
+    expect(ago(60 * minute)).toBe("1h ago");
+    expect(ago(23 * hour)).toBe("23h ago");
+    expect(ago(24 * hour)).toBe("1d ago");
+    expect(ago(9 * 24 * hour)).toBe("9d ago");
+  });
+
+  it("carries the machine-readable instant alongside the words", () => {
+    // The words are for the reader; the `dateTime` attribute is what
+    // assistive tech and any parser read, so it stays the exact instant.
+    const stamp = new Date(Date.now() - 5 * 60_000).toISOString();
+    render(<Rail items={[item({ timestamp: stamp })]} unseen={0} />);
+
+    const time = screen.getByText("5m ago");
+    expect(time.tagName).toBe("TIME");
+    expect(time.getAttribute("dateTime")).toBe(stamp);
+  });
+});
