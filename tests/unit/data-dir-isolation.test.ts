@@ -31,14 +31,20 @@
 import { describe, expect, it } from "vitest";
 import {
   existsSync,
+  closeSync,
   mkdtempSync,
+  openSync,
   readFileSync,
   rmSync,
   utimesSync,
+  writeFileSync,
 } from "node:fs";
+import { open as openFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import { pathToFileURL } from "node:url";
 import { join } from "node:path";
 import { createClient } from "@libsql/client";
+import { createClient as createNodeClient } from "@libsql/client/node";
 import { dataDir } from "@/lib/env-flags";
 import { envDbPath } from "@/lib/db";
 import { getConfig, setConfig } from "@/lib/state-store";
@@ -213,6 +219,19 @@ describe("the libSQL guard", () => {
     }
   });
 
+  it("refuses the explicit Node entrypoint too", () => {
+    const outside = join(
+      REAL_DATA_DIR,
+      "guard-must-fail-before-node-client",
+      "offline.db",
+    );
+
+    expect(() => createNodeClient({ url: `file:${outside}` })).toThrow(outside);
+    expect(() => createNodeClient({ url: `file:${outside}` })).toThrow(
+      "refuses the explicit Node entrypoint",
+    );
+  });
+
   it("opens one inside it", async () => {
     const client = createClient({ url: `file:${join(dir, "guarded.db")}` });
     try {
@@ -224,6 +243,72 @@ describe("the libSQL guard", () => {
     } finally {
       client.close();
     }
+  });
+});
+
+describe("the filesystem guard", () => {
+  it("refuses a direct file open under the real data directory", () => {
+    const outside = join(REAL_DATA_DIR, "guard-must-fail-before-open.db");
+    let message = "";
+    try {
+      openSync(outside, "r");
+    } catch (err) {
+      message = err instanceof Error ? err.message : String(err);
+    }
+
+    expect(message).toContain(outside);
+    expect(message).toContain("refuses a direct file open");
+  });
+
+  it.each([
+    ["Buffer", Buffer.from(join(REAL_DATA_DIR, "guard-buffer-open.db"))],
+    ["file URL", pathToFileURL(join(REAL_DATA_DIR, "guard-url-open.db"))],
+  ])("refuses a %s path under the real data directory", (kind, path) => {
+    let message = "";
+    try {
+      openSync(path, "r");
+    } catch (err) {
+      message = err instanceof Error ? err.message : String(err);
+    }
+
+    expect(message).toContain(
+      join(
+        REAL_DATA_DIR,
+        `guard-${kind === "Buffer" ? "buffer" : "url"}-open.db`,
+      ),
+    );
+    expect(message).toContain(`refuses a ${kind} path`);
+  });
+
+  it("refuses a promise file open under the real data directory", async () => {
+    const outside = join(REAL_DATA_DIR, "guard-must-reject-before-open.db");
+    const attempt = Promise.resolve().then(() => openFile(outside, "r"));
+
+    await expect(attempt).rejects.toThrow(outside);
+    await expect(attempt).rejects.toThrow("refuses a promise file open");
+  });
+
+  it("refuses a state file write before reaching disk", () => {
+    // The missing parent keeps this non-destructive even if the guard is
+    // removed: unguarded Node would answer ENOENT rather than create a file.
+    const stateFile = join(
+      REAL_DATA_DIR,
+      "guard-must-fail-before-write",
+      "state.json",
+    );
+
+    expect(() => writeFileSync(stateFile, "{}")).toThrow(stateFile);
+    expect(() => writeFileSync(stateFile, "{}")).toThrow(
+      "refuses a state file write",
+    );
+  });
+
+  it("allows a direct file open inside the temporary data directory", () => {
+    const allowed = join(dir, "direct-open.txt");
+    const descriptor = openSync(allowed, "w");
+    closeSync(descriptor);
+
+    expect(existsSync(allowed)).toBe(true);
   });
 });
 

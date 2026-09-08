@@ -157,6 +157,7 @@ export default defineConfig({
           // Unit tests only — the Playwright e2e suite owns e2e/.
           include: ["tests/unit/**/*.test.ts"],
           environment: "node",
+          setupFiles: ["tests/setup.ts"],
         },
       },
       {
@@ -169,7 +170,7 @@ export default defineConfig({
           // for `document` has to fail in the unit suite, not silently work.
           include: ["tests/component/**/*.test.tsx"],
           environment: "jsdom",
-          setupFiles: ["tests/component/setup.ts"],
+          setupFiles: ["tests/setup.ts", "tests/component/setup.ts"],
         },
       },
     ],
@@ -187,16 +188,16 @@ export default defineConfig({
     } as never,
   },
   resolve: {
-    // An array, not the object form, because one of these has to be anchored:
-    // an object key matches the id AND everything under it, which would send
-    // the guard's own `@libsql/client/node` import back into the guard.
+    // An array, not the object form, because the guard aliases are anchored:
+    // broad package-prefix matches would send each guard's import of the real
+    // implementation back into the guard.
     alias: [
-      // Every database open in the unit and component suites, checked against
-      // the temp data dir the test file asked for. The suite used to reach
-      // the developer's real .studio whenever a static import froze the path
-      // (#285); this is what makes that fail instead of pass quietly.
+      // Every database open through either public Node entrypoint in the unit
+      // and component suites, checked against the temp data dir the test file
+      // asked for. The suite used to reach the developer's real .studio
+      // whenever a static import froze the path (#285).
       {
-        find: /^@libsql\/client$/,
+        find: /^@libsql\/client(?:\/node)?$/,
         replacement: resolve(__dirname, "tests/stubs/libsql-guard.ts"),
       },
       // And every resolution of the data directory itself, which is the half

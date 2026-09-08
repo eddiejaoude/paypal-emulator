@@ -3,17 +3,16 @@
  * wrapped around `createClient`: the file being opened has to live inside the
  * throwaway data directory the test file redirected `STUDIO_DATA_DIR` to.
  *
- * This exists because a green suite was not evidence of an isolated one —
- * tests/stubs/data-dir-check.ts holds the full story and the predicate both
- * guards share. This half catches the open; tests/stubs/env-flags-guard.ts
- * catches the `dataDir()` resolution that leads to one, and also the reads
- * and writes that never open a database at all (`state.json`).
+ * This exists because a green suite was not evidence of an isolated one.
+ * tests/stubs/data-dir-check.ts holds the full story and the predicates every
+ * guard shares. This half catches native database opens. The process-wide
+ * filesystem guard cannot see libSQL's native SQLite handle, while the
+ * env-flags guard catches `dataDir()` before application code reaches either.
  *
- * Kept as its own guard rather than folded into the env-flags one: not every
- * open goes through `dataDir()` (a test may build a url itself, and
- * `data-dir-isolation.test.ts` does exactly that), and this one names the
- * FILE, which is what a developer needs when a path is frozen somewhere up
- * the chain.
+ * Kept as its own guard because not every database open goes through
+ * `dataDir()`: a test may build a URL itself, and
+ * `data-dir-isolation.test.ts` does exactly that. This guard names the file,
+ * which is what a developer needs when a path is frozen somewhere upstream.
  *
  * Wired in as a `resolve.alias` in vitest.config.ts rather than as a
  * `vi.mock` in a setup file, deliberately. Two unit files
@@ -24,15 +23,19 @@
  * alias is resolution, not mocking: their `vi.importActual` lands here too,
  * so their recorders wrap the guarded client instead of escaping it.
  *
- * `@libsql/client/node` is the real package under a specifier the alias does
- * not match (it is anchored to the exact id), and is the same build the alias
- * intercepts — so nothing about the client itself changes here.
+ * The config aliases both public Node entrypoints. This stub reaches the
+ * installed implementation by file path so its own import cannot resolve
+ * back here; a future app or test import of `@libsql/client/node` therefore
+ * cannot bypass the guard.
  */
-import { createClient as openReal } from "@libsql/client/node";
-import type { Client, Config } from "@libsql/client/node";
+import {
+  createClient as openReal,
+  type Client,
+  type Config,
+} from "../../node_modules/@libsql/client/lib-esm/node.js";
 import { refusal, refuse } from "./data-dir-check";
 
-export * from "@libsql/client/node";
+export * from "../../node_modules/@libsql/client/lib-esm/node.js";
 
 /**
  * The local file a libSQL url names, or null when it names no file at all
