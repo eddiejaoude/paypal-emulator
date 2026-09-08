@@ -31,6 +31,7 @@ import {
   branchesPct,
   isMeasuredSource,
   unresolvedSources,
+  GATED_METRICS,
   SOURCE_DIRS,
 } from "./coverage-common.mjs";
 
@@ -49,6 +50,29 @@ if (!fs.existsSync(LCOV)) {
 
 const floors = JSON.parse(fs.readFileSync(FLOORS, "utf8"));
 const files = parseLcov(fs.readFileSync(LCOV, "utf8"));
+
+// And before any percentage: a report has to CARRY each gated metric. Both
+// percentages answer 100 for an empty population, which is right for a scope
+// with no branches and wrong for a report with no branch data at all: an
+// lcov.info stripped of its `BRDA:` records passed all four branch floors at
+// 100.00% and exit 0, and a zero-byte one passed all eight rows (found in
+// review of #316). The population is the report, so the refusal belongs
+// here, next to the phantom-key one, rather than inside the percentage.
+const population = {
+  lines: [...files.values()].reduce((n, data) => n + data.da.size, 0),
+  branches: [...files.values()].reduce((n, data) => n + data.brda.length, 0),
+};
+const missingMetric = GATED_METRICS.filter((metric) => !population[metric]);
+if (files.size === 0 || missingMetric.length) {
+  console.error(
+    `\u2717 ${LCOV} carries no ${files.size === 0 ? "records at all" : `${missingMetric.join(" or ")} data`}, so ` +
+      `the floor(s) for it would pass on an empty population. Re-run ` +
+      `\`npm run test:e2e:coverage\` and \`npm run coverage:merge\`: a report ` +
+      `written by a half that produced no dumps, or by a writer that stopped ` +
+      `emitting a metric, is not evidence.`,
+  );
+  process.exit(1);
+}
 
 // Before any percentage: every measured key must name a file. A key that
 // resolves to nothing does not merely add a row — the real file gets injected
@@ -82,11 +106,23 @@ const sh = (cmd) => execSync(cmd, { encoding: "utf8" }).trim();
 // covered-line count (#184).
 const inDir = (dir) => (sourcePath) => sourcePath.startsWith(`${dir}/`);
 
-/** The two metrics gated per scope, and how each is measured. */
-const METRICS = [
-  { key: "lines", label: "lines", measure: linesPct },
-  { key: "branches", label: "branches", measure: branchesPct },
-];
+/**
+ * How each gated metric is measured. Keyed off the exported list rather than
+ * declared here, so dropping a metric is a refusal in one place instead of a
+ * quietly shorter table (#316 review): `tests/unit/coverage-floors.test.ts`
+ * asserts the floors file carries exactly `GATED_METRICS`, and this throws if
+ * one of them has no measure.
+ */
+const MEASURE = { lines: linesPct, branches: branchesPct };
+const METRICS = GATED_METRICS.map((key) => {
+  const measure = MEASURE[key];
+  if (measure === undefined) {
+    throw new Error(
+      `GATED_METRICS names ${key}, which scripts/coverage-gate.mjs cannot measure`,
+    );
+  }
+  return { key, label: key, measure };
+});
 
 const floorFor = (scope, metric) => {
   const floor = floors[scope]?.[metric];

@@ -16,6 +16,7 @@
  */
 import { describe, expect, it } from "vitest";
 import {
+  GATED_METRICS,
   SOURCE_DIRS,
   branchesPct,
   parseLcov,
@@ -53,26 +54,28 @@ describe("coverage-floors.json", () => {
     }
   });
 
-  it("gates lines and branches on every merged scope", () => {
+  it("carries exactly the metrics the gate enforces, on every merged scope", () => {
+    // The key SET, against the gate's own list. Asserting "has a branches
+    // floor" instead let `branches` be dropped from the gate's metrics with
+    // this test still green, the gate back to four rows and exit 0 (found in
+    // review of #316). It also refuses a stray `functions` floor, which the
+    // gate would ignore while reading as gated.
     for (const scope of MERGED_SCOPES) {
-      expect(byScope[scope]?.lines, `${scope} has no lines floor`).toBeTypeOf(
-        "number",
-      );
       expect(
-        byScope[scope]?.branches,
-        `${scope} has no branches floor, so its decisions are ungated (#309)`,
-      ).toBeTypeOf("number");
+        Object.keys(byScope[scope] ?? {}).toSorted(),
+        `${scope} does not carry exactly the gated metrics`,
+      ).toEqual([...GATED_METRICS].toSorted());
     }
   });
 
   it("leaves `unit` on lines alone", () => {
-    // Deliberate, and the reason is where it is enforced: `unit` is checked in
-    // vitest.config.ts's `onEnd` on every COVERAGE=1 run, which is the
-    // pre-commit inner loop. A second metric there is a second way for a
-    // commit to be refused by a number nobody was looking at, and the merged
-    // gate already holds branches for the same code (#309).
+    // Not a preference: `vitest.config.ts`'s `onEnd` reads `unit.lines` and
+    // nothing else, so any other key here would be a floor nobody enforces,
+    // which is worse than no floor. The policy reason for not adding a unit
+    // branch gate (a second way for the pre-commit inner loop to refuse a
+    // commit) is on the issue and in CONTRIBUTING; this holds the mechanism.
     expect(byScope.unit?.lines).toBeTypeOf("number");
-    expect(byScope.unit?.branches).toBeUndefined();
+    expect(Object.keys(byScope.unit ?? {})).toEqual(["lines"]);
   });
 });
 
@@ -97,9 +100,11 @@ describe("branchesPct", () => {
   });
 
   it("counts an outcome the run never reached as missed, not as absent", () => {
-    // `-` is what lcov writes for a branch on a line that never ran. Skipping
-    // those would report a file with no tests at all as fully covered, which
-    // is the one answer a floor must never accept.
+    // `-` is the lcov format's "never evaluated", written by geninfo; the
+    // istanbul writer this repository's reports come from emits `0` for the
+    // same fact, so both spellings have to count as missed. Skipping `-`
+    // would report a file with no tests at all as fully covered, which is the
+    // one answer a floor must never accept.
     expect(branchesPct(report({ "lib/a.ts": ["-", "-", "-", "-"] }))).toBe(0);
     expect(branchesPct(report({ "lib/a.ts": ["1", "-"] }))).toBe(50);
   });

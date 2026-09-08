@@ -588,8 +588,8 @@ uncovered — so the patch gate fails the author of the component instead.
   and therefore by any run with coverage on, which means `npm run test:unit`.
   Lines only, deliberately: this is the pre-commit inner loop, and the merged
   gate below already holds branches over the same code.
-- `total`, and one entry per scope — `lib/**`, `app/**` and `components/**` —
-  on the merged report, each gating **`lines` and `branches`** (enforced by the
+- `total`, and one entry per scope (`lib/**`, `app/**`, `components/**`) on
+  the merged report, each gating **`lines` and `branches`** (enforced by the
   gate). The three scopes exist because a single average hides a whole layer:
   the client state machines under `components/**` can rot for a while without
   moving `total` by a point.

@@ -19,6 +19,19 @@ import ts from "typescript";
 export const SOURCE_DIRS = ["lib", "app", "components"];
 
 /**
+ * The metrics the merged gate enforces per scope, and therefore the exact key
+ * set `coverage-floors.json` must carry for `total` and every SOURCE_DIRS
+ * entry.
+ *
+ * Exported so the gate and the unit test read the same list: with the gate
+ * holding it privately, dropping `branches` from it left the gate at four
+ * rows, exit 0, and the floors test still green, which is a gate that stopped
+ * gating in silence (found in review of #316). Functions are absent
+ * deliberately, with the reason in CONTRIBUTING.
+ */
+export const GATED_METRICS = ["lines", "branches"];
+
+/**
  * Finishes the decoding monocart starts, so a source path names a real file.
  *
  * Turbopack percent-encodes every character App Router file conventions put in

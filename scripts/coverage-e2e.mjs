@@ -42,7 +42,12 @@ if (!results) {
   process.exit(1);
 }
 
+// Labelled with its source, like the merged half: the gate's own line
+// percentage comes from `DA:` records in lcov.info and differs from
+// monocart's mapped count, and two unlabelled figures teach a reader to
+// trust neither (#309).
 console.log(
-  `\u2713 E2E coverage: ${results.summary.lines.pct}% lines ` +
+  `\u2713 E2E coverage, by monocart's own count: ${results.summary.lines.pct}% lines, ` +
+    `${results.summary.branches.pct}% branches ` +
     `(from ${addedServerDirs} server dump dir(s) + browser fixture) \u2192 ${results.reportPath}`,
 );
