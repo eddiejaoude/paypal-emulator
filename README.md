@@ -453,7 +453,7 @@ npm test                  # full Playwright e2e suite
 npm run test:ui           # interactive Playwright UI mode
 npm run test:unit         # vitest unit + component projects (status mappings, currency-safe aggregates)
 npm run test:e2e:coverage # the e2e suite under coverage — what the coverage gate merges
-npm run check:docs        # documentation drift: env table + .env.example, the project tree, links, routes, anchors, placeholders
+npm run check:docs        # documentation drift: env table + .env.example, module-load env reads, the project tree, links, routes, anchors, placeholders
 npm run test:contract     # opt-in: contracts against PayPal's sandbox + emulator drift (needs credentials)
 ```
 

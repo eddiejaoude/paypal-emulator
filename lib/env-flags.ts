@@ -36,6 +36,17 @@
  * README Configuration table against every `process.env.<NAME>` under lib/,
  * app/, scripts/ and proxy.ts (scripts/check-docs.mjs), so a variable read
  * anywhere in the app is still audited.
+ *
+ * What that scattering DOES require is that every one of those reads happens
+ * at CALL time. A read captured into a module-level constant — or a constant
+ * derived from a call to one of these accessors, which is what
+ * `PRESERVED_PREFIX` in lib/state-store.ts was — is answered as the module
+ * loads, and ESM hoists imports above every statement, so nothing downstream
+ * can correct it. That is #285, and it is the one rule this design cannot be
+ * safe without, so it is a check rather than a convention: `env-lazy` in
+ * scripts/check-docs.mjs refuses a module-load capture anywhere under lib/,
+ * app/ or components/, with the exceptions and their reasons in its
+ * ALLOWLIST.envAtLoad (#286).
  */
 
 import { resolve } from "node:path";

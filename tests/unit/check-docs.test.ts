@@ -55,9 +55,11 @@ describe("check:docs — env table", () => {
   it("reports an undocumented process.env read at its file and line", () => {
     const root = repo({
       "README.md": readme(["STUDIO_WIDGET_URL"]),
+      // Read inside a function: a module-scope read is what the env-lazy
+      // check refuses, and each case here is about one check.
       "lib/thing.ts": [
-        "const a = process.env.STUDIO_WIDGET_URL;",
-        "const b = process.env.STUDIO_NEW_KNOB;",
+        "export const a = () => process.env.STUDIO_WIDGET_URL;",
+        "export const b = () => process.env.STUDIO_NEW_KNOB;",
       ].join("\n"),
     });
 
@@ -75,7 +77,7 @@ describe("check:docs — env table", () => {
   it("reports a documented variable nothing reads any more", () => {
     const root = repo({
       "README.md": readme(["STUDIO_WIDGET_URL", "STUDIO_GONE"]),
-      "lib/thing.ts": "const a = process.env.STUDIO_WIDGET_URL;",
+      "lib/thing.ts": "export const a = () => process.env.STUDIO_WIDGET_URL;",
     });
 
     const problems = problemsOf(root);
@@ -92,7 +94,8 @@ describe("check:docs — env table", () => {
   it("accepts bracket reads and platform variables from the allowlist", () => {
     const root = repo({
       "README.md": readme(["STUDIO_WIDGET_URL"]),
-      "lib/thing.ts": 'const a = process.env["STUDIO_WIDGET_URL"];',
+      "lib/thing.ts":
+        'export const a = () => process.env["STUDIO_WIDGET_URL"];',
       "scripts/gate.mjs": "const s = process.env.GITHUB_STEP_SUMMARY;",
     });
 
@@ -116,6 +119,107 @@ describe("check:docs — env table", () => {
     });
 
     expect(problemsOf(root)).toEqual([]);
+  });
+});
+
+describe("check:docs — env-lazy", () => {
+  /**
+   * The class of bug #285 was: a module under lib/, app/ or components/ that
+   * answers from the environment as it LOADS has frozen that answer for the
+   * whole process. It put the unit suite's fixtures into the developer's live
+   * database, and only on the machines that had one.
+   */
+  const lazyRepo = (files: Record<string, string>) =>
+    repo({ "README.md": readme(["STUDIO_WIDGET_URL"]), ...files });
+
+  it("reports a module-scope read at its file and line", () => {
+    const root = lazyRepo({
+      "lib/thing.ts": [
+        "export function lazy() {",
+        "  return process.env.STUDIO_WIDGET_URL;",
+        "}",
+        "export const eager = process.env.STUDIO_WIDGET_URL;",
+      ].join("\n"),
+    });
+
+    const problems = problemsOf(root).filter((p) => p.check === "env-lazy");
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatchObject({ file: "lib/thing.ts", line: 4 });
+    expect(problems[0].message).toContain("STUDIO_WIDGET_URL");
+  });
+
+  it("reports the accessor call one step removed from the read", () => {
+    // What #285 actually looked like: no `process.env` anywhere near the
+    // line, just a path derived from a call that reads it.
+    const root = lazyRepo({
+      "lib/env-flags.ts": [
+        "export function dataDir() {",
+        "  return process.env.STUDIO_WIDGET_URL ?? '.studio';",
+        "}",
+      ].join("\n"),
+      "lib/state-store.ts": [
+        "import { dataDir } from './env-flags';",
+        "const DATA_DIR = dataDir();",
+        "export const STATE_FILE = `${DATA_DIR}/state.json`;",
+      ].join("\n"),
+    });
+
+    const problems = problemsOf(root).filter((p) => p.check === "env-lazy");
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatchObject({ file: "lib/state-store.ts", line: 2 });
+    expect(problems[0].message).toContain("dataDir()");
+    expect(problems[0].message).toContain("lib/env-flags.ts");
+  });
+
+  it("reports a read wrapped in an immediately invoked function", () => {
+    // A function that is called where it is written runs at module load like
+    // any other statement, so wrapping the read in one changes nothing but
+    // the shape of the trap.
+    const root = lazyRepo({
+      "lib/thing.ts":
+        "export const eager = (() => process.env.STUDIO_WIDGET_URL)();",
+    });
+
+    expect(problemsOf(root).filter((p) => p.check === "env-lazy")).toHaveLength(
+      1,
+    );
+  });
+
+  it("accepts a read inside a class method, and refuses a static field", () => {
+    // A method body runs per call; a static field initializer runs when the
+    // class is defined, which is module load.
+    const root = lazyRepo({
+      "lib/thing.ts": [
+        "export class Widget {",
+        "  static url = process.env.STUDIO_WIDGET_URL;",
+        "  read() {",
+        "    return process.env.STUDIO_WIDGET_URL;",
+        "  }",
+        "}",
+      ].join("\n"),
+    });
+
+    const problems = problemsOf(root).filter((p) => p.check === "env-lazy");
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatchObject({ line: 2 });
+  });
+
+  it("leaves the one-shot surfaces alone", () => {
+    // A script, the e2e harness and a root config each live for one
+    // invocation, so a value read as they load cannot outlive the answer it
+    // was read for. Only the long-lived process is audited.
+    const root = lazyRepo({
+      "scripts/gate.mjs": "const s = process.env.STUDIO_WIDGET_URL;",
+      "e2e/support/ports.ts": "export const p = process.env.STUDIO_WIDGET_URL;",
+      "playwright.config.ts": "const c = process.env.STUDIO_WIDGET_URL;",
+      "lib/thing.ts":
+        "export const read = () => process.env.STUDIO_WIDGET_URL;",
+    });
+
+    expect(problemsOf(root).filter((p) => p.check === "env-lazy")).toEqual([]);
   });
 });
 
@@ -627,7 +731,7 @@ describe("check:docs — .env.example", () => {
   it("reports a documented variable the example file never offers", () => {
     const root = repo({
       "README.md": readme(["STUDIO_WIDGET_URL"]),
-      "lib/thing.ts": "const a = process.env.STUDIO_WIDGET_URL;",
+      "lib/thing.ts": "export const a = () => process.env.STUDIO_WIDGET_URL;",
       ".env.example": "# Nothing to see here.\n",
     });
 
@@ -645,7 +749,7 @@ describe("check:docs — .env.example", () => {
   it("reports a variable the example file offers with no row of its own", () => {
     const root = repo({
       "README.md": readme(["STUDIO_WIDGET_URL"]),
-      "lib/thing.ts": "const a = process.env.STUDIO_WIDGET_URL;",
+      "lib/thing.ts": "export const a = () => process.env.STUDIO_WIDGET_URL;",
       ".env.example": "STUDIO_WIDGET_URL=\nSTUDIO_MYSTERY=1\n",
     });
 
@@ -666,7 +770,7 @@ describe("check:docs — .env.example", () => {
     // can find and uncomment it.
     const root = repo({
       "README.md": readme(["STUDIO_WIDGET_URL"]),
-      "lib/thing.ts": "const a = process.env.STUDIO_WIDGET_URL;",
+      "lib/thing.ts": "export const a = () => process.env.STUDIO_WIDGET_URL;",
       ".env.example": "# STUDIO_WIDGET_URL=https://widgets.example.com\n",
     });
 
