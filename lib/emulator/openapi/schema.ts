@@ -574,9 +574,11 @@ function walk(
  * measured one; all three routes now send it.
  *
  * The `knownDrift` note on the subscription capture is about a wrong-typed
- * FIELD (`amount: "29.00"`), which sandbox answers with no `field` at all —
- * a different condition from the body's own type, and not evidence about
- * this one.
+ * FIELD (`amount: "29.00"`), a different condition from the body's own type
+ * and not evidence about this one. Re-measured in #264: sandbox names
+ * `/amount` on that answer (`MALFORMED_REQUEST_JSON`), where #228 recorded no
+ * `field` at all, so the difference from this condition is the issue name
+ * rather than the presence of a pointer.
  */
 export function bodyViolations(
   schema: Schema,

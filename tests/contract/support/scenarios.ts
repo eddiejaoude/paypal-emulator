@@ -785,17 +785,53 @@ const billingSteps: ScenarioStep[] = [
         field: "error.details",
         note:
           'Sandbox answers `amount: ""` with INVALID_PARAMETER_VALUE and ' +
-          '`amount: "29.00"` with MALFORMED_REQUEST_JSON and no `field` at ' +
-          "all — two answers to one mistake, a string where an object " +
-          "belongs, split by whether the string is empty, because a " +
-          "non-empty one fails its deserialiser before field validation " +
-          "(#228, measured). The emulator names the field and calls both " +
-          "INVALID_PARAMETER_SYNTAX, the answer it gives every wrong-typed " +
-          "object on every family. Closing it would mean renaming every " +
-          "object-typed field from one measurement of one field on one " +
-          "endpoint, and dropping the path a client uses to fix the " +
-          "request. What would close it: the same probe over object-typed " +
-          "fields on several endpoints.",
+          '`amount: "29.00"` with MALFORMED_REQUEST_JSON: two answers to one ' +
+          "mistake, a string where an object belongs, split by whether the " +
+          "string is empty (#228, measured). Both name `/amount` (#228 " +
+          "recorded no `field` on the non-empty answer and sandbox names one " +
+          "today, re-measured in #264), and BOTH come from in front of the " +
+          "REST validator: neither carries the malformed `subscription_id` " +
+          "detail every other answer to this request has, which is why the " +
+          "`links` entry below covers the empty-string case too. The " +
+          "emulator names the field and calls both INVALID_PARAMETER_SYNTAX, " +
+          "the answer it gives every wrong-typed object on every family. " +
+          "Closing it would mean renaming every object-typed field from one " +
+          "measurement of one field on one endpoint. What would close it: " +
+          "the same probe over object-typed fields on several endpoints.",
+      },
+      {
+        field: "links",
+        note:
+          "Sandbox sends `links: []` here and the emulator attaches its " +
+          "`information_link` (#264, measured). Neither per endpoint nor a " +
+          "change since #218: the same endpoint carries the link on four " +
+          "other errors, two of which are the steps either side of this one. " +
+          "The discriminator is the LAYER that answered, not the family and " +
+          "not the issue name: sandbox omits links exactly when the request " +
+          "body failed deserialisation, here `amount` as a string and on " +
+          "`POST /v1/billing/plans` `billing_cycles` as a string, and in " +
+          "neither case did it reach path validation. A wrong-typed SCALAR " +
+          "keeps the link: `POST /v1/billing/subscriptions` with " +
+          "`plan_id: 123` answered `/plan_id INVALID_PARAMETER_SYNTAX` WITH " +
+          "`information_link` (measured in the same probe), so the rule is " +
+          "a structure given a non-structure. Not closed here because the " +
+          "emulator drops that class before the envelope: the `object` and " +
+          "`array` cases in lib/emulator/openapi/schema.ts know it and " +
+          "`detail()` does not carry it. What would close it: thread the " +
+          "class from those two cases through to the link decoration.",
+      },
+      {
+        field: "keyPaths",
+        note:
+          "The `links` difference one level down: with no links array, " +
+          "sandbox's body carries no `links[].href`, `links[].method` or " +
+          "`links[].rel`. Recorded separately because the projection " +
+          "compares key paths in their own comparison, so recording the " +
+          "cause alone leaves the run red on its consequence (#264). Note " +
+          "that an entry is matched by FIELD, so while this one is here any " +
+          "other key-path difference on this response reads as known: that " +
+          "is the projection's shape, not this step's, and #318 is where a " +
+          "value-anchored entry would be decided.",
       },
     ],
   },

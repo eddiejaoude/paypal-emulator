@@ -289,6 +289,11 @@ export function specValidationFailure(
   // Orders v2's 400 is the one PayPal decorates with `encType`; every v1
   // family sends `method` (issue #218). The matched operation names the
   // family, so nothing here has to guess.
+  //
+  // One measured exception this does NOT reproduce: PayPal sends no link at
+  // all when the request body failed deserialisation (a structure given a
+  // non-structure). See the LinkDecoration comment in lib/emulator/wire.ts
+  // for the measurement and what closing it would take (#264).
   const operation = findOperation(method, segments);
   const ordersV2 = operation?.id.includes("/v2/checkout/orders") === true;
   return validationError(

@@ -107,6 +107,35 @@ const ERROR_DOCS = "https://developer.paypal.com/api/rest/responses/";
  *   • `none`    — the gateway's own 401 `AUTHENTICATION_FAILURE`, which
  *     never reaches the REST layer, carries neither.
  *
+ * The rule above is by family because #218 probed missing and out-of-range
+ * fields. It does NOT hold for a request whose BODY failed deserialisation:
+ * PayPal answers those with `links: []` and no information_link at all,
+ * measured in #264 on two endpoints of Subscriptions v1,
+ * `POST /v1/billing/subscriptions/{id}/capture` with `amount` sent as a
+ * string and `POST /v1/billing/plans` with `billing_cycles` sent as a
+ * string. One family, so "by family" is not the axis: what the two share is
+ * the LAYER that answered, and the corroboration is that neither reached
+ * path-parameter validation (the malformed `subscription_id` detail every
+ * other answer to the same request carries is absent). Orders v2 is
+ * unmeasured for this class.
+ *
+ * A wrong-typed SCALAR is a different case and PayPal keeps the link on it:
+ * `POST /v1/billing/subscriptions` with `plan_id: 123` answered
+ * `/plan_id INVALID_PARAMETER_SYNTAX` WITH `information_link` (#264,
+ * measured). So sandbox's discriminator is a structure given a non-structure,
+ * which is exactly the distinction the schema walker already makes: the
+ * `object` and `array` cases in lib/emulator/openapi/schema.ts push
+ * `INVALID_PARAMETER_SYNTAX` for a value that is not one, while the scalar
+ * cases push it for a wrong primitive type. `detail()` does not carry which
+ * case produced it, so the class is known where it is detected and dropped
+ * before the envelope is built.
+ *
+ * The emulator therefore still decorates these, which is the `links` and
+ * `keyPaths` drift recorded on the string-amount step in
+ * tests/contract/support/scenarios.ts. Closing it means threading that class
+ * from those two cases to the envelope, not inventing a discriminator, and
+ * that is its own change rather than this one.
+ *
  * Named rather than inlined so a reader of any one envelope can see that the
  * difference is PayPal's and not this emulator's.
  */
