@@ -2,10 +2,13 @@
 // gate lives in this repo's CI).
 //
 // Two gates:
-//   1. Project floors — the total line % and the per-directory line % of every
+//   1. Project floors — the total and per-directory percentages of every
 //      measured source dir (lib/**, app/**, components/**) must not drop below
-//      the committed floors in coverage-floors.json. Floors only ratchet up; the
-//      script prints "bump the floor" when a metric is >1 point above its floor.
+//      the committed floors in coverage-floors.json, for LINES and for
+//      BRANCHES. Floors only ratchet up; the script prints "bump the floor"
+//      when a metric is >1 point above its floor. Branches are gated because
+//      lines alone said 93% while decisions were at 74%, and a file can reach
+//      100% lines with under half its branches taken (#309).
 //   2. Patch gate — the lines this branch ADDS to lib/app/components (from
 //      `git diff -U0 <base>...HEAD`), intersected with the merged lcov DA lines,
 //      must be >=80% covered. Files with no lcov record are skipped and named.
@@ -25,8 +28,10 @@ import fs from "node:fs";
 import {
   parseLcov,
   linesPct,
+  branchesPct,
   isMeasuredSource,
   unresolvedSources,
+  GATED_METRICS,
   SOURCE_DIRS,
 } from "./coverage-common.mjs";
 
@@ -45,6 +50,29 @@ if (!fs.existsSync(LCOV)) {
 
 const floors = JSON.parse(fs.readFileSync(FLOORS, "utf8"));
 const files = parseLcov(fs.readFileSync(LCOV, "utf8"));
+
+// And before any percentage: a report has to CARRY each gated metric. Both
+// percentages answer 100 for an empty population, which is right for a scope
+// with no branches and wrong for a report with no branch data at all: an
+// lcov.info stripped of its `BRDA:` records passed all four branch floors at
+// 100.00% and exit 0, and a zero-byte one passed all eight rows (found in
+// review of #316). The population is the report, so the refusal belongs
+// here, next to the phantom-key one, rather than inside the percentage.
+const population = {
+  lines: [...files.values()].reduce((n, data) => n + data.da.size, 0),
+  branches: [...files.values()].reduce((n, data) => n + data.brda.length, 0),
+};
+const missingMetric = GATED_METRICS.filter((metric) => !population[metric]);
+if (files.size === 0 || missingMetric.length) {
+  console.error(
+    `\u2717 ${LCOV} carries no ${files.size === 0 ? "records at all" : `${missingMetric.join(" or ")} data`}, so ` +
+      `the floor(s) for it would pass on an empty population. Re-run ` +
+      `\`npm run test:e2e:coverage\` and \`npm run coverage:merge\`: a report ` +
+      `written by a half that produced no dumps, or by a writer that stopped ` +
+      `emitting a metric, is not evidence.`,
+  );
+  process.exit(1);
+}
 
 // Before any percentage: every measured key must name a file. A key that
 // resolves to nothing does not merely add a row — the real file gets injected
@@ -78,29 +106,56 @@ const sh = (cmd) => execSync(cmd, { encoding: "utf8" }).trim();
 // covered-line count (#184).
 const inDir = (dir) => (sourcePath) => sourcePath.startsWith(`${dir}/`);
 
-const floorFor = (scope) => {
-  const floor = floors[scope]?.lines;
+/**
+ * How each gated metric is measured. Keyed off the exported list rather than
+ * declared here, so dropping a metric is a refusal in one place instead of a
+ * quietly shorter table (#316 review): `tests/unit/coverage-floors.test.ts`
+ * asserts the floors file carries exactly `GATED_METRICS`, and this throws if
+ * one of them has no measure.
+ */
+const MEASURE = { lines: linesPct, branches: branchesPct };
+const METRICS = GATED_METRICS.map((key) => {
+  const measure = MEASURE[key];
+  if (measure === undefined) {
+    throw new Error(
+      `GATED_METRICS names ${key}, which scripts/coverage-gate.mjs cannot measure`,
+    );
+  }
+  return { key, label: key, measure };
+});
+
+const floorFor = (scope, metric) => {
+  const floor = floors[scope]?.[metric];
   if (typeof floor !== "number") {
     console.error(
-      `\u2717 ${FLOORS} has no \`${scope}\`.lines floor. Every dir in ` +
-        `SOURCE_DIRS needs one — measure it from the merged report and add it.`,
+      `\u2717 ${FLOORS} has no \`${scope}\`.${metric} floor. Every dir in ` +
+        `SOURCE_DIRS needs one per metric — measure it from the merged ` +
+        `report and add it.`,
     );
     process.exit(1);
   }
   return floor;
 };
 
-const projectChecks = [
-  { label: "total", pct: linesPct(files), floor: floorFor("total") },
+const scopes = [
+  { label: "total", predicate: () => true },
   ...SOURCE_DIRS.map((dir) => ({
     label: `${dir}/**`,
-    pct: linesPct(files, inDir(dir)),
-    floor: floorFor(`${dir}/**`),
+    predicate: inDir(dir),
   })),
 ];
 
+const projectChecks = METRICS.flatMap(({ key, label: metric, measure }) =>
+  scopes.map(({ label, predicate }) => ({
+    label,
+    metric,
+    pct: measure(files, predicate),
+    floor: floorFor(label, key),
+  })),
+);
+
 let projectFailed = false;
-const projectRows = projectChecks.map(({ label, pct, floor }) => {
+const projectRows = projectChecks.map(({ label, metric, pct, floor }) => {
   const pass = pct >= floor;
   if (!pass) projectFailed = true;
   const note = !pass
@@ -108,7 +163,7 @@ const projectRows = projectChecks.map(({ label, pct, floor }) => {
     : pct > floor + 1
       ? "bump the floor"
       : "ok";
-  return { label, pct, floor, pass, note };
+  return { label, metric, pct, floor, pass, note };
 });
 
 // ------------------------------------------------------------------ patch gate
@@ -209,10 +264,14 @@ const pct = (n) => `${n.toFixed(2)}%`;
 const mark = (ok) => (ok ? "\u2705" : "\u274c");
 
 let md = `## Coverage gate ${MARKER}\n\n`;
-md += `### Project floors (merged report)\n\n`;
-md += `| Scope | Measured | Floor | |\n|---|---|---|---|\n`;
+// The metric is a column rather than a heading, because the numbers used to
+// arrive unlabelled beside monocart's own line percentage from the same step
+// and a reader had two figures and no way to tell what either measured
+// (#309).
+md += `### Project floors (merged report, from \`${LCOV}\`)\n\n`;
+md += `| Scope | Metric | Measured | Floor | |\n|---|---|---|---|---|\n`;
 for (const r of projectRows) {
-  md += `| \`${r.label}\` | ${pct(r.pct)} | ${r.floor}% | ${mark(r.pass)} ${r.note} |\n`;
+  md += `| \`${r.label}\` | ${r.metric} | ${pct(r.pct)} | ${r.floor}% | ${mark(r.pass)} ${r.note} |\n`;
 }
 md += `\n### Patch coverage (new lines, target ${PATCH_TARGET}%)\n\n`;
 if (patchNote) {
