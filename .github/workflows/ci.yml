@@ -56,6 +56,11 @@ jobs:
       - run: npm run typecheck
       # test:unit emits monocart V8 coverage into coverage/unit (raw + lcov).
       - run: npm run test:unit
+      # The same suite in a throwaway worktree whose .studio/ has data in it.
+      # A CI runner has no .studio, which is precisely why every PR of the
+      # #274 stack went green over the #285 bug: the suite was writing into
+      # the developer's live database and only a machine with data could tell.
+      - run: npm run test:unit:populated
       - name: Upload unit coverage
         uses: actions/upload-artifact@v7
         with:

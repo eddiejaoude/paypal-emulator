@@ -38,11 +38,12 @@ comes back; until then this list is the gate, it runs on your machine, and
 
 ```bash
 npm run format:check      # prettier
-npm run check:docs        # documentation drift (env table, .env.example, the project tree, links, anchors)
+npm run check:docs        # documentation drift (env table, .env.example, module-load env reads, the project tree, links, anchors)
 npm run lint              # eslint
 npm run typecheck         # tsc --noEmit
 npx playwright test --forbid-only --list      # refuses a focused e2e test; loads every spec, runs none
 npm run test:unit -- --allowOnly=false        # Vitest, refusing a focused unit test; V8 coverage → coverage/unit
+npm run test:unit:populated                   # the same suite in a throwaway worktree whose .studio/ has data in it
 npm run build             # next build
 npm run audit:prod        # advisories in production dependencies (scripts/audit-gate.mjs)
 npm run test:e2e:coverage # COVERAGE=1 build, the Playwright suite, then coverage/e2e
@@ -67,7 +68,7 @@ standing example under
 `playwright-report/results.json` for the report to read.
 
 A full run is about five minutes on an M4 Pro — four of them Playwright. The
-hook prints `[pre-push N/10]` before each step and aborts the push on the
+hook prints `[pre-push N/11]` before each step and aborts the push on the
 first failure, so the thing that broke is the last line on your terminal
 rather than something to scroll back for. It also refuses rather than
 pretends: the gates measure the working tree, so a dirty tracked tree or a
@@ -82,7 +83,7 @@ Those five minutes are now the cost of `git push` itself, which matters to
 anything that runs one on a deadline: a wrapper, an editor integration or an
 agent with the usual 300-second command timeout kills the push mid-gate and
 buys you another five minutes on the retry, so raise the timeout above the
-run rather than discovering it at step 10.
+run rather than discovering it at the last step.
 
 The patch gate needs a base to diff against, which a runner reads from
 `GITHUB_BASE_REF`. There is no runner, so the hook passes `origin/main` as an
@@ -734,7 +735,7 @@ on purpose: the point is to catch the copy, not the code.
 Studio is released from the default branch; there are no LTS branches, and
 only the latest release receives fixes (see
 [SECURITY.md](./SECURITY.md#supported-versions)). Maintainers cut releases by
-tagging `main` once the whole pre-push gate — the ten steps under
+tagging `main` once the whole pre-push gate — the eleven steps under
 [Before you open a PR](#before-you-open-a-pr) — is green on the commit being
 tagged.
 

@@ -22,7 +22,7 @@
 # measure the WORKING TREE, while a push publishes a COMMIT, so a dirty tree or
 # a push of anything but HEAD is refused rather than green-lit.
 step=0
-total=10
+total=11
 started=$(date +%s)
 head_sha=$(git rev-parse HEAD)
 
@@ -189,6 +189,16 @@ no_focused_e2e_tests() {
 run no_focused_e2e_tests
 
 run npm run test:unit -- --allowOnly=false
+
+# The unit suite again, in a throwaway worktree of HEAD whose `.studio/` HAS
+# data in it — the case #285 broke and the case no worktree exercised, since
+# green depended on whether the developer happened to have local data. Step 6
+# above answers "does the suite pass here?", which on a machine with no
+# `.studio/` is a different question. This one also proves the seeded
+# directory is byte-identical afterwards, which catches a write no in-process
+# guard can see (a child process, a native database handle). It never reads,
+# writes or stats your real `.studio` — see scripts/populated-data-dir-gate.mjs.
+run npm run test:unit:populated
 run npm run build
 run npm run audit:prod
 

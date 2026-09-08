@@ -74,7 +74,7 @@ const CI_WORKFLOW = fileUnderTest(
 );
 
 /**
- * Every command the hook runs, in order, with the step it belongs to. Step 10
+ * Every command the hook runs, in order, with the step it belongs to. Step 11
  * is two commands because `coverage_merge_and_gate` chains merge into gate.
  * This list is not documentation: the happy-path case asserts the invocation
  * log EQUALS it, so a gate added, removed, reordered or renamed lands here.
@@ -86,11 +86,12 @@ const GATES = [
   { step: 4, command: "npm run typecheck" },
   { step: 5, command: "npx playwright test --forbid-only --list" },
   { step: 6, command: "npm run test:unit -- --allowOnly=false" },
-  { step: 7, command: "npm run build" },
-  { step: 8, command: "npm run audit:prod" },
-  { step: 9, command: "npm run test:e2e:coverage" },
-  { step: 10, command: "npm run coverage:merge" },
-  { step: 10, command: "npm run coverage:gate -- origin/main" },
+  { step: 7, command: "npm run test:unit:populated" },
+  { step: 8, command: "npm run build" },
+  { step: 9, command: "npm run audit:prod" },
+  { step: 10, command: "npm run test:e2e:coverage" },
+  { step: 11, command: "npm run coverage:merge" },
+  { step: 11, command: "npm run coverage:gate -- origin/main" },
 ] as const;
 
 const ALL_GATES = GATES.map((g) => g.command);
@@ -446,13 +447,13 @@ describe("pre-push fail-closed: a failing step aborts the push", () => {
   // "The hook's pinned order" — this asserts the GATES list above, which is
   // the hook's own sequence. Nothing here enforces ci.yml's ordering; parity
   // below only requires that every CI command is present.
-  it("runs all ten steps, in the hook's pinned order, when every one passes", () => {
+  it("runs all eleven steps, in the hook's pinned order, when every one passes", () => {
     for (const shell of SHELLS) {
       const run = outcome(`pre:${shell}:a ref line at HEAD`);
       expect(run.code).toBe(0);
       expect(run.log).toEqual(ALL_GATES);
     }
-    expect(new Set(GATES.map((g) => g.step)).size).toBe(10);
+    expect(new Set(GATES.map((g) => g.step)).size).toBe(11);
   });
 });
 
