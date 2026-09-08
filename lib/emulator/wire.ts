@@ -107,6 +107,19 @@ const ERROR_DOCS = "https://developer.paypal.com/api/rest/responses/";
  *   • `none`    — the gateway's own 401 `AUTHENTICATION_FAILURE`, which
  *     never reaches the REST layer, carries neither.
  *
+ * The rule above is by family because #218 probed missing and out-of-range
+ * fields. It does NOT hold for a request whose BODY failed deserialisation:
+ * PayPal answers those with `links: []` and no information_link at all,
+ * measured in #264 on `POST /v1/billing/subscriptions/{id}/capture` with
+ * `amount` sent as a string and on `POST /v1/billing/plans` with
+ * `billing_cycles` sent as a string. Both families, so it is the layer that
+ * answered rather than the family: those responses never reach path-parameter
+ * validation either. The emulator still decorates them, which is the
+ * `links` and `keyPaths` drift recorded on the string-amount step in
+ * tests/contract/support/scenarios.ts. It is not fixed here because the
+ * emulator cannot tell that class from a wrong-typed SCALAR, which it names
+ * INVALID_PARAMETER_SYNTAX as well and sandbox answers `201` (#313).
+ *
  * Named rather than inlined so a reader of any one envelope can see that the
  * difference is PayPal's and not this emulator's.
  */
