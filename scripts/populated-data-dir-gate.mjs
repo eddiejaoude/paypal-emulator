@@ -35,16 +35,19 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
+  readlinkSync,
   rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { createClient } from "@libsql/client";
 
 const root = process.cwd();
@@ -109,18 +112,42 @@ async function seed(dataDir) {
   }
 }
 
-/** Every file under `dir`, by repo-relative path, with a content hash. */
+/**
+ * Every entry under `dir`, by repo-relative path, as a string that changes
+ * when anything about it does.
+ *
+ * Contents are the obvious half. The rest is there because "byte-identical"
+ * has to mean the directory, not just the bytes of its regular files: a
+ * symlink dropped in beside them, an empty directory, or a mode change all
+ * pass a content hash untouched. The mode matters here more than most
+ * places, because `state.json` holds a secret and is written 0600
+ * deliberately (tests/unit/state-file-permissions.test.ts exists for that),
+ * so a suite that relaxed it would be damage this step must not call clean.
+ */
 function fingerprint(dir) {
   const out = new Map();
   const walk = (current) => {
     for (const entry of readdirSync(current, { withFileTypes: true })) {
       const abs = join(current, entry.name);
-      if (entry.isDirectory()) walk(abs);
-      else if (entry.isFile())
-        out.set(
-          relative(dir, abs),
-          createHash("sha256").update(readFileSync(abs)).digest("hex"),
-        );
+      const key = relative(dir, abs);
+      const mode = lstatSync(abs).mode.toString(8);
+      if (entry.isSymbolicLink()) {
+        out.set(key, `symlink ${mode} ${readlinkSync(abs)}`);
+        continue;
+      }
+      if (entry.isDirectory()) {
+        // Recorded as well as walked: an empty directory has no files to
+        // hash, so without this a suite could create one unseen.
+        out.set(key, `dir ${mode}`);
+        walk(abs);
+        continue;
+      }
+      if (entry.isFile()) {
+        const hash = createHash("sha256")
+          .update(readFileSync(abs))
+          .digest("hex");
+        out.set(key, `file ${mode} ${hash}`);
+      }
     }
   };
   walk(dir);
@@ -161,6 +188,48 @@ async function main() {
     stdio: ["ignore", "inherit", "inherit"],
   });
 
+  // Ctrl-C during the minutes this step takes used to leak: `finally` does
+  // not run when node exits on an unhandled SIGINT, and the terminal
+  // delivers it to this process and the vitest child together. What was left
+  // behind was a worktree still registered in `.git/worktrees` (which `git
+  // worktree prune` will not clear while its directory exists) plus a
+  // scratch tree in tmp, once per aborted push. One cleanup, called from
+  // both ends.
+  let cleaned = false;
+  const clean = () => {
+    if (cleaned) return;
+    cleaned = true;
+    // Best effort by design: this runs while the process is dying, and a
+    // failure to remove a throwaway must not replace the reason it is
+    // dying. `worktree remove` fails if the child still holds the tree, so
+    // `worktree prune` picks up the registration either way.
+    try {
+      execFileSync("git", ["worktree", "remove", "--force", tree], {
+        cwd: root,
+        stdio: ["ignore", "ignore", "inherit"],
+      });
+    } catch {
+      try {
+        rmSync(tree, { recursive: true, force: true });
+        execFileSync("git", ["worktree", "prune"], {
+          cwd: root,
+          stdio: "ignore",
+        });
+      } catch {
+        console.error(`  ! could not remove the throwaway worktree at ${tree}`);
+      }
+    }
+    rmSync(scratch, { recursive: true, force: true });
+  };
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
+    process.once(signal, () => {
+      clean();
+      // 128 + signal number, the shell's own convention, so an aborted push
+      // is not reported as a failed gate.
+      process.exit(signal === "SIGINT" ? 130 : 143);
+    });
+  }
+
   try {
     // Borrowed rather than installed: the point is the suite this tree holds,
     // not a second dependency resolution, and `npm ci` here would cost more
@@ -180,7 +249,14 @@ async function main() {
     // test.
     const env = { ...process.env };
     delete env.STUDIO_DATA_DIR;
-    console.log("  -> npx vitest run (no STUDIO_DATA_DIR inherited)");
+    // The child runs without COVERAGE, so vitest prints its "the floor was
+    // NOT checked by this run" notice here on every healthy push. That is
+    // true and it is not this step's job: the floor belongs to the unit step
+    // above, which measures. Said here so the reader meets the explanation
+    // before the notice (raised in review of #305).
+    console.log(
+      "  -> npx vitest run (no STUDIO_DATA_DIR inherited; no coverage, the floor is the unit step's)",
+    );
     let suitePassed = true;
     try {
       execFileSync("npx", ["vitest", "run"], {
@@ -188,10 +264,18 @@ async function main() {
         env,
         stdio: ["ignore", "inherit", "inherit"],
       });
-    } catch {
-      // Caught rather than thrown on: a suite that failed may ALSO have
-      // written to the data directory, and the write is the more expensive
-      // finding of the two. Vitest has already printed which tests failed.
+    } catch (err) {
+      // A non-zero exit is the suite's answer and is caught, not thrown on:
+      // a suite that failed may ALSO have written to the data directory, and
+      // the write is the more expensive finding of the two. Vitest has
+      // already printed which tests failed.
+      //
+      // A launcher that never ran is a different event and must not be
+      // reported as an isolation failure. `execFileSync` throws the same
+      // shape for all three, so the fields are what tell them apart: `code`
+      // is set when the spawn itself failed (ENOENT, EACCES) and `signal`
+      // when the child was killed. Only `status` is the suite speaking.
+      if (err.code !== undefined || err.signal !== undefined) throw err;
       suitePassed = false;
     }
 
@@ -215,13 +299,19 @@ async function main() {
     );
     return 0;
   } finally {
-    execFileSync("git", ["worktree", "remove", "--force", tree], {
-      cwd: root,
-      stdio: ["ignore", "ignore", "inherit"],
-    });
-    rmSync(scratch, { recursive: true, force: true });
+    clean();
   }
 }
 
-if (resolve(process.argv[1]) === resolve(new URL(import.meta.url).pathname))
+// `fileURLToPath`, not `new URL(...).pathname`, and the same line the two
+// sibling gates use (scripts/check-docs.mjs, scripts/audit-gate.mjs): a
+// pathname is percent-encoded, so a checkout under a directory with a space,
+// a `%` or a `#` in its name compared unequal, `main()` never ran, and this
+// file exited 0 in silence. Step 7 of the pre-push gate would have reported
+// a pass having done nothing, which is the failure class this script exists
+// to catch (found in review of #305).
+if (
+  process.argv[1] &&
+  resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+)
   process.exit(await main());
