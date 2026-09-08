@@ -28,6 +28,38 @@ const eslintConfig = defineConfig([
       ],
     },
   },
+  // The unit suite reaches lib/env-flags through a GUARD, aliased in
+  // vitest.config.ts by the exact specifier `@/lib/env-flags`: it is what
+  // refuses a `dataDir()` outside the throwaway directory a test asked for,
+  // and so what turns a forgotten `tempDataDir()` into a named failure
+  // instead of a read of the developer's real `.studio` (#285, #286).
+  //
+  // A relative import of the same module resolves straight past the alias.
+  // Nothing does that today, and this is why it stays that way: the symptom
+  // would be silence, which is the one thing that guard exists to remove.
+  // Found in review of #305.
+  {
+    files: [
+      "lib/**/*.{ts,tsx}",
+      "app/**/*.{ts,tsx}",
+      "components/**/*.{ts,tsx}",
+    ],
+    rules: {
+      "@typescript-eslint/no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              regex: "^\\.{1,2}/(.*/)?env-flags$",
+              allowTypeImports: true,
+              message:
+                "Import lib/env-flags as `@/lib/env-flags`: the unit suite aliases that exact specifier to the data-dir guard, and a relative path bypasses it silently.",
+            },
+          ],
+        },
+      ],
+    },
+  },
   // The MCP tool registry MUST stay free of heavy/app imports so the unit
   // tests can load it without a database or Next server. Handlers reach their
   // dependencies via `await import(...)` (dynamic imports are not restricted);
@@ -73,6 +105,13 @@ const eslintConfig = defineConfig([
     // Generated coverage reports (monocart HTML app bundles) — not our source.
     "coverage/**",
     ".coverage/**",
+    // Playwright's own output. Step 10 of the pre-push gate writes it and
+    // step 3 of the NEXT run linted it: the HTML reporter ships a bundled
+    // trace viewer, which is 257 eslint errors of somebody else's minified
+    // JavaScript and a gate that fails on its second consecutive run (#245).
+    // Both directories are gitignored, so nothing here is ours to lint.
+    "playwright-report/**",
+    "test-results/**",
   ]),
 ]);
 
