@@ -498,7 +498,7 @@ No external database. No auth service. No hosted service behind Studio. Credenti
 
 ---
 
-## PayPal API reference
+## PayPal API references used by Studio
 
 | Feature                  | API                                                                                       |
 | ------------------------ | ----------------------------------------------------------------------------------------- |
@@ -516,7 +516,7 @@ No external database. No auth service. No hosted service behind Studio. Credenti
 | Webhook management       | [Webhooks v1](https://developer.paypal.com/docs/api/webhooks/v1/)                         |
 | Webhook simulation       | [Simulate Event](https://developer.paypal.com/docs/api/webhooks/v1/#simulate-event)       |
 
-All but two of those are emulated offline. The transaction search itself is not — the emulator answers `GET /v1/reporting/balances` because the Overview needs it, but not `GET /v1/reporting/transactions`, since offline there is no reporting pipeline behind the payments the emulator minted. Neither is `simulate-event`, which is PayPal's own delivery simulator; offline Studio fires its own signed deliveries instead. Everything else answers on `/api/mock`, and the request contracts the emulator validates against are sliced out of PayPal's own OpenAPI documents, vendored under `lib/emulator/openapi/specs/` at a pinned commit.
+Coverage is operation-specific rather than all-or-nothing by API family. The emulator serves the core flows listed above, but Transaction Search, PayPal's `simulate-event`, and operations in several otherwise supported families still require sandbox. The [emulator and sandbox coverage table](http://localhost:2999/docs/emulator#coverage-compared-with-paypal-sandbox) lists route-complete, partial, and unserved APIs, every missing operation, sandbox-only Studio features, and fidelity limits. Served request contracts use slices of PayPal's own OpenAPI documents, vendored under `lib/emulator/openapi/specs/` at a pinned commit.
 
 ---
 

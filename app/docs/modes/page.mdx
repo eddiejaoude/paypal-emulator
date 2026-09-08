@@ -12,12 +12,17 @@ Choosing or adding a sandbox app does **not** change the API target. That is del
 
 ## The two API targets
 
-| API target                  | When                                                            | What it means                                                                                                       |
-| --------------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| **Local emulator** (violet) | No sandbox app saved, `STUDIO_OFFLINE=1`, or you switched to it | Studio's built-in emulator answers every PayPal call, backed by `offline.db` and its sample data. No PayPal account |
-| **PayPal sandbox** (green)  | A saved sandbox app is selected and the emulator is not pinned  | Real API calls to `api-m.sandbox.paypal.com` as that app — **simulated money**, never real money                    |
+| API target                  | When                                                            | What it means                                                                                                             |
+| --------------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| **Local emulator** (violet) | No sandbox app saved, `STUDIO_OFFLINE=1`, or you switched to it | Studio's built-in emulator answers its supported PayPal routes, backed by `offline.db` and sample data. No PayPal account |
+| **PayPal sandbox** (green)  | A saved sandbox app is selected and the emulator is not pinned  | Real API calls to `api-m.sandbox.paypal.com` as that app — **simulated money**, never real money                          |
 
 `offline` and `sandbox` are still the identifiers in the state file, the API and the MCP tools; **Local emulator** and **PayPal sandbox** are what those two values are called on screen.
+
+The emulator covers the core workflows Studio documents, not every PayPal API
+operation. See the
+[emulator and sandbox coverage table](/docs/emulator#coverage-compared-with-paypal-sandbox)
+before using it for a new integration.
 
 There is **no live mode**. Studio cannot be pointed at production: declaring live intent (`PAYPAL_ENVIRONMENT=live`, or `STUDIO_ALLOW_LIVE` set to anything) refuses startup rather than being quietly downgraded. PayPal's sandbox moves simulated money between test accounts, so nothing you do here can charge anyone.
 

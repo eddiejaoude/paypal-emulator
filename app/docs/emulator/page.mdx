@@ -1,6 +1,124 @@
-# Orders & payments
+# Emulator API coverage and behavior
 
-The emulator is **stateful** and mirrors the real Orders v2 flow. An order you create is stored in Studio's database, shows up in the dashboard, and moves through the same lifecycle — with the same error shapes — as on real PayPal. Sharp edges are reproduced on purpose: the emulator teaches correct integrations instead of happy-path lies.
+The emulator is **stateful** and mirrors the core PayPal flows documented here. Use the coverage comparison to decide whether a route can run locally, then use the sections below for Orders v2 behavior and production-shaped errors. Sharp edges are reproduced on purpose: the emulator teaches correct integrations instead of happy-path lies.
+
+## Coverage compared with PayPal sandbox
+
+Use this table before choosing the emulator for an integration. **Route complete**
+means Studio has a handler for every operation in that API's public OpenAPI
+document. It does not mean every optional response field, account rule, network
+condition, or error detail is identical to PayPal.
+
+This comparison was checked on 2026-09-08 against
+[PayPal's public REST OpenAPI catalog](https://github.com/paypal/paypal-rest-api-specifications/tree/main/openapi).
+An operation that is not listed in this guide is not implicitly supported:
+`/api/mock` returns `404` with `No mock handler` for an unserved route.
+
+| PayPal API                             | Emulator coverage                                                                                                                            | What still requires PayPal sandbox                                                                                         |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| **OAuth 2.0 token exchange**           | **Workflow only.** The emulator requires Basic credentials, mints a bearer token, and requires that token on every protected route.          | Real credential rejection, granted scopes, app permissions, account eligibility, and token behavior tied to a PayPal app.  |
+| **Orders v2**                          | **Partial.** Create, read, patch, approve, capture, authorize, and Orders v2 shipment tracking are served.                                   | `confirm-payment-source`, `order-update-callback`, multiple purchase units, and PayPal's hosted buyer experience.          |
+| **Payments v2**                        | **Partial.** Read authorizations, captures, and refunds; capture or void an authorization; refund a capture.                                 | Reauthorize an authorization and find eligible payment methods.                                                            |
+| **Subscriptions v1**                   | **Route complete.** Subscriptions, plans, lifecycle actions, plan revision, outstanding-balance capture, and transaction history are served. | PayPal's buyer account, billing clock, funding source, account restrictions, and provider-generated optional fields.       |
+| **Catalog Products v1**                | **Route complete.** Create, list, read, and patch products.                                                                                  | PayPal account permissions and provider-generated optional fields.                                                         |
+| **Customer Disputes v1**               | **Partial.** List, read, provide evidence, send messages, make and accept offers, escalate, accept a claim, and adjudicate.                  | Patch, appeal, require evidence, deny an offer, acknowledge a returned item, and provide supporting information.           |
+| **Invoicing v2**                       | **Partial.** Generate a number; create, list, read, update, send, part-pay, pay, cancel, and generate a QR code.                             | Reminders, deletion, search, refunds, templates, accounting synchronization, and PayPal-hosted invoice pages.              |
+| **Payouts v1**                         | **Route complete.** Create and read batches, read items, and cancel an unclaimed item.                                                       | Real recipient accounts, account eligibility, provider processing time, and actual payout movement.                        |
+| **Payment Method Tokens v3**           | **Route complete.** Setup tokens, payment tokens, list and read, deletion, cards, saved methods, and simulated 3D Secure are served.         | Real instruments, PayPal risk decisions, account consent, and provider-generated optional fields.                          |
+| **Webhooks v1**                        | **Partial.** Endpoint CRUD, read and resend one stored event, certificate delivery, and signature verification are served.                   | Event-type discovery, event-history listing, webhook lookups, and PayPal's `simulate-event`.                               |
+| **Transaction Search v1**              | **Partial.** Only `GET /v1/reporting/balances` is served, derived from local emulator payments.                                              | `GET /v1/reporting/transactions`, reporting event codes, fee and hold rows, reporting pagination, and transaction filters. |
+| **Partner Referrals v2**               | **Not served.**                                                                                                                              | Partner onboarding and referral lookup.                                                                                    |
+| **Payment Experience Web Profiles v1** | **Not served.**                                                                                                                              | Create, list, read, update, patch, and delete web experience profiles.                                                     |
+| **Shipment Tracking v1**               | **Not served.**                                                                                                                              | The `/v1/shipping/trackers` batch and standalone tracker API. Orders v2 tracking is available in the emulator.             |
+
+### Missing operations by API
+
+These are the public operations not dispatched by the emulator. The shorter
+table above explains the user-visible consequence; this list lets you check a
+specific client call before trying it.
+
+**Orders v2**
+
+- `POST /v2/checkout/orders/{id}/confirm-payment-source`
+- `POST /v2/checkout/orders/order-update-callback`
+
+**Payments v2**
+
+- `POST /v2/payments/authorizations/{authorization_id}/reauthorize`
+- `POST /v2/payments/find-eligible-methods`
+
+**Customer Disputes v1**
+
+- `PATCH /v1/customer/disputes/{id}`
+- `POST /v1/customer/disputes/{id}/appeal`
+- `POST /v1/customer/disputes/{id}/require-evidence`
+- `POST /v1/customer/disputes/{id}/deny-offer`
+- `POST /v1/customer/disputes/{id}/acknowledge-return-item`
+- `POST /v1/customer/disputes/{id}/provide-supporting-info`
+
+**Invoicing v2**
+
+- `POST /v2/invoicing/invoices/{invoice_id}/remind`
+- `DELETE /v2/invoicing/invoices/{invoice_id}`
+- `DELETE /v2/invoicing/invoices/{invoice_id}/payments/{transaction_id}`
+- `POST /v2/invoicing/invoices/{invoice_id}/refunds`
+- `DELETE /v2/invoicing/invoices/{invoice_id}/refunds/{transaction_id}`
+- `POST /v2/invoicing/search-invoices`
+- `GET` and `POST /v2/invoicing/templates`
+- `GET`, `PUT`, and `DELETE /v2/invoicing/templates/{template_id}`
+- `GET /v2/invoicing/accounting-sync/merchant/connections`
+- `GET /v2/invoicing/accounting-sync/invoices/{id}/connections`
+
+**Webhooks v1**
+
+- `GET /v1/notifications/webhooks/{webhook_id}/event-types`
+- `POST` and `GET /v1/notifications/webhooks-lookup`
+- `GET` and `DELETE /v1/notifications/webhooks-lookup/{webhook_lookup_id}`
+- `GET /v1/notifications/webhooks-event-types`
+- `GET /v1/notifications/webhooks-events`
+- `POST /v1/notifications/simulate-event`
+
+**Transaction Search v1**
+
+- `GET /v1/reporting/transactions`
+
+### Project features that need the sandbox target
+
+Some Studio features depend on PayPal even when their underlying API has a
+local counterpart:
+
+| Task                 | Local emulator                                                                                                                       | PayPal sandbox                                                                                                               |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| **Data source**      | Seeded and locally created resources in `offline.db`. Per-type sync is paused.                                                       | Syncs transactions, billing plans, and webhook endpoints from the selected app.                                              |
+| **Credentials**      | Any non-empty client ID and secret can perform the local token exchange. The exchange flow and bearer-token gate are still enforced. | PayPal validates the credential pair, app permissions, scopes, and account access.                                           |
+| **Buyer approval**   | Studio's local checkout simulates approve, cancel, redirects, and supported 3D Secure outcomes.                                      | A sandbox personal account approves on PayPal's hosted checkout with its actual wallet and funding sources.                  |
+| **Webhook delivery** | Studio signs synthetic events and sends them directly to `STUDIO_FORWARD_URL`.                                                       | PayPal signs and delivers real sandbox events through a registered tunnel, or Studio retrieves event history with poll mode. |
+| **Tunnel**           | The Cloudflare tunnel can start, but there is no PayPal endpoint to register it against.                                             | Studio registers the tunnel URL with the selected PayPal app.                                                                |
+| **Poll mode**        | Unavailable because there is no local PayPal event history to poll.                                                                  | Reads `GET /v1/notifications/webhooks-events` on an interval and forwards new events.                                        |
+| **Cassettes**        | Replays a previously recorded sandbox cassette. It cannot record the emulator as a substitute for PayPal.                            | Records PayPal responses through `/api/paypal` for later deterministic replay.                                               |
+
+### Fidelity limits on served routes
+
+- The emulator models exactly one purchase unit per order.
+- IDs are readable and synthetic, such as `ORD-...`, `CAP-...`, and
+  `AUTH-...`. They do not reproduce PayPal's generated ID shapes.
+- Account balances are derived from local payments. `withheld_balance` is
+  always zero because the emulator does not invent an account reserve.
+- Dispute evidence keeps file metadata for validation and lifecycle behavior,
+  but does not retain uploaded file bytes.
+- Invoice QR codes point to local API links. Studio does not host PayPal's
+  invoice detail page or payer checkout.
+- The emulator validates served requests against vendored PayPal OpenAPI
+  slices plus measured runtime rules. Some exact `details[].issue` combinations
+  still differ from sandbox, and optional response fields are not exhaustive.
+- The credentialed contract suite compares representative OAuth, Orders,
+  billing, and webhook behavior. Post-approval capture, refund, and void flows
+  are covered by emulator tests rather than a headless sandbox comparison.
+
+Use the emulator for deterministic development and failure recovery. Run the
+same integration against PayPal sandbox before release when it depends on real
+credentials, account configuration, buyer behavior, provider response fields,
+webhook transport, or any operation marked partial or not served above.
 
 ## Endpoints
 
@@ -41,7 +159,13 @@ Retrying a `POST` with the same `PayPal-Request-Id` replays the original respons
 
 ## What the emulator accepts
 
-The emulator holds requests to the same contract real PayPal does, so an integration that passes offline passes in sandbox — and one that would 401 or 400 in sandbox fails here first, where you can see why.
+For routes it serves, the emulator validates requests against vendored PayPal
+OpenAPI contracts before a handler runs, plus measured rules where PayPal's
+published schema is looser than sandbox. This catches many requests that would
+otherwise first fail with a 400 in sandbox. It is not a guarantee that every
+request passing offline will pass for a real PayPal app; the
+[coverage comparison](#coverage-compared-with-paypal-sandbox) names the
+remaining route and fidelity differences.
 
 ### Authentication
 
