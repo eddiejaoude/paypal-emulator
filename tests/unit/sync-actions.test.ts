@@ -70,6 +70,7 @@ const { withDbEnv } = await import("@/lib/db");
 const { NO_SANDBOX_CREDENTIALS_MESSAGE } =
   await import("@/lib/credential-profiles");
 const { OFFLINE_PIN_HINT } = await import("@/lib/mode-copy");
+const { nowIso } = await import("@/lib/now");
 
 /** One reporting record, as Transaction Search reports it. */
 const TRANSACTION_PAGE = {
@@ -235,8 +236,19 @@ describe("syncAll", () => {
     // PayPal, which is the half a success return alone would not show.
     forbidNetwork();
     vi.stubEnv("STUDIO_OFFLINE", "1");
+    const before = nowIso();
 
     expect(await syncAll()).toEqual({ success: true, counts: {} });
+
+    // The reseed is witnessed by the run IT records (`kind: "mock_load"`, see
+    // lib/emulator/seed.ts), not by rows existing: the offline database may
+    // already hold samples from another case in this file, so
+    // `hasAnyPayments()` alone passes against a pin branch that did nothing.
+    const [run] = await getSyncRuns(1);
+    expect(run?.kind).toBe("mock_load");
+    // Absent run gives "", which is below any ISO instant, so a
+    // missing record fails here rather than passing on undefined.
+    expect((run?.startedAt ?? "") >= before).toBe(true);
     expect(await hasAnyPayments()).toBe(true);
   });
 
@@ -324,11 +336,19 @@ describe("syncDataType", () => {
   it("reseeds under the env pin, and reports the type asked for", async () => {
     forbidNetwork();
     vi.stubEnv("STUDIO_OFFLINE", "1");
+    const before = nowIso();
 
     expect(await syncDataType("plans")).toEqual({
       success: true,
       counts: { plans: 0 },
     });
+
+    // Same witness as the `syncAll` pin case, for the same reason.
+    const [run] = await getSyncRuns(1);
+    expect(run?.kind).toBe("mock_load");
+    // Absent run gives "", which is below any ISO instant, so a
+    // missing record fails here rather than passing on undefined.
+    expect((run?.startedAt ?? "") >= before).toBe(true);
   });
 
   it("refuses without a stored profile", async () => {

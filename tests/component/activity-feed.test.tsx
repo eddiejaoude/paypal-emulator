@@ -105,6 +105,28 @@ describe("the feed's three states", () => {
     );
     expect(screen.queryByText("No recent activity.")).toBeNull();
   });
+
+  it("hides the rows it has when the store answers 500", async () => {
+    // The precedence in the panel: `unavailable` wins over having rows.
+    // Deliberate, and it is the honest answer: the rows on screen were read
+    // before the store broke, so continuing to draw them under a heading
+    // that says nothing would present stale data as current. Pinned because
+    // the branch below it (a rejected fetch KEEPS the rows) is the opposite
+    // decision, and nothing else says which case gets which.
+    fetchMock.mockResolvedValue(new Response("{}", { status: 500 }));
+    render(<Rail items={[item()]} unseen={1} />);
+    expect(
+      screen.getByRole("link", { name: /PAYMENT\.CAPTURE\.COMPLETED/ }),
+    ).toBeTruthy();
+
+    fireEvent(window, new Event("paypal:synced"));
+
+    await waitFor(() =>
+      expect(screen.getByText("Activity unavailable.")).toBeTruthy(),
+    );
+    expect(screen.queryByText(/PAYMENT\.CAPTURE\.COMPLETED/)).toBeNull();
+    expect(screen.queryByLabelText("Recent activity")).toBeNull();
+  });
 });
 
 describe("the live refresh", () => {
@@ -173,16 +195,21 @@ describe("the live refresh", () => {
     expect(screen.queryByText("Activity unavailable.")).toBeNull();
   });
 
-  it("stops listening when the rail unmounts", async () => {
+  it("stops listening when the rail unmounts", () => {
     fetchMock.mockResolvedValue(feedResponse([item()], 1));
     const view = render(<Rail items={[]} unseen={0} />);
 
     view.unmount();
     fireEvent(window, new Event("paypal:synced"));
 
+    // Synchronous on purpose: the listener calls `fetch` before its first
+    // await, so if it were still registered the call would already be
+    // recorded here. A `waitFor` around a negative assertion resolves on its
+    // first tick and proves nothing a plain expect does not.
+    //
     // A listener left behind is a fetch per sync for the rest of the session,
     // against a tree that no longer exists.
-    await waitFor(() => expect(fetchMock).not.toHaveBeenCalled());
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("adopts freshly server-rendered rows without a remount", async () => {
@@ -207,9 +234,24 @@ describe("the live refresh", () => {
 });
 
 describe("how long ago each row was", () => {
+  // A frozen clock, because `timeAgo` reads `Date.now()` at render while the
+  // fixture below computes its timestamp from another read of it: on the live
+  // clock every row is really "N plus a few milliseconds", and the case that
+  // says it turns over AT each limit never lands on the limit. Only Date is
+  // faked, so React's scheduling is untouched.
+  const FROZEN = new Date("2026-05-01T12:00:00.000Z");
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"], now: FROZEN });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   /** The `<time>` text for a row that happened `msAgo` milliseconds ago. */
   function ago(msAgo: number): string {
-    const stamp = new Date(Date.now() - msAgo).toISOString();
+    const stamp = new Date(FROZEN.getTime() - msAgo).toISOString();
     const view = render(
       <Rail items={[item({ timestamp: stamp })]} unseen={0} />,
     );
@@ -222,12 +264,13 @@ describe("how long ago each row was", () => {
     const minute = 60_000;
     const hour = 60 * minute;
 
-    // Each pair is one side of a limit: the naive `<=` and the wrong divisor
-    // both show up here and nowhere else.
+    // Each pair is one side of a limit, and the frozen clock is what lets the
+    // millisecond either side of it be asserted at all: the naive `<=` and
+    // the wrong divisor both show up here and nowhere else.
     expect(ago(0)).toBe("0m ago");
-    expect(ago(59 * minute)).toBe("59m ago");
+    expect(ago(59 * minute + 59_999)).toBe("59m ago");
     expect(ago(60 * minute)).toBe("1h ago");
-    expect(ago(23 * hour)).toBe("23h ago");
+    expect(ago(24 * hour - 1)).toBe("23h ago");
     expect(ago(24 * hour)).toBe("1d ago");
     expect(ago(9 * 24 * hour)).toBe("9d ago");
   });
@@ -235,7 +278,7 @@ describe("how long ago each row was", () => {
   it("carries the machine-readable instant alongside the words", () => {
     // The words are for the reader; the `dateTime` attribute is what
     // assistive tech and any parser read, so it stays the exact instant.
-    const stamp = new Date(Date.now() - 5 * 60_000).toISOString();
+    const stamp = new Date(FROZEN.getTime() - 5 * 60_000).toISOString();
     render(<Rail items={[item({ timestamp: stamp })]} unseen={0} />);
 
     const time = screen.getByText("5m ago");

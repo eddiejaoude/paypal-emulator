@@ -248,7 +248,19 @@ describe("the sweep before a registration", () => {
     // The rule that keeps a teammate's tunnel working. Both shapes are here
     // because the tempting heuristic is the URL: one is another
     // trycloudflare endpoint, one is somebody's real service.
+    //
+    // One entry IS owned, and it has to be: with nothing owned the sweep
+    // returns at `owned.length === 0` before it ever fetches the endpoint
+    // list, so the case passed against an implementation that deletes every
+    // trycloudflare URL it can see (found in review of #288). The owned
+    // stale one is the control: the sweep is running, it deleted that, and
+    // it left the other two.
+    await addOwnedTunnelWebhook("WH-OLD", TEST_PROFILE_ID);
     stubPayPal([
+      endpoint(
+        "WH-OLD",
+        "https://dead-owl-0001.trycloudflare.com/api/webhooks/paypal",
+      ),
       endpoint(
         "WH-THEIRS",
         "https://other-fox-9999.trycloudflare.com/api/webhooks/paypal",
@@ -258,9 +270,9 @@ describe("the sweep before a registration", () => {
 
     await registerTunnelWebhook(TUNNEL);
 
-    expect(deleted()).toEqual([]);
-    // And they are not adopted as bookkeeping either: Studio claims only
-    // what it registered.
+    expect(deleted()).toEqual(["WH-OLD"]);
+    // And the two it left are not adopted as bookkeeping either: Studio
+    // claims only what it registered.
     expect(await ownedIds()).toEqual(["WH-NEW"]);
   });
 

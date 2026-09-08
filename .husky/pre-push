@@ -72,7 +72,8 @@ run() {
 # diffing the wrong branch on top.
 #
 # The ARGUMENTS, not the stdin lines, say whether git is calling: `$#` is 2
-# under git (husky's _/h forwards "$@") and 0 for a hand-run
+# under git (which passes the remote name and URL straight to this file, since
+# #288 removed the shim that used to forward them) and 0 for a hand-run
 # `bash .husky/pre-push`. That distinction has to come from somewhere other
 # than "did I read any lines", because an up-to-date push hands the hook an
 # EMPTY ref list — verified by probing a real `git push`, which is also how

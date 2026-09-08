@@ -146,7 +146,8 @@ if (!TRACKED_FILES.has(SELF)) refuseWrongIndex(`${SELF} is not in the index`);
  * does not. Taking `HEAD` alone would fire on a staged deletion; taking disk
  * alone would fire on a docs page a contributor has written but not staged,
  * which is work this guard has no business blocking, and a guard that blocks
- * unrelated work is one that gets bypassed with `HUSKY=0`.
+ * unrelated work is one that gets bypassed with `--no-verify` (which is the
+ * only bypass left since #288 removed husky and its `HUSKY=0`).
  *
  * What this cannot see, and the self check has to: an index gutted by a leaked
  * write that ALSO moved the branch (#232 did both), because then `HEAD` has no
@@ -285,6 +286,27 @@ describe("file paths the docs write in backticks", () => {
     }
 
     expect(missing, missing.join("\n")).toEqual([]);
+  });
+
+  it("carries no allowlist entry the docs have stopped naming", () => {
+    // An allowlist that only grows stops describing anything. Each entry
+    // exists because a doc names a path the tree does not answer for, so
+    // when the doc stops naming it the entry is dead and the next path that
+    // needs excusing gets added beside a stale one.
+    const named = new Set<string>();
+    for (const file of DOC_FILES) {
+      for (const { text } of codeSpans(read(file))) {
+        const path = repoPathOf(text);
+        if (path !== null) named.add(path);
+      }
+    }
+
+    const stale = Object.keys(PATH_ALLOWLIST).filter((p) => !named.has(p));
+
+    expect(
+      stale,
+      `allowlisted but no longer named by any doc: ${stale.join(", ")}`,
+    ).toEqual([]);
   });
 
   it("reads the docs it claims to: the doc list is not empty and covers app/docs", () => {

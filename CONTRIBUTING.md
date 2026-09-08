@@ -82,7 +82,12 @@ for a WIP branch nobody will merge.
 `core.hooksPath` is `.husky`, a tracked directory, and both hooks are
 committed mode 100755, so the hook exists wherever the repository does. `npm
 install` sets that config once per clone through the `prepare` script; it
-generates nothing, and there is nothing to install per worktree.
+generates nothing, and there is nothing to install per worktree. One thing
+husky did provide is gone with it: its shim put `node_modules/.bin` on PATH
+and sourced `~/.config/husky/init.sh`. These hooks call only `npm` and `npx`,
+so a terminal is unaffected, but a GUI git client that found `npm` through
+that init file will now refuse the push with `npx: not found` and exit 127.
+Loud rather than silent, and the fix is that client's own PATH.
 
 It used to be husky, and this is worth knowing because of what it cost.
 `core.hooksPath` pointed at `.husky/_`, a gitignored directory husky's
