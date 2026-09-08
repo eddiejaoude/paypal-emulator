@@ -86,10 +86,9 @@ function rebuildProbes(): number {
   ).length;
 }
 
-// Imported inside the cases, never at the top: lib/db resolves its data
-// directory at module load, so it must not load until STUDIO_DATA_DIR is set
-// and the legacy file exists — the same reason every other store test here
-// defers it.
+// Imported inside the cases, never at the top, so the beforeAll above has
+// built the legacy offline.db before lib/db opens it. The STUDIO_DATA_DIR
+// ordering is belt and braces since #285: lib/db resolves the dir per use.
 
 describe("getDb — memoized bootstrap", () => {
   it("runs the legacy rebuild once for concurrent first opens", async () => {

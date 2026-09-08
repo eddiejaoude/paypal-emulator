@@ -89,7 +89,8 @@ function unopenable(): NodeJS.ErrnoException {
   return err;
 }
 
-// Deferred: lib/state-store resolves its file path at module load.
+// Deferred so tempDataDir() above sets STUDIO_DATA_DIR before lib/state-store
+// first reads it. Belt and braces since #285: the dir is resolved per use.
 const {
   firstRunUnanswered,
   preservedStateFile,

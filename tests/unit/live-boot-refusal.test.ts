@@ -289,9 +289,9 @@ describe("getApiBase", () => {
   beforeAll(async () => {
     // "real" is what a synced sandbox leaves behind, and the only data source
     // that puts a credentialed process on PayPal's host at all. Imported
-    // here, not at the top: a static import is hoisted above the
-    // `tempDataDir` call, and lib/state-store resolves its file path at
-    // module load — so it would open the developer's real .studio instead.
+    // here, not at the top, so the `tempDataDir` call above has already run
+    // when lib/state-store first reads the data dir. Belt and braces since
+    // #285: that path is resolved per use, not captured at module load.
     const { setDataSource } = await import("@/lib/state-store");
     await setDataSource("real");
   });

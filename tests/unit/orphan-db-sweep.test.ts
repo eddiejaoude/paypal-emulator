@@ -46,8 +46,8 @@ const FIRST: DbEnv = { sandbox: TEST_PROFILE_ID };
 const SECOND: DbEnv = { sandbox: SECOND_PROFILE_ID };
 const DELETED_ID = "deleted-profile";
 
-// Deferred imports: lib/db and lib/state-store resolve their paths at module
-// load, so they must not be hoisted above tempDataDir().
+// Deferred imports, so tempDataDir() above runs first. Belt and braces since
+// #285: lib/db and lib/state-store resolve their paths per use.
 const openDb = () => import("@/lib/db");
 const openStore = () => import("@/lib/state-store");
 const openSyncStore = () => import("@/lib/sync-store");

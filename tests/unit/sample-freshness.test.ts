@@ -134,8 +134,9 @@ let seededBefore: {
 };
 
 beforeAll(async () => {
-  // Dynamic, for the reason given on `db` above: the data dir is read at
-  // module load, so nothing may be imported before this file's env setup.
+  // Dynamic, for the reason given on `db` above: this file's env setup runs
+  // before anything first reads the data dir. Belt and braces since #285,
+  // when that read moved from module load to per use.
   const { getDb } = await import("@/lib/db");
   const { seedOfflineData, ensureOfflineSeed } =
     await import("@/lib/emulator/seed");

@@ -9,9 +9,10 @@
  * says nothing about the token exchange, and "was it forwarded?" is answered
  * by looking for a call to the forward target rather than by counting.
  *
- * Deliberately free of `@/lib` imports: both test files must set
- * STUDIO_DATA_DIR (tempDataDir) BEFORE lib/db and lib/state-store resolve
- * their paths, and a static import here would be hoisted above that.
+ * Deliberately free of `@/lib` imports: a static import here would be
+ * hoisted above both test files' tempDataDir() call, so this way lib/db and
+ * lib/state-store first read the data dir afterwards. Belt and braces since
+ * #285: they resolve the dir per use.
  */
 import { vi } from "vitest";
 import { NextRequest } from "next/server";

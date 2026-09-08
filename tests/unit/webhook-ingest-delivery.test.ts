@@ -49,10 +49,10 @@ delete process.env.STUDIO_FORWARD_UNVERIFIED;
 /** The endpoint id the tunnel registered, as the route would pass it in. */
 const TUNNEL_WEBHOOK_ID = "WH-TUNNEL-EP-1";
 
-// Every `@/lib` module is opened through a deferred import, not a static one:
-// lib/db and lib/state-store resolve their file paths at module load, and a
-// static import is hoisted ABOVE the tempDataDir() call — so it would open
-// the developer's real data dir. Same pattern as the sibling store harnesses.
+// Every `@/lib` module is opened through a deferred import, not a static one
+// hoisted ABOVE the tempDataDir() call, so the data dir is set before any of
+// them first reads it. Belt and braces since #285: lib/db and lib/state-store
+// resolve the dir per use (tests/support/temp-data-dir.ts).
 const openIngest = () => import("@/lib/webhook-ingest");
 const openStore = () => import("@/lib/webhook-store");
 const openPayPalApi = () => import("@/lib/paypal-api");

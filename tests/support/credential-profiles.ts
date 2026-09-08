@@ -52,9 +52,10 @@ export function testProfile(
   };
 }
 
-// Deferred import, deliberately: lib/state-store resolves its file path at
-// module load, and a static import here would be hoisted above the caller's
-// tempDataDir() call — opening the developer's real data dir.
+// Deferred import, deliberately: a static import here would be hoisted above
+// the caller's tempDataDir() call, so this way lib/state-store first reads
+// the data dir afterwards. Belt and braces since #285: it resolves the dir
+// per use.
 const openStore = () => import("@/lib/state-store");
 
 /** Replace the stored profile list wholesale. */

@@ -111,7 +111,8 @@ vi.mock("@/lib/tunnel-webhook", () => ({
   },
 }));
 
-// Deferred: lib/state-store and lib/db resolve their paths at module load.
+// Deferred so tempDataDir() above sets STUDIO_DATA_DIR before these modules
+// first read it. Belt and braces since #285: the dir is resolved per use.
 const {
   getRegisteredTunnelWebhook,
   setTunnelWebhookId,

@@ -41,8 +41,10 @@ const LOCK_DIR = ".tmp-lockfile-profile-slot";
 const LOCK_FILE = `${LOCK_DIR}/paypal.catalog.lock.json`;
 process.env.STUDIO_CATALOG_LOCKFILE = LOCK_FILE;
 
-// Deferred: lib/catalog/lockfile reads STUDIO_CATALOG_LOCKFILE per call, but
-// the state store it asks about resolves its data dir at module load.
+// Deferred so tempDataDir and STUDIO_CATALOG_LOCKFILE above are set before
+// anything reads them. Belt and braces since #285: lib/catalog/lockfile reads
+// its env var per call and the state store it asks about resolves the data
+// dir per use.
 const openLockfile = () => import("@/lib/catalog/lockfile");
 
 /**

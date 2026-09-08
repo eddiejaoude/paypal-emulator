@@ -87,10 +87,10 @@ function proxyRequest(path: string, init: RequestInit = {}): Request {
 }
 
 /**
- * The route module, imported per call rather than at the top of the file:
- * lib/state-store resolves `.studio` at module load, so a static import
- * would be evaluated before `tempDataDir` above had redirected it and the
- * mode would be read from the developer's own data directory.
+ * The route module, imported per call rather than at the top of the file, so
+ * `tempDataDir` above has redirected `.studio` before lib/state-store reads
+ * the mode from it. Belt and braces since #285: state-store resolves the dir
+ * per use, so a static import would read the same directory.
  */
 async function post(request: Request): Promise<Response> {
   const { POST } = await import("@/app/api/paypal/[...path]/route");

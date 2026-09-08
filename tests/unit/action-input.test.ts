@@ -343,10 +343,10 @@ let sandbox: typeof SandboxActions;
 
 beforeAll(async () => {
   vi.stubGlobal("fetch", fetchTrap);
-  // Imported here, not at the top: lib/db and lib/state-store resolve their
-  // file paths at module load, so the action modules must not load until
-  // tempDataDir above has pointed STUDIO_DATA_DIR at a throwaway directory.
-  // Every action test in the suite defers its imports for that reason.
+  // Imported here, not at the top, so tempDataDir above has already set
+  // STUDIO_DATA_DIR before these modules first read it. Belt and braces
+  // since #285: lib/db and lib/state-store resolve the dir per use. Every
+  // action test in the suite defers its imports the same way.
   dispute = await import("@/app/actions/dispute");
   invoice = await import("@/app/actions/invoice");
   sandbox = await import("@/app/actions/sandbox");

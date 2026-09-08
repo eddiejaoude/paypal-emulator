@@ -28,10 +28,10 @@
  * So: (2). The one thing it does not cover is Next's request pipeline, which
  * e2e covers.
  *
- * The route resolves its data directory and its mode at module load, so the
- * import is deferred — the caller sets `STUDIO_DATA_DIR` (via
- * `tests/support/temp-data-dir.ts`) first. That is why `create()` is async and
- * why the import below is dynamic.
+ * The import is deferred so the caller sets `STUDIO_DATA_DIR` (via
+ * `tests/support/temp-data-dir.ts`) before the route first reads the data
+ * dir. Belt and braces since #285: the route resolves the dir per use. That
+ * is why `create()` is async and why the import below is dynamic.
  */
 
 import { Buffer } from "node:buffer";
@@ -74,8 +74,9 @@ export class EmulatorClient implements ContractClient {
    * Load the route and hand back a client.
    *
    * The dynamic import is the exception the repo's own emulator tests make:
-   * `lib/db` and `lib/state-store` resolve their paths at module load, so the
-   * route may not be imported until the temp data dir is in the environment.
+   * the temp data dir has to be in the environment before the route first
+   * reads it. Belt and braces since #285: `lib/db` and `lib/state-store`
+   * resolve their paths per use.
    */
   static async create(): Promise<EmulatorClient> {
     const route = await import("@/app/api/mock/[...path]/route");
