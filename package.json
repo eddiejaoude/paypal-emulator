@@ -29,7 +29,7 @@
     "format:check": "prettier --check .",
     "check:docs": "node scripts/check-docs.mjs",
     "audit:prod": "node scripts/audit-gate.mjs",
-    "prepare": "git rev-parse --git-dir >/dev/null 2>&1 && git config core.hooksPath .husky || echo 'prepare: not a git checkout, so git hooks were not wired'",
+    "prepare": "if [ -e .git ]; then git config core.hooksPath .husky; else echo 'prepare: no .git here, so git hooks were not wired'; fi",
     "postinstall": "node scripts/postinstall.cjs",
     "tunnel:install": "node scripts/postinstall.cjs --install",
     "set-repo-url": "node scripts/set-repo-url.mjs",

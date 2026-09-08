@@ -38,6 +38,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -1419,6 +1420,20 @@ async function deliveryRepo(
   return { checkout, worktree };
 }
 
+/**
+ * The repository's own `prepare` script, the string `npm install` runs. Read
+ * rather than restated, so what the cases below execute is what ships.
+ */
+function prepareScript(): string {
+  const manifest = JSON.parse(
+    readFileSync(join(ROOT, "package.json"), "utf8"),
+  ) as { scripts: Record<string, string> };
+  const script = manifest.scripts.prepare;
+  if (script === undefined)
+    throw new Error("package.json has no prepare script");
+  return script;
+}
+
 let pushes = 0;
 
 /** A real `git push` of HEAD onto its own branch, and what the gates logged. */
@@ -1461,7 +1476,10 @@ describe("hook delivery: this checkout's hooks are the tracked ones", () => {
       "hooks",
     );
 
-    expect(hooks).toBe(join(ROOT, ".husky"));
+    expect(
+      hooks,
+      "git hooks are not the tracked .husky directory: run `npm install` once, whose `prepare` script sets core.hooksPath (#288)",
+    ).toBe(join(ROOT, ".husky"));
     // Executable on disk, or git skips it with a hint and pushes anyway.
     expect(statSync(join(hooks, "pre-push")).mode & 0o111).toBeGreaterThan(0);
   });
@@ -1485,18 +1503,52 @@ describe("hook delivery: this checkout's hooks are the tracked ones", () => {
     ]);
   });
 
-  it("wires the tracked directory from `prepare`, not a generated one", () => {
-    // `prepare` runs on every `npm install`, which is what carries the config
-    // to a fresh clone. A value of `.husky/_` here would put the silent skip
-    // straight back.
-    const manifest = JSON.parse(
-      readFileSync(join(ROOT, "package.json"), "utf8"),
-    ) as {
-      scripts: Record<string, string>;
-    };
+  it("wires the tracked directory when `prepare` runs in a checkout", async () => {
+    // Run the real script rather than reading it: an assertion on the string
+    // passes for `"prepare": "echo core.hooksPath .husky"`, which wires
+    // nothing. What has to be true is the config AFTER it runs, in a
+    // repository that is not this one.
+    const clone = await scratchRepo("clean");
 
-    expect(manifest.scripts.prepare).toContain("core.hooksPath .husky");
-    expect(manifest.scripts.prepare).not.toContain(".husky/_");
+    const { code } = await exec("sh", ["-c", prepareScript()], { cwd: clone });
+
+    expect(code).toBe(0);
+    expect(
+      await git(
+        clone,
+        "rev-parse",
+        "--path-format=absolute",
+        "--git-path",
+        "hooks",
+      ),
+      // realpath both sides: macOS puts temp directories under /var, a
+      // symlink to /private/var, so git's answer never matches textually.
+    ).toBe(join(realpathSync(clone), ".husky"));
+  });
+
+  it("wires nothing, and says so, in a tree that has no .git of its own", async () => {
+    // The failure this guard exists for. `git rev-parse --git-dir` answers
+    // from ANY enclosing repository, so a copy of this tree without its own
+    // `.git` (a downloaded zip, a `git archive` export, a copy inside
+    // another checkout or a git-managed home directory) had `npm install`
+    // point the ENCLOSING repository's hooks at a `.husky` it does not have,
+    // disabling every hook it owns, silently: exactly the failure class this
+    // commit removes, exported to a bystander. Reported in review of #288.
+    const enclosing = await scratchRepo("clean");
+    const inner = join(enclosing, "vendored-copy");
+    mkdirSync(inner, { recursive: true });
+
+    const { code, stdout } = await exec("sh", ["-c", prepareScript()], {
+      cwd: inner,
+    });
+
+    expect(code).toBe(0);
+    expect(stdout).toContain("no .git here");
+    // The bystander is untouched. `--get` exits 1 on an unset key, so `git()`
+    // throwing IS the assertion.
+    await expect(
+      git(enclosing, "config", "--get", "core.hooksPath"),
+    ).rejects.toThrow();
   });
 });
 
