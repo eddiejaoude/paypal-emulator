@@ -2,10 +2,13 @@
 // gate lives in this repo's CI).
 //
 // Two gates:
-//   1. Project floors — the total line % and the per-directory line % of every
+//   1. Project floors — the total and per-directory percentages of every
 //      measured source dir (lib/**, app/**, components/**) must not drop below
-//      the committed floors in coverage-floors.json. Floors only ratchet up; the
-//      script prints "bump the floor" when a metric is >1 point above its floor.
+//      the committed floors in coverage-floors.json, for LINES and for
+//      BRANCHES. Floors only ratchet up; the script prints "bump the floor"
+//      when a metric is >1 point above its floor. Branches are gated because
+//      lines alone said 93% while decisions were at 74%, and a file can reach
+//      100% lines with under half its branches taken (#309).
 //   2. Patch gate — the lines this branch ADDS to lib/app/components (from
 //      `git diff -U0 <base>...HEAD`), intersected with the merged lcov DA lines,
 //      must be >=80% covered. Files with no lcov record are skipped and named.
@@ -25,6 +28,7 @@ import fs from "node:fs";
 import {
   parseLcov,
   linesPct,
+  branchesPct,
   isMeasuredSource,
   unresolvedSources,
   SOURCE_DIRS,
@@ -78,29 +82,44 @@ const sh = (cmd) => execSync(cmd, { encoding: "utf8" }).trim();
 // covered-line count (#184).
 const inDir = (dir) => (sourcePath) => sourcePath.startsWith(`${dir}/`);
 
-const floorFor = (scope) => {
-  const floor = floors[scope]?.lines;
+/** The two metrics gated per scope, and how each is measured. */
+const METRICS = [
+  { key: "lines", label: "lines", measure: linesPct },
+  { key: "branches", label: "branches", measure: branchesPct },
+];
+
+const floorFor = (scope, metric) => {
+  const floor = floors[scope]?.[metric];
   if (typeof floor !== "number") {
     console.error(
-      `\u2717 ${FLOORS} has no \`${scope}\`.lines floor. Every dir in ` +
-        `SOURCE_DIRS needs one — measure it from the merged report and add it.`,
+      `\u2717 ${FLOORS} has no \`${scope}\`.${metric} floor. Every dir in ` +
+        `SOURCE_DIRS needs one per metric — measure it from the merged ` +
+        `report and add it.`,
     );
     process.exit(1);
   }
   return floor;
 };
 
-const projectChecks = [
-  { label: "total", pct: linesPct(files), floor: floorFor("total") },
+const scopes = [
+  { label: "total", predicate: () => true },
   ...SOURCE_DIRS.map((dir) => ({
     label: `${dir}/**`,
-    pct: linesPct(files, inDir(dir)),
-    floor: floorFor(`${dir}/**`),
+    predicate: inDir(dir),
   })),
 ];
 
+const projectChecks = METRICS.flatMap(({ key, label: metric, measure }) =>
+  scopes.map(({ label, predicate }) => ({
+    label,
+    metric,
+    pct: measure(files, predicate),
+    floor: floorFor(label, key),
+  })),
+);
+
 let projectFailed = false;
-const projectRows = projectChecks.map(({ label, pct, floor }) => {
+const projectRows = projectChecks.map(({ label, metric, pct, floor }) => {
   const pass = pct >= floor;
   if (!pass) projectFailed = true;
   const note = !pass
@@ -108,7 +127,7 @@ const projectRows = projectChecks.map(({ label, pct, floor }) => {
     : pct > floor + 1
       ? "bump the floor"
       : "ok";
-  return { label, pct, floor, pass, note };
+  return { label, metric, pct, floor, pass, note };
 });
 
 // ------------------------------------------------------------------ patch gate
@@ -209,10 +228,14 @@ const pct = (n) => `${n.toFixed(2)}%`;
 const mark = (ok) => (ok ? "\u2705" : "\u274c");
 
 let md = `## Coverage gate ${MARKER}\n\n`;
-md += `### Project floors (merged report)\n\n`;
-md += `| Scope | Measured | Floor | |\n|---|---|---|---|\n`;
+// The metric is a column rather than a heading, because the numbers used to
+// arrive unlabelled beside monocart's own line percentage from the same step
+// and a reader had two figures and no way to tell what either measured
+// (#309).
+md += `### Project floors (merged report, from \`${LCOV}\`)\n\n`;
+md += `| Scope | Metric | Measured | Floor | |\n|---|---|---|---|---|\n`;
 for (const r of projectRows) {
-  md += `| \`${r.label}\` | ${pct(r.pct)} | ${r.floor}% | ${mark(r.pass)} ${r.note} |\n`;
+  md += `| \`${r.label}\` | ${r.metric} | ${pct(r.pct)} | ${r.floor}% | ${mark(r.pass)} ${r.note} |\n`;
 }
 md += `\n### Patch coverage (new lines, target ${PATCH_TARGET}%)\n\n`;
 if (patchNote) {

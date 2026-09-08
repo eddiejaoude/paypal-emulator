@@ -142,10 +142,19 @@ export const untestedAll = {
 };
 
 /**
- * Parse an lcov.info into per-file line data. Returns a Map keyed by the
- * normalized (forward-slash) source path, each value `{ da: Map<line, hits> }`
- * built from the `DA:` records — the authoritative per-line hit counts every
- * coverage gate in this repo agrees on.
+ * Parse an lcov.info into per-file coverage data. Returns a Map keyed by the
+ * normalized (forward-slash) source path, each value
+ * `{ da: Map<line, hits>, brda: string[] }`:
+ *
+ *   • `da`   — the `DA:` records, the authoritative per-line hit counts every
+ *              coverage gate in this repo agrees on.
+ *   • `brda` — the `taken` column of each `BRDA:` record, in file order: a
+ *              count, or `"-"` for a branch the run never reached at all.
+ *              One entry per branch outcome, which is what a branch floor is
+ *              a percentage of. `BRF:`/`BRH:` are the same numbers
+ *              pre-summed, and are deliberately not read: taking the records
+ *              keeps lines and branches computed the same way, over the same
+ *              population, from the same file (#309).
  */
 export const parseLcov = (text) => {
   const files = new Map();
@@ -154,13 +163,16 @@ export const parseLcov = (text) => {
     const line = raw.trim();
     if (line.startsWith("SF:")) {
       const sourcePath = line.slice(3).replace(/\\/g, "/");
-      current = { da: new Map() };
+      current = { da: new Map(), brda: [] };
       files.set(sourcePath, current);
     } else if (line === "end_of_record") {
       current = null;
     } else if (current && line.startsWith("DA:")) {
       const [ln, hits] = line.slice(3).split(",");
       current.da.set(Number(ln), Number(hits));
+    } else if (current && line.startsWith("BRDA:")) {
+      // `BRDA:<line>,<block>,<branch>,<taken>`
+      current.brda.push(line.slice(5).split(",")[3] ?? "-");
     }
   }
   return files;
@@ -253,6 +265,42 @@ export const linesPct = (files, predicate = () => true) => {
     for (const hits of data.da.values()) {
       found += 1;
       if (hits > 0) hit += 1;
+    }
+  }
+  if (found === 0) return 100;
+  return Math.round((hit / found) * 10000) / 100;
+};
+
+/**
+ * Branch coverage percentage over the files whose path satisfies `predicate`
+ * (defaults to all), on the same scale and rounding as `linesPct`.
+ *
+ * A branch OUTCOME is the unit, not a branch point: `if (a && b)` contributes
+ * one entry per arm, which is what makes the number lower than the line one
+ * and is the whole reason for gating it. `"-"` — the outcome the run never
+ * reached, because the line holding it never ran — counts as found and not
+ * hit, exactly as an unexecuted line does; treating it as absent would let a
+ * file with no tests at all report 100%.
+ *
+ * Empty population answers 100 rather than 0, matching `linesPct`: a scope
+ * with no branches has no branches to miss, and a floor is a minimum.
+ *
+ * Annotated because a unit test calls it with a predicate: inferred from the
+ * default alone the parameter reads as `() => boolean` and a `(path) => …`
+ * argument is rejected.
+ *
+ * @param {Map<string, {da: Map<number, number>, brda: string[]}>} files
+ * @param {(sourcePath: string) => boolean} [predicate]
+ * @returns {number}
+ */
+export const branchesPct = (files, predicate = () => true) => {
+  let found = 0;
+  let hit = 0;
+  for (const [sourcePath, data] of files) {
+    if (!predicate(sourcePath)) continue;
+    for (const taken of data.brda) {
+      found += 1;
+      if (taken !== "-" && Number(taken) > 0) hit += 1;
     }
   }
   if (found === 0) return 100;

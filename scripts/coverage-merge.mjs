@@ -82,6 +82,15 @@ if (!results) {
   process.exit(1);
 }
 
+// Labelled with its source, because the gate prints its own line percentage
+// seconds later from `coverage/merged/lcov.info` and the two differ by over a
+// point: monocart counts the lines its v8-to-source mapping produced, the
+// gate counts `DA:` records. Two unlabelled figures in one step teach a
+// reader to trust neither (#309).
 console.log(
-  `\u2713 Merged coverage: ${results.summary.lines.pct}% lines \u2192 ${results.reportPath}`,
+  `\u2713 Merged coverage, by monocart's own count: ` +
+    `${results.summary.lines.pct}% lines, ` +
+    `${results.summary.branches.pct}% branches \u2192 ${results.reportPath}\n` +
+    `  The floors are enforced against coverage/merged/lcov.info by ` +
+    `\`npm run coverage:gate\`, whose percentages are the authoritative ones.`,
 );

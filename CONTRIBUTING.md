@@ -582,20 +582,45 @@ uncovered — so the patch gate fails the author of the component instead.
 
 ### Floors and the ratchet rule
 
-`coverage-floors.json` holds the minimum line percentages:
+`coverage-floors.json` holds the minimum percentages:
 
 - `unit.lines` — the unit suite alone, enforced in `vitest.config.ts`'s `onEnd`
   and therefore by any run with coverage on, which means `npm run test:unit`.
-- `total.lines`, and one floor per scope — `lib/**`, `app/**` and
-  `components/**` — on the merged report (enforced by the gate). The three
-  scopes exist because a single average hides a whole layer: the client state
-  machines under `components/**` can rot for a while without moving `total`
-  by a point.
+  Lines only, deliberately: this is the pre-commit inner loop, and the merged
+  gate below already holds branches over the same code.
+- `total`, and one entry per scope — `lib/**`, `app/**` and `components/**` —
+  on the merged report, each gating **`lines` and `branches`** (enforced by the
+  gate). The three scopes exist because a single average hides a whole layer:
+  the client state machines under `components/**` can rot for a while without
+  moving `total` by a point.
+
+**Why branches are gated as well** (#309): line coverage reached 93% while
+branch coverage sat at 74%, and a line floor cannot tell the difference. The
+clearest case in the tree at the time was `lib/tunnel-webhook.ts`, taken from
+18.9% to 100% lines by tests that left it at 44.7% branches: they covered every
+path and fewer than half the decisions. Branch floors are set the same way as
+line floors, at the integer below measured, and are compared against
+`branchesPct` in `scripts/coverage-common.mjs`, which counts one outcome per
+`BRDA:` record and treats an outcome the run never reached as missed.
+
+Functions are **not** gated. They were 89% when #309 measured them, and a third
+metric per scope is three more numbers to maintain without a failure named that
+it would have caught; branches are where the untested decisions were. Revisit
+with a case, not with a preference.
 
 **Floors only ever ratchet up.** A PR that improves coverage past `floor + 1`
-prints "bump the floor" and should raise the number; a PR may never lower a
-floor. Every `coverage.exclude`/source-filter exemption carries a one-line
-justification (see `scripts/coverage-common.mjs`).
+prints "bump the floor" and may raise the number; a PR may never lower a floor.
+The hint stays advisory rather than becoming a failure, decided in #309: every
+line margin in this repository is under one point (`app/**` had 0.40), so a
+gate that failed on a floor left below measured would charge the next unrelated
+PR for headroom it did not create. Every `coverage.exclude`/source-filter
+exemption carries a one-line justification (see `scripts/coverage-common.mjs`).
+
+The gate's table names the metric per row and says which file it read, because
+`coverage:merge` prints monocart's own percentages in the same step and the two
+differ by over a point: monocart counts the lines its v8-to-source mapping
+produced, the gate counts `DA:` records from `coverage/merged/lcov.info`. The
+gate's numbers are the authoritative ones.
 
 ### Patch gate
 
