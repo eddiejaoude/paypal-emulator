@@ -192,12 +192,17 @@ export default defineConfig({
     // broad package-prefix matches would send each guard's import of the real
     // implementation back into the guard.
     alias: [
-      // Every database open through either public Node entrypoint in the unit
-      // and component suites, checked against the temp data dir the test file
-      // asked for. The suite used to reach the developer's real .studio
-      // whenever a static import froze the path (#285).
+      // Every database open through a public entrypoint that can reach a
+      // local file, checked against the temp data dir the test file asked
+      // for. The suite used to reach the developer's real .studio whenever a
+      // static import froze the path (#285). `/sqlite3` is in the list
+      // because it is the entrypoint `.` and `/node` delegate a `file:` url
+      // to: it opens the database through libSQL's native handle, which no
+      // node:fs guard can see, so an import of it would have been the one
+      // local open nothing checked. The remaining entrypoints (`/web`,
+      // `/http`, `/ws`) speak to a server and cannot open a file at all.
       {
-        find: /^@libsql\/client(?:\/node)?$/,
+        find: /^@libsql\/client(?:\/(?:node|sqlite3))?$/,
         replacement: resolve(__dirname, "tests/stubs/libsql-guard.ts"),
       },
       // And every resolution of the data directory itself, which is the half

@@ -23,10 +23,20 @@
  * alias is resolution, not mocking: their `vi.importActual` lands here too,
  * so their recorders wrap the guarded client instead of escaping it.
  *
- * The config aliases both public Node entrypoints. This stub reaches the
- * installed implementation by file path so its own import cannot resolve
- * back here; a future app or test import of `@libsql/client/node` therefore
- * cannot bypass the guard.
+ * The config aliases every entrypoint that can open a local file: `.`,
+ * `/node`, and the `/sqlite3` one they both delegate a `file:` url to. That
+ * last one is the native handle itself, invisible to the filesystem guard,
+ * so an import of it would otherwise have been the one local open nothing
+ * checked; it lands here rather than on its own implementation, which is
+ * indistinguishable for the `file:` urls that are the only thing it accepts.
+ * This stub reaches the installed implementation by file path so its own
+ * import cannot resolve back here.
+ *
+ * What no guard here can see: `libsql`, the native driver underneath, opened
+ * directly. It is not a dependency of this project (package.json has
+ * `@libsql/client` alone) and its own import from inside node_modules is
+ * never processed by Vite, so there is nothing to alias. Adding a second
+ * database driver means adding an alias beside these.
  */
 import {
   createClient as openReal,
