@@ -417,6 +417,17 @@ by `tests/contract/global-setup.ts`.
   them reach the output.
 - **No money moves.** Every call is pre-approval; nothing is captured,
   refunded or paid out.
+- **Local state is guarded, not trusted.** The runner loads the same policy
+  the offline suites do: `tests/setup.ts` plus the anchored guard aliases in
+  `vitest.contract.config.ts`. A contract file that reaches the developer's
+  real `.studio` is refused by name, rather than reading the credential
+  profiles `state.json` holds in plaintext (#304). The suite's own
+  `tempDataDir("contract", …)` used to be the only thing keeping it away, and
+  a convention is not a guard.
+  `tests/contract/data-dir-guards.contract.ts` provokes all three guards,
+  needs no credentials, and fails when one is present but inert;
+  `tests/unit/contract-suite-isolation.test.ts` fails when this runner's
+  guard list drifts from `vitest.config.ts`.
 - **No schedule.** Manual dispatch only, one run at a time.
 
 ### What a run leaves in the sandbox account

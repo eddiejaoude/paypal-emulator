@@ -101,3 +101,62 @@ describe("the contract suite", () => {
     }
   });
 });
+
+/** Every alias in a config, as comparable `find -> replacement` strings. */
+function aliases(config: typeof defaultConfig): string[] {
+  const alias = config.resolve?.alias;
+  if (alias === undefined) return [];
+  const entries = Array.isArray(alias)
+    ? alias.map((entry) => [String(entry.find), entry.replacement] as const)
+    : Object.entries(alias);
+  return entries.map(([find, replacement]) => `${find} -> ${replacement}`);
+}
+
+/** Those of them that point at a data-directory guard. */
+function guardAliases(config: typeof defaultConfig): string[] {
+  return aliases(config)
+    .filter((entry) => /tests\/stubs\/[^/]+-guard\.ts$/.test(entry))
+    .sort();
+}
+
+/** The setup files every offline project loads, so the policy ones. */
+function sharedOfflineSetupFiles(): string[] {
+  const perProject = (defaultConfig.test?.projects ?? []).map((project) =>
+    typeof project === "object" && project !== null && "test" in project
+      ? [project.test?.setupFiles ?? []].flat()
+      : [],
+  );
+  expect(perProject.length).toBeGreaterThan(1);
+  const [first = [], ...rest] = perProject;
+  return first.filter((file) => rest.every((files) => files.includes(file)));
+}
+
+describe("the contract runner's isolation", () => {
+  // The runner that carries real sandbox credentials must not be the one
+  // runner without the #285 and #286 guards, which is what it was until #304.
+  // tests/contract/data-dir-guards.contract.ts proves they are live; this
+  // holds the two lists together, because a fourth guard added to
+  // vitest.config.ts and forgotten here would be a hole nothing else reports
+  // until the next credentialed run.
+  it("carries the same guard aliases as the offline projects", () => {
+    const offline = guardAliases(defaultConfig);
+
+    // A default config that stopped aliasing the guards would make the
+    // comparison below vacuously true.
+    expect(offline.length).toBeGreaterThan(1);
+    expect(guardAliases(contractConfig)).toEqual(offline);
+  });
+
+  it("loads the setup policy both offline projects load", () => {
+    const shared = sharedOfflineSetupFiles();
+    const contractSetup = [contractConfig.test?.setupFiles ?? []].flat();
+
+    expect(shared.length).toBeGreaterThan(0);
+    for (const file of shared) {
+      expect(
+        contractSetup,
+        `${file} is loaded by every offline project and not by the contract runner`,
+      ).toContain(file);
+    }
+  });
+});
