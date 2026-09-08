@@ -149,6 +149,11 @@ test.describe("/api/studio/sync-status", () => {
       "hasProfiles",
       "meta",
       "mode",
+      // Whether STUDIO_OFFLINE=1 pins the target, so the chip can say the
+      // switch is unavailable rather than offering a click that refuses
+      // (#298). Kept as an exact key set on purpose: it is what caught the
+      // field arriving with no spec change.
+      "offlinePinned",
       "syncDays",
     ]);
     expect(status.syncDays).toBeGreaterThanOrEqual(1);

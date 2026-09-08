@@ -2,7 +2,7 @@ import { test, expect } from "./support/coverage-fixture";
 import { settingsUrl } from "./support/settings";
 import { navGroups, navItems } from "@/components/layout/nav-items";
 import { SAMPLE_EMAILS, SAMPLE_TRANSACTIONS } from "@/lib/sample-ids";
-import { MODE_LABEL } from "@/lib/mode-copy";
+import { MODE_LABEL, OFFLINE_PIN_HINT } from "@/lib/mode-copy";
 
 /**
  * First-run experience: the zero-config offline promise — seeded data on
@@ -22,11 +22,13 @@ test.describe("Dashboard shell & offline mode", () => {
     await expect(
       page.locator("aside").getByText(MODE_LABEL.offline, { exact: true }),
     ).toBeVisible();
-
     // The e2e server sets STUDIO_OFFLINE=1, so the environment toggle is
     // locked and explains why — no "Switch to Sandbox" action is offered.
+    // The reason comes from lib/mode-copy: #298 rewrote it from "pins
+    // offline mode" to name the API target, and a hand-copied fragment of
+    // it is what went stale here.
     await expect(
-      page.locator("aside").getByTitle(/pins offline mode/),
+      page.locator("aside").getByTitle(OFFLINE_PIN_HINT),
     ).toBeVisible();
     await expect(page.getByRole("button", { name: /Switch to/ })).toHaveCount(
       0,
