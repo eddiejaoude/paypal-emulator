@@ -8,6 +8,7 @@ import {
   captureOrder,
   createOrder,
   isValidOrderId,
+  isValidRequestId,
 } from "@/lib/paypal";
 import { PRODUCT } from "@/lib/product";
 
@@ -15,19 +16,24 @@ const CHECKOUT_COOKIE = "cedar_checkout_order";
 
 export type CheckoutActionState = {
   message: string | null;
+  requestId: string;
 };
 
 export async function beginCheckout(
-  _previousState: CheckoutActionState,
+  previousState: CheckoutActionState,
 ): Promise<CheckoutActionState> {
+  const requestId = isValidRequestId(previousState.requestId)
+    ? previousState.requestId
+    : crypto.randomUUID();
   const order = await createOrder({
     amountMinor: PRODUCT.amountMinor,
     currency: PRODUCT.currency,
+    requestId,
   });
-  if (!order.ok) return { message: order.message };
+  if (!order.ok) return { message: order.message, requestId };
 
   const approval = approvalUrl(order.value);
-  if (!approval.ok) return { message: approval.message };
+  if (!approval.ok) return { message: approval.message, requestId };
 
   const cookieStore = await cookies();
   cookieStore.set(CHECKOUT_COOKIE, order.value.id, {
@@ -42,15 +48,21 @@ export async function beginCheckout(
 }
 
 export async function captureCheckout(
-  _previousState: CheckoutActionState,
+  previousState: CheckoutActionState,
   formData: FormData,
 ): Promise<CheckoutActionState> {
+  const requestId = isValidRequestId(previousState.requestId)
+    ? previousState.requestId
+    : crypto.randomUUID();
   const submittedOrderId = formData.get("orderId");
   if (
     typeof submittedOrderId !== "string" ||
     !isValidOrderId(submittedOrderId)
   ) {
-    return { message: "The checkout reference is not valid. Start again." };
+    return {
+      message: "The checkout reference is not valid. Start again.",
+      requestId,
+    };
   }
 
   const cookieStore = await cookies();
@@ -59,11 +71,12 @@ export async function captureCheckout(
     return {
       message:
         "This checkout does not belong to the current browser session. Start again.",
+      requestId,
     };
   }
 
-  const capture = await captureOrder(submittedOrderId);
-  if (!capture.ok) return { message: capture.message };
+  const capture = await captureOrder(submittedOrderId, requestId);
+  if (!capture.ok) return { message: capture.message, requestId };
 
   redirect(`/checkout/success?token=${encodeURIComponent(capture.value.id)}`);
 }

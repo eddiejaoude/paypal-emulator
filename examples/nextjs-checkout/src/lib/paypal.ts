@@ -216,9 +216,16 @@ async function authorizedRequest(
 export async function createOrder(input: {
   amountMinor: number;
   currency: string;
+  requestId: string;
 }): Promise<PayPalResult<PayPalOrder>> {
   if (!Number.isSafeInteger(input.amountMinor) || input.amountMinor <= 0) {
     return { ok: false, message: "The product price is not valid." };
+  }
+  if (!isValidRequestId(input.requestId)) {
+    return {
+      ok: false,
+      message: "The checkout request reference is not valid.",
+    };
   }
 
   const appUrl = demoAppUrl();
@@ -226,7 +233,7 @@ export async function createOrder(input: {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      "PayPal-Request-Id": crypto.randomUUID(),
+      "PayPal-Request-Id": input.requestId,
     },
     body: JSON.stringify({
       intent: "CAPTURE",
@@ -264,9 +271,16 @@ export async function getOrder(
 
 export async function captureOrder(
   orderId: string,
+  requestId: string,
 ): Promise<PayPalResult<PayPalOrder>> {
   if (!isValidOrderId(orderId)) {
     return { ok: false, message: "The checkout reference is not valid." };
+  }
+  if (!isValidRequestId(requestId)) {
+    return {
+      ok: false,
+      message: "The capture request reference is not valid.",
+    };
   }
 
   const result = await authorizedRequest(
@@ -275,11 +289,17 @@ export async function captureOrder(
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "PayPal-Request-Id": crypto.randomUUID(),
+        "PayPal-Request-Id": requestId,
       },
     },
   );
   return result.ok ? parseOrder(result.value) : result;
+}
+
+export function isValidRequestId(value: string): boolean {
+  return (
+    value.length > 0 && value.length <= 38 && /^[A-Za-z0-9._~-]+$/.test(value)
+  );
 }
 
 export function isValidOrderId(value: string): boolean {

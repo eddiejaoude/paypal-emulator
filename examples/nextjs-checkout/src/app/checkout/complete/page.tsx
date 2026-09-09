@@ -70,7 +70,7 @@ export default async function CompletePage({
             <dd className="order-reference">{order.value.id}</dd>
           </div>
         </dl>
-        <CaptureForm orderId={order.value.id} />
+        <CaptureForm orderId={order.value.id} requestId={crypto.randomUUID()} />
         <Link className="text-link" href="/">
           Return to shop
         </Link>

@@ -1,6 +1,8 @@
 import { CheckoutForm } from "@/app/checkout-form";
 import { formatProductPrice, PRODUCT } from "@/lib/product";
 
+export const dynamic = "force-dynamic";
+
 export default function Home() {
   return (
     <main className="shop-page">
@@ -46,7 +48,7 @@ export default function Home() {
             <li>Made in small batches</li>
           </ul>
 
-          <CheckoutForm />
+          <CheckoutForm requestId={crypto.randomUUID()} />
         </div>
       </section>
 

@@ -2,14 +2,19 @@
 
 import { useActionState, useEffect, useRef } from "react";
 
-import { captureCheckout } from "@/app/actions";
+import { captureCheckout, type CheckoutActionState } from "@/app/actions";
 
-const INITIAL_CHECKOUT_STATE = { message: null };
-
-export function CaptureForm({ orderId }: { orderId: string }) {
+export function CaptureForm({
+  orderId,
+  requestId,
+}: {
+  orderId: string;
+  requestId: string;
+}) {
+  const initialState: CheckoutActionState = { message: null, requestId };
   const [state, action, pending] = useActionState(
     captureCheckout,
-    INITIAL_CHECKOUT_STATE,
+    initialState,
   );
   const errorRef = useRef<HTMLParagraphElement>(null);
 

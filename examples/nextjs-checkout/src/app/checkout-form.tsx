@@ -2,15 +2,11 @@
 
 import { useActionState, useEffect, useRef } from "react";
 
-import { beginCheckout } from "@/app/actions";
+import { beginCheckout, type CheckoutActionState } from "@/app/actions";
 
-const INITIAL_CHECKOUT_STATE = { message: null };
-
-export function CheckoutForm() {
-  const [state, action, pending] = useActionState(
-    beginCheckout,
-    INITIAL_CHECKOUT_STATE,
-  );
+export function CheckoutForm({ requestId }: { requestId: string }) {
+  const initialState: CheckoutActionState = { message: null, requestId };
+  const [state, action, pending] = useActionState(beginCheckout, initialState);
   const errorRef = useRef<HTMLParagraphElement>(null);
 
   useEffect(() => {
