@@ -242,7 +242,7 @@ export default async function SettingsPage({
   return (
     <div className="flex flex-col gap-6 p-4 sm:p-6 lg:p-8">
       {/* ── Page header ───────────────────────────────────────────────── */}
-      <div className="flex items-start justify-between">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <h1 className="text-xl font-semibold text-zinc-50">Settings</h1>
           <p className="mt-1 text-sm text-zinc-400">
@@ -251,7 +251,7 @@ export default async function SettingsPage({
         </div>
         <Link
           href="/setup"
-          className="flex items-center gap-2 rounded-md border border-zinc-700 bg-zinc-800 px-4 py-2 text-sm text-zinc-200 transition-colors hover:bg-zinc-700 hover:text-zinc-50"
+          className="flex flex-shrink-0 items-center gap-2 self-start rounded-md border border-zinc-700 bg-zinc-800 px-4 py-2 text-sm text-zinc-200 transition-colors hover:bg-zinc-700 hover:text-zinc-50"
         >
           <IconWizard />
           Re-run setup

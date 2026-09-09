@@ -52,6 +52,8 @@ export interface CredentialProfileFormProps {
     appId: string | null;
     label: string;
   }) => void;
+  /** Rendered beside the submit button for related actions such as Cancel. */
+  secondaryAction?: React.ReactNode;
   /** Rendered under the submit row — the wizard puts "Start offline instead" here. */
   footer?: React.ReactNode;
   /** Compact styling for the header sheet; the wizard uses the roomy default. */
@@ -78,6 +80,7 @@ function FieldHint({
 export function CredentialProfileForm({
   activateAsDataSource = false,
   onSaved,
+  secondaryAction,
   footer,
   dense = false,
 }: CredentialProfileFormProps) {
@@ -289,6 +292,7 @@ export function CredentialProfileForm({
         >
           {isPending ? "Checking with PayPal…" : "Add sandbox app"}
         </Button>
+        {secondaryAction}
         {isPending && (
           <span className="text-[11px] text-zinc-400">
             Exchanging your credentials for a sandbox token.

@@ -321,7 +321,7 @@ function ProfileSwitcher({
           <CredentialProfileForm
             dense
             onSaved={() => setAdding(false)}
-            footer={
+            secondaryAction={
               <Button
                 variant="ghost"
                 onClick={() => setAdding(false)}

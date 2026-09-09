@@ -149,7 +149,7 @@ export default async function HealthPage() {
   return (
     <div className="flex flex-col gap-6 p-4 sm:p-6 lg:p-8">
       {/* Header */}
-      <div className="flex items-start justify-between">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <h1 className="text-xl font-semibold text-zinc-50">Health Check</h1>
           <p className="mt-1 text-sm text-zinc-400">
@@ -159,7 +159,7 @@ export default async function HealthPage() {
 
         {/* Overall status pill */}
         <div
-          className={`flex items-center gap-2 rounded-full border px-4 py-2 ${
+          className={`flex flex-shrink-0 items-center gap-2 self-start rounded-full border px-4 py-2 ${
             overallStatus === "pass"
               ? "border-green-800 bg-green-950"
               : overallStatus === "warn"
