@@ -19,11 +19,18 @@ import { orderRowKey } from "./payment-key";
 import { parseSubscriptionStatus } from "./subscription-status";
 import { parseTransactionFilters } from "./transaction-filters";
 import type { TransactionSearchFilters } from "./transaction-filters";
-import { isOrder, isPaymentTransaction, orderIntent } from "@/types";
+import {
+  isOrder,
+  isPaymentTransaction,
+  orderIntent,
+  LEDGER_PAYMENT_SOURCES,
+  PAYMENT_SOURCES,
+} from "@/types";
 import type {
   Order,
   PaymentRecord,
   PaymentStatus,
+  PaymentSource,
   PaymentTransaction,
   BillingPlan,
   Product,
@@ -34,6 +41,7 @@ import type {
   CurrencyTotal,
   CustomerSpend,
   CustomerTotals,
+  StoredPayment,
 } from "@/types";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -247,9 +255,15 @@ export async function hasSyncedTransactions(): Promise<boolean> {
  * clause leaves it alone, so a re-sync that advances a payment's status does
  * not re-announce it as new activity. replacePayments empties the table
  * first, so it reads the stored values and hands each row its own back.
+ *
+ * `source` is passed in rather than read off the record, because provenance
+ * is a fact about how the row reached Studio, not a field of the PayPal
+ * object. Keeping it out of `PaymentRecord` is what stops a caller from
+ * constructing a payment that claims a provenance it does not have.
  */
 function paymentInsert(
   payment: PaymentRecord,
+  source: PaymentSource,
   firstSeenAt: string = nowIso(),
 ): {
   sql: string;
@@ -261,8 +275,8 @@ function paymentInsert(
             (row_key, transaction_id, kind, event_code, status, amount,
              currency, fee, paypal_reference_id, paypal_reference_id_type,
              refunded_amount, customer, customer_name, created_at, updated_at,
-             intent, raw, first_seen_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             intent, raw, source, first_seen_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(row_key) DO UPDATE SET
             transaction_id           = excluded.transaction_id,
             kind                     = excluded.kind,
@@ -279,7 +293,8 @@ function paymentInsert(
             created_at               = excluded.created_at,
             updated_at               = excluded.updated_at,
             intent                   = excluded.intent,
-            raw                      = excluded.raw`,
+            raw                      = excluded.raw,
+            source                   = excluded.source`,
     args: [
       // An order's row key is its Orders v2 id; a reporting row's was minted
       // by withRowKey() at the mapping boundary and travels in `id`.
@@ -307,6 +322,7 @@ function paymentInsert(
       // NULL for reporting rows — Transaction Search reports no intent.
       orderIntent(payment) ?? null,
       JSON.stringify(payment),
+      source,
       firstSeenAt,
     ],
   };
@@ -318,58 +334,118 @@ function paymentRowKey(payment: PaymentRecord): string {
 }
 
 /**
- * Replace every payment row with `payments`, reporting how many stored rows
- * the replacement DROPPED.
+ * Replace the rows a transactions sync OWNS with `payments`, reporting how
+ * many stored rows the replacement DROPPED.
  *
- * Used by the transactions sync (which passes PaymentTransaction rows) and by
- * the offline seed (which passes the sample set — orders plus a couple of
- * sample reporting records). Replacing the whole table is deliberate — it is
- * a mirror of one environment's data, and emulator orders only ever exist in
- * the offline file.
+ * Scoped to `source = 'reporting'` on purpose. The table also holds rows
+ * Studio observed ahead of PayPal's reporting API: an order seen passing
+ * through the recording proxy, or one fetched by id after a buyer approval
+ * return. Those are not this call's to delete. An unscoped delete is how a
+ * payment the developer had just made vanished from the page for the up to
+ * three hours Transaction Search takes to publish it (#324).
  *
- * `removed` counts the row keys that were stored and are not in `payments`,
- * which is the number nobody could see before: narrowing the sync window
- * from 30 days to 7 discards three weeks of rows, and the run reported only
- * what it had written. Read before the swap, keys only — the table is about
- * to be rewritten in full anyway, so this costs one index scan on a write
- * path and nothing at all on a read path.
+ * An observed row IS removed when its replacement arrives: a reporting row
+ * whose reference pair names an order ('ODR') supersedes the observed row
+ * for that order, and inherits its `first_seen_at` so the payment is not
+ * re-announced as new activity hours after the developer first saw it.
+ *
+ * `removed` counts reporting row keys that were stored and are not in
+ * `payments`, which is the number nobody could see before: narrowing the
+ * sync window from 30 days to 7 discards three weeks of rows, and the run
+ * reported only what it had written. A superseded observation is not
+ * "removed" in that sense: it was replaced by a better record of the same
+ * payment, so counting it would report a loss that did not happen.
  *
  * That same read carries `first_seen_at` forward. A row this call rewrites
  * is a row Studio already had, and DELETE-then-INSERT would otherwise stamp
- * the whole table as ingested now — which is exactly what the offline seed
- * does on every "Reload samples", and what the Activity badge would then
- * report as a dozen new items.
+ * the whole table as ingested now, which the Activity badge would report as
+ * a dozen new items.
  */
 export async function replacePayments(
   payments: PaymentRecord[],
 ): Promise<{ removed: number }> {
   const db = await getDb();
   const existing = await db.execute(
-    `SELECT row_key, first_seen_at FROM synced_transactions`,
+    `SELECT row_key, first_seen_at, source FROM synced_transactions`,
   );
   const incoming = new Set(payments.map(paymentRowKey));
+
+  // The order a reporting row is the published record OF, or null. PayPal
+  // states the reference id means nothing without its type, so only 'ODR'
+  // is read as an order id (lib/paypal-api.ts).
+  const referencedOrderKey = (payment: PaymentRecord): string | null => {
+    if (!isPaymentTransaction(payment)) return null;
+    if (payment.paypalReferenceType !== "ODR") return null;
+    if (!payment.paypalReferenceId) return null;
+    return orderRowKey(payment.paypalReferenceId);
+  };
+
+  const supersededOrderKeys = new Set(
+    payments.flatMap((payment) => referencedOrderKey(payment) ?? []),
+  );
+
   // Dynamic keys, built per call from whatever is stored.
   const firstSeenAt = new Map<string, string>();
+  const supersededKeys: string[] = [];
   let removed = 0;
   for (const row of existing.rows) {
     const key = String(row.row_key);
-    if (!incoming.has(key)) removed += 1;
-    if (row.first_seen_at) firstSeenAt.set(key, String(row.first_seen_at));
+    const source = String(row.source);
+    const seen = row.first_seen_at ? String(row.first_seen_at) : null;
+    if (seen) firstSeenAt.set(key, seen);
+
+    if (source === "reporting") {
+      if (!incoming.has(key)) removed += 1;
+      continue;
+    }
+    if (!supersededOrderKeys.has(key)) continue;
+    supersededKeys.push(key);
   }
+
+  // The observation's ingest time belongs to the payment, not to the row
+  // that happened to carry it, so the reporting row that replaces it starts
+  // from when Studio first saw the payment.
+  const inheritedFirstSeen = (payment: PaymentRecord): string | null => {
+    const key = referencedOrderKey(payment);
+    return key === null ? null : (firstSeenAt.get(key) ?? null);
+  };
 
   // One batch = one transaction: readers never see a half-replaced table,
   // and a mid-sync failure rolls back to the previous dataset.
   const now = nowIso();
   await db.batch(
     [
-      `DELETE FROM synced_transactions`,
+      `DELETE FROM synced_transactions WHERE source = 'reporting'`,
+      ...supersededKeys.map((key) => ({
+        sql: `DELETE FROM synced_transactions WHERE row_key = ?`,
+        args: [key],
+      })),
       ...payments.map((payment) =>
-        paymentInsert(payment, firstSeenAt.get(paymentRowKey(payment)) ?? now),
+        paymentInsert(
+          payment,
+          "reporting",
+          firstSeenAt.get(paymentRowKey(payment)) ??
+            inheritedFirstSeen(payment) ??
+            now,
+        ),
       ),
     ],
     "write",
   );
   return { removed };
+}
+
+/**
+ * Empty the payments table outright, whatever wrote each row.
+ *
+ * This is the offline reseed's clear, and the only caller that genuinely
+ * means "everything": "Reload samples" promises a clean slate, and an
+ * emulator order the developer created is part of what it clears. The sync
+ * must NOT use it (see replacePayments).
+ */
+export async function clearPayments(): Promise<void> {
+  const db = await getDb();
+  await db.execute(`DELETE FROM synced_transactions`);
 }
 
 /**
@@ -380,13 +456,14 @@ export async function replacePayments(
 const PAYMENT_COLUMNS =
   "row_key, transaction_id, kind, event_code, status, amount, currency, fee, " +
   "paypal_reference_id, paypal_reference_id_type, refunded_amount, customer, " +
-  "customer_name, created_at, updated_at, intent";
+  "customer_name, created_at, updated_at, intent, source";
 
-function rowToPayment(row: Row): PaymentRecord {
+function rowToPayment(row: Row): StoredPayment {
   const base = {
     // `id` on the record is Studio's row key — see types/index.ts. PayPal's
     // transaction_id rides along separately on a reporting row.
     id: String(row.row_key),
+    source: parseEnum(row.source, PAYMENT_SOURCES, "reporting"),
     status: parseEnum(row.status, PAYMENT_STATUSES, "PENDING"),
     amount: Number(row.amount),
     currency: String(row.currency),
@@ -440,7 +517,7 @@ function rowToPayment(row: Row): PaymentRecord {
 
 export async function getSyncedPayments(
   limit?: number,
-): Promise<PaymentRecord[]> {
+): Promise<StoredPayment[]> {
   const db = await getDb();
   // SQLite treats a negative LIMIT as unbounded, so one parameterized query
   // serves capped and uncapped reads alike (and an explicit 0 means 0 rows,
@@ -572,7 +649,7 @@ export async function getPaymentsPage(
   limit: number,
   offset: number,
   filters: PaymentFilters = {},
-): Promise<PaymentRecord[]> {
+): Promise<StoredPayment[]> {
   const db = await getDb();
   const { where, args } = paymentWhere(filters);
   const result = await db.execute({
@@ -614,6 +691,15 @@ export async function countPayments(
  * matters (COMPLETED / PARTIALLY_REFUNDED and the reversal rows), whether it
  * came from Transaction Search or from an order the emulator captured.
  *
+ * What does NOT count is a row Studio observed ahead of PayPal: an order
+ * seen through the recording proxy, or fetched by id after an approval
+ * return. Those are real, and they are on the Payments page marked as such,
+ * but they are not the account's published ledger: they carry no PayPal fee,
+ * and the reporting row for the same payment lands later and would then be
+ * counted twice. A duplicate line in a list is a nuisance a developer can
+ * read; a doubled gross figure is not (#325). Offline the emulator IS the
+ * ledger, which is why it is in the list and the observations are not.
+ *
  * Known limitation: Transaction Search only flips the status on a full
  * reversal, so partial refunds of synced rows are not reflected in `refunded`.
  */
@@ -631,6 +717,7 @@ export async function getPaymentAggregates(): Promise<{
        ROUND(COALESCE(-SUM(fee), 0), 2) AS fees,
        COUNT(CASE WHEN amount > 0 AND status = 'COMPLETED' THEN 1 END) AS completed
      FROM synced_transactions
+     WHERE source IN (${LEDGER_PAYMENT_SOURCES.map((s) => `'${s}'`).join(", ")})
      GROUP BY currency
      ORDER BY gross DESC`,
   );
@@ -658,12 +745,19 @@ export async function getPaymentAggregates(): Promise<{
 
 /**
  * Insert (or replace) a single payment row without wiping the table.
- * Used by the offline emulator so orders created via the developer's SDK
- * appear in Studio alongside the seeded sample data.
+ *
+ * Used by the offline emulator (so orders created through the developer's
+ * SDK appear alongside the seeded sample data), by the approval return, and
+ * by the recording proxy. `source` is required because those three writers
+ * mean three different things about how far PayPal has got with the payment
+ * (types/index.ts, PaymentSource), and the Overview figures read it.
  */
-export async function insertPayment(payment: PaymentRecord): Promise<void> {
+export async function insertPayment(
+  payment: PaymentRecord,
+  source: PaymentSource,
+): Promise<void> {
   const db = await getDb();
-  await db.execute(paymentInsert(payment));
+  await db.execute(paymentInsert(payment, source));
 }
 
 /**
@@ -679,7 +773,7 @@ export async function insertPayment(payment: PaymentRecord): Promise<void> {
  */
 export async function getPaymentById(
   id: string,
-): Promise<PaymentRecord | null> {
+): Promise<StoredPayment | null> {
   const db = await getDb();
   const result = await db.execute({
     sql: `SELECT ${PAYMENT_COLUMNS} FROM synced_transactions
@@ -1623,9 +1717,12 @@ export async function getCustomerRecords(
  * What one sync run wrote, plus what it DROPPED.
  *
  * `removed` is not a data type: it is the number of stored payment rows the
- * run deleted and did not write back. A sync replaces the payments table
- * wholesale, so narrowing the sync window silently discards everything
- * outside it — the run history is where that has to be visible.
+ * run deleted and did not write back. A sync replaces every REPORTING row in
+ * the payments table, so narrowing the sync window silently discards
+ * everything outside it — the run history is where that has to be visible.
+ * An observation the run superseded is not counted there (see
+ * {@link replacePayments}): the same payment got a better record, so it is
+ * not a loss.
  */
 export type SyncRunCounts = Partial<Record<SyncDataType | "removed", number>>;
 

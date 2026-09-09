@@ -5,6 +5,7 @@ import type {
   DashboardStats,
   PaymentRecord,
   PaymentWithTimeline,
+  StoredPayment,
 } from "@/types";
 import { sampleWebhookEvents } from "@/lib/sample-events";
 import { withRowKey } from "@/lib/payment-key";
@@ -86,7 +87,7 @@ const samplePendingTransaction = withRowKey({
  * send: the reporting rows carry no intent, and their reference pair stays
  * id + type. A real sync replaces the whole set.
  */
-export const mockPayments: PaymentRecord[] = [
+const samplePayments: PaymentRecord[] = [
   sampleCompletedTransaction,
   samplePendingTransaction,
   // ── Showcase rows (recent timestamps, so they lead the table) ────────────
@@ -294,6 +295,20 @@ export const mockPayments: PaymentRecord[] = [
     intent: "CAPTURE",
   },
 ];
+
+/**
+ * The same rows, carrying the provenance every stored payment has.
+ *
+ * `emulator` rather than `reporting`: offline there is no Transaction Search
+ * to have published anything, the emulator is the environment's ledger, and
+ * these rows are what it would have written. That is also what keeps them in
+ * the Overview figures, which count the ledger and not an observation Studio
+ * made ahead of PayPal (types/index.ts, PaymentSource).
+ */
+export const mockPayments: StoredPayment[] = samplePayments.map((payment) => ({
+  ...payment,
+  source: "emulator",
+}));
 
 export const mockPlans: BillingPlan[] = [
   {

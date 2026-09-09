@@ -23,6 +23,7 @@ import { SUBSCRIPTION_STATUS_PRESENTATION } from "@/lib/subscription-status";
 import { isOrder, isPaymentTransaction, paypalIdFor } from "@/types";
 import type {
   PaymentRecord,
+  StoredPayment,
   BillingPlan,
   Subscriber,
   WebhookEvent,
@@ -194,7 +195,7 @@ async function samplesStandIn(
 // PaymentRecord union so callers narrow on `kind` rather than assuming one.
 
 export const listPayments = cache(
-  async (limit?: number): Promise<PaymentRecord[]> => {
+  async (limit?: number): Promise<StoredPayment[]> => {
     // slice(0, undefined) is the whole array, so the sample branch honours the
     // limit with no branch of its own (and limit 0 correctly yields 0 rows).
     if (await samplesStandIn(hasSyncedTransactions)) {
@@ -233,7 +234,7 @@ export async function listCompletedOrderChoices(
  * transaction_id when it identifies exactly one row — the same resolution the
  * store does, so a link behaves identically before and after a sync.
  */
-function findMockPayment(id: string): PaymentRecord | undefined {
+function findMockPayment(id: string): StoredPayment | undefined {
   const byRowKey = mockPayments.find((p) => p.id === id);
   if (byRowKey) return byRowKey;
   const byTransactionId = mockPayments.filter(
@@ -242,7 +243,7 @@ function findMockPayment(id: string): PaymentRecord | undefined {
   return byTransactionId.length === 1 ? byTransactionId[0] : undefined;
 }
 
-export async function getPayment(id: string): Promise<PaymentRecord | null> {
+export async function getPayment(id: string): Promise<StoredPayment | null> {
   if (await samplesStandIn(hasSyncedTransactions)) {
     return findMockPayment(id) ?? null;
   }

@@ -26,6 +26,7 @@ import {
   mockWebhookEndpoints,
 } from "@/lib/mock";
 import {
+  clearPayments,
   replacePayments,
   replacePlans,
   replaceWebhookEndpoints,
@@ -74,6 +75,11 @@ import { nowIso } from "@/lib/now";
 export async function seedOfflineData(): Promise<void> {
   const startedAt = nowIso();
 
+  // The clear is explicit because replacePayments no longer does it: the
+  // sync's swap is scoped to the rows PayPal reported, so it leaves an
+  // emulator order and a proxied observation alone. "Reload samples"
+  // genuinely means everything, orders the developer created included.
+  await clearPayments();
   await replacePayments(mockPayments);
   await setSyncMeta("transactions", mockPayments.length);
 

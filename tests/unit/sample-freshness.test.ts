@@ -200,16 +200,19 @@ beforeAll(async () => {
 
   // Everything the developer built next to the samples, all stamped with a
   // date the re-base must not touch.
-  await insertPayment({
-    kind: "order",
-    id: "ORD-DEVMADE",
-    status: "COMPLETED",
-    amount: 12.5,
-    currency: "USD",
-    customer: "dev@localhost",
-    createdAt: REAL_ROW_AT,
-    intent: "CAPTURE",
-  });
+  await insertPayment(
+    {
+      kind: "order",
+      id: "ORD-DEVMADE",
+      status: "COMPLETED",
+      amount: 12.5,
+      currency: "USD",
+      customer: "dev@localhost",
+      createdAt: REAL_ROW_AT,
+      intent: "CAPTURE",
+    },
+    "emulator",
+  );
   await addEvent({
     id: "WH-TUNNEL-REAL-1",
     type: "PAYMENT.CAPTURE.COMPLETED",

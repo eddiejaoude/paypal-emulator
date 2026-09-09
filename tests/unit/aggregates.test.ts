@@ -171,6 +171,7 @@ describe("payment kinds", () => {
         paypalReferenceId: SAMPLE_TRANSACTIONS.referencedOrder,
         paypalReferenceType: "ODR",
       }),
+      "reporting",
     );
     await store.insertPayment(
       tx({
@@ -180,6 +181,7 @@ describe("payment kinds", () => {
         paypalReferenceId: SAMPLE_SUBSCRIBERS.chen,
         paypalReferenceType: "SUB",
       }),
+      "reporting",
     );
 
     const ordr = await store.getPaymentById("TXN-REF1");
@@ -220,9 +222,11 @@ describe("money precision", () => {
     // 0.30000000000000004, and 0.07 + 0.01 is 0.08000000000000002.
     await store.insertPayment(
       tx({ id: "GBP-1", amount: 0.1, currency: "GBP", fee: -0.07 }),
+      "reporting",
     );
     await store.insertPayment(
       tx({ id: "GBP-2", amount: 0.2, currency: "GBP", fee: -0.01 }),
+      "reporting",
     );
 
     const { revenue } = await store.getPaymentAggregates();

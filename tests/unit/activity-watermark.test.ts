@@ -104,7 +104,7 @@ describe("the activity watermark", () => {
     // `created_at > watermark` count answers 0 for all three.
     const before = await getActivitySeenAt();
 
-    await insertPayment(order);
+    await insertPayment(order, "emulator");
     await addEvent(delivery);
     await upsertSubscriber(subscriber);
 
@@ -154,7 +154,7 @@ describe("the activity watermark", () => {
     // payment, a re-delivery of the same event (what the sample re-base and a
     // poller re-fetch do), a subscriber lifecycle change, and the
     // DELETE-then-INSERT the offline seed runs on "Reload samples".
-    await insertPayment({ ...order, status: "REFUNDED" });
+    await insertPayment({ ...order, status: "REFUNDED" }, "emulator");
     await addEvent({ ...delivery, receivedAt: new Date().toISOString() });
     await upsertSubscriber({ ...subscriber, status: "SUSPENDED" });
     await replacePayments([{ ...order, status: "REFUNDED" }]);

@@ -19,7 +19,6 @@ import {
   getPayPalToken,
   fetchPayPalOrderById,
   fetchPayPalSubscriptionById,
-  type PayPalOrderDetail,
   type PayPalSubscriptionDetail,
 } from "@/lib/paypal-api";
 import {
@@ -27,56 +26,10 @@ import {
   upsertSubscriber,
   getSyncedPlans,
 } from "@/lib/sync-store";
+import { orderFromDetail } from "@/lib/order-mapping";
 import { parseSubscriptionStatus } from "@/lib/subscription-status";
-import type { Order, PaymentStatus, Subscriber } from "@/types";
+import type { Order, Subscriber } from "@/types";
 import { nowIso } from "@/lib/now";
-
-/**
- * Map an Orders v2 wire status to the row status Studio stores. CREATED is a
- * created-but-unapproved order, which Studio's payments model calls PENDING
- * (its own label, matching the emulator's writer); APPROVED / COMPLETED /
- * VOIDED are already PaymentStatus values.
- */
-function orderStatusFromWire(status: string): PaymentStatus {
-  switch (status) {
-    case "APPROVED":
-      return "APPROVED";
-    case "COMPLETED":
-      return "COMPLETED";
-    case "VOIDED":
-      return "VOIDED";
-    default:
-      return "PENDING";
-  }
-}
-
-/** A payer's display name from PayPal's name object, or undefined. */
-function payerName(name?: {
-  given_name?: string;
-  surname?: string;
-}): string | undefined {
-  const full = [name?.given_name, name?.surname]
-    .filter(Boolean)
-    .join(" ")
-    .trim();
-  return full || undefined;
-}
-
-/** Map a fetched order into Studio's Order row. */
-function orderFromDetail(detail: PayPalOrderDetail): Order {
-  const amount = detail.purchase_units?.[0]?.amount;
-  return {
-    kind: "order",
-    id: detail.id,
-    status: orderStatusFromWire(detail.status),
-    amount: parseFloat(amount?.value ?? "0") || 0,
-    currency: amount?.currency_code ?? "USD",
-    customer: detail.payer?.email_address ?? "",
-    customerName: payerName(detail.payer?.name),
-    createdAt: detail.create_time ?? nowIso(),
-    intent: detail.intent === "AUTHORIZE" ? "AUTHORIZE" : "CAPTURE",
-  };
-}
 
 /** Map a fetched subscription into Studio's Subscriber row. */
 async function subscriberFromDetail(
@@ -131,6 +84,8 @@ export async function syncApprovedOrder(id: string): Promise<Order | null> {
   const detail = await fetchPayPalOrderById(token, id);
   if (!detail) return null;
   const order = orderFromDetail(detail);
-  await insertPayment(order);
+  // "orders_api": a real order read straight from Orders v2, ahead of the
+  // Transaction Search row that will later report it as settled money.
+  await insertPayment(order, "orders_api");
   return order;
 }
