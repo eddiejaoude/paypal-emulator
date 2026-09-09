@@ -1,7 +1,8 @@
 import "server-only";
 
 import type { Client, Row } from "@libsql/client";
-import { getDb } from "./db";
+import { getDb, REQUESTS_SEEN_KEY } from "./db";
+import { nowIso } from "@/lib/now";
 import { parseJson } from "./row-parse";
 import { LIKE_ESCAPE, likeStartsWith } from "./sql-like";
 import { MOCK_REQUEST_ID_PREFIX } from "./sample-ids";
@@ -181,4 +182,96 @@ export async function countApiLogs(): Promise<number> {
   const db = await getDb();
   const result = await db.execute(`SELECT COUNT(*) AS count FROM api_logs`);
   return Number(result.rows[0]?.count ?? 0);
+}
+
+/**
+ * The API Requests watermark and its unseen count — the storage half of the
+ * badge on the API Requests nav row.
+ *
+ * Here rather than in lib/activity-store.ts, which owns the watermark
+ * PATTERN: that store's own header records why it counts three tables and
+ * "deliberately NOT api_logs", and this file is the one that knows what a
+ * recorded request row is — its lifetime (MAX_LOGS, pruneApiLogs) and which
+ * rows are fixtures rather than recordings. Splitting the SQL from the table
+ * it reads would put a second owner on api_logs; the pattern is cheap to
+ * repeat, the ownership is not.
+ *
+ * Counted over `created_at`, which for this table IS ingest time: the
+ * recording proxy stamps it as it writes the row, and the only statement
+ * that ever re-dates one is the sample re-base, which touches sample rows
+ * alone (lib/sample-freshness.ts). So there is no separate `first_seen_at`
+ * column here, unlike the three tables Activity counts, and none is needed.
+ *
+ * The seeded sample requests are excluded by id prefix, which is the one
+ * place this differs from Activity's count: lib/sample-freshness.ts shifts
+ * `api_logs.created_at` forward wholesale whenever the sample set goes
+ * stale, so counting them would re-announce the same dozen fixtures every
+ * time offline mode boots after a day away. A fixture never arrived.
+ */
+
+/**
+ * The instant the developer last opened the API Requests page, or null when
+ * no mark has ever been written.
+ *
+ * Null means "count nothing": ensureSchema seeds this row when it creates the
+ * database, so a missing one is a file written by a build older than the
+ * feature, and everything already recorded in it is history.
+ */
+export async function getRequestsSeenAt(): Promise<string | null> {
+  const db = await getDb();
+  const result = await db.execute({
+    sql: `SELECT value FROM studio_config WHERE key = ? LIMIT 1`,
+    args: [REQUESTS_SEEN_KEY],
+  });
+  const value = result.rows[0]?.value;
+  return typeof value === "string" ? value : null;
+}
+
+/**
+ * Mark every request recorded up to `at` as seen. Written when the API
+ * Requests page is viewed, and again on every sync while it is open and
+ * visible, so exchanges the developer is directly looking at are never
+ * counted as unseen.
+ *
+ * Monotonic, like the activity mark: two tabs, one of them left open in the
+ * background, cannot walk the watermark backwards and re-announce requests
+ * the other one has already shown.
+ */
+export async function markRequestsSeen(at: string = nowIso()): Promise<void> {
+  const db = await getDb();
+  await db.execute({
+    sql: `INSERT INTO studio_config (key, value) VALUES (?, ?)
+          ON CONFLICT(key) DO UPDATE SET value = MAX(value, excluded.value)`,
+    args: [REQUESTS_SEEN_KEY, at],
+  });
+}
+
+/**
+ * How many requests the proxy recorded after `seenAt`.
+ *
+ * A COUNT, not `getApiLogs().length`: the badge is a number, and reading up
+ * to 500 rows with their bodies to measure one integer would make the rail's
+ * cost grow with the log.
+ */
+export async function countApiLogsSince(
+  seenAt: string | null,
+): Promise<number> {
+  if (seenAt === null) return 0;
+  const db = await getDb();
+  const result = await db.execute({
+    sql: `SELECT COUNT(*) AS count FROM api_logs
+           WHERE created_at > ? AND id NOT LIKE ? ${LIKE_ESCAPE}`,
+    args: [seenAt, likeStartsWith(MOCK_REQUEST_ID_PREFIX)],
+  });
+  return Number(result.rows[0]?.count ?? 0);
+}
+
+/**
+ * The badge's number: requests recorded since the developer last opened the
+ * page. Composed here so the rail's two readers — the dashboard layout's
+ * first paint and /api/studio/activity's refresh — cannot ask the question
+ * two different ways.
+ */
+export async function getUnseenRequestCount(): Promise<number> {
+  return countApiLogsSince(await getRequestsSeenAt());
 }

@@ -2,6 +2,7 @@ import { getApiLogs } from "@/lib/api-log-store";
 import { getMode } from "@/lib/env";
 import { CopyButton } from "@/components/ui/copy-button";
 import { RequestsClient } from "@/components/dashboard/requests-client";
+import { SeenMarker } from "@/components/dashboard/seen-marker";
 import pkg from "@/package.json";
 
 import type { Metadata } from "next";
@@ -14,6 +15,10 @@ export const metadata: Metadata = { title: navLabel("requests") };
  * API Requests — everything recorded by the /api/paypal proxy: what your
  * app actually sent, what came back, how long it took, and PayPal's
  * debug_id when things fail.
+ *
+ * Visiting is what clears the rail's unseen count for this page:
+ * <SeenMarker surface="requests" /> moves the watermark, because a render
+ * may not write.
  */
 export default async function RequestsPage() {
   const [logs, mode] = await Promise.all([getApiLogs(100), getMode()]);
@@ -22,6 +27,8 @@ export default async function RequestsPage() {
 
   return (
     <div className="flex flex-col gap-6 p-4 sm:p-6 lg:p-8">
+      <SeenMarker surface="requests" />
+
       {/* Header */}
       <div>
         <h1 className="text-xl font-semibold text-zinc-50">API Requests</h1>

@@ -604,6 +604,17 @@ async function doMigrateLegacyDb(dir: string): Promise<{
 export const ACTIVITY_SEEN_KEY = "activity_seen_at";
 
 /**
+ * The same, for the API Requests page. Read and written through
+ * lib/api-log-store.ts, which owns the `api_logs` table the count is over.
+ *
+ * A second key rather than a second meaning for the first one: the two feeds
+ * are looked at independently, and sharing a mark would mean opening Activity
+ * silently swallowed every request recorded since the last visit to the
+ * Requests page.
+ */
+export const REQUESTS_SEEN_KEY = "requests_seen_at";
+
+/**
  * The `synced_transactions` column list, in one place.
  *
  * Two statements create this table — the CREATE TABLE below and the rebuild
@@ -978,9 +989,11 @@ export async function ensureSchema(db: Client): Promise<void> {
       // environments by design, so a value stored there would measure
       // offline data against a mark set in sandbox. A row here belongs to
       // one environment's data because it lives in that environment's file.
-      // Today's only key is activity_seen_at — the instant the developer
-      // last looked at the Activity feed, which the unseen badge counts
-      // ingests after (lib/activity-store.ts).
+      // The keys are the two feed watermarks: activity_seen_at, the instant
+      // the developer last looked at the Activity feed (lib/activity-store.ts),
+      // and requests_seen_at, the same for the API Requests page
+      // (lib/api-log-store.ts). Each is what its unseen badge counts arrivals
+      // after.
       `CREATE TABLE IF NOT EXISTS studio_config (
         key   TEXT PRIMARY KEY,
         value TEXT NOT NULL
@@ -1168,6 +1181,16 @@ export async function ensureSchema(db: Client): Promise<void> {
   await db.execute({
     sql: `INSERT OR IGNORE INTO studio_config (key, value) VALUES (?, ?)`,
     args: [ACTIVITY_SEEN_KEY, nowIso()],
+  });
+  // The requests watermark is seeded on the same terms and for the same
+  // reason: the 500 recorded exchanges an adopted file may already hold are
+  // history. The sample requests the offline seeder writes need no mark of
+  // their own — the count excludes them by id prefix (lib/api-log-store.ts),
+  // because lib/sample-freshness.ts re-dates them on every staleness check
+  // and they would otherwise re-announce themselves forever.
+  await db.execute({
+    sql: `INSERT OR IGNORE INTO studio_config (key, value) VALUES (?, ?)`,
+    args: [REQUESTS_SEEN_KEY, nowIso()],
   });
 
   await migratePaymentsTable(db);

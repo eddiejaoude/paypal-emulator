@@ -1,3 +1,4 @@
+import type { APIRequestContext } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { readFileSync } from "node:fs";
 import { PROXY, authed, createOrder, mintToken } from "./support/api";
@@ -13,6 +14,7 @@ import { at } from "@/tests/support/at";
  *
  * @action replayRecordedRequest
  * @route /api/paypal/[...path]
+ * @route /api/studio/requests/seen
  */
 
 /** A well-formed Basic header for the token exchange — offline the pair is not
@@ -394,5 +396,61 @@ test.describe("Exports", () => {
       collection.variable.find((v) => v.key === "PAYPAL_ACCESS_TOKEN")?.value,
     ).toBe("");
     expect(saved).not.toContain(token);
+  });
+});
+
+test.describe("The API Requests badge", () => {
+  /** The rail's requests count, read where the rail reads it. */
+  async function unseenRequests(request: APIRequestContext): Promise<number> {
+    const res = await request.get("/api/studio/activity");
+    expect(res.status()).toBe(200);
+    const feed = (await res.json()) as { unseenRequests: number };
+    return feed.unseenRequests;
+  }
+
+  test("counts a recorded exchange, and the page's mark clears it", async ({
+    request,
+    baseURL,
+  }) => {
+    const before = await unseenRequests(request);
+
+    // One call through the proxy is one recorded row, and the badge is the
+    // only way a developer on another page learns it happened.
+    const token = await request.post(`${PROXY}/v1/oauth2/token`, {
+      headers: { Authorization: `Basic ${BASIC}` },
+      form: { grant_type: "client_credentials" },
+    });
+    expect(token.status()).toBe(200);
+    await expect
+      .poll(async () => unseenRequests(request), { timeout: 10_000 })
+      .toBeGreaterThan(before);
+
+    // Opening the page marks it seen; this is the request that page makes.
+    const seen = await request.post("/api/studio/requests/seen", {
+      headers: { origin: baseURL as string },
+    });
+    expect(seen.status()).toBe(200);
+    expect(await seen.json()).toEqual({ ok: true });
+    expect(await unseenRequests(request)).toBe(0);
+  });
+
+  test("refuses a mark from a page the developer merely visited", async ({
+    request,
+  }) => {
+    await request.post(`${PROXY}/v1/oauth2/token`, {
+      headers: { Authorization: `Basic ${BASIC}` },
+      form: { grant_type: "client_credentials" },
+    });
+    const before = await unseenRequests(request);
+    expect(before).toBeGreaterThan(0);
+
+    const res = await request.post("/api/studio/requests/seen", {
+      headers: { origin: "http://drive-by.example.com" },
+    });
+    expect(res.status()).toBe(403);
+    const refusal = (await res.json()) as { name: string };
+    expect(refusal.name).toBe("STUDIO_FORBIDDEN_ORIGIN");
+    // A 403 that still cleared the badge would be the bug, not the status.
+    expect(await unseenRequests(request)).toBe(before);
   });
 });
