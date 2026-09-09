@@ -269,12 +269,26 @@ async function handle(req: Request): Promise<Response> {
       req.method === "POST" &&
       ORDER_WRITE_PATH.test(path)
     ) {
-      // A truncated body, a PayPal error object or a non-JSON answer maps to
-      // null rather than throwing, and the write is swallowed exactly as the
-      // log write above is: the developer's request has already succeeded,
-      // and observing it must never be what breaks it.
+      // A truncated body, a PayPal error object, a non-JSON answer or a
+      // minimal create (no amount, so nothing to store) maps to null rather
+      // than throwing, and a failed write leaves the developer's request
+      // exactly as it was: it has already succeeded, and observing it must
+      // never be what breaks it. Silent is a different thing from harmless,
+      // though. A server started before the payments table grew its source
+      // column fails right here, and without this line the docs promise a
+      // row, the API log shows the call, and nothing says where the row went.
       const order = orderFromResponseBody(outcome.responseBody);
-      if (order) await insertPayment(order, "proxy").catch(() => undefined);
+      if (order) {
+        try {
+          await insertPayment(order, "proxy");
+        } catch (error) {
+          console.warn(
+            `[studio] could not record observed order ${order.id} from ` +
+              `${req.method} ${pathWithQuery}`,
+            error,
+          );
+        }
+      }
     }
 
     eventBus.emit(REFRESH_UI);

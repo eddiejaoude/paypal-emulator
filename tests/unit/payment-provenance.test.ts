@@ -19,6 +19,7 @@
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { tempDataDir } from "../support/temp-data-dir";
 import type * as SyncStoreModule from "@/lib/sync-store";
+import { PAYMENT_SOURCES } from "@/types";
 import type { Order, PaymentTransaction } from "@/types";
 import { SAMPLE_ORDERS } from "@/lib/sample-ids";
 
@@ -220,15 +221,79 @@ describe("what the Overview counts", () => {
   });
 });
 
-describe("the reseed's clean slate", () => {
+describe("what a customer's spend counts", () => {
+  // The Overview was scoped first and these two queries were not, so a
+  // proxied payment showed up in one customer's spend and in the Customers
+  // list while the Overview refused it, and a reporting row that arrived
+  // with no reference counted the same payment twice on both.
+  it("leaves an observation out of one customer's totals", async () => {
+    await store.insertPayment(
+      order({ id: ORDER_ID, amount: 42, status: "COMPLETED" }),
+      "proxy",
+    );
+
+    const records = await store.getCustomerRecords("buyer@example.com");
+    expect(records.spend).toEqual([]);
+    expect(records.totals.completedPayments).toBe(0);
+    // Listed, though: the row is the developer's evidence it happened.
+    expect(records.payments.map((p) => p.id)).toEqual([ORDER_ID]);
+  });
+
+  it("leaves an observation out of the Customers list", async () => {
+    await store.insertPayment(
+      order({ id: ORDER_ID, amount: 42, status: "COMPLETED" }),
+      "proxy",
+    );
+
+    const [summary] = await store.getCustomerSummariesPage(10, 0);
+    expect(summary?.spend).toEqual([]);
+    expect(summary?.completedPaymentCount).toBe(0);
+    expect(summary?.paymentCount).toBe(1);
+  });
+
+  it("counts the same payment once on every surface while both rows exist", async () => {
+    await store.insertPayment(
+      order({ id: ORDER_ID, amount: 42, status: "COMPLETED" }),
+      "proxy",
+    );
+    await store.replacePayments([
+      reportingRow({ id: "TXN-PUBLISHED", amount: 42, status: "COMPLETED" }),
+    ]);
+
+    const { revenue } = await store.getPaymentAggregates();
+    const records = await store.getCustomerRecords("buyer@example.com");
+    const [summary] = await store.getCustomerSummariesPage(10, 0);
+
+    expect(revenue).toMatchObject([{ currency: "USD", gross: 42 }]);
+    expect(records.spend).toMatchObject([{ currency: "USD", total: 42 }]);
+    expect(summary?.spend).toMatchObject([{ currency: "USD", total: 42 }]);
+  });
+});
+
+describe("the reseed", () => {
   it("clears every row, whoever wrote it", async () => {
     await store.insertPayment(order({ id: ORDER_ID }), "proxy");
     await store.insertPayment(order({ id: "ORD-EMU" }), "emulator");
     await store.replacePayments([reportingRow({ id: "TXN-1" })]);
 
-    await store.clearPayments();
+    await store.replacePayments([], "emulator", PAYMENT_SOURCES);
 
     expect(await store.getPaymentsPage(10, 0)).toEqual([]);
+  });
+
+  it("keeps the ingest time of a row it lays down again", async () => {
+    // Clearing the table in a separate call before this one emptied the map
+    // that carries first_seen_at, so every sample row was stamped as
+    // ingested now and the Activity badge announced two dozen new items on
+    // every "Reload samples".
+    const sample = order({ id: "ORD-SAMPLE" });
+    await store.replacePayments([sample], "emulator", PAYMENT_SOURCES);
+    const before = await firstSeenAt("ORD-SAMPLE");
+    expect(before).not.toBeNull();
+
+    await store.replacePayments([sample], "emulator", PAYMENT_SOURCES);
+
+    expect(await firstSeenAt("ORD-SAMPLE")).toBe(before);
   });
 });
 

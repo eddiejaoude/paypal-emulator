@@ -128,7 +128,7 @@ export function paymentScopeDetail(scope: PaymentDataScope): string {
 export const METRIC_DEFINITIONS = {
   grossRevenue:
     "Gross revenue: every payment successfully captured, including ones " +
-    "refunded later. One figure per currency — different currencies are " +
+    "refunded later. One figure per currency. Different currencies are " +
     "never added together. Payments Studio observed before PayPal reported " +
     "them are listed on the Payments page and are not added into this total.",
   refunds:
@@ -139,7 +139,7 @@ export const METRIC_DEFINITIONS = {
     "nothing here.",
   fees:
     "PayPal fees: fees kept by PayPal on these rows. Known only for synced " +
-    "Transaction Search rows — the offline emulator records no fee. A " +
+    "Transaction Search rows. The offline emulator records no fee. A " +
     "payment Studio observed before PayPal reported it has no reported fee " +
     "either, so it is listed on the Payments page and adds nothing to this " +
     "figure.",

@@ -53,6 +53,13 @@ function IconInfo() {
  * Keyboard contract is the header popovers' (sync indicator, tunnel toggle):
  * Escape closes and hands focus back to the trigger, an outside mousedown
  * just closes. Nothing is trapped — the panel holds text, not controls.
+ *
+ * The hand-back is conditional, because return-to-trigger is a MODAL's
+ * promise and this is a non-modal popover. Focus that has tabbed on to the
+ * next card leaves the panel behind it, and an Escape pressed from there, for
+ * any reason at all, must not yank the reader back across the grid. Hence
+ * both halves below: focus leaving the wrap closes the panel, and Escape
+ * hands focus back only while the wrap still holds it.
  */
 function StatDefinition({
   label,
@@ -72,8 +79,14 @@ function StatDefinition({
     if (!open) return;
     function onKey(e: KeyboardEvent) {
       if (e.key !== "Escape") return;
+      // Where focus is decides whether closing owes it a home. Still inside
+      // the wrap means the reader is on this card and the trigger keeps it:
+      // the header popovers' contract, and what this needs the day a
+      // definition carries a control of its own. Anywhere else the reader
+      // moved focus themselves, and a popover does not summon it back.
+      const held = wrapRef.current?.contains(document.activeElement) ?? false;
       setOpen(false);
-      triggerRef.current?.focus();
+      if (held) triggerRef.current?.focus();
     }
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
@@ -84,7 +97,20 @@ function StatDefinition({
     // positioned and would otherwise take the click. `-my-1` keeps the 24px
     // target from growing the label row: the row is 20px on every card, and
     // app/dashboard/loading.tsx stands in for a card at that measured height.
-    <span ref={wrapRef} className="relative z-10 -my-1 flex">
+    <span
+      ref={wrapRef}
+      // Tab out and the panel goes with you: an open panel nobody is inside
+      // is what turned Escape into a document-wide trap. `relatedTarget` is
+      // the test for "focus left", not merely "blurred" — a mousedown on the
+      // definition's own text blurs the trigger with nowhere to go (null),
+      // and a reader mid-selection is still reading.
+      onBlur={(e) => {
+        if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) {
+          setOpen(false);
+        }
+      }}
+      className="relative z-10 -my-1 flex"
+    >
       <button
         ref={triggerRef}
         type="button"

@@ -25,6 +25,7 @@ import {
   orderIntent,
   LEDGER_PAYMENT_SOURCES,
   PAYMENT_SOURCES,
+  OBSERVED_PAYMENT_SOURCES,
 } from "@/types";
 import type {
   Order,
@@ -334,35 +335,47 @@ function paymentRowKey(payment: PaymentRecord): string {
 }
 
 /**
- * Replace the rows a transactions sync OWNS with `payments`, reporting how
- * many stored rows the replacement DROPPED.
+ * Replace the rows this writer OWNS with `payments`, reporting how many
+ * stored rows the replacement DROPPED.
  *
- * Scoped to `source = 'reporting'` on purpose. The table also holds rows
- * Studio observed ahead of PayPal's reporting API: an order seen passing
- * through the recording proxy, or one fetched by id after a buyer approval
- * return. Those are not this call's to delete. An unscoped delete is how a
- * payment the developer had just made vanished from the page for the up to
- * three hours Transaction Search takes to publish it (#324).
+ * `owned` is the provenance this call is allowed to delete, and it is what
+ * makes one function serve two callers that mean different things:
+ *
+ *   the sync   `("reporting", ["reporting"])`  replaces PayPal's published
+ *              rows and leaves everything else alone. An unscoped delete is
+ *              how a payment the developer had just made vanished from the
+ *              page for the up to three hours Transaction Search takes to
+ *              publish it (#324).
+ *   the reseed `("emulator", PAYMENT_SOURCES)` genuinely means everything:
+ *              "Reload samples" promises a clean slate, and an order the
+ *              developer created is part of what it clears.
+ *
+ * The reseed's clear lives HERE rather than in a separate call before it,
+ * because the read below is what carries `first_seen_at` forward: clearing
+ * the table first empties that map, and every sample row is then stamped as
+ * ingested now, which the Activity badge reports as two dozen new items on
+ * every reseed. Inside the batch it is also one transaction, so no reader
+ * ever sees the table empty.
  *
  * An observed row IS removed when its replacement arrives: a reporting row
- * whose reference pair names an order ('ODR') supersedes the observed row
- * for that order, and inherits its `first_seen_at` so the payment is not
+ * whose reference pair names an order ('ODR') supersedes the observation of
+ * that order, and inherits its `first_seen_at` so the payment is not
  * re-announced as new activity hours after the developer first saw it.
  *
- * `removed` counts reporting row keys that were stored and are not in
+ * `removed` counts owned row keys that were stored and are not in
  * `payments`, which is the number nobody could see before: narrowing the
  * sync window from 30 days to 7 discards three weeks of rows, and the run
  * reported only what it had written. A superseded observation is not
  * "removed" in that sense: it was replaced by a better record of the same
  * payment, so counting it would report a loss that did not happen.
- *
- * That same read carries `first_seen_at` forward. A row this call rewrites
- * is a row Studio already had, and DELETE-then-INSERT would otherwise stamp
- * the whole table as ingested now, which the Activity badge would report as
- * a dozen new items.
  */
 export async function replacePayments(
   payments: PaymentRecord[],
+  // The sync's contract is the default because it is what this function has
+  // always done and what every caller but the offline reseed means. The
+  // reseed says otherwise, in full, at its call site.
+  source: PaymentSource = "reporting",
+  owned: readonly PaymentSource[] = ["reporting"],
 ): Promise<{ removed: number }> {
   const db = await getDb();
   const existing = await db.execute(
@@ -390,14 +403,18 @@ export async function replacePayments(
   let removed = 0;
   for (const row of existing.rows) {
     const key = String(row.row_key);
-    const source = String(row.source);
+    const rowSource = parseEnum(row.source, PAYMENT_SOURCES, "reporting");
     const seen = row.first_seen_at ? String(row.first_seen_at) : null;
     if (seen) firstSeenAt.set(key, seen);
 
-    if (source === "reporting") {
+    if (owned.includes(rowSource)) {
       if (!incoming.has(key)) removed += 1;
       continue;
     }
+    // Only an observation is superseded. An emulator row is the offline
+    // ledger, not a guess waiting to be confirmed, and no reporting row can
+    // name one anyway: the two never share a database file.
+    if (!OBSERVED_PAYMENT_SOURCES.includes(rowSource)) continue;
     if (!supersededOrderKeys.has(key)) continue;
     supersededKeys.push(key);
   }
@@ -415,7 +432,11 @@ export async function replacePayments(
   const now = nowIso();
   await db.batch(
     [
-      `DELETE FROM synced_transactions WHERE source = 'reporting'`,
+      {
+        sql: `DELETE FROM synced_transactions
+               WHERE source IN (${owned.map(() => "?").join(", ")})`,
+        args: [...owned],
+      },
       ...supersededKeys.map((key) => ({
         sql: `DELETE FROM synced_transactions WHERE row_key = ?`,
         args: [key],
@@ -423,7 +444,7 @@ export async function replacePayments(
       ...payments.map((payment) =>
         paymentInsert(
           payment,
-          "reporting",
+          source,
           firstSeenAt.get(paymentRowKey(payment)) ??
             inheritedFirstSeen(payment) ??
             now,
@@ -436,17 +457,17 @@ export async function replacePayments(
 }
 
 /**
- * Empty the payments table outright, whatever wrote each row.
+ * The rows that are an environment's settled ledger, as SQL.
  *
- * This is the offline reseed's clear, and the only caller that genuinely
- * means "everything": "Reload samples" promises a clean slate, and an
- * emulator order the developer created is part of what it clears. The sync
- * must NOT use it (see replacePayments).
+ * Every money figure Studio shows reads this and nothing else: the Overview
+ * aggregates, the Customers list and one customer's profile. Written once
+ * because three surfaces disagreeing about what counts is how a doubled
+ * gross figure reaches a developer, and only one of the three would be
+ * noticed. The literals are the checked-in tuple, never user input.
  */
-export async function clearPayments(): Promise<void> {
-  const db = await getDb();
-  await db.execute(`DELETE FROM synced_transactions`);
-}
+const LEDGER_SOURCE_SQL = `source IN (${LEDGER_PAYMENT_SOURCES.map(
+  (ledger) => `'${ledger}'`,
+).join(", ")})`;
 
 /**
  * The columns the payment mapper actually reads. The `raw` JSON column is a
@@ -717,7 +738,7 @@ export async function getPaymentAggregates(): Promise<{
        ROUND(COALESCE(-SUM(fee), 0), 2) AS fees,
        COUNT(CASE WHEN amount > 0 AND status = 'COMPLETED' THEN 1 END) AS completed
      FROM synced_transactions
-     WHERE source IN (${LEDGER_PAYMENT_SOURCES.map((s) => `'${s}'`).join(", ")})
+     WHERE ${LEDGER_SOURCE_SQL}
      GROUP BY currency
      ORDER BY gross DESC`,
   );
@@ -1585,8 +1606,9 @@ export async function getCustomerSummariesPage(
     db.execute({
       sql: `SELECT customer, currency,
               COUNT(*) AS payments,
-              COUNT(CASE WHEN amount > 0 AND status = 'COMPLETED' THEN 1 END) AS completed,
-              ROUND(COALESCE(SUM(CASE WHEN amount > 0 AND status = 'COMPLETED' THEN amount
+              COUNT(CASE WHEN ${LEDGER_SOURCE_SQL} AND amount > 0 AND status = 'COMPLETED' THEN 1 END) AS completed,
+              ROUND(COALESCE(SUM(CASE WHEN NOT (${LEDGER_SOURCE_SQL}) THEN NULL
+                                WHEN amount > 0 AND status = 'COMPLETED' THEN amount
                                 WHEN amount > 0 AND status = 'PARTIALLY_REFUNDED' THEN amount - refunded_amount END), 0), 2) AS spend
             FROM synced_transactions
             WHERE customer IN (${placeholders})
@@ -1627,7 +1649,7 @@ export async function getCustomerSummariesPage(
 /** One customer's records: capped lists, uncapped figures. */
 export interface CustomerRecords {
   /** Newest first, at most `limit` rows. */
-  payments: PaymentRecord[];
+  payments: StoredPayment[];
   /** Newest first, capped the same way. */
   subscribers: Subscriber[];
   /** COMPLETED spend per currency, largest first. */
@@ -1666,8 +1688,9 @@ export async function getCustomerRecords(
     db.execute({
       sql: `SELECT currency,
               COUNT(*) AS payments,
-              COUNT(CASE WHEN amount > 0 AND status = 'COMPLETED' THEN 1 END) AS completed,
-              ROUND(COALESCE(SUM(CASE WHEN amount > 0 AND status = 'COMPLETED' THEN amount
+              COUNT(CASE WHEN ${LEDGER_SOURCE_SQL} AND amount > 0 AND status = 'COMPLETED' THEN 1 END) AS completed,
+              ROUND(COALESCE(SUM(CASE WHEN NOT (${LEDGER_SOURCE_SQL}) THEN NULL
+                                WHEN amount > 0 AND status = 'COMPLETED' THEN amount
                                 WHEN amount > 0 AND status = 'PARTIALLY_REFUNDED' THEN amount - refunded_amount END), 0), 2) AS spend,
               MIN(created_at) AS first_seen
             FROM synced_transactions WHERE customer = ?

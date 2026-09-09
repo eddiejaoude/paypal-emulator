@@ -115,7 +115,9 @@ const PULL: Record<SyncDataType, (token: string) => Promise<SyncRunCounts>> = {
       getTransactionFilters(),
     ]);
     const items = await fetchPayPalTransactions(token, days, filters);
-    const { removed } = await replacePayments(items);
+    const { removed } = await replacePayments(items, "reporting", [
+      "reporting",
+    ]);
     await setSyncMeta("transactions", items.length);
     return {
       transactions: items.length,

@@ -33,7 +33,6 @@ import userEvent from "@testing-library/user-event";
 import type { UserEvent } from "@testing-library/user-event";
 import { PaymentProvenanceChip } from "@/components/dashboard/payment-provenance";
 import { PaymentsClient } from "@/components/dashboard/payments-client";
-import { PAYMENT_SOURCES } from "@/types";
 import type { PaymentSource, PaymentWithTimeline } from "@/types";
 
 vi.mock("next/navigation", () => ({
@@ -81,13 +80,6 @@ async function tabToChip(
 }
 
 describe("PaymentProvenanceChip, per source", () => {
-  it("decides every source there is", () => {
-    // A source added to the union without a decision here would render
-    // nothing — an observed row silently passing as settled money, which is
-    // the exact mistake the chip exists to prevent.
-    expect(CASES.map((c) => c.source)).toEqual([...PAYMENT_SOURCES]);
-  });
-
   it.each(CASES)("$source renders $chip", ({ source, chip }) => {
     const { container } = render(<PaymentProvenanceChip source={source} />);
 

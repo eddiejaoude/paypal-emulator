@@ -152,14 +152,43 @@ describe("the activity watermark", () => {
 
     // Every re-write path the app actually takes: a status advance on a
     // payment, a re-delivery of the same event (what the sample re-base and a
-    // poller re-fetch do), a subscriber lifecycle change, and the
-    // DELETE-then-INSERT the offline seed runs on "Reload samples".
+    // poller re-fetch do), and a subscriber lifecycle change.
     await insertPayment({ ...order, status: "REFUNDED" }, "emulator");
     await addEvent({ ...delivery, receivedAt: new Date().toISOString() });
     await upsertSubscriber({ ...subscriber, status: "SUSPENDED" });
     await replacePayments([{ ...order, status: "REFUNDED" }]);
 
     expect(await countActivityIngestedSince(seenAt)).toBe(0);
+  });
+
+  it("does not re-announce the sample payments on a second Reload samples", async () => {
+    // Through the real seed, because that is where this broke: the reseed
+    // cleared the table in a call BEFORE replacePayments, which is what
+    // reads `first_seen_at` and carries it forward. All 21 sample payments
+    // were then stamped as ingested now and the badge announced them again
+    // on every reload. The case above could not see it, because it calls
+    // replacePayments directly.
+    const { seedOfflineData } = await import("@/lib/emulator/seed");
+    const { countActivityIngestedSince, getActivitySeenAt, markActivitySeen } =
+      await import("@/lib/activity-store");
+
+    await seedOfflineData();
+    await markActivitySeen();
+    const seenAt = await getActivitySeenAt();
+
+    await seedOfflineData();
+
+    // The sample events and subscribers the reseed genuinely re-adds are
+    // still announced; the payments it merely rewrites are not.
+    const { getDb } = await import("@/lib/db");
+    const db = await getDb();
+    const payments = await db.execute({
+      sql: `SELECT COUNT(*) AS n FROM synced_transactions
+             WHERE first_seen_at > ?`,
+      args: [seenAt],
+    });
+    expect(Number(payments.rows[0]?.n ?? -1)).toBe(0);
+    expect(await countActivityIngestedSince(seenAt)).toBeLessThan(20);
   });
 
   it("survives the sample re-base, which moves business time only", async () => {

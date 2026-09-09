@@ -13,7 +13,7 @@
  */
 import { beforeAll, describe, expect, it } from "vitest";
 import { tempDataDir } from "../support/temp-data-dir";
-import type { Customer, PaymentRecord } from "@/types";
+import type { Customer, StoredPayment } from "@/types";
 
 tempDataDir("blocked", { environment: "offline", credentials: false });
 const ORDER_ID = "ORD-BLOCKED-1";
@@ -22,7 +22,8 @@ const ORDER_ID = "ORD-BLOCKED-1";
 const RECEIVED_AT = new Date().toISOString();
 const EMAIL = "blocked.buyer@example.com";
 
-const payment: PaymentRecord = {
+const payment: StoredPayment = {
+  source: "emulator",
   kind: "order",
   intent: "CAPTURE",
   id: ORDER_ID,

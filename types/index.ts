@@ -217,8 +217,9 @@ export type StoredPayment = PaymentRecord & { source: PaymentSource };
 /**
  * The sources that are an observation rather than the ledger: real, ahead of
  * PayPal's reporting, and superseded by the reporting row when it lands.
- * Every surface that marks a row, and the sync's supersede pass, read this
- * one list rather than repeating the two literals.
+ * Read by the supersede pass in replacePayments, which uses it to decide
+ * what a published row is allowed to replace, and by every surface that
+ * marks a row, rather than each repeating the two literals.
  */
 export const OBSERVED_PAYMENT_SOURCES: readonly PaymentSource[] = [
   "proxy",
@@ -538,7 +539,7 @@ export interface Customer {
    * CUSTOMER_HISTORY_LIMIT rows (lib/sync-store.ts). `totals` describes the
    * whole history, however much of it is listed here.
    */
-  payments: PaymentRecord[];
+  payments: StoredPayment[];
   /** Newest first, capped the same way. */
   subscriptions: Subscriber[];
   /** COMPLETED payment totals, one entry per currency, largest first. */

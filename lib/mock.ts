@@ -301,9 +301,11 @@ const samplePayments: PaymentRecord[] = [
  *
  * `emulator` rather than `reporting`: offline there is no Transaction Search
  * to have published anything, the emulator is the environment's ledger, and
- * these rows are what it would have written. That is also what keeps them in
- * the Overview figures, which count the ledger and not an observation Studio
- * made ahead of PayPal (types/index.ts, PaymentSource).
+ * these rows are what it would have written. The reseed stores them under
+ * that same source, so a row reads the same before and after a seed, which
+ * is what the MCP tools promise. Both sources count toward the Overview
+ * figures, which is why the sample dashboard adds up either way
+ * (types/index.ts, PaymentSource).
  */
 export const mockPayments: StoredPayment[] = samplePayments.map((payment) => ({
   ...payment,

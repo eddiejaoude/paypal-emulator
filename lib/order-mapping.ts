@@ -84,8 +84,17 @@ export function payerName(name?: {
   return full || undefined;
 }
 
-/** Map an Orders v2 order — fetched, created, captured or authorized — into Studio's Order row. */
-export function orderFromDetail(detail: OrderWireResponse): Order {
+/**
+ * Map an Orders v2 order — fetched, created, captured or authorized — into
+ * Studio's Order row, or null when the answer reports no money.
+ *
+ * A missing amount is a refusal to guess a currency, not a failure. Money
+ * never travels without its ISO 4217 code, so an order that reports neither
+ * is not written as 0.00 USD and must not be given a fallback here later: a
+ * row nobody can reconcile is worse than no row, and the answer that does
+ * carry the figure is the one worth storing.
+ */
+export function orderFromDetail(detail: OrderWireResponse): Order | null {
   // The order's money, wherever this response happens to carry it. A GET by
   // id reports purchase_units[0].amount. A capture or authorize response
   // reports the purchase unit it acted on, and the amount that moved sits
@@ -96,12 +105,14 @@ export function orderFromDetail(detail: OrderWireResponse): Order {
     unit?.amount ??
     unit?.payments?.captures?.[0]?.amount ??
     unit?.payments?.authorizations?.[0]?.amount;
+  const value = Number.parseFloat(amount?.value ?? "");
+  if (!Number.isFinite(value) || !amount?.currency_code) return null;
   return {
     kind: "order",
     id: detail.id,
     status: orderStatusFromWire(detail.status),
-    amount: parseFloat(amount?.value ?? "0") || 0,
-    currency: amount?.currency_code ?? "USD",
+    amount: value,
+    currency: amount.currency_code,
     customer: detail.payer?.email_address ?? "",
     customerName: payerName(detail.payer?.name),
     createdAt: detail.create_time ?? nowIso(),
@@ -129,13 +140,24 @@ function isOrderWireResponse(value: unknown): value is OrderWireResponse {
 
 /**
  * Map a response BODY, as text, into an Order row — or null when the text is
- * not an Orders v2 order.
+ * not an Orders v2 order, or is one that reports no money.
  *
  * For the recording proxy, whose copy of the body is a log string: it may be
  * truncated, it may be a PayPal error object, it may be a placeholder for
  * bytes that were never text. Every one of those is a null, never a throw,
  * because the proxy's job is to forward the developer's request and observing
  * it must not be able to break that.
+ *
+ * A minimal create deliberately writes nothing, and that is not an oversight
+ * to be "fixed" later. `POST /v2/checkout/orders` defaults to
+ * `Prefer: return=minimal`, whose answer is an id, a status and links: no
+ * purchase_units, so no amount and no currency
+ * (https://developer.paypal.com/docs/api/orders/v2/#orders_create). The money
+ * is in the developer's REQUEST, which this module does not read, because
+ * what PayPal sent is what gets stored. Filling the gap would mean a row of
+ * 0.00 in a currency nobody reported. The capture and authorize answers do
+ * carry the amount, under payments.captures[0] / payments.authorizations[0],
+ * so the order lands then instead — later, and true.
  */
 export function orderFromResponseBody(body: string): Order | null {
   let parsed: unknown;

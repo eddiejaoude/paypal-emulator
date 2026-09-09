@@ -77,13 +77,15 @@ export async function syncApprovedSubscription(
 
 /**
  * Fetch an order by id and upsert it into the sync store, returning the stored
- * row (or null when PayPal has no such order).
+ * row (or null when PayPal has no such order, or reports one with no amount:
+ * see orderFromDetail, which refuses to guess a currency).
  */
 export async function syncApprovedOrder(id: string): Promise<Order | null> {
   const token = await getPayPalToken();
   const detail = await fetchPayPalOrderById(token, id);
   if (!detail) return null;
   const order = orderFromDetail(detail);
+  if (!order) return null;
   // "orders_api": a real order read straight from Orders v2, ahead of the
   // Transaction Search row that will later report it as settled money.
   await insertPayment(order, "orders_api");

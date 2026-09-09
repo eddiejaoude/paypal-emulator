@@ -88,9 +88,22 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** Run the order sync against `detail` and return the row it stored. */
+/**
+ * Run the order sync against `detail` and return the row it stored.
+ *
+ * A detail that names no `purchase_units` gets one, because an order with no
+ * amount is now REFUSED rather than stored as zero of an invented currency,
+ * and the cases below that say nothing about money are about status, intent,
+ * the payer and the date. The two cases that are about the amount pass their
+ * own `purchase_units` and are asserted against `syncApprovedOrder` directly.
+ */
 async function syncOrder(detail: PayPalOrderDetail): Promise<Order> {
-  h.order = detail;
+  h.order = detail.purchase_units
+    ? detail
+    : {
+        ...detail,
+        purchase_units: [{ amount: { value: "42.50", currency_code: "GBP" } }],
+      };
   const row = await syncApprovedOrder(detail.id);
   expect(row).not.toBeNull();
   // The row returned to the page and the row written to the store are the
@@ -172,22 +185,29 @@ describe("syncApprovedOrder", () => {
     );
   });
 
-  it("falls back to a zero USD amount when no purchase unit reports one", async () => {
-    const row = await syncOrder({ id: "O-1", status: "CREATED" });
-    expect(row.amount).toBe(0);
-    expect(row.currency).toBe("USD");
+  it("refuses an order PayPal reported no amount for", async () => {
+    // It used to store zero of an invented USD. PayPal's minimal create
+    // answer carries no money at all, so that fabricated a currency for
+    // every such order, and money never travels without its real currency.
+    // The honest answer is no row: the capture that follows carries the
+    // amount, and the row appears then.
+    h.order = { id: "O-1", status: "CREATED" };
+    await expect(syncApprovedOrder("O-1")).resolves.toBeNull();
+    expect(h.inserted).toEqual([]);
   });
 
-  it("stores a zero amount rather than NaN when the value is unparseable", async () => {
-    // `parseFloat("") || 0` is the guard: a NaN amount would render as an
-    // empty cell and poison every total on the dashboard.
-    const row = await syncOrder({
+  it("refuses an amount it cannot parse rather than storing zero", async () => {
+    // A NaN amount would render as an empty cell and poison every total, and
+    // rounding it to zero would report a payment that did not happen.
+    h.order = {
       id: "O-1",
       status: "CREATED",
-      purchase_units: [{ amount: { value: "not money" } }],
-    });
-    expect(row.amount).toBe(0);
-    expect(row.currency).toBe("USD");
+      purchase_units: [
+        { amount: { value: "not money", currency_code: "GBP" } },
+      ],
+    };
+    await expect(syncApprovedOrder("O-1")).resolves.toBeNull();
+    expect(h.inserted).toEqual([]);
   });
 
   it("reads the amount from the first purchase unit only", async () => {

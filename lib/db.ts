@@ -1071,10 +1071,11 @@ export async function ensureSchema(db: Client): Promise<void> {
   await addColumn(
     `ALTER TABLE sync_runs ADD COLUMN kind TEXT NOT NULL DEFAULT 'sync'`,
   );
-  // Provenance on a payment row. Every row that predates the column came
-  // from a sync or a seed, so 'reporting' is both the honest backfill and
-  // the value that leaves an existing file behaving exactly as it did: it
-  // counts toward the Overview figures, and a sync still replaces it.
+  // Provenance on a payment row. 'reporting' is not where every old row came
+  // from: the emulator's order handlers and the approval return both wrote
+  // here through insertPayment before this column existed. It is the value
+  // that leaves each of them behaving exactly as it did under the old
+  // unscoped swap, counted in the figures and replaced by the next sync.
   await addColumn(
     `ALTER TABLE synced_transactions ADD COLUMN source TEXT NOT NULL DEFAULT 'reporting'`,
   );
@@ -1360,8 +1361,10 @@ async function migratePaymentsTable(db: Client): Promise<void> {
          ${intentExpr},
          ${rawExpr},
          -- Provenance survives the rebuild. A file old enough to land here
-         -- predates the column, and every row in it came from a sync or a
-         -- seed, which is what 'reporting' says.
+         -- predates the column, so this is the same backfill the ALTER in
+         -- ensureSchema applies, for the same reason: 'reporting' is the
+         -- value that leaves an old row counted and replaced exactly as the
+         -- unscoped swap left it.
          ${col("source", "'reporting'")},
          -- Ingest time survives the rebuild. A file old enough to land here
          -- may not have the column yet (the ALTER in ensureSchema runs
