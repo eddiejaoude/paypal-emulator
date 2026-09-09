@@ -158,7 +158,7 @@ export async function emptySyncedDataHint(
   const when = fmtDateTimeFull(row.lastSynced);
   const detail =
     type === "transactions"
-      ? " Transaction Search has to be enabled for this sandbox app at developer.paypal.com, and a payment can take a while to appear in PayPal's reporting API. A call your own app makes through the recording proxy is recorded on API Requests, and reaches this page through a sync or a forwarded webhook, not by being proxied."
+      ? " Transaction Search has to be enabled for this sandbox app at developer.paypal.com, and a payment can take up to three hours to appear in PayPal's reporting API. An order your own app creates through the recording proxy is listed here straight away, marked as one Studio observed rather than one PayPal has reported, and it stays out of the Overview figures until the reporting row lands."
       : "";
   return `The last sync finished at ${when} and returned nothing.${detail}`;
 }
