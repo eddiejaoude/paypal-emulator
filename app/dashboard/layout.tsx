@@ -19,12 +19,14 @@ import {
 import { listProfileSummaries } from "@/lib/credential-profiles";
 import { ADD_SANDBOX_HINT } from "@/lib/setup-credentials";
 import {
+  describeSyncCoverage,
   MODE_CONTROL_LABEL,
   MODE_LABEL,
   OFFLINE_PIN_HINT,
   SWITCH_AND_SYNC_ACTION,
   SYNC_SANDBOX_ACTION,
 } from "@/lib/mode-copy";
+import type { SyncDataType } from "@/lib/sync-data-types";
 import { hasSynced } from "@/lib/sync-store";
 import { buildSyncStatus } from "@/lib/sync-status";
 import { forwardTargetConfig } from "@/lib/forward-target";
@@ -77,10 +79,17 @@ const STRIP_LANDMARK = "Data source";
 function DataSourceAlert({
   state,
   hasProfiles,
+  coverage,
 }: {
   state: DataSourceState;
   /** Pinned with nothing stored still needs the "add one" half of the story. */
   hasProfiles: boolean;
+  /**
+   * Which data types this app's database holds and which it does not, for the
+   * `never-synced` strip. Both halves, because a partial sync is an ordinary
+   * outcome: naming only the gap claims a clean database that has rows in it.
+   */
+  coverage: { synced: SyncDataType[]; missing: SyncDataType[] };
 }) {
   if (state === "synced") return null;
 
@@ -208,17 +217,28 @@ function DataSourceAlert({
       {/* NOT "viewing sample data": Studio is already on PayPal's sandbox, and
           samples are the emulator's dataset. They used to render here, which
           is what this strip apologised for; lib/paypal.ts now serves the
-          store on this target whether or not it has rows, so the honest
-          statement is that the pages have nothing to show yet. */}
+          store on this target whether or not it has rows.
+
+          And NOT "nothing synced yet" whenever transactions are missing,
+          which is what it said before and what was reported as wrong: a run
+          that loses transactions to a Transaction Search 403 and lands the
+          other three leaves plans and webhook endpoints synced and on screen.
+          The headline names the types that are missing and the sentence names
+          the ones that landed, so the strip and the sync menu cannot
+          contradict each other. */}
       <p className="text-xs text-blue-300/90">
         <span className="font-semibold">
-          {MODE_LABEL.sandbox}: nothing synced yet.
+          {MODE_LABEL.sandbox}:{" "}
+          {coverage.synced.length === 0
+            ? "nothing synced yet."
+            : `${coverage.missing.join(" and ")} not synced.`}
         </span>{" "}
-        Studio is calling PayPal&apos;s sandbox as your selected sandbox app,
-        and this app&apos;s database is empty, so the pages below have nothing
-        to show. Open the sync menu (top-right) and click{" "}
-        <span className="font-mono text-blue-300">{SYNC_SANDBOX_ACTION}</span>{" "}
-        to pull its transactions, plans and webhook endpoints.
+        {describeSyncCoverage(coverage.synced, coverage.missing)} Open the sync
+        menu (top-right) and click{" "}
+        <span className="font-mono text-blue-300">{SYNC_SANDBOX_ACTION}</span>
+        {coverage.synced.length === 0
+          ? " to pull its transactions, plans and webhook endpoints."
+          : ", or Sync on that row alone. Sync History records why a run stopped short."}
       </p>
     </div>
   );
@@ -387,15 +407,20 @@ export default async function DashboardLayout({
   const activeProfile = profiles.find((p) => p.active) ?? null;
   const credentialState: CredentialState = profileVerification(activeProfile);
 
-  // The TRANSACTIONS type, not "no type has ever synced". Payments, Customers
-  // and the Activity feed are all fed by that one type (lib/paypal.ts keys
-  // each reader on its own type), so a plans-only or endpoints-only sync used
-  // to hide this strip while those three pages still had nothing real on them
-  // — and a full sync that loses transactions and lands the rest is a normal
+  // The strip's subject is the TRANSACTIONS type, not "no type has ever
+  // synced": Payments, Customers and the Activity feed are all fed by that
+  // one type (lib/paypal.ts keys each reader on its own type), so a
+  // plans-only sync used to hide the strip while those three pages had
+  // nothing real on them. What the strip SAYS needs both halves, because a
+  // run that loses transactions and lands the other three is an ordinary
   // outcome now that a failing type no longer abandons its siblings.
-  const neverSynced = !syncStatus.meta.some(
-    (m) => m.dataType === "transactions" && m.lastSynced,
-  );
+  const syncCoverage = {
+    synced: syncStatus.meta.filter((m) => m.lastSynced).map((m) => m.dataType),
+    missing: syncStatus.meta
+      .filter((m) => !m.lastSynced)
+      .map((m) => m.dataType),
+  };
+  const neverSynced = syncCoverage.missing.includes("transactions");
 
   // The pin wins over everything, including zero profiles. Every other
   // emulator strip closes by naming a switch control, and under the pin all
@@ -476,6 +501,7 @@ export default async function DashboardLayout({
             <DataSourceAlert
               state={dataSourceState}
               hasProfiles={profiles.length > 0}
+              coverage={syncCoverage}
             />
             {/* tabIndex 0, not -1: -1 was enough for the skip link to MOVE
                 focus here (without it Chrome only shifts the

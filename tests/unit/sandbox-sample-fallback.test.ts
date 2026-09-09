@@ -101,11 +101,17 @@ describe("an unsynced sandbox app", () => {
 });
 
 describe("why an empty page is empty", () => {
-  it("tells a never-synced app how to fill itself", async () => {
+  it("names the type that has not synced, not the whole app", async () => {
+    // "Nothing has been synced into this sandbox app" is false the moment
+    // another type lands, which a partial sync run does routinely: that
+    // wording on the dashboard strip is what got reported as wrong.
+    await setSyncMeta("plans", 3);
+
     const hint = await emptySyncedDataHint("transactions");
 
-    expect(hint).toContain("Nothing has been synced into this sandbox app");
+    expect(hint).toContain("No sync has stored transactions");
     expect(hint).toContain(SYNC_SANDBOX_ACTION);
+    expect(hint).not.toMatch(/nothing has been synced/i);
   });
 
   it("distinguishes a sync that returned nothing from never having synced", async () => {

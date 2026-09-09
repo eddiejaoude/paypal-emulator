@@ -146,7 +146,12 @@ export async function emptySyncedDataHint(
 
   const row = status.meta.find((m) => m.dataType === type);
   if (!row?.lastSynced) {
-    return `Nothing has been synced into this sandbox app yet. ${SYNC_SANDBOX_ACTION} pulls it from your PayPal account.`;
+    // Names the TYPE, not the app. "Nothing has been synced into this
+    // sandbox app yet" is false the moment any other type lands, which a
+    // partial sync run does routinely, and it was that wording on the
+    // dashboard strip that got reported. All four type names are plural
+    // nouns, so one sentence covers every one of them.
+    return `No sync has stored ${type} for this sandbox app yet. ${SYNC_SANDBOX_ACTION} pulls them from your PayPal account.`;
   }
   if (row.recordCount > 0) return null;
 

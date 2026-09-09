@@ -12,7 +12,7 @@
  * presentation layer for those values and nothing else.
  */
 
-import type { SyncTypeFailure } from "@/lib/sync-data-types";
+import type { SyncDataType, SyncTypeFailure } from "@/lib/sync-data-types";
 
 /**
  * Studio's two operating modes. Defined here rather than in lib/env.ts, which
@@ -74,11 +74,16 @@ export const VERIFIED_MEANING =
 
 // ─── Partial syncs ────────────────────────────────────────────────────────────
 
-/** The failed types, listed: "transactions and plans". */
-function namedSyncTypes(failures: readonly SyncTypeFailure[]): string {
-  const names = failures.map((f) => f.type);
+/** The types, listed: "transactions and plans". */
+function namedTypes(types: readonly SyncDataType[]): string {
+  const names = [...types];
   const last = names.pop() ?? "";
   return names.length > 0 ? `${names.join(", ")} and ${last}` : last;
+}
+
+/** The failed types, listed: "transactions and plans". */
+function namedSyncTypes(failures: readonly SyncTypeFailure[]): string {
+  return namedTypes(failures.map((f) => f.type));
 }
 
 /**
@@ -117,6 +122,40 @@ export function describeSyncPartial(
   return (
     `${describeSyncFailures(failures)}. Every other data type was updated: ` +
     "retry the failed ones from the sync menu."
+  );
+}
+
+/**
+ * What this sandbox app's database does and does not hold yet.
+ *
+ * The alert strip above every dashboard page used to say "nothing synced
+ * yet" whenever the TRANSACTIONS type had never landed, which is the
+ * condition that decides whether Payments, Customers and Activity have
+ * anything to show. That was reported as wrong, and it was: after a run that
+ * lost transactions and landed the other three (a 403 from Transaction
+ * Search is the ordinary way in), plans and webhook endpoints ARE synced and
+ * on screen, so a strip claiming otherwise contradicts the sync menu two
+ * hundred pixels above it.
+ *
+ * Types are named as the sync API names them, the same convention
+ * {@link describeSyncFailures} follows: those are the values the per-type
+ * Sync buttons, the MCP tool's enum and the Sync History counts take, so the
+ * sentence names exactly what a developer would retry.
+ */
+export function describeSyncCoverage(
+  synced: readonly SyncDataType[],
+  missing: readonly SyncDataType[],
+): string {
+  if (synced.length === 0) {
+    return "This app's database is empty, so the pages below have nothing to show.";
+  }
+  // Opens with the subject rather than with a type name: the strip puts this
+  // straight after a bold headline, and "plans, webhook_endpoints and ..." as
+  // the first words of a sentence reads as a fragment.
+  return (
+    `Studio has synced ${namedTypes(synced)}, but not ` +
+    `${namedTypes(missing)}, so Payments, Customers and Activity have ` +
+    "nothing to show."
   );
 }
 
