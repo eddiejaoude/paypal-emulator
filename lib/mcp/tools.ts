@@ -26,6 +26,7 @@
  */
 
 import type { McpTool } from "@/lib/mcp/server";
+import type { StoredPayment } from "@/types";
 import { SYNC_DATA_TYPES } from "@/lib/sync-data-types";
 import {
   reqStr,
@@ -167,6 +168,13 @@ export const TOOLS: McpTool[] = [
       '`intent`; "transaction" is a Transaction Search reporting record, ' +
       "which has NO intent (its link to another PayPal resource, when PayPal " +
       "reports one, is paypalReferenceId + paypalReferenceType). " +
+      "PROVENANCE: `source` records where Studio got the row. `reporting` " +
+      "is PayPal's own Transaction Search, and `emulator` is the offline " +
+      "emulator standing in for it; `proxy` and `orders_api` are payments " +
+      "Studio observed itself, ahead of PayPal publishing them. Only the " +
+      "first two are counted in the revenue and payment totals the other " +
+      "tools report, so an observed row shows up here but not in " +
+      "`get_dashboard_stats`. " +
       "IDS: `id` is STUDIO's row key — it addresses one row in this mirror " +
       "and is not a PayPal id, so never send it to a PayPal API. A " +
       "transaction's PayPal id is `transactionId` (PayPal's transaction_id, " +
@@ -178,7 +186,13 @@ export const TOOLS: McpTool[] = [
       "they are your real sandbox transactions. Run `sync` first for " +
       "authoritative sandbox data.",
     inputSchema: object(limitProp()),
-    handler: async (args) => {
+    // Annotated StoredPayment[], not left to inference: the description above
+    // advertises `source`, and the row goes to the wire whole (asText in
+    // lib/mcp/server JSON-stringifies whatever a handler returns). The
+    // annotation is what makes a projection that drops provenance a type
+    // error here rather than a silently missing field an agent then reads as
+    // "reported".
+    handler: async (args): Promise<StoredPayment[]> => {
       const { listPayments } = await import("@/lib/paypal");
       return listPayments(limitArg(args));
     },
