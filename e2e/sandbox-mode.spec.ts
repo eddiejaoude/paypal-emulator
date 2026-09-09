@@ -12,8 +12,10 @@ import { at } from "@/tests/support/at";
  * Everything here is dark on the offline server the rest of the suite runs on:
  * `syncAll`'s SUCCESS path (the exit from mock mode — rows written and the
  * data source flipped to "real"), `syncDataType`, the sync chip's error
- * banner, the three sandbox mutations no spec invoked, and the refusals that
- * only exist when Studio is NOT offline.
+ * banner, the three sandbox mutations no spec invoked, the refusals that
+ * only exist when Studio is NOT offline, and payment provenance end to end
+ * (#331): an order the recording proxy observed hours before PayPal's
+ * reporting API published it, and the same order once it did.
  *
  * The whole file is serial: it walks one Studio through never-synced →
  * synced → back to samples → sandbox again, and each step is the next one's
@@ -34,6 +36,7 @@ import { at } from "@/tests/support/at";
  * @action updateTransactionFilters
  * @action testCredentials
  * @action updateWebhookEndpointEvents
+ * @route /api/paypal/[...path]
  */
 
 test.describe.configure({ mode: "serial" });
@@ -92,8 +95,47 @@ async function openSyncPanel(page: Page): Promise<void> {
   ).toBeVisible();
 }
 
+/**
+ * Headers a developer's own app sends through the recording proxy. The bearer
+ * is forwarded untouched and the fake does not check it; what matters is that
+ * this is an ordinary server-side call, with no browser Origin, since one
+ * would be refused at the proxy's gate.
+ */
+const PROXY_HEADERS = {
+  authorization: "Bearer e2e-provenance",
+  "content-type": "application/json",
+};
+
+/** The transaction_id the fake reports the observed order under (#331). */
+const REPORTED_TXN_ID = "FAKE-TXN-OBSERVED";
+
+/** The order the proxy observes, carried from one test to the next. */
+let observedOrderId = "";
+
+/**
+ * One Overview figure, read by the label on its card (#329's hooks) rather
+ * than by walking the DOM to the paragraph after it.
+ */
+async function statFigure(page: Page, label: string): Promise<number> {
+  await page.goto("/dashboard");
+  const value = page
+    .locator(`[data-testid="stat-card"][data-label="${label}"]`)
+    .getByTestId("stat-card-value");
+  await expect(value).toBeVisible();
+  return Number((await value.textContent())?.replace(/[^\d]/g, ""));
+}
+
 test.beforeAll(async ({ request }) => {
   await fakeMode(request, "SUCCESS");
+});
+
+// The fake is shared with the cassette project's Studio, so the orders this
+// file asks Transaction Search to report are put back afterwards rather than
+// left standing for whatever runs next.
+test.afterAll(async ({ request }) => {
+  await request.post(`${SANDBOX_FAKE_PAYPAL_URL}/_reported-orders`, {
+    data: { orders: [] },
+  });
 });
 
 test.describe("Sandbox mode", () => {
@@ -645,6 +687,124 @@ test.describe("Sandbox mode", () => {
     await expect(
       after.getByText("PAYMENT.CAPTURE.COMPLETED", { exact: true }),
     ).toBeVisible();
+  });
+
+  /**
+   * Provenance, end to end (#323, #331).
+   *
+   * This is the only server where the whole arc is reachable: the proxy only
+   * observes an order when Studio is NOT offline, and a sync only succeeds
+   * where PayPal answers. The two tests are one story in order — an order
+   * seen ahead of PayPal, then the same order published by PayPal — and each
+   * is the next one's precondition, which this file is serial for.
+   */
+  test("an order the proxy watched is listed at once, marked, and not counted", async ({
+    page,
+    request,
+  }) => {
+    const countedBefore = await statFigure(page, "Completed Payments");
+
+    // The developer's own app, pointed at Studio's recording proxy instead of
+    // straight at PayPal. Studio reads the order out of the answer it is
+    // already forwarding: no second PayPal call, and no sync.
+    const created = await request.post("/api/paypal/v2/checkout/orders", {
+      headers: PROXY_HEADERS,
+      data: {
+        intent: "CAPTURE",
+        purchase_units: [{ amount: { currency_code: "USD", value: "42.00" } }],
+      },
+    });
+    expect(created.status()).toBe(201);
+    // The fake's canned create answer, whose shape cassette.spec.ts pins too.
+    const order = (await created.json()) as { id: string };
+    observedOrderId = order.id;
+
+    const captured = await request.post(
+      `/api/paypal/v2/checkout/orders/${observedOrderId}/capture`,
+      { headers: PROXY_HEADERS, data: {} },
+    );
+    expect(captured.status()).toBe(201);
+
+    // Nothing was synced, and the payment is on the page anyway: that is the
+    // whole point of observing it — Transaction Search would not report this
+    // order for up to three hours.
+    await page.goto("/dashboard/payments");
+    const row = page.getByRole("row", { name: `Payment ${observedOrderId}` });
+    await expect(row).toBeVisible();
+    await expect(row).toContainText(/42\.00/);
+    // The row says how Studio came to have it. A hue on its own would say
+    // nothing to most of the people who need to read this.
+    await expect(row).toContainText("proxied");
+
+    // …and the figures did not move. An observation carries no PayPal fee
+    // and is not the account's ledger, so counting it here would count the
+    // same payment twice once PayPal publishes it.
+    expect(await statFigure(page, "Completed Payments")).toBe(countedBefore);
+  });
+
+  test("PayPal publishing the order supersedes the observation and counts it", async ({
+    page,
+    request,
+  }) => {
+    test.slow();
+    expect(observedOrderId).not.toBe("");
+    const countedBefore = await statFigure(page, "Completed Payments");
+    const before = await syncStatus(request);
+    const syncedAt =
+      before.meta.find((m) => m.dataType === "transactions")?.lastSynced ??
+      null;
+
+    // Three hours later, in one call: Transaction Search now reports that
+    // order as settled money, tied to it the only way PayPal ties them —
+    // paypal_reference_id with type ODR.
+    const reported = await request.post(
+      `${SANDBOX_FAKE_PAYPAL_URL}/_reported-orders`,
+      {
+        data: {
+          orders: [
+            {
+              id: observedOrderId,
+              value: "42.00",
+              currency: "USD",
+              transactionId: REPORTED_TXN_ID,
+            },
+          ],
+        },
+      },
+    );
+    expect(reported.ok()).toBe(true);
+
+    await openSyncPanel(page);
+    await page.getByRole("button", { name: SYNC_SANDBOX_ACTION }).click();
+    await expect
+      .poll(
+        async () =>
+          (await syncStatus(request)).meta.find(
+            (m) => m.dataType === "transactions",
+          )?.lastSynced ?? null,
+        { timeout: 60_000 },
+      )
+      .not.toBe(syncedAt);
+
+    await page.goto("/dashboard/payments");
+    // The observation is gone rather than sitting beside its own reporting
+    // row: one payment, one row, whichever way Studio heard about it.
+    await expect(
+      page.getByRole("row", { name: `Payment ${observedOrderId}` }),
+    ).toHaveCount(0);
+
+    const row = page.getByRole("row", { name: `Payment ${REPORTED_TXN_ID}` });
+    await expect(row).toBeVisible();
+    // Same payment, now PayPal's own record of it: it names the order it
+    // settles, and the mark is gone — which is how a developer reads
+    // "PayPal has caught up" without being told.
+    await expect(row).toContainText(`order ${observedOrderId}`);
+    await expect(row).not.toContainText("proxied");
+
+    // Counted exactly once, now that it is the ledger's.
+    expect(await statFigure(page, "Completed Payments")).toBe(
+      countedBefore + 1,
+    );
   });
 
   test("Settings can restore the samples, and Sandbox can be re-entered", async ({

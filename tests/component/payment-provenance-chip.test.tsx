@@ -1,0 +1,207 @@
+/**
+ * `components/dashboard/payment-provenance` — the mark on a payment Studio
+ * observed before PayPal's reporting API published it, and its use in the
+ * payments table (#331).
+ *
+ * The store half is already pinned in tests/unit/payment-provenance.test.ts:
+ * which writer stores which `source`, and which sources the Overview counts.
+ * What can only break in a rendered tree is the other half of that promise:
+ *
+ *   • A LEDGER row must render no chip at all. `reporting` and `emulator`
+ *     rows ARE the money the Overview counts, so a mark reading "not counted
+ *     in the Overview figures" on one of them is a false statement about the
+ *     figures — and the chip's disappearance is the signal that the reporting
+ *     row has landed, which a chip on every row destroys.
+ *   • An OBSERVED row must render the word. Colour carries nothing on its
+ *     own, and the two observed sources are told apart by their label only.
+ *   • The explanation must be reachable with the keyboard alone. This is the
+ *     one a regression breaks silently: drop `tabIndex` (or move the sentence
+ *     into a hover-only tooltip) and the chip still looks right in every
+ *     screenshot while the reason it exists becomes unreadable to anyone not
+ *     using a mouse. Inside the table it is worse than invisible: roving-rows
+ *     gives each `<tr>` its own `aria-label`, which REPLACES the row's
+ *     contents when the row is focused, so a chip that is not focusable in
+ *     its own right is never announced at all.
+ *
+ * The components are real. `next/navigation` and the sync Server Action are
+ * mocked because the filter panel above the table owns them and neither runs
+ * here; the chip and the table are what is under test.
+ */
+import { describe, expect, it, vi } from "vitest";
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { UserEvent } from "@testing-library/user-event";
+import { PaymentProvenanceChip } from "@/components/dashboard/payment-provenance";
+import { PaymentsClient } from "@/components/dashboard/payments-client";
+import { PAYMENT_SOURCES } from "@/types";
+import type { PaymentSource, PaymentWithTimeline } from "@/types";
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
+}));
+vi.mock("@/app/actions/sync", () => ({ updateTransactionFilters: vi.fn() }));
+
+/** The consequence both observed sources state, and no ledger row may. */
+const NOT_COUNTED = /not counted in the Overview figures/;
+
+/**
+ * What each source puts on screen. Written out rather than derived from
+ * PAYMENT_PROVENANCE, which would only assert the table against itself: the
+ * WORD is the contract, and `proxied` / `fetched` are what the payments page,
+ * the detail page and the docs all say.
+ */
+const CASES: Array<{ source: PaymentSource; chip: string | null }> = [
+  { source: "reporting", chip: null },
+  { source: "emulator", chip: null },
+  { source: "proxy", chip: "proxied" },
+  { source: "orders_api", chip: "fetched" },
+];
+
+/**
+ * Tab forward until the chip carrying `label` holds focus, or give up.
+ *
+ * `document.body` is rejected explicitly: with nothing focusable on the page
+ * Tab leaves focus on the body, whose text contains every chip's — so a
+ * predicate that only looked for the word would report a chip nobody can
+ * reach as reachable. The chip's own text STARTS with the label (the
+ * explanation follows it, visually hidden), which no ancestor's does.
+ */
+async function tabToChip(
+  user: UserEvent,
+  label: string,
+  limit = 40,
+): Promise<Element | null> {
+  for (let i = 0; i < limit; i += 1) {
+    await user.tab();
+    const active = document.activeElement;
+    if (!active || active === document.body) continue;
+    if ((active.textContent ?? "").trim().startsWith(label)) return active;
+  }
+  return null;
+}
+
+describe("PaymentProvenanceChip, per source", () => {
+  it("decides every source there is", () => {
+    // A source added to the union without a decision here would render
+    // nothing — an observed row silently passing as settled money, which is
+    // the exact mistake the chip exists to prevent.
+    expect(CASES.map((c) => c.source)).toEqual([...PAYMENT_SOURCES]);
+  });
+
+  it.each(CASES)("$source renders $chip", ({ source, chip }) => {
+    const { container } = render(<PaymentProvenanceChip source={source} />);
+
+    if (chip === null) {
+      // Nothing at all, not an empty wrapper: a ledger row must look exactly
+      // as it did before provenance existed.
+      expect(container.childElementCount).toBe(0);
+      return;
+    }
+    expect(screen.getByText(chip)).toBeTruthy();
+    expect(screen.getAllByText(NOT_COUNTED).length).toBeGreaterThan(0);
+  });
+});
+
+describe("PaymentProvenanceChip, without a mouse", () => {
+  it("takes focus and carries its explanation inside the focused element", async () => {
+    const user = userEvent.setup();
+    render(<PaymentProvenanceChip source="proxy" />);
+
+    const focused = await tabToChip(user, "proxied");
+    expect(focused).not.toBeNull();
+
+    // The sentence is INSIDE the thing focus landed on. A described-by
+    // target elsewhere in the row, or a hover-only tooltip, both leave this
+    // false while looking identical.
+    expect(focused?.textContent).toMatch(NOT_COUNTED);
+  });
+
+  it("says the reason once: the visible copy is hidden from assistive tech", async () => {
+    const user = userEvent.setup();
+    render(<PaymentProvenanceChip source="orders_api" />);
+
+    const copies = screen.getAllByText(NOT_COUNTED);
+    // Two nodes hold the sentence — the visually hidden one that is read and
+    // the styled tooltip that is seen — and exactly one of them is exposed,
+    // or the explanation is announced twice in a row.
+    expect(copies).toHaveLength(2);
+    const exposed = copies.filter(
+      (node) => node.closest('[aria-hidden="true"]') === null,
+    );
+    expect(exposed).toHaveLength(1);
+
+    const focused = await tabToChip(user, "fetched");
+    expect(focused).not.toBeNull();
+    expect(focused?.contains(exposed[0] ?? null)).toBe(true);
+  });
+});
+
+/** A reporting row: PayPal's own ledger, so it wears no mark. */
+const REPORTED: PaymentWithTimeline = {
+  kind: "transaction",
+  source: "reporting",
+  id: "FAKE-TXN-0001-T0006-0",
+  transactionId: "FAKE-TXN-0001",
+  eventCode: "T0006",
+  status: "COMPLETED",
+  amount: 41,
+  currency: "USD",
+  customer: "fake-buyer@sandbox.example.com",
+  customerName: "Fake Buyer",
+  createdAt: "2026-03-17T09:00:00.000Z",
+  timeline: [],
+};
+
+/** The same money, hours earlier, seen passing through the proxy. */
+const OBSERVED: PaymentWithTimeline = {
+  kind: "order",
+  source: "proxy",
+  id: "ORD-FAKE-9",
+  status: "COMPLETED",
+  amount: 42,
+  currency: "USD",
+  customer: "fake-buyer@sandbox.example.com",
+  createdAt: "2026-03-17T12:00:00.000Z",
+  intent: "CAPTURE",
+  timeline: [],
+};
+
+function renderTable(payments: PaymentWithTimeline[]) {
+  return render(
+    <PaymentsClient
+      payments={payments}
+      total={payments.length}
+      page={1}
+      pageSize={25}
+      lastPage={1}
+      rangeReversed={false}
+      filters={{}}
+      offline={false}
+      synced
+      showActions={false}
+      emptyHint={null}
+      syncFilters={{ status: "", type: "", currency: "" }}
+      currencies={["USD"]}
+    />,
+  );
+}
+
+describe("The payments table, marking observed rows", () => {
+  it("marks the observed row and leaves the reported one bare", () => {
+    renderTable([OBSERVED, REPORTED]);
+
+    // One chip for two rows. A table that passed a constant source, or
+    // dropped `source` on the way through, fails here in both directions.
+    expect(screen.getAllByText(/^(proxied|fetched)$/)).toHaveLength(1);
+    expect(screen.getByText("proxied")).toBeTruthy();
+  });
+
+  it("keeps the chip reachable by keyboard from inside a row", async () => {
+    const user = userEvent.setup();
+    renderTable([OBSERVED, REPORTED]);
+
+    const focused = await tabToChip(user, "proxied");
+    expect(focused).not.toBeNull();
+    expect(focused?.textContent).toMatch(NOT_COUNTED);
+  });
+});

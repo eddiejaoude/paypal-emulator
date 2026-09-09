@@ -1,13 +1,20 @@
 import { test, expect } from "./support/coverage-fixture";
 
 /**
- * The sync chip (#73 §2.7.4) — the only surface that triggers syncs, and until
- * now asserted to exist and nothing more. Offline behaviour lives here: the
- * chip's own copy, the full-sync action (which reseeds the samples rather than
- * calling PayPal), the per-type buttons being refused in offline mode, and the
- * two ways the panel closes. The credentialed half — a per-type sync that
- * actually syncs, and the error banner — is in sandbox-mode.spec.ts, since
- * neither is reachable without credentials.
+ * The sync chip (#73 §2.7.4) — the only control that STARTS a sync, and until
+ * now asserted to exist and nothing more. It is no longer the only way rows
+ * reach the payments table: since #326 the recording proxy writes an order it
+ * watched pass through, and the buyer-approval return writes one it fetched,
+ * both without a sync and both marked as observations
+ * (e2e/sandbox-mode.spec.ts covers that arc, which needs a PayPal that
+ * answers). What the chip still owns is the sync itself.
+ *
+ * Offline behaviour lives here: the chip's own copy, the full-sync action
+ * (which reseeds the samples rather than calling PayPal), the per-type
+ * buttons being refused in offline mode, and the two ways the panel closes.
+ * The credentialed half — a per-type sync that actually syncs, and the error
+ * banner — is in sandbox-mode.spec.ts, since neither is reachable without
+ * credentials.
  *
  * @action syncAll
  */

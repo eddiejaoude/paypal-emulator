@@ -128,8 +128,16 @@ describe("why an empty page is empty", () => {
     // Both PayPal causes are named, because both are outside Studio.
     expect(hint).toContain("Transaction Search");
     expect(hint).toContain("reporting API");
-    // And the proxy is ruled out explicitly: recorded calls are not rows.
-    expect(hint).toContain("API Requests");
+    // The proxy used to be ruled OUT here ("recorded on API Requests, and
+    // reaches this page through a sync or a forwarded webhook, not by being
+    // proxied"). That stopped being true when the proxy started storing the
+    // order it saw (#326): the row is on the page immediately, marked as an
+    // observation, and out of the money figures until PayPal reports it.
+    // The hint has to say so, or it sends a developer looking for a sync
+    // that will not produce the row for another three hours.
+    expect(hint).toContain("recording proxy");
+    expect(hint).toContain("observed");
+    expect(hint).not.toMatch(/not by being proxied/i);
   });
 
   it("says nothing once the type has rows, whatever the page is filtering", async () => {
