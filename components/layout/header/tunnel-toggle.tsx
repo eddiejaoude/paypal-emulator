@@ -8,6 +8,7 @@ import {
   stopPollingAction,
 } from "@/app/actions/poller";
 import { syncAll } from "@/app/actions/sync";
+import { syncFailureNotice } from "@/lib/mode-copy";
 import { useOutsideClick } from "@/lib/use-outside-click";
 import type { TunnelState } from "@/types";
 import type { PollerState } from "@/lib/poller";
@@ -104,7 +105,10 @@ export function TunnelToggle({
       if (state.active) {
         setSyncPhase("syncing");
         const sync = await syncAll();
-        setSyncError(sync.success ? null : (sync.error ?? "Sync failed"));
+        // The auto-sync attempts every data type independently, so it can
+        // land rows AND lose a type: `syncFailureNotice` gives the failure
+        // and the partial one sentence, and null when everything landed.
+        setSyncError(syncFailureNotice(sync));
         if (sync.success) window.dispatchEvent(new Event("paypal:synced"));
       }
       setSyncPhase("idle");
@@ -133,7 +137,7 @@ export function TunnelToggle({
       if (state.active) {
         setSyncPhase("syncing");
         const sync = await syncAll();
-        setSyncError(sync.success ? null : (sync.error ?? "Sync failed"));
+        setSyncError(syncFailureNotice(sync));
         if (sync.success) window.dispatchEvent(new Event("paypal:synced"));
       }
       setSyncPhase("idle");

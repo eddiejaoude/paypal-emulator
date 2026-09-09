@@ -129,6 +129,57 @@ describe("SyncIndicator, on the emulator with a stored sandbox app", () => {
   });
 });
 
+/**
+ * A full sync attempts each data type independently, so a run has three
+ * possible endings, not two: everything landed, nothing landed, or some
+ * types landed and others did not. The third one is invisible to the e2e
+ * suite (its fakes fail every route at once, and a client component's
+ * handlers carry no server coverage), and it is the one a developer has to
+ * be able to read: the chip goes green off the types that DID sync.
+ */
+describe("SyncIndicator, reporting how the full sync ended", () => {
+  it("names the types a partial sync lost, without calling it a failure", async () => {
+    actions.syncAll.mockResolvedValue({
+      success: true,
+      counts: { plans: 1, webhook_endpoints: 1, webhook_events: 1 },
+      failures: [
+        { type: "transactions", error: "PayPal returned 403 NOT_AUTHORIZED" },
+      ],
+    });
+    const user = await openPanel(true);
+
+    await user.click(
+      screen.getByRole("button", { name: "Switch to PayPal sandbox & sync" }),
+    );
+
+    // A status, not an alert: three data types were written, so an assertive
+    // error would report the successful part of the run as broken.
+    const banner = await screen.findByRole("status");
+    expect(banner.textContent).toContain("transactions did not sync");
+    expect(banner.textContent).toContain("403 NOT_AUTHORIZED");
+    // …and the half that worked is said too, or the developer goes looking
+    // for data that is already on the page.
+    expect(banner.textContent).toContain("Every other data type was updated");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("reports a sync that landed nothing as an error", async () => {
+    actions.syncAll.mockResolvedValue({
+      success: false,
+      error: "Token request failed (401)",
+    });
+    const user = await openPanel(true);
+
+    await user.click(
+      screen.getByRole("button", { name: "Switch to PayPal sandbox & sync" }),
+    );
+
+    const banner = await screen.findByRole("alert");
+    expect(banner.textContent).toContain("Token request failed (401)");
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+});
+
 describe("SyncIndicator, pinned by STUDIO_OFFLINE=1 with an app stored", () => {
   /**
    * `syncAll()` under the pin reseeds and returns success, so a button

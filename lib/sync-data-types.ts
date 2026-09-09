@@ -16,3 +16,16 @@ export const SYNC_DATA_TYPES = [
 ] as const;
 
 export type SyncDataType = (typeof SYNC_DATA_TYPES)[number];
+
+/**
+ * One data type a sync attempted and lost, carrying PayPal's own reason.
+ *
+ * Lives beside the type union rather than in the action that produces it: a
+ * full sync attempts all four types independently, so its result, the copy
+ * that reports it and the run it records all pass this shape around, and two
+ * of those three are client-side.
+ */
+export interface SyncTypeFailure {
+  type: SyncDataType;
+  error: string;
+}

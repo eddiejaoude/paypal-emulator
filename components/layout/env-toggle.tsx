@@ -5,6 +5,7 @@ import { switchToSandbox, loadMockData, syncAll } from "@/app/actions/sync";
 import { useToast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
 import {
+  describeSyncPartial,
   MODE_CONTROL_LABEL,
   MODE_LABEL,
   SYNC_SANDBOX_ACTION,
@@ -98,6 +99,15 @@ export function EnvToggle({
             `Switched to the ${MODE_LABEL.sandbox}, but the first sync ` +
               `failed: ${sync.error ?? "unknown error"}. Retry with ` +
               `${SYNC_SANDBOX_ACTION} in the header's sync menu.`,
+          );
+        } else if (sync.failures && sync.failures.length > 0) {
+          // The first sync attempts every type independently, so it can leave
+          // the switch working and one dashboard empty. Reported as its own
+          // sentence: the switch itself succeeded, which the failure copy
+          // above would deny.
+          setError(
+            `Switched to the ${MODE_LABEL.sandbox} and synced. ` +
+              describeSyncPartial(sync.failures),
           );
         }
       }

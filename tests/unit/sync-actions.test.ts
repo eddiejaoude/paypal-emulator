@@ -21,6 +21,10 @@
  *   • `updateTransactionFilters` reached `.trim()` on whatever it was posted,
  *     so a non-string field answered a Server Action with a Next.js digest
  *     instead of a reason.
+ *   • a full sync fetched all four types in one `Promise.all` and wrote them
+ *     in a second, so the first rejection abandoned three finished fetches
+ *     AND every store write: one broken type wrote nothing at all, recorded
+ *     a total failure, and left the other three to be synced by hand.
  *
  * `fetch` is the seam and the stores are real, on a throwaway data dir: what
  * these actions do to the data source, the sync history and the stored rows
@@ -34,7 +38,7 @@ import {
   restoreStoredProfile,
 } from "../support/credential-profiles";
 import { json, recordFetch } from "../support/fetch-recorder";
-import type { SyncRun } from "@/lib/sync-store";
+import type { SyncDataType, SyncRun } from "@/lib/sync-store";
 
 tempDataDir("sync-actions", {
   environment: null,
@@ -62,8 +66,13 @@ const {
   getSyncRuns,
   getTransactionFilters,
   hasAnyPayments,
+  replacePayments,
+  replacePlans,
+  replaceWebhookEndpoints,
   setConfig,
+  setSyncMeta,
   setTransactionFilters,
+  SYNC_DATA_TYPES,
 } = await import("@/lib/sync-store");
 const { getDataSource, setDataSource } = await import("@/lib/state-store");
 const { withDbEnv } = await import("@/lib/db");
@@ -268,17 +277,97 @@ describe("syncAll", () => {
     expect(await getDataSource()).toBe("mock");
   });
 
-  it("returns to the samples when PayPal fails mid-run", async () => {
-    // The source is flipped to "real" BEFORE the first call, so a transient
-    // failure would otherwise strand a developer out of the samples they
-    // were working in, looking at an empty sandbox database.
+  it("attempts every type when one fails, and writes what landed", async () => {
+    // The regression this whole file's fourth bullet is about. Transaction
+    // Search is the type that really breaks: a sandbox app without it
+    // enabled answers 403 there and serves plans, endpoints and events
+    // happily, so "one type is broken" is the ordinary case, not the freak
+    // one.
+    //
+    // Emptied first, so "the rows landed" cannot be satisfied by the rows an
+    // earlier case in this file wrote into the same profile's file.
+    await replacePayments([]);
+    await replacePlans([]);
+    await replaceWebhookEndpoints([]);
+    // Same trick for the stamps: a sentinel count no sync produces, so
+    // "this type stamped its own sync_meta" is not satisfied by a stamp left
+    // behind by a successful case above.
+    const UNTOUCHED = 99;
+    for (const type of SYNC_DATA_TYPES) await setSyncMeta(type, UNTOUCHED);
+    stubPayPal("/v1/reporting/transactions");
+
+    const result = await syncAll();
+
+    // Partial, and honest about both halves.
+    expect(result.success).toBe(true);
+    expect(result.counts).toEqual({
+      plans: 1,
+      webhook_endpoints: 1,
+      webhook_events: 1,
+    });
+    expect(result.failures?.map((f) => f.type)).toEqual(["transactions"]);
+    expect(result.failures?.[0]?.error).toBeTruthy();
+
+    // The stores, not the return value: the three siblings were fetched AND
+    // written, which the abandoned second `Promise.all` never did.
+    expect((await getSyncedPlans()).map((p) => p.id)).toEqual(["P-SYNCED-1"]);
+    expect((await getSyncedWebhookEndpoints()).map((e) => e.id)).toEqual([
+      "WH-SYNCED-1",
+    ]);
+    // And the failed type wrote nothing, so it cannot claim a stamp for data
+    // it never fetched.
+    expect(await hasAnyPayments()).toBe(false);
+    const meta = await getAllSyncMeta();
+    const countOf = (type: SyncDataType) =>
+      meta.find((m) => m.dataType === type)?.recordCount;
+    expect(countOf("transactions")).toBe(UNTOUCHED);
+    expect(countOf("plans")).toBe(1);
+    expect(countOf("webhook_endpoints")).toBe(1);
+    expect(countOf("webhook_events")).toBe(1);
+
+    // ONE run, visibly partial: counts for what landed, failed, and the
+    // failed type named. A clean tick here is how a developer ends up
+    // debugging their integration against a data type that never arrived.
+    const run = await lastSandboxRun();
+    expect(run?.success).toBe(false);
+    expect(run?.counts).toEqual({
+      plans: 1,
+      webhook_endpoints: 1,
+      webhook_events: 1,
+    });
+    expect(run?.error).toContain("transactions");
+  });
+
+  it("stays on PayPal after a partial sync", async () => {
+    // The revert exists for a run that reached nothing. Here PayPal answered
+    // and three types were written, so going back to the emulator would hide
+    // the rows this run just landed behind the sample set.
     await setDataSource("mock");
     stubPayPal("/v1/reporting/transactions");
 
     const result = await syncAll();
 
+    expect(result.success).toBe(true);
+    expect(result.failures?.map((f) => f.type)).toEqual(["transactions"]);
+    expect(await getDataSource()).toBe("real");
+  });
+
+  it("returns to the samples when every type fails", async () => {
+    // The source is flipped to "real" BEFORE the first call, so a transient
+    // failure would otherwise strand a developer out of the samples they
+    // were working in, looking at an empty sandbox database.
+    //
+    // "/v1/" is every data endpoint and none of the token exchange (answered
+    // above the break in stubPayPal), so this is the whole run failing rather
+    // than one type of it.
+    await setDataSource("mock");
+    stubPayPal("/v1/");
+
+    const result = await syncAll();
+
     expect(result.success).toBe(false);
     expect(result.error).toBeTruthy();
+    expect(result.failures).toBeUndefined();
     expect(await getDataSource()).toBe("mock");
   });
 
@@ -287,7 +376,7 @@ describe("syncAll", () => {
     // environment keeps its own history file: written first, while the
     // source still says "real".
     await setDataSource("real");
-    stubPayPal("/v1/billing/plans");
+    stubPayPal("/v1/");
 
     await syncAll();
 

@@ -5,7 +5,12 @@ import Link from "next/link";
 import { Button, type ButtonVariant } from "@/components/ui/button";
 import { IconClock, IconRefresh } from "@/components/layout/header/icons";
 import { IconX } from "@/components/ui/icons";
-import { reloadSamples, syncAll, syncDataType } from "@/app/actions/sync";
+import {
+  reloadSamples,
+  syncAll,
+  syncDataType,
+  type SyncResult,
+} from "@/app/actions/sync";
 import {
   MODE_CONTROL_LABEL,
   MODE_LABEL,
@@ -13,6 +18,7 @@ import {
   RELOAD_SAMPLES_ACTION,
   SWITCH_AND_SYNC_ACTION,
   SYNC_SANDBOX_ACTION,
+  syncFailureNotice,
 } from "@/lib/mode-copy";
 import { ADD_SANDBOX_HINT } from "@/lib/setup-credentials";
 import { useOutsideClick } from "@/lib/use-outside-click";
@@ -24,6 +30,14 @@ import type { SyncDataType } from "@/lib/sync-store";
 
 const STALE_MS = 60 * 60 * 1000; // 1 hour
 const RED_MS = 24 * 60 * 60 * 1000; // 24 hours
+
+/**
+ * The failure that arrived without a message. Rare (every refusal and every
+ * PayPal error carries one), but a bare "Sync failed" with no next step is
+ * the half-message this replaces.
+ */
+const SYNC_FAILED_HINT =
+  "Sync failed. Check the selected sandbox app's credentials in Settings.";
 
 function entryStatus(lastSynced: string | null): "never" | "stale" | "recent" {
   if (!lastSynced) return "never";
@@ -66,7 +80,16 @@ export function SyncIndicator({
   const [status, setStatus] = useState<SyncStatus>(initialStatus);
   const [open, setOpen] = useState(false);
   const [syncing, setSyncing] = useState<SyncDataType | "all" | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  /**
+   * What the panel has to say about the last action: an outright failure, or
+   * a PARTIAL sync, which is neither silent nor red. A full sync attempts
+   * every data type independently, so "three landed, webhook events did not"
+   * is a real outcome and the only place the developer can read it.
+   */
+  const [banner, setBanner] = useState<{
+    tone: "error" | "warn";
+    text: string;
+  } | null>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
 
@@ -140,21 +163,29 @@ export function SyncIndicator({
 
   async function handleSyncAll() {
     setSyncing("all");
-    setError(null);
-    const result = reloadingSamples ? await reloadSamples() : await syncAll();
+    setBanner(null);
+    const result: SyncResult = reloadingSamples
+      ? await reloadSamples()
+      : await syncAll();
     setSyncing(null);
-    if (!result.success)
-      setError(result.error ?? "Sync failed — check credentials");
+    // Success and failure are not the only two answers any more: a run that
+    // lost one type wrote the other three, and staying quiet about it would
+    // leave one stale data type on screen under a green chip.
+    const notice = syncFailureNotice(result, SYNC_FAILED_HINT);
+    if (notice) {
+      setBanner({ tone: result.success ? "warn" : "error", text: notice });
+    }
     await fetchStatus();
   }
 
   async function handleSyncType(type: SyncDataType) {
     setSyncing(type);
-    setError(null);
+    setBanner(null);
     const result = await syncDataType(type);
     setSyncing(null);
-    if (!result.success)
-      setError(result.error ?? "Sync failed — check credentials");
+    if (!result.success) {
+      setBanner({ tone: "error", text: result.error ?? SYNC_FAILED_HINT });
+    }
     await fetchStatus();
   }
 
@@ -406,18 +437,39 @@ export function SyncIndicator({
             </Link>
           </div>
 
-          {/* Error message — readable size; raw API text stays available but
-              scrolls instead of flooding the dropdown */}
-          {error && (
-            <div className="border-t border-red-900/40 bg-red-950/20 px-4 py-2.5">
-              <p className="max-h-32 overflow-y-auto break-words text-xs leading-relaxed text-red-400">
-                {error}
+          {/* What the last action left to say — readable size; raw API text
+              stays available but scrolls instead of flooding the dropdown.
+              Amber for a partial sync: red would report the three data types
+              that DID land as a failure, and colour is not the only carrier
+              either way, since the text names the types. */}
+          {banner && (
+            <div
+              className={
+                banner.tone === "error"
+                  ? "border-t border-red-900/40 bg-red-950/20 px-4 py-2.5"
+                  : "border-t border-amber-900/40 bg-amber-950/20 px-4 py-2.5"
+              }
+            >
+              <p
+                role={banner.tone === "error" ? "alert" : "status"}
+                aria-live={banner.tone === "error" ? "assertive" : "polite"}
+                className={
+                  banner.tone === "error"
+                    ? "max-h-32 overflow-y-auto break-words text-xs leading-relaxed text-red-400"
+                    : "max-h-32 overflow-y-auto break-words text-xs leading-relaxed text-amber-300"
+                }
+              >
+                {banner.text}
               </p>
               <Button
                 variant="link"
                 size="none"
-                onClick={() => setError(null)}
-                className="mt-1.5 text-xs text-red-500 hover:text-red-400"
+                onClick={() => setBanner(null)}
+                className={
+                  banner.tone === "error"
+                    ? "mt-1.5 text-xs text-red-500 hover:text-red-400"
+                    : "mt-1.5 text-xs text-amber-400 hover:text-amber-300"
+                }
               >
                 Dismiss
               </Button>

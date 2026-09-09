@@ -35,12 +35,15 @@ import {
   addSyncRun,
   getDataSource,
   setDataSource,
+  SYNC_DATA_TYPES,
   type SyncDataType,
   type SyncRunCounts,
 } from "@/lib/sync-store";
 import type { TransactionSearchFilters } from "@/lib/transaction-filters";
+import type { SyncTypeFailure } from "@/lib/sync-data-types";
 import { pinnedOfflineByEnv } from "@/lib/env-flags";
 import {
+  describeSyncFailures,
   MODE_CONTROL_LABEL,
   MODE_LABEL,
   OFFLINE_PIN_HINT,
@@ -59,7 +62,17 @@ import { nowIso } from "@/lib/now";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
-export type SyncResult = ActionResult<{ counts?: SyncRunCounts }>;
+export type SyncResult = ActionResult<{
+  counts?: SyncRunCounts;
+  /**
+   * The types a full sync lost while others landed. Present only on a PARTIAL
+   * run: a clean run has nothing to report, and a run where every type failed
+   * says so in its single `error`, which already names them all. A caller that
+   * reads `success: true` and stops has to be told the rest of the story here,
+   * because rows really were written and rows really are missing.
+   */
+  failures?: SyncTypeFailure[];
+}>;
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -73,11 +86,109 @@ async function getSyncDays(): Promise<number> {
   return parseSyncDays(await getConfig("sync_days", String(DEFAULT_SYNC_DAYS)));
 }
 
+/**
+ * One data type's fetch and its store write, as a single unit that either
+ * lands both or reports itself.
+ *
+ * They are paired here BECAUSE they have to fail together. The full sync used
+ * to fetch all four types in one `Promise.all` and write them in a second, so
+ * the first rejection abandoned three finished fetches AND every write: one
+ * broken type (a sandbox without Transaction Search enabled answers 403 for
+ * transactions and serves plans happily) wrote nothing at all, was recorded as
+ * a total failure, and left the developer syncing the other three by hand.
+ *
+ * `setSyncMeta` belongs to the unit for the same reason: a type is stamped as
+ * synced only when its own rows landed, so a partial run cannot claim a
+ * timestamp for data it never fetched.
+ *
+ * Shared with runTypeSync, so the sync menu's per-type button and the full
+ * sync cannot disagree about what syncing one type writes.
+ */
+const PULL: Record<SyncDataType, (token: string) => Promise<SyncRunCounts>> = {
+  transactions: async (token) => {
+    // The window and the PayPal-side filters are transactions' OWN inputs,
+    // read inside the unit: as shared prerequisites of the whole run, an
+    // unreadable `sync_days` or a bad stored filter stopped plans and both
+    // webhook types as well, none of which sends either value to PayPal.
+    const [days, filters] = await Promise.all([
+      getSyncDays(),
+      getTransactionFilters(),
+    ]);
+    const items = await fetchPayPalTransactions(token, days, filters);
+    const { removed } = await replacePayments(items);
+    await setSyncMeta("transactions", items.length);
+    return {
+      transactions: items.length,
+      // Only when it happened: a sync that dropped stored rows — narrowing
+      // the window is the usual cause — says so in the run history instead
+      // of reporting the write and staying quiet about the deletion.
+      ...(removed > 0 && { removed }),
+    };
+  },
+  plans: async (token) => {
+    const items = await fetchPayPalPlans(token);
+    await replacePlans(items);
+    await setSyncMeta("plans", items.length);
+    return { plans: items.length };
+  },
+  webhook_endpoints: async (token) => {
+    const items = await fetchPayPalWebhookEndpoints(token);
+    await replaceWebhookEndpoints(items);
+    await setSyncMeta("webhook_endpoints", items.length);
+    return { webhook_endpoints: items.length };
+  },
+  // Deliveries stay on PayPal: this type only records how many it holds.
+  webhook_events: async (token) => {
+    const items = await fetchPayPalWebhookEvents(token);
+    await setSyncMeta("webhook_events", items.length);
+    return { webhook_events: items.length };
+  },
+};
+
+/** The pages one type's rows appear on, revalidated after a per-type sync. */
+const REFRESH_PATHS: Record<SyncDataType, string[]> = {
+  transactions: ["/dashboard/payments", "/dashboard"],
+  plans: ["/dashboard/subscriptions", "/dashboard"],
+  webhook_endpoints: ["/dashboard/webhooks"],
+  // Nothing renders PayPal-side deliveries: their count reaches the sync
+  // menu through that menu's own fetch.
+  webhook_events: [],
+};
+
+/** One unit's outcome, kept attached to the type it belongs to. */
+type PullOutcome =
+  | { ok: true; type: SyncDataType; counts: SyncRunCounts }
+  | { ok: false; type: SyncDataType; error: string };
+
+/**
+ * One unit, settled. This never rejects, which is what lets the four run
+ * under a plain `Promise.all` and still all be attempted. `allSettled` would
+ * do the same job but hands back reasons with nothing attached to them, and
+ * what a developer needs told is which TYPE broke, not that the second
+ * promise did.
+ */
+async function attemptPull(
+  type: SyncDataType,
+  token: string,
+): Promise<PullOutcome> {
+  try {
+    return { ok: true, type, counts: await PULL[type](token) };
+  } catch (err) {
+    return {
+      ok: false,
+      type,
+      error: err instanceof Error ? err.message : `Could not sync ${type}`,
+    };
+  }
+}
+
 // ─── Actions ─────────────────────────────────────────────────────────────────
 
 /**
- * Sync all PayPal data types in parallel.
- * On success, all dashboard pages re-render with the freshly synced data.
+ * Sync all PayPal data types in parallel, INDEPENDENTLY: every type is
+ * attempted, whatever the others do, and whatever landed is written and
+ * reported. On success, all dashboard pages re-render with the freshly
+ * synced data.
  */
 export async function syncAll(): Promise<SyncResult> {
   const runId = `run-${Date.now()}`;
@@ -125,85 +236,100 @@ export async function syncAll(): Promise<SyncResult> {
   return withDbEnv(env, () => runFullSync(runId, startedAt, prevSource));
 }
 
+/**
+ * A run that landed nothing: recorded against the environment it was
+ * attempted in, then undone.
+ *
+ * The record goes in FIRST, while the data source still says "real" — the run
+ * belongs to the environment the sync was attempted against, and each
+ * environment has its own history file. It is allowed to fail silently so a
+ * broken history write cannot mask the reason the sync itself failed.
+ */
+async function abandonRun(
+  runId: string,
+  startedAt: string,
+  prevSource: DataSource | null,
+  error: string,
+): Promise<SyncResult> {
+  await addSyncRun({
+    id: runId,
+    startedAt,
+    finishedAt: nowIso(),
+    success: false,
+    error,
+    counts: {},
+    kind: "sync",
+  }).catch(() => undefined);
+
+  // Nothing was reached — if we came from mock mode, stay offline, so a
+  // transient error doesn't strand the developer out of their samples.
+  if (prevSource === "mock") await setDataSource("mock");
+
+  return { success: false, error };
+}
+
 /** The body of {@link syncAll}, pinned to one environment by its caller. */
 async function runFullSync(
   runId: string,
   startedAt: string,
   prevSource: DataSource | null,
 ): Promise<SyncResult> {
+  // The token is the one genuinely SHARED prerequisite: without it there is
+  // nothing any type can attempt, so it stays a whole-run failure carrying
+  // PayPal's own message (a rejected secret says exactly that, once).
+  let token: string;
   try {
-    const [token, days, filters] = await Promise.all([
-      getPayPalToken(),
-      getSyncDays(),
-      getTransactionFilters(),
-    ]);
-
-    const [transactions, plans, endpoints, events] = await Promise.all([
-      fetchPayPalTransactions(token, days, filters),
-      fetchPayPalPlans(token),
-      fetchPayPalWebhookEndpoints(token),
-      fetchPayPalWebhookEvents(token),
-    ]);
-
-    const [{ removed }] = await Promise.all([
-      replacePayments(transactions).then(async (result) => {
-        await setSyncMeta("transactions", transactions.length);
-        return result;
-      }),
-      replacePlans(plans).then(() => setSyncMeta("plans", plans.length)),
-      replaceWebhookEndpoints(endpoints).then(() =>
-        setSyncMeta("webhook_endpoints", endpoints.length),
-      ),
-      setSyncMeta("webhook_events", events.length),
-    ]);
-
-    const counts: SyncRunCounts = {
-      transactions: transactions.length,
-      plans: plans.length,
-      webhook_endpoints: endpoints.length,
-      webhook_events: events.length,
-      // Only when it happened: a sync that dropped stored rows — narrowing
-      // the window is the usual cause — says so in the run history instead
-      // of reporting the write and staying quiet about the deletion.
-      ...(removed > 0 && { removed }),
-    };
-
-    // Record this sync run in history
-    await addSyncRun({
-      id: runId,
-      startedAt,
-      finishedAt: nowIso(),
-      success: true,
-      error: null,
-      counts,
-      kind: "sync",
-    });
-
-    // Re-render all dashboard pages so they pick up the synced data
-    refreshDashboard({ broadcast: true });
-
-    return { success: true, counts };
+    token = await getPayPalToken();
   } catch (err) {
     const error = err instanceof Error ? err.message : "Sync failed";
-
-    // Record the failure FIRST, while the data source still says "real" — the
-    // run belongs to the environment the sync was attempted against, and each
-    // environment has its own history file now.
-    await addSyncRun({
-      id: runId,
-      startedAt,
-      finishedAt: nowIso(),
-      success: false,
-      error,
-      counts: {},
-      kind: "sync",
-    }).catch(() => undefined);
-
-    // Failed to reach PayPal — if we came from mock mode, stay offline.
-    if (prevSource === "mock") await setDataSource("mock");
-
-    return { success: false, error };
+    return abandonRun(runId, startedAt, prevSource, error);
   }
+
+  const outcomes = await Promise.all(
+    SYNC_DATA_TYPES.map((type) => attemptPull(type, token)),
+  );
+
+  const counts: SyncRunCounts = {};
+  const failures: SyncTypeFailure[] = [];
+  for (const outcome of outcomes) {
+    if (outcome.ok) Object.assign(counts, outcome.counts);
+    else failures.push({ type: outcome.type, error: outcome.error });
+  }
+
+  // Nothing landed at all: the total failure this action has always reported,
+  // revert included.
+  if (failures.length === SYNC_DATA_TYPES.length) {
+    return abandonRun(
+      runId,
+      startedAt,
+      prevSource,
+      describeSyncFailures(failures),
+    );
+  }
+
+  // ONE run for one click, holding what actually landed. A partial run is
+  // recorded as FAILED and names the types it lost: Sync History answering a
+  // half-empty sync with a clean tick is how a developer ends up debugging
+  // their integration against plans that are hours old.
+  await addSyncRun({
+    id: runId,
+    startedAt,
+    finishedAt: nowIso(),
+    success: failures.length === 0,
+    error: failures.length > 0 ? describeSyncFailures(failures) : null,
+    counts,
+    kind: "sync",
+  });
+
+  // Re-render all dashboard pages so they pick up the synced data
+  refreshDashboard({ broadcast: true });
+
+  // The data source is NOT reverted here, even though something failed:
+  // PayPal was reached and rows were written, so going back to the emulator
+  // would hide the data this run just landed behind the sample set.
+  return failures.length > 0
+    ? { success: true, counts, failures }
+    : { success: true, counts };
 }
 
 /**
@@ -243,93 +369,26 @@ async function runTypeSync(
   prevSource: DataSource | null,
 ): Promise<SyncResult> {
   try {
-    const [token, days] = await Promise.all([getPayPalToken(), getSyncDays()]);
-
-    switch (type) {
-      case "transactions": {
-        const items = await fetchPayPalTransactions(
-          token,
-          days,
-          await getTransactionFilters(),
-        );
-        const { removed } = await replacePayments(items);
-        await setSyncMeta("transactions", items.length);
-        const counts: SyncRunCounts = {
-          transactions: items.length,
-          ...(removed > 0 && { removed }),
-        };
-        await addSyncRun({
-          id: runId,
-          startedAt,
-          finishedAt: nowIso(),
-          success: true,
-          error: null,
-          counts,
-          kind: "sync",
-        });
-        refreshDashboard({
-          paths: ["/dashboard/payments", "/dashboard"],
-          broadcast: true,
-        });
-        return { success: true, counts };
-      }
-      case "plans": {
-        const items = await fetchPayPalPlans(token);
-        await replacePlans(items);
-        await setSyncMeta("plans", items.length);
-        await addSyncRun({
-          id: runId,
-          startedAt,
-          finishedAt: nowIso(),
-          success: true,
-          error: null,
-          counts: { plans: items.length },
-          kind: "sync",
-        });
-        refreshDashboard({
-          paths: ["/dashboard/subscriptions", "/dashboard"],
-          broadcast: true,
-        });
-        return { success: true, counts: { plans: items.length } };
-      }
-      case "webhook_endpoints": {
-        const items = await fetchPayPalWebhookEndpoints(token);
-        await replaceWebhookEndpoints(items);
-        await setSyncMeta("webhook_endpoints", items.length);
-        await addSyncRun({
-          id: runId,
-          startedAt,
-          finishedAt: nowIso(),
-          success: true,
-          error: null,
-          counts: { webhook_endpoints: items.length },
-          kind: "sync",
-        });
-        refreshDashboard({ paths: ["/dashboard/webhooks"], broadcast: true });
-        return { success: true, counts: { webhook_endpoints: items.length } };
-      }
-      case "webhook_events": {
-        const items = await fetchPayPalWebhookEvents(token);
-        await setSyncMeta("webhook_events", items.length);
-        await addSyncRun({
-          id: runId,
-          startedAt,
-          finishedAt: nowIso(),
-          success: true,
-          error: null,
-          counts: { webhook_events: items.length },
-          kind: "sync",
-        });
-        refreshDashboard({ paths: [], broadcast: true });
-        return { success: true, counts: { webhook_events: items.length } };
-      }
-      default:
-        // Unknown type after the source was already flipped to "real" — throw
-        // so the catch below reverts it (the switch is otherwise exhaustive,
-        // but a bad value crossing the type boundary must not fall through and
-        // strand the data source).
-        throw new Error(`Unknown sync type: ${String(type)}`);
+    // Checked BEFORE the token: a bad value crossing the type boundary (an
+    // MCP call, a stale client bundle) must not reach PayPal, and it must not
+    // fall through the lookup and strand the data source in "real" — throwing
+    // hands it to the catch below, which reverts.
+    if (!SYNC_DATA_TYPES.includes(type)) {
+      throw new Error(`Unknown sync type: ${String(type)}`);
     }
+
+    const counts = await PULL[type](await getPayPalToken());
+    await addSyncRun({
+      id: runId,
+      startedAt,
+      finishedAt: nowIso(),
+      success: true,
+      error: null,
+      counts,
+      kind: "sync",
+    });
+    refreshDashboard({ paths: REFRESH_PATHS[type], broadcast: true });
+    return { success: true, counts };
   } catch (err) {
     const error = err instanceof Error ? err.message : "Sync failed";
     // Record first (into the attempted environment's history), then revert.
