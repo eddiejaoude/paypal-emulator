@@ -31,6 +31,7 @@ import {
   NO_SANDBOX_CREDENTIALS_MESSAGE,
   recordCredentialTest,
   resolveCredentials,
+  revealCredentials,
   SANDBOX_ONLY_REFUSAL_MESSAGE,
   setActiveCredentialProfile,
 } from "@/lib/credential-profiles";
@@ -80,6 +81,16 @@ export type CredentialProfileResult = ActionResult<{
   profileId?: string;
   /** PayPal's app_id from the exchange that authorised the save. */
   appId?: string | null;
+}>;
+
+/**
+ * The pair behind Settings' "Show credentials". Both fields are absent on the
+ * failure path, so a caller that renders them has to have read `success`
+ * first.
+ */
+export type RevealedCredentialsResult = ActionResult<{
+  clientId?: string;
+  secret?: string;
 }>;
 
 /** The token response, as far as these actions read it. */
@@ -428,6 +439,27 @@ export async function switchCredentialProfile(
   if (!switched) return fail(`No credential profile named "${id}".`);
   refreshDashboard({ broadcast: true });
   return { success: true, profileId: id };
+}
+
+/**
+ * Hand one stored profile's client id and secret back to Settings.
+ *
+ * The loopback gate is the whole authorisation here, and it is the same one
+ * the destructive actions take: a Server Action is a public endpoint, and
+ * this one answers with a credential, so a request that did not come from
+ * this machine must not reach the state file at all.
+ *
+ * Nothing is logged and nothing is revalidated: reading a value changes no
+ * state, and the one thing this returns is the one thing that must never
+ * land in the API log.
+ */
+export async function revealCredentialProfile(
+  id: string,
+): Promise<RevealedCredentialsResult> {
+  await assertLocalRequest("credential reveal");
+  const pair = await revealCredentials(id);
+  if (!pair) return fail(`No credential profile named "${id}".`);
+  return { success: true, ...pair };
 }
 
 /**

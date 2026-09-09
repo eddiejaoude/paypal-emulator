@@ -58,8 +58,13 @@ machine, by mode" below. Understanding both helps you judge what matters:
   own account — and reversible obfuscation would only make the storage look
   safer than it is. Nothing weaker than the old arrangement, and nothing
   claimed that isn't true. The pair is read server-side only (`server-only`
-  guards enforce this), never sent to the browser (only masked values render),
-  and never leaves your machine except in requests to PayPal's API. Deleting
+  guards enforce this) and never leaves your machine except in requests to
+  PayPal's API. What the profile list renders is the masked client id: the
+  pair crosses to the browser only for the profile whose **Show credentials**
+  you pressed in Settings → Sandbox, through a Server Action behind the same
+  loopback gate the destructive ones take, and the panel hides itself again
+  after a minute. Nothing is logged on that path, and no page's initial
+  payload carries a credential. Deleting
   the profile removes it. Studio never writes to your `.env.local`, and reads
   no credential from the process environment at all: a `PAYPAL_CLIENT_ID` /
   `PAYPAL_CLIENT_SECRET` pair left in that file is ignored outright, so a

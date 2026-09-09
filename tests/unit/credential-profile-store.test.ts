@@ -43,6 +43,7 @@ const {
   listProfileSummaries,
   recordCredentialTest,
   resolveCredentials,
+  revealCredentials,
 } = await import("@/lib/credential-profiles");
 const { pinnedOfflineByEnv } = await import("@/lib/env-flags");
 
@@ -280,5 +281,42 @@ describe("the summary handed to the client", () => {
     // The full client id does not travel either — only the mask does.
     expect(json).not.toContain("AeXampleClientId0000000000000000000000007890");
     expect(json).toContain("AeXamp••••••••7890");
+  });
+});
+
+describe("revealing one profile's pair", () => {
+  it("hands back exactly what was stored, for that profile only", async () => {
+    const first = await addCredentialProfile({
+      label: "One",
+      clientId: "AeOneClientId00000000000000000000000000001111",
+      secret: "EOneSecret00000000000000000000000000001111",
+    });
+    await addCredentialProfile({
+      label: "Two",
+      clientId: "AeTwoClientId00000000000000000000000000002222",
+      secret: "ETwoSecret00000000000000000000000000002222",
+    });
+    if ("error" in first) throw new Error(first.error);
+
+    expect(await revealCredentials(first.id)).toEqual({
+      clientId: "AeOneClientId00000000000000000000000000001111",
+      secret: "EOneSecret00000000000000000000000000001111",
+    });
+  });
+
+  it("answers null for an id nothing stores, rather than an empty pair", async () => {
+    // The UI copies what this returns, so a `{ clientId: "", secret: "" }`
+    // for a profile deleted in another tab would put two empty strings on the
+    // clipboard and call it a credential.
+    expect(await revealCredentials("never-stored")).toBeNull();
+
+    const added = await addCredentialProfile({
+      label: "Gone",
+      clientId: "AeGoneClientId0000000000000000000000000003333",
+      secret: "EGoneSecret0000000000000000000000000003333",
+    });
+    if ("error" in added) throw new Error(added.error);
+    await deleteCredentialProfile(added.id);
+    expect(await revealCredentials(added.id)).toBeNull();
   });
 });
