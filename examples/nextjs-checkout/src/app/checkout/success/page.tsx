@@ -2,7 +2,11 @@ import Link from "next/link";
 
 import { checkoutBelongsToSession } from "@/app/actions";
 import { getOrder, isValidOrderId } from "@/lib/paypal";
-import { formatProductPrice, PRODUCT } from "@/lib/product";
+import {
+  completedProductCapture,
+  formatCapturePrice,
+  PRODUCT,
+} from "@/lib/product";
 
 type SuccessPageProps = {
   searchParams: Promise<{ token?: string | string[] }>;
@@ -17,28 +21,37 @@ export default async function SuccessPage({ searchParams }: SuccessPageProps) {
       ? await getOrder(orderId)
       : null;
 
-  const completed = order?.ok && order.value.status === "COMPLETED";
+  const capture = order?.ok ? completedProductCapture(order.value) : null;
+  const paymentNeedsReview =
+    order?.ok && order.value.status === "COMPLETED" && !capture;
+  const eyebrow = capture
+    ? "Payment captured"
+    : paymentNeedsReview
+      ? "Payment details need review"
+      : "Checkout status unavailable";
+  const title = capture
+    ? "Your morning ritual is on its way"
+    : paymentNeedsReview
+      ? "We could not confirm the captured payment"
+      : "We could not confirm the order";
+  const body = capture
+    ? "The capture completed through Studio. Open Studio to inspect the order request, payment, and forwarded webhook."
+    : paymentNeedsReview
+      ? "The order reports completion, but its capture status or total does not match this checkout. Inspect API Requests in Studio before trying again."
+      : "Return to the shop and try again. If the problem continues, inspect API Requests in Studio.";
 
   return (
     <main className="status-shell success-shell">
       <section className="status-card" aria-labelledby="success-title">
-        <div className="success-mark" aria-hidden="true">
-          ✓
-        </div>
-        <p className="status-eyebrow">
-          {completed ? "Payment captured" : "Checkout status unavailable"}
-        </p>
-        <h1 id="success-title">
-          {completed
-            ? "Your morning ritual is on its way"
-            : "We could not confirm the order"}
-        </h1>
-        <p className="status-copy">
-          {completed
-            ? "The capture completed through Studio. Open Studio to inspect the order request, payment, and forwarded webhook."
-            : "Return to the shop and try again. If the problem continues, inspect API Requests in Studio."}
-        </p>
-        {completed ? (
+        {capture ? (
+          <div className="success-mark" aria-hidden="true">
+            ✓
+          </div>
+        ) : null}
+        <p className="status-eyebrow">{eyebrow}</p>
+        <h1 id="success-title">{title}</h1>
+        <p className="status-copy">{body}</p>
+        {capture ? (
           <dl className="order-summary">
             <div>
               <dt>Item</dt>
@@ -46,13 +59,11 @@ export default async function SuccessPage({ searchParams }: SuccessPageProps) {
             </div>
             <div>
               <dt>Paid</dt>
-              <dd>{formatProductPrice()}</dd>
+              <dd>{formatCapturePrice(capture)}</dd>
             </div>
             <div>
               <dt>Capture reference</dt>
-              <dd className="order-reference">
-                {order.value.captureId ?? "Recorded in Studio"}
-              </dd>
+              <dd className="order-reference">{capture.id}</dd>
             </div>
           </dl>
         ) : null}

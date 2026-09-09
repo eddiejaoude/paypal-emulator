@@ -6,11 +6,20 @@ const DEFAULT_STUDIO_API_BASE = "http://127.0.0.1:2999/api/paypal";
 const DEFAULT_DEMO_APP_URL = "http://127.0.0.1:2998";
 const REQUEST_TIMEOUT_MS = 10_000;
 
+export type PayPalCapture = {
+  id: string;
+  status: string;
+  amount: {
+    currencyCode: string;
+    value: string;
+  };
+};
+
 export type PayPalOrder = {
   id: string;
   status: string;
   approveUrl: string | null;
-  captureId: string | null;
+  captures: PayPalCapture[];
 };
 
 export type PayPalResult<T> =
@@ -179,22 +188,43 @@ function parseOrder(value: unknown): PayPalResult<PayPalOrder> {
     }
   }
 
-  let captureId: string | null = null;
+  const captures: PayPalCapture[] = [];
   if (Array.isArray(value.purchase_units)) {
     for (const purchaseUnit of value.purchase_units) {
       if (!isRecord(purchaseUnit) || !isRecord(purchaseUnit.payments)) continue;
-      const captures = purchaseUnit.payments.captures;
-      if (!Array.isArray(captures)) continue;
-      for (const capture of captures) {
-        if (!isRecord(capture)) continue;
-        captureId = nonEmptyString(capture.id);
-        if (captureId) break;
+      const paymentCaptures = purchaseUnit.payments.captures;
+      if (!Array.isArray(paymentCaptures)) continue;
+      for (const capture of paymentCaptures) {
+        if (!isRecord(capture) || !isRecord(capture.amount)) {
+          return {
+            ok: false,
+            message:
+              "Studio returned incomplete capture details. Inspect API Requests in Studio, then try again.",
+          };
+        }
+
+        const captureId = nonEmptyString(capture.id);
+        const captureStatus = nonEmptyString(capture.status);
+        const currencyCode = nonEmptyString(capture.amount.currency_code);
+        const amountValue = nonEmptyString(capture.amount.value);
+        if (!captureId || !captureStatus || !currencyCode || !amountValue) {
+          return {
+            ok: false,
+            message:
+              "Studio returned incomplete capture details. Inspect API Requests in Studio, then try again.",
+          };
+        }
+
+        captures.push({
+          id: captureId,
+          status: captureStatus,
+          amount: { currencyCode, value: amountValue },
+        });
       }
-      if (captureId) break;
     }
   }
 
-  return { ok: true, value: { id, status, approveUrl, captureId } };
+  return { ok: true, value: { id, status, approveUrl, captures } };
 }
 
 async function authorizedRequest(

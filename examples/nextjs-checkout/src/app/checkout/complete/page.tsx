@@ -1,9 +1,14 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 
 import { checkoutBelongsToSession } from "@/app/actions";
 import { CaptureForm } from "@/app/checkout/complete/capture-form";
 import { getOrder, isValidOrderId } from "@/lib/paypal";
-import { formatProductPrice, PRODUCT } from "@/lib/product";
+import {
+  completedProductCapture,
+  formatProductPrice,
+  PRODUCT,
+} from "@/lib/product";
 
 type CompletePageProps = {
   searchParams: Promise<{ token?: string | string[] }>;
@@ -33,6 +38,20 @@ export default async function CompletePage({
         eyebrow="Studio is unavailable"
         title="We could not confirm the approval"
         body={order.message}
+      />
+    );
+  }
+
+  if (order.value.status === "COMPLETED") {
+    if (completedProductCapture(order.value)) {
+      redirect(`/checkout/success?token=${encodeURIComponent(order.value.id)}`);
+    }
+
+    return (
+      <StatusPage
+        eyebrow="Payment details need review"
+        title="We could not confirm the captured payment"
+        body="The order reports completion, but its capture status or total does not match this checkout. Inspect API Requests in Studio before trying again."
       />
     );
   }
