@@ -65,6 +65,39 @@ test.describe("Docs", () => {
     ).toBeVisible();
   });
 
+  test("a docs code block copies the whole snippet", async ({
+    page,
+    context,
+  }) => {
+    // Chromium can really grant this, so the assertion is about what landed
+    // on the clipboard rather than about a label the chip set optimistically.
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await page.goto("/docs/examples/nextjs-checkout");
+
+    const block = page.locator("article pre").first();
+    await expect(block).toBeVisible();
+    await page
+      .getByRole("button", { name: "Copy", exact: true })
+      .first()
+      .click();
+    await expect(
+      page.getByRole("button", { name: "Copied" }).first(),
+    ).toBeVisible();
+
+    const clip = await page.evaluate(() => navigator.clipboard.readText());
+    // The command is wider than the block, so this is also the guard that
+    // what is copied is the snippet and not the part of it on screen.
+    expect(clip).toBe(
+      "STUDIO_OFFLINE=1 STUDIO_FORWARD_URL=http://127.0.0.1:2998/api/webhooks/paypal npm run dev\n",
+    );
+    // The header row names the fence's language beside the chip; it labels
+    // the snippet and is not part of it.
+    expect(clip).not.toContain("bash");
+    await expect(
+      block.locator("xpath=../div").getByText("bash", { exact: true }),
+    ).toBeVisible();
+  });
+
   test("the dashboard sidebar links to the docs and back", async ({ page }) => {
     await page.goto("/dashboard");
     await page
