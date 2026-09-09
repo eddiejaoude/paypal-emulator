@@ -7,13 +7,16 @@ export default function Home() {
   return (
     <main className="shop-page">
       <header className="shop-header">
-        <a
-          className="wordmark"
-          href="#product"
-          aria-label="Cedar and Finch home"
-        >
-          Cedar <span aria-hidden="true">&</span> Finch
-        </a>
+        <div className="brand-lockup">
+          <a
+            className="wordmark"
+            href="#product"
+            aria-label="Cedar and Finch home"
+          >
+            Cedar <span aria-hidden="true">&</span> Finch
+          </a>
+          <span className="demo-badge">Demo</span>
+        </div>
         <p className="edition">Checkout study 01</p>
       </header>
 
