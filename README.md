@@ -209,7 +209,7 @@ cp .env.example .env.local
 STUDIO_FORWARD_URL=http://localhost:3000/api/webhooks/paypal
 ```
 
-On a freshly-switched sandbox you'll see placeholder rows until the first sync — open the sync menu in the header and click **Sync sandbox data** to pull that app's transactions, plans and webhook endpoints into its own database.
+On a freshly-switched sandbox the pages are empty until the first sync, and each one says why: that app has its own database, and sample rows belong to the local emulator. Open the sync menu in the header and click **Sync sandbox data** to pull that app's transactions, plans and webhook endpoints into its own database. Note that Payments comes from Transaction Search, which is an opt-in feature you enable on the app at developer.paypal.com, and that a payment takes a while to show up in PayPal's reporting API.
 
 ---
 
@@ -402,7 +402,7 @@ studio/
 ├── components/
 │   ├── landing/                 # The landing page's flow diagram (@xyflow/react)
 │   ├── layout/
-│   │   ├── sidebar.tsx          # Grouped nav + activity feed + unseen badge
+│   │   ├── sidebar.tsx          # Grouped nav + activity feed + unseen badges
 │   │   ├── activity-icon.tsx    # One icon + colour map per feed item type
 │   │   ├── nav-items.ts         # The nav pages, labels and groups — one definition
 │   │   ├── header/              # The top bar: search, sync chip, relay + MCP toggles

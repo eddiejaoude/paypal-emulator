@@ -129,6 +129,13 @@ interface Props {
   synced: boolean;
   /** Hide money actions for the static pre-sync sample view. */
   showActions: boolean;
+  /**
+   * Why an unfiltered empty table is empty, from lib/sync-status: on PayPal's
+   * sandbox that is either "nothing synced yet" or "the last sync returned
+   * nothing", and the two are indistinguishable from the row count alone.
+   * `null` on the emulator, where the page's own first-run copy is right.
+   */
+  emptyHint: string | null;
   /** The Transaction Search filters the next sync will send to PayPal. */
   syncFilters: TransactionSearchFilters;
   /** Currencies present in the stored rows, offered in the currency filter. */
@@ -147,6 +154,7 @@ export function PaymentsClient({
   offline,
   synced,
   showActions,
+  emptyHint,
   syncFilters,
   currencies,
 }: Props) {
@@ -195,7 +203,9 @@ export function PaymentsClient({
           }
         : {
             message: "No payments yet.",
-            hint: "Create one from the Test Lab or sync your PayPal data.",
+            hint:
+              emptyHint ??
+              "Create one from the Test Lab or sync your PayPal data.",
           };
 
   function toggle(id: string) {

@@ -153,6 +153,40 @@ const cachedReceivedEvents = cache(
   },
 );
 
+/**
+ * Whether the sample dataset may stand in for a data type's stored rows.
+ *
+ * Two conditions, and the second one is the fix for a report that read as a
+ * data-loss scare: "I added a new PayPal sandbox app, switched to it, and
+ * Payments, Customers and Activity still show data." They did, because until
+ * now every reader below asked ONE question — has this data type ever been
+ * synced into the environment's own database — and a new profile gets its own
+ * empty `sandbox.<id>.db` (lib/db.ts). So the answer was no, the samples from
+ * lib/mock.ts rendered, and they rendered while Studio was authenticating as
+ * that sandbox app and calling api-m.sandbox.paypal.com. A developer cannot
+ * tell that apart from their own PayPal account's data, and the strip above
+ * the page saying so disappeared the moment ANY data type synced.
+ *
+ * Samples are a property of the LOCAL EMULATOR, which is what `isOffline()`
+ * really asks (lib/env.ts: it means "this environment reads offline.db").
+ * There, the samples are the dataset: the seed writes them into the file
+ * (lib/emulator/seed.ts) and this fallback only covers the instant before
+ * that seed has run. Pointed at PayPal's sandbox, an unsynced store is
+ * genuinely empty, and empty is the honest answer — every surface that reads
+ * one says how to fill it (lib/sync-status.ts).
+ *
+ * Takes the predicate rather than a boolean so each caller keeps asking about
+ * ITS own data type: transactions, plans and webhook endpoints sync
+ * separately, and a plans-only sync must not make the payments readers claim
+ * a transaction sync happened.
+ */
+async function samplesStandIn(
+  hasSyncedType: () => Promise<boolean>,
+): Promise<boolean> {
+  const [synced, offline] = await Promise.all([hasSyncedType(), isOffline()]);
+  return !synced && offline;
+}
+
 // ─── Payments ────────────────────────────────────────────────────────────────
 //
 // "Payment" spans both models: Orders v2 orders (offline emulator) and
@@ -161,12 +195,12 @@ const cachedReceivedEvents = cache(
 
 export const listPayments = cache(
   async (limit?: number): Promise<PaymentRecord[]> => {
-    if (await hasSyncedTransactions()) {
-      return getSyncedPayments(limit);
+    // slice(0, undefined) is the whole array, so the sample branch honours the
+    // limit with no branch of its own (and limit 0 correctly yields 0 rows).
+    if (await samplesStandIn(hasSyncedTransactions)) {
+      return mockPayments.slice(0, limit);
     }
-    // slice(0, undefined) is the whole array, so the mock fallback honours the
-    // limit with no branch (and limit 0 correctly yields 0 rows).
-    return mockPayments.slice(0, limit);
+    return getSyncedPayments(limit);
   },
 );
 
@@ -180,18 +214,18 @@ export const listPayments = cache(
 export async function listCompletedOrderChoices(
   limit: number,
 ): Promise<CompletedOrderChoice[]> {
-  if (await hasSyncedTransactions()) {
-    return getCompletedOrderChoices(limit);
+  if (await samplesStandIn(hasSyncedTransactions)) {
+    return mockPayments
+      .filter((p) => isOrder(p) && p.status === "COMPLETED")
+      .slice(0, limit)
+      .map((p) => ({
+        id: p.id,
+        customer: p.customer,
+        amount: p.amount,
+        currency: p.currency,
+      }));
   }
-  return mockPayments
-    .filter((p) => isOrder(p) && p.status === "COMPLETED")
-    .slice(0, limit)
-    .map((p) => ({
-      id: p.id,
-      customer: p.customer,
-      amount: p.amount,
-      currency: p.currency,
-    }));
+  return getCompletedOrderChoices(limit);
 }
 
 /**
@@ -209,10 +243,10 @@ function findMockPayment(id: string): PaymentRecord | undefined {
 }
 
 export async function getPayment(id: string): Promise<PaymentRecord | null> {
-  if (await hasSyncedTransactions()) {
-    return getPaymentById(id);
+  if (await samplesStandIn(hasSyncedTransactions)) {
+    return findMockPayment(id) ?? null;
   }
-  return findMockPayment(id) ?? null;
+  return getPaymentById(id);
 }
 
 /**
@@ -224,21 +258,19 @@ export async function getPayment(id: string): Promise<PaymentRecord | null> {
 export async function countPaymentsForTransactionId(
   transactionId: string,
 ): Promise<number> {
-  if (await hasSyncedTransactions()) {
-    return countPaymentsByTransactionId(transactionId);
+  if (await samplesStandIn(hasSyncedTransactions)) {
+    return mockPayments.filter(
+      (p) => isPaymentTransaction(p) && p.transactionId === transactionId,
+    ).length;
   }
-  return mockPayments.filter(
-    (p) => isPaymentTransaction(p) && p.transactionId === transactionId,
-  ).length;
+  return countPaymentsByTransactionId(transactionId);
 }
 
 export async function getPaymentWithTimeline(
   id: string,
 ): Promise<PaymentWithTimeline | null> {
-  const synced = await hasSyncedTransactions();
-
-  if (!synced) {
-    // Pre-sync: search the sample payments with their pre-baked timelines
+  if (await samplesStandIn(hasSyncedTransactions)) {
+    // The sample payments carry pre-baked timelines.
     const payment = findMockPayment(id);
     if (!payment) return null;
     return { ...payment, timeline: mockPaymentTimelines[payment.id] ?? [] };
@@ -260,28 +292,30 @@ export async function getPaymentWithTimeline(
 
 export const listPlans = cache(
   async (limit?: number): Promise<BillingPlan[]> => {
-    if (await hasSyncedPlans()) {
-      return getSyncedPlans(limit);
+    if (await samplesStandIn(hasSyncedPlans)) {
+      return mockPlans.slice(0, limit);
     }
-    return mockPlans.slice(0, limit);
+    return getSyncedPlans(limit);
   },
 );
 
 /**
- * Subscribers — PayPal has no "list all subscribers" endpoint.
- * Records are written to SQLite in real time as BILLING.SUBSCRIPTION.*
- * webhook events arrive through the tunnel proxy.
+ * Subscribers. PayPal has no "list all subscribers" endpoint, so records are
+ * written to SQLite as BILLING.SUBSCRIPTION.* events arrive through the tunnel
+ * or the poll relay.
  *
- * Falls back to mock data only before the first sync and before any
- * subscription webhooks have been received.
+ * Samples stand in only on the local emulator, and only until something real
+ * is stored: a subscriber row is the emulator's own too, so a stored row
+ * always wins.
  */
 export const listSubscribers = cache(
   async (limit?: number): Promise<Subscriber[]> => {
     if (await hasSubscribers()) {
       return getSubscribers(limit);
     }
-    if (await hasSynced()) return [];
-    return mockSubscribers.slice(0, limit);
+    return (await samplesStandIn(hasSynced))
+      ? mockSubscribers.slice(0, limit)
+      : [];
   },
 );
 
@@ -366,15 +400,15 @@ function mockCustomerSummaries(): CustomerSummary[] {
 }
 
 /**
- * One page of customer summaries. Post-sync the join, pagination, and
- * per-currency spend run in SQL; pre-sync the same shape is derived from the
- * small sample dataset in memory.
+ * One page of customer summaries. From the store the join, pagination and
+ * per-currency spend run in SQL; on the emulator before its seed has run, the
+ * same shape is derived from the small sample dataset in memory.
  */
 export async function listCustomersPage(
   page: number,
   pageSize: number,
 ): Promise<CustomersPage> {
-  if (await hasSyncedTransactions()) {
+  if (!(await samplesStandIn(hasSyncedTransactions))) {
     const offset = (page - 1) * pageSize;
     const [customers, total] = await Promise.all([
       getCustomerSummariesPage(pageSize, offset),
@@ -394,13 +428,13 @@ export async function listCustomersPage(
  * One customer's profile: recent payments and subscriptions, and the figures
  * that describe their whole history.
  *
- * Post-sync the lists are capped and the figures are SQL aggregates over
- * every stored row (lib/sync-store.ts, getCustomerRecords). Pre-sync the
- * sample dataset is small enough to hold, so the same shape is derived from
- * it in memory and nothing is ever truncated.
+ * From the store the lists are capped and the figures are SQL aggregates over
+ * every stored row (lib/sync-store.ts, getCustomerRecords). On the emulator
+ * before its seed has run, the sample dataset is small enough to hold, so the
+ * same shape is derived from it in memory and nothing is ever truncated.
  */
 export async function getCustomer(email: string): Promise<Customer | null> {
-  if (await hasSyncedTransactions()) {
+  if (!(await samplesStandIn(hasSyncedTransactions))) {
     const records = await getCustomerRecords(email);
     // No rows for this email at all — the same "no such customer" the mock
     // branch reports. firstSeen is non-null whenever a row exists.
@@ -610,16 +644,15 @@ export async function getCustomerTimeline(
 // ─── Webhooks ────────────────────────────────────────────────────────────────
 
 /**
- * Returns events received via the tunnel proxy from SQLite.
+ * Received webhook deliveries, from SQLite.
  *
- * Once real data is synced, the seeded mock events from `loadMockData()` are
- * dropped — otherwise they linger in the store (sync never touches received
- * events) and, because they carry "now"-relative timestamps, dominate the
- * sidebar Activity feed and Webhooks page, masking real data.
+ * Once real data is synced, the seeded sample events are dropped: sync never
+ * touches received events, and their "now"-relative timestamps would dominate
+ * the Activity feed and the Webhooks page, masking real deliveries.
  *
  * Mode summary:
- *   • before first sync → seeded mock events, else the static mock fallback
- *   • after a real sync → only genuinely-received tunnel events (mock seeds hidden)
+ *   • local emulator → stored rows, or the static samples until the seed runs
+ *   • PayPal sandbox → stored deliveries only, and an empty store is empty
  */
 export const listWebhookEvents = cache(
   async (limit?: number): Promise<WebhookEventSummary[]> => {
@@ -646,8 +679,11 @@ export const listWebhookEvents = cache(
         limit != null ? stored : stored.filter((e) => !isMockEvent(e));
       return real.map(toWebhookEventSummary);
     }
-    if (stored.length > 0) return stored.map(toWebhookEventSummary);
-    return mockWebhookEvents().slice(0, limit);
+    // On the sandbox target with nothing synced yet, the only events worth
+    // showing are ones Studio really received. Samples here read as this
+    // PayPal account's deliveries, which is the confusion samplesStandIn
+    // exists to end.
+    return stored.map(toWebhookEventSummary);
   },
 );
 
@@ -699,9 +735,9 @@ export async function listWebhookEventsPage(
     return { events: stored.map(toWebhookEventSummary), total };
   }
 
-  // Nothing stored: pre-sync and offline fall back to the static samples;
-  // post-sync an empty store is genuinely empty.
-  if (excludeMockSeeds) return { events: [], total: 0 };
+  // Nothing stored: the emulator's samples stand in until its seed has run.
+  // Anywhere else an empty store is genuinely empty.
+  if (!offline) return { events: [], total: 0 };
   const fallback = mockWebhookEvents();
   return {
     events: fallback.slice(offset, offset + pageSize),
@@ -711,27 +747,26 @@ export async function listWebhookEventsPage(
 
 export const listWebhookEndpoints = cache(
   async (): Promise<WebhookEndpoint[]> => {
-    if (await hasSyncedWebhookEndpoints()) {
-      return getSyncedWebhookEndpoints();
+    if (await samplesStandIn(hasSyncedWebhookEndpoints)) {
+      return mockWebhookEndpoints;
     }
-    return mockWebhookEndpoints;
+    return getSyncedWebhookEndpoints();
   },
 );
 
 // ─── Stats ───────────────────────────────────────────────────────────────────
 
 /**
- * Compute dashboard stats from live synced data where available,
- * falling back to mock stats for any unsupported dimension.
+ * The Overview's headline figures.
  *
- * Webhook health is never one of those dimensions: it is always measured
- * from Studio's own delivery store through lib/webhook-health, so the
- * Overview headline, the Webhooks page and the Health check all report the
- * same number over the same rows.
+ * Webhook health is never a sample: it is always measured from Studio's own
+ * delivery store through lib/webhook-health, so the Overview headline, the
+ * Webhooks page and the Health check all report the same number over the same
+ * rows.
  */
 export const getDashboardStats = cache(async (): Promise<DashboardStats> => {
-  const [synced, webhookEvents] = await Promise.all([
-    hasSynced(),
+  const [samples, webhookEvents] = await Promise.all([
+    samplesStandIn(hasSynced),
     cachedReceivedEvents(),
   ]);
 
@@ -741,9 +776,11 @@ export const getDashboardStats = cache(async (): Promise<DashboardStats> => {
   );
   const webhookAcceptance = { rate: health.rate, measured: health.attempted };
 
-  // Before any sync — mock money figures, but the real webhook verdict: the
-  // seeded 98.2% was one of the four different answers of #30.
-  if (!synced) return { ...mockStats, webhookAcceptance };
+  // The emulator before its seed has run: sample money figures, but the real
+  // webhook verdict. The seeded 98.2% was one of the four different answers
+  // of #30. Pointed at PayPal's sandbox, the aggregates below answer over an
+  // empty store, which reads as zero rather than as somebody else's revenue.
+  if (samples) return { ...mockStats, webhookAcceptance };
 
   // Revenue aggregated in SQL, per currency — no full-table load, and no
   // cross-currency summing. Active subscription count from the subscribers
@@ -1079,11 +1116,12 @@ export async function listPaymentsWithTimelinePage(
   pageSize: number,
   filters: PaymentFilters = {},
 ): Promise<PaymentsPage> {
-  const synced = await hasSyncedTransactions();
+  const samples = await samplesStandIn(hasSyncedTransactions);
   const offset = (page - 1) * pageSize;
 
-  // Pre-sync: sample payments with their pre-baked sample timelines
-  if (!synced) {
+  // The emulator before its seed has run: sample payments with their
+  // pre-baked sample timelines.
+  if (samples) {
     const q = filters.q?.toLowerCase();
     const filtered = mockPayments.filter((p) => {
       // Mirrors paymentWhere() in lib/sync-store: Studio's row key AND
@@ -1114,7 +1152,7 @@ export async function listPaymentsWithTimelinePage(
     };
   }
 
-  // Post-sync: build real timelines from status + received webhook events
+  // From the store: real timelines from status plus received webhook events.
   const [payments, total, webhookEvents] = await Promise.all([
     getPaymentsPage(pageSize, offset, filters),
     countPayments(filters),

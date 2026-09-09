@@ -34,6 +34,7 @@ import { isMcpEnabled } from "@/lib/mcp/enabled";
 import { envDbExists, withDbEnv } from "@/lib/db";
 import { ensureOfflineSeed } from "@/lib/emulator/seed";
 import { getActivityItems, getUnseenActivityCount } from "@/lib/activity";
+import { getUnseenRequestCount } from "@/lib/api-log-store";
 import { getChaosSettings } from "@/lib/emulator/chaos";
 
 // ─── Data source alert ────────────────────────────────────────────────────────
@@ -204,17 +205,18 @@ function DataSourceAlert({
           strokeLinejoin="round"
         />
       </svg>
-      {/* NOT "viewing sample data": Studio is already on PayPal's sandbox and
-          this app's database is simply empty, so the rows are lib/paypal.ts's
-          pre-sync placeholders, not the emulator's seeded dataset. The old
-          wording put the same two words on this strip as on the violet one. */}
+      {/* NOT "viewing sample data": Studio is already on PayPal's sandbox, and
+          samples are the emulator's dataset. They used to render here, which
+          is what this strip apologised for; lib/paypal.ts now serves the
+          store on this target whether or not it has rows, so the honest
+          statement is that the pages have nothing to show yet. */}
       <p className="text-xs text-blue-300/90">
         <span className="font-semibold">
-          {MODE_LABEL.sandbox} — nothing synced yet.
+          {MODE_LABEL.sandbox}: nothing synced yet.
         </span>{" "}
         Studio is calling PayPal&apos;s sandbox as your selected sandbox app,
-        but this app&apos;s database is empty, so the figures below are
-        placeholders. Open the sync menu (top-right) and click{" "}
+        and this app&apos;s database is empty, so the pages below have nothing
+        to show. Open the sync menu (top-right) and click{" "}
         <span className="font-mono text-blue-300">{SYNC_SANDBOX_ACTION}</span>{" "}
         to pull its transactions, plans and webhook endpoints.
       </p>
@@ -334,7 +336,7 @@ export default async function DashboardLayout({
   // first paint and after a revalidate; the client re-fetches the same
   // builder via /api/studio/activity on every `paypal:synced` event.
   //
-  // Seven INDEPENDENT reads, so they run together (#24): sequenced, the
+  // Eight INDEPENDENT reads, so they run together (#24): sequenced, the
   // layout paid the sum of them on every navigation and every refresh, and
   // nothing here reads what another one writes. Only the offline/seed pair
   // above has to come first — the seed is what the others then read.
@@ -342,6 +344,7 @@ export default async function DashboardLayout({
     syncStatus,
     activityItems,
     activityUnseen,
+    requestsUnseen,
     mcpEnabled,
     sandboxNeverSynced,
     chaos,
@@ -349,10 +352,11 @@ export default async function DashboardLayout({
   ] = await Promise.all([
     buildSyncStatus(),
     getActivityItems(),
-    // The rail's one badge. Read here with everything else rather than
+    // The rail's two badges. Read here with everything else rather than
     // fetched by the sidebar on mount: a count that arrives after first
-    // paint is a number that pops in (#94), and it costs one COUNT query.
+    // paint is a number that pops in (#94), and each costs one COUNT query.
     getUnseenActivityCount(),
+    getUnseenRequestCount(),
     isMcpEnabled(),
     sandboxNeedsFirstSync(envSwitchable && offline),
     // The header's chaos chip. Read here with everything else it renders
@@ -383,7 +387,15 @@ export default async function DashboardLayout({
   const activeProfile = profiles.find((p) => p.active) ?? null;
   const credentialState: CredentialState = profileVerification(activeProfile);
 
-  const neverSynced = syncStatus.meta.every((m) => !m.lastSynced);
+  // The TRANSACTIONS type, not "no type has ever synced". Payments, Customers
+  // and the Activity feed are all fed by that one type (lib/paypal.ts keys
+  // each reader on its own type), so a plans-only or endpoints-only sync used
+  // to hide this strip while those three pages still had nothing real on them
+  // — and a full sync that loses transactions and lands the rest is a normal
+  // outcome now that a failing type no longer abandons its siblings.
+  const neverSynced = !syncStatus.meta.some(
+    (m) => m.dataType === "transactions" && m.lastSynced,
+  );
 
   // The pin wins over everything, including zero profiles. Every other
   // emulator strip closes by naming a switch control, and under the pin all
@@ -426,6 +438,7 @@ export default async function DashboardLayout({
             activeProfileLabel={activeProfile?.label ?? null}
             activityItems={activityItems}
             activityUnseen={activityUnseen}
+            requestsUnseen={requestsUnseen}
             envSwitchable={envSwitchable}
             envLockReason={envLockReason}
             envTargetNeverSynced={sandboxNeverSynced}

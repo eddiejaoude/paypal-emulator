@@ -5,6 +5,7 @@ import {
   getTransactionFilters,
   hasSyncedTransactions,
 } from "@/lib/sync-store";
+import { emptySyncedDataHint } from "@/lib/sync-status";
 import { PaymentsClient } from "@/components/dashboard/payments-client";
 
 import type { Metadata } from "next";
@@ -48,17 +49,26 @@ export default async function PaymentsPage({
     filters.from > filters.to
   );
 
-  const [{ payments, total }, offline, synced, syncFilters, aggregates] =
-    await Promise.all([
-      listPaymentsWithTimelinePage(page, PAGE_SIZE, filters),
-      isOffline(),
-      hasSyncedTransactions(),
-      getTransactionFilters(),
-      // The currency filter offers what the store has actually seen; the
-      // aggregate is already grouped by currency, so this is one read, not a
-      // second query invented for a dropdown.
-      getPaymentAggregates().catch(() => ({ revenue: [] })),
-    ]);
+  const [
+    { payments, total },
+    offline,
+    synced,
+    syncFilters,
+    aggregates,
+    emptyHint,
+  ] = await Promise.all([
+    listPaymentsWithTimelinePage(page, PAGE_SIZE, filters),
+    isOffline(),
+    hasSyncedTransactions(),
+    getTransactionFilters(),
+    // The currency filter offers what the store has actually seen; the
+    // aggregate is already grouped by currency, so this is one read, not a
+    // second query invented for a dropdown.
+    getPaymentAggregates().catch(() => ({ revenue: [] })),
+    // Why an empty table is empty, on PayPal's sandbox: never synced, or a
+    // sync that finished and returned nothing. Both look the same here.
+    emptySyncedDataHint("transactions"),
+  ]);
 
   // The upper clamp on ?page=. Only knowable after the count, so the page
   // above it is fetched (and comes back empty) rather than guessed at; what
@@ -82,6 +92,7 @@ export default async function PaymentsPage({
       // real records anywhere — actions against them would just error.
       showActions={offline || synced}
       syncFilters={syncFilters}
+      emptyHint={emptyHint}
       currencies={aggregates.revenue.map((entry) => entry.currency)}
     />
   );

@@ -1,0 +1,145 @@
+/**
+ * What the dashboard reads while the API target is PayPal's sandbox and that
+ * app's database is still empty.
+ *
+ * The bug this pins: "I added a new PayPal sandbox app, switched to it, and
+ * Payments, Customers and Activity still show data. Should they not be
+ * empty?" They were not. Every reader in `lib/paypal.ts` asked one question,
+ * "has this data type ever been synced into the current environment's
+ * database", and a new profile gets its own empty `sandbox.<id>.db`
+ * (lib/db.ts). The answer was no, so `lib/mock.ts` answered instead, and its
+ * rows rendered while Studio was authenticating as that sandbox app against
+ * api-m.sandbox.paypal.com. A developer cannot tell those apart from their own
+ * account's data.
+ *
+ * Samples belong to the LOCAL EMULATOR, where they are the dataset: the seed
+ * writes them into `offline.db` and the fallback covers only the instant
+ * before it has run. tests/unit/paypal-read-model.test.ts holds that side,
+ * which is why this file exists separately: the mode is per data directory,
+ * so one file cannot be in both.
+ *
+ * Every case here reads through a store with nothing in it. "Empty" is the
+ * whole assertion, and the sample set is non-empty by construction (asserted
+ * below), so a regression that restores the fallback fails every case.
+ */
+import { describe, expect, it } from "vitest";
+import { tempDataDir } from "../support/temp-data-dir";
+
+tempDataDir("sandbox-sample-fallback", {
+  environment: "sandbox",
+  credentials: true,
+});
+
+// Deferred, as every store-touching spec here is: the temp data directory has
+// to be in the environment before lib/db first reads it.
+const {
+  getCustomer,
+  getDashboardStats,
+  listCustomersPage,
+  listPayments,
+  listPaymentsWithTimelinePage,
+  listPlans,
+  listSubscribers,
+  listWebhookEndpoints,
+  listWebhookEvents,
+} = await import("@/lib/paypal");
+const { getMode } = await import("@/lib/env");
+const { emptySyncedDataHint } = await import("@/lib/sync-status");
+const { setSyncMeta } = await import("@/lib/sync-store");
+const { SYNC_SANDBOX_ACTION } = await import("@/lib/mode-copy");
+const mock = await import("@/lib/mock");
+
+describe("an unsynced sandbox app", () => {
+  it("is the mode these cases claim to be in", async () => {
+    // Without this the file could pass by silently running as the emulator,
+    // where empty results would prove the opposite of what is intended.
+    expect(await getMode()).toBe("sandbox");
+    // And the sample set has to be non-empty, or "empty" proves nothing.
+    expect(mock.mockPayments.length).toBeGreaterThan(0);
+    expect(mock.mockSubscribers.length).toBeGreaterThan(0);
+    expect(mock.mockPlans.length).toBeGreaterThan(0);
+    expect(mock.mockWebhookEndpoints.length).toBeGreaterThan(0);
+  });
+
+  it("shows no payments, customers or subscribers", async () => {
+    expect(await listPayments()).toEqual([]);
+    expect(await listCustomersPage(1, 50)).toEqual({ customers: [], total: 0 });
+    expect(await listSubscribers()).toEqual([]);
+    // The paged reader is a separate branch, and it is the one the Payments
+    // page actually calls.
+    expect(await listPaymentsWithTimelinePage(1, 50)).toEqual({
+      payments: [],
+      total: 0,
+    });
+  });
+
+  it("resolves no customer for an address only the sample set knows", async () => {
+    const sampled = mock.mockPayments[0]?.customer;
+    expect(sampled).toBeTruthy();
+    expect(await getCustomer(sampled ?? "")).toBeNull();
+  });
+
+  it("shows no plans, endpoints or webhook deliveries", async () => {
+    expect(await listPlans()).toEqual([]);
+    expect(await listWebhookEndpoints()).toEqual([]);
+    expect(await listWebhookEvents()).toEqual([]);
+  });
+
+  it("reports zero money rather than the sample figures", async () => {
+    const stats = await getDashboardStats();
+
+    // The sample headline is a five-figure revenue; zero is the only honest
+    // answer over an empty store.
+    expect(stats.revenue).toEqual([]);
+    expect(stats.completedPayments).toBe(0);
+    expect(stats.activeSubscriptions).toBe(0);
+    expect(stats.revenue).not.toEqual(mock.mockStats.revenue);
+    // Webhook health is measured from Studio's own deliveries in every mode,
+    // so it stays a real verdict over an empty window rather than a sample.
+    expect(stats.webhookAcceptance.measured).toBe(0);
+  });
+});
+
+describe("why an empty page is empty", () => {
+  it("tells a never-synced app how to fill itself", async () => {
+    const hint = await emptySyncedDataHint("transactions");
+
+    expect(hint).toContain("Nothing has been synced into this sandbox app");
+    expect(hint).toContain(SYNC_SANDBOX_ACTION);
+  });
+
+  it("distinguishes a sync that returned nothing from never having synced", async () => {
+    // The state behind "I completed a purchase, API Requests shows the calls,
+    // and every other page is empty". `sync_meta` stamps `last_synced` even
+    // for a zero-row result, so nothing downstream can tell the two apart
+    // without saying so here.
+    await setSyncMeta("transactions", 0);
+
+    const hint = await emptySyncedDataHint("transactions");
+
+    expect(hint).toContain("The last sync finished at");
+    expect(hint).toContain("returned nothing");
+    // Both PayPal causes are named, because both are outside Studio.
+    expect(hint).toContain("Transaction Search");
+    expect(hint).toContain("reporting API");
+    // And the proxy is ruled out explicitly: recorded calls are not rows.
+    expect(hint).toContain("API Requests");
+  });
+
+  it("says nothing once the type has rows, whatever the page is filtering", async () => {
+    await setSyncMeta("transactions", 12);
+
+    expect(await emptySyncedDataHint("transactions")).toBeNull();
+  });
+
+  it("keeps the transactions detail out of another type's hint", async () => {
+    // Plans are not Transaction Search, so the Transaction Search sentence
+    // would be a wrong instruction rather than a helpful one.
+    await setSyncMeta("plans", 0);
+
+    const hint = await emptySyncedDataHint("plans");
+
+    expect(hint).toContain("returned nothing");
+    expect(hint).not.toContain("Transaction Search");
+  });
+});

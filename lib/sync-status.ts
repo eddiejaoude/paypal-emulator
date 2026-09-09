@@ -12,6 +12,8 @@
 import { DEFAULT_SYNC_DAYS, parseSyncDays } from "@/lib/dashboard-metrics";
 import { getMode } from "@/lib/env";
 import { pinnedOfflineByEnv } from "@/lib/env-flags";
+import { fmtDateTimeFull } from "@/lib/format";
+import { SYNC_SANDBOX_ACTION } from "@/lib/mode-copy";
 import { storedProfileCount } from "@/lib/state-store";
 import { getAllSyncMeta, getConfig } from "@/lib/sync-store";
 import type { SyncMeta, SyncDataType } from "@/lib/sync-store";
@@ -112,6 +114,48 @@ export async function buildSyncStatus(): Promise<SyncStatus> {
       offlinePinned: pinnedOfflineByEnv(),
     };
   }
+}
+
+/**
+ * Why a page that reads synced data has nothing to show, and what to do next.
+ *
+ * Three states are answered here, and they used to be one sentence ("Sync
+ * your PayPal data to populate this list") that was wrong in two of them:
+ *
+ *   • the local emulator, where a hint about PayPal is nonsense: `null`, and
+ *     the page keeps its own copy about the Test Lab and the sample data.
+ *   • PayPal's sandbox with nothing synced into this app's database yet.
+ *   • PayPal's sandbox after a sync that finished and returned no rows. This
+ *     is the state behind "I completed a purchase in my own app, API Requests
+ *     shows the calls, and every other page is empty", and it is invisible
+ *     from the row count alone: `sync_meta` stamps `last_synced` even for a
+ *     zero-row result (lib/sync-store.ts, setSyncMeta), so "never synced" and
+ *     "synced nothing" look identical to every reader. Naming both PayPal
+ *     causes is the whole point: Transaction Search is an opt-in feature on
+ *     the app (lib/paypal-api.ts translates its 403), and a payment takes a
+ *     while to reach PayPal's reporting API.
+ *
+ * Copy, not markup, so the Payments table, the Customers table and the
+ * Activity feed cannot drift into three different explanations of one state.
+ */
+export async function emptySyncedDataHint(
+  type: SyncDataType,
+): Promise<string | null> {
+  const status = await buildSyncStatus();
+  if (status.mode === "offline") return null;
+
+  const row = status.meta.find((m) => m.dataType === type);
+  if (!row?.lastSynced) {
+    return `Nothing has been synced into this sandbox app yet. ${SYNC_SANDBOX_ACTION} pulls it from your PayPal account.`;
+  }
+  if (row.recordCount > 0) return null;
+
+  const when = fmtDateTimeFull(row.lastSynced);
+  const detail =
+    type === "transactions"
+      ? " Transaction Search has to be enabled for this sandbox app at developer.paypal.com, and a payment can take a while to appear in PayPal's reporting API. A call your own app makes through the recording proxy is recorded on API Requests, and reaches this page through a sync or a forwarded webhook, not by being proxied."
+      : "";
+  return `The last sync finished at ${when} and returned nothing.${detail}`;
 }
 
 // Re-export SyncDataType so callers can import it alongside the status type

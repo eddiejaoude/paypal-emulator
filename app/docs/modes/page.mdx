@@ -168,7 +168,15 @@ Nothing is deleted by that. Studio points every store at `offline.db` and seeds 
 
 A sync **replaces** that environment's synced rows with what PayPal returned; it does not touch `offline.db`, so the emulator's sample data is still there. Selecting a sandbox app does not sync anything by itself — only the two switch actions and the sync menu do.
 
-Before the first sync of a sandbox app, that app's database is empty and the dashboard falls back to Studio's built-in placeholder rows. A blue strip says so in as many words: the API target is PayPal's sandbox, the figures are placeholders, and one click on **Sync sandbox data** replaces them.
+Before the first sync of a sandbox app, that app's database is empty and the dashboard says so rather than filling itself in: a blue strip names the state, and Payments, Customers and Activity render empty with a hint naming the fix. Sample rows are the **local emulator's** dataset and appear on that target only. Studio used to fall back to them here too, which made a brand-new sandbox app look like it already had a payment history.
+
+### Why a purchase your app just made is not on these pages
+
+A call your app sends through the [recording proxy](/docs/api-proxy) is recorded on **API Requests** and nowhere else. The proxy is a tap, not a mirror: it never writes to the payments, customers or subscriber tables. An order that exists at PayPal reaches those pages three ways, and none of them is the proxy:
+
+- **A sync.** `GET /v1/reporting/transactions` is the source of every payment row on the sandbox target. Two things commonly make it return nothing for a fresh app: **Transaction Search** is an opt-in feature you enable on the app at developer.paypal.com (without it the call is refused `403`, and Studio's sync error says so), and a payment takes a while to appear in PayPal's reporting API after it is made. A sync that finishes with zero rows is not the same as never syncing, so the empty pages say which one happened and when.
+- **A webhook delivery**, through Studio's own [tunnel](/docs/webhooks) or the poll relay. A webhook you registered by hand in PayPal's dashboard cannot deliver here: PayPal has no route to your machine, and Studio only accepts deliveries for an endpoint it registered itself while its tunnel was up. `BILLING.SUBSCRIPTION.*` events write subscriber rows; a capture event lands in Activity and on the Webhooks page as a delivery, and does not create a payment row.
+- **Buyer approval through Studio's own approve page**, which fetches the order and stores it. A checkout that redirects back to your own app never passes through it.
 
 ## Two payment models: orders and transactions
 
