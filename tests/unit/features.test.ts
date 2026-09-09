@@ -51,9 +51,11 @@ describe("the shared feature list", () => {
    * The class of bug a per-row assertion cannot catch: a *missing* row. The
    * matrix calls itself the complete inventory, so a docs page that no feature
    * points at is a shipped capability with no row — which is how
-   * `/docs/keyboard` and `/docs/command-palette` went unlisted. Two pages are
-   * exempt: `/docs` is the index that links them all, and `/docs/features` is
-   * the matrix itself.
+   * `/docs/keyboard` and `/docs/command-palette` went unlisted. What is exempt
+   * is what describes the set rather than a capability in it: the index, the
+   * matrix itself, and the `/docs/examples/**` walkthroughs of the sample
+   * applications under `examples/`, which are built ON Studio's features and
+   * add none.
    */
   it("references every docs page from at least one feature", () => {
     const referenced = new Set(FEATURES.map((f) => f.href));
@@ -150,13 +152,18 @@ function routeExists(href: string): boolean {
 
 /**
  * The docs pages a feature is expected to point at: every `app/docs/**` MDX
- * route bar the index and the matrix, which describe the set rather than a
- * capability in it.
+ * route bar the index, the matrix, and the example walkthroughs — the first
+ * two describe the set rather than a capability in it, and an example is an
+ * application built on the set, so a matrix row for it would claim a Studio
+ * capability that does not exist.
  */
-const DOCS_ROUTES_EXEMPT: Record<string, true> = {
-  "/docs": true,
-  "/docs/features": true,
-};
+function docsRouteExempt(route: string): boolean {
+  return (
+    route === "/docs" ||
+    route === "/docs/features" ||
+    route.startsWith("/docs/examples/")
+  );
+}
 
 function docsRoutes(): string[] {
   const root = resolve(__dirname, "../../app/docs");
@@ -166,7 +173,7 @@ function docsRoutes(): string[] {
       const dir = dirname(entry);
       return dir === "." ? "/docs" : `/docs/${dir.split(sep).join("/")}`;
     })
-    .filter((route) => DOCS_ROUTES_EXEMPT[route] !== true);
+    .filter((route) => !docsRouteExempt(route));
 }
 
 function escapeHtml(value: string): string {

@@ -377,7 +377,7 @@ studio/
 │   │   └── health/forward-target/ # Is the STUDIO_FORWARD_URL app up?
 │   ├── approve/                 # Buyer approval page — offline's stand-in for paypal.com
 │   ├── setup/                   # Optional credential wizard (offline needs none)
-│   ├── docs/                    # The MDX docs served at /docs — an index plus 17 pages
+│   ├── docs/                    # The MDX docs served at /docs — an index plus 18 pages
 │   ├── studio-throw/            # Throws on render, to prove the boundary; see STUDIO_E2E
 │   └── dashboard/
 │       ├── page.tsx             # Overview stats

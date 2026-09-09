@@ -21,6 +21,7 @@ const PAGES: Array<[string, string]> = [
   ["/docs/api-proxy", "Recording API proxy"],
   ["/docs/cassettes", "Cassettes — record & replay"],
   ["/docs/mcp", "MCP server"],
+  ["/docs/examples/nextjs-checkout", "Next.js checkout example"],
 ];
 
 test.describe("Docs", () => {
@@ -110,6 +111,28 @@ test.describe("Docs", () => {
     await expect(
       page.getByRole("heading", { level: 1, name: "Every feature" }),
     ).toBeVisible();
+  });
+
+  // The example lives in its own nav section and is linked from the index, so
+  // neither route into it depends on the reader knowing the URL.
+  test("the Examples section and the index both reach the example", async ({
+    page,
+  }) => {
+    await page.goto("/docs");
+    const nav = page.getByRole("navigation", { name: "Documentation" });
+    await expect(nav.getByText("Examples")).toBeVisible();
+    await nav.getByRole("link", { name: "Next.js checkout" }).click();
+    await expect(page).toHaveURL(/\/docs\/examples\/nextjs-checkout$/);
+    await expect(
+      page.getByRole("cell", { name: "Buyer captures", exact: true }),
+    ).toBeVisible();
+
+    await page.goto("/docs");
+    await page
+      .locator("article")
+      .getByRole("link", { name: "Next.js checkout" })
+      .click();
+    await expect(page).toHaveURL(/\/docs\/examples\/nextjs-checkout$/);
   });
 });
 
