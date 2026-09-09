@@ -22,6 +22,7 @@ import { Pagination } from "@/components/ui/pagination";
 import { RovingRow, RovingRowsProvider } from "@/components/ui/roving-rows";
 import { SectionLabel } from "@/components/ui/section-label";
 import { MoneyCell } from "@/components/ui/money-cell";
+import { PaymentProvenanceChip } from "@/components/dashboard/payment-provenance";
 
 // ─── Reference types ──────────────────────────────────────────────────────────
 //
@@ -220,7 +221,7 @@ export function PaymentsClient({
           <h1 className="text-xl font-semibold text-zinc-50">Payments</h1>
           <p className="mt-1 text-sm text-zinc-400">
             {synced
-              ? "Reporting records from PayPal Transaction Search, each classified by its own transaction event code. PayPal documents that a transaction ID is not unique across these rows, so Studio keys every row itself and shows the event code alongside."
+              ? "Reporting records from PayPal Transaction Search, each classified by its own transaction event code, plus any order Studio observed before PayPal reported it. PayPal documents that a transaction ID is not unique across these rows, so Studio keys every row itself and shows the event code alongside."
               : "One-off payments across your integration."}
           </p>
         </div>
@@ -399,6 +400,13 @@ export function PaymentsClient({
                         </MoneyCell>
                         <td className="px-5 py-4">
                           <Badge status={payment.status} />
+                          {/* Sibling, not a wrapper: a ledger row renders the
+                              bare Badge exactly as it did before, so nothing
+                              about the cell moves when the chip is absent. */}
+                          <PaymentProvenanceChip
+                            source={payment.source}
+                            className="ml-2 align-middle"
+                          />
                         </td>
                         <td className="px-5 py-4 text-xs text-zinc-400">
                           {fmtDateTimeMedium(payment.createdAt)}
