@@ -160,7 +160,13 @@ test.describe("Dashboard shell & offline mode", () => {
     page,
   }) => {
     await page.goto("/dashboard");
-    const acceptance = page.locator("a", { hasText: "Handler Acceptance" });
+    // By the card's own test id, not by the anchor that used to wrap it:
+    // #329 turned the card's link into an overlay so the definition button
+    // is not nested inside an anchor, so the anchor now holds only the
+    // card's accessible name.
+    const acceptance = page.getByTestId("stat-card").filter({
+      has: page.getByText("Handler Acceptance"),
+    });
 
     // Offline with no forward target: seeded samples are the only deliveries
     // on file and they are fixtures, so there is nothing to measure. It says
@@ -347,11 +353,15 @@ test.describe("Dashboard shell & offline mode", () => {
       .getByRole("heading", { name: "Overview" });
     await expect(overviewTitle).toBeVisible();
     const titleTop = (await overviewTitle.boundingBox())!.y;
-    // The Completed Payments StatCard — the first link to /dashboard/payments
-    // on the page, ahead of the "View all" in Recent Payments.
+    // The Completed Payments StatCard, by its own test id. It used to be
+    // found as the first link to /dashboard/payments, which stopped meaning
+    // the card twice over in #329: the card's link became an inset overlay,
+    // and the "How these are calculated" disclosure above the cards gained
+    // its own link to Payments, so `.first()` measured that instead and
+    // reported a height of 0.
     const cardHeight = (await page
-      .getByRole("main")
-      .locator('a[href="/dashboard/payments"]')
+      .getByTestId("stat-card")
+      .filter({ has: page.getByText("Completed Payments") })
       .first()
       .boundingBox())!.height;
 

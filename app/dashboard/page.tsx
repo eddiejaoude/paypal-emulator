@@ -10,10 +10,7 @@ import {
 import { StatCard } from "@/components/ui/stat-card";
 import { Badge } from "@/components/ui/badge";
 import { fmtCurrency, fmtDateTimeShort } from "@/lib/format";
-import {
-  NO_REAL_DELIVERIES,
-  WEBHOOK_HEALTH_WINDOW,
-} from "@/lib/webhook-health";
+import { NO_REAL_DELIVERIES } from "@/lib/webhook-health";
 import {
   METRIC_DEFINITIONS,
   currencyBreakdownLine,
@@ -160,18 +157,32 @@ function MetricDefinitions({
           <li>{METRIC_DEFINITIONS.fees}</li>
           <li>{METRIC_DEFINITIONS.net}</li>
           <li>{METRIC_DEFINITIONS.completedPayments}</li>
+          {/* The concept the five definitions above each refer to, named
+              once and carrying the link to the rows themselves — the same
+              shape as the handler acceptance item below. */}
+          <li>
+            Observed payments: orders Studio saw through its proxy, or fetched
+            after a buyer approval, before PayPal&apos;s reporting API published
+            them. They are listed on{" "}
+            <Link
+              href="/dashboard/payments"
+              className="text-zinc-300 underline decoration-dotted underline-offset-2"
+            >
+              Payments
+            </Link>{" "}
+            and are not counted in the money figures here until PayPal reports
+            them.
+          </li>
           <li>{METRIC_DEFINITIONS.activeSubscriptions}</li>
           <li>
-            Handler acceptance: the share of Studio&apos;s last{" "}
-            {WEBHOOK_HEALTH_WINDOW} real webhook deliveries your handler
-            accepted. Seeded sample events never count — see{" "}
+            {METRIC_DEFINITIONS.handlerAcceptance} See{" "}
             <Link
               href="/dashboard/webhooks"
               className="text-zinc-300 underline decoration-dotted underline-offset-2"
             >
               Webhooks
-            </Link>
-            .
+            </Link>{" "}
+            for the deliveries behind it.
           </li>
         </ul>
       </div>
@@ -345,6 +356,7 @@ export default async function OverviewPage() {
                     : "deliveries"
                 }`
           }
+          definition={METRIC_DEFINITIONS.handlerAcceptance}
           icon={<IconWebhook />}
           href="/dashboard/webhooks"
         />
