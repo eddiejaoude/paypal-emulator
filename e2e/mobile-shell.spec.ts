@@ -108,6 +108,24 @@ test.describe("Dashboard shell on a Pixel 7", () => {
     await expect(drawer(page)).toHaveCount(0);
   });
 
+  test("keeps footer actions reachable by keyboard", async ({ page }) => {
+    await page.goto("/dashboard");
+    await tapOpenDrawer(page);
+
+    const storeLink = drawer(page).getByRole("link", {
+      name: "Open example store in a new tab",
+    });
+    for (let tab = 0; tab < 40; tab += 1) {
+      if (await storeLink.evaluate((link) => link === document.activeElement)) {
+        break;
+      }
+      await page.keyboard.press("Tab");
+    }
+
+    await expect(storeLink).toBeFocused();
+    await expect(storeLink).toBeInViewport();
+  });
+
   test("every wide table pans inside its own wrapper, not the page", async ({
     page,
   }) => {

@@ -44,6 +44,7 @@ import {
   IconSettings,
 } from "@/components/layout/nav-icons";
 import {
+  IconExternal,
   IconPayments,
   IconStudioMark,
   IconSubscriptions,
@@ -327,6 +328,21 @@ function SidebarPanel({
           lockReason={envLockReason}
           targetNeverSynced={envTargetNeverSynced}
         />
+
+        <a
+          href="http://127.0.0.1:2998"
+          target="_blank"
+          rel="noopener noreferrer"
+          className={`flex items-center gap-2 rounded-md border border-zinc-700 bg-zinc-900 px-2 text-xs font-medium text-zinc-200 transition-colors hover:border-zinc-600 hover:bg-zinc-800 hover:text-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950 ${
+            touch ? "py-3" : "py-2"
+          }`}
+        >
+          Open example store
+          <span className="sr-only"> in a new tab</span>
+          <span className="ml-auto text-zinc-500">
+            <IconExternal size={12} />
+          </span>
+        </a>
 
         {/* Docs */}
         <Link
