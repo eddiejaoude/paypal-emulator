@@ -18,11 +18,14 @@ function jsonResponse(
     : Response.json(value, { status });
 }
 
+let authIdentity = 0;
+
 describe("PayPal client boundaries", () => {
   beforeEach(() => {
     vi.stubEnv("PAYPAL_API_BASE", "http://127.0.0.1:2999/api/paypal");
     vi.stubEnv("DEMO_APP_URL", "http://127.0.0.1:2998");
-    vi.stubEnv("PAYPAL_CLIENT_ID", "test-client");
+    authIdentity += 1;
+    vi.stubEnv("PAYPAL_CLIENT_ID", `test-client-${authIdentity}`);
     vi.stubEnv("PAYPAL_CLIENT_SECRET", "test-secret");
   });
 
@@ -30,6 +33,73 @@ describe("PayPal client boundaries", () => {
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
     vi.restoreAllMocks();
+  });
+
+  it("reuses a token until its refresh margin", async () => {
+    const issuedAt = 1_800_000;
+    const now = vi.spyOn(Date, "now").mockReturnValue(issuedAt);
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({ access_token: "token-1", expires_in: 3_600 }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({ id: "ORDER-1", status: "COMPLETED" }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({ id: "ORDER-2", status: "COMPLETED" }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({ access_token: "token-2", expires_in: 3_600 }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({ id: "ORDER-3", status: "COMPLETED" }),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await captureOrder("ORDER-1", "request-1");
+    await captureOrder("ORDER-2", "request-2");
+
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(
+      new Headers(fetchMock.mock.calls[2]?.[1]?.headers).get("Authorization"),
+    ).toBe("Bearer token-1");
+
+    now.mockReturnValue(issuedAt + 55 * 60 * 1_000);
+    await captureOrder("ORDER-3", "request-3");
+
+    expect(fetchMock).toHaveBeenCalledTimes(5);
+    expect(
+      new Headers(fetchMock.mock.calls[4]?.[1]?.headers).get("Authorization"),
+    ).toBe("Bearer token-2");
+  });
+
+  it("shares one token exchange between concurrent requests", async () => {
+    const exchange = Promise.withResolvers<Response>();
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockImplementation(() =>
+        Promise.resolve(jsonResponse({ id: "ORDER-1", status: "COMPLETED" })),
+      )
+      .mockReturnValueOnce(exchange.promise);
+    vi.stubGlobal("fetch", fetchMock);
+
+    const first = captureOrder("ORDER-1", "request-1");
+    const second = captureOrder("ORDER-2", "request-2");
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    exchange.resolve(
+      jsonResponse({ access_token: "shared-token", expires_in: 3_600 }),
+    );
+    await expect(Promise.all([first, second])).resolves.toHaveLength(2);
+
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(
+      new Headers(fetchMock.mock.calls[1]?.[1]?.headers).get("Authorization"),
+    ).toBe("Bearer shared-token");
+    expect(
+      new Headers(fetchMock.mock.calls[2]?.[1]?.headers).get("Authorization"),
+    ).toBe("Bearer shared-token");
   });
 
   it("retries one rate limit with the original operation id", async () => {

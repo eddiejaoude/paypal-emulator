@@ -1,5 +1,6 @@
 import "server-only";
 
+import { createHash } from "node:crypto";
 import { isIP } from "node:net";
 
 import { isRecord } from "@/lib/type-guards";
@@ -11,6 +12,7 @@ const DEFAULT_RATE_LIMIT_DELAY_MS = 500;
 const MAX_RATE_LIMIT_DELAY_MS = 5_000;
 const MAX_RATE_LIMIT_RETRIES = 1;
 
+const TOKEN_EXPIRY_MARGIN_MS = 5 * 60 * 1_000;
 export type PayPalCapture = {
   id: string;
   status: string;
@@ -32,6 +34,25 @@ export type PayPalResult<T> =
 
 type RequestResult =
   { ok: true; value: unknown } | { ok: false; message: string };
+
+type TokenCacheEntry = {
+  token: string;
+  expiresAt: number;
+};
+
+const globalForToken = globalThis as unknown as {
+  __nextjsCheckoutTokenCache?: Map<string, TokenCacheEntry>;
+  __nextjsCheckoutTokenRequests?: Map<string, Promise<PayPalResult<string>>>;
+};
+
+function tokenCacheKey(
+  apiBase: string,
+  clientId: string,
+  clientSecret: string,
+): string {
+  const secretHash = createHash("sha256").update(clientSecret).digest("hex");
+  return `${apiBase}|${clientId}|${secretHash}`;
+}
 
 function nonEmptyString(value: unknown): string | null {
   return typeof value === "string" && value.length > 0 ? value : null;
@@ -208,9 +229,11 @@ async function requestJson(
   }
 }
 
-async function accessToken(): Promise<PayPalResult<string>> {
-  const clientId = envValue("PAYPAL_CLIENT_ID", "studio-mock");
-  const clientSecret = envValue("PAYPAL_CLIENT_SECRET", "studio-mock");
+async function exchangeAccessToken(
+  clientId: string,
+  clientSecret: string,
+  cacheKey: string,
+): Promise<PayPalResult<string>> {
   const credentials = Buffer.from(`${clientId}:${clientSecret}`).toString(
     "base64",
   );
@@ -233,13 +256,60 @@ async function accessToken(): Promise<PayPalResult<string>> {
   }
 
   const token = nonEmptyString(result.value.access_token);
-  return token
-    ? { ok: true, value: token }
-    : {
-        ok: false,
-        message:
-          "Studio returned an authentication response without a token. Inspect API Requests in Studio, then try again.",
-      };
+  if (!token) {
+    return {
+      ok: false,
+      message:
+        "Studio returned an authentication response without a token. Inspect API Requests in Studio, then try again.",
+    };
+  }
+
+  const expiresIn = result.value.expires_in;
+  if (
+    typeof expiresIn === "number" &&
+    Number.isSafeInteger(expiresIn) &&
+    expiresIn > 0
+  ) {
+    const ttlMs = expiresIn * 1_000 - TOKEN_EXPIRY_MARGIN_MS;
+    if (ttlMs > 0) {
+      const tokens = (globalForToken.__nextjsCheckoutTokenCache ??= new Map());
+      tokens.set(cacheKey, { token, expiresAt: Date.now() + ttlMs });
+    }
+  }
+
+  return { ok: true, value: token };
+}
+
+async function accessToken(): Promise<PayPalResult<string>> {
+  const clientId = envValue("PAYPAL_CLIENT_ID", "studio-mock");
+  const clientSecret = envValue("PAYPAL_CLIENT_SECRET", "studio-mock");
+  const cacheKey = tokenCacheKey(
+    studioApiBase().toString(),
+    clientId,
+    clientSecret,
+  );
+  const tokens = (globalForToken.__nextjsCheckoutTokenCache ??= new Map());
+  const cached = tokens.get(cacheKey);
+  if (cached && Date.now() < cached.expiresAt) {
+    return { ok: true, value: cached.token };
+  }
+  if (cached) tokens.delete(cacheKey);
+
+  const requests = (globalForToken.__nextjsCheckoutTokenRequests ??= new Map());
+  const pending = requests.get(cacheKey);
+  if (pending) return pending;
+
+  const request = exchangeAccessToken(clientId, clientSecret, cacheKey);
+  requests.set(cacheKey, request);
+  void request.then(
+    () => {
+      if (requests.get(cacheKey) === request) requests.delete(cacheKey);
+    },
+    () => {
+      if (requests.get(cacheKey) === request) requests.delete(cacheKey);
+    },
+  );
+  return request;
 }
 
 function parseOrder(value: unknown): PayPalResult<PayPalOrder> {
