@@ -22,7 +22,10 @@ function orderResponse(order) {
     links: [
       {
         rel: "approve",
-        href: `http://127.0.0.1:${port}/approve?token=${order.id}`,
+        // `localhost`, while the demo is configured with `127.0.0.1`: the
+        // real emulator hands out the other loopback name too, and a stub
+        // that echoed the demo's own origin hid that the guard refused it.
+        href: `http://localhost:${port}/approve?token=${order.id}`,
       },
     ],
   };

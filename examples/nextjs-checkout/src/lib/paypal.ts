@@ -511,8 +511,12 @@ export function approvalUrl(order: PayPalOrder): PayPalResult<string> {
 
   const studio = studioApiBase();
   const hasNoCredentials = url.username === "" && url.password === "";
+  // Studio's emulator builds its HATEOAS links from `localhost` while this
+  // demo's default base is `127.0.0.1` (both are Studio, on one machine), so
+  // the check is "loopback host on Studio's port" rather than string-equal
+  // origins — the latter refused the emulator's own approve link.
   const localApproval =
-    hasNoCredentials && isLocalHttpUrl(url) && url.origin === studio.origin;
+    hasNoCredentials && isLocalHttpUrl(url) && url.port === studio.port;
   const sandboxApproval =
     hasNoCredentials &&
     url.protocol === "https:" &&

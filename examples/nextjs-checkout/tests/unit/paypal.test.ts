@@ -204,7 +204,7 @@ describe("PayPal client boundaries", () => {
     });
   });
 
-  it("rejects external lookalikes and mismatched approval origins", async () => {
+  it("rejects external lookalikes and approval links off Studio's port", async () => {
     vi.stubEnv("DEMO_APP_URL", "http://127.attacker.example:2998");
     expect(() => demoAppUrl()).toThrow(/loopback address/);
 
@@ -217,6 +217,20 @@ describe("PayPal client boundaries", () => {
         captures: [],
       }),
     ).toMatchObject({ ok: false });
+  });
+
+  it("accepts the emulator's own approval link across loopback names", async () => {
+    // Verbatim from Studio's offline emulator: its HATEOAS links are built
+    // from `localhost` while PAYPAL_API_BASE (stubbed above) is `127.0.0.1`.
+    const approveUrl = "http://localhost:2999/api/mock/approve?token=ORDER-1";
+    expect(
+      approvalUrl({
+        id: "ORDER-1",
+        status: "CREATED",
+        approveUrl,
+        captures: [],
+      }),
+    ).toEqual({ ok: true, value: approveUrl });
   });
 });
 
