@@ -736,6 +736,17 @@ test.describe("Sandbox mode", () => {
     // nothing to most of the people who need to read this.
     await expect(row).toContainText("proxied");
 
+    // It is a `kind: "order"` row, which offline carries the whole Orders v2
+    // lifecycle. Not here: every one of those Server Actions refuses while
+    // PayPal's sandbox is the target, because the capture id they send is
+    // derived from the order id and addresses nothing at PayPal — so the
+    // row says so instead of offering a Refund whose only answer is that
+    // refusal (#335).
+    await expect(
+      row.getByRole("button", { name: /Refund|Capture|Authorize|Void|Settle/ }),
+    ).toHaveCount(0);
+    await expect(row).toContainText("emulator only");
+
     // …and the figures did not move. An observation carries no PayPal fee
     // and is not the account's ledger, so counting it here would count the
     // same payment twice once PayPal publishes it.

@@ -5,13 +5,20 @@
  * eCheck settlement time-travel, straight from the Payments page.
  *
  * Offline-only, and honestly so. These actions drive the built-in emulator's
- * orders: `kind: "order"` rows only ever exist in `offline.db`, and the
- * capture/authorization ids they act on are derived from the order id by the
- * emulator (`captureIdFor` / `authorizationIdFor`) rather than read back from
- * PayPal. Handing a `CAP-`/`AUTH-` id to real PayPal would target the wrong
- * resource, so every action refuses unless Studio is offline — enforced once,
- * in `requireOrder`. Nothing here mirrors online state locally; offline the
- * emulator updates the row itself and fires the matching webhook.
+ * orders: the capture/authorization ids they act on are derived from the
+ * order id by the emulator (`captureIdFor` / `authorizationIdFor`) rather
+ * than read back from PayPal. Handing a `CAP-`/`AUTH-` id to real PayPal
+ * would target the wrong resource, so every action refuses unless Studio is
+ * offline — enforced once, in `requireOrder`. Nothing here mirrors online
+ * state locally; offline the emulator updates the row itself and fires the
+ * matching webhook.
+ *
+ * `kind: "order"` rows are no longer offline-only, which is what makes that
+ * gate reachable rather than theoretical: the recording proxy stores the
+ * order it forwarded and a buyer-approval return stores the one it fetched,
+ * so a sandbox app's database holds them too (#326). The Payments row hides
+ * its buttons on that target for the same reason (#335) — hiding is not
+ * enforcement, this is.
  */
 
 import { isOffline } from "@/lib/env";

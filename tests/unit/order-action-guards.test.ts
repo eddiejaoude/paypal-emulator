@@ -1,10 +1,10 @@
 /**
  * Server-side enforcement for the order lifecycle Server Actions.
  *
- * The Payments UI hides the buttons on a Transaction Search reporting row and
- * the page only renders at all offline, but hiding is not enforcement — these
- * tests invoke the actions directly, the way any client could. Two gates must
- * hold BEFORE any PayPal endpoint is called:
+ * The Payments UI hides the buttons on a Transaction Search reporting row,
+ * and hides every money button on the sandbox target, but hiding is not
+ * enforcement — these tests invoke the actions directly, the way any client
+ * could. Two gates must hold BEFORE any PayPal endpoint is called:
  *
  *   - offline mode: the capture/authorization ids these actions use are
  *     derived from the order id by the emulator (`CAP-…` / `AUTH-…`), so

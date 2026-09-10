@@ -30,17 +30,36 @@ interface Props {
   amount: number;
   /** Already refunded (partial refunds) — remaining = amount − this. */
   refundedAmount?: number;
-  /** Offline mode: PENDING rows can send the developer to buyer approval. */
+  /**
+   * Whether Studio's API target is its local emulator. Every action below
+   * only exists there, so this decides whether the row has any at all.
+   */
   offline: boolean;
 }
 
 type Confirming = "refund" | "void" | null;
 
 /**
+ * Why an order row on the sandbox target has no money buttons, said before
+ * the click instead of after it: `requireOrder` in app/actions/order.ts
+ * refuses all six actions outside offline mode, for exactly this reason.
+ */
+const EMULATOR_ONLY =
+  "These actions run against Studio's local emulator, whose capture and " +
+  "authorization ids are derived from the order id and mean nothing to " +
+  "PayPal. Manage this payment in your PayPal account.";
+
+/**
  * Per-payment money actions. Capture/authorize act immediately; refund and
  * void are terminal (no undo on real PayPal) so they take a two-step
  * confirm. Everything stops propagation — the row itself toggles the
  * timeline on click.
+ *
+ * Offline only, and the row says so on the sandbox target rather than
+ * offering a button the Server Action can only refuse. An order row is not
+ * an offline-only thing any more: the recording proxy stores the order it
+ * forwarded and a buyer-approval return stores the one it fetched, so
+ * `kind: "order"` rows sit in a sandbox app's database too (#326, #335).
  */
 export function PaymentActions({
   paymentId,
@@ -84,31 +103,50 @@ export function PaymentActions({
     status === "REFUNDED" || status === "DECLINED" || status === "VOIDED";
   const refundable = status === "COMPLETED" || status === "PARTIALLY_REFUNDED";
 
+  // PayPal's sandbox is the target: nothing below can run, so the row says
+  // what it is instead of offering a refusal. A terminal row falls through
+  // deliberately, to the same dash it shows offline: it has no actions in
+  // either mode, and naming the emulator would imply switching target gives
+  // it some.
+  if (!offline && !terminal) {
+    // A sandbox order waits for its buyer at PayPal, where Studio's own
+    // approval page cannot stand in for the wallet.
+    if (status === "PENDING") {
+      return <span className="text-[11px] text-zinc-400">awaiting buyer</span>;
+    }
+    return (
+      <span className="text-[11px] text-zinc-400" title={EMULATOR_ONLY}>
+        emulator only
+        {/* The short answer is on screen; the whole sentence is read out,
+            because a `title` alone reaches a hovering mouse and nobody
+            else. */}
+        <span className="sr-only">. {EMULATOR_ONLY}</span>
+      </span>
+    );
+  }
+
   return (
     <span
       className="inline-flex flex-wrap items-center gap-1.5"
       onClick={(e) => e.stopPropagation()}
     >
-      {status === "PENDING" &&
-        (offline ? (
-          // The required next step, not a detour: a PENDING order does
-          // nothing until the buyer consents, so this carries the primary
-          // button weight rather than reading as body-copy. router.push
-          // keeps the soft navigation the dashboard's (...)approve
-          // interception needs to open it as an overlay.
-          <Button
-            onClick={() =>
-              router.push(`/approve?token=${encodeURIComponent(paymentId)}`)
-            }
-            title="Open the buyer approval page for this order"
-            variant="primary"
-            size="sm"
-          >
-            Approve →
-          </Button>
-        ) : (
-          <span className="text-[11px] text-zinc-400">awaiting buyer</span>
-        ))}
+      {status === "PENDING" && (
+        // The required next step, not a detour: a PENDING order does nothing
+        // until the buyer consents, so this carries the primary button
+        // weight rather than reading as body-copy. router.push keeps the
+        // soft navigation the dashboard's (...)approve interception needs to
+        // open it as an overlay.
+        <Button
+          onClick={() =>
+            router.push(`/approve?token=${encodeURIComponent(paymentId)}`)
+          }
+          title="Open the buyer approval page for this order"
+          variant="primary"
+          size="sm"
+        >
+          Approve →
+        </Button>
+      )}
 
       {status === "APPROVED" &&
         (intent === "AUTHORIZE" ? (
@@ -190,7 +228,7 @@ export function PaymentActions({
           </>
         ))}
 
-      {status === "PENDING_SETTLEMENT" && offline && (
+      {status === "PENDING_SETTLEMENT" && (
         <>
           <Button
             onClick={() =>
