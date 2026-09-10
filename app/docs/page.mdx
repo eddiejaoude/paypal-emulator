@@ -40,6 +40,12 @@ Using `/api/paypal` (the [recording proxy](/docs/api-proxy)) means every call yo
 
 The sample data isn't filler — it demonstrates every feature. The Payments table leads with ready-to-capture and ready-to-authorize rows, an AUTHORIZED order with live Capture/Void buttons, two magic-amount orders named after what they do, and a EUR order. The webhook feed narrates the data (a failed payment explains the suspended subscriber; dispute events match the seeded disputes), and the Disputes page shows all three outcomes. Reset any time from **Settings → Maintenance → Danger zone**.
 
+## Examples
+
+A runnable application, not a snippet: `examples/nextjs-checkout` is a separate Next.js storefront on port 2998 that creates, approves and captures an order through Studio's proxy and then verifies the webhook Studio forwards back. It is the whole integration seen from outside Studio.
+
+- [Next.js checkout](/docs/examples/nextjs-checkout): how to run it, what each step calls, and the failure paths it makes easy to rehearse
+
 ## Where to go next
 
 - [Every feature](/docs/features) — the complete inventory, and what Studio deliberately does not do

@@ -21,6 +21,7 @@ const PAGES: Array<[string, string]> = [
   ["/docs/api-proxy", "Recording API proxy"],
   ["/docs/cassettes", "Cassettes — record & replay"],
   ["/docs/mcp", "MCP server"],
+  ["/docs/examples/nextjs-checkout", "Next.js checkout example"],
 ];
 
 test.describe("Docs", () => {
@@ -61,6 +62,39 @@ test.describe("Docs", () => {
     await page.goto("/docs/webhooks");
     await expect(
       page.getByRole("cell", { name: "Covered", exact: true }),
+    ).toBeVisible();
+  });
+
+  test("a docs code block copies the whole snippet", async ({
+    page,
+    context,
+  }) => {
+    // Chromium can really grant this, so the assertion is about what landed
+    // on the clipboard rather than about a label the chip set optimistically.
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await page.goto("/docs/examples/nextjs-checkout");
+
+    const block = page.locator("article pre").first();
+    await expect(block).toBeVisible();
+    await page
+      .getByRole("button", { name: "Copy", exact: true })
+      .first()
+      .click();
+    await expect(
+      page.getByRole("button", { name: "Copied" }).first(),
+    ).toBeVisible();
+
+    const clip = await page.evaluate(() => navigator.clipboard.readText());
+    // The command is wider than the block, so this is also the guard that
+    // what is copied is the snippet and not the part of it on screen.
+    expect(clip).toBe(
+      "STUDIO_OFFLINE=1 STUDIO_FORWARD_URL=http://127.0.0.1:2998/api/webhooks/paypal npm run dev\n",
+    );
+    // The header row names the fence's language beside the chip; it labels
+    // the snippet and is not part of it.
+    expect(clip).not.toContain("bash");
+    await expect(
+      block.locator("xpath=../div").getByText("bash", { exact: true }),
     ).toBeVisible();
   });
 
@@ -110,6 +144,28 @@ test.describe("Docs", () => {
     await expect(
       page.getByRole("heading", { level: 1, name: "Every feature" }),
     ).toBeVisible();
+  });
+
+  // The example lives in its own nav section and is linked from the index, so
+  // neither route into it depends on the reader knowing the URL.
+  test("the Examples section and the index both reach the example", async ({
+    page,
+  }) => {
+    await page.goto("/docs");
+    const nav = page.getByRole("navigation", { name: "Documentation" });
+    await expect(nav.getByText("Examples")).toBeVisible();
+    await nav.getByRole("link", { name: "Next.js checkout" }).click();
+    await expect(page).toHaveURL(/\/docs\/examples\/nextjs-checkout$/);
+    await expect(
+      page.getByRole("cell", { name: "Buyer captures", exact: true }),
+    ).toBeVisible();
+
+    await page.goto("/docs");
+    await page
+      .locator("article")
+      .getByRole("link", { name: "Next.js checkout" })
+      .click();
+    await expect(page).toHaveURL(/\/docs\/examples\/nextjs-checkout$/);
   });
 });
 

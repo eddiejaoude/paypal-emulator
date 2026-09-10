@@ -227,6 +227,28 @@ test.describe("Dashboard shell & offline mode", () => {
     ).toHaveText("Sandbox Accounts");
   });
 
+  test("opens the example store in a new tab", async ({ page }) => {
+    await page.context().route("http://127.0.0.1:2998/", async (route) => {
+      await route.fulfill({
+        contentType: "text/html",
+        body: "<title>Example store</title>",
+      });
+    });
+    await page.goto("/dashboard");
+
+    const studioUrl = page.url();
+    const storeLink = page
+      .locator("aside")
+      .getByRole("link", { name: "Open example store in a new tab" });
+    const popupPromise = page.waitForEvent("popup");
+    await storeLink.click();
+    const store = await popupPromise;
+
+    await expect(store).toHaveURL("http://127.0.0.1:2998/");
+    await expect(page).toHaveURL(studioUrl);
+    await store.close();
+  });
+
   test("the activity feed's times are server-stable, then relative", async ({
     page,
     request,

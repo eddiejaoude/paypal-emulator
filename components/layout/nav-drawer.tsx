@@ -190,7 +190,7 @@ export function NavDrawer({ children }: { children: React.ReactNode }) {
         onClick={(e) => {
           if ((e.target as HTMLElement).closest("a[href]")) close();
         }}
-        className="fixed left-0 top-0 z-50 flex h-full w-72 max-w-[85vw] flex-col border-r border-zinc-800 bg-zinc-950 shadow-2xl"
+        className="fixed left-0 top-0 z-50 flex h-full w-72 max-w-[85vw] flex-col overflow-y-auto border-r border-zinc-800 bg-zinc-950 shadow-2xl"
       >
         <Button
           ref={closeButtonRef}

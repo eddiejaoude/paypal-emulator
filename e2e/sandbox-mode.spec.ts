@@ -111,6 +111,17 @@ test.describe("Sandbox mode", () => {
     expect(JSON.stringify(status)).not.toContain("test-secret");
     expect(status.globalStatus).toBe("never");
     expect(status.meta.every((m) => m.lastSynced === null)).toBe(true);
+
+    // ...and the strip says so in those words, which it may only do while
+    // that is true of every type. The mixed state a partial run leaves ("x
+    // and y are synced, but not transactions") is asserted in
+    // tests/unit/sync-coverage-copy.test.ts rather than here: reaching it
+    // needs a per-type sync, and this file is serial, so a test that synced
+    // one type would be re-running the case above against a database it had
+    // itself changed.
+    await expect(
+      page.getByRole("region", { name: "Data source" }),
+    ).toContainText("nothing synced yet");
   });
 
   test("a full sync writes PayPal's data and leaves mock mode", async ({

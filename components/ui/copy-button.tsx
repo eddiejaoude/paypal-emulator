@@ -124,6 +124,14 @@ interface Props {
   text: string;
   label?: string;
   /**
+   * Accessible name, when the visible label is not enough to tell this chip
+   * from its neighbours — several rows each offering "Copy secret" name the
+   * same thing to a screen reader. It must CONTAIN the visible label (WCAG
+   * 2.5.3), and it flips with the state the same way the label does, so the
+   * outcome is still announced.
+   */
+  ariaLabel?: string;
+  /**
    * "sm" is the compact chip that sits beside ids and URLs; "md" keeps the
    * roomier padding the Settings and API Requests snippet headers are built
    * around.
@@ -137,7 +145,12 @@ const PADDING: Record<NonNullable<Props["size"]>, string> = {
 };
 
 /** Copies `text` to the clipboard on click and shows the outcome. */
-export function CopyButton({ text, label = "Copy ID", size = "sm" }: Props) {
+export function CopyButton({
+  text,
+  label = "Copy ID",
+  ariaLabel,
+  size = "sm",
+}: Props) {
   const { state, copy } = useCopied(text);
 
   return (
@@ -147,7 +160,10 @@ export function CopyButton({ text, label = "Copy ID", size = "sm" }: Props) {
       // aria-live: the visible text flips to "Copied" or the failure notice —
       // announce it so screen-reader users get the same result sighted users do.
       aria-live="polite"
-      className={`flex items-center gap-1.5 rounded border text-xs transition-colors ${PADDING[size]} ${
+      aria-label={ariaLabel ? copyLabel(state, ariaLabel) : undefined}
+      // whitespace-nowrap: the chip is a label, and a two-word one broke
+      // across two lines the first time it sat in a narrow flex row.
+      className={`flex items-center gap-1.5 rounded border text-xs whitespace-nowrap transition-colors ${PADDING[size]} ${
         state === "failed"
           ? "border-amber-900/60 bg-amber-950/30 text-amber-300 hover:border-amber-800/80"
           : "border-zinc-700 bg-zinc-800 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200"

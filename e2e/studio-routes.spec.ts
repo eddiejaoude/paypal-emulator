@@ -41,7 +41,8 @@ test.describe("/api/studio/activity", () => {
   }) => {
     const before = await request.get("/api/studio/activity");
     expect(before.status()).toBe(200);
-    // Since #158 the route answers { items, unseen }; the feed is `items`.
+    // Since #158 the route answers `{ items, unseen, unseenRequests }`; the
+    // feed is `items` and the two numbers badge two nav rows.
     const baseline = ((await before.json()) as { items: ActivityItem[] }).items;
 
     // Make something happen, then insist the feed knows about it. A feed that
@@ -81,16 +82,22 @@ test.describe("/api/studio/activity", () => {
   test("answers the exact feed shape and nothing else", async ({ request }) => {
     // The 200 body is the whole contract now that a failure is a 500
     // `{ name: "STUDIO_STORE_UNAVAILABLE", message }` rather than this same
-    // shape with empty values (#182): if `items`/`unseen` ever came back
-    // alongside a `name`, the sidebar could not tell the two apart. The
+    // shape with empty values (#182): if the items or either count ever came
+    // back alongside a `name`, the sidebar could not tell the two apart. The
     // refusal itself is asserted in tests/unit/store-unavailable-routes.test.ts
     // — lib/db.ts caches one open connection per environment, so nothing a
     // spec can do to the data dir makes a BOOTED server's reads throw.
     const res = await request.get("/api/studio/activity");
     expect(res.status()).toBe(200);
     const body = (await res.json()) as Record<string, unknown>;
-    expect(Object.keys(body).sort()).toEqual(["items", "unseen"]);
+    expect(Object.keys(body).sort()).toEqual([
+      "items",
+      "unseen",
+      "unseenRequests",
+    ]);
     expect(typeof body.unseen).toBe("number");
+    // Both counts travel on this one answer, which is why the rail polls once.
+    expect(typeof body.unseenRequests).toBe("number");
   });
 });
 

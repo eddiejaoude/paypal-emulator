@@ -46,7 +46,9 @@ const fetchMock = vi.fn();
  * sidebar.tsx and they must never disagree, which is why one hook owns both.
  */
 function Rail({ items, unseen }: { items: ActivityItem[]; unseen: number }) {
-  const feed = useActivity(items, unseen);
+  // The requests count travels on the same answer and is drawn on another
+  // nav row; tests/component/requests-badge.test.tsx is what asserts it.
+  const feed = useActivity(items, unseen, 0);
   return (
     <>
       <p>unseen: {feed.unseen}</p>
@@ -57,7 +59,7 @@ function Rail({ items, unseen }: { items: ActivityItem[]; unseen: number }) {
 
 /** An answer from /api/studio/activity. */
 function feedResponse(items: ActivityItem[], unseen: number): Response {
-  return new Response(JSON.stringify({ items, unseen }), {
+  return new Response(JSON.stringify({ items, unseen, unseenRequests: 0 }), {
     status: 200,
     headers: { "content-type": "application/json" },
   });

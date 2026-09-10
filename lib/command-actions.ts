@@ -22,6 +22,7 @@
 
 import { WEBHOOK_EVENTS } from "@/types";
 import { JOURNEY_CATALOG } from "@/lib/journey-catalog";
+import { describeSyncPartial } from "@/lib/mode-copy";
 // Type-only: erased at compile time, so the "use server" modules these result
 // shapes come from never reach the client bundle or the unit-test process.
 import type { TunnelState } from "@/types";
@@ -356,6 +357,12 @@ export function commandOutcome(
             result.error ??
             (syncing ? "Sync failed." : "Could not switch mode."),
         };
+      }
+      // A sync that lost a data type must not read as a clean success, for
+      // the same reason the tunnel case above does not: the other types
+      // landed, and the gap stays invisible until a dashboard turns up empty.
+      if (result.failures && result.failures.length > 0) {
+        return { ok: false, message: describeSyncPartial(result.failures) };
       }
       return syncing
         ? { ok: true, message: "Synced real PayPal data." }

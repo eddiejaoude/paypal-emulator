@@ -125,6 +125,17 @@ describe("which dataset a read answers from", () => {
     expect(await listPayments(0)).toEqual([]);
     expect((await listPayments(2)).length).toBe(2);
   });
+
+  it("offers no sandbox sync hint on the emulator, where samples are the data", async () => {
+    // The sibling of this precedence: an empty page on PayPal's sandbox has
+    // to say whether a sync ever ran (lib/sync-status), and the emulator has
+    // no sync to talk about, so each page keeps its own first-run copy.
+    const { emptySyncedDataHint } = await import("@/lib/sync-status");
+
+    expect(await emptySyncedDataHint("transactions")).toBeNull();
+    await afterSync([]);
+    expect(await emptySyncedDataHint("transactions")).toBeNull();
+  });
 });
 
 describe("resolving the id in a URL", () => {

@@ -129,6 +129,13 @@ interface Props {
   synced: boolean;
   /** Hide money actions for the static pre-sync sample view. */
   showActions: boolean;
+  /**
+   * Why an unfiltered empty table is empty, from lib/sync-status: on PayPal's
+   * sandbox that is either "nothing synced yet" or "the last sync returned
+   * nothing", and the two are indistinguishable from the row count alone.
+   * `null` on the emulator, where the page's own first-run copy is right.
+   */
+  emptyHint: string | null;
   /** The Transaction Search filters the next sync will send to PayPal. */
   syncFilters: TransactionSearchFilters;
   /** Currencies present in the stored rows, offered in the currency filter. */
@@ -147,6 +154,7 @@ export function PaymentsClient({
   offline,
   synced,
   showActions,
+  emptyHint,
   syncFilters,
   currencies,
 }: Props) {
@@ -195,7 +203,9 @@ export function PaymentsClient({
           }
         : {
             message: "No payments yet.",
-            hint: "Create one from the Test Lab or sync your PayPal data.",
+            hint:
+              emptyHint ??
+              "Create one from the Test Lab or sync your PayPal data.",
           };
 
   function toggle(id: string) {
@@ -205,7 +215,7 @@ export function PaymentsClient({
   return (
     <div className="flex flex-col gap-6 p-4 sm:p-6 lg:p-8">
       {/* Page header */}
-      <div className="flex items-start justify-between">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <h1 className="text-xl font-semibold text-zinc-50">Payments</h1>
           <p className="mt-1 text-sm text-zinc-400">
@@ -216,7 +226,7 @@ export function PaymentsClient({
         </div>
         <Link
           href="/dashboard/sandbox"
-          className="rounded-md border border-zinc-700 bg-zinc-800 px-4 py-2 text-sm text-zinc-200 transition-colors hover:border-zinc-600 hover:bg-zinc-700 hover:text-zinc-50"
+          className="self-start flex-shrink-0 rounded-md border border-zinc-700 bg-zinc-800 px-4 py-2 text-sm text-zinc-200 transition-colors hover:border-zinc-600 hover:bg-zinc-700 hover:text-zinc-50"
           title="Create and capture a test order in the Test Lab"
         >
           Test a payment →

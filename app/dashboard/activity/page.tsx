@@ -2,7 +2,7 @@ import Link from "next/link";
 import type { Metadata } from "next";
 import { ActivityIcon } from "@/components/layout/activity-icon";
 import { navLabel } from "@/components/layout/nav-items";
-import { ActivitySeen } from "@/components/dashboard/activity-seen";
+import { SeenMarker } from "@/components/dashboard/seen-marker";
 import { ClickableTr } from "@/components/ui/clickable-tr";
 import { EmptyRow } from "@/components/ui/empty-state";
 import { Pagination } from "@/components/ui/pagination";
@@ -13,6 +13,7 @@ import {
   getActivityItems,
 } from "@/lib/activity";
 import { fmtTimeWithSeconds } from "@/lib/format";
+import { emptySyncedDataHint } from "@/lib/sync-status";
 
 export const metadata: Metadata = { title: navLabel("activity") };
 
@@ -31,8 +32,8 @@ const KIND_LABEL = {
  * about what happened or in what order (#146). The page just asks for more
  * rows than the rail's six.
  *
- * Visiting is what clears the unseen badge: <ActivitySeen /> moves the
- * watermark, because a render may not write.
+ * Visiting is what clears the unseen badge: <SeenMarker surface="activity" />
+ * moves the watermark, because a render may not write.
  */
 export default async function ActivityPage({
   searchParams,
@@ -43,14 +44,19 @@ export default async function ActivityPage({
   const page = Math.max(1, parseInt(pageParam ?? "1", 10) || 1);
 
   // The whole window, once — the merge across three sources IS the feed's
-  // order, so a page cannot be read from one source alone.
-  const items = await getActivityItems(ACTIVITY_FEED_MAX);
+  // order, so a page cannot be read from one source alone. The hint answers
+  // what an empty feed means on PayPal's sandbox, where the feed is fed by a
+  // sync and by webhook deliveries and by nothing else.
+  const [items, emptyHint] = await Promise.all([
+    getActivityItems(ACTIVITY_FEED_MAX),
+    emptySyncedDataHint("transactions"),
+  ]);
   const start = (page - 1) * ACTIVITY_PAGE_SIZE;
   const rows = items.slice(start, start + ACTIVITY_PAGE_SIZE);
 
   return (
     <div className="flex flex-col gap-8 p-4 sm:p-6 lg:p-8">
-      <ActivitySeen />
+      <SeenMarker surface="activity" />
 
       {/* Header */}
       <div>
@@ -86,7 +92,10 @@ export default async function ActivityPage({
                 <EmptyRow
                   colSpan={4}
                   message="No activity yet."
-                  hint="Fire an order in the Test Lab, or sync your PayPal data."
+                  hint={
+                    emptyHint ??
+                    "Fire an order in the Test Lab, or sync your PayPal data."
+                  }
                 />
               )}
               <RovingRowsProvider count={rows.length}>

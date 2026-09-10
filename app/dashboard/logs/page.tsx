@@ -83,7 +83,7 @@ function RunRow({ run }: { run: SyncRun }) {
           <span className="rounded border border-violet-900/50 bg-violet-950/30 px-2 py-0.5 font-mono text-xs text-violet-400">
             Sample data loaded
           </span>
-        ) : run.success && hasReal ? (
+        ) : hasReal ? (
           <div className="flex flex-wrap gap-2">
             {written.map(({ type, count }) => (
               <span
@@ -102,6 +102,16 @@ function RunRow({ run }: { run: SyncRun }) {
                 title="Stored payment rows this sync deleted and did not write back — usually because the sync window no longer covers them."
               >
                 {COUNT_LABELS.removed}: {removed}
+              </span>
+            )}
+            {/* A full sync attempts each data type independently, so a run
+                can write three types and lose the fourth. The chips beside
+                this message are what make such a run readable as PARTIAL:
+                the error on its own (it names the types that failed) reads
+                as a run that pulled nothing at all. */}
+            {!run.success && (
+              <span className="w-full font-mono text-xs text-red-400">
+                {run.error ?? "Unknown error"}
               </span>
             )}
           </div>

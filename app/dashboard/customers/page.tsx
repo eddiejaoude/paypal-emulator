@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { listCustomersPage } from "@/lib/paypal";
+import { emptySyncedDataHint } from "@/lib/sync-status";
 import { fmtCurrencyList, fmtDate } from "@/lib/format";
 import { Badge } from "@/components/ui/badge";
 import { ClickableTr } from "@/components/ui/clickable-tr";
@@ -40,8 +41,15 @@ export default async function CustomersPage({
   const page = Math.max(1, parseInt(pageParam ?? "1", 10) || 1);
 
   // Join, pagination, and per-currency spend run in SQL — the page never
-  // loads the whole transaction or subscriber tables.
-  const { customers, total } = await listCustomersPage(page, PAGE_SIZE);
+  // loads the whole transaction or subscriber tables. The hint answers the
+  // question an empty table raises on PayPal's sandbox: customers are derived
+  // from synced transactions and stored subscribers (lib/sync-store), so
+  // "no customers" is really "nothing has been synced, or the sync returned
+  // nothing".
+  const [{ customers, total }, emptyHint] = await Promise.all([
+    listCustomersPage(page, PAGE_SIZE),
+    emptySyncedDataHint("transactions"),
+  ]);
 
   return (
     <div className="flex flex-col gap-8 p-4 sm:p-6 lg:p-8">
@@ -83,7 +91,9 @@ export default async function CustomersPage({
                 <EmptyRow
                   colSpan={5}
                   message="No customers yet."
-                  hint="Sync your PayPal data to populate this list."
+                  hint={
+                    emptyHint ?? "Sync your PayPal data to populate this list."
+                  }
                 />
               )}
               <RovingRowsProvider count={customers.length}>

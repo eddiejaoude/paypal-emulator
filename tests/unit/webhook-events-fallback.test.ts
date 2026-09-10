@@ -89,17 +89,25 @@ describe("an empty store, after a sync", () => {
     expect(page.total).toBe(samples.length);
   });
 
-  it("falls back for the unpaginated reader too, before a first sync", async () => {
-    // The state a fresh install with credentials and no sync is in, read
-    // through the other entry point: the drawer and the MCP tool call
-    // `listWebhookEvents`, and it applies the same precedence at a
-    // different call site. Both were changed by #305's move of the sample
-    // catalog behind a function call, so both are held here.
+  it("is empty for the unpaginated reader on the sandbox target too", async () => {
+    // Both entry points have to agree: the drawer and the MCP tool call
+    // `listWebhookEvents`, the page calls `listWebhookEventsPage`, and they
+    // apply the same precedence at different call sites.
+    //
+    // This case used to assert the opposite, because the sample catalog used
+    // to answer here: credentials stored, nothing synced, and the samples
+    // rendered as this PayPal account's deliveries. That is the report
+    // "I switched to a new sandbox app and Activity still shows data";
+    // samples belong to the emulator, which the case below holds.
     await setDataSource("real");
 
-    const events = await listWebhookEvents(2);
+    expect(await listWebhookEvents(2)).toEqual([]);
+  });
 
-    expect(events.map((e) => e.id)).toEqual(
+  it("still answers the unpaginated reader with samples offline", async () => {
+    await setDataSource("mock");
+
+    expect((await listWebhookEvents(2)).map((e) => e.id)).toEqual(
       samples.slice(0, 2).map((e) => e.id),
     );
   });

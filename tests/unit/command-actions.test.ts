@@ -306,6 +306,26 @@ describe("commandOutcome — sync and mode", () => {
     ).toEqual({ ok: false, message: refusal });
   });
 
+  it("refuses to call a partial sync a clean success", () => {
+    // A full sync attempts each data type independently, so it can write
+    // three and lose one. Reported the way the half-failed tunnel above is:
+    // the palette's tick would otherwise be the only thing the developer
+    // sees, and the missing data type surfaces hours later as an empty page.
+    const outcome = commandOutcome(def("sync-all"), {
+      kind: "sync",
+      result: {
+        success: true,
+        counts: { plans: 2 },
+        failures: [{ type: "transactions", error: "PayPal returned 403" }],
+      },
+    });
+
+    expect(outcome.ok).toBe(false);
+    expect(outcome.message).toContain("transactions did not sync");
+    expect(outcome.message).toContain("PayPal returned 403");
+    expect(outcome.message).toContain("Every other data type was updated");
+  });
+
   it("distinguishes a failed sync from a failed mode switch when neither explains itself", () => {
     expect(
       commandOutcome(def("sync-all"), {

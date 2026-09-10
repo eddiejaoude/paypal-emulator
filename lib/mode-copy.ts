@@ -12,6 +12,8 @@
  * presentation layer for those values and nothing else.
  */
 
+import type { SyncDataType, SyncTypeFailure } from "@/lib/sync-data-types";
+
 /**
  * Studio's two operating modes. Defined here rather than in lib/env.ts, which
  * is `server-only` and so cannot be the shared home; env.ts re-exports it.
@@ -69,3 +71,113 @@ export const PROFILE_IDLE_HINT =
 export const VERIFIED_MEANING =
   "PayPal accepted these credentials when they were last tested. It is a " +
   "record of that test, not a live connection.";
+
+// ─── Partial syncs ────────────────────────────────────────────────────────────
+
+/** The types, listed: "transactions and plans". */
+function namedTypes(types: readonly SyncDataType[]): string {
+  const names = [...types];
+  const last = names.pop() ?? "";
+  return names.length > 0 ? `${names.join(", ")} and ${last}` : last;
+}
+
+/** The failed types, listed: "transactions and plans". */
+function namedSyncTypes(failures: readonly SyncTypeFailure[]): string {
+  return namedTypes(failures.map((f) => f.type));
+}
+
+/**
+ * Which types a sync run lost, and why.
+ *
+ * The types are named as the sync API names them (`webhook_endpoints`, not
+ * "Webhook endpoints") because those are the values the per-type sync, the
+ * MCP `sync` tool's enum and the Sync History counts take: the sentence names
+ * exactly what a developer would retry.
+ *
+ * When every failed type reported the same thing the message is given once.
+ * That is the ordinary shape of a failure — PayPal unreachable, a rejected
+ * token — and the same sentence four times over reads as four bugs.
+ */
+export function describeSyncFailures(
+  failures: readonly SyncTypeFailure[],
+): string {
+  const distinct = new Set(failures.map((f) => f.error));
+  const shared = distinct.size === 1 ? failures[0]?.error : undefined;
+  return shared
+    ? `${namedSyncTypes(failures)} did not sync: ${shared}`
+    : failures.map((f) => `${f.type} did not sync: ${f.error}`).join(". ");
+}
+
+/**
+ * A run that landed some types and lost others.
+ *
+ * Both halves have to be said. The rows that DID land are already on screen,
+ * so a message naming only the failure reads as "nothing synced" and sends a
+ * developer looking for data that is right there; a message naming only the
+ * success hides a data type that is now stale by hours.
+ */
+export function describeSyncPartial(
+  failures: readonly SyncTypeFailure[],
+): string {
+  return (
+    `${describeSyncFailures(failures)}. Every other data type was updated: ` +
+    "retry the failed ones from the sync menu."
+  );
+}
+
+/**
+ * What this sandbox app's database does and does not hold yet.
+ *
+ * The alert strip above every dashboard page used to say "nothing synced
+ * yet" whenever the TRANSACTIONS type had never landed, which is the
+ * condition that decides whether Payments, Customers and Activity have
+ * anything to show. That was reported as wrong, and it was: after a run that
+ * lost transactions and landed the other three (a 403 from Transaction
+ * Search is the ordinary way in), plans and webhook endpoints ARE synced and
+ * on screen, so a strip claiming otherwise contradicts the sync menu two
+ * hundred pixels above it.
+ *
+ * Types are named as the sync API names them, the same convention
+ * {@link describeSyncFailures} follows: those are the values the per-type
+ * Sync buttons, the MCP tool's enum and the Sync History counts take, so the
+ * sentence names exactly what a developer would retry.
+ */
+export function describeSyncCoverage(
+  synced: readonly SyncDataType[],
+  missing: readonly SyncDataType[],
+): string {
+  if (synced.length === 0) {
+    return "This app's database is empty, so the pages below have nothing to show.";
+  }
+  // Opens with the subject rather than with a type name: the strip puts this
+  // straight after a bold headline, and "plans, webhook_endpoints and ..." as
+  // the first words of a sentence reads as a fragment.
+  return (
+    `Studio has synced ${namedTypes(synced)}, but not ` +
+    `${namedTypes(missing)}, so Payments, Customers and Activity have ` +
+    "nothing to show."
+  );
+}
+
+/**
+ * What a finished full sync has left to say, or null when everything landed.
+ *
+ * One reading of a sync result, shared by the surfaces that only need a
+ * string: a partial run is neither silent nor a failure, and every surface
+ * that treated `success: true` as "say nothing" would drop the report of the
+ * type that broke. `fallback` is the caller's own wording for the failure
+ * that somehow arrived without a message.
+ */
+export function syncFailureNotice(
+  result: {
+    success: boolean;
+    error?: string;
+    failures?: readonly SyncTypeFailure[];
+  },
+  fallback = "Sync failed",
+): string | null {
+  if (!result.success) return result.error ?? fallback;
+  return result.failures && result.failures.length > 0
+    ? describeSyncPartial(result.failures)
+    : null;
+}

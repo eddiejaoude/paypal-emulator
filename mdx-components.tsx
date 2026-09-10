@@ -1,5 +1,7 @@
 import type { MDXComponents } from "mdx/types";
 import Link from "next/link";
+import { isValidElement, type ReactNode } from "react";
+import { CopyButton } from "@/components/ui/copy-button";
 
 /**
  * Global MDX component mapping — styles the /docs pages to match Studio's
@@ -64,15 +66,37 @@ const components: MDXComponents = {
       {...props}
     />
   ),
-  // tabIndex 0: a long snippet scrolls sideways, and a scrollable region
-  // that cannot take focus cannot be scrolled from the keyboard at all
-  // (axe: scrollable-region-focusable, serious).
-  pre: (props) => (
-    <pre
-      tabIndex={0}
-      className="mt-4 overflow-x-auto rounded-lg border border-zinc-800 bg-zinc-950 p-4 font-mono text-xs leading-relaxed text-zinc-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500 [&_code]:bg-transparent [&_code]:p-0"
-      {...props}
-    />
+  // A fenced block is something a reader is meant to run, so it carries the
+  // same copy chip every other snippet surface in Studio does, in the same
+  // header row those use (components/ui/snippet-card.tsx, the Settings cURL
+  // card). The chip is the only client island on a docs page: the block
+  // itself stays server rendered, and the text it copies is read off the
+  // children below.
+  //
+  // The row, rather than a chip floated over the code: a docs block scrolls
+  // sideways, so an overlaid chip sits on top of whatever has scrolled under
+  // it — measured on /docs/examples/nextjs-checkout, where it hid the tail of
+  // the `STUDIO_FORWARD_URL` command.
+  //
+  // tabIndex 0: a long snippet scrolls sideways, and a scrollable region that
+  // cannot take focus cannot be scrolled from the keyboard at all (axe:
+  // scrollable-region-focusable, serious).
+  pre: ({ children, ...props }) => (
+    <div className="mt-4 overflow-hidden rounded-lg border border-zinc-800 bg-zinc-950">
+      <div className="flex items-center justify-between gap-2 border-b border-zinc-800 px-3 py-2">
+        <span className="font-mono text-[11px] text-zinc-400">
+          {snippetLang(children)}
+        </span>
+        <CopyButton text={snippetText(children)} label="Copy" />
+      </div>
+      <pre
+        tabIndex={0}
+        className="overflow-x-auto p-4 font-mono text-xs leading-relaxed text-zinc-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500 [&_code]:bg-transparent [&_code]:p-0"
+        {...props}
+      >
+        {children}
+      </pre>
+    </div>
   ),
   table: (props) => (
     <div className="mt-4 overflow-x-auto rounded-lg border border-zinc-800">
@@ -100,6 +124,36 @@ const components: MDXComponents = {
   ),
   hr: () => <hr className="mt-8 border-zinc-800" />,
 };
+
+/**
+ * The text a fenced block holds, which is what its copy chip writes.
+ *
+ * Read off the rendered children rather than from the MDX source, because
+ * the mapping above is all this file is handed: a block arrives as a `code`
+ * element wrapping one string today, and would arrive as nested spans the
+ * day a highlighter is added. Walking the tree survives both.
+ */
+function snippetText(node: ReactNode): string {
+  if (typeof node === "string") return node;
+  if (typeof node === "number") return String(node);
+  if (Array.isArray(node)) return node.map(snippetText).join("");
+  if (isValidElement<{ children?: ReactNode }>(node)) {
+    return snippetText(node.props.children);
+  }
+  return "";
+}
+
+/**
+ * The fence's language, for the header row: `` ```bash `` reaches this file
+ * only as `class="language-bash"` on the inner `code`. Seven of the fences
+ * across the docs declare nothing, and those get an empty label rather than
+ * an invented one.
+ */
+function snippetLang(node: ReactNode): string {
+  const child = Array.isArray(node) ? node[0] : node;
+  if (!isValidElement<{ className?: string }>(child)) return "";
+  return /language-([\w-]+)/.exec(child.props.className ?? "")?.[1] ?? "";
+}
 
 export function useMDXComponents(): MDXComponents {
   return components;

@@ -286,7 +286,9 @@ export const TOOLS: McpTool[] = [
       "exitOffline:true to confirm. With STUDIO_OFFLINE=1 it just reseeds the " +
       "sample data; with no stored sandbox profile it refuses. Omit `type` " +
       "to sync everything, or pass one of " +
-      "transactions | plans | webhook_endpoints | webhook_events.",
+      "transactions | plans | webhook_endpoints | webhook_events. A full sync " +
+      "attempts each type independently: a result carrying `failures` synced " +
+      "everything except the types named there, so retry only those.",
     inputSchema: object({
       type: {
         type: "string",

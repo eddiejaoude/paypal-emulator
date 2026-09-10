@@ -45,6 +45,10 @@ const SECTIONS: Array<{ title: string; items: Array<[string, string]> }> = [
       ["/docs/mcp", "MCP server"],
     ],
   },
+  {
+    title: "Examples",
+    items: [["/docs/examples/nextjs-checkout", "Next.js checkout"]],
+  },
 ];
 
 export function DocsNav() {

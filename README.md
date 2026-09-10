@@ -100,6 +100,28 @@ Send a `PayPal-Request-Id` header on POST requests (a PayPal best practice) and 
 - The **Webhooks** page and **Activity** feed are pre-populated with sample events that reference the seeded orders and subscribers, so handler lookups resolve against real rows.
 - The **Connect** tab leads with the official `@paypal/paypal-server-sdk` (what you ship to sandbox/production) and provides a drop-in fetch client for talking to the emulator offline.
 
+## Run the independent Next.js checkout demo
+
+`examples/nextjs-checkout` is a separate customer storefront that exercises Studio across a real application boundary. It has its own package, lockfile, configuration, and source. It imports nothing from Studio.
+
+Start Studio from the repository root:
+
+```bash
+STUDIO_OFFLINE=1 STUDIO_FORWARD_URL=http://127.0.0.1:2998/api/webhooks/paypal npm run dev
+```
+
+In another terminal, install and start the demo:
+
+```bash
+cd examples/nextjs-checkout
+npm ci
+npm run dev
+```
+
+Open [127.0.0.1:2998](http://127.0.0.1:2998). Create the fixed-price order, approve it on Studio's local buyer page, and capture it back in the storefront. Studio records the API calls, payment, and signed webhook throughout the flow.
+
+The storefront runs on port `2998`; Studio remains on `2999`. See the [demo README](examples/nextjs-checkout/README.md) for configuration and validation commands.
+
 ---
 
 ## Two payment models: orders and transactions
@@ -187,7 +209,7 @@ cp .env.example .env.local
 STUDIO_FORWARD_URL=http://localhost:3000/api/webhooks/paypal
 ```
 
-On a freshly-switched sandbox you'll see placeholder rows until the first sync — open the sync menu in the header and click **Sync sandbox data** to pull that app's transactions, plans and webhook endpoints into its own database.
+On a freshly-switched sandbox the pages are empty until the first sync, and each one says why: that app has its own database, and sample rows belong to the local emulator. Open the sync menu in the header and click **Sync sandbox data** to pull that app's transactions, plans and webhook endpoints into its own database. Note that Payments comes from Transaction Search, which is an opt-in feature you enable on the app at developer.paypal.com, and that a payment takes a while to show up in PayPal's reporting API.
 
 ---
 
@@ -355,7 +377,7 @@ studio/
 │   │   └── health/forward-target/ # Is the STUDIO_FORWARD_URL app up?
 │   ├── approve/                 # Buyer approval page — offline's stand-in for paypal.com
 │   ├── setup/                   # Optional credential wizard (offline needs none)
-│   ├── docs/                    # The MDX docs served at /docs — an index plus 17 pages
+│   ├── docs/                    # The MDX docs served at /docs — an index plus 18 pages
 │   ├── studio-throw/            # Throws on render, to prove the boundary; see STUDIO_E2E
 │   └── dashboard/
 │       ├── page.tsx             # Overview stats
@@ -380,7 +402,7 @@ studio/
 ├── components/
 │   ├── landing/                 # The landing page's flow diagram (@xyflow/react)
 │   ├── layout/
-│   │   ├── sidebar.tsx          # Grouped nav + activity feed + unseen badge
+│   │   ├── sidebar.tsx          # Grouped nav + activity feed + unseen badges
 │   │   ├── activity-icon.tsx    # One icon + colour map per feed item type
 │   │   ├── nav-items.ts         # The nav pages, labels and groups — one definition
 │   │   ├── header/              # The top bar: search, sync chip, relay + MCP toggles

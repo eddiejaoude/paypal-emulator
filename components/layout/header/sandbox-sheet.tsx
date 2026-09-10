@@ -152,7 +152,7 @@ export function SandboxSheet({
             // rather than a re-read of the profile list, which has not been
             // revalidated yet at this point.
             onSaved={(result) => onSaved(result.label)}
-            footer={
+            secondaryAction={
               <Button
                 variant="ghost"
                 onClick={onClose}

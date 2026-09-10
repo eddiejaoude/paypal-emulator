@@ -44,6 +44,7 @@ import {
   IconSettings,
 } from "@/components/layout/nav-icons";
 import {
+  IconExternal,
   IconPayments,
   IconStudioMark,
   IconSubscriptions,
@@ -80,28 +81,45 @@ const NAV_ICONS: Record<NavKey, ReactNode> = {
 };
 
 /**
+ * A count on a nav row, and the words that make it mean something: the
+ * tooltip sentence, and the noun a screen reader appends to the link's name.
+ * The wording belongs to the row (see FEED_BADGES), not to this component —
+ * "3 unseen" on Activity and on API Requests are two different claims.
+ */
+interface NavBadge {
+  /** 0 renders nothing at all, never an empty chip. */
+  count: number;
+  /** Hover text: a whole sentence naming what arrived and since when. */
+  title: string;
+  /** Appended to the accessible name, e.g. "API Requests 5 new". */
+  srText: string;
+}
+
+/**
  * One navigation row. Rendered from both the top-level list and every group,
  * so the active styling and the drawer's larger touch target can only be
  * defined once.
  *
- * `badge` is the unseen-activity count, and it is passed to exactly ONE row
- * (see SidebarPanel). Per-page badges were considered and rejected in #146:
- * thirteen of them would need thirteen watermarks and a write on every page
- * render, and most would be counting rows the developer had just created
- * themselves. One badge is one watermark and one meaning — "unread items in
- * a feed" — which needs no explaining.
+ * `badge` is passed to exactly TWO rows, Activity and API Requests (see
+ * SidebarPanel), and that is the whole rule: both are feeds of things that
+ * ARRIVE, from PayPal or from the developer's own app through the proxy, so
+ * "how many since you last looked" is a question with an answer. Per-page
+ * badges were considered and rejected in #146 and the reasoning still holds
+ * for the other fourteen rows: thirteen more watermarks and a write on every
+ * page render, mostly to count rows the developer had just created
+ * themselves. A badge here means arrivals, and nothing else.
  */
 function NavRow({
   item,
   pathname,
   touch,
-  badge = 0,
+  badge,
 }: {
   item: NavItem;
   pathname: string;
   touch: boolean;
-  /** Unseen count; 0 renders nothing at all, never an empty chip. */
-  badge?: number;
+  /** Omitted on every row that counts nothing. */
+  badge?: NavBadge;
 }) {
   const isActive = isNavItemActive(item.href, pathname);
 
@@ -122,17 +140,17 @@ function NavRow({
           {NAV_ICONS[item.key]}
         </span>
         {item.label}
-        {badge > 0 && (
+        {badge !== undefined && badge.count > 0 && (
           <span
             className="ml-auto rounded border border-blue-900 bg-blue-950 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-blue-300"
-            title={`${badge} item${badge === 1 ? "" : "s"} since you last opened Activity`}
+            title={badge.title}
           >
             {/* Three digits would push the label out of a 14rem rail, and
                 "how many exactly" past a hundred is not the question. */}
-            {badge > 99 ? "99+" : badge}
+            {badge.count > 99 ? "99+" : badge.count}
             {/* The number alone is not a sentence to a screen reader; this
                 makes the link's accessible name "Activity 3 unseen". */}
-            <span className="sr-only"> unseen</span>
+            <span className="sr-only"> {badge.srText}</span>
           </span>
         )}
       </Link>
@@ -205,9 +223,15 @@ interface SidebarProps {
   activityItems?: ActivityItem[];
   /**
    * Items ingested since the developer last opened the Activity page. Drawn
-   * on the Activity nav row and nowhere else (#146).
+   * on the Activity nav row (#146).
    */
   activityUnseen?: number;
+  /**
+   * Requests the proxy recorded since the developer last opened the API
+   * Requests page. Drawn on that row, and read from the same answer as the
+   * count above so the rail makes one request per sync.
+   */
+  requestsUnseen?: number;
   /**
    * True when the API target may be toggled Local emulator ⇄ PayPal sandbox
    * from the UI.
@@ -233,18 +257,38 @@ function SidebarPanel({
   activeProfileLabel = null,
   activityItems = [],
   activityUnseen = 0,
+  requestsUnseen = 0,
   envSwitchable = false,
   envLockReason,
   envTargetNeverSynced = false,
   touch = false,
 }: SidebarProps & { touch?: boolean }) {
   const pathname = usePathname();
-  // One subscription per panel, feeding both the badge below and the feed
-  // further down — the two can never show different data.
-  const { items, unseen, unavailable } = useActivity(
+  // One subscription per panel, feeding both nav badges and the feed further
+  // down — the three can never show different data, and one sync costs the
+  // rail one request.
+  const { items, unseen, unseenRequests, unavailable } = useActivity(
     activityItems,
     activityUnseen,
+    requestsUnseen,
   );
+
+  // The two badged rows and the words each number is owed. Built once and
+  // read by both lists below, because API Requests sits in a group and
+  // Activity does not: a per-list rule would have to be written twice and
+  // would be wrong in one of them within a release.
+  const badges: Partial<Record<NavKey, NavBadge>> = {
+    activity: {
+      count: unseen,
+      title: `${unseen} item${unseen === 1 ? "" : "s"} since you last opened Activity`,
+      srText: "unseen",
+    },
+    requests: {
+      count: unseenRequests,
+      title: `${unseenRequests} request${unseenRequests === 1 ? "" : "s"} recorded since you last opened API Requests`,
+      srText: "new",
+    },
+  };
 
   return (
     <>
@@ -281,10 +325,11 @@ function SidebarPanel({
                 item={item}
                 pathname={pathname}
                 touch={touch}
-                // The ONE badged row. Every other row gets nothing, here and
-                // in the grouped lists below — a number on Payments would be
-                // counting rows the developer had just created themselves.
-                badge={item.key === "activity" ? unseen : 0}
+                // Activity is the badged row in this list. Every other key
+                // is absent from the table above, so it draws nothing: a
+                // number on Payments would be counting rows the developer
+                // had just created themselves.
+                badge={badges[item.key]}
               />
             ))}
         </ul>
@@ -302,6 +347,10 @@ function SidebarPanel({
                     item={item}
                     pathname={pathname}
                     touch={touch}
+                    // API Requests is the badged row in this list; every
+                    // other key is absent from the table, so it draws
+                    // nothing.
+                    badge={badges[item.key]}
                   />
                 ))}
             </ul>
@@ -327,6 +376,21 @@ function SidebarPanel({
           lockReason={envLockReason}
           targetNeverSynced={envTargetNeverSynced}
         />
+
+        <a
+          href="http://127.0.0.1:2998"
+          target="_blank"
+          rel="noopener noreferrer"
+          className={`flex items-center gap-2 rounded-md border border-zinc-700 bg-zinc-900 px-2 text-xs font-medium text-zinc-200 transition-colors hover:border-zinc-600 hover:bg-zinc-800 hover:text-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950 ${
+            touch ? "py-3" : "py-2"
+          }`}
+        >
+          Open example store
+          <span className="sr-only"> in a new tab</span>
+          <span className="ml-auto text-zinc-500">
+            <IconExternal size={12} />
+          </span>
+        </a>
 
         {/* Docs */}
         <Link

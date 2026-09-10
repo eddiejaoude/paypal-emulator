@@ -28,8 +28,13 @@ import "server-only";
  *   • The data dir is already where Studio's own state lives, is already
  *     gitignored, and is already wiped by "Reset all data".
  *
- * Nothing in this module hands a secret to the client —
- * {@link CredentialProfileSummary} is what the UI receives.
+ * {@link CredentialProfileSummary} is what the UI receives, and it carries
+ * the mask rather than the pair: it is rendered by the profile list, the
+ * header switcher and the rail badge, so every dashboard page would otherwise
+ * ship a credential it has no use for. {@link revealCredentials} is the one
+ * exception, and it is a per-profile lookup rather than a field for exactly
+ * that reason — the pair reaches a browser only when a developer asks Settings
+ * for the app they themselves stored.
  */
 
 import {
@@ -191,6 +196,25 @@ export async function listProfileSummaries(): Promise<
     notes: p.notes,
     accountEmail: p.accountEmail,
   }));
+}
+
+/**
+ * One profile's real pair, for Settings' "Show credentials".
+ *
+ * A developer's own sandbox app is a value they are entitled to read back:
+ * PayPal's dashboard shows the client id outright and the secret behind a
+ * reveal, and a dev tool that stores the pair and then refuses to show it
+ * sends them to another tab to copy what Studio already has.
+ *
+ * `null` for an id nothing answers, so a profile deleted in another tab reads
+ * as gone rather than as an empty pair the UI would happily copy.
+ */
+export async function revealCredentials(
+  id: string,
+): Promise<{ clientId: string; secret: string } | null> {
+  const profile = readCredentialProfiles().find((p) => p.id === id);
+  if (!profile) return null;
+  return { clientId: profile.clientId, secret: profile.secret };
 }
 
 /** A submitted optional field: trimmed, or null when it holds nothing. */

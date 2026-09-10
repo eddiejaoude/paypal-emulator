@@ -23,6 +23,7 @@ import { useEffect, useRef, useState } from "react";
 
 import {
   removeCredentialProfile,
+  revealCredentialProfile,
   switchCredentialProfile,
   testCredentials,
   type TestCredentialsResult,
@@ -32,6 +33,7 @@ import { describeExpiry, shortScope } from "@/lib/token-exchange";
 import type { TokenExchange } from "@/lib/token-exchange";
 import { fmtDateTimeFull } from "@/lib/format";
 import { Button } from "@/components/ui/button";
+import { CopyButton } from "@/components/ui/copy-button";
 import { CredentialProfileForm } from "@/components/dashboard/credential-profile-form";
 import { CredentialProfileIdentity } from "@/components/dashboard/credential-profile-identity";
 import { useServerAction } from "@/components/ui/use-server-action";
@@ -319,7 +321,7 @@ function ProfileSwitcher({
           <CredentialProfileForm
             dense
             onSaved={() => setAdding(false)}
-            footer={
+            secondaryAction={
               <Button
                 variant="ghost"
                 onClick={() => setAdding(false)}
@@ -405,6 +407,8 @@ function ProfileRow({ profile }: { profile: CredentialProfileSummary }) {
         </div>
       </div>
 
+      <CredentialReveal profile={profile} />
+
       {confirmingDelete && (
         <div className="mt-3 rounded-md border border-red-900/50 bg-red-950/20 px-3 py-3">
           {/* role=alert so the prompt is spoken when it appears; without it
@@ -450,6 +454,141 @@ function ProfileRow({ profile }: { profile: CredentialProfileSummary }) {
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+/** How long a revealed pair stays on screen before it hides itself again. */
+const REVEAL_TIMEOUT_MS = 60_000;
+
+/**
+ * The stored pair, on request, with a copy chip on each half.
+ *
+ * Studio holds the credentials a developer pasted in and every other surface
+ * shows the mask, so the value they need for their own `.env` was the one
+ * thing they had to go back to PayPal's dashboard for. This is the one place
+ * that hands it back, and it works the way that dashboard does: nothing is
+ * on screen until it is asked for.
+ *
+ * The pair is fetched per press rather than rendered with the row. A field on
+ * the profile summary would put the secret in the payload of every page that
+ * lists profiles — the header switcher and the sidebar badge both do — where
+ * it would sit in the DOM of a tab nobody asked to reveal anything in.
+ *
+ * It hides itself after a minute for the same reason it starts hidden: the
+ * exposure here is a screen, not a network. A pair left open behind a dozen
+ * tabs is one screen-share away from being read out loud, and nobody
+ * remembers to press Hide.
+ */
+function CredentialReveal({ profile }: { profile: CredentialProfileSummary }) {
+  const [pair, setPair] = useState<{
+    clientId: string;
+    secret: string;
+  } | null>(null);
+  const { run, isPending, error } = useServerAction({
+    fallbackError: "Could not read those credentials.",
+  });
+
+  useEffect(() => {
+    if (!pair) return;
+    const timer = setTimeout(() => setPair(null), REVEAL_TIMEOUT_MS);
+    return () => clearTimeout(timer);
+  }, [pair]);
+
+  return (
+    <div className="mt-2">
+      <Button
+        variant="ghost"
+        // One toggle, so focus stays where the developer put it instead of
+        // falling to <body> when the panel replaces the button.
+        onClick={() => {
+          if (pair) {
+            setPair(null);
+            return;
+          }
+          run(() => revealCredentialProfile(profile.id), {
+            onSuccess: (result) => {
+              // Both fields are optional on the type, because the failure
+              // path carries neither: a success that somehow arrived without
+              // them must not render an empty pair with a copy chip on it.
+              if (result.clientId && result.secret) {
+                setPair({ clientId: result.clientId, secret: result.secret });
+              }
+            },
+          });
+        }}
+        disabled={isPending}
+        aria-expanded={pair !== null}
+        aria-label={`${pair ? "Hide" : "Show"} credentials for ${profile.label}`}
+        className="border border-zinc-800 px-2 py-0.5 text-[11px]"
+      >
+        {pair ? "Hide credentials" : "Show credentials"}
+      </Button>
+
+      {error && (
+        <p className="mt-1 text-[11px] text-red-400" role="alert">
+          {error}
+        </p>
+      )}
+
+      {pair && (
+        <div
+          data-testid="credential-reveal"
+          className="mt-2 rounded-md border border-amber-900/50 bg-amber-950/20 px-3 py-2.5"
+        >
+          <RevealedValue
+            name="Client ID"
+            copy="Copy client ID"
+            value={pair.clientId}
+            profileLabel={profile.label}
+          />
+          <RevealedValue
+            name="Secret"
+            copy="Copy secret"
+            value={pair.secret}
+            profileLabel={profile.label}
+          />
+          <p className="mt-2 text-[11px] text-amber-300/80">
+            On screen for a minute, then hidden again.
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * One revealed value. `break-all` because a client id is 80 characters of
+ * unbroken base64 and this card sits in a column: wrapping it is what makes
+ * it readable rather than a horizontal scroll inside a panel that is already
+ * temporary.
+ */
+function RevealedValue({
+  name,
+  copy,
+  value,
+  profileLabel,
+}: {
+  name: string;
+  /** The chip's own wording: "ID" is an abbreviation, so it is not derived. */
+  copy: string;
+  value: string;
+  profileLabel: string;
+}) {
+  return (
+    <div className="flex items-start justify-between gap-3 py-1">
+      <div className="min-w-0">
+        <p className="text-[11px] text-zinc-400">{name}</p>
+        <p className="font-mono text-[11px] break-all text-zinc-200">{value}</p>
+      </div>
+      {/* The accessible name carries the app as well as the field: a card
+          with several profiles revealed would otherwise offer a screen-reader
+          user four buttons all called "Copy secret". */}
+      <CopyButton
+        text={value}
+        label={copy}
+        ariaLabel={`${copy} for ${profileLabel}`}
+      />
     </div>
   );
 }

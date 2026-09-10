@@ -49,6 +49,7 @@ import { settingsUrl } from "./support/settings";
  * @action saveCredentialProfile
  * @action switchCredentialProfile
  * @action removeCredentialProfile
+ * @action revealCredentialProfile
  * @action testCredentials
  */
 
@@ -58,8 +59,10 @@ const DATA_DIR = ".studio-sandbox";
 /** The profiles, on disk, secrets included. */
 const STATE_FILE = `${DATA_DIR}/state.json`;
 
-/** The seeded profile, from playwright.config.ts. */
+/** The seeded profile, from playwright.config.ts — label, and the pair. */
 const SEEDED_LABEL = "E2E sandbox";
+const SEEDED_CLIENT_ID = "test-client-id";
+const SEEDED_SECRET = "test-secret";
 
 const ADDED_LABEL = "Second sandbox app";
 const ADDED_CLIENT_ID = `AeSecondApp${"0".repeat(65)}4242`;
@@ -327,6 +330,112 @@ test.describe("Sandbox apps", () => {
     expect(existsSync(addedDb)).toBe(false);
     for (const suffix of ["", "-wal", "-shm"]) {
       rmSync(`${profileDbPath(ADDED_ID)}${suffix}`, { force: true });
+    }
+  });
+
+  test("Show credentials hands the stored pair back, on request and not before", async ({
+    page,
+    context,
+    request,
+  }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    // Installed before the load so the panel's own timer is the fake one: the
+    // minute it hides itself after is asserted below, and waiting it out for
+    // real would put a minute on every run of this suite.
+    await page.clock.install();
+    await page.goto(settingsUrl("sandbox"));
+    const row = page
+      .locator("[data-profile-id]")
+      .filter({ hasText: SEEDED_LABEL });
+
+    // Nothing is revealed until it is asked for, and the payload that renders
+    // the row carries neither half of the pair — the test above proves that
+    // for the HTML; this is the same claim about the panel.
+    await expect(row.getByTestId("credential-reveal")).toHaveCount(0);
+    const reveal = row.getByRole("button", {
+      name: `Show credentials for ${SEEDED_LABEL}`,
+    });
+    await expect(reveal).toHaveAttribute("aria-expanded", "false");
+
+    await reveal.click();
+    const panel = row.getByTestId("credential-reveal");
+    await expect(panel).toContainText(SEEDED_CLIENT_ID);
+    await expect(panel).toContainText(SEEDED_SECRET);
+
+    // The chip writes the secret itself, not the mask beside it.
+    await panel
+      .getByRole("button", { name: `Copy secret for ${SEEDED_LABEL}` })
+      .click();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+      SEEDED_SECRET,
+    );
+    await panel
+      .getByRole("button", { name: `Copy client ID for ${SEEDED_LABEL}` })
+      .click();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+      SEEDED_CLIENT_ID,
+    );
+
+    // axe sees only what is on screen, and the a11y project's server stores
+    // no profile, so the revealed panel can only be audited here.
+    await expectNoSeriousA11yViolations(
+      page,
+      "/dashboard/settings?tab=sandbox with a profile's credentials revealed",
+    );
+
+    // Hiding puts it away again, and the reveal is per press: a reload starts
+    // from hidden, so a tab left open is not a tab with a secret in it.
+    await row
+      .getByRole("button", { name: `Hide credentials for ${SEEDED_LABEL}` })
+      .click();
+    await expect(row.getByTestId("credential-reveal")).toHaveCount(0);
+    const html = await (await request.get(settingsUrl("sandbox"))).text();
+    expect(html).not.toContain(SEEDED_SECRET);
+
+    // The minute is real, and it is the half of this nobody would notice
+    // breaking: a developer who walks away never presses Hide.
+    await reveal.click();
+    await expect(row.getByTestId("credential-reveal")).toHaveCount(1);
+    await page.clock.fastForward("01:05");
+    await expect(row.getByTestId("credential-reveal")).toHaveCount(0);
+    await expect(reveal).toHaveAttribute("aria-expanded", "false");
+  });
+
+  test("a reveal for a profile the server has forgotten says so in the row", async ({
+    page,
+  }) => {
+    // The stale-tab case, reached the way the switcher's is (below): a row the
+    // browser can still see for a profile the server can no longer find,
+    // which is what a delete in another tab leaves behind. Written straight
+    // into the state file, because no action produces "on screen but not on
+    // disk" at all.
+    const savedState = readFileSync(STATE_FILE, "utf8");
+    try {
+      writeStoredProfiles([...storedProfiles(), GHOST_PROFILE]);
+      await page.goto(settingsUrl("sandbox"));
+      const ghostRow = page.locator('[data-profile-id="ghost"]');
+      await expect(ghostRow).toBeVisible();
+
+      // Gone from disk, still on screen.
+      writeStoredProfiles(storedProfiles().filter((p) => p.id !== "ghost"));
+      await ghostRow
+        .getByRole("button", {
+          name: `Show credentials for ${GHOST_PROFILE.label}`,
+        })
+        .click();
+
+      await expect(ghostRow.getByRole("alert")).toHaveText(
+        'No credential profile named "ghost".',
+        { timeout: 15_000 },
+      );
+      // Nothing is revealed on the failure path: an empty pair with a copy
+      // chip on it would put two empty strings on the clipboard.
+      await expect(ghostRow.getByTestId("credential-reveal")).toHaveCount(0);
+    } finally {
+      writeFileSync(STATE_FILE, savedState);
+      for (const suffix of ["", "-wal", "-shm"]) {
+        rmSync(`${profileDbPath("ghost")}${suffix}`, { force: true });
+      }
     }
   });
 

@@ -3,14 +3,16 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { ActivityIcon } from "@/components/layout/activity-icon";
+import { SEEN_SURFACES } from "@/components/dashboard/seen-marker";
 import { SectionLabel } from "@/components/ui/section-label";
 import { fmtDateTimeShort } from "@/lib/format";
 import { useHydrated } from "@/lib/use-hydrated";
 import type { ActivityItem } from "@/types";
 
 /**
- * The rail's activity panel: the last few items Studio ingested, and the
- * unseen count the Activity nav row badges (#146).
+ * The rail's activity panel: the last few items Studio ingested, plus the two
+ * unseen counts its nav rows badge — Activity's (#146) and the API Requests
+ * log's, which arrives on the same answer rather than on a poll of its own.
  *
  * Lifted out of sidebar.tsx (#189), which was drawing navigation, an
  * environment toggle, a credential chip AND this. It moves as one piece
@@ -44,23 +46,32 @@ function timeAgo(iso: string): string {
 }
 
 /**
- * The live feed: the items to show and how many of them the developer has not
- * seen, seeded by the server render and kept current from the client.
+ * The live feed: the items to show, and how many things each of the rail's
+ * two badged rows has that the developer has not seen — seeded by the server
+ * render and kept current from the client.
  *
- * Both numbers come back from ONE endpoint, because they are one answer about
- * one feed: /api/studio/activity returns `{ items, unseen }`. Splitting them
- * would mean the rail could show six rows and a badge that disagreed with
- * them.
+ * All three numbers come back from ONE endpoint: /api/studio/activity returns
+ * `{ items, unseen, unseenRequests }`. Splitting them would mean the rail
+ * could show six rows and a badge that disagreed with them, and a second
+ * poller for the requests count would double what the rail costs on every
+ * sync while drifting from the first.
  *
- * Lifted out of the panel's feed component because the badge is drawn 100
- * lines away, on the Activity nav row.
+ * Lifted out of the panel's feed component because the badges are drawn 100
+ * lines away, on the Activity and API Requests nav rows.
  */
 export function useActivity(
   initialItems: ActivityItem[],
   initialUnseen: number,
-): { items: ActivityItem[]; unseen: number; unavailable: boolean } {
+  initialUnseenRequests: number,
+): {
+  items: ActivityItem[];
+  unseen: number;
+  unseenRequests: number;
+  unavailable: boolean;
+} {
   const [items, setItems] = useState<ActivityItem[]>(initialItems);
   const [unseen, setUnseen] = useState(initialUnseen);
+  const [unseenRequests, setUnseenRequests] = useState(initialUnseenRequests);
   // The feed could not be read, as opposed to being empty — the route says so
   // with a 500 `{ name: "STUDIO_STORE_UNAVAILABLE" }` since #182, and until
   // then the rail drew "No recent activity." over a broken store.
@@ -71,13 +82,18 @@ export function useActivity(
   // React's recommended way to reset state from a changed prop, without a
   // setState-in-effect cascade.
   const [serverKey, setServerKey] = useState(() =>
-    JSON.stringify([initialItems, initialUnseen]),
+    JSON.stringify([initialItems, initialUnseen, initialUnseenRequests]),
   );
-  const nextKey = JSON.stringify([initialItems, initialUnseen]);
+  const nextKey = JSON.stringify([
+    initialItems,
+    initialUnseen,
+    initialUnseenRequests,
+  ]);
   if (nextKey !== serverKey) {
     setServerKey(nextKey);
     setItems(initialItems);
     setUnseen(initialUnseen);
+    setUnseenRequests(initialUnseenRequests);
   }
 
   // Live updates: re-fetch the feed whenever `paypal:synced` fires. The header's
@@ -87,9 +103,10 @@ export function useActivity(
   // on MOUNT: the layout already rendered these items (#94), and this is the
   // same builder behind /api/studio/activity.
   //
-  // `paypal:activity-seen` is the Activity page saying it has just moved the
-  // watermark (components/dashboard/activity-seen.tsx), which is what clears
-  // the badge without a navigation. No new polling either way.
+  // The two seen events are each badged page saying it has just moved its own
+  // watermark (components/dashboard/seen-marker.tsx), which is what clears
+  // that badge without a navigation. Both land here because one answer
+  // carries both counts; no new polling either way.
   useEffect(() => {
     const refetch = async () => {
       try {
@@ -101,24 +118,29 @@ export function useActivity(
         const feed = (await res.json()) as {
           items: ActivityItem[];
           unseen: number;
+          unseenRequests: number;
         };
         setUnavailable(false);
         setItems(feed.items);
         setUnseen(feed.unseen);
+        setUnseenRequests(feed.unseenRequests);
       } catch {
         // A transient network blip is not a broken store: keep the current
         // items and say nothing rather than accuse the store of being down.
       }
     };
-    window.addEventListener("paypal:synced", refetch);
-    window.addEventListener("paypal:activity-seen", refetch);
+    const events = [
+      "paypal:synced",
+      SEEN_SURFACES.activity.event,
+      SEEN_SURFACES.requests.event,
+    ];
+    for (const event of events) window.addEventListener(event, refetch);
     return () => {
-      window.removeEventListener("paypal:synced", refetch);
-      window.removeEventListener("paypal:activity-seen", refetch);
+      for (const event of events) window.removeEventListener(event, refetch);
     };
   }, []);
 
-  return { items, unseen, unavailable };
+  return { items, unseen, unseenRequests, unavailable };
 }
 
 export function ActivityFeed({
