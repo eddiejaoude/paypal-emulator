@@ -1,5 +1,7 @@
 import "server-only";
 
+import { isIP } from "node:net";
+
 import { isRecord } from "@/lib/type-guards";
 
 const DEFAULT_STUDIO_API_BASE = "http://127.0.0.1:2999/api/paypal";
@@ -41,11 +43,21 @@ function envValue(name: string, fallback: string): string {
 }
 
 function isLoopbackHostname(hostname: string): boolean {
+  const address =
+    hostname.startsWith("[") && hostname.endsWith("]")
+      ? hostname.slice(1, -1)
+      : hostname;
+  if (address === "localhost" || address === "::1") return true;
+  if (isIP(address) !== 4) return false;
+  return address.split(".", 1)[0] === "127";
+}
+
+function isLocalHttpUrl(url: URL): boolean {
   return (
-    hostname === "localhost" ||
-    hostname === "::1" ||
-    hostname === "[::1]" ||
-    hostname.startsWith("127.")
+    url.protocol === "http:" &&
+    url.username === "" &&
+    url.password === "" &&
+    isLoopbackHostname(url.hostname)
   );
 }
 
@@ -53,9 +65,9 @@ function studioApiBase(): URL {
   const value = envValue("PAYPAL_API_BASE", DEFAULT_STUDIO_API_BASE);
   const url = new URL(value);
 
-  if (!isLoopbackHostname(url.hostname)) {
+  if (!isLocalHttpUrl(url)) {
     throw new Error(
-      "PAYPAL_API_BASE must point to a loopback Studio server. Production PayPal access is not supported by this demo.",
+      "PAYPAL_API_BASE must use HTTP and point to a loopback Studio server without embedded credentials. Production PayPal access is not supported by this demo.",
     );
   }
 
@@ -66,8 +78,10 @@ export function demoAppUrl(): URL {
   const value = envValue("DEMO_APP_URL", DEFAULT_DEMO_APP_URL);
   const url = new URL(value);
 
-  if (!isLoopbackHostname(url.hostname)) {
-    throw new Error("DEMO_APP_URL must use a loopback hostname.");
+  if (!isLocalHttpUrl(url)) {
+    throw new Error(
+      "DEMO_APP_URL must use HTTP and a loopback address without embedded credentials.",
+    );
   }
 
   return url;
@@ -415,13 +429,25 @@ export function approvalUrl(order: PayPalOrder): PayPalResult<string> {
     };
   }
 
-  const url = new URL(order.approveUrl);
-  const studio = studioApiBase();
-  const localApproval =
-    isLoopbackHostname(url.hostname) && url.port === studio.port;
-  const sandboxApproval =
-    url.protocol === "https:" && url.hostname === "www.sandbox.paypal.com";
+  let url: URL;
+  try {
+    url = new URL(order.approveUrl);
+  } catch {
+    return {
+      ok: false,
+      message: "Studio returned an approval link that is not a valid URL.",
+    };
+  }
 
+  const studio = studioApiBase();
+  const hasNoCredentials = url.username === "" && url.password === "";
+  const localApproval =
+    hasNoCredentials && isLocalHttpUrl(url) && url.origin === studio.origin;
+  const sandboxApproval =
+    hasNoCredentials &&
+    url.protocol === "https:" &&
+    url.hostname === "www.sandbox.paypal.com" &&
+    url.port === "";
   return localApproval || sandboxApproval
     ? { ok: true, value: url.toString() }
     : {
