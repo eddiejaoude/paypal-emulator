@@ -4,6 +4,11 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 
 import {
+  CHECKOUT_SESSION_MAX_AGE_SECONDS,
+  checkoutSessionCookie,
+  checkoutSessionMatches,
+} from "@/lib/checkout-session";
+import {
   approvalUrl,
   captureOrder,
   createOrder,
@@ -36,11 +41,11 @@ export async function beginCheckout(
   if (!approval.ok) return { message: approval.message, requestId };
 
   const cookieStore = await cookies();
-  cookieStore.set(CHECKOUT_COOKIE, order.value.id, {
+  cookieStore.set(CHECKOUT_COOKIE, checkoutSessionCookie(order.value.id), {
     httpOnly: true,
     sameSite: "lax",
     path: "/",
-    maxAge: 30 * 60,
+    maxAge: CHECKOUT_SESSION_MAX_AGE_SECONDS,
     priority: "high",
   });
 
@@ -66,8 +71,8 @@ export async function captureCheckout(
   }
 
   const cookieStore = await cookies();
-  const expectedOrderId = cookieStore.get(CHECKOUT_COOKIE)?.value;
-  if (expectedOrderId !== submittedOrderId) {
+  const checkoutSession = cookieStore.get(CHECKOUT_COOKIE)?.value;
+  if (!checkoutSessionMatches(checkoutSession, submittedOrderId)) {
     return {
       message:
         "This checkout does not belong to the current browser session. Start again.",
@@ -86,5 +91,8 @@ export async function checkoutBelongsToSession(
 ): Promise<boolean> {
   if (!isValidOrderId(orderId)) return false;
   const cookieStore = await cookies();
-  return cookieStore.get(CHECKOUT_COOKIE)?.value === orderId;
+  return checkoutSessionMatches(
+    cookieStore.get(CHECKOUT_COOKIE)?.value,
+    orderId,
+  );
 }
