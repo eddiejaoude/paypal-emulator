@@ -5,6 +5,9 @@ import { isRecord } from "@/lib/type-guards";
 const DEFAULT_STUDIO_API_BASE = "http://127.0.0.1:2999/api/paypal";
 const DEFAULT_DEMO_APP_URL = "http://127.0.0.1:2998";
 const REQUEST_TIMEOUT_MS = 10_000;
+const DEFAULT_RATE_LIMIT_DELAY_MS = 500;
+const MAX_RATE_LIMIT_DELAY_MS = 5_000;
+const MAX_RATE_LIMIT_RETRIES = 1;
 
 export type PayPalCapture = {
   id: string;
@@ -74,56 +77,121 @@ function apiUrl(path: string): URL {
   const base = studioApiBase().toString().replace(/\/$/, "");
   return new URL(`${base}${path}`);
 }
+function paypalIssue(value: unknown): string | null {
+  if (!isRecord(value)) return null;
+
+  if (value.name === "INSTRUMENT_DECLINED") return value.name;
+  if (!Array.isArray(value.details)) return null;
+
+  for (const detail of value.details) {
+    if (!isRecord(detail)) continue;
+    const issue = nonEmptyString(detail.issue);
+    if (issue) return issue;
+  }
+
+  return null;
+}
+
+function retryAfterMs(value: string | null): number {
+  if (!value) return DEFAULT_RATE_LIMIT_DELAY_MS;
+
+  const seconds = Number(value);
+  if (Number.isFinite(seconds) && seconds >= 0) {
+    return Math.min(seconds * 1_000, MAX_RATE_LIMIT_DELAY_MS);
+  }
+
+  const retryAt = Date.parse(value);
+  if (Number.isNaN(retryAt)) return DEFAULT_RATE_LIMIT_DELAY_MS;
+  return Math.min(Math.max(retryAt - Date.now(), 0), MAX_RATE_LIMIT_DELAY_MS);
+}
+
+function paypalFailureMessage(response: Response, value: unknown): string {
+  const errorName = isRecord(value) ? nonEmptyString(value.name) : null;
+  const issue = paypalIssue(value);
+  const debugId = isRecord(value) ? nonEmptyString(value.debug_id) : null;
+
+  if (debugId) {
+    console.error({
+      event: "paypal_api_error",
+      status: response.status,
+      errorName,
+      issue,
+      debugId,
+    });
+  }
+
+  if (issue === "INSTRUMENT_DECLINED") {
+    return "PayPal declined the selected payment method. Return to the shop and start checkout again to choose another payment method.";
+  }
+
+  if (response.status === 429) {
+    return "PayPal is receiving too many requests. Wait a moment, then retry this payment.";
+  }
+
+  if (response.status >= 500) {
+    return "PayPal could not complete the request. Retry this payment with the same checkout reference.";
+  }
+
+  return "Studio did not accept the PayPal request. Inspect API Requests in Studio, then try again.";
+}
 
 async function requestJson(
   path: string,
   init: RequestInit,
 ): Promise<RequestResult> {
-  let response: Response;
+  for (let attempt = 0; ; attempt += 1) {
+    let response: Response;
 
-  try {
-    response = await fetch(apiUrl(path), {
-      ...init,
-      cache: "no-store",
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    });
-  } catch (error: unknown) {
-    const timedOut =
-      error instanceof Error &&
-      (error.name === "TimeoutError" || error.name === "AbortError");
-
-    return {
-      ok: false,
-      message: timedOut
-        ? "Studio took too long to answer. Check that it is running on port 2999, then try again."
-        : "Studio could not be reached on port 2999. Start Studio offline, then try again.",
-    };
-  }
-
-  const body = await response.text();
-  let value: unknown = null;
-
-  if (body) {
     try {
-      value = JSON.parse(body) as unknown;
-    } catch {
+      response = await fetch(apiUrl(path), {
+        ...init,
+        cache: "no-store",
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+    } catch (error: unknown) {
+      const timedOut =
+        error instanceof Error &&
+        (error.name === "TimeoutError" || error.name === "AbortError");
+
       return {
         ok: false,
-        message:
-          "Studio returned an unreadable response. Inspect API Requests in Studio, then try again.",
+        message: timedOut
+          ? "Studio took too long to answer. Check that it is running on port 2999, then try again."
+          : "Studio could not be reached on port 2999. Start Studio offline, then try again.",
       };
     }
-  }
 
-  if (!response.ok) {
-    return {
-      ok: false,
-      message:
-        "Studio did not accept the PayPal request. Inspect API Requests in Studio, then try again.",
-    };
-  }
+    const body = await response.text();
+    let value: unknown = null;
 
-  return { ok: true, value };
+    if (body) {
+      try {
+        value = JSON.parse(body) as unknown;
+      } catch {
+        return {
+          ok: false,
+          message:
+            "Studio returned an unreadable response. Inspect API Requests in Studio, then try again.",
+        };
+      }
+    }
+
+    if (response.status === 429 && attempt < MAX_RATE_LIMIT_RETRIES) {
+      const { promise, resolve } = Promise.withResolvers<void>();
+      setTimeout(resolve, retryAfterMs(response.headers.get("retry-after")));
+      await promise;
+      continue;
+    }
+
+    if (!response.ok) {
+      return {
+        ok: false,
+        message: paypalFailureMessage(response, value),
+      };
+    }
+
+    return { ok: true, value };
+  }
 }
 
 async function accessToken(): Promise<PayPalResult<string>> {
