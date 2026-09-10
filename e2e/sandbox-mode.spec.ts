@@ -740,6 +740,17 @@ test.describe("Sandbox mode", () => {
     // and is not the account's ledger, so counting it here would count the
     // same payment twice once PayPal publishes it.
     expect(await statFigure(page, "Completed Payments")).toBe(countedBefore);
+
+    // The Overview's Recent Payments panel lists the same rows somewhere
+    // else, directly under the figures that exclude them, which makes it
+    // the one surface where an unmarked observation reads as settled money.
+    // It shipped without the mark, and this is the assertion that missed it.
+    await expect(
+      page
+        .getByRole("listitem")
+        .filter({ hasText: observedOrderId })
+        .filter({ hasText: "proxied" }),
+    ).toHaveCount(1);
   });
 
   test("PayPal publishing the order supersedes the observation and counts it", async ({

@@ -9,6 +9,9 @@ import {
 } from "@/lib/paypal";
 import { StatCard } from "@/components/ui/stat-card";
 import { Badge } from "@/components/ui/badge";
+import { PaymentProvenanceChip } from "@/components/dashboard/payment-provenance";
+import { ActivityIcon } from "@/components/layout/activity-icon";
+import { ACTIVITY_LIMIT, getActivityItems } from "@/lib/activity";
 import { fmtCurrency, fmtDateTimeShort } from "@/lib/format";
 import { NO_REAL_DELIVERIES } from "@/lib/webhook-health";
 import {
@@ -261,13 +264,18 @@ function BalanceCard({ balance }: { balance: BalanceCardData }) {
 }
 
 export default async function OverviewPage() {
-  const [stats, scope, recentPayments, recentEvents, balance] =
+  // One wave, no waterfall. getActivityItems merges the same three sources
+  // the two panels beside it draw from, capped at its own limit rather than
+  // this one, so it is a second bounded read of a handful of rows and not a
+  // second scan.
+  const [stats, scope, recentPayments, recentEvents, balance, activity] =
     await Promise.all([
       getDashboardStats(),
       getPaymentDataScope(),
       listPayments(RECENT_ROWS),
       listWebhookEvents(RECENT_ROWS),
       getBalanceCard(),
+      getActivityItems(ACTIVITY_LIMIT),
     ]);
 
   return (
@@ -362,10 +370,19 @@ export default async function OverviewPage() {
         />
       </div>
 
-      {/* Two-column lower section */}
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
-        {/* Recent Payments */}
-        <div className="rounded-lg border border-zinc-800 bg-zinc-900">
+      {/* Three panels: what was paid, what PayPal sent, and what Studio
+          ingested from either. Three across from xl, which is where the
+          payments row's id, figure, mark and status still fit on one line;
+          two below that, with activity wrapping under them. */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 xl:grid-cols-3">
+        {/* Recent Payments. The three panels below carry the same hook the
+            stat cards do, so a suite selects one by the name on screen
+            rather than by where it sits in the DOM. */}
+        <div
+          data-testid="overview-panel"
+          data-label="Recent Payments"
+          className="rounded-lg border border-zinc-800 bg-zinc-900"
+        >
           <div className="flex items-center justify-between border-b border-zinc-800 px-5 py-4">
             <h2 className="text-sm font-medium text-zinc-50">
               Recent Payments
@@ -404,6 +421,11 @@ export default async function OverviewPage() {
                     <span className="font-mono text-sm font-medium text-zinc-200">
                       {fmtCurrency(payment.amount, payment.currency)}
                     </span>
+                    {/* The same mark the Payments table and the customer
+                        profile carry. Without it this panel is the one
+                        place an observation reads as settled money, and it
+                        sits directly under the figures that exclude it. */}
+                    <PaymentProvenanceChip source={payment.source} />
                     <Badge status={payment.status} />
                   </div>
                 </Link>
@@ -413,7 +435,11 @@ export default async function OverviewPage() {
         </div>
 
         {/* Recent Webhook Events */}
-        <div className="rounded-lg border border-zinc-800 bg-zinc-900">
+        <div
+          data-testid="overview-panel"
+          data-label="Webhook Events"
+          className="rounded-lg border border-zinc-800 bg-zinc-900"
+        >
           <div className="flex items-center justify-between border-b border-zinc-800 px-5 py-4">
             <h2 className="text-sm font-medium text-zinc-50">Webhook Events</h2>
             <Link
@@ -450,6 +476,62 @@ export default async function OverviewPage() {
                     </span>
                     <Badge status={event.status} />
                   </div>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </div>
+
+        {/* Latest activity */}
+        <div
+          data-testid="overview-panel"
+          data-label="Activity"
+          className="rounded-lg border border-zinc-800 bg-zinc-900"
+        >
+          <div className="flex items-center justify-between border-b border-zinc-800 px-5 py-4">
+            <h2 className="text-sm font-medium text-zinc-50">Activity</h2>
+            <Link
+              href="/dashboard/activity"
+              className="text-xs text-zinc-400 transition-colors hover:text-zinc-300"
+            >
+              View all →
+            </Link>
+          </div>
+          <ul className="divide-y divide-zinc-800">
+            {activity.length === 0 && (
+              <li className="px-5 py-10 text-center">
+                <p className="text-sm text-zinc-400">Nothing ingested yet.</p>
+              </li>
+            )}
+            {activity.map((item) => (
+              <li key={item.id}>
+                <Link
+                  href={item.href}
+                  className="flex items-center justify-between gap-3 px-5 py-3.5 transition-colors hover:bg-zinc-800/40"
+                  title={item.title}
+                >
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <ActivityIcon kind={item.kind} status={item.status} />
+                    <div className="min-w-0">
+                      <p className="truncate font-mono text-xs font-medium text-zinc-300">
+                        {item.label}
+                      </p>
+                      <p className="mt-0.5 truncate text-xs text-zinc-400">
+                        {item.sub}
+                      </p>
+                    </div>
+                  </div>
+                  {/* The instant, never "3m ago": this panel is server
+                      rendered, and reading the clock here is a hydration
+                      mismatch on every dashboard load (#24). The rail's
+                      feed can say "3m ago" because it renders after
+                      hydration. */}
+                  <time
+                    dateTime={item.timestamp}
+                    className="flex-shrink-0 text-xs text-zinc-400"
+                  >
+                    {fmtDateTimeShort(item.timestamp)}
+                  </time>
                 </Link>
               </li>
             ))}

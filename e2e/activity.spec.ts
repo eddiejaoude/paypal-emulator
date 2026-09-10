@@ -80,6 +80,40 @@ test.describe("Activity page and the unseen badge", () => {
     }
   });
 
+  test("the Overview's activity panel is the same feed, live", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard");
+
+    // Third panel, beside Recent Payments and Webhook Events. It reads the
+    // same builder as the rail and the page, so a developer never has to
+    // reconcile three answers about what just happened.
+    const panel = page.locator(
+      '[data-testid="overview-panel"][data-label="Activity"]',
+    );
+    await expect(panel).toBeVisible();
+
+    const railLabels = await railFeedLabels(page);
+    const panelLabels = await panel
+      .getByRole("listitem")
+      .evaluateAll((rows) =>
+        rows.map((row) => row.querySelector("p")?.textContent?.trim() ?? ""),
+      );
+    expect(panelLabels.length).toBeGreaterThan(0);
+    expect(railLabels.slice(0, panelLabels.length)).toEqual(panelLabels);
+
+    // Live, without a reload: the panel is server rendered, so it moves on
+    // the same SSE nudge the rail's feed does rather than on a poll of its
+    // own. An order captured through the emulator is the cheapest real
+    // event that proves it. The assertion is that the item ARRIVES, not
+    // that it leads: a capture also delivers a webhook, and which of the
+    // two the merge puts first is the feed's business, not this test's.
+    const orderId = await capturedOrder(page.request, { amount: "31.00" });
+    await expect(
+      panel.getByRole("listitem").filter({ hasText: orderId }),
+    ).toHaveCount(1, { timeout: 15_000 });
+  });
+
   test("the badge counts new items, clears on the visit, and stays clear while the page is open", async ({
     page,
     request,
