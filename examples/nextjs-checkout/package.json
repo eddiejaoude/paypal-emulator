@@ -15,6 +15,10 @@
     "start": "next start -p 2998 -H 127.0.0.1",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
+    "test": "npm run test:unit && npm run test:e2e",
+    "test:unit": "vitest run",
+    "pretest:e2e": "NEXT_DIST_DIR=.next-test next build",
+    "test:e2e": "NEXT_DIST_DIR=.next-test playwright test",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
   },
@@ -25,13 +29,15 @@
     "server-only": "0.0.1"
   },
   "devDependencies": {
+    "@playwright/test": "1.62.1",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "9.39.5",
     "eslint-config-next": "16.3.4",
     "prettier": "3.9.6",
-    "typescript": "^5"
+    "typescript": "^5",
+    "vitest": "4.1.11"
   },
   "allowScripts": {
     "unrs-resolver@1.12.2": true
