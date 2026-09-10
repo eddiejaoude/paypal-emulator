@@ -364,19 +364,17 @@ export function approvalUrl(order: PayPalOrder): PayPalResult<string> {
 }
 
 export async function verifyWebhookDelivery(input: {
-  event: unknown;
+  eventJson: string;
   headers: Headers;
 }): Promise<PayPalResult<true>> {
+  const configuredWebhookId = process.env.PAYPAL_WEBHOOK_ID?.trim();
   const requiredHeaders = {
     auth_algo: input.headers.get("paypal-auth-algo"),
     cert_url: input.headers.get("paypal-cert-url"),
     transmission_id: input.headers.get("paypal-transmission-id"),
     transmission_sig: input.headers.get("paypal-transmission-sig"),
     transmission_time: input.headers.get("paypal-transmission-time"),
-    webhook_id:
-      input.headers.get("x-studio-webhook-id") ??
-      process.env.PAYPAL_WEBHOOK_ID?.trim() ??
-      null,
+    webhook_id: configuredWebhookId || input.headers.get("x-studio-webhook-id"),
   };
 
   if (Object.values(requiredHeaders).some((value) => !value)) {
@@ -391,10 +389,10 @@ export async function verifyWebhookDelivery(input: {
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        ...requiredHeaders,
-        webhook_event: input.event,
-      }),
+      body: `${JSON.stringify(requiredHeaders).slice(
+        0,
+        -1,
+      )},"webhook_event":${input.eventJson}}`,
     },
   );
 
