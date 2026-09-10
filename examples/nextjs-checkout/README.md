@@ -41,6 +41,8 @@ The offline defaults need no environment file. Copy `.env.example` to `.env.loca
 
 The demo uses the approval URL returned by Orders v2. It does not load PayPal's hosted browser SDK because that SDK validates emulator-created order ids against paypal.com. See Studio issue #308 for the investigation.
 
+The create-order request still uses the deprecated top-level `application_context` field as a narrow Studio compatibility exception. New PayPal integrations should use `payment_source.paypal.experience_context`; Studio's emulator and this demo must migrate together so the local approve and cancel redirects keep working. See PayPal's [Payments v1 to v2 migration guide](https://developer.paypal.com/api/rest/integration/payments-api/v1-v2-migration).
+
 ## Validate independently
 
 ```bash
@@ -48,6 +50,7 @@ npm run format:check
 npm run lint
 npm run typecheck
 npm run build
+npm run test
 ```
 
 `npm run dev` and `npm run start` both bind to `127.0.0.1:2998`.
