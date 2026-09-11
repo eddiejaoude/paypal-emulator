@@ -94,6 +94,7 @@ describe("PayPal webhook route diagnostics", () => {
       stage: "parse",
       ...expectedWebhookLogContext({ eventId: null, eventType: null }),
       reason: "The webhook body is not valid JSON.",
+      missingSignatureMetadata: [],
       errorName: "SyntaxError",
     });
 
@@ -105,6 +106,7 @@ describe("PayPal webhook route diagnostics", () => {
   });
 
   it("logs the missing metadata for a rejected signature check", async () => {
+    const consoleInfo = vi.spyOn(console, "info").mockImplementation(() => {});
     const consoleWarn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const request = new Request("http://127.0.0.1:2998/api/webhooks/paypal", {
       method: "POST",
@@ -139,9 +141,25 @@ describe("PayPal webhook route diagnostics", () => {
         "PAYPAL_WEBHOOK_ID or x-studio-webhook-id",
       ],
     });
-    expect(JSON.stringify(consoleWarn.mock.calls)).not.toContain(
-      "private@example.test",
-    );
+    expect(
+      JSON.stringify([...consoleInfo.mock.calls, ...consoleWarn.mock.calls]),
+    ).not.toContain("private@example.test");
+  });
+
+  it("logs and rethrows a body that cannot be read", async () => {
+    const readError = new Error("the request body could not be read");
+    const request = signedWebhookRequest();
+    vi.spyOn(request, "text").mockRejectedValue(readError);
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+
+    await expect(POST(request)).rejects.toBe(readError);
+    expect(consoleError).toHaveBeenCalledWith({
+      event: "paypal_webhook_body_read_error",
+      ...expectedWebhookLogContext({ eventId: null, eventType: null }),
+      error: readError,
+    });
   });
 
   it("logs a PayPal verdict of invalid with nothing reported missing", async () => {
@@ -191,13 +209,42 @@ describe("PayPal webhook route diagnostics", () => {
     expect(consoleWarn).toHaveBeenCalledWith({
       event: "paypal_webhook_rejected",
       stage: "verification",
-      ...expectedWebhookLogContext({ certificateUrl: "invalid" }),
+      ...expectedWebhookLogContext({ certificateUrl: "unparseable" }),
       reason: "The PayPal signature was not valid.",
       missingSignatureMetadata: [],
     });
     expect(JSON.stringify(consoleWarn.mock.calls)).not.toContain(
       "token=do-not-log",
     );
+  });
+
+  it("caps an oversized event id and type at 64 characters", async () => {
+    const consoleWarn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const consoleInfo = vi.spyOn(console, "info").mockImplementation(() => {});
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ access_token: "token" }))
+      .mockResolvedValueOnce(Response.json({ verification_status: "FAILURE" }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const response = await POST(
+      signedWebhookRequest(
+        JSON.stringify({
+          id: `WH-${"9".repeat(5_000)}`,
+          event_type: "T".repeat(65),
+        }),
+      ),
+    );
+
+    expect(response.status).toBe(401);
+    expect(consoleInfo).toHaveBeenCalledWith({
+      event: "paypal_webhook_received",
+      ...expectedWebhookLogContext({
+        eventId: `WH-${"9".repeat(61)}...`,
+        eventType: `${"T".repeat(64)}...`,
+      }),
+    });
+    expect(JSON.stringify(consoleWarn.mock.calls).length).toBeLessThan(1_000);
   });
 
   it("logs the event and transmission after successful verification", async () => {

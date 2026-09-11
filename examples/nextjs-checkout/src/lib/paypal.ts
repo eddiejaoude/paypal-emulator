@@ -533,20 +533,21 @@ export function approvalUrl(order: PayPalOrder): PayPalResult<string> {
 
 // One home for the signature inputs: the verification call and the route's
 // rejection diagnostics must never disagree about what PayPal requires.
-const WEBHOOK_SIGNATURE_SOURCE_NAMES = {
-  auth_algo: "paypal-auth-algo",
-  cert_url: "paypal-cert-url",
-  transmission_id: "paypal-transmission-id",
-  transmission_sig: "paypal-transmission-sig",
-  transmission_time: "paypal-transmission-time",
-  webhook_id: "PAYPAL_WEBHOOK_ID or x-studio-webhook-id",
-} as const;
+const WEBHOOK_SIGNATURE_SOURCES = [
+  ["auth_algo", "paypal-auth-algo"],
+  ["cert_url", "paypal-cert-url"],
+  ["transmission_id", "paypal-transmission-id"],
+  ["transmission_sig", "paypal-transmission-sig"],
+  ["transmission_time", "paypal-transmission-time"],
+  ["webhook_id", "PAYPAL_WEBHOOK_ID or x-studio-webhook-id"],
+] as const;
 
-type WebhookSignatureField = keyof typeof WEBHOOK_SIGNATURE_SOURCE_NAMES;
+type WebhookSignatureField = (typeof WEBHOOK_SIGNATURE_SOURCES)[number][0];
+type WebhookSignatureSourceName = (typeof WEBHOOK_SIGNATURE_SOURCES)[number][1];
 
 export type WebhookSignatureDiagnostics = {
   webhookIdSource: "environment" | "forwarded_header" | "missing";
-  missingSignatureMetadata: string[];
+  missingSignatureMetadata: WebhookSignatureSourceName[];
 };
 
 function webhookSignatureInputs(headers: Headers): {
@@ -582,16 +583,13 @@ export function webhookSignatureDiagnostics(
   headers: Headers,
 ): WebhookSignatureDiagnostics {
   const { values, webhookIdSource } = webhookSignatureInputs(headers);
-  const fields = Object.keys(
-    WEBHOOK_SIGNATURE_SOURCE_NAMES,
-  ) as WebhookSignatureField[];
+  const missingSignatureMetadata: WebhookSignatureSourceName[] = [];
 
-  return {
-    webhookIdSource,
-    missingSignatureMetadata: fields
-      .filter((field) => !values[field])
-      .map((field) => WEBHOOK_SIGNATURE_SOURCE_NAMES[field]),
-  };
+  for (const [field, name] of WEBHOOK_SIGNATURE_SOURCES) {
+    if (!values[field]) missingSignatureMetadata.push(name);
+  }
+
+  return { webhookIdSource, missingSignatureMetadata };
 }
 
 export async function verifyWebhookDelivery(input: {

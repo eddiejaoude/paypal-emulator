@@ -239,6 +239,17 @@ describe("PayPal client boundaries", () => {
     expect(
       webhookSignatureDiagnostics(new Headers()).missingSignatureMetadata,
     ).not.toContain("PAYPAL_WEBHOOK_ID or x-studio-webhook-id");
+
+    // Whitespace only is not a configured id: the forwarded header still wins,
+    // and three spaces never reach PayPal as a webhook id.
+    vi.stubEnv("PAYPAL_WEBHOOK_ID", "   ");
+    expect(webhookSignatureDiagnostics(signed)).toEqual({
+      webhookIdSource: "forwarded_header",
+      missingSignatureMetadata: [],
+    });
+    expect(
+      webhookSignatureDiagnostics(new Headers()).missingSignatureMetadata,
+    ).toContain("PAYPAL_WEBHOOK_ID or x-studio-webhook-id");
   });
 
   it("refuses an approval link that is not loopback Studio", async () => {

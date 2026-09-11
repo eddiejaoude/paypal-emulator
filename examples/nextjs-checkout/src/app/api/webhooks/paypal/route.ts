@@ -4,29 +4,52 @@ import {
   verifyWebhookDelivery,
   webhookSignatureDiagnostics,
 } from "@/lib/paypal";
+import { isRecord } from "@/lib/type-guards";
+
+// A PayPal event id is "WH-" and roughly thirty characters, and these fields
+// come from a body nobody has verified yet, so the log takes a bounded slice
+// of whatever arrived.
+const MAX_LOGGED_EVENT_FIELD_LENGTH = 64;
+const UNPARSEABLE_CERTIFICATE_URL = "unparseable";
+
+type WebhookLogContext = {
+  requestId: string;
+  eventId: string | null;
+  eventType: string | null;
+  transmissionId: string | null;
+  transmissionTime: string | null;
+  authAlgorithm: string | null;
+  certificateUrl: string | typeof UNPARSEABLE_CERTIFICATE_URL | null;
+  webhookIdSource: WebhookSignatureDiagnostics["webhookIdSource"];
+  contentType: string | null;
+};
+
+function loggedEventField(value: unknown): string | null {
+  if (typeof value !== "string" || value.length === 0) return null;
+  if (value.length <= MAX_LOGGED_EVENT_FIELD_LENGTH) return value;
+
+  return `${value.slice(0, MAX_LOGGED_EVENT_FIELD_LENGTH)}...`;
+}
 
 function webhookEventMetadata(value: unknown): {
   eventId: string | null;
   eventType: string | null;
 } {
-  if (typeof value !== "object" || value === null) {
-    return { eventId: null, eventType: null };
-  }
+  if (!isRecord(value)) return { eventId: null, eventType: null };
 
   return {
-    eventId: "id" in value && typeof value.id === "string" ? value.id : null,
-    eventType:
-      "event_type" in value && typeof value.event_type === "string"
-        ? value.event_type
-        : null,
+    eventId: loggedEventField(value.id),
+    eventType: loggedEventField(value.event_type),
   };
 }
 
 // The certificate URL is a PayPal address, but its query string can carry
 // delivery tokens, so only the origin and path reach the log.
-function certificateUrlForLog(value: string | null): string | null {
+function certificateUrlForLog(
+  value: string | null,
+): string | typeof UNPARSEABLE_CERTIFICATE_URL | null {
   if (!value) return null;
-  if (!URL.canParse(value)) return "invalid";
+  if (!URL.canParse(value)) return UNPARSEABLE_CERTIFICATE_URL;
 
   const url = new URL(value);
   return `${url.origin}${url.pathname}`;
@@ -37,7 +60,7 @@ function webhookLogContext(
   requestId: string,
   diagnostics: WebhookSignatureDiagnostics,
   webhookEvent: unknown,
-) {
+): WebhookLogContext {
   return {
     requestId,
     ...webhookEventMetadata(webhookEvent),
@@ -80,6 +103,7 @@ export async function POST(request: Request): Promise<Response> {
       stage: "parse",
       ...webhookLogContext(request, requestId, diagnostics, null),
       reason: message,
+      missingSignatureMetadata: diagnostics.missingSignatureMetadata,
       // Only the name: a JSON parse message quotes the input it choked on.
       errorName: error instanceof Error ? error.name : "UnknownError",
     });
