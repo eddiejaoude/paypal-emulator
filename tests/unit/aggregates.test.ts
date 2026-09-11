@@ -257,9 +257,9 @@ describe("a refund larger than its capture", () => {
     // only after the cases that count it have run. Same order dependency as
     // the money precision case above, and the same reason.
     //
-    // No writer produces this pair: the emulator's refund handlers reject
-    // more than the remaining balance (lib/emulator/handlers/payments.ts)
-    // and the Transaction Search sync writes no refundedAmount at all
+    // Nothing computes this pair: the emulator's refund handlers cap at the
+    // remaining balance (payments.ts refuses more, disputes.ts clamps to
+    // it) and the Transaction Search sync writes no refundedAmount at all
     // (lib/paypal-api.ts). Nothing enforces it either: refunded_amount is
     // REAL NOT NULL DEFAULT 0 with no CHECK, and PARTIALLY_REFUNDED
     // round-trips from older Studio versions, so a stored row can hold it

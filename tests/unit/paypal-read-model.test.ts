@@ -340,9 +340,9 @@ describe("the money on a customer profile", () => {
   });
 
   it("clamps a refund larger than its capture instead of subtracting from another payment", async () => {
-    // A stored row is the only place this pair can exist, and no writer
-    // puts it there: the emulator's refund handlers reject more than the
-    // remaining balance (lib/emulator/handlers/payments.ts) and the
+    // A stored row is the only place this pair can exist, and nothing
+    // computes it: the emulator's refund handlers cap at the remaining
+    // balance (payments.ts refuses more, disputes.ts clamps to it) and the
     // Transaction Search sync writes no refundedAmount at all
     // (lib/paypal-api.ts, lib/transaction-status.ts, which maps only
     // D/P/S/V). Nothing enforces it either: the column is REAL NOT NULL
@@ -378,8 +378,8 @@ describe("the money on a customer profile", () => {
     // and the list reads getCustomerSummariesPage. They share
     // CUSTOMER_SPEND_SQL now, so the two assertions below cannot fail
     // independently today: the second is here because these were two
-    // copies of the expression until #319, and inlining either one back is
-    // the edit that has to be caught.
+    // copies of the expression until #319, and a copy that comes back
+    // WITHOUT the clamp is the edit that has to be caught.
     const profile = await getCustomer("stored.buyer@example.com");
     const { customers } = await listCustomersPage(1, 50);
     const listed = customers.find(
