@@ -1,7 +1,11 @@
 import Link from "next/link";
 
 import { checkoutOrderTarget } from "@/app/actions";
-import { CHECKOUT_TARGET_COPY, getOrder } from "@/lib/paypal";
+import {
+  CHECKOUT_TARGET_COPY,
+  DEFAULT_CHECKOUT_TARGET,
+  getOrder,
+} from "@/lib/paypal";
 import {
   completedProductCapture,
   formatCapturePrice,
@@ -17,7 +21,9 @@ export default async function SuccessPage({ searchParams }: SuccessPageProps) {
   const orderId = typeof tokenValue === "string" ? tokenValue : "";
   const target = await checkoutOrderTarget(orderId);
   const order = target ? await getOrder(orderId, target) : null;
-  const copy = target ? CHECKOUT_TARGET_COPY[target] : null;
+  // No session means no order to name a target for: the shop's default is
+  // what a returning visitor will be running.
+  const copy = CHECKOUT_TARGET_COPY[target ?? DEFAULT_CHECKOUT_TARGET];
 
   const capture = order?.ok ? completedProductCapture(order.value) : null;
   const paymentNeedsReview =
@@ -32,12 +38,11 @@ export default async function SuccessPage({ searchParams }: SuccessPageProps) {
     : paymentNeedsReview
       ? "We could not confirm the captured payment"
       : "We could not confirm the order";
-  const body =
-    capture && copy
-      ? copy.captured
-      : paymentNeedsReview && copy
-        ? `The order reports completion, but its capture status or total does not match this checkout. ${copy.inspect}`
-        : "Return to the shop and try again. If the problem continues, inspect API Requests in Studio.";
+  const body = capture
+    ? copy.captured
+    : paymentNeedsReview
+      ? `The order reports completion, but its capture status or total does not match this checkout. ${copy.inspect}`
+      : `Return to the shop and try again. If the problem continues, inspect the order in ${copy.name}.`;
 
   return (
     <main className="status-shell success-shell">
@@ -71,11 +76,8 @@ export default async function SuccessPage({ searchParams }: SuccessPageProps) {
             <span>Return to shop</span>
             <span aria-hidden="true">→</span>
           </Link>
-          <a
-            className="text-link"
-            href="http://127.0.0.1:2999/dashboard/requests"
-          >
-            Inspect in Studio
+          <a className="text-link" href={copy.dashboardHref}>
+            {copy.dashboardLabel}
           </a>
         </div>
       </section>

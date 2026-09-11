@@ -31,6 +31,13 @@ export type CheckoutTargetCopy = {
   label: string;
   activeNote: string;
   checkoutNote: string;
+  /** The storefront's "behind this checkout" explanation of this target. */
+  storyTitle: string;
+  storySteps: readonly [string, string, string];
+  /** Names the other target and where to switch to it. */
+  otherTarget: string;
+  dashboardLabel: string;
+  dashboardHref: string;
   inspect: string;
   rejected: string;
   captured: string;
@@ -48,6 +55,16 @@ export const CHECKOUT_TARGET_COPY: Record<CheckoutTarget, CheckoutTargetCopy> =
         "Orders, captures, and webhook verification run through Studio on port 2999.",
       checkoutNote:
         "Runs through PayPal Studio on your machine. No live payment is made.",
+      storyTitle: "A separate app, connected locally",
+      storySteps: [
+        "This shop creates an order through Studio's recording proxy on port 2999.",
+        "Studio opens its local buyer approval page and records the payment.",
+        "Capture sends a signed webhook back to this app on port 2998.",
+      ],
+      otherTarget:
+        "Switch the target at the top of the page to run the same flow against PayPal's sandbox API instead, using your own sandbox credentials.",
+      dashboardLabel: "Open API Requests in Studio",
+      dashboardHref: "http://127.0.0.1:2999/dashboard/requests",
       inspect: "Inspect API Requests in Studio, then try again.",
       rejected:
         "Studio did not accept the PayPal request. Inspect API Requests in Studio, then try again.",
@@ -66,6 +83,16 @@ export const CHECKOUT_TARGET_COPY: Record<CheckoutTarget, CheckoutTargetCopy> =
         "Orders and captures run against PayPal's sandbox API. Webhook deliveries still arrive through Studio, because PayPal cannot deliver to an address on this machine.",
       checkoutNote:
         "Runs against PayPal's sandbox API with your sandbox credentials. No live payment is made.",
+      storyTitle: "The same app, against real sandbox",
+      storySteps: [
+        "This shop creates an order against PayPal's sandbox Orders v2 API.",
+        "PayPal hosts the buyer approval page, and the buyer signs in with a sandbox account.",
+        "Capture is a server call to PayPal. The signed webhook still reaches this app through Studio, because PayPal cannot deliver to this machine.",
+      ],
+      otherTarget:
+        "Switch the target at the top of the page back to Studio to run the same flow offline, with every request and webhook recorded on your machine.",
+      dashboardLabel: "Open the PayPal developer dashboard",
+      dashboardHref: "https://developer.paypal.com/dashboard",
       inspect:
         "Check the order in the PayPal developer dashboard, then try again.",
       rejected:

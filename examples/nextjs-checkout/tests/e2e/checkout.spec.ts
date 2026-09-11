@@ -5,6 +5,12 @@ test("completes an approved checkout against Studio", async ({ page }) => {
   await expect(
     page.getByText("Active target: Studio recording proxy"),
   ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "A separate app, connected locally" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Open API Requests in Studio" }),
+  ).toBeVisible();
 
   await page.getByRole("button", { name: "Continue to PayPal" }).click();
 
@@ -54,6 +60,17 @@ test("switches to PayPal sandbox by keyboard and refuses to run unconfigured", a
   ).toBeChecked();
   // Applied, so there is nothing left to apply.
   await expect(switchTarget).toBeDisabled();
+
+  // The page explains the target it is actually using, not Studio always.
+  await expect(
+    page.getByRole("heading", { name: "The same app, against real sandbox" }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("PayPal hosts the buyer approval page"),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Open the PayPal developer dashboard" }),
+  ).toBeVisible();
 
   // The demo holds no sandbox credentials here, so the run stops at the first
   // outbound call and names the variables to set.

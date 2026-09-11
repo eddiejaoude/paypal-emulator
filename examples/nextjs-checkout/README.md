@@ -54,6 +54,8 @@ A **payment target** control sits in the bar at the very top of the app, above t
 
 The choice is a session cookie, so it survives navigation, resets when the browser closes, and needs no restart. Any other address is refused with the reason, and production PayPal is not a target at all.
 
+The page says which target it is describing, not Studio always: the "Behind this checkout" steps, the note under the checkout button, the footer, the error copy, and the link that inspects the exchange all follow the active target, and each variant names the other one and where to switch. The copy for both lives in `CHECKOUT_TARGET_COPY` (`src/lib/paypal.ts`), one record per target, so a target cannot be half described.
+
 What the sandbox target does cover: create order, capture, and webhook signature verification run against real PayPal, so the handler code in `src/lib/paypal.ts` is exercised as a normal integration rather than only against Studio.
 
 What it does not cover: **inbound webhook deliveries**. PayPal cannot deliver a webhook to `127.0.0.1`, so events still arrive through Studio's tunnel whichever target the page shows. That is why the webhook route ignores the selector: a delivery carrying Studio's `x-studio-forwarded` header is verified through Studio, so the exchange is recorded and an emulator delivery can be verified at all, and any other delivery is verified against PayPal. An order is also captured against the target that created it, because the signed checkout cookie carries the target rather than reading the selector a second time.
