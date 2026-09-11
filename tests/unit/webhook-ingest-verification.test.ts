@@ -415,6 +415,7 @@ describe("forwarding a stored delivery", () => {
         rawBody: row.rawBody,
         verification: "verified",
         decision: { forward: true, blockReason: null, overridden: false },
+        verificationWebhookId: null,
       }),
     ).toBe(true);
 
@@ -438,6 +439,7 @@ describe("forwarding a stored delivery", () => {
         rawBody: row.rawBody,
         verification: "verified",
         decision: { forward: true, blockReason: null, overridden: false },
+        verificationWebhookId: null,
       }),
     ).toBe(false);
     expect(at((await getEvent(row.id))?.attempts ?? [], 0).status).toBe(500);
@@ -458,6 +460,7 @@ describe("forwarding a stored delivery", () => {
         blockReason: "signature-failed",
         overridden: true,
       },
+      verificationWebhookId: null,
     });
 
     // A handler must be able to refuse it even if the developer forgot the
@@ -480,6 +483,7 @@ describe("forwarding a stored delivery", () => {
         blockReason: "signature-failed" as const,
         overridden: false,
       },
+      verificationWebhookId: null,
     };
 
     expect(await forwardStored(blocked)).toBe(false);
@@ -498,6 +502,7 @@ describe("forwarding a stored delivery", () => {
         rawBody: row.rawBody,
         verification: "verified" as const,
         decision: { forward: true, blockReason: null, overridden: false },
+        verificationWebhookId: null,
       };
 
       expect(await forwardStored(allowed)).toBe(false);
@@ -521,6 +526,7 @@ describe("forwarding a stored delivery", () => {
         rawBody: row.rawBody,
         verification: "verified",
         decision: { forward: true, blockReason: null, overridden: false },
+        verificationWebhookId: null,
       }),
     ).toBe(true);
 
@@ -545,6 +551,7 @@ describe("forwarding a stored delivery", () => {
         rawBody: row.rawBody,
         verification: "verified",
         decision: { forward: true, blockReason: null, overridden: false },
+        verificationWebhookId: null,
       }),
     ).toBe(true);
 
@@ -554,6 +561,25 @@ describe("forwarding a stored delivery", () => {
     });
     expect(attempt.status).toBe(null);
     expect(attempt.error).toContain("ECONNREFUSED");
+  });
+
+  it("states the stored endpoint id on a forward, so a receiver can verify", async () => {
+    router.on(FORWARD_URL, { status: 204, text: "" });
+    const row = await storedRow("verified");
+    const { forwardStored } = await openIngest();
+
+    await forwardStored({
+      rowId: row.id,
+      headers: row.headers,
+      rawBody: row.rawBody,
+      verification: "verified",
+      decision: { forward: true, blockReason: null, overridden: false },
+      verificationWebhookId: "WH-TUNNEL-STORED",
+    });
+
+    expect(at(router.to(FORWARD_URL), 0).headers["x-studio-webhook-id"]).toBe(
+      "WH-TUNNEL-STORED",
+    );
   });
 });
 

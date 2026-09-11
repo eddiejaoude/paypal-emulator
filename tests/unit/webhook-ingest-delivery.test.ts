@@ -163,6 +163,9 @@ describe("handleDelivery — a delivery off the tunnel", () => {
     const sent = at(router.to(FORWARD_URL), 0);
     expect(sent.body).toBe(rawBody);
     expect(sent.headers["x-studio-signature-verification"]).toBe("verified");
+    // A real PayPal delivery states no endpoint id of its own, so a receiver
+    // that verifies for itself can only learn it from Studio (#343).
+    expect(sent.headers["x-studio-webhook-id"]).toBe(TUNNEL_WEBHOOK_ID);
     expect(
       await until("the forward attempt", async () => {
         const now = await row(transmissionId);
@@ -598,6 +601,7 @@ describe("retryForward", () => {
     verification: EventVerification;
     origin?: DeliveryOrigin;
     verificationWebhookId?: string | null;
+    headers?: Record<string, string>;
   }): Promise<ReceivedEvent> {
     const { addEvent } = await openStore();
     const { eventId, transmissionId } = ids("stored");
@@ -605,7 +609,7 @@ describe("retryForward", () => {
       id: transmissionId,
       type: "PAYMENT.CAPTURE.COMPLETED",
       receivedAt: new Date().toISOString(),
-      headers: paypalHeaders({ transmissionId }),
+      headers: opts.headers ?? paypalHeaders({ transmissionId }),
       rawBody: eventBody({ id: eventId }),
       forwarded: false,
       attempts: [],
@@ -635,6 +639,59 @@ describe("retryForward", () => {
     expect(sent.headers["x-studio-retry"]).toBe("1");
     expect(sent.headers["x-studio-signature-verification"]).toBe("verified");
     expect(at((await row(event.id)).attempts, 0).status).toBe(200);
+  });
+
+  it("re-states the endpoint id the delivery was signed as", async () => {
+    // The retry is the forward that used to arrive without it, so a receiver
+    // verified the first delivery and rejected its retry (#343).
+    router.on(FORWARD_URL, { status: 200, json: { ok: true } });
+    const event = await stored({ verification: "verified" });
+    const { retryForward } = await openIngest();
+
+    await retryForward(event.id);
+
+    expect(at(router.to(FORWARD_URL), 0).headers["x-studio-webhook-id"]).toBe(
+      TUNNEL_WEBHOOK_ID,
+    );
+  });
+
+  it("keeps an emulator delivery's own endpoint id when none was stored", async () => {
+    router.on(FORWARD_URL, { status: 200, json: { ok: true } });
+    const { transmissionId } = ids("emulator-retry");
+    const event = await stored({
+      verification: "studio-signed",
+      origin: "local",
+      verificationWebhookId: null,
+      headers: {
+        ...paypalHeaders({ transmissionId }),
+        "x-studio-webhook-id": "WH-MOCK-EP-EMULATOR",
+      },
+    });
+    const { retryForward } = await openIngest();
+
+    await retryForward(event.id);
+
+    expect(at(router.to(FORWARD_URL), 0).headers["x-studio-webhook-id"]).toBe(
+      "WH-MOCK-EP-EMULATOR",
+    );
+  });
+
+  it("invents no endpoint id for a row stored before one was recorded", async () => {
+    // A legacy row. Stating the current registration would turn a valid
+    // stored signature into a failure, so the header stays absent and a
+    // receiver with its own PAYPAL_WEBHOOK_ID can still verify.
+    router.on(FORWARD_URL, { status: 200, json: { ok: true } });
+    const event = await stored({
+      verification: "verified",
+      verificationWebhookId: null,
+    });
+    const { retryForward } = await openIngest();
+
+    await retryForward(event.id);
+
+    expect(at(router.to(FORWARD_URL), 0).headers).not.toHaveProperty(
+      "x-studio-webhook-id",
+    );
   });
 
   it("reports an unreachable app as a 502, with the attempt recorded", async () => {

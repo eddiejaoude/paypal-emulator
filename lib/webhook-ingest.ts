@@ -281,6 +281,13 @@ export interface ForwardStoredOpts {
   rawBody: string;
   verification: EventVerification;
   decision: ForwardDecision;
+  /**
+   * The endpoint id this delivery was signed as, as stored on the row. Not
+   * optional: every forwarding path has to answer for it, or a receiver that
+   * verifies for itself gets the first delivery and not the retry (#343).
+   * null for an emulator delivery, whose source headers already state it.
+   */
+  verificationWebhookId: string | null;
 }
 
 /** Forward a stored delivery to the app and record the attempt. */
@@ -289,14 +296,18 @@ export async function forwardStored(opts: ForwardStoredOpts): Promise<boolean> {
   if (!forwardUrl || !opts.decision.forward) return false;
   const result = await forwardToApp(
     forwardUrl,
-    buildForwardHeaders(opts.headers, {
-      "x-studio-signature-verification": opts.verification,
-      // A relayed-despite-rejection delivery says so on the wire, so a
-      // handler can refuse it even if the developer forgot the flag is on.
-      ...(opts.decision.overridden
-        ? { "x-studio-forward-override": opts.decision.blockReason ?? "" }
-        : {}),
-    }),
+    buildForwardHeaders(
+      opts.headers,
+      {
+        "x-studio-signature-verification": opts.verification,
+        // A relayed-despite-rejection delivery says so on the wire, so a
+        // handler can refuse it even if the developer forgot the flag is on.
+        ...(opts.decision.overridden
+          ? { "x-studio-forward-override": opts.decision.blockReason ?? "" }
+          : {}),
+      },
+      opts.verificationWebhookId,
+    ),
     opts.rawBody,
   );
   await addAttempt(opts.rowId, result.attempt);
@@ -411,6 +422,9 @@ export async function redelivery(opts: {
         rawBody,
         verification: "verified",
         decision,
+        // The row's own id, not the current registration: this redelivery
+        // carries the signature the stored endpoint issued.
+        verificationWebhookId: existing.verificationWebhookId ?? null,
       });
       processStored(existing.id, eventType, rawBody);
       eventBus.emit(WEBHOOK_RECEIVED);
@@ -599,6 +613,7 @@ export async function handleDelivery(
     rawBody,
     verification,
     decision,
+    verificationWebhookId: event.verificationWebhookId ?? null,
   });
 
   // Notify all connected SSE clients so the UI updates without polling
@@ -712,13 +727,19 @@ export async function retryForward(eventId: string): Promise<NextResponse> {
 
   const result = await forwardToApp(
     forwardUrl,
-    buildForwardHeaders(event.headers, {
-      "x-studio-retry": "1",
-      "x-studio-signature-verification": verification,
-      ...(decision.overridden && decision.blockReason
-        ? { "x-studio-forward-override": decision.blockReason }
-        : {}),
-    }),
+    buildForwardHeaders(
+      event.headers,
+      {
+        "x-studio-retry": "1",
+        "x-studio-signature-verification": verification,
+        ...(decision.overridden && decision.blockReason
+          ? { "x-studio-forward-override": decision.blockReason }
+          : {}),
+      },
+      // A real PayPal delivery carries no id of its own, so without this the
+      // retry is the one forward a self-verifying receiver cannot check.
+      event.verificationWebhookId ?? null,
+    ),
     event.rawBody,
   );
   if (decision.overridden && decision.blockReason) {
@@ -820,6 +841,7 @@ export async function reverifyDelivery(eventId: string): Promise<NextResponse> {
         rawBody: event.rawBody,
         verification: "verified",
         decision,
+        verificationWebhookId: event.verificationWebhookId ?? null,
       });
       processStored(event.id, event.type, event.rawBody);
     }
