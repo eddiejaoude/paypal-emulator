@@ -216,6 +216,7 @@ export default async function PaymentDetailPage({ params }: PageProps) {
               amount={payment.amount}
               refundedAmount={payment.refundedAmount}
               offline={offline}
+              source={payment.source}
             />
           </div>
         )}

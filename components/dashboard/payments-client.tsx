@@ -421,6 +421,7 @@ export function PaymentsClient({
                                 amount={payment.amount}
                                 refundedAmount={payment.refundedAmount}
                                 offline={offline}
+                                source={payment.source}
                               />
                             ) : (
                               // No lifecycle actions for a reporting row: its
