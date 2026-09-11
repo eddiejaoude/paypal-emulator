@@ -1,5 +1,8 @@
 import { test, expect } from "./support/coverage-fixture";
-import type { APIRequestContext } from "@playwright/test";
+import type { APIRequestContext, Page } from "@playwright/test";
+import type { DashboardStats, HealthCheck, WebhookEvent } from "@/types";
+import { OFFLINE_PIN_HINT } from "@/lib/mode-copy";
+import { SAMPLE_EVENTS } from "@/lib/sample-ids";
 
 /**
  * The MCP endpoint + its toolbar toggle.
@@ -28,6 +31,66 @@ async function rpc(
     data: { jsonrpc: "2.0", id: 1, method, ...(params ? { params } : {}) },
     ...(headers ? { headers } : {}),
   });
+}
+
+/**
+ * Turn the endpoint on the way a developer does, from the header chip, and
+ * wait for the state the chip reports rather than for a navigation: every
+ * test below needs MCP enabled, and a tool call fired before the flag is
+ * persisted is answered 404 by a server that is working correctly.
+ */
+async function enableMcp(page: Page): Promise<void> {
+  await page.goto("/dashboard");
+  // Enabling auto-opens the details popover. The chip keeps one name and
+  // carries its state in aria-pressed, so the click target and the
+  // post-condition are the same control.
+  await page
+    .getByRole("button", { name: "MCP endpoint", pressed: false })
+    .click();
+  await expect(
+    page.getByRole("button", { name: "MCP endpoint", pressed: true }),
+  ).toBeVisible();
+}
+
+/** The envelope a successful tools/call answers with. */
+interface ToolCallResponse {
+  result: {
+    isError?: boolean;
+    content: Array<{ type: string; text: string }>;
+  };
+}
+
+/**
+ * Call a tool and hand back the only thing an agent consumes: the JSON text
+ * of the single content block, parsed into the shape the handler returns.
+ * Typed, so the assertions below read the agent's view of a field rather
+ * than whatever `JSON.parse` felt like returning.
+ */
+async function callTool<T>(
+  request: APIRequestContext,
+  name: string,
+  args: Record<string, unknown> = {},
+): Promise<T> {
+  const res = await rpc(request, "tools/call", { name, arguments: args });
+  expect(res.status()).toBe(200);
+  const body = (await res.json()) as ToolCallResponse;
+  expect(body.result.isError).toBeFalsy();
+  const [content] = body.result.content;
+  if (!content) throw new Error(`${name} answered with no content block`);
+  return JSON.parse(content.text) as T;
+}
+
+/**
+ * The seeded delivery with this id, or a failure that names it. A lookup
+ * that throws rather than `?.` on every line: a missing row has to fail
+ * here, not pass every assertion below it vacuously.
+ */
+function seededDelivery(events: WebhookEvent[], id: string): WebhookEvent {
+  const row = events.find((e) => e.id === id);
+  if (!row) {
+    throw new Error(`seeded delivery ${id} is not in list_webhook_events`);
+  }
+  return row;
 }
 
 test.afterEach(async ({ page, request }) => {
@@ -71,15 +134,7 @@ test.describe("MCP endpoint", () => {
     page,
     request,
   }) => {
-    await page.goto("/dashboard");
-
-    // Toggle on from the header chip. Enabling auto-opens the details popover.
-    await page
-      .getByRole("button", { name: "MCP endpoint", pressed: false })
-      .click();
-    await expect(
-      page.getByRole("button", { name: "MCP endpoint", pressed: true }),
-    ).toBeVisible();
+    await enableMcp(page);
 
     // initialize → server identifies itself and negotiates the revision it
     // implements. A client asking for a retired revision (whose transport
@@ -191,19 +246,150 @@ test.describe("MCP endpoint", () => {
     expect((await malformed.json()).error.code).toBe(-32700);
   });
 
+  test("get_health: offline with no stored profile, the operator pin is the reason reported and no check claims sandbox API reachability", async ({
+    page,
+    request,
+  }) => {
+    await enableMcp(page);
+
+    const checks = await callTool<HealthCheck[]>(request, "get_health");
+    // Keyed by id, because every claim below is about one named check and
+    // the ids an offline server does NOT build are half the contract.
+    const byId: Record<string, HealthCheck | undefined> = Object.fromEntries(
+      checks.map((c) => [c.id, c]),
+    );
+
+    // Precedence, not copy. This server is BOTH pinned offline
+    // (STUDIO_OFFLINE=1) and profile-free, so the mode check has two true
+    // things it could say and only one of them is useful: a developer told
+    // "no sandbox app saved" saves one, and the pin keeps Studio offline
+    // anyway. Compared against the exported constant, so this holds the
+    // decision rather than the sentence. The third rung — a profile saved,
+    // which loses to the pin too — needs a credentialed offline server, and
+    // this one has no way to store a profile (saving verifies with PayPal).
+    expect(byId.environment?.status).toBe("pass");
+    expect(byId.environment?.detail).toBe(OFFLINE_PIN_HINT);
+
+    // Offline, an absent sandbox app is a warning and not a failure: the
+    // emulator authenticates nothing. Online the same id fails instead.
+    expect(byId.credentials?.status).toBe("warn");
+
+    // The one reachability claim offline is measured for real — the check
+    // POSTs to the emulator's token endpoint, the call a developer's app
+    // makes — so on a running server it passes or the emulator is down.
+    expect(byId.emulator?.status).toBe("pass");
+
+    // ...and nothing pretends to have reached PayPal. Asserted as an
+    // allow-list rather than as three absent ids: `expect(byId["api-auth"])
+    // .toBeUndefined()` also passes when that check is renamed or a fourth
+    // online-only one is added, which is the edit it exists to catch. These
+    // six are every id the offline branch can author (lib/paypal.ts:1335-
+    // 1421, the last three shared with online mode), so a row the offline
+    // branch did not write fails here whatever it is called. A "pass" row
+    // labelled "PayPal API authentication" while every call is answered by
+    // the emulator is the false claim the offline set exists to stop.
+    const OFFLINE_CHECK_IDS = [
+      "environment",
+      "emulator",
+      "credentials",
+      // Only when the shared database has deliveries, hence an allow-list
+      // and not an equality assertion on the set.
+      "webhook-delivery",
+      "forward-url",
+      "webhook-forward-policy",
+    ];
+    for (const id of Object.keys(byId)) {
+      expect(OFFLINE_CHECK_IDS).toContain(id);
+    }
+
+    // The local checks are mode-independent, and this server genuinely has
+    // no forward target, so the agent is told so instead of shown a pass.
+    expect(byId["forward-url"]?.status).toBe("warn");
+  });
+
+  test("get_dashboard_stats and list_webhook_events: revenue stays split per currency and a delivery keeps its own outcome, neither rolled up into one number", async ({
+    page,
+    request,
+  }) => {
+    await enableMcp(page);
+
+    const stats = await callTool<DashboardStats>(
+      request,
+      "get_dashboard_stats",
+    );
+
+    // The sample set seeds a EUR order beside the USD ones, so an agent has
+    // to see both rows: there is no rate here to convert them with, and one
+    // "revenue" figure spanning currencies is a number nobody can act on.
+    const currencies = stats.revenue.map((r) => r.currency);
+    expect(currencies).toContain("USD");
+    expect(currencies).toContain("EUR");
+    // One row per currency, so a rolled-up total appended as a row would
+    // repeat a code here.
+    expect(new Set(currencies).size).toBe(currencies.length);
+
+    // No assertion on each row's `net` or on its gross against a
+    // cross-currency sum: both restate lib/sync-store's own arithmetic
+    // (`net: roundMinorUnits(gross - refunded - fees)`), and
+    // tests/unit/aggregates.test.ts holds the per-currency split exactly,
+    // against a store this layer cannot see. What is left here is the part
+    // only a running server proves: the tool really hands an agent one row
+    // per currency.
+
+    // list_webhook_events rather than list_webhook_endpoints: the endpoints
+    // tool hands back the registry Studio already stores, while this one is
+    // the only read that DERIVES a delivery status from three independent
+    // stored facts (forwarded, attempts, block reason) and attaches the body
+    // the handler was actually sent. That derivation is what an agent quotes
+    // when it is asked why a handler never ran.
+    // limit 200 is the tool's max: earlier specs in this project deliver
+    // their own events to this shared database, and the seeded rows are the
+    // oldest of the newest-first list.
+    const events = await callTool<WebhookEvent[]>(
+      request,
+      "list_webhook_events",
+      { limit: 200 },
+    );
+
+    // Forwarded, handler answered 2xx, one attempt: DELIVERED, no retry.
+    const delivered = seededDelivery(events, SAMPLE_EVENTS.captureCompleted);
+    expect(delivered.status).toBe("DELIVERED");
+    expect(delivered.retries).toBe(0);
+
+    // Forwarded and refused by the handler (500) is FAILED, not BLOCKED:
+    // Studio did relay it, so blockReason stays null. Reporting a handler's
+    // own 500 as "Studio refused to forward this" sends the developer to the
+    // wrong end of the wire.
+    const failed = seededDelivery(events, SAMPLE_EVENTS.captureDenied);
+    expect(failed.status).toBe("FAILED");
+    expect(failed.blockReason).toBeNull();
+
+    // 503 then 200: the outcome is the LAST attempt's, and `retries` counts
+    // retries rather than attempts, so two attempts is one retry.
+    const retried = seededDelivery(events, SAMPLE_EVENTS.subscriptionCancelled);
+    expect(retried.status).toBe("DELIVERED");
+    expect(retried.retries).toBe(1);
+    expect(retried.attempts.map((a) => a.httpStatus)).toEqual([503, 200]);
+
+    // The other states stay independent of that outcome: a seeded delivery
+    // is studio-signed and never reported as PayPal-verified, it was applied
+    // to Studio's own tables, and it carries its OWN body — the envelope ids
+    // match the row, which is what a positional body lookup would break.
+    expect(delivered.verification).toBe("studio-signed");
+    expect(delivered.processed).toBe(true);
+    expect(delivered.payload.id).toBe(SAMPLE_EVENTS.captureCompleted);
+    expect(delivered.payload.event_type).toBe(delivered.type);
+  });
+
   test.describe("under prefers-reduced-motion", () => {
     test.use({ contextOptions: { reducedMotion: "reduce" } });
 
     test("the enabled chip's dot does not ping forever", async ({ page }) => {
-      await page.goto("/dashboard");
-      await page
-        .getByRole("button", { name: "MCP endpoint", pressed: false })
-        .click();
+      await enableMcp(page);
       const chip = page.getByRole("button", {
         name: "MCP endpoint",
         pressed: true,
       });
-      await expect(chip).toBeVisible();
 
       // The ping ring is the animation that never stops while MCP is on.
       // Measure the engine's resolved value, not the class list: the whole

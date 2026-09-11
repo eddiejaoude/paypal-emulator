@@ -35,10 +35,19 @@ import { afterEach, describe, expect, it } from "vitest";
 import { tempDataDir } from "../support/temp-data-dir";
 import {
   SAMPLE_EMAILS,
+  SAMPLE_NAMES,
   SAMPLE_ORDERS,
   SAMPLE_TRANSACTIONS,
 } from "@/lib/sample-ids";
-import type { PaymentTransaction } from "@/types";
+import type { ReceivedEvent } from "@/lib/webhook-store";
+import { PAYMENT_SOURCES } from "@/types";
+import type {
+  Order,
+  PaymentRecord,
+  PaymentSource,
+  PaymentTimelineEvent,
+  PaymentTransaction,
+} from "@/types";
 
 tempDataDir("paypal-read-model", {
   environment: "offline",
@@ -57,15 +66,22 @@ const {
   listCompletedOrderChoices,
   listCustomersPage,
   listPayments,
+  listPaymentsWithTimelinePage,
 } = await import("@/lib/paypal");
 const store = await import("@/lib/sync-store");
+const webhooks = await import("@/lib/webhook-store");
 
-/** A stored reporting row. `rowKey` is Studio's key, `transactionId` PayPal's. */
+/**
+ * A stored reporting row. `rowKey` is Studio's key, `transactionId` PayPal's.
+ * `overrides` is how a case states the one field it is about — the status the
+ * timeline ladder reads, say — without a second seeding path per case.
+ */
 function storedRow(
   rowKey: string,
   transactionId: string,
   amount = 10,
   currency = "USD",
+  overrides: Partial<PaymentTransaction> = {},
 ): PaymentTransaction {
   return {
     kind: "transaction",
@@ -76,13 +92,94 @@ function storedRow(
     currency,
     customer: "stored.buyer@example.com",
     createdAt: "2026-03-01T00:00:00.000Z",
+    ...overrides,
   };
 }
 
-/** Put the store into the state a finished sync leaves, with `rows` in it. */
-async function afterSync(rows: PaymentTransaction[]): Promise<void> {
-  await store.replacePayments(rows, "reporting", ["reporting"]);
+/**
+ * A stored Orders v2 order — the other `kind` the timeline ladder branches
+ * on. `intent` is required by the type and the ladder reads it only for the
+ * creation entry's detail, so CAPTURE stands unless a case says otherwise.
+ */
+function storedOrder(
+  id: string,
+  status: Order["status"],
+  overrides: Partial<Order> = {},
+): Order {
+  return {
+    kind: "order",
+    id,
+    status,
+    intent: "CAPTURE",
+    amount: 40,
+    currency: "USD",
+    customer: "stored.buyer@example.com",
+    createdAt: "2026-03-01T00:00:00.000Z",
+    ...overrides,
+  };
+}
+
+/**
+ * Put the store into the state a finished sync leaves, with `rows` in it.
+ *
+ * `source` is the provenance the rows really carry: Transaction Search
+ * publishes reporting rows, and an order can only have reached an offline
+ * store from the emulator (lib/emulator/seed.ts). Either way the call owns
+ * every source, so afterwards the table holds `rows` and nothing else.
+ */
+async function afterSync(
+  rows: PaymentRecord[],
+  source: PaymentSource = "reporting",
+): Promise<void> {
+  await store.replacePayments(rows, source, PAYMENT_SOURCES);
   await store.setSyncMeta("transactions", rows.length);
+}
+
+/**
+ * The timeline the payment page reads for one stored row. A missing row is
+ * thrown rather than returned as an empty list: every case below asserts the
+ * entries, and "no such payment" would satisfy an assertion about absence.
+ */
+async function timelineOf(id: string): Promise<PaymentTimelineEvent[]> {
+  const payment = await getPaymentWithTimeline(id);
+  if (!payment) throw new Error(`nothing stored under ${id}`);
+  return payment.timeline;
+}
+
+/**
+ * One stored delivery. The ids a timeline matches on are read out of the
+ * body at insert time (lib/event-mapping), so the body carries them where
+ * PayPal puts them rather than the columns being written by hand.
+ */
+function delivery(opts: {
+  id: string;
+  type: string;
+  receivedAt: string;
+  resource: Record<string, unknown>;
+  latencyMs: number;
+}): ReceivedEvent {
+  return {
+    id: opts.id,
+    type: opts.type,
+    receivedAt: opts.receivedAt,
+    headers: { "paypal-transmission-id": opts.id },
+    rawBody: JSON.stringify({
+      id: opts.id,
+      event_type: opts.type,
+      resource: opts.resource,
+    }),
+    forwarded: true,
+    attempts: [
+      {
+        timestamp: opts.receivedAt,
+        targetUrl: "http://127.0.0.1:4000/webhooks",
+        status: 200,
+        latencyMs: opts.latencyMs,
+      },
+    ],
+    verification: "studio-signed",
+    origin: "local",
+  };
 }
 
 afterEach(async () => {
@@ -90,7 +187,16 @@ afterEach(async () => {
   // the next one: with it left set, every "before a sync" case would silently
   // become a "stored, and empty" case and pass for the wrong reason.
   await store.clearSyncMeta();
-  await store.replacePayments([], "reporting", ["reporting"]);
+  // Every source, not just the sync's own: an order reaches the store as an
+  // emulator row, and a delete scoped to `reporting` would leave it for the
+  // next case to read.
+  await store.replacePayments([], "reporting", PAYMENT_SOURCES);
+  // Webhook deliveries are deliberately NOT cleared, and that is inert
+  // rather than an oversight: the two rows the ordering case seeds match
+  // only its own order and capture ids, the pre-sync cases after it read no
+  // events at all, and the table lives in this file's own tempDataDir, so
+  // nothing outside can see them. A later case that asserts over the whole
+  // event table is what would change that, and it should clear them here.
 });
 
 describe("which dataset a read answers from", () => {
@@ -328,5 +434,346 @@ describe("the timeline a payment page shows", () => {
       "Transaction recorded",
       "Transaction completed",
     ]);
+  });
+});
+
+describe("the status a timeline claims", () => {
+  // Reporting rows and orders walk different ladders in buildTimeline, and
+  // the split is the contract: a Transaction Search row reports how a
+  // transaction ENDED (status S/V/P/D), never WHAT the event was — that
+  // would take transaction_event_code, which Studio does not persist. So a
+  // reporting row never gets an orders-style capture step, and "captured" on
+  // one would be an event PayPal never reported.
+
+  it("gives a reversed reporting row its reversal and no capture step at all", async () => {
+    await afterSync([
+      storedRow("ROW-REVERSED", "TXN-REVERSED", 30, "USD", {
+        status: "REFUNDED",
+      }),
+    ]);
+
+    // The absence is the rule: the orders ladder answers REFUNDED with a
+    // capture followed by a refund, and reading a reporting row through it
+    // invents the capture.
+    expect((await timelineOf("ROW-REVERSED")).map((e) => e.label)).toEqual([
+      "Transaction recorded",
+      "Transaction reversed",
+    ]);
+  });
+
+  it("names the refunded amount against the total on a legacy partially refunded row", async () => {
+    await afterSync([
+      storedRow("ROW-PARTIAL", "TXN-PARTIAL", 30, "USD", {
+        status: "PARTIALLY_REFUNDED",
+        refundedAmount: 12,
+      }),
+    ]);
+
+    const timeline = await timelineOf("ROW-PARTIAL");
+
+    expect(timeline.map((e) => e.label)).toEqual([
+      "Transaction recorded",
+      "Partially refunded",
+    ]);
+    // Both numbers and which way round they go: "$30.00 of $12.00" says the
+    // buyer was given back more than they paid, and still reads as money.
+    expect(timeline[1]?.detail).toBe("$12.00 of $30.00 refunded so far");
+  });
+
+  it("reports nothing refunded, not the whole amount, when the row carries no refunded total", async () => {
+    // `refundedAmount` is optional and a row migrated from an older Studio
+    // arrives without one (it reads back as undefined — lib/sync-store,
+    // rowToPayment). Falling back to the payment's own amount would tell the
+    // developer the entire capture came back.
+    await afterSync([
+      storedRow("ROW-PARTIAL-NA", "TXN-PARTIAL-NA", 30, "USD", {
+        status: "PARTIALLY_REFUNDED",
+      }),
+    ]);
+
+    expect((await timelineOf("ROW-PARTIAL-NA"))[1]?.detail).toBe(
+      "$0.00 of $30.00 refunded so far",
+    );
+  });
+
+  it("says denied for a refused reporting row, the word Transaction Search uses", async () => {
+    // Same status as an order's, different vocabulary: an order was
+    // "declined" by an instrument, a reporting row was "denied by PayPal or
+    // merchant rules" and names status D, which is all the reporting API
+    // said.
+    await afterSync([
+      storedRow("ROW-DENIED", "TXN-DENIED", 30, "USD", {
+        status: "DECLINED",
+      }),
+    ]);
+
+    expect((await timelineOf("ROW-DENIED")).map((e) => e.label)).toEqual([
+      "Transaction recorded",
+      "Transaction denied",
+    ]);
+  });
+
+  it("falls through to pending for PENDING_SETTLEMENT, which the reporting ladder does not name", async () => {
+    // PENDING_SETTLEMENT is legacy on a reporting row: types/index.ts keeps
+    // it in TransactionStatus so a migrated database round-trips, and the
+    // reporting ladder has no arm for it. It is the status that proves the
+    // fallthrough is a real answer — pending — rather than nothing, which
+    // would leave the page with a creation entry and no outcome.
+    await afterSync([
+      storedRow("ROW-SETTLING", "TXN-SETTLING", 30, "USD", {
+        status: "PENDING_SETTLEMENT",
+      }),
+    ]);
+
+    expect((await timelineOf("ROW-SETTLING")).map((e) => e.label)).toEqual([
+      "Transaction recorded",
+      "Transaction pending",
+    ]);
+  });
+
+  // One row per arm the ORDERS ladder distinguishes, each asserting the whole
+  // timeline: the creation entry is the order-shaped one, and the status
+  // resolves to exactly one lifecycle entry. The two refund arms carry money
+  // and get their own cases below.
+  const ORDER_ARMS: ReadonlyArray<[Order["status"], string]> = [
+    ["COMPLETED", "Payment captured"],
+    ["PENDING_SETTLEMENT", "Capture pending settlement"],
+    ["VOIDED", "Authorization voided"],
+    ["DECLINED", "Payment declined"],
+    ["AUTHORIZED", "Payment authorized"],
+    ["APPROVED", "Approved by buyer"],
+    ["PENDING", "Awaiting payer approval"],
+  ];
+
+  it.each(ORDER_ARMS)(
+    "answers an order in %s with its creation entry and that arm alone",
+    async (status, label) => {
+      await afterSync([storedOrder("ORD-ARM", status)], "emulator");
+
+      expect((await timelineOf("ORD-ARM")).map((e) => e.label)).toEqual([
+        "Order created",
+        label,
+      ]);
+    },
+  );
+
+  it("shows a refunded order's capture before its refund, both for the full amount", async () => {
+    await afterSync(
+      [storedOrder("ORD-REFUNDED", "REFUNDED", { amount: 89 })],
+      "emulator",
+    );
+
+    const timeline = await timelineOf("ORD-REFUNDED");
+
+    // The capture is the entry a "say it was refunded, once" edit drops.
+    // Money left the buyer before it came back, and a timeline that shows
+    // only the refund reads as a payment that never happened.
+    expect(timeline.map((e) => e.label)).toEqual([
+      "Order created",
+      "Payment captured",
+      "Refunded",
+    ]);
+    expect(timeline[1]?.detail).toBe("$89.00 captured");
+    expect(timeline[2]?.detail).toBe("Full refund of $89.00");
+  });
+
+  it("keeps the capture and names only the part refunded on a partially refunded order", async () => {
+    await afterSync(
+      [
+        storedOrder("ORD-PART", "PARTIALLY_REFUNDED", {
+          amount: 89,
+          refundedAmount: 20,
+        }),
+      ],
+      "emulator",
+    );
+
+    const timeline = await timelineOf("ORD-PART");
+
+    expect(timeline.map((e) => e.label)).toEqual([
+      "Order created",
+      "Payment captured",
+      "Partially refunded",
+    ]);
+    // The captured entry still states the whole capture, and the refund
+    // entry the part: $89.00 against $89.00 would say the order is closed.
+    expect(timeline[1]?.detail).toBe("$89.00 captured");
+    expect(timeline[2]?.detail).toBe("$20.00 of $89.00 refunded so far");
+  });
+
+  it("returns entries oldest first, including webhooks the store hands back newest first", async () => {
+    const orderId = "ORD-WEBHOOKS";
+    await afterSync(
+      [
+        storedOrder(orderId, "COMPLETED", {
+          amount: 89,
+          createdAt: "2026-03-01T09:00:00.000Z",
+        }),
+      ],
+      "emulator",
+    );
+    // Two deliveries on one order, and getEvents() reads newest first, so the
+    // approval is appended AFTER the capture it preceded. Chronology is what
+    // the timeline is for: unsorted, the page tells the story backwards.
+    await webhooks.addEvent(
+      delivery({
+        id: "WH-ORDER-APPROVED",
+        type: "CHECKOUT.ORDER.APPROVED",
+        receivedAt: "2026-03-01T09:02:00.000Z",
+        resource: { id: orderId },
+        latencyMs: 40,
+      }),
+    );
+    await webhooks.addEvent(
+      delivery({
+        id: "WH-CAPTURE-COMPLETED",
+        type: "PAYMENT.CAPTURE.COMPLETED",
+        receivedAt: "2026-03-01T09:05:00.000Z",
+        resource: {
+          id: "CAP-WEBHOOKS",
+          supplementary_data: { related_ids: { order_id: orderId } },
+        },
+        latencyMs: 55,
+      }),
+    );
+
+    const timeline = await timelineOf(orderId);
+
+    // Details rather than labels: both deliveries render as "Webhook fired",
+    // so only what each one says can show which came back first.
+    expect(timeline.map((e) => e.detail)).toEqual([
+      "Intent: CAPTURE · $89.00",
+      "$89.00 captured",
+      "CHECKOUT.ORDER.APPROVED → DELIVERED (40ms)",
+      "PAYMENT.CAPTURE.COMPLETED → DELIVERED (55ms)",
+    ]);
+  });
+});
+
+describe("a search before the first sync", () => {
+  // The pre-sync filter mirrors paymentWhere() in lib/sync-store so a search
+  // behaves the same either side of a sync (#317 holds the stored half).
+  // Nothing here seeds the store: the absent sync marker is what selects the
+  // sample branch, and afterEach is what keeps it absent.
+
+  it("finds a reporting row by Studio's row key and by PayPal's transaction id", async () => {
+    const rowKey = (await getPayment(SAMPLE_TRANSACTIONS.completed))?.id ?? "";
+
+    const byRowKey = await listPaymentsWithTimelinePage(1, 10, { q: rowKey });
+    const byTransactionId = await listPaymentsWithTimelinePage(1, 10, {
+      q: SAMPLE_TRANSACTIONS.completed,
+    });
+
+    expect(byRowKey.payments.map((p) => p.id)).toEqual([rowKey]);
+    // Held on the promise, not on the clause that looks like it keeps it. A
+    // developer pastes the transaction id from the PayPal dashboard, never
+    // Studio's derived key, and an empty page is the wrong answer. On the
+    // sample set the `paypalId` clause at lib/paypal.ts:1135 is not what
+    // makes that true: a reporting row's key starts with its transaction id
+    // (lib/payment-key.ts:223-227), so the `p.id` clause already answers
+    // this query and removing the `paypalId` one alone leaves this green.
+    // Removing BOTH id clauses is this case's red. #364 decides whether the
+    // redundant clause goes or earns a sample row that needs it.
+    expect(byTransactionId.payments.map((p) => p.id)).toEqual([rowKey]);
+  });
+
+  it("finds a buyer by email and by display name, which are not the same string", async () => {
+    // "lena.fischer@email.com" does not contain "lena fischer", so neither
+    // query can be answered by the other's column: the name clause is load
+    // bearing for the developer who searches for the person, not the address.
+    const byEmail = await listPaymentsWithTimelinePage(1, 20, {
+      q: SAMPLE_EMAILS.fischer,
+    });
+    const byName = await listPaymentsWithTimelinePage(1, 20, {
+      q: SAMPLE_NAMES.fischer,
+    });
+
+    expect(byEmail.payments.map((p) => p.id)).toEqual([SAMPLE_ORDERS.euro]);
+    expect(byName.payments.map((p) => p.id)).toEqual([SAMPLE_ORDERS.euro]);
+  });
+
+  it("answers a query nothing matches with an empty page and a total of zero", async () => {
+    // Not a full page: a filter that drops an unmatched `q` on the floor
+    // shows the developer every payment they have and calls it a result.
+    const page = await listPaymentsWithTimelinePage(1, 10, {
+      q: "buyer-who-never-paid",
+    });
+
+    expect(page.payments).toEqual([]);
+    expect(page.total).toBe(0);
+  });
+
+  it("includes a row created on the `to` date, and excludes it from the day after", async () => {
+    // Two sample orders sit on 2026-06-13, one in the morning and one in the
+    // evening (lib/mock.ts). `to` is inclusive of the whole day, so a cutoff
+    // compared against the bare date drops both — the off-by-one that makes
+    // "today" look empty until tomorrow.
+    const sameDay = await listPaymentsWithTimelinePage(1, 20, {
+      from: "2026-06-13",
+      to: "2026-06-13",
+    });
+
+    expect([...sameDay.payments.map((p) => p.id)].sort()).toEqual(
+      [SAMPLE_ORDERS.sharmaCaptured, SAMPLE_ORDERS.wrightVoided].sort(),
+    );
+    expect(sameDay.total).toBe(2);
+
+    // And the other side of each bound: a day later excludes the evening
+    // row, a day earlier excludes the morning one.
+    const dayAfter = await listPaymentsWithTimelinePage(1, 20, {
+      from: "2026-06-14",
+    });
+    const dayBefore = await listPaymentsWithTimelinePage(1, 20, {
+      to: "2026-06-12",
+    });
+
+    expect(dayAfter.payments.map((p) => p.id)).not.toContain(
+      SAMPLE_ORDERS.wrightVoided,
+    );
+    expect(dayBefore.payments.map((p) => p.id)).not.toContain(
+      SAMPLE_ORDERS.sharmaCaptured,
+    );
+  });
+
+  it("reports the filtered total rather than the page length, and runs out rather than wrapping", async () => {
+    const filters = { q: SAMPLE_EMAILS.chen };
+    const everything = await listPaymentsWithTimelinePage(1, 20, filters);
+    expect(everything.payments.length).toBeGreaterThan(2);
+
+    const first = await listPaymentsWithTimelinePage(1, 2, filters);
+    const past = await listPaymentsWithTimelinePage(3, 2, filters);
+
+    // The count the pager renders is how many rows MATCHED, not how many
+    // this page carries: equal to the page size, it reads as one page and
+    // the rest of the buyer's history is unreachable.
+    expect(first.payments.length).toBe(2);
+    expect(first.total).toBe(everything.payments.length);
+    expect(past.payments).toEqual([]);
+    expect(past.total).toBe(everything.payments.length);
+  });
+
+  it("carries each sample row's own timeline, and an empty one where the samples have none", async () => {
+    const captured = await listPaymentsWithTimelinePage(1, 5, {
+      q: SAMPLE_ORDERS.chenCaptured,
+    });
+
+    expect(captured.payments[0]?.timeline.map((e) => e.label)).toEqual([
+      "Order created",
+      "Payer approved",
+      "Payment captured",
+      "Webhook fired",
+    ]);
+
+    // Three sample orders have no entry in mockPaymentTimelines at all. The
+    // row still has to arrive with a list: a timeline of `undefined` throws
+    // on the .map the row renders it with.
+    const untimelined = await listPaymentsWithTimelinePage(1, 5, {
+      q: SAMPLE_ORDERS.sharmaCaptured,
+    });
+
+    expect(untimelined.payments.map((p) => p.id)).toEqual([
+      SAMPLE_ORDERS.sharmaCaptured,
+    ]);
+    expect(untimelined.payments[0]?.timeline).toEqual([]);
   });
 });
