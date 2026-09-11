@@ -163,6 +163,9 @@ describe("handleDelivery — a delivery off the tunnel", () => {
     const sent = at(router.to(FORWARD_URL), 0);
     expect(sent.body).toBe(rawBody);
     expect(sent.headers["x-studio-signature-verification"]).toBe("verified");
+    // A real PayPal delivery states no endpoint id of its own, so a receiver
+    // that verifies for itself can only learn it from Studio (#343).
+    expect(sent.headers["x-studio-webhook-id"]).toBe(TUNNEL_WEBHOOK_ID);
     expect(
       await until("the forward attempt", async () => {
         const now = await row(transmissionId);
@@ -409,6 +412,11 @@ describe("handleDelivery — recovering a held delivery", () => {
     expect(
       at(router.to(FORWARD_URL), 0).headers["paypal-transmission-id"],
     ).toBe(`${transmissionId}-attempt-2`);
+    // The endpoint the held row was verified against, so the receiver can
+    // check the signature this attempt carries.
+    expect(at(router.to(FORWARD_URL), 0).headers["x-studio-webhook-id"]).toBe(
+      TUNNEL_WEBHOOK_ID,
+    );
 
     // A third attempt (PayPal is at-least-once) changes nothing.
     const third = await deliver({
@@ -417,6 +425,37 @@ describe("handleDelivery — recovering a held delivery", () => {
     });
     expect(third.body).toEqual({ received: true, duplicate: true });
     expect(router.to(FORWARD_URL)).toHaveLength(1);
+  });
+
+  it("asks about the endpoint it held, not one registered since", async () => {
+    // A tunnel restart between two attempts of one event mints a new
+    // endpoint. The webhook id is inside the signature, so asking about the
+    // new one would make PayPal answer FAILURE for a genuine event, and the
+    // id forwarded afterwards would not be the id it was checked against.
+    const { eventId, transmissionId } = ids("reregistered");
+    const rawBody = eventBody({ id: eventId });
+    router.on(VERIFY_PATH, { text: "<html>outage</html>" });
+    router.on(FORWARD_URL, { status: 200, json: { ok: true } });
+    await deliver({ rawBody, transmissionId });
+
+    router.on(VERIFY_PATH, { json: { verification_status: "SUCCESS" } });
+    const second = await deliver({
+      rawBody,
+      transmissionId: `${transmissionId}-attempt-2`,
+      tunnelWebhookId: "WH-TUNNEL-EP-2",
+    });
+
+    expect(second.body).toEqual({
+      received: true,
+      verification: "verified",
+      recovered: true,
+    });
+    expect(at(router.to(VERIFY_PATH), 1).body).toContain(
+      `"webhook_id":"${TUNNEL_WEBHOOK_ID}"`,
+    );
+    expect(at(router.to(FORWARD_URL), 0).headers["x-studio-webhook-id"]).toBe(
+      TUNNEL_WEBHOOK_ID,
+    );
   });
 
   it("settles it as failed when PayPal answers FAILURE on the redelivery", async () => {
@@ -598,6 +637,7 @@ describe("retryForward", () => {
     verification: EventVerification;
     origin?: DeliveryOrigin;
     verificationWebhookId?: string | null;
+    headers?: Record<string, string>;
   }): Promise<ReceivedEvent> {
     const { addEvent } = await openStore();
     const { eventId, transmissionId } = ids("stored");
@@ -605,7 +645,7 @@ describe("retryForward", () => {
       id: transmissionId,
       type: "PAYMENT.CAPTURE.COMPLETED",
       receivedAt: new Date().toISOString(),
-      headers: paypalHeaders({ transmissionId }),
+      headers: opts.headers ?? paypalHeaders({ transmissionId }),
       rawBody: eventBody({ id: eventId }),
       forwarded: false,
       attempts: [],
@@ -635,6 +675,59 @@ describe("retryForward", () => {
     expect(sent.headers["x-studio-retry"]).toBe("1");
     expect(sent.headers["x-studio-signature-verification"]).toBe("verified");
     expect(at((await row(event.id)).attempts, 0).status).toBe(200);
+  });
+
+  it("re-states the endpoint id the delivery was signed as", async () => {
+    // The retry is the forward that used to arrive without it, so a receiver
+    // verified the first delivery and rejected its retry (#343).
+    router.on(FORWARD_URL, { status: 200, json: { ok: true } });
+    const event = await stored({ verification: "verified" });
+    const { retryForward } = await openIngest();
+
+    await retryForward(event.id);
+
+    expect(at(router.to(FORWARD_URL), 0).headers["x-studio-webhook-id"]).toBe(
+      TUNNEL_WEBHOOK_ID,
+    );
+  });
+
+  it("keeps an emulator delivery's own endpoint id when none was stored", async () => {
+    router.on(FORWARD_URL, { status: 200, json: { ok: true } });
+    const { transmissionId } = ids("emulator-retry");
+    const event = await stored({
+      verification: "studio-signed",
+      origin: "local",
+      verificationWebhookId: null,
+      headers: {
+        ...paypalHeaders({ transmissionId }),
+        "x-studio-webhook-id": "WH-MOCK-EP-EMULATOR",
+      },
+    });
+    const { retryForward } = await openIngest();
+
+    await retryForward(event.id);
+
+    expect(at(router.to(FORWARD_URL), 0).headers["x-studio-webhook-id"]).toBe(
+      "WH-MOCK-EP-EMULATOR",
+    );
+  });
+
+  it("invents no endpoint id for a row stored before one was recorded", async () => {
+    // A legacy row. Stating the current registration would turn a valid
+    // stored signature into a failure, so the header stays absent and a
+    // receiver with its own PAYPAL_WEBHOOK_ID can still verify.
+    router.on(FORWARD_URL, { status: 200, json: { ok: true } });
+    const event = await stored({
+      verification: "verified",
+      verificationWebhookId: null,
+    });
+    const { retryForward } = await openIngest();
+
+    await retryForward(event.id);
+
+    expect(at(router.to(FORWARD_URL), 0).headers).not.toHaveProperty(
+      "x-studio-webhook-id",
+    );
   });
 
   it("reports an unreachable app as a 502, with the attempt recorded", async () => {
@@ -770,9 +863,13 @@ describe("reverifyDelivery", () => {
     });
     expect((await row(id)).verification).toBe("verified");
     expect(router.to(FORWARD_URL)).toHaveLength(1);
-    // Asked about the endpoint that received THIS delivery, not a newer one.
+    // Asked about the endpoint that received THIS delivery, not a newer one,
+    // and the forward states the same id it was asked about.
     expect(at(router.to(VERIFY_PATH), 0).body).toContain(
       `"webhook_id":"${TUNNEL_WEBHOOK_ID}"`,
+    );
+    expect(at(router.to(FORWARD_URL), 0).headers["x-studio-webhook-id"]).toBe(
+      TUNNEL_WEBHOOK_ID,
     );
   });
 

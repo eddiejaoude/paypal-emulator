@@ -770,10 +770,16 @@ async function postSignedDelivery(
   );
   const result = await forwardToApp(
     forwardUrl,
-    buildForwardHeaders(headers, {
-      "x-studio-signature-verification": "studio-signed",
-      "x-studio-mock": "1",
-    }),
+    buildForwardHeaders(
+      headers,
+      {
+        "x-studio-signature-verification": "studio-signed",
+        "x-studio-mock": "1",
+      },
+      // The emulator signed this one itself and states the id it signed as
+      // in `headers` above, so there is no stored id to prefer over it.
+      null,
+    ),
     rawBody,
   );
   return { headers, result };

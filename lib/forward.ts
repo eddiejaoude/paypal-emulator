@@ -123,17 +123,33 @@ export async function forwardToApp(
  * Build the forward headers: content-type, PayPal's signature headers passed
  * through so the app can verify the delivery itself, plus Studio's markers.
  *
- * `x-studio-webhook-id` rides along ONLY when the source delivery carried one
- * (an emulator delivery does; a real PayPal one has no such header). PayPal's
- * certificate scheme signs the webhook id, so a handler needs to know which
- * id to check against — and a re-forward of a stored delivery has to state
- * the same one, or the signature it re-presents would look forged.
+ * `x-studio-webhook-id` states the endpoint id the delivery was SIGNED as.
+ * PayPal's certificate scheme signs that id and sends no header for it, so a
+ * receiver has no way to learn it from the wire: an emulator delivery states
+ * it in its own source headers, and a real PayPal one arrives with nothing.
+ * `verificationWebhookId` is the id Studio resolved and stored for that
+ * delivery (`ReceivedEvent.verificationWebhookId`), so passing it closes the
+ * gap for tunnel traffic without the developer configuring anything.
+ *
+ * The stored id WINS over a source header. They can only disagree when a
+ * sender made up an `x-studio-webhook-id`, and the stored one is the id
+ * Studio checked the delivery against, whatever verdict that produced.
+ *
+ * It is per delivery, never the currently registered endpoint: the id is
+ * inside the signature, so re-stating a newer registration on an older
+ * delivery would turn a valid signature into a forgery.
+ *
+ * Required, not defaulted: every caller has to answer for the id, so a new
+ * forwarding path cannot omit it by accident. `null` is the honest answer
+ * where Studio has none, which is a polled event and a row stored before
+ * the id was recorded.
  */
 export function buildForwardHeaders(
   source: Record<string, string>,
-  extra: Record<string, string> = {},
+  extra: Record<string, string>,
+  verificationWebhookId: string | null,
 ): Record<string, string> {
-  const webhookId = source["x-studio-webhook-id"];
+  const webhookId = verificationWebhookId ?? source["x-studio-webhook-id"];
   return {
     "content-type": source["content-type"] ?? "application/json",
     "paypal-transmission-id": source["paypal-transmission-id"] ?? "",
