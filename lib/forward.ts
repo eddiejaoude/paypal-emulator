@@ -132,17 +132,22 @@ export async function forwardToApp(
  * gap for tunnel traffic without the developer configuring anything.
  *
  * The stored id WINS over a source header. They can only disagree when a
- * sender made up an `x-studio-webhook-id`, and Studio verified against the
- * stored one, so the stored one is what the signature actually covers.
+ * sender made up an `x-studio-webhook-id`, and the stored one is the id
+ * Studio checked the delivery against, whatever verdict that produced.
  *
  * It is per delivery, never the currently registered endpoint: the id is
  * inside the signature, so re-stating a newer registration on an older
  * delivery would turn a valid signature into a forgery.
+ *
+ * Required, not defaulted: every caller has to answer for the id, so a new
+ * forwarding path cannot omit it by accident. `null` is the honest answer
+ * where Studio has none, which is a polled event and a row stored before
+ * the id was recorded.
  */
 export function buildForwardHeaders(
   source: Record<string, string>,
-  extra: Record<string, string> = {},
-  verificationWebhookId: string | null = null,
+  extra: Record<string, string>,
+  verificationWebhookId: string | null,
 ): Record<string, string> {
   const webhookId = verificationWebhookId ?? source["x-studio-webhook-id"];
   return {

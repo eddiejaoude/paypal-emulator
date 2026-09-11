@@ -196,7 +196,9 @@ That means **PayPal's official Node listener sample verifies an emulator deliver
 - `WH-MOCK-EP-EMULATOR` by default, or
 - the id returned by `POST /v1/notifications/webhooks` if you registered an endpoint whose `url` is your `STUDIO_FORWARD_URL` — deliveries to it are signed as that endpoint, like production.
 
-Studio also states it on every delivery it forwards, in `x-studio-webhook-id`: the emulator's own id offline, and for a real sandbox delivery the tunnel endpoint id Studio registered and verified that delivery against, re-stated unchanged on a retry. It is convenient but not magic: the id is **inside** the signature, so a forwarded id that disagrees with what was signed can only make verification fail. A handler with its own `WEBHOOK_ID` configured keeps using that, which is what a handler pointed straight at PayPal has to do anyway.
+Studio states it on every emulator and tunnel delivery it forwards, in `x-studio-webhook-id`: the emulator's own id offline, and for a real sandbox delivery the tunnel endpoint id Studio registered and verified that delivery against, re-stated unchanged on a retry. A polled event has no such id, because it was pulled from the API rather than delivered to an endpoint, and neither has a row stored before Studio recorded one: those forwards carry no header and a handler needs its own configured id.
+
+It is convenient but not magic, and it is a development convenience rather than an identity authority. The id is **inside** the signature, so a forwarded id that disagrees with what was signed can only make verification fail, but a handler that takes the id from the request will accept a genuine signature for any registration in the same PayPal app. A production handler reads `WEBHOOK_ID` from its own configuration and ignores the header, which is also what it must do when PayPal delivers to it directly.
 
 ### Postback — `verify-webhook-signature`
 

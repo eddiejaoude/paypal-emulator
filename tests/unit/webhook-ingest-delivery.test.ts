@@ -412,6 +412,11 @@ describe("handleDelivery — recovering a held delivery", () => {
     expect(
       at(router.to(FORWARD_URL), 0).headers["paypal-transmission-id"],
     ).toBe(`${transmissionId}-attempt-2`);
+    // The endpoint the held row was verified against, so the receiver can
+    // check the signature this attempt carries.
+    expect(at(router.to(FORWARD_URL), 0).headers["x-studio-webhook-id"]).toBe(
+      TUNNEL_WEBHOOK_ID,
+    );
 
     // A third attempt (PayPal is at-least-once) changes nothing.
     const third = await deliver({
@@ -420,6 +425,37 @@ describe("handleDelivery — recovering a held delivery", () => {
     });
     expect(third.body).toEqual({ received: true, duplicate: true });
     expect(router.to(FORWARD_URL)).toHaveLength(1);
+  });
+
+  it("asks about the endpoint it held, not one registered since", async () => {
+    // A tunnel restart between two attempts of one event mints a new
+    // endpoint. The webhook id is inside the signature, so asking about the
+    // new one would make PayPal answer FAILURE for a genuine event, and the
+    // id forwarded afterwards would not be the id it was checked against.
+    const { eventId, transmissionId } = ids("reregistered");
+    const rawBody = eventBody({ id: eventId });
+    router.on(VERIFY_PATH, { text: "<html>outage</html>" });
+    router.on(FORWARD_URL, { status: 200, json: { ok: true } });
+    await deliver({ rawBody, transmissionId });
+
+    router.on(VERIFY_PATH, { json: { verification_status: "SUCCESS" } });
+    const second = await deliver({
+      rawBody,
+      transmissionId: `${transmissionId}-attempt-2`,
+      tunnelWebhookId: "WH-TUNNEL-EP-2",
+    });
+
+    expect(second.body).toEqual({
+      received: true,
+      verification: "verified",
+      recovered: true,
+    });
+    expect(at(router.to(VERIFY_PATH), 1).body).toContain(
+      `"webhook_id":"${TUNNEL_WEBHOOK_ID}"`,
+    );
+    expect(at(router.to(FORWARD_URL), 0).headers["x-studio-webhook-id"]).toBe(
+      TUNNEL_WEBHOOK_ID,
+    );
   });
 
   it("settles it as failed when PayPal answers FAILURE on the redelivery", async () => {
@@ -827,9 +863,13 @@ describe("reverifyDelivery", () => {
     });
     expect((await row(id)).verification).toBe("verified");
     expect(router.to(FORWARD_URL)).toHaveLength(1);
-    // Asked about the endpoint that received THIS delivery, not a newer one.
+    // Asked about the endpoint that received THIS delivery, not a newer one,
+    // and the forward states the same id it was asked about.
     expect(at(router.to(VERIFY_PATH), 0).body).toContain(
       `"webhook_id":"${TUNNEL_WEBHOOK_ID}"`,
+    );
+    expect(at(router.to(FORWARD_URL), 0).headers["x-studio-webhook-id"]).toBe(
+      TUNNEL_WEBHOOK_ID,
     );
   });
 

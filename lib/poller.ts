@@ -430,10 +430,18 @@ async function pollTick(
       if (forwardUrl && decision.forward) {
         const result = await forwardToApp(
           forwardUrl,
-          buildForwardHeaders(deliveryHeaders, {
-            "x-studio-signature-verification": "polled",
-            "x-studio-source": "poll",
-          }),
+          buildForwardHeaders(
+            deliveryHeaders,
+            {
+              "x-studio-signature-verification": "polled",
+              "x-studio-source": "poll",
+            },
+            // A polled event was pulled from PayPal's API, not delivered to
+            // an endpoint, so no registration signed it and there is no id
+            // to state. A receiver verifying one needs its own configured
+            // webhook id.
+            null,
+          ),
           rawBody,
         );
         await addAttempt(envelope.id, result.attempt);

@@ -537,7 +537,14 @@ export async function handleDelivery(
 
   const verification = await resolveVerification({
     origin,
-    tunnelWebhookId,
+    // A redelivery is asked about with the endpoint the HELD row was
+    // verified against, the same rule reverifyDelivery follows. The current
+    // registration would be a different question about the same bytes: the
+    // webhook id is inside the signature, so a tunnel that re-registered
+    // between the two attempts would make PayPal answer FAILURE for a
+    // genuine event, and the id Studio then forwards would not be the one it
+    // checked.
+    tunnelWebhookId: held?.verificationWebhookId ?? tunnelWebhookId,
     transmissionId,
     headers,
     rawBody,

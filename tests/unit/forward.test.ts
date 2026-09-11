@@ -58,7 +58,7 @@ describe("buildForwardHeaders", () => {
   };
 
   it("passes the five PayPal signature headers through verbatim", () => {
-    const headers = buildForwardHeaders(source);
+    const headers = buildForwardHeaders(source, {}, null);
     expect(headers["paypal-transmission-id"]).toBe("TX-1");
     expect(headers["paypal-transmission-sig"]).toBe("SIG-1");
     expect(headers["paypal-transmission-time"]).toBe("2026-09-03T10:00:00Z");
@@ -70,12 +70,14 @@ describe("buildForwardHeaders", () => {
   });
 
   it("always adds Studio's forwarded marker", () => {
-    expect(buildForwardHeaders(source)["x-studio-forwarded"]).toBe("1");
-    expect(buildForwardHeaders({})["x-studio-forwarded"]).toBe("1");
+    expect(buildForwardHeaders(source, {}, null)["x-studio-forwarded"]).toBe(
+      "1",
+    );
+    expect(buildForwardHeaders({}, {}, null)["x-studio-forwarded"]).toBe("1");
   });
 
   it("forwards ONLY the allowlisted headers — hop-by-hop and sender headers stay behind", () => {
-    const headers = buildForwardHeaders(source);
+    const headers = buildForwardHeaders(source, {}, null);
     expect(Object.keys(headers).sort()).toEqual(
       [
         "content-type",
@@ -94,7 +96,7 @@ describe("buildForwardHeaders", () => {
   });
 
   it("defaults a missing content-type to application/json and missing PayPal headers to empty strings", () => {
-    const headers = buildForwardHeaders({});
+    const headers = buildForwardHeaders({}, {}, null);
     expect(headers["content-type"]).toBe("application/json");
     expect(headers["paypal-transmission-id"]).toBe("");
     expect(headers["paypal-transmission-sig"]).toBe("");
@@ -105,10 +107,14 @@ describe("buildForwardHeaders", () => {
 
   it("lets `extra` add markers and override defaults, and never mutates the source", () => {
     const before = { ...source };
-    const headers = buildForwardHeaders(source, {
-      "x-studio-verification": "studio-signed",
-      "x-studio-forwarded": "retry",
-    });
+    const headers = buildForwardHeaders(
+      source,
+      {
+        "x-studio-verification": "studio-signed",
+        "x-studio-forwarded": "retry",
+      },
+      null,
+    );
     expect(headers["x-studio-verification"]).toBe("studio-signed");
     expect(headers["x-studio-forwarded"]).toBe("retry");
     expect(source).toEqual(before);
@@ -131,10 +137,14 @@ describe("buildForwardHeaders", () => {
   });
 
   it("keeps the source webhook id when nothing was stored, as the emulator sends", () => {
-    const headers = buildForwardHeaders({
-      ...source,
-      "x-studio-webhook-id": "WH-MOCK-EP-EMULATOR",
-    });
+    const headers = buildForwardHeaders(
+      {
+        ...source,
+        "x-studio-webhook-id": "WH-MOCK-EP-EMULATOR",
+      },
+      {},
+      null,
+    );
     expect(headers["x-studio-webhook-id"]).toBe("WH-MOCK-EP-EMULATOR");
   });
 
@@ -150,7 +160,11 @@ describe("buildForwardHeaders", () => {
 describe("forwardToApp", () => {
   it("POSTs the body and headers to the target and records a 2xx as accepted", async () => {
     const calls = recordFetch(() => new Response("ok", { status: 200 }));
-    const headers = buildForwardHeaders({ "paypal-transmission-id": "TX-1" });
+    const headers = buildForwardHeaders(
+      { "paypal-transmission-id": "TX-1" },
+      {},
+      null,
+    );
 
     const result = await forwardToApp(TARGET, headers, BODY);
 
