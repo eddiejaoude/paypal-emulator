@@ -13,7 +13,7 @@ import {
   getActivityItems,
 } from "@/lib/activity";
 import { fmtTimeWithSeconds } from "@/lib/format";
-import { emptySyncedDataHint } from "@/lib/sync-status";
+import { ACTIVITY_EMPTY_HINT, emptySyncedDataHint } from "@/lib/sync-status";
 
 export const metadata: Metadata = { title: navLabel("activity") };
 
@@ -92,10 +92,7 @@ export default async function ActivityPage({
                 <EmptyRow
                   colSpan={4}
                   message="No activity yet."
-                  hint={
-                    emptyHint ??
-                    "Fire an order in the Test Lab, or sync your PayPal data."
-                  }
+                  hint={emptyHint ?? ACTIVITY_EMPTY_HINT}
                 />
               )}
               <RovingRowsProvider count={rows.length}>

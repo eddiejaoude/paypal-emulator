@@ -1,10 +1,10 @@
 /**
  * Server-side enforcement for the order lifecycle Server Actions.
  *
- * The Payments UI hides the buttons on a Transaction Search reporting row and
- * the page only renders at all offline, but hiding is not enforcement — these
- * tests invoke the actions directly, the way any client could. Two gates must
- * hold BEFORE any PayPal endpoint is called:
+ * The Payments UI hides the buttons on a Transaction Search reporting row,
+ * and hides every money button on the sandbox target, but hiding is not
+ * enforcement — these tests invoke the actions directly, the way any client
+ * could. Two gates must hold BEFORE any PayPal endpoint is called:
  *
  *   - offline mode: the capture/authorization ids these actions use are
  *     derived from the order id by the emulator (`CAP-…` / `AUTH-…`), so
@@ -64,18 +64,21 @@ const fetchTrap = vi.fn(async () => {
 beforeAll(async () => {
   vi.stubGlobal("fetch", fetchTrap);
   const store = await storePromise;
-  await store.insertPayment({
-    kind: "transaction",
-    // Studio's row key, then PayPal's transaction_id — the guard must refuse
-    // the row whichever of the two the caller reached it by.
-    id: "1TX00000GUARD0001~T0006~deadbeefdeadbeef",
-    transactionId: "1TX00000GUARD0001",
-    status: "COMPLETED",
-    amount: 42,
-    currency: "USD",
-    customer: "buyer@example.com",
-    createdAt: "2026-08-01T00:00:00Z",
-  });
+  await store.insertPayment(
+    {
+      kind: "transaction",
+      // Studio's row key, then PayPal's transaction_id — the guard must refuse
+      // the row whichever of the two the caller reached it by.
+      id: "1TX00000GUARD0001~T0006~deadbeefdeadbeef",
+      transactionId: "1TX00000GUARD0001",
+      status: "COMPLETED",
+      amount: 42,
+      currency: "USD",
+      customer: "buyer@example.com",
+      createdAt: "2026-08-01T00:00:00Z",
+    },
+    "reporting",
+  );
 });
 
 afterAll(() => {
@@ -114,18 +117,21 @@ describe("order actions refuse a reporting transaction", () => {
 describe("order actions refuse an amount they cannot send", () => {
   beforeAll(async () => {
     const store = await storePromise;
-    await store.insertPayment({
-      kind: "order",
-      id: "ORD-MONEY001",
-      status: "PARTIALLY_REFUNDED",
-      intent: "CAPTURE",
-      amount: 42,
-      // $40 of the $42 capture is already refunded, so $2 remains.
-      refundedAmount: 40,
-      currency: "USD",
-      customer: "buyer@example.com",
-      createdAt: "2026-08-01T00:00:00Z",
-    });
+    await store.insertPayment(
+      {
+        kind: "order",
+        id: "ORD-MONEY001",
+        status: "PARTIALLY_REFUNDED",
+        intent: "CAPTURE",
+        amount: 42,
+        // $40 of the $42 capture is already refunded, so $2 remains.
+        refundedAmount: 40,
+        currency: "USD",
+        customer: "buyer@example.com",
+        createdAt: "2026-08-01T00:00:00Z",
+      },
+      "emulator",
+    );
   });
 
   it.each([
@@ -194,16 +200,19 @@ describe("order actions refuse outside offline mode", () => {
     // than fail with a not-found. That makes "no PayPal request attempted"
     // the assertion.
     const store = await storePromise;
-    await store.insertPayment({
-      kind: "order",
-      id: "ORD-GUARD-0001",
-      status: "COMPLETED",
-      intent: "CAPTURE",
-      amount: 42,
-      currency: "USD",
-      customer: "buyer@example.com",
-      createdAt: "2026-08-01T00:00:00Z",
-    });
+    await store.insertPayment(
+      {
+        kind: "order",
+        id: "ORD-GUARD-0001",
+        status: "COMPLETED",
+        intent: "CAPTURE",
+        amount: 42,
+        currency: "USD",
+        customer: "buyer@example.com",
+        createdAt: "2026-08-01T00:00:00Z",
+      },
+      "emulator",
+    );
   });
 
   afterAll(async () => {

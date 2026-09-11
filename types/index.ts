@@ -169,6 +169,63 @@ export interface PaymentTransaction extends PaymentBase {
 /** Anything the Payments page lists: an Orders v2 order or a reporting row. */
 export type PaymentRecord = Order | PaymentTransaction;
 
+/**
+ * Where a payment row came from, which is a different question from `kind`
+ * (which PayPal object it is).
+ *
+ *   'reporting'  — PayPal's Transaction Search, the account's own ledger.
+ *                  This is the only source the Overview figures count in
+ *                  sandbox mode, because it is the only one PayPal has
+ *                  published, priced and charged a fee against.
+ *   'emulator'   — a resource the local emulator created. Offline there is
+ *                  no reporting API, so the emulator IS the ledger and its
+ *                  rows count.
+ *   'proxy'      — an order Studio saw pass through the recording proxy when
+ *                  the developer's own app called PayPal. Real, and hours
+ *                  ahead of Transaction Search, which takes up to three
+ *                  hours to publish a transaction.
+ *   'orders_api' — an order Studio fetched from the Orders v2 API by id,
+ *                  after a buyer approval return (lib/approval-sync.ts).
+ *
+ * The last two are observations, not the ledger: they carry no PayPal fee,
+ * and the reporting row for the same payment supersedes them when it lands.
+ * They are listed and marked, never counted.
+ */
+export const PAYMENT_SOURCES = [
+  "reporting",
+  "emulator",
+  "proxy",
+  "orders_api",
+] as const;
+
+export type PaymentSource = (typeof PAYMENT_SOURCES)[number];
+
+/** The sources that are an environment's settled ledger, so they count. */
+export const LEDGER_PAYMENT_SOURCES: readonly PaymentSource[] = [
+  "reporting",
+  "emulator",
+];
+
+/**
+ * A payment as STORED: the record plus the provenance the row carries. Reads
+ * return this; writers take a `PaymentRecord` and are told the source
+ * separately, so nothing can construct a payment with a provenance it did
+ * not come from.
+ */
+export type StoredPayment = PaymentRecord & { source: PaymentSource };
+
+/**
+ * The sources that are an observation rather than the ledger: real, ahead of
+ * PayPal's reporting, and superseded by the reporting row when it lands.
+ * Read by the supersede pass in replacePayments, which uses it to decide
+ * what a published row is allowed to replace, and by every surface that
+ * marks a row, rather than each repeating the two literals.
+ */
+export const OBSERVED_PAYMENT_SOURCES: readonly PaymentSource[] = [
+  "proxy",
+  "orders_api",
+];
+
 /** Narrow a payment row to an Orders v2 order. */
 export function isOrder(payment: PaymentRecord): payment is Order {
   return payment.kind === "order";
@@ -426,7 +483,7 @@ export interface PaymentTimelineEvent {
  * `kind` discriminant working, so `payment.intent` is still only reachable
  * after narrowing to an Order.
  */
-export type PaymentWithTimeline = PaymentRecord & {
+export type PaymentWithTimeline = StoredPayment & {
   timeline: PaymentTimelineEvent[];
 };
 
@@ -482,7 +539,7 @@ export interface Customer {
    * CUSTOMER_HISTORY_LIMIT rows (lib/sync-store.ts). `totals` describes the
    * whole history, however much of it is listed here.
    */
-  payments: PaymentRecord[];
+  payments: StoredPayment[];
   /** Newest first, capped the same way. */
   subscriptions: Subscriber[];
   /** COMPLETED payment totals, one entry per currency, largest first. */

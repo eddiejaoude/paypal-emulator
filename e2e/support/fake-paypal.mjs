@@ -51,6 +51,10 @@
  *                                                    queries received, with
  *                                                    their filter parameters
  *   POST /_searches                                → start a fresh recording
+ *   POST /_reported-orders                         → the orders Transaction
+ *                                                    Search reports from now
+ *                                                    on, each as a settled
+ *                                                    'ODR' row (#331)
  *   GET  /_webhook-patches                         → the webhook PATCH bodies
  *   GET  /v1/catalogs/products                     → the products this fake
  *                                                    has created, empty until
@@ -97,6 +101,12 @@ const verifications = [];
 const simulations = [];
 /** Every Transaction Search query, so specs can assert the filters sent (#49). */
 let searches = [];
+/**
+ * Orders a spec has told Transaction Search to report, as PayPal eventually
+ * does: one settled row per order, referencing it with type 'ODR'. Empty
+ * until a spec asks (#331), so every other spec's canned pair is unchanged.
+ */
+let reportedOrders = [];
 /** The registered endpoint's event types — PATCH replaces them (#49). */
 let webhookEvents = [
   "PAYMENT.CAPTURE.COMPLETED",
@@ -123,6 +133,10 @@ const catalogPlans = new Map();
  * report is: two rows, one of them the fee row that shares its
  * transaction_id (`balance_affecting_records_only=N` is what asks for it),
  * which is exactly the pair Studio's row keys exist for.
+ *
+ * Plus whatever a spec registered at POST /_reported-orders: PayPal publishes
+ * an order hours after it happened, and that delay is the whole subject of
+ * the provenance work (#331).
  */
 function transactionsPage() {
   const at = new Date(Date.now() - 60 * 60 * 1000).toISOString();
@@ -156,7 +170,35 @@ function transactionsPage() {
         },
         payer_info: { email_address: "fake-buyer@sandbox.example.com" },
       },
+      ...reportedOrders.map((order) => reportedOrderRow(order, at)),
     ],
+  };
+}
+
+/**
+ * The reporting row PayPal publishes for an order, hours after it was made.
+ * `paypal_reference_id` + type 'ODR' is the only thing tying it back to the
+ * order id, which is exactly what Studio's supersede pass reads.
+ */
+function reportedOrderRow(order, at) {
+  return {
+    transaction_info: {
+      transaction_id: order.transactionId,
+      transaction_event_code: "T0006",
+      transaction_status: "S",
+      transaction_amount: {
+        value: order.value,
+        currency_code: order.currency,
+      },
+      paypal_reference_id: order.id,
+      paypal_reference_id_type: "ODR",
+      transaction_initiation_date: at,
+      transaction_updated_date: at,
+    },
+    payer_info: {
+      email_address: "fake-buyer@sandbox.example.com",
+      payer_name: { given_name: "Fake", surname: "Buyer" },
+    },
   };
 }
 
@@ -454,6 +496,22 @@ createServer((req, res) => {
     if (req.method === "POST" && url === "/_searches") {
       searches = [];
       return json(res, 200, { searches: 0 });
+    }
+
+    // Which orders Transaction Search now reports, replacing the previous
+    // list — an empty array puts the fake back to its canned pair. Each entry
+    // is `{ id, value, currency, transactionId }`; only `id` is required,
+    // because the order id is the only part a spec has to know (#331).
+    if (req.method === "POST" && url === "/_reported-orders") {
+      const next = JSON.parse(raw || "{}");
+      const orders = Array.isArray(next.orders) ? next.orders : [];
+      reportedOrders = orders.map((order) => ({
+        id: String(order.id),
+        value: String(order.value ?? "42.00"),
+        currency: String(order.currency ?? "USD"),
+        transactionId: String(order.transactionId ?? `FAKE-TXN-${order.id}`),
+      }));
+      return json(res, 200, { reportedOrders: reportedOrders.length });
     }
 
     // PATCH /v1/notifications/webhooks/{id} — PayPal supports only `replace`

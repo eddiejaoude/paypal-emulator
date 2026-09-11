@@ -72,7 +72,7 @@ async function order(id: string, overrides: Partial<Order> = {}) {
     intent: "CAPTURE",
     ...overrides,
   };
-  await store.insertPayment(row);
+  await store.insertPayment(row, "emulator");
   return row;
 }
 

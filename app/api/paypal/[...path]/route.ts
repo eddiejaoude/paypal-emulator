@@ -19,6 +19,8 @@ import {
 } from "@/lib/cassette-store";
 import { nowIso } from "@/lib/now";
 import { isUnexpectedRedirect } from "@/lib/paypal-http";
+import { insertPayment } from "@/lib/sync-store";
+import { orderFromResponseBody } from "@/lib/order-mapping";
 
 /**
  * Recording API proxy — point your app here instead of directly at PayPal:
@@ -88,6 +90,16 @@ const PASSTHROUGH_RESPONSE_HEADERS = [
   "retry-after",
   "x-studio-idempotent-replay",
 ];
+
+/**
+ * The Orders v2 calls whose answer IS an order: create, capture, authorize.
+ * Matched against the normalized path (no leading slash, no query), so
+ * `v2/checkout/orders` and `v2/checkout/orders/5O190127TN364715T/capture`
+ * both hit and a GET-by-id or a patch does not — a read tells Studio nothing
+ * it was not already told when the order was written.
+ */
+const ORDER_WRITE_PATH =
+  /^v2\/checkout\/orders(?:\/[^/]+\/(?:capture|authorize))?$/;
 
 function truncate(text: string, max: number): string {
   return text.length > max ? `${text.slice(0, max)}… [truncated]` : text;
@@ -241,6 +253,44 @@ async function handle(req: Request): Promise<Response> {
       responseBody: truncate(redacted.responseBody, MAX_RESPONSE_BODY_STORED),
       createdAt: nowIso(),
     }).catch(() => undefined);
+
+    // An order Studio watched pass through on its way back to the developer's
+    // app is real, and Transaction Search will not report it for hours yet —
+    // so it is stored as an OBSERVATION (types/index.ts, PaymentSource)
+    // rather than as ledger money, and superseded once the reporting row
+    // arrives. No extra PayPal call: the answer already in hand is the order.
+    //
+    // Sandbox only. Offline the emulator writes its own rows, and a cassette
+    // replay is an offline answer too, so the mode's target gates both.
+    if (
+      target !== "emulator" &&
+      outcome.status >= 200 &&
+      outcome.status < 300 &&
+      req.method === "POST" &&
+      ORDER_WRITE_PATH.test(path)
+    ) {
+      // A truncated body, a PayPal error object, a non-JSON answer or a
+      // minimal create (no amount, so nothing to store) maps to null rather
+      // than throwing, and a failed write leaves the developer's request
+      // exactly as it was: it has already succeeded, and observing it must
+      // never be what breaks it. Silent is a different thing from harmless,
+      // though. A server started before the payments table grew its source
+      // column fails right here, and without this line the docs promise a
+      // row, the API log shows the call, and nothing says where the row went.
+      const order = orderFromResponseBody(outcome.responseBody);
+      if (order) {
+        try {
+          await insertPayment(order, "proxy");
+        } catch (error) {
+          console.warn(
+            `[studio] could not record observed order ${order.id} from ` +
+              `${req.method} ${pathWithQuery}`,
+            error,
+          );
+        }
+      }
+    }
+
     eventBus.emit(REFRESH_UI);
   };
 

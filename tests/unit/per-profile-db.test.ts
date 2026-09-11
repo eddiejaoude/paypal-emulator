@@ -76,8 +76,12 @@ describe("two profiles synced in turn", () => {
     const store = await openStore();
     // A sync writes through the same store functions the sync action calls;
     // what makes this "in turn" is that each runs against its own env.
-    await withDbEnv(FIRST, () => store.replacePayments([payment("FIRST-1")]));
-    await withDbEnv(SECOND, () => store.replacePayments([payment("SECOND-1")]));
+    await withDbEnv(FIRST, () =>
+      store.replacePayments([payment("FIRST-1")], "reporting", ["reporting"]),
+    );
+    await withDbEnv(SECOND, () =>
+      store.replacePayments([payment("SECOND-1")], "reporting", ["reporting"]),
+    );
   });
 
   it("writes one sandbox.<profileId>.db per profile", async () => {
@@ -226,9 +230,13 @@ describe("writing through the mode, with no env pinned", () => {
     const { withDbEnv } = await openDb();
 
     await activate(TEST_PROFILE_ID);
-    await store.replacePayments([payment("UNPINNED-FIRST")]);
+    await store.replacePayments([payment("UNPINNED-FIRST")], "reporting", [
+      "reporting",
+    ]);
     await activate(SECOND_PROFILE_ID);
-    await store.replacePayments([payment("UNPINNED-SECOND")]);
+    await store.replacePayments([payment("UNPINNED-SECOND")], "reporting", [
+      "reporting",
+    ]);
 
     // Read back with the env pinned, so the assertion names the FILE rather
     // than repeating whatever the resolver just did.

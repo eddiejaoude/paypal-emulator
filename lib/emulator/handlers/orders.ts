@@ -488,7 +488,7 @@ export async function handleCreateOrder(body: Json): Promise<EmulatorResponse> {
     createdAt: nowIso(),
     intent,
   };
-  await insertPayment(order);
+  await insertPayment(order, "emulator");
   // Keep the return/cancel URLs so the approval page can send the "buyer"
   // back into the developer's app, like real PayPal.
   rememberApprovalContext(id, body.application_context);

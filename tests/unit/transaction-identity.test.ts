@@ -246,7 +246,9 @@ describe("a row whose status advances between syncs", () => {
   beforeAll(async () => {
     const store = await storePromise;
     const { withDbEnv } = await dbPromise;
-    await withDbEnv(SANDBOX_ENV, () => store.replacePayments([PENDING]));
+    await withDbEnv(SANDBOX_ENV, () =>
+      store.replacePayments([PENDING], "reporting", ["reporting"]),
+    );
   });
 
   it("keeps the same Studio row key across the update", () => {
@@ -258,7 +260,7 @@ describe("a row whose status advances between syncs", () => {
     const { withDbEnv } = await dbPromise;
 
     const rows = await withDbEnv(SANDBOX_ENV, async () => {
-      await store.replacePayments([SETTLED]);
+      await store.replacePayments([SETTLED], "reporting", ["reporting"]);
       return store.getSyncedPayments();
     });
     expect(rows).toHaveLength(1);
@@ -289,7 +291,7 @@ describe("a row whose status advances between syncs", () => {
 
     const [before, after] = await withDbEnv(SANDBOX_ENV, async () => {
       const first = await store.getSyncedPayments();
-      await store.replacePayments([SETTLED]);
+      await store.replacePayments([SETTLED], "reporting", ["reporting"]);
       return [first, await store.getSyncedPayments()];
     });
     expect(after).toEqual(before);
@@ -300,7 +302,9 @@ describe("two valid rows with the same transaction id", () => {
   beforeAll(async () => {
     const store = await storePromise;
     const { withDbEnv } = await dbPromise;
-    await withDbEnv(SANDBOX_ENV, () => store.replacePayments(DATASET));
+    await withDbEnv(SANDBOX_ENV, () =>
+      store.replacePayments(DATASET, "reporting", ["reporting"]),
+    );
   });
 
   it("persists both instead of one overwriting the other", async () => {
@@ -407,7 +411,7 @@ describe("two valid rows with the same transaction id", () => {
       })),
     );
     const seen = await withDbEnv(SANDBOX_ENV, async () => {
-      await store.replacePayments(sameInstant);
+      await store.replacePayments(sameInstant, "reporting", ["reporting"]);
       const first = await store.getPaymentsPage(2, 0);
       const second = await store.getPaymentsPage(2, 2);
       return [...first, ...second].map((r) => r.id);
@@ -416,7 +420,9 @@ describe("two valid rows with the same transaction id", () => {
     expect(new Set(seen).size).toBe(3);
 
     // Restore the dataset the other cases share.
-    await withDbEnv(SANDBOX_ENV, () => store.replacePayments(DATASET));
+    await withDbEnv(SANDBOX_ENV, () =>
+      store.replacePayments(DATASET, "reporting", ["reporting"]),
+    );
   });
 });
 
@@ -428,8 +434,12 @@ describe("repeated syncs", () => {
     const before = await withDbEnv(SANDBOX_ENV, () =>
       store.getSyncedPayments(),
     );
-    await withDbEnv(SANDBOX_ENV, () => store.replacePayments(DATASET));
-    await withDbEnv(SANDBOX_ENV, () => store.replacePayments(DATASET));
+    await withDbEnv(SANDBOX_ENV, () =>
+      store.replacePayments(DATASET, "reporting", ["reporting"]),
+    );
+    await withDbEnv(SANDBOX_ENV, () =>
+      store.replacePayments(DATASET, "reporting", ["reporting"]),
+    );
     const after = await withDbEnv(SANDBOX_ENV, () => store.getSyncedPayments());
 
     expect(after).toHaveLength(3);
@@ -444,7 +454,7 @@ describe("repeated syncs", () => {
     // paging overlap is reconciled away before storage sees it.
     const withOverlap = withRowKeys([...DATASET, PAID, FEE]);
     const rows = await withDbEnv(SANDBOX_ENV, async () => {
-      await store.replacePayments(withOverlap);
+      await store.replacePayments(withOverlap, "reporting", ["reporting"]);
       return store.getSyncedPayments();
     });
     expect(rows).toHaveLength(3);
@@ -456,13 +466,17 @@ describe("repeated syncs", () => {
 
     const settled: PaymentTransaction = { ...OTHER, status: "REFUNDED" };
     const rows = await withDbEnv(SANDBOX_ENV, async () => {
-      await store.replacePayments([PAID, FEE, settled]);
+      await store.replacePayments([PAID, FEE, settled], "reporting", [
+        "reporting",
+      ]);
       return store.getSyncedPayments();
     });
     expect(rows).toHaveLength(3);
     expect(rows.find((r) => r.id === OTHER.id)?.status).toBe("REFUNDED");
 
-    await withDbEnv(SANDBOX_ENV, () => store.replacePayments(DATASET));
+    await withDbEnv(SANDBOX_ENV, () =>
+      store.replacePayments(DATASET, "reporting", ["reporting"]),
+    );
   });
 });
 
@@ -553,7 +567,7 @@ describe("upgrading a post-split, pre-row-key database", () => {
     const { withDbEnv } = await dbPromise;
 
     const rows = await withDbEnv("offline", async () => {
-      await store.replacePayments([PAID, FEE]);
+      await store.replacePayments([PAID, FEE], "reporting", ["reporting"]);
       return store.getSyncedPayments();
     });
     expect(rows).toHaveLength(2);

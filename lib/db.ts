@@ -641,6 +641,13 @@ const SYNCED_TRANSACTIONS_COLUMNS = `
         updated_at               TEXT,
         intent                   TEXT,
         raw                      TEXT NOT NULL DEFAULT '{}',
+        -- WHERE this row came from, which is not the same question as
+        -- kind (WHICH PayPal object it is). See PaymentSource in
+        -- types/index.ts. 'reporting' is the default because every row
+        -- written before this column existed came from a sync or a seed,
+        -- and treating those as the ledger keeps existing files behaving
+        -- exactly as they did.
+        source                   TEXT NOT NULL DEFAULT 'reporting',
         -- When STUDIO first stored this row, as opposed to when PayPal says
         -- the transaction began. created_at is PayPal's clock — a reporting
         -- row's transaction_initiation_date — so a sync of a month of
@@ -1064,6 +1071,14 @@ export async function ensureSchema(db: Client): Promise<void> {
   await addColumn(
     `ALTER TABLE sync_runs ADD COLUMN kind TEXT NOT NULL DEFAULT 'sync'`,
   );
+  // Provenance on a payment row. 'reporting' is not where every old row came
+  // from: the emulator's order handlers and the approval return both wrote
+  // here through insertPayment before this column existed. It is the value
+  // that leaves each of them behaving exactly as it did under the old
+  // unscoped swap, counted in the figures and replaced by the next sync.
+  await addColumn(
+    `ALTER TABLE synced_transactions ADD COLUMN source TEXT NOT NULL DEFAULT 'reporting'`,
+  );
   await addColumn(`ALTER TABLE disputes ADD COLUMN refunded_amount REAL`);
   await addColumn(
     `ALTER TABLE webhook_events ADD COLUMN verification TEXT NOT NULL DEFAULT 'unverified'`,
@@ -1322,7 +1337,7 @@ async function migratePaymentsTable(db: Client): Promise<void> {
          (row_key, transaction_id, kind, event_code, status, amount, currency,
           fee, paypal_reference_id, paypal_reference_id_type, refunded_amount,
           customer, customer_name, created_at, updated_at, intent, raw,
-          first_seen_at)
+          source, first_seen_at)
        SELECT
          ${keyCol},
          ${transactionIdExpr},
@@ -1345,6 +1360,12 @@ async function migratePaymentsTable(db: Client): Promise<void> {
          ${col("updated_at", "NULL")},
          ${intentExpr},
          ${rawExpr},
+         -- Provenance survives the rebuild. A file old enough to land here
+         -- predates the column, so this is the same backfill the ALTER in
+         -- ensureSchema applies, for the same reason: 'reporting' is the
+         -- value that leaves an old row counted and replaced exactly as the
+         -- unscoped swap left it.
+         ${col("source", "'reporting'")},
          -- Ingest time survives the rebuild. A file old enough to land here
          -- may not have the column yet (the ALTER in ensureSchema runs
          -- first, so in practice it does), and created_at is the same

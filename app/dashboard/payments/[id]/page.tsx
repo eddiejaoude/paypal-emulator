@@ -21,6 +21,7 @@ import { PaymentActions } from "@/components/dashboard/payment-actions";
 import { isOffline } from "@/lib/env";
 import { hasSyncedTransactions } from "@/lib/sync-store";
 import { SectionLabel } from "@/components/ui/section-label";
+import { PaymentProvenanceChip } from "@/components/dashboard/payment-provenance";
 
 interface PageProps {
   params: Promise<{ id: string }>;
@@ -136,6 +137,10 @@ export default async function PaymentDetailPage({ params }: PageProps) {
             {paypalId}
           </h1>
           <Badge status={payment.status} />
+          {/* Same chip and same words as the row that linked here: this page
+              must not be the surface where an observed payment looks
+              settled. */}
+          <PaymentProvenanceChip source={payment.source} />
           {/* Two copy controls on one page: each says WHICH id it takes, or
               the second "Copy ID" is a coin toss between a PayPal id and a
               Studio row key that must never be sent to a PayPal API. */}

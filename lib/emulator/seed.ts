@@ -35,6 +35,7 @@ import {
   hasAnyPayments,
   addSyncRun,
 } from "@/lib/sync-store";
+import { PAYMENT_SOURCES } from "@/types";
 import { addEvents, clearSampleEvents } from "@/lib/webhook-store";
 import { addApiLogs, clearSampleApiLogs } from "@/lib/api-log-store";
 import { clearDisputes, insertDispute } from "@/lib/dispute-store";
@@ -74,7 +75,13 @@ import { nowIso } from "@/lib/now";
 export async function seedOfflineData(): Promise<void> {
   const startedAt = nowIso();
 
-  await replacePayments(mockPayments);
+  // "Reload samples" genuinely means everything, orders the developer
+  // created included, so this call owns every source. The clear is INSIDE
+  // replacePayments rather than a step before it: that function reads
+  // `first_seen_at` before it writes, and clearing the table first empties
+  // what it reads, which stamps all 21 sample rows as ingested now and has
+  // the Activity badge announce them as new on every reseed.
+  await replacePayments(mockPayments, "emulator", PAYMENT_SOURCES);
   await setSyncMeta("transactions", mockPayments.length);
 
   await replacePlans(mockPlans);

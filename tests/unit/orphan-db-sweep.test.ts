@@ -79,8 +79,12 @@ async function rowsIn(env: DbEnv): Promise<string[]> {
 async function seedFiles(): Promise<void> {
   const { withDbEnv } = await openDb();
   const store = await openSyncStore();
-  await withDbEnv(FIRST, () => store.replacePayments([payment("FIRST-1")]));
-  await withDbEnv(SECOND, () => store.replacePayments([payment("SECOND-1")]));
+  await withDbEnv(FIRST, () =>
+    store.replacePayments([payment("FIRST-1")], "reporting", ["reporting"]),
+  );
+  await withDbEnv(SECOND, () =>
+    store.replacePayments([payment("SECOND-1")], "reporting", ["reporting"]),
+  );
   writeFileSync(join(dir, "live.db"), "production rows");
 }
 

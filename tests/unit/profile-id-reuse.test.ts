@@ -92,7 +92,9 @@ describe("re-adding a label whose kept database file is still on disk", () => {
     expect(first).toMatchObject({ success: true, profileId: "marketplace" });
     const firstEnv = { sandbox: "marketplace" } as const;
     await withDbEnv(firstEnv, () =>
-      store.replacePayments([payment("MARKETPLACE-ONE")]),
+      store.replacePayments([payment("MARKETPLACE-ONE")], "reporting", [
+        "reporting",
+      ]),
     );
 
     // The default delete: the credential is forgotten, the data is not.

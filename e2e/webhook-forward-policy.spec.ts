@@ -653,7 +653,11 @@ test.describe("Fail-closed webhook forwarding", () => {
 
     // The Overview headline is the same measurement, not a second one.
     await page.goto("/dashboard");
-    const acceptance = page.locator("a", { hasText: "Handler Acceptance" });
+    // The card, not the anchor: #329 made the card's link an overlay so the
+    // definition button is not nested inside it.
+    const acceptance = page.getByTestId("stat-card").filter({
+      has: page.getByText("Handler Acceptance"),
+    });
     await expect(acceptance).toContainText("100%");
     await expect(acceptance).toContainText(/Last \d+ real deliver/);
   });

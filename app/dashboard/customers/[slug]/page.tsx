@@ -13,6 +13,7 @@ import {
   fmtDateTimeMedium,
 } from "@/lib/format";
 import { Badge } from "@/components/ui/badge";
+import { PaymentProvenanceChip } from "@/components/dashboard/payment-provenance";
 import { StatCard } from "@/components/ui/stat-card";
 import { EmptyRow, EmptyPanel } from "@/components/ui/empty-state";
 import { isOrder, paypalIdFor } from "@/types";
@@ -391,7 +392,15 @@ export default async function CustomerDetailPage({ params }: PageProps) {
                       </Link>
                     </td>
                     <td className="px-5 py-4">
-                      <Badge status={payment.status} />
+                      <span className="flex flex-wrap items-center gap-1.5">
+                        <Badge status={payment.status} />
+                        {/* A payer reaches this page through the same rows
+                            the Payments table lists, observations included,
+                            so the mark has to travel with them: their money
+                            is left out of this customer's spend for the same
+                            reason it is left out of the Overview. */}
+                        <PaymentProvenanceChip source={payment.source} />
+                      </span>
                     </td>
                     <MoneyCell>
                       {fmtCurrency(payment.amount, payment.currency)}

@@ -1,0 +1,139 @@
+/**
+ * How a payment's PROVENANCE is presented: the chip that marks a row Studio
+ * observed before PayPal's reporting API published it, plus the explanation
+ * behind it. One table and one component, shared by the payments table and
+ * the payment detail page, so the two surfaces cannot drift on which rows
+ * are money and which are only sightings — the same split
+ * `getPaymentAggregates` applies when it counts LEDGER_PAYMENT_SOURCES only.
+ *
+ * Follows the webhook feed's chip vocabulary (components/dashboard/webhooks/
+ * verification.ts): a short lowercase word saying HOW Studio came to have
+ * the record, in a hue from the shared table in components/ui/badge.
+ */
+
+import { chipStyles, type ChipHue } from "@/components/ui/badge";
+import type { PaymentSource } from "@/types";
+
+export interface PaymentProvenance {
+  /** The word on the chip. */
+  label: string;
+  /** A hue from the shared chip table, never a hand-rolled color. */
+  hue: ChipHue;
+  /** The fact and its consequence: what Studio saw, and that it is not counted. */
+  tooltip: string;
+}
+
+/**
+ * Both observed sources say the same thing about the money, so they say it in
+ * the same words. Three hours is PayPal's own documented reporting delay for
+ * Transaction Search, which is the whole reason an observed row exists.
+ */
+const NOT_COUNTED =
+  "PayPal can take up to three hours to publish a transaction, so this " +
+  "payment is listed here but not counted in the Overview figures.";
+
+/**
+ * Ledger sources map to `null` deliberately: `reporting` is PayPal's own
+ * Transaction Search, and offline the `emulator` IS the ledger. The plain,
+ * unmarked row is the settled one, which is what makes the chip's
+ * DISAPPEARANCE meaningful: when the reporting row lands and supersedes the
+ * observation, the mark goes away by itself.
+ *
+ * On the words:
+ *
+ *   `proxied`    mirrors the feed's `polled` — one lowercase past participle
+ *                naming how Studio got the record rather than what happened
+ *                to the money. A developer who has Studio's recording proxy
+ *                in front of their app reads it correctly at a glance,
+ *                because it names the feature that produced the row.
+ *   `fetched`    and NOT `approved`, even though this row arrives on the
+ *                buyer's approval return: `APPROVED` is a PaymentStatus with
+ *                its own Badge, rendered immediately beside this chip in the
+ *                same status cell. "approved" next to `APPROVED` would read
+ *                as an echo of the status instead of a claim about
+ *                provenance. `fetched` says what Studio did, which is the
+ *                fact the chip exists to state.
+ *
+ * Both wear `waiting`, the badge surface's "in flight, waiting on PayPal"
+ * hue, because that is exactly the state: the payment is real and Studio is
+ * waiting for PayPal's ledger to catch up. Not `unknown` (Studio knows
+ * precisely what this row is) and not `inert` (nothing here is over). Sharing
+ * one hue is badge.tsx's rule: the hue carries the outcome, the label tells
+ * two rows with the same outcome apart.
+ */
+export const PAYMENT_PROVENANCE: Record<
+  PaymentSource,
+  PaymentProvenance | null
+> = {
+  reporting: null,
+  emulator: null,
+  proxy: {
+    label: "proxied",
+    hue: "waiting",
+    tooltip:
+      "Studio saw this order pass through its recording proxy when your app " +
+      "called PayPal, before PayPal's reporting API published it. " +
+      NOT_COUNTED,
+  },
+  orders_api: {
+    label: "fetched",
+    hue: "waiting",
+    tooltip:
+      "Studio fetched this order from the Orders API when the buyer returned " +
+      "from approval, before PayPal's reporting API published it. " +
+      NOT_COUNTED,
+  },
+};
+
+/**
+ * The chip itself: nothing for a ledger row, so a `reporting` or `emulator`
+ * row renders exactly as it did before this existed.
+ *
+ * Accessibility, since a hue alone would say nothing to most of the people
+ * who need this:
+ *
+ *   - The chip carries the WORD. Color is decoration on top of text.
+ *   - The chip is focusable, so the explanation is reachable with the
+ *     keyboard alone. Hover-only (the feed's `group-hover` tooltip) is not
+ *     enough, and the row cannot carry it: roving-rows gives each `<tr>` its
+ *     own `aria-label`, which replaces the row's contents when the row is
+ *     focused, so a chip that is not focusable in its own right is never
+ *     announced.
+ *   - The explanation lives INSIDE the focusable chip as visually hidden
+ *     text rather than in an `aria-describedby` target. A described-by id has
+ *     to be unique per instance, and this renders once per table row and also
+ *     inside a Server Component (the detail page, where `useId` cannot run),
+ *     so the id would have to be threaded in from every caller to stay
+ *     unique. Text inside the focused element is announced by every screen
+ *     reader with no id at all. The visible copy is `aria-hidden`, so the
+ *     sentence is read once, not twice.
+ */
+export function PaymentProvenanceChip({
+  source,
+  className,
+}: {
+  source: PaymentSource;
+  /** Extra layout classes only: margin, alignment. */
+  className?: string;
+}) {
+  const provenance = PAYMENT_PROVENANCE[source];
+  if (!provenance) return null;
+
+  return (
+    <span className={`group relative inline-block ${className ?? ""}`}>
+      <span
+        tabIndex={0}
+        className={`inline-block rounded border px-2 py-0.5 text-[11px] font-medium ${chipStyles[provenance.hue]} focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500`}
+      >
+        {provenance.label}
+        <span className="sr-only"> {provenance.tooltip}</span>
+      </span>
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute bottom-full left-1/2 z-20 mb-2 w-max max-w-72 -translate-x-1/2 rounded border border-zinc-700 bg-zinc-800 px-2.5 py-1.5 text-left text-xs font-normal leading-snug text-zinc-300 opacity-0 shadow-lg transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100"
+      >
+        {provenance.tooltip}
+      </span>
+    </span>
+  );
+}

@@ -94,7 +94,7 @@ async function approvedOrder(
     createdAt: nowIso(),
     intent,
   };
-  await insertPayment(order);
+  await insertPayment(order, "emulator");
   return order;
 }
 

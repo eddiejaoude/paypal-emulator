@@ -89,7 +89,7 @@ async function capturedOrder(id: string): Promise<Order> {
     createdAt: "2026-05-01T09:00:00.000Z",
     intent: "CAPTURE",
   };
-  await store.insertPayment(order);
+  await store.insertPayment(order, "emulator");
   return order;
 }
 
@@ -315,16 +315,19 @@ describe("POST /v2/checkout/orders/{id}/track", () => {
       { issue: "CAPTURE_NOT_FOUND" },
     ]);
 
-    await store.insertPayment({
-      kind: "order",
-      id: "ORD-TRK004",
-      status: "APPROVED",
-      amount: 5,
-      currency: "USD",
-      customer: "buyer@example.com",
-      createdAt: "2026-05-01T09:00:00.000Z",
-      intent: "CAPTURE",
-    });
+    await store.insertPayment(
+      {
+        kind: "order",
+        id: "ORD-TRK004",
+        status: "APPROVED",
+        amount: 5,
+        currency: "USD",
+        customer: "buyer@example.com",
+        createdAt: "2026-05-01T09:00:00.000Z",
+        intent: "CAPTURE",
+      },
+      "emulator",
+    );
     const uncaptured = await call(
       "POST",
       ["v2", "checkout", "orders", "ORD-TRK004", "track"],

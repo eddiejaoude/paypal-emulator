@@ -158,10 +158,21 @@ export async function emptySyncedDataHint(
   const when = fmtDateTimeFull(row.lastSynced);
   const detail =
     type === "transactions"
-      ? " Transaction Search has to be enabled for this sandbox app at developer.paypal.com, and a payment can take a while to appear in PayPal's reporting API. A call your own app makes through the recording proxy is recorded on API Requests, and reaches this page through a sync or a forwarded webhook, not by being proxied."
+      ? " Transaction Search has to be enabled for this sandbox app at developer.paypal.com, and a payment can take up to three hours to appear in PayPal's reporting API. An order your own app captures or authorizes through the recording proxy is listed here straight away, marked as one Studio observed rather than one PayPal has reported, and it stays out of the Overview figures until the reporting row lands. A create is listed too when your app asked PayPal for the full representation: the minimal create answer carries no amount, so an order created that way is listed when you capture or authorize it."
       : "";
   return `The last sync finished at ${when} and returned nothing.${detail}`;
 }
+
+/**
+ * What to do first when the Activity feed is empty and no sync has anything
+ * to explain: the feed is fed by orders you fire yourself and by a sync, so
+ * both surfaces that render it (the Overview panel and the Activity page)
+ * name the same first step. Kept beside `emptySyncedDataHint`, which takes
+ * precedence wherever it has something sandbox-specific to say, because two
+ * copies of one sentence is two sentences waiting to disagree.
+ */
+export const ACTIVITY_EMPTY_HINT =
+  "Fire an order in the Test Lab, or sync your PayPal data.";
 
 // Re-export SyncDataType so callers can import it alongside the status type
 export type { SyncDataType };

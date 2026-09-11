@@ -93,14 +93,23 @@ function plan(
 
 describe("setPaymentStatus", () => {
   it("moves a stored order's status", async () => {
-    await store.insertPayment(order({ id: "ORD-STAT", status: "PENDING" }));
+    await store.insertPayment(
+      order({ id: "ORD-STAT", status: "PENDING" }),
+      "emulator",
+    );
     await store.setPaymentStatus("ORD-STAT", "COMPLETED");
     expect((await store.getOrderById("ORD-STAT"))?.status).toBe("COMPLETED");
   });
 
   it("touches only the row it names", async () => {
-    await store.insertPayment(order({ id: "ORD-A", status: "PENDING" }));
-    await store.insertPayment(order({ id: "ORD-B", status: "PENDING" }));
+    await store.insertPayment(
+      order({ id: "ORD-A", status: "PENDING" }),
+      "emulator",
+    );
+    await store.insertPayment(
+      order({ id: "ORD-B", status: "PENDING" }),
+      "emulator",
+    );
     await store.setPaymentStatus("ORD-A", "VOIDED");
 
     expect((await store.getOrderById("ORD-A"))?.status).toBe("VOIDED");
@@ -115,7 +124,7 @@ describe("setPaymentStatus", () => {
 
 describe("setPaymentRefund", () => {
   it("writes the running total and the status together", async () => {
-    await store.insertPayment(order({ id: "ORD-REF", amount: 80 }));
+    await store.insertPayment(order({ id: "ORD-REF", amount: 80 }), "emulator");
     await store.setPaymentRefund("ORD-REF", 20, "PARTIALLY_REFUNDED");
 
     expect(await store.getOrderById("ORD-REF")).toMatchObject({
@@ -125,7 +134,10 @@ describe("setPaymentRefund", () => {
   });
 
   it("accumulates across successive partial refunds", async () => {
-    await store.insertPayment(order({ id: "ORD-REF2", amount: 80 }));
+    await store.insertPayment(
+      order({ id: "ORD-REF2", amount: 80 }),
+      "emulator",
+    );
     await store.setPaymentRefund("ORD-REF2", 20, "PARTIALLY_REFUNDED");
     await store.setPaymentRefund("ORD-REF2", 55, "PARTIALLY_REFUNDED");
     await store.setPaymentRefund("ORD-REF2", 80, "REFUNDED");
@@ -137,13 +149,16 @@ describe("setPaymentRefund", () => {
   });
 
   it("keeps sub-cent-free decimals intact — this figure feeds revenue math", async () => {
-    await store.insertPayment(order({ id: "ORD-REF3", amount: 19.99 }));
+    await store.insertPayment(
+      order({ id: "ORD-REF3", amount: 19.99 }),
+      "emulator",
+    );
     await store.setPaymentRefund("ORD-REF3", 6.66, "PARTIALLY_REFUNDED");
     expect((await store.getOrderById("ORD-REF3"))?.refundedAmount).toBe(6.66);
   });
 
   it("leaves an unrefunded row with no refunded amount at all", async () => {
-    await store.insertPayment(order({ id: "ORD-REF4" }));
+    await store.insertPayment(order({ id: "ORD-REF4" }), "emulator");
     expect((await store.getOrderById("ORD-REF4"))?.refundedAmount).toBeFalsy();
   });
 });
@@ -495,7 +510,7 @@ describe("resetAllStudioData", () => {
     const { insertDispute, countDisputes } =
       await import("@/lib/dispute-store");
 
-    await store.insertPayment(order({ id: "ORD-RESET" }));
+    await store.insertPayment(order({ id: "ORD-RESET" }), "emulator");
     await store.upsertSubscriber(subscriber({ id: "I-RESET" }));
     await store.insertPlan(plan({ id: "P-RESET" }));
     await store.insertProduct({

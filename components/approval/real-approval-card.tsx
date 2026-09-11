@@ -29,7 +29,7 @@ function ApprovedPanel({
   return (
     <div className="rounded-md border border-green-900/50 bg-green-950/30 px-4 py-3">
       <p className="text-sm font-medium text-green-400">
-        Approved — status {status}
+        Approved: status {status}
       </p>
       {children}
     </div>
@@ -57,8 +57,46 @@ function NotFound({
     <p className="text-sm text-zinc-300">
       {kind === "subscription" ? "Subscription" : "Order"}{" "}
       <span className="font-mono text-zinc-400">{id}</span> was not found at
-      PayPal — it may not exist, or belong to a different account.
+      PayPal. It may not exist, or it may belong to a different account.
     </p>
+  );
+}
+
+/**
+ * PayPal answered with the order, and the answer carried no money Studio could
+ * store (orderFromDetail refuses to guess a currency). Nothing was written, so
+ * this is NOT the not-found state: saying so about an order PayPal just
+ * described would send the developer looking for the wrong bug.
+ */
+function NoAmountReported({ id }: { id: string }) {
+  return (
+    <>
+      <div className="rounded-md border border-amber-900/50 bg-amber-950/30 px-4 py-3">
+        <p className="text-sm font-medium text-amber-400">
+          No amount reported for this order
+        </p>
+        <p className="mt-1 text-xs text-zinc-400">
+          PayPal described this order without an amount, which is what a create
+          answers unless your app asked for the full representation. Studio will
+          not invent a currency, so nothing is stored on your{" "}
+          <Link
+            href="/dashboard/payments"
+            className="text-zinc-300 underline underline-offset-2 hover:text-zinc-100"
+          >
+            Payments
+          </Link>{" "}
+          page yet. Capture or authorize the order, or send{" "}
+          <code className="font-mono text-zinc-300">
+            Prefer: return=representation
+          </code>{" "}
+          on the create, and the payment is listed the moment the amount
+          arrives.
+        </p>
+      </div>
+      <div className="mt-4 border-t border-zinc-800 pt-4 text-xs">
+        <DetailRow label="Order" value={id} />
+      </div>
+    </>
   );
 }
 
@@ -75,10 +113,10 @@ function CancelledPanel({
         <p className="text-sm font-medium text-amber-400">Checkout cancelled</p>
         <p className="mt-1 text-xs text-zinc-400">
           {kind === "subscription"
-            ? "The subscription was not approved — nothing bills, and the buyer could return later. "
+            ? "The subscription was not approved, so nothing bills, and the buyer could return later. "
             : kind === "order"
-              ? "The order was not approved or charged — the buyer could return later. "
-              : "The buyer cancelled at PayPal — nothing was approved. "}
+              ? "The order was not approved or charged, and the buyer could return later. "
+              : "The buyer cancelled at PayPal, so nothing was approved. "}
           This is the{" "}
           <code className="font-mono text-zinc-300">cancel_url</code> landing
           your <code className="font-mono">onCancel</code> path must survive.
@@ -117,7 +155,7 @@ function SubscriptionApproved({ sub }: { sub: Subscriber }) {
             {sub.status === "ACTIVE"
               ? "The subscription is active and billing on its plan's cycle. "
               : sub.status === "APPROVED"
-                ? "Approved — PayPal starts billing on the subscription's start date. "
+                ? "Approved: PayPal starts billing on the subscription's start date. "
                 : `PayPal reports this subscription as ${sub.status}. `}
             It now appears on your{" "}
             <Link
@@ -151,8 +189,8 @@ function OrderApproved({ order }: { order: Order }) {
           label="Intent"
           value={
             order.intent === "AUTHORIZE"
-              ? "AUTHORIZE — funds reserved on approval"
-              : "CAPTURE — charged after approval"
+              ? "AUTHORIZE: funds reserved on approval"
+              : "CAPTURE: charged after approval"
           }
         />
       </div>
@@ -198,7 +236,8 @@ export async function RealApprovalCard({
 
   // real-order
   if (ret.cancelled) return <CancelledPanel id={ret.id} kind="order" />;
-  const order = await syncApprovedOrder(ret.id);
-  if (!order) return <NotFound id={ret.id} kind="order" />;
-  return <OrderApproved order={order} />;
+  const sync = await syncApprovedOrder(ret.id);
+  if (sync.kind === "not-found") return <NotFound id={ret.id} kind="order" />;
+  if (sync.kind === "no-amount") return <NoAmountReported id={ret.id} />;
+  return <OrderApproved order={sync.order} />;
 }

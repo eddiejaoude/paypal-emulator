@@ -88,7 +88,7 @@ async function disputed(
     createdAt: "2026-05-01T09:00:00.000Z",
     intent: "CAPTURE",
   };
-  await store.insertPayment(order);
+  await store.insertPayment(order, "emulator");
   const dispute: Dispute = {
     id: `PP-D-${id}`,
     transactionId: `CAP-${id}`,

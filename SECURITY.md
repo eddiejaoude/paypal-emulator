@@ -231,7 +231,8 @@ NOTHING`, so the gate is one atomic statement: two redeliveries arriving at
   environment: `.studio/offline.db`, plus one `.studio/sandbox.<profileId>.db`
   for every stored sandbox profile. This is the case in every mode; there is
   no external database and nothing is synced to a cloud. Treat the files like
-  any other local dev data — after a sync they hold that sandbox account's
+  any other local dev data: after a sync, or as soon as your app sends an
+  order through the recording proxy, they hold that sandbox account's
   transaction metadata, and its subscribers' email addresses. Deleting a
   profile keeps its file unless you tick **Also delete its data**, and
   re-adding the same name later mints a NEW profile id, so a kept file is

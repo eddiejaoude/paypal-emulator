@@ -343,7 +343,7 @@ describe("initiation dates are normalised to UTC at ingest", () => {
 
     const rows = await fetchPayPalTransactions("TOKEN", 7);
     const paged = await withDbEnv(SANDBOX_ENV, async () => {
-      await store.replacePayments(rows);
+      await store.replacePayments(rows, "reporting", ["reporting"]);
       return store.getPaymentsPage(10, 0);
     });
 
@@ -385,7 +385,7 @@ describe("initiation dates are normalised to UTC at ingest", () => {
 
     const rows = await fetchPayPalTransactions("TOKEN", 7);
     const inRange = await withDbEnv(SANDBOX_ENV, async () => {
-      await store.replacePayments(rows);
+      await store.replacePayments(rows, "reporting", ["reporting"]);
       return store.getPaymentsPage(10, 0, {
         from: "2026-08-01",
         to: "2026-08-01",
@@ -424,7 +424,7 @@ describe("the inclusive to-date bound", () => {
     );
 
     const inRange = await withDbEnv(SANDBOX_ENV, async () => {
-      await store.replacePayments(rows);
+      await store.replacePayments(rows, "reporting", ["reporting"]);
       return store.getPaymentsPage(10, 0, { to: "2026-08-01" });
     });
 
@@ -453,7 +453,7 @@ describe("the inclusive to-date bound", () => {
     ];
 
     const inRange = await withDbEnv(SANDBOX_ENV, async () => {
-      await store.replacePayments(rows);
+      await store.replacePayments(rows, "reporting", ["reporting"]);
       return store.getPaymentsPage(10, 0, { to: "2026-08-01" });
     });
 

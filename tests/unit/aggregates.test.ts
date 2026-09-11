@@ -53,36 +53,40 @@ function order(partial: Partial<Order> & Pick<Order, "id" | "amount">): Order {
 
 beforeAll(async () => {
   const store = await storePromise;
-  await store.replacePayments([
-    tx({ id: "USD-1", amount: 100, fee: -3 }),
-    tx({ id: "USD-2", amount: 50, fee: -1.5 }),
-    tx({ id: "USD-REFUNDED", amount: 25, fee: -1, status: "REFUNDED" }),
-    // The reversal's own reporting row: negative, must not double-count
-    tx({ id: "USD-REVERSAL", amount: -25, fee: 1 }),
-    tx({ id: "USD-DENIED", amount: 10, status: "DECLINED" }),
-    tx({ id: "USD-PENDING", amount: 5, status: "PENDING" }),
-    // Partial refund: $60 captured, $20 refunded so far
-    tx({
-      id: "USD-PARTIAL",
-      amount: 60,
-      status: "PARTIALLY_REFUNDED",
-      refundedAmount: 20,
-    }),
-    // eCheck still settling: money NOT arrived — excluded from every figure
-    tx({ id: "USD-SETTLING", amount: 15, status: "PENDING_SETTLEMENT" }),
-    // A second currency — newest row, exposing the old "label the total with
-    // the latest row's currency" bug
-    tx({
-      id: "EUR-1",
-      amount: 40,
-      currency: "EUR",
-      createdAt: "2026-08-20T00:00:00Z",
-    }),
-    // An Orders v2 order sharing the table. Left PENDING (never captured) and
-    // owned by another customer, so it moves no money figure — it is here to
-    // prove both kinds round-trip through the same table.
-    order({ id: "ORD-AUTH1", amount: 500 }),
-  ]);
+  await store.replacePayments(
+    [
+      tx({ id: "USD-1", amount: 100, fee: -3 }),
+      tx({ id: "USD-2", amount: 50, fee: -1.5 }),
+      tx({ id: "USD-REFUNDED", amount: 25, fee: -1, status: "REFUNDED" }),
+      // The reversal's own reporting row: negative, must not double-count
+      tx({ id: "USD-REVERSAL", amount: -25, fee: 1 }),
+      tx({ id: "USD-DENIED", amount: 10, status: "DECLINED" }),
+      tx({ id: "USD-PENDING", amount: 5, status: "PENDING" }),
+      // Partial refund: $60 captured, $20 refunded so far
+      tx({
+        id: "USD-PARTIAL",
+        amount: 60,
+        status: "PARTIALLY_REFUNDED",
+        refundedAmount: 20,
+      }),
+      // eCheck still settling: money NOT arrived — excluded from every figure
+      tx({ id: "USD-SETTLING", amount: 15, status: "PENDING_SETTLEMENT" }),
+      // A second currency — newest row, exposing the old "label the total with
+      // the latest row's currency" bug
+      tx({
+        id: "EUR-1",
+        amount: 40,
+        currency: "EUR",
+        createdAt: "2026-08-20T00:00:00Z",
+      }),
+      // An Orders v2 order sharing the table. Left PENDING (never captured) and
+      // owned by another customer, so it moves no money figure — it is here to
+      // prove both kinds round-trip through the same table.
+      order({ id: "ORD-AUTH1", amount: 500 }),
+    ],
+    "reporting",
+    ["reporting"],
+  );
 });
 
 describe("getPaymentAggregates", () => {
@@ -171,6 +175,7 @@ describe("payment kinds", () => {
         paypalReferenceId: SAMPLE_TRANSACTIONS.referencedOrder,
         paypalReferenceType: "ODR",
       }),
+      "reporting",
     );
     await store.insertPayment(
       tx({
@@ -180,6 +185,7 @@ describe("payment kinds", () => {
         paypalReferenceId: SAMPLE_SUBSCRIBERS.chen,
         paypalReferenceType: "SUB",
       }),
+      "reporting",
     );
 
     const ordr = await store.getPaymentById("TXN-REF1");
@@ -220,9 +226,11 @@ describe("money precision", () => {
     // 0.30000000000000004, and 0.07 + 0.01 is 0.08000000000000002.
     await store.insertPayment(
       tx({ id: "GBP-1", amount: 0.1, currency: "GBP", fee: -0.07 }),
+      "reporting",
     );
     await store.insertPayment(
       tx({ id: "GBP-2", amount: 0.2, currency: "GBP", fee: -0.01 }),
+      "reporting",
     );
 
     const { revenue } = await store.getPaymentAggregates();

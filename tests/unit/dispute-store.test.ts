@@ -87,7 +87,7 @@ async function capturedOrder(id: string, amount = 25): Promise<Order> {
     createdAt: new Date().toISOString(),
     intent: "CAPTURE",
   };
-  await store.insertPayment(order);
+  await store.insertPayment(order, "emulator");
   return order;
 }
 
@@ -514,7 +514,7 @@ describe("POST /v1/customer/disputes/{id}/adjudicate", () => {
       createdAt: new Date().toISOString(),
       intent: "CAPTURE",
     };
-    await store.insertPayment(pending);
+    await store.insertPayment(pending, "emulator");
     const opened = await handlers.openDisputeForOrder(pending, "OTHER");
 
     expect(

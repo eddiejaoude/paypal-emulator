@@ -384,26 +384,32 @@ describe("dispute and buyer approval offline", () => {
 
   beforeAll(async () => {
     store = await import("@/lib/sync-store");
-    await store.insertPayment({
-      kind: "order",
-      id: "ORD-APPR001",
-      status: "PENDING",
-      intent: "CAPTURE",
-      amount: 25,
-      currency: "USD",
-      customer: "buyer.approves@example.com",
-      createdAt: "2026-06-01T00:00:00Z",
-    });
-    await store.insertPayment({
-      kind: "order",
-      id: "ORD-DISP001",
-      status: "COMPLETED",
-      intent: "CAPTURE",
-      amount: 40,
-      currency: "USD",
-      customer: "buyer.disputes@example.com",
-      createdAt: "2026-06-01T00:00:00Z",
-    });
+    await store.insertPayment(
+      {
+        kind: "order",
+        id: "ORD-APPR001",
+        status: "PENDING",
+        intent: "CAPTURE",
+        amount: 25,
+        currency: "USD",
+        customer: "buyer.approves@example.com",
+        createdAt: "2026-06-01T00:00:00Z",
+      },
+      "emulator",
+    );
+    await store.insertPayment(
+      {
+        kind: "order",
+        id: "ORD-DISP001",
+        status: "COMPLETED",
+        intent: "CAPTURE",
+        amount: 40,
+        currency: "USD",
+        customer: "buyer.disputes@example.com",
+        createdAt: "2026-06-01T00:00:00Z",
+      },
+      "emulator",
+    );
   });
 
   it("approveOrderAction approves a PENDING order through the emulator", async () => {

@@ -81,7 +81,7 @@ function storedRow(
 
 /** Put the store into the state a finished sync leaves, with `rows` in it. */
 async function afterSync(rows: PaymentTransaction[]): Promise<void> {
-  await store.replacePayments(rows);
+  await store.replacePayments(rows, "reporting", ["reporting"]);
   await store.setSyncMeta("transactions", rows.length);
 }
 
@@ -90,7 +90,7 @@ afterEach(async () => {
   // the next one: with it left set, every "before a sync" case would silently
   // become a "stored, and empty" case and pass for the wrong reason.
   await store.clearSyncMeta();
-  await store.replacePayments([]);
+  await store.replacePayments([], "reporting", ["reporting"]);
 });
 
 describe("which dataset a read answers from", () => {

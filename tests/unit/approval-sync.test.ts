@@ -88,15 +88,32 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** Run the order sync against `detail` and return the row it stored. */
+/**
+ * Run the order sync against `detail` and return the row it stored.
+ *
+ * A detail that names no `purchase_units` gets one, because an order with no
+ * amount is now REFUSED rather than stored as zero of an invented currency,
+ * and the cases below that say nothing about money are about status, intent,
+ * the payer and the date. The two cases that are about the amount pass their
+ * own `purchase_units` and are asserted against `syncApprovedOrder` directly.
+ */
 async function syncOrder(detail: PayPalOrderDetail): Promise<Order> {
-  h.order = detail;
-  const row = await syncApprovedOrder(detail.id);
-  expect(row).not.toBeNull();
+  h.order = detail.purchase_units
+    ? detail
+    : {
+        ...detail,
+        purchase_units: [{ amount: { value: "42.50", currency_code: "GBP" } }],
+      };
+  const result = await syncApprovedOrder(detail.id);
+  if (result.kind !== "stored") {
+    throw new Error(
+      `Expected a stored order, but the sync said ${result.kind}`,
+    );
+  }
   // The row returned to the page and the row written to the store are the
   // same object — the page must never show something that was not stored.
-  expect(at(h.inserted, 0)).toBe(row);
-  return row as Order;
+  expect(at(h.inserted, 0)).toBe(result.order);
+  return result.order;
 }
 
 /** Run the subscription sync against `detail` and return the row it stored. */
@@ -172,22 +189,39 @@ describe("syncApprovedOrder", () => {
     );
   });
 
-  it("falls back to a zero USD amount when no purchase unit reports one", async () => {
-    const row = await syncOrder({ id: "O-1", status: "CREATED" });
-    expect(row.amount).toBe(0);
-    expect(row.currency).toBe("USD");
+  it("reports an order PayPal named no amount for as amount-less", async () => {
+    // It used to store zero of an invented USD. PayPal's minimal create
+    // answer carries no money at all, so that fabricated a currency for
+    // every such order, and money never travels without its real currency.
+    // The honest answer is no row: the capture that follows carries the
+    // amount, and the row appears then.
+    //
+    // Not the same outcome as a missing order, and the difference is the
+    // point: the /approve card names this one, and telling a developer the
+    // order was not found at PayPal when PayPal has just described it sends
+    // them after a bug that is not there.
+    h.order = { id: "O-1", status: "CREATED" };
+    await expect(syncApprovedOrder("O-1")).resolves.toEqual({
+      kind: "no-amount",
+    });
+    expect(h.inserted).toEqual([]);
   });
 
-  it("stores a zero amount rather than NaN when the value is unparseable", async () => {
-    // `parseFloat("") || 0` is the guard: a NaN amount would render as an
-    // empty cell and poison every total on the dashboard.
-    const row = await syncOrder({
+  it("refuses an amount it cannot parse rather than storing zero", async () => {
+    // A NaN amount would render as an empty cell and poison every total, and
+    // rounding it to zero would report a payment that did not happen. The
+    // order is still one PayPal answered for, so it reads as amount-less.
+    h.order = {
       id: "O-1",
       status: "CREATED",
-      purchase_units: [{ amount: { value: "not money" } }],
+      purchase_units: [
+        { amount: { value: "not money", currency_code: "GBP" } },
+      ],
+    };
+    await expect(syncApprovedOrder("O-1")).resolves.toEqual({
+      kind: "no-amount",
     });
-    expect(row.amount).toBe(0);
-    expect(row.currency).toBe("USD");
+    expect(h.inserted).toEqual([]);
   });
 
   it("reads the amount from the first purchase unit only", async () => {
@@ -249,9 +283,11 @@ describe("syncApprovedOrder", () => {
     }
   });
 
-  it("stores nothing when PayPal has no such order", async () => {
+  it("reports an order PayPal does not have as not found", async () => {
     h.order = null;
-    await expect(syncApprovedOrder("O-missing")).resolves.toBeNull();
+    await expect(syncApprovedOrder("O-missing")).resolves.toEqual({
+      kind: "not-found",
+    });
     expect(h.inserted).toEqual([]);
   });
 });
