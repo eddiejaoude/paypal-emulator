@@ -145,14 +145,27 @@ export function PaymentActions({
   const removalWhyId = useId();
   const removalQuestionId = useId();
   const keepRef = useRef<HTMLButtonElement>(null);
+  const removeRef = useRef<HTMLButtonElement>(null);
+  // Set by Keep, read once by the effect below. A ref, not state: nothing
+  // renders from it, and it must not cause the render it is answering.
+  const returnToRemove = useRef(false);
 
-  // The press that asks the question unmounts the button it came from, so
-  // focus would fall to <body>: the question would be on screen with nobody
-  // told about it, and the answer would take several tabs to reach. Keep is
-  // the safe half, which is where the two other confirmations in Studio put
-  // focus too (settings-reset.tsx, settings-credentials.tsx).
+  // Focus follows the question, both ways. The press that asks it unmounts
+  // the button it came from, so without this focus falls to <body>: the
+  // question is on screen with nobody told about it, and the answer takes
+  // several tabs to reach. Keep is the safe half, which is where Studio's
+  // two other confirmations put it (settings-reset.tsx,
+  // settings-credentials.tsx). Keep then unmounts itself, so the way back
+  // is the control the developer started from.
   useEffect(() => {
-    if (confirming === "remove") keepRef.current?.focus();
+    if (confirming === "remove") {
+      keepRef.current?.focus();
+      return;
+    }
+    if (returnToRemove.current) {
+      returnToRemove.current = false;
+      removeRef.current?.focus();
+    }
   }, [confirming]);
 
   /**
@@ -237,7 +250,10 @@ export function PaymentActions({
             </span>
             <Button
               ref={keepRef}
-              onClick={() => setConfirming(null)}
+              onClick={() => {
+                returnToRemove.current = true;
+                setConfirming(null);
+              }}
               variant="default"
               size="sm"
               aria-describedby={removalQuestionId}
@@ -257,6 +273,7 @@ export function PaymentActions({
         ) : (
           <>
             <Button
+              ref={removeRef}
               onClick={() => setConfirming("remove")}
               disabled={isPending}
               variant="danger"

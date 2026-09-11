@@ -28,7 +28,7 @@
  * here; the chip and the table are what is under test.
  */
 import { describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { UserEvent } from "@testing-library/user-event";
 import { PaymentProvenanceChip } from "@/components/dashboard/payment-provenance";
@@ -255,15 +255,31 @@ describe("The payments table on a sandbox app that has never synced", () => {
     );
   });
 
-  it("still expands the row on Enter pressed on the row itself", () => {
+  it("still expands the row on Enter pressed on the row itself", async () => {
     // The other half of the same guard: narrowing it to the row's own keys
     // must not cost the row its own behaviour.
+    const user = userEvent.setup();
     renderTable([OBSERVED]);
 
-    const row = screen.getByRole("row", { name: /Payment ORD-FAKE-9/ });
-    row.focus();
-    fireEvent.keyDown(row, { key: "Enter" });
+    screen.getByRole("row", { name: /Payment ORD-FAKE-9/ }).focus();
+    await user.keyboard("{Enter}");
 
     expect(screen.getByText("No timeline events available.")).toBeTruthy();
+  });
+
+  it("hands focus back to Remove when the question is declined", async () => {
+    // Keep unmounts itself, so without this the developer who changed their
+    // mind is left on <body>, one row further from where they started than
+    // when they pressed Remove.
+    const user = userEvent.setup();
+    renderTable([OBSERVED]);
+
+    screen.getByRole("button", { name: "Remove" }).focus();
+    await user.keyboard("{Enter}");
+    await user.click(screen.getByRole("button", { name: "Keep" }));
+
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Remove" }),
+    );
   });
 });
