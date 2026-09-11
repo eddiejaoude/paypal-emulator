@@ -42,10 +42,12 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
               </button>
             </form>
             <p className="target-status" role="status">
-              <strong>
-                Active target: {CHECKOUT_TARGET_COPY[target].label}.
-              </strong>{" "}
-              {CHECKOUT_TARGET_COPY[target].activeNote}
+              <span className="target-chip">
+                Active target: {CHECKOUT_TARGET_COPY[target].label}
+              </span>
+              <span className="target-note">
+                {CHECKOUT_TARGET_COPY[target].activeNote}
+              </span>
             </p>
           </div>
         </section>
