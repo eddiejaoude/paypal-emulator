@@ -286,7 +286,7 @@ describe("syncAll", () => {
     //
     // Emptied first, so "the rows landed" cannot be satisfied by the rows an
     // earlier case in this file wrote into the same profile's file.
-    await replacePayments([]);
+    await replacePayments([], "reporting", ["reporting"]);
     await replacePlans([]);
     await replaceWebhookEndpoints([]);
     // Same trick for the stamps: a sentinel count no sync produces, so

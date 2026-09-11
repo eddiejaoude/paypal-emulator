@@ -38,7 +38,7 @@ const DATASET = [
 
 beforeAll(async () => {
   const store = await storePromise;
-  await store.replacePayments(DATASET);
+  await store.replacePayments(DATASET, "reporting", ["reporting"]);
 });
 
 describe("payments search", () => {
@@ -67,23 +67,27 @@ describe("replacePayments", () => {
   it("reports the rows the replacement dropped", async () => {
     const store = await storePromise;
     // Two of the five keys survive; three are not in the incoming set.
-    const shrunk = await store.replacePayments([tx("PLAIN-1"), tx("A_B")]);
+    const shrunk = await store.replacePayments(
+      [tx("PLAIN-1"), tx("A_B")],
+      "reporting",
+      ["reporting"],
+    );
     expect(shrunk.removed).toBe(3);
 
     // Growing the set removes nothing, even though rows were rewritten.
-    const grown = await store.replacePayments([
-      tx("PLAIN-1"),
-      tx("A_B"),
-      tx("NEW-1"),
-    ]);
+    const grown = await store.replacePayments(
+      [tx("PLAIN-1"), tx("A_B"), tx("NEW-1")],
+      "reporting",
+      ["reporting"],
+    );
     expect(grown.removed).toBe(0);
 
     // A same-size replacement that swaps identities still reports the loss.
-    const swapped = await store.replacePayments([
-      tx("PLAIN-1"),
-      tx("A_B"),
-      tx("NEW-2"),
-    ]);
+    const swapped = await store.replacePayments(
+      [tx("PLAIN-1"), tx("A_B"), tx("NEW-2")],
+      "reporting",
+      ["reporting"],
+    );
     expect(swapped.removed).toBe(1);
   });
 });

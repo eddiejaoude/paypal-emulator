@@ -63,14 +63,18 @@ beforeAll(async () => {
   const store = await import("@/lib/sync-store");
   const page = await import("@/app/dashboard/customers/[slug]/page");
 
-  await store.replacePayments([
-    ...Array.from({ length: REPEAT_PAYMENTS }, (_, n) =>
-      payment(REPEAT_EMAIL, n, new Date(Date.UTC(2026, 0, n + 1))),
-    ),
-    ...Array.from({ length: SMALL_PAYMENTS }, (_, n) =>
-      payment(SMALL_EMAIL, n, new Date(Date.UTC(2026, 4, n + 1))),
-    ),
-  ]);
+  await store.replacePayments(
+    [
+      ...Array.from({ length: REPEAT_PAYMENTS }, (_, n) =>
+        payment(REPEAT_EMAIL, n, new Date(Date.UTC(2026, 0, n + 1))),
+      ),
+      ...Array.from({ length: SMALL_PAYMENTS }, (_, n) =>
+        payment(SMALL_EMAIL, n, new Date(Date.UTC(2026, 4, n + 1))),
+      ),
+    ],
+    "reporting",
+    ["reporting"],
+  );
   await store.setSyncMeta("transactions", REPEAT_PAYMENTS + SMALL_PAYMENTS);
   for (let n = 0; n < REPEAT_SUBSCRIPTIONS; n += 1) {
     await store.upsertSubscriber(subscription(n));

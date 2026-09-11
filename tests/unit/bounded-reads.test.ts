@@ -147,10 +147,14 @@ beforeAll(async () => {
   const store = await import("@/lib/sync-store");
   const events = await import("@/lib/webhook-store");
 
-  await store.replacePayments([
-    ...Array.from({ length: ROWS }, (_, n) => payment(n)),
-    ...Array.from({ length: REPEAT_PAYMENTS }, (_, n) => repeatPayment(n)),
-  ]);
+  await store.replacePayments(
+    [
+      ...Array.from({ length: ROWS }, (_, n) => payment(n)),
+      ...Array.from({ length: REPEAT_PAYMENTS }, (_, n) => repeatPayment(n)),
+    ],
+    "reporting",
+    ["reporting"],
+  );
   await store.setSyncMeta("transactions", ROWS);
   for (let n = 0; n < ROWS; n += 1) {
     await events.addEvent(event(n));

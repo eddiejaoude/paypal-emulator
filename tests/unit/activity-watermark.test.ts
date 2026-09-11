@@ -143,7 +143,7 @@ describe("the activity watermark", () => {
   });
 
   it("leaves ingest time alone when a stored row is re-upserted", async () => {
-    const { insertPayment, upsertSubscriber, replacePayments } =
+    const { insertPayment, upsertSubscriber } =
       await import("@/lib/sync-store");
     const { addEvent } = await import("@/lib/webhook-store");
     const { countActivityIngestedSince, getActivitySeenAt } =
@@ -156,7 +156,6 @@ describe("the activity watermark", () => {
     await insertPayment({ ...order, status: "REFUNDED" }, "emulator");
     await addEvent({ ...delivery, receivedAt: new Date().toISOString() });
     await upsertSubscriber({ ...subscriber, status: "SUSPENDED" });
-    await replacePayments([{ ...order, status: "REFUNDED" }]);
 
     expect(await countActivityIngestedSince(seenAt)).toBe(0);
   });
@@ -166,8 +165,9 @@ describe("the activity watermark", () => {
     // cleared the table in a call BEFORE replacePayments, which is what
     // reads `first_seen_at` and carries it forward. All 21 sample payments
     // were then stamped as ingested now and the badge announced them again
-    // on every reload. The case above could not see it, because it calls
-    // replacePayments directly.
+    // on every reload. Nothing shorter shows it: the carry-forward only
+    // matters when a caller replaces rows it already owns, and the reseed
+    // is the only caller offline that does.
     const { seedOfflineData } = await import("@/lib/emulator/seed");
     const { countActivityIngestedSince, getActivitySeenAt, markActivitySeen } =
       await import("@/lib/activity-store");

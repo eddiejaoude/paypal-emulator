@@ -145,7 +145,7 @@ beforeAll(async () => {
     customerName: `Jane Doe, ${ADDRESS}`,
     createdAt: "2026-08-01T00:00:00.000Z",
   };
-  await store.replacePayments([payment]);
+  await store.replacePayments([payment], "reporting", ["reporting"]);
 
   const subscriber: Subscriber = {
     id: "I-SUB-1",

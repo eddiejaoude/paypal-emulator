@@ -1,7 +1,7 @@
 import { listPaymentsWithTimelinePage } from "@/lib/paypal";
 import { isOffline } from "@/lib/env";
 import {
-  getPaymentAggregates,
+  getPaymentCurrencies,
   getTransactionFilters,
   hasSyncedTransactions,
 } from "@/lib/sync-store";
@@ -54,17 +54,19 @@ export default async function PaymentsPage({
     offline,
     synced,
     syncFilters,
-    aggregates,
+    currencies,
     emptyHint,
   ] = await Promise.all([
     listPaymentsWithTimelinePage(page, PAGE_SIZE, filters),
     isOffline(),
     hasSyncedTransactions(),
     getTransactionFilters(),
-    // The currency filter offers what the store has actually seen; the
-    // aggregate is already grouped by currency, so this is one read, not a
-    // second query invented for a dropdown.
-    getPaymentAggregates().catch(() => ({ revenue: [] })),
+    // Which currencies the filter offers: every currency stored, whatever a
+    // row's provenance. NOT the revenue aggregate, which is money and so
+    // counts only the settled ledger: an order observed through the
+    // recording proxy is in this list and on this page, and has no aggregate
+    // row to be found in.
+    getPaymentCurrencies().catch(() => []),
     // Why an empty table is empty, on PayPal's sandbox: never synced, or a
     // sync that finished and returned nothing. Both look the same here.
     emptySyncedDataHint("transactions"),
@@ -93,7 +95,7 @@ export default async function PaymentsPage({
       showActions={offline || synced}
       syncFilters={syncFilters}
       emptyHint={emptyHint}
-      currencies={aggregates.revenue.map((entry) => entry.currency)}
+      currencies={currencies}
     />
   );
 }

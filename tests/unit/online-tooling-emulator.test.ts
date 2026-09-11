@@ -80,11 +80,15 @@ function txn(overrides: Partial<UnkeyedTransaction> = {}): PaymentTransaction {
 
 describe("GET /v1/reporting/balances", () => {
   it("derives a per-currency balance from the stored payments", async () => {
-    await store.replacePayments([
-      txn({ amount: 100, currency: "USD" }),
-      txn({ amount: 50, currency: "USD" }),
-      txn({ amount: 40, currency: "EUR" }),
-    ]);
+    await store.replacePayments(
+      [
+        txn({ amount: 100, currency: "USD" }),
+        txn({ amount: 50, currency: "USD" }),
+        txn({ amount: 40, currency: "EUR" }),
+      ],
+      "reporting",
+      ["reporting"],
+    );
 
     const res = await call("GET", ["v1", "reporting", "balances"]);
     expect(res.status).toBe(200);
@@ -106,7 +110,11 @@ describe("GET /v1/reporting/balances", () => {
   });
 
   it("narrows to a requested currency, and reports none when it holds none", async () => {
-    await store.replacePayments([txn({ amount: 100, currency: "USD" })]);
+    await store.replacePayments(
+      [txn({ amount: 100, currency: "USD" })],
+      "reporting",
+      ["reporting"],
+    );
 
     const usd = await call(
       "GET",
@@ -127,7 +135,7 @@ describe("GET /v1/reporting/balances", () => {
   });
 
   it("reports a zero balance rather than an empty list when nothing is stored", async () => {
-    await store.replacePayments([]);
+    await store.replacePayments([], "reporting", ["reporting"]);
     const res = await call("GET", ["v1", "reporting", "balances"]);
     const balances = (res.body as { balances: Array<{ currency: string }> })
       .balances;

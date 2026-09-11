@@ -376,11 +376,15 @@ describe("getSyncRunTotals", () => {
 describe("labels over real aggregates", () => {
   beforeAll(async () => {
     const store = await storePromise;
-    await store.replacePayments([
-      tx({ id: "USD-1", amount: 100, fee: -3 }),
-      tx({ id: "USD-REFUNDED", amount: 25, fee: -1, status: "REFUNDED" }),
-      tx({ id: "EUR-1", amount: 40, currency: "EUR" }),
-    ]);
+    await store.replacePayments(
+      [
+        tx({ id: "USD-1", amount: 100, fee: -3 }),
+        tx({ id: "USD-REFUNDED", amount: 25, fee: -1, status: "REFUNDED" }),
+        tx({ id: "EUR-1", amount: 40, currency: "EUR" }),
+      ],
+      "reporting",
+      ["reporting"],
+    );
   });
 
   it("never cross-sums currencies into the subtitle or the tooltip", async () => {
@@ -405,7 +409,7 @@ describe("labels over real aggregates", () => {
 
   it("has no money figure left to describe once the rows are gone", async () => {
     const store = await storePromise;
-    await store.replacePayments([]);
+    await store.replacePayments([], "reporting", ["reporting"]);
     const { revenue, completedPayments } = await store.getPaymentAggregates();
     expect(revenue).toEqual([]);
     expect(completedPayments).toBe(0);

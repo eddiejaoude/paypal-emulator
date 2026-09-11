@@ -350,6 +350,11 @@ function paymentRowKey(payment: PaymentRecord): string {
  *              "Reload samples" promises a clean slate, and an order the
  *              developer created is part of what it clears.
  *
+ * Neither is optional, and defaulting them to the sync's pair was a trap:
+ * the source is written onto every row, so a call that left it out stamped
+ * an emulator order as `reporting` and the next sync, owning exactly that
+ * provenance, deleted it.
+ *
  * The reseed's clear lives HERE rather than in a separate call before it,
  * because the read below is what carries `first_seen_at` forward: clearing
  * the table first empties that map, and every sample row is then stamped as
@@ -371,11 +376,8 @@ function paymentRowKey(payment: PaymentRecord): string {
  */
 export async function replacePayments(
   payments: PaymentRecord[],
-  // The sync's contract is the default because it is what this function has
-  // always done and what every caller but the offline reseed means. The
-  // reseed says otherwise, in full, at its call site.
-  source: PaymentSource = "reporting",
-  owned: readonly PaymentSource[] = ["reporting"],
+  source: PaymentSource,
+  owned: readonly PaymentSource[],
 ): Promise<{ removed: number }> {
   const db = await getDb();
   const existing = await db.execute(
@@ -762,6 +764,28 @@ export async function getPaymentAggregates(): Promise<{
     });
   }
   return { revenue, completedPayments };
+}
+
+/**
+ * Every currency a stored payment is denominated in, ledger or observed.
+ *
+ * Separate from {@link getPaymentAggregates} on purpose. The aggregates are
+ * money, so they read {@link LEDGER_SOURCE_SQL} and leave observations out;
+ * the Payments page lists those rows anyway, marked as observed. Feeding the
+ * currency filter from the aggregate therefore offered no EUR while an EUR
+ * order seen through the recording proxy sat in the table, and the developer
+ * could not filter to the only currency on screen.
+ *
+ * DISTINCT over an unindexed column is a scan, which is affordable here and
+ * nowhere near a money path: one column, no JSON, on the same table the page
+ * has already counted for its pagination.
+ */
+export async function getPaymentCurrencies(): Promise<string[]> {
+  const db = await getDb();
+  const result = await db.execute(
+    `SELECT DISTINCT currency FROM synced_transactions ORDER BY currency`,
+  );
+  return result.rows.map((row) => String(row.currency));
 }
 
 /**

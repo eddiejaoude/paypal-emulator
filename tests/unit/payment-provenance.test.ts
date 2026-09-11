@@ -73,7 +73,11 @@ function reportingRow(
 describe("what a transactions sync owns", () => {
   it("keeps a payment observed through the proxy", async () => {
     await store.insertPayment(order({ id: ORDER_ID }), "proxy");
-    await store.replacePayments([reportingRow({ id: "TXN-UNRELATED" })]);
+    await store.replacePayments(
+      [reportingRow({ id: "TXN-UNRELATED" })],
+      "reporting",
+      ["reporting"],
+    );
 
     expect(await store.getPaymentById(ORDER_ID)).toMatchObject({
       id: ORDER_ID,
@@ -83,7 +87,11 @@ describe("what a transactions sync owns", () => {
 
   it("keeps an order fetched after an approval return", async () => {
     await store.insertPayment(order({ id: ORDER_ID }), "orders_api");
-    await store.replacePayments([reportingRow({ id: "TXN-UNRELATED" })]);
+    await store.replacePayments(
+      [reportingRow({ id: "TXN-UNRELATED" })],
+      "reporting",
+      ["reporting"],
+    );
 
     expect(await store.getPaymentById(ORDER_ID)).toMatchObject({
       source: "orders_api",
@@ -91,8 +99,16 @@ describe("what a transactions sync owns", () => {
   });
 
   it("replaces the rows PayPal reported", async () => {
-    await store.replacePayments([reportingRow({ id: "TXN-OLD" })]);
-    await store.replacePayments([reportingRow({ id: "TXN-NEW" })]);
+    await store.replacePayments(
+      [reportingRow({ id: "TXN-OLD" })],
+      "reporting",
+      ["reporting"],
+    );
+    await store.replacePayments(
+      [reportingRow({ id: "TXN-NEW" })],
+      "reporting",
+      ["reporting"],
+    );
 
     expect(await store.getPaymentById("TXN-OLD")).toBeNull();
     expect(await store.getPaymentById("TXN-NEW")).not.toBeNull();
@@ -100,16 +116,24 @@ describe("what a transactions sync owns", () => {
 
   it("counts a dropped reporting row as removed, and a superseded observation as not", async () => {
     await store.insertPayment(order({ id: ORDER_ID }), "proxy");
-    await store.replacePayments([reportingRow({ id: "TXN-WINDOWED" })]);
+    await store.replacePayments(
+      [reportingRow({ id: "TXN-WINDOWED" })],
+      "reporting",
+      ["reporting"],
+    );
 
     // A narrower window: the reporting row is gone, the observation is not.
-    const narrowed = await store.replacePayments([
-      reportingRow({
-        id: "TXN-PUBLISHED",
-        paypalReferenceId: ORDER_ID,
-        paypalReferenceType: "ODR",
-      }),
-    ]);
+    const narrowed = await store.replacePayments(
+      [
+        reportingRow({
+          id: "TXN-PUBLISHED",
+          paypalReferenceId: ORDER_ID,
+          paypalReferenceType: "ODR",
+        }),
+      ],
+      "reporting",
+      ["reporting"],
+    );
 
     expect(narrowed.removed).toBe(1);
   });
@@ -118,13 +142,17 @@ describe("what a transactions sync owns", () => {
 describe("supersede: the published row replaces the observation", () => {
   it("removes the observed order the reporting row is the record of", async () => {
     await store.insertPayment(order({ id: ORDER_ID }), "proxy");
-    await store.replacePayments([
-      reportingRow({
-        id: "TXN-PUBLISHED",
-        paypalReferenceId: ORDER_ID,
-        paypalReferenceType: "ODR",
-      }),
-    ]);
+    await store.replacePayments(
+      [
+        reportingRow({
+          id: "TXN-PUBLISHED",
+          paypalReferenceId: ORDER_ID,
+          paypalReferenceType: "ODR",
+        }),
+      ],
+      "reporting",
+      ["reporting"],
+    );
 
     expect(await store.getPaymentById(ORDER_ID)).toBeNull();
     expect(await store.getPaymentById("TXN-PUBLISHED")).toMatchObject({
@@ -140,13 +168,17 @@ describe("supersede: the published row replaces the observation", () => {
     const before = await firstSeenAt(ORDER_ID);
     expect(before).not.toBeNull();
 
-    await store.replacePayments([
-      reportingRow({
-        id: "TXN-PUBLISHED",
-        paypalReferenceId: ORDER_ID,
-        paypalReferenceType: "ODR",
-      }),
-    ]);
+    await store.replacePayments(
+      [
+        reportingRow({
+          id: "TXN-PUBLISHED",
+          paypalReferenceId: ORDER_ID,
+          paypalReferenceType: "ODR",
+        }),
+      ],
+      "reporting",
+      ["reporting"],
+    );
 
     // Same payment, so the same moment Studio first saw it. Without this the
     // Activity badge re-announces it hours later as something new.
@@ -155,20 +187,28 @@ describe("supersede: the published row replaces the observation", () => {
 
   it("supersedes nothing when the reference names something other than an order", async () => {
     await store.insertPayment(order({ id: ORDER_ID }), "proxy");
-    await store.replacePayments([
-      reportingRow({
-        id: "TXN-SUB",
-        paypalReferenceId: ORDER_ID,
-        paypalReferenceType: "SUB",
-      }),
-    ]);
+    await store.replacePayments(
+      [
+        reportingRow({
+          id: "TXN-SUB",
+          paypalReferenceId: ORDER_ID,
+          paypalReferenceType: "SUB",
+        }),
+      ],
+      "reporting",
+      ["reporting"],
+    );
 
     expect(await store.getPaymentById(ORDER_ID)).not.toBeNull();
   });
 
   it("supersedes nothing when PayPal sent no reference at all", async () => {
     await store.insertPayment(order({ id: ORDER_ID }), "proxy");
-    await store.replacePayments([reportingRow({ id: "TXN-BARE" })]);
+    await store.replacePayments(
+      [reportingRow({ id: "TXN-BARE" })],
+      "reporting",
+      ["reporting"],
+    );
 
     expect(await store.getPaymentById(ORDER_ID)).not.toBeNull();
   });
@@ -204,9 +244,11 @@ describe("what the Overview counts", () => {
       order({ id: ORDER_ID, amount: 42, status: "COMPLETED" }),
       "proxy",
     );
-    await store.replacePayments([
-      reportingRow({ id: "TXN-PUBLISHED", amount: 42, status: "COMPLETED" }),
-    ]);
+    await store.replacePayments(
+      [reportingRow({ id: "TXN-PUBLISHED", amount: 42, status: "COMPLETED" })],
+      "reporting",
+      ["reporting"],
+    );
 
     const { revenue, completedPayments } = await store.getPaymentAggregates();
     expect(revenue).toMatchObject([{ currency: "USD", gross: 42 }]);
@@ -218,6 +260,28 @@ describe("what the Overview counts", () => {
 
     const page = await store.getPaymentsPage(10, 0);
     expect(page.map((p) => p.id)).toEqual([ORDER_ID]);
+  });
+});
+
+describe("what the currency filter offers", () => {
+  it("offers a currency only an observation is denominated in", async () => {
+    await store.insertPayment(
+      order({ id: ORDER_ID, amount: 42, currency: "EUR" }),
+      "proxy",
+    );
+    await store.replacePayments(
+      [reportingRow({ id: "TXN-USD", amount: 10, currency: "USD" })],
+      "reporting",
+      ["reporting"],
+    );
+
+    // The Payments page fed its dropdown from the revenue aggregate, which
+    // is money and so leaves the observation out: the page listed a EUR row
+    // and offered no way to filter down to it.
+    expect(await store.getPaymentCurrencies()).toEqual(["EUR", "USD"]);
+
+    const { revenue } = await store.getPaymentAggregates();
+    expect(revenue.map((entry) => entry.currency)).toEqual(["USD"]);
   });
 });
 
@@ -256,9 +320,11 @@ describe("what a customer's spend counts", () => {
       order({ id: ORDER_ID, amount: 42, status: "COMPLETED" }),
       "proxy",
     );
-    await store.replacePayments([
-      reportingRow({ id: "TXN-PUBLISHED", amount: 42, status: "COMPLETED" }),
-    ]);
+    await store.replacePayments(
+      [reportingRow({ id: "TXN-PUBLISHED", amount: 42, status: "COMPLETED" })],
+      "reporting",
+      ["reporting"],
+    );
 
     const { revenue } = await store.getPaymentAggregates();
     const records = await store.getCustomerRecords("buyer@example.com");
@@ -274,7 +340,9 @@ describe("the reseed", () => {
   it("clears every row, whoever wrote it", async () => {
     await store.insertPayment(order({ id: ORDER_ID }), "proxy");
     await store.insertPayment(order({ id: "ORD-EMU" }), "emulator");
-    await store.replacePayments([reportingRow({ id: "TXN-1" })]);
+    await store.replacePayments([reportingRow({ id: "TXN-1" })], "reporting", [
+      "reporting",
+    ]);
 
     await store.replacePayments([], "emulator", PAYMENT_SOURCES);
 
