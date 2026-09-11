@@ -839,7 +839,8 @@ test.describe("Sandbox mode", () => {
     // is never going to report it. The proxy relays the developer's own
     // bearer, so an order belonging to another sandbox app lands here the
     // same way and stays marked for good. Before this the only way to clear
-    // one row was Settings, Danger zone, which empties the environment.
+    // one row was Settings, Maintenance, Danger zone, Reset all data, which
+    // empties the environment.
     const countedBefore = await statFigure(page, "Completed Payments");
 
     const created = await request.post("/api/paypal/v2/checkout/orders", {
@@ -869,7 +870,7 @@ test.describe("Sandbox mode", () => {
 
     // Two presses, because there is no undo: the first asks, and it says
     // what removal does and does not do before the second one runs.
-    const remove = row.getByRole("button", { name: /^Remove/ });
+    const remove = row.getByRole("button", { name: "Remove" });
     await expect(remove).toBeVisible();
     await remove.click();
     await expect(row).toContainText("PayPal has not reported this payment");
@@ -885,6 +886,34 @@ test.describe("Sandbox mode", () => {
       page.getByRole("row", { name: `Payment ${REPORTED_TXN_ID}` }),
     ).toBeVisible();
     expect(await statFigure(page, "Completed Payments")).toBe(countedBefore);
+
+    // The same control on the payment's own page, where the removed row IS
+    // the page: it navigates to the list rather than letting the next render
+    // redirect there with a notice blaming a sync.
+    const second = await request.post("/api/paypal/v2/checkout/orders", {
+      headers: PROXY_HEADERS,
+      data: {
+        intent: "CAPTURE",
+        purchase_units: [{ amount: { currency_code: "USD", value: "42.00" } }],
+      },
+    });
+    const secondOrder = (await second.json()) as { id: string };
+    await request.post(
+      `/api/paypal/v2/checkout/orders/${secondOrder.id}/capture`,
+      { headers: PROXY_HEADERS, data: {} },
+    );
+
+    await page.goto(`/dashboard/payments/${secondOrder.id}`);
+    await page.getByRole("button", { name: "Remove" }).click();
+    await page.getByRole("button", { name: "Yes, remove" }).click();
+
+    await expect(page).toHaveURL(/\/dashboard\/payments$/);
+    // No notice: the developer knows what they did, and nothing blames a
+    // sync for it.
+    await expect(page.getByText(/isn't in the current dataset/)).toHaveCount(0);
+    await expect(
+      page.getByRole("row", { name: `Payment ${secondOrder.id}` }),
+    ).toHaveCount(0);
   });
 
   test("Settings can restore the samples, and Sandbox can be re-entered", async ({

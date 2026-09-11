@@ -59,7 +59,8 @@ const LEDGER_OWNER: Record<"reporting" | "emulator", string> = {
   reporting:
     "PayPal reported this payment, so it is part of your account's ledger " +
     "and Studio does not own the row: every sync replaces the reported set. " +
-    "To clear reported rows, use Settings, Danger zone, Delete everything.",
+    "To clear reported rows, use Settings, Maintenance, Danger zone, Reset " +
+    "all data.",
   emulator:
     "Studio's own emulator created this payment, so the offline dataset " +
     "owns the row. Reload the samples to rebuild that dataset from scratch.",

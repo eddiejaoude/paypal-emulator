@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import {
   captureOrderAction,
@@ -139,6 +139,10 @@ export function PaymentActions({
   const [confirming, setConfirming] = useState<Confirming>(null);
   const remaining = Math.round((amount - refundedAmount) * 100) / 100;
   const [refundValue, setRefundValue] = useState("");
+  // One id per rendered control: several observed rows are on the page at
+  // once, and two elements sharing an id would make every Remove describe
+  // the first row's sentence.
+  const removalWhyId = useId();
 
   /**
    * Every money action reports, both ways: the row's new status alone never
@@ -157,6 +161,36 @@ export function PaymentActions({
           // the page you are already looking at is noise.
           link: link && link.href !== pathname ? link : undefined,
         });
+      },
+      onError: (message) => toast.error(message),
+    });
+  }
+
+  /**
+   * Forget an observation. Separate from `run` above because it is not a
+   * money action: it reports no webhook, and it removes the row the press
+   * came from, so the two things `run` does after a success (name the event,
+   * link to the row) are both wrong here.
+   */
+  function removeRow() {
+    setConfirming(null);
+    runAction(() => removeObservedPayment(paymentId), {
+      onSuccess: () => {
+        toast.success("Observation removed");
+        // On the payment's own page the removed row IS the page. Its next
+        // render finds nothing and redirects to the list with a notice
+        // blaming a sync or a mode switch (app/dashboard/payments/[id]),
+        // which is not what happened, so go to the list ourselves.
+        if (pathname.startsWith("/dashboard/payments/")) {
+          router.replace("/dashboard/payments");
+          return;
+        }
+        // In the table the row unmounts under the button that was focused,
+        // and focus would fall to <body>. The main landmark is the skip
+        // link's own target and the page's scroll container
+        // (app/dashboard/layout.tsx), so it is a real place to stand and
+        // does not race the revalidated render the way a sibling row does.
+        document.getElementById("main")?.focus();
       },
       onError: (message) => toast.error(message),
     });
@@ -198,11 +232,7 @@ export function PaymentActions({
               Keep
             </Button>
             <Button
-              onClick={() =>
-                run("Observation removed", () =>
-                  removeObservedPayment(paymentId),
-                )
-              }
+              onClick={removeRow}
               disabled={isPending}
               variant="danger"
               size="sm"
@@ -211,18 +241,25 @@ export function PaymentActions({
             </Button>
           </>
         ) : (
-          <Button
-            onClick={() => setConfirming("remove")}
-            disabled={isPending}
-            variant="danger"
-            size="sm"
-          >
-            Remove
-            {/* The whole sentence travels with the control that acts on it,
-                so it reaches a keyboard user at the moment of the decision
-                rather than a hovering mouse afterwards. */}
-            <span className="sr-only">. {REMOVAL_WHY}</span>
-          </Button>
+          <>
+            <Button
+              onClick={() => setConfirming("remove")}
+              disabled={isPending}
+              variant="danger"
+              size="sm"
+              aria-describedby={removalWhyId}
+            >
+              Remove
+            </Button>
+            {/* Described, not named: the sentence has to reach a keyboard
+                user, and putting it inside the button made the accessible
+                name forty-odd words that a screen reader reads out on every
+                focus. A description is announced after the name and can be
+                skipped. */}
+            <span id={removalWhyId} hidden>
+              {REMOVAL_WHY}
+            </span>
+          </>
         )}
       </span>
     );
