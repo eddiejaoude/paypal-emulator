@@ -18,7 +18,7 @@ The target is the only thing Studio decides. **Your `Authorization` header and b
 Every call lands on the **API Requests** page, newest first:
 
 - Method, path + query, colour-coded status — including a distinct **network error** state when the target was unreachable (recorded, and surfaced to your app as a `502`)
-- Latency in milliseconds: the round trip to the target, with Studio's own recording left out of it, and zero where Studio answered the call itself (a cassette replay, a strict-replay miss, a body over the size cap)
+- Latency in milliseconds: the round trip to the target, with Studio's own recording left out of it, and zero where Studio answered the call itself (a cassette replay, a strict-replay miss, a body over the size cap, or a poll relay's signature check)
 - A target badge: violet `emulator` or green `sandbox` — so there's never ambiguity about where a response came from
 - **PayPal's `debug_id`**, pulled from the response header or body
 - Expandable request/response bodies, pretty-printed, with copy buttons

@@ -28,7 +28,7 @@
  * here; the chip and the table are what is under test.
  */
 import { describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { UserEvent } from "@testing-library/user-event";
 import { PaymentProvenanceChip } from "@/components/dashboard/payment-provenance";
@@ -175,7 +175,7 @@ function renderTable(payments: PaymentWithTimeline[]) {
         rangeReversed={false}
         filters={{}}
         offline={false}
-        synced
+        synced={false}
         showActions={false}
         emptyHint={null}
         syncFilters={{ status: "", type: "", currency: "" }}
@@ -229,5 +229,41 @@ describe("The payments table on a sandbox app that has never synced", () => {
 
     expect(screen.queryByRole("columnheader", { name: "Actions" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
+  });
+
+  it("asks the question on Enter, instead of expanding the row", async () => {
+    // The row itself opens on Enter (roving-rows), and that handler used to
+    // run for keys pressed on the row's own children too: it preventDefault
+    // ed the Enter the button was about to act on and toggled the timeline
+    // instead, so Remove was reachable by keyboard and not operable by one.
+    const user = userEvent.setup();
+    renderTable([OBSERVED]);
+
+    screen.getByRole("button", { name: "Remove" }).focus();
+    await user.keyboard("{Enter}");
+
+    expect(
+      screen.getByText(/PayPal has not reported this payment/),
+    ).toBeTruthy();
+    // The expanded panel an empty timeline renders, which a toggled row
+    // would have shown.
+    expect(screen.queryByText("No timeline events available.")).toBeNull();
+    // And the answer is where focus already is, rather than several tabs
+    // away with nothing announced.
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Keep" }),
+    );
+  });
+
+  it("still expands the row on Enter pressed on the row itself", () => {
+    // The other half of the same guard: narrowing it to the row's own keys
+    // must not cost the row its own behaviour.
+    renderTable([OBSERVED]);
+
+    const row = screen.getByRole("row", { name: /Payment ORD-FAKE-9/ });
+    row.focus();
+    fireEvent.keyDown(row, { key: "Enter" });
+
+    expect(screen.getByText("No timeline events available.")).toBeTruthy();
   });
 });

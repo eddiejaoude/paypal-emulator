@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import {
   captureOrderAction,
@@ -143,6 +143,17 @@ export function PaymentActions({
   // once, and two elements sharing an id would make every Remove describe
   // the first row's sentence.
   const removalWhyId = useId();
+  const removalQuestionId = useId();
+  const keepRef = useRef<HTMLButtonElement>(null);
+
+  // The press that asks the question unmounts the button it came from, so
+  // focus would fall to <body>: the question would be on screen with nobody
+  // told about it, and the answer would take several tabs to reach. Keep is
+  // the safe half, which is where the two other confirmations in Studio put
+  // focus too (settings-reset.tsx, settings-credentials.tsx).
+  useEffect(() => {
+    if (confirming === "remove") keepRef.current?.focus();
+  }, [confirming]);
 
   /**
    * Every money action reports, both ways: the row's new status alone never
@@ -221,13 +232,15 @@ export function PaymentActions({
         {!terminal && <NoActionsNote status={status} intent={intent} />}
         {confirming === "remove" ? (
           <>
-            <span className="text-[11px] text-red-400">
+            <span id={removalQuestionId} className="text-[11px] text-red-400">
               Remove the row? PayPal has not reported this payment.
             </span>
             <Button
+              ref={keepRef}
               onClick={() => setConfirming(null)}
               variant="default"
               size="sm"
+              aria-describedby={removalQuestionId}
             >
               Keep
             </Button>
@@ -236,6 +249,7 @@ export function PaymentActions({
               disabled={isPending}
               variant="danger"
               size="sm"
+              aria-describedby={removalQuestionId}
             >
               Yes, remove
             </Button>
