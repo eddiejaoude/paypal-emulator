@@ -204,19 +204,32 @@ describe("PayPal client boundaries", () => {
     });
   });
 
-  it("rejects external lookalikes and approval links off Studio's port", async () => {
+  it("refuses an approval link that is not loopback Studio", async () => {
     vi.stubEnv("DEMO_APP_URL", "http://127.attacker.example:2998");
     expect(() => demoAppUrl()).toThrow(/loopback address/);
 
     vi.stubEnv("DEMO_APP_URL", "http://127.0.0.1:2998");
-    expect(
-      approvalUrl({
-        id: "ORDER-1",
-        status: "CREATED",
-        approveUrl: "http://127.0.0.1:3000/approve?token=ORDER-1",
-        captures: [],
-      }),
-    ).toMatchObject({ ok: false });
+    // One row per property the guard enforces, because the port match alone
+    // is survived by a guard that dropped the loopback and credential
+    // checks: PAYPAL_API_BASE is stubbed to 127.0.0.1:2999 above.
+    const refused = [
+      "http://127.0.0.1:3000/approve?token=ORDER-1",
+      "http://paypal.example:2999/approve?token=ORDER-1",
+      "http://attacker:secret@127.0.0.1:2999/approve?token=ORDER-1",
+      "https://checkout.example/approve?token=ORDER-1",
+    ];
+
+    for (const approveUrl of refused) {
+      expect(
+        approvalUrl({
+          id: "ORDER-1",
+          status: "CREATED",
+          approveUrl,
+          captures: [],
+        }),
+        approveUrl,
+      ).toMatchObject({ ok: false });
+    }
   });
 
   it("accepts the emulator's own approval link across loopback names", async () => {
