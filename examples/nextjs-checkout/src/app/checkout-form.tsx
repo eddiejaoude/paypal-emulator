@@ -4,7 +4,13 @@ import { useActionState, useEffect, useRef } from "react";
 
 import { beginCheckout, type CheckoutActionState } from "@/app/actions";
 
-export function CheckoutForm({ requestId }: { requestId: string }) {
+export function CheckoutForm({
+  note,
+  requestId,
+}: {
+  note: string;
+  requestId: string;
+}) {
   const initialState: CheckoutActionState = { message: null, requestId };
   const [state, action, pending] = useActionState(beginCheckout, initialState);
   const errorRef = useRef<HTMLParagraphElement>(null);
@@ -19,9 +25,7 @@ export function CheckoutForm({ requestId }: { requestId: string }) {
         <span>{pending ? "Opening checkout" : "Continue to PayPal"}</span>
         <span aria-hidden="true">→</span>
       </button>
-      <p className="checkout-note">
-        Runs through PayPal Studio on your machine. No live payment is made.
-      </p>
+      <p className="checkout-note">{note}</p>
       {state.message ? (
         <p className="form-error" ref={errorRef} role="alert" tabIndex={-1}>
           {state.message}

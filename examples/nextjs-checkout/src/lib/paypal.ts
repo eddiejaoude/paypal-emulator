@@ -6,6 +6,8 @@ import { isIP } from "node:net";
 import { isRecord } from "@/lib/type-guards";
 
 const DEFAULT_STUDIO_API_BASE = "http://127.0.0.1:2999/api/paypal";
+const SANDBOX_API_BASE = "https://api-m.sandbox.paypal.com";
+const SANDBOX_APPROVAL_HOSTNAME = "www.sandbox.paypal.com";
 const DEFAULT_DEMO_APP_URL = "http://127.0.0.1:2998";
 const REQUEST_TIMEOUT_MS = 10_000;
 const DEFAULT_RATE_LIMIT_DELAY_MS = 500;
@@ -13,6 +15,75 @@ const MAX_RATE_LIMIT_DELAY_MS = 5_000;
 const MAX_RATE_LIMIT_RETRIES = 1;
 
 const TOKEN_EXPIRY_MARGIN_MS = 5 * 60 * 1_000;
+
+// The allow-list is the type: two targets, and a third cannot be named. The
+// page selects between them, the webhook route derives one per delivery.
+export const CHECKOUT_TARGETS = ["studio", "sandbox"] as const;
+
+export type CheckoutTarget = (typeof CHECKOUT_TARGETS)[number];
+
+export const DEFAULT_CHECKOUT_TARGET: CheckoutTarget = "studio";
+
+export type CheckoutTargetCopy = {
+  /** The target as a sentence subject: "Studio returned ...". */
+  name: string;
+  /** The target as a control label and a status line. */
+  label: string;
+  activeNote: string;
+  checkoutNote: string;
+  inspect: string;
+  rejected: string;
+  captured: string;
+  approvalHosts: string;
+  unreachable: string;
+  timedOut: string;
+};
+
+export const CHECKOUT_TARGET_COPY: Record<CheckoutTarget, CheckoutTargetCopy> =
+  {
+    studio: {
+      name: "Studio",
+      label: "Studio recording proxy",
+      activeNote:
+        "Orders, captures, and webhook verification run through Studio on port 2999.",
+      checkoutNote:
+        "Runs through PayPal Studio on your machine. No live payment is made.",
+      inspect: "Inspect API Requests in Studio, then try again.",
+      rejected:
+        "Studio did not accept the PayPal request. Inspect API Requests in Studio, then try again.",
+      captured:
+        "The capture completed through Studio. Open Studio to inspect the order request, payment, and forwarded webhook.",
+      approvalHosts: "the expected local or sandbox hosts",
+      unreachable:
+        "Studio could not be reached on port 2999. Start Studio offline, then try again.",
+      timedOut:
+        "Studio took too long to answer. Check that it is running on port 2999, then try again.",
+    },
+    sandbox: {
+      name: "PayPal sandbox",
+      label: "PayPal sandbox",
+      activeNote:
+        "Orders and captures run against PayPal's sandbox API. Webhook deliveries still arrive through Studio, because PayPal cannot deliver to an address on this machine.",
+      checkoutNote:
+        "Runs against PayPal's sandbox API with your sandbox credentials. No live payment is made.",
+      inspect:
+        "Check the order in the PayPal developer dashboard, then try again.",
+      rejected:
+        "PayPal did not accept the request. Check the order in the PayPal developer dashboard, then try again.",
+      captured:
+        "The capture completed against PayPal's sandbox. Open the PayPal developer dashboard to inspect the order and payment.",
+      approvalHosts: "PayPal's sandbox approval host",
+      unreachable:
+        "PayPal's sandbox API could not be reached. Check this machine's network connection, then try again.",
+      timedOut:
+        "PayPal's sandbox API took too long to answer. Try this payment again with the same checkout reference.",
+    },
+  };
+
+export function parseCheckoutTarget(value: unknown): CheckoutTarget | null {
+  return CHECKOUT_TARGETS.find((target) => target === value) ?? null;
+}
+
 export type PayPalCapture = {
   id: string;
   status: string;
@@ -38,6 +109,11 @@ type RequestResult =
 type TokenCacheEntry = {
   token: string;
   expiresAt: number;
+};
+
+type Credentials = {
+  clientId: string;
+  clientSecret: string;
 };
 
 const globalForToken = globalThis as unknown as {
@@ -82,13 +158,18 @@ function isLocalHttpUrl(url: URL): boolean {
   );
 }
 
-function studioApiBase(): URL {
-  const value = envValue("PAYPAL_API_BASE", DEFAULT_STUDIO_API_BASE);
-  const url = new URL(value);
+/**
+ * Resolves the API the demo talks to. Sandbox is a constant because the
+ * selector, not an address, chooses it; Studio stays configurable but has to
+ * be a loopback HTTP server, so production PayPal cannot be reached either way.
+ */
+export function checkoutApiBase(target: CheckoutTarget): URL {
+  if (target === "sandbox") return new URL(SANDBOX_API_BASE);
 
+  const url = new URL(envValue("PAYPAL_API_BASE", DEFAULT_STUDIO_API_BASE));
   if (!isLocalHttpUrl(url)) {
     throw new Error(
-      "PAYPAL_API_BASE must use HTTP and point to a loopback Studio server without embedded credentials. Production PayPal access is not supported by this demo.",
+      "PAYPAL_API_BASE must use HTTP and point to a loopback Studio server without embedded credentials. The demo reaches PayPal through its sandbox target only, and production PayPal is not supported.",
     );
   }
 
@@ -108,10 +189,45 @@ export function demoAppUrl(): URL {
   return url;
 }
 
-function apiUrl(path: string): URL {
-  const base = studioApiBase().toString().replace(/\/$/, "");
+function apiUrl(target: CheckoutTarget, path: string): URL {
+  const base = checkoutApiBase(target).toString().replace(/\/$/, "");
   return new URL(`${base}${path}`);
 }
+
+/**
+ * Studio answers for the emulator's documented pair, so the offline demo needs
+ * no environment file. The sandbox answers for nobody, so it fails closed and
+ * names the variable that is missing.
+ */
+function credentials(target: CheckoutTarget): PayPalResult<Credentials> {
+  if (target === "studio") {
+    return {
+      ok: true,
+      value: {
+        clientId: envValue("PAYPAL_CLIENT_ID", "studio-mock"),
+        clientSecret: envValue("PAYPAL_CLIENT_SECRET", "studio-mock"),
+      },
+    };
+  }
+
+  const clientId = process.env.PAYPAL_CLIENT_ID?.trim() ?? "";
+  const clientSecret = process.env.PAYPAL_CLIENT_SECRET?.trim() ?? "";
+  const missing: string[] = [];
+  if (!clientId) missing.push("PAYPAL_CLIENT_ID");
+  if (!clientSecret) missing.push("PAYPAL_CLIENT_SECRET");
+
+  if (missing.length > 0) {
+    return {
+      ok: false,
+      message: `PayPal sandbox needs your own sandbox credentials. Set ${missing.join(
+        " and ",
+      )} in .env.local, restart the demo, then try again. Switch back to Studio to run the demo offline.`,
+    };
+  }
+
+  return { ok: true, value: { clientId, clientSecret } };
+}
+
 function paypalIssue(value: unknown): string | null {
   if (!isRecord(value)) return null;
 
@@ -140,7 +256,11 @@ function retryAfterMs(value: string | null): number {
   return Math.min(Math.max(retryAt - Date.now(), 0), MAX_RATE_LIMIT_DELAY_MS);
 }
 
-function paypalFailureMessage(response: Response, value: unknown): string {
+function paypalFailureMessage(
+  target: CheckoutTarget,
+  response: Response,
+  value: unknown,
+): string {
   const errorName = isRecord(value) ? nonEmptyString(value.name) : null;
   const issue = paypalIssue(value);
   const debugId = isRecord(value) ? nonEmptyString(value.debug_id) : null;
@@ -167,18 +287,21 @@ function paypalFailureMessage(response: Response, value: unknown): string {
     return "PayPal could not complete the request. Retry this payment with the same checkout reference.";
   }
 
-  return "Studio did not accept the PayPal request. Inspect API Requests in Studio, then try again.";
+  return CHECKOUT_TARGET_COPY[target].rejected;
 }
 
 async function requestJson(
+  target: CheckoutTarget,
   path: string,
   init: RequestInit,
 ): Promise<RequestResult> {
+  const copy = CHECKOUT_TARGET_COPY[target];
+
   for (let attempt = 0; ; attempt += 1) {
     let response: Response;
 
     try {
-      response = await fetch(apiUrl(path), {
+      response = await fetch(apiUrl(target, path), {
         ...init,
         cache: "no-store",
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
@@ -190,9 +313,7 @@ async function requestJson(
 
       return {
         ok: false,
-        message: timedOut
-          ? "Studio took too long to answer. Check that it is running on port 2999, then try again."
-          : "Studio could not be reached on port 2999. Start Studio offline, then try again.",
+        message: timedOut ? copy.timedOut : copy.unreachable,
       };
     }
 
@@ -205,8 +326,7 @@ async function requestJson(
       } catch {
         return {
           ok: false,
-          message:
-            "Studio returned an unreadable response. Inspect API Requests in Studio, then try again.",
+          message: `${copy.name} returned an unreadable response. ${copy.inspect}`,
         };
       }
     }
@@ -221,7 +341,7 @@ async function requestJson(
     if (!response.ok) {
       return {
         ok: false,
-        message: paypalFailureMessage(response, value),
+        message: paypalFailureMessage(target, response, value),
       };
     }
 
@@ -230,17 +350,16 @@ async function requestJson(
 }
 
 async function exchangeAccessToken(
-  clientId: string,
-  clientSecret: string,
+  target: CheckoutTarget,
+  { clientId, clientSecret }: Credentials,
   cacheKey: string,
 ): Promise<PayPalResult<string>> {
-  const credentials = Buffer.from(`${clientId}:${clientSecret}`).toString(
-    "base64",
-  );
-  const result = await requestJson("/v1/oauth2/token", {
+  const copy = CHECKOUT_TARGET_COPY[target];
+  const encoded = Buffer.from(`${clientId}:${clientSecret}`).toString("base64");
+  const result = await requestJson(target, "/v1/oauth2/token", {
     method: "POST",
     headers: {
-      Authorization: `Basic ${credentials}`,
+      Authorization: `Basic ${encoded}`,
       "Content-Type": "application/x-www-form-urlencoded",
     },
     body: "grant_type=client_credentials",
@@ -250,8 +369,7 @@ async function exchangeAccessToken(
   if (!isRecord(result.value)) {
     return {
       ok: false,
-      message:
-        "Studio returned an unexpected authentication response. Inspect API Requests in Studio, then try again.",
+      message: `${copy.name} returned an unexpected authentication response. ${copy.inspect}`,
     };
   }
 
@@ -259,8 +377,7 @@ async function exchangeAccessToken(
   if (!token) {
     return {
       ok: false,
-      message:
-        "Studio returned an authentication response without a token. Inspect API Requests in Studio, then try again.",
+      message: `${copy.name} returned an authentication response without a token. ${copy.inspect}`,
     };
   }
 
@@ -280,13 +397,18 @@ async function exchangeAccessToken(
   return { ok: true, value: token };
 }
 
-async function accessToken(): Promise<PayPalResult<string>> {
-  const clientId = envValue("PAYPAL_CLIENT_ID", "studio-mock");
-  const clientSecret = envValue("PAYPAL_CLIENT_SECRET", "studio-mock");
+async function accessToken(
+  target: CheckoutTarget,
+): Promise<PayPalResult<string>> {
+  const identity = credentials(target);
+  if (!identity.ok) return identity;
+
+  // The base is part of the key, so a token minted by Studio can never be
+  // presented to PayPal, or the other way round.
   const cacheKey = tokenCacheKey(
-    studioApiBase().toString(),
-    clientId,
-    clientSecret,
+    checkoutApiBase(target).toString(),
+    identity.value.clientId,
+    identity.value.clientSecret,
   );
   const tokens = (globalForToken.__nextjsCheckoutTokenCache ??= new Map());
   const cached = tokens.get(cacheKey);
@@ -299,7 +421,7 @@ async function accessToken(): Promise<PayPalResult<string>> {
   const pending = requests.get(cacheKey);
   if (pending) return pending;
 
-  const request = exchangeAccessToken(clientId, clientSecret, cacheKey);
+  const request = exchangeAccessToken(target, identity.value, cacheKey);
   requests.set(cacheKey, request);
   void request.then(
     () => {
@@ -312,12 +434,16 @@ async function accessToken(): Promise<PayPalResult<string>> {
   return request;
 }
 
-function parseOrder(value: unknown): PayPalResult<PayPalOrder> {
+function parseOrder(
+  target: CheckoutTarget,
+  value: unknown,
+): PayPalResult<PayPalOrder> {
+  const copy = CHECKOUT_TARGET_COPY[target];
+
   if (!isRecord(value)) {
     return {
       ok: false,
-      message:
-        "Studio returned an unexpected order response. Inspect API Requests in Studio, then try again.",
+      message: `${copy.name} returned an unexpected order response. ${copy.inspect}`,
     };
   }
 
@@ -326,8 +452,7 @@ function parseOrder(value: unknown): PayPalResult<PayPalOrder> {
   if (!id || !status) {
     return {
       ok: false,
-      message:
-        "Studio returned an incomplete order response. Inspect API Requests in Studio, then try again.",
+      message: `${copy.name} returned an incomplete order response. ${copy.inspect}`,
     };
   }
 
@@ -350,8 +475,7 @@ function parseOrder(value: unknown): PayPalResult<PayPalOrder> {
         if (!isRecord(capture) || !isRecord(capture.amount)) {
           return {
             ok: false,
-            message:
-              "Studio returned incomplete capture details. Inspect API Requests in Studio, then try again.",
+            message: `${copy.name} returned incomplete capture details. ${copy.inspect}`,
           };
         }
 
@@ -362,8 +486,7 @@ function parseOrder(value: unknown): PayPalResult<PayPalOrder> {
         if (!captureId || !captureStatus || !currencyCode || !amountValue) {
           return {
             ok: false,
-            message:
-              "Studio returned incomplete capture details. Inspect API Requests in Studio, then try again.",
+            message: `${copy.name} returned incomplete capture details. ${copy.inspect}`,
           };
         }
 
@@ -380,13 +503,14 @@ function parseOrder(value: unknown): PayPalResult<PayPalOrder> {
 }
 
 async function authorizedRequest(
+  target: CheckoutTarget,
   path: string,
   init: RequestInit,
 ): Promise<RequestResult> {
-  const token = await accessToken();
+  const token = await accessToken(target);
   if (!token.ok) return token;
 
-  return requestJson(path, {
+  return requestJson(target, path, {
     ...init,
     headers: {
       ...init.headers,
@@ -399,6 +523,7 @@ export async function createOrder(input: {
   amountMinor: number;
   currency: string;
   requestId: string;
+  target: CheckoutTarget;
 }): Promise<PayPalResult<PayPalOrder>> {
   if (!Number.isSafeInteger(input.amountMinor) || input.amountMinor <= 0) {
     return { ok: false, message: "The product price is not valid." };
@@ -411,7 +536,7 @@ export async function createOrder(input: {
   }
 
   const appUrl = demoAppUrl();
-  const result = await authorizedRequest("/v2/checkout/orders", {
+  const result = await authorizedRequest(input.target, "/v2/checkout/orders", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -434,26 +559,29 @@ export async function createOrder(input: {
     }),
   });
 
-  return result.ok ? parseOrder(result.value) : result;
+  return result.ok ? parseOrder(input.target, result.value) : result;
 }
 
 export async function getOrder(
   orderId: string,
+  target: CheckoutTarget,
 ): Promise<PayPalResult<PayPalOrder>> {
   if (!isValidOrderId(orderId)) {
     return { ok: false, message: "The checkout reference is not valid." };
   }
 
   const result = await authorizedRequest(
+    target,
     `/v2/checkout/orders/${encodeURIComponent(orderId)}`,
     { method: "GET" },
   );
-  return result.ok ? parseOrder(result.value) : result;
+  return result.ok ? parseOrder(target, result.value) : result;
 }
 
 export async function captureOrder(
   orderId: string,
   requestId: string,
+  target: CheckoutTarget,
 ): Promise<PayPalResult<PayPalOrder>> {
   if (!isValidOrderId(orderId)) {
     return { ok: false, message: "The checkout reference is not valid." };
@@ -466,6 +594,7 @@ export async function captureOrder(
   }
 
   const result = await authorizedRequest(
+    target,
     `/v2/checkout/orders/${encodeURIComponent(orderId)}/capture`,
     {
       method: "POST",
@@ -475,7 +604,7 @@ export async function captureOrder(
       },
     },
   );
-  return result.ok ? parseOrder(result.value) : result;
+  return result.ok ? parseOrder(target, result.value) : result;
 }
 
 export function isValidRequestId(value: string): boolean {
@@ -490,12 +619,16 @@ export function isValidOrderId(value: string): boolean {
   );
 }
 
-export function approvalUrl(order: PayPalOrder): PayPalResult<string> {
+export function approvalUrl(
+  order: PayPalOrder,
+  target: CheckoutTarget,
+): PayPalResult<string> {
+  const copy = CHECKOUT_TARGET_COPY[target];
+
   if (!order.approveUrl) {
     return {
       ok: false,
-      message:
-        "Studio created the order without an approval link. Inspect API Requests in Studio, then try again.",
+      message: `${copy.name} created the order without an approval link. ${copy.inspect}`,
     };
   }
 
@@ -505,29 +638,33 @@ export function approvalUrl(order: PayPalOrder): PayPalResult<string> {
   } catch {
     return {
       ok: false,
-      message: "Studio returned an approval link that is not a valid URL.",
+      message: `${copy.name} returned an approval link that is not a valid URL.`,
     };
   }
 
-  const studio = studioApiBase();
   const hasNoCredentials = url.username === "" && url.password === "";
-  // Studio's emulator builds its HATEOAS links from `localhost` while this
-  // demo's default base is `127.0.0.1` (both are Studio, on one machine), so
-  // the check is "loopback host on Studio's port" rather than string-equal
-  // origins — the latter refused the emulator's own approve link.
-  const localApproval =
-    hasNoCredentials && isLocalHttpUrl(url) && url.port === studio.port;
   const sandboxApproval =
     hasNoCredentials &&
     url.protocol === "https:" &&
-    url.hostname === "www.sandbox.paypal.com" &&
+    url.hostname === SANDBOX_APPROVAL_HOSTNAME &&
     url.port === "";
+  // Studio's emulator builds its HATEOAS links from `localhost` while this
+  // demo's default base is `127.0.0.1` (both are Studio, on one machine), so
+  // the check is "loopback host on Studio's port" rather than string-equal
+  // origins — the latter refused the emulator's own approve link. A Studio
+  // that is proxying rather than emulating hands back the sandbox link, so
+  // Studio accepts both; the sandbox target accepts only PayPal's own host.
+  const localApproval =
+    target === "studio" &&
+    hasNoCredentials &&
+    isLocalHttpUrl(url) &&
+    url.port === checkoutApiBase(target).port;
+
   return localApproval || sandboxApproval
     ? { ok: true, value: url.toString() }
     : {
         ok: false,
-        message:
-          "Studio returned an approval link outside the expected local or sandbox hosts.",
+        message: `${copy.name} returned an approval link outside ${copy.approvalHosts}.`,
       };
 }
 
@@ -592,9 +729,20 @@ export function webhookSignatureDiagnostics(
   return { webhookIdSource, missingSignatureMetadata };
 }
 
+/**
+ * The delivery decides the verifier, not the page's selector: a webhook route
+ * has no browser and no session. Studio states `x-studio-forwarded` on every
+ * forward (`lib/forward.ts`), and an emulator delivery can be verified by
+ * nothing else; a delivery PayPal made itself can be verified only by PayPal.
+ */
+export function webhookVerificationTarget(headers: Headers): CheckoutTarget {
+  return headers.get("x-studio-forwarded") ? "studio" : "sandbox";
+}
+
 export async function verifyWebhookDelivery(input: {
   eventJson: string;
   headers: Headers;
+  target: CheckoutTarget;
 }): Promise<PayPalResult<true>> {
   const { values } = webhookSignatureInputs(input.headers);
 
@@ -606,6 +754,7 @@ export async function verifyWebhookDelivery(input: {
   }
 
   const result = await authorizedRequest(
+    input.target,
     "/v1/notifications/verify-webhook-signature",
     {
       method: "POST",

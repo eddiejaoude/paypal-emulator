@@ -3,40 +3,47 @@ import { describe, expect, it } from "vitest";
 import {
   CHECKOUT_SESSION_MAX_AGE_SECONDS,
   checkoutSessionCookie,
-  checkoutSessionMatches,
+  checkoutSessionTarget,
 } from "../../src/lib/checkout-session";
 
 describe("checkout session cookie", () => {
   const issuedAtMs = 1_800_000;
 
-  it("matches its order before expiry", () => {
-    const cookie = checkoutSessionCookie("ORDER-1", issuedAtMs);
+  it("returns the target of its own order before expiry", () => {
+    const studio = checkoutSessionCookie("ORDER-1", "studio", issuedAtMs);
+    const sandbox = checkoutSessionCookie("ORDER-2", "sandbox", issuedAtMs);
 
-    expect(checkoutSessionMatches(cookie, "ORDER-1", issuedAtMs + 1)).toBe(
-      true,
+    expect(checkoutSessionTarget(studio, "ORDER-1", issuedAtMs + 1)).toBe(
+      "studio",
     );
-    expect(checkoutSessionMatches(cookie, "ORDER-2", issuedAtMs + 1)).toBe(
-      false,
+    // The order carries the target, so a capture cannot be sent to the API
+    // that never created it.
+    expect(checkoutSessionTarget(sandbox, "ORDER-2", issuedAtMs + 1)).toBe(
+      "sandbox",
     );
+    expect(checkoutSessionTarget(studio, "ORDER-2", issuedAtMs + 1)).toBeNull();
+    expect(
+      checkoutSessionTarget(undefined, "ORDER-1", issuedAtMs + 1),
+    ).toBeNull();
   });
 
   it("rejects tampering and the exact expiry boundary", () => {
-    const cookie = checkoutSessionCookie("ORDER-1", issuedAtMs);
+    const cookie = checkoutSessionCookie("ORDER-1", "studio", issuedAtMs);
     const [payload, signature] = cookie.split(".");
 
     expect(
-      checkoutSessionMatches(
+      checkoutSessionTarget(
         `${payload}A.${signature}`,
         "ORDER-1",
         issuedAtMs + 1,
       ),
-    ).toBe(false);
+    ).toBeNull();
     expect(
-      checkoutSessionMatches(
+      checkoutSessionTarget(
         cookie,
         "ORDER-1",
         issuedAtMs + CHECKOUT_SESSION_MAX_AGE_SECONDS * 1_000,
       ),
-    ).toBe(false);
+    ).toBeNull();
   });
 });

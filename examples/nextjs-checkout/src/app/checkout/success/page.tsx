@@ -1,7 +1,7 @@
 import Link from "next/link";
 
-import { checkoutBelongsToSession } from "@/app/actions";
-import { getOrder, isValidOrderId } from "@/lib/paypal";
+import { checkoutOrderTarget } from "@/app/actions";
+import { CHECKOUT_TARGET_COPY, getOrder } from "@/lib/paypal";
 import {
   completedProductCapture,
   formatCapturePrice,
@@ -15,11 +15,9 @@ type SuccessPageProps = {
 export default async function SuccessPage({ searchParams }: SuccessPageProps) {
   const tokenValue = (await searchParams).token;
   const orderId = typeof tokenValue === "string" ? tokenValue : "";
-  const belongsToSession = await checkoutBelongsToSession(orderId);
-  const order =
-    isValidOrderId(orderId) && belongsToSession
-      ? await getOrder(orderId)
-      : null;
+  const target = await checkoutOrderTarget(orderId);
+  const order = target ? await getOrder(orderId, target) : null;
+  const copy = target ? CHECKOUT_TARGET_COPY[target] : null;
 
   const capture = order?.ok ? completedProductCapture(order.value) : null;
   const paymentNeedsReview =
@@ -34,11 +32,12 @@ export default async function SuccessPage({ searchParams }: SuccessPageProps) {
     : paymentNeedsReview
       ? "We could not confirm the captured payment"
       : "We could not confirm the order";
-  const body = capture
-    ? "The capture completed through Studio. Open Studio to inspect the order request, payment, and forwarded webhook."
-    : paymentNeedsReview
-      ? "The order reports completion, but its capture status or total does not match this checkout. Inspect API Requests in Studio before trying again."
-      : "Return to the shop and try again. If the problem continues, inspect API Requests in Studio.";
+  const body =
+    capture && copy
+      ? copy.captured
+      : paymentNeedsReview && copy
+        ? `The order reports completion, but its capture status or total does not match this checkout. ${copy.inspect}`
+        : "Return to the shop and try again. If the problem continues, inspect API Requests in Studio.";
 
   return (
     <main className="status-shell success-shell">

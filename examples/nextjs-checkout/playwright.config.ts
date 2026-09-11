@@ -22,8 +22,12 @@ export default defineConfig({
       command: `npx next start -p ${DEMO_PORT} -H 127.0.0.1`,
       env: {
         PAYPAL_API_BASE: `http://127.0.0.1:${STUDIO_STUB_PORT}`,
-        PAYPAL_CLIENT_ID: "test-client",
-        PAYPAL_CLIENT_SECRET: "test-secret",
+        // Deliberately absent, and set here so a developer's own
+        // `.env.local` cannot supply them: Studio answers for the emulator's
+        // documented pair, and the sandbox target has to fail closed rather
+        // than reach PayPal over the network from a test run.
+        PAYPAL_CLIENT_ID: "",
+        PAYPAL_CLIENT_SECRET: "",
         DEMO_APP_URL: `http://127.0.0.1:${DEMO_PORT}`,
         NEXT_DIST_DIR: ".next-test",
       },

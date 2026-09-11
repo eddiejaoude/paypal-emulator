@@ -1,7 +1,11 @@
 import { expect, test } from "@playwright/test";
 
-test("completes an approved checkout", async ({ page }) => {
+test("completes an approved checkout against Studio", async ({ page }) => {
   await page.goto("/");
+  await expect(
+    page.getByText("Active target: Studio recording proxy"),
+  ).toBeVisible();
+
   await page.getByRole("button", { name: "Continue to PayPal" }).click();
 
   await expect(
@@ -18,6 +22,53 @@ test("completes an approved checkout", async ({ page }) => {
     page.getByRole("heading", { name: "Your morning ritual is on its way" }),
   ).toBeVisible();
   await expect(page.getByText("$48.00")).toBeVisible();
+});
+
+test("switches to PayPal sandbox by keyboard and refuses to run unconfigured", async ({
+  page,
+}) => {
+  await page.goto("/");
+
+  // Keyboard only: the radio group takes arrow keys, the submit button is the
+  // next stop, and Enter applies the choice.
+  await page.getByRole("radio", { name: "Studio recording proxy" }).focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(
+    page.getByRole("radio", { name: "PayPal sandbox" }),
+  ).toBeChecked();
+  await page.keyboard.press("Tab");
+  await expect(
+    page.getByRole("button", { name: "Switch target" }),
+  ).toBeFocused();
+  await page.keyboard.press("Enter");
+
+  await expect(page.getByText("Active target: PayPal sandbox")).toBeVisible();
+  await expect(
+    page.getByRole("radio", { name: "PayPal sandbox" }),
+  ).toBeChecked();
+
+  // The demo holds no sandbox credentials here, so the run stops at the first
+  // outbound call and names the variables to set.
+  await page.getByRole("button", { name: "Continue to PayPal" }).click();
+  await expect(
+    // Next renders its own empty route announcer with the same role.
+    page.getByRole("alert").filter({ hasText: "PayPal sandbox needs" }),
+  ).toContainText(
+    "Set PAYPAL_CLIENT_ID and PAYPAL_CLIENT_SECRET in .env.local",
+  );
+  await expect(page).toHaveURL("/");
+
+  // Back to Studio, and the same browser completes a checkout again.
+  await page.getByRole("radio", { name: "Studio recording proxy" }).check();
+  await page.getByRole("button", { name: "Switch target" }).click();
+  await expect(
+    page.getByText("Active target: Studio recording proxy"),
+  ).toBeVisible();
+
+  await page.getByRole("button", { name: "Continue to PayPal" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Approve test payment" }),
+  ).toBeVisible();
 });
 
 test("returns a cancelled checkout without capture", async ({ page }) => {

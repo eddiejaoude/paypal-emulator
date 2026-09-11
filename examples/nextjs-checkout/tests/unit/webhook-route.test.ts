@@ -46,6 +46,7 @@ function signedWebhookRequest(
       "paypal-transmission-sig": "do-not-log-signature",
       "paypal-transmission-time": "2026-09-11T12:00:00Z",
       "x-studio-webhook-id": "do-not-log-webhook-id",
+      "x-studio-forwarded": "1",
       ...headerOverrides,
     },
     body,
@@ -323,5 +324,51 @@ describe("PayPal webhook route diagnostics", () => {
       ...expectedWebhookLogContext(),
       error: readError,
     });
+  });
+
+  it("verifies a Studio forward through Studio and a direct delivery against PayPal", async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockImplementation((input) =>
+        Promise.resolve(
+          String(input).endsWith("/v1/oauth2/token")
+            ? Response.json({ access_token: "token" })
+            : Response.json({ verification_status: "SUCCESS" }),
+        ),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+    vi.spyOn(console, "info").mockImplementation(() => {});
+    // A delivery PayPal made itself carries no Studio header, so the webhook
+    // id can only come from configuration.
+    vi.stubEnv("PAYPAL_WEBHOOK_ID", "configured-webhook");
+
+    const forwarded = await POST(signedWebhookRequest());
+    const direct = await POST(
+      new Request("http://127.0.0.1:2998/api/webhooks/paypal", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "paypal-auth-algo": "SHA256withRSA",
+          "paypal-cert-url":
+            "https://api-m.sandbox.paypal.com/v1/notifications/certs/CERT-1",
+          "paypal-transmission-id": "transmission-2",
+          "paypal-transmission-sig": "do-not-log-signature",
+          "paypal-transmission-time": "2026-09-11T12:00:00Z",
+        },
+        body: eventBody,
+      }),
+    );
+
+    expect(forwarded.status).toBe(204);
+    expect(direct.status).toBe(204);
+    // The selector never reaches this route. Studio forwarded the first
+    // delivery, so Studio verifies it and records the exchange; nothing but
+    // PayPal can verify the second.
+    expect(fetchMock.mock.calls.map((call) => String(call[0]))).toEqual([
+      "http://127.0.0.1:2999/api/paypal/v1/oauth2/token",
+      "http://127.0.0.1:2999/api/paypal/v1/notifications/verify-webhook-signature",
+      "https://api-m.sandbox.paypal.com/v1/oauth2/token",
+      "https://api-m.sandbox.paypal.com/v1/notifications/verify-webhook-signature",
+    ]);
   });
 });

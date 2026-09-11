@@ -134,6 +134,91 @@
     color: var(--muted);
   }
 
+  .target-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1rem 2.5rem;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom: 1px solid var(--line);
+    padding: 1.1rem 0;
+  }
+
+  .target-form {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem 1.5rem;
+    align-items: center;
+  }
+
+  .target-options {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 1.25rem;
+    align-items: center;
+    border: 0;
+    margin: 0;
+    padding: 0;
+  }
+
+  .target-options legend {
+    float: left;
+    margin-right: 1.25rem;
+    padding: 0;
+    color: var(--muted);
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+  }
+
+  .target-option {
+    display: inline-flex;
+    min-height: 2rem;
+    align-items: center;
+    gap: 0.5rem;
+    cursor: pointer;
+    font-size: 0.9rem;
+  }
+
+  .target-option input {
+    width: 1.15rem;
+    height: 1.15rem;
+    accent-color: var(--forest);
+    cursor: pointer;
+  }
+
+  .target-submit {
+    min-height: 2.25rem;
+    border: 1px solid var(--forest);
+    background: transparent;
+    color: var(--forest);
+    cursor: pointer;
+    font-size: 0.8rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    padding: 0.35rem 1rem;
+    transition:
+      background-color 160ms ease,
+      color 160ms ease;
+  }
+
+  .target-submit:hover {
+    background: var(--forest);
+    color: var(--paper);
+  }
+
+  .target-status {
+    max-width: 46rem;
+    color: var(--muted);
+    font-size: 0.8rem;
+    line-height: 1.5;
+  }
+
+  .target-status strong {
+    color: var(--ink);
+  }
+
   .product-layout {
     display: grid;
     min-height: 44rem;
