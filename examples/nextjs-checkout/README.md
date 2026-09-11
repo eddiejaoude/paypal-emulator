@@ -43,6 +43,23 @@ The demo uses the approval URL returned by Orders v2. It does not load PayPal's 
 
 The create-order request still uses the deprecated top-level `application_context` field as a narrow Studio compatibility exception. New PayPal integrations should use `payment_source.paypal.experience_context`; Studio's emulator and this demo must migrate together so the local approve and cancel redirects keep working. See PayPal's [Payments v1 to v2 migration guide](https://developer.paypal.com/api/rest/integration/payments-api/v1-v2-migration).
 
+## Debug a rejected webhook
+
+`/api/webhooks/paypal` logs one structured line per stage of a delivery, and every line of the same
+delivery carries the same generated `requestId`:
+
+- `paypal_webhook_received` and `paypal_webhook_verified` at info level.
+- `paypal_webhook_rejected` at warn level, with `stage` set to `parse` for a body that is not JSON
+  or `verification` for a signature PayPal did not accept. A rejection lists the signature inputs
+  the delivery lacked in `missingSignatureMetadata`, by header or configuration name.
+- `paypal_webhook_body_read_error` and `paypal_webhook_verification_error` at error level, for a
+  failure that is not the delivery's fault.
+
+Each line carries the event id and type when the body parses, the transmission id and time, the
+authentication algorithm, the certificate URL without its query string, and whether the webhook id
+came from `PAYPAL_WEBHOOK_ID` or Studio's `x-studio-webhook-id` header. The body, the transmission
+signature, the webhook id value, and the credentials are never logged.
+
 ## Validate independently
 
 ```bash
