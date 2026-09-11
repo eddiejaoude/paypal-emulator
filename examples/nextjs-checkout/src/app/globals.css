@@ -54,7 +54,11 @@
   }
 
   body {
+    display: grid;
     min-height: 100vh;
+    /* The app bar is the first row, the page fills the rest, so a centered
+       status page still centers in what is left rather than in the viewport. */
+    grid-template-rows: auto 1fr;
     background:
       linear-gradient(rgba(25, 35, 29, 0.035) 1px, transparent 1px),
       var(--paper);
@@ -132,6 +136,125 @@
 
   .edition {
     color: var(--muted);
+  }
+
+  /* App chrome, not storefront: full bleed above the shop, its own surface. */
+  .app-bar {
+    border-bottom: 1px solid var(--line);
+    background: var(--paper-deep);
+  }
+
+  /* One row of controls, then the active target across the full page width:
+     the state of the app is a statement, not a caption beside the form. */
+  .app-bar-inner {
+    display: grid;
+    width: min(100%, 96rem);
+    gap: 0.85rem;
+    margin: 0 auto;
+    padding: 1rem 4vw 1.1rem;
+  }
+
+  .target-form {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem 1.5rem;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .target-options {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 1.25rem;
+    align-items: center;
+    border: 0;
+    margin: 0;
+    padding: 0;
+  }
+
+  .target-options legend {
+    float: left;
+    margin-right: 1.25rem;
+    padding: 0;
+    color: var(--muted);
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+  }
+
+  .target-option {
+    display: inline-flex;
+    min-height: 2rem;
+    align-items: center;
+    gap: 0.5rem;
+    cursor: pointer;
+    font-size: 0.9rem;
+  }
+
+  .target-option input {
+    width: 1.15rem;
+    height: 1.15rem;
+    accent-color: var(--forest);
+    cursor: pointer;
+  }
+
+  .target-submit {
+    min-height: 2.25rem;
+    border: 1px solid var(--forest);
+    background: transparent;
+    color: var(--forest);
+    cursor: pointer;
+    font-size: 0.8rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    padding: 0.35rem 1rem;
+    transition:
+      background-color 160ms ease,
+      color 160ms ease;
+  }
+
+  .target-submit:hover:not(:disabled) {
+    background: var(--forest);
+    color: var(--paper);
+  }
+
+  /* Nothing to apply: the selection already matches the active target. */
+  .target-submit:disabled {
+    border-color: var(--line);
+    color: var(--muted);
+    cursor: default;
+  }
+
+  .target-status {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1rem;
+    align-items: baseline;
+    border-top: 1px solid var(--line);
+    padding-top: 0.85rem;
+    color: var(--muted);
+    font-size: 0.82rem;
+    line-height: 1.5;
+  }
+
+  .target-chip {
+    display: inline-flex;
+    min-height: 1.6rem;
+    flex: none;
+    align-items: center;
+    border: 1px solid var(--forest);
+    background: var(--forest);
+    color: #fffdf8;
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    padding: 0.15rem 0.7rem;
+    text-transform: uppercase;
+  }
+
+  .target-note {
+    flex: 1 1 20rem;
   }
 
   .product-layout {
@@ -388,6 +511,14 @@
     font-size: clamp(2.5rem, 5vw, 4.8rem);
   }
 
+  .story-switch {
+    max-width: 25rem;
+    margin-top: 1.5rem;
+    color: var(--muted);
+    font-size: 0.9rem;
+    line-height: 1.55;
+  }
+
   .studio-story ol {
     display: grid;
     list-style: none;
@@ -434,7 +565,7 @@
 
   .status-shell {
     display: grid;
-    min-height: 100vh;
+    min-height: 100%;
     place-items: center;
     padding: 2rem;
     background:

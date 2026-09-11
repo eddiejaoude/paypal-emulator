@@ -3,6 +3,7 @@ import {
   type WebhookSignatureDiagnostics,
   verifyWebhookDelivery,
   webhookSignatureDiagnostics,
+  webhookVerificationTarget,
 } from "@/lib/paypal";
 import { isRecord } from "@/lib/type-guards";
 
@@ -125,6 +126,7 @@ export async function POST(request: Request): Promise<Response> {
     verification = await verifyWebhookDelivery({
       eventJson: rawBody,
       headers: request.headers,
+      target: webhookVerificationTarget(request.headers),
     });
   } catch (error: unknown) {
     console.error({

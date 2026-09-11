@@ -1,9 +1,9 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
-import { checkoutBelongsToSession } from "@/app/actions";
+import { checkoutOrderTarget } from "@/app/actions";
 import { CaptureForm } from "@/app/checkout/complete/capture-form";
-import { getOrder, isValidOrderId } from "@/lib/paypal";
+import { CHECKOUT_TARGET_COPY, getOrder, isValidOrderId } from "@/lib/paypal";
 import {
   completedProductCapture,
   formatProductPrice,
@@ -19,9 +19,9 @@ export default async function CompletePage({
 }: CompletePageProps) {
   const tokenValue = (await searchParams).token;
   const orderId = typeof tokenValue === "string" ? tokenValue : "";
-  const belongsToSession = await checkoutBelongsToSession(orderId);
+  const target = await checkoutOrderTarget(orderId);
 
-  if (!isValidOrderId(orderId) || !belongsToSession) {
+  if (!isValidOrderId(orderId) || !target) {
     return (
       <StatusPage
         eyebrow="Checkout could not continue"
@@ -31,11 +31,11 @@ export default async function CompletePage({
     );
   }
 
-  const order = await getOrder(orderId);
+  const order = await getOrder(orderId, target);
   if (!order.ok) {
     return (
       <StatusPage
-        eyebrow="Studio is unavailable"
+        eyebrow="Order status unavailable"
         title="We could not confirm the approval"
         body={order.message}
       />
@@ -51,7 +51,7 @@ export default async function CompletePage({
       <StatusPage
         eyebrow="Payment details need review"
         title="We could not confirm the captured payment"
-        body="The order reports completion, but its capture status or total does not match this checkout. Inspect API Requests in Studio before trying again."
+        body={`The order reports completion, but its capture status or total does not match this checkout. ${CHECKOUT_TARGET_COPY[target].inspect}`}
       />
     );
   }

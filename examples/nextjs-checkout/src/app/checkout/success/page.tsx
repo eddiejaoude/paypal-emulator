@@ -1,7 +1,12 @@
 import Link from "next/link";
 
-import { checkoutBelongsToSession } from "@/app/actions";
-import { getOrder, isValidOrderId } from "@/lib/paypal";
+import { checkoutOrderTarget } from "@/app/actions";
+import {
+  CHECKOUT_TARGET_COPY,
+  checkoutDashboardUrl,
+  DEFAULT_CHECKOUT_TARGET,
+  getOrder,
+} from "@/lib/paypal";
 import {
   completedProductCapture,
   formatCapturePrice,
@@ -15,11 +20,11 @@ type SuccessPageProps = {
 export default async function SuccessPage({ searchParams }: SuccessPageProps) {
   const tokenValue = (await searchParams).token;
   const orderId = typeof tokenValue === "string" ? tokenValue : "";
-  const belongsToSession = await checkoutBelongsToSession(orderId);
-  const order =
-    isValidOrderId(orderId) && belongsToSession
-      ? await getOrder(orderId)
-      : null;
+  const target = await checkoutOrderTarget(orderId);
+  const order = target ? await getOrder(orderId, target) : null;
+  // No session means no order to name a target for: the shop's default is
+  // what a returning visitor will be running.
+  const copy = CHECKOUT_TARGET_COPY[target ?? DEFAULT_CHECKOUT_TARGET];
 
   const capture = order?.ok ? completedProductCapture(order.value) : null;
   const paymentNeedsReview =
@@ -35,10 +40,10 @@ export default async function SuccessPage({ searchParams }: SuccessPageProps) {
       ? "We could not confirm the captured payment"
       : "We could not confirm the order";
   const body = capture
-    ? "The capture completed through Studio. Open Studio to inspect the order request, payment, and forwarded webhook."
+    ? copy.captured
     : paymentNeedsReview
-      ? "The order reports completion, but its capture status or total does not match this checkout. Inspect API Requests in Studio before trying again."
-      : "Return to the shop and try again. If the problem continues, inspect API Requests in Studio.";
+      ? `The order reports completion, but its capture status or total does not match this checkout. ${copy.inspect}`
+      : `Return to the shop and try again. If the problem continues, inspect the order in ${copy.name}.`;
 
   return (
     <main className="status-shell success-shell">
@@ -74,9 +79,9 @@ export default async function SuccessPage({ searchParams }: SuccessPageProps) {
           </Link>
           <a
             className="text-link"
-            href="http://127.0.0.1:2999/dashboard/requests"
+            href={checkoutDashboardUrl(target ?? DEFAULT_CHECKOUT_TARGET)}
           >
-            Inspect in Studio
+            {copy.dashboardLabel}
           </a>
         </div>
       </section>

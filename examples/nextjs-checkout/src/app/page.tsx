@@ -1,9 +1,14 @@
+import { selectedCheckoutTarget } from "@/app/actions";
 import { CheckoutForm } from "@/app/checkout-form";
+import { CHECKOUT_TARGET_COPY, checkoutDashboardUrl } from "@/lib/paypal";
 import { formatProductPrice, PRODUCT } from "@/lib/product";
 
 export const dynamic = "force-dynamic";
 
-export default function Home() {
+export default async function Home() {
+  const target = await selectedCheckoutTarget();
+  const copy = CHECKOUT_TARGET_COPY[target];
+
   return (
     <main className="shop-page">
       <header className="shop-header">
@@ -51,40 +56,35 @@ export default function Home() {
             <li>Made in small batches</li>
           </ul>
 
-          <CheckoutForm requestId={crypto.randomUUID()} />
+          <CheckoutForm
+            note={copy.checkoutNote}
+            requestId={crypto.randomUUID()}
+          />
         </div>
       </section>
 
       <section className="studio-story" aria-labelledby="studio-story-title">
         <div>
           <p className="eyebrow">Behind this checkout</p>
-          <h2 id="studio-story-title">A separate app, connected locally</h2>
+          <h2 id="studio-story-title">{copy.storyTitle}</h2>
+          <p className="story-switch">{copy.otherTarget}</p>
         </div>
         <ol>
-          <li>
-            <span>01</span>
-            This shop creates an order through Studio&apos;s recording proxy.
-          </li>
-          <li>
-            <span>02</span>
-            Studio opens its local buyer approval page and records the payment.
-          </li>
-          <li>
-            <span>03</span>
-            Capture sends a signed webhook back to this app on port 2998.
-          </li>
+          {copy.storySteps.map((step, index) => (
+            <li key={step}>
+              <span>{`0${index + 1}`}</span>
+              {step}
+            </li>
+          ))}
         </ol>
-        <a
-          className="studio-link"
-          href="http://127.0.0.1:2999/dashboard/requests"
-        >
-          Open API Requests in Studio <span aria-hidden="true">↗</span>
+        <a className="studio-link" href={checkoutDashboardUrl(target)}>
+          {copy.dashboardLabel} <span aria-hidden="true">↗</span>
         </a>
       </section>
 
       <footer className="shop-footer">
-        <span>Cedar & Finch</span>
-        <span>Local checkout proof of concept</span>
+        <span>Cedar &amp; Finch</span>
+        <span>Checkout proof of concept, {copy.label}</span>
       </footer>
     </main>
   );

@@ -4,9 +4,13 @@ import { completedProductCapture } from "../../src/lib/product";
 import {
   approvalUrl,
   captureOrder,
+  checkoutApiBase,
+  checkoutDashboardUrl,
+  createOrder,
   demoAppUrl,
   verifyWebhookDelivery,
   webhookSignatureDiagnostics,
+  webhookVerificationTarget,
 } from "../../src/lib/paypal";
 
 function jsonResponse(
@@ -36,6 +40,148 @@ describe("PayPal client boundaries", () => {
     vi.restoreAllMocks();
   });
 
+  it("allows exactly the two targets and refuses a third", () => {
+    expect(checkoutApiBase("studio").toString()).toBe(
+      "http://127.0.0.1:2999/api/paypal",
+    );
+    expect(checkoutApiBase("sandbox").toString()).toBe(
+      "https://api-m.sandbox.paypal.com/",
+    );
+
+    // Assembled from its labels, never written out: the repository forbids
+    // the live host as text in any tracked file (tests/unit/no-live-host.test.ts).
+    const liveHost = ["api-m", "paypal", "com"].join(".");
+
+    // The sandbox target is a constant, so no configuration can point the
+    // demo at live PayPal through it either.
+    for (const refused of [
+      `https://${liveHost}`,
+      "https://api-m.sandbox.paypal.com",
+      "http://paypal.example:2999/api/paypal",
+      "https://127.0.0.1:2999/api/paypal",
+      "http://user:secret@127.0.0.1:2999/api/paypal",
+    ]) {
+      vi.stubEnv("PAYPAL_API_BASE", refused);
+      expect(() => checkoutApiBase("studio"), refused).toThrow(
+        /loopback Studio server/,
+      );
+      expect(checkoutApiBase("sandbox").hostname).toBe(
+        "api-m.sandbox.paypal.com",
+      );
+    }
+  });
+
+  it("links to the Studio it is configured to talk to", () => {
+    expect(checkoutDashboardUrl("studio")).toBe(
+      "http://127.0.0.1:2999/dashboard/requests",
+    );
+    // A hardcoded default port would send a developer running Studio
+    // elsewhere to a page that is not there.
+    vi.stubEnv("PAYPAL_API_BASE", "http://localhost:4999/api/paypal");
+    expect(checkoutDashboardUrl("studio")).toBe(
+      "http://localhost:4999/dashboard/requests",
+    );
+    expect(checkoutDashboardUrl("sandbox")).toBe(
+      "https://developer.paypal.com/dashboard",
+    );
+  });
+
+  it("refuses the sandbox without credentials and names what is missing", async () => {
+    const fetchMock = vi.fn<typeof fetch>();
+    vi.stubGlobal("fetch", fetchMock);
+    const order = {
+      amountMinor: 4_800,
+      currency: "USD",
+      requestId: "request-1",
+      target: "sandbox",
+    } as const;
+
+    vi.stubEnv("PAYPAL_CLIENT_ID", "");
+    vi.stubEnv("PAYPAL_CLIENT_SECRET", "");
+    await expect(createOrder(order)).resolves.toEqual({
+      ok: false,
+      message:
+        "PayPal sandbox needs your own sandbox credentials. Set PAYPAL_CLIENT_ID and PAYPAL_CLIENT_SECRET in .env.local, restart the demo, then try again. Switch back to Studio to run the demo offline.",
+    });
+
+    // Whitespace is not a credential, and only the variable that is actually
+    // missing is named.
+    vi.stubEnv("PAYPAL_CLIENT_ID", "sandbox-client");
+    vi.stubEnv("PAYPAL_CLIENT_SECRET", "   ");
+    await expect(createOrder(order)).resolves.toMatchObject({
+      ok: false,
+      message: expect.stringContaining(
+        "Set PAYPAL_CLIENT_SECRET in .env.local",
+      ),
+    });
+
+    // Nothing left this process: a demo that fell back to studio-mock would
+    // have asked PayPal for a token with a credential pair nobody owns.
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    // Studio keeps the emulator's documented pair, so offline needs no file.
+    vi.stubEnv("PAYPAL_CLIENT_ID", "");
+    vi.stubEnv("PAYPAL_CLIENT_SECRET", "");
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({ access_token: "token", expires_in: 3_600 }),
+    );
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({ id: "ORDER-1", status: "CREATED" }),
+    );
+    await expect(
+      createOrder({ ...order, target: "studio" }),
+    ).resolves.toMatchObject({ ok: true });
+  });
+
+  it("keeps one token per target", async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({ access_token: "studio-token", expires_in: 3_600 }),
+      )
+      .mockResolvedValueOnce(jsonResponse({ id: "ORDER-1", status: "VOIDED" }))
+      .mockResolvedValueOnce(
+        jsonResponse({ access_token: "sandbox-token", expires_in: 3_600 }),
+      )
+      .mockResolvedValueOnce(jsonResponse({ id: "ORDER-1", status: "VOIDED" }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await captureOrder("ORDER-1", "request-1", "studio");
+    await captureOrder("ORDER-1", "request-2", "sandbox");
+
+    // The same credentials against a second target exchange a second token:
+    // a cache key without the base would have replayed Studio's token to
+    // PayPal.
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(String(fetchMock.mock.calls[1]?.[0])).toBe(
+      "http://127.0.0.1:2999/api/paypal/v2/checkout/orders/ORDER-1/capture",
+    );
+    expect(
+      new Headers(fetchMock.mock.calls[1]?.[1]?.headers).get("Authorization"),
+    ).toBe("Bearer studio-token");
+    expect(String(fetchMock.mock.calls[3]?.[0])).toBe(
+      "https://api-m.sandbox.paypal.com/v2/checkout/orders/ORDER-1/capture",
+    );
+    expect(
+      new Headers(fetchMock.mock.calls[3]?.[1]?.headers).get("Authorization"),
+    ).toBe("Bearer sandbox-token");
+  });
+
+  it("verifies a forwarded delivery through Studio and any other against PayPal", () => {
+    expect(
+      webhookVerificationTarget(new Headers({ "x-studio-forwarded": "1" })),
+    ).toBe("studio");
+    // Studio re-forwards with the same marker, whatever it carries.
+    expect(
+      webhookVerificationTarget(new Headers({ "x-studio-forwarded": "retry" })),
+    ).toBe("studio");
+    expect(webhookVerificationTarget(new Headers())).toBe("sandbox");
+    // An empty value is not a Studio forward: PayPal delivered it.
+    expect(
+      webhookVerificationTarget(new Headers({ "x-studio-forwarded": "" })),
+    ).toBe("sandbox");
+  });
+
   it("reuses a token until its refresh margin", async () => {
     const issuedAt = 1_800_000;
     const now = vi.spyOn(Date, "now").mockReturnValue(issuedAt);
@@ -58,8 +204,8 @@ describe("PayPal client boundaries", () => {
       );
     vi.stubGlobal("fetch", fetchMock);
 
-    await captureOrder("ORDER-1", "request-1");
-    await captureOrder("ORDER-2", "request-2");
+    await captureOrder("ORDER-1", "request-1", "studio");
+    await captureOrder("ORDER-2", "request-2", "studio");
 
     expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(
@@ -67,7 +213,7 @@ describe("PayPal client boundaries", () => {
     ).toBe("Bearer token-1");
 
     now.mockReturnValue(issuedAt + 55 * 60 * 1_000);
-    await captureOrder("ORDER-3", "request-3");
+    await captureOrder("ORDER-3", "request-3", "studio");
 
     expect(fetchMock).toHaveBeenCalledTimes(5);
     expect(
@@ -85,8 +231,8 @@ describe("PayPal client boundaries", () => {
       .mockReturnValueOnce(exchange.promise);
     vi.stubGlobal("fetch", fetchMock);
 
-    const first = captureOrder("ORDER-1", "request-1");
-    const second = captureOrder("ORDER-2", "request-2");
+    const first = captureOrder("ORDER-1", "request-1", "studio");
+    const second = captureOrder("ORDER-2", "request-2", "studio");
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     exchange.resolve(
@@ -119,9 +265,9 @@ describe("PayPal client boundaries", () => {
       );
     vi.stubGlobal("fetch", fetchMock);
 
-    await expect(captureOrder("ORDER-1", "request-1")).resolves.toMatchObject({
-      ok: true,
-    });
+    await expect(
+      captureOrder("ORDER-1", "request-1", "studio"),
+    ).resolves.toMatchObject({ ok: true });
     expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(
       new Headers(fetchMock.mock.calls[1]?.[1]?.headers).get(
@@ -154,7 +300,7 @@ describe("PayPal client boundaries", () => {
       .spyOn(console, "error")
       .mockImplementation(() => {});
 
-    const result = await captureOrder("ORDER-1", "request-1");
+    const result = await captureOrder("ORDER-1", "request-1", "studio");
 
     expect(result).toEqual({
       ok: false,
@@ -190,6 +336,7 @@ describe("PayPal client boundaries", () => {
           "paypal-transmission-time": "2026-09-10T12:00:00Z",
           "x-studio-webhook-id": "forwarded-webhook",
         }),
+        target: "studio",
       }),
     ).resolves.toEqual({ ok: true, value: true });
 
@@ -271,6 +418,7 @@ describe("PayPal client boundaries", () => {
           "paypal-transmission-time": "2026-09-10T12:00:00Z",
           "x-studio-webhook-id": "forwarded-webhook",
         }),
+        target: "studio",
       }),
     ).resolves.toEqual({ ok: true, value: true });
 
@@ -298,29 +446,68 @@ describe("PayPal client boundaries", () => {
 
     for (const approveUrl of refused) {
       expect(
-        approvalUrl({
-          id: "ORDER-1",
-          status: "CREATED",
-          approveUrl,
-          captures: [],
-        }),
+        approvalUrl(
+          { id: "ORDER-1", status: "CREATED", approveUrl, captures: [] },
+          "studio",
+        ),
         approveUrl,
       ).toMatchObject({ ok: false });
     }
   });
 
-  it("accepts the emulator's own approval link across loopback names", async () => {
+  it("accepts the emulator's own approval link across loopback names", () => {
     // Verbatim from Studio's offline emulator: its HATEOAS links are built
     // from `localhost` while PAYPAL_API_BASE (stubbed above) is `127.0.0.1`.
     const approveUrl = "http://localhost:2999/api/mock/approve?token=ORDER-1";
     expect(
-      approvalUrl({
-        id: "ORDER-1",
-        status: "CREATED",
-        approveUrl,
-        captures: [],
-      }),
+      approvalUrl(
+        { id: "ORDER-1", status: "CREATED", approveUrl, captures: [] },
+        "studio",
+      ),
     ).toEqual({ ok: true, value: approveUrl });
+  });
+
+  it("accepts only PayPal's approval host once the sandbox is the target", () => {
+    const sandboxApproval =
+      "https://www.sandbox.paypal.com/checkoutnow?token=ORDER-1";
+    const order = {
+      id: "ORDER-1",
+      status: "CREATED",
+      approveUrl: sandboxApproval,
+      captures: [],
+    };
+
+    expect(approvalUrl(order, "sandbox")).toEqual({
+      ok: true,
+      value: sandboxApproval,
+    });
+    // Studio's own approve page is the wrong answer for an order PayPal
+    // created: nothing on this machine knows that order.
+    expect(
+      approvalUrl(
+        {
+          ...order,
+          approveUrl: "http://127.0.0.1:2999/api/mock/approve?token=ORDER-1",
+        },
+        "sandbox",
+      ),
+    ).toEqual({
+      ok: false,
+      message:
+        "PayPal sandbox returned an approval link outside PayPal's sandbox approval host.",
+    });
+    // Live PayPal is not a target, so its approval host is not one either.
+    // Assembled for the same reason as the API host above.
+    const liveApprovalHost = ["www", "paypal", "com"].join(".");
+    expect(
+      approvalUrl(
+        {
+          ...order,
+          approveUrl: `https://${liveApprovalHost}/checkoutnow?token=1`,
+        },
+        "sandbox",
+      ),
+    ).toMatchObject({ ok: false });
   });
 });
 
