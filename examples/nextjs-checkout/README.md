@@ -43,6 +43,23 @@ The demo uses the approval URL returned by Orders v2. It does not load PayPal's 
 
 The create-order request still uses the deprecated top-level `application_context` field as a narrow Studio compatibility exception. New PayPal integrations should use `payment_source.paypal.experience_context`; Studio's emulator and this demo must migrate together so the local approve and cancel redirects keep working. See PayPal's [Payments v1 to v2 migration guide](https://developer.paypal.com/api/rest/integration/payments-api/v1-v2-migration).
 
+## Choose where the API calls go
+
+The shop page carries a **payment target** control above the product. It selects between two targets and nothing else:
+
+| Target                           | Where the demo's outbound calls go                         | Credentials                                                           |
+| -------------------------------- | ---------------------------------------------------------- | --------------------------------------------------------------------- |
+| Studio recording proxy (default) | `PAYPAL_API_BASE`, which has to be a loopback HTTP address | None. Studio answers for the emulator's documented `studio-mock` pair |
+| PayPal sandbox                   | `https://api-m.sandbox.paypal.com`                         | Your own sandbox `PAYPAL_CLIENT_ID` and `PAYPAL_CLIENT_SECRET`        |
+
+The choice is a session cookie, so it survives navigation, resets when the browser closes, and needs no restart. Any other address is refused with the reason, and production PayPal is not a target at all.
+
+What the sandbox target does cover: create order, capture, and webhook signature verification run against real PayPal, so the handler code in `src/lib/paypal.ts` is exercised as a normal integration rather than only against Studio.
+
+What it does not cover: **inbound webhook deliveries**. PayPal cannot deliver a webhook to `127.0.0.1`, so events still arrive through Studio's tunnel whichever target the page shows. That is why the webhook route ignores the selector: a delivery carrying Studio's `x-studio-forwarded` header is verified through Studio, so the exchange is recorded and an emulator delivery can be verified at all, and any other delivery is verified against PayPal. An order is also captured against the target that created it, because the signed checkout cookie carries the target rather than reading the selector a second time.
+
+Sandbox mode refuses to run without credentials instead of falling back to `studio-mock`, and the message names the variable to set. Switch back to Studio to keep working offline.
+
 ## Debug a rejected webhook
 
 `/api/webhooks/paypal` logs one structured line per stage of a delivery, and every line of the same delivery carries the same generated `requestId`:
