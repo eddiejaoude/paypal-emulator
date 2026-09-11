@@ -3,6 +3,7 @@ import Link from "next/link";
 import { checkoutOrderTarget } from "@/app/actions";
 import {
   CHECKOUT_TARGET_COPY,
+  checkoutDashboardUrl,
   DEFAULT_CHECKOUT_TARGET,
   getOrder,
 } from "@/lib/paypal";
@@ -76,7 +77,10 @@ export default async function SuccessPage({ searchParams }: SuccessPageProps) {
             <span>Return to shop</span>
             <span aria-hidden="true">→</span>
           </Link>
-          <a className="text-link" href={copy.dashboardHref}>
+          <a
+            className="text-link"
+            href={checkoutDashboardUrl(target ?? DEFAULT_CHECKOUT_TARGET)}
+          >
             {copy.dashboardLabel}
           </a>
         </div>

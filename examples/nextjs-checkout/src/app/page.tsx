@@ -1,6 +1,6 @@
 import { selectedCheckoutTarget } from "@/app/actions";
 import { CheckoutForm } from "@/app/checkout-form";
-import { CHECKOUT_TARGET_COPY } from "@/lib/paypal";
+import { CHECKOUT_TARGET_COPY, checkoutDashboardUrl } from "@/lib/paypal";
 import { formatProductPrice, PRODUCT } from "@/lib/product";
 
 export const dynamic = "force-dynamic";
@@ -77,7 +77,7 @@ export default async function Home() {
             </li>
           ))}
         </ol>
-        <a className="studio-link" href={copy.dashboardHref}>
+        <a className="studio-link" href={checkoutDashboardUrl(target)}>
           {copy.dashboardLabel} <span aria-hidden="true">↗</span>
         </a>
       </section>

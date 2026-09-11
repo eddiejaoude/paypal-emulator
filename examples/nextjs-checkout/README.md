@@ -58,7 +58,9 @@ The page says which target it is describing, not Studio always: the "Behind this
 
 What the sandbox target does cover: create order, capture, and webhook signature verification run against real PayPal, so the handler code in `src/lib/paypal.ts` is exercised as a normal integration rather than only against Studio.
 
-What it does not cover: **inbound webhook deliveries**. PayPal cannot deliver a webhook to `127.0.0.1`, so events still arrive through Studio's tunnel whichever target the page shows. That is why the webhook route ignores the selector: a delivery carrying Studio's `x-studio-forwarded` header is verified through Studio, so the exchange is recorded and an emulator delivery can be verified at all, and any other delivery is verified against PayPal. An order is also captured against the target that created it, because the signed checkout cookie carries the target rather than reading the selector a second time.
+What it does not change: **how inbound webhook deliveries arrive**. PayPal delivers to a public URL, and this app listens on `127.0.0.1:2998`, which has none, so something has to bridge the two whichever target is selected. Studio does it with a Cloudflare Quick Tunnel that it registers as the webhook endpoint on your PayPal app, and any other tunnel pointed at port 2998 works as well: the difference is only that Studio's forward carries `x-studio-forwarded` and another tunnel's does not.
+
+That is why the webhook route ignores the selector and reads the delivery instead. A delivery carrying `x-studio-forwarded` is verified through Studio, so the exchange is recorded and an emulator delivery can be verified at all; any other delivery, including one that came through your own tunnel, is verified directly against PayPal. An order is captured against the target that created it, because the signed checkout cookie carries the target rather than reading the selector a second time.
 
 Sandbox mode refuses to run without credentials instead of falling back to `studio-mock`, and the message names the variable to set. Switch back to Studio to keep working offline.
 

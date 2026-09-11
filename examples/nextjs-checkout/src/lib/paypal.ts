@@ -8,6 +8,7 @@ import { isRecord } from "@/lib/type-guards";
 const DEFAULT_STUDIO_API_BASE = "http://127.0.0.1:2999/api/paypal";
 const SANDBOX_API_BASE = "https://api-m.sandbox.paypal.com";
 const SANDBOX_APPROVAL_HOSTNAME = "www.sandbox.paypal.com";
+const SANDBOX_DASHBOARD_URL = "https://developer.paypal.com/dashboard";
 const DEFAULT_DEMO_APP_URL = "http://127.0.0.1:2998";
 const REQUEST_TIMEOUT_MS = 10_000;
 const DEFAULT_RATE_LIMIT_DELAY_MS = 500;
@@ -37,7 +38,6 @@ export type CheckoutTargetCopy = {
   /** Names the other target and where to switch to it. */
   otherTarget: string;
   dashboardLabel: string;
-  dashboardHref: string;
   inspect: string;
   rejected: string;
   captured: string;
@@ -52,19 +52,18 @@ export const CHECKOUT_TARGET_COPY: Record<CheckoutTarget, CheckoutTargetCopy> =
       name: "Studio",
       label: "Studio recording proxy",
       activeNote:
-        "Orders, captures, and webhook verification run through Studio on port 2999.",
+        "Orders, captures, and webhook verification run through Studio's recording proxy on this machine.",
       checkoutNote:
         "Runs through PayPal Studio on your machine. No live payment is made.",
       storyTitle: "A separate app, connected locally",
       storySteps: [
-        "This shop creates an order through Studio's recording proxy on port 2999.",
-        "Studio opens its local buyer approval page and records the payment.",
-        "Capture sends a signed webhook back to this app on port 2998.",
+        "This shop creates an order through Studio's recording proxy on this machine.",
+        "Studio answers with an approval page: its own local one offline, or PayPal's while it proxies to the sandbox.",
+        "Capture goes through Studio, which records the payment and forwards the signed webhook to this app's webhook route.",
       ],
       otherTarget:
         "Switch the target at the top of the page to run the same flow against PayPal's sandbox API instead, using your own sandbox credentials.",
       dashboardLabel: "Open API Requests in Studio",
-      dashboardHref: "http://127.0.0.1:2999/dashboard/requests",
       inspect: "Inspect API Requests in Studio, then try again.",
       rejected:
         "Studio did not accept the PayPal request. Inspect API Requests in Studio, then try again.",
@@ -72,27 +71,26 @@ export const CHECKOUT_TARGET_COPY: Record<CheckoutTarget, CheckoutTargetCopy> =
         "The capture completed through Studio. Open Studio to inspect the order request, payment, and forwarded webhook.",
       approvalHosts: "the expected local or sandbox hosts",
       unreachable:
-        "Studio could not be reached on port 2999. Start Studio offline, then try again.",
+        "Studio could not be reached at the address in PAYPAL_API_BASE, which is 127.0.0.1:2999 unless you set it. Start Studio offline, then try again.",
       timedOut:
-        "Studio took too long to answer. Check that it is running on port 2999, then try again.",
+        "Studio took too long to answer. Check that it is running at the address in PAYPAL_API_BASE, then try again.",
     },
     sandbox: {
       name: "PayPal sandbox",
       label: "PayPal sandbox",
       activeNote:
-        "Orders and captures run against PayPal's sandbox API. Webhook deliveries still arrive through Studio, because PayPal cannot deliver to an address on this machine.",
+        "Orders and captures run against PayPal's sandbox API. PayPal delivers webhooks to a public URL, so a delivery reaches this app through a tunnel: Studio's, or one you run yourself.",
       checkoutNote:
         "Runs against PayPal's sandbox API with your sandbox credentials. No live payment is made.",
       storyTitle: "The same app, against real sandbox",
       storySteps: [
         "This shop creates an order against PayPal's sandbox Orders v2 API.",
         "PayPal hosts the buyer approval page, and the buyer signs in with a sandbox account.",
-        "Capture is a server call to PayPal. The signed webhook still reaches this app through Studio, because PayPal cannot deliver to this machine.",
+        "Capture is a server call to PayPal. PayPal then delivers the signed webhook to the public URL registered for your app, so it reaches this app's webhook route through Studio's tunnel, or through one you run yourself.",
       ],
       otherTarget:
-        "Switch the target at the top of the page back to Studio to run the same flow offline, with every request and webhook recorded on your machine.",
+        "Switch the target at the top of the page back to Studio to run the same flow through the recording proxy on your machine, against its offline emulator or proxied to the sandbox.",
       dashboardLabel: "Open the PayPal developer dashboard",
-      dashboardHref: "https://developer.paypal.com/dashboard",
       inspect:
         "Check the order in the PayPal developer dashboard, then try again.",
       rejected:
@@ -201,6 +199,17 @@ export function checkoutApiBase(target: CheckoutTarget): URL {
   }
 
   return url;
+}
+
+/**
+ * Where a developer inspects what just happened. Studio's dashboard shares
+ * the origin of its API base, so an overridden PAYPAL_API_BASE still links to
+ * the Studio the demo is actually talking to rather than to the default port.
+ */
+export function checkoutDashboardUrl(target: CheckoutTarget): string {
+  return target === "sandbox"
+    ? SANDBOX_DASHBOARD_URL
+    : new URL("/dashboard/requests", checkoutApiBase(target).origin).toString();
 }
 
 export function demoAppUrl(): URL {

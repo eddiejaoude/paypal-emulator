@@ -5,6 +5,7 @@ import {
   approvalUrl,
   captureOrder,
   checkoutApiBase,
+  checkoutDashboardUrl,
   createOrder,
   demoAppUrl,
   verifyWebhookDelivery,
@@ -68,6 +69,21 @@ describe("PayPal client boundaries", () => {
         "api-m.sandbox.paypal.com",
       );
     }
+  });
+
+  it("links to the Studio it is configured to talk to", () => {
+    expect(checkoutDashboardUrl("studio")).toBe(
+      "http://127.0.0.1:2999/dashboard/requests",
+    );
+    // A hardcoded default port would send a developer running Studio
+    // elsewhere to a page that is not there.
+    vi.stubEnv("PAYPAL_API_BASE", "http://localhost:4999/api/paypal");
+    expect(checkoutDashboardUrl("studio")).toBe(
+      "http://localhost:4999/dashboard/requests",
+    );
+    expect(checkoutDashboardUrl("sandbox")).toBe(
+      "https://developer.paypal.com/dashboard",
+    );
   });
 
   it("refuses the sandbox without credentials and names what is missing", async () => {
