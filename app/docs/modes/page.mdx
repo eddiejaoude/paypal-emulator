@@ -194,7 +194,7 @@ The Payments page lists two genuinely different PayPal objects, and Studio keeps
 
 Why it matters: Transaction Search returns no intent, so a synced row that displayed `CAPTURE` would be showing you a value PayPal never sent. Studio stores `NULL` there and the UI says **Transaction** instead. Equally, an Orders v2 order's intent is real data — the Payments table shows it as `Order · CAPTURE` / `Order · AUTHORIZE`, and it still decides whether the row offers **Capture** or **Authorize**. A reporting record gets no lifecycle buttons at all: its `transaction_id` is not guaranteed to identify a capture, so Studio never calls order or capture endpoints with one, and the server actions refuse it even when invoked directly.
 
-The lifecycle buttons themselves belong to the emulator. An order row on the sandbox target reads **emulator only**: those actions send capture and authorization ids derived from the order id, which address nothing in your PayPal account, so Studio refuses them on the server and does not offer them on the page. Refund or capture an observed order from your PayPal account.
+The lifecycle buttons themselves belong to the emulator. An order row on the sandbox target reads **emulator only**: those actions send capture and authorization ids derived from the order id, which address nothing in your PayPal account, so Studio refuses them on the server and does not offer them on the page. An observed order moves on the same way it was created: capture it from your server with the Orders v2 call your app already makes, or refund it from your PayPal account.
 
 ### When one transaction id covers several rows
 

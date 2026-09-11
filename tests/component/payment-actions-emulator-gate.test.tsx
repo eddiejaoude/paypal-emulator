@@ -91,6 +91,23 @@ describe("an order row while PayPal's sandbox is the target", () => {
     const cell = screen.getByText("emulator only").closest("span");
     expect(cell?.textContent).toMatch(/local emulator/);
     expect(cell?.textContent).toMatch(/PayPal account/);
+    // Captured money is PayPal's to manage, so this row gets no server-side
+    // next step. Asserted as an absence because "PayPal account" alone is
+    // in both answers now, and would pass for the approved row's too.
+    expect(cell?.textContent).not.toMatch(/from your server/);
+  });
+
+  it("points an approved order at the capture only its own server can make", () => {
+    // The state the recording proxy stores an observed order in before the
+    // developer's app captures it (#326). Nothing in the PayPal account
+    // advances an approved order: the only thing that does is the Orders v2
+    // call the developer's own server makes, which is the call that put this
+    // row on the page. The intent picks the verb, as the offline buttons do.
+    const capture = renderActions("APPROVED", false).container;
+    expect(capture.textContent).toMatch(/Capture it from your server/);
+
+    const authorize = renderActions("APPROVED", false, "AUTHORIZE").container;
+    expect(authorize.textContent).toMatch(/Authorize it from your server/);
   });
 
   it("still says a pending order is waiting for its buyer", () => {

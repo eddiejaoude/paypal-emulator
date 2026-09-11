@@ -47,7 +47,7 @@ type Confirming = "refund" | "void" | null;
 const EMULATOR_ONLY =
   "These actions run against Studio's local emulator, whose capture and " +
   "authorization ids are derived from the order id and mean nothing to " +
-  "PayPal. Manage this payment in your PayPal account.";
+  "PayPal.";
 
 /**
  * Per-payment money actions. Capture/authorize act immediately; refund and
@@ -114,13 +114,27 @@ export function PaymentActions({
     if (status === "PENDING") {
       return <span className="text-[11px] text-zinc-400">awaiting buyer</span>;
     }
+    // Where this row's next step actually lives, which is not one place for
+    // every row. An order the proxy observed while it was still approved or
+    // authorized moves on when the developer's own server calls PayPal
+    // again, with the same Orders v2 call that put the row here, so sending
+    // that row to the PayPal account sends it away from the code that owns
+    // it. A captured or settling one is money PayPal already holds, and
+    // what is left to do with it happens in the account.
+    const nextStep =
+      status === "APPROVED" && intent === "AUTHORIZE"
+        ? "Authorize it from your server, or manage it in your PayPal account."
+        : status === "APPROVED" || status === "AUTHORIZED"
+          ? "Capture it from your server, or manage it in your PayPal account."
+          : "Manage this payment in your PayPal account.";
+    const why = `${EMULATOR_ONLY} ${nextStep}`;
     return (
-      <span className="text-[11px] text-zinc-400" title={EMULATOR_ONLY}>
+      <span className="text-[11px] text-zinc-400" title={why}>
         emulator only
         {/* The short answer is on screen; the whole sentence is read out,
             because a `title` alone reaches a hovering mouse and nobody
             else. */}
-        <span className="sr-only">. {EMULATOR_ONLY}</span>
+        <span className="sr-only">. {why}</span>
       </span>
     );
   }

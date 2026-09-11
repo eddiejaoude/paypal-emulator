@@ -535,7 +535,7 @@ export const FEATURES: Feature[] = [
   {
     title: "Payments before PayPal reports them",
     summary:
-      "An order your app creates through the recording proxy is on the Payments page straight away, marked as one Studio observed. PayPal's reporting API can take three hours to publish it, and until it does the row is listed but not counted in the Overview figures. The reporting row replaces it when it arrives.",
+      "An order your app captures or authorizes through the recording proxy is on the Payments page straight away, marked as one Studio observed. A create is listed too when your app asked PayPal for the full representation, because the minimal create answer carries no amount and Studio will not invent a currency. PayPal's reporting API can take three hours to publish the payment, and until it does the row is listed but not counted in the Overview figures. The reporting row replaces it when it arrives.",
     href: "/docs/modes",
     area: "Environments & operations",
   },

@@ -14,6 +14,7 @@ import { ActivityIcon } from "@/components/layout/activity-icon";
 import { ACTIVITY_LIMIT, getActivityItems } from "@/lib/activity";
 import { fmtCurrency, fmtDateTimeShort } from "@/lib/format";
 import { NO_REAL_DELIVERIES } from "@/lib/webhook-health";
+import { ACTIVITY_EMPTY_HINT } from "@/lib/sync-status";
 import {
   METRIC_DEFINITIONS,
   currencyBreakdownLine,
@@ -500,7 +501,15 @@ export default async function OverviewPage() {
           <ul className="divide-y divide-zinc-800">
             {activity.length === 0 && (
               <li className="px-5 py-10 text-center">
-                <p className="text-sm text-zinc-400">Nothing ingested yet.</p>
+                <p className="text-sm text-zinc-400">No activity yet.</p>
+                {/* The same first step the Activity page names, from the one
+                    constant both read: the panel used to name the gap and
+                    leave the reader to guess the way out of it, and two
+                    surfaces rendering one empty state must not describe it
+                    differently. */}
+                <p className="mt-1 text-xs text-zinc-400">
+                  {ACTIVITY_EMPTY_HINT}
+                </p>
               </li>
             )}
             {activity.map((item) => (
