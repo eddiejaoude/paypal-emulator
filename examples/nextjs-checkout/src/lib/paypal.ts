@@ -531,21 +531,76 @@ export function approvalUrl(order: PayPalOrder): PayPalResult<string> {
       };
 }
 
+// One home for the signature inputs: the verification call and the route's
+// rejection diagnostics must never disagree about what PayPal requires.
+const WEBHOOK_SIGNATURE_SOURCE_NAMES = {
+  auth_algo: "paypal-auth-algo",
+  cert_url: "paypal-cert-url",
+  transmission_id: "paypal-transmission-id",
+  transmission_sig: "paypal-transmission-sig",
+  transmission_time: "paypal-transmission-time",
+  webhook_id: "PAYPAL_WEBHOOK_ID or x-studio-webhook-id",
+} as const;
+
+type WebhookSignatureField = keyof typeof WEBHOOK_SIGNATURE_SOURCE_NAMES;
+
+export type WebhookSignatureDiagnostics = {
+  webhookIdSource: "environment" | "forwarded_header" | "missing";
+  missingSignatureMetadata: string[];
+};
+
+function webhookSignatureInputs(headers: Headers): {
+  values: Record<WebhookSignatureField, string | null>;
+  webhookIdSource: WebhookSignatureDiagnostics["webhookIdSource"];
+} {
+  const configuredWebhookId = process.env.PAYPAL_WEBHOOK_ID?.trim() ?? "";
+  const forwardedWebhookId = headers.get("x-studio-webhook-id");
+
+  return {
+    values: {
+      auth_algo: headers.get("paypal-auth-algo"),
+      cert_url: headers.get("paypal-cert-url"),
+      transmission_id: headers.get("paypal-transmission-id"),
+      transmission_sig: headers.get("paypal-transmission-sig"),
+      transmission_time: headers.get("paypal-transmission-time"),
+      webhook_id: configuredWebhookId || forwardedWebhookId,
+    },
+    webhookIdSource: configuredWebhookId
+      ? "environment"
+      : forwardedWebhookId
+        ? "forwarded_header"
+        : "missing",
+  };
+}
+
+/**
+ * Names the signature inputs a delivery is missing, by header or configuration
+ * name. Values stay here: a caller logs the names, never the secrets behind
+ * them.
+ */
+export function webhookSignatureDiagnostics(
+  headers: Headers,
+): WebhookSignatureDiagnostics {
+  const { values, webhookIdSource } = webhookSignatureInputs(headers);
+  const fields = Object.keys(
+    WEBHOOK_SIGNATURE_SOURCE_NAMES,
+  ) as WebhookSignatureField[];
+
+  return {
+    webhookIdSource,
+    missingSignatureMetadata: fields
+      .filter((field) => !values[field])
+      .map((field) => WEBHOOK_SIGNATURE_SOURCE_NAMES[field]),
+  };
+}
+
 export async function verifyWebhookDelivery(input: {
   eventJson: string;
   headers: Headers;
 }): Promise<PayPalResult<true>> {
-  const configuredWebhookId = process.env.PAYPAL_WEBHOOK_ID?.trim();
-  const requiredHeaders = {
-    auth_algo: input.headers.get("paypal-auth-algo"),
-    cert_url: input.headers.get("paypal-cert-url"),
-    transmission_id: input.headers.get("paypal-transmission-id"),
-    transmission_sig: input.headers.get("paypal-transmission-sig"),
-    transmission_time: input.headers.get("paypal-transmission-time"),
-    webhook_id: configuredWebhookId || input.headers.get("x-studio-webhook-id"),
-  };
+  const { values } = webhookSignatureInputs(input.headers);
 
-  if (Object.values(requiredHeaders).some((value) => !value)) {
+  if (Object.values(values).some((value) => !value)) {
     return {
       ok: false,
       message: "Required PayPal signature headers are missing.",
@@ -557,7 +612,7 @@ export async function verifyWebhookDelivery(input: {
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: `${JSON.stringify(requiredHeaders).slice(
+      body: `${JSON.stringify(values).slice(
         0,
         -1,
       )},"webhook_event":${input.eventJson}}`,

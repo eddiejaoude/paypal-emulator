@@ -6,6 +6,7 @@ import {
   captureOrder,
   demoAppUrl,
   verifyWebhookDelivery,
+  webhookSignatureDiagnostics,
 } from "../../src/lib/paypal";
 
 function jsonResponse(
@@ -202,6 +203,42 @@ describe("PayPal client boundaries", () => {
       webhook_id: "configured-webhook",
       webhook_event: { id: "WH-1" },
     });
+  });
+
+  it("names the missing signature inputs and the webhook id source", () => {
+    const signed = new Headers({
+      "paypal-auth-algo": "SHA256withRSA",
+      "paypal-cert-url": "http://127.0.0.1:2999/cert.pem",
+      "paypal-transmission-id": "transmission-1",
+      "paypal-transmission-sig": "signature",
+      "paypal-transmission-time": "2026-09-10T12:00:00Z",
+      "x-studio-webhook-id": "forwarded-webhook",
+    });
+
+    vi.stubEnv("PAYPAL_WEBHOOK_ID", "");
+    expect(webhookSignatureDiagnostics(signed)).toEqual({
+      webhookIdSource: "forwarded_header",
+      missingSignatureMetadata: [],
+    });
+    expect(webhookSignatureDiagnostics(new Headers())).toEqual({
+      webhookIdSource: "missing",
+      missingSignatureMetadata: [
+        "paypal-auth-algo",
+        "paypal-cert-url",
+        "paypal-transmission-id",
+        "paypal-transmission-sig",
+        "paypal-transmission-time",
+        "PAYPAL_WEBHOOK_ID or x-studio-webhook-id",
+      ],
+    });
+
+    vi.stubEnv("PAYPAL_WEBHOOK_ID", "  configured-webhook  ");
+    expect(webhookSignatureDiagnostics(signed).webhookIdSource).toBe(
+      "environment",
+    );
+    expect(
+      webhookSignatureDiagnostics(new Headers()).missingSignatureMetadata,
+    ).not.toContain("PAYPAL_WEBHOOK_ID or x-studio-webhook-id");
   });
 
   it("refuses an approval link that is not loopback Studio", async () => {

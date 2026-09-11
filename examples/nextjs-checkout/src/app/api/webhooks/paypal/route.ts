@@ -1,12 +1,9 @@
-import { type PayPalResult, verifyWebhookDelivery } from "@/lib/paypal";
-
-const PAYPAL_SIGNATURE_HEADERS = [
-  "paypal-auth-algo",
-  "paypal-cert-url",
-  "paypal-transmission-id",
-  "paypal-transmission-sig",
-  "paypal-transmission-time",
-] as const;
+import {
+  type PayPalResult,
+  type WebhookSignatureDiagnostics,
+  verifyWebhookDelivery,
+  webhookSignatureDiagnostics,
+} from "@/lib/paypal";
 
 function webhookEventMetadata(value: unknown): {
   eventId: string | null;
@@ -25,6 +22,8 @@ function webhookEventMetadata(value: unknown): {
   };
 }
 
+// The certificate URL is a PayPal address, but its query string can carry
+// delivery tokens, so only the origin and path reach the log.
 function certificateUrlForLog(value: string | null): string | null {
   if (!value) return null;
   if (!URL.canParse(value)) return "invalid";
@@ -36,11 +35,9 @@ function certificateUrlForLog(value: string | null): string | null {
 function webhookLogContext(
   request: Request,
   requestId: string,
+  diagnostics: WebhookSignatureDiagnostics,
   webhookEvent: unknown,
 ) {
-  const configuredWebhookId = process.env.PAYPAL_WEBHOOK_ID?.trim();
-  const forwardedWebhookId = request.headers.get("x-studio-webhook-id");
-
   return {
     requestId,
     ...webhookEventMetadata(webhookEvent),
@@ -50,34 +47,16 @@ function webhookLogContext(
     certificateUrl: certificateUrlForLog(
       request.headers.get("paypal-cert-url"),
     ),
-    webhookIdSource: configuredWebhookId
-      ? "environment"
-      : forwardedWebhookId
-        ? "forwarded_header"
-        : "missing",
+    webhookIdSource: diagnostics.webhookIdSource,
     contentType: request.headers.get("content-type"),
   };
-}
-
-function missingSignatureMetadata(headers: Headers): string[] {
-  const missing: string[] = PAYPAL_SIGNATURE_HEADERS.filter(
-    (header) => !headers.get(header),
-  );
-
-  if (
-    !process.env.PAYPAL_WEBHOOK_ID?.trim() &&
-    !headers.get("x-studio-webhook-id")
-  ) {
-    missing.push("PAYPAL_WEBHOOK_ID or x-studio-webhook-id");
-  }
-
-  return missing;
 }
 
 export const dynamic = "force-dynamic";
 
 export async function POST(request: Request): Promise<Response> {
   const requestId = crypto.randomUUID();
+  const diagnostics = webhookSignatureDiagnostics(request.headers);
   let rawBody: string;
 
   try {
@@ -85,7 +64,7 @@ export async function POST(request: Request): Promise<Response> {
   } catch (error: unknown) {
     console.error({
       event: "paypal_webhook_body_read_error",
-      ...webhookLogContext(request, requestId, null),
+      ...webhookLogContext(request, requestId, diagnostics, null),
       error,
     });
     throw error;
@@ -99,14 +78,20 @@ export async function POST(request: Request): Promise<Response> {
     console.warn({
       event: "paypal_webhook_rejected",
       stage: "parse",
-      ...webhookLogContext(request, requestId, null),
+      ...webhookLogContext(request, requestId, diagnostics, null),
       reason: message,
+      // Only the name: a JSON parse message quotes the input it choked on.
       errorName: error instanceof Error ? error.name : "UnknownError",
     });
     return Response.json({ message }, { status: 400 });
   }
 
-  const logContext = webhookLogContext(request, requestId, webhookEvent);
+  const logContext = webhookLogContext(
+    request,
+    requestId,
+    diagnostics,
+    webhookEvent,
+  );
   console.info({ event: "paypal_webhook_received", ...logContext });
 
   let verification: PayPalResult<true>;
@@ -130,7 +115,7 @@ export async function POST(request: Request): Promise<Response> {
       stage: "verification",
       ...logContext,
       reason: verification.message,
-      missingSignatureMetadata: missingSignatureMetadata(request.headers),
+      missingSignatureMetadata: diagnostics.missingSignatureMetadata,
     });
     return Response.json({ message: verification.message }, { status: 401 });
   }

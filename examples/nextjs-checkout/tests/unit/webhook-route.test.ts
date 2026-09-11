@@ -8,9 +8,16 @@ const eventBody = JSON.stringify({
   resource: { payer: { email_address: "private@example.test" } },
 });
 
+// Fixed ids make correlation observable: every stage of one delivery logs the
+// first id, and a second generation would show up as the second id.
+const requestIds = [
+  "11111111-1111-4111-8111-111111111111",
+  "22222222-2222-4222-8222-222222222222",
+] as const;
+
 function expectedWebhookLogContext(overrides: Record<string, unknown> = {}) {
   return {
-    requestId: expect.any(String),
+    requestId: requestIds[0],
     eventId: "WH-1",
     eventType: "CHECKOUT.ORDER.APPROVED",
     transmissionId: "transmission-1",
@@ -24,7 +31,10 @@ function expectedWebhookLogContext(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function signedWebhookRequest(body = eventBody): Request {
+function signedWebhookRequest(
+  body = eventBody,
+  headerOverrides: Record<string, string> = {},
+): Request {
   return new Request("http://127.0.0.1:2998/api/webhooks/paypal", {
     method: "POST",
     headers: {
@@ -36,12 +46,14 @@ function signedWebhookRequest(body = eventBody): Request {
       "paypal-transmission-sig": "do-not-log-signature",
       "paypal-transmission-time": "2026-09-11T12:00:00Z",
       "x-studio-webhook-id": "do-not-log-webhook-id",
+      ...headerOverrides,
     },
     body,
   });
 }
 
 let authIdentity = 0;
+let issuedRequestIds = 0;
 
 describe("PayPal webhook route diagnostics", () => {
   beforeEach(() => {
@@ -50,6 +62,14 @@ describe("PayPal webhook route diagnostics", () => {
     vi.stubEnv("PAYPAL_CLIENT_ID", `test-client-${authIdentity}`);
     vi.stubEnv("PAYPAL_CLIENT_SECRET", "test-secret");
     vi.stubEnv("PAYPAL_WEBHOOK_ID", "");
+
+    issuedRequestIds = 0;
+    vi.spyOn(crypto, "randomUUID").mockImplementation(() => {
+      const id = requestIds[issuedRequestIds];
+      issuedRequestIds += 1;
+      if (!id) throw new Error("The route generated too many request ids.");
+      return id;
+    });
   });
 
   afterEach(() => {
@@ -121,6 +141,62 @@ describe("PayPal webhook route diagnostics", () => {
     });
     expect(JSON.stringify(consoleWarn.mock.calls)).not.toContain(
       "private@example.test",
+    );
+  });
+
+  it("logs a PayPal verdict of invalid with nothing reported missing", async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ access_token: "token" }))
+      .mockResolvedValueOnce(Response.json({ verification_status: "FAILURE" }));
+    vi.stubGlobal("fetch", fetchMock);
+    const consoleInfo = vi.spyOn(console, "info").mockImplementation(() => {});
+    const consoleWarn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    const response = await POST(signedWebhookRequest());
+
+    expect(response.status).toBe(401);
+    await expect(response.json()).resolves.toEqual({
+      message: "The PayPal signature was not valid.",
+    });
+    expect(consoleInfo).toHaveBeenCalledWith({
+      event: "paypal_webhook_received",
+      ...expectedWebhookLogContext(),
+    });
+    expect(consoleWarn).toHaveBeenCalledWith({
+      event: "paypal_webhook_rejected",
+      stage: "verification",
+      ...expectedWebhookLogContext(),
+      reason: "The PayPal signature was not valid.",
+      missingSignatureMetadata: [],
+    });
+  });
+
+  it("logs an unparseable certificate URL without its query string", async () => {
+    const consoleWarn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ access_token: "token" }))
+      .mockResolvedValueOnce(Response.json({ verification_status: "FAILURE" }));
+    vi.stubGlobal("fetch", fetchMock);
+    vi.spyOn(console, "info").mockImplementation(() => {});
+
+    const response = await POST(
+      signedWebhookRequest(eventBody, {
+        "paypal-cert-url": "certs/CERT-1?token=do-not-log",
+      }),
+    );
+
+    expect(response.status).toBe(401);
+    expect(consoleWarn).toHaveBeenCalledWith({
+      event: "paypal_webhook_rejected",
+      stage: "verification",
+      ...expectedWebhookLogContext({ certificateUrl: "invalid" }),
+      reason: "The PayPal signature was not valid.",
+      missingSignatureMetadata: [],
+    });
+    expect(JSON.stringify(consoleWarn.mock.calls)).not.toContain(
+      "token=do-not-log",
     );
   });
 
