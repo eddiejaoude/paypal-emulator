@@ -104,12 +104,16 @@ async function syncOrder(detail: PayPalOrderDetail): Promise<Order> {
         ...detail,
         purchase_units: [{ amount: { value: "42.50", currency_code: "GBP" } }],
       };
-  const row = await syncApprovedOrder(detail.id);
-  expect(row).not.toBeNull();
+  const result = await syncApprovedOrder(detail.id);
+  if (result.kind !== "stored") {
+    throw new Error(
+      `Expected a stored order, but the sync said ${result.kind}`,
+    );
+  }
   // The row returned to the page and the row written to the store are the
   // same object — the page must never show something that was not stored.
-  expect(at(h.inserted, 0)).toBe(row);
-  return row as Order;
+  expect(at(h.inserted, 0)).toBe(result.order);
+  return result.order;
 }
 
 /** Run the subscription sync against `detail` and return the row it stored. */
@@ -185,20 +189,28 @@ describe("syncApprovedOrder", () => {
     );
   });
 
-  it("refuses an order PayPal reported no amount for", async () => {
+  it("reports an order PayPal named no amount for as amount-less", async () => {
     // It used to store zero of an invented USD. PayPal's minimal create
     // answer carries no money at all, so that fabricated a currency for
     // every such order, and money never travels without its real currency.
     // The honest answer is no row: the capture that follows carries the
     // amount, and the row appears then.
+    //
+    // Not the same outcome as a missing order, and the difference is the
+    // point: the /approve card names this one, and telling a developer the
+    // order was not found at PayPal when PayPal has just described it sends
+    // them after a bug that is not there.
     h.order = { id: "O-1", status: "CREATED" };
-    await expect(syncApprovedOrder("O-1")).resolves.toBeNull();
+    await expect(syncApprovedOrder("O-1")).resolves.toEqual({
+      kind: "no-amount",
+    });
     expect(h.inserted).toEqual([]);
   });
 
   it("refuses an amount it cannot parse rather than storing zero", async () => {
     // A NaN amount would render as an empty cell and poison every total, and
-    // rounding it to zero would report a payment that did not happen.
+    // rounding it to zero would report a payment that did not happen. The
+    // order is still one PayPal answered for, so it reads as amount-less.
     h.order = {
       id: "O-1",
       status: "CREATED",
@@ -206,7 +218,9 @@ describe("syncApprovedOrder", () => {
         { amount: { value: "not money", currency_code: "GBP" } },
       ],
     };
-    await expect(syncApprovedOrder("O-1")).resolves.toBeNull();
+    await expect(syncApprovedOrder("O-1")).resolves.toEqual({
+      kind: "no-amount",
+    });
     expect(h.inserted).toEqual([]);
   });
 
@@ -269,9 +283,11 @@ describe("syncApprovedOrder", () => {
     }
   });
 
-  it("stores nothing when PayPal has no such order", async () => {
+  it("reports an order PayPal does not have as not found", async () => {
     h.order = null;
-    await expect(syncApprovedOrder("O-missing")).resolves.toBeNull();
+    await expect(syncApprovedOrder("O-missing")).resolves.toEqual({
+      kind: "not-found",
+    });
     expect(h.inserted).toEqual([]);
   });
 });

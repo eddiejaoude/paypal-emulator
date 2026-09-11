@@ -60,7 +60,7 @@ test.describe("Buyer approval — real PayPal return", () => {
     );
 
     // The real status, in the emulator flow's card.
-    await expect(page.getByText(/Approved — status ACTIVE/)).toBeVisible();
+    await expect(page.getByText(/Approved: status ACTIVE/)).toBeVisible();
     await expect(page.getByText(id)).toBeVisible();
     await expect(page.getByText("$29.00/period")).toBeVisible();
 
@@ -82,7 +82,7 @@ test.describe("Buyer approval — real PayPal return", () => {
     const id = "5O1REALORDER0001";
     await page.goto(`/approve?token=${id}&PayerID=REALPAYER99`);
 
-    await expect(page.getByText(/Approved — status APPROVED/)).toBeVisible();
+    await expect(page.getByText(/Approved: status APPROVED/)).toBeVisible();
     await expect(page.getByText(id)).toBeVisible();
     await expect(page.getByText("$42.00")).toBeVisible();
 

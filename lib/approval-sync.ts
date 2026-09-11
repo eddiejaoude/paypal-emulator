@@ -76,18 +76,36 @@ export async function syncApprovedSubscription(
 }
 
 /**
- * Fetch an order by id and upsert it into the sync store, returning the stored
- * row (or null when PayPal has no such order, or reports one with no amount:
- * see orderFromDetail, which refuses to guess a currency).
+ * What a buyer-approval order read ended in.
+ *
+ * Three outcomes, kept apart because two of them store nothing for reasons a
+ * developer debugging their own checkout must not see conflated: PayPal has
+ * no such order, and PayPal answered with an order that carries no money (see
+ * orderFromDetail, which refuses to guess a currency). Telling the second one
+ * it was "not found" would be a false statement about a real order.
  */
-export async function syncApprovedOrder(id: string): Promise<Order | null> {
+export type ApprovedOrderSync =
+  /** Mapped and written to the store; `order` is the row the page shows. */
+  | { kind: "stored"; order: Order }
+  /** PayPal reports no such order: a wrong id, or another account's. */
+  | { kind: "not-found" }
+  /** The order exists, and its representation carries no usable amount. */
+  | { kind: "no-amount" };
+
+/**
+ * Fetch an order by id and, when it reports an amount, upsert it into the sync
+ * store. The three outcomes are the caller's to name: see ApprovedOrderSync.
+ */
+export async function syncApprovedOrder(
+  id: string,
+): Promise<ApprovedOrderSync> {
   const token = await getPayPalToken();
   const detail = await fetchPayPalOrderById(token, id);
-  if (!detail) return null;
+  if (!detail) return { kind: "not-found" };
   const order = orderFromDetail(detail);
-  if (!order) return null;
+  if (!order) return { kind: "no-amount" };
   // "orders_api": a real order read straight from Orders v2, ahead of the
   // Transaction Search row that will later report it as settled money.
   await insertPayment(order, "orders_api");
-  return order;
+  return { kind: "stored", order };
 }
