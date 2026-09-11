@@ -240,8 +240,8 @@ describe("PayPal client boundaries", () => {
       webhookSignatureDiagnostics(new Headers()).missingSignatureMetadata,
     ).not.toContain("PAYPAL_WEBHOOK_ID or x-studio-webhook-id");
 
-    // Whitespace only is not a configured id: the forwarded header still wins,
-    // and three spaces never reach PayPal as a webhook id.
+    // Whitespace only is not a configured id: the forwarded header wins. What
+    // is sent to PayPal in that case is asserted by the test below.
     vi.stubEnv("PAYPAL_WEBHOOK_ID", "   ");
     expect(webhookSignatureDiagnostics(signed)).toEqual({
       webhookIdSource: "forwarded_header",
@@ -250,6 +250,35 @@ describe("PayPal client boundaries", () => {
     expect(
       webhookSignatureDiagnostics(new Headers()).missingSignatureMetadata,
     ).toContain("PAYPAL_WEBHOOK_ID or x-studio-webhook-id");
+  });
+
+  it("sends the forwarded webhook id when the configured one is whitespace", async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ access_token: "token" }))
+      .mockResolvedValueOnce(jsonResponse({ verification_status: "SUCCESS" }));
+    vi.stubGlobal("fetch", fetchMock);
+    vi.stubEnv("PAYPAL_WEBHOOK_ID", "   ");
+
+    await expect(
+      verifyWebhookDelivery({
+        eventJson: '{"id":"WH-1"}',
+        headers: new Headers({
+          "paypal-auth-algo": "SHA256withRSA",
+          "paypal-cert-url": "http://127.0.0.1:2999/cert.pem",
+          "paypal-transmission-id": "transmission-1",
+          "paypal-transmission-sig": "signature",
+          "paypal-transmission-time": "2026-09-10T12:00:00Z",
+          "x-studio-webhook-id": "forwarded-webhook",
+        }),
+      }),
+    ).resolves.toEqual({ ok: true, value: true });
+
+    const body = fetchMock.mock.calls[1]?.[1]?.body;
+    if (typeof body !== "string") throw new Error("Expected a JSON body");
+    expect(JSON.parse(body)).toMatchObject({
+      webhook_id: "forwarded-webhook",
+    });
   });
 
   it("refuses an approval link that is not loopback Studio", async () => {

@@ -24,6 +24,8 @@ type WebhookLogContext = {
   contentType: string | null;
 };
 
+// An empty string is reported as absent, the same as a missing field: `""` in
+// a log reads as a value that is there, and no PayPal event carries one.
 function loggedEventField(value: unknown): string | null {
   if (typeof value !== "string" || value.length === 0) return null;
   if (value.length <= MAX_LOGGED_EVENT_FIELD_LENGTH) return value;

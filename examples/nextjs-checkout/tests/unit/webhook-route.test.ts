@@ -83,7 +83,11 @@ describe("PayPal webhook route diagnostics", () => {
       '{"id":"WH-private","resource":{"email":"private@example.test"}';
     const consoleWarn = vi.spyOn(console, "warn").mockImplementation(() => {});
 
-    const response = await POST(signedWebhookRequest(malformedBody));
+    // Malformed and unsigned at once: the parse stage has to name what is
+    // missing, or diagnosing it takes a second delivery.
+    const response = await POST(
+      signedWebhookRequest(malformedBody, { "paypal-transmission-sig": "" }),
+    );
 
     expect(response.status).toBe(400);
     await expect(response.json()).resolves.toEqual({
@@ -94,7 +98,7 @@ describe("PayPal webhook route diagnostics", () => {
       stage: "parse",
       ...expectedWebhookLogContext({ eventId: null, eventType: null }),
       reason: "The webhook body is not valid JSON.",
-      missingSignatureMetadata: [],
+      missingSignatureMetadata: ["paypal-transmission-sig"],
       errorName: "SyntaxError",
     });
 
@@ -218,7 +222,7 @@ describe("PayPal webhook route diagnostics", () => {
     );
   });
 
-  it("caps an oversized event id and type at 64 characters", async () => {
+  it("truncates an oversized event id and type to 64 characters", async () => {
     const consoleWarn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const consoleInfo = vi.spyOn(console, "info").mockImplementation(() => {});
     const fetchMock = vi
@@ -245,6 +249,25 @@ describe("PayPal webhook route diagnostics", () => {
       }),
     });
     expect(JSON.stringify(consoleWarn.mock.calls).length).toBeLessThan(1_000);
+  });
+
+  it("logs an event id of exactly 64 characters unchanged", async () => {
+    const eventId = `WH-${"9".repeat(61)}`;
+    const consoleInfo = vi.spyOn(console, "info").mockImplementation(() => {});
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ access_token: "token" }))
+      .mockResolvedValueOnce(Response.json({ verification_status: "FAILURE" }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await POST(signedWebhookRequest(JSON.stringify({ id: eventId })));
+
+    expect(eventId).toHaveLength(64);
+    expect(consoleInfo).toHaveBeenCalledWith({
+      event: "paypal_webhook_received",
+      ...expectedWebhookLogContext({ eventId, eventType: null }),
+    });
   });
 
   it("logs the event and transmission after successful verification", async () => {
