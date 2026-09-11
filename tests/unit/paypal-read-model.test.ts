@@ -191,6 +191,12 @@ afterEach(async () => {
   // emulator row, and a delete scoped to `reporting` would leave it for the
   // next case to read.
   await store.replacePayments([], "reporting", PAYMENT_SOURCES);
+  // Webhook deliveries are deliberately NOT cleared, and that is inert
+  // rather than an oversight: the two rows the ordering case seeds match
+  // only its own order and capture ids, the pre-sync cases after it read no
+  // events at all, and the table lives in this file's own tempDataDir, so
+  // nothing outside can see them. A later case that asserts over the whole
+  // event table is what would change that, and it should clear them here.
 });
 
 describe("which dataset a read answers from", () => {
@@ -659,9 +665,15 @@ describe("a search before the first sync", () => {
     });
 
     expect(byRowKey.payments.map((p) => p.id)).toEqual([rowKey]);
-    // A developer pastes the transaction id from the PayPal dashboard, not
-    // Studio's derived key. Answering that with an empty page is what this
-    // half of the clause exists to prevent.
+    // Held on the promise, not on the clause that looks like it keeps it. A
+    // developer pastes the transaction id from the PayPal dashboard, never
+    // Studio's derived key, and an empty page is the wrong answer. On the
+    // sample set the `paypalId` clause at lib/paypal.ts:1135 is not what
+    // makes that true: a reporting row's key starts with its transaction id
+    // (lib/payment-key.ts:223-227), so the `p.id` clause already answers
+    // this query and removing the `paypalId` one alone leaves this green.
+    // Removing BOTH id clauses is this case's red. #364 decides whether the
+    // redundant clause goes or earns a sample row that needs it.
     expect(byTransactionId.payments.map((p) => p.id)).toEqual([rowKey]);
   });
 

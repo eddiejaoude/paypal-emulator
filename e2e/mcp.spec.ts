@@ -279,13 +279,28 @@ test.describe("MCP endpoint", () => {
     // makes — so on a running server it passes or the emulator is down.
     expect(byId.emulator?.status).toBe("pass");
 
-    // ...and nothing pretends to have reached PayPal. These three are built
-    // only on the online branch, so offline they must be ABSENT: a "pass"
-    // row labelled "PayPal API authentication" while every call is answered
-    // by the emulator is the false claim the offline set exists to stop.
-    expect(byId["api-auth"]).toBeUndefined();
-    expect(byId["webhook-endpoints"]).toBeUndefined();
-    expect(byId["critical-events"]).toBeUndefined();
+    // ...and nothing pretends to have reached PayPal. Asserted as an
+    // allow-list rather than as three absent ids: `expect(byId["api-auth"])
+    // .toBeUndefined()` also passes when that check is renamed or a fourth
+    // online-only one is added, which is the edit it exists to catch. These
+    // six are every id the offline branch can author (lib/paypal.ts:1335-
+    // 1421, the last three shared with online mode), so a row the offline
+    // branch did not write fails here whatever it is called. A "pass" row
+    // labelled "PayPal API authentication" while every call is answered by
+    // the emulator is the false claim the offline set exists to stop.
+    const OFFLINE_CHECK_IDS = [
+      "environment",
+      "emulator",
+      "credentials",
+      // Only when the shared database has deliveries, hence an allow-list
+      // and not an equality assertion on the set.
+      "webhook-delivery",
+      "forward-url",
+      "webhook-forward-policy",
+    ];
+    for (const id of Object.keys(byId)) {
+      expect(OFFLINE_CHECK_IDS).toContain(id);
+    }
 
     // The local checks are mode-independent, and this server genuinely has
     // no forward target, so the agent is told so instead of shown a pass.
@@ -313,16 +328,13 @@ test.describe("MCP endpoint", () => {
     // repeat a code here.
     expect(new Set(currencies).size).toBe(currencies.length);
 
-    // What "never summed" means in a figure an agent would quote: every
-    // row's gross is strictly below the cross-currency total, so no row is
-    // carrying another currency's money. A fold into one total fails this
-    // whichever code it kept.
-    const totalGross = stats.revenue.reduce((sum, r) => sum + r.gross, 0);
-    for (const row of stats.revenue) {
-      expect(row.gross).toBeLessThan(totalGross);
-      // And each net is derived from that currency's own three figures.
-      expect(row.net).toBeCloseTo(row.gross - row.refunded - row.fees, 2);
-    }
+    // No assertion on each row's `net` or on its gross against a
+    // cross-currency sum: both restate lib/sync-store's own arithmetic
+    // (`net: roundMinorUnits(gross - refunded - fees)`), and
+    // tests/unit/aggregates.test.ts holds the per-currency split exactly,
+    // against a store this layer cannot see. What is left here is the part
+    // only a running server proves: the tool really hands an agent one row
+    // per currency.
 
     // list_webhook_events rather than list_webhook_endpoints: the endpoints
     // tool hands back the registry Studio already stores, while this one is

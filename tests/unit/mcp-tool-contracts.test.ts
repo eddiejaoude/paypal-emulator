@@ -54,7 +54,7 @@ import {
 import { recordFetch } from "../support/fetch-recorder";
 import { handleMessage } from "@/lib/mcp/server";
 import { TOOLS } from "@/lib/mcp/tools";
-import type { StoredPayment } from "@/types";
+import { PAYMENT_SOURCES, type StoredPayment } from "@/types";
 
 tempDataDir("mcp-tool-contracts", {
   environment: null,
@@ -211,23 +211,28 @@ describe("reads on an empty data directory", () => {
     expect(payloadOf(await callTool("list_invoices"))).toEqual([]);
   });
 
-  it("answers list_payments the sample rows before any sync, each tagged with its kind", async () => {
+  it("sends every row's provenance over the wire, which decides whether the other tools count it", async () => {
     const rows = payloadOf<StoredPayment[]>(await callTool("list_payments"));
 
     expect(rows.length).toBeGreaterThan(1);
-    // `kind` is what the tool's description tells the agent to narrow on: an
-    // order carries a real intent, a reporting transaction has none. Both
-    // kinds are in the sample set, and a row carrying neither tag cannot be
-    // read safely at all.
-    const kinds = rows.map((row) => row.kind);
-    expect(kinds).toContain("order");
-    expect(kinds).toContain("transaction");
-    expect(
-      kinds.filter((kind) => kind !== "order" && kind !== "transaction"),
-    ).toEqual([]);
+    // `source` is the field the description spends a paragraph on, because
+    // only `reporting` and `emulator` are counted in the totals the other
+    // tools report: an agent that cannot see the provenance cannot tell why
+    // a row here is missing from `get_dashboard_stats`. The annotation on
+    // the handler makes a projection that drops it a type error, but the
+    // wire is where an agent reads it, and `asText` stringifies whatever
+    // the handler returned — so this is the layer that holds the field
+    // arriving at all, on every row rather than on the first.
+    for (const row of rows) {
+      expect(PAYMENT_SOURCES).toContain(row.source);
+    }
+    // Not asserted here: that both `kind` values appear. It is a fact about
+    // the sample set, `StoredPayment` already makes the union exhaustive,
+    // and tests/unit/paypal-read-model.test.ts holds the dataset choice for
+    // `listPayments` itself.
   });
 
-  it("treats limit 0 and a negative limit as the default, not as an empty answer", async () => {
+  it("treats a limit of zero as the default, not as an empty answer", async () => {
     // The boundary limitArg implements and the schema advertises (minimum 1,
     // default 50). An empty answer here reads to an agent as "this account
     // has no payments", which is a different fact from "you asked for none".
@@ -241,11 +246,12 @@ describe("reads on an empty data directory", () => {
     expect(
       payloadOf<StoredPayment[]>(await callTool("list_payments", { limit: 0 })),
     ).toHaveLength(defaulted);
-    expect(
-      payloadOf<StoredPayment[]>(
-        await callTool("list_payments", { limit: -5 }),
-      ),
-    ).toHaveLength(defaulted);
+    // No `-5` row beside it: the same `floored < 1` branch in
+    // lib/mcp/validate.ts answers both, and tests/unit/mcp-validate.test.ts
+    // holds `limitArg`'s own negative and fractional inputs. What this case
+    // adds is that the handler routes `limit` through `limitArg` at all: a
+    // handler passing `args.limit` straight to `listPayments` answers 0
+    // with an empty list.
   });
 });
 
