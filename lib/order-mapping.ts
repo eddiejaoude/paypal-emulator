@@ -72,13 +72,20 @@ export function orderStatusFromWire(status: string): PaymentStatus {
   }
 }
 
-/** A payer's display name from PayPal's name object, or undefined. */
+/**
+ * A payer's display name from PayPal's name object, or undefined.
+ *
+ * Each part is read only when it is a string: the wire types say so, but a
+ * proxied body is not validated before it reaches here, and a `given_name`
+ * of 42 would otherwise be joined into the name the Customers page groups
+ * people under.
+ */
 export function payerName(name?: {
   given_name?: string;
   surname?: string;
 }): string | undefined {
   const full = [name?.given_name, name?.surname]
-    .filter(Boolean)
+    .filter((part) => typeof part === "string")
     .join(" ")
     .trim();
   return full || undefined;
@@ -86,13 +93,14 @@ export function payerName(name?: {
 
 /**
  * Map an Orders v2 order — fetched, created, captured or authorized — into
- * Studio's Order row, or null when the answer reports no money.
+ * Studio's Order row, or null when the answer reports no usable money.
  *
  * A missing amount is a refusal to guess a currency, not a failure. Money
  * never travels without its ISO 4217 code, so an order that reports neither
  * is not written as 0.00 USD and must not be given a fallback here later: a
  * row nobody can reconcile is worse than no row, and the answer that does
- * carry the figure is the one worth storing.
+ * carry the figure is the one worth storing. A figure that arrives as
+ * something other than text is the same refusal for the same reason.
  */
 export function orderFromDetail(detail: OrderWireResponse): Order | null {
   // The order's money, wherever this response happens to carry it. A GET by
@@ -105,17 +113,31 @@ export function orderFromDetail(detail: OrderWireResponse): Order | null {
     unit?.amount ??
     unit?.payments?.captures?.[0]?.amount ??
     unit?.payments?.authorizations?.[0]?.amount;
-  const value = Number.parseFloat(amount?.value ?? "");
-  if (!Number.isFinite(value) || !amount?.currency_code) return null;
+  // Both halves of the money must be text, not merely present. The interface
+  // says string, but a proxied body reaches this module unvalidated, and JSON
+  // carries `{"currency_code": 840}` just as happily as "USD". Stored, that
+  // number is a `RangeError: Invalid currency code` out of Intl.NumberFormat
+  // on every page that lists the row, so the refusal belongs here, where
+  // nothing is invented, rather than in each formatter downstream.
+  if (
+    typeof amount?.value !== "string" ||
+    typeof amount.currency_code !== "string"
+  ) {
+    return null;
+  }
+  const value = Number.parseFloat(amount.value);
+  if (!Number.isFinite(value)) return null;
+  const email = detail.payer?.email_address;
   return {
     kind: "order",
     id: detail.id,
     status: orderStatusFromWire(detail.status),
     amount: value,
     currency: amount.currency_code,
-    customer: detail.payer?.email_address ?? "",
+    customer: typeof email === "string" ? email : "",
     customerName: payerName(detail.payer?.name),
-    createdAt: detail.create_time ?? nowIso(),
+    createdAt:
+      typeof detail.create_time === "string" ? detail.create_time : nowIso(),
     intent: detail.intent === "AUTHORIZE" ? "AUTHORIZE" : "CAPTURE",
   };
 }
