@@ -336,11 +336,12 @@ function spendByCurrency(payments: PaymentRecord[]): CustomerSpend[] {
           : 0;
     // Skipping a non-positive row is the same decision the stored half
     // makes with MAX(amount - refunded_amount, 0) (CUSTOMER_SPEND_SQL in
-    // lib/sync-store.ts): a refund PayPal reports above its own capture
-    // leaves nothing kept, never negative money that would subtract from
-    // another payment in the same currency (#319). Unreachable over the
-    // shipped sample set, which carries no refundedAmount at all: #364
-    // holds whether that dataset should be able to express it.
+    // lib/sync-store.ts): a refundedAmount above its own amount leaves
+    // nothing kept, never negative money that would subtract from another
+    // payment in the same currency (#319). This half only ever reads the
+    // sample set, which carries no refundedAmount at all, so the case is
+    // unreachable here: #364 holds whether that dataset should be able to
+    // express it.
     if (kept <= 0) continue;
     const entry = totals.get(p.currency) ?? { total: 0, completed: 0 };
     entry.total += kept;

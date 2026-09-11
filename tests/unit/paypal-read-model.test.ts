@@ -340,35 +340,46 @@ describe("the money on a customer profile", () => {
   });
 
   it("clamps a refund larger than its capture instead of subtracting from another payment", async () => {
-    // Only stored PayPal data can hold this state: setPaymentRefund is
-    // Studio's single writer of refunded_amount and the emulator's refund
-    // handlers cap at the capture, so it arrives when a sync writes what
-    // Transaction Search reports (#319). The shipped sample set carries no
-    // refundedAmount at all, so the pre-sync half of this case cannot be
-    // expressed without adding a row to that dataset, which is the decision
-    // #364 holds; `spendByCurrency` already skips the row either way.
+    // A stored row is the only place this pair can exist, and no writer
+    // puts it there: the emulator's refund handlers reject more than the
+    // remaining balance (lib/emulator/handlers/payments.ts) and the
+    // Transaction Search sync writes no refundedAmount at all
+    // (lib/paypal-api.ts, lib/transaction-status.ts, which maps only
+    // D/P/S/V). Nothing enforces it either: the column is REAL NOT NULL
+    // DEFAULT 0 with no CHECK and the status round-trips from older Studio
+    // versions, so a migrated database can hold it and the read has to
+    // answer for it (#319). Seeded here for the same reason the store is
+    // seeded rather than mocked: what is under test is the SQL, and #364
+    // holds whether the sample set should be able to express the case at
+    // all (`spendByCurrency` skips the row either way).
     //
-    // 40 USD kept, beside a 10 USD capture PayPal reports 25 refunded from.
+    // 40 USD kept, beside a 10 USD capture with 25 refunded against it.
     // Unfloored, that row contributes -15 to the same `GROUP BY currency`
     // sum and the profile reads 25: money no payment in the account
-    // explains, and wrong about the 40 that was never refunded. The
-    // equal-refund row is the other side of the clamp, where nothing was
-    // kept and the answer is zero rather than a spend row.
+    // explains, and wrong about the 40 that was never refunded.
+    //
+    // The equal-refund row is the other side of the clamp, and it is EUR so
+    // that "nothing kept" is observable: its currency has no other payment
+    // in it, so a zero must produce no spend row at all rather than hide
+    // inside the USD total.
     await afterSync([
       storedRow("ROW-KEPT", "TXN-KEPT", 40),
       storedRow("ROW-OVER", "TXN-OVER", 10, "USD", {
         status: "PARTIALLY_REFUNDED",
         refundedAmount: 25,
       }),
-      storedRow("ROW-EVEN", "TXN-EVEN", 30, "USD", {
+      storedRow("ROW-EVEN", "TXN-EVEN", 30, "EUR", {
         status: "PARTIALLY_REFUNDED",
         refundedAmount: 30,
       }),
     ]);
 
     // One dataset, both stored sums: the profile reads getCustomerRecords
-    // and the list reads getCustomerSummariesPage, which hold the same
-    // expression twice, so a fix applied to one of them fails here.
+    // and the list reads getCustomerSummariesPage. They share
+    // CUSTOMER_SPEND_SQL now, so the two assertions below cannot fail
+    // independently today: the second is here because these were two
+    // copies of the expression until #319, and inlining either one back is
+    // the edit that has to be caught.
     const profile = await getCustomer("stored.buyer@example.com");
     const { customers } = await listCustomersPage(1, 50);
     const listed = customers.find(

@@ -248,18 +248,25 @@ describe("money precision", () => {
   });
 });
 
-describe("a refund PayPal reports larger than its capture", () => {
+describe("a refund larger than its capture", () => {
   it("counts the capture as fully returned rather than more than it took", async () => {
     const store = await storePromise;
-    // A currency and a customer of their own, so this dataset cannot disturb
-    // the figures the cases above assert.
+    // A currency and a customer of their own, and appended last: the
+    // per-currency figures above cannot see these rows, while
+    // completedPayments is cross-currency, so this case adds to the table
+    // only after the cases that count it have run. Same order dependency as
+    // the money precision case above, and the same reason.
     //
-    // Studio cannot write this state: setPaymentRefund is its only writer of
-    // refunded_amount and the emulator's refund handlers cap at the capture.
-    // It arrives from a sync, because Transaction Search reports it (#319).
-    // Unclamped, `refunded` claims 35 came back out of a 20 capture, so
-    // `net` reads 35 against a currency whose only untouched payment was 50:
-    // the account appears to have lost money on a payment it was paid for.
+    // No writer produces this pair: the emulator's refund handlers reject
+    // more than the remaining balance (lib/emulator/handlers/payments.ts)
+    // and the Transaction Search sync writes no refundedAmount at all
+    // (lib/paypal-api.ts). Nothing enforces it either: refunded_amount is
+    // REAL NOT NULL DEFAULT 0 with no CHECK, and PARTIALLY_REFUNDED
+    // round-trips from older Studio versions, so a stored row can hold it
+    // and this read has to answer for it (#319). Unclamped, `refunded`
+    // claims 35 came back out of a 20 capture, so `net` reads 35 against a
+    // currency whose only untouched payment was 50: the account appears to
+    // have lost money on a payment it was paid for.
     for (const row of [
       tx({
         id: "CAD-KEPT",
