@@ -365,6 +365,77 @@ describe("the reseed", () => {
   });
 });
 
+describe("forgetting an observation PayPal will never report", () => {
+  // The case (#339): an abandoned checkout, or an order observed while
+  // another sandbox profile was selected. No reporting row can ever name
+  // either, so nothing supersedes them and the only delete that reached
+  // them was resetAllStudioData, which empties the whole environment.
+  it("removes a proxied order and leaves the reported rows alone", async () => {
+    await store.insertPayment(order({ id: ORDER_ID }), "proxy");
+    await store.replacePayments([reportingRow({ id: "TXN-1" })], "reporting", [
+      "reporting",
+    ]);
+
+    expect(await store.forgetObservedPayment(ORDER_ID)).toBe(true);
+
+    const page = await store.getPaymentsPage(10, 0);
+    expect(page.map((p) => p.id)).toEqual(["TXN-1"]);
+  });
+
+  it("removes an order fetched after an approval return", async () => {
+    await store.insertPayment(order({ id: ORDER_ID }), "orders_api");
+
+    expect(await store.forgetObservedPayment(ORDER_ID)).toBe(true);
+    expect(await store.getPaymentsPage(10, 0)).toEqual([]);
+  });
+
+  it("refuses a row PayPal reported, however it is called", async () => {
+    // The statement's own scope, not the caller's discipline: the sync owns
+    // a reporting row and replaces it wholesale, and this delete must not be
+    // a second way to lose one.
+    await store.replacePayments([reportingRow({ id: "TXN-1" })], "reporting", [
+      "reporting",
+    ]);
+
+    expect(await store.forgetObservedPayment("TXN-1")).toBe(false);
+    expect((await store.getPaymentsPage(10, 0)).map((p) => p.id)).toEqual([
+      "TXN-1",
+    ]);
+  });
+
+  it("refuses the emulator's own row, which offline IS the ledger", async () => {
+    await store.insertPayment(order({ id: "ORD-EMU" }), "emulator");
+
+    expect(await store.forgetObservedPayment("ORD-EMU")).toBe(false);
+    expect((await store.getPaymentsPage(10, 0)).map((p) => p.id)).toEqual([
+      "ORD-EMU",
+    ]);
+  });
+
+  it("reports false for an id that matches nothing", async () => {
+    expect(await store.forgetObservedPayment("ORD-NEVER-EXISTED")).toBe(false);
+  });
+
+  it("cannot move a money figure, because the row was never in one", async () => {
+    await store.insertPayment(
+      order({ id: ORDER_ID, amount: 42, status: "COMPLETED" }),
+      "proxy",
+    );
+    await store.replacePayments(
+      [reportingRow({ id: "TXN-1", amount: 10, status: "COMPLETED" })],
+      "reporting",
+      ["reporting"],
+    );
+    const before = await store.getPaymentAggregates();
+
+    await store.forgetObservedPayment(ORDER_ID);
+
+    expect(await store.getPaymentAggregates()).toEqual(before);
+    const records = await store.getCustomerRecords("buyer@example.com");
+    expect(records.spend).toMatchObject([{ currency: "USD", total: 10 }]);
+  });
+});
+
 /** The ingest stamp, which no read surfaces, so it is read in SQL. */
 async function firstSeenAt(rowKey: string): Promise<string | null> {
   const { getDb } = await import("@/lib/db");

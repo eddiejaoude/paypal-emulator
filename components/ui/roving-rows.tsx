@@ -155,6 +155,15 @@ export function useRovingRow({
 
   const onKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
+      // Only the row's OWN keys open it. A row carries focusable children
+      // (the id link, the provenance chip, the expand button, a Remove), and
+      // Enter or Space on one of those bubbles to here: the row then
+      // preventDefaults the key its child was about to act on and opens
+      // itself instead, so a keyboard user could not press a button that a
+      // mouse user could (#339, found on the Payments table's Remove). The
+      // cell's onClick already stops the click equivalent; this is the same
+      // rule for the keyboard, in one place rather than per cell.
+      if (e.target !== e.currentTarget) return;
       if (e.key === "Enter" || e.key === " ") {
         e.preventDefault();
         onOpen();

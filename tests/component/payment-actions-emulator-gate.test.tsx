@@ -11,21 +11,34 @@
  * button whose only possible answer was that refusal (#335).
  *
  * Both halves are pinned here, because a fix in either direction alone is a
- * regression: nothing pressable while PayPal's sandbox is the target, and
- * the emulator's own lifecycle exactly as it was.
+ * regression: no money button while PayPal's sandbox is the target, and the
+ * emulator's own lifecycle exactly as it was.
+ *
+ * One thing a sandbox row CAN do is local: Remove, for an observation PayPal
+ * may never report (#339). Which rows offer it is part of the same contract,
+ * because offering it on a row the sync owns would be the #335 mistake
+ * again, in the other direction.
  *
  * The Server Actions are mocked: what is under test is which buttons the
  * component offers, not what any of them would do.
  */
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { PaymentActions } from "@/components/dashboard/payment-actions";
 import { ToastProvider } from "@/components/ui/toast";
-import type { Order, PaymentStatus } from "@/types";
+import type { Order, PaymentSource, PaymentStatus } from "@/types";
 
+/** Which page the component is rendered on, per test. */
+let pathname = "/dashboard/payments";
+const routerReplace = vi.fn();
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
-  usePathname: () => "/dashboard/payments",
+  useRouter: () => ({
+    push: vi.fn(),
+    refresh: vi.fn(),
+    replace: (href: string) => routerReplace(href),
+  }),
+  usePathname: () => pathname,
 }));
 vi.mock("@/app/actions/order", () => ({
   captureOrderAction: vi.fn(),
@@ -35,11 +48,27 @@ vi.mock("@/app/actions/order", () => ({
   captureAuthorizationAction: vi.fn(),
   voidAuthorizationAction: vi.fn(),
 }));
+const removeObservedPayment = vi.fn(async (_id: string) => ({
+  success: true,
+}));
+vi.mock("@/app/actions/reset", () => ({
+  removeObservedPayment: (id: string) => removeObservedPayment(id),
+}));
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  pathname = "/dashboard/payments";
+});
 
 function renderActions(
   status: PaymentStatus,
   offline: boolean,
   intent: Order["intent"] = "CAPTURE",
+  // The source each mode really holds. An observation exists only on the
+  // sandbox target: the proxy write is gated on it, and the approval fetch
+  // that writes `orders_api` never runs offline. An `emulator` row exists
+  // only in the offline file.
+  source: PaymentSource = offline ? "emulator" : "proxy",
 ) {
   return render(
     <ToastProvider>
@@ -49,6 +78,7 @@ function renderActions(
         intent={intent}
         amount={42}
         offline={offline}
+        source={source}
       />
     </ToastProvider>,
   );
@@ -69,15 +99,26 @@ const ACTIONABLE: Array<[PaymentStatus, Order["intent"]]> = [
   ["PENDING_SETTLEMENT", "CAPTURE"],
 ];
 
+/**
+ * Asserted as "every button in this cell is the Remove control", not as a
+ * list of money-button names. A name pattern is the assertion that leaks:
+ * `/Settle/` does not match "Fail settlement", so the button this file
+ * exists to refuse would have passed the case it was written for.
+ */
+function buttonNames(): string[] {
+  return screen.queryAllByRole("button").map((b) => b.textContent ?? "");
+}
+
 describe("an order row while PayPal's sandbox is the target", () => {
   it.each(ACTIONABLE)(
-    "offers nothing to press on a %s order",
+    "offers no money button on a %s order, only Remove",
     (status, intent) => {
       renderActions(status, false, intent);
 
-      // Not "the Refund button is gone": ANY button here is one the Server
-      // Action refuses, and a disabled-looking one is still a click.
-      expect(screen.queryAllByRole("button")).toHaveLength(0);
+      // Not "the Refund button is gone": ANY money button here is one the
+      // Server Action refuses, and a disabled-looking one is still a click.
+      // Remove is the exception, and it is local (#339).
+      expect(buttonNames()).toEqual(["Remove"]);
       expect(screen.getByText("emulator only")).toBeTruthy();
     },
   );
@@ -115,17 +156,17 @@ describe("an order row while PayPal's sandbox is the target", () => {
     // about the buyer rather than about the emulator.
     renderActions("PENDING", false);
 
-    expect(screen.queryAllByRole("button")).toHaveLength(0);
+    expect(buttonNames()).toEqual(["Remove"]);
     expect(screen.getByText("awaiting buyer")).toBeTruthy();
     expect(screen.queryByText("emulator only")).toBeNull();
   });
 
-  it("leaves a refunded order the same dash it has offline", () => {
+  it("leaves a refunded order no note and no money button", () => {
     // Terminal in both modes: naming the emulator here would imply that
     // switching target would give this row something to press.
     renderActions("REFUNDED", false);
 
-    expect(screen.queryAllByRole("button")).toHaveLength(0);
+    expect(buttonNames()).toEqual(["Remove"]);
     expect(screen.queryByText("emulator only")).toBeNull();
   });
 });
@@ -159,5 +200,101 @@ describe("the same order rows against the local emulator", () => {
     expect(
       screen.getByRole("button", { name: "Fail settlement" }),
     ).toBeTruthy();
+  });
+});
+
+/**
+ * The Remove control (#339). The row it belongs to is one Studio owns
+ * outright: an observation PayPal may never report. Which rows offer it, and
+ * that it cannot fire on one press, are the contract here; what the delete
+ * itself refuses is pinned server-side in
+ * tests/unit/destructive-action-gate.test.ts and against real SQL in
+ * tests/unit/payment-provenance.test.ts.
+ */
+describe("removing an observation", () => {
+  it("takes two presses, and says what it does inside the control", async () => {
+    const user = userEvent.setup();
+    renderActions("COMPLETED", false, "CAPTURE", "proxy");
+
+    const remove = screen.getByRole("button", { name: "Remove" });
+    // Described, not named: the accessible name stays one word, and the
+    // sentence is in the element the description points at. Before this the
+    // name was the whole paragraph, read out on every focus.
+    const described = document.getElementById(
+      remove.getAttribute("aria-describedby") ?? "",
+    );
+    expect(described?.textContent).toMatch(/still exists at PayPal/);
+    expect(described?.textContent).toMatch(/nothing is sent there/);
+
+    await user.click(remove);
+    // One press asks; it does not delete.
+    expect(removeObservedPayment).not.toHaveBeenCalled();
+    expect(
+      screen.getByText(/PayPal has not reported this payment/),
+    ).toBeTruthy();
+
+    await user.click(screen.getByRole("button", { name: "Yes, remove" }));
+    expect(removeObservedPayment).toHaveBeenCalledWith("ORD-FAKE-9");
+  });
+
+  it("lets the developer keep the row instead", async () => {
+    const user = userEvent.setup();
+    renderActions("COMPLETED", false, "CAPTURE", "orders_api");
+
+    await user.click(screen.getByRole("button", { name: "Remove" }));
+    await user.click(screen.getByRole("button", { name: "Keep" }));
+
+    expect(removeObservedPayment).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Remove" })).toBeTruthy();
+  });
+
+  it("is absent on a row PayPal reported", () => {
+    // A reporting row reaches the table as a `kind: "transaction"` row, which
+    // renders no actions at all; this is the belt to that braces, because the
+    // source is what the Server Action checks.
+    renderActions("COMPLETED", false, "CAPTURE", "reporting");
+
+    expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
+  });
+
+  it("is absent on the emulator's own order, which has real actions", () => {
+    renderActions("COMPLETED", true, "CAPTURE", "emulator");
+
+    expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Refund" })).toBeTruthy();
+  });
+
+  it("leaves the payment's own page for the list once the row is gone", async () => {
+    // The removed row IS that page. Its next render finds nothing and
+    // redirects to the list with a notice blaming a sync or a mode switch
+    // (app/dashboard/payments/[id]/page.tsx), so the press navigates itself
+    // and the developer never sees a wrong explanation of their own action.
+    pathname = "/dashboard/payments/ORD-FAKE-9";
+    const user = userEvent.setup();
+    renderActions("COMPLETED", false, "CAPTURE", "proxy");
+
+    await user.click(screen.getByRole("button", { name: "Remove" }));
+    await user.click(screen.getByRole("button", { name: "Yes, remove" }));
+
+    expect(routerReplace).toHaveBeenCalledWith("/dashboard/payments");
+  });
+
+  it("stays on the table, and hands focus to the main region", async () => {
+    // The row unmounts under the button that was pressed, so focus would
+    // fall to <body>. The main landmark is the skip link's own target and
+    // the page's scroll container.
+    const main = document.createElement("main");
+    main.id = "main";
+    main.tabIndex = 0;
+    document.body.appendChild(main);
+    const user = userEvent.setup();
+    renderActions("COMPLETED", false, "CAPTURE", "proxy");
+
+    await user.click(screen.getByRole("button", { name: "Remove" }));
+    await user.click(screen.getByRole("button", { name: "Yes, remove" }));
+
+    expect(routerReplace).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(main);
+    main.remove();
   });
 });

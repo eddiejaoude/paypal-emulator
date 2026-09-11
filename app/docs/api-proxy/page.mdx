@@ -18,7 +18,7 @@ The target is the only thing Studio decides. **Your `Authorization` header and b
 Every call lands on the **API Requests** page, newest first:
 
 - Method, path + query, colour-coded status — including a distinct **network error** state when the target was unreachable (recorded, and surfaced to your app as a `502`)
-- Latency in milliseconds
+- Latency in milliseconds: the round trip to the target, with Studio's own recording left out of it, and zero where Studio answered the call itself (a cassette replay, a strict-replay miss, a body over the size cap, or a poll relay's signature check)
 - A target badge: violet `emulator` or green `sandbox` — so there's never ambiguity about where a response came from
 - **PayPal's `debug_id`**, pulled from the response header or body
 - Expandable request/response bodies, pretty-printed, with copy buttons
@@ -26,6 +26,8 @@ Every call lands on the **API Requests** page, newest first:
 ### Orders reach the Payments page too
 
 The log is not the only place a call shows up. While PayPal's sandbox is the target, an Orders v2 answer that carries the amount also puts that order on the Payments page as soon as it comes back, marked as one Studio observed rather than one PayPal has reported. Every successful capture and authorize carries the amount. A create carries it only when your app asked PayPal for the full representation, because the minimal create answer is an id, a status and links with no money in it, and Studio will not invent a currency: that order is listed when you capture or authorize it. Transaction Search takes hours to publish the same payment, so the row is there long before a sync could fetch it: it is listed, and it is left out of the Overview figures until PayPal reports it. The sync that finally reports it takes the observation's place rather than adding a second row. That order reaches further than the Payments page: there is no separate customers table, the Customers page is derived from the `customer` column of the payments rows, so an observed order carrying a payer email lists that payer on Customers straight away, and the payment and the payer carry the same observed mark. Nothing else the proxy sees writes a payment row, and nothing it sees writes a subscriber row.
+
+A payment PayPal never reports keeps its row, and two ordinary cases produce one: a checkout the buyer abandoned, so nothing was ever captured, and an order observed while a different sandbox profile was selected, which this profile's sync can never match. Those rows have a **Remove** button on the Payments table and on the payment's own page. It deletes Studio's row and nothing else: the order still exists at PayPal, no call is made, and the Overview figures cannot move, because an observation was never in them. A row PayPal did report has no such button, and the server refuses one: the next sync owns it.
 
 ## Inline error explainer
 

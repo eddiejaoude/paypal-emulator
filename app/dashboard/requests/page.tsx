@@ -46,6 +46,19 @@ export default async function RequestsPage() {
           </span>
           .
         </p>
+        {/* What the Duration column is, where it is read. The clock in the
+            proxy route wraps the forward and nothing else, so Studio's own
+            writes are outside it: that is the right figure for judging
+            PayPal, and a number whose scope is unstated is one a developer
+            cannot use (#339). Zero is its own answer, and a real one: a
+            cassette replay, a strict-replay miss, a refused body and a poll
+            relay's own signature check are all answered by Studio with no
+            call to make. */}
+        <p className="mt-1 text-sm text-zinc-400">
+          Duration is the round trip to that target, and zero when Studio
+          answered the call itself: a cassette, a refusal, or a signature it
+          verified on its own. Studio&apos;s own recording is not counted in it.
+        </p>
       </div>
 
       {/* Setup callout */}

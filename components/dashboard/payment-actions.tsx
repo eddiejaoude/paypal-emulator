@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import {
   captureOrderAction,
@@ -11,10 +11,12 @@ import {
   voidAuthorizationAction,
   type OrderActionResult,
 } from "@/app/actions/order";
+import { removeObservedPayment } from "@/app/actions/reset";
 import { Button } from "@/components/ui/button";
 import { actionLink, actionMessage, useToast } from "@/components/ui/toast";
 import { useServerAction } from "@/components/ui/use-server-action";
-import type { Order, PaymentStatus } from "@/types";
+import { OBSERVED_PAYMENT_SOURCES } from "@/types";
+import type { Order, PaymentSource, PaymentStatus } from "@/types";
 
 interface Props {
   paymentId: string;
@@ -35,9 +37,16 @@ interface Props {
    * only exists there, so this decides whether the row has any at all.
    */
   offline: boolean;
+  /**
+   * How Studio came to have this row. An observation (`proxy` or
+   * `orders_api`) is the one kind Studio may forget, because it is the one
+   * kind PayPal might never report: the sync owns a `reporting` row and the
+   * reseed owns an `emulator` one.
+   */
+  source: PaymentSource;
 }
 
-type Confirming = "refund" | "void" | null;
+type Confirming = "refund" | "void" | "remove" | null;
 
 /**
  * Why an order row on the sandbox target has no money buttons, said before
@@ -48,6 +57,59 @@ const EMULATOR_ONLY =
   "These actions run against Studio's local emulator, whose capture and " +
   "authorization ids are derived from the order id and mean nothing to " +
   "PayPal.";
+
+/**
+ * What Remove does, inside the control that does it. A developer reading
+ * "Remove" on a payment has to be told whether it reaches PayPal before
+ * pressing it, not after.
+ */
+const REMOVAL_WHY =
+  "Removes the row from Studio only. The order still exists at PayPal and " +
+  "nothing is sent there. Use it when PayPal will never report the " +
+  "payment: an abandoned checkout, or an order belonging to a different " +
+  "sandbox profile.";
+
+/**
+ * Why this row has no money buttons, said before the click instead of after
+ * it. Two branches show it: an order on the sandbox target, and an
+ * observation, which shows it beside a Remove.
+ */
+function NoActionsNote({
+  status,
+  intent,
+}: {
+  status: PaymentStatus;
+  intent: Order["intent"];
+}) {
+  // A sandbox order waits for its buyer at PayPal, where Studio's own
+  // approval page cannot stand in for the wallet.
+  if (status === "PENDING") {
+    return <span className="text-[11px] text-zinc-400">awaiting buyer</span>;
+  }
+  // Where this row's next step actually lives, which is not one place for
+  // every row. An order the proxy observed while it was still approved or
+  // authorized moves on when the developer's own server calls PayPal again,
+  // with the same Orders v2 call that put the row here, so sending that row
+  // to the PayPal account sends it away from the code that owns it. A
+  // captured or settling one is money PayPal already holds, and what is left
+  // to do with it happens in the account.
+  const nextStep =
+    status === "APPROVED" && intent === "AUTHORIZE"
+      ? "Authorize it from your server, or manage it in your PayPal account."
+      : status === "APPROVED" || status === "AUTHORIZED"
+        ? "Capture it from your server, or manage it in your PayPal account."
+        : "Manage this payment in your PayPal account.";
+  const why = `${EMULATOR_ONLY} ${nextStep}`;
+  return (
+    <span className="text-[11px] text-zinc-400" title={why}>
+      emulator only
+      {/* The short answer is on screen; the whole sentence is read out,
+          because a `title` alone reaches a hovering mouse and nobody
+          else. */}
+      <span className="sr-only">. {why}</span>
+    </span>
+  );
+}
 
 /**
  * Per-payment money actions. Capture/authorize act immediately; refund and
@@ -68,6 +130,7 @@ export function PaymentActions({
   amount,
   refundedAmount = 0,
   offline,
+  source,
 }: Props) {
   const router = useRouter();
   const pathname = usePathname();
@@ -76,6 +139,34 @@ export function PaymentActions({
   const [confirming, setConfirming] = useState<Confirming>(null);
   const remaining = Math.round((amount - refundedAmount) * 100) / 100;
   const [refundValue, setRefundValue] = useState("");
+  // One id per rendered control: several observed rows are on the page at
+  // once, and two elements sharing an id would make every Remove describe
+  // the first row's sentence.
+  const removalWhyId = useId();
+  const removalQuestionId = useId();
+  const keepRef = useRef<HTMLButtonElement>(null);
+  const removeRef = useRef<HTMLButtonElement>(null);
+  // Set by Keep, read once by the effect below. A ref, not state: nothing
+  // renders from it, and it must not cause the render it is answering.
+  const returnToRemove = useRef(false);
+
+  // Focus follows the question, both ways. The press that asks it unmounts
+  // the button it came from, so without this focus falls to <body>: the
+  // question is on screen with nobody told about it, and the answer takes
+  // several tabs to reach. Keep is the safe half, which is where Studio's
+  // two other confirmations put it (settings-reset.tsx,
+  // settings-credentials.tsx). Keep then unmounts itself, so the way back
+  // is the control the developer started from.
+  useEffect(() => {
+    if (confirming === "remove") {
+      keepRef.current?.focus();
+      return;
+    }
+    if (returnToRemove.current) {
+      returnToRemove.current = false;
+      removeRef.current?.focus();
+    }
+  }, [confirming]);
 
   /**
    * Every money action reports, both ways: the row's new status alone never
@@ -99,9 +190,111 @@ export function PaymentActions({
     });
   }
 
+  /**
+   * Forget an observation. Separate from `run` above because it is not a
+   * money action: it reports no webhook, and it removes the row the press
+   * came from, so the two things `run` does after a success (name the event,
+   * link to the row) are both wrong here.
+   */
+  function removeRow() {
+    setConfirming(null);
+    runAction(() => removeObservedPayment(paymentId), {
+      onSuccess: () => {
+        toast.success("Observation removed");
+        // On the payment's own page the removed row IS the page. Its next
+        // render finds nothing and redirects to the list with a notice
+        // blaming a sync or a mode switch (app/dashboard/payments/[id]),
+        // which is not what happened, so go to the list ourselves.
+        if (pathname.startsWith("/dashboard/payments/")) {
+          router.replace("/dashboard/payments");
+          return;
+        }
+        // In the table the row unmounts under the button that was focused,
+        // and focus would fall to <body>. The main landmark is the skip
+        // link's own target and the page's scroll container
+        // (app/dashboard/layout.tsx), so it is a real place to stand and
+        // does not race the revalidated render the way a sibling row does.
+        document.getElementById("main")?.focus();
+      },
+      onError: (message) => toast.error(message),
+    });
+  }
+
   const terminal =
     status === "REFUNDED" || status === "DECLINED" || status === "VOIDED";
   const refundable = status === "COMPLETED" || status === "PARTIALLY_REFUNDED";
+
+  // An observation: Studio saw this payment before PayPal reported it, and
+  // PayPal may never report it (an abandoned checkout, or an order belonging
+  // to a sandbox profile other than the selected one). That is the one row
+  // Studio owns outright, so it is the one row with a Remove: a sync owns a
+  // `reporting` row and the reseed owns an `emulator` one, and
+  // removeObservedPayment refuses both whatever this component renders.
+  //
+  // No money buttons here either, for the same reason the branch below has
+  // none: every Orders v2 action is refused off the emulator (#335).
+  if (OBSERVED_PAYMENT_SOURCES.includes(source)) {
+    return (
+      <span
+        className="inline-flex flex-wrap items-center gap-1.5"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* A terminal row has no next step to name in either mode, which is
+            why it shows no note anywhere else either. Remove still applies:
+            a refunded observation is as unreportable as any other. */}
+        {!terminal && <NoActionsNote status={status} intent={intent} />}
+        {confirming === "remove" ? (
+          <>
+            <span id={removalQuestionId} className="text-[11px] text-red-400">
+              Remove the row? PayPal has not reported this payment.
+            </span>
+            <Button
+              ref={keepRef}
+              onClick={() => {
+                returnToRemove.current = true;
+                setConfirming(null);
+              }}
+              variant="default"
+              size="sm"
+              aria-describedby={removalQuestionId}
+            >
+              Keep
+            </Button>
+            <Button
+              onClick={removeRow}
+              disabled={isPending}
+              variant="danger"
+              size="sm"
+              aria-describedby={removalQuestionId}
+            >
+              Yes, remove
+            </Button>
+          </>
+        ) : (
+          <>
+            <Button
+              ref={removeRef}
+              onClick={() => setConfirming("remove")}
+              disabled={isPending}
+              variant="danger"
+              size="sm"
+              aria-describedby={removalWhyId}
+            >
+              Remove
+            </Button>
+            {/* Described, not named: the sentence has to reach a keyboard
+                user, and putting it inside the button made the accessible
+                name forty-odd words that a screen reader reads out on every
+                focus. A description is announced after the name and can be
+                skipped. */}
+            <span id={removalWhyId} hidden>
+              {REMOVAL_WHY}
+            </span>
+          </>
+        )}
+      </span>
+    );
+  }
 
   // PayPal's sandbox is the target: nothing below can run, so the row says
   // what it is instead of offering a refusal. A terminal row falls through
@@ -109,34 +302,7 @@ export function PaymentActions({
   // either mode, and naming the emulator would imply switching target gives
   // it some.
   if (!offline && !terminal) {
-    // A sandbox order waits for its buyer at PayPal, where Studio's own
-    // approval page cannot stand in for the wallet.
-    if (status === "PENDING") {
-      return <span className="text-[11px] text-zinc-400">awaiting buyer</span>;
-    }
-    // Where this row's next step actually lives, which is not one place for
-    // every row. An order the proxy observed while it was still approved or
-    // authorized moves on when the developer's own server calls PayPal
-    // again, with the same Orders v2 call that put the row here, so sending
-    // that row to the PayPal account sends it away from the code that owns
-    // it. A captured or settling one is money PayPal already holds, and
-    // what is left to do with it happens in the account.
-    const nextStep =
-      status === "APPROVED" && intent === "AUTHORIZE"
-        ? "Authorize it from your server, or manage it in your PayPal account."
-        : status === "APPROVED" || status === "AUTHORIZED"
-          ? "Capture it from your server, or manage it in your PayPal account."
-          : "Manage this payment in your PayPal account.";
-    const why = `${EMULATOR_ONLY} ${nextStep}`;
-    return (
-      <span className="text-[11px] text-zinc-400" title={why}>
-        emulator only
-        {/* The short answer is on screen; the whole sentence is read out,
-            because a `title` alone reaches a hovering mouse and nobody
-            else. */}
-        <span className="sr-only">. {why}</span>
-      </span>
-    );
+    return <NoActionsNote status={status} intent={intent} />;
   }
 
   return (

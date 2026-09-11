@@ -3,7 +3,12 @@
 import { Fragment, useState } from "react";
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
-import { isOrder, isPaymentTransaction, paypalIdFor } from "@/types";
+import {
+  isOrder,
+  isPaymentTransaction,
+  OBSERVED_PAYMENT_SOURCES,
+  paypalIdFor,
+} from "@/types";
 import type { PaymentWithTimeline, PaymentTimelineEvent } from "@/types";
 import {
   fmtCurrency,
@@ -167,6 +172,20 @@ export function PaymentsClient({
     ...(filters.to ? { to: filters.to } : {}),
   };
 
+  /**
+   * An observation is a real row even before a sync has ever succeeded: the
+   * recording proxy wrote it from PayPal's own answer. `showActions` is
+   * false on a sandbox app whose transactions sync has not succeeded (a
+   * fresh app, or one refused 403 for want of Transaction Search), and that
+   * used to hide the whole Actions column, so the row Studio owns outright
+   * was the one row with no way to remove it (#339).
+   */
+  const actionsColumn =
+    showActions ||
+    payments.some((payment) =>
+      OBSERVED_PAYMENT_SOURCES.includes(payment.source),
+    );
+
   /** Back to the first page, keeping whatever filters are in play. */
   const filterQuery = new URLSearchParams(filterParams).toString();
   const firstPageHref = filterQuery
@@ -276,7 +295,7 @@ export function PaymentsClient({
                 <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
                   Date
                 </th>
-                {showActions && (
+                {actionsColumn && (
                   <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
                     Actions
                   </th>
@@ -286,7 +305,7 @@ export function PaymentsClient({
             <tbody className="divide-y divide-zinc-800">
               {payments.length === 0 && (
                 <EmptyRow
-                  colSpan={showActions ? 8 : 7}
+                  colSpan={actionsColumn ? 8 : 7}
                   message={empty.message}
                   hint={empty.hint}
                 />
@@ -411,9 +430,13 @@ export function PaymentsClient({
                         <td className="px-5 py-4 text-xs text-zinc-400">
                           {fmtDateTimeMedium(payment.createdAt)}
                         </td>
-                        {showActions && (
+                        {actionsColumn && (
                           <td className="px-5 py-4">
-                            {isOrder(payment) ? (
+                            {isOrder(payment) &&
+                            (showActions ||
+                              OBSERVED_PAYMENT_SOURCES.includes(
+                                payment.source,
+                              )) ? (
                               <PaymentActions
                                 paymentId={payment.id}
                                 status={payment.status}
@@ -421,6 +444,7 @@ export function PaymentsClient({
                                 amount={payment.amount}
                                 refundedAmount={payment.refundedAmount}
                                 offline={offline}
+                                source={payment.source}
                               />
                             ) : (
                               // No lifecycle actions for a reporting row: its
@@ -442,7 +466,7 @@ export function PaymentsClient({
                       {/* Expanded timeline */}
                       {isOpen && (
                         <tr className="bg-zinc-900/80">
-                          <td colSpan={showActions ? 8 : 7} className="p-0">
+                          <td colSpan={actionsColumn ? 8 : 7} className="p-0">
                             <div className="sticky left-0 w-[100cqw]">
                               {payment.timeline.length > 0 ? (
                                 <PaymentTimeline events={payment.timeline} />

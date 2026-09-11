@@ -14,7 +14,12 @@ import { paymentTimelineKey, withKeys } from "@/lib/list-keys";
 import { Badge } from "@/components/ui/badge";
 import { StatCard } from "@/components/ui/stat-card";
 import { EmptyPanel } from "@/components/ui/empty-state";
-import { isOrder, isPaymentTransaction, paypalIdFor } from "@/types";
+import {
+  isOrder,
+  isPaymentTransaction,
+  OBSERVED_PAYMENT_SOURCES,
+  paypalIdFor,
+} from "@/types";
 import type { PaymentTimelineEvent } from "@/types";
 import { CopyButton } from "@/components/ui/copy-button";
 import { PaymentActions } from "@/components/dashboard/payment-actions";
@@ -110,11 +115,16 @@ export default async function PaymentDetailPage({ params }: PageProps) {
   // Same rule as the table: money actions belong to real records only, so the
   // static pre-sync sample rows (credentials set, never synced) get none.
   // Without this the detail page offered LESS than the row that linked to it.
+  //
+  // An observation is exempt, and has to be: the recording proxy wrote it
+  // from PayPal's own answer, so it is real before any sync has succeeded,
+  // and Remove is the one action it has (#339).
   const [offline, synced] = await Promise.all([
     isOffline(),
     hasSyncedTransactions(),
   ]);
-  const showActions = offline || synced;
+  const showActions =
+    offline || synced || OBSERVED_PAYMENT_SOURCES.includes(payment.source);
 
   return (
     <div className="flex flex-col gap-8 p-4 sm:p-6 lg:p-8">
@@ -216,6 +226,7 @@ export default async function PaymentDetailPage({ params }: PageProps) {
               amount={payment.amount}
               refundedAmount={payment.refundedAmount}
               offline={offline}
+              source={payment.source}
             />
           </div>
         )}

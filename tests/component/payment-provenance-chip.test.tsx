@@ -33,12 +33,15 @@ import userEvent from "@testing-library/user-event";
 import type { UserEvent } from "@testing-library/user-event";
 import { PaymentProvenanceChip } from "@/components/dashboard/payment-provenance";
 import { PaymentsClient } from "@/components/dashboard/payments-client";
+import { ToastProvider } from "@/components/ui/toast";
 import type { PaymentSource, PaymentWithTimeline } from "@/types";
 
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
+  useRouter: () => ({ push: vi.fn(), refresh: vi.fn(), replace: vi.fn() }),
+  usePathname: () => "/dashboard/payments",
 }));
 vi.mock("@/app/actions/sync", () => ({ updateTransactionFilters: vi.fn() }));
+vi.mock("@/app/actions/reset", () => ({ removeObservedPayment: vi.fn() }));
 
 /** The consequence both observed sources state, and no ledger row may. */
 const NOT_COUNTED = /not counted in the Overview figures/;
@@ -159,22 +162,26 @@ const OBSERVED: PaymentWithTimeline = {
 };
 
 function renderTable(payments: PaymentWithTimeline[]) {
+  // The provider the dashboard layout mounts: an observed row now carries a
+  // Remove, and that control reports through the toast.
   return render(
-    <PaymentsClient
-      payments={payments}
-      total={payments.length}
-      page={1}
-      pageSize={25}
-      lastPage={1}
-      rangeReversed={false}
-      filters={{}}
-      offline={false}
-      synced
-      showActions={false}
-      emptyHint={null}
-      syncFilters={{ status: "", type: "", currency: "" }}
-      currencies={["USD"]}
-    />,
+    <ToastProvider>
+      <PaymentsClient
+        payments={payments}
+        total={payments.length}
+        page={1}
+        pageSize={25}
+        lastPage={1}
+        rangeReversed={false}
+        filters={{}}
+        offline={false}
+        synced={false}
+        showActions={false}
+        emptyHint={null}
+        syncFilters={{ status: "", type: "", currency: "" }}
+        currencies={["USD"]}
+      />
+    </ToastProvider>,
   );
 }
 
@@ -195,5 +202,84 @@ describe("The payments table, marking observed rows", () => {
     const focused = await tabToChip(user, "proxied");
     expect(focused).not.toBeNull();
     expect(focused?.textContent).toMatch(NOT_COUNTED);
+  });
+});
+
+/**
+ * The table's Actions column is gated on `showActions`, which is
+ * `offline || synced`: false on a sandbox app whose transactions sync has
+ * never succeeded, which is a fresh app or one PayPal refuses for want of
+ * Transaction Search. The gate is right for a money button and wrong for an
+ * observation, which the recording proxy wrote from PayPal's own answer and
+ * which nothing else can ever remove (#339). `renderTable` above passes
+ * `showActions={false}`, so these two cases are exactly that environment.
+ */
+describe("The payments table on a sandbox app that has never synced", () => {
+  it("offers Remove on an observed row", () => {
+    renderTable([OBSERVED]);
+
+    expect(screen.getByRole("columnheader", { name: "Actions" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Remove" })).toBeTruthy();
+  });
+
+  it("keeps the column out when every row is PayPal's own", () => {
+    // No observation, so nothing on the page is Studio's to remove, and the
+    // money buttons are still refused: the column has nothing to hold.
+    renderTable([REPORTED]);
+
+    expect(screen.queryByRole("columnheader", { name: "Actions" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
+  });
+
+  it("asks the question on Enter, instead of expanding the row", async () => {
+    // The row itself opens on Enter (roving-rows), and that handler used to
+    // run for keys pressed on the row's own children too: it preventDefault
+    // ed the Enter the button was about to act on and toggled the timeline
+    // instead, so Remove was reachable by keyboard and not operable by one.
+    const user = userEvent.setup();
+    renderTable([OBSERVED]);
+
+    screen.getByRole("button", { name: "Remove" }).focus();
+    await user.keyboard("{Enter}");
+
+    expect(
+      screen.getByText(/PayPal has not reported this payment/),
+    ).toBeTruthy();
+    // The expanded panel an empty timeline renders, which a toggled row
+    // would have shown.
+    expect(screen.queryByText("No timeline events available.")).toBeNull();
+    // And the answer is where focus already is, rather than several tabs
+    // away with nothing announced.
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Keep" }),
+    );
+  });
+
+  it("still expands the row on Enter pressed on the row itself", async () => {
+    // The other half of the same guard: narrowing it to the row's own keys
+    // must not cost the row its own behaviour.
+    const user = userEvent.setup();
+    renderTable([OBSERVED]);
+
+    screen.getByRole("row", { name: /Payment ORD-FAKE-9/ }).focus();
+    await user.keyboard("{Enter}");
+
+    expect(screen.getByText("No timeline events available.")).toBeTruthy();
+  });
+
+  it("hands focus back to Remove when the question is declined", async () => {
+    // Keep unmounts itself, so without this the developer who changed their
+    // mind is left on <body>, one row further from where they started than
+    // when they pressed Remove.
+    const user = userEvent.setup();
+    renderTable([OBSERVED]);
+
+    screen.getByRole("button", { name: "Remove" }).focus();
+    await user.keyboard("{Enter}");
+    await user.click(screen.getByRole("button", { name: "Keep" }));
+
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Remove" }),
+    );
   });
 });

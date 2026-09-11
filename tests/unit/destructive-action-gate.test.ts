@@ -39,8 +39,18 @@ vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 // ─── The work each action guards ─────────────────────────────────────────────
 
 const resetAllStudioData = vi.fn(async () => {});
+/**
+ * The scoped delete behind `removeObservedPayment`, and the lookup in front
+ * of it. Both are mocked here for the same reason the wipe is: this file's
+ * subject is the gate, and what the statement itself refuses to match is
+ * pinned against a real database in tests/unit/payment-provenance.test.ts.
+ */
+const forgetObservedPayment = vi.fn(async (_rowKey: string) => true);
+let storedPayment: { id: string; source: string } | null = null;
 vi.mock("@/lib/sync-store", () => ({
   resetAllStudioData: () => resetAllStudioData(),
+  forgetObservedPayment: (rowKey: string) => forgetObservedPayment(rowKey),
+  getPaymentById: async () => storedPayment,
 }));
 
 // The reload of the offline samples that `resetAllData` now runs before it
@@ -158,6 +168,82 @@ describe("resetAllData", () => {
     }
     expect(resetAllStudioData).not.toHaveBeenCalled();
     expect(ensureOfflineSeed).not.toHaveBeenCalled();
+  });
+});
+
+describe("removeObservedPayment", () => {
+  it("forgets an observation for this machine's own request", async () => {
+    storedPayment = { id: "ORD-OBSERVED-1", source: "proxy" };
+    const { removeObservedPayment } = await import("@/app/actions/reset");
+
+    await expect(removeObservedPayment("ORD-OBSERVED-1")).resolves.toEqual({
+      success: true,
+    });
+    expect(forgetObservedPayment).toHaveBeenCalledWith("ORD-OBSERVED-1");
+  });
+
+  it("deletes nothing for a request from off this machine", async () => {
+    storedPayment = { id: "ORD-OBSERVED-1", source: "proxy" };
+    const { removeObservedPayment } = await import("@/app/actions/reset");
+
+    for (const host of REMOTE_HOSTS) {
+      requestHeaders = { host };
+      await expect(removeObservedPayment("ORD-OBSERVED-1")).rejects.toThrow(
+        /localhost/,
+      );
+    }
+    expect(forgetObservedPayment).not.toHaveBeenCalled();
+  });
+
+  it("refuses a row PayPal reported, and says what owns it", async () => {
+    // The refusal the UI's hidden button is not: this is the branch that
+    // runs when the id is posted directly.
+    storedPayment = { id: "7WX12345", source: "reporting" };
+    const { removeObservedPayment } = await import("@/app/actions/reset");
+
+    const result = await removeObservedPayment("7WX12345");
+    expect(result).toEqual({ success: false, error: expect.any(String) });
+    expect(result.error).toMatch(/every sync replaces the reported set/);
+    expect(forgetObservedPayment).not.toHaveBeenCalled();
+  });
+
+  it("refuses the emulator's own row, and names the reseed", async () => {
+    storedPayment = { id: "ORD-EMU-1", source: "emulator" };
+    const { removeObservedPayment } = await import("@/app/actions/reset");
+
+    const result = await removeObservedPayment("ORD-EMU-1");
+    expect(result.error).toMatch(/Reload the samples/);
+    expect(forgetObservedPayment).not.toHaveBeenCalled();
+  });
+
+  it("refuses an id that is not a payment id, before any lookup", async () => {
+    storedPayment = { id: "ORD-OBSERVED-1", source: "proxy" };
+    const { removeObservedPayment } = await import("@/app/actions/reset");
+
+    const result = await removeObservedPayment("../../etc/passwd");
+    expect(result.error).toMatch(/not a payment id/);
+    expect(forgetObservedPayment).not.toHaveBeenCalled();
+  });
+
+  it("reports a row that has already gone rather than a silent success", async () => {
+    // The window between the lookup and the delete: a sync landed PayPal's
+    // own record of this payment and took the observation with it.
+    storedPayment = { id: "ORD-OBSERVED-1", source: "proxy" };
+    forgetObservedPayment.mockResolvedValueOnce(false);
+    const { removeObservedPayment } = await import("@/app/actions/reset");
+
+    const result = await removeObservedPayment("ORD-OBSERVED-1");
+    expect(result.success).toBe(false);
+    expect(result.error).toMatch(/Reload the page/);
+  });
+
+  it("reports a payment Studio does not hold", async () => {
+    storedPayment = null;
+    const { removeObservedPayment } = await import("@/app/actions/reset");
+
+    const result = await removeObservedPayment("ORD-GONE-9");
+    expect(result.error).toMatch(/not in Studio's store/);
+    expect(forgetObservedPayment).not.toHaveBeenCalled();
   });
 });
 

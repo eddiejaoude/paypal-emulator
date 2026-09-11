@@ -459,17 +459,34 @@ export async function replacePayments(
 }
 
 /**
+ * A `source IN (...)` predicate over one of the checked-in source tuples.
+ *
+ * The literals come from types/index.ts and can never be user input, which
+ * is what makes interpolating them safe. One home for the quoting because
+ * two predicates over the same column now exist, and a hand-written second
+ * one is how a scoped query quietly stops being scoped.
+ */
+function sourceInSql(sources: readonly PaymentSource[]): string {
+  return `source IN (${sources.map((source) => `'${source}'`).join(", ")})`;
+}
+
+/**
  * The rows that are an environment's settled ledger, as SQL.
  *
  * Every money figure Studio shows reads this and nothing else: the Overview
  * aggregates, the Customers list and one customer's profile. Written once
  * because three surfaces disagreeing about what counts is how a doubled
  * gross figure reaches a developer, and only one of the three would be
- * noticed. The literals are the checked-in tuple, never user input.
+ * noticed.
  */
-const LEDGER_SOURCE_SQL = `source IN (${LEDGER_PAYMENT_SOURCES.map(
-  (ledger) => `'${ledger}'`,
-).join(", ")})`;
+const LEDGER_SOURCE_SQL = sourceInSql(LEDGER_PAYMENT_SOURCES);
+
+/**
+ * The rows that are an observation: Studio saw the payment, PayPal has not
+ * reported it yet. The complement of {@link LEDGER_SOURCE_SQL} over the same
+ * column, and the only rows {@link forgetObservedPayment} may delete.
+ */
+const OBSERVED_SOURCE_SQL = sourceInSql(OBSERVED_PAYMENT_SOURCES);
 
 /**
  * The columns the payment mapper actually reads. The `raw` JSON column is a
@@ -803,6 +820,36 @@ export async function insertPayment(
 ): Promise<void> {
   const db = await getDb();
   await db.execute(paymentInsert(payment, source));
+}
+
+/**
+ * Forget one observation: a payment Studio recorded ahead of PayPal, which
+ * PayPal is never going to report.
+ *
+ * Two cases produce a row nothing can ever supersede, both of them normal
+ * (#339). An abandoned checkout: the order was created, maybe approved, and
+ * never captured, so Transaction Search has nothing to publish about it. And
+ * two profiles: the proxy relays the developer's own bearer, but the row
+ * lands in the profile file Studio has selected, so an order belonging to
+ * another account can never be named by this account's reporting rows.
+ *
+ * The provenance test is IN the statement rather than a read followed by a
+ * delete, so the check and the delete cannot disagree under a concurrent
+ * sync: a `reporting` or `emulator` row matches nothing here whatever id it
+ * is handed. Those rows belong to the sync and the reseed, which own them
+ * wholesale through {@link replacePayments}, and to the Settings danger zone.
+ *
+ * Returns whether a row actually went, so a caller can tell a refusal from a
+ * delete instead of reporting a no-op as success.
+ */
+export async function forgetObservedPayment(rowKey: string): Promise<boolean> {
+  const db = await getDb();
+  const result = await db.execute({
+    sql: `DELETE FROM synced_transactions
+           WHERE row_key = ? AND ${OBSERVED_SOURCE_SQL}`,
+    args: [rowKey],
+  });
+  return result.rowsAffected > 0;
 }
 
 /**

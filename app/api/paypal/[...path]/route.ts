@@ -282,9 +282,18 @@ async function handle(req: Request): Promise<Response> {
         try {
           await insertPayment(order, "proxy");
         } catch (error) {
+          // Named with its remedy, because the failure this exists for has
+          // one and it is not obvious: `ensureSchema` runs once per
+          // environment file per process, so a server that was already
+          // running when the payments table gained a column answers
+          // "no such column" until it is restarted. Without the sentence
+          // the docs promise a row, the API log shows the call, and nothing
+          // says where the row went.
           console.warn(
             `[studio] could not record observed order ${order.id} from ` +
-              `${req.method} ${pathWithQuery}`,
+              `${req.method} ${pathWithQuery}. If this names a missing ` +
+              `column, restart Studio: the schema is applied once per ` +
+              `process.`,
             error,
           );
         }
@@ -434,6 +443,14 @@ async function handle(req: Request): Promise<Response> {
     }
   }
 
+  // The clock starts and stops around the forward and nothing else, so the
+  // figure the Requests page shows is the target's own round trip. Studio's
+  // writes (the API log row, and the observed order above) happen inside
+  // `record` after the stop and are deliberately NOT in it: a developer
+  // reads this number to judge PayPal, and folding local SQLite writes into
+  // it would make a slow answer and a slow disk look the same. The Requests
+  // page says so in its header, so the exclusion is stated where it is read
+  // rather than only here (#339).
   const start = Date.now();
   let res: Response;
   let responseBuffer: ArrayBuffer;
