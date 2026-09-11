@@ -54,7 +54,11 @@
   }
 
   body {
+    display: grid;
     min-height: 100vh;
+    /* The app bar is the first row, the page fills the rest, so a centered
+       status page still centers in what is left rather than in the viewport. */
+    grid-template-rows: auto 1fr;
     background:
       linear-gradient(rgba(25, 35, 29, 0.035) 1px, transparent 1px),
       var(--paper);
@@ -134,14 +138,21 @@
     color: var(--muted);
   }
 
-  .target-bar {
+  /* App chrome, not storefront: full bleed above the shop, its own surface. */
+  .app-bar {
+    border-bottom: 1px solid var(--line);
+    background: var(--paper-deep);
+  }
+
+  .app-bar-inner {
     display: flex;
+    width: min(100%, 96rem);
     flex-wrap: wrap;
     gap: 1rem 2.5rem;
     align-items: center;
     justify-content: space-between;
-    border-bottom: 1px solid var(--line);
-    padding: 1.1rem 0;
+    margin: 0 auto;
+    padding: 1rem 4vw;
   }
 
   .target-form {
@@ -519,7 +530,7 @@
 
   .status-shell {
     display: grid;
-    min-height: 100vh;
+    min-height: 100%;
     place-items: center;
     padding: 2rem;
     background:

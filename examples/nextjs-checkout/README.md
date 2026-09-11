@@ -45,7 +45,7 @@ The create-order request still uses the deprecated top-level `application_contex
 
 ## Choose where the API calls go
 
-The shop page carries a **payment target** control above the product. It selects between two targets and nothing else:
+A **payment target** control sits in the bar at the very top of the app, above the storefront and on every page, because it governs every request the demo makes rather than the shop alone. It selects between two targets and nothing else:
 
 | Target                           | Where the demo's outbound calls go                         | Credentials                                                           |
 | -------------------------------- | ---------------------------------------------------------- | --------------------------------------------------------------------- |

@@ -1,6 +1,6 @@
-import { selectCheckoutTarget, selectedCheckoutTarget } from "@/app/actions";
+import { selectedCheckoutTarget } from "@/app/actions";
 import { CheckoutForm } from "@/app/checkout-form";
-import { CHECKOUT_TARGET_COPY, CHECKOUT_TARGETS } from "@/lib/paypal";
+import { CHECKOUT_TARGET_COPY } from "@/lib/paypal";
 import { formatProductPrice, PRODUCT } from "@/lib/product";
 
 export const dynamic = "force-dynamic";
@@ -23,32 +23,6 @@ export default async function Home() {
         </div>
         <p className="edition">Checkout study 01</p>
       </header>
-
-      <section className="target-bar" aria-label="Payment target">
-        <form action={selectCheckoutTarget} className="target-form">
-          <fieldset className="target-options">
-            <legend>Send this demo&apos;s API calls to</legend>
-            {CHECKOUT_TARGETS.map((option) => (
-              <label className="target-option" key={option}>
-                <input
-                  defaultChecked={option === target}
-                  name="target"
-                  type="radio"
-                  value={option}
-                />
-                <span>{CHECKOUT_TARGET_COPY[option].label}</span>
-              </label>
-            ))}
-          </fieldset>
-          <button className="target-submit" type="submit">
-            Switch target
-          </button>
-        </form>
-        <p className="target-status" role="status">
-          <strong>Active target: {CHECKOUT_TARGET_COPY[target].label}.</strong>{" "}
-          {CHECKOUT_TARGET_COPY[target].activeNote}
-        </p>
-      </section>
 
       <section
         className="product-layout"

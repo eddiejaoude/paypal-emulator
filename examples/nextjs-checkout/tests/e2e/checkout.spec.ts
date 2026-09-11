@@ -79,4 +79,12 @@ test("returns a cancelled checkout without capture", async ({ page }) => {
   await expect(
     page.getByRole("heading", { name: "No payment was captured" }),
   ).toBeVisible();
+  // The target is an app setting, not storefront furniture: the control and
+  // the active target stay on every page of the demo.
+  await expect(
+    page.getByText("Active target: Studio recording proxy"),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Switch target" }),
+  ).toBeVisible();
 });
