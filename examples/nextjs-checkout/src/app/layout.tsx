@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 
-import { selectCheckoutTarget, selectedCheckoutTarget } from "@/app/actions";
+import { selectedCheckoutTarget } from "@/app/actions";
 import "@/app/globals.css";
+import { TargetForm } from "@/app/target-form";
 import { CHECKOUT_TARGET_COPY, CHECKOUT_TARGETS } from "@/lib/paypal";
 
 export const metadata: Metadata = {
@@ -22,25 +23,18 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
       <body>
         <section className="app-bar" aria-label="Payment target">
           <div className="app-bar-inner">
-            <form action={selectCheckoutTarget} className="target-form">
-              <fieldset className="target-options">
-                <legend>Send this demo&apos;s API calls to</legend>
-                {CHECKOUT_TARGETS.map((option) => (
-                  <label className="target-option" key={option}>
-                    <input
-                      defaultChecked={option === target}
-                      name="target"
-                      type="radio"
-                      value={option}
-                    />
-                    <span>{CHECKOUT_TARGET_COPY[option].label}</span>
-                  </label>
-                ))}
-              </fieldset>
-              <button className="target-submit" type="submit">
-                Switch target
-              </button>
-            </form>
+            {/* React resets a form after its action resolves, which leaves a
+                controlled radio's DOM out of step with the state React still
+                holds. Keying on the active target remounts the control with
+                the applied value instead. */}
+            <TargetForm
+              active={target}
+              key={target}
+              options={CHECKOUT_TARGETS.map((option) => ({
+                value: option,
+                label: CHECKOUT_TARGET_COPY[option].label,
+              }))}
+            />
             <p className="target-status" role="status">
               <span className="target-chip">
                 Active target: {CHECKOUT_TARGET_COPY[target].label}

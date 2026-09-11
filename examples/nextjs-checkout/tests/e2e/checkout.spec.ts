@@ -29,13 +29,19 @@ test("switches to PayPal sandbox by keyboard and refuses to run unconfigured", a
 }) => {
   await page.goto("/");
 
+  // Submitting the active target would change nothing, so the button starts
+  // disabled and is not a Tab stop.
+  const switchTarget = page.getByRole("button", { name: "Switch target" });
+  await expect(switchTarget).toBeDisabled();
+
   // Keyboard only: the radio group takes arrow keys, the submit button is the
-  // next stop, and Enter applies the choice.
+  // next stop once the selection differs, and Enter applies the choice.
   await page.getByRole("radio", { name: "Studio recording proxy" }).focus();
   await page.keyboard.press("ArrowDown");
   await expect(
     page.getByRole("radio", { name: "PayPal sandbox" }),
   ).toBeChecked();
+  await expect(switchTarget).toBeEnabled();
   await page.keyboard.press("Tab");
   await expect(
     page.getByRole("button", { name: "Switch target" }),
@@ -46,6 +52,8 @@ test("switches to PayPal sandbox by keyboard and refuses to run unconfigured", a
   await expect(
     page.getByRole("radio", { name: "PayPal sandbox" }),
   ).toBeChecked();
+  // Applied, so there is nothing left to apply.
+  await expect(switchTarget).toBeDisabled();
 
   // The demo holds no sandbox credentials here, so the run stops at the first
   // outbound call and names the variables to set.

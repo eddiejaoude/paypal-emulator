@@ -214,9 +214,16 @@
       color 160ms ease;
   }
 
-  .target-submit:hover {
+  .target-submit:hover:not(:disabled) {
     background: var(--forest);
     color: var(--paper);
+  }
+
+  /* Nothing to apply: the selection already matches the active target. */
+  .target-submit:disabled {
+    border-color: var(--line);
+    color: var(--muted);
+    cursor: default;
   }
 
   .target-status {
