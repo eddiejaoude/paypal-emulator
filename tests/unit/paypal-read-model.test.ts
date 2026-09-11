@@ -339,6 +339,52 @@ describe("the money on a customer profile", () => {
     ]);
   });
 
+  it("clamps a refund larger than its capture instead of subtracting from another payment", async () => {
+    // Only stored PayPal data can hold this state: setPaymentRefund is
+    // Studio's single writer of refunded_amount and the emulator's refund
+    // handlers cap at the capture, so it arrives when a sync writes what
+    // Transaction Search reports (#319). The shipped sample set carries no
+    // refundedAmount at all, so the pre-sync half of this case cannot be
+    // expressed without adding a row to that dataset, which is the decision
+    // #364 holds; `spendByCurrency` already skips the row either way.
+    //
+    // 40 USD kept, beside a 10 USD capture PayPal reports 25 refunded from.
+    // Unfloored, that row contributes -15 to the same `GROUP BY currency`
+    // sum and the profile reads 25: money no payment in the account
+    // explains, and wrong about the 40 that was never refunded. The
+    // equal-refund row is the other side of the clamp, where nothing was
+    // kept and the answer is zero rather than a spend row.
+    await afterSync([
+      storedRow("ROW-KEPT", "TXN-KEPT", 40),
+      storedRow("ROW-OVER", "TXN-OVER", 10, "USD", {
+        status: "PARTIALLY_REFUNDED",
+        refundedAmount: 25,
+      }),
+      storedRow("ROW-EVEN", "TXN-EVEN", 30, "USD", {
+        status: "PARTIALLY_REFUNDED",
+        refundedAmount: 30,
+      }),
+    ]);
+
+    // One dataset, both stored sums: the profile reads getCustomerRecords
+    // and the list reads getCustomerSummariesPage, which hold the same
+    // expression twice, so a fix applied to one of them fails here.
+    const profile = await getCustomer("stored.buyer@example.com");
+    const { customers } = await listCustomersPage(1, 50);
+    const listed = customers.find(
+      (c) => c.email === "stored.buyer@example.com",
+    );
+
+    expect(profile?.spend).toEqual([
+      { currency: "USD", total: 40, completed: 1 },
+    ]);
+    expect(listed?.spend).toEqual([{ currency: "USD", total: 40 }]);
+    // The over-refunded row is still history: three payments, one completed.
+    expect(profile?.totals.payments).toBe(3);
+    expect(listed?.paymentCount).toBe(3);
+    expect(profile?.totals.completedPayments).toBe(1);
+  });
+
   it("is still a customer with an authorization and no capture", async () => {
     // Authorized money is not captured money, so the spend list is empty
     // while the customer, their payment count and their live subscription all

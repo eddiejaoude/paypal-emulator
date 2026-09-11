@@ -247,3 +247,52 @@ describe("money precision", () => {
     expect(buyer.spend).toContainEqual({ currency: "GBP", total: 0.3 });
   });
 });
+
+describe("a refund PayPal reports larger than its capture", () => {
+  it("counts the capture as fully returned rather than more than it took", async () => {
+    const store = await storePromise;
+    // A currency and a customer of their own, so this dataset cannot disturb
+    // the figures the cases above assert.
+    //
+    // Studio cannot write this state: setPaymentRefund is its only writer of
+    // refunded_amount and the emulator's refund handlers cap at the capture.
+    // It arrives from a sync, because Transaction Search reports it (#319).
+    // Unclamped, `refunded` claims 35 came back out of a 20 capture, so
+    // `net` reads 35 against a currency whose only untouched payment was 50:
+    // the account appears to have lost money on a payment it was paid for.
+    for (const row of [
+      tx({
+        id: "CAD-KEPT",
+        amount: 50,
+        currency: "CAD",
+        customer: "over.refunded@example.com",
+      }),
+      tx({
+        id: "CAD-OVER",
+        amount: 20,
+        currency: "CAD",
+        customer: "over.refunded@example.com",
+        status: "PARTIALLY_REFUNDED",
+        refundedAmount: 35,
+      }),
+    ]) {
+      await store.insertPayment(row, "reporting");
+    }
+
+    const { revenue } = await store.getPaymentAggregates();
+    const cad = revenue.find((r) => r.currency === "CAD")!;
+
+    // Both captures are gross; the refund is capped at the 20 it came from,
+    // which is the same clamp the spend figures apply from the other side:
+    // kept plus returned equals what was captured, per row.
+    expect(cad.gross).toBe(70);
+    expect(cad.refunded).toBe(20);
+    expect(cad.net).toBe(50);
+
+    // And the customer's spend over the same rows: 50 kept, nothing negative.
+    const records = await store.getCustomerRecords("over.refunded@example.com");
+    expect(records.spend).toEqual([
+      { currency: "CAD", total: 50, completed: 1 },
+    ]);
+  });
+});
