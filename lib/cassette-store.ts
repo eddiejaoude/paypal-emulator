@@ -301,8 +301,11 @@ const globalForCursors = globalThis as unknown as {
  * `updateCassetteMode` runs) through `chunks/ssr/[turbopack]_runtime.js`. A
  * per-module map means picking a mode in Settings clears the copy the route
  * never reads, so replay keeps serving the take it stopped on. Same reason
- * lib/emulator/auth.ts and lib/emulator/failures.ts hang their state here, and
- * it survives a dev-server hot reload as a bonus.
+ * lib/emulator/auth.ts and lib/emulator/failures.ts hang their state here.
+ * Unlike those, this map does NOT carry positions across a dev-server hot
+ * reload: `index` above is a module-level let, so the re-evaluated instance
+ * rebuilds the index on the first lookup and rewinds every key with it. That
+ * is the right answer anyway, because a code change is a new run.
  *
  * Two moments rewind every key, and both call `cursors().clear()` directly:
  * the index reloading (a cassette was added, edited or deleted, so the cursor
@@ -352,11 +355,12 @@ function loadIndex(): Map<string, CassetteTakes> {
 export function findRecording(key: string): CassetteEntry | null {
   const takes = loadIndex().get(key);
   if (!takes) return null;
-  const served = cursors().get(key) ?? 0;
+  const cursor = cursors();
+  const served = cursor.get(key) ?? 0;
   // Clamped rather than allowed to run off the end, so the cursor of an
   // exhausted key stops growing however long the caller keeps polling.
   const position = Math.min(served, takes.length - 1);
-  cursors().set(key, position + 1);
+  cursor.set(key, position + 1);
   // Takes are non-empty by construction (CassetteTakes), so the first one is
   // always there; the fallback is what the index signature asks for, not a
   // case replay can reach.

@@ -528,11 +528,18 @@ test.describe("Ordered replay", () => {
     // module instance, which is not the proxy route's, so this fails unless
     // the cursors are shared across instances.
     await page.goto(`${REPLAY_URL}${settingsUrl("testing")}`);
+    const replayRadio = page.getByRole("radio", { name: /^Replay/ });
     await chooseMode(page, "Off");
-    await expect(page.getByRole("radio", { name: /^Off/ })).toBeChecked();
+    // The group disables itself for the whole updateCassetteMode round trip
+    // (settings-cassette.tsx checks the radio optimistically, then sets
+    // isPending), so waiting for the Off radio to be checked proves nothing:
+    // it is checked before the action starts. Waiting for the group to be
+    // enabled again is what proves the mode landed, and it is what keeps the
+    // next pick off a disabled input.
+    await expect(replayRadio).toBeEnabled();
     await chooseMode(page, "Replay");
-    await expect(page.getByRole("radio", { name: /^Replay/ })).toBeChecked();
-    await expect(page.getByRole("radio", { name: /^Replay/ })).toBeEnabled();
+    await expect(replayRadio).toBeChecked();
+    await expect(replayRadio).toBeEnabled();
 
     expect(await voidOnce()).toBe("replay 204");
   });
