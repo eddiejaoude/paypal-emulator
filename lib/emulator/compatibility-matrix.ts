@@ -185,7 +185,8 @@ const ORDERS_CAPTURE_REFUSAL: SandboxComparison = {
   date: "2026-09-08",
   what:
     "the 422 ORDER_NOT_APPROVED refusal only, in credentialed contract run " +
-    "four (PR #315), which re-executed the step run three first compared. A " +
+    "four (PR #315, executed at its pre-rebase head 34589e5), which " +
+    "re-executed the step run three first compared. A " +
     "successful capture is not verified against sandbox: sandbox has no " +
     "headless buyer approval, and the contract sandbox app has no Advanced " +
     "Credit and Debit Card to stand in for one (CONTRIBUTING.md)",

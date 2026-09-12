@@ -407,21 +407,24 @@ describe("the sandbox comparison column", () => {
     // The other direction, which the first version of this guard left open:
     // a fifth row carrying the same reason, or one of these four losing it,
     // both passed the loop above while making the page's "four rows" wrong
-    // (found in review).
+    // (found in review). The KIND is pinned beside each operation for the
+    // same reason: swapping the order capture from compared to not verified
+    // left the set unchanged while turning the page's "four not verified
+    // plus a fifth compared" into five not verified.
     const naming = COMPATIBILITY_MATRIX.filter((row) =>
       (matrixCells(row).at(-1) ?? "").includes(
         "Advanced Credit and Debit Card",
       ),
-    ).map((row) => row.operation);
+    ).map((row) => `${row.operation} ${row.sandbox.kind}`);
     expect(naming.sort()).toEqual(
       [
         // The four that are not verified, and the order capture, whose
         // compared cell says the same reason for the half it did not reach.
-        "POST /v2/checkout/orders/{id}/authorize",
-        "POST /v2/checkout/orders/{id}/capture",
-        "POST /v2/payments/authorizations/{id}/capture",
-        "POST /v2/payments/authorizations/{id}/void",
-        "POST /v2/payments/captures/{id}/refund",
+        "POST /v2/checkout/orders/{id}/authorize not-verified",
+        "POST /v2/checkout/orders/{id}/capture compared",
+        "POST /v2/payments/authorizations/{id}/capture not-verified",
+        "POST /v2/payments/authorizations/{id}/void not-verified",
+        "POST /v2/payments/captures/{id}/refund not-verified",
       ].sort(),
     );
   });
