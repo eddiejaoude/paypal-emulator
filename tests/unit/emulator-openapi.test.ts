@@ -40,6 +40,10 @@ import {
   SAMPLE_WEBHOOK_ENDPOINTS,
 } from "@/lib/sample-ids";
 import { at } from "../support/at";
+import {
+  GATED_ROUTES,
+  UNGATED_ROUTES,
+} from "../support/hand-maintained-routes";
 
 const NO_QUERY = new URLSearchParams();
 
@@ -176,75 +180,18 @@ describe("the vendored slices", () => {
   });
 
   it("cover every route the router serves, or say why not", () => {
-    // A hand-maintained list of what the router serves and the gate covers,
-    // held against the vendored slices. What it deliberately excludes is the
-    // ungated census in the test below: three routes PayPal publishes no
-    // contract for, nine Disputes v1 and four Payouts v1. Every row here has
-    // to resolve to a vendored operation, and the count at the bottom is what
-    // stops a route being added to one list and not the other: two rows
-    // missing from BOTH lists still satisfied the bijection, which is how the
-    // capture and the transaction list went ungated (issue #222). Neither
-    // list is read from the router, so a route in neither is still unheld.
-    const routed: Array<[string, string[]]> = [
-      ["POST", ["v2", "checkout", "orders"]],
-      ["GET", ["v2", "checkout", "orders", "ORD-1"]],
-      ["POST", ["v2", "checkout", "orders", "ORD-1", "capture"]],
-      ["POST", ["v2", "checkout", "orders", "ORD-1", "authorize"]],
-      ["PATCH", ["v2", "checkout", "orders", "ORD-1"]],
-      ["POST", ["v2", "checkout", "orders", "ORD-1", "track"]],
-      ["PATCH", ["v2", "checkout", "orders", "ORD-1", "trackers", "TRK-1"]],
-      ["POST", ["v2", "payments", "captures", "CAP-1", "refund"]],
-      ["POST", ["v2", "payments", "authorizations", "AUTH-1", "capture"]],
-      ["POST", ["v2", "payments", "authorizations", "AUTH-1", "void"]],
-      ["GET", ["v2", "payments", "captures", "CAP-1"]],
-      ["GET", ["v2", "payments", "authorizations", "AUTH-1"]],
-      ["GET", ["v2", "payments", "refunds", "REF-1"]],
-      ["POST", ["v1", "billing", "subscriptions"]],
-      ["GET", ["v1", "billing", "subscriptions", "I-1"]],
-      ["PATCH", ["v1", "billing", "subscriptions", "I-1"]],
-      ["POST", ["v1", "billing", "subscriptions", "I-1", "suspend"]],
-      ["POST", ["v1", "billing", "subscriptions", "I-1", "cancel"]],
-      ["POST", ["v1", "billing", "subscriptions", "I-1", "activate"]],
-      ["POST", ["v1", "billing", "subscriptions", "I-1", "revise"]],
-      ["POST", ["v1", "billing", "subscriptions", "I-1", "capture"]],
-      ["GET", ["v1", "billing", "subscriptions", "I-1", "transactions"]],
-      ["GET", ["v1", "billing", "plans"]],
-      ["POST", ["v1", "billing", "plans"]],
-      ["GET", ["v1", "billing", "plans", "P-1"]],
-      ["PATCH", ["v1", "billing", "plans", "P-1"]],
-      ["POST", ["v1", "billing", "plans", "P-1", "activate"]],
-      ["POST", ["v1", "billing", "plans", "P-1", "deactivate"]],
-      ["POST", ["v1", "billing", "plans", "P-1", "update-pricing-schemes"]],
-      ["POST", ["v1", "catalogs", "products"]],
-      ["GET", ["v1", "catalogs", "products"]],
-      ["GET", ["v1", "catalogs", "products", "PROD-1"]],
-      ["PATCH", ["v1", "catalogs", "products", "PROD-1"]],
-      ["POST", ["v1", "notifications", "webhooks"]],
-      ["GET", ["v1", "notifications", "webhooks"]],
-      ["GET", ["v1", "notifications", "webhooks", "WH-1"]],
-      ["PATCH", ["v1", "notifications", "webhooks", "WH-1"]],
-      ["DELETE", ["v1", "notifications", "webhooks", "WH-1"]],
-      ["GET", ["v1", "notifications", "webhooks-events", "EV-1"]],
-      ["POST", ["v1", "notifications", "webhooks-events", "EV-1", "resend"]],
-      ["POST", ["v1", "notifications", "verify-webhook-signature"]],
-      ["POST", ["v3", "vault", "setup-tokens"]],
-      ["GET", ["v3", "vault", "setup-tokens", "SETUP-1"]],
-      ["POST", ["v3", "vault", "payment-tokens"]],
-      ["GET", ["v3", "vault", "payment-tokens"]],
-      ["GET", ["v3", "vault", "payment-tokens", "VT-1"]],
-      ["DELETE", ["v3", "vault", "payment-tokens", "VT-1"]],
-      ["GET", ["v1", "reporting", "balances"]],
-      ["POST", ["v2", "invoicing", "generate-next-invoice-number"]],
-      ["POST", ["v2", "invoicing", "invoices"]],
-      ["GET", ["v2", "invoicing", "invoices"]],
-      ["GET", ["v2", "invoicing", "invoices", "INV2-1"]],
-      ["PUT", ["v2", "invoicing", "invoices", "INV2-1"]],
-      ["POST", ["v2", "invoicing", "invoices", "INV2-1", "send"]],
-      ["POST", ["v2", "invoicing", "invoices", "INV2-1", "cancel"]],
-      ["POST", ["v2", "invoicing", "invoices", "INV2-1", "payments"]],
-      ["POST", ["v2", "invoicing", "invoices", "INV2-1", "generate-qr-code"]],
-    ];
-    for (const [method, segments] of routed) {
+    // The gated half of the hand-maintained route list in
+    // tests/support/hand-maintained-routes.ts, held against the vendored
+    // slices. What it deliberately excludes is the ungated census in the test
+    // below: three routes PayPal publishes no contract for, nine Disputes v1
+    // and four Payouts v1. Every row here has to resolve to a vendored
+    // operation, and the count at the bottom is what stops a route being
+    // added to one list and not the other: two rows missing from BOTH lists
+    // still satisfied the bijection, which is how the capture and the
+    // transaction list went ungated (issue #222). Neither list is read from
+    // the router, so a route in neither is still unheld.
+    const routed = GATED_ROUTES;
+    for (const { method, segments } of routed) {
       expect(
         findOperation(method, segments)?.id,
         `${method} /${segments.join("/")}`,
@@ -260,99 +207,19 @@ describe("the vendored slices", () => {
     // that handler's own rules between it and the store. Every row carries
     // the reason it is not gated, so a reader never has to guess whether an
     // omission was a decision.
-    const ungated: Array<[string, string[], string]> = [
-      // ── No contract exists to validate against. ──────────────────────
-      ["POST", ["v1", "oauth2", "token"], "form-encoded; no OpenAPI document"],
-      [
-        "GET",
-        ["approve"],
-        "Studio's buyer-approval leg; PayPal's is paypal.com",
-      ],
-      [
-        "GET",
-        ["v1", "notifications", "certs", "CERT-1"],
-        "Studio serves the verification certificate; Webhooks Management publishes no such operation",
-      ],
-
-      // ── Disputes v1: vendored, gate deliberately off. That API answers
-      // validation with VALIDATION_ERROR, not INVALID_REQUEST (the slices'
-      // README says so at length, and handlers/disputes.ts sends it), so
-      // gating it would put the wrong envelope name on a real API. The
-      // four vendored operations: ─────────────────────────────────────────
-      ["GET", ["v1", "customer", "disputes"], "Disputes v1 is ungated"],
-      [
-        "GET",
-        ["v1", "customer", "disputes", "PP-D-1"],
-        "Disputes v1 is ungated",
-      ],
-      [
-        "POST",
-        ["v1", "customer", "disputes", "PP-D-1", "accept-claim"],
-        "Disputes v1 is ungated",
-      ],
-      [
-        "POST",
-        ["v1", "customer", "disputes", "PP-D-1", "adjudicate"],
-        "Disputes v1 is ungated",
-      ],
-      // …and the five further actions the router serves, which are
-      // published upstream but would buy no validation while the slice is
-      // `gate: false`, so they are not vendored either.
-      ...(
-        [
-          "provide-evidence",
-          "send-message",
-          "make-offer",
-          "accept-offer",
-          "escalate",
-        ] as const
-      ).map(
-        (action) =>
-          [
-            "POST",
-            ["v1", "customer", "disputes", "PP-D-1", action],
-            "Disputes v1 is ungated; published upstream, not vendored",
-          ] as [string, string[], string],
-      ),
-
-      // ── Payouts v1: vendored by #227, gate deliberately off. NOT a gap
-      // and NOT blocked on an issue — a decision, in the Disputes shape.
-      // Sandbox answers a payout schema violation
-      // `VALIDATION_ERROR / "Invalid request - see details"` with prose
-      // `details[].issue` strings ("size must be between 1 and 15000") and
-      // `items[0].receiver` field paths, so gating the slice would put
-      // `INVALID_REQUEST` on an API that answers something else (PR #259,
-      // credentialed; the slice's comment in scripts/vendor-openapi.mjs
-      // quotes the run). lib/emulator/handlers/payouts.ts owns every
-      // payout refusal, as it did before #227. ────────────────────────────
-      ...(
-        [
-          ["POST", ["v1", "payments", "payouts"]],
-          ["GET", ["v1", "payments", "payouts", "PAYOUT-1"]],
-          ["GET", ["v1", "payments", "payouts-item", "ITEM-1"]],
-          ["POST", ["v1", "payments", "payouts-item", "ITEM-1", "cancel"]],
-        ] as Array<[string, string[]]>
-      ).map(
-        ([method, segments]) =>
-          [
-            method,
-            segments,
-            "Payouts v1 is ungated: sandbox answers VALIDATION_ERROR",
-          ] as [string, string[], string],
-      ),
-    ];
+    const ungated = UNGATED_ROUTES;
     // Every route `lib/emulator/handlers/router.ts` serves and the gate does
     // not: 3 with no contract, 9 Disputes v1, 4 Payouts v1. Add a route to
     // the router without vendoring it and this number is where it has to be
     // recorded.
     //
     // The twelve rows that used to read "publishes it; blocked on #227" —
-    // PATCH order, the two tracking routes and nine Invoicing v2 — are in
-    // the `routed` list above now. The four Payouts v1 rows stayed here and
-    // changed REASON: the family is vendored, so it is no longer a gap, and
-    // it is ungated on a measurement rather than on nobody having looked.
+    // PATCH order, the two tracking routes and nine Invoicing v2 — are gated
+    // rows now. The four Payouts v1 rows stayed ungated and changed REASON:
+    // the family is vendored, so it is no longer a gap, and it is ungated on
+    // a measurement rather than on nobody having looked.
     expect(ungated).toHaveLength(16);
-    for (const [method, segments, why] of ungated) {
+    for (const { method, segments, ungated: why } of ungated) {
       expect(
         findOperation(method, segments),
         `${method} /${segments.join("/")} — ${why}`,

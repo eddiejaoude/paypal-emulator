@@ -38,7 +38,8 @@ let token: string;
 /** The route's replay cache and its in-flight reservations both live on
  *  globalThis, so a test reads them from there. */
 const globals = globalThis as unknown as {
-  __studioIdempotencyCache?: Map<string, unknown>;
+  /** Only the field a test touches: when the entry was stored. */
+  __studioIdempotencyCache?: Map<string, { storedAt: number }>;
   __studioIdempotencyInflight?: Map<string, unknown>;
 };
 
@@ -87,15 +88,59 @@ async function createOrder(options: RequestOptions = {}): Promise<Response> {
   );
 }
 
-/** create → approve, so the order is capturable. */
-async function approvedOrder(): Promise<string> {
-  const created = await createOrder();
-  const { id } = (await created.json()) as { id: string };
+/** Visiting the approve link approves the order, as the buyer would. */
+async function approve(id: string): Promise<void> {
   const approved = await route.GET(
     mockRequest("GET", `approve?token=${id}`, { bearer: null }),
   );
   expect(approved.status).toBe(200);
+}
+
+/** create → approve, so the order is capturable. */
+async function approvedOrder(): Promise<string> {
+  const created = await createOrder();
+  const { id } = (await created.json()) as { id: string };
+  await approve(id);
   return id;
+}
+
+/** As much of an order as these tests read back. */
+interface OrderWire {
+  id: string;
+  status?: string;
+  purchase_units?: Array<{
+    payments?: { captures?: Array<{ status: string }> };
+  }>;
+}
+
+/** The status of the capture inside an order body, or undefined when it has
+ *  none — the field a replayed capture has to show the CURRENT value of. */
+function captureStatusOf(order: OrderWire): string | undefined {
+  return order.purchase_units?.[0]?.payments?.captures?.[0]?.status;
+}
+
+/** PayPal's plain approved test card, as the vault tests send it. */
+const PLAIN_CARD = {
+  number: "4012888888881881",
+  expiry: "2030-01",
+  name: "Ada Lovelace",
+};
+
+/** Save a card in the vault: the 3-hour window, and a deletable resource. */
+async function vaultCard(requestId: string): Promise<Response> {
+  return route.POST(
+    mockRequest("POST", "v3/vault/payment-tokens", {
+      requestId,
+      body: { payment_source: { card: PLAIN_CARD } },
+    }),
+  );
+}
+
+/** Age every cached entry, the way the clock would. */
+function ageCacheBy(ms: number): void {
+  for (const entry of globals.__studioIdempotencyCache?.values() ?? []) {
+    entry.storedAt -= ms;
+  }
 }
 
 describe("PayPal-Request-Id replay", () => {
@@ -127,7 +172,7 @@ describe("PayPal-Request-Id replay", () => {
     // Age the cached entry past the window, the way six hours would.
     const cache = globals.__studioIdempotencyCache;
     const key = cache?.keys().next().value;
-    const entry = key ? (cache?.get(key) as { storedAt: number }) : undefined;
+    const entry = key ? cache?.get(key) : undefined;
     expect(entry).toBeDefined();
     if (entry) entry.storedAt -= 6 * 60 * 60 * 1000 + 1000;
 
@@ -655,6 +700,168 @@ describe("PayPal-Request-Id replay", () => {
     const later = await route.POST(wellFormed());
     expect(later.status).toBe(200);
     expect(later.headers.get("x-studio-idempotent-replay")).toBe("1");
+  });
+
+  it("shows the resource as it is NOW: a create replayed after approval reads APPROVED", async () => {
+    // The decision this table exists for. PayPal's idempotency guideline:
+    // "PayPal provides the status of a request at the current time and not
+    // the status of the original request" — so the replay is not a recording
+    // of the 201, it is the order as it stands.
+    const first = await createOrder({ requestId: "req-now" });
+    expect(first.status).toBe(201);
+    const original = (await first.json()) as OrderWire;
+    expect(original.status).toBe("CREATED");
+
+    await approve(original.id);
+
+    const replay = await createOrder({ requestId: "req-now" });
+    expect(replay.status).toBe(200);
+    expect(replay.headers.get("x-studio-idempotent-replay")).toBe("1");
+    const replayed = (await replay.json()) as OrderWire;
+    expect(replayed.id).toBe(original.id);
+    // The frozen 201 said CREATED. The resource says APPROVED.
+    expect(replayed.status).toBe("APPROVED");
+  });
+
+  it("replays a capture as its row's 200, with the capture's state as it is now", async () => {
+    const id = await approvedOrder();
+    const path = `v2/checkout/orders/${id}/capture`;
+    const captured = await route.POST(
+      mockRequest("POST", path, { requestId: "req-capture-now" }),
+    );
+    expect(captured.status).toBe(201);
+    expect(captureStatusOf((await captured.json()) as OrderWire)).toBe(
+      "COMPLETED",
+    );
+
+    // Refund it, so the capture's state has genuinely moved on.
+    const refunded = await route.POST(
+      mockRequest("POST", `v2/payments/captures/CAP-${id.slice(4)}/refund`),
+    );
+    expect(refunded.status).toBe(201);
+
+    const replay = await route.POST(
+      mockRequest("POST", path, { requestId: "req-capture-now" }),
+    );
+    // 200: the status Orders v2 documents for an idempotent capture, and the
+    // one e2e/failure-simulation.spec.ts asserts over HTTP.
+    expect(replay.status).toBe(200);
+    expect(replay.headers.get("x-studio-idempotent-replay")).toBe("1");
+    expect(captureStatusOf((await replay.json()) as OrderWire)).toBe(
+      "REFUNDED",
+    );
+  });
+
+  it("boundary, a 204 PATCH: the replay is bodiless, and its status is not rewritten", async () => {
+    // PATCH is in IDEMPOTENT_METHODS and had no replay test of any kind. Its
+    // row says 204 with no body, so there is nothing to re-render and nothing
+    // to rewrite: a 204 that replayed as a 200 would be a body-less 200.
+    const created = await createOrder();
+    const { id } = (await created.json()) as { id: string };
+    const operations = [
+      {
+        op: "replace",
+        path: "/purchase_units/@reference_id=='default'/amount",
+        value: { currency_code: "USD", value: "30.00" },
+      },
+    ];
+    const path = `v2/checkout/orders/${id}`;
+    const patched = await route.PATCH(
+      mockRequest("PATCH", path, { requestId: "req-patch", body: operations }),
+    );
+    expect(patched.status).toBe(204);
+
+    const replay = await route.PATCH(
+      mockRequest("PATCH", path, { requestId: "req-patch", body: operations }),
+    );
+    expect(replay.status).toBe(204);
+    expect(replay.headers.get("x-studio-idempotent-replay")).toBe("1");
+    expect(await replay.text()).toBe("");
+    // Replayed, not re-applied: the amount moved once.
+    expect((await store.getOrderById(id))?.amount).toBe(30);
+  });
+
+  it("boundary, retention is per API: a 3-hour vault entry expires while a 6-hour order entry still replays", async () => {
+    // Payment Tokens v3 states "The server stores keys for 3 hours", which is
+    // SHORTER than the emulator's old single window — so Studio used to
+    // replay a vault create PayPal would already have forgotten.
+    const order = await createOrder({ requestId: "req-window-order" });
+    expect(order.status).toBe(201);
+    const saved = await vaultCard("req-window-vault");
+    expect(saved.status).toBe(201);
+    const savedToken = (await saved.json()) as { id: string };
+
+    // Four hours: past the vault's three, well inside Orders v2's six.
+    ageCacheBy(4 * 60 * 60 * 1000);
+
+    const vaultRetry = await vaultCard("req-window-vault");
+    expect(vaultRetry.status).toBe(201);
+    expect(vaultRetry.headers.get("x-studio-idempotent-replay")).toBeNull();
+    // Re-executed, so a second token: the id the caller gets is a new one.
+    expect(((await vaultRetry.json()) as { id: string }).id).not.toBe(
+      savedToken.id,
+    );
+
+    const orderReplay = await createOrder({ requestId: "req-window-order" });
+    expect(orderReplay.status).toBe(200);
+    expect(orderReplay.headers.get("x-studio-idempotent-replay")).toBe("1");
+  });
+
+  it("boundary, the resource is gone at replay time: the original response is the fallback", async () => {
+    // Deleted, or reset away with the store. The request did happen, so the
+    // documented answer is the original body rather than a 404 for a call
+    // that succeeded.
+    const saved = await vaultCard("req-gone");
+    expect(saved.status).toBe(201);
+    const { id } = (await saved.json()) as { id: string };
+
+    const deleted = await route.DELETE(
+      mockRequest("DELETE", `v3/vault/payment-tokens/${id}`),
+    );
+    expect(deleted.status).toBe(204);
+    expect(
+      (await route.GET(mockRequest("GET", `v3/vault/payment-tokens/${id}`)))
+        .status,
+    ).toBe(404);
+
+    const replay = await vaultCard("req-gone");
+    expect(replay.status).toBe(200);
+    expect(replay.headers.get("x-studio-idempotent-replay")).toBe("1");
+    // The frozen body, not a 404 and not a second token.
+    expect(((await replay.json()) as { id: string }).id).toBe(id);
+  });
+
+  it("boundary, a sequential replay re-executes nothing: one capture, one webhook", async () => {
+    const id = await approvedOrder();
+    const path = `v2/checkout/orders/${id}/capture`;
+    expect(
+      (await route.POST(mockRequest("POST", path, { requestId: "req-once" })))
+        .status,
+    ).toBe(201);
+
+    const replay = await route.POST(
+      mockRequest("POST", path, { requestId: "req-once" }),
+    );
+    // A re-execution would have answered 422 ORDER_ALREADY_CAPTURED.
+    expect(replay.status).toBe(200);
+    expect(captureStatusOf((await replay.json()) as OrderWire)).toBe(
+      "COMPLETED",
+    );
+
+    // And one PAYMENT.CAPTURE.COMPLETED for this order, never two. The
+    // webhook is fire-and-forget, so wait for it rather than assume it landed.
+    const captureId = `CAP-${id.slice(4)}`;
+    await vi.waitFor(
+      async () => {
+        const fired = (await webhooks.getEvents()).filter(
+          (event) =>
+            event.type === "PAYMENT.CAPTURE.COMPLETED" &&
+            event.resourceId === captureId,
+        );
+        expect(fired).toHaveLength(1);
+      },
+      { timeout: 2_000, interval: 20 },
+    );
   });
 });
 

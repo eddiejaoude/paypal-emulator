@@ -153,7 +153,9 @@ test.describe("PayPal-Request-Id idempotency", () => {
     expect(first.status()).toBe(201);
 
     // Without idempotency this would 422 ORDER_ALREADY_CAPTURED — the replay
-    // returns the original body with a 200 instead of re-executing.
+    // answers 200 with the order as it stands now instead of re-executing,
+    // which is the status this operation's row carries
+    // (lib/emulator/idempotent-replay.ts).
     const replay = await capture(request, orderId, { requestId });
     expect(replay.status()).toBe(200);
     expect(replay.headers()["x-studio-idempotent-replay"]).toBe("1");

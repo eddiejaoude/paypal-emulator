@@ -177,9 +177,9 @@ function SandboxReference({ target }: { target: TestLabTarget }) {
         <p className="mt-1.5 text-xs text-zinc-400">
           Send a{" "}
           <code className="font-mono text-zinc-400">PayPal-Request-Id</code>{" "}
-          header on POST requests and the emulator replays the original response
-          for retries with the same id — no duplicate order, no duplicate
-          webhook. Replays carry{" "}
+          header on POST and PATCH requests and a retry with the same id is not
+          run again: no duplicate order, no duplicate webhook. The replay
+          answers with the resource as it stands now, and carries{" "}
           <code className="font-mono text-zinc-400">
             x-studio-idempotent-replay: 1
           </code>

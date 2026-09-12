@@ -43,7 +43,7 @@ Every call goes through the [recording proxy](/docs/api-proxy) at `http://127.0.
 Two guards in that file are worth copying into a real integration:
 
 - The approval link is taken from the order's own approve relation and then checked: a loopback host on Studio's port, or `www.sandbox.paypal.com`. Anything else is refused rather than redirected to.
-- `PayPal-Request-Id` is generated once per checkout attempt and reused for the capture, so a retry replays the [original response](/docs/failure-simulation) instead of creating a second order.
+- `PayPal-Request-Id` is generated once per checkout attempt and reused for the capture, so a retry [replays that call's outcome](/docs/failure-simulation) instead of creating a second order.
 
 The demo does not load PayPal's hosted browser SDK. That SDK validates order ids against paypal.com, which an emulator-created id cannot satisfy, so the demo follows the approval URL Orders v2 returns. Studio issue #308 records the investigation.
 
