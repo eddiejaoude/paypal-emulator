@@ -568,11 +568,43 @@ cell still resizes its column and everything to its right moves with it.
 Two sets are committed, and Playwright picks the file for the platform the run
 is on: **macOS** (`*-darwin.png`), because GitHub Actions is disabled for this
 repository so the suite runs on the maintainer's machine, and **Linux**
-(`*-linux.png`), taken in the Playwright Docker image so the files a Linux
-runner would compare against exist before the runner does. Neither set stands
-in for the other: a screenshot compared across platforms is a comparison of
-font rasterisers, which is why the guard in `e2e/visual.spec.ts` keys on
-`process.platform`.
+(`*-linux.png`), taken in the Playwright Docker image. Neither set stands in
+for the other, and they differ along two axes rather than one.
+
+Font rasterisers, which is why the guard in `e2e/visual.spec.ts` keys on
+`process.platform`: the payments table is 990x1858 on macOS and 990x1778 on
+Linux, because the Date column wraps to four lines there and three here. And
+the process timezone: `lib/format.ts` builds its `Intl.DateTimeFormat`
+instances with no `timeZone`, so the frozen clock fixes the instant while the
+process still decides the string. The macOS set is a Europe/London render and
+the Linux set a UTC render, so the June rows of the payments table read
+`03:23 PM` on macOS and `02:23 PM` on Linux while the March timestamps
+elsewhere are identical on both. Pinning `TZ` for the visual server in
+`playwright.config.ts` would remove that second axis; until something does,
+the capture below pins `TZ=UTC` so the Linux set does not rest on an image
+default.
+
+Be exact about what the Linux set is. It is bytes that reproduce in
+`mcr.microsoft.com/playwright`: three fresh containers from the recipe below
+wrote or matched them, one of those with no `--update-snapshots` at all. It is
+not yet a measured match for the runner this repository would compare it on.
+`.github/workflows/ci.yml` runs the e2e job on a bare `ubuntu-latest` and
+installs browsers with `npx playwright install --with-deps chromium webkit`, so
+the Chromium build is the same one while the font packages and the fontconfig
+configuration are the runner image's rather than this image's. Whether the two
+agree is unmeasured, and nothing can measure it while Actions is off.
+
+The intended resolution, recorded here and deliberately not built in the slice
+that took these files: when #8 turns Actions back on, the e2e job runs in
+`container: mcr.microsoft.com/playwright:<the installed version>`, so capture
+and comparison are one environment by construction. The alternative, if that
+job has to stay on a bare runner, is to regenerate the Linux set in the runner
+environment instead. Either way the rule for a disagreement is the same, and it
+is the answer to the first red Actions run that no code change explains:
+regenerate in the environment that does the comparing, commit the result and
+name that environment in the pull request. Never widen the tolerance to absorb
+it, because a per-platform baseline is worth exactly what the environment
+behind it is.
 
 Regenerate the macOS set locally, on macOS, after a deliberate visual change:
 
@@ -586,16 +618,20 @@ it excludes changes under `*-snapshots/` on such a run, says how many it
 excluded, and still fails the run for anything else it touched.
 
 Regenerate the Linux set in the `mcr.microsoft.com/playwright` image whose tag
-matches the installed `@playwright/test`. Read that version from
-`node_modules/@playwright/test/package.json` rather than the `^` range in
-`package.json`, and run it **under `linux/amd64`**:
+matches the installed `@playwright/test`, read from
+`node_modules/@playwright/test/package.json` rather than from the `^` range in
+`package.json`. The command derives it rather than naming a tag, the way
+`ci.yml` resolves its browser cache key, and it runs **under `linux/amd64`**:
 
 ```bash
-docker run --rm --platform linux/amd64 --ipc=host \
+PW=$(node -p "require('@playwright/test/package.json').version")
+docker run --rm --platform linux/amd64 --ipc=host -e TZ=UTC \
   -v "$PWD":/host:ro -v /tmp/linux-baselines:/out \
-  mcr.microsoft.com/playwright:v1.62.1 bash -c '
+  "mcr.microsoft.com/playwright:v$PW" bash -c '
     mkdir /work &&
     tar -C /host --exclude=./node_modules --exclude=./.next --exclude=./.git \
+      --exclude=./.env.local --exclude="./.env.*.local" \
+      --exclude=./.studio --exclude="./.studio-*" \
       -cf - . | tar -C /work -xf - && cd /work &&
     git init -q && git add -A &&
     git -c user.email=b@l -c user.name=baseline commit -qm copied &&
@@ -605,13 +641,20 @@ docker run --rm --platform linux/amd64 --ipc=host \
 cp /tmp/linux-baselines/*-linux.png e2e/visual.spec.ts-snapshots/
 ```
 
-Four things in that command are load-bearing, and the first three are why the
+Six things in that command are load-bearing, and the first three are why the
 tree is copied rather than mounted read-write:
 
 - `node_modules` is excluded and reinstalled inside the container. The host
   copy holds darwin arm64 binaries (`@next/swc-darwin-arm64`, `lightningcss`,
   `@libsql`), the container needs the `linux-x64-gnu` ones from the same
   `package-lock.json`, and one install would destroy the other.
+- `.env.local`, `.env.*.local`, `.studio` and `.studio-*` are excluded, so no
+  credential and no real data directory enters the container. Redirecting
+  `STUDIO_DATA_DIR` per server is not enough on its own: `next build` loads
+  `.env.local` at build time, so a `NEXT_PUBLIC_*` value in one maintainer's
+  file would be inlined into the bundle that renders everyone's baselines. The
+  committed set was re-captured with these exclusions in place and came out
+  byte identical, which is what makes it a set rather than one machine's.
 - `.git` is excluded and a throwaway repository is created in the copy. The
   clean-tree reporter runs `git status` on every run and throws when there is
   no repository (`e2e/support/clean-tree-reporter.ts`), and a linked
@@ -620,13 +663,19 @@ tree is copied rather than mounted read-write:
   downloads an unverified binary (`scripts/postinstall.cjs` says why that is
   not wanted) and every server in the suite is pointed at a missing
   `CLOUDFLARED_BIN` regardless.
+- `-e TZ=UTC`, because the image defaults to UTC and GitHub's runners default
+  to UTC, and a baseline should not rest on either default going unchanged.
+  See the two axes above.
 - `--platform linux/amd64`, because GitHub's `ubuntu-*` runners are x86_64 and
   the snapshot file name comes from `process.platform`, which cannot tell
   x86_64 from arm64. A set taken natively on an arm64 Mac lands under the same
   six file names and would be compared against an x86_64 render on the only
-  machine that ever compares it. Chromium runs under the emulation without
-  special flags: the capture and a second verifying run each spent 57s of test
-  time on an M4 Pro.
+  machine that ever compares it. On Apple silicon that container runs through
+  either Rosetta or QEMU, depending on Docker Desktop's "Use Rosetta for
+  x86_64/amd64 emulation" setting, and a browser behaves differently under the
+  two: that setting is the variable to check when a capture is slow or
+  Chromium dies. `grep -c rosetta /proc/self/maps` inside the container says
+  which is in play (3 on the machine that took these, so Rosetta).
 
 Then review every changed PNG in the diff and say in the PR **why** it
 changed. A baseline updated without an explanation is a regression with a
