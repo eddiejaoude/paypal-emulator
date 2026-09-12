@@ -31,7 +31,18 @@ export function CompatibilityMatrix() {
             >
               {family}
             </h2>
-            <div className="mt-4 overflow-x-auto rounded-lg border border-zinc-800">
+            {/*
+             * Six evidence columns are wider than the article, so this really
+             * does scroll sideways: `tabIndex` and the region role are what
+             * make that scroll reachable without a mouse, which axe fails a
+             * page for (scrollable-region-focusable, serious).
+             */}
+            <div
+              role="region"
+              aria-labelledby={id}
+              tabIndex={0}
+              className="mt-4 overflow-x-auto rounded-lg border border-zinc-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
+            >
               <table className="w-full text-sm" aria-labelledby={id}>
                 <thead className="bg-zinc-900">
                   <tr>
