@@ -141,27 +141,39 @@ export interface MatrixRow {
 // is the one its row cites: a superseded run is not evidence about today's
 // tree, and citing run three after run four had re-executed every one of its
 // steps is the mistake the first review of this file caught twice.
+//
+// A cited commit is one this repository CONTAINS, which the guard checks.
+// That is not the same as the commit a run was executed at: PR #315 ran at
+// its pre-rebase head, which no ref reaches and a fresh clone does not have,
+// so the record cites the merge carrying that tree and names the executed
+// head in its prose. Review caught the first version citing the unreachable
+// one, where the guard failed on a fresh clone and passed here only because
+// this checkout still held the object.
 
 const CONTRACT_RUN_FOUR: SandboxComparison = {
   kind: "compared",
-  commit: "34589e5",
+  commit: "e2a9a51",
   date: "2026-09-08",
   what:
-    "credentialed contract run four (PR #315, merged e2a9a51): 37 of 37 " +
-    "steps compared, this step's projected fields exact, against the " +
-    "scenarios in tests/contract/support/scenarios.ts. It supersedes run " +
-    "three (f7ab88b, 2026-09-05, 31 of 31), which every step of ran again " +
-    "here. No credentialed run has happened since, and scenarios.ts has not " +
-    "changed since e2a9a51",
+    "credentialed contract run four (PR #315, executed at its pre-rebase " +
+    "head 34589e5 and merged here): 34 of 34 scenario steps compared, this " +
+    "step's projected fields exact, against the scenarios in " +
+    "tests/contract/support/scenarios.ts. The suite reported 37 tests, the " +
+    "three extra being the contract runner's own data-directory guards from " +
+    "#312. It supersedes run three (f7ab88b, 2026-09-05, 31 of 31), every " +
+    "step of which ran again here. A later credentialed run the same day, at " +
+    "the same head, failed on the list plans step and skipped the eight " +
+    "steps after it, which is issue #314 and an assumption about the " +
+    "account's first page rather than a difference from PayPal",
 };
 
 const SUBSCRIPTION_CAPTURE_RUN_FOUR: SandboxComparison = {
   kind: "compared",
-  commit: "34589e5",
+  commit: "e2a9a51",
   date: "2026-09-08",
   what:
-    "credentialed contract run four (PR #315, merged e2a9a51) executed the " +
-    "three subscription-capture steps and answered 37 of 37, with the " +
+    "credentialed contract run four (PR #315, executed at its pre-rebase " +
+    "head 34589e5) ran the three subscription-capture steps green, with the " +
     "differences on error.details, links and keyPaths printed as known " +
     "rather than matched. The steps' refusal vocabulary was measured on " +
     "sandbox in #228 and re-measured in #264",
@@ -169,7 +181,7 @@ const SUBSCRIPTION_CAPTURE_RUN_FOUR: SandboxComparison = {
 
 const ORDERS_CAPTURE_REFUSAL: SandboxComparison = {
   kind: "compared",
-  commit: "34589e5",
+  commit: "e2a9a51",
   date: "2026-09-08",
   what:
     "the 422 ORDER_NOT_APPROVED refusal only, in credentialed contract run " +
@@ -197,12 +209,14 @@ const INVOICE_QR_PROBE: SandboxComparison = {
   commit: "7ae0cf7",
   date: "2026-09-06",
   what:
-    "the width and height rules only, measured credentialed (PR #259): " +
-    "sandbox enforces no integer constraint here at all, answering 200 to " +
-    'width "200" and to width 200.5, and names a width below its minimum ' +
-    "/width INVALID_INTEGER_MIN_VALUE where this emulator answers " +
-    "INVALID_PARAMETER_VALUE. Nothing else about this operation has been " +
-    "compared (lib/emulator/handlers/invoicing.ts, and " +
+    "three rules only, measured credentialed (PR #259): sandbox enforces no " +
+    "integer constraint on width or height at all, answering 200 to width " +
+    '"200" and to width 200.5, and names a width below its minimum /width ' +
+    "INVALID_INTEGER_MIN_VALUE where this emulator answers " +
+    "INVALID_PARAMETER_VALUE. On qr_config.action the two agree: blank, " +
+    "whitespace and bogus are all /action INVALID_PARAMETER_SYNTAX on both " +
+    "sides. Nothing else about this operation has been compared " +
+    "(lib/emulator/handlers/invoicing.ts, and " +
     "lib/emulator/openapi/specs/README.md)",
 };
 
@@ -213,10 +227,12 @@ const INVOICE_BODY_PROBE: SandboxComparison = {
   what:
     "four of this operation's refusals only, measured credentialed (PR " +
     "#259): sandbox answers 201 to an invoice with no items, to one with no " +
-    'recipients, to detail.currency_code "usd", to a blank item name ' +
-    '(storing it as a space) and to a numeric item quantity (storing "2"), ' +
-    "each of which this emulator refuses. Nothing else about this operation " +
-    "has been compared (lib/emulator/handlers/invoicing.ts)",
+    'recipients, to detail.currency_code "usd" and to a blank item name ' +
+    "(storing it as a space), each of which this emulator refuses. A " +
+    "numeric item quantity is NOT one of them: the vendored slice hands that " +
+    "property to the handler, which takes 2 as sandbox does. Nothing else " +
+    "about this operation has been compared " +
+    "(lib/emulator/handlers/invoicing.ts)",
 };
 
 const TRACKING_CAPTURE_ID_PROBE: SandboxComparison = {
@@ -408,11 +424,12 @@ const TRACKING_CAPTURE_ID_WIDER =
   "and pattern deliberately so tracking stays reachable offline.";
 
 const INVOICE_STRICTER_THAN_SANDBOX =
-  "Five refusals are Studio's own rather than PayPal's, measured: sandbox " +
+  "Four refusals are Studio's own rather than PayPal's, measured: sandbox " +
   "answers 201 to an invoice with no items, to one with no recipients, to " +
-  'detail.currency_code "usd", to a blank item name and to a numeric item ' +
-  "quantity. They are kept because an invoice with nothing on it and nobody " +
-  "to bill teaches nothing offline.";
+  'detail.currency_code "usd" and to a blank item name. They are kept ' +
+  "because an invoice with nothing on it and nobody to bill teaches nothing " +
+  "offline. A numeric item quantity is not among them: the handler takes 2 " +
+  "exactly as sandbox does.";
 
 const PLAN_PROVIDER_FIELDS =
   "Provider-generated optional fields and PayPal account permissions are not " +

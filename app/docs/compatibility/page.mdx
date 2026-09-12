@@ -14,10 +14,10 @@ There are {MATRIX_TALLY.operations} rows, one per operation Studio serves offlin
 | Served offline               | Whether the emulator answers it with no PayPal account and no internet. Every row says yes: an operation Studio does not serve has no row, and the ones it does not serve are named on [emulator API coverage](/docs/emulator). |
 | Request validation           | What stands between the request and its handler: a vendored OpenAPI slice, the handler's own rules, or nothing but the bearer gate.                                                                                             |
 | Known deliberate differences | Differences from PayPal that are decisions rather than bugs, including the parts of an idempotent replay that Studio approximates.                                                                                              |
-| Contract scenario coverage   | Which scenario in the contract suite calls this operation, and any difference from sandbox it has already recorded.                                                                                                             |
+| Contract scenario coverage   | Which scenario in the contract suite calls this operation, and any difference from sandbox it has already recorded. Reads `none` where no scenario reaches it, which the guard proves rather than assumes.                      |
 | Last sandbox comparison      | The credentialed run that compared this operation against PayPal's sandbox, with its commit and date, and what it did not reach.                                                                                                |
 
-**Missing evidence reads `not verified`.** It never reads as a blank and never as a dash, because a blank cell cannot be told from a cell nobody has filled in. `not verified` means the repository records no evidence for that cell, not that there is no difference to find.
+**Missing evidence reads `not verified`.** It never reads as a blank and never as a dash, because a blank cell cannot be told from a cell nobody has filled in. `not verified` means the repository records no evidence for that cell, not that there is no difference to find. A coverage cell reading `none` is the other thing: a measured fact, because the guard below fails if any contract step reaches an operation this page does not credit.
 
 Two things follow from that, and they are the reason this page exists rather than a sentence claiming full coverage:
 

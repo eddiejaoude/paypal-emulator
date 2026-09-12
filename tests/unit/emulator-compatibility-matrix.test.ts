@@ -358,7 +358,9 @@ describe("the sandbox comparison column", () => {
       .trim();
     expect(
       shallow,
-      "this check needs full history: clone without --depth, or fetch-depth: 0",
+      "this check needs full history: clone without --depth, or set " +
+        "fetch-depth: 0 the way ci.yml's gate job does. Its checks job " +
+        "still checks out at depth 1, which is #383",
     ).toBe("false");
 
     const cited = new Set(
@@ -401,6 +403,27 @@ describe("the sandbox comparison column", () => {
       expect(cell, row.operation).toContain(NOT_VERIFIED);
       expect(cell, row.operation).toContain("Advanced Credit and Debit Card");
     }
+
+    // The other direction, which the first version of this guard left open:
+    // a fifth row carrying the same reason, or one of these four losing it,
+    // both passed the loop above while making the page's "four rows" wrong
+    // (found in review).
+    const naming = COMPATIBILITY_MATRIX.filter((row) =>
+      (matrixCells(row).at(-1) ?? "").includes(
+        "Advanced Credit and Debit Card",
+      ),
+    ).map((row) => row.operation);
+    expect(naming.sort()).toEqual(
+      [
+        // The four that are not verified, and the order capture, whose
+        // compared cell says the same reason for the half it did not reach.
+        "POST /v2/checkout/orders/{id}/authorize",
+        "POST /v2/checkout/orders/{id}/capture",
+        "POST /v2/payments/authorizations/{id}/capture",
+        "POST /v2/payments/authorizations/{id}/void",
+        "POST /v2/payments/captures/{id}/refund",
+      ].sort(),
+    );
   });
 });
 
@@ -458,7 +481,7 @@ describe("how every cell reads", () => {
     expect(cells[1]).toBe("yes");
     expect(cells[2]).toBe("vendored OpenAPI");
     expect(cells[4]).toBe("Orders v2");
-    expect(cells[5]).toContain("34589e5 on 2026-09-08");
+    expect(cells[5]).toContain("e2a9a51 on 2026-09-08");
   });
 
   it("reads `none` where the guard proved no scenario reaches the operation", () => {
