@@ -628,36 +628,44 @@ matches the installed `@playwright/test`, read from
 
 ```bash
 PW=$(node -p "require('@playwright/test/package.json').version")
+OUT=$(mktemp -d)
 docker run --rm --platform linux/amd64 --ipc=host -e TZ=UTC \
-  -v "$PWD":/host:ro -v /tmp/linux-baselines:/out \
+  -v "$PWD":/host:ro -v "$OUT":/out \
   "mcr.microsoft.com/playwright:v$PW" bash -c '
     mkdir /work &&
-    tar -C /host --exclude=./node_modules --exclude=./.next --exclude=./.git \
-      --exclude=./.env.local --exclude="./.env.*.local" \
-      --exclude=./.studio --exclude="./.studio-*" \
+    tar -C /host --exclude=node_modules --exclude=.next --exclude=.git \
+      --exclude=".env*" --exclude=".studio*" \
       -cf - . | tar -C /work -xf - && cd /work &&
     git init -q && git add -A &&
     git -c user.email=b@l -c user.name=baseline commit -qm copied &&
     npm ci --ignore-scripts && npx next build &&
     npx playwright test --project=visual --update-snapshots &&
-    cp e2e/visual.spec.ts-snapshots/*-linux.png /out/'
-cp /tmp/linux-baselines/*-linux.png e2e/visual.spec.ts-snapshots/
+    cp e2e/visual.spec.ts-snapshots/*-linux.png /out/' \
+  && cp "$OUT"/*-linux.png e2e/visual.spec.ts-snapshots/
 ```
 
-Six things in that command are load-bearing, and the first three are why the
+Seven things in that command are load-bearing, and the first three are why the
 tree is copied rather than mounted read-write:
 
 - `node_modules` is excluded and reinstalled inside the container. The host
   copy holds darwin arm64 binaries (`@next/swc-darwin-arm64`, `lightningcss`,
   `@libsql`), the container needs the `linux-x64-gnu` ones from the same
   `package-lock.json`, and one install would destroy the other.
-- `.env.local`, `.env.*.local`, `.studio` and `.studio-*` are excluded, so no
-  credential and no real data directory enters the container. Redirecting
-  `STUDIO_DATA_DIR` per server is not enough on its own: `next build` loads
-  `.env.local` at build time, so a `NEXT_PUBLIC_*` value in one maintainer's
-  file would be inlined into the bundle that renders everyone's baselines. The
-  committed set was re-captured with these exclusions in place and came out
-  byte identical, which is what makes it a set rather than one machine's.
+- `.env*` and `.studio*` are excluded, at **every depth**, so no credential and
+  no real data directory enters the container. The patterns carry no `./`
+  prefix on purpose: an anchored pattern matches the repository root only, and
+  this tree has a second application under `examples/nextjs-checkout` with its
+  own `.env.local` holding a live `PAYPAL_CLIENT_SECRET` on a machine that has
+  run the demo. Same reason `node_modules` is unanchored: that example carries
+  489 MB of its own. Redirecting `STUDIO_DATA_DIR` per server does not cover
+  this, because `next build` loads `.env.local` at build time, so a
+  `NEXT_PUBLIC_*` value in one maintainer's file would be inlined into the
+  bundle that renders everyone's baselines. `.env.example` is excluded with the
+  rest and nothing in the capture reads it. To check rather than trust, run
+  `find . -name '.env*' -o -name '.studio*'` in the copy before the install:
+  it prints nothing. The committed set was re-captured under these exclusions
+  and came out byte identical, which is what makes it a set rather than one
+  machine's.
 - `.git` is excluded and a throwaway repository is created in the copy. The
   clean-tree reporter runs `git status` on every run and throws when there is
   no repository (`e2e/support/clean-tree-reporter.ts`), and a linked
@@ -679,6 +687,12 @@ tree is copied rather than mounted read-write:
   two: that setting is the variable to check when a capture is slow or
   Chromium dies. `grep -c rosetta /proc/self/maps` inside the container says
   which is in play (3 on the machine that took these, so Rosetta).
+- `mktemp -d` for the output directory, and `&&` between the container and the
+  host `cp`. A fixed path such as `/tmp/linux-baselines` survives between runs,
+  so a capture that fails after an earlier one succeeded would have the `cp`
+  copy STALE PNGs over the committed baselines, silently and with a plausible
+  looking diff. A review of this recipe found exactly that directory still
+  holding an earlier run's files.
 
 Then review every changed PNG in the diff and say in the PR **why** it
 changed. A baseline updated without an explanation is a regression with a
