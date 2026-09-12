@@ -25,12 +25,54 @@
  * https://developer.paypal.com/reference/guidelines/idempotency/
  *
  * So a replayed create of an order the buyer has since approved shows
- * `APPROVED`, not the `CREATED` the original 201 carried. Rows that name a
- * resource re-read it through the emulator's own GET handler at replay time;
- * rows whose response is not a resource (a minted token, a signature verdict,
- * a generated invoice number, a PNG, a `payment_id`) stay frozen, and so do
- * the rows whose read answers a WIDER shape than the create did (the payout
- * batch, the dispute actions). Each says why in its own source.
+ * `APPROVED`, not the `CREATED` the original 201 carried.
+ *
+ * WHICH rows re-read, stated so a reader can check it row by row. A row that
+ * answered nothing at all (a 204, or a 202 that answers empty) replays
+ * bodiless, so the choice belongs to the rows that carry a body: one of those
+ * re-reads when the operation's own answer IS the resource a GET answers, and
+ * freezes when it is not. PayPal's own documents type those two apart in
+ * every frozen row that has a document: the payouts create answers `payout`
+ * while the batch read answers `payout_batch`, a dispute action answers
+ * `subsequent_action` (escalate, `escalate_response`) and never `dispute`, an
+ * invoice send answers `link_description` and never `invoice`, a subscription
+ * revise answers `subscription_revise_response`. The other frozen rows
+ * answer something no read holds at all: a minted token, a computed
+ * signature verdict, a reserved invoice number, PNG bytes, a `payment_id`.
+ * Every row says which of those it is in its own source. (The slices under
+ * lib/emulator/openapi/specs carry request schemas only, so those response
+ * schemas are in the upstream documents at the commit its README pins rather
+ * than in this repository.)
+ *
+ * Re-reading is not byte-identity with the original answer, and three rows
+ * show it. The order read carries `intent` and `purchase_units[0].amount`
+ * that a capture, an authorize and a track answer without
+ * (handlers/orders.ts, capturedOrderResponse). The webhook endpoint read
+ * carries `event_types[].status` that neither the create nor the PATCH sends
+ * (handlers/webhooks.ts). The subscription read DROPS the
+ * `status_update_time` its own create carries (handlers/subscriptions.ts).
+ * All three are Studio matching what sandbox sends on the write path, and
+ * PayPal types the write and the read of each pair with ONE schema (`order`,
+ * `webhook`, `subscription`), so a replay that answers the read shape answers
+ * the documented resource rather than an invention of Studio's.
+ *
+ * The alternative weighed and not taken was freezing the two webhook rows to
+ * match the payout, since both withhold a field on the write path on purpose.
+ * The payout freeze is not about a field: `payout` and `payout_batch` are two
+ * schemas, so re-reading there answers a different object, while the webhook
+ * create, PATCH and GET are all typed `webhook` upstream, whose
+ * `event_type.status` is `readOnly` rather than absent. Freezing them would
+ * have pinned Studio's narrower write body as the replay contract on an
+ * operation PayPal documents no replay for at all, and the same argument
+ * would then have taken the orders trio with it, which is the whole value of
+ * those rows: a refund taken since the capture shows up in the replay.
+ *
+ * One row breaks the rule on purpose and says so: `POST /v1/billing/plans` is
+ * frozen while issue #370 is open, because a plan read rebuilds
+ * `billing_cycles` from flattened columns and hands back different billing
+ * terms from the ones the create answered. It is the only row whose read
+ * answers different DATA for a resource nothing has changed; the three
+ * differences above are a field present or absent, not a value rewritten.
  *
  * ── Two things the documents do not settle ────────────────────────────────
  *
@@ -184,10 +226,23 @@ const PAYOUTS_ITEM_NO_HEADER = `approximation: payouts-item.cancel declares no P
  * Why the payout create is frozen while the batch it names is readable: the
  * create answers a header and a link (buildPayoutCreated), the read answers
  * the batch with its `items` and, once processed, `time_completed`
- * (batchToWire). Same rule as DISPUTE_LINKS_ONLY below.
+ * (batchToWire). PayPal types them apart too, `payout` for the create and
+ * `payout_batch` for the read, so this is a different object rather than a
+ * fuller one. Same rule as DISPUTE_LINKS_ONLY below.
  */
 const PAYOUT_CREATE_SHAPE =
-  "approximation: the create answers the batch header and a link, while a re-read of the batch adds items and time_completed, which handleCreatePayout withholds on purpose because an integration that expected them offline would break against sandbox; a replay that widened the shape would teach the wrong contract, so the original body comes back and the self link reads the current batch";
+  "approximation: the create answers the batch header and a link (PayPal's payout schema), while a re-read answers the batch with its items and time_completed (payout_batch), which handleCreatePayout withholds on purpose because an integration that expected them offline would break against sandbox; a replay that answered the other schema would teach the wrong contract, so the original body comes back and the self link reads the current batch";
+
+/**
+ * Why the plan create is frozen while the plan it names is readable, and why
+ * only for now: handleCreatePlan echoes the caller's `billing_cycles`
+ * verbatim, while planWire rebuilds them from the flattened price, interval,
+ * intervalCount and trial.days columns the store keeps. Issue #370 is that
+ * read; when it lands, the row goes back to a current-state one reading
+ * `GET /v1/billing/plans/{id}`.
+ */
+const PLAN_CREATE_CYCLES =
+  "approximation: the create echoes the billing_cycles the caller declared, while a re-read rebuilds them from Studio's flattened columns and does not round-trip them: a trial of WEEK x 1 with total_cycles 2 reads back as DAY x 14 with total_cycles 1, and a regular cycle's total_cycles 12 reads back as 0. A replay that answered those would hand back billing terms the create never did, so the original body comes back and the self link in it reads the plan as it stands. Temporary: issue #370 fixes the read, and this row returns to current state with it";
 
 /** Why no dispute action re-renders: its answer carries no dispute state. */
 const DISPUTE_LINKS_ONLY =
@@ -223,10 +278,6 @@ const REFUND: ReplayResource = {
 const SUBSCRIPTION: ReplayResource = {
   idField: "id",
   read: ["v1", "billing", "subscriptions", "{id}"],
-};
-const PLAN: ReplayResource = {
-  idField: "id",
-  read: ["v1", "billing", "plans", "{id}"],
 };
 const PRODUCT: ReplayResource = {
   idField: "id",
@@ -463,10 +514,10 @@ export const REPLAY_RULES: readonly ReplayRule[] = [
   row({
     operation: "POST /v1/billing/plans",
     replayStatus: approximate(200, BILLING_BOTH_STATUSES),
-    rendering: currentState("sourced", CURRENT_STATE, PLAN),
+    rendering: frozenBody("approximation", PLAN_CREATE_CYCLES),
     retentionMs: sourced(72 * HOUR_MS, BILLING_WINDOW),
     reason:
-      "The plan as it stands now, so a replay after a pricing update or a deactivation shows it.",
+      "The billing cycles the create answered, which a plan read still rebuilds from Studio's columns rather than round-trips (issue #370); the self link in the body reads the plan as it stands.",
   }),
   row({
     operation: "PATCH /v1/billing/plans/{id}",

@@ -154,6 +154,28 @@ function captureStatusOf(order: OrderWire): string | undefined {
   return order.purchase_units?.[0]?.payments?.captures?.[0]?.status;
 }
 
+/** As much of a plan as the cycle test reads back. */
+interface PlanWire {
+  id: string;
+  billing_cycles?: Array<{
+    tenure_type?: string;
+    total_cycles?: number;
+    frequency?: { interval_unit?: string; interval_count?: number };
+  }>;
+}
+
+/** The billing terms a subscriber would actually be charged on, flattened so
+ *  a difference reads as one line rather than a nested diff. */
+function termsOf(
+  plan: PlanWire,
+): Array<{ tenure_type?: string; total_cycles?: number; interval: string }> {
+  return (plan.billing_cycles ?? []).map((cycle) => ({
+    tenure_type: cycle.tenure_type,
+    total_cycles: cycle.total_cycles,
+    interval: `${cycle.frequency?.interval_unit} x ${cycle.frequency?.interval_count}`,
+  }));
+}
+
 /** PayPal's plain approved test card, as the vault tests send it. */
 const PLAIN_CARD = {
   number: "4012888888881881",
@@ -785,6 +807,88 @@ describe("PayPal-Request-Id replay", () => {
     expect(captureStatusOf((await replay.json()) as OrderWire)).toBe(
       "REFUNDED",
     );
+  });
+
+  it("replays a plan create with the billing cycles it answered, not the ones a read rebuilds", async () => {
+    // The plan row is FROZEN, alone among the resource creates, because the
+    // plan read is a projection: handleCreatePlan echoes the caller's cycles
+    // while planWire rebuilds them from the flattened columns the store
+    // keeps. A current-state replay here would answer billing terms the
+    // create never did, which is why the row says frozen until issue #370
+    // fixes the read. The concrete losses are asserted below so this test
+    // fails when #370 lands, rather than letting the row stay frozen for a
+    // reason that stopped being true.
+    const product = await route.POST(
+      mockRequest("POST", "v1/catalogs/products", {
+        body: { name: "Replay plan product", type: "SERVICE" },
+      }),
+    );
+    expect(product.status).toBe(201);
+    const { id: productId } = (await product.json()) as { id: string };
+
+    const body = {
+      product_id: productId,
+      name: "Replay plan",
+      billing_cycles: [
+        {
+          tenure_type: "TRIAL",
+          sequence: 1,
+          total_cycles: 2,
+          frequency: { interval_unit: "WEEK", interval_count: 1 },
+          pricing_scheme: {
+            fixed_price: { currency_code: "USD", value: "0.00" },
+          },
+        },
+        {
+          tenure_type: "REGULAR",
+          sequence: 2,
+          total_cycles: 12,
+          frequency: { interval_unit: "MONTH", interval_count: 1 },
+          pricing_scheme: {
+            fixed_price: { currency_code: "USD", value: "10.00" },
+          },
+        },
+      ],
+      payment_preferences: { auto_bill_outstanding: true },
+    };
+
+    const created = await route.POST(
+      mockRequest("POST", "v1/billing/plans", {
+        requestId: "req-plan-cycles",
+        body,
+      }),
+    );
+    expect(created.status).toBe(201);
+    const original = (await created.json()) as PlanWire;
+    expect(termsOf(original)).toEqual([
+      { tenure_type: "TRIAL", total_cycles: 2, interval: "WEEK x 1" },
+      { tenure_type: "REGULAR", total_cycles: 12, interval: "MONTH x 1" },
+    ]);
+
+    const replay = await route.POST(
+      mockRequest("POST", "v1/billing/plans", {
+        requestId: "req-plan-cycles",
+        body,
+      }),
+    );
+    expect(replay.status).toBe(200);
+    expect(replay.headers.get("x-studio-idempotent-replay")).toBe("1");
+    const replayed = (await replay.json()) as PlanWire;
+    expect(replayed.id).toBe(original.id);
+    expect(termsOf(replayed)).toEqual(termsOf(original));
+
+    // And the read the row would otherwise have replayed, which is what
+    // makes the freeze load-bearing: a two-week trial billed twice comes
+    // back as a fourteen-day trial billed once, and a twelve-cycle
+    // subscription as an endless one.
+    const read = await route.GET(
+      mockRequest("GET", `v1/billing/plans/${original.id}`),
+    );
+    expect(read.status).toBe(200);
+    expect(termsOf((await read.json()) as PlanWire)).toEqual([
+      { tenure_type: "TRIAL", total_cycles: 1, interval: "DAY x 14" },
+      { tenure_type: "REGULAR", total_cycles: 0, interval: "MONTH x 1" },
+    ]);
   });
 
   it("boundary, a 204 PATCH: the replay is bodiless, and its status is not rewritten", async () => {
