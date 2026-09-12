@@ -784,6 +784,10 @@ export async function ensureSchema(db: Client): Promise<void> {
         trial_price    REAL,
         trial_days     INTEGER,
         created_at     TEXT NOT NULL,
+        -- The billing_cycles[] a plan create declared, as JSON. NULL for a
+        -- synced or seeded plan, which declared none: that row still reads
+        -- through buildBillingCycles (issue #370).
+        billing_cycles TEXT,
         raw            TEXT NOT NULL DEFAULT '{}'
       )`,
 
@@ -1105,6 +1109,12 @@ export async function ensureSchema(db: Client): Promise<void> {
   await addColumn(`ALTER TABLE synced_plans ADD COLUMN trial_price REAL`);
   await addColumn(`ALTER TABLE synced_plans ADD COLUMN trial_days INTEGER`);
   await addColumn(`ALTER TABLE synced_plans ADD COLUMN product_id TEXT`);
+  // Nullable, and never backfilled. A synced or seeded row declared no
+  // cycles at all, and a plan created on a build older than this column did
+  // declare them but nothing kept them: the flattened price, interval and
+  // trial are all that survive of it either way, so NULL is what there is to
+  // say and the read rebuilds from those columns (issue #370).
+  await addColumn(`ALTER TABLE synced_plans ADD COLUMN billing_cycles TEXT`);
   await addColumn(`ALTER TABLE subscribers ADD COLUMN trial_ends_at TEXT`);
   await addColumn(`ALTER TABLE subscribers ADD COLUMN status_reason TEXT`);
   await addColumn(

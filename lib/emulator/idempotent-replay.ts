@@ -67,13 +67,6 @@
  * would then have taken the orders trio with it, which is the whole value of
  * those rows: a refund taken since the capture shows up in the replay.
  *
- * One row breaks the rule on purpose and says so: `POST /v1/billing/plans` is
- * frozen while issue #370 is open, because a plan read rebuilds
- * `billing_cycles` from flattened columns and hands back different billing
- * terms from the ones the create answered. It is the only row whose read
- * answers different DATA for a resource nothing has changed; the three
- * differences above are a field present or absent, not a value rewritten.
- *
  * ── Two things the documents do not settle ────────────────────────────────
  *
  * 1. The status of a replayed Payments v2 capture. The idempotency guideline
@@ -233,17 +226,6 @@ const PAYOUTS_ITEM_NO_HEADER = `approximation: payouts-item.cancel declares no P
 const PAYOUT_CREATE_SHAPE =
   "approximation: the create answers the batch header and a link (PayPal's payout schema), while a re-read answers the batch with its items and time_completed (payout_batch), which handleCreatePayout withholds on purpose because an integration that expected them offline would break against sandbox; a replay that answered the other schema would teach the wrong contract, so the original body comes back and the self link reads the current batch";
 
-/**
- * Why the plan create is frozen while the plan it names is readable, and why
- * only for now: handleCreatePlan echoes the caller's `billing_cycles`
- * verbatim, while planWire rebuilds them from the flattened price, interval,
- * intervalCount and trial.days columns the store keeps. Issue #370 is that
- * read; when it lands, the row goes back to a current-state one reading
- * `GET /v1/billing/plans/{id}`.
- */
-const PLAN_CREATE_CYCLES =
-  "approximation: the create echoes the billing_cycles the caller declared, while a re-read rebuilds them from Studio's flattened columns and does not round-trip them: a trial of WEEK x 1 with total_cycles 2 reads back as DAY x 14 with total_cycles 1, and a regular cycle's total_cycles 12 reads back as 0. A replay that answered those would hand back billing terms the create never did, so the original body comes back and the self link in it reads the plan as it stands. Temporary: issue #370 fixes the read, and this row returns to current state with it";
-
 /** Why no dispute action re-renders: its answer carries no dispute state. */
 const DISPUTE_LINKS_ONLY =
   "approximation: the action answers a links-only envelope that carries no dispute state, so a re-read would change the shape rather than refresh it";
@@ -278,6 +260,10 @@ const REFUND: ReplayResource = {
 const SUBSCRIPTION: ReplayResource = {
   idField: "id",
   read: ["v1", "billing", "subscriptions", "{id}"],
+};
+const PLAN: ReplayResource = {
+  idField: "id",
+  read: ["v1", "billing", "plans", "{id}"],
 };
 const PRODUCT: ReplayResource = {
   idField: "id",
@@ -514,10 +500,10 @@ export const REPLAY_RULES: readonly ReplayRule[] = [
   row({
     operation: "POST /v1/billing/plans",
     replayStatus: approximate(200, BILLING_BOTH_STATUSES),
-    rendering: frozenBody("approximation", PLAN_CREATE_CYCLES),
+    rendering: currentState("sourced", CURRENT_STATE, PLAN),
     retentionMs: sourced(72 * HOUR_MS, BILLING_WINDOW),
     reason:
-      "The billing cycles the create answered, which a plan read still rebuilds from Studio's columns rather than round-trips (issue #370); the self link in the body reads the plan as it stands.",
+      "The plan as it stands now, cycles included: it answers the billing_cycles the create declared, and a price edit taken since is in them.",
   }),
   row({
     operation: "PATCH /v1/billing/plans/{id}",

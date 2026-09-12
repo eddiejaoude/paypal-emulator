@@ -161,7 +161,15 @@ interface PlanWire {
     tenure_type?: string;
     total_cycles?: number;
     frequency?: { interval_unit?: string; interval_count?: number };
+    pricing_scheme?: { fixed_price?: { value?: string } };
   }>;
+}
+
+/** What the REGULAR cycle costs, as the wire carries it. */
+function regularPriceOf(plan: PlanWire): string | undefined {
+  return (plan.billing_cycles ?? []).find(
+    (cycle) => cycle.tenure_type === "REGULAR",
+  )?.pricing_scheme?.fixed_price?.value;
 }
 
 /** The billing terms a subscriber would actually be charged on, flattened so
@@ -809,15 +817,12 @@ describe("PayPal-Request-Id replay", () => {
     );
   });
 
-  it("replays a plan create with the billing cycles it answered, not the ones a read rebuilds", async () => {
-    // The plan row is FROZEN, alone among the resource creates, because the
-    // plan read is a projection: handleCreatePlan echoes the caller's cycles
-    // while planWire rebuilds them from the flattened columns the store
-    // keeps. A current-state replay here would answer billing terms the
-    // create never did, which is why the row says frozen until issue #370
-    // fixes the read. The concrete losses are asserted below so this test
-    // fails when #370 lands, rather than letting the row stay frozen for a
-    // reason that stopped being true.
+  it("replays a plan create as the plan stands now, declared cycles included", async () => {
+    // The plan row re-reads like every other resource create, because the
+    // create stores the billing_cycles it validated and the read answers
+    // those (issue #370). Before that it was frozen: the read rebuilt the
+    // cycles from Studio's flattened columns, so a re-read would have
+    // answered billing terms the create never did.
     const product = await route.POST(
       mockRequest("POST", "v1/catalogs/products", {
         body: { name: "Replay plan product", type: "SERVICE" },
@@ -865,6 +870,29 @@ describe("PayPal-Request-Id replay", () => {
       { tenure_type: "REGULAR", total_cycles: 12, interval: "MONTH x 1" },
     ]);
 
+    // Move the resource on, so the replay below can only pass by re-reading
+    // it: a frozen body would still quote the 10.00 the create answered.
+    const repriced = await route.POST(
+      mockRequest(
+        "POST",
+        `v1/billing/plans/${original.id}/update-pricing-schemes`,
+        {
+          body: {
+            pricing_schemes: [
+              {
+                billing_cycle_sequence: 2,
+                pricing_scheme: {
+                  fixed_price: { currency_code: "USD", value: "15.00" },
+                },
+              },
+            ],
+          },
+        },
+      ),
+    );
+    expect(repriced.status).toBe(204);
+    expect(regularPriceOf(original)).toBe("10.00");
+
     const replay = await route.POST(
       mockRequest("POST", "v1/billing/plans", {
         requestId: "req-plan-cycles",
@@ -875,20 +903,10 @@ describe("PayPal-Request-Id replay", () => {
     expect(replay.headers.get("x-studio-idempotent-replay")).toBe("1");
     const replayed = (await replay.json()) as PlanWire;
     expect(replayed.id).toBe(original.id);
+    // The terms the caller declared, unchanged by the replay, at the price
+    // the plan bills at now.
     expect(termsOf(replayed)).toEqual(termsOf(original));
-
-    // And the read the row would otherwise have replayed, which is what
-    // makes the freeze load-bearing: a two-week trial billed twice comes
-    // back as a fourteen-day trial billed once, and a twelve-cycle
-    // subscription as an endless one.
-    const read = await route.GET(
-      mockRequest("GET", `v1/billing/plans/${original.id}`),
-    );
-    expect(read.status).toBe(200);
-    expect(termsOf((await read.json()) as PlanWire)).toEqual([
-      { tenure_type: "TRIAL", total_cycles: 1, interval: "DAY x 14" },
-      { tenure_type: "REGULAR", total_cycles: 0, interval: "MONTH x 1" },
-    ]);
+    expect(regularPriceOf(replayed)).toBe("15.00");
   });
 
   it("boundary, a 204 PATCH: the replay is bodiless, and its status is not rewritten", async () => {

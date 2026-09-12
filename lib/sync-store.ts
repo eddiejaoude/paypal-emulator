@@ -1016,8 +1016,8 @@ export async function replacePlans(plans: BillingPlan[]): Promise<void> {
         sql: `INSERT INTO synced_plans
                 (id, product_id, name, description, price, currency,
                  interval_unit, interval_count, subscribers, status,
-                 trial_price, trial_days, created_at, raw)
-              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                 trial_price, trial_days, created_at, billing_cycles, raw)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         args: [
           p.id,
           p.productId ?? null,
@@ -1032,6 +1032,7 @@ export async function replacePlans(plans: BillingPlan[]): Promise<void> {
           p.trial?.price ?? null,
           p.trial?.days ?? null,
           p.createdAt,
+          p.billingCycles ? JSON.stringify(p.billingCycles) : null,
           JSON.stringify(p),
         ],
       })),
@@ -1046,29 +1047,47 @@ export async function getSyncedPlans(limit?: number): Promise<BillingPlan[]> {
   const result = await db.execute({
     sql: `SELECT id, product_id, name, description, price, currency,
                  interval_unit, interval_count, subscribers, status,
-                 trial_price, trial_days, created_at
+                 trial_price, trial_days, created_at, billing_cycles
           FROM synced_plans ORDER BY created_at DESC LIMIT ?`,
     args: [limit ?? -1],
   });
-  return result.rows.map((row): BillingPlan => ({
-    id: String(row.id),
-    ...(row.product_id ? { productId: String(row.product_id) } : {}),
-    name: String(row.name),
-    description: String(row.description),
-    price: Number(row.price),
-    currency: String(row.currency),
-    interval: parseEnum(row.interval_unit, PLAN_INTERVALS, "MONTH"),
-    intervalCount: Number(row.interval_count),
-    subscribers: Number(row.subscribers),
-    status: parseEnum(row.status, PLAN_STATUSES, "INACTIVE"),
-    createdAt: String(row.created_at),
-    ...(row.trial_days != null && {
-      trial: {
-        price: Number(row.trial_price ?? 0),
-        days: Number(row.trial_days),
-      },
-    }),
-  }));
+  return result.rows.map((row): BillingPlan => {
+    // A plan created through the emulator keeps the cycles it declared; a
+    // synced or seeded one has none. Narrowed rather than asserted, because
+    // a column holding valid JSON that is not a list of objects would
+    // otherwise be served as it stands, or take every plan down with it: a
+    // value this read cannot use is the same answer as none, and that row
+    // reads as it always did (issue #370).
+    const stored: unknown = parseJson<unknown>(row.billing_cycles, null);
+    const billingCycles =
+      Array.isArray(stored) &&
+      stored.every(
+        (cycle) =>
+          typeof cycle === "object" && cycle !== null && !Array.isArray(cycle),
+      )
+        ? (stored as Array<Record<string, unknown>>)
+        : [];
+    return {
+      id: String(row.id),
+      ...(row.product_id ? { productId: String(row.product_id) } : {}),
+      name: String(row.name),
+      description: String(row.description),
+      price: Number(row.price),
+      currency: String(row.currency),
+      interval: parseEnum(row.interval_unit, PLAN_INTERVALS, "MONTH"),
+      intervalCount: Number(row.interval_count),
+      subscribers: Number(row.subscribers),
+      status: parseEnum(row.status, PLAN_STATUSES, "INACTIVE"),
+      createdAt: String(row.created_at),
+      ...(row.trial_days != null && {
+        trial: {
+          price: Number(row.trial_price ?? 0),
+          days: Number(row.trial_days),
+        },
+      }),
+      ...(billingCycles.length > 0 ? { billingCycles } : {}),
+    };
+  });
 }
 
 /** Insert a single plan (emulator plan-create endpoint). */
@@ -1078,8 +1097,8 @@ export async function insertPlan(plan: BillingPlan): Promise<void> {
     sql: `INSERT OR REPLACE INTO synced_plans
             (id, product_id, name, description, price, currency,
              interval_unit, interval_count, subscribers, status,
-             trial_price, trial_days, created_at, raw)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             trial_price, trial_days, created_at, billing_cycles, raw)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     args: [
       plan.id,
       plan.productId ?? null,
@@ -1094,6 +1113,7 @@ export async function insertPlan(plan: BillingPlan): Promise<void> {
       plan.trial?.price ?? null,
       plan.trial?.days ?? null,
       plan.createdAt,
+      plan.billingCycles ? JSON.stringify(plan.billingCycles) : null,
       JSON.stringify(plan),
     ],
   });
@@ -1105,6 +1125,41 @@ export async function setPlanPrice(id: string, price: number): Promise<void> {
   await db.execute({
     sql: `UPDATE synced_plans SET price = ? WHERE id = ?`,
     args: [price, id],
+  });
+}
+
+/**
+ * Set a plan's trial price in place. Same endpoint as setPlanPrice: a
+ * pricing scheme naming the TRIAL cycle reprices the trial, which is its own
+ * column because the trial length lives beside it and buildBillingCycles
+ * reads both. Only the price moves: a reprice does not change how long the
+ * trial runs, and a plan with no trial has no trial to reprice.
+ */
+export async function setPlanTrialPrice(
+  id: string,
+  price: number,
+): Promise<void> {
+  const db = await getDb();
+  await db.execute({
+    sql: `UPDATE synced_plans SET trial_price = ? WHERE id = ? AND trial_days IS NOT NULL`,
+    args: [price, id],
+  });
+}
+
+/**
+ * Rewrite a plan's declared billing cycles (backs the same endpoint: a price
+ * update has to reach the cycle it repriced, or the read keeps answering the
+ * price the create declared). The whole list is written at once because a
+ * cycle's sequence is its identity, not its row.
+ */
+export async function setPlanBillingCycles(
+  id: string,
+  cycles: Array<Record<string, unknown>>,
+): Promise<void> {
+  const db = await getDb();
+  await db.execute({
+    sql: `UPDATE synced_plans SET billing_cycles = ? WHERE id = ?`,
+    args: [JSON.stringify(cycles), id],
   });
 }
 
