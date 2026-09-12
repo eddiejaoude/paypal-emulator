@@ -64,6 +64,14 @@ function StatusBanner({
       cls: "border-red-900/60 bg-red-950/30 text-red-400",
       text: `Couldn't read what ${target} currently has.`,
     },
+    // Not the same sentence as `error`: nothing was read because the path
+    // Studio was given is not usable, so naming the environment would point
+    // the developer at the wrong thing (#371). The card below carries the
+    // refusal itself, which names the variable.
+    misconfigured: {
+      cls: "border-red-900/60 bg-red-950/30 text-red-400",
+      text: "Studio cannot use the catalog file it was pointed at.",
+    },
   };
   const s = map[status] ?? neverApplied;
   return (
@@ -119,7 +127,10 @@ function ChangeRow({ change }: { change: Change }) {
 export default async function CatalogPage() {
   const view = await loadCatalogView();
   const isOffline = view.mode === "offline";
-  const hasError = view.status === "invalid" || view.status === "error";
+  const hasError =
+    view.status === "invalid" ||
+    view.status === "error" ||
+    view.status === "misconfigured";
 
   // Group the normalized (per-currency) plans back by logical plan for display.
   const byPlan = new Map<string, NormalizedPlan[]>();
