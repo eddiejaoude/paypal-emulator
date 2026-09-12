@@ -53,25 +53,24 @@ import { nowIso } from "@/lib/now";
  * Direction, decided once and named here because three surfaces read the
  * result — the served cycle, the `price` column and what a subscriber is
  * billed: HALF UP, at this one step and nowhere else, for every value that
- * reaches it. The vendored `money.value` pattern admits a decimal string
- * with any number of decimals (`lib/emulator/openapi/specs`), so there is
- * no four-decimal domain to lean on and nothing here may depend on how many
- * places a caller sent.
+ * reaches it. The vendored `money.value` pattern admits digits with an
+ * optional decimal point and any number of places after it
+ * (`lib/emulator/openapi/specs`), so nothing here may depend on how many a
+ * caller sent, and every call site hands over the string they sent.
  *
- * That is why the shift happens in the DECIMAL string rather than as a
- * multiply: `1.005 * 100` is `100.49999999999999` in binary floating point,
- * so multiplying sends that half down while `42.555` goes up, and fixing
- * the product to four places only moves the problem to the fifth decimal
- * (`1.0049999` would then round up, when half up says down). Appending
- * `e2` moves the point before the string is ever a float, so the value the
- * caller wrote is the value that gets rounded. A caller who writes their
- * amount in exponent notation falls back to the multiply, which is what
- * this did for everything before.
+ * The rounding is done on those DIGITS rather than on a number made from
+ * them, because every arithmetic route to the cent is wrong somewhere:
+ * `1.005 * 100` is `100.49999999999999`, fixing that product to four
+ * places sends `1.0049999` up instead of down, and shifting the point with
+ * `e2` still parses to the nearest double, which rounds
+ * `0.4949999999999999999999999999` to `0.50` when half up says `0.49`.
+ * Taking the first dropped digit decides it exactly, at any length.
  */
 function toCents(value: unknown): number {
-  const text = String(value).trim();
-  const minor = Number(`${text}e2`);
-  return Math.round(Number.isFinite(minor) ? minor : Number(text) * 100) / 100;
+  const [whole = "0", fraction = ""] = String(value).split(".");
+  const cents = Number(`${whole}${fraction.slice(0, 2).padEnd(2, "0")}`);
+  const dropped = fraction.slice(2);
+  return (cents + (dropped >= "5" ? 1 : 0)) / 100;
 }
 
 /**
@@ -341,7 +340,6 @@ export async function handleCreatePlan(body: Json): Promise<EmulatorResponse> {
     );
   }
 
-  const regularPrice = cyclePrice(regular);
   const regularFreq = cycleFrequency(regular);
   const interval = ["DAY", "WEEK", "MONTH", "YEAR"].includes(regularFreq.unit)
     ? (regularFreq.unit as BillingPlan["interval"])
@@ -453,8 +451,6 @@ export async function handleUpdatePlanPricing(
       "pricing_schemes is required and must contain at least one scheme.",
     );
   }
-  const priceOf = (entry: Json): number =>
-    Number(asObject(asObject(entry.pricing_scheme).fixed_price).value);
   const sequenceOf = (entry: Json): string =>
     String(entry.billing_cycle_sequence);
   // A code that is not a code is 400 here, exactly as it is on the
@@ -526,6 +522,12 @@ export async function handleUpdatePlanPricing(
       },
     );
   }
+  // Last of the three on purpose, and the create refuses in the same order:
+  // which cycle, then which currency, then what value. A scheme naming a
+  // cycle this plan does not have is told that rather than being told its
+  // price is negative, because the sequence is the part the caller can act
+  // on. The order is pinned by a test.
+  //
   // Every scheme is checked, not only one: each is written onto the cycle
   // it names below, and the refusal names the one that is wrong so a caller
   // sending two schemes knows which to fix.

@@ -1753,6 +1753,9 @@ describe("the billing cycles a plan declared", () => {
       ["1.0049999", "1.00"],
       ["42.5549999", "42.55"],
       ["0.0049999", "0.00"],
+      // Longer than a double can hold: the digits decide, not the nearest
+      // representable number, which would round this half up to 0.50.
+      ["0.4949999999999999999999999999", "0.49"],
     ]) {
       const planId = await planDeclaring(
         [
@@ -2287,6 +2290,43 @@ describe("POST /v1/billing/plans/{id}/update-pricing-schemes", () => {
       },
     );
     expect(res.status).toBe(404);
+  });
+
+  it("boundary, the refusal order: which cycle, then which currency, then what value", async () => {
+    // A scheme can be wrong three ways at once, and the sequence is the
+    // part a caller can act on: being told a price is negative when the
+    // cycle does not exist sends them to fix the wrong field. The create
+    // refuses in this same order.
+    const planId = await trialAndRegularPlan("Refusal order");
+
+    const ghost = await call(
+      "POST",
+      ["v1", "billing", "plans", planId, "update-pricing-schemes"],
+      {
+        pricing_schemes: [
+          {
+            billing_cycle_sequence: 9,
+            pricing_scheme: {
+              fixed_price: { value: "-1.00", currency_code: "EUR" },
+            },
+          },
+        ],
+      },
+    );
+    expect(issue(ghost)).toBe("INVALID_BILLING_CYCLE_SEQUENCE");
+
+    // The cycle exists, so the currency is the next thing wrong with it.
+    const foreign = await reprice(planId, 2, "-1.00", "EUR");
+    expect(issue(foreign)).toBe("CURRENCY_MISMATCH");
+
+    // Only once the cycle and the currency are right does the value answer.
+    const negative = await reprice(planId, 2, "-1.00");
+    expect(issue(negative)).toBe("INVALID_PARAMETER_VALUE");
+
+    // None of the three wrote anything.
+    expect(
+      (await store.getSyncedPlans()).find((p) => p.id === planId)?.price,
+    ).toBe(29);
   });
 });
 
