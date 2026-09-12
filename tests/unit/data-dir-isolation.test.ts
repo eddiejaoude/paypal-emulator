@@ -28,13 +28,14 @@
  * destroy something unrecoverable. `getSyncRunTotals` only added rows; the
  * same binding is used by tests that DELETE.
  */
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { execFileSync } from "node:child_process";
 import {
   existsSync,
   closeSync,
   mkdtempSync,
   openSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -44,7 +45,7 @@ import {
 import { open as openFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { createClient } from "@libsql/client";
 import { createClient as createNodeClient } from "@libsql/client/node";
 import { createClient as createSqlite3Client } from "@libsql/client/sqlite3";
@@ -414,6 +415,95 @@ describe("the data-dir guard", () => {
     } finally {
       process.env.STUDIO_DATA_DIR = original;
     }
+  });
+});
+
+describe("a blank STUDIO_DATA_DIR", () => {
+  // Set but blank was the one case `dataDir()` still turned into a path.
+  // `"   "` resolved to `<cwd>/   ` and `mkdirSync` created it, so every
+  // database, state.json and the offline signing key went into a directory
+  // named after whitespace, in whatever the working directory was, and
+  // nothing said so. `""` used to mean the default, because the read was
+  // `process.env.STUDIO_DATA_DIR || ".studio"`; it is refused now, so the
+  // three path variables answer the same question the same way (#368).
+  const original = process.env.STUDIO_DATA_DIR;
+  afterEach(() => {
+    if (original === undefined) delete process.env.STUDIO_DATA_DIR;
+    else process.env.STUDIO_DATA_DIR = original;
+  });
+
+  it.each([
+    ["whitespace", "   "],
+    ["empty", ""],
+    ["a tab", "\t"],
+  ])("is refused when it is %s, by name", (_label, value) => {
+    process.env.STUDIO_DATA_DIR = value;
+    // The variable is named, and the sentence is the override's rather than
+    // the test guard's: the guard only ever sees a resolved directory, so a
+    // value this one lets through would be reported as "not under the temp
+    // root" and the developer would be told to call tempDataDir().
+    expect(() => dataDir()).toThrow(/STUDIO_DATA_DIR is set to a blank value/);
+    expect(() => dataDir()).not.toThrow(/tempDataDir/);
+    // And the old symptom is absent: nothing in the working directory is
+    // named after whitespace, which is what `<cwd>/   ` was.
+    expect(
+      readdirSync(process.cwd()).filter((name) => name.trim() === ""),
+    ).toEqual([]);
+  });
+
+  it("still answers with a real directory, absolute or relative", () => {
+    // The control, and it is two claims: a refusal that fired on everything
+    // would pass the cases above unchanged. The absolute one is what the e2e
+    // suite and `tempDataDir` give it; the relative one is what a developer
+    // writes in `.env.local`, and it resolves against the working directory
+    // rather than being rejected for not looking absolute.
+    process.env.STUDIO_DATA_DIR = dir;
+    expect(dataDir()).toBe(dir);
+
+    const asRelative = relative(process.cwd(), dir);
+    process.env.STUDIO_DATA_DIR = asRelative;
+    expect(dataDir()).toBe(dir);
+  });
+});
+
+describe("the boot with a blank STUDIO_DATA_DIR", () => {
+  // Where the refusal has to land. `dataDir()` throwing on its first real
+  // caller means a SQLite open or a state read inside a render, with the
+  // variable's name buried in a stack; instrumentation's `register()` is the
+  // one place a developer is still reading output. The control for this case
+  // is tests/unit/env-credentials-inert.test.ts, which runs the same
+  // `register()` through to the offline seed with a valid data dir.
+  const original = process.env.STUDIO_DATA_DIR;
+  const originalRuntime = process.env.NEXT_RUNTIME;
+
+  afterEach(() => {
+    if (original === undefined) delete process.env.STUDIO_DATA_DIR;
+    else process.env.STUDIO_DATA_DIR = original;
+    if (originalRuntime === undefined) delete process.env.NEXT_RUNTIME;
+    else process.env.NEXT_RUNTIME = originalRuntime;
+    vi.restoreAllMocks();
+  });
+
+  it("exits 1 and prints the variable's name", async () => {
+    // The hook only does work in the Node bundle; the Edge copy compiles to
+    // nothing, so without this it would return early and prove nothing.
+    process.env.NEXT_RUNTIME = "nodejs";
+    process.env.STUDIO_DATA_DIR = "   ";
+    const exit = vi
+      .spyOn(process, "exit")
+      .mockImplementation(() => undefined as never);
+    const errors: string[] = [];
+    vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => {
+      errors.push(args.map(String).join(" "));
+    });
+
+    const { register } = await import("@/instrumentation");
+    await register();
+
+    expect(exit).toHaveBeenCalledWith(1);
+    expect(errors.join("\n")).toContain(
+      "STUDIO_DATA_DIR is set to a blank value",
+    );
   });
 });
 

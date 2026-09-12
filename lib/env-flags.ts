@@ -56,29 +56,36 @@ import { resolve } from "node:path";
  * per-environment SQLite files and the shared state.json.
  *
  * STUDIO_DATA_DIR overrides it: the e2e suite points it at a throwaway
- * directory so tests never touch the developer's data. RESOLVED, not joined,
- * so an absolute override is honoured as given — `join(cwd, "/tmp/x")` yields
- * `<cwd>/tmp/x`, which silently wrote into the repo and forced every unit
- * test to pass its temp directory through `relative()` first.
+ * directory so tests never touch the developer's data. The override goes
+ * through `resolvePathOverride` below, which is the same rule the two catalog
+ * variables get — resolved rather than joined, so an absolute value is
+ * honoured as given, and refused when it is set but blank (#368).
  *
- * `turbopackIgnore` because the path is only ever read at RUNTIME, by the
- * SQLite client and the state file. Without it Turbopack sees a
- * `process.cwd()` it cannot fold to a constant, assumes the build output has
- * to carry whatever might be under it, and traces the entire project into
- * the server bundle — the warning `next build` prints, and its own suggested
- * opt-out.
+ * `resolve`, not `join`, was already the rule here: `join(cwd, "/tmp/x")`
+ * yields `<cwd>/tmp/x`, which silently wrote into the repo and forced every
+ * unit test to pass its temp directory through `relative()` first. What #368
+ * changed is the blank half: `STUDIO_DATA_DIR="   "` resolved to `<cwd>/   `
+ * and `mkdirSync` created it (lib/state-store.ts, lib/db.ts), so every
+ * database, the state file and the offline signing key went into a directory
+ * named after whitespace and nothing said so.
+ *
+ * The `turbopackIgnore` that used to sit on this function's own
+ * `process.cwd()` now lives on the helper's, for the same reason: the path is
+ * only ever read at RUNTIME, and a `process.cwd()` Turbopack cannot fold to a
+ * constant makes it trace the entire project into the server bundle.
  */
 export function dataDir(): string {
-  return resolve(
-    /*turbopackIgnore: true*/ process.cwd(),
-    process.env.STUDIO_DATA_DIR || ".studio",
+  return resolvePathOverride(
+    "STUDIO_DATA_DIR",
+    process.env.STUDIO_DATA_DIR,
+    ".studio",
   );
 }
 
 /**
- * Resolve a path an environment variable may override: the shared rule for
- * STUDIO_CATALOG_FILE and STUDIO_CATALOG_LOCKFILE today, and for `dataDir()`
- * when #368 settles the one decision the two do not share (see below).
+ * Resolve a path an environment variable may override: the one rule all three
+ * of Studio's path variables get, STUDIO_DATA_DIR, STUDIO_CATALOG_FILE and
+ * STUDIO_CATALOG_LOCKFILE.
  *
  * Two behaviours, both of them lessons:
  *
@@ -104,10 +111,14 @@ export function dataDir(): string {
  * (scripts/check-docs.mjs), and a dynamic `process.env[variable]` lookup
  * would take both catalog variables out of that audit.
  *
- * `dataDir()` above deliberately keeps its own `||` fallback: a blank
- * STUDIO_DATA_DIR resolves to `.studio` today, it is on the boot path of
- * lib/db.ts and lib/state-store.ts, and the remaining whitespace case there
- * is #368 rather than part of #255.
+ * `""` IS a blank value here, and that is the decision #368 asked for.
+ * `dataDir()` used to read `process.env.STUDIO_DATA_DIR || ".studio"`, so an
+ * empty value meant the default and only whitespace misbehaved. One rule for
+ * the three variables is worth more than that convenience: a variable a
+ * developer took the trouble to write is a variable they meant, "unset" is
+ * how the default is asked for, and two readings differing by variable is how
+ * #255 came to be reported twice. The refusal is cheap to recover from, by
+ * deleting the line, and it happens before anything is created.
  *
  * `turbopackIgnore` for the same reason as `dataDir()`.
  */
