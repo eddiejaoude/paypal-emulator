@@ -21,7 +21,7 @@
  * does: the throwaway data dir has to be in place before the module graph
  * gets anywhere near lib/db (tests/support/temp-data-dir.ts).
  */
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { createClient } from "@libsql/client";
 import { join } from "node:path";
 import { tempDataDir } from "../support/temp-data-dir";
@@ -92,6 +92,20 @@ async function seedOrderSession(): Promise<void> {
     }),
   );
 }
+
+// One file, one data directory, so a row one case wrote is a row the next
+// case counts. That bit: the colliding-id case added a third call naming an
+// order id two other cases assert the totals of, and the file failed under
+// `--sequence.shuffle` while passing in declaration order (found in review).
+// Isolation is cheaper than ordering by hand.
+beforeEach(async () => {
+  const { getDb } = await import("@/lib/db");
+  const db = await getDb();
+  await db.batch(
+    [`DELETE FROM api_log_resources`, `DELETE FROM api_logs`],
+    "write",
+  );
+});
 
 describe("the PayPal-Request-Id a call carried", () => {
   it("stores the header it was sent, and nothing when it was sent none", async () => {
@@ -340,6 +354,50 @@ describe("the calls that named a resource", () => {
     expect(everyKind.total).toBe(3);
   });
 
+  it("answers an id's kinds from the table, not from one page of it", async () => {
+    // The header on the Requests page rests on this. Reading the kinds off
+    // the rows on screen made an id with more calls than fit on a page say
+    // one kind on page 1 and two on page 2, and offer a timeline link on the
+    // page where the second kind happened not to appear (found in review).
+    const { addApiLog, resourceKindsForId } =
+      await import("@/lib/api-log-store");
+    const shared = SAMPLE_ORDERS.chenCaptured;
+    await seedOrderSession();
+    // Enough Orders v2 calls to fill the filtered page, then the reporting
+    // call that gives the id its second kind, oldest last.
+    for (let index = 0; index < 22; index += 1) {
+      await addApiLog(
+        recorded({
+          id: `REQ-PAGE-${index}`,
+          method: "GET",
+          path: `/v2/checkout/orders/${shared}`,
+          status: 200,
+          responseBody: JSON.stringify({ id: shared }),
+          createdAt: `2026-09-03T10:00:${String(index).padStart(2, "0")}.000Z`,
+        }),
+      );
+    }
+    await addApiLog(
+      recorded({
+        id: "REQ-REPORTING-OLD",
+        method: "GET",
+        path: "/v1/reporting/transactions?start_date=2026-08-01",
+        status: 200,
+        responseBody: JSON.stringify({
+          transaction_details: [
+            { transaction_info: { transaction_id: shared } },
+          ],
+        }),
+        createdAt: "2026-08-01T10:00:00.000Z",
+      }),
+    );
+
+    expect(await resourceKindsForId(shared)).toEqual(["order", "transaction"]);
+    // An id nothing named has no kinds, which is what lets the header say
+    // "Resource" rather than claiming one.
+    expect(await resourceKindsForId(SAMPLE_ORDERS.euro)).toEqual([]);
+  });
+
   it("lists a resource's calls without reading their bodies", async () => {
     const { getApiLogSummariesForResource } =
       await import("@/lib/api-log-store");
@@ -515,7 +573,47 @@ describe("a data directory written before this build", () => {
     const linksAgain = await legacy.execute(
       `SELECT COUNT(*) AS count FROM api_log_resources`,
     );
+
     expect(Number(at(linksAgain.rows, 0).count)).toBe(2);
     legacy.close();
+  });
+  it("recovers a row an older build wrote after the migration", async () => {
+    // Two builds share one data directory on a developer's machine. Gating
+    // the recovery on the ALTER meant a row the older build wrote AFTER the
+    // column existed kept denying the header it had stored, and got no links
+    // either (found in review). This row is exactly that case: the column is
+    // already there and the row arrives with it empty.
+    const { ensureSchema } = await import("@/lib/db");
+    const roundTrip = createClient({
+      url: `file:${join(dir, "round-trip.db")}`,
+    });
+    await ensureSchema(roundTrip);
+    await roundTrip.execute({
+      sql: `INSERT INTO api_logs
+              (id, method, path, status, duration_ms, target, request_headers,
+               response_body, created_at)
+            VALUES ('REQ-OLD-BUILD', 'POST', ?, 201, 31, 'sandbox', ?, ?,
+                    '2026-09-05T12:00:00.000Z')`,
+      args: [
+        `/v2/checkout/orders/${SAMPLE_ORDERS.chenCaptured}/capture`,
+        JSON.stringify({ "paypal-request-id": "after-migration-1" }),
+        JSON.stringify({ id: SAMPLE_ORDERS.chenCaptured }),
+      ],
+    });
+
+    // The next open is the developer switching back to this build.
+    await ensureSchema(roundTrip);
+    const row = await roundTrip.execute(
+      `SELECT request_id FROM api_logs WHERE id = 'REQ-OLD-BUILD'`,
+    );
+    expect(at(row.rows, 0).request_id).toBe("after-migration-1");
+    const links = await roundTrip.execute(
+      `SELECT resource_kind FROM api_log_resources
+         WHERE log_id = 'REQ-OLD-BUILD'`,
+    );
+    expect(links.rows.map((link) => String(link.resource_kind))).toEqual([
+      "order",
+    ]);
+    roundTrip.close();
   });
 });

@@ -168,6 +168,40 @@ describe("what a response's top-level id actually is", () => {
       },
     ]);
   });
+
+  it("reads a subscription capture's answer as the transaction it is", () => {
+    // PayPal documents this answer as a transaction, so its id is filed as
+    // one while the subscription in the path keeps its own link. The third
+    // branch of `answerKind`, and the only one that had no test.
+    const found = refs(
+      `/v1/billing/subscriptions/${SAMPLE_SUBSCRIBERS.chen}/capture`,
+      {
+        id: SAMPLE_TRANSACTIONS.completed,
+        status: "COMPLETED",
+      },
+    );
+    expect(found).toEqual([
+      { id: SAMPLE_SUBSCRIBERS.chen, kind: "subscription", source: "path" },
+      {
+        id: SAMPLE_TRANSACTIONS.completed,
+        kind: "transaction",
+        source: "response",
+      },
+    ]);
+  });
+
+  it("keeps the subscription link when the capture answers with no body", () => {
+    // What Studio's own emulator does: 202 and nothing to read. The path is
+    // still evidence, and it is all there is.
+    expect(
+      refs(
+        `/v1/billing/subscriptions/${SAMPLE_SUBSCRIBERS.chen}/capture`,
+        undefined,
+      ),
+    ).toEqual([
+      { id: SAMPLE_SUBSCRIBERS.chen, kind: "subscription", source: "path" },
+    ]);
+  });
 });
 
 describe("Orders v2 and Transaction Search stay separate records", () => {

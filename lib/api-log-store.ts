@@ -247,7 +247,9 @@ export async function getApiLogs(limit = 100): Promise<ApiLogEntry[]> {
 //   • by resource id — idx_alr_resource_kind
 //     (resource_id, resource_kind, created_at DESC), so an id plus its kind
 //     and the sort are one range scan the LIMIT stops early, and the log
-//     rows are then fetched by primary key;
+//     rows are then fetched by primary key. Without a kind the same index
+//     answers the filter and the sort needs a temporary b-tree over the
+//     matches, which is bounded by the table's own 500-row cap;
 //   • by PayPal-Request-Id — idx_al_request_id (request_id). The filter is
 //     the selective half (a handful of rows share an id: an attempt and its
 //     retries), and the newest-first sort is over that handful.
@@ -290,6 +292,30 @@ export async function countApiLogsForResource(
     args: kind ? [resourceId, kind] : [resourceId],
   });
   return Number(result.rows[0]?.count ?? 0);
+}
+
+/**
+ * Every kind of resource this id has been named as, in kind order.
+ *
+ * Asked of the whole table rather than derived from the rows on screen: the
+ * first version read the kinds off the page slice, so an id with 24 calls
+ * said one kind on page 1 and two on page 2, and offered a timeline link on
+ * the page where the second kind happened not to appear (found in review).
+ * The DISTINCT is answered from idx_alr_resource_kind without touching
+ * api_logs.
+ */
+export async function resourceKindsForId(
+  resourceId: string,
+): Promise<ResourceKind[]> {
+  const db = await getDb();
+  const result = await db.execute({
+    sql: `SELECT DISTINCT resource_kind FROM api_log_resources
+           WHERE resource_id = ? ORDER BY resource_kind`,
+    args: [resourceId],
+  });
+  return result.rows
+    .map((row) => String(row.resource_kind))
+    .filter(isResourceKind);
 }
 
 /**

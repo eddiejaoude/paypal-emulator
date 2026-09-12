@@ -3,6 +3,7 @@ import {
   getApiLogPage,
   getApiLogs,
   getResourceRefsForLogs,
+  resourceKindsForId,
   type ApiLogEntry,
   type ApiLogFilter,
 } from "@/lib/api-log-store";
@@ -67,10 +68,13 @@ function firstParam(value: string | string[] | undefined): string | undefined {
  * page asked for does not exist.
  */
 const MAX_PAGE = 1_000_000;
-
 function pageParam(value: string | string[] | undefined): number {
   const parsed = Number.parseInt(firstParam(value) ?? "1", 10);
-  if (!Number.isSafeInteger(parsed) || parsed < 1) return 1;
+  if (!Number.isFinite(parsed) || parsed < 1) return 1;
+  // A number too large to be safe is still a number the developer typed, so
+  // it lands on the ceiling and gets the pager's "that page does not exist"
+  // rather than silently becoming page 1, which reads as the filter having
+  // been ignored.
   return Math.min(parsed, MAX_PAGE);
 }
 
@@ -127,26 +131,21 @@ export default async function RequestsPage({
       : recentLogs(),
     getMode(),
   ]);
-  const refs = await getResourceRefsForLogs(logs.map((log) => log.id));
-
-  // Every kind this id was named as on the rows in front of us, taken from
-  // those rows rather than guessed from the id's shape. Usually one. Two
-  // means the id is an Orders v2 id AND a Transaction Search transaction id,
-  // which PayPal allows and Studio keeps apart: the header then says both
-  // and offers no timeline link, because there are two timelines and picking
-  // one would be the merge issues #283 and #356 forbid (found in review).
-  // Empty when nothing matched, which is the only honest answer then.
-  const filteredKinds: ResourceKind[] =
+  // Every kind this id has been named as, asked of the whole table rather
+  // than read off the rows on screen: an id with 24 calls said one kind on
+  // page 1 and two on page 2, and offered a timeline link on the page where
+  // the second kind did not appear (found in review). Usually one. Two means
+  // the id is an Orders v2 id AND a Transaction Search transaction id, which
+  // PayPal allows and Studio keeps apart: the header then names both and
+  // offers no timeline link, because there are two timelines and picking one
+  // would be the merge issues #283 and #356 forbid. Empty when nothing
+  // matched, which is the only honest answer then.
+  const [refs, filteredKinds] = await Promise.all([
+    getResourceRefsForLogs(logs.map((log) => log.id)),
     filter?.by === "resource"
-      ? [
-          ...new Set(
-            Object.values(refs)
-              .flat()
-              .filter((ref) => ref.id === filter.value)
-              .map((ref) => ref.kind),
-          ),
-        ]
-      : [];
+      ? resourceKindsForId(filter.value)
+      : Promise.resolve<ResourceKind[]>([]),
+  ]);
   const filteredKind: ResourceKind | undefined =
     filteredKinds.length === 1 ? filteredKinds[0] : undefined;
 
@@ -212,7 +211,7 @@ export default async function RequestsPage({
                     {total === 1 ? "1 call" : `${total} calls`}. Nothing here is
                     matched by amount or by time.
                     {filteredKinds.length > 1 &&
-                      " This id is two different resources, so it has two timelines: open the one you mean from the call that named it."}
+                      " This id names more than one resource, so it has a timeline each: open the one you mean from the call that named it."}
                   </>
                 ) : (
                   <>

@@ -616,6 +616,17 @@ export const ACTIVITY_SEEN_KEY = "activity_seen_at";
 export const REQUESTS_SEEN_KEY = "requests_seen_at";
 
 /**
+ * How far the resource-link recovery pass has read.
+ *
+ * Not a user-visible watermark like the two above: it exists so the pass that
+ * recovers links for rows this build did not write stays bounded when a
+ * directory is merely opened again. It holds the `created_at` of the newest
+ * row that pass has looked at, so an older build writing rows afterwards
+ * leaves them on the other side of it (see backfillApiLogResources).
+ */
+const API_LOG_LINKS_KEY = "api_log_links_read_to";
+
+/**
  * The `synced_transactions` column list, in one place.
  *
  * Two statements create this table — the CREATE TABLE below and the rebuild
@@ -1202,12 +1213,12 @@ export async function ensureSchema(db: Client): Promise<void> {
   }
 
   // The PayPal-Request-Id a recorded call carried, and the resource ids it
-  // named. Both are BACKFILLED from the row itself, because both are already
+  // named. Both are RECOVERED from the row itself, because both are already
   // in it: `request_headers` has always stored the interesting request
   // headers, `paypal-request-id` among them, and the response body is the
   // same body the extractor reads at insert time.
   //
-  // The first version of this migration backfilled neither and said the
+  // The first version of this migration recovered neither and said the
   // header "is not recoverable from anything else in the row", which was
   // simply wrong. What it cost was not theoretical: a row recorded by an
   // older build displayed "Sent with no PayPal-Request-Id" directly above
@@ -1215,25 +1226,31 @@ export async function ensureSchema(db: Client): Promise<void> {
   // read "no order id appears in this call" while the path in the same panel
   // carried one (found in review).
   //
+  // It runs on EVERY open rather than only when the ALTER fires, because two
+  // builds share one data directory on a developer's machine: an older build
+  // opened after the migration writes rows with the column present and empty,
+  // and gating on the ALTER left exactly those rows lying about themselves
+  // (found in the second review). Both halves are bounded and idempotent: the
+  // UPDATE touches only rows whose stored headers hold an id the column does
+  // not, and the link pass reads only rows newer than the watermark it then
+  // advances, over a table capped at MAX_LOGS (500 rows,
+  // lib/api-log-store.ts).
+  //
   // A row that genuinely carried no header still lands NULL, and that is the
   // honest answer rather than a placeholder a later reader could match on.
-  // The work is bounded by MAX_LOGS (500 rows, lib/api-log-store.ts), runs
-  // once, and reads only columns the row already has.
   //
   // On a file created by THIS build the column is already in the CREATE
   // TABLE above, where it reads beside debug_id; ALTER appends it last
   // instead, and nothing depends on a column's position.
-  const addedRequestId = await addColumn(
-    `ALTER TABLE api_logs ADD COLUMN request_id TEXT`,
+  await addColumn(`ALTER TABLE api_logs ADD COLUMN request_id TEXT`);
+  await db.execute(
+    `UPDATE api_logs
+        SET request_id = json_extract(request_headers, '$."paypal-request-id"')
+      WHERE request_id IS NULL
+        AND json_valid(request_headers)
+        AND json_extract(request_headers, '$."paypal-request-id"') IS NOT NULL`,
   );
-  if (addedRequestId) {
-    await db.execute(
-      `UPDATE api_logs
-          SET request_id = json_extract(request_headers, '$."paypal-request-id"')
-        WHERE request_id IS NULL AND json_valid(request_headers)`,
-    );
-    await backfillApiLogResources(db);
-  }
+  await backfillApiLogResources(db);
 
   // Ingest time for the three tables the activity feed reads. Backfilled
   // from each table's business-time column, and only when the ALTER just
@@ -1339,27 +1356,45 @@ export async function ensureSchema(db: Client): Promise<void> {
 }
 
 /**
- * The resource links for rows recorded before the link table existed.
+ * The resource links for rows this build did not write.
  *
- * Runs once, when the `request_id` ALTER just succeeded, which is the same
- * boot that first sees an older file. The extractor is the same pure function
- * the insert path uses (lib/request-correlation.ts), so a backfilled row is
- * linked by exactly the rule a fresh one is: an id genuinely in the request
- * path or the response body, never inferred from an amount or a time.
+ * Every open, not only the one that ran the ALTER: an older build sharing the
+ * data directory writes rows with the column present and empty and no links
+ * at all, and gating on the ALTER left those rows denying ids they carry
+ * (found in review). The extractor is the same pure function the insert path
+ * uses (lib/request-correlation.ts), so a recovered row is linked by exactly
+ * the rule a fresh one is: an id genuinely in the request path or the
+ * response body, never inferred from an amount or a time.
  *
- * Bounded by the log table's own cap (MAX_LOGS is 500, lib/api-log-store.ts),
- * and it reads three columns rather than the whole row. A stored body that
- * was truncated at ingest yields no ids, which is the same answer the row got
- * when it was written and the reason the proxy now extracts before it
- * truncates.
+ * Bounded twice over. The table itself is capped at MAX_LOGS (500 rows,
+ * lib/api-log-store.ts), and the pass reads only rows created at or after the
+ * watermark it then advances to the newest row it saw, so a directory that is
+ * merely opened twice parses nothing the second time. Rows an older build
+ * writes later are newer than that watermark, which is the case this exists
+ * for. Three columns, not the whole row.
+ *
+ * A stored body that was truncated at ingest yields no ids, which is the same
+ * answer the row got when it was written and the reason the proxy now
+ * extracts before it truncates.
  */
 async function backfillApiLogResources(db: Client): Promise<void> {
-  const rows = await db.execute(
-    `SELECT id, path, response_body, created_at FROM api_logs`,
-  );
+  const mark = await db.execute({
+    sql: `SELECT value FROM studio_config WHERE key = ?`,
+    args: [API_LOG_LINKS_KEY],
+  });
+  const since = String(mark.rows[0]?.value ?? "");
+  const rows = await db.execute({
+    sql: `SELECT id, path, response_body, created_at FROM api_logs
+           WHERE created_at >= ?`,
+    args: [since],
+  });
+  if (rows.rows.length === 0) return;
+
+  let newest = since;
   const statements = rows.rows.flatMap((row) => {
     const id = String(row.id);
     const createdAt = String(row.created_at);
+    if (createdAt > newest) newest = createdAt;
     return extractResourceRefs({
       path: String(row.path),
       responseBody: String(row.response_body ?? ""),
@@ -1371,7 +1406,14 @@ async function backfillApiLogResources(db: Client): Promise<void> {
       args: [id, ref.id, ref.kind, ref.source, createdAt, position],
     }));
   });
-  if (statements.length === 0) return;
+  // The watermark moves even when nothing linked: a row with no ids in it is
+  // a row already answered, and re-parsing its body on every open would be
+  // the same work for the same nothing.
+  statements.push({
+    sql: `INSERT INTO studio_config (key, value) VALUES (?, ?)
+          ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+    args: [API_LOG_LINKS_KEY, newest],
+  });
   await db.batch(statements, "write");
 }
 
