@@ -2219,6 +2219,52 @@ describe("POST /v1/billing/plans/{id}/update-pricing-schemes", () => {
     );
     expect(negative.status).toBe(422);
     expect(at(details(negative), 0).description).toContain("non-negative");
+    expect(details(negative)[0]).toMatchObject({
+      field:
+        "/pricing_schemes/@billing_cycle_sequence==1/pricing_scheme/fixed_price/value",
+      location: "body",
+    });
+  });
+
+  it("boundary, with two schemes the refusal names the one that is negative", async () => {
+    // An error that does not say what to fix is half a message, and the
+    // sibling refusals in this handler all name their scheme.
+    const planId = await trialAndRegularPlan("Two schemes");
+    const res = await call(
+      "POST",
+      ["v1", "billing", "plans", planId, "update-pricing-schemes"],
+      {
+        pricing_schemes: [
+          {
+            billing_cycle_sequence: 1,
+            pricing_scheme: {
+              fixed_price: { value: "2.00", currency_code: "USD" },
+            },
+          },
+          {
+            billing_cycle_sequence: 2,
+            pricing_scheme: {
+              fixed_price: { value: "-1.00", currency_code: "USD" },
+            },
+          },
+        ],
+      },
+    );
+
+    expect(res.status).toBe(422);
+    expect(details(res)[0]).toMatchObject({
+      issue: "INVALID_PARAMETER_VALUE",
+      field:
+        "/pricing_schemes/@billing_cycle_sequence==2/pricing_scheme/fixed_price/value",
+      location: "body",
+    });
+    // Refused before any write: neither cycle moved.
+    expect(
+      cycles(await call("GET", ["v1", "billing", "plans", planId])),
+    ).toMatchObject([
+      { sequence: 1, pricing_scheme: { fixed_price: { value: "1.00" } } },
+      { sequence: 2, pricing_scheme: { fixed_price: { value: "29.00" } } },
+    ]);
   });
 
   it("404s an unknown plan", async () => {

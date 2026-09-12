@@ -52,12 +52,17 @@ import { nowIso } from "@/lib/now";
  *
  * Direction, decided once and named here because three surfaces read the
  * result — the served cycle, the `price` column and what a subscriber is
- * billed: HALF UP, away from zero, at this one step and nowhere else. The
- * `toFixed(4)` is not decoration: a money value arrives as a decimal string,
- * and `1.005 * 100` is `100.49999999999999` in binary floating point, so
- * rounding the raw product would send a half down for some values and up
- * for others. Fixing the product to four places first makes the half
- * exactly representable, so 1.005 and 42.555 both go up.
+ * billed: HALF UP, at this one step and nowhere else, over the values this
+ * endpoint can receive. `money.value` is a non-negative decimal string
+ * (AMOUNT_VALUE, and an unbillable one is refused before anything gets
+ * here), so there is no negative half to round away from and no fifth
+ * decimal to lose: the domain is a value with at most four decimals.
+ *
+ * The `toFixed(4)` is what makes half up true inside that domain rather
+ * than a property of binary floating point. `1.005 * 100` is
+ * `100.49999999999999`, so rounding the raw product sends that half down
+ * while `42.555` goes up, which is a direction nobody could state. Fixing
+ * the product to four places restores the half first.
  */
 function toCents(value: number): number {
   return Math.round(Number((value * 100).toFixed(4))) / 100;
@@ -454,17 +459,19 @@ export async function handleUpdatePlanPricing(
   );
   if (codes) return codes;
   // Every scheme is checked, not only one: each is written onto the cycle
-  // it names below.
-  if (
-    schemes.some((entry) =>
-      unbillablePrice(
-        asObject(asObject(entry.pricing_scheme).fixed_price).value,
-      ),
-    )
-  ) {
+  // it names below, and the refusal names the one that is wrong so a caller
+  // sending two schemes knows which to fix.
+  const unbillable = schemes.find((entry) =>
+    unbillablePrice(asObject(asObject(entry.pricing_scheme).fixed_price).value),
+  );
+  if (unbillable) {
     return unprocessable(
       "INVALID_PARAMETER_VALUE",
       "pricing_scheme.fixed_price.value must be a non-negative number.",
+      {
+        field: `/pricing_schemes/@billing_cycle_sequence==${sequenceOf(unbillable)}/pricing_scheme/fixed_price/value`,
+        location: "body",
+      },
     );
   }
 
