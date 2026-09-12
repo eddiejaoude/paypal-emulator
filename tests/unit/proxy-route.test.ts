@@ -185,6 +185,46 @@ describe("forwarding to PayPal's sandbox", () => {
     expect(loggedInsert().args[REQUEST_ID_ARG]).toBeNull();
   });
 
+  it("links every id of an answer too large to store whole", async () => {
+    // A reporting page runs past the 20 KB storage cap, and JSON cut off
+    // mid-string does not parse: extracting from the STORED copy found no
+    // ids at all on a 26 KB answer, so a developer's biggest calls were the
+    // ones with no timeline link (found in review). The route therefore
+    // extracts from the whole redacted answer before truncating it.
+    const details = Array.from({ length: 60 }, (_, index) => ({
+      transaction_info: {
+        transaction_id: `TXN-BIG-${String(index).padStart(4, "0")}`,
+        transaction_note: "x".repeat(400),
+      },
+    }));
+    const body = JSON.stringify({ transaction_details: details });
+    expect(body.length).toBeGreaterThan(20_000);
+    fetchMock.mockResolvedValue(
+      new Response(body, {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+
+    await post(
+      proxyRequest("v1/reporting/transactions?start_date=2026-09-01", {
+        method: "GET",
+      }),
+    );
+
+    // Stored truncated, linked in full: the cap on links is MAX_RESOURCE_REFS
+    // (20), and it is a cap on the answer rather than on what fitted.
+    expect(storedLog().responseBody).toContain("[truncated]");
+    const links = hoisted.executed.filter((statement) =>
+      statement.sql.includes("INSERT OR REPLACE INTO api_log_resources"),
+    );
+    expect(links).toHaveLength(20);
+    expect(links.map((link) => String(link.args[1]))).toContain("TXN-BIG-0000");
+    expect(new Set(links.map((link) => String(link.args[2])))).toEqual(
+      new Set(["transaction"]),
+    );
+  });
+
   it("forwards verify-webhook-signature to PayPal, not to the emulator", async () => {
     // The one path with a Studio-signed shortcut (a poll-mode transmission id
     // is answered locally), so a real PayPal transmission id has to be seen

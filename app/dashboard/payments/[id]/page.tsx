@@ -16,7 +16,7 @@ import {
   countApiLogsForResource,
   getApiLogSummariesForResource,
 } from "@/lib/api-log-store";
-import { NO_CALLS_FOR_ID } from "@/lib/request-correlation";
+import { NO_CALLS_FOR_ID, type ResourceKind } from "@/lib/request-correlation";
 import { paymentTimelineKey, withKeys } from "@/lib/list-keys";
 import { Badge } from "@/components/ui/badge";
 import { StatCard } from "@/components/ui/stat-card";
@@ -133,16 +133,23 @@ export default async function PaymentDetailPage({ params }: PageProps) {
   // from PayPal's own answer, so it is real before any sync has succeeded,
   // and Remove is the one action it has (#339).
   // The recorded calls that named this payment's PayPal id, alongside the
-  // two action gates. Correlated by that id alone: it is the value the proxy
-  // saw in a path or a response body, so the link is evidence rather than a
-  // match on amount or time (issue #283 item 14). The newest few are shown
+  // two action gates. Correlated by that id AND what kind of resource this
+  // page is about: the id is the value the proxy saw in a path or a response
+  // body, so the link is evidence rather than a match on amount or time
+  // (issue #283 item 14), and the kind is what keeps an Orders v2 record and
+  // a Transaction Search row apart when their ids collide. Matching on the
+  // id alone listed one capture call on both timelines, which is the merge
+  // this item exists to refuse (found in review). The newest few are shown
   // here and the rest are one link away, because this is a timeline page and
   // not a log.
+  const paypalKind: ResourceKind = isPaymentTransaction(payment)
+    ? "transaction"
+    : "order";
   const [offline, synced, calls, callCount] = await Promise.all([
     isOffline(),
     hasSyncedTransactions(),
-    getApiLogSummariesForResource(paypalId, CORRELATED_CALLS_SHOWN),
-    countApiLogsForResource(paypalId),
+    getApiLogSummariesForResource(paypalId, paypalKind, CORRELATED_CALLS_SHOWN),
+    countApiLogsForResource(paypalId, paypalKind),
   ]);
   const showActions =
     offline || synced || OBSERVED_PAYMENT_SOURCES.includes(payment.source);
@@ -405,7 +412,7 @@ export default async function PaymentDetailPage({ params }: PageProps) {
             </ul>
             <div className="border-t border-zinc-800 px-5 py-3">
               <ButtonLink
-                href={`/dashboard/requests?resource=${encodeURIComponent(paypalId)}`}
+                href={`/dashboard/requests?resource=${encodeURIComponent(paypalId)}&kind=${paypalKind}`}
                 variant="link"
                 className="text-xs text-blue-400 hover:text-blue-300"
               >

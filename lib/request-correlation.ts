@@ -77,9 +77,13 @@ export function isResourceSource(value: string): value is ResourceRefSource {
  *
  * A Transaction Search page can carry hundreds of transaction ids, so this is
  * the bound on an otherwise unbounded per-row write. The index is a way to
- * find the call again, not an archive of it: the stored response body is
- * already truncated at ingest (20 KB, the proxy route), so the ids read out
- * of it are a prefix of the answer in exactly the same way.
+ * find the call again, not an archive of it.
+ *
+ * It bounds the FULL answer rather than the stored copy of it: the proxy route
+ * extracts before it truncates the body for storage, because JSON cut off at
+ * 20 KB does not parse and yields no ids at all rather than the first few.
+ * This comment used to claim the stored truncation gave a prefix of the ids,
+ * and review measured the truth: a 26 KB reporting answer gave none.
  */
 export const MAX_RESOURCE_REFS = 20;
 
@@ -194,11 +198,22 @@ function readPath(path: string): PathParts | undefined {
  * either answer as its collection's kind would file it under the wrong
  * resource. Every Orders v2 answer — create, capture, authorize, confirm —
  * is the order itself; the capture it minted is inside `purchase_units`.
+ *
+ * `/v1/billing/subscriptions/{id}/capture` is the third: PayPal documents the
+ * answer as a transaction
+ * (https://developer.paypal.com/docs/api/subscriptions/v1/#subscriptions_capture),
+ * so its id is filed as one and not as the subscription in the path, which
+ * gets its own link from there. Studio's emulator answers 202 with no body,
+ * so this only bites against the sandbox, which is exactly the case a
+ * developer would then not be able to explain (found in review).
  */
 function answerKind(parts: PathParts): ResourceKind {
   const { collection, action } = parts;
   if (collection === "authorizations" && action === "capture") return "capture";
   if (collection === "captures" && action === "refund") return "refund";
+  if (collection === "subscriptions" && action === "capture") {
+    return "transaction";
+  }
   return COLLECTIONS[collection].kind;
 }
 

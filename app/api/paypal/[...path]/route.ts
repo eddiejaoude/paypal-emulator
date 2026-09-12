@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getApiBase, isOffline } from "@/lib/env";
 import { addApiLog } from "@/lib/api-log-store";
+import { extractResourceRefs } from "@/lib/request-correlation";
 import { redactForStorage } from "@/lib/redact";
 import {
   verifyWebhookDelivery,
@@ -267,6 +268,14 @@ async function handle(req: Request): Promise<Response> {
       requestHeaders: redactedHeaders(req),
       requestBody: truncate(redacted.requestBody, MAX_REQUEST_BODY_STORED),
       responseBody: truncate(redacted.responseBody, MAX_RESPONSE_BODY_STORED),
+      // Extracted from the WHOLE redacted answer, before the truncation on
+      // the line above. A Transaction Search page runs to tens of kilobytes
+      // and the stored copy stops mid-string, so JSON.parse of it fails and
+      // the ids in it are lost rather than partly kept (found in review).
+      resourceRefs: extractResourceRefs({
+        path: pathWithQuery,
+        responseBody: redacted.responseBody,
+      }),
       createdAt: nowIso(),
     }).catch(() => undefined);
 

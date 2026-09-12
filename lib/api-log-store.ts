@@ -10,6 +10,7 @@ import {
   extractResourceRefs,
   isResourceKind,
   isResourceSource,
+  type ResourceKind,
   type ResourceRef,
 } from "./request-correlation";
 
@@ -44,6 +45,17 @@ export interface ApiLogEntry {
   requestBody: string;
   responseBody: string;
   createdAt: string;
+  /**
+   * The ids this call named, when the caller already has them.
+   *
+   * The proxy route passes them because it holds the WHOLE redacted response
+   * before truncating it for storage: a Transaction Search page is tens of
+   * kilobytes, the stored copy stops at 20 KB mid-string, and JSON that no
+   * longer parses yields no ids at all rather than a prefix of them. Every
+   * other writer stores exactly what it built, so the store extracts for
+   * them (issue #283 item 14, found in review).
+   */
+  resourceRefs?: readonly ResourceRef[];
 }
 
 /** Rows kept. Exceeded by up to PRUNE_EVERY between trims — see pruneApiLogs. */
@@ -99,19 +111,26 @@ export async function clearSampleApiLogs(): Promise<void> {
  * Everything one recorded request writes: the row, and the explicit resource
  * ids it names (lib/request-correlation.ts).
  *
- * The ids are extracted HERE, once, at insert time — the same trade
- * lib/event-mapping.ts makes for a webhook delivery. Every writer therefore
- * gets correlation without knowing it exists, and no read path re-parses a
- * stored body to cross-reference a row.
+ * The ids are extracted HERE when the writer did not already do it, once, at
+ * insert time — the same trade lib/event-mapping.ts makes for a webhook
+ * delivery. Every writer therefore gets correlation without knowing it
+ * exists, and no read path re-parses a stored body to cross-reference a row.
+ *
+ * A writer that TRUNCATES its body must extract first and pass `resourceRefs`,
+ * which the proxy route does: JSON cut off at 20 KB does not parse, so
+ * extracting from the stored copy of a large Transaction Search answer found
+ * no ids at all rather than the first few (found in review).
  *
  * The DELETE leads because the insert is `INSERT OR REPLACE`: a row written
  * again under the same id must not keep the previous answer's links.
  */
 function apiLogStatements(entry: ApiLogEntry) {
-  const refs = extractResourceRefs({
-    path: entry.path,
-    responseBody: entry.responseBody,
-  });
+  const refs =
+    entry.resourceRefs ??
+    extractResourceRefs({
+      path: entry.path,
+      responseBody: entry.responseBody,
+    });
   return [
     {
       sql: `DELETE FROM api_log_resources WHERE log_id = ?`,
@@ -225,9 +244,10 @@ export async function getApiLogs(limit = 100): Promise<ApiLogEntry[]> {
 // Two lookups, each with an index behind it, and both paginated on the server
 // because a filtered list is still a list (issue #283 item 14):
 //
-//   • by resource id — idx_alr_resource (resource_id, created_at DESC), so
-//     the filter and the sort are one range scan the LIMIT stops early, and
-//     the log rows are then fetched by primary key;
+//   • by resource id — idx_alr_resource_kind
+//     (resource_id, resource_kind, created_at DESC), so an id plus its kind
+//     and the sort are one range scan the LIMIT stops early, and the log
+//     rows are then fetched by primary key;
 //   • by PayPal-Request-Id — idx_al_request_id (request_id). The filter is
 //     the selective half (a handful of rows share an id: an attempt and its
 //     retries), and the newest-first sort is over that handful.
@@ -235,9 +255,20 @@ export async function getApiLogs(limit = 100): Promise<ApiLogEntry[]> {
 // Neither lookup is a scan of api_logs, which is what an unindexed id filter
 // over a table the proxy writes to on every call would be.
 
-/** Which id a filtered request list is about. */
+/**
+ * Which id a filtered request list is about.
+ *
+ * A resource filter may name the KIND as well, and a timeline always does:
+ * an id string is only unique within a kind. Orders v2 and Transaction
+ * Search genuinely disagree here, because a reporting row's transaction id
+ * can equal an order id, and a lookup on the id alone put one call on both
+ * timelines, which is the merge issues #283 and #356 forbid. Omitting the
+ * kind is for the Requests page, which is a log rather than a timeline and
+ * says which kinds it found.
+ */
 export type ApiLogFilter =
-  { by: "resource"; value: string } | { by: "requestId"; value: string };
+  | { by: "resource"; value: string; kind?: ResourceKind }
+  | { by: "requestId"; value: string };
 
 export interface ApiLogPage {
   logs: ApiLogEntry[];
@@ -245,17 +276,18 @@ export interface ApiLogPage {
   total: number;
 }
 
-/** How many recorded calls name this resource id. */
+/** How many recorded calls name this resource id, as this kind of resource. */
 export async function countApiLogsForResource(
   resourceId: string,
+  kind?: ResourceKind,
 ): Promise<number> {
   const db = await getDb();
   // One row per (log, resource) is the table's primary key, so counting rows
   // counts calls.
   const result = await db.execute({
     sql: `SELECT COUNT(*) AS count FROM api_log_resources
-           WHERE resource_id = ?`,
-    args: [resourceId],
+           WHERE resource_id = ?${kind ? " AND resource_kind = ?" : ""}`,
+    args: kind ? [resourceId, kind] : [resourceId],
   });
   return Number(result.rows[0]?.count ?? 0);
 }
@@ -282,16 +314,19 @@ export async function getApiLogPage(
     // after the timestamp is a tie-break so paging is stable when two calls
     // share a millisecond, not a claim that the id means anything: it is
     // Studio's own row key (`req-<ms>-<random>`), never PayPal's.
+    const kindPredicate = filter.kind ? " AND r.resource_kind = ?" : "";
     const [result, total] = await Promise.all([
       db.execute({
         sql: `SELECT l.* FROM api_log_resources r
                 JOIN api_logs l ON l.id = r.log_id
-               WHERE r.resource_id = ?
+               WHERE r.resource_id = ?${kindPredicate}
                ORDER BY r.created_at DESC, r.log_id
                LIMIT ? OFFSET ?`,
-        args: [filter.value, limit, offset],
+        args: filter.kind
+          ? [filter.value, filter.kind, limit, offset]
+          : [filter.value, limit, offset],
       }),
-      countApiLogsForResource(filter.value),
+      countApiLogsForResource(filter.value, filter.kind),
     ]);
     return { logs: result.rows.map(rowToEntry), total };
   }
@@ -336,6 +371,7 @@ export interface ApiLogSummary {
  */
 export async function getApiLogSummariesForResource(
   resourceId: string,
+  kind: ResourceKind,
   limit: number,
 ): Promise<ApiLogSummary[]> {
   const db = await getDb();
@@ -344,10 +380,10 @@ export async function getApiLogSummariesForResource(
                  l.created_at
             FROM api_log_resources r
             JOIN api_logs l ON l.id = r.log_id
-           WHERE r.resource_id = ?
+           WHERE r.resource_id = ? AND r.resource_kind = ?
            ORDER BY r.created_at DESC, r.log_id
            LIMIT ?`,
-    args: [resourceId, limit],
+    args: [resourceId, kind, limit],
   });
   return result.rows.map((row) => ({
     id: String(row.id),

@@ -21,6 +21,7 @@ import {
   resolveDbEnv,
 } from "./state-store";
 import { nowIso } from "@/lib/now";
+import { extractResourceRefs } from "./request-correlation";
 
 /**
  * LibSQL (SQLite) client for PayPal Studio — one database file PER
@@ -981,8 +982,17 @@ export async function ensureSchema(db: Client): Promise<void> {
         -- where it was read (lib/request-correlation.ts).
         PRIMARY KEY (log_id, resource_id)
       )`,
-      `CREATE INDEX IF NOT EXISTS idx_alr_resource
-         ON api_log_resources (resource_id, created_at DESC)`,
+      // Id AND kind, because an id string is only unique within a kind: a
+      // reporting row's transaction_id can equal an order id, and a timeline
+      // asks for one of the two. The first version of this index covered
+      // (resource_id, created_at DESC) and the lookups matched on the id
+      // alone, which put one capture call on both timelines (found in
+      // review). The DROP retires that index; it only ever existed on a
+      // machine that ran this branch before the fix, and dropping a missing
+      // index is a no-op.
+      `DROP INDEX IF EXISTS idx_alr_resource`,
+      `CREATE INDEX IF NOT EXISTS idx_alr_resource_kind
+         ON api_log_resources (resource_id, resource_kind, created_at DESC)`,
 
       // Sync run history — one row per syncAll() / seed call, shown on the Sync History page.
       `CREATE TABLE IF NOT EXISTS sync_runs (
@@ -1191,18 +1201,39 @@ export async function ensureSchema(db: Client): Promise<void> {
     );
   }
 
-  // The PayPal-Request-Id a recorded call carried. Nullable, and NEVER
-  // backfilled: the header is not recoverable from anything else in the row,
-  // so a call recorded before this column existed has nothing to say and
-  // says NULL. A call that carried no header lands the same way, which is
-  // the honest answer for both and is why no placeholder value is written
-  // (issue #283 item 14). A file created by an older build therefore opens,
-  // reads and keeps working with no migration step of its own.
+  // The PayPal-Request-Id a recorded call carried, and the resource ids it
+  // named. Both are BACKFILLED from the row itself, because both are already
+  // in it: `request_headers` has always stored the interesting request
+  // headers, `paypal-request-id` among them, and the response body is the
+  // same body the extractor reads at insert time.
+  //
+  // The first version of this migration backfilled neither and said the
+  // header "is not recoverable from anything else in the row", which was
+  // simply wrong. What it cost was not theoretical: a row recorded by an
+  // older build displayed "Sent with no PayPal-Request-Id" directly above
+  // its own stored `paypal-request-id` header, and a capture of an order
+  // read "no order id appears in this call" while the path in the same panel
+  // carried one (found in review).
+  //
+  // A row that genuinely carried no header still lands NULL, and that is the
+  // honest answer rather than a placeholder a later reader could match on.
+  // The work is bounded by MAX_LOGS (500 rows, lib/api-log-store.ts), runs
+  // once, and reads only columns the row already has.
   //
   // On a file created by THIS build the column is already in the CREATE
   // TABLE above, where it reads beside debug_id; ALTER appends it last
   // instead, and nothing depends on a column's position.
-  await addColumn(`ALTER TABLE api_logs ADD COLUMN request_id TEXT`);
+  const addedRequestId = await addColumn(
+    `ALTER TABLE api_logs ADD COLUMN request_id TEXT`,
+  );
+  if (addedRequestId) {
+    await db.execute(
+      `UPDATE api_logs
+          SET request_id = json_extract(request_headers, '$."paypal-request-id"')
+        WHERE request_id IS NULL AND json_valid(request_headers)`,
+    );
+    await backfillApiLogResources(db);
+  }
 
   // Ingest time for the three tables the activity feed reads. Backfilled
   // from each table's business-time column, and only when the ALTER just
@@ -1305,6 +1336,43 @@ export async function ensureSchema(db: Client): Promise<void> {
   await db.execute(
     `CREATE INDEX IF NOT EXISTS idx_al_request_id ON api_logs (request_id)`,
   );
+}
+
+/**
+ * The resource links for rows recorded before the link table existed.
+ *
+ * Runs once, when the `request_id` ALTER just succeeded, which is the same
+ * boot that first sees an older file. The extractor is the same pure function
+ * the insert path uses (lib/request-correlation.ts), so a backfilled row is
+ * linked by exactly the rule a fresh one is: an id genuinely in the request
+ * path or the response body, never inferred from an amount or a time.
+ *
+ * Bounded by the log table's own cap (MAX_LOGS is 500, lib/api-log-store.ts),
+ * and it reads three columns rather than the whole row. A stored body that
+ * was truncated at ingest yields no ids, which is the same answer the row got
+ * when it was written and the reason the proxy now extracts before it
+ * truncates.
+ */
+async function backfillApiLogResources(db: Client): Promise<void> {
+  const rows = await db.execute(
+    `SELECT id, path, response_body, created_at FROM api_logs`,
+  );
+  const statements = rows.rows.flatMap((row) => {
+    const id = String(row.id);
+    const createdAt = String(row.created_at);
+    return extractResourceRefs({
+      path: String(row.path),
+      responseBody: String(row.response_body ?? ""),
+    }).map((ref, position) => ({
+      sql: `INSERT OR REPLACE INTO api_log_resources
+              (log_id, resource_id, resource_kind, source, created_at,
+               position)
+            VALUES (?, ?, ?, ?, ?, ?)`,
+      args: [id, ref.id, ref.kind, ref.source, createdAt, position],
+    }));
+  });
+  if (statements.length === 0) return;
+  await db.batch(statements, "write");
 }
 
 /**

@@ -353,6 +353,30 @@ test.describe("Correlating calls with a resource", () => {
       `/dashboard/payments/${SAMPLE_ORDERS.readyToCapture}`,
     );
   });
+
+  test("a repeated or absurd query parameter is answered, not an error page", async ({
+    page,
+  }) => {
+    // Both of these rendered the error boundary, which blames a corrupted
+    // data file, when the page read a repeated parameter as a string and
+    // multiplied an unbounded page number into an offset (found in review).
+    // A URL a developer can type by accident must not look like data loss.
+    await page.goto(
+      `/dashboard/requests?resource=${SAMPLE_ORDERS.euro}&resource=${SAMPLE_ORDERS.readyToCapture}`,
+    );
+    await expect(page.getByText(NO_CALLS_FOR_ID)).toBeVisible();
+    // The first value is the one answered, and the page says which id it is
+    // about rather than silently merging two.
+    await expect(page.getByText(SAMPLE_ORDERS.euro)).toBeVisible();
+
+    await page.goto(
+      `/dashboard/requests?resource=${SAMPLE_ORDERS.euro}&page=99999999999999999999`,
+    );
+    await expect(page.getByText(NO_CALLS_FOR_ID)).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Something went wrong" }),
+    ).toHaveCount(0);
+  });
 });
 
 test.describe("Edit and resend", () => {

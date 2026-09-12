@@ -282,6 +282,64 @@ describe("the calls that named a resource", () => {
     ]);
   });
 
+  it("keeps two resources that share one id string apart by kind", async () => {
+    // PayPal does not promise an order id and a reporting transaction id can
+    // never be the same string, and a lookup on the id alone put one capture
+    // call on both timelines (found in review). The kind is what separates
+    // them, and a timeline always knows its own.
+    const { addApiLog, getApiLogPage, getApiLogSummariesForResource } =
+      await import("@/lib/api-log-store");
+    const shared = SAMPLE_ORDERS.chenCaptured;
+    await seedOrderSession();
+    await addApiLog(
+      recorded({
+        id: "REQ-REPORTING-COLLIDE",
+        method: "GET",
+        path: "/v1/reporting/transactions?start_date=2026-09-02",
+        status: 200,
+        responseBody: JSON.stringify({
+          transaction_details: [
+            { transaction_info: { transaction_id: shared } },
+          ],
+        }),
+        createdAt: "2026-09-02T10:00:00.000Z",
+      }),
+    );
+
+    const asOrder = await getApiLogPage(
+      { by: "resource", value: shared, kind: "order" },
+      { limit: 20, offset: 0 },
+    );
+    const asTransaction = await getApiLogPage(
+      { by: "resource", value: shared, kind: "transaction" },
+      { limit: 20, offset: 0 },
+    );
+    expect(asOrder.logs.map((log) => log.id)).toEqual([
+      "REQ-CAPTURE-201",
+      "REQ-CREATE-201",
+    ]);
+    expect(asOrder.total).toBe(2);
+    expect(asTransaction.logs.map((log) => log.id)).toEqual([
+      "REQ-REPORTING-COLLIDE",
+    ]);
+    expect(asTransaction.total).toBe(1);
+
+    // The timeline panel is the surface the bleed was visible on.
+    expect(
+      (await getApiLogSummariesForResource(shared, "transaction", 5)).map(
+        (call) => call.id,
+      ),
+    ).toEqual(["REQ-REPORTING-COLLIDE"]);
+
+    // Without a kind the Requests page is a log rather than a timeline, so it
+    // shows all three and says so in its header.
+    const everyKind = await getApiLogPage(
+      { by: "resource", value: shared },
+      { limit: 20, offset: 0 },
+    );
+    expect(everyKind.total).toBe(3);
+  });
+
   it("lists a resource's calls without reading their bodies", async () => {
     const { getApiLogSummariesForResource } =
       await import("@/lib/api-log-store");
@@ -289,6 +347,7 @@ describe("the calls that named a resource", () => {
 
     const calls = await getApiLogSummariesForResource(
       SAMPLE_ORDERS.chenCaptured,
+      "order",
       5,
     );
     expect(calls.map((call) => call.id)).toEqual([
@@ -302,7 +361,11 @@ describe("the calls that named a resource", () => {
     expect(at(calls, 1).requestId).toBe(RETRY_REQUEST_ID);
     // The limit is a bound, not advice.
     expect(
-      await getApiLogSummariesForResource(SAMPLE_ORDERS.chenCaptured, 1),
+      await getApiLogSummariesForResource(
+        SAMPLE_ORDERS.chenCaptured,
+        "order",
+        1,
+      ),
     ).toHaveLength(1);
   });
 
@@ -327,9 +390,13 @@ describe("the calls that named a resource", () => {
 });
 
 describe("a data directory written before this build", () => {
-  it("opens, keeps its rows, and gains the column and the links empty", async () => {
+  it("recovers the request id and the links the row already carried", async () => {
     // The api_logs table exactly as it was: eleven columns, no request id,
-    // and no link table beside it.
+    // and no link table beside it. The stored headers are what the proxy has
+    // always written, `paypal-request-id` among them, which is why the
+    // migration can recover it: the first version of this migration claimed
+    // it could not, and a row then read "Sent with no PayPal-Request-Id"
+    // above its own stored header.
     const legacy = createClient({ url: `file:${join(dir, "legacy.db")}` });
     await legacy.batch(
       [
@@ -346,13 +413,43 @@ describe("a data directory written before this build", () => {
           response_body    TEXT NOT NULL DEFAULT '',
           created_at       TEXT NOT NULL
         )`,
-        `INSERT INTO api_logs
+        {
+          sql: `INSERT INTO api_logs
            (id, method, path, status, duration_ms, target, debug_id,
+            request_headers, response_body, created_at)
+         VALUES ('REQ-OLD-1', 'POST', ?, 201, 58, 'sandbox', 'mock-OLD1',
+                 ?, ?, '2026-08-01T09:00:00.000Z')`,
+          args: [
+            `/v2/checkout/orders/${SAMPLE_ORDERS.chenCaptured}/capture`,
+            JSON.stringify({
+              "content-type": "application/json",
+              "paypal-request-id": "old-req-1",
+            }),
+            // The answer to an Orders capture is the ORDER, with the capture
+            // it minted inside its purchase unit, which is where the capture
+            // id comes from.
+            JSON.stringify({
+              id: SAMPLE_ORDERS.chenCaptured,
+              purchase_units: [
+                {
+                  payments: {
+                    captures: [{ id: SAMPLE_CAPTURES.chenCaptured }],
+                  },
+                },
+              ],
+            }),
+          ],
+        },
+        // A call that carried no header at all: the honest answer for it is
+        // still NULL, and a migration that invented a value would fail here.
+        {
+          sql: `INSERT INTO api_logs
+           (id, method, path, status, duration_ms, target, request_headers,
             created_at)
-         VALUES ('REQ-OLD-1', 'POST',
-                 '/v2/checkout/orders/${SAMPLE_ORDERS.chenCaptured}/capture',
-                 201, 58, 'sandbox', 'mock-OLD1',
-                 '2026-08-01T09:00:00.000Z')`,
+         VALUES ('REQ-OLD-2', 'GET', '/v1/identity/oauth2/userinfo', 200, 12,
+                 'sandbox', ?, '2026-08-01T09:05:00.000Z')`,
+          args: [JSON.stringify({ "content-type": "application/json" })],
+        },
       ],
       "write",
     );
@@ -360,35 +457,52 @@ describe("a data directory written before this build", () => {
     const { ensureSchema } = await import("@/lib/db");
     await ensureSchema(legacy);
 
-    const rows = await legacy.execute(`SELECT * FROM api_logs`);
-    expect(rows.rows).toHaveLength(1);
+    const rows = await legacy.execute(
+      `SELECT * FROM api_logs ORDER BY created_at`,
+    );
+    expect(rows.rows).toHaveLength(2);
     const row = at(rows.rows, 0);
-    // The row is untouched, and its new column is empty: there is nothing to
-    // backfill a header from, so nothing is invented.
+    // Every stored value is untouched, and the new column is filled from the
+    // headers the row was always carrying.
     expect(row.debug_id).toBe("mock-OLD1");
     expect(row.target).toBe("sandbox");
     expect(row.created_at).toBe("2026-08-01T09:00:00.000Z");
-    expect(row.request_id).toBeNull();
+    expect(row.request_id).toBe("old-req-1");
+    // No header, no id. Not a placeholder, which a later reader could match
+    // on as though it were an idempotency key.
+    expect(at(rows.rows, 1).request_id).toBeNull();
 
-    // No backfill of the links either. The path of the row above DOES name an
-    // order, so a migration that decided to be helpful would have written one
-    // here, and this is the assertion that catches it.
+    // The links are recovered by the same rule a fresh row gets: the order in
+    // the path and the capture in the response body, and nothing inferred.
     const links = await legacy.execute(
-      `SELECT COUNT(*) AS count FROM api_log_resources`,
+      `SELECT log_id, resource_id, resource_kind, source
+         FROM api_log_resources ORDER BY position`,
     );
-    expect(Number(at(links.rows, 0).count)).toBe(0);
+    expect(
+      links.rows.map((link) => [
+        String(link.log_id),
+        String(link.resource_id),
+        String(link.resource_kind),
+        String(link.source),
+      ]),
+    ).toEqual([
+      ["REQ-OLD-1", SAMPLE_ORDERS.chenCaptured, "order", "path"],
+      ["REQ-OLD-1", SAMPLE_CAPTURES.chenCaptured, "capture", "response"],
+    ]);
 
     // Both lookups have their index, created after the ALTER for the reason
     // idx_st_txn_id is: on a legacy file the column does not exist until the
     // ALTER has run, and a CREATE INDEX inside the schema batch would fail
-    // the whole open.
+    // the whole open. The resource index carries the KIND, because an id
+    // string is only unique within one.
     const indexes = await legacy.execute(
       `SELECT name FROM sqlite_master WHERE type = 'index'
-         AND name IN ('idx_al_request_id', 'idx_alr_resource')`,
+         AND name IN ('idx_al_request_id', 'idx_alr_resource',
+                      'idx_alr_resource_kind')`,
     );
     expect(indexes.rows.map((index) => String(index.name)).sort()).toEqual([
       "idx_al_request_id",
-      "idx_alr_resource",
+      "idx_alr_resource_kind",
     ]);
 
     // Opening again is the ordinary case — the schema pass runs on every
@@ -397,7 +511,11 @@ describe("a data directory written before this build", () => {
     const again = await legacy.execute(
       `SELECT COUNT(*) AS count FROM api_logs`,
     );
-    expect(Number(at(again.rows, 0).count)).toBe(1);
+    expect(Number(at(again.rows, 0).count)).toBe(2);
+    const linksAgain = await legacy.execute(
+      `SELECT COUNT(*) AS count FROM api_log_resources`,
+    );
+    expect(Number(at(linksAgain.rows, 0).count)).toBe(2);
     legacy.close();
   });
 });

@@ -206,10 +206,14 @@ describe("Orders v2 and Transaction Search stay separate records", () => {
       `/v2/payments/captures/${SAMPLE_CAPTURES.chenCaptured}`,
       {
         id: SAMPLE_CAPTURES.chenCaptured,
+        // The link points at the ORDER, which is what PayPal sends and what
+        // makes this assertion able to fail: the previous fixture pointed
+        // `up` back at the capture's own URL, so an implementation that
+        // followed `up` hrefs passed it anyway (found in review).
         links: [
           {
             rel: "up",
-            href: `https://api-m.sandbox.paypal.com/v2/payments/captures/${SAMPLE_CAPTURES.chenCaptured}`,
+            href: `https://api-m.sandbox.paypal.com/v2/checkout/orders/${SAMPLE_ORDERS.chenCaptured}`,
           },
         ],
       },

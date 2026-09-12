@@ -8,6 +8,7 @@ import {
 } from "@/lib/api-log-store";
 import { getMode } from "@/lib/env";
 import {
+  isResourceKind,
   PAYMENT_RECORD_KINDS,
   RESOURCE_KIND_LABELS,
   type ResourceKind,
@@ -30,6 +31,50 @@ const FILTERED_PAGE_SIZE = 20;
 const RECENT_LIMIT = 100;
 
 /**
+ * The longest filter value read from the URL.
+ *
+ * No id Studio stores approaches it (an order id is 17 characters, the
+ * column caps at 64), so slicing here cannot turn one id into another: a
+ * value this long matches nothing before and after the slice. What it stops
+ * is an arbitrarily large query string travelling into a query.
+ */
+const MAX_FILTER_VALUE = 256;
+
+/**
+ * One value from a query parameter that may legally arrive repeated.
+ *
+ * Next types a search parameter `string | string[] | undefined`, and
+ * `?resource=a&resource=b` really does arrive as an array: reading it as a
+ * string threw a TypeError and rendered the error boundary blaming a
+ * corrupted data file (found in review). The first value wins, because a
+ * list is one question asked twice.
+ */
+function firstParam(value: string | string[] | undefined): string | undefined {
+  const raw = Array.isArray(value) ? value[0] : value;
+  const trimmed = raw?.trim();
+  if (!trimmed) return undefined;
+  return trimmed.slice(0, MAX_FILTER_VALUE);
+}
+
+/**
+ * The page number a URL asks for, clamped to one SQLite can offset by.
+ *
+ * `?page=99999999999999999999` parsed to 1e20, became an offset no integer
+ * column can hold, and failed with SQLITE_MISMATCH, shown to the developer
+ * as a data problem (found in review). Anything that is not a safe positive
+ * integer is page 1, and the ceiling is far past the log table's own cap of
+ * 500 rows, so a real page is never refused: the pager already says when the
+ * page asked for does not exist.
+ */
+const MAX_PAGE = 1_000_000;
+
+function pageParam(value: string | string[] | undefined): number {
+  const parsed = Number.parseInt(firstParam(value) ?? "1", 10);
+  if (!Number.isSafeInteger(parsed) || parsed < 1) return 1;
+  return Math.min(parsed, MAX_PAGE);
+}
+
+/**
  * API Requests — everything recorded by the /api/paypal proxy: what your
  * app actually sent, what came back, how long it took, and PayPal's
  * debug_id when things fail.
@@ -50,24 +95,28 @@ const RECENT_LIMIT = 100;
 export default async function RequestsPage({
   searchParams,
 }: {
-  searchParams: Promise<{
-    resource?: string;
-    requestId?: string;
-    page?: string;
-  }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const params = await searchParams;
-  const resource = params.resource?.trim();
-  const requestId = params.requestId?.trim();
+  const resource = firstParam(params.resource);
+  const requestId = firstParam(params.requestId);
+  // The kind a timeline linked here with. An id string is only unique within
+  // a kind, so a timeline names both and gets exactly its own calls; a
+  // developer who typed `?resource=` alone gets every kind that id was named
+  // as, and the header below says which. An unrecognised kind is ignored
+  // rather than trusted: it arrived in a URL.
+  const kindParam = firstParam(params.kind);
+  const kind: ResourceKind | undefined =
+    kindParam && isResourceKind(kindParam) ? kindParam : undefined;
   // An empty `?resource=` is not a filter on the empty string, which would
   // match nothing and then say so as though a real id had come up dry.
   // `resource` wins when both are present: one list answers one question.
   const filter: ApiLogFilter | null = resource
-    ? { by: "resource", value: resource }
+    ? { by: "resource", value: resource, ...(kind ? { kind } : {}) }
     : requestId
       ? { by: "requestId", value: requestId }
       : null;
-  const page = Math.max(1, parseInt(params.page ?? "1", 10) || 1);
+  const page = pageParam(params.page);
 
   const [{ logs, total }, mode] = await Promise.all([
     filter
@@ -80,15 +129,26 @@ export default async function RequestsPage({
   ]);
   const refs = await getResourceRefsForLogs(logs.map((log) => log.id));
 
-  // What the filtered id IS, taken from the rows that named it rather than
-  // guessed from the id's shape. Absent when nothing matched, which is the
-  // only honest answer then.
-  const filteredKind: ResourceKind | undefined =
+  // Every kind this id was named as on the rows in front of us, taken from
+  // those rows rather than guessed from the id's shape. Usually one. Two
+  // means the id is an Orders v2 id AND a Transaction Search transaction id,
+  // which PayPal allows and Studio keeps apart: the header then says both
+  // and offers no timeline link, because there are two timelines and picking
+  // one would be the merge issues #283 and #356 forbid (found in review).
+  // Empty when nothing matched, which is the only honest answer then.
+  const filteredKinds: ResourceKind[] =
     filter?.by === "resource"
-      ? Object.values(refs)
-          .flat()
-          .find((ref) => ref.id === filter.value)?.kind
-      : undefined;
+      ? [
+          ...new Set(
+            Object.values(refs)
+              .flat()
+              .filter((ref) => ref.id === filter.value)
+              .map((ref) => ref.kind),
+          ),
+        ]
+      : [];
+  const filteredKind: ResourceKind | undefined =
+    filteredKinds.length === 1 ? filteredKinds[0] : undefined;
 
   const envSnippet = "PAYPAL_API_BASE=http://localhost:2999/api/paypal";
 
@@ -140,8 +200,10 @@ export default async function RequestsPage({
               <p className="mt-0.5 text-xs text-zinc-400">
                 {filter.by === "resource" ? (
                   <>
-                    {filteredKind
-                      ? `${RESOURCE_KIND_LABELS[filteredKind]} `
+                    {filteredKinds.length > 0
+                      ? `${filteredKinds
+                          .map((each) => RESOURCE_KIND_LABELS[each])
+                          .join(" and ")} `
                       : "Resource "}
                     <span className="font-mono break-all text-zinc-300">
                       {filter.value}
@@ -149,6 +211,8 @@ export default async function RequestsPage({
                     , named in the path or the response body of{" "}
                     {total === 1 ? "1 call" : `${total} calls`}. Nothing here is
                     matched by amount or by time.
+                    {filteredKinds.length > 1 &&
+                      " This id is two different resources, so it has two timelines: open the one you mean from the call that named it."}
                   </>
                 ) : (
                   <>
