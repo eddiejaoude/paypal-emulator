@@ -1,5 +1,10 @@
 import { expect, test } from "./support/coverage-fixture";
 import { FEATURE_AREAS, FEATURES } from "@/lib/features";
+import {
+  COMPATIBILITY_MATRIX,
+  MATRIX_BY_FAMILY,
+  NOT_VERIFIED,
+} from "@/lib/emulator/compatibility-matrix";
 
 /**
  * The built-in MDX docs: every page renders with its own chrome, the nav
@@ -12,6 +17,7 @@ const PAGES: Array<[string, string]> = [
   ["/docs/modes", "Modes"],
   ["/docs/keyboard", "Keyboard shortcuts"],
   ["/docs/emulator", "Emulator API coverage and behavior"],
+  ["/docs/compatibility", "Compatibility evidence"],
   ["/docs/failure-simulation", "Failure simulation"],
   ["/docs/subscriptions", "Subscriptions"],
   ["/docs/disputes", "Disputes"],
@@ -150,6 +156,43 @@ test.describe("Docs", () => {
     await expect(
       page.getByRole("heading", { level: 1, name: "Every feature" }),
     ).toBeVisible();
+  });
+
+  test("the compatibility matrix renders a row per served operation", async ({
+    page,
+  }) => {
+    // Rendered from lib/emulator/compatibility-matrix.ts, the same module
+    // tests/unit/emulator-compatibility-matrix.test.ts holds to the router,
+    // so this asserts the page shows the matrix rather than a copy of it.
+    await page.goto("/docs");
+    await page
+      .getByRole("navigation", { name: "Documentation" })
+      .getByRole("link", { name: "Compatibility evidence" })
+      .click();
+    await expect(page).toHaveURL(/\/docs\/compatibility$/);
+
+    const article = page.locator("article");
+    for (const { family } of MATRIX_BY_FAMILY) {
+      await expect(
+        article.getByRole("heading", { level: 2, name: family }),
+      ).toBeVisible();
+    }
+    await expect(article.locator("table tbody tr")).toHaveCount(
+      COMPATIBILITY_MATRIX.length,
+    );
+
+    // The evidence the page exists to show: the money path carries the words
+    // and the reason, not a blank. Item 7 of #283.
+    const voidRow = article.getByRole("row").filter({
+      has: page.getByRole("rowheader", {
+        name: "POST /v2/payments/authorizations/{id}/void",
+      }),
+    });
+    await expect(voidRow).toHaveCount(1);
+    await expect(voidRow).toContainText(
+      `${NOT_VERIFIED}: sandbox has no headless buyer approval`,
+    );
+    await expect(voidRow).toContainText("Advanced Credit and Debit Card");
   });
 
   // The example lives in its own nav section and is linked from the index, so

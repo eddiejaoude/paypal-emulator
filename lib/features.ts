@@ -110,6 +110,13 @@ export const FEATURES: Feature[] = [
     },
   },
   {
+    title: "Compatibility evidence matrix",
+    summary:
+      "One row per operation the emulator serves, with what validates the request, which differences from PayPal are deliberate, which contract scenario exercises it, and the last credentialed sandbox comparison; missing evidence reads not verified rather than as a blank.",
+    href: "/docs/compatibility",
+    area: "The offline emulator",
+  },
+  {
     title: "Failure simulation",
     summary:
       "Magic amounts make the unhappy path deterministic: an amount ending .19 declines, .29 rate-limits, .79 disputes itself, and others produce 5xx, slow responses, and pending settlement.",
