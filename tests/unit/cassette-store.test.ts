@@ -7,6 +7,8 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import {
   afterEach,
   beforeAll,
@@ -649,5 +651,210 @@ describe("the mode gate", () => {
     expect(result.error).toContain("Switch Studio to Sandbox");
     // …and replay is the one that is now allowed.
     expect((await actions.updateCassetteMode("replay")).success).toBe(true);
+  });
+});
+
+/**
+ * #283 item 4: a cassette write is atomic. `appendEntry` rewrites the whole
+ * file on every append, so a direct writeFileSync over the target would leave
+ * a truncated, no-longer-parseable file if the process died mid-write. It now
+ * writes a uniquely named tmp beside the target and renames it into place.
+ *
+ * This is the CRASH story, not the concurrency story: the promise chain in
+ * `recordExchange` still orders concurrent appends. These tests pin the crash
+ * guarantee (the previous file survives an interrupted write) and the tmp
+ * naming (each append gets its own fragment, which is what keeps two Studios
+ * on one data directory from clobbering each other).
+ *
+ * A failed append also has to leave the store usable: `writes` is the chain
+ * every later recording queues behind, so `recordExchange` parks a settled
+ * promise there rather than the rejected one, and the last test below records
+ * again after the interruption to prove it.
+ */
+describe("atomic writes", () => {
+  const CASSETTES = join(DATA_DIR, "cassettes");
+
+  beforeEach(async () => {
+    for (const name of cassetteFiles()) await store.deleteCassette(name);
+    await store.setCassetteMode("off");
+    await store.setCassetteMode("record");
+  });
+
+  function record(path: string, id: string) {
+    const exchange = {
+      method: "GET",
+      path,
+      requestBytes: new Uint8Array(),
+      contentType: null,
+    };
+    return store.recordExchange({
+      exchange,
+      key: store.keyFor(exchange),
+      status: 200,
+      headers: {},
+      responseBytes: bytes(JSON.stringify({ id })),
+      responseContentType: "application/json",
+      environment: "sandbox",
+    });
+  }
+
+  function tmpFragments(): string[] {
+    return cassetteFiles().filter((name) => name.endsWith(".tmp"));
+  }
+
+  it("lands the entry and leaves no temporary fragment behind", async () => {
+    const exchange = {
+      method: "GET",
+      path: "/v1/atomic-happy",
+      requestBytes: new Uint8Array(),
+      contentType: null,
+    };
+    const key = store.keyFor(exchange);
+    const outcome = await store.recordExchange({
+      exchange,
+      key,
+      status: 200,
+      headers: {},
+      responseBytes: bytes(JSON.stringify({ id: "happy" })),
+      responseContentType: "application/json",
+      environment: "sandbox",
+    });
+    expect(outcome).toBe("recorded");
+    expect(store.findRecording(key)).not.toBe(null);
+    // The rename replaced the target outright; no half-written tmp is left.
+    expect(tmpFragments()).toEqual([]);
+  });
+
+  it("boundary: every append writes its own temporary file, so a second Studio cannot clobber this one", async () => {
+    // The clobber a fixed `<name>.tmp` allows is cross-process: two Studios
+    // on one data directory, which `writes` cannot order and no in-process
+    // test can stage. What is asserted here is therefore the property that
+    // rules it out, a distinct fragment per append, rather than the race
+    // itself; in this process the chain already serialises these two
+    // appends. The spy delegates to the real writeFileSync (vi.spyOn calls
+    // through) and only records the tmp targets it is handed;
+    // syncBuiltinESMExports rebinds the module's live `writeFileSync` import
+    // to the spy, then back on restore.
+    const spy = vi.spyOn(fs, "writeFileSync");
+    syncBuiltinESMExports();
+    let tmpWrites: string[] = [];
+    try {
+      const keyA = store.keyFor({
+        method: "GET",
+        path: "/v1/tick-a",
+        requestBytes: new Uint8Array(),
+        contentType: null,
+      });
+      const keyB = store.keyFor({
+        method: "GET",
+        path: "/v1/tick-b",
+        requestBytes: new Uint8Array(),
+        contentType: null,
+      });
+      await Promise.all([record("/v1/tick-a", "a"), record("/v1/tick-b", "b")]);
+      tmpWrites = spy.mock.calls
+        .map((call) => String(call[0]))
+        .filter((path) => path.startsWith(CASSETTES) && path.endsWith(".tmp"));
+      expect(store.findRecording(keyA)).not.toBe(null);
+      expect(store.findRecording(keyB)).not.toBe(null);
+    } finally {
+      spy.mockRestore();
+      syncBuiltinESMExports();
+    }
+    // Two appends, two distinct fragments, none left on disk afterwards.
+    expect(tmpWrites).toHaveLength(2);
+    expect(new Set(tmpWrites).size).toBe(2);
+    expect(tmpFragments()).toEqual([]);
+    // Both takes landed in the one session file, which listCassettes reads
+    // back (a broken file would not be listed).
+    const summaries = await store.listCassettes();
+    expect(summaries).toHaveLength(1);
+    expect(at(summaries, 0).entries).toBe(2);
+  });
+
+  it("boundary: an interrupted write keeps the previous file intact and surfaces the error", async () => {
+    // A first append lands normally; this is the file the crash must not lose.
+    const first = {
+      method: "GET",
+      path: "/v1/atomic-keep",
+      requestBytes: new Uint8Array(),
+      contentType: null,
+    };
+    const firstKey = store.keyFor(first);
+    await store.recordExchange({
+      exchange: first,
+      key: firstKey,
+      status: 200,
+      headers: {},
+      responseBytes: bytes(JSON.stringify({ id: "kept" })),
+      responseContentType: "application/json",
+      environment: "sandbox",
+    });
+    expect(at(await store.listCassettes(), 0).entries).toBe(1);
+
+    // The rename fails, exactly as a crash between write and rename would: the
+    // tmp is written, then the swap never completes.
+    const boom = Object.assign(new Error("EIO: i/o error, rename"), {
+      code: "EIO",
+    });
+    const spy = vi.spyOn(fs, "renameSync").mockImplementation(() => {
+      throw boom;
+    });
+    syncBuiltinESMExports();
+    try {
+      const second = {
+        method: "GET",
+        path: "/v1/atomic-lost",
+        requestBytes: new Uint8Array(),
+        contentType: null,
+      };
+      // The error propagates rather than being swallowed: a caller must never
+      // be told a recording landed when it did not.
+      await expect(
+        store.recordExchange({
+          exchange: second,
+          key: store.keyFor(second),
+          status: 200,
+          headers: {},
+          responseBytes: bytes(JSON.stringify({ id: "lost" })),
+          responseContentType: "application/json",
+          environment: "sandbox",
+        }),
+      ).rejects.toThrow("EIO");
+    } finally {
+      spy.mockRestore();
+      syncBuiltinESMExports();
+    }
+
+    // The earlier cassette is untouched: listCassettes still reads it back and
+    // it still holds exactly its earlier entry.
+    const summaries = await store.listCassettes();
+    expect(summaries).toHaveLength(1);
+    expect(at(summaries, 0).entries).toBe(1);
+    expect(store.findRecording(firstKey)).not.toBe(null);
+    // The failed write's fragment was cleaned up, not orphaned.
+    expect(tmpFragments()).toEqual([]);
+
+    // The store still records: a rejected append must not be left parked on
+    // the serialising chain, or one disk error would end the session.
+    const third = {
+      method: "GET",
+      path: "/v1/atomic-after",
+      requestBytes: new Uint8Array(),
+      contentType: null,
+    };
+    const thirdKey = store.keyFor(third);
+    await expect(
+      store.recordExchange({
+        exchange: third,
+        key: thirdKey,
+        status: 200,
+        headers: {},
+        responseBytes: bytes(JSON.stringify({ id: "after" })),
+        responseContentType: "application/json",
+        environment: "sandbox",
+      }),
+    ).resolves.toBe("recorded");
+    expect(store.findRecording(thirdKey)).not.toBe(null);
   });
 });

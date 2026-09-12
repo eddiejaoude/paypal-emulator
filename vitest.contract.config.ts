@@ -42,7 +42,18 @@ export default defineConfig({
     // itself — is a console.warn from a passing one. Without the verbose
     // reporter a recorded difference is invisible on exactly the run where it
     // matters: the green one.
-    reporters: ["verbose"],
+    //
+    // Beside it, the run's own record: tests/contract/support/report.ts
+    // writes contract-report.txt from these same task results, so a GREEN
+    // run keeps its evidence too (#283). A module path rather than an
+    // imported instance, because this config is also imported by the offline
+    // unit suite (tests/unit/contract-suite-isolation.test.ts) and a reporter
+    // that loaded there would be a writer loaded into the one place it must
+    // never run.
+    reporters: [
+      "verbose",
+      resolve(__dirname, "tests/contract/support/report.ts"),
+    ],
     // One worker, one file at a time: Vitest 4's top-level pool options.
     fileParallelism: false,
     maxWorkers: 1,

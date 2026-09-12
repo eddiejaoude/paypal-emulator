@@ -254,6 +254,8 @@ const ALLOWLIST = {
       "The contract suite's own credentials, documented in CONTRIBUTING and read from .env.contract.local.",
     PAYPAL_CONTRACT_CLIENT_SECRET:
       "The contract suite's own credentials, documented in CONTRIBUTING and read from .env.contract.local.",
+    PAYPAL_CONTRACT_REQUIRED:
+      "The contract suite's own gate, documented in CONTRIBUTING and read from .env.contract.local or a CI env block. Nothing a Studio user sets, so it has no Configuration row.",
   },
 
   /**

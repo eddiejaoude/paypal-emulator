@@ -2,16 +2,20 @@
  * The contract suite's configuration gate — the rules that decide whether a
  * sandbox run happens at all.
  *
- * Three of these are safety properties, so they are tested from BOTH sides
+ * Four of these are safety properties, so they are tested from BOTH sides
  * (CONTRIBUTING.md → "Negative tests for every gate"):
  *
  *   • credentials absent OR empty → skip, never a failure, never a request;
  *   • a non-sandbox API base → a thrown refusal, BEFORE any network call. The
  *     "before" is not taken on trust: `fetch` is stubbed with a spy that fails
  *     the test if it is ever called;
- *   • a live-declaring environment → the same refusal.
+ *   • a live-declaring environment → the same refusal;
+ *   • PAYPAL_CONTRACT_REQUIRED → the skip becomes a refusal naming the
+ *     missing prerequisite, and every spelling short of exactly "1" leaves
+ *     the skip alone, because an accidental empty value that armed a gate
+ *     would be a worse bug than the one the gate exists for (#283).
  */
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   API_BASE_VAR,
   CLIENT_ID_VAR,
@@ -21,10 +25,19 @@ import {
   loadContractConfig,
   mergeContractEnv,
   parseEnvFile,
+  REQUIRED_OFF,
+  REQUIRED_ON,
+  REQUIRED_VAR,
   resolveContractConfig,
   SANDBOX_API_BASE,
   SETUP_INSTRUCTIONS,
 } from "../contract/support/config";
+import { assertSandboxReachable } from "../contract/global-setup";
+import type {
+  ContractClient,
+  ContractExchange,
+  ContractRequest,
+} from "../contract/support/exchange";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -131,6 +144,9 @@ describe("missing credentials", () => {
       apiBase: SANDBOX_API_BASE,
       clientId: CREDENTIALS[CLIENT_ID_VAR],
       clientSecret: CREDENTIALS[CLIENT_SECRET_VAR],
+      // Nothing declared the sandbox necessary, so the run may still skip
+      // and the preflight below is not owed.
+      required: false,
     });
   });
 
@@ -261,5 +277,194 @@ describe("loadContractConfig", () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+});
+
+/**
+ * The message of the `ContractConfigError` `provoke` threw, or "" when it
+ * threw nothing. An assertion on "" is what reports a gate that has stopped
+ * refusing, rather than a test that passes because `toThrow` was never
+ * reached.
+ */
+function refusalFrom(provoke: () => unknown): string {
+  try {
+    provoke();
+  } catch (error) {
+    if (error instanceof ContractConfigError) return error.message;
+    throw error;
+  }
+  return "";
+}
+
+describe("the required gate", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("leaves the skip alone when nothing declared the sandbox necessary", () => {
+    const config = resolveContractConfig({});
+    expect(config.ready).toBe(false);
+    if (config.ready) return;
+    expect(config.reason).toContain(CLIENT_ID_VAR);
+  });
+
+  // The boundary that matters most: a half-written .env.contract.local, a
+  // workflow `env:` block whose secret was never set, or `export
+  // PAYPAL_CONTRACT_REQUIRED=` in a shell profile all arrive here. An empty
+  // value that armed the gate would fail every contributor's run for a
+  // variable they never set.
+  it.each([undefined, "", "   ", REQUIRED_OFF, ` ${REQUIRED_OFF} `])(
+    "treats %o as unset, so an empty or 0 value cannot arm the gate",
+    (value) => {
+      const config = resolveContractConfig({ [REQUIRED_VAR]: value });
+      expect(config.ready).toBe(false);
+    },
+  );
+
+  it("fails instead of skipping, naming both variables and the file", () => {
+    const message = refusalFrom(() =>
+      resolveContractConfig({ [REQUIRED_VAR]: REQUIRED_ON }),
+    );
+    expect(message).toContain(CLIENT_ID_VAR);
+    expect(message).toContain(CLIENT_SECRET_VAR);
+    // What to do about it, not only that it refused.
+    expect(message).toContain(CONTRACT_ENV_FILE);
+    expect(message).toContain(`${REQUIRED_VAR}=${REQUIRED_OFF}`);
+    expect(message).toContain("No request was made");
+  });
+
+  it("names only the prerequisite that is missing, not both", () => {
+    const message = refusalFrom(() =>
+      resolveContractConfig({
+        ...CREDENTIALS,
+        [CLIENT_SECRET_VAR]: "",
+        [REQUIRED_VAR]: REQUIRED_ON,
+      }),
+    );
+    expect(message).toContain(CLIENT_SECRET_VAR);
+    expect(message).not.toContain(CLIENT_ID_VAR);
+  });
+
+  it.each([REQUIRED_ON, ` ${REQUIRED_ON} `])(
+    "marks a ready run required when the flag is %o",
+    (value) => {
+      const config = resolveContractConfig({
+        ...CREDENTIALS,
+        [REQUIRED_VAR]: value,
+      });
+      expect(config.ready).toBe(true);
+      if (!config.ready) return;
+      expect(config.required).toBe(true);
+    },
+  );
+
+  // Refused rather than ignored: on a flag whose unrecognised value would
+  // mean "may skip", ignoring it is the silent green run #283 is about.
+  it.each(["true", "yes", "on", "2", "1 1"])(
+    "refuses %o rather than reading it as either answer",
+    (value) => {
+      const message = refusalFrom(() =>
+        resolveContractConfig({ ...CREDENTIALS, [REQUIRED_VAR]: value }),
+      );
+      expect(message).toContain(REQUIRED_VAR);
+      expect(message).toContain(REQUIRED_ON);
+      expect(message).toContain(REQUIRED_OFF);
+    },
+  );
+
+  it("arms the gate from the process, over a file that says it may skip", () => {
+    // `process.env` itself, not a narrowed copy: what this case defends is
+    // the merge inside loadContractConfig, where a stale .env.contract.local
+    // sits UNDER the exported variable. The Action's shape is the same one,
+    // with a repository secret in place of the shell export. Everything else
+    // the gate reads is stubbed empty so a maintainer who really has sandbox
+    // credentials, an API base override or PAYPAL_ENVIRONMENT in their shell
+    // sees the same refusal CI would.
+    vi.stubEnv(REQUIRED_VAR, REQUIRED_ON);
+    vi.stubEnv(CLIENT_ID_VAR, "");
+    vi.stubEnv(CLIENT_SECRET_VAR, "");
+    vi.stubEnv(API_BASE_VAR, "");
+    vi.stubEnv("PAYPAL_ENVIRONMENT", "");
+    const root = mkdtempSync(join(tmpdir(), "studio-contract-config-"));
+    try {
+      writeFileSync(
+        join(root, CONTRACT_ENV_FILE),
+        `${REQUIRED_VAR}=${REQUIRED_OFF}\n`,
+      );
+      const message = refusalFrom(() => loadContractConfig(root, process.env));
+      expect(message).toContain(CLIENT_ID_VAR);
+      expect(message).toContain(CLIENT_SECRET_VAR);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("the required gate's sandbox preflight", () => {
+  /** A client that answers one canned exchange, or throws like a transport. */
+  function clientAnswering(
+    answer: Partial<ContractExchange> | Error,
+  ): ContractClient {
+    return {
+      surface: "sandbox",
+      send: (request: ContractRequest): Promise<ContractExchange> => {
+        if (answer instanceof Error) return Promise.reject(answer);
+        return Promise.resolve({
+          surface: "sandbox",
+          method: request.method,
+          path: request.path,
+          status: 200,
+          body: { access_token: "not-a-real-token" },
+          debugId: null,
+          requestId: null,
+          requestHeaders: {},
+          ...answer,
+        });
+      },
+    };
+  }
+
+  it("passes when the sandbox answers the token exchange", async () => {
+    await expect(
+      assertSandboxReachable(clientAnswering({}), SANDBOX_API_BASE),
+    ).resolves.toBeUndefined();
+  });
+
+  it("refuses a 401, naming the app the credentials must belong to", async () => {
+    const error = await assertSandboxReachable(
+      clientAnswering({ status: 401, debugId: "abc123" }),
+      SANDBOX_API_BASE,
+    ).catch((thrown: unknown) => thrown);
+
+    expect(error).toBeInstanceOf(ContractConfigError);
+    const message = error instanceof Error ? error.message : "";
+    expect(message).toContain("401");
+    expect(message).toContain(SANDBOX_API_BASE);
+    expect(message).toContain("SANDBOX app");
+    expect(message).toContain("abc123");
+  });
+
+  it("refuses an unreachable host, keeping the transport error as the cause", async () => {
+    const transport = new Error("getaddrinfo ENOTFOUND api-m.sandbox.test");
+    const error = await assertSandboxReachable(
+      clientAnswering(transport),
+      SANDBOX_API_BASE,
+    ).catch((thrown: unknown) => thrown);
+
+    expect(error).toBeInstanceOf(ContractConfigError);
+    expect(error instanceof Error ? error.message : "").toContain("ENOTFOUND");
+    // The cause is the half that says why, and a bare rethrow would have lost
+    // it behind a message about prerequisites.
+    expect(error instanceof Error ? error.cause : null).toBe(transport);
+  });
+
+  it("never prints the request, which is the credential", async () => {
+    const message = await assertSandboxReachable(
+      clientAnswering({ status: 401, body: { error: "invalid_client" } }),
+      SANDBOX_API_BASE,
+    ).catch((error: unknown) => (error instanceof Error ? error.message : ""));
+
+    expect(message).not.toContain("invalid_client");
+    expect(message).not.toContain("grant_type");
   });
 });

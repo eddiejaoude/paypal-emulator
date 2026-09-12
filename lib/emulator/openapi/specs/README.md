@@ -2,8 +2,14 @@
 
 # Vendored PayPal OpenAPI slices
 
-The request contracts `lib/emulator/openapi/` validates every emulated
-request against, sliced out of PayPal's published OpenAPI documents.
+The request contracts `lib/emulator/openapi/` validates emulated requests
+against, sliced out of PayPal's published OpenAPI documents. Not every
+emulated request meets one: two of the families below are vendored with their
+gate off (see Deliberate omissions), and some routes the emulator serves have
+no slice here at all, either because PayPal publishes no contract for them or
+because slicing one would buy nothing while their family is ungated.
+`tests/unit/emulator-openapi.test.ts` lists every ungated route with its
+reason.
 
 **Upstream:** [paypal/paypal-rest-api-specifications](https://github.com/paypal/paypal-rest-api-specifications)
 **Pinned commit:** [`90e8041ffe02d80c452d2b476bedd59a8d219bdc`](https://github.com/paypal/paypal-rest-api-specifications/tree/90e8041ffe02d80c452d2b476bedd59a8d219bdc/openapi)

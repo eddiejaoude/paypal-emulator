@@ -19,10 +19,11 @@
  * Driven through the real route with real Requests: the cache is the route's,
  * not the handler's, so testing it anywhere else would prove nothing.
  */
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { tempDataDir } from "../support/temp-data-dir";
 import type * as RouteModule from "@/app/api/mock/[...path]/route";
 import type * as SyncStoreModule from "@/lib/sync-store";
+import type * as WebhookStoreModule from "@/lib/webhook-store";
 
 tempDataDir("idem", {
   environment: "offline",
@@ -31,16 +32,20 @@ tempDataDir("idem", {
 });
 let route: typeof RouteModule;
 let store: typeof SyncStoreModule;
+let webhooks: typeof WebhookStoreModule;
 let token: string;
 
-/** The route's replay cache lives on globalThis. */
+/** The route's replay cache and its in-flight reservations both live on
+ *  globalThis, so a test reads them from there. */
 const globals = globalThis as unknown as {
   __studioIdempotencyCache?: Map<string, unknown>;
+  __studioIdempotencyInflight?: Map<string, unknown>;
 };
 
 beforeAll(async () => {
   route = await import("@/app/api/mock/[...path]/route");
   store = await import("@/lib/sync-store");
+  webhooks = await import("@/lib/webhook-store");
   const { issueToken } = await import("@/lib/emulator/auth");
   token = issueToken().accessToken;
 });
@@ -357,6 +362,299 @@ describe("PayPal-Request-Id replay", () => {
     // … while a surviving one still replays.
     const kept = await createOrder({ requestId: "req-bound-501" });
     expect(kept.headers.get("x-studio-idempotent-replay")).toBe("1");
+  });
+
+  it("collapses two concurrent duplicate POSTs into one execution: one resource, one webhook, one 201, one replay", async () => {
+    const id = await approvedOrder();
+    const path = `v2/checkout/orders/${id}/capture`;
+
+    // Fire both at once, before either can write the cache: the case the cache
+    // alone cannot catch, and the whole point of the in-flight reservation.
+    const [a, b] = await Promise.all([
+      route.POST(mockRequest("POST", path, { requestId: "req-concurrent-ok" })),
+      route.POST(mockRequest("POST", path, { requestId: "req-concurrent-ok" })),
+    ]);
+
+    // One executed (201 Created), the other awaited it and replayed the result
+    // (200, the create-replay status), exactly as a sequential retry does.
+    expect([a.status, b.status].sort()).toEqual([200, 201]);
+    const created = a.status === 201 ? a : b;
+    const replay = a.status === 200 ? a : b;
+    expect(created.headers.get("x-studio-idempotent-replay")).toBeNull();
+    expect(replay.headers.get("x-studio-idempotent-replay")).toBe("1");
+
+    // The same capture on both sides, never a second one.
+    const createdBody = (await created.json()) as { id: string };
+    const replayBody = (await replay.json()) as { id: string };
+    expect(replayBody.id).toBe(createdBody.id);
+
+    // And exactly ONE PAYMENT.CAPTURE.COMPLETED fired for this order, not two:
+    // a duplicate execution would have fired a second. A webhook is
+    // fire-and-forget, so wait for it rather than assume it has landed. The
+    // capture id is derived from the order (ORD-X to CAP-X), the id PayPal's
+    // capture webhook carries in resource.id.
+    const captureId = `CAP-${id.slice(4)}`;
+    await vi.waitFor(
+      async () => {
+        const fired = (await webhooks.getEvents()).filter(
+          (event) =>
+            event.type === "PAYMENT.CAPTURE.COMPLETED" &&
+            event.resourceId === captureId,
+        );
+        expect(fired).toHaveLength(1);
+      },
+      { timeout: 2_000, interval: 20 },
+    );
+
+    // The reservation is gone once both have settled.
+    expect(globals.__studioIdempotencyInflight?.size ?? 0).toBe(0);
+  });
+
+  it("boundary, first of two concurrent duplicates 5xx: the reservation is released so the duplicate re-executes instead of replaying the failure", async () => {
+    // Magic .59: the first capture 500s, the retry succeeds.
+    const created = await route.POST(
+      mockRequest("POST", "v2/checkout/orders", {
+        body: {
+          intent: "CAPTURE",
+          purchase_units: [
+            { amount: { currency_code: "USD", value: "11.59" } },
+          ],
+        },
+      }),
+    );
+    const { id } = (await created.json()) as { id: string };
+    expect(
+      (
+        await route.GET(
+          mockRequest("GET", `approve?token=${id}`, { bearer: null }),
+        )
+      ).status,
+    ).toBe(200);
+
+    const path = `v2/checkout/orders/${id}/capture`;
+    const [a, b] = await Promise.all([
+      route.POST(
+        mockRequest("POST", path, { requestId: "req-concurrent-500" }),
+      ),
+      route.POST(
+        mockRequest("POST", path, { requestId: "req-concurrent-500" }),
+      ),
+    ]);
+
+    // The first 500s and releases its reservation; the duplicate re-executes
+    // rather than replaying the failure, and its retry captures (201). A
+    // replayed 500 would have been the bug.
+    expect([a.status, b.status].sort()).toEqual([201, 500]);
+    const succeeded = a.status === 201 ? a : b;
+    // Re-executed, not replayed: no replay marker on the success.
+    expect(succeeded.headers.get("x-studio-idempotent-replay")).toBeNull();
+
+    // Nothing left holding the key, and the 500 was never cached: only the
+    // re-executed success is, so a later retry replays that success.
+    expect(globals.__studioIdempotencyInflight?.size ?? 0).toBe(0);
+    const later = await route.POST(
+      mockRequest("POST", path, { requestId: "req-concurrent-500" }),
+    );
+    expect(later.status).toBe(200);
+    expect(later.headers.get("x-studio-idempotent-replay")).toBe("1");
+  });
+
+  it("boundary, a 500 leaves the key unreserved: a later request with the same id is answered, never left hanging", async () => {
+    // Magic .59 is the emulator's "the handler failed" surface: routerAnswer
+    // turns a handler throw into this 500, so it is the release path a failed
+    // execution normally takes. The throw that escapes handle() altogether has
+    // its own test below. The risk being guarded is a reservation that never
+    // settles, which would hang every later request for this id.
+    const created = await route.POST(
+      mockRequest("POST", "v2/checkout/orders", {
+        body: {
+          intent: "CAPTURE",
+          purchase_units: [
+            { amount: { currency_code: "USD", value: "12.59" } },
+          ],
+        },
+      }),
+    );
+    const { id } = (await created.json()) as { id: string };
+    expect(
+      (
+        await route.GET(
+          mockRequest("GET", `approve?token=${id}`, { bearer: null }),
+        )
+      ).status,
+    ).toBe(200);
+
+    const path = `v2/checkout/orders/${id}/capture`;
+    const failed = await route.POST(
+      mockRequest("POST", path, { requestId: "req-throw" }),
+    );
+    expect(failed.status).toBe(500);
+    // The finally released the reservation: nothing is left holding the key.
+    expect(globals.__studioIdempotencyInflight?.size ?? 0).toBe(0);
+
+    // A later request with the SAME id is answered rather than blocked on a
+    // reservation that never settled. That this await resolves at all is the
+    // "not a hang" guarantee.
+    const retry = await route.POST(
+      mockRequest("POST", path, { requestId: "req-throw" }),
+    );
+    expect(retry.status).toBe(201);
+    expect(retry.headers.get("x-studio-idempotent-replay")).toBeNull();
+  });
+
+  it("boundary, three concurrent duplicates whose first attempt 5xx: exactly one retry runs, not one per waiter", async () => {
+    // Two duplicates were the easy case. With three, the first attempt's 500
+    // wakes BOTH waiters at once: one of them retries, and the other has to
+    // see that retry rather than start a second one. A waiter that reserved
+    // without looking again answered [201, 201, 500] here, which is two
+    // captures of one order.
+    const created = await route.POST(
+      mockRequest("POST", "v2/checkout/orders", {
+        body: {
+          intent: "CAPTURE",
+          purchase_units: [
+            { amount: { currency_code: "USD", value: "13.59" } },
+          ],
+        },
+      }),
+    );
+    const { id } = (await created.json()) as { id: string };
+    expect(
+      (
+        await route.GET(
+          mockRequest("GET", `approve?token=${id}`, { bearer: null }),
+        )
+      ).status,
+    ).toBe(200);
+
+    const path = `v2/checkout/orders/${id}/capture`;
+    const answers = await Promise.all(
+      [0, 1, 2].map(() =>
+        route.POST(mockRequest("POST", path, { requestId: "req-three-way" })),
+      ),
+    );
+
+    // One 500 (the attempt the magic amount fails), one 201 (the single
+    // retry), one 200 (the other waiter replaying that retry).
+    expect(answers.map((res) => res.status).sort()).toEqual([200, 201, 500]);
+    const replayed = answers.filter(
+      (res) => res.headers.get("x-studio-idempotent-replay") === "1",
+    );
+    expect(replayed).toHaveLength(1);
+
+    // One capture happened, so one webhook fired. Two would mean the money
+    // moved twice for one request id.
+    const captureId = `CAP-${id.slice(4)}`;
+    await vi.waitFor(
+      async () => {
+        const fired = (await webhooks.getEvents()).filter(
+          (event) =>
+            event.type === "PAYMENT.CAPTURE.COMPLETED" &&
+            event.resourceId === captureId,
+        );
+        expect(fired).toHaveLength(1);
+      },
+      { timeout: 2_000, interval: 20 },
+    );
+    expect(globals.__studioIdempotencyInflight?.size ?? 0).toBe(0);
+  });
+
+  it("boundary, concurrent duplicates of a body that will not parse: both re-execute, as a sequential duplicate does", async () => {
+    // A 400 MALFORMED_REQUEST_JSON creates nothing and is never cached, so a
+    // sequential retry re-executes. A concurrent duplicate has to agree: it
+    // must not be handed the first attempt's 400 marked as a replay, or the
+    // same request would be answered two different ways depending on timing.
+    const malformed = (): Request =>
+      new Request("http://localhost:2999/api/mock/v2/checkout/orders", {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${token}`,
+          "content-type": "application/json",
+          "paypal-request-id": "req-concurrent-malformed",
+        },
+        body: "{ not json",
+      });
+
+    const [a, b] = await Promise.all([
+      route.POST(malformed()),
+      route.POST(malformed()),
+    ]);
+    expect([a.status, b.status]).toEqual([400, 400]);
+    expect(a.headers.get("x-studio-idempotent-replay")).toBeNull();
+    expect(b.headers.get("x-studio-idempotent-replay")).toBeNull();
+
+    // And the sequential duplicate answers identically: no cached 400, no
+    // replay marker.
+    const later = await route.POST(malformed());
+    expect(later.status).toBe(400);
+    expect(later.headers.get("x-studio-idempotent-replay")).toBeNull();
+    expect(globals.__studioIdempotencyInflight?.size ?? 0).toBe(0);
+  });
+
+  it("boundary, a throw that escapes the handler: the reservation is released, so the same id is not hung by it", async () => {
+    // The one body read that is NOT wrapped: readBody parses a form-encoded
+    // token exchange with `await req.text()` outside any try, so a request
+    // stream that errors throws straight out of handle(). Nothing catches it,
+    // and nothing should: the guarantee under test is that the finally still
+    // settles and releases, because a reservation left behind by a throw
+    // would hang every later token exchange carrying this id.
+    const erroring = (): Request => {
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.error(new Error("the client went away mid-body"));
+        },
+      });
+      const init: RequestInit & { duplex: "half" } = {
+        method: "POST",
+        headers: {
+          // The token endpoint takes Basic, not Bearer: it is where a bearer
+          // comes from. Offline the pair is not checked, only its shape.
+          authorization: `Basic ${btoa("client:secret")}`,
+          "content-type": "application/x-www-form-urlencoded",
+          "paypal-request-id": "req-escaping-throw",
+        },
+        body,
+        duplex: "half",
+      };
+      return new Request(
+        "http://localhost:2999/api/mock/v1/oauth2/token",
+        init,
+      );
+    };
+
+    const wellFormed = (): Request =>
+      new Request("http://localhost:2999/api/mock/v1/oauth2/token", {
+        method: "POST",
+        headers: {
+          authorization: `Basic ${btoa("client:secret")}`,
+          "content-type": "application/x-www-form-urlencoded",
+          "paypal-request-id": "req-escaping-throw",
+        },
+        body: "grant_type=client_credentials",
+      });
+
+    // The duplicate is fired in the same tick, so it reaches the reservation
+    // the throwing request took and waits on it. That is what makes this a
+    // test of the settle and not just of the release: a finally that deleted
+    // the key without settling would leave this promise pending for ever, and
+    // the case would fail by timing out rather than by assertion.
+    const [thrown, waiter] = await Promise.allSettled([
+      route.POST(erroring()),
+      route.POST(wellFormed()),
+    ]);
+    expect(thrown.status).toBe("rejected");
+    expect(waiter.status).toBe("fulfilled");
+    if (waiter.status !== "fulfilled") return;
+    // Re-executed rather than handed the throw: a token, and no replay mark.
+    expect(waiter.value.status).toBe(200);
+    expect(waiter.value.headers.get("x-studio-idempotent-replay")).toBeNull();
+    expect(globals.__studioIdempotencyInflight?.size ?? 0).toBe(0);
+
+    // And the id is not poisoned for later callers either: this one replays
+    // the waiter's token, which is what a cached success is supposed to do.
+    const later = await route.POST(wellFormed());
+    expect(later.status).toBe(200);
+    expect(later.headers.get("x-studio-idempotent-replay")).toBe("1");
   });
 });
 

@@ -46,6 +46,11 @@ yarn-error.log*
 # credential pair is worth being explicit about.
 .env.contract.local
 
+# The contract suite's own record of a run (tests/contract/support/report.ts),
+# rewritten by every `npm run test:contract` and uploaded by the manual Action
+# as an artifact. Evidence of one machine's run, never of the repository.
+/contract-report.txt
+
 # vercel
 .vercel
 

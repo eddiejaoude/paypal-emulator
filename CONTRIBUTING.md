@@ -390,9 +390,53 @@ Variables already in the environment win over the file, which is how the
 GitHub Action runs from `secrets.PAYPAL_CONTRACT_CLIENT_ID` /
 `secrets.PAYPAL_CONTRACT_CLIENT_SECRET` with no file at all.
 
-With no credentials — the default, and what CI does — every test is reported
-**skipped**, the run exits **0**, and the setup instructions above are printed
-by `tests/contract/global-setup.ts`.
+With no credentials, which is the default on a contributor's machine, every
+test is reported **skipped**, the run exits **0**, and the setup instructions
+above are printed by `tests/contract/global-setup.ts`. The manual Action is
+the one place that does not get that grace: see below.
+
+### When a skip must be a failure
+
+A skipped run and a passing one are the same green tick, which is right for a
+contributor's machine and wrong for anyone who asked for the sandbox to be
+exercised. Set `PAYPAL_CONTRACT_REQUIRED=1` and the run **fails** instead:
+
+- no credentials fails in configuration resolution, naming the variable that
+  is missing (`PAYPAL_CONTRACT_CLIENT_ID`, `PAYPAL_CONTRACT_CLIENT_SECRET`, or
+  both) and where to put it;
+- credentials that PayPal's sandbox will not accept, or a sandbox this machine
+  cannot reach, fail in `tests/contract/global-setup.ts`: one token exchange
+  runs before any scenario, so the prerequisite is named once instead of
+  arriving as twenty step failures.
+
+Only `1` (must run) and `0` (may skip) are accepted; unset means `0`. Any
+other value is refused rather than ignored, so a workflow that templates in
+`true` cannot arm nothing and look armed. Both sides of the flag are covered
+by `tests/unit/contract-config.test.ts`.
+
+`.github/workflows/contract.yml` sets `PAYPAL_CONTRACT_REQUIRED: "1"` on its
+run step, because dispatching that workflow by hand is someone asking for the
+sandbox to be exercised. A dispatch whose repository secrets are missing or
+rotated fails there, naming the variable, rather than skipping every scenario
+and reporting green.
+
+### Every run leaves a report
+
+`contract-report.txt` is written in the repo root by every run, green or red
+(`tests/contract/support/report.ts`, registered as a reporter in
+`vitest.contract.config.ts`). It holds the date, the commit, the executed and
+skipped scenario counts per file, the drift results, and the failures. It is
+gitignored, and the manual Action uploads it with `if: always()`, because the
+evidence that a comparison **passed** is the thing a release wants and the one
+thing a failure-only upload never kept.
+
+It is safe to attach to an issue: every line the run contributes has already
+been through `tests/contract/support/redact.ts`, and the report scrubs it in
+full again on the way to disk, before it is truncated rather than after, so a
+secret straddling the 8,000 character cut cannot survive as a fragment. No
+credential, no payer email, no payer name, no card number. Sandbox account
+identifiers are a different matter: neither gate masks `merchant_id` or
+`payer_id`, so a printed body may name the account the run used.
 
 ### Cost and safety
 

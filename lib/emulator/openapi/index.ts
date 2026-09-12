@@ -12,8 +12,11 @@
  * The vendored slices live in ./specs (see their README for what is kept, and
  * what is deliberately not). Adding a route to
  * lib/emulator/handlers/router.ts means adding its operation to
- * scripts/vendor-openapi.mjs and re-running it — otherwise the route is
- * unvalidated, and tests/unit/emulator-openapi.test.ts says so.
+ * scripts/vendor-openapi.mjs and re-running it, or recording the route as a
+ * deliberate exception in the census in tests/unit/emulator-openapi.test.ts.
+ * A route in neither place is unvalidated and nothing fails: that census is
+ * hand-maintained, not read from the router, which is how the capture and the
+ * transaction list went ungated (issue #222).
  *
  * What stays hand-written, in lib/emulator/validate.ts and the per-API
  * handlers, is everything the published schema is LOOSER about than PayPal's
