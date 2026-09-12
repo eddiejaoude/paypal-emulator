@@ -18,11 +18,15 @@ import type { Locator, Page } from "@playwright/test";
  * for why masking a timestamp cell cannot achieve that (a masked cell still
  * resizes its column, and everything to its right moves with it).
  *
- * Baselines are macOS PNGs: GitHub Actions is disabled for this repository,
- * so the suite runs on the maintainer's machine, and a screenshot compared
- * across platforms is comparing font rasterisers. CONTRIBUTING.md has the
- * command that regenerates them. On a machine with no baselines for its own
- * platform the guard below refuses to run rather than manufacture them.
+ * Two baseline sets are committed and Playwright picks the file for the
+ * platform the run is on: macOS, because GitHub Actions is disabled for this
+ * repository so the suite runs on the maintainer's machine, and Linux, taken
+ * in the Playwright image against the day Actions comes back. A screenshot
+ * compared across platforms compares font rasterisers, and process timezones
+ * with them, since lib/format.ts pins no timeZone. CONTRIBUTING.md has a
+ * command per set and says what environment each set is answerable to. On a
+ * machine with no baselines for its own platform the guard below refuses to
+ * run rather than manufacture them.
  *
  * What is deliberately NOT here: anything mid-animation or mid-fetch. Each
  * shot waits for the content it is about, and the toast host is empty on a
