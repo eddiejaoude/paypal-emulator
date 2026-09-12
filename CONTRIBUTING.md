@@ -629,13 +629,12 @@ matches the installed `@playwright/test`, read from
 ```bash
 PW=$(node -p "require('@playwright/test/package.json').version")
 OUT=$(mktemp -d)
-git ls-files -z --cached --others --exclude-standard \
-    -- ':(exclude,glob)**/.env*' ':(exclude).env*' \
+git ls-files -z --cached --others --exclude-standard -- ':(exclude,glob)**/.env*' \
   | tar --no-xattrs --null -T - -cf - \
   | docker run -i --rm --platform linux/amd64 --ipc=host -e TZ=UTC \
       -v "$OUT":/out "mcr.microsoft.com/playwright:v$PW" bash -c '
     mkdir /work && tar -C /work -xf - && cd /work &&
-    ! find . \( -name ".env*" -o -name ".studio*" -o -name node_modules \) -print | grep . &&
+    ! find . \( -name ".env*" -o -name ".studio*" -o -name .npmrc -o -name "*.key" -o -name node_modules \) -print | grep . &&
     git init -q && git add -A &&
     git -c user.email=b@l -c user.name=baseline commit -qm copied &&
     npm ci --ignore-scripts && npx next build &&
@@ -644,8 +643,9 @@ git ls-files -z --cached --others --exclude-standard \
   && cp "$OUT"/*-linux.png e2e/visual.spec.ts-snapshots/
 ```
 
-Seven things in that command are load-bearing, and the first three are why the
-container gets a copy of the source rather than the working tree itself:
+Eight things in that command are load-bearing. The first four are about the
+copy: what goes into it, what is proven about it, why those names and not
+others, and why the container gets a copy rather than the working tree itself.
 
 - **`git ls-files` chooses the files, not an exclude list.** The tree goes in
   through a pipe: `--cached --others --exclude-standard` is tracked files plus
@@ -654,22 +654,37 @@ container gets a copy of the source rather than the working tree itself:
   sync. This replaced a list of `--exclude` patterns that had been wrong twice
   in review, once with a live credential, because the list only ever knew about
   the paths somebody had thought of. Measured on this tree: 767 paths and
-  10.9 MB, against 2933 paths and 639 MB for the whole directory.
-- **No credential and no real data directory can enter**, and the recipe proves
-  it rather than claiming it. `.gitignore` covers `.env*` (with `!.env.example`
-  negated back), `.studio/`, `.studio-*/` and `node_modules`, and the two
-  `.env.example` files are dropped by the pathspecs, because nothing in the
-  capture reads them and a copy with nothing env-shaped in it is one a gate can
-  check. That gate is the `! find ... | grep .` line: it runs inside the chain,
-  before the install, and exits 1 printing every offender. It matters because
-  this tree has a second application under `examples/nextjs-checkout` with its
-  own `.env.local`, holding a live `PAYPAL_CLIENT_SECRET` on any machine that
-  has run the demo, and because `next build` loads `.env.local` at build time,
-  so a `NEXT_PUBLIC_*` value in one maintainer's file would be inlined into the
-  bundle that renders everyone's baselines. Seeded and measured: removing the
-  two pathspecs makes the gate print `./.env.example` and
-  `./examples/nextjs-checkout/.env.example` and stop the run, with the output
-  directory left empty.
+  10.9 MB, against 2933 paths and 639 MB for the exclude-list `tar` it
+  replaced, and 65899 paths and 4510 MB for the directory as it sits on disk.
+  One `**/.env*` pathspec drops the two tracked `.env.example` files, which
+  nothing in the capture reads: the glob form covers the root copy as well, so
+  a second unanchored pathspec beside it would be redundant. One case this
+  shape does not cover: a submodule is a single gitlink path to `git ls-files`
+  while `tar` recurses into the directory, so a tree with submodules needs a
+  second thought here. There is no `.gitmodules` today.
+- **What the gate proves, in its own terms**: that nothing in the copy is named
+  `.env*`, `.studio*`, `.npmrc` or `*.key`, and that no directory in it is
+  called `node_modules`. That is the `! find ... | grep .` line, and it runs
+  inside the chain before the install and exits 1 printing every offender,
+  rather than being a check somebody might remember to run. It is narrower than
+  "no credential can enter", and the difference is `--others`: every untracked
+  file that no ignore rule covers travels, and `git check-ignore` answers NOT
+  ignored for `.npmrc`, `service-account.json`, `id_rsa` and `*.key` in this
+  tree. `.npmrc` and `*.key` are in the gate because that cost one clause each;
+  the rest is why the **precondition** is that `git status --short` is empty, or
+  that you know what is in it. A stray `.npmrc` with an `_authToken` would be
+  copied AND read by the `npm ci` in the copy.
+- **Why those names in particular.** `.gitignore` covers `.env*` (with
+  `!.env.example` negated back), `.studio/`, `.studio-*/` and `node_modules`,
+  and each of those has already bitten: this tree has a second application
+  under `examples/nextjs-checkout` with its own `.env.local` holding a live
+  `PAYPAL_CLIENT_SECRET` on any machine that has run the demo, `.studio/` is
+  where the wizard stores sandbox profiles, and `next build` loads `.env.local`
+  at build time, so a `NEXT_PUBLIC_*` value in one maintainer's file would be
+  inlined into the bundle that renders everyone's baselines. Seeded and
+  measured, because a gate that cannot fire is a comment: removing the pathspec
+  makes it print `./.env.example` and `./examples/nextjs-checkout/.env.example`
+  and stop the run with the output directory left empty.
 - **A throwaway repository is created in the copy.** The clean-tree reporter
   runs `git status` on every run and throws when there is no repository
   (`e2e/support/clean-tree-reporter.ts`), and a linked worktree's `.git` is a
