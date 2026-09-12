@@ -458,7 +458,7 @@ studio/
 │   └── support/                 # Shared helpers: temp data dirs, indexed reads
 ├── e2e/
 │   ├── support/                 # The port map, the coverage fixture, the loopback fakes
-│   └── visual.spec.ts-snapshots/ # The committed macOS baselines
+│   └── visual.spec.ts-snapshots/ # The committed macOS and Linux baselines
 └── types/
     └── index.ts                 # Shared types — incl. the Order / PaymentTransaction split
 ```

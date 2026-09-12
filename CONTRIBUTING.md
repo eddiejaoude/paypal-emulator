@@ -565,11 +565,51 @@ Test Lab. Its Studio server runs with a **frozen clock**
 pixels on every run — masking a timestamp cannot do that, because a masked
 cell still resizes its column and everything to its right moves with it.
 
-The committed baselines are **macOS** PNGs (`*-darwin.png`): GitHub Actions is
-disabled for this repository, so the suite runs on the maintainer's machine,
-and a screenshot compared across platforms is a comparison of font
-rasterisers. Regenerate them locally, on macOS, after a deliberate visual
-change:
+Two sets are committed, and Playwright picks the file for the platform the run
+is on: **macOS** (`*-darwin.png`), because GitHub Actions is disabled for this
+repository so the suite runs on the maintainer's machine, and **Linux**
+(`*-linux.png`), taken in the Playwright Docker image. Neither set stands in
+for the other, and they differ along two axes rather than one.
+
+Font rasterisers, which is why the guard in `e2e/visual.spec.ts` keys on
+`process.platform`: the payments table is 990x1858 on macOS and 990x1778 on
+Linux, because the Date column wraps to four lines there and three here. And
+the process timezone: `lib/format.ts` builds its `Intl.DateTimeFormat`
+instances with no `timeZone`, so the frozen clock fixes the instant while the
+process still decides the string. The macOS set is a Europe/London render and
+the Linux set a UTC render, so the June rows of the payments table read
+`03:23 PM` on macOS and `02:23 PM` on Linux while the March timestamps
+elsewhere are identical on both. That axis is a trap, and it is tracked as
+issue #379 with the measurement: on macOS a run under `TZ=UTC` fails the
+payments table against the committed darwin set on 16183 pixels and a 16 pixel
+height change, which reads as a visual regression and is not one.
+Until #379 pins `TZ` for the visual server itself, the capture
+below pins `TZ=UTC` so at least the Linux set does not rest on an image
+default.
+
+Be exact about what the Linux set is. It is bytes that reproduce in
+`mcr.microsoft.com/playwright`: three fresh containers from the recipe below
+wrote or matched them, one of those with no `--update-snapshots` at all. It is
+not yet a measured match for the runner this repository would compare it on.
+`.github/workflows/ci.yml` runs the e2e job on a bare `ubuntu-latest` and
+installs browsers with `npx playwright install --with-deps chromium webkit`, so
+the Chromium build is the same one while the font packages and the fontconfig
+configuration are the runner image's rather than this image's. Whether the two
+agree is unmeasured, and nothing can measure it while Actions is off.
+
+The intended resolution, recorded here and deliberately not built in the slice
+that took these files: when #8 turns Actions back on, the e2e job runs in
+`container: mcr.microsoft.com/playwright:<the installed version>`, so capture
+and comparison are one environment by construction. The alternative, if that
+job has to stay on a bare runner, is to regenerate the Linux set in the runner
+environment instead. Either way the rule for a disagreement is the same, and it
+is the answer to the first red Actions run that no code change explains:
+regenerate in the environment that does the comparing, commit the result and
+name that environment in the pull request. Never widen the tolerance to absorb
+it, because a per-platform baseline is worth exactly what the environment
+behind it is.
+
+Regenerate the macOS set locally, on macOS, after a deliberate visual change:
 
 ```bash
 npx next build && npx playwright test --project=visual --update-snapshots
@@ -580,10 +620,104 @@ tree, so `--update-snapshots` is the one case the clean-tree reporter excuses:
 it excludes changes under `*-snapshots/` on such a run, says how many it
 excluded, and still fails the run for anything else it touched.
 
-If CI ever comes back on Linux, take the baselines there instead (the
-`mcr.microsoft.com/playwright` image matching `@playwright/test`'s version)
-and commit `*-linux.png` alongside — Playwright picks the file for the platform
-it runs on.
+Regenerate the Linux set in the `mcr.microsoft.com/playwright` image whose tag
+matches the installed `@playwright/test`, read from
+`node_modules/@playwright/test/package.json` rather than from the `^` range in
+`package.json`. The command derives it rather than naming a tag, the way
+`ci.yml` resolves its browser cache key, and it runs **under `linux/amd64`**:
+
+```bash
+PW=$(node -p "require('@playwright/test/package.json').version")
+OUT=$(mktemp -d)
+git ls-files -z --cached --others --exclude-standard -- ':(exclude,glob)**/.env*' \
+  | tar --no-xattrs --null -T - -cf - \
+  | docker run -i --rm --platform linux/amd64 --ipc=host -e TZ=UTC \
+      -v "$OUT":/out "mcr.microsoft.com/playwright:v$PW" bash -c '
+    mkdir /work && tar -C /work -xf - && cd /work &&
+    ! find . \( -name ".env*" -o -name ".studio*" -o -name .npmrc -o -name "*.key" -o -name node_modules \) -print | grep . &&
+    git init -q && git add -A &&
+    git -c user.email=b@l -c user.name=baseline commit -qm copied &&
+    npm ci --ignore-scripts && npx next build &&
+    npx playwright test --project=visual --update-snapshots &&
+    cp e2e/visual.spec.ts-snapshots/*-linux.png /out/' \
+  && cp "$OUT"/*-linux.png e2e/visual.spec.ts-snapshots/
+```
+
+Eight things in that command are load-bearing. The first four are about the
+copy: what goes into it, what is proven about it, why those names and not
+others, and why the container gets a copy rather than the working tree itself.
+
+- **`git ls-files` chooses the files, not an exclude list.** The tree goes in
+  through a pipe: `--cached --others --exclude-standard` is tracked files plus
+  untracked ones that are not ignored, so `.gitignore` decides what is source.
+  There is no `-v "$PWD"` mount at all, and nothing for a maintainer to keep in
+  sync. This replaced a list of `--exclude` patterns that had been wrong twice
+  in review, once with a live credential, because the list only ever knew about
+  the paths somebody had thought of. Measured on this tree: 767 paths and
+  10.9 MB, against 2933 paths and 639 MB for the exclude-list `tar` it
+  replaced, and 65899 paths and 4510 MB for the directory as it sits on disk.
+  One `**/.env*` pathspec drops the two tracked `.env.example` files, which
+  nothing in the capture reads: the glob form matches at every depth, while the
+  plain `.env*` form is root-anchored and matches the root file only, so it
+  would have left the example app's copy behind. One case this shape does not
+  cover: a submodule is a single gitlink path to `git ls-files`
+  while `tar` recurses into the directory, so a tree with submodules needs a
+  second thought here. There is no `.gitmodules` today.
+- **What the gate proves, in its own terms**: that nothing in the copy is named
+  `.env*`, `.studio*`, `.npmrc` or `*.key`, and that no directory in it is
+  called `node_modules`. That is the `! find ... | grep .` line, and it runs
+  inside the chain before the install and exits 1 printing every offender,
+  rather than being a check somebody might remember to run. It is narrower than
+  "no credential can enter", and the difference is `--others`: every untracked
+  file that no ignore rule covers travels, and `git check-ignore` answers NOT
+  ignored for `.npmrc`, `service-account.json`, `id_rsa` and `*.key` in this
+  tree. `.npmrc` and `*.key` are named in the gate for the same reason: a
+  stray `.npmrc` carrying an `_authToken` would be copied AND then read by the
+  `npm ci` inside the copy, which is what makes it worth a clause rather than
+  a footnote. Neither file exists in this tree today, and the rest of that
+  uncovered set is why the **precondition** is that `git status --short` is
+  empty, or that you know what is in it.
+- **Why those names in particular.** `.gitignore` covers `.env*` (with
+  `!.env.example` negated back), `.studio/`, `.studio-*/` and `node_modules`,
+  and each of those has already bitten: this tree has a second application
+  under `examples/nextjs-checkout` with its own `.env.local` holding a live
+  `PAYPAL_CLIENT_SECRET` on any machine that has run the demo, `.studio/` is
+  where the wizard stores sandbox profiles, and `next build` loads `.env.local`
+  at build time, so a `NEXT_PUBLIC_*` value in one maintainer's file would be
+  inlined into the bundle that renders everyone's baselines. Seeded and
+  measured, because a gate that cannot fire is a comment: removing the pathspec
+  makes it print `./.env.example` and `./examples/nextjs-checkout/.env.example`
+  and stop the run with the output directory left empty.
+- **A throwaway repository is created in the copy.** The clean-tree reporter
+  runs `git status` on every run and throws when there is no repository
+  (`e2e/support/clean-tree-reporter.ts`), and a linked worktree's `.git` is a
+  pointer to a path the container cannot see. `git init` in the copy answers
+  that without the real repository being reachable at all.
+- `--ignore-scripts`, because the `cloudflared` package's own install script
+  downloads an unverified binary (`scripts/postinstall.cjs` says why that is
+  not wanted) and every server in the suite is pointed at a missing
+  `CLOUDFLARED_BIN` regardless. The install inside the container is also what
+  gets the `linux-x64-gnu` binaries (`@next/swc`, `lightningcss`, `@libsql`)
+  that the host's darwin arm64 `node_modules` cannot provide.
+- `-e TZ=UTC`, because the image defaults to UTC and GitHub's runners default
+  to UTC, and a baseline should not rest on either default going unchanged.
+  See the two axes above.
+- `--platform linux/amd64`, because GitHub's `ubuntu-*` runners are x86_64 and
+  the snapshot file name comes from `process.platform`, which cannot tell
+  x86_64 from arm64. A set taken natively on an arm64 Mac lands under the same
+  six file names and would be compared against an x86_64 render on the only
+  machine that ever compares it. On Apple silicon that container runs through
+  either Rosetta or QEMU, depending on Docker Desktop's "Use Rosetta for
+  x86_64/amd64 emulation" setting, and a browser behaves differently under the
+  two: that setting is the variable to check when a capture is slow or
+  Chromium dies. `grep -c rosetta /proc/self/maps` inside the container says
+  which is in play (3 on the machine that took these, so Rosetta).
+- `mktemp -d` for the output directory, and `&&` between the container and the
+  host `cp`. A fixed path such as `/tmp/linux-baselines` survives between runs,
+  so a capture that fails after an earlier one succeeded would have the `cp`
+  copy STALE PNGs over the committed baselines, silently and with a plausible
+  looking diff. A review of this recipe found exactly that directory still
+  holding an earlier run's files.
 
 Then review every changed PNG in the diff and say in the PR **why** it
 changed. A baseline updated without an explanation is a regression with a
