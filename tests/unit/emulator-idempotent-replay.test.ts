@@ -2,10 +2,14 @@
  * `PayPal-Request-Id` replay, at the route that owns the cache
  * (app/api/mock/[...path]/route.ts).
  *
- * Real PayPal: retrying a POST with the same request id returns the ORIGINAL
- * response instead of creating a second resource. The emulator honours that
- * so retry logic can be proven offline — and the exact rules are the whole
- * value:
+ * Real PayPal: retrying a POST with the same request id answers that
+ * request's outcome instead of creating a second resource. WHAT it answers is
+ * per operation, not global: the status, whether the body is the resource as
+ * it is now or the original bytes, and how long the id is remembered all come
+ * from that operation's row in lib/emulator/idempotent-replay.ts, which
+ * tests/unit/emulator-replay-table.test.ts holds rather than this file. The
+ * emulator honours the mechanism so retry logic can be proven offline — and
+ * the rules that hold whatever the row says are the whole value:
  *
  *   • a replay must not re-execute the handler (no second order, no second
  *     capture, no second webhook)
@@ -15,6 +19,9 @@
  *     carries the SAME request id and must not be answered with the stale
  *     refusal
  *   • the key is scoped per method+path, and the bearer check comes first
+ *   • a replay is always an API answer: a current-state re-read that cannot
+ *     answer, because the resource is gone or because the read throws, falls
+ *     back to the frozen body rather than becoming a 404 or an HTML 500
  *
  * Driven through the real route with real Requests: the cache is the route's,
  * not the handler's, so testing it anywhere else would prove nothing.
@@ -24,6 +31,34 @@ import { tempDataDir } from "../support/temp-data-dir";
 import type * as RouteModule from "@/app/api/mock/[...path]/route";
 import type * as SyncStoreModule from "@/lib/sync-store";
 import type * as WebhookStoreModule from "@/lib/webhook-store";
+import type * as VaultStoreModule from "@/lib/vault-store";
+
+/**
+ * One-shot fault injection for the current-state re-read. `vi.hoisted`
+ * because the mock factory below is lifted above every import, so a plain
+ * const would not exist yet.
+ *
+ * The vault read is the seam worth faulting: a replayed vault create re-reads
+ * its token through `GET /v3/vault/payment-tokens/{id}`, so arming this makes
+ * exactly that read throw — a read during a store reset, a locked libsql
+ * file — while the original create still went through the real store.
+ */
+const readFault = vi.hoisted(() => ({
+  message: "SQLITE_BUSY: database is locked",
+  armed: false,
+}));
+
+vi.mock("@/lib/vault-store", async (importOriginal) => {
+  const actual = await importOriginal<typeof VaultStoreModule>();
+  return {
+    ...actual,
+    getVaultTokenById: (id: string) => {
+      if (!readFault.armed) return actual.getVaultTokenById(id);
+      readFault.armed = false;
+      return Promise.reject(new Error(readFault.message));
+    },
+  };
+});
 
 tempDataDir("idem", {
   environment: "offline",
@@ -38,7 +73,8 @@ let token: string;
 /** The route's replay cache and its in-flight reservations both live on
  *  globalThis, so a test reads them from there. */
 const globals = globalThis as unknown as {
-  __studioIdempotencyCache?: Map<string, unknown>;
+  /** Only the field a test touches: when the entry was stored. */
+  __studioIdempotencyCache?: Map<string, { storedAt: number }>;
   __studioIdempotencyInflight?: Map<string, unknown>;
 };
 
@@ -87,19 +123,85 @@ async function createOrder(options: RequestOptions = {}): Promise<Response> {
   );
 }
 
-/** create → approve, so the order is capturable. */
-async function approvedOrder(): Promise<string> {
-  const created = await createOrder();
-  const { id } = (await created.json()) as { id: string };
+/** Visiting the approve link approves the order, as the buyer would. */
+async function approve(id: string): Promise<void> {
   const approved = await route.GET(
     mockRequest("GET", `approve?token=${id}`, { bearer: null }),
   );
   expect(approved.status).toBe(200);
+}
+
+/** create → approve, so the order is capturable. */
+async function approvedOrder(): Promise<string> {
+  const created = await createOrder();
+  const { id } = (await created.json()) as { id: string };
+  await approve(id);
   return id;
 }
 
+/** As much of an order as these tests read back. */
+interface OrderWire {
+  id: string;
+  status?: string;
+  purchase_units?: Array<{
+    payments?: { captures?: Array<{ status: string }> };
+  }>;
+}
+
+/** The status of the capture inside an order body, or undefined when it has
+ *  none — the field a replayed capture has to show the CURRENT value of. */
+function captureStatusOf(order: OrderWire): string | undefined {
+  return order.purchase_units?.[0]?.payments?.captures?.[0]?.status;
+}
+
+/** As much of a plan as the cycle test reads back. */
+interface PlanWire {
+  id: string;
+  billing_cycles?: Array<{
+    tenure_type?: string;
+    total_cycles?: number;
+    frequency?: { interval_unit?: string; interval_count?: number };
+  }>;
+}
+
+/** The billing terms a subscriber would actually be charged on, flattened so
+ *  a difference reads as one line rather than a nested diff. */
+function termsOf(
+  plan: PlanWire,
+): Array<{ tenure_type?: string; total_cycles?: number; interval: string }> {
+  return (plan.billing_cycles ?? []).map((cycle) => ({
+    tenure_type: cycle.tenure_type,
+    total_cycles: cycle.total_cycles,
+    interval: `${cycle.frequency?.interval_unit} x ${cycle.frequency?.interval_count}`,
+  }));
+}
+
+/** PayPal's plain approved test card, as the vault tests send it. */
+const PLAIN_CARD = {
+  number: "4012888888881881",
+  expiry: "2030-01",
+  name: "Ada Lovelace",
+};
+
+/** Save a card in the vault: the 3-hour window, and a deletable resource. */
+async function vaultCard(requestId: string): Promise<Response> {
+  return route.POST(
+    mockRequest("POST", "v3/vault/payment-tokens", {
+      requestId,
+      body: { payment_source: { card: PLAIN_CARD } },
+    }),
+  );
+}
+
+/** Age every cached entry, the way the clock would. */
+function ageCacheBy(ms: number): void {
+  for (const entry of globals.__studioIdempotencyCache?.values() ?? []) {
+    entry.storedAt -= ms;
+  }
+}
+
 describe("PayPal-Request-Id replay", () => {
-  it("answers the replay 200, returns the original body, and creates nothing", async () => {
+  it("answers a retry with this row's replay status and the same resource, creating nothing", async () => {
     const first = await createOrder({ requestId: "req-create-1" });
     expect(first.status).toBe(201);
     const original = (await first.json()) as { id: string };
@@ -127,7 +229,7 @@ describe("PayPal-Request-Id replay", () => {
     // Age the cached entry past the window, the way six hours would.
     const cache = globals.__studioIdempotencyCache;
     const key = cache?.keys().next().value;
-    const entry = key ? (cache?.get(key) as { storedAt: number }) : undefined;
+    const entry = key ? cache?.get(key) : undefined;
     expect(entry).toBeDefined();
     if (entry) entry.storedAt -= 6 * 60 * 60 * 1000 + 1000;
 
@@ -655,6 +757,285 @@ describe("PayPal-Request-Id replay", () => {
     const later = await route.POST(wellFormed());
     expect(later.status).toBe(200);
     expect(later.headers.get("x-studio-idempotent-replay")).toBe("1");
+  });
+
+  it("shows the resource as it is NOW: a create replayed after approval reads APPROVED", async () => {
+    // The decision this table exists for. PayPal's idempotency guideline:
+    // "PayPal provides the status of a request at the current time and not
+    // the status of the original request" — so the replay is not a recording
+    // of the 201, it is the order as it stands.
+    const first = await createOrder({ requestId: "req-now" });
+    expect(first.status).toBe(201);
+    const original = (await first.json()) as OrderWire;
+    expect(original.status).toBe("CREATED");
+
+    await approve(original.id);
+
+    const replay = await createOrder({ requestId: "req-now" });
+    expect(replay.status).toBe(200);
+    expect(replay.headers.get("x-studio-idempotent-replay")).toBe("1");
+    const replayed = (await replay.json()) as OrderWire;
+    expect(replayed.id).toBe(original.id);
+    // The frozen 201 said CREATED. The resource says APPROVED.
+    expect(replayed.status).toBe("APPROVED");
+  });
+
+  it("replays a capture as its row's 200, with the capture's state as it is now", async () => {
+    const id = await approvedOrder();
+    const path = `v2/checkout/orders/${id}/capture`;
+    const captured = await route.POST(
+      mockRequest("POST", path, { requestId: "req-capture-now" }),
+    );
+    expect(captured.status).toBe(201);
+    expect(captureStatusOf((await captured.json()) as OrderWire)).toBe(
+      "COMPLETED",
+    );
+
+    // Refund it, so the capture's state has genuinely moved on.
+    const refunded = await route.POST(
+      mockRequest("POST", `v2/payments/captures/CAP-${id.slice(4)}/refund`),
+    );
+    expect(refunded.status).toBe(201);
+
+    const replay = await route.POST(
+      mockRequest("POST", path, { requestId: "req-capture-now" }),
+    );
+    // 200: the status Orders v2 documents for an idempotent capture, and the
+    // one e2e/failure-simulation.spec.ts asserts over HTTP.
+    expect(replay.status).toBe(200);
+    expect(replay.headers.get("x-studio-idempotent-replay")).toBe("1");
+    expect(captureStatusOf((await replay.json()) as OrderWire)).toBe(
+      "REFUNDED",
+    );
+  });
+
+  it("replays a plan create with the billing cycles it answered, not the ones a read rebuilds", async () => {
+    // The plan row is FROZEN, alone among the resource creates, because the
+    // plan read is a projection: handleCreatePlan echoes the caller's cycles
+    // while planWire rebuilds them from the flattened columns the store
+    // keeps. A current-state replay here would answer billing terms the
+    // create never did, which is why the row says frozen until issue #370
+    // fixes the read. The concrete losses are asserted below so this test
+    // fails when #370 lands, rather than letting the row stay frozen for a
+    // reason that stopped being true.
+    const product = await route.POST(
+      mockRequest("POST", "v1/catalogs/products", {
+        body: { name: "Replay plan product", type: "SERVICE" },
+      }),
+    );
+    expect(product.status).toBe(201);
+    const { id: productId } = (await product.json()) as { id: string };
+
+    const body = {
+      product_id: productId,
+      name: "Replay plan",
+      billing_cycles: [
+        {
+          tenure_type: "TRIAL",
+          sequence: 1,
+          total_cycles: 2,
+          frequency: { interval_unit: "WEEK", interval_count: 1 },
+          pricing_scheme: {
+            fixed_price: { currency_code: "USD", value: "0.00" },
+          },
+        },
+        {
+          tenure_type: "REGULAR",
+          sequence: 2,
+          total_cycles: 12,
+          frequency: { interval_unit: "MONTH", interval_count: 1 },
+          pricing_scheme: {
+            fixed_price: { currency_code: "USD", value: "10.00" },
+          },
+        },
+      ],
+      payment_preferences: { auto_bill_outstanding: true },
+    };
+
+    const created = await route.POST(
+      mockRequest("POST", "v1/billing/plans", {
+        requestId: "req-plan-cycles",
+        body,
+      }),
+    );
+    expect(created.status).toBe(201);
+    const original = (await created.json()) as PlanWire;
+    expect(termsOf(original)).toEqual([
+      { tenure_type: "TRIAL", total_cycles: 2, interval: "WEEK x 1" },
+      { tenure_type: "REGULAR", total_cycles: 12, interval: "MONTH x 1" },
+    ]);
+
+    const replay = await route.POST(
+      mockRequest("POST", "v1/billing/plans", {
+        requestId: "req-plan-cycles",
+        body,
+      }),
+    );
+    expect(replay.status).toBe(200);
+    expect(replay.headers.get("x-studio-idempotent-replay")).toBe("1");
+    const replayed = (await replay.json()) as PlanWire;
+    expect(replayed.id).toBe(original.id);
+    expect(termsOf(replayed)).toEqual(termsOf(original));
+
+    // And the read the row would otherwise have replayed, which is what
+    // makes the freeze load-bearing: a two-week trial billed twice comes
+    // back as a fourteen-day trial billed once, and a twelve-cycle
+    // subscription as an endless one.
+    const read = await route.GET(
+      mockRequest("GET", `v1/billing/plans/${original.id}`),
+    );
+    expect(read.status).toBe(200);
+    expect(termsOf((await read.json()) as PlanWire)).toEqual([
+      { tenure_type: "TRIAL", total_cycles: 1, interval: "DAY x 14" },
+      { tenure_type: "REGULAR", total_cycles: 0, interval: "MONTH x 1" },
+    ]);
+  });
+
+  it("boundary, a 204 PATCH: the replay is bodiless, and its status is not rewritten", async () => {
+    // PATCH is in IDEMPOTENT_METHODS and had no replay test of any kind. Its
+    // row says 204 with no body, so there is nothing to re-render and nothing
+    // to rewrite: a 204 that replayed as a 200 would be a body-less 200.
+    const created = await createOrder();
+    const { id } = (await created.json()) as { id: string };
+    const operations = [
+      {
+        op: "replace",
+        path: "/purchase_units/@reference_id=='default'/amount",
+        value: { currency_code: "USD", value: "30.00" },
+      },
+    ];
+    const path = `v2/checkout/orders/${id}`;
+    const patched = await route.PATCH(
+      mockRequest("PATCH", path, { requestId: "req-patch", body: operations }),
+    );
+    expect(patched.status).toBe(204);
+
+    const replay = await route.PATCH(
+      mockRequest("PATCH", path, { requestId: "req-patch", body: operations }),
+    );
+    expect(replay.status).toBe(204);
+    expect(replay.headers.get("x-studio-idempotent-replay")).toBe("1");
+    expect(await replay.text()).toBe("");
+    // Replayed, not re-applied: the amount moved once.
+    expect((await store.getOrderById(id))?.amount).toBe(30);
+  });
+
+  it("boundary, retention is per API: a 3-hour vault entry expires while a 6-hour order entry still replays", async () => {
+    // Payment Tokens v3 states "The server stores keys for 3 hours", which is
+    // SHORTER than the emulator's old single window — so Studio used to
+    // replay a vault create PayPal would already have forgotten.
+    const order = await createOrder({ requestId: "req-window-order" });
+    expect(order.status).toBe(201);
+    const saved = await vaultCard("req-window-vault");
+    expect(saved.status).toBe(201);
+    const savedToken = (await saved.json()) as { id: string };
+
+    // Four hours: past the vault's three, well inside Orders v2's six.
+    ageCacheBy(4 * 60 * 60 * 1000);
+
+    const vaultRetry = await vaultCard("req-window-vault");
+    expect(vaultRetry.status).toBe(201);
+    expect(vaultRetry.headers.get("x-studio-idempotent-replay")).toBeNull();
+    // Re-executed, so a second token: the id the caller gets is a new one.
+    expect(((await vaultRetry.json()) as { id: string }).id).not.toBe(
+      savedToken.id,
+    );
+
+    const orderReplay = await createOrder({ requestId: "req-window-order" });
+    expect(orderReplay.status).toBe(200);
+    expect(orderReplay.headers.get("x-studio-idempotent-replay")).toBe("1");
+  });
+
+  it("boundary, the resource is gone at replay time: the original response is the fallback", async () => {
+    // Deleted, or reset away with the store. The request did happen, so the
+    // documented answer is the original body rather than a 404 for a call
+    // that succeeded.
+    const saved = await vaultCard("req-gone");
+    expect(saved.status).toBe(201);
+    const { id } = (await saved.json()) as { id: string };
+
+    const deleted = await route.DELETE(
+      mockRequest("DELETE", `v3/vault/payment-tokens/${id}`),
+    );
+    expect(deleted.status).toBe(204);
+    expect(
+      (await route.GET(mockRequest("GET", `v3/vault/payment-tokens/${id}`)))
+        .status,
+    ).toBe(404);
+
+    const replay = await vaultCard("req-gone");
+    expect(replay.status).toBe(200);
+    expect(replay.headers.get("x-studio-idempotent-replay")).toBe("1");
+    // The frozen body, not a 404 and not a second token.
+    expect(((await replay.json()) as { id: string }).id).toBe(id);
+  });
+
+  it("boundary, the re-read THROWS at replay time: the frozen body answers rather than an HTML 500", async () => {
+    // A read during a store reset, a locked libsql file, or a stored row that
+    // no longer parses is a THROW, not a 404, so the gone-resource fallback
+    // above never sees it. Both replayResponse call sites run before handle's
+    // try, so an uncaught one rejects straight out of the route and Next
+    // serves its HTML error page: the #180 failure mode, on a request that
+    // already succeeded once.
+    const saved = await vaultCard("req-throw");
+    expect(saved.status).toBe(201);
+    const { id } = (await saved.json()) as { id: string };
+
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    readFault.armed = true;
+    try {
+      const replay = await vaultCard("req-throw");
+      expect(replay.status).toBe(200);
+      expect(replay.headers.get("x-studio-idempotent-replay")).toBe("1");
+      // The frozen body, not a 500 and not a second token.
+      const replayed = (await replay.json()) as { id: string };
+      expect(replayed.id).toBe(id);
+      // Degraded but handled, so the reason reaches the log rather than being
+      // swallowed: an operator has to be able to see the store failed.
+      expect(
+        warn.mock.calls
+          .flat()
+          .some(
+            (arg) => arg instanceof Error && arg.message === readFault.message,
+          ),
+      ).toBe(true);
+    } finally {
+      readFault.armed = false;
+      warn.mockRestore();
+    }
+  });
+
+  it("boundary, a sequential replay re-executes nothing: one capture, one webhook", async () => {
+    const id = await approvedOrder();
+    const path = `v2/checkout/orders/${id}/capture`;
+    expect(
+      (await route.POST(mockRequest("POST", path, { requestId: "req-once" })))
+        .status,
+    ).toBe(201);
+
+    const replay = await route.POST(
+      mockRequest("POST", path, { requestId: "req-once" }),
+    );
+    // A re-execution would have answered 422 ORDER_ALREADY_CAPTURED.
+    expect(replay.status).toBe(200);
+    expect(captureStatusOf((await replay.json()) as OrderWire)).toBe(
+      "COMPLETED",
+    );
+
+    // And one PAYMENT.CAPTURE.COMPLETED for this order, never two. The
+    // webhook is fire-and-forget, so wait for it rather than assume it landed.
+    const captureId = `CAP-${id.slice(4)}`;
+    await vi.waitFor(
+      async () => {
+        const fired = (await webhooks.getEvents()).filter(
+          (event) =>
+            event.type === "PAYMENT.CAPTURE.COMPLETED" &&
+            event.resourceId === captureId,
+        );
+        expect(fired).toHaveLength(1);
+      },
+      { timeout: 2_000, interval: 20 },
+    );
   });
 });
 

@@ -157,7 +157,31 @@ Deterministic ids tie everything together: order `ORD-X` yields capture `CAP-X` 
 
 Every response body is built by one shared builder per PayPal object (`lib/emulator/wire.ts`), so the API response, the webhook resource and the seeded sample for the same object are the same shape — and every HATEOAS link points at your emulator's own base URL, at a route it actually serves.
 
-Retrying a `POST` with the same `PayPal-Request-Id` replays the original response with `200 OK` and `x-studio-idempotent-replay: 1` (a create's `201` becomes a `200`, as PayPal documents), for six hours — PayPal's own window. `429`/`5xx` are never cached, so the magic `.29`/`.59` retries still re-execute.
+### Idempotent replay
+
+Retrying a `POST` or `PATCH` with the same `PayPal-Request-Id` answers that request's outcome instead of running it again: no second order, no second webhook. Every replay carries `x-studio-idempotent-replay: 1`, so a replay is never mistaken for a fresh answer. `429`, `5xx` and `401` are never cached, so the magic `.29`/`.59` retries still re-execute.
+
+**A replay shows the resource as it is now**, which is what PayPal documents: "PayPal provides the status of a request at the current time and not the status of the original request." Create an order, let the buyer approve it, retry the create with the same id, and the replay reads `APPROVED` rather than the `CREATED` the original `201` carried. Where the response was never a resource (the token exchange, a signature verdict, a generated invoice number, an invoice's QR-code bytes, a recorded payment's `payment_id`) the original body comes back unchanged, because there is nothing to re-read. A payout create keeps its original body for a different reason: its answer is a different object from the one a read returns, which PayPal types apart as `payout` for the create and `payout_batch` for the read, and the read adds the `items` and `time_completed` the create deliberately withholds; the batch header's own link is there for the current state. `POST /v1/billing/plans` is frozen for a third reason, and only for now: a plan read rebuilds `billing_cycles` from the columns Studio stores, so a trial of one week for two cycles reads back as fourteen days for one, and a replay of those would hand you billing terms the create never answered. Studio issue #370 fixes that read, and this row goes back to current state with it. If the resource has since been deleted, or the store was reset, the original body is the fallback rather than a 404 for a call that did succeed.
+
+**The status, the body and the window are decided per operation**, not by one global rule, because PayPal decides them per API: "To determine whether your API supports it and for information about how long the server stores the ID, see the reference for your API." Studio's table is `lib/emulator/idempotent-replay.ts`: 45 rows, one per served `POST` and `PATCH`. Each cell below says whether PayPal documents it or Studio approximates it, and most of the table is approximation: 38 of the 45 rows answer a status PayPal never documents, and only 6 rows are sourced in every cell. PayPal declares no `PayPal-Request-Id` at all for Disputes v1, Webhooks v1, Invoicing v2 or the token exchange, and several APIs that do declare it never say which status a replay gets.
+
+| Operation                                         | Replay status                   | Replay body                  | Window                 |
+| ------------------------------------------------- | ------------------------------- | ---------------------------- | ---------------------- |
+| `POST /v2/checkout/orders`                        | `200 OK`, documented            | current state, documented    | 6 hours, documented    |
+| `POST /v2/checkout/orders/{id}/capture`           | `200 OK`, documented            | current state, documented    | 6 hours, documented    |
+| `PATCH /v2/checkout/orders/{id}`                  | `204 No Content`, approximation | no body, approximation       | 6 hours, approximation |
+| `POST /v2/payments/authorizations/{id}/capture`   | `200 OK`, documented            | current state, documented    | 6 hours, approximation |
+| `POST /v2/payments/authorizations/{id}/void`      | `204 No Content`, approximation | no body, approximation       | 6 hours, approximation |
+| `POST /v2/payments/captures/{id}/refund`          | `200 OK`, documented            | current state, documented    | 45 days, documented    |
+| `POST /v1/billing/plans`                          | `200 OK`, approximation         | original body, approximation | 72 hours, documented   |
+| `POST /v1/billing/subscriptions/{id}/cancel`      | `204 No Content`, approximation | no body, approximation       | 6 hours, approximation |
+| `POST /v1/payments/payouts`                       | `200 OK`, approximation         | original body, approximation | 30 days, documented    |
+| `POST /v3/vault/payment-tokens`                   | `200 OK`, documented            | current state, documented    | 3 hours, documented    |
+| `POST /v2/invoicing/generate-next-invoice-number` | `200 OK`, approximation         | original body, approximation | 6 hours, approximation |
+
+Six hours is the default for a row PayPal publishes no window for, and it is labelled an approximation wherever it is one. The published windows differ widely: Payment Tokens v3 stores a key for three hours, which is **shorter** than that default, so a vault create stops replaying while an order create is still live. A cached business refusal replays as itself: a `422 ORDER_ALREADY_CAPTURED` stays a `422`, because the table's status is the one a replayed success answers.
+
+Two things PayPal's documents do not settle are recorded in that file's header with their sources: its idempotency guideline keeps `201` for a replayed Payments v2 capture while the OpenAPI document for the same operation says `200` (Studio follows the per-API document), and no document or measurement anywhere covers what a replay answers after the resource has changed, so current-state rendering rests on the guideline sentence quoted above.
 
 ## What the emulator accepts
 

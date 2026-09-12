@@ -99,7 +99,7 @@ export const FEATURES: Feature[] = [
   {
     title: "Idempotent POSTs",
     summary:
-      "A repeated POST carrying the same PayPal-Request-Id replays the stored response rather than creating a second resource, flagged with x-studio-idempotent-replay.",
+      "A repeated POST or PATCH carrying the same PayPal-Request-Id is not run again: the reply is the resource as it stands now rather than a second one, flagged with x-studio-idempotent-replay.",
     href: "/docs/emulator",
     area: "The offline emulator",
     landing: {

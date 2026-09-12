@@ -76,7 +76,7 @@ const CATALOG: Record<string, CatalogEntry> = {
     meaning: "This order's payment has already been captured.",
     cause:
       "A retried capture without a PayPal-Request-Id, or a double-firing capture handler.",
-    fix: "If your records show the capture, treat this as success. Send a PayPal-Request-Id on POSTs so retries replay the original response instead of erroring.",
+    fix: "If your records show the capture, treat this as success. Send a PayPal-Request-Id on POSTs so a retry answers the first capture's outcome, showing the order as it stands now, instead of this error.",
     docsUrl: ORDERS_DOCS,
   },
   ORDER_ALREADY_AUTHORIZED: {

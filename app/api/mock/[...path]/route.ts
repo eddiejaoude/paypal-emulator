@@ -16,6 +16,13 @@ import {
   handleEmulatorRequest,
 } from "@/lib/emulator/handlers";
 import { ensureOfflineSeed } from "@/lib/emulator/seed";
+import {
+  replayRuleFor,
+  replayReadSegments,
+  replayResourceId,
+  replayStatusFor,
+  type ReplayRule,
+} from "@/lib/emulator/idempotent-replay";
 import { invalid, validationFailure } from "@/lib/emulator/validate";
 import { isOffline } from "@/lib/env";
 import { forbiddenOrigin } from "@/lib/request-origin";
@@ -51,17 +58,26 @@ export const runtime = "nodejs";
 
 // ─── PayPal-Request-Id idempotency ───────────────────────────────────────────
 //
-// Real PayPal: retrying a POST with the SAME PayPal-Request-Id returns the
-// original response instead of duplicating the transaction, and answers the
-// REPLAY with 200 OK where the original was a 201 Created — Orders v2
-// documents that 200 as "a successful response to an idempotent request".
-// The emulator honours both so retry logic can be proven offline: the replay
-// returns the cached body without re-executing the handler (no second order,
-// no second webhook) and is marked with x-studio-idempotent-replay: 1.
+// Real PayPal: retrying a POST with the SAME PayPal-Request-Id returns that
+// request's outcome instead of duplicating the transaction. What the replay
+// ANSWERS is per operation, not global — the status, whether the body is the
+// resource as it is now or the original bytes, and how long the id is
+// remembered all come from lib/emulator/idempotent-replay.ts, which carries
+// one row per POST and PATCH in its hand-maintained list, with the PayPal
+// sentence behind it or the word `approximation` where PayPal documents
+// nothing.
 //
-// Keys expire after six hours, the window PayPal documents for a stored
-// request id — an emulator that replayed forever would hide the case where a
-// retry days later legitimately creates a second resource.
+// The two rules that are the emulator's own, and are why the cache exists:
+// the replay never re-executes the handler (no second order, no second
+// webhook), and it is marked with x-studio-idempotent-replay: 1.
+//
+// A replayed body is re-read through the emulator's own GET handler where its
+// row says so, because PayPal's guideline is explicit that a replay is not a
+// recording: "PayPal provides the status of a request at the current time and
+// not the status of the original request." A create replayed after the buyer
+// approved therefore shows APPROVED. The frozen body stays in the cache as
+// the fallback whenever the re-read cannot answer: a resource deleted or
+// reset away, and a read that throws (see replayBody).
 //
 // Transient failures (429/5xx) are deliberately NOT cached — retrying those
 // with the same id must re-execute, which is exactly the recovery loop the
@@ -75,12 +91,12 @@ export const runtime = "nodejs";
 // sequential retry does. A first request that ends 429/5xx/401 releases the
 // reservation, so its retry re-executes rather than replaying a failure.
 //
+// https://developer.paypal.com/reference/guidelines/idempotency/
 // https://developer.paypal.com/api/rest/requests/#link-idempotency
 // https://developer.paypal.com/api/rest/integration/orders-api/api-use-cases/advanced
 
 const IDEMPOTENT_METHODS = new Set(["POST", "PATCH"]);
 const IDEMPOTENCY_CACHE_MAX = 500;
-const IDEMPOTENCY_TTL_MS = 6 * 60 * 60 * 1000;
 
 interface CachedResponse {
   status: number;
@@ -91,7 +107,7 @@ interface CachedResponse {
    * as a JSON serialisation of a Uint8Array.
    */
   headers?: Record<string, string>;
-  /** When the original response was cached, for the six-hour window. */
+  /** When the original response was cached, for this operation's window. */
   storedAt: number;
 }
 
@@ -123,14 +139,19 @@ function inflightReservations(): Map<string, InflightReservation> {
 
 /**
  * The cached response for this request id, or undefined when there is none —
- * including when the six-hour window has passed, in which case the stale
- * entry is dropped on the way out.
+ * including when this operation's retention window has passed, in which case
+ * the stale entry is dropped on the way out. The window is per API: three
+ * hours for a vault token, thirty days for a payout, six hours where PayPal
+ * publishes nothing (lib/emulator/idempotent-replay.ts).
  */
-function cachedReplay(key: string): CachedResponse | undefined {
+function cachedReplay(
+  key: string,
+  rule: ReplayRule,
+): CachedResponse | undefined {
   const cache = idempotencyCache();
   const cached = cache.get(key);
   if (!cached) return undefined;
-  if (Date.now() - cached.storedAt > IDEMPOTENCY_TTL_MS) {
+  if (Date.now() - cached.storedAt > rule.retentionMs.value) {
     cache.delete(key);
     return undefined;
   }
@@ -152,22 +173,88 @@ function isReplayableStatus(status: number): boolean {
 }
 
 /**
- * Shape a cached or just-completed response as an idempotent replay: a create's
- * 201 becomes a 200 (nothing was created this time, the status Orders v2
- * documents for an idempotent request), every other status replays as itself,
- * and x-studio-idempotent-replay marks it so a caller can tell a replay from a
- * fresh answer. Shared by the sequential cache-hit path and the concurrent
+ * Shape a cached or just-completed response as an idempotent replay.
+ *
+ * Three things happen here, and all three come from the operation's row:
+ * the status (a create's 201 replays as the 200 its API documents, while a
+ * cached refusal replays as the refusal it was), the body (re-read from the
+ * store where the row says the replay shows current state, the original bytes
+ * where it does not), and the marker header that tells a caller this was a
+ * replay. Shared by the sequential cache-hit path and the concurrent
  * in-flight path so both answer a duplicate identically.
  */
-function replayResponse(entry: {
-  status: number;
-  body: unknown;
-  headers?: Record<string, string>;
-}): Response {
-  return respond(entry.status === 201 ? 200 : entry.status, entry.body, {
-    ...entry.headers,
-    "x-studio-idempotent-replay": "1",
-  });
+async function replayResponse(
+  entry: {
+    status: number;
+    body: unknown;
+    headers?: Record<string, string>;
+  },
+  rule: ReplayRule,
+): Promise<Response> {
+  return respond(
+    replayStatusFor(rule, entry.status),
+    await replayBody(entry, rule),
+    {
+      ...entry.headers,
+      "x-studio-idempotent-replay": "1",
+    },
+  );
+}
+
+/**
+ * The resource as it is NOW for a row that says so, and the original body for
+ * every other row.
+ *
+ * The re-read goes through the router, so a replay renders exactly what a GET
+ * renders rather than through a second renderer that could drift from it.
+ *
+ * It carries no headers, because the caller has already passed the bearer
+ * check that guards this replay — and because nothing in the emulator is
+ * caller-scoped for a header to reach: tokenStore() maps a token to its expiry
+ * and nothing else (lib/emulator/auth.ts), and the idempotency key above is
+ * method + path + id with no caller in it. So this GET reads nothing the
+ * caller could not have read itself with the bearer it just presented. If
+ * per-caller scoping ever arrives it has to land on the KEY first, because a
+ * second caller reusing another caller's request id is handed the cached body
+ * — frozen or re-read alike — before this re-read matters at all. Forwarding
+ * the retry's own headers would be wrong even then: its PayPal-Mock-Response
+ * would then apply to the GET, so a retry that asked for a failure would
+ * corrupt the read of a resource that is perfectly fine.
+ *
+ * The frozen body is the fallback in three cases, not one: a read that answers
+ * non-2xx because the resource is GONE (deleted, or reset away with the
+ * store), an id that cannot be found in the stored body at all, and a read
+ * that THROWS (a read mid-reset, a locked libsql file, a stored row that no
+ * longer parses). None of the three turns a replay into a 404 or a 500: the
+ * request did happen, and the original answer is the most honest thing left to
+ * say about it. The throw is warned rather than swallowed, the way
+ * routerAnswer warns, so a degraded replay is visible in the server log.
+ */
+async function replayBody(
+  entry: { status: number; body: unknown },
+  rule: ReplayRule,
+): Promise<unknown> {
+  const id = replayResourceId(rule, entry.status, entry.body);
+  if (id === null) return entry.body;
+
+  try {
+    const read = await handleEmulatorRequest(
+      "GET",
+      replayReadSegments(rule, id),
+      {},
+    );
+    return read.status >= 200 && read.status < 300 ? read.body : entry.body;
+  } catch (error) {
+    // Both replayResponse call sites run BEFORE handle's try, so an escaping
+    // throw here would be Next's HTML 500 — the #180 failure mode routerAnswer
+    // exists to prevent, on a request that already succeeded once.
+    console.warn(
+      "[studio] idempotent replay could not re-read the resource for " +
+        `${rule.operation}, answering the original body`,
+      error,
+    );
+    return entry.body;
+  }
 }
 
 /** Extract the path segments after /api/mock from the request URL. */
@@ -464,7 +551,7 @@ function debugIdOf(body: unknown): string {
  * Run the router, and answer a handler that THREW like PayPal would.
  *
  * Without this the throw escapes as Next's HTML error page — the emulator's
- * one contract is "answer like PayPal", and an SDK that gets `<!DOCTYPE` back
+ * one rule is "answer like PayPal", and an SDK that gets `<!DOCTYPE` back
  * reports "invalid JSON" from wherever it happened to be, which points at
  * nothing. #180 was exactly that: an unguarded `JSON.parse` on a stored
  * webhook body 500ed in HTML.
@@ -591,9 +678,11 @@ async function handle(req: Request): Promise<Response> {
     ((result: EmulatorResponse | null) => void) | undefined;
   let reservation: InflightReservation | undefined;
   if (key) {
+    // What a replay of THIS operation answers: status, body and window.
+    const rule = replayRuleFor(req.method, segments);
     for (;;) {
-      const cached = cachedReplay(key);
-      if (cached) return replayResponse(cached);
+      const cached = cachedReplay(key, rule);
+      if (cached) return replayResponse(cached, rule);
 
       const pending = inflightReservations().get(key);
       if (!pending) break;
@@ -603,7 +692,7 @@ async function handle(req: Request): Promise<Response> {
       // way this caller ends with a real HTTP response rather than inheriting
       // a confusing stack or hanging.
       const settled = await pending;
-      if (settled) return replayResponse(settled);
+      if (settled) return replayResponse(settled, rule);
     }
 
     // Nothing in flight, and no await between that check and this line: a

@@ -55,8 +55,14 @@ test.describe("Docs", () => {
     // without it the markdown degrades to paragraphs of pipe characters.
     await page.goto("/docs/emulator");
     await expect(page.locator("article table").first()).toBeVisible();
+    // `.first()` because the page now carries two tables that name this
+    // operation: the endpoint list and the idempotent-replay table (#283).
+    // What is under test is that a pipe table became cells at all, not that
+    // any one operation is named once.
     await expect(
-      page.getByRole("cell", { name: "POST /v2/checkout/orders", exact: true }),
+      page
+        .getByRole("cell", { name: "POST /v2/checkout/orders", exact: true })
+        .first(),
     ).toBeVisible();
 
     await page.goto("/docs/webhooks");

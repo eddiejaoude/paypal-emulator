@@ -22,14 +22,16 @@ The seeded dataset includes two ready-made magic orders (`ORD-MAGIC1` at $10.19,
 
 ## Idempotency — `PayPal-Request-Id`
 
-Send a `PayPal-Request-Id` header on POST requests (a PayPal best practice) and the emulator honours it like production:
+Send a `PayPal-Request-Id` header on POST and PATCH requests (a PayPal best practice) and the emulator honours it like production:
 
-- **Retrying with the same id returns the original response** — same status, same body, no duplicate order, no duplicate webhook. Replays carry an `x-studio-idempotent-replay: 1` header so you can see it worked.
-- Keys are scoped per method + path, and definitive outcomes (2xx and business 4xx like a `422`) are cached.
+- **Retrying with the same id does not run the call again**: no duplicate order, no duplicate webhook. Replays carry an `x-studio-idempotent-replay: 1` header so you can see it worked.
+- **The replay shows the resource as it is now**, exactly as PayPal describes it: retry a create after the buyer approved and the replay reads `APPROVED`, not the `CREATED` the first `201` carried.
+- **The status, the body and the window are per operation.** A capture replays `200 OK`, a void replays `204 No Content`, a vault token is remembered for 3 hours and a payout for 30 days. The [emulator page](/docs/emulator#idempotent-replay) carries the table, and says which rows PayPal documents and which are Studio's approximation.
+- Keys are scoped per method + path, and definitive outcomes (2xx and business 4xx like a `422`) are cached. A replayed refusal is the same refusal: a `422` stays a `422`.
 - **Transient failures are never cached.** Retrying a `.29` capture with the _same_ request id re-executes and succeeds — exactly the retry loop production expects: keep the id across network-level retries, re-execute after transient errors.
 
 ```bash
-# First call: 429. Same id again: succeeds. Same id a third time: replays the 201.
+# First call: 429. Same id again: succeeds. Same id a third time: replays the capture as 200 OK.
 # -i prints the status line and headers so you can watch each outcome.
 curl -i -X POST $BASE/v2/checkout/orders/$ID/capture \
   -H "PayPal-Request-Id: order-attempt-1" \
