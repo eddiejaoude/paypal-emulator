@@ -1739,16 +1739,20 @@ describe("the billing cycles a plan declared", () => {
     expect((await store.getSubscriberById(subscriptionId))?.amount).toBe(42.56);
   });
 
-  it("boundary, a half cent rounds up whichever value it is", async () => {
-    // The direction is decided in one place (toCents) and named there. It
-    // has to hold for values whose product with 100 is not exactly
-    // representable: 1.005 * 100 is 100.49999999999999 in binary floating
-    // point, so rounding the raw product would send this one down and
-    // 42.555 up, which is a direction nobody could state.
+  it("boundary, the cent is half up for the decimal the caller wrote", async () => {
+    // The direction is decided in one place (toCents) and named there, and
+    // it cannot depend on how many decimals a caller sent: the vendored
+    // money pattern takes any number of them. A half goes up, and a value
+    // just under a half goes down, including at the fifth decimal, which
+    // rounding a float product cannot do: 1.005 * 100 is 100.49999999999999
+    // and 1.0049999 fixed to four places is 100.5000.
     for (const [sent, billed] of [
       ["1.005", "1.01"],
       ["0.005", "0.01"],
       ["11.005", "11.01"],
+      ["1.0049999", "1.00"],
+      ["42.5549999", "42.55"],
+      ["0.0049999", "0.00"],
     ]) {
       const planId = await planDeclaring(
         [

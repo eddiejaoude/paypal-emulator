@@ -52,20 +52,26 @@ import { nowIso } from "@/lib/now";
  *
  * Direction, decided once and named here because three surfaces read the
  * result — the served cycle, the `price` column and what a subscriber is
- * billed: HALF UP, at this one step and nowhere else, over the values this
- * endpoint can receive. `money.value` is a non-negative decimal string
- * (AMOUNT_VALUE, and an unbillable one is refused before anything gets
- * here), so there is no negative half to round away from and no fifth
- * decimal to lose: the domain is a value with at most four decimals.
+ * billed: HALF UP, at this one step and nowhere else, for every value that
+ * reaches it. The vendored `money.value` pattern admits a decimal string
+ * with any number of decimals (`lib/emulator/openapi/specs`), so there is
+ * no four-decimal domain to lean on and nothing here may depend on how many
+ * places a caller sent.
  *
- * The `toFixed(4)` is what makes half up true inside that domain rather
- * than a property of binary floating point. `1.005 * 100` is
- * `100.49999999999999`, so rounding the raw product sends that half down
- * while `42.555` goes up, which is a direction nobody could state. Fixing
- * the product to four places restores the half first.
+ * That is why the shift happens in the DECIMAL string rather than as a
+ * multiply: `1.005 * 100` is `100.49999999999999` in binary floating point,
+ * so multiplying sends that half down while `42.555` goes up, and fixing
+ * the product to four places only moves the problem to the fifth decimal
+ * (`1.0049999` would then round up, when half up says down). Appending
+ * `e2` moves the point before the string is ever a float, so the value the
+ * caller wrote is the value that gets rounded. A caller who writes their
+ * amount in exponent notation falls back to the multiply, which is what
+ * this did for everything before.
  */
-function toCents(value: number): number {
-  return Math.round(Number((value * 100).toFixed(4))) / 100;
+function toCents(value: unknown): number {
+  const text = String(value).trim();
+  const minor = Number(`${text}e2`);
+  return Math.round(Number.isFinite(minor) ? minor : Number(text) * 100) / 100;
 }
 
 /**
@@ -108,9 +114,12 @@ function storedCycle(cycle: Json, currency: string): Json {
   delete scheme.version;
   delete scheme.create_time;
   delete scheme.update_time;
-  const value = Number(asObject(scheme.fixed_price).value);
-  if (Number.isFinite(value))
-    scheme.fixed_price = money(toCents(value), currency);
+  // The caller's own string, not a float made from it: toCents rounds the
+  // decimal the request carried.
+  const declared = asObject(scheme.fixed_price).value;
+  if (declared !== undefined && Number.isFinite(Number(declared))) {
+    scheme.fixed_price = money(toCents(declared), currency);
+  }
   return { ...cycle, pricing_scheme: scheme };
 }
 
@@ -239,6 +248,11 @@ export async function handleCreatePlan(body: Json): Promise<EmulatorResponse> {
     );
   }
 
+  // The value as the caller wrote it, so toCents rounds their decimal
+  // rather than a float made from it. Zero when a cycle declares no price:
+  // a free trial is a cycle PayPal's schema allows.
+  const declaredValue = (c: Json): unknown =>
+    asObject(asObject(c.pricing_scheme).fixed_price).value ?? 0;
   const cyclePrice = (c: Json): { value: number; currency: string } => {
     const scheme = asObject(c.pricing_scheme);
     const fixed = asObject(scheme.fixed_price);
@@ -349,7 +363,7 @@ export async function handleCreatePlan(body: Json): Promise<EmulatorResponse> {
             : 30;
     const totalCycles = Number(trialCycle.total_cycles) || 1;
     trial = {
-      price: toCents(cyclePrice(trialCycle).value),
+      price: toCents(declaredValue(trialCycle)),
       days: daysPerUnit * freq.count * totalCycles,
     };
   }
@@ -373,7 +387,7 @@ export async function handleCreatePlan(body: Json): Promise<EmulatorResponse> {
     productId,
     name,
     description: typeof body.description === "string" ? body.description : "",
-    price: toCents(regularPrice.value),
+    price: toCents(declaredValue(regular)),
     currency,
     interval,
     intervalCount: regularFreq.count,
@@ -458,22 +472,6 @@ export async function handleUpdatePlanPricing(
     ),
   );
   if (codes) return codes;
-  // Every scheme is checked, not only one: each is written onto the cycle
-  // it names below, and the refusal names the one that is wrong so a caller
-  // sending two schemes knows which to fix.
-  const unbillable = schemes.find((entry) =>
-    unbillablePrice(asObject(asObject(entry.pricing_scheme).fixed_price).value),
-  );
-  if (unbillable) {
-    return unprocessable(
-      "INVALID_PARAMETER_VALUE",
-      "pricing_scheme.fixed_price.value must be a non-negative number.",
-      {
-        field: `/pricing_schemes/@billing_cycle_sequence==${sequenceOf(unbillable)}/pricing_scheme/fixed_price/value`,
-        location: "body",
-      },
-    );
-  }
 
   const stored = plan.billingCycles;
   // The cycles this plan has, declared or rebuilt: a sequence means the same
@@ -528,11 +526,29 @@ export async function handleUpdatePlanPricing(
       },
     );
   }
+  // Every scheme is checked, not only one: each is written onto the cycle
+  // it names below, and the refusal names the one that is wrong so a caller
+  // sending two schemes knows which to fix.
+  const unbillable = schemes.find((entry) =>
+    unbillablePrice(asObject(asObject(entry.pricing_scheme).fixed_price).value),
+  );
+  if (unbillable) {
+    return unprocessable(
+      "INVALID_PARAMETER_VALUE",
+      "pricing_scheme.fixed_price.value must be a non-negative number.",
+      {
+        field: `/pricing_schemes/@billing_cycle_sequence==${sequenceOf(unbillable)}/pricing_scheme/fixed_price/value`,
+        location: "body",
+      },
+    );
+  }
 
   for (const cycle of cycles) {
     const entry = schemeFor(cycle);
     if (!entry) continue;
-    const value = toCents(priceOf(entry));
+    const value = toCents(
+      asObject(asObject(entry.pricing_scheme).fixed_price).value,
+    );
     if (asString(cycle.tenure_type) === "REGULAR")
       await setPlanPrice(id, value);
     if (asString(cycle.tenure_type) === "TRIAL") {
