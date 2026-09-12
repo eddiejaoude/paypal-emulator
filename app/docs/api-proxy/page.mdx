@@ -21,7 +21,26 @@ Every call lands on the **API Requests** page, newest first:
 - Latency in milliseconds: the round trip to the target, with Studio's own recording left out of it, and zero where Studio answered the call itself (a cassette replay, a strict-replay miss, a body over the size cap, or a poll relay's signature check)
 - A target badge: violet `emulator` or green `sandbox` — so there's never ambiguity about where a response came from
 - **PayPal's `debug_id`**, pulled from the response header or body
+- **The `PayPal-Request-Id` you sent**, when you sent one, stored as a field of its own so the attempt and its retries can be listed together
 - Expandable request/response bodies, pretty-printed, with copy buttons
+- A **Correlation** panel under each expanded row: the request id, and every PayPal resource the call named
+
+### Following a call to a payment, and back
+
+Expand a row and the Correlation panel lists each order, authorization, capture, refund, subscription or reported transaction the call named, and says where the id was found: in the request path, or in the response body. Every entry links to the other calls that named the same id, and an order or a reported transaction also links straight to its timeline on the Payments page. A payment's own page carries the same link the other way round, under **Recorded API calls**: the newest calls that named that id, and a link to all of them.
+
+Two filters on the API Requests page do the same job from a URL:
+
+- `/dashboard/requests?resource=<id>` lists the calls that named a resource id.
+- `/dashboard/requests?requestId=<id>` lists the calls that carried one `PayPal-Request-Id`. More than one row means an attempt and its retries, which is what the seeded sample session shows: a rate-limited create and the retry that succeeded, under one id.
+
+What links a call to a resource is **only** an id that is in that call's path or in its response body. Nothing is matched by amount or by timestamp, because a guessed link between two payments is a financial claim that looks exactly like a true one. Three consequences worth knowing:
+
+- A capture, an authorization and a refund are steps on an order's timeline rather than records of their own, so they have no page to link to. The call that produced one names its order as well, in the path for an Orders v2 capture or in `supplementary_data.related_ids` for a Payments v2 one, and that is the link to follow.
+- Orders v2 and Transaction Search stay separate records. A reporting call links to the transaction ids it returned, and not to the order a row happens to reference, so one call never sits on two timelines at once.
+- A call sent with no `PayPal-Request-Id` stores none, rather than a placeholder a later lookup would match on. The panel says so instead of leaving the line blank.
+
+Where an id has no recorded calls, both surfaces say **no API calls recorded for this id** and offer the way out, rather than showing an empty table that reads as a broken filter.
 
 ### Orders reach the Payments page too
 
@@ -81,3 +100,5 @@ Response: `content-type`, `paypal-debug-id`, `retry-after`, `x-studio-idempotent
 Like everything in Studio, the proxy is localhost-only — the tunnel host gate returns an empty 404 for any non-local request, and a request carrying a non-loopback `Origin` header (i.e. one a browser page sent) gets `403 STUDIO_FORBIDDEN_ORIGIN`. Server-side callers send no `Origin`, so they are unaffected.
 
 > Calls made directly to `/api/mock` skip recording, and that route is emulator-only: point Studio at PayPal's sandbox and it answers `409 STUDIO_EMULATOR_DISABLED` instead of serving sample records. `/api/paypal` is the base URL that keeps working across both targets. Studio's own sync traffic is deliberately not logged either. The API Requests page shows _your app's_ behaviour — plus, on the local emulator, a small pre-seeded sample session (so the page and the error explainer demo themselves), which is swept on your first real sync while your own recorded requests are kept.
+
+> The proxy is the only thing that records, on either target: offline it forwards to the emulator and writes one row with the `emulator` badge, and the emulator route itself writes nothing. So the request id and the resource links come from calls that went through `/api/paypal`, and a call sent straight to `/api/mock` has neither. Recording in both places would count every offline call twice and would log Studio's own sync traffic as your app's.
