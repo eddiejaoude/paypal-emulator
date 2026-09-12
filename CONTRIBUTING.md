@@ -565,11 +565,16 @@ Test Lab. Its Studio server runs with a **frozen clock**
 pixels on every run — masking a timestamp cannot do that, because a masked
 cell still resizes its column and everything to its right moves with it.
 
-The committed baselines are **macOS** PNGs (`*-darwin.png`): GitHub Actions is
-disabled for this repository, so the suite runs on the maintainer's machine,
-and a screenshot compared across platforms is a comparison of font
-rasterisers. Regenerate them locally, on macOS, after a deliberate visual
-change:
+Two sets are committed, and Playwright picks the file for the platform the run
+is on: **macOS** (`*-darwin.png`), because GitHub Actions is disabled for this
+repository so the suite runs on the maintainer's machine, and **Linux**
+(`*-linux.png`), taken in the Playwright Docker image so the files a Linux
+runner would compare against exist before the runner does. Neither set stands
+in for the other: a screenshot compared across platforms is a comparison of
+font rasterisers, which is why the guard in `e2e/visual.spec.ts` keys on
+`process.platform`.
+
+Regenerate the macOS set locally, on macOS, after a deliberate visual change:
 
 ```bash
 npx next build && npx playwright test --project=visual --update-snapshots
@@ -580,10 +585,48 @@ tree, so `--update-snapshots` is the one case the clean-tree reporter excuses:
 it excludes changes under `*-snapshots/` on such a run, says how many it
 excluded, and still fails the run for anything else it touched.
 
-If CI ever comes back on Linux, take the baselines there instead (the
-`mcr.microsoft.com/playwright` image matching `@playwright/test`'s version)
-and commit `*-linux.png` alongside — Playwright picks the file for the platform
-it runs on.
+Regenerate the Linux set in the `mcr.microsoft.com/playwright` image whose tag
+matches the installed `@playwright/test`. Read that version from
+`node_modules/@playwright/test/package.json` rather than the `^` range in
+`package.json`, and run it **under `linux/amd64`**:
+
+```bash
+docker run --rm --platform linux/amd64 --ipc=host \
+  -v "$PWD":/host:ro -v /tmp/linux-baselines:/out \
+  mcr.microsoft.com/playwright:v1.62.1 bash -c '
+    mkdir /work &&
+    tar -C /host --exclude=./node_modules --exclude=./.next --exclude=./.git \
+      -cf - . | tar -C /work -xf - && cd /work &&
+    git init -q && git add -A &&
+    git -c user.email=b@l -c user.name=baseline commit -qm copied &&
+    npm ci --ignore-scripts && npx next build &&
+    npx playwright test --project=visual --update-snapshots &&
+    cp e2e/visual.spec.ts-snapshots/*-linux.png /out/'
+cp /tmp/linux-baselines/*-linux.png e2e/visual.spec.ts-snapshots/
+```
+
+Four things in that command are load-bearing, and the first three are why the
+tree is copied rather than mounted read-write:
+
+- `node_modules` is excluded and reinstalled inside the container. The host
+  copy holds darwin arm64 binaries (`@next/swc-darwin-arm64`, `lightningcss`,
+  `@libsql`), the container needs the `linux-x64-gnu` ones from the same
+  `package-lock.json`, and one install would destroy the other.
+- `.git` is excluded and a throwaway repository is created in the copy. The
+  clean-tree reporter runs `git status` on every run and throws when there is
+  no repository (`e2e/support/clean-tree-reporter.ts`), and a linked
+  worktree's `.git` is a pointer to a path outside the mount.
+- `--ignore-scripts`, because the `cloudflared` package's own install script
+  downloads an unverified binary (`scripts/postinstall.cjs` says why that is
+  not wanted) and every server in the suite is pointed at a missing
+  `CLOUDFLARED_BIN` regardless.
+- `--platform linux/amd64`, because GitHub's `ubuntu-*` runners are x86_64 and
+  the snapshot file name comes from `process.platform`, which cannot tell
+  x86_64 from arm64. A set taken natively on an arm64 Mac lands under the same
+  six file names and would be compared against an x86_64 render on the only
+  machine that ever compares it. Chromium runs under the emulation without
+  special flags: the capture and a second verifying run each spent 57s of test
+  time on an M4 Pro.
 
 Then review every changed PNG in the diff and say in the PR **why** it
 changed. A baseline updated without an explanation is a regression with a
