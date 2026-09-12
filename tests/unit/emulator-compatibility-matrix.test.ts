@@ -1,0 +1,423 @@
+/**
+ * The compatibility evidence matrix (lib/emulator/compatibility-matrix.ts),
+ * held to the three things a reader cannot check by reading it.
+ *
+ * 1. The bijection with the router, in both directions, in the spirit of the
+ *    census at tests/unit/emulator-openapi.test.ts and the replay table's
+ *    guard beside it. An operation the router serves and the matrix omits is
+ *    an operation a reader would take for unserved, and a matrix row for an
+ *    operation the router does not serve is a claim about nothing. One
+ *    direction is asked of the hand-maintained route list (which both censuses
+ *    already read), the other of the router itself: every row's path is
+ *    dispatched and an answer of "No mock handler" fails.
+ *
+ * 2. The derived cells, against what they are derived FROM. The validation
+ *    column is `findOperation`, so a row claiming to be ungated while the
+ *    vendored slices resolve it fails here rather than printing a reason that
+ *    is not true.
+ *
+ * 3. The contract-scenario column, against tests/contract/support/scenarios.ts
+ *    itself: every step's path is resolved to a row, so a scenario that grows
+ *    a call the matrix does not credit fails, and a row crediting a scenario
+ *    no step reaches fails too. lib/ cannot import the scenarios (they pull in
+ *    vitest), which is exactly why the check lives here.
+ *
+ * And the rendering rule the issue asked for, which is cheap to state and
+ * easy to lose: every cell renders as words. No blank, no dash, and missing
+ * evidence reads `not verified`.
+ */
+import { beforeAll, describe, expect, it } from "vitest";
+import { tempDataDir } from "../support/temp-data-dir";
+import {
+  COMPATIBILITY_MATRIX,
+  MATRIX_BY_FAMILY,
+  MATRIX_COLUMNS,
+  MATRIX_FAMILIES,
+  MATRIX_TALLY,
+  NOT_VERIFIED,
+  matrixCells,
+  matrixRowFor,
+  type MatrixRow,
+} from "@/lib/emulator/compatibility-matrix";
+import { findOperation } from "@/lib/emulator/openapi";
+import { asObject, type EmulatorResponse } from "@/lib/emulator/wire";
+import type * as RouterModule from "@/lib/emulator/handlers/router";
+import { HAND_MAINTAINED_ROUTES } from "../support/hand-maintained-routes";
+import { CONTRACT_SCENARIOS } from "../contract/support/scenarios";
+import { ScenarioContext } from "../contract/support/scenario";
+
+// The dispatch sweep below reaches the store, so the file runs against a
+// throwaway data dir rather than the developer's own.
+tempDataDir("compatibility-matrix", {
+  environment: "offline",
+  credentials: false,
+  noForwardUrl: true,
+});
+
+let router: typeof RouterModule;
+
+beforeAll(async () => {
+  // Deferred so the temp data dir above is in place before the router can
+  // reach a store path, which is what every store-backed unit file here does.
+  router = await import("@/lib/emulator/handlers/router");
+});
+
+/**
+ * The router's "this path reaches no handler" answer, as a caller meets it: a
+ * 404 whose message names no resource. Every handler 404 names one ("Order
+ * ORD-1 not found"), so the two are distinguishable without reading the
+ * router's source.
+ */
+function isRouterMiss(answer: EmulatorResponse): boolean {
+  const message = asObject(answer.body).message;
+  return (
+    answer.status === 404 &&
+    typeof message === "string" &&
+    message.startsWith("No mock handler")
+  );
+}
+
+function operationOf(route: {
+  method: string;
+  segments: readonly string[];
+}): string {
+  return `${route.method} /${route.segments.join("/")}`;
+}
+
+describe("the matrix's bijection with the router", () => {
+  it("gives every operation the router serves a row", () => {
+    const missing = HAND_MAINTAINED_ROUTES.filter(
+      (route) => matrixRowFor(route.method, route.segments) === null,
+    ).map(operationOf);
+    // An operation with no row is an operation a reader takes for unserved,
+    // because the matrix is what says which ones are served.
+    expect(missing).toEqual([]);
+  });
+
+  it("names an operation the router serves in every row, and names it once", () => {
+    // The other direction, and the reason the count is checked beside it: two
+    // rows that overlap both "match a route", and `matrixRowFor` stops at the
+    // first, so the second would be a row nothing can reach.
+    const unreachable = COMPATIBILITY_MATRIX.filter(
+      (row) =>
+        !HAND_MAINTAINED_ROUTES.some(
+          (route) => matrixRowFor(route.method, route.segments) === row,
+        ),
+    ).map((row) => row.operation);
+
+    expect(unreachable, "row matches no route the router serves").toEqual([]);
+    expect(COMPATIBILITY_MATRIX).toHaveLength(HAND_MAINTAINED_ROUTES.length);
+  });
+
+  it("names a path the router really serves in every row", async () => {
+    // The check above asks a list somebody typed; this one asks the router.
+    // Braced segments stay literal, so a handler that does run answers
+    // RESOURCE_NOT_FOUND for `{id}` instead of doing anything: the sweep
+    // creates no order, no payout and no webhook, and the one call that
+    // succeeds (the invoice number) mints it in a throwaway data dir.
+    const unserved: string[] = [];
+    for (const row of COMPATIBILITY_MATRIX) {
+      const answer = await router.handleEmulatorRequest(
+        row.method,
+        [...row.segments],
+        {},
+      );
+      if (isRouterMiss(answer)) unserved.push(row.operation);
+    }
+    expect(unserved, "row names a path the router does not serve").toEqual([]);
+
+    // The control. Without it, anything that answered before dispatch would
+    // make the sweep above pass while proving nothing.
+    expect(
+      isRouterMiss(
+        await router.handleEmulatorRequest(
+          "POST",
+          ["v9", "not", "a", "thing"],
+          {},
+        ),
+      ),
+    ).toBe(true);
+  });
+
+  it("resolves nothing for a path the router does not serve", () => {
+    expect(matrixRowFor("POST", ["v9", "not", "a", "thing"])).toBeNull();
+    // Method is part of the identity: the matrix has a GET for this path and
+    // no PUT, and a row must not answer for a verb it does not describe.
+    expect(
+      matrixRowFor("PUT", ["v2", "payments", "captures", "CAP-1"]),
+    ).toBeNull();
+    expect(
+      matrixRowFor("get", ["v2", "payments", "captures", "CAP-1"]),
+    ).not.toBeNull();
+  });
+});
+
+describe("the cells the matrix derives", () => {
+  it("reads the validation column off the vendored slices, not off the row", () => {
+    for (const row of COMPATIBILITY_MATRIX) {
+      const gated = findOperation(row.method, [...row.segments]) !== null;
+      expect(
+        row.validation === "vendored-openapi",
+        `${row.operation} — vendored: ${gated}, row says ${row.validation}`,
+      ).toBe(gated);
+      // And the row's own declaration has to agree, because its `why` is the
+      // sentence the page prints beside the column.
+      expect(row.ungated === null, row.operation).toBe(gated);
+      if (row.ungated !== null) {
+        expect(row.ungated.why.length, row.operation).toBeGreaterThan(0);
+      }
+    }
+    // A census that went all one way would satisfy the loop and say nothing.
+    expect(MATRIX_TALLY.vendored).toBeGreaterThan(0);
+    expect(MATRIX_TALLY.handwritten).toBeGreaterThan(0);
+    expect(MATRIX_TALLY.unvalidated).toBeGreaterThan(0);
+    expect(
+      MATRIX_TALLY.vendored +
+        MATRIX_TALLY.handwritten +
+        MATRIX_TALLY.unvalidated,
+    ).toBe(MATRIX_TALLY.operations);
+  });
+
+  it("credits the replay table for the differences it already holds", () => {
+    // The orders create is documented end to end, so nothing about its replay
+    // is a difference from PayPal; the patch beside it is approximated in all
+    // three facets, and the matrix says so without a second copy of the
+    // reasoning.
+    const create = matrixRowFor("POST", ["v2", "checkout", "orders"]);
+    const patch = matrixRowFor("PATCH", ["v2", "checkout", "orders", "ORD-1"]);
+    expect(create?.differences.join(" ")).not.toContain("PayPal-Request-Id");
+    expect(patch?.differences.join(" ")).toContain(
+      "replay answers a status, body and window PayPal does not document",
+    );
+    // A GET cannot carry a request id at all, so it cannot carry that row.
+    const read = matrixRowFor("GET", ["v2", "checkout", "orders", "ORD-1"]);
+    expect(read?.differences.join(" ")).not.toContain("PayPal-Request-Id");
+  });
+
+  it("groups every row under a family, and leaves no family empty", () => {
+    expect(MATRIX_BY_FAMILY.map(({ family }) => family)).toEqual([
+      ...MATRIX_FAMILIES,
+    ]);
+    for (const { family, rows } of MATRIX_BY_FAMILY) {
+      expect(rows.length, `${family} has no rows`).toBeGreaterThan(0);
+    }
+    expect(
+      MATRIX_BY_FAMILY.reduce((sum, { rows }) => sum + rows.length, 0),
+    ).toBe(COMPATIBILITY_MATRIX.length);
+  });
+});
+
+describe("the contract-scenario column", () => {
+  const NAMES: readonly string[] = CONTRACT_SCENARIOS.map(
+    (scenario) => scenario.name,
+  );
+
+  /**
+   * A step's request, with the ids earlier steps would have captured stood in
+   * for. A step asks for a label by name and fails when nothing set it, and
+   * the failure names the label, so seeding on demand needs no second list of
+   * labels to fall out of date. Only the path SHAPE is read here, so the
+   * stand-in value never matters.
+   */
+  async function pathOf(step: {
+    request: (context: ScenarioContext) => unknown;
+  }): Promise<{ method: string; segments: string[] }> {
+    const context = new ScenarioContext("matrix-guard", "sandbox");
+    for (let attempt = 0; attempt <= 24; attempt += 1) {
+      try {
+        const request = await step.request(context);
+        const { method, path } = request as { method: string; path: string };
+        return {
+          method,
+          segments: (path.split("?")[0] ?? "").split("/").filter(Boolean),
+        };
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "";
+        const label = /asked for "([^"]+)"/.exec(message)?.[1];
+        if (label === undefined) throw error;
+        context.set(label, "STAND-IN-1");
+      }
+    }
+    throw new Error("a contract step asked for more than 24 captured ids");
+  }
+
+  it("names the scenarios that exist, and only those", () => {
+    const cited = new Set(COMPATIBILITY_MATRIX.flatMap((row) => row.scenarios));
+    for (const name of cited) {
+      expect(NAMES, `no contract scenario is called "${name}"`).toContain(name);
+    }
+    // Every scenario reaches the emulator somewhere, so every one of them is
+    // cited by some row: a scenario nothing credits is a column that stopped
+    // being read.
+    for (const name of NAMES) {
+      expect([...cited], `nothing credits "${name}"`).toContain(name);
+    }
+  });
+
+  it("credits every operation a contract step calls", async () => {
+    const reached = new Map<string, Set<string>>();
+    for (const scenario of CONTRACT_SCENARIOS) {
+      for (const step of scenario.steps) {
+        const { method, segments } = await pathOf(step);
+        const row = matrixRowFor(method, segments);
+        if (row === null) {
+          // A step the emulator cannot serve must say so on the step. The
+          // event-type catalogue and `simulate-event` are the two: PayPal
+          // publishes them, Studio serves neither, and both carry a reason.
+          expect(
+            step.sandboxOnly,
+            `${method} /${segments.join("/")} in "${scenario.name}" reaches no matrix row`,
+          ).toBeDefined();
+          continue;
+        }
+        const names = reached.get(row.operation) ?? new Set<string>();
+        names.add(scenario.name);
+        reached.set(row.operation, names);
+      }
+    }
+
+    // Both directions, row by row, so a failure names the operation.
+    for (const row of COMPATIBILITY_MATRIX) {
+      expect(
+        [...(reached.get(row.operation) ?? [])].sort(),
+        row.operation,
+      ).toEqual([...row.scenarios].sort());
+    }
+    expect(reached.size).toBe(MATRIX_TALLY.covered);
+  });
+
+  it("records the drift the steps record, field for field", async () => {
+    const drifted = new Map<string, Set<string>>();
+    for (const scenario of CONTRACT_SCENARIOS) {
+      for (const step of scenario.steps) {
+        if (step.knownDrift === undefined) continue;
+        const { method, segments } = await pathOf(step);
+        const row = matrixRowFor(method, segments);
+        if (row === null) continue;
+        const fields = drifted.get(row.operation) ?? new Set<string>();
+        for (const entry of step.knownDrift) fields.add(entry.field);
+        drifted.set(row.operation, fields);
+      }
+    }
+    // The suite records drift on exactly one operation today, and the matrix
+    // is where a reader looking at that operation would expect to be told.
+    expect(drifted.size).toBeGreaterThan(0);
+    for (const row of COMPATIBILITY_MATRIX) {
+      expect(
+        [...(drifted.get(row.operation) ?? [])].sort(),
+        row.operation,
+      ).toEqual([...row.driftFields].sort());
+    }
+  });
+
+  it("explains a covered operation that no run has compared", () => {
+    // Coverage without a comparison is the interesting state: the scenario
+    // exists, so the absence is about the RUN, and an unexplained absence
+    // reads as an oversight.
+    for (const row of COMPATIBILITY_MATRIX) {
+      if (row.scenarios.length === 0 || row.sandbox.kind === "compared") {
+        continue;
+      }
+      expect(
+        row.sandbox.why,
+        `${row.operation} is covered but not compared`,
+      ).not.toBeNull();
+    }
+  });
+});
+
+describe("the sandbox comparison column", () => {
+  it("cites a commit and an ISO date that could be one", () => {
+    const today = new Date().toISOString().slice(0, 10);
+    for (const row of COMPATIBILITY_MATRIX) {
+      if (row.sandbox.kind !== "compared") continue;
+      expect(row.sandbox.commit, row.operation).toMatch(/^[0-9a-f]{7}$/);
+      expect(row.sandbox.date, row.operation).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      // A run cannot be evidence from the future.
+      expect(
+        row.sandbox.date <= today,
+        `${row.operation} cites ${row.sandbox.date}`,
+      ).toBe(true);
+      expect(row.sandbox.what.length, row.operation).toBeGreaterThan(0);
+    }
+    expect(MATRIX_TALLY.compared).toBeGreaterThan(0);
+  });
+
+  it("answers item 7 of issue #283 with rows rather than an absence", () => {
+    // The money path: capture, refund and void have no real-sandbox
+    // comparison, and the reason is Advanced Credit and Debit Card not being
+    // enabled on the contract app. A future run that closes this replaces the
+    // rows; nobody has to remember the question.
+    const moneyPath = [
+      ["POST", ["v2", "payments", "captures", "CAP-1", "refund"]],
+      ["POST", ["v2", "payments", "authorizations", "AUTH-1", "capture"]],
+      ["POST", ["v2", "payments", "authorizations", "AUTH-1", "void"]],
+    ] as const;
+    for (const [method, segments] of moneyPath) {
+      const row = matrixRowFor(method, segments);
+      expect(row, `${method} /${segments.join("/")}`).not.toBeNull();
+      if (row === null) continue;
+      const cell = matrixCells(row).at(-1) ?? "";
+      expect(cell, row.operation).toContain(NOT_VERIFIED);
+      expect(cell, row.operation).toContain("Advanced Credit and Debit Card");
+    }
+  });
+});
+
+describe("how every cell reads", () => {
+  /** Every cell of every row, with the row and column it came from. */
+  const CELLS: Array<{ row: MatrixRow; column: string; text: string }> =
+    COMPATIBILITY_MATRIX.flatMap((row) =>
+      matrixCells(row).map((text, index) => ({
+        row,
+        column: MATRIX_COLUMNS[index] ?? `column ${index}`,
+        text,
+      })),
+    );
+
+  it("prints words in every cell of every row", () => {
+    expect(CELLS).toHaveLength(
+      COMPATIBILITY_MATRIX.length * MATRIX_COLUMNS.length,
+    );
+    for (const { row, column, text } of CELLS) {
+      const where = `${row.operation} — ${column}`;
+      expect(text.trim(), where).not.toBe("");
+      // A dash is never a value: an empty field says the word instead.
+      expect(text.trim(), where).not.toBe("-");
+      expect(text, where).not.toMatch(/[—–]/);
+    }
+  });
+
+  it("opens a cell with `not verified` exactly where the evidence is missing", () => {
+    const unverified = CELLS.filter(({ text }) =>
+      text.startsWith(NOT_VERIFIED),
+    );
+    // The interesting boundary: the rows with no evidence are the reason the
+    // page exists, so a matrix that stopped admitting them would be the bug.
+    expect(unverified.length).toBeGreaterThan(0);
+    // The VALUE position is what carries the meaning. A compared row opens
+    // with its commit, and may still say inside the sentence which part of
+    // the operation the run did not reach, which is what the orders capture
+    // does; an unverified row opens with the words and nothing else can.
+    for (const row of COMPATIBILITY_MATRIX) {
+      const cell = matrixCells(row).at(-1) ?? "";
+      const opening =
+        row.sandbox.kind === "compared"
+          ? `${row.sandbox.commit} on ${row.sandbox.date}: `
+          : NOT_VERIFIED;
+      expect(cell.startsWith(opening), `${row.operation}: ${cell}`).toBe(true);
+    }
+  });
+
+  it("answers every column for the first row, in the order the page prints", () => {
+    const create = matrixRowFor("POST", ["v2", "checkout", "orders"]);
+    expect(create).not.toBeNull();
+    if (create === null) return;
+    const cells = matrixCells(create);
+    expect(cells[0]).toBe("POST /v2/checkout/orders");
+    expect(cells[1]).toBe("yes");
+    expect(cells[2]).toBe("vendored OpenAPI");
+    expect(cells[4]).toBe("Orders v2");
+    expect(cells[5]).toContain("f7ab88b on 2026-09-05");
+  });
+});
