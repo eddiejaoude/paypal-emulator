@@ -95,9 +95,16 @@ interface CachedResponse {
   storedAt: number;
 }
 
+/**
+ * What a request in flight promises a duplicate waiting on it: the response to
+ * replay, or null for "nothing replayable happened, run it yourself" (a
+ * 429/5xx/401, a body that would not parse, an unexpected throw).
+ */
+type InflightReservation = Promise<EmulatorResponse | null>;
+
 const globalForIdempotency = globalThis as unknown as {
   __studioIdempotencyCache?: Map<string, CachedResponse>;
-  __studioIdempotencyInflight?: Map<string, Promise<EmulatorResponse>>;
+  __studioIdempotencyInflight?: Map<string, InflightReservation>;
 };
 
 function idempotencyCache(): Map<string, CachedResponse> {
@@ -110,7 +117,7 @@ function idempotencyCache(): Map<string, CachedResponse> {
  * two maps. Entries are added as a request starts and removed as it settles
  * (see handle), so the map never grows past the requests currently in flight.
  */
-function inflightReservations(): Map<string, Promise<EmulatorResponse>> {
+function inflightReservations(): Map<string, InflightReservation> {
   return (globalForIdempotency.__studioIdempotencyInflight ??= new Map());
 }
 
@@ -574,34 +581,35 @@ async function handle(req: Request): Promise<Response> {
       ? idempotencyKey(req.method, path, requestId)
       : null;
 
+  // Wait out a duplicate that is already running, then reserve. Looping is
+  // what makes three concurrent duplicates behave like two: when the first
+  // attempt ends in something that is not replayed, EVERY waiter wakes at
+  // once, and a waiter that reserved straight away would start a second
+  // execution beside the one another waiter just started. Looking again after
+  // waking costs nothing and leaves exactly one attempt running at a time.
+  let settleReservation:
+    ((result: EmulatorResponse | null) => void) | undefined;
+  let reservation: InflightReservation | undefined;
   if (key) {
-    const cached = cachedReplay(key);
-    if (cached) return replayResponse(cached);
+    for (;;) {
+      const cached = cachedReplay(key);
+      if (cached) return replayResponse(cached);
 
-    // A request with this id is already in flight: two simultaneous POSTs the
-    // cache cannot catch, because neither has been written yet. Await the
-    // first and replay its result rather than run a duplicate — one order, one
-    // webhook. If that first request rejected (its handler threw) or ended in
-    // a status the cache skips (429/5xx/401), re-execute here instead: it is
-    // the honest answer, and either way this caller ends with a real HTTP
-    // response rather than inheriting a confusing stack or hanging.
-    const pending = inflightReservations().get(key);
-    if (pending) {
-      const settled = await pending.catch(() => null);
-      if (settled && isReplayableStatus(settled.status)) {
-        return replayResponse(settled);
-      }
+      const pending = inflightReservations().get(key);
+      if (!pending) break;
+      // null means that attempt produced nothing replayable: a 429/5xx/401, a
+      // body that would not parse, or a throw. Re-execute in that case, which
+      // is the honest answer and the same one a sequential retry gets. Either
+      // way this caller ends with a real HTTP response rather than inheriting
+      // a confusing stack or hanging.
+      const settled = await pending;
+      if (settled) return replayResponse(settled);
     }
-  }
 
-  // First caller for this key (or a retry after a failed first): reserve
-  // synchronously, before the first await below, so a concurrent duplicate
-  // arriving while the body is read and the handler runs finds this promise
-  // instead of executing a second time.
-  let settleReservation: ((result: EmulatorResponse) => void) | undefined;
-  let reservation: Promise<EmulatorResponse> | undefined;
-  if (key) {
-    reservation = new Promise<EmulatorResponse>((resolve) => {
+    // Nothing in flight, and no await between that check and this line: a
+    // concurrent duplicate arriving while the body is read and the handler
+    // runs finds this promise instead of executing a second time.
+    reservation = new Promise<EmulatorResponse | null>((resolve) => {
       settleReservation = resolve;
     });
     inflightReservations().set(key, reservation);
@@ -621,10 +629,11 @@ async function handle(req: Request): Promise<Response> {
           "The request JSON is not well formed.",
         ),
       ).body;
-      // Malformed input creates nothing, so it is not cached; hand the 400 to
-      // any concurrent duplicate so it answers rather than hangs, and let the
-      // finally drop the reservation.
-      settleReservation?.({ status: 400, body: malformed });
+      // Malformed input creates nothing and is not cached, so a concurrent
+      // duplicate must re-execute rather than be handed this 400: a
+      // sequential duplicate of the same request re-executes too, and the two
+      // have to agree. null says exactly that.
+      settleReservation?.(null);
       return NextResponse.json(malformed, { status: 400 });
     }
     const {
@@ -634,9 +643,15 @@ async function handle(req: Request): Promise<Response> {
     } = await routerAnswer(req, path, segments, body, documents);
 
     // Hand the result to a waiting duplicate before shaping our own reply, so
-    // it answers from exactly what we produced.
+    // it answers from exactly what we produced. Only an outcome the cache
+    // would keep is replayable: anything else settles null, and the waiter
+    // re-executes as a sequential retry would.
     settleReservation?.(
-      headers ? { status, body: payload, headers } : { status, body: payload },
+      isReplayableStatus(status)
+        ? headers
+          ? { status, body: payload, headers }
+          : { status, body: payload }
+        : null,
     );
 
     // Cache definitive outcomes (2xx and business 4xx) for replay. 429/5xx are
@@ -660,25 +675,25 @@ async function handle(req: Request): Promise<Response> {
     }
 
     return respond(status, payload, headers);
-  } catch (error) {
-    // routerAnswer already turns a handler throw into a 500, so reaching here
-    // is the rare unhandled throw (e.g. reading the body). Settle the
-    // reservation with a non-replayable status so a concurrent duplicate
-    // re-executes rather than hanging on a promise that never resolves, then
-    // let the error propagate as before. Resolving (never rejecting) keeps a
-    // reservation with no waiter from surfacing as an unhandled rejection.
-    settleReservation?.({ status: 500, body: null });
-    throw error;
   } finally {
-    // The reservation lives only while the request is in flight. Dropping it as
-    // each request settles keeps the map bounded by the number of requests
+    // Settle before releasing, and settle unconditionally. Every path above
+    // already settles, and a resolve after the first is a no-op, so this one
+    // line is what guarantees no waiter is left on a promise nobody resolves:
+    // an unexpected throw on the way out (readBody answers a broken stream
+    // with a 400 rather than throwing, so this is the genuinely unforeseen
+    // case) releases the waiter to re-execute instead of hanging it. null
+    // rather than a rejection, so a reservation with no waiter cannot surface
+    // as an unhandled rejection.
+    settleReservation?.(null);
+    // The reservation lives only while the request is in flight. Dropping it
+    // as each request settles keeps the map bounded by the number of requests
     // running right now, and leaves nothing behind for a non-replayable
     // outcome (429/5xx/401) or a throw, so the retry re-executes.
     //
-    // Drop OUR entry and only ours: a duplicate that woke on a non-replayable
-    // result reserves the key for its own re-execution, and an unconditional
-    // delete here would strip that successor's reservation and let a third
-    // caller run in parallel with it.
+    // Drop OUR entry and only ours: waking waiters re-check the map and one
+    // of them reserves the key for its own attempt, and an unconditional
+    // delete would strip that successor's reservation and let a later caller
+    // run beside it.
     if (key && inflightReservations().get(key) === reservation) {
       inflightReservations().delete(key);
     }

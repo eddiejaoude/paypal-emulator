@@ -459,10 +459,11 @@ describe("PayPal-Request-Id replay", () => {
     expect(later.headers.get("x-studio-idempotent-replay")).toBe("1");
   });
 
-  it("boundary, a failing handler leaves the key unreserved: a later request with the same id is answered, never left hanging", async () => {
-    // Magic .59 is the emulator's "the handler failed" surface: it returns a
-    // 500 through the same try/finally a genuine throw would, so it exercises
-    // the release path. The risk being guarded is a reservation that never
+  it("boundary, a 500 leaves the key unreserved: a later request with the same id is answered, never left hanging", async () => {
+    // Magic .59 is the emulator's "the handler failed" surface. routerAnswer
+    // turns a handler throw into this 500, and readBody answers a body it
+    // cannot read with a 400, so a 500 is as close to a failed execution as
+    // the route can get. The risk being guarded is a reservation that never
     // settles, which would hang every later request for this id.
     const created = await route.POST(
       mockRequest("POST", "v2/checkout/orders", {
@@ -499,6 +500,95 @@ describe("PayPal-Request-Id replay", () => {
     );
     expect(retry.status).toBe(201);
     expect(retry.headers.get("x-studio-idempotent-replay")).toBeNull();
+  });
+
+  it("boundary, three concurrent duplicates whose first attempt 5xx: exactly one retry runs, not one per waiter", async () => {
+    // Two duplicates were the easy case. With three, the first attempt's 500
+    // wakes BOTH waiters at once: one of them retries, and the other has to
+    // see that retry rather than start a second one. A waiter that reserved
+    // without looking again answered [201, 201, 500] here, which is two
+    // captures of one order.
+    const created = await route.POST(
+      mockRequest("POST", "v2/checkout/orders", {
+        body: {
+          intent: "CAPTURE",
+          purchase_units: [
+            { amount: { currency_code: "USD", value: "13.59" } },
+          ],
+        },
+      }),
+    );
+    const { id } = (await created.json()) as { id: string };
+    expect(
+      (
+        await route.GET(
+          mockRequest("GET", `approve?token=${id}`, { bearer: null }),
+        )
+      ).status,
+    ).toBe(200);
+
+    const path = `v2/checkout/orders/${id}/capture`;
+    const answers = await Promise.all(
+      [0, 1, 2].map(() =>
+        route.POST(mockRequest("POST", path, { requestId: "req-three-way" })),
+      ),
+    );
+
+    // One 500 (the attempt the magic amount fails), one 201 (the single
+    // retry), one 200 (the other waiter replaying that retry).
+    expect(answers.map((res) => res.status).sort()).toEqual([200, 201, 500]);
+    const replayed = answers.filter(
+      (res) => res.headers.get("x-studio-idempotent-replay") === "1",
+    );
+    expect(replayed).toHaveLength(1);
+
+    // One capture happened, so one webhook fired. Two would mean the money
+    // moved twice for one request id.
+    const captureId = `CAP-${id.slice(4)}`;
+    await vi.waitFor(
+      async () => {
+        const fired = (await webhooks.getEvents()).filter(
+          (event) =>
+            event.type === "PAYMENT.CAPTURE.COMPLETED" &&
+            event.resourceId === captureId,
+        );
+        expect(fired).toHaveLength(1);
+      },
+      { timeout: 2_000, interval: 20 },
+    );
+    expect(globals.__studioIdempotencyInflight?.size ?? 0).toBe(0);
+  });
+
+  it("boundary, concurrent duplicates of a body that will not parse: both re-execute, as a sequential duplicate does", async () => {
+    // A 400 MALFORMED_REQUEST_JSON creates nothing and is never cached, so a
+    // sequential retry re-executes. A concurrent duplicate has to agree: it
+    // must not be handed the first attempt's 400 marked as a replay, or the
+    // same request would be answered two different ways depending on timing.
+    const malformed = (): Request =>
+      new Request("http://localhost:2999/api/mock/v2/checkout/orders", {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${token}`,
+          "content-type": "application/json",
+          "paypal-request-id": "req-concurrent-malformed",
+        },
+        body: "{ not json",
+      });
+
+    const [a, b] = await Promise.all([
+      route.POST(malformed()),
+      route.POST(malformed()),
+    ]);
+    expect([a.status, b.status]).toEqual([400, 400]);
+    expect(a.headers.get("x-studio-idempotent-replay")).toBeNull();
+    expect(b.headers.get("x-studio-idempotent-replay")).toBeNull();
+
+    // And the sequential duplicate answers identically: no cached 400, no
+    // replay marker.
+    const later = await route.POST(malformed());
+    expect(later.status).toBe(400);
+    expect(later.headers.get("x-studio-idempotent-replay")).toBeNull();
+    expect(globals.__studioIdempotencyInflight?.size ?? 0).toBe(0);
   });
 });
 
