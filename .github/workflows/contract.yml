@@ -47,19 +47,23 @@ jobs:
       # nothing on disk can hold a credential. GitHub masks the values in the
       # log; the suite never prints them in the first place.
       - name: npm run test:contract
-        # `bash` (not the default `sh`) for `-o pipefail`: the pipe into tee
-        # would otherwise report the tee's success as the step's result and a
-        # drift failure would land as a green run.
-        shell: bash
         env:
           PAYPAL_CONTRACT_CLIENT_ID: ${{ secrets.PAYPAL_CONTRACT_CLIENT_ID }}
           PAYPAL_CONTRACT_CLIENT_SECRET: ${{ secrets.PAYPAL_CONTRACT_CLIENT_SECRET }}
-        run: npm run test:contract 2>&1 | tee contract-report.txt
-      # The report is the drift diff: normalised, redacted (lib/redact.ts by
-      # key, lib/scrub.ts by shape — see tests/contract/support/redact.ts) and
-      # kept short, so it is safe to download and paste into an issue.
+        run: npm run test:contract
+      # contract-report.txt is written by the suite's own reporter
+      # (tests/contract/support/report.ts) on every run, green or red: the
+      # counts, the commit, the date and every drift result, normalised and
+      # redacted (lib/redact.ts by key, lib/scrub.ts by shape, then scrubbed
+      # again on the way to disk), so it is safe to download and paste into an
+      # issue.
+      #
+      # `if: always()` because the evidence of a SUCCESSFUL comparison is the
+      # thing this workflow exists to produce (#283). Uploading only on
+      # failure threw away the answer to "what did the emulator agree with,
+      # and when", which is the question a release asks.
       - name: Upload the contract report
-        if: failure()
+        if: always()
         uses: actions/upload-artifact@v7
         with:
           name: contract-report

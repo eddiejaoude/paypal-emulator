@@ -2,7 +2,7 @@
  * The contract suite's configuration gate — credentials in, or a safe skip;
  * a sandbox host, or a refusal before a single byte leaves the machine.
  *
- * Three rules, in this order, and every one of them is a unit test
+ * Four rules, in this order, and every one of them is a unit test
  * (tests/unit/contract-config.test.ts):
  *
  *  1. **Process environment wins.** `.env.contract.local` is a convenience for
@@ -24,6 +24,15 @@
  *     to be pointed at any more (#274), but this suite carries real
  *     credentials to a real account, so "it cannot reach production" is
  *     checked here rather than inherited from somebody else's refusal.
+ *  4. **`PAYPAL_CONTRACT_REQUIRED=1` turns rule 2 inside out.** A skipped run
+ *     and a passing one are the same green tick, which is fine for a
+ *     developer's machine and useless for anyone who asked for the sandbox to
+ *     be exercised (#283). Set the flag and an absent credential is a THROWN
+ *     refusal naming the variable that is missing, rather than a skip. Unset,
+ *     empty and `0` leave rule 2 exactly as it was, because that is the
+ *     default every contributor runs under; anything else is refused rather
+ *     than ignored, so `PAYPAL_CONTRACT_REQUIRED=true` cannot arm nothing and
+ *     look armed.
  *
  * Nothing here logs a credential. The values are read, length-checked and
  * handed to the client; every message this module can print names variables
@@ -51,6 +60,20 @@ export const CONTRACT_ENV_FILE = ".env.contract.local";
 export const CLIENT_ID_VAR = "PAYPAL_CONTRACT_CLIENT_ID";
 export const CLIENT_SECRET_VAR = "PAYPAL_CONTRACT_CLIENT_SECRET";
 export const API_BASE_VAR = "PAYPAL_CONTRACT_API_BASE";
+export const REQUIRED_VAR = "PAYPAL_CONTRACT_REQUIRED";
+
+/**
+ * The one value that arms rule 4, and the only other one it accepts.
+ *
+ * Exactly "1" is the convention every Studio flag already uses
+ * (lib/env-flags.ts, `pinnedOfflineByEnv`), and for the same reason: a flag
+ * that reads `=false` as "yes" is a trap. `0` is spelled out beside it
+ * because this one is a GATE — the value a CI job templates in when it wants
+ * the old behaviour — and "unset it" is not an option a workflow `env:` block
+ * has.
+ */
+export const REQUIRED_ON = "1";
+export const REQUIRED_OFF = "0";
 
 /**
  * The prefix every resource this suite creates carries, so anything it leaves
@@ -86,16 +109,25 @@ Environment variables already set in the process take precedence over the
 file, which is how the manual "PayPal sandbox contract" GitHub Action runs it
 from repository secrets.
 
+A run that must NOT quietly skip sets ${REQUIRED_VAR}=${REQUIRED_ON}: the
+suite then fails with the missing variable named, instead of printing this.
+
 The suite only ever calls ${SANDBOX_API_BASE}. Live credentials are refused:
 the API base is hard-coded, and an override naming a non-sandbox host fails
 before the first request. See CONTRIBUTING.md → "PayPal sandbox contract
 suite".
 `.trim();
 
-/** A configuration the suite refuses to run under. Never carries a value. */
+/**
+ * A configuration the suite refuses to run under. Never carries a value.
+ *
+ * `options` carries the cause of a refusal that had one: the preflight in
+ * global-setup.ts refuses because `fetch` threw, and the DNS or TLS error
+ * underneath it is the half that says WHY the sandbox could not be reached.
+ */
 export class ContractConfigError extends Error {
-  constructor(message: string) {
-    super(message);
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
     this.name = "ContractConfigError";
   }
 }
@@ -106,6 +138,16 @@ export interface ReadyContractConfig {
   apiBase: string;
   clientId: string;
   clientSecret: string;
+  /**
+   * True when `PAYPAL_CONTRACT_REQUIRED=1` armed rule 4.
+   *
+   * It sits on the READY half only, and that is the point: a required run
+   * that has no credentials never becomes a configuration, it throws. So
+   * "skipped and required" cannot be spelled, and the one thing a reader of
+   * this flag can still ask — must this run PROVE it reached the sandbox? —
+   * is the only question it answers (global-setup.ts's preflight).
+   */
+  required: boolean;
 }
 
 export interface SkippedContractConfig {
@@ -205,10 +247,31 @@ function resolveApiBase(env: ContractEnv): string {
 }
 
 /**
+ * Whether this run must exercise the sandbox rather than skip.
+ *
+ * Only "1" arms it and only "0" (and absent, and empty) disarms it: anything
+ * else is a declaration nobody can read back. A workflow that templates in
+ * `${{ inputs.required }}` and gets `true` would otherwise run the suite in
+ * the mode it was explicitly told not to, and report green.
+ */
+function contractRequired(env: ContractEnv): boolean {
+  const value = (env[REQUIRED_VAR] ?? "").trim();
+  if (value === "" || value === REQUIRED_OFF) return false;
+  if (value === REQUIRED_ON) return true;
+  throw new ContractConfigError(
+    `Refusing to run: ${REQUIRED_VAR} is set to "${value}", which is ` +
+      `neither ${REQUIRED_ON} (this run must reach PayPal's sandbox) nor ` +
+      `${REQUIRED_OFF} (it may skip). Set one of those two, or unset ` +
+      `${REQUIRED_VAR}.`,
+  );
+}
+
+/**
  * The configuration for this run.
  *
  * Throws `ContractConfigError` for a configuration that must never reach the
- * network; returns `{ ready: false }` for one that is merely absent.
+ * network, and for one that has been DECLARED necessary and is not there
+ * (rule 4); returns `{ ready: false }` for one that is merely absent.
  *
  * On the live-credential question: a sandbox client id and a live one are
  * indistinguishable by inspection — both are 80-character opaque strings, and
@@ -234,6 +297,12 @@ export function resolveContractConfig(env: ContractEnv): ContractConfig {
   // the developer does is add the credentials.
   const apiBase = resolveApiBase(env);
 
+  // Read before the credentials, so a malformed declaration is refused on a
+  // machine that has them too: the value decides what an absent credential
+  // means, and a run cannot be told its own mode is unreadable only on the
+  // days it would have skipped.
+  const required = contractRequired(env);
+
   const clientId = (env[CLIENT_ID_VAR] ?? "").trim();
   const clientSecret = (env[CLIENT_SECRET_VAR] ?? "").trim();
   const missing = [
@@ -241,10 +310,31 @@ export function resolveContractConfig(env: ContractEnv): ContractConfig {
     ...(clientSecret === "" ? [CLIENT_SECRET_VAR] : []),
   ];
   if (missing.length > 0) {
-    return { ready: false, reason: `${missing.join(" and ")} not set` };
+    if (!required) {
+      return { ready: false, reason: `${missing.join(" and ")} not set` };
+    }
+    // The prerequisite is named one per variable, because "credentials are
+    // missing" sends a reader to check both when one of them is already
+    // there.
+    throw new ContractConfigError(
+      `Refusing to skip: ${REQUIRED_VAR}=${REQUIRED_ON} says this run must ` +
+        `exercise PayPal's sandbox, and ${missing.join(" and ")} ` +
+        `${missing.length === 1 ? "is" : "are"} not set. Supply ` +
+        `${missing.length === 1 ? "it" : "them"} in ${CONTRACT_ENV_FILE} in ` +
+        `the repo root, or as environment variables (which is how the ` +
+        `GitHub Action passes repository secrets), or set ` +
+        `${REQUIRED_VAR}=${REQUIRED_OFF} to let the suite skip. No request ` +
+        `was made.`,
+    );
   }
 
-  return { ready: true, apiBase, clientId, clientSecret };
+  return {
+    ready: true,
+    apiBase,
+    clientId,
+    clientSecret,
+    required,
+  };
 }
 
 /** `.env.contract.local`'s contents, or null when there is no such file. */
