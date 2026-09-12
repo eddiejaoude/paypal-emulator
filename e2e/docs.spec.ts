@@ -1,10 +1,5 @@
 import { expect, test } from "./support/coverage-fixture";
 import { FEATURE_AREAS, FEATURES } from "@/lib/features";
-import {
-  COMPATIBILITY_MATRIX,
-  MATRIX_BY_FAMILY,
-  NOT_VERIFIED,
-} from "@/lib/emulator/compatibility-matrix";
 
 /**
  * The built-in MDX docs: every page renders with its own chrome, the nav
@@ -158,12 +153,15 @@ test.describe("Docs", () => {
     ).toBeVisible();
   });
 
-  test("the compatibility matrix renders a row per served operation", async ({
+  test("the compatibility matrix renders every operation it claims to", async ({
     page,
   }) => {
-    // Rendered from lib/emulator/compatibility-matrix.ts, the same module
-    // tests/unit/emulator-compatibility-matrix.test.ts holds to the router,
-    // so this asserts the page shows the matrix rather than a copy of it.
+    // The page cannot import lib/emulator/compatibility-matrix.ts here (it
+    // reaches `server-only` through the vendored OpenAPI slices), and it does
+    // not need to: the page states its own row count in prose, computed from
+    // the same rows it renders, so the claim and the table are checked
+    // against each other. The bijection with the router is the unit guard's
+    // job (tests/unit/emulator-compatibility-matrix.test.ts).
     await page.goto("/docs");
     await page
       .getByRole("navigation", { name: "Documentation" })
@@ -172,14 +170,31 @@ test.describe("Docs", () => {
     await expect(page).toHaveURL(/\/docs\/compatibility$/);
 
     const article = page.locator("article");
-    for (const { family } of MATRIX_BY_FAMILY) {
-      await expect(
-        article.getByRole("heading", { level: 2, name: family }),
-      ).toBeVisible();
-    }
-    await expect(article.locator("table tbody tr")).toHaveCount(
-      COMPATIBILITY_MATRIX.length,
-    );
+    await expect(
+      article.getByRole("heading", { level: 2, name: "Orders v2" }),
+    ).toBeVisible();
+
+    const intro = (
+      await article.getByRole("paragraph").nth(1).innerText()
+    ).replace(/\s+/g, " ");
+    const stated = Number(/There are (\d+) rows/.exec(intro)?.[1]);
+    expect(stated).toBeGreaterThan(50);
+    // Every matrix row carries its operation as a row header, which the
+    // legend table above it does not, so this counts the matrix rather than
+    // every table on the page.
+    const operations = article.getByRole("rowheader");
+    await expect(operations).toHaveCount(stated);
+    const named = await operations.allInnerTexts();
+    expect(new Set(named).size, "an operation is listed twice").toBe(stated);
+
+    // The rendering rule, on the rendered page: no cell is blank, and none
+    // uses a dash as a value.
+    const cells = await article.locator("table td").allInnerTexts();
+    expect(cells.length).toBeGreaterThan(stated);
+    expect(
+      cells.filter((cell) => cell.trim() === "" || cell.trim() === "-"),
+    ).toEqual([]);
+    expect(cells.filter((cell) => /[\u2014\u2013]/.test(cell))).toEqual([]);
 
     // The evidence the page exists to show: the money path carries the words
     // and the reason, not a blank. Item 7 of #283.
@@ -190,7 +205,7 @@ test.describe("Docs", () => {
     });
     await expect(voidRow).toHaveCount(1);
     await expect(voidRow).toContainText(
-      `${NOT_VERIFIED}: sandbox has no headless buyer approval`,
+      "not verified: sandbox has no headless buyer approval",
     );
     await expect(voidRow).toContainText("Advanced Credit and Debit Card");
   });
@@ -233,7 +248,10 @@ test.describe("Docs on a phone", () => {
 
   const HOOK = "docs-nav-disclosure";
 
-  for (const path of ["/docs", "/docs/webhooks"]) {
+  // /docs/compatibility is the widest page in the docs: six evidence columns
+  // and an operation column that must not wrap, so it is the one most likely
+  // to push the document sideways rather than scrolling inside its own box.
+  for (const path of ["/docs", "/docs/webhooks", "/docs/compatibility"]) {
     test(`${path} does not scroll the document sideways`, async ({ page }) => {
       await page.goto(path);
       await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
