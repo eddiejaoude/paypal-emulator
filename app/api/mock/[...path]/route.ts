@@ -67,6 +67,14 @@ export const runtime = "nodejs";
 // with the same id must re-execute, which is exactly the recovery loop the
 // magic .29/.59 amounts exist to teach.
 //
+// Two requests with the SAME id in flight AT ONCE are the concurrent case the
+// cache alone cannot catch: neither has been written yet, so both would run,
+// create two orders and fire two webhooks. A reservation (below) holds the key
+// while the first runs; a concurrent duplicate awaits that result and replays
+// it, so simultaneous retries collapse to one execution exactly as a
+// sequential retry does. A first request that ends 429/5xx/401 releases the
+// reservation, so its retry re-executes rather than replaying a failure.
+//
 // https://developer.paypal.com/api/rest/requests/#link-idempotency
 // https://developer.paypal.com/api/rest/integration/orders-api/api-use-cases/advanced
 
@@ -89,10 +97,21 @@ interface CachedResponse {
 
 const globalForIdempotency = globalThis as unknown as {
   __studioIdempotencyCache?: Map<string, CachedResponse>;
+  __studioIdempotencyInflight?: Map<string, Promise<EmulatorResponse>>;
 };
 
 function idempotencyCache(): Map<string, CachedResponse> {
   return (globalForIdempotency.__studioIdempotencyCache ??= new Map());
+}
+
+/**
+ * Requests with a given id that are executing right now. Parallel to the replay
+ * cache and stashed on globalThis the same way, so HMR does not split it into
+ * two maps. Entries are added as a request starts and removed as it settles
+ * (see handle), so the map never grows past the requests currently in flight.
+ */
+function inflightReservations(): Map<string, Promise<EmulatorResponse>> {
+  return (globalForIdempotency.__studioIdempotencyInflight ??= new Map());
 }
 
 /**
@@ -115,6 +134,33 @@ function cachedReplay(key: string): CachedResponse | undefined {
  *  is a different request. */
 function idempotencyKey(method: string, path: string, id: string): string {
   return `${method} /${path} ${id}`;
+}
+
+/** Definitive outcomes are cached and replayed; the transient 429/5xx and the
+ *  401 an SDK retries after a token refresh are not, so a retry re-executes
+ *  rather than replaying a failure. One predicate for both the cache-write and
+ *  the concurrent-reservation decisions, so they cannot drift. */
+function isReplayableStatus(status: number): boolean {
+  return status !== 429 && status !== 401 && status < 500;
+}
+
+/**
+ * Shape a cached or just-completed response as an idempotent replay: a create's
+ * 201 becomes a 200 (nothing was created this time, the status Orders v2
+ * documents for an idempotent request), every other status replays as itself,
+ * and x-studio-idempotent-replay marks it so a caller can tell a replay from a
+ * fresh answer. Shared by the sequential cache-hit path and the concurrent
+ * in-flight path so both answer a duplicate identically.
+ */
+function replayResponse(entry: {
+  status: number;
+  body: unknown;
+  headers?: Record<string, string>;
+}): Response {
+  return respond(entry.status === 201 ? 200 : entry.status, entry.body, {
+    ...entry.headers,
+    "x-studio-idempotent-replay": "1",
+  });
 }
 
 /** Extract the path segments after /api/mock from the request URL. */
@@ -514,69 +560,129 @@ async function handle(req: Request): Promise<Response> {
   const oversize = refuseOversizeBody(req);
   if (oversize) return oversize;
 
-  // Idempotent replay — before executing anything, but never before the
-  // bearer check: a replay is still an API call, and PayPal authenticates
-  // every one of them.
+  // Idempotent replay and concurrency — before executing anything, but never
+  // before the bearer check: a replay is still an API call, and PayPal
+  // authenticates every one of them.
   const unauthenticated = emulatorAuthFailure(path, req.headers);
   const requestId = req.headers.get("paypal-request-id");
   const idempotent = !!requestId && IDEMPOTENT_METHODS.has(req.method);
-  if (idempotent && !unauthenticated) {
-    const cached = cachedReplay(idempotencyKey(req.method, path, requestId));
-    if (cached) {
-      return respond(
-        // A replayed create is a 200, not the original 201: nothing was
-        // created this time. Every other status replays as itself.
-        cached.status === 201 ? 200 : cached.status,
-        cached.body,
-        { ...cached.headers, "x-studio-idempotent-replay": "1" },
-      );
+  // Null unless this is an authenticated idempotent request; that keeps the
+  // reservation and the cache off the unauthenticated path, whose 401 is
+  // deliberately never replayed.
+  const key =
+    idempotent && !unauthenticated && requestId
+      ? idempotencyKey(req.method, path, requestId)
+      : null;
+
+  if (key) {
+    const cached = cachedReplay(key);
+    if (cached) return replayResponse(cached);
+
+    // A request with this id is already in flight: two simultaneous POSTs the
+    // cache cannot catch, because neither has been written yet. Await the
+    // first and replay its result rather than run a duplicate — one order, one
+    // webhook. If that first request rejected (its handler threw) or ended in
+    // a status the cache skips (429/5xx/401), re-execute here instead: it is
+    // the honest answer, and either way this caller ends with a real HTTP
+    // response rather than inheriting a confusing stack or hanging.
+    const pending = inflightReservations().get(key);
+    if (pending) {
+      const settled = await pending.catch(() => null);
+      if (settled && isReplayableStatus(settled.status)) {
+        return replayResponse(settled);
+      }
     }
   }
 
-  const { body, documents } = await readBody(req, path);
-  // PayPal answers a body it cannot parse with 400 INVALID_REQUEST /
-  // MALFORMED_REQUEST_JSON. The emulator used to read one as `{}` and then
-  // report every required field as missing, which turns a one-character
-  // client bug into a schema hunt.
-  if (body === null) {
-    return NextResponse.json(
-      validationFailure(
+  // First caller for this key (or a retry after a failed first): reserve
+  // synchronously, before the first await below, so a concurrent duplicate
+  // arriving while the body is read and the handler runs finds this promise
+  // instead of executing a second time.
+  let settleReservation: ((result: EmulatorResponse) => void) | undefined;
+  let reservation: Promise<EmulatorResponse> | undefined;
+  if (key) {
+    reservation = new Promise<EmulatorResponse>((resolve) => {
+      settleReservation = resolve;
+    });
+    inflightReservations().set(key, reservation);
+  }
+
+  try {
+    const { body, documents } = await readBody(req, path);
+    // PayPal answers a body it cannot parse with 400 INVALID_REQUEST /
+    // MALFORMED_REQUEST_JSON. The emulator used to read one as `{}` and then
+    // report every required field as missing, which turns a one-character
+    // client bug into a schema hunt.
+    if (body === null) {
+      const malformed = validationFailure(
         invalid(
           "MALFORMED_REQUEST_JSON",
           undefined,
           "The request JSON is not well formed.",
         ),
-      ).body,
-      { status: 400 },
-    );
-  }
-  const {
-    status,
-    body: payload,
-    headers,
-  } = await routerAnswer(req, path, segments, body, documents);
-
-  // Cache definitive outcomes (2xx and business 4xx) for replay. 429/5xx are
-  // transient — a retry with the same id must re-execute — and so is a 401:
-  // the retry an SDK makes after refreshing its token carries the SAME
-  // request id, and must not be answered with the cached refusal.
-  if (idempotent && status !== 429 && status !== 401 && status < 500) {
-    const cache = idempotencyCache();
-    cache.set(idempotencyKey(req.method, path, requestId), {
+      ).body;
+      // Malformed input creates nothing, so it is not cached; hand the 400 to
+      // any concurrent duplicate so it answers rather than hangs, and let the
+      // finally drop the reservation.
+      settleReservation?.({ status: 400, body: malformed });
+      return NextResponse.json(malformed, { status: 400 });
+    }
+    const {
       status,
       body: payload,
-      ...(headers ? { headers } : {}),
-      storedAt: Date.now(),
-    });
-    // Bounded: evict oldest entries (Map preserves insertion order).
-    while (cache.size > IDEMPOTENCY_CACHE_MAX) {
-      const oldest = cache.keys().next().value;
-      if (oldest === undefined) break;
-      cache.delete(oldest);
+      headers,
+    } = await routerAnswer(req, path, segments, body, documents);
+
+    // Hand the result to a waiting duplicate before shaping our own reply, so
+    // it answers from exactly what we produced.
+    settleReservation?.(
+      headers ? { status, body: payload, headers } : { status, body: payload },
+    );
+
+    // Cache definitive outcomes (2xx and business 4xx) for replay. 429/5xx are
+    // transient — a retry with the same id must re-execute — and so is a 401:
+    // the retry an SDK makes after refreshing its token carries the SAME
+    // request id, and must not be answered with the cached refusal.
+    if (key && isReplayableStatus(status)) {
+      const cache = idempotencyCache();
+      cache.set(key, {
+        status,
+        body: payload,
+        ...(headers ? { headers } : {}),
+        storedAt: Date.now(),
+      });
+      // Bounded: evict oldest entries (Map preserves insertion order).
+      while (cache.size > IDEMPOTENCY_CACHE_MAX) {
+        const oldest = cache.keys().next().value;
+        if (oldest === undefined) break;
+        cache.delete(oldest);
+      }
+    }
+
+    return respond(status, payload, headers);
+  } catch (error) {
+    // routerAnswer already turns a handler throw into a 500, so reaching here
+    // is the rare unhandled throw (e.g. reading the body). Settle the
+    // reservation with a non-replayable status so a concurrent duplicate
+    // re-executes rather than hanging on a promise that never resolves, then
+    // let the error propagate as before. Resolving (never rejecting) keeps a
+    // reservation with no waiter from surfacing as an unhandled rejection.
+    settleReservation?.({ status: 500, body: null });
+    throw error;
+  } finally {
+    // The reservation lives only while the request is in flight. Dropping it as
+    // each request settles keeps the map bounded by the number of requests
+    // running right now, and leaves nothing behind for a non-replayable
+    // outcome (429/5xx/401) or a throw, so the retry re-executes.
+    //
+    // Drop OUR entry and only ours: a duplicate that woke on a non-replayable
+    // result reserves the key for its own re-execution, and an unconditional
+    // delete here would strip that successor's reservation and let a third
+    // caller run in parallel with it.
+    if (key && inflightReservations().get(key) === reservation) {
+      inflightReservations().delete(key);
     }
   }
-
-  return respond(status, payload, headers);
 }
 
 export async function GET(req: Request): Promise<Response> {
