@@ -143,7 +143,7 @@ export default async function RequestsPage({
   const [refs, filteredKinds] = await Promise.all([
     getResourceRefsForLogs(logs.map((log) => log.id)),
     filter?.by === "resource"
-      ? resourceKindsForId(filter.value)
+      ? resourceKindsForId(filter.value, kind)
       : Promise.resolve<ResourceKind[]>([]),
   ]);
   const filteredKind: ResourceKind | undefined =

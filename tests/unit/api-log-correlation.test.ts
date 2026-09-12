@@ -354,6 +354,39 @@ describe("the calls that named a resource", () => {
     expect(everyKind.total).toBe(3);
   });
 
+  it("narrows an id's kinds to the one a timeline asked about", async () => {
+    // A URL that names a kind is asking one timeline's question. Answering it
+    // with every kind the id was named as made the link a payment page emits
+    // say the id was more than one resource and drop the timeline link it had
+    // just come from (found in review).
+    const { addApiLog, resourceKindsForId } =
+      await import("@/lib/api-log-store");
+    const shared = SAMPLE_ORDERS.chenCaptured;
+    await seedOrderSession();
+    await addApiLog(
+      recorded({
+        id: "REQ-REPORTING-NARROW",
+        method: "GET",
+        path: "/v1/reporting/transactions?start_date=2026-09-04",
+        status: 200,
+        responseBody: JSON.stringify({
+          transaction_details: [
+            { transaction_info: { transaction_id: shared } },
+          ],
+        }),
+        createdAt: "2026-09-04T10:00:00.000Z",
+      }),
+    );
+
+    expect(await resourceKindsForId(shared)).toEqual(["order", "transaction"]);
+    expect(await resourceKindsForId(shared, "order")).toEqual(["order"]);
+    expect(await resourceKindsForId(shared, "transaction")).toEqual([
+      "transaction",
+    ]);
+    // A kind the id was never named as is not a kind it has.
+    expect(await resourceKindsForId(shared, "refund")).toEqual([]);
+  });
+
   it("answers an id's kinds from the table, not from one page of it", async () => {
     // The header on the Requests page rests on this. Reading the kinds off
     // the rows on screen made an id with more calls than fit on a page say
@@ -615,5 +648,42 @@ describe("a data directory written before this build", () => {
       "order",
     ]);
     roundTrip.close();
+  });
+
+  it("links a row re-dated behind the watermark", async () => {
+    // `created_at` is not monotonic: the sample seeder re-dates its rows on
+    // every staleness check, so a row can land BEHIND the mark. A watermark
+    // alone never looked at it again (found in review), which is why the pass
+    // also takes any row with no links at all.
+    const { ensureSchema } = await import("@/lib/db");
+    const reDated = createClient({ url: `file:${join(dir, "re-dated.db")}` });
+    await ensureSchema(reDated);
+    await reDated.execute({
+      sql: `INSERT INTO api_logs
+              (id, method, path, status, duration_ms, target, request_headers,
+               response_body, created_at)
+            VALUES ('REQ-RE-DATED', 'GET', ?, 200, 12, 'sandbox', '{}', ?,
+                    '2026-09-04T08:00:00.000Z')`,
+      args: [
+        `/v2/checkout/orders/${SAMPLE_ORDERS.chenCaptured}`,
+        JSON.stringify({ id: SAMPLE_ORDERS.chenCaptured }),
+      ],
+    });
+    // Move the watermark past it, which is what a later row then a re-date
+    // produces.
+    await reDated.execute({
+      sql: `INSERT INTO studio_config (key, value) VALUES (?, ?)
+            ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+      args: ["api_log_links_read_to", "2026-09-09T00:00:00.000Z"],
+    });
+
+    await ensureSchema(reDated);
+    const links = await reDated.execute(
+      `SELECT resource_id FROM api_log_resources WHERE log_id = 'REQ-RE-DATED'`,
+    );
+    expect(links.rows.map((link) => String(link.resource_id))).toEqual([
+      SAMPLE_ORDERS.chenCaptured,
+    ]);
+    reDated.close();
   });
 });

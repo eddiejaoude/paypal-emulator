@@ -1367,15 +1367,19 @@ export async function ensureSchema(db: Client): Promise<void> {
  * response body, never inferred from an amount or a time.
  *
  * Bounded twice over. The table itself is capped at MAX_LOGS (500 rows,
- * lib/api-log-store.ts), and the pass reads only rows created at or after the
- * watermark it then advances to the newest row it saw, so a directory that is
- * merely opened twice parses nothing the second time. Rows an older build
- * writes later are newer than that watermark, which is the case this exists
- * for. Three columns, not the whole row.
+ * lib/api-log-store.ts), and the pass parses only rows the watermark has not
+ * read past, plus any row that has no links at all. The second half is not
+ * redundant: `created_at` is not monotonic here, because the sample seeder
+ * re-dates its rows on every staleness check (lib/sample-freshness.ts), and a
+ * row that lands BEHIND the mark would otherwise never be looked at. Three
+ * columns, not the whole row, and a second open with nothing new re-reads
+ * only the row sitting exactly on the mark plus the id-less ones.
  *
  * A stored body that was truncated at ingest yields no ids, which is the same
  * answer the row got when it was written and the reason the proxy now
- * extracts before it truncates.
+ * extracts before it truncates. Such a row is one of the id-less ones the
+ * second predicate keeps re-reading, which costs a parse of a body already in
+ * memory and buys the re-dated case above.
  */
 async function backfillApiLogResources(db: Client): Promise<void> {
   const mark = await db.execute({
@@ -1385,7 +1389,9 @@ async function backfillApiLogResources(db: Client): Promise<void> {
   const since = String(mark.rows[0]?.value ?? "");
   const rows = await db.execute({
     sql: `SELECT id, path, response_body, created_at FROM api_logs
-           WHERE created_at >= ?`,
+           WHERE created_at >= ?
+              OR NOT EXISTS (SELECT 1 FROM api_log_resources r
+                              WHERE r.log_id = api_logs.id)`,
     args: [since],
   });
   if (rows.rows.length === 0) return;

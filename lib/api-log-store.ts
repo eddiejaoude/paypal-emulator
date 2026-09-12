@@ -295,23 +295,31 @@ export async function countApiLogsForResource(
 }
 
 /**
- * Every kind of resource this id has been named as, in kind order.
+ * Every kind of resource this id has been named as, in kind order, narrowed
+ * to one kind when the caller is asking on one timeline's behalf.
  *
  * Asked of the whole table rather than derived from the rows on screen: the
  * first version read the kinds off the page slice, so an id with 24 calls
  * said one kind on page 1 and two on page 2, and offered a timeline link on
- * the page where the second kind happened not to appear (found in review).
+ * the page where the second kind happened not to appear. The narrowing is
+ * here rather than in the page because a URL that names a kind is asking one
+ * timeline's question, and answering it with every kind made the link a
+ * payment page emits say the id was two resources and drop the timeline link
+ * it had just come from. Both found in review.
+ *
  * The DISTINCT is answered from idx_alr_resource_kind without touching
  * api_logs.
  */
 export async function resourceKindsForId(
   resourceId: string,
+  kind?: ResourceKind,
 ): Promise<ResourceKind[]> {
   const db = await getDb();
   const result = await db.execute({
     sql: `SELECT DISTINCT resource_kind FROM api_log_resources
-           WHERE resource_id = ? ORDER BY resource_kind`,
-    args: [resourceId],
+           WHERE resource_id = ?${kind ? " AND resource_kind = ?" : ""}
+           ORDER BY resource_kind`,
+    args: kind ? [resourceId, kind] : [resourceId],
   });
   return result.rows
     .map((row) => String(row.resource_kind))
