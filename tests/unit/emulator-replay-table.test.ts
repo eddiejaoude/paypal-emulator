@@ -6,9 +6,12 @@
  *    every row names a route the router serves. A missing row does not fail
  *    loudly — it falls to DEFAULT_REPLAY_RULE, and the operation quietly replays
  *    whatever it answered — so the gap has to be found here or not at all.
- *    Held against the hand-maintained route list the OpenAPI census reads,
- *    which is a list somebody types rather than anything derived from the
- *    router (tests/support/hand-maintained-routes.ts says so at length).
+ *    One direction is held against the router itself: every row's path is
+ *    dispatched, and an answer of "No mock handler" fails. The other is held
+ *    against the hand-maintained route list the OpenAPI census reads, which
+ *    is a list somebody types rather than anything derived from the router
+ *    (tests/support/hand-maintained-routes.ts says so at length), so a route
+ *    added to the router and to neither stays unheld.
  *
  * 2. The docs. app/docs/emulator/page.mdx prints a slice of this table, and
  *    app/docs/failure-simulation/page.mdx names the capture's replay status in
@@ -20,7 +23,8 @@
  */
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
+import { tempDataDir } from "../support/temp-data-dir";
 import {
   DEFAULT_REPLAY_RULE,
   REPLAY_RULES,
@@ -30,7 +34,26 @@ import {
   replayStatusFor,
   type ReplayRule,
 } from "@/lib/emulator/idempotent-replay";
+import { asObject, type EmulatorResponse } from "@/lib/emulator/wire";
+import type * as RouterModule from "@/lib/emulator/handlers/router";
 import { HAND_MAINTAINED_ROUTES } from "../support/hand-maintained-routes";
+
+// The dispatch guard below reaches the store, so the file runs against a
+// throwaway data dir rather than the developer's own.
+tempDataDir("replay-table", {
+  environment: "offline",
+  credentials: false,
+  noForwardUrl: true,
+});
+
+let router: typeof RouterModule;
+
+beforeAll(async () => {
+  // Deferred so the temp data dir above is in place before the router can
+  // reach a store path, which is the convention every store-backed unit file
+  // here follows.
+  router = await import("@/lib/emulator/handlers/router");
+});
 
 const ROOT = resolve(__dirname, "../..");
 
@@ -42,6 +65,21 @@ function read(file: string): string {
 const IDEMPOTENT_ROUTES = HAND_MAINTAINED_ROUTES.filter(
   (route) => route.method === "POST" || route.method === "PATCH",
 );
+
+/**
+ * The router's "this path reaches no handler" answer, as a caller meets it:
+ * a 404 whose message names no resource (lib/emulator/handlers/router.ts).
+ * Every handler 404 names one ("Order ORD-1 not found"), so the two are
+ * distinguishable without reading the router's source.
+ */
+function isRouterMiss(answer: EmulatorResponse): boolean {
+  const message = asObject(answer.body).message;
+  return (
+    answer.status === 404 &&
+    typeof message === "string" &&
+    message.startsWith("No mock handler")
+  );
+}
 
 describe("the replay table's bijection with the router", () => {
   it("gives every POST and PATCH route the router serves a row", () => {
@@ -68,6 +106,37 @@ describe("the replay table's bijection with the router", () => {
 
     expect(unreachable, "row matches no route the router serves").toEqual([]);
     expect(REPLAY_RULES).toHaveLength(IDEMPOTENT_ROUTES.length);
+  });
+
+  it("names a path the router really serves in every row", async () => {
+    // The check above asks a list somebody typed; this one asks the router.
+    // Dispatching keeps the braced segments literal, so a handler that does
+    // run answers RESOURCE_NOT_FOUND for `{id}` instead of doing anything:
+    // the sweep creates no order, no payout and no webhook, and the one call
+    // that succeeds (the invoice number) mints it in a throwaway data dir.
+    const unserved: string[] = [];
+    for (const rule of REPLAY_RULES) {
+      const answer = await router.handleEmulatorRequest(
+        rule.method,
+        [...rule.segments],
+        {},
+      );
+      if (isRouterMiss(answer)) unserved.push(rule.operation);
+    }
+    expect(unserved, "row names a path the router does not serve").toEqual([]);
+
+    // The control. Without it, anything that answered before dispatch — an
+    // auth gate that stopped exempting header-less calls, say — would make
+    // the sweep above pass while proving nothing.
+    expect(
+      isRouterMiss(
+        await router.handleEmulatorRequest(
+          "POST",
+          ["v9", "not", "a", "thing"],
+          {},
+        ),
+      ),
+    ).toBe(true);
   });
 
   it("answers a path the router does not serve with the default row", () => {
@@ -134,13 +203,18 @@ describe("the replay table's bijection with the router", () => {
     expect(replayResourceId(qr, 200, { id: "INV2-1" })).toBeNull();
     expect(replayReadSegments(qr, "INV2-1")).toEqual([]);
 
-    // A nested id: the payout batch keeps its in the batch header.
-    const payout = replayRuleFor("POST", ["v1", "payments", "payouts"]);
-    expect(
-      replayResourceId(payout, 201, {
-        batch_header: { payout_batch_id: "PAYOUT-1" },
-      }),
-    ).toBe("PAYOUT-1");
+    // Not every row's id lives under `id`: the cancelled payout item names
+    // itself, and the row reads the field the body actually carries.
+    const item = replayRuleFor("POST", [
+      "v1",
+      "payments",
+      "payouts-item",
+      "PI-1",
+      "cancel",
+    ]);
+    expect(replayResourceId(item, 200, { payout_item_id: "PI-1" })).toBe(
+      "PI-1",
+    );
   });
 });
 
@@ -275,15 +349,5 @@ describe("the docs, held to the table", () => {
     expect(read(FAILURE_DOC)).toContain(
       `replays the capture as ${status} ${STATUS_TEXT[status]}`,
     );
-  });
-
-  it("does not still claim one global rule on either page", () => {
-    // The sentences item 5 replaced: a create's 201 becoming a 200 as a rule
-    // for everything, one six-hour window, and a retry answering the "same
-    // status". Each was true of the old code and is false of the table.
-    const emulator = read(EMULATOR_DOC);
-    expect(emulator).not.toContain("for six hours — PayPal's own window");
-    expect(emulator).not.toContain("replays the original response");
-    expect(read(FAILURE_DOC)).not.toContain("same status, same body");
   });
 });

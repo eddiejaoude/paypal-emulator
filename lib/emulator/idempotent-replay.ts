@@ -13,7 +13,7 @@
  * document states it and Studio picked something defensible: those rows say so
  * in the row itself, because the docs page and a test read the word rather
  * than a comment. Six of the forty-five rows are sourced in every cell and
- * thirty-seven answer a status PayPal never documents, which is the honest
+ * thirty-eight answer a status PayPal never documents, which is the honest
  * shape of PayPal's published surface rather than a gap in the research
  * (issue #283, and the per-operation census on it).
  *
@@ -28,7 +28,9 @@
  * `APPROVED`, not the `CREATED` the original 201 carried. Rows that name a
  * resource re-read it through the emulator's own GET handler at replay time;
  * rows whose response is not a resource (a minted token, a signature verdict,
- * a generated invoice number, a PNG, a `payment_id`) stay frozen, and say why.
+ * a generated invoice number, a PNG, a `payment_id`) stay frozen, and so do
+ * the rows whose read answers a WIDER shape than the create did (the payout
+ * batch, the dispute actions). Each says why in its own source.
  *
  * ── Two things the documents do not settle ────────────────────────────────
  *
@@ -83,13 +85,13 @@ export interface ReplayFacet<T> {
 /** How to find the resource a replay re-renders. */
 export interface ReplayResource {
   /**
-   * Where the resource id sits in the ORIGINAL response body, which the cache
-   * keeps: `["id"]` for most, `["batch_header", "payout_batch_id"]` for a
-   * payout. The frozen body is therefore both the fallback and the pointer,
-   * so the sequential and the concurrent replay paths find the resource the
-   * same way without the cache carrying a second copy of the id.
+   * The field of the ORIGINAL response body, which the cache keeps, that
+   * carries the resource id: `id` for most, `payout_item_id` for a returned
+   * payout item. The frozen body is therefore both the fallback and the
+   * pointer, so the sequential and the concurrent replay paths find the
+   * resource the same way without the cache carrying a second copy of the id.
    */
-  readonly idField: readonly string[];
+  readonly idField: string;
   /**
    * The emulator GET whose answer IS the current state, with `{id}`
    * substituted. Re-dispatched through the router, so a replay renders
@@ -150,8 +152,9 @@ const ORDERS_WINDOW = `Orders v2 PayPal-Request-Id: "The server stores keys for 
 const ORDERS_CREATE_200 = `Orders v2 orders.create: "A successful response to an idempotent request returns the HTTP 200 OK status code with a JSON response body that shows order details." ${SPECS}/checkout_orders_v2.json`;
 const ORDERS_CAPTURE_200 = `Orders v2 orders.capture: "A successful response to an idempotent request returns the HTTP 200 OK status code with a JSON response body that shows captured payment details." ${SPECS}/checkout_orders_v2.json`;
 const ORDERS_AUTHORIZE_200 = `Orders v2 orders.authorize: "A successful response to an idempotent request returns the HTTP 200 OK status code with a JSON response body that shows authorized payment details." ${SPECS}/checkout_orders_v2.json`;
-const ORDERS_TRACK_200 = `Orders v2 orders.track.create: "A successful response to an idempotent request returns the HTTP 200 OK status code with a JSON response body that shows tracker details." ${SPECS}/checkout_orders_v2.json`;
-const ORDERS_TRACK_KEY = `approximation: orders.track.create declares no PayPal-Request-Id at all — "Idempotency for trackers is based on the capture_id and tracking_number combination sent in the request body" (${SPECS}/checkout_orders_v2.json) — so the header path is Studio's, on the default window`;
+const ORDERS_TRACK_200 = `approximation: the 200 this document publishes for orders.track.create ("A successful response to an idempotent request returns the HTTP 200 OK status code with a JSON response body that shows tracker details.", ${SPECS}/checkout_orders_v2.json) describes a repeat of the capture_id and tracking_number pair, not a header replay, and handleAddTracking already answers that pair itself; Studio replays the header path as the same 200 rather than inventing a second status for it`;
+const ORDERS_TRACK_CURRENT_STATE = `approximation: the guideline sentence behind every current-state row is about PayPal-Request-Id, which this operation does not declare, so re-reading the order is Studio's choice, taken to match the orders rows beside it (${SPECS}/checkout_orders_v2.json)`;
+const ORDERS_TRACK_KEY = `approximation: orders.track.create declares no PayPal-Request-Id at all, its parameters being id, authorization and paypal_auth_assertion, because "Idempotency for trackers is based on the capture_id and tracking_number combination sent in the request body" (${SPECS}/checkout_orders_v2.json), so the header path is Studio's, on the default window`;
 
 const PAYMENTS_CAPTURE_200 = `Payments v2 authorizations.capture: "Demonstrates an idempotent capture request where the same PayPal-Request-Id is used, resulting in a 200 OK response with existing capture details." ${SPECS}/payments_payment_v2.json — the guideline's worked example keeps 201 for this same call (https://developer.paypal.com/reference/guidelines/idempotency/); the per-API document wins, see this file's header`;
 const PAYMENTS_REFUND_200 = `Payments v2 captures.refund: "Demonstrates an idempotent refund request where the same PayPal-Request-Id is used, resulting in a 200 OK response with the existing refund details." ${SPECS}/payments_payment_v2.json`;
@@ -177,6 +180,15 @@ const PAYOUTS_WINDOW = `Payouts v1 PayPal-Request-Id: "The server stores keys fo
 const PAYOUTS_NO_STATUS = `approximation: payments_payouts_batch_v1.json documents the 201 create and no replay status — its duplicate protection is documented on sender_batch_id instead — so 200 is Studio's`;
 const PAYOUTS_ITEM_NO_HEADER = `approximation: payouts-item.cancel declares no PayPal-Request-Id (${SPECS}/payments_payouts_batch_v1.json), so both the replay and its window are Studio's`;
 
+/**
+ * Why the payout create is frozen while the batch it names is readable: the
+ * create answers a header and a link (buildPayoutCreated), the read answers
+ * the batch with its `items` and, once processed, `time_completed`
+ * (batchToWire). Same rule as DISPUTE_LINKS_ONLY below.
+ */
+const PAYOUT_CREATE_SHAPE =
+  "approximation: the create answers the batch header and a link, while a re-read of the batch adds items and time_completed, which handleCreatePayout withholds on purpose because an integration that expected them offline would break against sandbox; a replay that widened the shape would teach the wrong contract, so the original body comes back and the self link reads the current batch";
+
 /** Why no dispute action re-renders: its answer carries no dispute state. */
 const DISPUTE_LINKS_ONLY =
   "approximation: the action answers a links-only envelope that carries no dispute state, so a re-read would change the shape rather than refresh it";
@@ -197,51 +209,47 @@ const CURRENT_STATE =
 // ─── The resources a replay re-reads ─────────────────────────────────────────
 
 const ORDER: ReplayResource = {
-  idField: ["id"],
+  idField: "id",
   read: ["v2", "checkout", "orders", "{id}"],
 };
 const CAPTURE: ReplayResource = {
-  idField: ["id"],
+  idField: "id",
   read: ["v2", "payments", "captures", "{id}"],
 };
 const REFUND: ReplayResource = {
-  idField: ["id"],
+  idField: "id",
   read: ["v2", "payments", "refunds", "{id}"],
 };
 const SUBSCRIPTION: ReplayResource = {
-  idField: ["id"],
+  idField: "id",
   read: ["v1", "billing", "subscriptions", "{id}"],
 };
 const PLAN: ReplayResource = {
-  idField: ["id"],
+  idField: "id",
   read: ["v1", "billing", "plans", "{id}"],
 };
 const PRODUCT: ReplayResource = {
-  idField: ["id"],
+  idField: "id",
   read: ["v1", "catalogs", "products", "{id}"],
 };
 const WEBHOOK_ENDPOINT: ReplayResource = {
-  idField: ["id"],
+  idField: "id",
   read: ["v1", "notifications", "webhooks", "{id}"],
 };
 const INVOICE: ReplayResource = {
-  idField: ["id"],
+  idField: "id",
   read: ["v2", "invoicing", "invoices", "{id}"],
 };
-const PAYOUT_BATCH: ReplayResource = {
-  idField: ["batch_header", "payout_batch_id"],
-  read: ["v1", "payments", "payouts", "{id}"],
-};
 const PAYOUT_ITEM: ReplayResource = {
-  idField: ["payout_item_id"],
+  idField: "payout_item_id",
   read: ["v1", "payments", "payouts-item", "{id}"],
 };
 const SETUP_TOKEN: ReplayResource = {
-  idField: ["id"],
+  idField: "id",
   read: ["v3", "vault", "setup-tokens", "{id}"],
 };
 const PAYMENT_TOKEN: ReplayResource = {
-  idField: ["id"],
+  idField: "id",
   read: ["v3", "vault", "payment-tokens", "{id}"],
 };
 
@@ -298,10 +306,20 @@ function row(input: RowInput): ReplayRule {
 }
 
 /**
- * Every POST and PATCH the router serves, in the order
+ * A row per POST and PATCH on the hand-maintained route list
+ * (tests/support/hand-maintained-routes.ts), in the order
  * lib/emulator/handlers/router.ts dispatches them. A route with no row here
  * falls to DEFAULT_REPLAY_RULE, and tests/unit/emulator-replay-table.test.ts
- * fails when a served route has no row or a row names no served route.
+ * fails when a route on that list has no row, when a row names a route no
+ * route on the list reaches, or when a row's path is one the router does not
+ * serve at all (the guard dispatches every row and refuses the router's own
+ * "No mock handler" 404).
+ *
+ * What that does NOT prove is the census direction: the list is typed by
+ * hand, so a route added to the router and to neither the list nor this
+ * table is held by nothing and replays on Studio's default with no test
+ * failing. Dispatching cannot close that direction either, because it starts
+ * from the rows. The list's own header says as much at length.
  */
 export const REPLAY_RULES: readonly ReplayRule[] = [
   row({
@@ -341,8 +359,8 @@ export const REPLAY_RULES: readonly ReplayRule[] = [
   }),
   row({
     operation: "POST /v2/checkout/orders/{id}/track",
-    replayStatus: sourced(200, ORDERS_TRACK_200),
-    rendering: currentState("sourced", CURRENT_STATE, ORDER),
+    replayStatus: approximate(200, ORDERS_TRACK_200),
+    rendering: currentState("approximation", ORDERS_TRACK_CURRENT_STATE, ORDER),
     retentionMs: approximate(DEFAULT_RETENTION_MS, ORDERS_TRACK_KEY),
     reason:
       "The order with its trackers as they stand now, which is the same 200 a repeat of the capture and tracking number pair already earns.",
@@ -387,11 +405,7 @@ export const REPLAY_RULES: readonly ReplayRule[] = [
   row({
     operation: "POST /v1/billing/subscriptions",
     replayStatus: approximate(200, BILLING_BOTH_STATUSES),
-    rendering: currentState(
-      "approximation",
-      BILLING_BOTH_STATUSES,
-      SUBSCRIPTION,
-    ),
+    rendering: currentState("sourced", CURRENT_STATE, SUBSCRIPTION),
     retentionMs: sourced(72 * HOUR_MS, BILLING_WINDOW),
     reason:
       "The subscription as it stands now, so a replay after approval shows ACTIVE rather than APPROVAL_PENDING.",
@@ -449,7 +463,7 @@ export const REPLAY_RULES: readonly ReplayRule[] = [
   row({
     operation: "POST /v1/billing/plans",
     replayStatus: approximate(200, BILLING_BOTH_STATUSES),
-    rendering: currentState("approximation", BILLING_BOTH_STATUSES, PLAN),
+    rendering: currentState("sourced", CURRENT_STATE, PLAN),
     retentionMs: sourced(72 * HOUR_MS, BILLING_WINDOW),
     reason:
       "The plan as it stands now, so a replay after a pricing update or a deactivation shows it.",
@@ -486,7 +500,7 @@ export const REPLAY_RULES: readonly ReplayRule[] = [
   row({
     operation: "POST /v1/catalogs/products",
     replayStatus: approximate(200, CATALOG_BOTH_STATUSES),
-    rendering: currentState("approximation", CATALOG_BOTH_STATUSES, PRODUCT),
+    rendering: currentState("sourced", CURRENT_STATE, PRODUCT),
     retentionMs: sourced(72 * HOUR_MS, CATALOG_WINDOW),
     reason: "The product as it stands now, edits since the create included.",
   }),
@@ -648,10 +662,10 @@ export const REPLAY_RULES: readonly ReplayRule[] = [
   row({
     operation: "POST /v1/payments/payouts",
     replayStatus: approximate(200, PAYOUTS_NO_STATUS),
-    rendering: currentState("approximation", PAYOUTS_NO_STATUS, PAYOUT_BATCH),
+    rendering: frozenBody("approximation", PAYOUT_CREATE_SHAPE),
     retentionMs: sourced(30 * DAY_MS, PAYOUTS_WINDOW),
     reason:
-      "The batch as it stands now, so a replay after processing shows SUCCESS rather than the PENDING the create returned.",
+      "The batch header the create answered, and the self link in it reads the batch as it stands now, items and all.",
   }),
   row({
     operation: "POST /v1/payments/payouts-item/{id}/cancel",
@@ -685,8 +699,8 @@ export const REPLAY_RULES: readonly ReplayRule[] = [
 /**
  * What an operation with no row gets: the status it answered, its own body,
  * and the default window. Reachable only for a path the router does not serve
- * (its 404 is cached like any other definitive answer), because the drift
- * guard holds every served POST and PATCH to a row.
+ * (its 404 is cached like any other definitive answer) or for one the router
+ * serves that neither the table nor the hand-maintained route list names.
  */
 export const DEFAULT_REPLAY_RULE: ReplayRule = {
   operation: "(no row)",
@@ -764,12 +778,9 @@ export function replayResourceId(
   if (cachedStatus < 200 || cachedStatus >= 300) return null;
 
   // `asObject` is the emulator's own narrowing for "this came off the wire":
-  // a non-object step yields {}, so a body whose shape has drifted under the
-  // table ends as undefined here and falls back to the frozen answer.
-  let value: unknown = body;
-  for (const field of rule.rendering.resource.idField) {
-    value = asObject(value)[field];
-  }
+  // a non-object yields {}, so a body whose shape has drifted under the table
+  // ends as undefined here and falls back to the frozen answer.
+  const value = asObject(body)[rule.rendering.resource.idField];
   return typeof value === "string" && value.length > 0 ? value : null;
 }
 
