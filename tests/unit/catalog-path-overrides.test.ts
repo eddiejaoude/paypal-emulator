@@ -274,20 +274,22 @@ describe("a blank path override", () => {
   });
 });
 
-describe("POST /api/catalog/apply with a blank path override", () => {
+describe("the catalog control route with a blank path override", () => {
   /** Loopback Host, no Origin: the CLI's own shape, which passes the gate. */
-  function applyRequest(): Request {
-    return new Request("http://127.0.0.1:2999/api/catalog/apply", {
+  function controlRequest(action: "plan" | "apply"): Request {
+    return new Request(`http://127.0.0.1:2999/api/catalog/${action}`, {
       method: "POST",
       headers: { host: "127.0.0.1:2999", "content-type": "application/json" },
       body: JSON.stringify({ env: "sandbox" }),
     });
   }
 
-  async function apply(): Promise<{ status: number; name: string }> {
+  async function post(
+    action: "plan" | "apply",
+  ): Promise<{ status: number; name: string }> {
     const { POST } = await import("@/app/api/catalog/[action]/route");
-    const res = await POST(applyRequest(), {
-      params: Promise.resolve({ action: "apply" }),
+    const res = await POST(controlRequest(action), {
+      params: Promise.resolve({ action }),
     });
     const body = (await res.json()) as { name?: string };
     return { status: res.status, name: String(body.name) };
@@ -300,7 +302,7 @@ describe("POST /api/catalog/apply with a blank path override", () => {
     // Asserted as a count, not as "nothing new": the original measurement
     // looked at the filesystem, concluded "nothing written", and the fake was
     // holding a product and a plan the whole time.
-    const first = await apply();
+    const first = await post("apply");
     expect(first).toEqual({ status: 500, name: "CATALOG_ERROR" });
     expect(h.products).toEqual([]);
     expect(h.plans).toEqual([]);
@@ -310,7 +312,7 @@ describe("POST /api/catalog/apply with a blank path override", () => {
 
     // A retry is the plausible next move, and it used to cost one more
     // permanent plan each time, because the lockfile never recorded the last.
-    const second = await apply();
+    const second = await post("apply");
     expect(second).toEqual({ status: 500, name: "CATALOG_ERROR" });
     expect(h.products).toEqual([]);
     expect(h.plans).toEqual([]);
@@ -326,13 +328,13 @@ describe("POST /api/catalog/apply with a blank path override", () => {
     process.env[CATALOG_VAR] = "   ";
     process.env[LOCKFILE_VAR] = join(scratch, "paypal.catalog.lock.json");
 
-    const first = await apply();
+    const first = await post("apply");
     expect(first).toEqual({ status: 500, name: "CATALOG_ERROR" });
     expect(h.products).toEqual([]);
     expect(h.plans).toEqual([]);
     expect(h.tokens.n).toBe(0);
 
-    const second = await apply();
+    const second = await post("apply");
     expect(second).toEqual({ status: 500, name: "CATALOG_ERROR" });
     expect(h.products).toEqual([]);
     expect(h.plans).toEqual([]);
@@ -340,6 +342,29 @@ describe("POST /api/catalog/apply with a blank path override", () => {
     // And no lockfile at the valid path either: nothing ran.
     expect(existsSync(join(scratch, "paypal.catalog.lock.json"))).toBe(false);
   });
+
+  // The dry run is its own function with its own ordering, and the apply rows
+  // above cannot see it: seeding the old order into `planCatalog` alone left
+  // all of them green. `plan` is also the verb a developer reaches for first,
+  // so a token spent here is the one they meet before they meet apply.
+  for (const [label, variable] of [
+    ["lockfile", LOCKFILE_VAR],
+    ["catalog file", CATALOG_VAR],
+  ] as const) {
+    it(`refuses a plan too, before the token exchange, for a blank ${label}`, async () => {
+      const other = variable === LOCKFILE_VAR ? CATALOG_VAR : LOCKFILE_VAR;
+      process.env[variable] = "   ";
+      process.env[other] = join(scratch, "valid-for-the-other-half");
+
+      expect(await post("plan")).toEqual({
+        status: 500,
+        name: "CATALOG_ERROR",
+      });
+      expect(h.tokens.n).toBe(0);
+      expect(h.products).toEqual([]);
+      expect(h.plans).toEqual([]);
+    });
+  }
 
   it("still applies with a valid override, creating exactly the catalog it names", async () => {
     // The control. Without it, "zero products and zero plans" is equally true
@@ -354,7 +379,7 @@ describe("POST /api/catalog/apply with a blank path override", () => {
     const { saveCatalog } = await import("@/lib/catalog/save");
     await saveCatalog(SAMPLE);
 
-    const res = await apply();
+    const res = await post("apply");
     expect(res.status).toBe(200);
     expect(h.products.map((p) => p.id)).toEqual([
       productIdForKey("studio-pro"),
