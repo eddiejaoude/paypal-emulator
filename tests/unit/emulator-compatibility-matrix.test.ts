@@ -26,6 +26,7 @@
  * easy to lose: every cell renders as words. No blank, no dash, and missing
  * evidence reads `not verified`.
  */
+import { execFileSync } from "node:child_process";
 import { beforeAll, describe, expect, it } from "vitest";
 import { tempDataDir } from "../support/temp-data-dir";
 import {
@@ -45,6 +46,7 @@ import type * as RouterModule from "@/lib/emulator/handlers/router";
 import { HAND_MAINTAINED_ROUTES } from "../support/hand-maintained-routes";
 import { CONTRACT_SCENARIOS } from "../contract/support/scenarios";
 import { ScenarioContext } from "../contract/support/scenario";
+import type { ScenarioStep } from "../contract/support/scenario";
 
 // The dispatch sweep below reaches the store, so the file runs against a
 // throwaway data dir rather than the developer's own.
@@ -219,14 +221,13 @@ describe("the contract-scenario column", () => {
    * labels to fall out of date. Only the path SHAPE is read here, so the
    * stand-in value never matters.
    */
-  async function pathOf(step: {
-    request: (context: ScenarioContext) => unknown;
-  }): Promise<{ method: string; segments: string[] }> {
+  async function pathOf(
+    step: Pick<ScenarioStep, "request">,
+  ): Promise<{ method: string; segments: string[] }> {
     const context = new ScenarioContext("matrix-guard", "sandbox");
     for (let attempt = 0; attempt <= 24; attempt += 1) {
       try {
-        const request = await step.request(context);
-        const { method, path } = request as { method: string; path: string };
+        const { method, path } = await step.request(context);
         return {
           method,
           segments: (path.split("?")[0] ?? "").split("/").filter(Boolean),
@@ -343,12 +344,51 @@ describe("the sandbox comparison column", () => {
     expect(MATRIX_TALLY.compared).toBeGreaterThan(0);
   });
 
+  it("cites runs this repository still contains", () => {
+    // The cell's CONTENT is a human's reading of a transcript and nothing can
+    // check it, but a commit that does not exist is checkable, and a record
+    // nobody can go and read is the first way this column rots. A shallow
+    // clone would answer "missing" for every commit, so it is refused by name
+    // rather than allowed to pass as evidence.
+    const shallow = execFileSync("git", [
+      "rev-parse",
+      "--is-shallow-repository",
+    ])
+      .toString()
+      .trim();
+    expect(
+      shallow,
+      "this check needs full history: clone without --depth, or fetch-depth: 0",
+    ).toBe("false");
+
+    const cited = new Set(
+      COMPATIBILITY_MATRIX.filter((row) => row.sandbox.kind === "compared").map(
+        (row) => (row.sandbox.kind === "compared" ? row.sandbox.commit : ""),
+      ),
+    );
+    expect(cited.size).toBeGreaterThan(0);
+    for (const commit of cited) {
+      let exists = true;
+      try {
+        execFileSync("git", ["cat-file", "-e", `${commit}^{commit}`], {
+          stdio: "ignore",
+        });
+      } catch {
+        exists = false;
+      }
+      expect(exists, `no commit ${commit} in this repository`).toBe(true);
+    }
+  });
+
   it("answers item 7 of issue #283 with rows rather than an absence", () => {
-    // The money path: capture, refund and void have no real-sandbox
-    // comparison, and the reason is Advanced Credit and Debit Card not being
-    // enabled on the contract app. A future run that closes this replaces the
-    // rows; nobody has to remember the question.
+    // The money path: a card authorize, capture, refund and void have no
+    // real-sandbox comparison, and the reason is Advanced Credit and Debit
+    // Card not being enabled on the contract app. The page states four rows
+    // plus the order capture's partial comparison, so the guard asks for the
+    // same four. A future run that closes this replaces the rows; nobody has
+    // to remember the question.
     const moneyPath = [
+      ["POST", ["v2", "checkout", "orders", "ORDER-1", "authorize"]],
       ["POST", ["v2", "payments", "captures", "CAP-1", "refund"]],
       ["POST", ["v2", "payments", "authorizations", "AUTH-1", "capture"]],
       ["POST", ["v2", "payments", "authorizations", "AUTH-1", "void"]],
@@ -418,6 +458,23 @@ describe("how every cell reads", () => {
     expect(cells[1]).toBe("yes");
     expect(cells[2]).toBe("vendored OpenAPI");
     expect(cells[4]).toBe("Orders v2");
-    expect(cells[5]).toContain("f7ab88b on 2026-09-05");
+    expect(cells[5]).toContain("34589e5 on 2026-09-08");
+  });
+
+  it("reads `none` where the guard proved no scenario reaches the operation", () => {
+    // `not verified` is for what nobody established. An empty coverage cell
+    // was established: the scenario sweep above fails if any step reaches an
+    // operation this row does not credit, so "none" is a measurement.
+    const uncovered = COMPATIBILITY_MATRIX.filter(
+      (row) => row.scenarios.length === 0,
+    );
+    expect(uncovered.length).toBeGreaterThan(0);
+    for (const row of uncovered) {
+      expect(matrixCells(row)[4], row.operation).toBe("none");
+    }
+    for (const row of COMPATIBILITY_MATRIX) {
+      if (row.scenarios.length === 0) continue;
+      expect(matrixCells(row)[4], row.operation).not.toBe("none");
+    }
   });
 });

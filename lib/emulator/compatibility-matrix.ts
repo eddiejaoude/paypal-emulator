@@ -29,6 +29,14 @@
  * bijection and neither more nor less (the route list's own header says why
  * that is not the same as reading the router).
  *
+ * WHAT NOTHING HOLDS, written down because the first review of this file
+ * found exactly this rot in two rows: the CONTENT of a sandbox comparison.
+ * The guard checks that a comparison cites a commit that exists and a real
+ * date that is not in the future. It checks nothing about whether that run is
+ * the LATEST one, what the run actually compared, or whether a later run has
+ * since disagreed with it. When the next credentialed run lands, every record
+ * in this file has to be re-read by a human against that run's output.
+ *
  * MISSING EVIDENCE IS THE WORDS "not verified". Never a blank, never a dash.
  * A cell reading `not verified` says the repository records no evidence for
  * it, not that there is nothing to record, and the guard refuses a cell that
@@ -129,27 +137,46 @@ export interface MatrixRow {
 // ─── The runs the sandbox column cites ───────────────────────────────────────
 //
 // One record per run rather than one per row, so twenty rows citing the same
-// run cannot disagree about what it was.
+// run cannot disagree about what it was. The LATEST run that touched a step
+// is the one its row cites: a superseded run is not evidence about today's
+// tree, and citing run three after run four had re-executed every one of its
+// steps is the mistake the first review of this file caught twice.
 
-const CONTRACT_RUN_THREE: SandboxComparison = {
+const CONTRACT_RUN_FOUR: SandboxComparison = {
   kind: "compared",
-  commit: "f7ab88b",
-  date: "2026-09-05",
+  commit: "34589e5",
+  date: "2026-09-08",
   what:
-    "credentialed contract run three (PR #219): 31 of 31 steps compared " +
-    "clean, every projected field exact, against the scenarios in " +
-    "tests/contract/support/scenarios.ts",
+    "credentialed contract run four (PR #315, merged e2a9a51): 37 of 37 " +
+    "steps compared, this step's projected fields exact, against the " +
+    "scenarios in tests/contract/support/scenarios.ts. It supersedes run " +
+    "three (f7ab88b, 2026-09-05, 31 of 31), which every step of ran again " +
+    "here. No credentialed run has happened since, and scenarios.ts has not " +
+    "changed since e2a9a51",
+};
+
+const SUBSCRIPTION_CAPTURE_RUN_FOUR: SandboxComparison = {
+  kind: "compared",
+  commit: "34589e5",
+  date: "2026-09-08",
+  what:
+    "credentialed contract run four (PR #315, merged e2a9a51) executed the " +
+    "three subscription-capture steps and answered 37 of 37, with the " +
+    "differences on error.details, links and keyPaths printed as known " +
+    "rather than matched. The steps' refusal vocabulary was measured on " +
+    "sandbox in #228 and re-measured in #264",
 };
 
 const ORDERS_CAPTURE_REFUSAL: SandboxComparison = {
   kind: "compared",
-  commit: "f7ab88b",
-  date: "2026-09-05",
+  commit: "34589e5",
+  date: "2026-09-08",
   what:
     "the 422 ORDER_NOT_APPROVED refusal only, in credentialed contract run " +
-    "three (PR #219). A successful capture is not verified against sandbox: " +
-    "sandbox has no headless buyer approval, and the contract sandbox app " +
-    "has no Advanced Credit and Debit Card to stand in for one (CONTRIBUTING.md)",
+    "four (PR #315), which re-executed the step run three first compared. A " +
+    "successful capture is not verified against sandbox: sandbox has no " +
+    "headless buyer approval, and the contract sandbox app has no Advanced " +
+    "Credit and Debit Card to stand in for one (CONTRIBUTING.md)",
 };
 
 const PAYOUT_ENVELOPE_PROBE: SandboxComparison = {
@@ -159,8 +186,10 @@ const PAYOUT_ENVELOPE_PROBE: SandboxComparison = {
   what:
     "the refusal envelope only, measured credentialed (PR #259): sandbox " +
     "answers a payout schema violation VALIDATION_ERROR with prose " +
-    "details[].issue strings, which is why the family stays ungated. The run " +
-    "is quoted in scripts/vendor-openapi.mjs",
+    "details[].issue strings, where this emulator answers INVALID_REQUEST " +
+    "with issue names, so the envelope itself is a recorded difference and " +
+    "is why the family stays ungated. The run is quoted in " +
+    "scripts/vendor-openapi.mjs and in lib/emulator/handlers/payouts.ts",
 };
 
 const INVOICE_QR_PROBE: SandboxComparison = {
@@ -168,8 +197,38 @@ const INVOICE_QR_PROBE: SandboxComparison = {
   commit: "7ae0cf7",
   date: "2026-09-06",
   what:
-    "one refusal, measured credentialed (PR #259): a width below PayPal's " +
-    "minimum answers /width INVALID_INTEGER_MIN_VALUE. Nothing else about " +
+    "the width and height rules only, measured credentialed (PR #259): " +
+    "sandbox enforces no integer constraint here at all, answering 200 to " +
+    'width "200" and to width 200.5, and names a width below its minimum ' +
+    "/width INVALID_INTEGER_MIN_VALUE where this emulator answers " +
+    "INVALID_PARAMETER_VALUE. Nothing else about this operation has been " +
+    "compared (lib/emulator/handlers/invoicing.ts, and " +
+    "lib/emulator/openapi/specs/README.md)",
+};
+
+const INVOICE_BODY_PROBE: SandboxComparison = {
+  kind: "compared",
+  commit: "7ae0cf7",
+  date: "2026-09-06",
+  what:
+    "four of this operation's refusals only, measured credentialed (PR " +
+    "#259): sandbox answers 201 to an invoice with no items, to one with no " +
+    'recipients, to detail.currency_code "usd", to a blank item name ' +
+    '(storing it as a space) and to a numeric item quantity (storing "2"), ' +
+    "each of which this emulator refuses. Nothing else about this operation " +
+    "has been compared (lib/emulator/handlers/invoicing.ts)",
+};
+
+const TRACKING_CAPTURE_ID_PROBE: SandboxComparison = {
+  kind: "compared",
+  commit: "7ae0cf7",
+  date: "2026-09-06",
+  what:
+    "the capture_id rule only, measured credentialed (PR #259): sandbox " +
+    'refuses capture_id "CAP-STUDIO-1" with INVALID_REQUEST /capture_id ' +
+    "INVALID_PARAMETER_SYNTAX, and the vendored slice drops that width and " +
+    "pattern on purpose so the emulator's own readable capture ids stay " +
+    "trackable (lib/emulator/openapi/specs/README.md). Nothing else about " +
     "this operation has been compared",
 };
 
@@ -183,12 +242,6 @@ const NO_HEADLESS_APPROVAL =
   "in for one (CONTRIBUTING.md, and the header of " +
   "tests/contract/support/scenarios.ts). The money path is covered by " +
   "tests/unit/emulator-money-path.test.ts and the Playwright suite instead";
-
-const CAPTURE_STEPS_POSTDATE_RUN =
-  "contract run three predates the three subscription-capture steps this " +
-  "scenario now carries. The refusal vocabulary they assert was measured on " +
-  "sandbox (#228, re-measured in #264) and the steps quote those " +
-  "measurements, but no credentialed run has executed them";
 
 const MONEY_PATH: SandboxUnverified = {
   kind: "not-verified",
@@ -348,6 +401,19 @@ const INVOICE_NO_HOSTED_PAGE =
   "No reminders, no search, no templates and no accounting synchronization, " +
   "and no PayPal-hosted invoice page for a payer to open.";
 
+const TRACKING_CAPTURE_ID_WIDER =
+  "A tracker accepts the emulator's own readable capture ids, which sandbox " +
+  'refuses: capture_id "CAP-STUDIO-1" is INVALID_REQUEST /capture_id ' +
+  "INVALID_PARAMETER_SYNTAX there, and the vendored slice drops that width " +
+  "and pattern deliberately so tracking stays reachable offline.";
+
+const INVOICE_STRICTER_THAN_SANDBOX =
+  "Five refusals are Studio's own rather than PayPal's, measured: sandbox " +
+  "answers 201 to an invoice with no items, to one with no recipients, to " +
+  'detail.currency_code "usd", to a blank item name and to a numeric item ' +
+  "quantity. They are kept because an invoice with nothing on it and nobody " +
+  "to bill teaches nothing offline.";
+
 const PLAN_PROVIDER_FIELDS =
   "Provider-generated optional fields and PayPal account permissions are not " +
   "reproduced.";
@@ -486,7 +552,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     differences: [ORDERS_ONE_UNIT],
     scenarios: [ORDERS],
     driftFields: [],
-    sandbox: CONTRACT_RUN_THREE,
+    sandbox: CONTRACT_RUN_FOUR,
   }),
   row({
     operation: "GET /v2/checkout/orders/{id}",
@@ -494,7 +560,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     differences: [ORDERS_ONE_UNIT],
     scenarios: [OAUTH, ORDERS],
     driftFields: [],
-    sandbox: CONTRACT_RUN_THREE,
+    sandbox: CONTRACT_RUN_FOUR,
   }),
   row({
     operation: "POST /v2/checkout/orders/{id}/capture",
@@ -523,10 +589,10 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
   row({
     operation: "POST /v2/checkout/orders/{id}/track",
     ungated: null,
-    differences: [TRACKING_ONE_SHIPMENT],
+    differences: [TRACKING_ONE_SHIPMENT, TRACKING_CAPTURE_ID_WIDER],
     scenarios: [],
     driftFields: [],
-    sandbox: UNVERIFIED,
+    sandbox: TRACKING_CAPTURE_ID_PROBE,
   }),
   row({
     operation: "PATCH /v2/checkout/orders/{id}/trackers/{tracker}",
@@ -594,7 +660,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     differences: [SUBSCRIPTION_APPROVAL, SUBSCRIPTION_CLOCK],
     scenarios: [BILLING],
     driftFields: [],
-    sandbox: CONTRACT_RUN_THREE,
+    sandbox: CONTRACT_RUN_FOUR,
   }),
   row({
     operation: "GET /v1/billing/subscriptions/{id}",
@@ -602,7 +668,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     differences: [SUBSCRIPTION_CLOCK],
     scenarios: [BILLING],
     driftFields: [],
-    sandbox: CONTRACT_RUN_THREE,
+    sandbox: CONTRACT_RUN_FOUR,
   }),
   row({
     operation: "PATCH /v1/billing/subscriptions/{id}",
@@ -650,7 +716,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     differences: [SUBSCRIPTION_CLOCK],
     scenarios: [BILLING],
     driftFields: ["error.details", "keyPaths", "links"],
-    sandbox: { kind: "not-verified", why: CAPTURE_STEPS_POSTDATE_RUN },
+    sandbox: SUBSCRIPTION_CAPTURE_RUN_FOUR,
   }),
   row({
     operation: "GET /v1/billing/subscriptions/{id}/transactions",
@@ -666,7 +732,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     differences: [PLAN_PROVIDER_FIELDS],
     scenarios: [BILLING],
     driftFields: [],
-    sandbox: CONTRACT_RUN_THREE,
+    sandbox: CONTRACT_RUN_FOUR,
   }),
   row({
     operation: "POST /v1/billing/plans",
@@ -674,7 +740,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     differences: [PLAN_PROVIDER_FIELDS],
     scenarios: [BILLING],
     driftFields: [],
-    sandbox: CONTRACT_RUN_THREE,
+    sandbox: CONTRACT_RUN_FOUR,
   }),
   row({
     operation: "GET /v1/billing/plans/{id}",
@@ -682,7 +748,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     differences: [PLAN_PROVIDER_FIELDS],
     scenarios: [BILLING],
     driftFields: [],
-    sandbox: CONTRACT_RUN_THREE,
+    sandbox: CONTRACT_RUN_FOUR,
   }),
   row({
     operation: "PATCH /v1/billing/plans/{id}",
@@ -698,7 +764,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     differences: [PLAN_PROVIDER_FIELDS],
     scenarios: [BILLING],
     driftFields: [],
-    sandbox: CONTRACT_RUN_THREE,
+    sandbox: CONTRACT_RUN_FOUR,
   }),
   row({
     operation: "POST /v1/billing/plans/{id}/deactivate",
@@ -706,7 +772,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     differences: [PLAN_PROVIDER_FIELDS],
     scenarios: [BILLING],
     driftFields: [],
-    sandbox: CONTRACT_RUN_THREE,
+    sandbox: CONTRACT_RUN_FOUR,
   }),
   row({
     operation: "POST /v1/billing/plans/{id}/update-pricing-schemes",
@@ -724,7 +790,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     differences: [PLAN_PROVIDER_FIELDS],
     scenarios: [BILLING],
     driftFields: [],
-    sandbox: CONTRACT_RUN_THREE,
+    sandbox: CONTRACT_RUN_FOUR,
   }),
   row({
     operation: "GET /v1/catalogs/products",
@@ -758,7 +824,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     differences: [WEBHOOK_NO_DELIVERY],
     scenarios: [WEBHOOKS],
     driftFields: [],
-    sandbox: CONTRACT_RUN_THREE,
+    sandbox: CONTRACT_RUN_FOUR,
   }),
   row({
     operation: "GET /v1/notifications/webhooks",
@@ -766,7 +832,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     differences: [WEBHOOK_NO_DELIVERY],
     scenarios: [WEBHOOKS],
     driftFields: [],
-    sandbox: CONTRACT_RUN_THREE,
+    sandbox: CONTRACT_RUN_FOUR,
   }),
   row({
     operation: "GET /v1/notifications/webhooks/{id}",
@@ -774,7 +840,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     differences: [WEBHOOK_NO_DELIVERY],
     scenarios: [WEBHOOKS],
     driftFields: [],
-    sandbox: CONTRACT_RUN_THREE,
+    sandbox: CONTRACT_RUN_FOUR,
   }),
   row({
     operation: "PATCH /v1/notifications/webhooks/{id}",
@@ -782,7 +848,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     differences: [WEBHOOK_NO_DELIVERY],
     scenarios: [WEBHOOKS],
     driftFields: [],
-    sandbox: CONTRACT_RUN_THREE,
+    sandbox: CONTRACT_RUN_FOUR,
   }),
   row({
     operation: "DELETE /v1/notifications/webhooks/{id}",
@@ -790,7 +856,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     differences: [WEBHOOK_NO_DELIVERY],
     scenarios: [WEBHOOKS],
     driftFields: [],
-    sandbox: CONTRACT_RUN_THREE,
+    sandbox: CONTRACT_RUN_FOUR,
   }),
   row({
     operation: "GET /v1/notifications/webhooks-events/{id}",
@@ -814,7 +880,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     differences: [WEBHOOK_VERIFY_REAL],
     scenarios: [WEBHOOKS],
     driftFields: [],
-    sandbox: CONTRACT_RUN_THREE,
+    sandbox: CONTRACT_RUN_FOUR,
   }),
 
   // ── Payment Method Tokens v3 ───────────────────────────────────────────
@@ -889,10 +955,10 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
   row({
     operation: "POST /v2/invoicing/invoices",
     ungated: null,
-    differences: [INVOICE_NO_HOSTED_PAGE],
+    differences: [INVOICE_NO_HOSTED_PAGE, INVOICE_STRICTER_THAN_SANDBOX],
     scenarios: [],
     driftFields: [],
-    sandbox: UNVERIFIED,
+    sandbox: INVOICE_BODY_PROBE,
   }),
   row({
     operation: "GET /v2/invoicing/invoices",
@@ -958,7 +1024,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     differences: [NO_CREDENTIAL_CHECK],
     scenarios: [OAUTH],
     driftFields: [],
-    sandbox: CONTRACT_RUN_THREE,
+    sandbox: CONTRACT_RUN_FOUR,
   }),
   row({
     operation: "GET /approve",
@@ -1143,7 +1209,11 @@ export function matrixCells(row: MatrixRow): readonly string[] {
   const differences =
     row.differences.length === 0 ? NOT_VERIFIED : row.differences.join(" ");
 
-  let coverage = NOT_VERIFIED;
+  // An empty coverage cell is a FACT the guard proves, not missing evidence:
+  // the same guard that credits every step a scenario calls fails when a row
+  // claims a scenario nothing runs, so "no scenario reaches this operation"
+  // is measured. `not verified` is reserved for what nobody has established.
+  let coverage = "none";
   if (row.scenarios.length > 0) {
     coverage = row.scenarios.join("; ");
     if (row.driftFields.length > 0) {
