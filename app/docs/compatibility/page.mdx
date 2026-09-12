@@ -21,7 +21,7 @@ There are {MATRIX_TALLY.operations} rows, one per operation Studio serves offlin
 
 Two things follow from that, and they are the reason this page exists rather than a sentence claiming full coverage:
 
-- **Capture, refund and void are not compared against sandbox.** All three need a buyer approval sandbox cannot give without a browser, and a card `payment_source` would sidestep it but needs Advanced Credit and Debit Card enabled on the app, which the throwaway contract app does not have (`CONTRIBUTING.md`). So three rows say `not verified` and say why, instead of the gap living in nobody's notes. The money path is covered by `tests/unit/emulator-money-path.test.ts` and the Playwright suite.
+- **The money path is not compared against sandbox.** Capture, refund, void and a card authorize all need a buyer approval sandbox cannot give without a browser, and a card `payment_source` would sidestep it but needs Advanced Credit and Debit Card enabled on the app, which the throwaway contract app does not have (`CONTRIBUTING.md`). So four rows say `not verified` and say why, and a fifth, the order capture, says inside its compared cell that only the `422 ORDER_NOT_APPROVED` refusal was reached. The gap lives here rather than in nobody's notes, and the money path itself is covered by `tests/unit/emulator-money-path.test.ts` and the Playwright suite.
 - **A validated request is not a verified response.** The vendored slices are PayPal's own published request contracts, so a request that would fail schema validation in sandbox fails here first. They say nothing about whether the answer matches, which is what the last two columns are for.
 
 ## Where the rows live, and what holds them
@@ -34,8 +34,11 @@ What the guard holds it to:
 - **The derived cells, against what they derive from.** The validation column is `findOperation` asked per row, so a row claiming to be ungated while the vendored slices resolve it fails rather than printing a reason that is not true.
 - **The contract column, against the scenarios themselves.** Every step's path is resolved to a row, so a scenario that grows a call this page does not credit fails, and so does a row crediting a scenario no step reaches.
 - **The rendering rule.** No cell may be blank, none may carry a dash as a value, and a row with no comparison must open its last cell with `not verified`.
+- **A cited run exists.** A comparison must name a commit this repository actually contains and a real date that is not in the future, so a record cannot cite a run nobody can go and read.
 
 The rows themselves are hand-maintained, in the sense `tests/support/hand-maintained-routes.ts` means it: nothing below is read out of the router, so an operation added to the router and to no list is held by nothing until that guard runs.
+
+What the guard does not hold, said plainly because a reader deserves to know which cells rest on a human having read a transcript: the CONTENT of a sandbox comparison. Nothing checks that the run cited is the latest one, that it compared what the cell says it compared, or that a later run has not since disagreed. The first review of this page found two rows citing a superseded run, which is exactly that failure. An empty contract coverage cell is different: it reads `none` rather than `not verified`, because the guard above proves no scenario reaches that operation.
 
 <CompatibilityMatrix />
 

@@ -1,5 +1,6 @@
 import { expect, test } from "./support/coverage-fixture";
 import { FEATURE_AREAS, FEATURES } from "@/lib/features";
+import { HAND_MAINTAINED_ROUTES } from "../tests/support/hand-maintained-routes";
 
 /**
  * The built-in MDX docs: every page renders with its own chrome, the nav
@@ -178,7 +179,10 @@ test.describe("Docs", () => {
       await article.getByRole("paragraph").nth(1).innerText()
     ).replace(/\s+/g, " ");
     const stated = Number(/There are (\d+) rows/.exec(intro)?.[1]);
-    expect(stated).toBeGreaterThan(50);
+    // The page's own count, held to the route list both censuses read, so a
+    // route added to the router and to no row fails here as well as in the
+    // unit guard rather than passing a "more than fifty" floor.
+    expect(stated).toBe(HAND_MAINTAINED_ROUTES.length);
     // Every matrix row carries its operation as a row header, which the
     // legend table above it does not, so this counts the matrix rather than
     // every table on the page.
