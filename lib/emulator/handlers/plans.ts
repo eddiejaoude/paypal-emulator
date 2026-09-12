@@ -34,6 +34,7 @@ import {
   buildBillingCycles,
   buildPlan,
   buildProduct,
+  money,
   notFound,
   randomId,
   unprocessable,
@@ -49,6 +50,9 @@ import { nowIso } from "@/lib/now";
  * `version`, `create_time` and `update_time` itself and buildPlan stamps
  * them at render time, so keeping a caller-supplied one would let a request
  * body decide what every later read reports.
+ *
+ * A field PayPal does not document at all is a different question, and one
+ * no layer refuses today: it is stored and echoed. Issue #378.
  */
 function storedCycle(cycle: Json): Json {
   if (!cycle.pricing_scheme || typeof cycle.pricing_scheme !== "object") {
@@ -273,13 +277,27 @@ export async function handleCreatePlan(body: Json): Promise<EmulatorResponse> {
  * captured price while new signups get the new one. Real PayPal returns 204
  * No Content.
  *
- * Each scheme names the cycle it reprices by `billing_cycle_sequence`. On a
- * plan that kept its declared cycles that is taken literally: the named
- * cycle's `pricing_scheme` is replaced, the REGULAR cycle's new price
- * becomes the plan's `price` and the TRIAL cycle's becomes its trial price,
- * because those two columns are what a subscription is billed from and what
- * the dashboard renders. A sequence naming no cycle reprices nothing and is
- * refused rather than written somewhere it does not belong.
+ * Each scheme names the cycle it reprices by `billing_cycle_sequence`, and
+ * that is taken literally: the named cycle's `pricing_scheme` is replaced,
+ * the REGULAR cycle's new price becomes the plan's `price` and the TRIAL
+ * cycle's becomes its trial price, because those two columns are what a
+ * subscription is billed from and what the dashboard renders. A plan that
+ * declared no cycles is matched against the ones its read rebuilds, so one
+ * rule covers every plan; only the stored list, which that plan has none
+ * of, is left alone.
+ *
+ * Two refusals come before any write, and both carry PayPal's own issue
+ * name rather than a plausible-looking one, because an integration branches
+ * on that name
+ * (https://developer.paypal.com/docs/api/subscriptions/v1/#plans_update-pricing-schemes,
+ * whose 422 lists both):
+ *   • a sequence naming no cycle of this plan → INVALID_BILLING_CYCLE_SEQUENCE
+ *   • a currency that is not the plan's → CURRENCY_MISMATCH, the same name
+ *     the subscription capture answers for the same mistake
+ *
+ * Either one, accepted, would let the cycle a read serves and the amount a
+ * subscriber is billed disagree, which is the fault storing the cycles made
+ * possible in the first place.
  */
 export async function handleUpdatePlanPricing(
   id: string,
@@ -292,8 +310,6 @@ export async function handleUpdatePlanPricing(
   const schemes = Array.isArray(body.pricing_schemes)
     ? body.pricing_schemes.map(asObject)
     : [];
-  // The catalog sends a single scheme for the REGULAR cycle. Its fixed price
-  // becomes the plan's new price (the emulator models one regular price).
   // No last element is an empty list, which is the refusal PayPal answers.
   const latest = schemes[schemes.length - 1];
   if (!latest) {
@@ -304,8 +320,8 @@ export async function handleUpdatePlanPricing(
   }
   const priceOf = (entry: Json): number =>
     Number(asObject(asObject(entry.pricing_scheme).fixed_price).value);
-  // Every scheme is checked, not only the one that sets the plan price:
-  // each is written onto the cycle it names below.
+  // Every scheme is checked, not only one: each is written onto the cycle
+  // it names below.
   const invalidScheme = (entry: Json): boolean => {
     const value = priceOf(entry);
     return !Number.isFinite(value) || value < 0;
@@ -317,40 +333,64 @@ export async function handleUpdatePlanPricing(
     );
   }
 
-  const priced = Math.round(priceOf(latest) * 100) / 100;
   const stored = plan.billingCycles;
-  if (!stored) {
-    // A synced or seeded plan has no cycles to name, so its one regular
-    // price follows the last scheme, as it did before those were kept.
-    await setPlanPrice(id, priced);
-    return { status: 204, body: null };
-  }
+  // The cycles this plan has, declared or rebuilt: a sequence means the same
+  // thing to a caller either way, and PayPal reprices by sequence.
+  const cycles =
+    stored ??
+    buildBillingCycles({
+      price: plan.price,
+      currency: plan.currency,
+      interval: plan.interval,
+      intervalCount: plan.intervalCount,
+      ...(plan.trial ? { trial: plan.trial } : {}),
+    });
 
   const schemeFor = (cycle: Json): Json | undefined =>
     schemes.find(
       (entry) =>
         Number(entry.billing_cycle_sequence) === Number(cycle.sequence),
     );
+  const sequenceOf = (entry: Json): string =>
+    String(entry.billing_cycle_sequence);
   const ghost = schemes.find(
     (entry) =>
-      !stored.some(
+      !cycles.some(
         (cycle) =>
           Number(cycle.sequence) === Number(entry.billing_cycle_sequence),
       ),
   );
   if (ghost) {
-    const sequence = String(ghost.billing_cycle_sequence);
     return unprocessable(
-      "INVALID_PARAMETER_VALUE",
-      `billing_cycle_sequence ${sequence} names no billing cycle on plan ${id}.`,
+      "INVALID_BILLING_CYCLE_SEQUENCE",
+      "The provided billing cycle sequence is not available.",
       {
-        field: `/pricing_schemes/@billing_cycle_sequence==${sequence}/billing_cycle_sequence`,
+        field: `/pricing_schemes/@billing_cycle_sequence==${sequenceOf(ghost)}/billing_cycle_sequence`,
+        location: "body",
+      },
+    );
+  }
+  // A plan holds one currency, so a scheme in another one names an amount
+  // this emulator cannot bill: the column would keep the plan's currency
+  // while the served cycle claimed the caller's.
+  const foreign = schemes.find((entry) => {
+    const code = asString(
+      asObject(asObject(entry.pricing_scheme).fixed_price).currency_code,
+    );
+    return code !== "" && code !== plan.currency;
+  });
+  if (foreign) {
+    return unprocessable(
+      "CURRENCY_MISMATCH",
+      "The currency code is different from the plan's currency code.",
+      {
+        field: `/pricing_schemes/@billing_cycle_sequence==${sequenceOf(foreign)}/pricing_scheme/fixed_price/currency_code`,
         location: "body",
       },
     );
   }
 
-  for (const cycle of stored) {
+  for (const cycle of cycles) {
     const entry = schemeFor(cycle);
     if (!entry) continue;
     const value = Math.round(priceOf(entry) * 100) / 100;
@@ -360,15 +400,31 @@ export async function handleUpdatePlanPricing(
       await setPlanTrialPrice(id, value);
     }
   }
-  await setPlanBillingCycles(
-    id,
-    stored.map((cycle) => {
-      const entry = schemeFor(cycle);
-      return entry
-        ? storedCycle({ ...cycle, pricing_scheme: entry.pricing_scheme })
-        : cycle;
-    }),
-  );
+  // Only a plan that declared its cycles keeps a stored list; one that did
+  // not goes on rebuilding from the columns just written. The price is
+  // stored through the same formatter the rebuild uses, so the cycle a read
+  // serves carries the amount the plan actually bills rather than whatever
+  // decimals the request was written with.
+  if (stored) {
+    await setPlanBillingCycles(
+      id,
+      stored.map((cycle) => {
+        const entry = schemeFor(cycle);
+        if (!entry) return cycle;
+        const scheme = asObject(entry.pricing_scheme);
+        return storedCycle({
+          ...cycle,
+          pricing_scheme: {
+            ...scheme,
+            fixed_price: money(
+              Math.round(priceOf(entry) * 100) / 100,
+              plan.currency,
+            ),
+          },
+        });
+      }),
+    );
+  }
   return { status: 204, body: null };
 }
 

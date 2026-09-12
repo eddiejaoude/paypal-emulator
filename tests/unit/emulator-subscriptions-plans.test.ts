@@ -1773,6 +1773,7 @@ describe("POST /v1/billing/plans/{id}/update-pricing-schemes", () => {
     planId: string,
     sequence: number,
     value: string,
+    currency = "USD",
   ): Promise<EmulatorResponse> {
     return call(
       "POST",
@@ -1782,7 +1783,7 @@ describe("POST /v1/billing/plans/{id}/update-pricing-schemes", () => {
           {
             billing_cycle_sequence: sequence,
             pricing_scheme: {
-              fixed_price: { value, currency_code: "USD" },
+              fixed_price: { value, currency_code: currency },
             },
           },
         ],
@@ -1837,7 +1838,7 @@ describe("POST /v1/billing/plans/{id}/update-pricing-schemes", () => {
 
     expect(ghost.status).toBe(422);
     expect(details(ghost)[0]).toMatchObject({
-      issue: "INVALID_PARAMETER_VALUE",
+      issue: "INVALID_BILLING_CYCLE_SEQUENCE",
       field:
         "/pricing_schemes/@billing_cycle_sequence==7/billing_cycle_sequence",
       location: "body",
@@ -1852,6 +1853,84 @@ describe("POST /v1/billing/plans/{id}/update-pricing-schemes", () => {
       { sequence: 1, pricing_scheme: { fixed_price: { value: "1.00" } } },
       { sequence: 2, pricing_scheme: { fixed_price: { value: "29.00" } } },
     ]);
+  });
+
+  it("boundary, a scheme in another currency is refused, and writes nothing", async () => {
+    // A plan holds one currency. Serving the stored cycle is what made the
+    // served currency and the billed currency separable: EUR 40.00 on a USD
+    // plan used to answer 204, read back as EUR, and bill 40.00 USD.
+    const planId = await trialAndRegularPlan("Foreign currency");
+    const foreign = await reprice(planId, 2, "40.00", "EUR");
+
+    expect(foreign.status).toBe(422);
+    expect(details(foreign)[0]).toMatchObject({
+      issue: "CURRENCY_MISMATCH",
+      field:
+        "/pricing_schemes/@billing_cycle_sequence==2/pricing_scheme/fixed_price/currency_code",
+      location: "body",
+    });
+
+    const stored = (await store.getSyncedPlans()).find((p) => p.id === planId);
+    expect(stored?.price).toBe(29);
+    expect(stored?.currency).toBe("USD");
+    const read = await call("GET", ["v1", "billing", "plans", planId]);
+    expect(cycles(read)[1]).toMatchObject({
+      pricing_scheme: {
+        fixed_price: { value: "29.00", currency_code: "USD" },
+      },
+    });
+  });
+
+  it("boundary, a third decimal: the cycle serves the amount the plan bills", async () => {
+    const planId = await trialAndRegularPlan("Rounded");
+    expect((await reprice(planId, 2, "42.555")).status).toBe(204);
+
+    // The column rounds to the cent, so a cycle carrying the raw string
+    // would quote a price no subscriber is ever charged.
+    const read = await call("GET", ["v1", "billing", "plans", planId]);
+    expect(cycles(read)[1]).toMatchObject({
+      pricing_scheme: {
+        fixed_price: { value: "42.56", currency_code: "USD" },
+      },
+    });
+    expect(
+      (await store.getSyncedPlans()).find((p) => p.id === planId)?.price,
+    ).toBe(42.56);
+  });
+
+  it("boundary, a plan that declared no cycles is repriced by sequence too", async () => {
+    // A synced or seeded row has no stored list, but its read rebuilds
+    // cycles that carry sequences, so the same rule applies to it: naming
+    // the trial must not reprice the regular cycle, and a sequence the plan
+    // does not have is still refused.
+    await store.insertPlan({
+      id: "P-SEEDED-REPRICE",
+      name: "Seeded reprice",
+      description: "Synced from PayPal",
+      price: 29,
+      currency: "USD",
+      interval: "MONTH",
+      intervalCount: 1,
+      subscribers: 0,
+      status: "ACTIVE",
+      createdAt: "2026-01-02T00:00:00.000Z",
+      trial: { price: 0, days: 14 },
+    });
+
+    expect((await reprice("P-SEEDED-REPRICE", 1, "5.00")).status).toBe(204);
+    const stored = (await store.getSyncedPlans()).find(
+      (p) => p.id === "P-SEEDED-REPRICE",
+    );
+    expect(stored?.price).toBe(29);
+    expect(stored?.trial).toEqual({ price: 5, days: 14 });
+    // Still rebuilt, not converted into a plan with declared cycles.
+    expect(stored?.billingCycles).toBeUndefined();
+
+    expect((await reprice("P-SEEDED-REPRICE", 7, "99.00")).status).toBe(422);
+    expect(
+      (await store.getSyncedPlans()).find((p) => p.id === "P-SEEDED-REPRICE")
+        ?.price,
+    ).toBe(29);
   });
 
   it("refuses a missing schemes array and a non-numeric price", async () => {
