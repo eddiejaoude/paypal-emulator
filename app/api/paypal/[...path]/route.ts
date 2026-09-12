@@ -248,6 +248,22 @@ async function handle(req: Request): Promise<Response> {
       durationMs: outcome.durationMs,
       target: outcome.target ?? target,
       debugId: outcome.debugId,
+      // The caller's own idempotency key, stored in a column of its own so
+      // "which calls carried this id" is an indexed lookup rather than a
+      // LIKE over the stored header blob. Sent as-is or not at all: a
+      // request with no header records none, never a placeholder, because a
+      // placeholder is a value a later reader would match on (issue #283
+      // item 14). Trimmed only, never truncated — an id cut short is a
+      // different id.
+      //
+      // ONE log write covers both targets: this route records the forward
+      // whether it went to the sandbox or, offline, to the emulator behind
+      // /api/mock. The emulator route deliberately does not record — direct
+      // calls to it skip the log by design (app/docs/api-proxy/page.mdx) and
+      // Studio's own sync traffic dials it — so a write there would double
+      // every proxied offline call and log Studio's own calls as the
+      // developer's.
+      requestId: req.headers.get("paypal-request-id")?.trim() || undefined,
       requestHeaders: redactedHeaders(req),
       requestBody: truncate(redacted.requestBody, MAX_REQUEST_BODY_STORED),
       responseBody: truncate(redacted.responseBody, MAX_RESPONSE_BODY_STORED),

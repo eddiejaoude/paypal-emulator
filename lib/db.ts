@@ -940,12 +940,49 @@ export async function ensureSchema(db: Client): Promise<void> {
         duration_ms      INTEGER NOT NULL,
         target           TEXT NOT NULL DEFAULT 'emulator',
         debug_id         TEXT,
+        -- The PayPal-Request-Id the caller sent, when it sent one. Added by
+        -- ALTER below as well, for a file created before it existed.
+        request_id       TEXT,
         request_headers  TEXT NOT NULL DEFAULT '{}',
         request_body     TEXT NOT NULL DEFAULT '',
         response_body    TEXT NOT NULL DEFAULT '',
         created_at       TEXT NOT NULL
       )`,
       `CREATE INDEX IF NOT EXISTS idx_al_created_at ON api_logs (created_at DESC)`,
+
+      // The explicit resource ids each recorded call names: what links a log
+      // row to an order's, a subscription's or a reported transaction's
+      // timeline, and back (issue #283 item 14).
+      //
+      // A table of its own rather than columns on api_logs, for the reason
+      // payout_items is: one call names SEVERAL resources (an Orders capture
+      // answers with the order and the capture it minted), and the lookup
+      // runs the other way round — "which calls named this id" — which a
+      // JSON column could only answer with a LIKE over every row.
+      //
+      // `created_at` is the log row's own, copied. That duplication IS the
+      // index: with it, "the newest calls naming this id" is one range scan
+      // of idx_alr_resource that the LIMIT stops early, instead of sorting
+      // every matching log row. `source` is the evidence for the link, so a
+      // reader can see whether the id was addressed or merely echoed.
+      `CREATE TABLE IF NOT EXISTS api_log_resources (
+        log_id        TEXT NOT NULL,
+        resource_id   TEXT NOT NULL,
+        resource_kind TEXT NOT NULL,
+        source        TEXT NOT NULL,
+        created_at    TEXT NOT NULL,
+        -- The order the ids were found in: the addressed resource first,
+        -- then what the answer named. Stored because the alternative is
+        -- ordering a display list BY an opaque id, and an id says nothing
+        -- about order.
+        position      INTEGER NOT NULL,
+        -- One id per call, so a join back to api_logs can never return the
+        -- same call twice: an id has one kind here, and which one is settled
+        -- where it was read (lib/request-correlation.ts).
+        PRIMARY KEY (log_id, resource_id)
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_alr_resource
+         ON api_log_resources (resource_id, created_at DESC)`,
 
       // Sync run history — one row per syncAll() / seed call, shown on the Sync History page.
       `CREATE TABLE IF NOT EXISTS sync_runs (
@@ -1154,6 +1191,19 @@ export async function ensureSchema(db: Client): Promise<void> {
     );
   }
 
+  // The PayPal-Request-Id a recorded call carried. Nullable, and NEVER
+  // backfilled: the header is not recoverable from anything else in the row,
+  // so a call recorded before this column existed has nothing to say and
+  // says NULL. A call that carried no header lands the same way, which is
+  // the honest answer for both and is why no placeholder value is written
+  // (issue #283 item 14). A file created by an older build therefore opens,
+  // reads and keeps working with no migration step of its own.
+  //
+  // On a file created by THIS build the column is already in the CREATE
+  // TABLE above, where it reads beside debug_id; ALTER appends it last
+  // instead, and nothing depends on a column's position.
+  await addColumn(`ALTER TABLE api_logs ADD COLUMN request_id TEXT`);
+
   // Ingest time for the three tables the activity feed reads. Backfilled
   // from each table's business-time column, and only when the ALTER just
   // succeeded: a row that was already stored arrived at some unrecorded
@@ -1245,6 +1295,15 @@ export async function ensureSchema(db: Client): Promise<void> {
   await db.execute(
     `CREATE INDEX IF NOT EXISTS idx_we_resource_id
        ON webhook_events (resource_id)`,
+  );
+
+  // "Which calls carried this PayPal-Request-Id" — the retry and the attempt
+  // it repeats, which is the pair a developer is looking for. Created out
+  // here, after the ALTER, for the same reason as the three above. NULLs are
+  // distinct to SQLite and `= ?` never matches one, so the rows with no
+  // header cost the index nothing and are unreachable through it.
+  await db.execute(
+    `CREATE INDEX IF NOT EXISTS idx_al_request_id ON api_logs (request_id)`,
   );
 }
 

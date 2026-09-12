@@ -43,12 +43,23 @@ const hoisted = vi.hoisted(() => ({
   executed: [] as { sql: string; args: unknown[] }[],
 }));
 
+type FakeStatement = string | { sql: string; args: unknown[] };
+
 vi.mock("@/lib/db", async (importOriginal) => ({
   ...(await importOriginal<typeof DbModule>()),
   getDb: async () => ({
-    execute: async (statement: string | { sql: string; args: unknown[] }) => {
+    execute: async (statement: FakeStatement) => {
       if (typeof statement !== "string") hoisted.executed.push(statement);
       return { rows: [] };
+    },
+    // One recorded request is ONE write batch: the row plus a link per
+    // resource id its path or answer named (lib/api-log-store.ts), so the
+    // recorder has to see a batch as well as a lone statement.
+    batch: async (statements: FakeStatement[]) => {
+      for (const statement of statements) {
+        if (typeof statement !== "string") hoisted.executed.push(statement);
+      }
+      return [];
     },
   }),
 }));
@@ -57,6 +68,7 @@ vi.mock("@/lib/db", async (importOriginal) => ({
 const TARGET_ARG = 5;
 const REQUEST_BODY_ARG = 8;
 const RESPONSE_BODY_ARG = 9;
+const REQUEST_ID_ARG = 11;
 
 /** The target column of the recorded api_logs row. */
 function loggedTarget(): string {
@@ -132,6 +144,45 @@ describe("forwarding to PayPal's sandbox", () => {
     // The Requests page names where the call went, and "sandbox" is the only
     // non-offline answer there is.
     expect(loggedTarget()).toBe("sandbox");
+  });
+
+  it("records the PayPal-Request-Id it was sent, and none when it was sent none", async () => {
+    // The proxy is the ONLY writer of this column, on both targets: the
+    // emulator route deliberately records nothing (see the note at the log
+    // write in app/api/paypal/[...path]/route.ts), so a change that moved
+    // the write there would lose the sandbox half entirely. The offline half
+    // is pinned end to end in e2e/proxy-log.spec.ts.
+    fetchMock.mockResolvedValue(
+      new Response(JSON.stringify({ id: "ORD-1" }), {
+        status: 201,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+
+    await post(
+      proxyRequest("v2/checkout/orders", {
+        headers: {
+          "content-type": "application/json",
+          // Padded, because a header value is whatever the caller's client
+          // put there and a stored id with spaces round it matches nothing.
+          "paypal-request-id": "  idem-key-42  ",
+        },
+        body: JSON.stringify({ intent: "CAPTURE" }),
+      }),
+    );
+    expect(loggedInsert().args[REQUEST_ID_ARG]).toBe("idem-key-42");
+    expect(loggedTarget()).toBe("sandbox");
+
+    hoisted.executed.length = 0;
+    await post(
+      proxyRequest("v2/checkout/orders", {
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ intent: "CAPTURE" }),
+      }),
+    );
+    // NULL, not "", not "none": a placeholder is a value a later lookup
+    // would match on.
+    expect(loggedInsert().args[REQUEST_ID_ARG]).toBeNull();
   });
 
   it("forwards verify-webhook-signature to PayPal, not to the emulator", async () => {

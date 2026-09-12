@@ -6,6 +6,12 @@ import { nowIso } from "@/lib/now";
 import { parseJson } from "./row-parse";
 import { LIKE_ESCAPE, likeStartsWith } from "./sql-like";
 import { MOCK_REQUEST_ID_PREFIX } from "./sample-ids";
+import {
+  extractResourceRefs,
+  isResourceKind,
+  isResourceSource,
+  type ResourceRef,
+} from "./request-correlation";
 
 /**
  * Recorded API requests — everything that flows through the /api/paypal
@@ -25,6 +31,14 @@ export interface ApiLogEntry {
   target: string;
   /** PayPal's debug id (header or body), when present. */
   debugId?: string;
+  /**
+   * The `PayPal-Request-Id` the caller sent, when it sent one.
+   *
+   * Absent rather than a placeholder when the header was not sent, and
+   * absent on a row recorded before the column existed: the two are the same
+   * absence and neither can be invented (lib/db.ts).
+   */
+  requestId?: string;
   /** Redacted, interesting-only request headers. */
   requestHeaders: Record<string, string>;
   requestBody: string;
@@ -47,6 +61,7 @@ function rowToEntry(row: Row): ApiLogEntry {
     durationMs: Number(row.duration_ms),
     target: String(row.target),
     debugId: row.debug_id ? String(row.debug_id) : undefined,
+    requestId: row.request_id ? String(row.request_id) : undefined,
     requestHeaders: parseJson<Record<string, string>>(row.request_headers, {}),
     requestBody: String(row.request_body),
     responseBody: String(row.response_body),
@@ -61,33 +76,76 @@ function rowToEntry(row: Row): ApiLogEntry {
  */
 export async function clearSampleApiLogs(): Promise<void> {
   const db = await getDb();
-  await db.execute({
-    sql: `DELETE FROM api_logs WHERE id LIKE ? ${LIKE_ESCAPE}`,
-    args: [likeStartsWith(MOCK_REQUEST_ID_PREFIX)],
-  });
+  // The resource links go with them. SQLite enforces no foreign key here
+  // (nothing turns `PRAGMA foreign_keys` on, see openDb in lib/db.ts), so
+  // the child rows are deleted explicitly or they outlive their log row and
+  // point a timeline at a call that is gone.
+  await db.batch(
+    [
+      {
+        sql: `DELETE FROM api_log_resources WHERE log_id LIKE ? ${LIKE_ESCAPE}`,
+        args: [likeStartsWith(MOCK_REQUEST_ID_PREFIX)],
+      },
+      {
+        sql: `DELETE FROM api_logs WHERE id LIKE ? ${LIKE_ESCAPE}`,
+        args: [likeStartsWith(MOCK_REQUEST_ID_PREFIX)],
+      },
+    ],
+    "write",
+  );
 }
 
-/** The column list + values for one recorded request. */
-function apiLogInsert(entry: ApiLogEntry) {
-  return {
-    sql: `INSERT OR REPLACE INTO api_logs
+/**
+ * Everything one recorded request writes: the row, and the explicit resource
+ * ids it names (lib/request-correlation.ts).
+ *
+ * The ids are extracted HERE, once, at insert time — the same trade
+ * lib/event-mapping.ts makes for a webhook delivery. Every writer therefore
+ * gets correlation without knowing it exists, and no read path re-parses a
+ * stored body to cross-reference a row.
+ *
+ * The DELETE leads because the insert is `INSERT OR REPLACE`: a row written
+ * again under the same id must not keep the previous answer's links.
+ */
+function apiLogStatements(entry: ApiLogEntry) {
+  const refs = extractResourceRefs({
+    path: entry.path,
+    responseBody: entry.responseBody,
+  });
+  return [
+    {
+      sql: `DELETE FROM api_log_resources WHERE log_id = ?`,
+      args: [entry.id],
+    },
+    {
+      sql: `INSERT OR REPLACE INTO api_logs
             (id, method, path, status, duration_ms, target, debug_id,
-             request_headers, request_body, response_body, created_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    args: [
-      entry.id,
-      entry.method,
-      entry.path,
-      entry.status,
-      entry.durationMs,
-      entry.target,
-      entry.debugId ?? null,
-      JSON.stringify(entry.requestHeaders),
-      entry.requestBody,
-      entry.responseBody,
-      entry.createdAt,
-    ],
-  };
+             request_headers, request_body, response_body, created_at,
+             request_id)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      args: [
+        entry.id,
+        entry.method,
+        entry.path,
+        entry.status,
+        entry.durationMs,
+        entry.target,
+        entry.debugId ?? null,
+        JSON.stringify(entry.requestHeaders),
+        entry.requestBody,
+        entry.responseBody,
+        entry.createdAt,
+        entry.requestId ?? null,
+      ],
+    },
+    ...refs.map((ref, position) => ({
+      sql: `INSERT OR REPLACE INTO api_log_resources
+              (log_id, resource_id, resource_kind, source, created_at,
+               position)
+            VALUES (?, ?, ?, ?, ?, ?)`,
+      args: [entry.id, ref.id, ref.kind, ref.source, entry.createdAt, position],
+    })),
+  ];
 }
 
 /**
@@ -116,16 +174,27 @@ async function pruneApiLogs(db: Client): Promise<void> {
   sinceLastPrune = 0;
   const count = await db.execute(`SELECT COUNT(*) AS count FROM api_logs`);
   if (Number(count.rows[0]?.count ?? 0) <= MAX_LOGS) return;
-  await db.execute({
-    sql: `DELETE FROM api_logs WHERE id NOT IN
+  await db.batch(
+    [
+      {
+        sql: `DELETE FROM api_logs WHERE id NOT IN
             (SELECT id FROM api_logs ORDER BY created_at DESC LIMIT ?)`,
-    args: [MAX_LOGS],
-  });
+        args: [MAX_LOGS],
+      },
+      // Then the links whose call has just gone. Written as "no log row owns
+      // this" rather than as the same window twice, so a row dropped by any
+      // other path (clearSampleApiLogs, a factory reset) cannot leave a
+      // child behind either.
+      `DELETE FROM api_log_resources
+        WHERE log_id NOT IN (SELECT id FROM api_logs)`,
+    ],
+    "write",
+  );
 }
 
 export async function addApiLog(entry: ApiLogEntry): Promise<void> {
   const db = await getDb();
-  await db.execute(apiLogInsert(entry));
+  await db.batch(apiLogStatements(entry), "write");
   await pruneApiLogs(db);
 }
 
@@ -137,7 +206,7 @@ export async function addApiLog(entry: ApiLogEntry): Promise<void> {
 export async function addApiLogs(entries: ApiLogEntry[]): Promise<void> {
   if (entries.length === 0) return;
   const db = await getDb();
-  await db.batch(entries.map(apiLogInsert), "write");
+  await db.batch(entries.flatMap(apiLogStatements), "write");
   await pruneApiLogs(db);
 }
 
@@ -149,6 +218,184 @@ export async function getApiLogs(limit = 100): Promise<ApiLogEntry[]> {
     args: [limit],
   });
   return result.rows.map(rowToEntry);
+}
+
+// ─── Correlation ─────────────────────────────────────────────────────────────
+//
+// Two lookups, each with an index behind it, and both paginated on the server
+// because a filtered list is still a list (issue #283 item 14):
+//
+//   • by resource id — idx_alr_resource (resource_id, created_at DESC), so
+//     the filter and the sort are one range scan the LIMIT stops early, and
+//     the log rows are then fetched by primary key;
+//   • by PayPal-Request-Id — idx_al_request_id (request_id). The filter is
+//     the selective half (a handful of rows share an id: an attempt and its
+//     retries), and the newest-first sort is over that handful.
+//
+// Neither lookup is a scan of api_logs, which is what an unindexed id filter
+// over a table the proxy writes to on every call would be.
+
+/** Which id a filtered request list is about. */
+export type ApiLogFilter =
+  { by: "resource"; value: string } | { by: "requestId"; value: string };
+
+export interface ApiLogPage {
+  logs: ApiLogEntry[];
+  /** Matches in the whole table, not on this page — the pager needs it. */
+  total: number;
+}
+
+/** How many recorded calls name this resource id. */
+export async function countApiLogsForResource(
+  resourceId: string,
+): Promise<number> {
+  const db = await getDb();
+  // One row per (log, resource) is the table's primary key, so counting rows
+  // counts calls.
+  const result = await db.execute({
+    sql: `SELECT COUNT(*) AS count FROM api_log_resources
+           WHERE resource_id = ?`,
+    args: [resourceId],
+  });
+  return Number(result.rows[0]?.count ?? 0);
+}
+
+/**
+ * One page of the calls that carry an id, newest first, with the total.
+ *
+ * Every match is returned, page by page: several calls naming one resource is
+ * the normal case (a create, a failed capture, the capture that worked), and
+ * so is several calls sharing one PayPal-Request-Id (an attempt and its
+ * retry). A lookup that answered with THE call for an id would be picking one
+ * row and calling it the answer.
+ */
+export async function getApiLogPage(
+  filter: ApiLogFilter,
+  window: { limit: number; offset: number },
+): Promise<ApiLogPage> {
+  const db = await getDb();
+  const { limit, offset } = window;
+
+  if (filter.by === "resource") {
+    // `l.*` is every column rowToEntry reads — the filtered list renders the
+    // same expandable rows as the unfiltered one, bodies included. The log id
+    // after the timestamp is a tie-break so paging is stable when two calls
+    // share a millisecond, not a claim that the id means anything: it is
+    // Studio's own row key (`req-<ms>-<random>`), never PayPal's.
+    const [result, total] = await Promise.all([
+      db.execute({
+        sql: `SELECT l.* FROM api_log_resources r
+                JOIN api_logs l ON l.id = r.log_id
+               WHERE r.resource_id = ?
+               ORDER BY r.created_at DESC, r.log_id
+               LIMIT ? OFFSET ?`,
+        args: [filter.value, limit, offset],
+      }),
+      countApiLogsForResource(filter.value),
+    ]);
+    return { logs: result.rows.map(rowToEntry), total };
+  }
+
+  const [result, count] = await Promise.all([
+    db.execute({
+      sql: `SELECT * FROM api_logs
+             WHERE request_id = ?
+             ORDER BY created_at DESC, id
+             LIMIT ? OFFSET ?`,
+      args: [filter.value, limit, offset],
+    }),
+    db.execute({
+      sql: `SELECT COUNT(*) AS count FROM api_logs WHERE request_id = ?`,
+      args: [filter.value],
+    }),
+  ]);
+  return {
+    logs: result.rows.map(rowToEntry),
+    total: Number(count.rows[0]?.count ?? 0),
+  };
+}
+
+/** Enough of a recorded call to list it beside the resource it named. */
+export interface ApiLogSummary {
+  id: string;
+  method: string;
+  path: string;
+  status: number;
+  target: string;
+  requestId?: string;
+  createdAt: string;
+}
+
+/**
+ * The newest calls that named a resource id, for a panel beside that
+ * resource's timeline.
+ *
+ * Selects seven columns and not the bodies: this list shows what was called
+ * and when, and the two stored bodies are 30 KB of the row it would otherwise
+ * read to print a path. The Requests page is where a body is read.
+ */
+export async function getApiLogSummariesForResource(
+  resourceId: string,
+  limit: number,
+): Promise<ApiLogSummary[]> {
+  const db = await getDb();
+  const result = await db.execute({
+    sql: `SELECT l.id, l.method, l.path, l.status, l.target, l.request_id,
+                 l.created_at
+            FROM api_log_resources r
+            JOIN api_logs l ON l.id = r.log_id
+           WHERE r.resource_id = ?
+           ORDER BY r.created_at DESC, r.log_id
+           LIMIT ?`,
+    args: [resourceId, limit],
+  });
+  return result.rows.map((row) => ({
+    id: String(row.id),
+    method: String(row.method),
+    path: String(row.path),
+    status: Number(row.status),
+    target: String(row.target),
+    ...(row.request_id ? { requestId: String(row.request_id) } : {}),
+    createdAt: String(row.created_at),
+  }));
+}
+
+/**
+ * The explicit resource ids each of these calls named, keyed by log id.
+ *
+ * One query for the whole page rather than one per row, and bounded by it:
+ * the caller passes the rows it is about to render (100 at most, the Requests
+ * page's own limit). A log id absent from the answer named no resource this
+ * correlation covers, which the page says rather than leaves blank.
+ *
+ * A plain object, not a Map: this crosses to a client component.
+ */
+export async function getResourceRefsForLogs(
+  logIds: readonly string[],
+): Promise<Record<string, ResourceRef[]>> {
+  if (logIds.length === 0) return {};
+  const db = await getDb();
+  const result = await db.execute({
+    sql: `SELECT log_id, resource_id, resource_kind, source
+            FROM api_log_resources
+           WHERE log_id IN (${logIds.map(() => "?").join(", ")})
+           ORDER BY log_id, position`,
+    args: [...logIds],
+  });
+  const byLog: Record<string, ResourceRef[]> = {};
+  for (const row of result.rows) {
+    const kind = String(row.resource_kind);
+    const source = String(row.source);
+    // A kind or a source this build does not know is a row written by a
+    // later one. Skipped rather than coerced: a wrong kind on screen is a
+    // claim about what a resource IS.
+    if (!isResourceKind(kind) || !isResourceSource(source)) continue;
+    const logId = String(row.log_id);
+    const refs = byLog[logId] ?? [];
+    refs.push({ id: String(row.resource_id), kind, source });
+    byLog[logId] = refs;
+  }
+  return byLog;
 }
 
 /** The path every OAuth token exchange is recorded under. */

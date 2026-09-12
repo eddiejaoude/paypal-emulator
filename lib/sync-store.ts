@@ -2026,6 +2026,7 @@ export async function resetAllStudioData(): Promise<void> {
       `DELETE FROM order_trackers`,
       `DELETE FROM vault_tokens`,
       `DELETE FROM api_logs`,
+      `DELETE FROM api_log_resources`,
     ],
     "write",
   );
