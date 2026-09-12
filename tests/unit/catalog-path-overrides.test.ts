@@ -33,6 +33,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
+import { productIdForKey } from "@/lib/catalog/ids";
 import { tempDataDir } from "../support/temp-data-dir";
 
 // The apply below asks which profile is active to pick the lockfile slot, and
@@ -170,7 +171,12 @@ afterEach(() => {
   const leaked = readdirSync(process.cwd()).filter(
     (name) => name.trim() === "",
   );
-  for (const name of leaked) rmSync(join(process.cwd(), name), { force: true });
+  // `recursive` as well as `force`: a leak can be a DIRECTORY, because every
+  // writer here runs `mkdir(dirname(path))` first, and an EISDIR thrown from
+  // this line would replace the assertion below with a Node error and leave
+  // the entry for the next test.
+  for (const name of leaked)
+    rmSync(join(process.cwd(), name), { recursive: true, force: true });
   expect(leaked).toEqual([]);
 });
 
@@ -268,7 +274,7 @@ describe("a blank path override", () => {
   });
 });
 
-describe("POST /api/catalog/apply with a blank lockfile override", () => {
+describe("POST /api/catalog/apply with a blank path override", () => {
   /** Loopback Host, no Origin: the CLI's own shape, which passes the gate. */
   function applyRequest(): Request {
     return new Request("http://127.0.0.1:2999/api/catalog/apply", {
@@ -311,31 +317,74 @@ describe("POST /api/catalog/apply with a blank lockfile override", () => {
     expect(h.tokens.n).toBe(0);
   });
 
-  it("still applies with a valid override, into the file it names", async () => {
+  it("does the same for a blank catalog file, before the token exchange", async () => {
+    // The mirror row, and the token count is the whole of it: this half is
+    // resolved by `loadDesired`, which used to run AFTER `getPayPalToken`, so
+    // the refusal cost one client-credentials POST before it was reported —
+    // and with no stored profile the developer read a credentials error
+    // instead of the variable's name.
+    process.env[CATALOG_VAR] = "   ";
+    process.env[LOCKFILE_VAR] = join(scratch, "paypal.catalog.lock.json");
+
+    const first = await apply();
+    expect(first).toEqual({ status: 500, name: "CATALOG_ERROR" });
+    expect(h.products).toEqual([]);
+    expect(h.plans).toEqual([]);
+    expect(h.tokens.n).toBe(0);
+
+    const second = await apply();
+    expect(second).toEqual({ status: 500, name: "CATALOG_ERROR" });
+    expect(h.products).toEqual([]);
+    expect(h.plans).toEqual([]);
+    expect(h.tokens.n).toBe(0);
+    // And no lockfile at the valid path either: nothing ran.
+    expect(existsSync(join(scratch, "paypal.catalog.lock.json"))).toBe(false);
+  });
+
+  it("still applies with a valid override, creating exactly the catalog it names", async () => {
     // The control. Without it, "zero products and zero plans" is equally true
-    // of an apply path that refuses every value it is given.
+    // of an apply path that refuses every value it is given. The expected set
+    // is exact, and it is this file's own SAMPLE rather than the committed
+    // paypal.catalog.ts, so the assertion does not move when the repo's
+    // catalog does — and writing it through `saveCatalog` exercises the
+    // catalog override in the accepting direction as well.
     const lockfile = join(scratch, "nested", "paypal.catalog.lock.json");
     process.env[LOCKFILE_VAR] = lockfile;
     process.env[CATALOG_VAR] = join(scratch, "paypal.catalog.generated.ts");
+    const { saveCatalog } = await import("@/lib/catalog/save");
+    await saveCatalog(SAMPLE);
 
     const res = await apply();
     expect(res.status).toBe(200);
-    expect(h.products.length).toBeGreaterThan(0);
-    expect(h.plans.length).toBeGreaterThan(0);
+    expect(h.products.map((p) => p.id)).toEqual([
+      productIdForKey("studio-pro"),
+    ]);
+    expect(
+      h.plans.map((p) => ({
+        id: p.id,
+        productId: p.productId,
+        currency: p.currency,
+        price: p.price,
+      })),
+    ).toEqual([
+      {
+        id: "P-SBX-1",
+        productId: productIdForKey("studio-pro"),
+        currency: "USD",
+        price: 20,
+      },
+    ]);
+    expect(h.tokens.n).toBeGreaterThan(0);
 
-    // At the absolute path it was pointed at, with the ids PayPal assigned.
-    expect(existsSync(lockfile)).toBe(true);
+    // At the absolute path it was pointed at, holding the id PayPal assigned
+    // under the unattributed slot this file's zero-profile data dir produces.
+    expect(JSON.parse(readFileSync(lockfile, "utf8"))).toEqual({
+      version: 1,
+      plans: { "pro-monthly@USD": { sandbox: "P-SBX-1" } },
+    });
     // And NOT at the rebased twin `join(cwd, "/var/folders/...")`, which is
     // what the pre-fix code wrote: a `var/` tree inside the working copy,
     // reproduced on the base while this file was being written.
     expect(existsSync(join(process.cwd(), lockfile))).toBe(false);
-    const recorded = JSON.parse(readFileSync(lockfile, "utf8")) as {
-      plans: Record<string, Record<string, string>>;
-    };
-    expect(
-      Object.values(recorded.plans)
-        .map((slots) => slots.sandbox)
-        .sort(),
-    ).toEqual(h.plans.map((p) => p.id).sort());
   });
 });

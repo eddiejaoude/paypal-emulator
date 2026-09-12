@@ -31,6 +31,8 @@ import { catalogToCode } from "@/lib/catalog/codegen";
  * `loadCatalogInput` as well as by Save, and that read already resolves the
  * path above its own try block (lib/catalog/load.ts), so a refusal is not
  * mistaken for "no file saved yet" and answered with the compiled catalog.
+ * `planCatalog` and `applyCatalog` call that read BEFORE the token exchange
+ * for the same reason, which is the ordering their own comments state.
  */
 export function catalogFilePath(): string {
   return resolvePathOverride(

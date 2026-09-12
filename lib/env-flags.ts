@@ -77,7 +77,8 @@ export function dataDir(): string {
 
 /**
  * Resolve a path an environment variable may override: the shared rule for
- * every `STUDIO_*` variable that names a file or directory.
+ * STUDIO_CATALOG_FILE and STUDIO_CATALOG_LOCKFILE today, and for `dataDir()`
+ * when #368 settles the one decision the two do not share (see below).
  *
  * Two behaviours, both of them lessons:
  *
@@ -93,9 +94,10 @@ export function dataDir(): string {
  *     wrote a file literally named three spaces into the repo root, and the
  *     empty-string case was worse: it resolved to the directory itself, whose
  *     EISDIR the lockfile read swallowed, so the failure surfaced only after
- *     a product and a plan had already been created at PayPal (#255). A blank
- *     line in an `.env` file is a plausible typo, and the loud answer is the
- *     one that leaks nothing.
+ *     a product and a plan had already been created at PayPal (#255).
+ *     `STUDIO_CATALOG_FILE=` with nothing after the `=` is the input that
+ *     produced the second of those, and `="   "` the first, so both are
+ *     things a developer types rather than hypotheticals.
  *
  * The variable is read by its caller, not here: `check:docs` audits the
  * README Configuration table against literal `process.env.<NAME>` reads
