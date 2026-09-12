@@ -460,10 +460,10 @@ describe("PayPal-Request-Id replay", () => {
   });
 
   it("boundary, a 500 leaves the key unreserved: a later request with the same id is answered, never left hanging", async () => {
-    // Magic .59 is the emulator's "the handler failed" surface. routerAnswer
-    // turns a handler throw into this 500, and readBody answers a body it
-    // cannot read with a 400, so a 500 is as close to a failed execution as
-    // the route can get. The risk being guarded is a reservation that never
+    // Magic .59 is the emulator's "the handler failed" surface: routerAnswer
+    // turns a handler throw into this 500, so it is the release path a failed
+    // execution normally takes. The throw that escapes handle() altogether has
+    // its own test below. The risk being guarded is a reservation that never
     // settles, which would hang every later request for this id.
     const created = await route.POST(
       mockRequest("POST", "v2/checkout/orders", {
@@ -589,6 +589,72 @@ describe("PayPal-Request-Id replay", () => {
     expect(later.status).toBe(400);
     expect(later.headers.get("x-studio-idempotent-replay")).toBeNull();
     expect(globals.__studioIdempotencyInflight?.size ?? 0).toBe(0);
+  });
+
+  it("boundary, a throw that escapes the handler: the reservation is released, so the same id is not hung by it", async () => {
+    // The one body read that is NOT wrapped: readBody parses a form-encoded
+    // token exchange with `await req.text()` outside any try, so a request
+    // stream that errors throws straight out of handle(). Nothing catches it,
+    // and nothing should: the guarantee under test is that the finally still
+    // settles and releases, because a reservation left behind by a throw
+    // would hang every later token exchange carrying this id.
+    const erroring = (): Request => {
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.error(new Error("the client went away mid-body"));
+        },
+      });
+      const init: RequestInit & { duplex: "half" } = {
+        method: "POST",
+        headers: {
+          // The token endpoint takes Basic, not Bearer: it is where a bearer
+          // comes from. Offline the pair is not checked, only its shape.
+          authorization: `Basic ${btoa("client:secret")}`,
+          "content-type": "application/x-www-form-urlencoded",
+          "paypal-request-id": "req-escaping-throw",
+        },
+        body,
+        duplex: "half",
+      };
+      return new Request(
+        "http://localhost:2999/api/mock/v1/oauth2/token",
+        init,
+      );
+    };
+
+    const wellFormed = (): Request =>
+      new Request("http://localhost:2999/api/mock/v1/oauth2/token", {
+        method: "POST",
+        headers: {
+          authorization: `Basic ${btoa("client:secret")}`,
+          "content-type": "application/x-www-form-urlencoded",
+          "paypal-request-id": "req-escaping-throw",
+        },
+        body: "grant_type=client_credentials",
+      });
+
+    // The duplicate is fired in the same tick, so it reaches the reservation
+    // the throwing request took and waits on it. That is what makes this a
+    // test of the settle and not just of the release: a finally that deleted
+    // the key without settling would leave this promise pending for ever, and
+    // the case would fail by timing out rather than by assertion.
+    const [thrown, waiter] = await Promise.allSettled([
+      route.POST(erroring()),
+      route.POST(wellFormed()),
+    ]);
+    expect(thrown.status).toBe("rejected");
+    expect(waiter.status).toBe("fulfilled");
+    if (waiter.status !== "fulfilled") return;
+    // Re-executed rather than handed the throw: a token, and no replay mark.
+    expect(waiter.value.status).toBe(200);
+    expect(waiter.value.headers.get("x-studio-idempotent-replay")).toBeNull();
+    expect(globals.__studioIdempotencyInflight?.size ?? 0).toBe(0);
+
+    // And the id is not poisoned for later callers either: this one replays
+    // the waiter's token, which is what a cached success is supposed to do.
+    const later = await route.POST(wellFormed());
+    expect(later.status).toBe(200);
+    expect(later.headers.get("x-studio-idempotent-replay")).toBe("1");
   });
 });
 

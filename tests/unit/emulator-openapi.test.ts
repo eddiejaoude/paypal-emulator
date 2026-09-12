@@ -176,14 +176,15 @@ describe("the vendored slices", () => {
   });
 
   it("cover every route the router serves, or say why not", () => {
-    // The router's own list, minus the two PayPal publishes no contract for
-    // (the token exchange and the approve leg, both named in the test below)
-    // and the four dispute routes, which are vendored but not gated. Every
-    // row here has to resolve to a vendored operation, and the count at the
-    // bottom is what stops a route being added to one list and not the
-    // other: two rows missing from BOTH lists still satisfied the bijection,
-    // which is how the capture and the transaction list went ungated
-    // (issue #222).
+    // A hand-maintained list of what the router serves and the gate covers,
+    // held against the vendored slices. What it deliberately excludes is the
+    // ungated census in the test below: three routes PayPal publishes no
+    // contract for, nine Disputes v1 and four Payouts v1. Every row here has
+    // to resolve to a vendored operation, and the count at the bottom is what
+    // stops a route being added to one list and not the other: two rows
+    // missing from BOTH lists still satisfied the bijection, which is how the
+    // capture and the transaction list went ungated (issue #222). Neither
+    // list is read from the router, so a route in neither is still unheld.
     const routed: Array<[string, string[]]> = [
       ["POST", ["v2", "checkout", "orders"]],
       ["GET", ["v2", "checkout", "orders", "ORD-1"]],

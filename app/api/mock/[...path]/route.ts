@@ -678,22 +678,24 @@ async function handle(req: Request): Promise<Response> {
   } finally {
     // Settle before releasing, and settle unconditionally. Every path above
     // already settles, and a resolve after the first is a no-op, so this one
-    // line is what guarantees no waiter is left on a promise nobody resolves:
-    // an unexpected throw on the way out (readBody answers a broken stream
-    // with a 400 rather than throwing, so this is the genuinely unforeseen
-    // case) releases the waiter to re-execute instead of hanging it. null
-    // rather than a rejection, so a reservation with no waiter cannot surface
-    // as an unhandled rejection.
+    // line is what guarantees no waiter is left on a promise nobody resolves.
+    // It is not theoretical: readBody's form branch reads the body OUTSIDE a
+    // try (the JSON and multipart branches answer a broken stream with a 400),
+    // so a token exchange whose stream errors throws straight past here. Any
+    // unforeseen throw is covered the same way. null rather than a rejection,
+    // so a reservation with no waiter cannot surface as an unhandled
+    // rejection.
     settleReservation?.(null);
     // The reservation lives only while the request is in flight. Dropping it
     // as each request settles keeps the map bounded by the number of requests
     // running right now, and leaves nothing behind for a non-replayable
     // outcome (429/5xx/401) or a throw, so the retry re-executes.
     //
-    // Drop OUR entry and only ours: waking waiters re-check the map and one
-    // of them reserves the key for its own attempt, and an unconditional
-    // delete would strip that successor's reservation and let a later caller
-    // run beside it.
+    // Drop OUR entry and only ours. Today the check is always true: settling
+    // and releasing happen in one synchronous block, so a woken waiter cannot
+    // have reserved the key before this line runs. It is a guard against an
+    // await appearing between the two, which would let this delete strip a
+    // successor's reservation and put two callers on one key.
     if (key && inflightReservations().get(key) === reservation) {
       inflightReservations().delete(key);
     }
