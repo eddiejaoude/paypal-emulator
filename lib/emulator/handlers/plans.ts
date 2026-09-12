@@ -46,10 +46,33 @@ import {
 import type { BillingPlan, Product } from "@/types";
 import { nowIso } from "@/lib/now";
 
-/** A money value rounded to the cent, the way this endpoint has always
- *  stored a plan's price. */
+/**
+ * A money value rounded to the cent, the way this endpoint has always
+ * stored a plan's price.
+ *
+ * Direction, decided once and named here because three surfaces read the
+ * result — the served cycle, the `price` column and what a subscriber is
+ * billed: HALF UP, away from zero, at this one step and nowhere else. The
+ * `toFixed(4)` is not decoration: a money value arrives as a decimal string,
+ * and `1.005 * 100` is `100.49999999999999` in binary floating point, so
+ * rounding the raw product would send a half down for some values and up
+ * for others. Fixing the product to four places first makes the half
+ * exactly representable, so 1.005 and 42.555 both go up.
+ */
 function toCents(value: number): number {
-  return Math.round(value * 100) / 100;
+  return Math.round(Number((value * 100).toFixed(4))) / 100;
+}
+
+/**
+ * A fixed price this emulator cannot bill: absent, not a number, or
+ * negative. `money.value`'s published pattern takes `-5.00` and PayPal's
+ * runtime does not, which is the gap this covers on both plan pricing
+ * paths; they answer the same 422 so a create and a reprice refuse the same
+ * body.
+ */
+function unbillablePrice(value: unknown): boolean {
+  const price = Number(value);
+  return !Number.isFinite(price) || price < 0;
 }
 
 /**
@@ -63,10 +86,11 @@ function toCents(value: number): number {
  * is normalized for a nearer reason: the `price` column is rounded to the
  * cent and a subscriber is billed from it, so a cycle carrying a third
  * decimal would quote an amount nobody is ever charged. Rounding rather
- * than refusing is this endpoint's own precedent, which has rounded a
- * repriced value since before the cycles were stored, and the money refusal
- * it does make is a 422 rather than the capture endpoint's 400: a second
- * money vocabulary in one handler would be the drift, not the fix.
+ * than refusing a third decimal is this endpoint's own precedent, which has
+ * rounded a repriced value since before the cycles were stored, and the
+ * money refusal it does make is a 422 rather than the capture endpoint's
+ * 400: a second money vocabulary in one handler would be the drift, not the
+ * fix.
  *
  * A field PayPal does not document at all is a different question, and one
  * no layer refuses today: it is stored and echoed. Issue #378.
@@ -228,24 +252,33 @@ export async function handleCreatePlan(body: Json): Promise<EmulatorResponse> {
     };
   };
 
-  // One currency per plan: the REGULAR cycle's, which every other cycle has
-  // to agree with. PayPal refuses a create whose cycles disagree
+  // One currency per plan, and one it was actually sent: the REGULAR
+  // cycle's, or the first cycle that declares one when the regular cycle
+  // declares none (a free regular cycle carries no pricing scheme, and
+  // refusing a trial against a currency nobody sent would be an invention).
+  // Every other declared currency has to agree with it. PayPal refuses a
+  // create whose cycles disagree
   // (https://developer.paypal.com/docs/api/subscriptions/v1/#plans_create,
   // whose 422 carries CURRENCY_MISMATCH), and offline it matters twice over
   // now that the read serves the declared cycles: a trial in a currency the
   // plan does not hold would be quoted to a caller and billed in another.
   // A cycle that declares no fixed price declares no currency either, and
-  // PayPal's own schema lets one through (a free trial), so both rules skip
-  // it rather than inventing a refusal the schema does not make.
+  // PayPal's own schema lets one through, so every rule here skips it
+  // rather than inventing a refusal the schema does not make.
   const declaredCurrency = (c: Json): unknown =>
     asObject(asObject(c.pricing_scheme).fixed_price).currency_code;
+  // The sequence the CYCLE declares, not its position in the list: a plan
+  // may number its cycles 5 and 3, and a refusal has to name the one the
+  // caller sent.
+  const at = (c: Json, field: string): string =>
+    `/billing_cycles/@sequence==${String(c.sequence)}/pricing_scheme/fixed_price/${field}`;
   const codes = validate(
-    cycles.map((cycle, index) => {
-      const code = declaredCurrency(asObject(cycle));
+    cycles.map(asObject).map((cycle) => {
+      const code = declaredCurrency(cycle);
       return code === undefined
         ? null
         : currencyCode(
-            `/billing_cycles/@sequence==${index + 1}/pricing_scheme/fixed_price/currency_code`,
+            at(cycle, "currency_code"),
             code,
             'The three-character ISO-4217 currency code, e.g. "USD".',
             SUBSCRIPTIONS_V1_ISSUES,
@@ -254,21 +287,42 @@ export async function handleCreatePlan(body: Json): Promise<EmulatorResponse> {
   );
   if (codes) return codes;
 
-  const regularPrice = cyclePrice(regular);
+  const declared = cycles
+    .map(asObject)
+    .map(declaredCurrency)
+    .filter((code): code is string => typeof code === "string");
+  const currency =
+    typeof declaredCurrency(regular) === "string"
+      ? String(declaredCurrency(regular))
+      : (declared[0] ?? cyclePrice(regular).currency);
   const foreign = cycles.map(asObject).find((c) => {
     const code = declaredCurrency(c);
-    return typeof code === "string" && code !== regularPrice.currency;
+    return typeof code === "string" && code !== currency;
   });
   if (foreign) {
     return unprocessable(
       "CURRENCY_MISMATCH",
       "All currency codes in the request should be of similar value.",
-      {
-        field: `/billing_cycles/@sequence==${String(foreign.sequence)}/pricing_scheme/fixed_price/currency_code`,
-        location: "body",
-      },
+      { field: at(foreign, "currency_code"), location: "body" },
     );
   }
+
+  // The same refusal the reprice makes, over the prices the create
+  // declares: an amount this emulator cannot bill must not be stored, and
+  // the docstring on toCents rests on that being true of both paths.
+  const unbillable = cycles.map(asObject).find((c) => {
+    const value = asObject(asObject(c.pricing_scheme).fixed_price).value;
+    return value !== undefined && unbillablePrice(value);
+  });
+  if (unbillable) {
+    return unprocessable(
+      "INVALID_PARAMETER_VALUE",
+      "pricing_scheme.fixed_price.value must be a non-negative number.",
+      { field: at(unbillable, "value"), location: "body" },
+    );
+  }
+
+  const regularPrice = cyclePrice(regular);
   const regularFreq = cycleFrequency(regular);
   const interval = ["DAY", "WEEK", "MONTH", "YEAR"].includes(regularFreq.unit)
     ? (regularFreq.unit as BillingPlan["interval"])
@@ -315,7 +369,7 @@ export async function handleCreatePlan(body: Json): Promise<EmulatorResponse> {
     name,
     description: typeof body.description === "string" ? body.description : "",
     price: toCents(regularPrice.value),
-    currency: regularPrice.currency,
+    currency,
     interval,
     intervalCount: regularFreq.count,
     subscribers: 0,
@@ -323,7 +377,7 @@ export async function handleCreatePlan(body: Json): Promise<EmulatorResponse> {
     createdAt: nowIso(),
     ...(trial ? { trial } : {}),
     billingCycles: cycles.map((cycle) =>
-      storedCycle(asObject(cycle), regularPrice.currency),
+      storedCycle(asObject(cycle), currency),
     ),
   };
   await insertPlan(plan);
@@ -401,11 +455,13 @@ export async function handleUpdatePlanPricing(
   if (codes) return codes;
   // Every scheme is checked, not only one: each is written onto the cycle
   // it names below.
-  const invalidScheme = (entry: Json): boolean => {
-    const value = priceOf(entry);
-    return !Number.isFinite(value) || value < 0;
-  };
-  if (schemes.some(invalidScheme)) {
+  if (
+    schemes.some((entry) =>
+      unbillablePrice(
+        asObject(asObject(entry.pricing_scheme).fixed_price).value,
+      ),
+    )
+  ) {
     return unprocessable(
       "INVALID_PARAMETER_VALUE",
       "pricing_scheme.fixed_price.value must be a non-negative number.",

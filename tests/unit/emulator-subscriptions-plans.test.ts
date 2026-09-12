@@ -1739,6 +1739,135 @@ describe("the billing cycles a plan declared", () => {
     expect((await store.getSubscriberById(subscriptionId))?.amount).toBe(42.56);
   });
 
+  it("boundary, a half cent rounds up whichever value it is", async () => {
+    // The direction is decided in one place (toCents) and named there. It
+    // has to hold for values whose product with 100 is not exactly
+    // representable: 1.005 * 100 is 100.49999999999999 in binary floating
+    // point, so rounding the raw product would send this one down and
+    // 42.555 up, which is a direction nobody could state.
+    for (const [sent, billed] of [
+      ["1.005", "1.01"],
+      ["0.005", "0.01"],
+      ["11.005", "11.01"],
+    ]) {
+      const planId = await planDeclaring(
+        [
+          {
+            ...REGULAR_MONTHLY,
+            sequence: 1,
+            pricing_scheme: {
+              fixed_price: { value: sent, currency_code: "USD" },
+            },
+          },
+        ],
+        `Half cent ${sent}`,
+      );
+      expect(cycles(await readPlan(planId))[0], sent).toMatchObject({
+        pricing_scheme: { fixed_price: { value: billed } },
+      });
+      expect(
+        (await store.getSyncedPlans()).find((p) => p.id === planId)?.price,
+        sent,
+      ).toBe(Number(billed));
+    }
+  });
+
+  it("boundary, a negative price is refused at create, as it is on a reprice", async () => {
+    // The published money pattern takes `-5.00`; PayPal's runtime does not,
+    // and the reprice has always refused it. A create that accepted one
+    // served it, stored it and billed it.
+    const product = await call("POST", ["v1", "catalogs", "products"], {
+      type: "SERVICE",
+      name: "Negative product",
+    });
+    const res = await call("POST", ["v1", "billing", "plans"], {
+      product_id: body(product).id,
+      name: "Negative",
+      payment_preferences: {},
+      billing_cycles: [
+        {
+          ...REGULAR_MONTHLY,
+          sequence: 1,
+          pricing_scheme: {
+            fixed_price: { value: "-5.00", currency_code: "USD" },
+          },
+        },
+      ],
+    });
+
+    expect(res.status).toBe(422);
+    expect(details(res)[0]).toMatchObject({
+      issue: "INVALID_PARAMETER_VALUE",
+      field: "/billing_cycles/@sequence==1/pricing_scheme/fixed_price/value",
+      location: "body",
+    });
+    expect(
+      (await store.getSyncedPlans()).some((p) => p.name === "Negative"),
+    ).toBe(false);
+  });
+
+  it("boundary, a refusal names the sequence the cycle declared, not its position", async () => {
+    // PayPal's sequences are the caller's numbering, and a plan may send
+    // them out of order. A refusal built from the list index points a
+    // caller at a cycle they did not send.
+    const product = await call("POST", ["v1", "catalogs", "products"], {
+      type: "SERVICE",
+      name: "Out of order product",
+    });
+    const res = await call("POST", ["v1", "billing", "plans"], {
+      product_id: body(product).id,
+      name: "Out of order",
+      payment_preferences: {},
+      billing_cycles: [
+        { ...TRIAL_WEEKLY, sequence: 5 },
+        {
+          ...REGULAR_MONTHLY,
+          sequence: 3,
+          pricing_scheme: {
+            fixed_price: { value: "10.00", currency_code: "usd" },
+          },
+        },
+      ],
+    });
+
+    expect(res.status).toBe(400);
+    expect(details(res)[0]).toMatchObject({
+      field:
+        "/billing_cycles/@sequence==3/pricing_scheme/fixed_price/currency_code",
+      value: "usd",
+    });
+  });
+
+  it("boundary, a free REGULAR cycle takes the currency the plan was actually sent", async () => {
+    // A regular cycle with no pricing scheme declares no currency, so the
+    // plan's is the one a cycle did declare. Comparing against a default
+    // nobody sent would refuse a plan whose cycles agree with each other.
+    const planId = await planDeclaring(
+      [
+        {
+          ...TRIAL_WEEKLY,
+          pricing_scheme: {
+            fixed_price: { value: "1.00", currency_code: "EUR" },
+          },
+        },
+        {
+          sequence: 2,
+          tenure_type: "REGULAR",
+          total_cycles: 0,
+          frequency: { interval_unit: "MONTH", interval_count: 1 },
+        },
+      ],
+      "Free regular",
+    );
+
+    expect(
+      (await store.getSyncedPlans()).find((p) => p.id === planId)?.currency,
+    ).toBe("EUR");
+    expect(cycles(await readPlan(planId))[0]).toMatchObject({
+      pricing_scheme: { fixed_price: { value: "1.00", currency_code: "EUR" } },
+    });
+  });
+
   it("boundary, cycles that disagree on currency are refused at create", async () => {
     // A plan holds one currency, which is what the reprice guard rests on.
     // Unrefused here, a trial in another currency would be served to a
