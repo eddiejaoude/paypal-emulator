@@ -254,3 +254,52 @@ describe("strict replay", () => {
     expect(fetchMock).toHaveBeenCalledOnce();
   });
 });
+
+/**
+ * Ordered replay through the route (#283 item 3): a polled call answers from
+ * its takes in the order the session recorded them, and keeps answering with
+ * the last one after the resource settled. Proved here rather than only in the
+ * store because the route is where a developer's client meets it, and because
+ * the replay must still make no network call.
+ */
+describe("ordered replay", () => {
+  const POLLED = "v2/payments/captures/CAP-POLLED";
+
+  async function statuses(count: number): Promise<string[]> {
+    const seen: string[] = [];
+    for (let i = 0; i < count; i += 1) {
+      const res = await route.GET(proxyRequest(POLLED));
+      seen.push(`${res.headers.get("x-studio-cassette")} ${await res.text()}`);
+    }
+    return seen;
+  }
+
+  it("serves the takes in order, then repeats the settled answer", async () => {
+    hoisted.offline = false;
+    await store.setCassetteMode("off");
+    await store.setCassetteMode("record");
+    await store.setStrictReplay(false);
+    for (const status of ["PENDING", "COMPLETED"]) {
+      fetchMock.mockResolvedValue(
+        new Response(JSON.stringify({ status }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      );
+      expect((await route.GET(proxyRequest(POLLED))).status).toBe(200);
+    }
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    hoisted.offline = true;
+    await store.setCassetteMode("replay");
+    expect(await statuses(3)).toEqual([
+      'replay {"status":"PENDING"}',
+      'replay {"status":"COMPLETED"}',
+      'replay {"status":"COMPLETED"}',
+    ]);
+    // Still nothing but the two recording calls: a replay never reaches the
+    // target, however many takes it walks.
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(lastLoggedTarget()).toBe("cassette");
+  });
+});

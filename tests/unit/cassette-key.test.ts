@@ -155,32 +155,52 @@ describe("the file format", () => {
     expect(isCassetteFileName("notes.txt")).toBe(false);
   });
 
-  it("lets a later recording supersede an earlier take of the same call", () => {
-    const entry = (body: string): CassetteEntry => ({
-      key: "POST /v2/checkout/orders",
-      method: "POST",
-      path: "/v2/checkout/orders",
-      status: 201,
-      headers: {},
-      body,
-      encoding: "utf8",
-      recordedAt: "2026-03-17T14:23:45.000Z",
-    });
-    const index = indexEntries([
-      {
-        version: 1,
-        createdAt: "",
-        environment: "sandbox",
-        entries: [entry("old")],
-      },
-      {
-        version: 1,
-        createdAt: "",
-        environment: "sandbox",
-        entries: [entry("new")],
-      },
-    ]);
-    expect(index.get("POST /v2/checkout/orders")?.body).toBe("new");
+  // #283 item 3 replaced the "one entry per key, last take wins" contract this
+  // test used to pin ("lets a later recording supersede an earlier take of the
+  // same call", which asserted index.get(key).body === "new"). A key now
+  // carries its recorded sequence, so what is pinned instead is the order
+  // replay will walk: takes within one file accumulate, and a later FILE
+  // replaces an earlier file's sequence rather than queueing behind it, which
+  // is how "later file wins for the first entry" survives the change.
+  const entry = (body: string): CassetteEntry => ({
+    key: "POST /v2/checkout/orders",
+    method: "POST",
+    path: "/v2/checkout/orders",
+    status: 201,
+    headers: {},
+    body,
+    encoding: "utf8",
+    recordedAt: "2026-03-17T14:23:45.000Z",
+  });
+
+  const file = (...bodies: string[]) => ({
+    version: 1,
+    createdAt: "",
+    environment: "sandbox" as const,
+    entries: bodies.map(entry),
+  });
+
+  it.each([
+    {
+      name: "keeps the takes of one call in the order the session recorded them",
+      files: [file("pending", "pending", "completed")],
+      takes: ["pending", "pending", "completed"],
+    },
+    {
+      name: "lets a later cassette replace an earlier take of the same call",
+      files: [file("old", "older still"), file("new")],
+      takes: ["new"],
+    },
+    {
+      name: "boundary: a cassette with no entries adds no key to replay from",
+      files: [file()],
+      takes: undefined,
+    },
+  ])("$name", ({ files, takes }) => {
+    const index = indexEntries(files);
+    expect(index.get("POST /v2/checkout/orders")?.map((e) => e.body)).toEqual(
+      takes,
+    );
   });
 });
 

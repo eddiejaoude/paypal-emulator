@@ -17,6 +17,7 @@ import {
   type CassetteEntry,
   type CassetteFile,
   type CassetteMode,
+  type CassetteTakes,
   cassetteKey,
   freeCassetteFileName,
   indexEntries,
@@ -116,10 +117,17 @@ async function openSession(): Promise<string> {
  * (no free name for this instant), and a stored `record` with no session would
  * leave the proxy trying to record into nothing on every call: mode and
  * session move together or not at all.
+ *
+ * Setting the mode also rewinds every replay cursor (#283 item 3). Picking a
+ * mode is how a developer says the previous run is over, so the next replay of
+ * a polled call starts at its first take rather than wherever the last one
+ * stopped. The cursors live on globalThis precisely so this call reaches the
+ * map the proxy route reads: a production build loads this module twice.
  */
 export async function setCassetteMode(
   mode: CassetteMode,
 ): Promise<{ session: string | null }> {
+  cursors().clear();
   const previous = await getCassetteMode();
   if (mode === "record" && previous !== "record") {
     const session = await openSession();
@@ -271,9 +279,46 @@ export function keyFor(exchange: Exchange): string {
  * would put the whole session's JSON through the parser per call. The signature
  * is name + size + mtime of every file, so an edit, an added recording or a
  * delete all invalidate it.
+ *
+ * Each key holds the TAKES recorded under it, and `cursors` says how many of
+ * each key's takes replay has already served (#283 item 3).
  */
-let index: { signature: string; entries: Map<string, CassetteEntry> } | null =
-  null;
+let index: {
+  signature: string;
+  entries: Map<string, CassetteTakes>;
+} | null = null;
+
+const globalForCursors = globalThis as unknown as {
+  __studioCassetteCursors?: Map<string, number>;
+};
+
+/**
+ * key → how many of its takes replay has already served.
+ *
+ * On globalThis, not in a module-level const, because a production build loads
+ * this file TWICE: the proxy route resolves it through
+ * `chunks/[turbopack]_runtime.js` and the Settings page (where
+ * `updateCassetteMode` runs) through `chunks/ssr/[turbopack]_runtime.js`. A
+ * per-module map means picking a mode in Settings clears the copy the route
+ * never reads, so replay keeps serving the take it stopped on. Same reason
+ * lib/emulator/auth.ts and lib/emulator/failures.ts hang their state here.
+ * Unlike those, this map does NOT carry positions across a dev-server hot
+ * reload: `index` above is a module-level let, so the re-evaluated instance
+ * rebuilds the index on the first lookup and rewinds every key with it. That
+ * is the right answer anyway, because a code change is a new run.
+ *
+ * Two moments rewind every key, and both call `cursors().clear()` directly:
+ * the index reloading (a cassette was added, edited or deleted, so the cursor
+ * no longer points at what it counted), and cassette mode being set, which is
+ * how a developer or a test says the previous replay is over.
+ *
+ * Deliberately not persisted: a cassette is a recording of one session, and a
+ * test run that restarts Studio expects the poll to start at PENDING again
+ * rather than resuming wherever the last run stopped.
+ */
+function cursors(): Map<string, number> {
+  return (globalForCursors.__studioCassetteCursors ??= new Map());
+}
 
 function directorySignature(): string {
   const dir = cassetteDir();
@@ -285,7 +330,7 @@ function directorySignature(): string {
     .join("|");
 }
 
-function loadIndex(): Map<string, CassetteEntry> {
+function loadIndex(): Map<string, CassetteTakes> {
   const signature = directorySignature();
   if (index?.signature === signature) return index.entries;
   const files: CassetteFile[] = [];
@@ -295,12 +340,31 @@ function loadIndex(): Map<string, CassetteEntry> {
   }
   const entries = indexEntries(files);
   index = { signature, entries };
+  // The takes these cursors counted are gone: rewind with the index.
+  cursors().clear();
   return entries;
 }
 
-/** The recorded exchange for this request, or null when nothing matches. */
+/**
+ * The next unserved take of this request, or null when nothing matches. A key
+ * recorded once replays that one answer every time; a key recorded several
+ * times replays its takes in order, and once they run out it keeps serving the
+ * last one — which is what polling a real resource sees after it settles
+ * (#283 item 3).
+ */
 export function findRecording(key: string): CassetteEntry | null {
-  return loadIndex().get(key) ?? null;
+  const takes = loadIndex().get(key);
+  if (!takes) return null;
+  const cursor = cursors();
+  const served = cursor.get(key) ?? 0;
+  // Clamped rather than allowed to run off the end, so the cursor of an
+  // exhausted key stops growing however long the caller keeps polling.
+  const position = Math.min(served, takes.length - 1);
+  cursor.set(key, position + 1);
+  // Takes are non-empty by construction (CassetteTakes), so the first one is
+  // always there; the fallback is what the index signature asks for, not a
+  // case replay can reach.
+  return takes[position] ?? takes[0];
 }
 
 // ─── Record ──────────────────────────────────────────────────────────────────
@@ -345,11 +409,12 @@ function appendEntry(
     environment,
     entries: [],
   };
-  // One entry per key: re-recording the same call supersedes the older take,
-  // which is what replay would serve anyway (indexEntries keeps the last).
-  const at = file.entries.findIndex((e) => e.key === entry.key);
-  if (at === -1) file.entries.push(entry);
-  else file.entries[at] = entry;
+  // Every exchange is appended, including a repeat of a call already in this
+  // file: a poll that answered PENDING then COMPLETED is two takes of one key,
+  // and replay walks them in order (#283 item 3). A cassette recorded before
+  // this change holds one entry per key, which reads back as a length-one
+  // sequence, so nothing on disk needs migrating.
+  file.entries.push(entry);
   // Atomic write: a direct writeFileSync over the target leaves a truncated,
   // no-longer-parseable file if the process dies mid-write (crash, full disk,
   // SIGKILL), and the whole cassette is lost. Write a fresh file first, then
