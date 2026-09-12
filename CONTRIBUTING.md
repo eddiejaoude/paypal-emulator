@@ -629,13 +629,13 @@ matches the installed `@playwright/test`, read from
 ```bash
 PW=$(node -p "require('@playwright/test/package.json').version")
 OUT=$(mktemp -d)
-docker run --rm --platform linux/amd64 --ipc=host -e TZ=UTC \
-  -v "$PWD":/host:ro -v "$OUT":/out \
-  "mcr.microsoft.com/playwright:v$PW" bash -c '
-    mkdir /work &&
-    tar -C /host --exclude=node_modules --exclude=.next --exclude=.git \
-      --exclude=".env*" --exclude=".studio*" \
-      -cf - . | tar -C /work -xf - && cd /work &&
+git ls-files -z --cached --others --exclude-standard \
+    -- ':(exclude,glob)**/.env*' ':(exclude).env*' \
+  | tar --no-xattrs --null -T - -cf - \
+  | docker run -i --rm --platform linux/amd64 --ipc=host -e TZ=UTC \
+      -v "$OUT":/out "mcr.microsoft.com/playwright:v$PW" bash -c '
+    mkdir /work && tar -C /work -xf - && cd /work &&
+    ! find . \( -name ".env*" -o -name ".studio*" -o -name node_modules \) -print | grep . &&
     git init -q && git add -A &&
     git -c user.email=b@l -c user.name=baseline commit -qm copied &&
     npm ci --ignore-scripts && npx next build &&
@@ -645,35 +645,42 @@ docker run --rm --platform linux/amd64 --ipc=host -e TZ=UTC \
 ```
 
 Seven things in that command are load-bearing, and the first three are why the
-tree is copied rather than mounted read-write:
+container gets a copy of the source rather than the working tree itself:
 
-- `node_modules` is excluded and reinstalled inside the container. The host
-  copy holds darwin arm64 binaries (`@next/swc-darwin-arm64`, `lightningcss`,
-  `@libsql`), the container needs the `linux-x64-gnu` ones from the same
-  `package-lock.json`, and one install would destroy the other.
-- `.env*` and `.studio*` are excluded, at **every depth**, so no credential and
-  no real data directory enters the container. The patterns carry no `./`
-  prefix on purpose: an anchored pattern matches the repository root only, and
+- **`git ls-files` chooses the files, not an exclude list.** The tree goes in
+  through a pipe: `--cached --others --exclude-standard` is tracked files plus
+  untracked ones that are not ignored, so `.gitignore` decides what is source.
+  There is no `-v "$PWD"` mount at all, and nothing for a maintainer to keep in
+  sync. This replaced a list of `--exclude` patterns that had been wrong twice
+  in review, once with a live credential, because the list only ever knew about
+  the paths somebody had thought of. Measured on this tree: 767 paths and
+  10.9 MB, against 2933 paths and 639 MB for the whole directory.
+- **No credential and no real data directory can enter**, and the recipe proves
+  it rather than claiming it. `.gitignore` covers `.env*` (with `!.env.example`
+  negated back), `.studio/`, `.studio-*/` and `node_modules`, and the two
+  `.env.example` files are dropped by the pathspecs, because nothing in the
+  capture reads them and a copy with nothing env-shaped in it is one a gate can
+  check. That gate is the `! find ... | grep .` line: it runs inside the chain,
+  before the install, and exits 1 printing every offender. It matters because
   this tree has a second application under `examples/nextjs-checkout` with its
-  own `.env.local` holding a live `PAYPAL_CLIENT_SECRET` on a machine that has
-  run the demo. Same reason `node_modules` is unanchored: that example carries
-  489 MB of its own. Redirecting `STUDIO_DATA_DIR` per server does not cover
-  this, because `next build` loads `.env.local` at build time, so a
-  `NEXT_PUBLIC_*` value in one maintainer's file would be inlined into the
-  bundle that renders everyone's baselines. `.env.example` is excluded with the
-  rest and nothing in the capture reads it. To check rather than trust, run
-  `find . -name '.env*' -o -name '.studio*'` in the copy before the install:
-  it prints nothing. The committed set was re-captured under these exclusions
-  and came out byte identical, which is what makes it a set rather than one
-  machine's.
-- `.git` is excluded and a throwaway repository is created in the copy. The
-  clean-tree reporter runs `git status` on every run and throws when there is
-  no repository (`e2e/support/clean-tree-reporter.ts`), and a linked
-  worktree's `.git` is a pointer to a path outside the mount.
+  own `.env.local`, holding a live `PAYPAL_CLIENT_SECRET` on any machine that
+  has run the demo, and because `next build` loads `.env.local` at build time,
+  so a `NEXT_PUBLIC_*` value in one maintainer's file would be inlined into the
+  bundle that renders everyone's baselines. Seeded and measured: removing the
+  two pathspecs makes the gate print `./.env.example` and
+  `./examples/nextjs-checkout/.env.example` and stop the run, with the output
+  directory left empty.
+- **A throwaway repository is created in the copy.** The clean-tree reporter
+  runs `git status` on every run and throws when there is no repository
+  (`e2e/support/clean-tree-reporter.ts`), and a linked worktree's `.git` is a
+  pointer to a path the container cannot see. `git init` in the copy answers
+  that without the real repository being reachable at all.
 - `--ignore-scripts`, because the `cloudflared` package's own install script
   downloads an unverified binary (`scripts/postinstall.cjs` says why that is
   not wanted) and every server in the suite is pointed at a missing
-  `CLOUDFLARED_BIN` regardless.
+  `CLOUDFLARED_BIN` regardless. The install inside the container is also what
+  gets the `linux-x64-gnu` binaries (`@next/swc`, `lightningcss`, `@libsql`)
+  that the host's darwin arm64 `node_modules` cannot provide.
 - `-e TZ=UTC`, because the image defaults to UTC and GitHub's runners default
   to UTC, and a baseline should not rest on either default going unchanged.
   See the two axes above.
