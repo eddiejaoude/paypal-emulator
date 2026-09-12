@@ -34,6 +34,7 @@ const h = vi.hoisted(() => ({
     source: "disk" | "compiled";
     error?: string;
   } | null,
+  loadError: null as unknown,
   normalizeError: null as unknown,
   plan: null as { mode: StudioMode; diff: CatalogDiff; live: LiveState } | null,
   planError: null as unknown,
@@ -46,7 +47,10 @@ vi.mock("@/lib/env", async (importOriginal) => ({
 }));
 
 vi.mock("@/lib/catalog/load", () => ({
-  loadCatalogInput: async () => h.loaded,
+  loadCatalogInput: async () => {
+    if (h.loadError) throw h.loadError;
+    return h.loaded;
+  },
 }));
 
 vi.mock("@/lib/catalog/schema", async (importOriginal) => {
@@ -108,6 +112,7 @@ function diffOf(overrides: Partial<CatalogDiff> = {}): CatalogDiff {
 beforeEach(() => {
   h.mode = "offline";
   h.loaded = { catalog: CATALOG, source: "disk" };
+  h.loadError = null;
   h.normalizeError = null;
   h.planError = null;
   h.planCalls.n = 0;
@@ -119,6 +124,58 @@ beforeEach(() => {
     }),
     live: EMPTY_LIVE,
   };
+});
+
+describe("a refused catalog path", () => {
+  // `loadCatalogInput` answers a missing or unevaluable file with the compiled
+  // copy and an `error` field, so the one thing it throws is a refused
+  // STUDIO_CATALOG_FILE (#255): set but blank. That used to leave this loader
+  // and land in app/dashboard/error.tsx, where a production build shows a
+  // digest instead of the message, so the page a developer was looking at said
+  // "unexpected error" and the sentence naming the variable was in the
+  // terminal (#371).
+  const REFUSAL =
+    "STUDIO_CATALOG_FILE is set to a blank value, which is not a path.";
+
+  it("is page data, not a thrown render", async () => {
+    h.loadError = new Error(REFUSAL);
+
+    const view = await loadCatalogView();
+
+    // A status of its own, not `error`: that one means the ENVIRONMENT could
+    // not be read, and its banner says so ("Couldn't read what the offline
+    // emulator currently has"), which is the wrong sentence for a variable
+    // the developer has to fix.
+    expect(view.status).toBe("misconfigured");
+    // The sentence is what makes the card actionable: it names the variable
+    // the developer has to fix.
+    expect(view.error).toContain("STUDIO_CATALOG_FILE");
+    // `error` plus this status is what hides Apply and renders the message
+    // rather than the catalog (app/dashboard/catalog/page.tsx).
+    expect(view.normalized).toBeUndefined();
+    expect(view.diff).toBeUndefined();
+  });
+
+  it("does not reach the environment behind it", async () => {
+    h.loadError = new Error(REFUSAL);
+
+    await loadCatalogView();
+
+    // Nothing to diff against a catalog that could not be read, and
+    // `planCatalog` would refuse on the same variable one layer down.
+    expect(h.planCalls.n).toBe(0);
+  });
+
+  it("still answers normally when the path is fine", async () => {
+    // The control. A loader that reported "error" for every read would pass
+    // both cases above, and this file's other statuses are decided from the
+    // same first read.
+    const view = await loadCatalogView();
+
+    expect(view.status).not.toBe("misconfigured");
+    expect(view.error).toBeUndefined();
+    expect(h.planCalls.n).toBe(1);
+  });
 });
 
 describe("the view every status carries", () => {

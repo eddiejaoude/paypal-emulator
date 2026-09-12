@@ -21,10 +21,28 @@ import {
   type LiveState,
 } from "@/lib/catalog/diff";
 import { catalogErrorMessage, summarizeDiff } from "@/lib/catalog/present";
-import { loadCatalogInput, type CatalogSource } from "@/lib/catalog/load";
+import {
+  loadCatalogInput,
+  type CatalogSource,
+  type LoadedCatalog,
+} from "@/lib/catalog/load";
+import compiled from "@/paypal.catalog";
 
 export type CatalogStatus =
-  "in-sync" | "drift" | "blocked" | "never-applied" | "invalid" | "error";
+  | "in-sync"
+  | "drift"
+  | "blocked"
+  | "never-applied"
+  | "invalid"
+  | "error"
+  /**
+   * Studio cannot use the path STUDIO_CATALOG_FILE names, so there is no
+   * catalog to show and nothing to diff. Distinct from `error`, which means
+   * the ENVIRONMENT could not be read: the banner for that one says
+   * "Couldn't read what the offline emulator currently has", which would be
+   * a wrong sentence for a variable the developer has to fix (#371).
+   */
+  | "misconfigured";
 
 export interface CatalogView {
   mode: StudioMode;
@@ -53,7 +71,36 @@ export async function loadCatalogView(): Promise<CatalogView> {
   const mode = await getMode();
   // The catalog as it stands ON DISK — a dashboard Save is visible on the next
   // render even under `next start`, where the compiled import would be stale.
-  const { catalog, source, error: sourceError } = await loadCatalogInput();
+  //
+  // The try is for ONE failure, and it is a configuration fault rather than a
+  // catalog one: `loadCatalogInput` answers a missing or unevaluable file with
+  // the compiled copy and an `error` field, so the only thing it throws is a
+  // refused STUDIO_CATALOG_FILE (#255). Left to propagate, that threw out of
+  // this Server Component into app/dashboard/error.tsx, which renders
+  // `error.message` — and React replaces a Server Component's message with a
+  // digest in a production build, so under `next start` the one page the
+  // developer was looking at said "unexpected error" while the sentence
+  // naming the variable went to the terminal (#371). Every other failure this
+  // loader meets is already data; this one is now too.
+  let loaded: LoadedCatalog;
+  try {
+    loaded = await loadCatalogInput();
+  } catch (err) {
+    // No catalog to show, and deliberately not a half-page: the status is
+    // what hides Apply and renders the message (app/dashboard/catalog/
+    // page.tsx). The compiled copy fills the fields the view type requires,
+    // the same copy `loadCatalogInput` itself falls back to, and nothing
+    // renders it while the status says error.
+    return {
+      mode,
+      status: "misconfigured",
+      catalog: compiled,
+      code: catalogToCode(compiled),
+      source: "compiled",
+      error: catalogErrorMessage(err).message,
+    };
+  }
+  const { catalog, source, error: sourceError } = loaded;
   const code = catalogToCode(catalog);
   const base = {
     mode,
