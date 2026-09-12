@@ -62,9 +62,10 @@ export const runtime = "nodejs";
 // request's outcome instead of duplicating the transaction. What the replay
 // ANSWERS is per operation, not global — the status, whether the body is the
 // resource as it is now or the original bytes, and how long the id is
-// remembered all come from lib/emulator/idempotent-replay.ts, which carries one
-// row per served POST and PATCH with the PayPal sentence behind it or the word
-// `approximation` where PayPal documents nothing.
+// remembered all come from lib/emulator/idempotent-replay.ts, which carries
+// one row per POST and PATCH in its hand-maintained list, with the PayPal
+// sentence behind it or the word `approximation` where PayPal documents
+// nothing.
 //
 // The two rules that are the emulator's own, and are why the cache exists:
 // the replay never re-executes the handler (no second order, no second
@@ -75,7 +76,8 @@ export const runtime = "nodejs";
 // recording: "PayPal provides the status of a request at the current time and
 // not the status of the original request." A create replayed after the buyer
 // approved therefore shows APPROVED. The frozen body stays in the cache as
-// the fallback for a resource that has since been deleted or reset away.
+// the fallback whenever the re-read cannot answer: a resource deleted or
+// reset away, and a read that throws (see replayBody).
 //
 // Transient failures (429/5xx) are deliberately NOT cached — retrying those
 // with the same id must re-execute, which is exactly the recovery loop the
@@ -204,14 +206,29 @@ async function replayResponse(
  * every other row.
  *
  * The re-read goes through the router, so a replay renders exactly what a GET
- * renders rather than through a second renderer that could drift from it. It
- * carries no headers, because the caller has already passed the bearer check
- * that guards this replay.
+ * renders rather than through a second renderer that could drift from it.
  *
- * A resource that is GONE — deleted, or reset away with the store — falls back
- * to the frozen body rather than turning a replay into a 404: the request did
- * happen, and the original answer is the most honest thing left to say about
- * it. Same fallback when the id cannot be found in the stored body at all.
+ * It carries no headers, because the caller has already passed the bearer
+ * check that guards this replay — and because nothing in the emulator is
+ * caller-scoped for a header to reach: tokenStore() maps a token to its expiry
+ * and nothing else (lib/emulator/auth.ts), and the idempotency key above is
+ * method + path + id with no caller in it. So this GET reads nothing the
+ * caller could not have read itself with the bearer it just presented. If
+ * per-caller scoping ever arrives it has to land on the KEY first, because a
+ * second caller reusing another caller's request id is handed the cached body
+ * — frozen or re-read alike — before this re-read matters at all. Forwarding
+ * the retry's own headers would be wrong even then: its PayPal-Mock-Response
+ * would then apply to the GET, so a retry that asked for a failure would
+ * corrupt the read of a resource that is perfectly fine.
+ *
+ * The frozen body is the fallback in three cases, not one: a read that answers
+ * non-2xx because the resource is GONE (deleted, or reset away with the
+ * store), an id that cannot be found in the stored body at all, and a read
+ * that THROWS (a read mid-reset, a locked libsql file, a stored row that no
+ * longer parses). None of the three turns a replay into a 404 or a 500: the
+ * request did happen, and the original answer is the most honest thing left to
+ * say about it. The throw is warned rather than swallowed, the way
+ * routerAnswer warns, so a degraded replay is visible in the server log.
  */
 async function replayBody(
   entry: { status: number; body: unknown },
@@ -220,12 +237,24 @@ async function replayBody(
   const id = replayResourceId(rule, entry.status, entry.body);
   if (id === null) return entry.body;
 
-  const read = await handleEmulatorRequest(
-    "GET",
-    replayReadSegments(rule, id),
-    {},
-  );
-  return read.status >= 200 && read.status < 300 ? read.body : entry.body;
+  try {
+    const read = await handleEmulatorRequest(
+      "GET",
+      replayReadSegments(rule, id),
+      {},
+    );
+    return read.status >= 200 && read.status < 300 ? read.body : entry.body;
+  } catch (error) {
+    // Both replayResponse call sites run BEFORE handle's try, so an escaping
+    // throw here would be Next's HTML 500 — the #180 failure mode routerAnswer
+    // exists to prevent, on a request that already succeeded once.
+    console.warn(
+      "[studio] idempotent replay could not re-read the resource for " +
+        `${rule.operation}, answering the original body`,
+      error,
+    );
+    return entry.body;
+  }
 }
 
 /** Extract the path segments after /api/mock from the request URL. */

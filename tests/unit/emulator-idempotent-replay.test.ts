@@ -2,10 +2,14 @@
  * `PayPal-Request-Id` replay, at the route that owns the cache
  * (app/api/mock/[...path]/route.ts).
  *
- * Real PayPal: retrying a POST with the same request id returns the ORIGINAL
- * response instead of creating a second resource. The emulator honours that
- * so retry logic can be proven offline — and the exact rules are the whole
- * value:
+ * Real PayPal: retrying a POST with the same request id answers that
+ * request's outcome instead of creating a second resource. WHAT it answers is
+ * per operation, not global: the status, whether the body is the resource as
+ * it is now or the original bytes, and how long the id is remembered all come
+ * from that operation's row in lib/emulator/idempotent-replay.ts, which
+ * tests/unit/emulator-replay-table.test.ts holds rather than this file. The
+ * emulator honours the mechanism so retry logic can be proven offline — and
+ * the rules that hold whatever the row says are the whole value:
  *
  *   • a replay must not re-execute the handler (no second order, no second
  *     capture, no second webhook)
@@ -15,6 +19,9 @@
  *     carries the SAME request id and must not be answered with the stale
  *     refusal
  *   • the key is scoped per method+path, and the bearer check comes first
+ *   • a replay is always an API answer: a current-state re-read that cannot
+ *     answer, because the resource is gone or because the read throws, falls
+ *     back to the frozen body rather than becoming a 404 or an HTML 500
  *
  * Driven through the real route with real Requests: the cache is the route's,
  * not the handler's, so testing it anywhere else would prove nothing.
@@ -24,6 +31,34 @@ import { tempDataDir } from "../support/temp-data-dir";
 import type * as RouteModule from "@/app/api/mock/[...path]/route";
 import type * as SyncStoreModule from "@/lib/sync-store";
 import type * as WebhookStoreModule from "@/lib/webhook-store";
+import type * as VaultStoreModule from "@/lib/vault-store";
+
+/**
+ * One-shot fault injection for the current-state re-read. `vi.hoisted`
+ * because the mock factory below is lifted above every import, so a plain
+ * const would not exist yet.
+ *
+ * The vault read is the seam worth faulting: a replayed vault create re-reads
+ * its token through `GET /v3/vault/payment-tokens/{id}`, so arming this makes
+ * exactly that read throw — a read during a store reset, a locked libsql
+ * file — while the original create still went through the real store.
+ */
+const readFault = vi.hoisted(() => ({
+  message: "SQLITE_BUSY: database is locked",
+  armed: false,
+}));
+
+vi.mock("@/lib/vault-store", async (importOriginal) => {
+  const actual = await importOriginal<typeof VaultStoreModule>();
+  return {
+    ...actual,
+    getVaultTokenById: (id: string) => {
+      if (!readFault.armed) return actual.getVaultTokenById(id);
+      readFault.armed = false;
+      return Promise.reject(new Error(readFault.message));
+    },
+  };
+});
 
 tempDataDir("idem", {
   environment: "offline",
@@ -144,7 +179,7 @@ function ageCacheBy(ms: number): void {
 }
 
 describe("PayPal-Request-Id replay", () => {
-  it("answers the replay 200, returns the original body, and creates nothing", async () => {
+  it("answers a retry with this row's replay status and the same resource, creating nothing", async () => {
     const first = await createOrder({ requestId: "req-create-1" });
     expect(first.status).toBe(201);
     const original = (await first.json()) as { id: string };
@@ -829,6 +864,41 @@ describe("PayPal-Request-Id replay", () => {
     expect(replay.headers.get("x-studio-idempotent-replay")).toBe("1");
     // The frozen body, not a 404 and not a second token.
     expect(((await replay.json()) as { id: string }).id).toBe(id);
+  });
+
+  it("boundary, the re-read THROWS at replay time: the frozen body answers rather than an HTML 500", async () => {
+    // A read during a store reset, a locked libsql file, or a stored row that
+    // no longer parses is a THROW, not a 404, so the gone-resource fallback
+    // above never sees it. Both replayResponse call sites run before handle's
+    // try, so an uncaught one rejects straight out of the route and Next
+    // serves its HTML error page: the #180 failure mode, on a request that
+    // already succeeded once.
+    const saved = await vaultCard("req-throw");
+    expect(saved.status).toBe(201);
+    const { id } = (await saved.json()) as { id: string };
+
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    readFault.armed = true;
+    try {
+      const replay = await vaultCard("req-throw");
+      expect(replay.status).toBe(200);
+      expect(replay.headers.get("x-studio-idempotent-replay")).toBe("1");
+      // The frozen body, not a 500 and not a second token.
+      const replayed = (await replay.json()) as { id: string };
+      expect(replayed.id).toBe(id);
+      // Degraded but handled, so the reason reaches the log rather than being
+      // swallowed: an operator has to be able to see the store failed.
+      expect(
+        warn.mock.calls
+          .flat()
+          .some(
+            (arg) => arg instanceof Error && arg.message === readFault.message,
+          ),
+      ).toBe(true);
+    } finally {
+      readFault.armed = false;
+      warn.mockRestore();
+    }
   });
 
   it("boundary, a sequential replay re-executes nothing: one capture, one webhook", async () => {
