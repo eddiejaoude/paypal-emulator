@@ -663,7 +663,8 @@ describe("the mode gate", () => {
  * This is the CRASH story, not the concurrency story: the promise chain in
  * `recordExchange` still orders concurrent appends. These tests pin the crash
  * guarantee (the previous file survives an interrupted write) and the tmp
- * naming (same-tick appends never share one fragment).
+ * naming (each append gets its own fragment, which is what keeps two Studios
+ * on one data directory from clobbering each other).
  *
  * A failed append also has to leave the store usable: `writes` is the chain
  * every later recording queues behind, so `recordExchange` parks a settled
@@ -724,12 +725,16 @@ describe("atomic writes", () => {
     expect(tmpFragments()).toEqual([]);
   });
 
-  it("boundary: same-tick appends never share one temporary file", async () => {
-    // A regression to a fixed `<name>.tmp` would hand both appends the SAME
-    // fragment and let the second clobber the first. The spy delegates to the
-    // real writeFileSync (vi.spyOn calls through) and only records the tmp
-    // targets it is handed; syncBuiltinESMExports rebinds the module's live
-    // `writeFileSync` import to the spy, then back on restore.
+  it("boundary: every append writes its own temporary file, so a second Studio cannot clobber this one", async () => {
+    // The clobber a fixed `<name>.tmp` allows is cross-process: two Studios
+    // on one data directory, which `writes` cannot order and no in-process
+    // test can stage. What is asserted here is therefore the property that
+    // rules it out, a distinct fragment per append, rather than the race
+    // itself; in this process the chain already serialises these two
+    // appends. The spy delegates to the real writeFileSync (vi.spyOn calls
+    // through) and only records the tmp targets it is handed;
+    // syncBuiltinESMExports rebinds the module's live `writeFileSync` import
+    // to the spy, then back on restore.
     const spy = vi.spyOn(fs, "writeFileSync");
     syncBuiltinESMExports();
     let tmpWrites: string[] = [];

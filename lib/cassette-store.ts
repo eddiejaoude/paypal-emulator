@@ -361,9 +361,13 @@ function appendEntry(
   // stays exactly as it is. Same shape as lib/state-store.ts's writeState and
   // lib/emulator/cert.ts's generateBundle.
   //
-  // The tmp name is unique per call: two cassette files appended in the same
-  // tick must not collide on one `<name>.tmp` and rename each other's
-  // half-written bytes into place.
+  // The tmp name is unique per call, and the collision it rules out is a
+  // CROSS-PROCESS one: `writes` (see recordExchange) already orders this
+  // process's appends, but two Studios sharing a data directory (two
+  // `next dev` on one checkout) cannot see each other's chain, so a fixed
+  // `<name>.tmp` would let them truncate each other's half-written file and
+  // rename the fragment over the cassette. lib/state-store.ts's writeState
+  // names the same collision for state.json.
   const target = join(dir, name);
   const tmp = `${target}.${process.pid}.${randomUUID().slice(0, 8)}.tmp`;
   try {
