@@ -579,9 +579,12 @@ instances with no `timeZone`, so the frozen clock fixes the instant while the
 process still decides the string. The macOS set is a Europe/London render and
 the Linux set a UTC render, so the June rows of the payments table read
 `03:23 PM` on macOS and `02:23 PM` on Linux while the March timestamps
-elsewhere are identical on both. Pinning `TZ` for the visual server in
-`playwright.config.ts` would remove that second axis; until something does,
-the capture below pins `TZ=UTC` so the Linux set does not rest on an image
+elsewhere are identical on both. That axis is a trap, and it is tracked as
+issue #379 with the measurement: on macOS a run under `TZ=UTC` fails the
+payments table against the committed darwin set on 16183 pixels and a 16 pixel
+height change, which reads as a visual regression and is not one.
+Until #379 pins `TZ` for the visual server itself, the capture
+below pins `TZ=UTC` so at least the Linux set does not rest on an image
 default.
 
 Be exact about what the Linux set is. It is bytes that reproduce in
