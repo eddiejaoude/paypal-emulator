@@ -14,6 +14,7 @@ import {
   getSyncedProducts,
   insertPlan,
   insertProduct,
+  setPlanBillingCycles,
   setPlanDetails,
   setPlanPrice,
   setPlanStatus,
@@ -44,6 +45,11 @@ import { nowIso } from "@/lib/now";
 /**
  * A stored plan in Subscriptions v1's wire shape, cycles included.
  *
+ * The cycles are the ones the create declared, kept verbatim, so a read
+ * answers the billing terms the caller sent (issue #370). A plan Studio
+ * synced or seeded declared none, and those are rebuilt from the flattened
+ * price, interval and trial the store keeps — the only terms there are.
+ *
  * `listed` says which response this plan is going into: PayPal decorates a
  * list element with fields the single read does not carry (see buildPlan).
  */
@@ -62,13 +68,15 @@ function planWire(
     description: plan.description,
     status: plan.status,
     currency: plan.currency,
-    billingCycles: buildBillingCycles({
-      price: plan.price,
-      currency: plan.currency,
-      interval: plan.interval,
-      intervalCount: plan.intervalCount,
-      ...(plan.trial ? { trial: plan.trial } : {}),
-    }),
+    billingCycles:
+      plan.billingCycles ??
+      buildBillingCycles({
+        price: plan.price,
+        currency: plan.currency,
+        interval: plan.interval,
+        intervalCount: plan.intervalCount,
+        ...(plan.trial ? { trial: plan.trial } : {}),
+      }),
     createTime: plan.createdAt,
     ...(options.listed ? { listed: true } : {}),
   });
@@ -102,6 +110,11 @@ export async function handleGetPlan(id: string): Promise<EmulatorResponse> {
  * the same API shape production uses. Parses TRIAL and REGULAR billing
  * cycles; a TRIAL cycle's frequency × total_cycles becomes the trial length
  * in days.
+ *
+ * The declared cycles are stored alongside those flattened terms, because
+ * they carry what the flattened ones cannot: a trial's own frequency, and a
+ * fixed `total_cycles` as against the 0 that means "until cancelled". The
+ * create, the read and the list all answer that stored list (issue #370).
  */
 export async function handleCreatePlan(body: Json): Promise<EmulatorResponse> {
   // Real PayPal validates the whole plan shape up front — product_id, name,
@@ -226,23 +239,13 @@ export async function handleCreatePlan(body: Json): Promise<EmulatorResponse> {
     status: "ACTIVE",
     createdAt: nowIso(),
     ...(trial ? { trial } : {}),
+    billingCycles: cycles.map(asObject),
   };
   await insertPlan(plan);
 
-  return {
-    status: 201,
-    body: buildPlan({
-      id: plan.id,
-      productId,
-      name: plan.name,
-      description: plan.description,
-      status: plan.status,
-      currency: plan.currency,
-      // The cycles the caller declared, echoed as PayPal echoes them.
-      billingCycles: cycles.map(asObject),
-      createTime: plan.createdAt,
-    }),
-  };
+  // The same renderer the read uses, over the same stored plan: a caller
+  // that creates a plan and then reads it cannot be handed two answers.
+  return { status: 201, body: planWire(plan) };
 }
 
 /**
@@ -250,6 +253,11 @@ export async function handleCreatePlan(body: Json): Promise<EmulatorResponse> {
  * Catalog apply uses it for a price edit so existing subscribers keep their
  * captured price while new signups get the new one. Real PayPal returns 204
  * No Content.
+ *
+ * Each scheme names the cycle it reprices by `billing_cycle_sequence`, so a
+ * plan that kept its declared cycles has that cycle's `pricing_scheme`
+ * replaced: the read serves those cycles, and a stale one would quote a
+ * price the plan no longer bills at.
  */
 export async function handleUpdatePlanPricing(
   id: string,
@@ -262,8 +270,8 @@ export async function handleUpdatePlanPricing(
   const schemes = Array.isArray(body.pricing_schemes)
     ? body.pricing_schemes.map(asObject)
     : [];
-  // The catalog sends a single scheme for the REGULAR cycle. Take its fixed
-  // price as the plan's new price (the emulator models one regular price).
+  // The catalog sends a single scheme for the REGULAR cycle. Its fixed price
+  // becomes the plan's new price (the emulator models one regular price).
   // No last element is an empty list, which is the refusal PayPal answers.
   const latest = schemes[schemes.length - 1];
   if (!latest) {
@@ -272,17 +280,36 @@ export async function handleUpdatePlanPricing(
       "pricing_schemes is required and must contain at least one scheme.",
     );
   }
-  const scheme = asObject(latest.pricing_scheme);
-  const fixed = asObject(scheme.fixed_price);
-  const value = Number(fixed.value);
-  if (!Number.isFinite(value) || value < 0) {
+  const priceOf = (entry: Json): number =>
+    Number(asObject(asObject(entry.pricing_scheme).fixed_price).value);
+  // Every scheme is checked, not only the one that sets the plan price:
+  // each is written onto the cycle it names below.
+  const invalidScheme = (entry: Json): boolean => {
+    const value = priceOf(entry);
+    return !Number.isFinite(value) || value < 0;
+  };
+  if (schemes.some(invalidScheme)) {
     return unprocessable(
       "INVALID_PARAMETER_VALUE",
       "pricing_scheme.fixed_price.value must be a non-negative number.",
     );
   }
 
-  await setPlanPrice(id, Math.round(value * 100) / 100);
+  await setPlanPrice(id, Math.round(priceOf(latest) * 100) / 100);
+  if (plan.billingCycles) {
+    await setPlanBillingCycles(
+      id,
+      plan.billingCycles.map((cycle) => {
+        const scheme = schemes.find(
+          (entry) =>
+            Number(entry.billing_cycle_sequence) === Number(cycle.sequence),
+        );
+        return scheme
+          ? { ...cycle, pricing_scheme: asObject(scheme.pricing_scheme) }
+          : cycle;
+      }),
+    );
+  }
   return { status: 204, body: null };
 }
 

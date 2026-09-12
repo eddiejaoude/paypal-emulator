@@ -62,6 +62,11 @@ function body(res: EmulatorResponse): Record<string, unknown> {
   return (res.body ?? {}) as Record<string, unknown>;
 }
 
+/** The `billing_cycles[]` of a plan body, in the order they are served. */
+function cycles(res: EmulatorResponse): Array<Record<string, unknown>> {
+  return (body(res).billing_cycles ?? []) as Array<Record<string, unknown>>;
+}
+
 function details(res: EmulatorResponse): Array<Record<string, string>> {
   return (body(res).details ?? []) as Array<Record<string, string>>;
 }
@@ -1499,6 +1504,141 @@ describe("GET /v1/billing/plans", () => {
   });
 });
 
+describe("the billing cycles a plan declared", () => {
+  const TRIAL_WEEKLY = {
+    sequence: 1,
+    tenure_type: "TRIAL",
+    total_cycles: 2,
+    frequency: { interval_unit: "WEEK", interval_count: 1 },
+    pricing_scheme: { fixed_price: { value: "0.00", currency_code: "USD" } },
+  };
+  const REGULAR_MONTHLY = {
+    sequence: 2,
+    tenure_type: "REGULAR",
+    total_cycles: 12,
+    frequency: { interval_unit: "MONTH", interval_count: 1 },
+    pricing_scheme: { fixed_price: { value: "10.00", currency_code: "USD" } },
+  };
+
+  /** A plan created through the API with exactly the cycles handed in. */
+  async function planDeclaring(
+    declared: Array<Record<string, unknown>>,
+    name: string,
+  ): Promise<string> {
+    const product = await call("POST", ["v1", "catalogs", "products"], {
+      type: "SERVICE",
+      name: `${name} product`,
+    });
+    const res = await call("POST", ["v1", "billing", "plans"], {
+      product_id: body(product).id,
+      name,
+      payment_preferences: {},
+      billing_cycles: declared,
+    });
+    expect(res.status).toBe(201);
+    return String(body(res).id);
+  }
+
+  function readPlan(id: string): Promise<EmulatorResponse> {
+    return call("GET", ["v1", "billing", "plans", id]);
+  }
+
+  it("reads a multi-cycle plan back as it was created, single read and list alike", async () => {
+    const planId = await planDeclaring(
+      [TRIAL_WEEKLY, REGULAR_MONTHLY],
+      "Weekly trial",
+    );
+
+    const read = await readPlan(planId);
+    expect(read.status).toBe(200);
+    // A trial of WEEK × 1 billed twice, not the DAY × 14 billed once that
+    // rebuilding from the flattened trial length produced, and a twelve-cycle
+    // term rather than the 0 PayPal reads as "until cancelled" (issue #370).
+    expect(cycles(read)).toMatchObject([TRIAL_WEEKLY, REGULAR_MONTHLY]);
+
+    // The list is the same renderer over the same row, and an integration
+    // that polls the list must not be told a different plan.
+    const list = await call("GET", ["v1", "billing", "plans"]);
+    const listed = (body(list).plans as Array<Record<string, unknown>>).find(
+      (plan) => plan.id === planId,
+    );
+    expect(listed?.billing_cycles).toEqual(cycles(read));
+  });
+
+  it("boundary, total_cycles 0: an open-ended term and a fixed one read back apart", async () => {
+    const openEnded = await planDeclaring(
+      [{ ...REGULAR_MONTHLY, sequence: 1, total_cycles: 0 }],
+      "Open ended",
+    );
+    const fixedTerm = await planDeclaring(
+      [{ ...REGULAR_MONTHLY, sequence: 1, total_cycles: 6 }],
+      "Fixed term",
+    );
+
+    expect(cycles(await readPlan(openEnded))[0]).toMatchObject({
+      total_cycles: 0,
+    });
+    expect(cycles(await readPlan(fixedTerm))[0]).toMatchObject({
+      total_cycles: 6,
+    });
+  });
+
+  it("boundary, a plan that declared none: a synced or seeded row still reads rebuilt cycles", async () => {
+    // Exactly what sync and the seed write, and what every row in a data
+    // directory older than the column looks like: flattened terms, no
+    // declared cycles. Nothing migrates it, and it reads as it always did.
+    await store.insertPlan({
+      id: "P-SEEDED-CYCLES",
+      name: "Seeded",
+      description: "Synced from PayPal",
+      price: 29,
+      currency: "USD",
+      interval: "MONTH",
+      intervalCount: 1,
+      subscribers: 0,
+      status: "ACTIVE",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      trial: { price: 0, days: 14 },
+    });
+
+    expect(cycles(await readPlan("P-SEEDED-CYCLES"))).toMatchObject([
+      {
+        tenure_type: "TRIAL",
+        sequence: 1,
+        total_cycles: 1,
+        frequency: { interval_unit: "DAY", interval_count: 14 },
+      },
+      {
+        tenure_type: "REGULAR",
+        sequence: 2,
+        total_cycles: 0,
+        frequency: { interval_unit: "MONTH", interval_count: 1 },
+        pricing_scheme: { fixed_price: { value: "29.00" } },
+      },
+    ]);
+  });
+
+  it("keeps the create's answer and the read's answer the same body", async () => {
+    const product = await call("POST", ["v1", "catalogs", "products"], {
+      type: "SERVICE",
+      name: "Echo product",
+    });
+    const created = await call("POST", ["v1", "billing", "plans"], {
+      product_id: body(product).id,
+      name: "Echo",
+      payment_preferences: {},
+      billing_cycles: [TRIAL_WEEKLY, REGULAR_MONTHLY],
+    });
+    expect(created.status).toBe(201);
+
+    // The create used to echo the caller's cycles while the read rebuilt
+    // them, so the two disagreed silently. They are one renderer now.
+    expect(cycles(created)).toEqual(
+      cycles(await readPlan(String(body(created).id))),
+    );
+  });
+});
+
 describe("POST /v1/billing/plans/{id}/update-pricing-schemes", () => {
   it("rewrites the plan's price in place and answers 204", async () => {
     const planId = await createPlan({}, "29.00");
@@ -1521,6 +1661,65 @@ describe("POST /v1/billing/plans/{id}/update-pricing-schemes", () => {
 
     const plans = await store.getSyncedPlans();
     expect(plans.find((p) => p.id === planId)?.price).toBe(39.5);
+  });
+
+  it("reprices the cycle the request names, and leaves the others alone", async () => {
+    // The read serves the cycles the create declared, so a price edit that
+    // stopped at the flattened column would leave the plan quoting the price
+    // it was created with for ever (issue #370).
+    const product = await call("POST", ["v1", "catalogs", "products"], {
+      type: "SERVICE",
+      name: "Repriced product",
+    });
+    const created = await call("POST", ["v1", "billing", "plans"], {
+      product_id: body(product).id,
+      name: "Repriced",
+      payment_preferences: {},
+      billing_cycles: [
+        {
+          sequence: 1,
+          tenure_type: "TRIAL",
+          total_cycles: 1,
+          frequency: { interval_unit: "MONTH", interval_count: 1 },
+          pricing_scheme: {
+            fixed_price: { value: "1.00", currency_code: "USD" },
+          },
+        },
+        {
+          sequence: 2,
+          tenure_type: "REGULAR",
+          total_cycles: 0,
+          frequency: { interval_unit: "MONTH", interval_count: 1 },
+          pricing_scheme: {
+            fixed_price: { value: "29.00", currency_code: "USD" },
+          },
+        },
+      ],
+    });
+    expect(created.status).toBe(201);
+    const planId = String(body(created).id);
+
+    const res = await call(
+      "POST",
+      ["v1", "billing", "plans", planId, "update-pricing-schemes"],
+      {
+        pricing_schemes: [
+          {
+            billing_cycle_sequence: 2,
+            pricing_scheme: {
+              fixed_price: { value: "45.00", currency_code: "USD" },
+            },
+          },
+        ],
+      },
+    );
+    expect(res.status).toBe(204);
+
+    const read = await call("GET", ["v1", "billing", "plans", planId]);
+    expect(cycles(read)).toMatchObject([
+      { sequence: 1, pricing_scheme: { fixed_price: { value: "1.00" } } },
+      { sequence: 2, pricing_scheme: { fixed_price: { value: "45.00" } } },
+    ]);
   });
 
   it("refuses a missing schemes array and a non-numeric price", async () => {

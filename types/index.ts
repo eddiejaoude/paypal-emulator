@@ -322,6 +322,18 @@ export interface BillingPlan {
    * free trials) charged once, then the REGULAR price after `days`.
    */
   trial?: { price: number; days: number };
+  /**
+   * The `billing_cycles[]` a plan create declared, kept in PayPal's own wire
+   * shape so a read answers the terms the caller sent rather than terms
+   * rebuilt from the flattened columns above: a trial of one week billed
+   * twice is not a fourteen-day trial billed once, and `total_cycles` 12 is
+   * not the 0 that means "until cancelled" (issue #370).
+   *
+   * Absent on a plan Studio synced or seeded, and on a row written before
+   * the column existed. Those have no declared cycles to keep, so they read
+   * through buildBillingCycles exactly as they always have.
+   */
+  billingCycles?: Array<Record<string, unknown>>;
 }
 
 /**
