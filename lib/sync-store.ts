@@ -742,6 +742,20 @@ export async function countPayments(
  *
  * Known limitation: Transaction Search only flips the status on a full
  * reversal, so partial refunds of synced rows are not reflected in `refunded`.
+ *
+ * A refund is capped at the capture it came from, because `refunded_amount`
+ * is an unconstrained stored number: REAL NOT NULL DEFAULT 0 with no CHECK
+ * (lib/db.ts), and the status round-trips from Studio versions that wrote
+ * these rows differently (types/index.ts). The only code that COMPUTES one
+ * caps it at the remaining balance (lib/emulator/handlers/payments.ts
+ * refuses more, disputes.ts clamps to it); {@link paymentInsert} then
+ * persists whatever a record carries, so what a row holds is not what a
+ * writer intended, and this read is what has to be total over the column's
+ * real domain. Uncapped, `refunded` claims more money went back than ever
+ * came in and `net` reads as a loss on a payment the account was paid for.
+ * The rule is one decision shared with {@link CUSTOMER_SPEND_SQL}, which
+ * caps the same subtraction from the other side, and it is what makes kept
+ * plus returned equal the capture for every row (#319).
  */
 export async function getPaymentAggregates(): Promise<{
   revenue: CurrencyBreakdown[];
@@ -753,7 +767,7 @@ export async function getPaymentAggregates(): Promise<{
        currency,
        ROUND(COALESCE(SUM(CASE WHEN amount > 0 AND status IN ('COMPLETED','REFUNDED','PARTIALLY_REFUNDED') THEN amount END), 0), 2) AS gross,
        ROUND(COALESCE(SUM(CASE WHEN amount > 0 AND status = 'REFUNDED' THEN amount
-                         WHEN amount > 0 AND status = 'PARTIALLY_REFUNDED' THEN refunded_amount END), 0), 2) AS refunded,
+                         WHEN amount > 0 AND status = 'PARTIALLY_REFUNDED' THEN MIN(refunded_amount, amount) END), 0), 2) AS refunded,
        ROUND(COALESCE(-SUM(fee), 0), 2) AS fees,
        COUNT(CASE WHEN amount > 0 AND status = 'COMPLETED' THEN 1 END) AS completed
      FROM synced_transactions
@@ -1633,6 +1647,34 @@ const CUSTOMER_EMAILS_CTE = `
     SELECT email, created_at FROM subscribers WHERE email <> ''
   )`;
 
+/**
+ * What a customer actually kept, per currency, as SQL: completed money in
+ * full, partially refunded money net of the refund, and nothing for a row
+ * that moved no money.
+ *
+ * Written once because the Customers list and one customer's profile
+ * (getCustomerSummariesPage and getCustomerRecords below) have to answer the
+ * same figure, and two copies of a money expression is how they came to
+ * disagree with `spendByCurrency` in lib/paypal.ts about the case below.
+ *
+ * `MAX(..., 0)` is the decision recorded on #319: money a customer kept is
+ * never negative, and a `refunded_amount` above its row's `amount` is a
+ * pair the column permits. No code computes it (the emulator's refund
+ * handlers cap at the remaining balance) and nothing enforces it either:
+ * no CHECK on the column, and PARTIALLY_REFUNDED round-trips from older
+ * Studio versions, so a migrated database is a stored row this expression
+ * has to answer for. The floor matters more than the row it fixes, because
+ * these sums are grouped by currency: left negative, an over-refunded row
+ * silently subtracts from a DIFFERENT payment's money in the same group, so
+ * the figure is wrong about a payment nobody refunded. The same rule caps
+ * the refund at its capture in getPaymentAggregates above, and together they
+ * keep kept plus returned equal to the capture. `spendByCurrency` reaches
+ * the same figure by skipping the row.
+ */
+const CUSTOMER_SPEND_SQL = `ROUND(COALESCE(SUM(CASE WHEN NOT (${LEDGER_SOURCE_SQL}) THEN NULL
+                       WHEN amount > 0 AND status = 'COMPLETED' THEN amount
+                       WHEN amount > 0 AND status = 'PARTIALLY_REFUNDED' THEN MAX(amount - refunded_amount, 0) END), 0), 2) AS spend`;
+
 export async function countCustomers(): Promise<number> {
   const db = await getDb();
   const result = await db.execute(
@@ -1678,9 +1720,7 @@ export async function getCustomerSummariesPage(
       sql: `SELECT customer, currency,
               COUNT(*) AS payments,
               COUNT(CASE WHEN ${LEDGER_SOURCE_SQL} AND amount > 0 AND status = 'COMPLETED' THEN 1 END) AS completed,
-              ROUND(COALESCE(SUM(CASE WHEN NOT (${LEDGER_SOURCE_SQL}) THEN NULL
-                                WHEN amount > 0 AND status = 'COMPLETED' THEN amount
-                                WHEN amount > 0 AND status = 'PARTIALLY_REFUNDED' THEN amount - refunded_amount END), 0), 2) AS spend
+              ${CUSTOMER_SPEND_SQL}
             FROM synced_transactions
             WHERE customer IN (${placeholders})
             GROUP BY customer, currency`,
@@ -1741,9 +1781,9 @@ export interface CustomerRecords {
  * "first seen" especially, which is the OLDEST row and therefore the one a
  * newest-first cap drops first.
  *
- * Spend counts what the customer actually paid, matching
- * getCustomerSummariesPage: completed money in full, partially refunded
- * money net of the refund.
+ * Spend counts what the customer actually kept, from the one expression the
+ * Customers list reads too: {@link CUSTOMER_SPEND_SQL}, which is also where
+ * the over-refunded row's floor is written down.
  */
 export async function getCustomerRecords(
   email: string,
@@ -1760,9 +1800,7 @@ export async function getCustomerRecords(
       sql: `SELECT currency,
               COUNT(*) AS payments,
               COUNT(CASE WHEN ${LEDGER_SOURCE_SQL} AND amount > 0 AND status = 'COMPLETED' THEN 1 END) AS completed,
-              ROUND(COALESCE(SUM(CASE WHEN NOT (${LEDGER_SOURCE_SQL}) THEN NULL
-                                WHEN amount > 0 AND status = 'COMPLETED' THEN amount
-                                WHEN amount > 0 AND status = 'PARTIALLY_REFUNDED' THEN amount - refunded_amount END), 0), 2) AS spend,
+              ${CUSTOMER_SPEND_SQL},
               MIN(created_at) AS first_seen
             FROM synced_transactions WHERE customer = ?
             GROUP BY currency`,

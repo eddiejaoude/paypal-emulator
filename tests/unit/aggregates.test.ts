@@ -247,3 +247,59 @@ describe("money precision", () => {
     expect(buyer.spend).toContainEqual({ currency: "GBP", total: 0.3 });
   });
 });
+
+describe("a refund larger than its capture", () => {
+  it("counts the capture as fully returned rather than more than it took", async () => {
+    const store = await storePromise;
+    // A currency and a customer of their own, and appended last: the
+    // per-currency figures above cannot see these rows, while
+    // completedPayments is cross-currency, so this case adds to the table
+    // only after the cases that count it have run. Same order dependency as
+    // the money precision case above, and the same reason.
+    //
+    // Nothing computes this pair: the emulator's refund handlers cap at the
+    // remaining balance (payments.ts refuses more, disputes.ts clamps to
+    // it) and the Transaction Search sync writes no refundedAmount at all
+    // (lib/paypal-api.ts). Nothing enforces it either: refunded_amount is
+    // REAL NOT NULL DEFAULT 0 with no CHECK, and PARTIALLY_REFUNDED
+    // round-trips from older Studio versions, so a stored row can hold it
+    // and this read has to answer for it (#319). Unclamped, `refunded`
+    // claims 35 came back out of a 20 capture, so `net` reads 35 against a
+    // currency whose only untouched payment was 50: the account appears to
+    // have lost money on a payment it was paid for.
+    for (const row of [
+      tx({
+        id: "CAD-KEPT",
+        amount: 50,
+        currency: "CAD",
+        customer: "over.refunded@example.com",
+      }),
+      tx({
+        id: "CAD-OVER",
+        amount: 20,
+        currency: "CAD",
+        customer: "over.refunded@example.com",
+        status: "PARTIALLY_REFUNDED",
+        refundedAmount: 35,
+      }),
+    ]) {
+      await store.insertPayment(row, "reporting");
+    }
+
+    const { revenue } = await store.getPaymentAggregates();
+    const cad = revenue.find((r) => r.currency === "CAD")!;
+
+    // Both captures are gross; the refund is capped at the 20 it came from,
+    // which is the same clamp the spend figures apply from the other side:
+    // kept plus returned equals what was captured, per row.
+    expect(cad.gross).toBe(70);
+    expect(cad.refunded).toBe(20);
+    expect(cad.net).toBe(50);
+
+    // And the customer's spend over the same rows: 50 kept, nothing negative.
+    const records = await store.getCustomerRecords("over.refunded@example.com");
+    expect(records.spend).toEqual([
+      { currency: "CAD", total: 50, completed: 1 },
+    ]);
+  });
+});

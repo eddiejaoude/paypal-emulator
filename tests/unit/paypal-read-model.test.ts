@@ -339,6 +339,63 @@ describe("the money on a customer profile", () => {
     ]);
   });
 
+  it("clamps a refund larger than its capture instead of subtracting from another payment", async () => {
+    // A stored row is the only place this pair can exist, and nothing
+    // computes it: the emulator's refund handlers cap at the remaining
+    // balance (payments.ts refuses more, disputes.ts clamps to it) and the
+    // Transaction Search sync writes no refundedAmount at all
+    // (lib/paypal-api.ts, lib/transaction-status.ts, which maps only
+    // D/P/S/V). Nothing enforces it either: the column is REAL NOT NULL
+    // DEFAULT 0 with no CHECK and the status round-trips from older Studio
+    // versions, so a migrated database can hold it and the read has to
+    // answer for it (#319). Seeded here for the same reason the store is
+    // seeded rather than mocked: what is under test is the SQL, and #364
+    // holds whether the sample set should be able to express the case at
+    // all (`spendByCurrency` skips the row either way).
+    //
+    // 40 USD kept, beside a 10 USD capture with 25 refunded against it.
+    // Unfloored, that row contributes -15 to the same `GROUP BY currency`
+    // sum and the profile reads 25: money no payment in the account
+    // explains, and wrong about the 40 that was never refunded.
+    //
+    // The equal-refund row is the other side of the clamp, and it is EUR so
+    // that "nothing kept" is observable: its currency has no other payment
+    // in it, so a zero must produce no spend row at all rather than hide
+    // inside the USD total.
+    await afterSync([
+      storedRow("ROW-KEPT", "TXN-KEPT", 40),
+      storedRow("ROW-OVER", "TXN-OVER", 10, "USD", {
+        status: "PARTIALLY_REFUNDED",
+        refundedAmount: 25,
+      }),
+      storedRow("ROW-EVEN", "TXN-EVEN", 30, "EUR", {
+        status: "PARTIALLY_REFUNDED",
+        refundedAmount: 30,
+      }),
+    ]);
+
+    // One dataset, both stored sums: the profile reads getCustomerRecords
+    // and the list reads getCustomerSummariesPage. They share
+    // CUSTOMER_SPEND_SQL now, so the two assertions below cannot fail
+    // independently today: the second is here because these were two
+    // copies of the expression until #319, and a copy that comes back
+    // WITHOUT the clamp is the edit that has to be caught.
+    const profile = await getCustomer("stored.buyer@example.com");
+    const { customers } = await listCustomersPage(1, 50);
+    const listed = customers.find(
+      (c) => c.email === "stored.buyer@example.com",
+    );
+
+    expect(profile?.spend).toEqual([
+      { currency: "USD", total: 40, completed: 1 },
+    ]);
+    expect(listed?.spend).toEqual([{ currency: "USD", total: 40 }]);
+    // The over-refunded row is still history: three payments, one completed.
+    expect(profile?.totals.payments).toBe(3);
+    expect(listed?.paymentCount).toBe(3);
+    expect(profile?.totals.completedPayments).toBe(1);
+  });
+
   it("is still a customer with an authorization and no capture", async () => {
     // Authorized money is not captured money, so the spend list is empty
     // while the customer, their payment count and their live subscription all
