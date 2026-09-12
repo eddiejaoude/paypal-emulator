@@ -1,10 +1,11 @@
 import "server-only";
 
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   mkdirSync,
   readFileSync,
   readdirSync,
+  renameSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -349,7 +350,31 @@ function appendEntry(
   const at = file.entries.findIndex((e) => e.key === entry.key);
   if (at === -1) file.entries.push(entry);
   else file.entries[at] = entry;
-  writeFileSync(join(dir, name), `${JSON.stringify(file, null, 2)}\n`);
+  // Atomic write: a direct writeFileSync over the target leaves a truncated,
+  // no-longer-parseable file if the process dies mid-write (crash, full disk,
+  // SIGKILL), and the whole cassette is lost. Write a fresh file first, then
+  // rename it over the target — rename is atomic, so a reader sees either the
+  // old file or the new one, never a fragment. The tmp lives in the SAME
+  // directory as the target because a rename across filesystems is not atomic.
+  // This is the crash story, NOT the concurrency story: the promise chain in
+  // `writes` (see recordExchange) is what orders concurrent appends, and it
+  // stays exactly as it is. Same shape as lib/state-store.ts's writeState and
+  // lib/emulator/cert.ts's generateBundle.
+  //
+  // The tmp name is unique per call: two cassette files appended in the same
+  // tick must not collide on one `<name>.tmp` and rename each other's
+  // half-written bytes into place.
+  const target = join(dir, name);
+  const tmp = `${target}.${process.pid}.${randomUUID().slice(0, 8)}.tmp`;
+  try {
+    writeFileSync(tmp, `${JSON.stringify(file, null, 2)}\n`);
+    renameSync(tmp, target);
+  } catch (err) {
+    // Never leave the fragment behind, and let the error surface: a swallowed
+    // failure would report a recording that never landed.
+    rmSync(tmp, { force: true });
+    throw err;
+  }
   index = null;
 }
 
@@ -397,8 +422,13 @@ export async function recordExchange(input: {
     encoding: stored.encoding,
     recordedAt: nowIso(),
   };
-  writes = writes.then(() => appendEntry(name, entry, input.environment));
-  await writes;
+  // One failed append must not poison the chain: `writes` is what every later
+  // recording queues behind, so parking a rejected promise there would turn a
+  // single disk error into a session that can never record again. The caller
+  // still sees the failure, because that is the promise awaited here.
+  const append = writes.then(() => appendEntry(name, entry, input.environment));
+  writes = append.catch(() => undefined);
+  await append;
   return "recorded";
 }
 
