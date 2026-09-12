@@ -73,6 +73,10 @@ async function backDateEverything(): Promise<void> {
       `UPDATE synced_webhook_endpoints SET ${back("created_at")}`,
       `UPDATE webhook_events SET ${back("received_at")}`,
       `UPDATE api_logs SET ${back("created_at")}`,
+      // The link rows carry their call's instant, and the timeline panel
+      // orders by it, so they age with the calls or the re-base has nothing
+      // to prove (issue #283 item 14).
+      `UPDATE api_log_resources SET ${back("created_at")}`,
       `UPDATE disputes SET ${back("created_at")}, ${back("updated_at")}`,
       `UPDATE sync_meta SET ${back("last_synced")}`,
       `UPDATE sync_runs SET ${back("started_at")}, ${back("finished_at")}`,
@@ -383,6 +387,18 @@ describe("offline boot — re-basing a stale sample dataset", () => {
       `SELECT MAX(created_at) AS at FROM api_logs WHERE id LIKE '${MOCK_REQUEST_ID_PREFIX}%'`,
     );
     expect(hoursOld(String(apiLog.at))).toBeLessThan(24);
+
+    // A recorded call's resource links copy its instant, and the timeline
+    // panel beside a payment orders by theirs, so a link left behind reads as
+    // a call from last week on a payment from today (issue #283 item 14).
+    const strandedLinks = await one(
+      `SELECT COUNT(*) AS count
+         FROM api_log_resources r
+         JOIN api_logs l ON l.id = r.log_id
+        WHERE l.id LIKE '${MOCK_REQUEST_ID_PREFIX}%'
+          AND r.created_at <> l.created_at`,
+    );
+    expect(Number(strandedLinks.count)).toBe(0);
 
     const dispute = await one(
       `SELECT MAX(updated_at) AS at FROM disputes WHERE id LIKE '${SAMPLE_DISPUTE_ID_PREFIX}%'`,

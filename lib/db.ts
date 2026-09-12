@@ -1368,18 +1368,20 @@ export async function ensureSchema(db: Client): Promise<void> {
  *
  * Bounded twice over. The table itself is capped at MAX_LOGS (500 rows,
  * lib/api-log-store.ts), and the pass parses only rows the watermark has not
- * read past, plus any row that has no links at all. The second half is not
- * redundant: `created_at` is not monotonic here, because the sample seeder
- * re-dates its rows on every staleness check (lib/sample-freshness.ts), and a
- * row that lands BEHIND the mark would otherwise never be looked at. Three
- * columns, not the whole row, and a second open with nothing new re-reads
- * only the row sitting exactly on the mark plus the id-less ones.
+ * read past, plus any row whose links do not carry the row's own timestamp.
+ * The second half is not redundant: `created_at` is not monotonic here,
+ * because the sample seeder re-dates its rows on every staleness check
+ * (lib/sample-freshness.ts), so a row can land BEHIND the mark. Keying on the
+ * timestamp rather than on the mere absence of links covers both shapes a
+ * re-dated row comes in: one an older build wrote with no links at all, and
+ * one whose links an older build left holding the instant before the shift
+ * (both found in review). Three columns, not the whole row.
  *
  * A stored body that was truncated at ingest yields no ids, which is the same
  * answer the row got when it was written and the reason the proxy now
- * extracts before it truncates. Such a row is one of the id-less ones the
- * second predicate keeps re-reading, which costs a parse of a body already in
- * memory and buys the re-dated case above.
+ * extracts before it truncates. Such a row has no links to match, so it is
+ * re-read on every open: a parse of a body already in memory, which is what
+ * the re-dated cases above cost.
  */
 async function backfillApiLogResources(db: Client): Promise<void> {
   const mark = await db.execute({
@@ -1391,7 +1393,8 @@ async function backfillApiLogResources(db: Client): Promise<void> {
     sql: `SELECT id, path, response_body, created_at FROM api_logs
            WHERE created_at >= ?
               OR NOT EXISTS (SELECT 1 FROM api_log_resources r
-                              WHERE r.log_id = api_logs.id)`,
+                              WHERE r.log_id = api_logs.id
+                                AND r.created_at = api_logs.created_at)`,
     args: [since],
   });
   if (rows.rows.length === 0) return;
