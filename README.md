@@ -336,7 +336,7 @@ The complete inventory lives in one place: [`lib/features.ts`](lib/features.ts),
 
 By area:
 
-- **The offline emulator** — Orders v2 end-to-end with production's guards, authorize → capture → void, partial refunds, buyer approval page, OAuth token exchange, `PayPal-Request-Id` idempotency, failure simulation via magic amounts, pending eCheck captures, disputes, and a seeded dataset that demonstrates all of it. Every request is validated against **PayPal's own published OpenAPI documents** (vendored at a pinned commit in `lib/emulator/openapi/specs`) before it is served, so a request that would 400 in sandbox 400s here first — with PayPal's `INVALID_REQUEST` envelope and its documented `details[].issue` names
+- **The offline emulator** — Orders v2 end-to-end with production's guards, authorize → capture → void, partial refunds, buyer approval page, OAuth token exchange, `PayPal-Request-Id` idempotency, failure simulation via magic amounts, pending eCheck captures, disputes, and a seeded dataset that demonstrates all of it. Most requests are validated against **PayPal's own published OpenAPI documents** (vendored at a pinned commit in `lib/emulator/openapi/specs`) before they are served, so a request that would 400 in sandbox 400s here first, with PayPal's `INVALID_REQUEST` envelope and its documented `details[].issue` names. The exceptions are deliberate and named: the form-encoded token exchange, Studio's own approval and certificate routes, and Disputes v1 and Payouts v1, which sandbox refuses with `VALIDATION_ERROR` rather than `INVALID_REQUEST`. [Request validation](http://localhost:2999/docs/emulator#request-validation) lists them, and `tests/unit/emulator-openapi.test.ts` fails if a served route joins or leaves that set unrecorded
 - **Subscriptions & billing** — the Subscriptions v1 lifecycle, time-travel (renewals, failed payments, trials), plan changes, the plan/subscriber list, and catalog-as-code
 - **Webhooks** — Cloudflare tunnel with auto-registration, poll mode, fail-closed forwarding, real signature verification offline, handler coverage, the event feed and payload tools, resend, endpoint management, and journeys
 - **Your integration, observed** — the overview dashboard, payments with timelines, orders and reporting transactions kept distinct, customers, the recording API proxy and its request inspector, `Cmd+K` search, and pagination
@@ -501,9 +501,14 @@ naming the field that differs.
 
 It is **opt-in**: sandbox only (any other host is refused before a request is
 made), no schedule, never part of `npm test` or `npm run test:unit`, and it
-skips with setup instructions when no credentials are configured. Its emulator
-half runs on every change inside the ordinary unit suite. Setup, cost/safety
-and what a run leaves in the sandbox account:
+skips with setup instructions when no credentials are configured. Set
+`PAYPAL_CONTRACT_REQUIRED=1` where that skip would be a lie: the run then fails
+and names the prerequisite it is missing, rather than passing green with
+nothing exercised. Every run leaves a redacted `contract-report.txt` behind
+with the counts, the commit and the drift it found, and the manual Action
+uploads it whether the run passed or failed. Its emulator half runs on every
+change inside the ordinary unit suite. Setup, cost/safety and what a run leaves
+in the sandbox account:
 [CONTRIBUTING.md → PayPal sandbox contract suite](./CONTRIBUTING.md#paypal-sandbox-contract-suite).
 
 ---
