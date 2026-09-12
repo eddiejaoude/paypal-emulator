@@ -23,14 +23,18 @@
  * is the path the workflow already published, it is gitignored beside
  * .env.contract.local, and `npm run test:contract` prints where it went.
  *
- * What may be in it: nothing that identifies a person or an account. Every
- * line the run contributes has already been through
+ * What may be in it: no credential, and nothing that identifies a person.
+ * Every line the run contributes has already been through
  * tests/contract/support/redact.ts (lib/redact.ts by key, then lib/scrub.ts
  * by shape) before it reached a message, and this module runs `scrub` over it
- * once more on the way to disk, because a report is an upload and an upload
- * is read by whoever downloads it. The header is composed here, from counts
- * and a commit sha, so it is deliberately NOT scrubbed: a 40-character sha is
- * exactly the shape `scrub` removes as an opaque token.
+ * once more on the way to disk — in full, ahead of the length cap, so the cut
+ * cannot hand a sliced token back unmasked — because a report is an upload
+ * and an upload is read by whoever downloads it. An ACCOUNT identifier can be
+ * in it: neither gate masks `merchant_id` or `payer_id`, so the footer the
+ * file ends with says as much rather than promising otherwise. The header is
+ * composed here, from counts and a commit sha, so it is deliberately NOT
+ * scrubbed: a 40-character sha is exactly the shape `scrub` removes as an
+ * opaque token.
  */
 
 import { execFileSync } from "node:child_process";
@@ -205,23 +209,37 @@ export function renderContractReport(input: ContractReportInput): string {
     "",
     "Safe to attach to an issue: every line the run contributed is redacted " +
       "by key (lib/redact.ts) and by shape (lib/scrub.ts) before it is " +
-      "printed, and scrubbed again on the way into this file. No credential, " +
-      "no payer email, no sandbox account identifier.",
+      "printed, and scrubbed in full again on the way into this file, before " +
+      "it is truncated rather than after, so a secret straddling the 8,000 " +
+      "character cut cannot survive as a fragment. No credential, no payer " +
+      "email, no payer name, no card number. Sandbox account identifiers are " +
+      "a different matter: neither gate masks merchant_id or payer_id, so a " +
+      "printed body may name the account the run used.",
     "",
   );
   return lines.join("\n");
 }
 
 /**
- * One record the run produced, as it is safe to keep: bounded, scrubbed, and
- * indented so a multi-line drift note stays one block under its heading.
+ * One record the run produced, as it is safe to keep: scrubbed, then
+ * bounded, and indented so a multi-line drift note stays one block under its
+ * heading.
+ *
+ * Scrub BEFORE the cut, never after. lib/scrub.ts recognises an opaque token
+ * by length (`LONG_OPAQUE` needs 40 characters), so a token straddling the
+ * cut would reach the scrubber as a fragment too short for any rule to
+ * match: 7,985 characters of drift note followed by a 60-character access
+ * token used to leave the token's first 15 characters in the file. This way
+ * the cut can only ever slice text the scrubber has already seen, and the cap
+ * counts the characters a reader actually downloads.
  */
 function block(text: string): string {
+  const scrubbed = scrub(text);
   const bounded =
-    text.length <= MAX_RECORD_CHARS
-      ? text
-      : `${text.slice(0, MAX_RECORD_CHARS)}… (truncated)`;
-  return scrub(bounded)
+    scrubbed.length <= MAX_RECORD_CHARS
+      ? scrubbed
+      : `${scrubbed.slice(0, MAX_RECORD_CHARS)}… (truncated)`;
+  return bounded
     .split("\n")
     .map((line) => `  ${line}`)
     .join("\n");

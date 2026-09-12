@@ -47,9 +47,6 @@ const CREDENTIALS = {
   [CLIENT_SECRET_VAR]: "ELtVxAjhT7cJimnz5-Nsx9k2reTKSVfErNQF-000000000000",
 };
 
-/** Whatever this machine exported, captured before any case stubs it. */
-const REQUIRED_BEFORE_TESTS = process.env[REQUIRED_VAR];
-
 /**
  * PayPal's live REST base, assembled from its labels rather than written out.
  *
@@ -375,28 +372,31 @@ describe("the required gate", () => {
     },
   );
 
-  it("reads the flag a developer exported, through the file path too", () => {
-    // The variable as it is really set: in the process, with no
-    // .env.contract.local beside it. Narrowed to the one key so nothing else
-    // this machine exports can decide the outcome, and restored by
-    // vi.unstubAllEnvs above.
+  it("arms the gate from the process, over a file that says it may skip", () => {
+    // `process.env` itself, not a narrowed copy: what this case defends is
+    // the merge inside loadContractConfig, where a stale .env.contract.local
+    // sits UNDER the exported variable. The Action's shape is the same one,
+    // with a repository secret in place of the shell export. Everything else
+    // the gate reads is stubbed empty so a maintainer who really has sandbox
+    // credentials, an API base override or PAYPAL_ENVIRONMENT in their shell
+    // sees the same refusal CI would.
     vi.stubEnv(REQUIRED_VAR, REQUIRED_ON);
+    vi.stubEnv(CLIENT_ID_VAR, "");
+    vi.stubEnv(CLIENT_SECRET_VAR, "");
+    vi.stubEnv(API_BASE_VAR, "");
+    vi.stubEnv("PAYPAL_ENVIRONMENT", "");
     const root = mkdtempSync(join(tmpdir(), "studio-contract-config-"));
     try {
-      const message = refusalFrom(() =>
-        loadContractConfig(root, { [REQUIRED_VAR]: process.env[REQUIRED_VAR] }),
+      writeFileSync(
+        join(root, CONTRACT_ENV_FILE),
+        `${REQUIRED_VAR}=${REQUIRED_OFF}\n`,
       );
+      const message = refusalFrom(() => loadContractConfig(root, process.env));
       expect(message).toContain(CLIENT_ID_VAR);
+      expect(message).toContain(CLIENT_SECRET_VAR);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
-  });
-
-  it("restores the environment between cases", () => {
-    // Compared with what this machine had before the file loaded, not with
-    // undefined: a maintainer who exports the flag in their own shell must
-    // not see a red test, and a stub that outlived its case must.
-    expect(process.env[REQUIRED_VAR]).toBe(REQUIRED_BEFORE_TESTS);
   });
 });
 

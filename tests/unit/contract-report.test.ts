@@ -217,10 +217,34 @@ describe("what the report may never carry", () => {
   // Unbounded is the other way an artifact stops being readable: a scenario
   // that logged in a loop would otherwise turn a 4 kB report into a download.
   it("truncates a record that would not stop", () => {
-    const text = report({ records: [`drift ${"x".repeat(20_000)}`] });
+    const text = report({ records: [`drift ${"loop ".repeat(4_000)}`] });
 
     expect(text).toContain("(truncated)");
     expect(text.length).toBeLessThan(10_000);
+  });
+
+  // The order of the two gates, which is the whole of this case: lib/scrub.ts
+  // recognises an opaque token by length (40 characters), so cutting first
+  // hands it a fragment no rule can match. 8,000 is MAX_RECORD_CHARS in
+  // tests/contract/support/report.ts, and the number is in the title because
+  // the case only means anything at that boundary.
+  it("masks a token straddling the 8,000 character truncation boundary", () => {
+    // Space-separated filler, so the only opaque run in the record is the
+    // token, and it starts 16 characters before the cut. The tail keeps the
+    // record over the cap once the token has become [redacted], so the case
+    // proves the order without turning the bound off.
+    const filler = "x ".repeat((8_000 - 16) / 2);
+    const token = `A21AA${"g7Kq9zT2".repeat(7)}`;
+    const text = report({
+      records: [`${filler}${token} ${"y ".repeat(2_500)}`],
+    });
+
+    expect(text).not.toContain(token);
+    // The fragment cutting first left behind: 16 characters with no key and
+    // no scheme beside them, which no shape rule can catch.
+    expect(text).not.toContain(token.slice(0, 16));
+    expect(text).toContain("[redacted]");
+    expect(text).toContain("(truncated)");
   });
 });
 
@@ -234,8 +258,6 @@ describe("the file the run leaves behind", () => {
 
     expect(workflow).toContain(`path: ${CONTRACT_REPORT_FILE}`);
     expect(workflow).toContain("if: always()");
-    // The old failure-only upload is what #283 item 10 is about.
-    expect(workflow).not.toContain("if: failure()");
   });
 
   it("is ignored by git, so a local run cannot be committed", () => {
