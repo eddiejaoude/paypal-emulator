@@ -2295,8 +2295,9 @@ describe("POST /v1/billing/plans/{id}/update-pricing-schemes", () => {
   it("boundary, the refusal order: which cycle, then which currency, then what value", async () => {
     // A scheme can be wrong three ways at once, and the sequence is the
     // part a caller can act on: being told a price is negative when the
-    // cycle does not exist sends them to fix the wrong field. The create
-    // refuses in this same order.
+    // cycle does not exist sends them to fix the wrong field. This walks
+    // the reprice; the create's own order, where the first step is the
+    // missing REGULAR cycle rather than a sequence, is not pinned here.
     const planId = await trialAndRegularPlan("Refusal order");
 
     const ghost = await call(

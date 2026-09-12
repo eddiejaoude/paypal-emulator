@@ -252,15 +252,6 @@ export async function handleCreatePlan(body: Json): Promise<EmulatorResponse> {
   // a free trial is a cycle PayPal's schema allows.
   const declaredValue = (c: Json): unknown =>
     asObject(asObject(c.pricing_scheme).fixed_price).value ?? 0;
-  const cyclePrice = (c: Json): { value: number; currency: string } => {
-    const scheme = asObject(c.pricing_scheme);
-    const fixed = asObject(scheme.fixed_price);
-    return {
-      value: Number(fixed.value) || 0,
-      currency:
-        typeof fixed.currency_code === "string" ? fixed.currency_code : "USD",
-    };
-  };
   const cycleFrequency = (c: Json): { unit: string; count: number } => {
     const freq = asObject(c.frequency);
     return {
@@ -312,7 +303,9 @@ export async function handleCreatePlan(body: Json): Promise<EmulatorResponse> {
   const currency =
     typeof declaredCurrency(regular) === "string"
       ? String(declaredCurrency(regular))
-      : (declared[0] ?? cyclePrice(regular).currency);
+      : // No cycle declared one at all, which is a plan of free cycles.
+        // USD is what this emulator has always called that.
+        (declared[0] ?? "USD");
   const foreign = cycles.map(asObject).find((c) => {
     const code = declaredCurrency(c);
     return typeof code === "string" && code !== currency;
