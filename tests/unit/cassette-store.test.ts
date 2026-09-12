@@ -1093,4 +1093,28 @@ describe("ordered replay", () => {
       '200 {"id":"queued-second"}',
     ]);
   });
+
+  it("rewinds the cursors the OTHER module instance reads, which is what a production build has", async () => {
+    // `next start` loads this module twice: the proxy route resolves it
+    // through chunks/[turbopack]_runtime.js, the Settings page and its
+    // updateCassetteMode action through chunks/ssr/[turbopack]_runtime.js.
+    // A module-level cursor map means Settings clears a copy the route never
+    // reads, so picking a mode does not rewind replay at all. resetModules
+    // gives a second instance the same way, and globalThis is what makes the
+    // two agree.
+    await take("/v1/two-instances", 200, { status: "PENDING" });
+    const key = await take("/v1/two-instances", 200, { status: "COMPLETED" });
+    expect(replays(key, 2)).toEqual([
+      '200 {"status":"PENDING"}',
+      '200 {"status":"COMPLETED"}',
+    ]);
+
+    vi.resetModules();
+    const settingsInstance = await import("@/lib/cassette-store");
+    // Without this the test would pass on a module-local map by accident.
+    expect(settingsInstance).not.toBe(store);
+
+    await settingsInstance.setCassetteMode("off");
+    expect(replays(key, 1)).toEqual(['200 {"status":"PENDING"}']);
+  });
 });

@@ -180,24 +180,27 @@ describe("the file format", () => {
     entries: bodies.map(entry),
   });
 
-  it("keeps the takes of one call in the order the session recorded them", () => {
-    const index = indexEntries([file("pending", "pending", "completed")]);
-    expect(index.get("POST /v2/checkout/orders")?.map((e) => e.body)).toEqual([
-      "pending",
-      "pending",
-      "completed",
-    ]);
-  });
-
-  it("lets a later cassette replace an earlier take of the same call", () => {
-    const index = indexEntries([file("old", "older still"), file("new")]);
-    expect(index.get("POST /v2/checkout/orders")?.map((e) => e.body)).toEqual([
-      "new",
-    ]);
-  });
-
-  it("boundary: a cassette with no entries indexes nothing", () => {
-    expect(indexEntries([file()]).size).toBe(0);
+  it.each([
+    {
+      name: "keeps the takes of one call in the order the session recorded them",
+      files: [file("pending", "pending", "completed")],
+      takes: ["pending", "pending", "completed"],
+    },
+    {
+      name: "lets a later cassette replace an earlier take of the same call",
+      files: [file("old", "older still"), file("new")],
+      takes: ["new"],
+    },
+    {
+      name: "boundary: a cassette with no entries adds no key to replay from",
+      files: [file()],
+      takes: undefined,
+    },
+  ])("$name", ({ files, takes }) => {
+    const index = indexEntries(files);
+    expect(index.get("POST /v2/checkout/orders")?.map((e) => e.body)).toEqual(
+      takes,
+    );
   });
 });
 

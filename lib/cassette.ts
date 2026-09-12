@@ -309,10 +309,13 @@ export type CassetteTakes = [CassetteEntry, ...CassetteEntry[]];
  * one key, and replay walks them in turn (#283 item 3).
  *
  * A later file REPLACES an earlier file's takes for a key rather than
- * extending them: `loadCassettes` hands files over oldest-first, so
- * re-recording a call supersedes the older take instead of making replay serve
- * the previous session's answers before this one's. Later file still wins for
- * the first entry, which is the selection order cassettes have always had.
+ * extending them. The order is the caller's: `loadIndex` in
+ * lib/cassette-store.ts reads the files `cassetteNames()` lists, and that is a
+ * plain sort of names which start with the recording instant, so they arrive
+ * oldest-first. Re-recording a call therefore supersedes the older take
+ * instead of making replay serve the previous session's answers before this
+ * one's, and later file still wins for the first entry, which is the selection
+ * order cassettes have always had.
  * Replacement is per key, so a file that never recorded a call leaves that
  * call's earlier takes alone.
  */

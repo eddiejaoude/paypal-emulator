@@ -121,12 +121,13 @@ async function openSession(): Promise<string> {
  * Setting the mode also rewinds every replay cursor (#283 item 3). Picking a
  * mode is how a developer says the previous run is over, so the next replay of
  * a polled call starts at its first take rather than wherever the last one
- * stopped.
+ * stopped. The cursors live on globalThis precisely so this call reaches the
+ * map the proxy route reads: a production build loads this module twice.
  */
 export async function setCassetteMode(
   mode: CassetteMode,
 ): Promise<{ session: string | null }> {
-  resetCursors();
+  cursors().clear();
   const previous = await getCassetteMode();
   if (mode === "record" && previous !== "record") {
     const session = await openSession();
@@ -287,22 +288,33 @@ let index: {
   entries: Map<string, CassetteTakes>;
 } | null = null;
 
+const globalForCursors = globalThis as unknown as {
+  __studioCassetteCursors?: Map<string, number>;
+};
+
 /**
- * How many takes of each key replay has already served. Per process and
- * deliberately not persisted: a cassette is a recording of one session, and a
+ * key → how many of its takes replay has already served.
+ *
+ * On globalThis, not in a module-level const, because a production build loads
+ * this file TWICE: the proxy route resolves it through
+ * `chunks/[turbopack]_runtime.js` and the Settings page (where
+ * `updateCassetteMode` runs) through `chunks/ssr/[turbopack]_runtime.js`. A
+ * per-module map means picking a mode in Settings clears the copy the route
+ * never reads, so replay keeps serving the take it stopped on. Same reason
+ * lib/emulator/auth.ts and lib/emulator/failures.ts hang their state here, and
+ * it survives a dev-server hot reload as a bonus.
+ *
+ * Two moments rewind every key, and both call `cursors().clear()` directly:
+ * the index reloading (a cassette was added, edited or deleted, so the cursor
+ * no longer points at what it counted), and cassette mode being set, which is
+ * how a developer or a test says the previous replay is over.
+ *
+ * Deliberately not persisted: a cassette is a recording of one session, and a
  * test run that restarts Studio expects the poll to start at PENDING again
  * rather than resuming wherever the last run stopped.
  */
-const cursors = new Map<string, number>();
-
-/**
- * Start every key's takes again. The two moments that mean "a new run": the
- * index reloading (a cassette was added, edited or deleted, so the cursor no
- * longer points at what it counted), and cassette mode being set, which is how
- * a developer or a test says the previous replay is over.
- */
-function resetCursors(): void {
-  cursors.clear();
+function cursors(): Map<string, number> {
+  return (globalForCursors.__studioCassetteCursors ??= new Map());
 }
 
 function directorySignature(): string {
@@ -325,7 +337,8 @@ function loadIndex(): Map<string, CassetteTakes> {
   }
   const entries = indexEntries(files);
   index = { signature, entries };
-  resetCursors();
+  // The takes these cursors counted are gone: rewind with the index.
+  cursors().clear();
   return entries;
 }
 
@@ -339,11 +352,11 @@ function loadIndex(): Map<string, CassetteTakes> {
 export function findRecording(key: string): CassetteEntry | null {
   const takes = loadIndex().get(key);
   if (!takes) return null;
-  const served = cursors.get(key) ?? 0;
+  const served = cursors().get(key) ?? 0;
   // Clamped rather than allowed to run off the end, so the cursor of an
   // exhausted key stops growing however long the caller keeps polling.
   const position = Math.min(served, takes.length - 1);
-  cursors.set(key, position + 1);
+  cursors().set(key, position + 1);
   // Takes are non-empty by construction (CassetteTakes), so the first one is
   // always there; the fallback is what the index signature asks for, not a
   // case replay can reach.

@@ -498,6 +498,7 @@ test.describe("Ordered replay", () => {
   });
 
   test("replays the void and the refusal in the order they happened", async ({
+    page,
     request,
   }) => {
     copyFileSync(
@@ -505,17 +506,34 @@ test.describe("Ordered replay", () => {
       join(REPLAY_DIR, "cassettes", orderedCassette),
     );
 
-    const served: string[] = [];
-    for (let attempt = 0; attempt < 3; attempt += 1) {
+    const voidOnce = async (): Promise<string> => {
       const replayed = await answer(
         request,
         "POST",
         `${REPLAY_URL}/api/paypal${voidPath}`,
         { data: "{}", contentType: "application/json" },
       );
-      served.push(`${replayed.cassette} ${replayed.status}`);
-    }
+      return `${replayed.cassette} ${replayed.status}`;
+    };
+
+    const served: string[] = [];
+    for (let attempt = 0; attempt < 3; attempt += 1)
+      served.push(await voidOnce());
     // Third call: the takes are exhausted, so the settled answer repeats.
     expect(served).toEqual(["replay 204", "replay 422", "replay 422"]);
+
+    // The OTHER rewind, and the only place it can be told apart from the
+    // directory-signature one: nothing on disk changes here, the mode is
+    // simply picked again in Settings. That runs in the Settings page's
+    // module instance, which is not the proxy route's, so this fails unless
+    // the cursors are shared across instances.
+    await page.goto(`${REPLAY_URL}${settingsUrl("testing")}`);
+    await chooseMode(page, "Off");
+    await expect(page.getByRole("radio", { name: /^Off/ })).toBeChecked();
+    await chooseMode(page, "Replay");
+    await expect(page.getByRole("radio", { name: /^Replay/ })).toBeChecked();
+    await expect(page.getByRole("radio", { name: /^Replay/ })).toBeEnabled();
+
+    expect(await voidOnce()).toBe("replay 204");
   });
 });
