@@ -19,12 +19,14 @@
  * from a process this hook has not cleared. Under `next start` that is
  * "before the first request is answered", not "before the port is bound".
  *
- * Two jobs. First the live-intent refusal: Studio targets PayPal's sandbox
- * or its own offline emulator and nothing else, so a process started with the
- * variables that used to select production must not run — reading them as
- * "sandbox" would leave a developer believing a gate is watching that no
- * longer exists, and a console warning is indistinguishable from being
- * ignored.
+ * Two jobs. First the refusals, which share one `catch` because both end the
+ * process: live intent, because Studio targets PayPal's sandbox or its own
+ * offline emulator and nothing else, so a process started with the variables
+ * that used to select production must not run — reading them as "sandbox"
+ * would leave a developer believing a gate is watching that no longer exists,
+ * and a console warning is indistinguishable from being ignored; then the
+ * data directory, because a STUDIO_DATA_DIR that is set but blank is refused
+ * (#368) and the boot is where a developer can still read why.
  *
  * Then the offline sample dataset, seeded before the first render rather than
  * by it. `app/dashboard/layout.tsx` also calls `ensureOfflineSeed()`, and
@@ -73,9 +75,16 @@ export async function register(): Promise<void> {
     // Dynamic on purpose: a static import is hoisted out of this branch and
     // into the Edge bundle, which supports neither `node:path` nor
     // `process.exit`. See the file comment.
-    const { assertNoLiveIntent } = await import("@/lib/env-flags");
+    const { assertNoLiveIntent, dataDir } = await import("@/lib/env-flags");
     try {
       assertNoLiveIntent();
+      // Resolved, not used: `dataDir()` refuses a STUDIO_DATA_DIR that is set
+      // but blank (#368), and this is where that refusal belongs. Left to its
+      // first real caller it would surface as whatever that caller was doing
+      // — a SQLite open, a state read inside a render — with the variable's
+      // name buried in a stack. Here it is the boot's answer, in the same
+      // place the live-intent refusal is, and it costs one `path.resolve`.
+      dataDir();
     } catch (err) {
       console.error(`[studio] ${err instanceof Error ? err.message : err}`);
       // Reached before any route handler, page, Server Action or proxy.ts
