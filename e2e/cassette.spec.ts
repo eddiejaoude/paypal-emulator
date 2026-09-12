@@ -418,3 +418,104 @@ test.describe("Strict replay", () => {
     expect(cassetteFiles(REPLAY_DIR)).toEqual([]);
   });
 });
+
+/**
+ * Ordered replay (#283 item 3). A call made twice is recorded twice and
+ * replays in order, which is the whole point offline: the fake voids an
+ * authorization once and refuses the second attempt, exactly as PayPal does,
+ * so a developer's "void, then handle the refusal" path is reproducible with
+ * no sandbox in reach. Strict replay is still on from the describe above, so
+ * an unrecorded call here would be refused rather than quietly answered.
+ */
+test.describe("Ordered replay", () => {
+  /** The fake's authorize answer, as far as this spec reads it. */
+  interface AuthorizedOrder {
+    purchase_units: [{ payments: { authorizations: [{ id: string }] } }];
+  }
+
+  let voidPath = "";
+  let orderedCassette = "";
+
+  test("records both attempts at the same call", async ({ page, request }) => {
+    await page.goto(settingsUrl("testing"));
+    await chooseMode(page, "Record");
+    await expect(page.getByText(/Recording to/)).toContainText(".json");
+
+    const created = await answer(
+      request,
+      "POST",
+      "/api/paypal/v2/checkout/orders",
+      {
+        data: JSON.stringify({
+          intent: "AUTHORIZE",
+          purchase_units: [{ amount: { currency_code: "USD", value: "7.00" } }],
+        }),
+        contentType: "application/json",
+      },
+    );
+    expect(created.status).toBe(201);
+    const order = JSON.parse(created.body) as { id: string };
+
+    const authorized = await answer(
+      request,
+      "POST",
+      `/api/paypal/v2/checkout/orders/${order.id}/authorize`,
+      { data: "{}", contentType: "application/json" },
+    );
+    expect(authorized.status).toBe(201);
+    const authorizedOrder = JSON.parse(authorized.body) as AuthorizedOrder;
+    const authorization =
+      authorizedOrder.purchase_units[0].payments.authorizations[0].id;
+    voidPath = `/v2/payments/authorizations/${authorization}/void`;
+
+    const first = await answer(request, "POST", `/api/paypal${voidPath}`, {
+      data: "{}",
+      contentType: "application/json",
+    });
+    expect(first.status).toBe(204);
+    const second = await answer(request, "POST", `/api/paypal${voidPath}`, {
+      data: "{}",
+      contentType: "application/json",
+    });
+    expect(second.status).toBe(422);
+
+    // The session this describe opened, not the one the first describe closed.
+    orderedCassette = at(
+      cassetteFiles(RECORD_DIR).filter((name) => name !== cassetteName),
+      0,
+    );
+    const file = JSON.parse(
+      readFileSync(join(RECORD_DIR, "cassettes", orderedCassette), "utf8"),
+    ) as { entries: Array<{ key: string; status: number }> };
+    const voids = file.entries.filter((entry) => entry.key.includes("/void"));
+    // Both takes are on disk under ONE key: before ordering, the refusal
+    // overwrote the void and only the 422 survived.
+    expect(voids.map((entry) => entry.status)).toEqual([204, 422]);
+    expect(new Set(voids.map((entry) => entry.key)).size).toBe(1);
+
+    await page.goto(settingsUrl("testing"));
+    await chooseMode(page, "Off");
+  });
+
+  test("replays the void and the refusal in the order they happened", async ({
+    request,
+  }) => {
+    copyFileSync(
+      join(RECORD_DIR, "cassettes", orderedCassette),
+      join(REPLAY_DIR, "cassettes", orderedCassette),
+    );
+
+    const served: string[] = [];
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const replayed = await answer(
+        request,
+        "POST",
+        `${REPLAY_URL}/api/paypal${voidPath}`,
+        { data: "{}", contentType: "application/json" },
+      );
+      served.push(`${replayed.cassette} ${replayed.status}`);
+    }
+    // Third call: the takes are exhausted, so the settled answer repeats.
+    expect(served).toEqual(["replay 204", "replay 422", "replay 422"]);
+  });
+});

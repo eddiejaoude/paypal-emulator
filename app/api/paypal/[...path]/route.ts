@@ -388,6 +388,12 @@ async function handle(req: Request): Promise<Response> {
   // miss simply falls through to the emulator below — unless strict replay is
   // on, in which case an unrecorded call is refused rather than answered by a
   // different implementation (that is the CI contract).
+  //
+  // A hit is the NEXT unconsumed take of that key, not "the" recording: a
+  // polled call recorded PENDING then COMPLETED replays in that order, and an
+  // exhausted sequence keeps serving its last take (#283 item 3). The lookup
+  // therefore advances a cursor, so it runs once per request and its result is
+  // reused below rather than re-read.
   const cassetteMode = await getCassetteMode();
   const exchange: Exchange = {
     method: req.method,
