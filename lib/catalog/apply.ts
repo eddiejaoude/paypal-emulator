@@ -124,14 +124,26 @@ export interface CatalogPlanResult {
   live: LiveState;
 }
 
-/** Dry run — compute the diff without writing anything. */
+/**
+ * Dry run — compute the diff without writing anything.
+ *
+ * LOCAL READS FIRST, then the token. Both `readLockfile` and `loadDesired`
+ * resolve a path an environment variable may override, and a refused
+ * override has to be answered before anything leaves the machine (#255) —
+ * the token exchange is a POST to /v1/oauth2/token, so it counts. It also
+ * decides which sentence the developer reads: with no stored profile
+ * `getPayPalToken` throws about credentials, and a blank
+ * STUDIO_CATALOG_FILE behind it would never be mentioned. Deliberately
+ * sequential rather than a `Promise.all`: parallelising these two starts the
+ * outbound request before the local check can refuse it.
+ */
 export async function planCatalog(): Promise<CatalogPlanResult> {
   const mode = await getMode();
   const lock = await readLockfile();
   const slot = sandboxSlot(activeProfileIdSync());
   const resolve = buildResolver(mode, lock, slot);
-  const token = await getPayPalToken();
   const desired = await loadDesired();
+  const token = await getPayPalToken();
   const live = await loadLive(token);
   await reconcileLockedPlans(mode, lock, slot, desired, live, token);
   return { mode, diff: diffCatalog(desired, live, resolve), live };
@@ -167,6 +179,10 @@ export interface CatalogApplyResult {
  * here — a create that succeeded but whose id never reached the lockfile is
  * re-attempted by the next apply, and must return the original plan rather
  * than mint a permanent duplicate.
+ *
+ * Local reads come before the token exchange, for the reason `planCatalog`
+ * above states: a refused path override must be answered before the first
+ * outbound request, not after it.
  */
 export async function applyCatalog(): Promise<CatalogApplyResult> {
   const mode = await getMode();
@@ -175,8 +191,8 @@ export async function applyCatalog(): Promise<CatalogApplyResult> {
   // the app every id below will have been assigned by.
   const slot = sandboxSlot(activeProfileIdSync());
   const resolve = buildResolver(mode, lock, slot);
-  const token = await getPayPalToken();
   const desired = await loadDesired();
+  const token = await getPayPalToken();
   const live = await loadLive(token);
   await reconcileLockedPlans(mode, lock, slot, desired, live, token);
   const diff = diffCatalog(desired, live, resolve);

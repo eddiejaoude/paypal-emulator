@@ -4,14 +4,16 @@
  * (the one Apply reads and your repo commits). The file stays the source of
  * truth — this just lets you edit it from the UI instead of by hand.
  *
- * The path is overridable via STUDIO_CATALOG_FILE (used by the test suite so it
- * never touches the real file).
+ * The path is overridable via STUDIO_CATALOG_FILE (used by the test suite so
+ * it never touches the real file): relative to the working directory, or
+ * absolute, and a blank value is refused rather than treated as a filename.
  */
 
 import "server-only";
 
 import { mkdir, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { dirname } from "node:path";
+import { resolvePathOverride } from "@/lib/env-flags";
 import {
   normalizeCatalog,
   CatalogError,
@@ -22,14 +24,21 @@ import { catalogToCode } from "@/lib/catalog/codegen";
 /**
  * Absolute path of the catalog file to write.
  *
- * `turbopackIgnore` for the same reason as lib/env-flags.ts's `dataDir()`:
- * the path is read at runtime only, and a `process.cwd()` Turbopack cannot
- * fold makes it trace the whole project into the server bundle.
+ * An absolute override is honoured and a blank one refused, in
+ * `resolvePathOverride` (lib/env-flags.ts) — the same rule
+ * catalog/lockfile.ts applies to STUDIO_CATALOG_LOCKFILE, in one place so the
+ * pair cannot answer the same question differently. This one is read by
+ * `loadCatalogInput` as well as by Save, and that read already resolves the
+ * path above its own try block (lib/catalog/load.ts), so a refusal is not
+ * mistaken for "no file saved yet" and answered with the compiled catalog.
+ * `planCatalog` and `applyCatalog` call that read BEFORE the token exchange
+ * for the same reason, which is the ordering their own comments state.
  */
 export function catalogFilePath(): string {
-  return join(
-    /*turbopackIgnore: true*/ process.cwd(),
-    process.env.STUDIO_CATALOG_FILE ?? "paypal.catalog.ts",
+  return resolvePathOverride(
+    "STUDIO_CATALOG_FILE",
+    process.env.STUDIO_CATALOG_FILE,
+    "paypal.catalog.ts",
   );
 }
 

@@ -13,14 +13,17 @@
  * Products are absent too: their ids are set explicitly on create, so they're
  * the same everywhere and derivable from the key.
  *
- * The path is overridable via STUDIO_CATALOG_LOCKFILE, relative to the
- * working directory — which is how every test server keeps its own.
+ * The path is overridable via STUDIO_CATALOG_LOCKFILE: relative to the
+ * working directory, or absolute, and a blank value is refused rather than
+ * treated as a filename (`resolvePathOverride`). That is how every test
+ * server keeps its own.
  */
 
 import "server-only";
 
 import { readFile, writeFile, mkdir } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { dirname } from "node:path";
+import { resolvePathOverride } from "@/lib/env-flags";
 import {
   profileListAuthoritative,
   readCredentialProfiles,
@@ -79,14 +82,18 @@ export function emptyLockfile(): Lockfile {
  * about a variable nobody set: an apply during a test run wrote the working
  * tree's lockfile, and the claim had already been copied into .env.example.
  *
- * `turbopackIgnore` for the same reason as lib/env-flags.ts's `dataDir()`:
- * the path is read at runtime only, and a `process.cwd()` Turbopack cannot
- * fold makes it trace the whole project into the server bundle.
+ * An absolute override is honoured and a blank one refused, both of them in
+ * `resolvePathOverride` (lib/env-flags.ts) so this file and catalog/save.ts
+ * cannot drift apart on the same question. The refusal has to reach the
+ * caller, which is why `readLockfile` below calls this ABOVE its try block:
+ * inside it, the throw would be caught by the same handler that turns a
+ * missing file into an empty lockfile.
  */
 export function lockfilePath(): string {
-  return join(
-    /*turbopackIgnore: true*/ process.cwd(),
-    process.env.STUDIO_CATALOG_LOCKFILE ?? "paypal.catalog.lock.json",
+  return resolvePathOverride(
+    "STUDIO_CATALOG_LOCKFILE",
+    process.env.STUDIO_CATALOG_LOCKFILE,
+    "paypal.catalog.lock.json",
   );
 }
 
@@ -104,9 +111,15 @@ export function lockfilePath(): string {
  * worse than leaving a line nothing reads.
  */
 export async function readLockfile(): Promise<Lockfile> {
+  // ABOVE the try: a refused override (see `lockfilePath`) is a configuration
+  // fault the caller must see, and the handler below exists to turn a missing
+  // file into an empty lockfile. Inside, the two were indistinguishable, and
+  // that is how a blank STUDIO_CATALOG_LOCKFILE reached the first PayPal
+  // create before anything complained (#255).
+  const path = lockfilePath();
   let text: string;
   try {
-    text = await readFile(lockfilePath(), "utf8");
+    text = await readFile(path, "utf8");
   } catch {
     return emptyLockfile();
   }
@@ -115,7 +128,7 @@ export async function readLockfile(): Promise<Lockfile> {
     parsed = JSON.parse(text) as Partial<Lockfile>;
   } catch {
     throw new Error(
-      `${lockfilePath()} is corrupt (not valid JSON). Restore it from git or ` +
+      `${path} is corrupt (not valid JSON). Restore it from git or ` +
         `fix it by hand — refusing to treat it as empty, because that would ` +
         `re-create every sandbox plan as a duplicate on the next apply.`,
     );

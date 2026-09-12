@@ -76,6 +76,58 @@ export function dataDir(): string {
 }
 
 /**
+ * Resolve a path an environment variable may override: the shared rule for
+ * STUDIO_CATALOG_FILE and STUDIO_CATALOG_LOCKFILE today, and for `dataDir()`
+ * when #368 settles the one decision the two do not share (see below).
+ *
+ * Two behaviours, both of them lessons:
+ *
+ *   • RESOLVED, not joined, so an absolute override is honoured as given.
+ *     `join(cwd, "/tmp/x")` is `<cwd>/tmp/x`, so pointing a variable at
+ *     /tmp/probe.json created a `tmp/` directory inside the working tree and
+ *     said nothing: the path in the log line reads plausibly either way, so
+ *     the developer believes they redirected the write and has instead made
+ *     one more file to clean up (#255).
+ *
+ *   • A variable that IS set but holds nothing but whitespace is REFUSED,
+ *     rather than turned into a filename. `STUDIO_CATALOG_LOCKFILE="   "`
+ *     wrote a file literally named three spaces into the repo root, and the
+ *     empty-string case was worse: it resolved to the directory itself, whose
+ *     EISDIR the lockfile read swallowed, so the failure surfaced only after
+ *     a product and a plan had already been created at PayPal (#255).
+ *     `STUDIO_CATALOG_FILE=` with nothing after the `=` is the input that
+ *     produced the second of those, and `="   "` the first, so both are
+ *     things a developer types rather than hypotheticals.
+ *
+ * The variable is read by its caller, not here: `check:docs` audits the
+ * README Configuration table against literal `process.env.<NAME>` reads
+ * (scripts/check-docs.mjs), and a dynamic `process.env[variable]` lookup
+ * would take both catalog variables out of that audit.
+ *
+ * `dataDir()` above deliberately keeps its own `||` fallback: a blank
+ * STUDIO_DATA_DIR resolves to `.studio` today, it is on the boot path of
+ * lib/db.ts and lib/state-store.ts, and the remaining whitespace case there
+ * is #368 rather than part of #255.
+ *
+ * `turbopackIgnore` for the same reason as `dataDir()`.
+ */
+export function resolvePathOverride(
+  variable: string,
+  value: string | undefined,
+  fallback: string,
+): string {
+  if (value !== undefined && value.trim() === "") {
+    throw new Error(
+      `${variable} is set to a blank value, which is not a path. Unset it to ` +
+        `use the default (${fallback}), or give it a path: a relative path ` +
+        `resolves against the working directory, and an absolute path is ` +
+        `used as given.`,
+    );
+  }
+  return resolve(/*turbopackIgnore: true*/ process.cwd(), value ?? fallback);
+}
+
+/**
  * Offline is pinned by the environment. Replaces `PAYPAL_ENVIRONMENT=offline`:
  * that variable also used to select live, and a single value of it deciding
  * both "which account" and "run detached from PayPal" is what made the old

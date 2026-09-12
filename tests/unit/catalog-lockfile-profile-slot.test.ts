@@ -33,10 +33,10 @@ tempDataDir("lockfile-profile-slot", {
   profiles: 2,
   noForwardUrl: true,
 });
-// STUDIO_CATALOG_LOCKFILE is resolved against the working directory
-// (`lockfilePath`), so this has to be relative — an absolute path would be
-// joined onto the cwd and the file read from somewhere nothing wrote. Its own
-// directory, so the developer's committed lockfile is never the file read.
+// Its own directory, so the developer's committed lockfile is never the file
+// read. Relative rather than absolute only because it is tidier to clean up:
+// since #255 an absolute STUDIO_CATALOG_LOCKFILE is honoured as given rather
+// than joined onto the cwd, so either form would be read from where it says.
 const LOCK_DIR = ".tmp-lockfile-profile-slot";
 const LOCK_FILE = `${LOCK_DIR}/paypal.catalog.lock.json`;
 process.env.STUDIO_CATALOG_LOCKFILE = LOCK_FILE;
