@@ -657,9 +657,10 @@ others, and why the container gets a copy rather than the working tree itself.
   10.9 MB, against 2933 paths and 639 MB for the exclude-list `tar` it
   replaced, and 65899 paths and 4510 MB for the directory as it sits on disk.
   One `**/.env*` pathspec drops the two tracked `.env.example` files, which
-  nothing in the capture reads: the glob form covers the root copy as well, so
-  a second unanchored pathspec beside it would be redundant. One case this
-  shape does not cover: a submodule is a single gitlink path to `git ls-files`
+  nothing in the capture reads: the glob form matches at every depth, while the
+  plain `.env*` form is root-anchored and matches the root file only, so it
+  would have left the example app's copy behind. One case this shape does not
+  cover: a submodule is a single gitlink path to `git ls-files`
   while `tar` recurses into the directory, so a tree with submodules needs a
   second thought here. There is no `.gitmodules` today.
 - **What the gate proves, in its own terms**: that nothing in the copy is named
@@ -670,10 +671,12 @@ others, and why the container gets a copy rather than the working tree itself.
   "no credential can enter", and the difference is `--others`: every untracked
   file that no ignore rule covers travels, and `git check-ignore` answers NOT
   ignored for `.npmrc`, `service-account.json`, `id_rsa` and `*.key` in this
-  tree. `.npmrc` and `*.key` are in the gate because that cost one clause each;
-  the rest is why the **precondition** is that `git status --short` is empty, or
-  that you know what is in it. A stray `.npmrc` with an `_authToken` would be
-  copied AND read by the `npm ci` in the copy.
+  tree. `.npmrc` and `*.key` are named in the gate for the same reason: a
+  stray `.npmrc` carrying an `_authToken` would be copied AND then read by the
+  `npm ci` inside the copy, which is what makes it worth a clause rather than
+  a footnote. Neither file exists in this tree today, and the rest of that
+  uncovered set is why the **precondition** is that `git status --short` is
+  empty, or that you know what is in it.
 - **Why those names in particular.** `.gitignore` covers `.env*` (with
   `!.env.example` negated back), `.studio/`, `.studio-*/` and `node_modules`,
   and each of those has already bitten: this tree has a second application
