@@ -515,11 +515,12 @@ export async function handleUpdatePlanPricing(
       },
     );
   }
-  // Last of the three on purpose, and the create refuses in the same order:
-  // which cycle, then which currency, then what value. A scheme naming a
-  // cycle this plan does not have is told that rather than being told its
-  // price is negative, because the sequence is the part the caller can act
-  // on. The order is pinned by a test.
+  // Last of the three on purpose: which cycle, then which currency, then
+  // what value. A scheme naming a cycle this plan does not have is told
+  // that rather than being told its price is negative, because the
+  // sequence is the part the caller can act on. A test pins this order,
+  // the reprice's. The create refuses in the same shape with a different
+  // first step, its missing REGULAR cycle, and that half is not pinned.
   //
   // Every scheme is checked, not only one: each is written onto the cycle
   // it names below, and the refusal names the one that is wrong so a caller
