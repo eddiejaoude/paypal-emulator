@@ -1109,9 +1109,11 @@ export async function ensureSchema(db: Client): Promise<void> {
   await addColumn(`ALTER TABLE synced_plans ADD COLUMN trial_price REAL`);
   await addColumn(`ALTER TABLE synced_plans ADD COLUMN trial_days INTEGER`);
   await addColumn(`ALTER TABLE synced_plans ADD COLUMN product_id TEXT`);
-  // Nullable, and never backfilled: a row that predates it declared no
-  // cycles, so NULL is the truth and the read falls back to rebuilding them
-  // (issue #370).
+  // Nullable, and never backfilled. A synced or seeded row declared no
+  // cycles at all, and a plan created on a build older than this column did
+  // declare them but nothing kept them: the flattened price, interval and
+  // trial are all that survive of it either way, so NULL is what there is to
+  // say and the read rebuilds from those columns (issue #370).
   await addColumn(`ALTER TABLE synced_plans ADD COLUMN billing_cycles TEXT`);
   await addColumn(`ALTER TABLE subscribers ADD COLUMN trial_ends_at TEXT`);
   await addColumn(`ALTER TABLE subscribers ADD COLUMN status_reason TEXT`);

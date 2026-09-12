@@ -18,6 +18,7 @@ import {
   setPlanDetails,
   setPlanPrice,
   setPlanStatus,
+  setPlanTrialPrice,
 } from "@/lib/sync-store";
 import { OFFLINE_PLAN_PREFIX } from "@/lib/catalog/ids";
 import {
@@ -41,6 +42,24 @@ import {
 } from "@/lib/emulator/wire";
 import type { BillingPlan, Product } from "@/types";
 import { nowIso } from "@/lib/now";
+
+/**
+ * A declared billing cycle as Studio stores it: the caller's own object,
+ * minus the pricing scheme's read-only fields. PayPal mints a scheme's
+ * `version`, `create_time` and `update_time` itself and buildPlan stamps
+ * them at render time, so keeping a caller-supplied one would let a request
+ * body decide what every later read reports.
+ */
+function storedCycle(cycle: Json): Json {
+  if (!cycle.pricing_scheme || typeof cycle.pricing_scheme !== "object") {
+    return cycle;
+  }
+  const scheme: Json = { ...asObject(cycle.pricing_scheme) };
+  delete scheme.version;
+  delete scheme.create_time;
+  delete scheme.update_time;
+  return { ...cycle, pricing_scheme: scheme };
+}
 
 /**
  * A stored plan in Subscriptions v1's wire shape, cycles included.
@@ -239,7 +258,7 @@ export async function handleCreatePlan(body: Json): Promise<EmulatorResponse> {
     status: "ACTIVE",
     createdAt: nowIso(),
     ...(trial ? { trial } : {}),
-    billingCycles: cycles.map(asObject),
+    billingCycles: cycles.map((cycle) => storedCycle(asObject(cycle))),
   };
   await insertPlan(plan);
 
@@ -254,10 +273,13 @@ export async function handleCreatePlan(body: Json): Promise<EmulatorResponse> {
  * captured price while new signups get the new one. Real PayPal returns 204
  * No Content.
  *
- * Each scheme names the cycle it reprices by `billing_cycle_sequence`, so a
- * plan that kept its declared cycles has that cycle's `pricing_scheme`
- * replaced: the read serves those cycles, and a stale one would quote a
- * price the plan no longer bills at.
+ * Each scheme names the cycle it reprices by `billing_cycle_sequence`. On a
+ * plan that kept its declared cycles that is taken literally: the named
+ * cycle's `pricing_scheme` is replaced, the REGULAR cycle's new price
+ * becomes the plan's `price` and the TRIAL cycle's becomes its trial price,
+ * because those two columns are what a subscription is billed from and what
+ * the dashboard renders. A sequence naming no cycle reprices nothing and is
+ * refused rather than written somewhere it does not belong.
  */
 export async function handleUpdatePlanPricing(
   id: string,
@@ -295,21 +317,58 @@ export async function handleUpdatePlanPricing(
     );
   }
 
-  await setPlanPrice(id, Math.round(priceOf(latest) * 100) / 100);
-  if (plan.billingCycles) {
-    await setPlanBillingCycles(
-      id,
-      plan.billingCycles.map((cycle) => {
-        const scheme = schemes.find(
-          (entry) =>
-            Number(entry.billing_cycle_sequence) === Number(cycle.sequence),
-        );
-        return scheme
-          ? { ...cycle, pricing_scheme: asObject(scheme.pricing_scheme) }
-          : cycle;
-      }),
+  const priced = Math.round(priceOf(latest) * 100) / 100;
+  const stored = plan.billingCycles;
+  if (!stored) {
+    // A synced or seeded plan has no cycles to name, so its one regular
+    // price follows the last scheme, as it did before those were kept.
+    await setPlanPrice(id, priced);
+    return { status: 204, body: null };
+  }
+
+  const schemeFor = (cycle: Json): Json | undefined =>
+    schemes.find(
+      (entry) =>
+        Number(entry.billing_cycle_sequence) === Number(cycle.sequence),
+    );
+  const ghost = schemes.find(
+    (entry) =>
+      !stored.some(
+        (cycle) =>
+          Number(cycle.sequence) === Number(entry.billing_cycle_sequence),
+      ),
+  );
+  if (ghost) {
+    const sequence = String(ghost.billing_cycle_sequence);
+    return unprocessable(
+      "INVALID_PARAMETER_VALUE",
+      `billing_cycle_sequence ${sequence} names no billing cycle on plan ${id}.`,
+      {
+        field: `/pricing_schemes/@billing_cycle_sequence==${sequence}/billing_cycle_sequence`,
+        location: "body",
+      },
     );
   }
+
+  for (const cycle of stored) {
+    const entry = schemeFor(cycle);
+    if (!entry) continue;
+    const value = Math.round(priceOf(entry) * 100) / 100;
+    if (asString(cycle.tenure_type) === "REGULAR")
+      await setPlanPrice(id, value);
+    if (asString(cycle.tenure_type) === "TRIAL") {
+      await setPlanTrialPrice(id, value);
+    }
+  }
+  await setPlanBillingCycles(
+    id,
+    stored.map((cycle) => {
+      const entry = schemeFor(cycle);
+      return entry
+        ? storedCycle({ ...cycle, pricing_scheme: entry.pricing_scheme })
+        : cycle;
+    }),
+  );
   return { status: 204, body: null };
 }
 

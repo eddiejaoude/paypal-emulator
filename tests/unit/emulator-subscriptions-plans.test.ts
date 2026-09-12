@@ -18,6 +18,7 @@ import type * as HandlersModule from "@/lib/emulator/handlers";
 import type * as SalesModule from "@/lib/emulator/sales";
 import type * as SignatureModule from "@/lib/emulator/signature";
 import type * as SyncStoreModule from "@/lib/sync-store";
+import type * as DbModule from "@/lib/db";
 import type * as WireModule from "@/lib/emulator/wire";
 import type { EmulatorResponse } from "@/lib/emulator/wire";
 import { WEBHOOK_EVENTS } from "@/types";
@@ -30,6 +31,7 @@ tempDataDir("subs", {
 });
 let handlers: typeof HandlersModule;
 let store: typeof SyncStoreModule;
+let db: typeof DbModule;
 let events: typeof EventsModule;
 let signature: typeof SignatureModule;
 let sales: typeof SalesModule;
@@ -39,6 +41,7 @@ let token: string;
 beforeAll(async () => {
   handlers = await import("@/lib/emulator/handlers");
   store = await import("@/lib/sync-store");
+  db = await import("@/lib/db");
   events = await import("@/lib/emulator/events");
   signature = await import("@/lib/emulator/signature");
   sales = await import("@/lib/emulator/sales");
@@ -1637,6 +1640,74 @@ describe("the billing cycles a plan declared", () => {
       cycles(await readPlan(String(body(created).id))),
     );
   });
+
+  it("boundary, a damaged column reads as none rather than serving it or 500ing the list", async () => {
+    // The column is self-written, which is not the same as trustworthy: a
+    // value written by a future build, or truncated by a crash, must not be
+    // served as a billing cycle and must not take every other plan down with
+    // it. Same rule the store's other JSON columns follow.
+    const planId = await planDeclaring(
+      [TRIAL_WEEKLY, REGULAR_MONTHLY],
+      "Damaged",
+    );
+    const connection = await db.getDb();
+    const damage = (value: string): Promise<unknown> =>
+      connection.execute({
+        sql: `UPDATE synced_plans SET billing_cycles = ? WHERE id = ?`,
+        args: [value, planId],
+      });
+
+    for (const value of ['"abc"', "[1,2]", '{"a":1}', "not json"]) {
+      await damage(value);
+      const read = await readPlan(planId);
+      expect(read.status, value).toBe(200);
+      // Rebuilt from the flattened terms: a 14-day trial, then the regular
+      // cycle, which is what a plan with no usable cycles has to say.
+      expect(cycles(read), value).toMatchObject([
+        {
+          tenure_type: "TRIAL",
+          frequency: { interval_unit: "DAY", interval_count: 14 },
+        },
+        { tenure_type: "REGULAR", total_cycles: 0 },
+      ]);
+
+      const list = await call("GET", ["v1", "billing", "plans"]);
+      expect(list.status, value).toBe(200);
+      const listed = (body(list).plans as Array<Record<string, unknown>>).find(
+        (plan) => plan.id === planId,
+      );
+      expect(listed?.billing_cycles, value).toEqual(cycles(read));
+    }
+  });
+
+  it("boundary, a caller cannot dictate a pricing scheme's version or timestamps", async () => {
+    // PayPal mints those itself and buildPlan stamps them at render time.
+    // Stored verbatim, a request body would decide what every later read
+    // reported the scheme's version to be.
+    const planId = await planDeclaring(
+      [
+        {
+          ...REGULAR_MONTHLY,
+          sequence: 1,
+          pricing_scheme: {
+            version: 7,
+            create_time: "1999-01-01T00:00:00Z",
+            update_time: "1999-01-01T00:00:00Z",
+            fixed_price: { value: "10.00", currency_code: "USD" },
+          },
+        },
+      ],
+      "Version claimed",
+    );
+
+    const scheme = (cycles(await readPlan(planId))[0] ?? {})
+      .pricing_scheme as Record<string, unknown>;
+    expect(scheme).toMatchObject({
+      version: 1,
+      fixed_price: { value: "10.00" },
+    });
+    expect(scheme.create_time).not.toBe("1999-01-01T00:00:00Z");
+  });
 });
 
 describe("POST /v1/billing/plans/{id}/update-pricing-schemes", () => {
@@ -1663,17 +1734,15 @@ describe("POST /v1/billing/plans/{id}/update-pricing-schemes", () => {
     expect(plans.find((p) => p.id === planId)?.price).toBe(39.5);
   });
 
-  it("reprices the cycle the request names, and leaves the others alone", async () => {
-    // The read serves the cycles the create declared, so a price edit that
-    // stopped at the flattened column would leave the plan quoting the price
-    // it was created with for ever (issue #370).
+  /** A plan with a TRIAL at 1.00 (sequence 1) and a REGULAR at 29.00 (2). */
+  async function trialAndRegularPlan(name: string): Promise<string> {
     const product = await call("POST", ["v1", "catalogs", "products"], {
       type: "SERVICE",
-      name: "Repriced product",
+      name: `${name} product`,
     });
     const created = await call("POST", ["v1", "billing", "plans"], {
       product_id: body(product).id,
-      name: "Repriced",
+      name,
       payment_preferences: {},
       billing_cycles: [
         {
@@ -1697,28 +1766,91 @@ describe("POST /v1/billing/plans/{id}/update-pricing-schemes", () => {
       ],
     });
     expect(created.status).toBe(201);
-    const planId = String(body(created).id);
+    return String(body(created).id);
+  }
 
-    const res = await call(
+  function reprice(
+    planId: string,
+    sequence: number,
+    value: string,
+  ): Promise<EmulatorResponse> {
+    return call(
       "POST",
       ["v1", "billing", "plans", planId, "update-pricing-schemes"],
       {
         pricing_schemes: [
           {
-            billing_cycle_sequence: 2,
+            billing_cycle_sequence: sequence,
             pricing_scheme: {
-              fixed_price: { value: "45.00", currency_code: "USD" },
+              fixed_price: { value, currency_code: "USD" },
             },
           },
         ],
       },
     );
-    expect(res.status).toBe(204);
+  }
+
+  it("reprices the cycle the request names, and leaves the others alone", async () => {
+    // The read serves the cycles the create declared, so a price edit that
+    // stopped at the flattened column would leave the plan quoting the price
+    // it was created with for ever (issue #370).
+    const planId = await trialAndRegularPlan("Repriced");
+    expect((await reprice(planId, 2, "45.00")).status).toBe(204);
 
     const read = await call("GET", ["v1", "billing", "plans", planId]);
     expect(cycles(read)).toMatchObject([
       { sequence: 1, pricing_scheme: { fixed_price: { value: "1.00" } } },
       { sequence: 2, pricing_scheme: { fixed_price: { value: "45.00" } } },
+    ]);
+    expect(
+      (await store.getSyncedPlans()).find((p) => p.id === planId)?.price,
+    ).toBe(45);
+  });
+
+  it("boundary, repricing the TRIAL alone: the plan still bills the REGULAR price", async () => {
+    // The money assertion, not a field one: the plan price follows the cycle
+    // a scheme NAMES, so a trial reprice must not become what a subscriber
+    // is charged. Taking the last scheme in the request made it exactly that.
+    const planId = await trialAndRegularPlan("Trial repriced");
+    expect((await reprice(planId, 1, "5.00")).status).toBe(204);
+
+    const read = await call("GET", ["v1", "billing", "plans", planId]);
+    expect(cycles(read)).toMatchObject([
+      { sequence: 1, pricing_scheme: { fixed_price: { value: "5.00" } } },
+      { sequence: 2, pricing_scheme: { fixed_price: { value: "29.00" } } },
+    ]);
+
+    const stored = (await store.getSyncedPlans()).find((p) => p.id === planId);
+    expect(stored?.price).toBe(29);
+    // The trial cycle's own price moved, because that column is what
+    // buildBillingCycles and the catalog page read.
+    expect(stored?.trial).toEqual({ price: 5, days: 30 });
+
+    const subscriptionId = await createSubscription(planId);
+    expect((await approve(subscriptionId)).status).toBe(200);
+    expect((await store.getSubscriberById(subscriptionId))?.amount).toBe(29);
+  });
+
+  it("boundary, a billing_cycle_sequence naming no cycle is refused, and writes nothing", async () => {
+    const planId = await trialAndRegularPlan("Ghost sequence");
+    const ghost = await reprice(planId, 7, "99.00");
+
+    expect(ghost.status).toBe(422);
+    expect(details(ghost)[0]).toMatchObject({
+      issue: "INVALID_PARAMETER_VALUE",
+      field:
+        "/pricing_schemes/@billing_cycle_sequence==7/billing_cycle_sequence",
+      location: "body",
+    });
+    // A 204 for a sequence that reprices nothing is the worse answer: it
+    // used to write 99 into the price column while the read kept 29.00.
+    expect(
+      (await store.getSyncedPlans()).find((p) => p.id === planId)?.price,
+    ).toBe(29);
+    const read = await call("GET", ["v1", "billing", "plans", planId]);
+    expect(cycles(read)).toMatchObject([
+      { sequence: 1, pricing_scheme: { fixed_price: { value: "1.00" } } },
+      { sequence: 2, pricing_scheme: { fixed_price: { value: "29.00" } } },
     ]);
   });
 

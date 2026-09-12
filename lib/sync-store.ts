@@ -1053,12 +1053,20 @@ export async function getSyncedPlans(limit?: number): Promise<BillingPlan[]> {
   });
   return result.rows.map((row): BillingPlan => {
     // A plan created through the emulator keeps the cycles it declared; a
-    // synced or seeded one has none, and an empty or damaged column is the
-    // same answer as none, so that row reads as it always did (issue #370).
-    const billingCycles = parseJson<Array<Record<string, unknown>>>(
-      row.billing_cycles,
-      [],
-    );
+    // synced or seeded one has none. Narrowed rather than asserted, because
+    // a column holding valid JSON that is not a list of objects would
+    // otherwise be served as it stands, or take every plan down with it: a
+    // value this read cannot use is the same answer as none, and that row
+    // reads as it always did (issue #370).
+    const stored: unknown = parseJson<unknown>(row.billing_cycles, null);
+    const billingCycles =
+      Array.isArray(stored) &&
+      stored.every(
+        (cycle) =>
+          typeof cycle === "object" && cycle !== null && !Array.isArray(cycle),
+      )
+        ? (stored as Array<Record<string, unknown>>)
+        : [];
     return {
       id: String(row.id),
       ...(row.product_id ? { productId: String(row.product_id) } : {}),
@@ -1116,6 +1124,24 @@ export async function setPlanPrice(id: string, price: number): Promise<void> {
   const db = await getDb();
   await db.execute({
     sql: `UPDATE synced_plans SET price = ? WHERE id = ?`,
+    args: [price, id],
+  });
+}
+
+/**
+ * Set a plan's trial price in place. Same endpoint as setPlanPrice: a
+ * pricing scheme naming the TRIAL cycle reprices the trial, which is its own
+ * column because the trial length lives beside it and buildBillingCycles
+ * reads both. Only the price moves: a reprice does not change how long the
+ * trial runs, and a plan with no trial has no trial to reprice.
+ */
+export async function setPlanTrialPrice(
+  id: string,
+  price: number,
+): Promise<void> {
+  const db = await getDb();
+  await db.execute({
+    sql: `UPDATE synced_plans SET trial_price = ? WHERE id = ? AND trial_days IS NOT NULL`,
     args: [price, id],
   });
 }
