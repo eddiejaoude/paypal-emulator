@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import Link from "next/link";
+import { ButtonLink } from "@/components/ui/button";
 import {
   countPaymentsForTransactionId,
   getPaymentWithTimeline,
@@ -9,7 +10,13 @@ import {
   fmtCurrency,
   fmtDateTimeMedium,
   fmtTimeWithSeconds,
+  httpStatusClass,
 } from "@/lib/format";
+import {
+  countApiLogsForResource,
+  getApiLogSummariesForResource,
+} from "@/lib/api-log-store";
+import { NO_CALLS_FOR_ID } from "@/lib/request-correlation";
 import { paymentTimelineKey, withKeys } from "@/lib/list-keys";
 import { Badge } from "@/components/ui/badge";
 import { StatCard } from "@/components/ui/stat-card";
@@ -31,6 +38,12 @@ import { PaymentProvenanceChip } from "@/components/dashboard/payment-provenance
 interface PageProps {
   params: Promise<{ id: string }>;
 }
+
+/**
+ * Recorded calls listed beside the timeline. A bound, not a page: the whole
+ * set is one link away on the Requests page, which paginates it.
+ */
+const CORRELATED_CALLS_SHOWN = 5;
 
 // ─── Reference types ──────────────────────────────────────────────────────────
 
@@ -119,9 +132,17 @@ export default async function PaymentDetailPage({ params }: PageProps) {
   // An observation is exempt, and has to be: the recording proxy wrote it
   // from PayPal's own answer, so it is real before any sync has succeeded,
   // and Remove is the one action it has (#339).
-  const [offline, synced] = await Promise.all([
+  // The recorded calls that named this payment's PayPal id, alongside the
+  // two action gates. Correlated by that id alone: it is the value the proxy
+  // saw in a path or a response body, so the link is evidence rather than a
+  // match on amount or time (issue #283 item 14). The newest few are shown
+  // here and the rest are one link away, because this is a timeline page and
+  // not a log.
+  const [offline, synced, calls, callCount] = await Promise.all([
     isOffline(),
     hasSyncedTransactions(),
+    getApiLogSummariesForResource(paypalId, CORRELATED_CALLS_SHOWN),
+    countApiLogsForResource(paypalId),
   ]);
   const showActions =
     offline || synced || OBSERVED_PAYMENT_SOURCES.includes(payment.source);
@@ -326,6 +347,72 @@ export default async function PaymentDetailPage({ params }: PageProps) {
                   </div>
                 ),
               )}
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* The calls that produced this record. The other half of the link the
+          Requests page's Correlation panel offers: from a call to a timeline,
+          and from a timeline back to the calls. */}
+      <section>
+        <SectionLabel className="mb-4">Recorded API calls</SectionLabel>
+
+        {calls.length === 0 ? (
+          <EmptyPanel
+            message={NO_CALLS_FOR_ID}
+            hint={
+              <>
+                Only calls that named{" "}
+                <span className="font-mono">{paypalId}</span> in their path or
+                response body are listed here, and nothing is matched by amount
+                or by time.{" "}
+                <ButtonLink
+                  href="/docs/api-proxy"
+                  variant="link"
+                  className="text-blue-400 hover:text-blue-300"
+                >
+                  Point your app at the recording proxy
+                </ButtonLink>{" "}
+                and its calls land here.
+              </>
+            }
+          />
+        ) : (
+          <div className="rounded-lg border border-zinc-800 bg-zinc-900">
+            <ul className="divide-y divide-zinc-800">
+              {calls.map((call) => (
+                <li
+                  key={call.id}
+                  className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-5 py-3 text-xs"
+                >
+                  <span className="font-mono font-semibold text-zinc-300">
+                    {call.method}
+                  </span>
+                  <span className="min-w-0 flex-1 font-mono break-all text-zinc-400">
+                    {call.path}
+                  </span>
+                  <span
+                    className={`font-mono font-semibold ${call.status === 0 ? "text-red-400" : httpStatusClass(call.status)}`}
+                  >
+                    {call.status === 0 ? "network error" : call.status}
+                  </span>
+                  <span className="font-mono text-zinc-400">
+                    {fmtTimeWithSeconds(call.createdAt)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <div className="border-t border-zinc-800 px-5 py-3">
+              <ButtonLink
+                href={`/dashboard/requests?resource=${encodeURIComponent(paypalId)}`}
+                variant="link"
+                className="text-xs text-blue-400 hover:text-blue-300"
+              >
+                {callCount === 1
+                  ? "Open the call that named this id"
+                  : `Open all ${callCount} calls that named this id`}
+              </ButtonLink>
             </div>
           </div>
         )}

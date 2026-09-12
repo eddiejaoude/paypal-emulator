@@ -3,6 +3,9 @@ import { test, expect } from "./support/coverage-fixture";
 import { readFileSync } from "node:fs";
 import { PROXY, authed, createOrder, mintToken } from "./support/api";
 import { at } from "@/tests/support/at";
+import { expectNoSeriousA11yViolations } from "./support/axe";
+import { NO_CALLS_FOR_ID } from "@/lib/request-correlation";
+import { SAMPLE_ORDERS, SAMPLE_RETRY_REQUEST_ID } from "@/lib/sample-ids";
 
 /**
  * The recording API proxy: /api/paypal forwards to the current target and
@@ -210,6 +213,145 @@ test.describe("Recording API proxy", () => {
       page.getByText("PAYPAL_API_BASE=http://localhost:2999/api/paypal"),
     ).toBeVisible();
     await expect(page.getByText("the emulator", { exact: true })).toBeVisible();
+  });
+});
+
+/**
+ * Correlating a recorded call with the resource it named, both ways (issue
+ * #283 item 14, the narrow prerequisite of #356).
+ *
+ * This suite runs offline, so it is also the pin on the half a unit test
+ * cannot reach: a call the proxy forwards to the EMULATOR stores the request
+ * id it was sent, with target "emulator". The emulator route itself records
+ * nothing, deliberately — a second writer there would double every proxied
+ * offline call — so if that write ever moved out of the proxy, this is what
+ * goes red.
+ */
+test.describe("Correlating calls with a resource", () => {
+  test("an emulated call stores its request id, and links to the timeline and back", async ({
+    page,
+    request,
+  }) => {
+    const requestId = `e2e-correlate-${Date.now()}`;
+    const created = await request.post(`${PROXY}/v2/checkout/orders`, {
+      headers: { ...(await authed(request)), "PayPal-Request-Id": requestId },
+      data: {
+        intent: "CAPTURE",
+        purchase_units: [{ amount: { currency_code: "USD", value: "31.00" } }],
+      },
+    });
+    expect(created.status()).toBe(201);
+    const { id } = (await created.json()) as { id: string };
+
+    // Approve and capture through the proxy, with no request id this time:
+    // the two calls that name this order must both be correlated, whether or
+    // not they carried an idempotency key.
+    await request.get(`${PROXY}/approve?token=${id}`);
+    const captured = await request.post(
+      `${PROXY}/v2/checkout/orders/${id}/capture`,
+      { headers: await authed(request) },
+    );
+    expect(captured.status()).toBe(201);
+
+    // The resource filter is the list of calls that named this order: the
+    // create (its answer carried the id) and the capture (its path did).
+    await page.goto(`/dashboard/requests?resource=${id}`);
+    await expect(page.getByText(`Order ${id}`)).toBeVisible();
+    const rows = page.locator("tbody tr");
+    await expect(rows).toHaveCount(2);
+    await expect(
+      page.getByText(/named in the path or the response body of 2 calls/),
+    ).toBeVisible();
+
+    // Offline, the call went to the emulator, and that is where the request
+    // id was stored from.
+    // The create, told from the capture by its path rather than by DOM order.
+    const createRow = rows.filter({ hasNotText: "/capture" });
+    await expect(createRow.getByText("emulator")).toBeVisible();
+    await createRow
+      .getByRole("button", { name: /Expand request POST/ })
+      .click();
+    await expect(
+      page.getByText(`PayPal-Request-Id: ${requestId}`, { exact: true }),
+    ).toBeVisible();
+    // And the evidence for the link is on screen beside the id.
+    await expect(page.getByText("(in the response body)")).toBeVisible();
+
+    // Request row → timeline.
+    await page
+      .getByRole("link", { name: `Open the timeline for ${id}` })
+      .first()
+      .click();
+    await page.waitForURL(new RegExp(`/dashboard/payments/${id}$`));
+    await expect(
+      page.getByRole("heading", { name: "Payment timeline" }),
+    ).toBeVisible();
+
+    // Timeline → the calls that produced it, reached by keyboard alone.
+    const back = page.getByRole("link", {
+      name: /Open all 2 calls that named this id/,
+    });
+    await expect(back).toBeVisible();
+    await back.press("Enter");
+    await page.waitForURL(new RegExp(`/dashboard/requests\\?resource=${id}`));
+    await expect(page.locator("tbody tr")).toHaveCount(2);
+  });
+
+  test("the calls sharing one request id are shown as the pair they are", async ({
+    page,
+  }) => {
+    // The seeded session retries a rate-limited create under the same
+    // PayPal-Request-Id, so both attempts carry it. A lookup that answered
+    // with one row would hide the 429 that explains the retry.
+    await page.goto(`/dashboard/requests?requestId=${SAMPLE_RETRY_REQUEST_ID}`);
+    await expect(
+      page.getByText(`PayPal-Request-Id: ${SAMPLE_RETRY_REQUEST_ID}`, {
+        exact: true,
+      }),
+    ).toBeVisible();
+    const rows = page.locator("tbody tr");
+    await expect(rows).toHaveCount(2);
+    await expect(rows.filter({ hasText: "429" })).toHaveCount(1);
+    await expect(rows.filter({ hasText: "201" })).toHaveCount(1);
+
+    // A page past the end is a fault in the URL, not in the data: saying
+    // "nothing matched this id" there would be a claim about the pair above.
+    await page.goto(
+      `/dashboard/requests?requestId=${SAMPLE_RETRY_REQUEST_ID}&page=42`,
+    );
+    await expect(
+      page.getByText(/Page 42 doesn't exist: this id matched 2 calls/),
+    ).toBeVisible();
+    await page.getByRole("link", { name: "Go to page 1" }).press("Enter");
+    await expect(page.locator("tbody tr")).toHaveCount(2);
+  });
+
+  test("an id nothing recorded says so, and passes the accessibility audit", async ({
+    page,
+  }) => {
+    // A real id shape that no recorded call names: the empty state has to say
+    // that nothing matched, not look like a broken filter.
+    await page.goto(`/dashboard/requests?resource=${SAMPLE_ORDERS.euro}`);
+    await expect(page.getByText(NO_CALLS_FOR_ID)).toBeVisible();
+    await expect(page.locator("tbody tr")).toHaveCount(1);
+    await expect(
+      page.getByRole("link", { name: "Clear this filter" }),
+    ).toBeVisible();
+    // The filtered view is a state the route audit never opens: it audits
+    // /dashboard/requests bare.
+    await expectNoSeriousA11yViolations(
+      page,
+      `/dashboard/requests?resource=${SAMPLE_ORDERS.euro}`,
+    );
+
+    // The same sentence on the other side of the link, where a payment has
+    // no recorded calls at all.
+    await page.goto(`/dashboard/payments/${SAMPLE_ORDERS.readyToCapture}`);
+    await expect(page.getByText(NO_CALLS_FOR_ID)).toBeVisible();
+    await expectNoSeriousA11yViolations(
+      page,
+      `/dashboard/payments/${SAMPLE_ORDERS.readyToCapture}`,
+    );
   });
 });
 

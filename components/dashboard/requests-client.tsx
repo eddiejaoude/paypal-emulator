@@ -1,7 +1,14 @@
 "use client";
 
 import { Fragment, useMemo, useState } from "react";
-import type { ApiLogEntry } from "@/lib/api-log-store";
+import type { ApiLogEntry, ApiLogFilter } from "@/lib/api-log-store";
+import {
+  NO_CALLS_FOR_ID,
+  PAYMENT_RECORD_KINDS,
+  RESOURCE_KIND_LABELS,
+  RESOURCE_SOURCE_LABELS,
+  type ResourceRef,
+} from "@/lib/request-correlation";
 import { buildCurlCommand } from "@/lib/curl";
 import { buildHar, exportFileName } from "@/lib/har";
 import { buildPostmanCollection } from "@/lib/postman";
@@ -14,7 +21,7 @@ import {
 } from "@/lib/replay";
 import { replayRecordedRequest } from "@/app/actions/requests";
 import { IconChevron } from "@/components/ui/icons";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonLink } from "@/components/ui/button";
 import { CopyButton } from "@/components/ui/copy-button";
 import { EmptyRow } from "@/components/ui/empty-state";
 import { FIELD_CLASS, Input } from "@/components/ui/input";
@@ -22,6 +29,7 @@ import { RovingRow, RovingRowsProvider } from "@/components/ui/roving-rows";
 import { Select } from "@/components/ui/select";
 import { useServerAction } from "@/components/ui/use-server-action";
 import { SectionLabel } from "@/components/ui/section-label";
+import { Pagination } from "@/components/ui/pagination";
 
 /**
  * The origin the recorded paths hang off. `window` is absent during the
@@ -144,6 +152,99 @@ function Body({ title, text }: { title: string; text: string }) {
       <pre className="max-h-64 overflow-auto rounded-lg border border-zinc-800 bg-zinc-950 p-3 font-mono text-xs leading-relaxed text-zinc-300">
         {pretty(text)}
       </pre>
+    </section>
+  );
+}
+
+/**
+ * What this call is correlated with: the id the caller sent it under, and the
+ * PayPal resources it named.
+ *
+ * Explicit ids only — every line here is a value that is in the path or in
+ * the response body above, and the sentence beside it says which (issues #283
+ * and #356: no edge without an inspectable source). Nothing is matched by
+ * amount or by timestamp, and an id is never read for meaning.
+ *
+ * Both absences are stated rather than left blank, because "no id was sent"
+ * and "this build did not record one" look identical on an empty row.
+ */
+function Correlation({
+  log,
+  refs,
+}: {
+  log: ApiLogEntry;
+  refs: readonly ResourceRef[];
+}) {
+  return (
+    <section>
+      <SectionLabel as="p" className="mb-1.5">
+        Correlation
+      </SectionLabel>
+      <div className="space-y-2 rounded-lg border border-zinc-800 bg-zinc-950 p-3 text-xs">
+        <p className="text-zinc-400">
+          {log.requestId ? (
+            <>
+              Sent with{" "}
+              <span className="font-mono text-zinc-300">
+                PayPal-Request-Id: {log.requestId}
+              </span>{" "}
+              <ButtonLink
+                href={`/dashboard/requests?requestId=${encodeURIComponent(log.requestId)}`}
+                variant="link"
+                className="text-blue-400 hover:text-blue-300"
+              >
+                Show this attempt and its retries
+              </ButtonLink>
+            </>
+          ) : (
+            "Sent with no PayPal-Request-Id, so this call has no idempotency key to group it by."
+          )}
+        </p>
+        {refs.length === 0 ? (
+          <p className="text-zinc-400">
+            No order, authorization, capture, refund, subscription or reported
+            transaction id appears in this call&apos;s path or response body, so
+            it is linked to no timeline.
+          </p>
+        ) : (
+          <ul className="space-y-1.5">
+            {refs.map((ref) => (
+              <li key={`${ref.kind}:${ref.id}`} className="text-zinc-400">
+                <span className="text-zinc-300">
+                  {RESOURCE_KIND_LABELS[ref.kind]}
+                </span>{" "}
+                <span className="font-mono break-all text-zinc-300">
+                  {ref.id}
+                </span>{" "}
+                <span>({RESOURCE_SOURCE_LABELS[ref.source]})</span>{" "}
+                {/* Each label repeats down the list, so each carries the id
+                    it acts on: "Open timeline" three times in a row says
+                    nothing to a screen reader. */}
+                {PAYMENT_RECORD_KINDS.includes(ref.kind) && (
+                  <>
+                    <ButtonLink
+                      href={`/dashboard/payments/${encodeURIComponent(ref.id)}`}
+                      variant="link"
+                      className="text-blue-400 hover:text-blue-300"
+                      aria-label={`Open the timeline for ${ref.id}`}
+                    >
+                      Open timeline
+                    </ButtonLink>{" "}
+                  </>
+                )}
+                <ButtonLink
+                  href={`/dashboard/requests?resource=${encodeURIComponent(ref.id)}`}
+                  variant="link"
+                  className="text-blue-400 hover:text-blue-300"
+                  aria-label={`Show all calls that named ${ref.id}`}
+                >
+                  All calls for this id
+                </ButtonLink>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
     </section>
   );
 }
@@ -362,10 +463,23 @@ function ExportToolbar({
 export function RequestsClient({
   logs,
   version,
+  resourceRefs,
+  filter,
+  page,
+  pageSize,
+  total,
 }: {
   logs: ApiLogEntry[];
   /** Studio's version, stamped into the HAR's `creator` block. */
   version: string;
+  /** The explicit resource ids each shown row named, keyed by log id. */
+  resourceRefs: Record<string, ResourceRef[]>;
+  /** The id this list is narrowed to, or null for the newest calls. */
+  filter: ApiLogFilter | null;
+  page: number;
+  pageSize: number;
+  /** Matches in the whole table while filtered; rows on screen otherwise. */
+  total: number;
 }) {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [replayingId, setReplayingId] = useState<string | null>(null);
@@ -380,6 +494,20 @@ export function RequestsClient({
   }
 
   const allSelected = logs.length > 0 && selected.size === logs.length;
+
+  // Which "nothing here" a filtered list is showing. A `?page=` past the end
+  // is a fault in the REQUEST and must not read as "this id matched nothing",
+  // which is a claim about the data (the same distinction the Payments table
+  // draws).
+  const lastPage = Math.max(1, Math.ceil(total / pageSize));
+  const pageOutOfRange = total > 0 && page > lastPage;
+  const filterHref = filter
+    ? `/dashboard/requests?${new URLSearchParams(
+        filter.by === "resource"
+          ? { resource: filter.value }
+          : { requestId: filter.value },
+      ).toString()}`
+    : "/dashboard/requests";
 
   return (
     <div className="rounded-lg border border-zinc-800 bg-zinc-900">
@@ -431,13 +559,45 @@ export function RequestsClient({
             </tr>
           </thead>
           <tbody className="divide-y divide-zinc-800">
-            {logs.length === 0 && (
-              <EmptyRow
-                colSpan={8}
-                message="No requests recorded yet."
-                hint="Point your app's PAYPAL_API_BASE at /api/paypal and every call lands here."
-              />
-            )}
+            {logs.length === 0 &&
+              (pageOutOfRange ? (
+                <EmptyRow
+                  colSpan={8}
+                  message={`Page ${page} doesn't exist: this id matched ${total} ${total === 1 ? "call" : "calls"} across ${lastPage} ${lastPage === 1 ? "page" : "pages"}.`}
+                  hint={
+                    <ButtonLink
+                      href={filterHref}
+                      variant="link"
+                      className="text-blue-400 hover:text-blue-300"
+                    >
+                      Go to page 1
+                    </ButtonLink>
+                  }
+                />
+              ) : filter ? (
+                <EmptyRow
+                  colSpan={8}
+                  // The stated empty state for a correlation lookup: the id
+                  // is real, nothing recorded names it, and saying so beats
+                  // an empty table that reads as a broken filter.
+                  message={NO_CALLS_FOR_ID}
+                  hint={
+                    <ButtonLink
+                      href="/dashboard/requests"
+                      variant="link"
+                      className="text-blue-400 hover:text-blue-300"
+                    >
+                      Clear this filter
+                    </ButtonLink>
+                  }
+                />
+              ) : (
+                <EmptyRow
+                  colSpan={8}
+                  message="No requests recorded yet."
+                  hint="Point your app's PAYPAL_API_BASE at /api/paypal and every call lands here."
+                />
+              ))}
             <RovingRowsProvider count={logs.length}>
               {logs.map((log, i) => {
                 const isOpen = expandedId === log.id;
@@ -569,6 +729,10 @@ export function RequestsClient({
                               text={log.responseBody}
                             />
                             <ErrorExplainer log={log} />
+                            <Correlation
+                              log={log}
+                              refs={resourceRefs[log.id] ?? []}
+                            />
                           </div>
                         </td>
                       </tr>
@@ -580,12 +744,28 @@ export function RequestsClient({
           </tbody>
         </table>
       </div>
-      <div className="border-t border-zinc-800 px-5 py-3">
-        <p className="text-xs text-zinc-400">
-          {logs.length} recorded requests (newest 100 shown, last 500 kept) ·
-          click a row for headers and bodies
-        </p>
-      </div>
+      {filter ? (
+        <Pagination
+          page={page}
+          pageSize={pageSize}
+          total={total}
+          basePath="/dashboard/requests"
+          label="recorded calls"
+          hint="click a row for headers, bodies and what it is correlated with"
+          extraParams={
+            filter.by === "resource"
+              ? { resource: filter.value }
+              : { requestId: filter.value }
+          }
+        />
+      ) : (
+        <div className="border-t border-zinc-800 px-5 py-3">
+          <p className="text-xs text-zinc-400">
+            {logs.length} recorded requests (newest 100 shown, last 500 kept) ·
+            click a row for headers and bodies
+          </p>
+        </div>
+      )}
     </div>
   );
 }
