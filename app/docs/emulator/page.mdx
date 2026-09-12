@@ -108,9 +108,11 @@ local counterpart:
   but does not retain uploaded file bytes.
 - Invoice QR codes point to local API links. Studio does not host PayPal's
   invoice detail page or payer checkout.
-- The emulator validates served requests against vendored PayPal OpenAPI
-  slices plus measured runtime rules. Some exact `details[].issue` combinations
-  still differ from sandbox, and optional response fields are not exhaustive.
+- The emulator validates most served requests against vendored PayPal OpenAPI
+  slices plus measured runtime rules, and
+  [Request validation](#request-validation) names the routes it leaves ungated.
+  Some exact `details[].issue` combinations still differ from sandbox, and
+  optional response fields are not exhaustive.
 - The credentialed contract suite compares representative OAuth, Orders,
   billing, and webhook behavior. Post-approval capture, refund, and void flows
   are covered by emulator tests rather than a headless sandbox comparison.
@@ -159,11 +161,11 @@ Retrying a `POST` with the same `PayPal-Request-Id` replays the original respons
 
 ## What the emulator accepts
 
-For routes it serves, the emulator validates requests against vendored PayPal
-OpenAPI contracts before a handler runs, plus measured rules where PayPal's
-published schema is looser than sandbox. This catches many requests that would
-otherwise first fail with a 400 in sandbox. It is not a guarantee that every
-request passing offline will pass for a real PayPal app; the
+For most routes it serves, the emulator validates requests against vendored
+PayPal OpenAPI contracts before a handler runs, plus measured rules where
+PayPal's published schema is looser than sandbox. This catches many requests
+that would otherwise first fail with a 400 in sandbox. It is not a guarantee
+that every request passing offline will pass for a real PayPal app; the
 [coverage comparison](#coverage-compared-with-paypal-sandbox) names the
 remaining route and fidelity differences.
 
@@ -178,7 +180,7 @@ Every endpoint is bearer-authenticated, exactly as PayPal's is. Exchange your cl
 
 Most requests are validated against **PayPal's own published OpenAPI documents** before any handler runs — the request body, the query parameters, the lot. The documents are vendored at a pinned commit of [paypal/paypal-rest-api-specifications](https://github.com/paypal/paypal-rest-api-specifications) (`lib/emulator/openapi/specs`, with a README naming the commit), so "what does sandbox reject?" is answered by the contract PayPal publishes rather than by a rule someone hand-ported and forgot to update.
 
-Not every served route is gated, and the ones that are not are a decision rather than a gap. `POST /v1/oauth2/token` is form-encoded and has no OpenAPI document; `GET /approve` and the webhook verification certificate route are Studio's own, and PayPal publishes no contract for them. **Disputes v1** and **Payouts v1** are vendored with their gate deliberately off, because sandbox refuses a schema violation on those families with `VALIDATION_ERROR` and prose issue strings, so gating them would put PayPal's `INVALID_REQUEST` envelope on APIs that answer something else. An ungated route reaches its handler with only that handler's own rules between the request and the store. Every one of them is listed with its reason in `tests/unit/emulator-openapi.test.ts`, which fails when a route the router serves is absent from either that list or the gated one.
+Not every served route is gated, and the ones that are not are a decision rather than a gap. `POST /v1/oauth2/token` is form-encoded and has no OpenAPI document; `GET /approve` and the webhook verification certificate route are Studio's own, and PayPal publishes no contract for them. **Disputes v1** and **Payouts v1** stay ungated because sandbox refuses a schema violation on those families with `VALIDATION_ERROR` and prose issue strings, so gating them would put PayPal's `INVALID_REQUEST` envelope on APIs that answer something else. Payouts v1 is vendored whole with its gate deliberately off. Disputes v1 splits two ways: the four operations vendored under `lib/emulator/openapi/specs` carry that same gate-off slice, while the five further dispute actions the router serves (`provide-evidence`, `send-message`, `make-offer`, `accept-offer`, `escalate`) are published upstream and not vendored at all, so there is no slice to switch on for them until the family's envelope changes. An ungated route reaches its handler with only that handler's own rules between the request and the store. Every one of them is listed with its reason in `tests/unit/emulator-openapi.test.ts`, which holds three things: every route on that list resolves to no gated operation, the gated operations and the routes listed as gated match one for one, and the length of the ungated list is pinned, so a row cannot join or leave it silently. Both lists are hand-maintained, so they are the record of these decisions rather than a reading of the router.
 
 A violation is PayPal's `400 INVALID_REQUEST`, whose `details[]` name each offending field (`{ field, location, issue, description }`) with the machine-readable `issue` your code branches on — `MISSING_REQUIRED_PARAMETER`, `INVALID_PARAMETER_VALUE`, `INVALID_PARAMETER_SYNTAX`, `INVALID_STRING_LENGTH` / `INVALID_STRING_MAX_LENGTH`, `INVALID_ARRAY_MIN_ITEMS` / `INVALID_ARRAY_MAX_ITEMS`, or `NOT_SUPPORTED` for a field PayPal's schema refuses outright — plus an `information_link`. `location` is `body` or `query`. An array member is addressed the way PayPal addresses it: `/purchase_units/@reference_id=='default'/amount/value`, `/billing_cycles/@sequence==1/frequency`.
 
