@@ -1708,6 +1708,104 @@ describe("the billing cycles a plan declared", () => {
     });
     expect(scheme.create_time).not.toBe("1999-01-01T00:00:00Z");
   });
+
+  it("boundary, a third decimal at create: cycle, column and charge are one number", async () => {
+    // The column rounds to the cent and a subscriber is billed from it, so a
+    // cycle carrying the raw string would quote a price nobody pays. The
+    // create rounds the same way the reprice does, which is what keeps a
+    // plan created at 42.555 and one repriced to it the same plan.
+    const planId = await planDeclaring(
+      [
+        {
+          ...REGULAR_MONTHLY,
+          sequence: 1,
+          pricing_scheme: {
+            fixed_price: { value: "42.555", currency_code: "USD" },
+          },
+        },
+      ],
+      "Third decimal",
+    );
+
+    expect(cycles(await readPlan(planId))[0]).toMatchObject({
+      pricing_scheme: { fixed_price: { value: "42.56", currency_code: "USD" } },
+    });
+    expect(
+      (await store.getSyncedPlans()).find((p) => p.id === planId)?.price,
+    ).toBe(42.56);
+
+    const subscriptionId = await createSubscription(planId);
+    expect((await approve(subscriptionId)).status).toBe(200);
+    expect((await store.getSubscriberById(subscriptionId))?.amount).toBe(42.56);
+  });
+
+  it("boundary, cycles that disagree on currency are refused at create", async () => {
+    // A plan holds one currency, which is what the reprice guard rests on.
+    // Unrefused here, a trial in another currency would be served to a
+    // caller in that currency and billed in the plan's.
+    const product = await call("POST", ["v1", "catalogs", "products"], {
+      type: "SERVICE",
+      name: "Two currencies product",
+    });
+    const res = await call("POST", ["v1", "billing", "plans"], {
+      product_id: body(product).id,
+      name: "Two currencies",
+      payment_preferences: {},
+      billing_cycles: [
+        {
+          ...TRIAL_WEEKLY,
+          pricing_scheme: {
+            fixed_price: { value: "1.00", currency_code: "EUR" },
+          },
+        },
+        REGULAR_MONTHLY,
+      ],
+    });
+
+    expect(res.status).toBe(422);
+    expect(details(res)[0]).toMatchObject({
+      issue: "CURRENCY_MISMATCH",
+      field:
+        "/billing_cycles/@sequence==1/pricing_scheme/fixed_price/currency_code",
+      location: "body",
+    });
+    expect(
+      (await store.getSyncedPlans()).some((p) => p.name === "Two currencies"),
+    ).toBe(false);
+  });
+
+  it("boundary, a currency code that is not a code is a 400, not a mismatch", async () => {
+    // The schema takes any three characters, so `usd` reaches the handler.
+    // It is a typo, not another currency, and the capture endpoint answers
+    // 400 INVALID_PARAMETER_VALUE for the same mistake on the same field.
+    const product = await call("POST", ["v1", "catalogs", "products"], {
+      type: "SERVICE",
+      name: "Lowercase code product",
+    });
+    const res = await call("POST", ["v1", "billing", "plans"], {
+      product_id: body(product).id,
+      name: "Lowercase code",
+      payment_preferences: {},
+      billing_cycles: [
+        {
+          ...REGULAR_MONTHLY,
+          sequence: 1,
+          pricing_scheme: {
+            fixed_price: { value: "10.00", currency_code: "usd" },
+          },
+        },
+      ],
+    });
+
+    expect(res.status).toBe(400);
+    expect(details(res)[0]).toMatchObject({
+      issue: "INVALID_PARAMETER_VALUE",
+      field:
+        "/billing_cycles/@sequence==1/pricing_scheme/fixed_price/currency_code",
+      value: "usd",
+      location: "body",
+    });
+  });
 });
 
 describe("POST /v1/billing/plans/{id}/update-pricing-schemes", () => {
@@ -1930,6 +2028,26 @@ describe("POST /v1/billing/plans/{id}/update-pricing-schemes", () => {
     expect(
       (await store.getSyncedPlans()).find((p) => p.id === "P-SEEDED-REPRICE")
         ?.price,
+    ).toBe(29);
+  });
+
+  it("boundary, a currency code that is not a code is a 400, not a mismatch", async () => {
+    // Same rule as the capture endpoint, which refuses the same two values
+    // on the same field: `usd` and three spaces both pass the schema's
+    // three-character check and neither is another currency.
+    const planId = await trialAndRegularPlan("Lowercase reprice");
+    for (const code of ["usd", "   "]) {
+      const res = await reprice(planId, 2, "40.00", code);
+      expect(res.status, code).toBe(400);
+      expect(details(res)[0], code).toMatchObject({
+        issue: "INVALID_PARAMETER_VALUE",
+        field:
+          "/pricing_schemes/@billing_cycle_sequence==2/pricing_scheme/fixed_price/currency_code",
+        location: "body",
+      });
+    }
+    expect(
+      (await store.getSyncedPlans()).find((p) => p.id === planId)?.price,
     ).toBe(29);
   });
 
