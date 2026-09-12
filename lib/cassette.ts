@@ -296,16 +296,47 @@ export function isCassetteFileName(name: string): boolean {
 }
 
 /**
- * Every entry across the given cassettes, keyed for lookup. Later files win:
- * `loadCassettes` hands them over oldest-first, so re-recording a call
- * supersedes the older take instead of being shadowed by it.
+ * The takes recorded under one key, oldest first. Non-empty by construction:
+ * a key exists in the index only because an entry created it, so replay never
+ * has to answer "what does an empty sequence serve".
+ */
+export type CassetteTakes = [CassetteEntry, ...CassetteEntry[]];
+
+/**
+ * Every entry across the given cassettes, keyed for lookup, each key carrying
+ * the takes recorded under it in the order the session appended them: a polled
+ * GET that answered PENDING, PENDING, then COMPLETED is three entries under
+ * one key, and replay walks them in turn (#283 item 3).
+ *
+ * A later file REPLACES an earlier file's takes for a key rather than
+ * extending them. The order is the caller's: `loadIndex` in
+ * lib/cassette-store.ts reads the files `cassetteNames()` lists, and that is a
+ * plain sort of names which start with the recording instant, so they arrive
+ * oldest-first. Re-recording a call therefore supersedes the older take
+ * instead of making replay serve the previous session's answers before this
+ * one's, and later file still wins for the first entry, which is the selection
+ * order cassettes have always had.
+ * Replacement is per key, so a file that never recorded a call leaves that
+ * call's earlier takes alone.
  */
 export function indexEntries(
   files: CassetteFile[],
-): Map<string, CassetteEntry> {
-  const index = new Map<string, CassetteEntry>();
+): Map<string, CassetteTakes> {
+  const index = new Map<string, CassetteTakes>();
   for (const file of files) {
-    for (const entry of file.entries) index.set(entry.key, entry);
+    // Keys this file has already opened takes for. Without it the second entry
+    // of a key would append to the PREVIOUS file's takes instead of replacing
+    // them.
+    const opened = new Set<string>();
+    for (const entry of file.entries) {
+      const takes = opened.has(entry.key) ? index.get(entry.key) : undefined;
+      if (takes) {
+        takes.push(entry);
+        continue;
+      }
+      index.set(entry.key, [entry]);
+      opened.add(entry.key);
+    }
   }
   return index;
 }

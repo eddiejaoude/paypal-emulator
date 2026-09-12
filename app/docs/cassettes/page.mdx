@@ -65,7 +65,22 @@ The match key is **method + path + normalised body**, and it is written into the
 - The key is computed from the **redacted** body on both sides, so masking cannot make a recorded call unmatchable.
 - A non-textual body is keyed by its SHA-256 digest, not its length.
 
-Recording the same call twice replaces the earlier take: replay is stateless, so the newest recording is what it would serve anyway.
+## A repeated call replays in order
+
+A cassette keeps **every** take of a call, not only the newest. A polled `GET` that answered `PENDING`, `PENDING`, then `COMPLETED` is three entries under one key, and replay hands them back in that order: the first request gets the first take, the second request the second, and so on. A failure and the retry that fixed it (`500` then `201`) replay as the same pair you recorded, so a retry loop or a poll is reproducible offline instead of collapsing into its last answer.
+
+Once the takes run out, replay keeps serving the last one, which is what polling a real resource returns after it settles. Five polls against a three-take recording see `PENDING`, `PENDING`, `COMPLETED`, `COMPLETED`, `COMPLETED`.
+
+Every key starts at its first take again when:
+
+- a cassette is added, deleted or edited, because Studio reloads its index and rewinds with it, or
+- a cassette mode is picked in Settings, which is how you say the previous run is over.
+
+How far each key has been replayed lives in the Studio process and is never written to disk, so restarting the dev server also starts the poll from the top. Nothing in a cassette file records it either, which is why two Studios replaying one committed cassette do not interfere.
+
+Cassettes recorded before ordering existed hold one entry per key. That reads back as a one-take sequence and replays exactly as it always did, so nothing on disk needs converting.
+
+When two cassettes hold the same call, the later file wins outright: its takes are the ones replay walks, and the earlier file's are ignored for that call. A cassette that never recorded the call leaves the earlier takes alone.
 
 ## Misses, and strict mode
 

@@ -473,7 +473,12 @@ describe("recording", () => {
     expect([...Buffer.from(entry.body, "base64")]).toEqual([...png]);
   });
 
-  it("supersedes an earlier take of the same call", async () => {
+  // #283 item 3 replaced the contract this test used to pin ("supersedes an
+  // earlier take of the same call": one entry per key, and replay serving the
+  // newest). Both takes are now kept, and what is asserted instead is the
+  // order replay walks them in, plus the settled answer repeating once the
+  // sequence runs out.
+  it("keeps both takes of the same call, and replays them in order", async () => {
     const exchange = {
       method: "POST",
       path: "/v2/checkout/orders",
@@ -493,7 +498,10 @@ describe("recording", () => {
       });
     }
     const summary = at(await store.listCassettes(), 0);
-    expect(summary.entries).toBe(1);
+    expect(summary.entries).toBe(2);
+    expect(store.findRecording(key)?.body).toContain("first");
+    expect(store.findRecording(key)?.body).toContain("second");
+    // Exhausted: the last take is what a settled resource keeps answering.
     expect(store.findRecording(key)?.body).toContain("second");
   });
 
@@ -856,5 +864,257 @@ describe("atomic writes", () => {
       }),
     ).resolves.toBe("recorded");
     expect(store.findRecording(thirdKey)).not.toBe(null);
+  });
+});
+
+/**
+ * #283 item 3: a cassette records every take of a call and replay walks them
+ * in order, because a polled resource answers PENDING before it answers
+ * COMPLETED and a retry answers 201 after the 500 that caused it. Replaying
+ * only the newest take made both of those unreproducible offline.
+ *
+ * The cursor is per key and per process, rewound when the index reloads (the
+ * cassette directory changed under it) and when cassette mode is set. Once a
+ * sequence is exhausted the last take repeats, which is what polling a settled
+ * resource really returns.
+ */
+describe("ordered replay", () => {
+  beforeEach(async () => {
+    for (const name of cassetteFiles()) await store.deleteCassette(name);
+    await store.setCassetteMode("off");
+    await store.setCassetteMode("record");
+  });
+
+  /** Record one take of `path`, answering `status` with `body`. */
+  async function take(
+    path: string,
+    status: number,
+    body: unknown,
+  ): Promise<string> {
+    const exchange = {
+      method: "GET",
+      path,
+      requestBytes: new Uint8Array(),
+      contentType: null,
+    };
+    const key = store.keyFor(exchange);
+    await store.recordExchange({
+      exchange,
+      key,
+      status,
+      headers: { "content-type": "application/json" },
+      responseBytes: bytes(JSON.stringify(body)),
+      responseContentType: "application/json",
+      environment: "sandbox",
+    });
+    return key;
+  }
+
+  /** The next `count` replays of `key`, as `status body` pairs. */
+  function replays(key: string, count: number): string[] {
+    const served: string[] = [];
+    for (let i = 0; i < count; i += 1) {
+      const entry = store.findRecording(key);
+      served.push(entry === null ? "miss" : `${entry.status} ${entry.body}`);
+    }
+    return served;
+  }
+
+  it("replays a polled call in the order it was recorded", async () => {
+    let key = "";
+    for (const status of ["PENDING", "PENDING", "COMPLETED"]) {
+      key = await take("/v2/payments/captures/CAP-1", 200, { status });
+    }
+    expect(replays(key, 3)).toEqual([
+      '200 {"status":"PENDING"}',
+      '200 {"status":"PENDING"}',
+      '200 {"status":"COMPLETED"}',
+    ]);
+  });
+
+  it("replays a failure and the retry that succeeded, in that order", async () => {
+    await take("/v2/checkout/orders/ORD-RETRY", 500, {
+      name: "INTERNAL_SERVER_ERROR",
+    });
+    const key = await take("/v2/checkout/orders/ORD-RETRY", 201, {
+      id: "ORD-RETRY",
+    });
+    expect(replays(key, 2)).toEqual([
+      '500 {"name":"INTERNAL_SERVER_ERROR"}',
+      '201 {"id":"ORD-RETRY"}',
+    ]);
+  });
+
+  it("boundary: keeps serving the last take once the sequence is exhausted", async () => {
+    await take("/v2/payments/captures/CAP-2", 200, { status: "PENDING" });
+    const key = await take("/v2/payments/captures/CAP-2", 200, {
+      status: "COMPLETED",
+    });
+    expect(replays(key, 4)).toEqual([
+      '200 {"status":"PENDING"}',
+      '200 {"status":"COMPLETED"}',
+      '200 {"status":"COMPLETED"}',
+      '200 {"status":"COMPLETED"}',
+    ]);
+  });
+
+  it("boundary: a cassette recorded before ordering replays its one take every time", async () => {
+    // What every file written before #283 item 3 looks like: one entry per
+    // key. It is a length-one sequence, which is why nothing needs migrating.
+    await store.setCassetteMode("off");
+    for (const name of cassetteFiles()) await store.deleteCassette(name);
+    const key = "GET /v1/legacy";
+    mkdirSync(join(DATA_DIR, "cassettes"), { recursive: true });
+    writeFileSync(
+      join(DATA_DIR, "cassettes", "2026-03-17T14-23-45-123Z.json"),
+      JSON.stringify({
+        version: 1,
+        createdAt: "2026-03-17T14:23:45.123Z",
+        environment: "sandbox",
+        entries: [
+          {
+            key,
+            method: "GET",
+            path: "/v1/legacy",
+            status: 200,
+            headers: { "content-type": "application/json" },
+            body: '{"id":"one-take"}',
+            encoding: "utf8",
+            recordedAt: "2026-03-17T14:23:45.456Z",
+          },
+        ],
+      }),
+    );
+    expect(replays(key, 3)).toEqual([
+      '200 {"id":"one-take"}',
+      '200 {"id":"one-take"}',
+      '200 {"id":"one-take"}',
+    ]);
+  });
+
+  it("boundary: a later cassette holding no entries leaves the recorded takes alone", async () => {
+    // The empty sequence, which is a real file: a session that was switched on
+    // and off, or one a developer emptied by hand. A later cassette replaces
+    // an earlier one's takes PER KEY, so an empty one replaces nothing, and
+    // the key it does not mention is neither blanked nor made a miss.
+    await take("/v1/still-there", 200, { status: "PENDING" });
+    const key = await take("/v1/still-there", 200, { status: "COMPLETED" });
+    mkdirSync(join(DATA_DIR, "cassettes"), { recursive: true });
+    writeFileSync(
+      join(DATA_DIR, "cassettes", "2099-03-17T14-24-00-000Z.json"),
+      JSON.stringify({
+        version: 1,
+        createdAt: "2099-03-17T14:24:00.000Z",
+        environment: "sandbox",
+        entries: [],
+      }),
+    );
+    expect(replays(key, 2)).toEqual([
+      '200 {"status":"PENDING"}',
+      '200 {"status":"COMPLETED"}',
+    ]);
+    // And a key nothing ever recorded is still a miss, which is what strict
+    // replay refuses and non-strict falls through to the emulator on.
+    expect(store.findRecording("GET /v1/never-recorded")).toBe(null);
+  });
+
+  it("rewinds to the first take when the cassette directory changes", async () => {
+    await take("/v1/rewound", 200, { status: "PENDING" });
+    const key = await take("/v1/rewound", 200, { status: "COMPLETED" });
+    expect(replays(key, 1)).toEqual(['200 {"status":"PENDING"}']);
+
+    // Recording anything rewrites the session file, so the index the cursor
+    // was counting against is gone: the next replay starts the sequence again.
+    await take("/v1/unrelated", 200, { ok: true });
+    expect(replays(key, 2)).toEqual([
+      '200 {"status":"PENDING"}',
+      '200 {"status":"COMPLETED"}',
+    ]);
+  });
+
+  it("rewinds to the first take when cassette mode is set", async () => {
+    await take("/v1/re-run", 200, { status: "PENDING" });
+    const key = await take("/v1/re-run", 200, { status: "COMPLETED" });
+    expect(replays(key, 2)).toEqual([
+      '200 {"status":"PENDING"}',
+      '200 {"status":"COMPLETED"}',
+    ]);
+
+    // Nothing on disk changes here: picking a mode is the other rewind, and
+    // it is what makes a second test run replay the poll from PENDING again.
+    await store.setCassetteMode("off");
+    expect(replays(key, 1)).toEqual(['200 {"status":"PENDING"}']);
+  });
+
+  it("boundary: two interleaved calls keep their own cursors", async () => {
+    await take("/v1/poll-a", 200, { call: "a", take: 1 });
+    await take("/v1/poll-b", 200, { call: "b", take: 1 });
+    const a = await take("/v1/poll-a", 200, { call: "a", take: 2 });
+    const b = await take("/v1/poll-b", 200, { call: "b", take: 2 });
+
+    expect([
+      ...replays(a, 1),
+      ...replays(b, 1),
+      ...replays(a, 1),
+      ...replays(b, 1),
+    ]).toEqual([
+      '200 {"call":"a","take":1}',
+      '200 {"call":"b","take":1}',
+      '200 {"call":"a","take":2}',
+      '200 {"call":"b","take":2}',
+    ]);
+  });
+
+  it("boundary: concurrent takes of one call both land, in the order the chain accepted them", async () => {
+    // The promise chain in recordExchange is what orders these; before
+    // ordering, the second take simply overwrote the first.
+    const exchange = {
+      method: "GET",
+      path: "/v1/concurrent",
+      requestBytes: new Uint8Array(),
+      contentType: null,
+    };
+    const key = store.keyFor(exchange);
+    const record = (id: string) =>
+      store.recordExchange({
+        exchange,
+        key,
+        status: 200,
+        headers: { "content-type": "application/json" },
+        responseBytes: bytes(JSON.stringify({ id })),
+        responseContentType: "application/json",
+        environment: "sandbox",
+      });
+    await Promise.all([record("queued-first"), record("queued-second")]);
+
+    expect(at(await store.listCassettes(), 0).entries).toBe(2);
+    expect(replays(key, 2)).toEqual([
+      '200 {"id":"queued-first"}',
+      '200 {"id":"queued-second"}',
+    ]);
+  });
+
+  it("rewinds the cursors the OTHER module instance reads, which is what a production build has", async () => {
+    // `next start` loads this module twice: the proxy route resolves it
+    // through chunks/[turbopack]_runtime.js, the Settings page and its
+    // updateCassetteMode action through chunks/ssr/[turbopack]_runtime.js.
+    // A module-level cursor map means Settings clears a copy the route never
+    // reads, so picking a mode does not rewind replay at all. resetModules
+    // gives a second instance the same way, and globalThis is what makes the
+    // two agree.
+    await take("/v1/two-instances", 200, { status: "PENDING" });
+    const key = await take("/v1/two-instances", 200, { status: "COMPLETED" });
+    expect(replays(key, 2)).toEqual([
+      '200 {"status":"PENDING"}',
+      '200 {"status":"COMPLETED"}',
+    ]);
+
+    vi.resetModules();
+    const settingsInstance = await import("@/lib/cassette-store");
+    // Without this the test would pass on a module-local map by accident.
+    expect(settingsInstance).not.toBe(store);
+
+    await settingsInstance.setCassetteMode("off");
+    expect(replays(key, 1)).toEqual(['200 {"status":"PENDING"}']);
   });
 });
