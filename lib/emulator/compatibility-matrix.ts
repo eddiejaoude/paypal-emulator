@@ -436,6 +436,13 @@ const PLAN_PROVIDER_FIELDS =
   "Provider-generated optional fields and PayPal account permissions are not " +
   "reproduced.";
 
+const PLAN_LIST_PRODUCT_FILTER =
+  "The product_id filter is served from the stored plans, and no credentialed " +
+  "run has measured PayPal's own answer to it yet: the run cited here asked " +
+  "for the account's whole first page, which is the assumption issue #314 " +
+  "removed. A plan stored without a product id matches no filter, because " +
+  "the response carries no product_id for it either.";
+
 // ─── The rows ────────────────────────────────────────────────────────────────
 
 /** `POST /v2/checkout/orders/{id}/capture` split into method and segments. */
@@ -747,7 +754,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
   row({
     operation: "GET /v1/billing/plans",
     ungated: null,
-    differences: [PLAN_PROVIDER_FIELDS],
+    differences: [PLAN_PROVIDER_FIELDS, PLAN_LIST_PRODUCT_FILTER],
     scenarios: [BILLING],
     driftFields: [],
     sandbox: CONTRACT_RUN_FOUR,
