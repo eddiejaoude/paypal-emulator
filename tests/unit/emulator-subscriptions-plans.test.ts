@@ -1505,6 +1505,114 @@ describe("GET /v1/billing/plans", () => {
     expect(body(res).total_pages).toBe(1);
     expect(body(res).total_items).toBe((body(res).plans as unknown[]).length);
   });
+
+  /**
+   * A product and the one plan that bills for it, both created through the
+   * emulator's own endpoints, so the stored product id is the one a caller
+   * would filter by.
+   */
+  async function productWithPlan(
+    name: string,
+    planId: string,
+  ): Promise<{ productId: string; planId: string }> {
+    const product = await call("POST", ["v1", "catalogs", "products"], {
+      type: "SERVICE",
+      name: `${name} product`,
+    });
+    expect(product.status).toBe(201);
+    const created = await call("POST", ["v1", "billing", "plans"], {
+      id: planId,
+      product_id: body(product).id,
+      name,
+      payment_preferences: {},
+      billing_cycles: [
+        {
+          sequence: 1,
+          tenure_type: "REGULAR",
+          frequency: { interval_unit: "MONTH", interval_count: 1 },
+          pricing_scheme: {
+            fixed_price: { value: "9.00", currency_code: "USD" },
+          },
+        },
+      ],
+    });
+    expect(created.status).toBe(201);
+    return { productId: String(body(product).id), planId };
+  }
+
+  /** The plan ids a list response served, in the order it served them. */
+  function listedIds(res: EmulatorResponse): string[] {
+    return (body(res).plans as Array<Record<string, unknown>>).map((plan) =>
+      String(plan.id),
+    );
+  }
+
+  it("serves only the plans of the product_id asked for", async () => {
+    const mine = await productWithPlan("Filtered", "P-OFFLINE-FILTER-MINE");
+    const other = await productWithPlan("Other", "P-OFFLINE-FILTER-OTHER");
+
+    // The query a real integration writes, page parameters included: PayPal
+    // documents product_id on this endpoint, so the emulator answers the
+    // filtered subset instead of making the caller page for its own plan.
+    const res = await call(
+      "GET",
+      ["v1", "billing", "plans"],
+      {},
+      new URLSearchParams({
+        product_id: mine.productId,
+        page_size: "20",
+        page: "1",
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    expect(listedIds(res)).toEqual([mine.planId]);
+    expect(listedIds(res)).not.toContain(other.planId);
+    expect(body(res).total_items).toBe(1);
+    expect(body(res).total_pages).toBe(1);
+  });
+
+  it("answers 200 and an empty list when product_id matches no plan, not a 404", async () => {
+    const res = await call(
+      "GET",
+      ["v1", "billing", "plans"],
+      {},
+      new URLSearchParams({ product_id: "PROD-NOBODYS-PRODUCT" }),
+    );
+
+    // A list with no matches is an empty list at PayPal too: a 404 here
+    // would teach an integration to treat "no plans yet" as a failure.
+    expect(res.status).toBe(200);
+    expect(body(res).plans).toEqual([]);
+    expect(body(res).total_items).toBe(0);
+    expect(body(res).total_pages).toBe(1);
+  });
+
+  it("serves every plan when product_id is absent, and when it is blank", async () => {
+    const mine = await productWithPlan("Unfiltered", "P-OFFLINE-NOFILTER-MINE");
+    const other = await productWithPlan(
+      "Unfiltered other",
+      "P-OFFLINE-NOFILTER-OTHER",
+    );
+
+    const absent = await call("GET", ["v1", "billing", "plans"]);
+    expect(absent.status).toBe(200);
+    expect(listedIds(absent)).toContain(mine.planId);
+    expect(listedIds(absent)).toContain(other.planId);
+    expect(body(absent).total_items).toBe(listedIds(absent).length);
+
+    // A filter spelled out but left blank was not applied — the same reading
+    // the spec gate gives an empty query value.
+    const blank = await call(
+      "GET",
+      ["v1", "billing", "plans"],
+      {},
+      new URLSearchParams({ product_id: "" }),
+    );
+    expect(blank.status).toBe(200);
+    expect(listedIds(blank)).toEqual(listedIds(absent));
+    expect(body(blank).total_items).toBe(body(absent).total_items);
+  });
 });
 
 describe("the billing cycles a plan declared", () => {

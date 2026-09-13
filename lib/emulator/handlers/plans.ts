@@ -162,12 +162,41 @@ function planWire(
   });
 }
 
-export async function handleListPlans(): Promise<EmulatorResponse> {
-  const plans = await getSyncedPlans().catch(() => []);
+/**
+ * List billing plans, honoring the documented `product_id` filter rather
+ * than ignoring it: an integration that asks for one product's plans must
+ * get the same subset offline as it does from sandbox. A list that always
+ * answers EVERY plan is one whose caller has to page to find its own, and
+ * page 1 is not newest-first (issue #314).
+ *
+ * `product_id` is a declared query parameter of this operation in the
+ * vendored slice of PayPal's own document, alongside page_size, page and
+ * total_required: lib/emulator/openapi/specs/billing_subscriptions_v1.json
+ * lines 21-55. `plan_ids` and real paging are not honored yet, so
+ * `total_pages` stays 1.
+ * https://developer.paypal.com/docs/api/subscriptions/v1/#plans_list
+ */
+export async function handleListPlans(
+  query: URLSearchParams,
+): Promise<EmulatorResponse> {
+  // An empty value is absent, for the reason the spec gate gives it (see
+  // specViolations): a filter spelled out but left blank was not applied.
+  const productId = query.get("product_id") ?? "";
+  const stored = await getSyncedPlans().catch(() => []);
+  // A plan has no product id when its row predates the column, and planWire
+  // leaves PayPal's own field absent for exactly those (see its comment).
+  // Such a plan belongs to no product, so a filter naming one must not match
+  // it: answering it would hand the caller a plan its product does not bill
+  // for, under a field the response does not even carry.
+  const plans = productId
+    ? stored.filter((plan) => plan.productId === productId)
+    : stored;
   return {
     status: 200,
     body: {
       plans: plans.map((plan) => planWire(plan, { listed: true })),
+      // The filtered count, not the stored one — a caller sizing its paging
+      // off total_items must not be told about the plans it filtered out.
       total_items: plans.length,
       total_pages: 1,
     },
