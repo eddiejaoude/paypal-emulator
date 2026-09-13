@@ -153,6 +153,123 @@ if [ -n "$untracked" ]; then
 	printf '%s\n' "$untracked" | sed 's/^/    /'
 fi
 
+# ------------------------------------------- will the connection outlive this?
+# git dials the remote BEFORE it runs this hook, and holds that connection open
+# for however long the hook takes. Over SSH the five minutes below are five
+# minutes of an idle socket: GitHub's sshd closes it first, and git then dies
+# writing to it AFTER every gate has passed. What that looks like is #307 —
+# "All 11 gates passed", then `send-pack: unexpected disconnect` or, worse,
+# exit 141 (SIGPIPE) with no error line at all, a green gate and a branch that
+# did not move. Measured three times in a row on git 2.55; the same push with
+# keepalives went first time.
+#
+# Keepalives have to be set before the dial, so this hook cannot apply them to
+# a connection git already made. What it can do is refuse to spend five minutes
+# on a connection that will not be there at the end, at second zero, naming the
+# cause — which is the difference between two lines in ~/.ssh/config and
+# reaching for --no-verify.
+#
+# `ssh -G <destination>` is what decides it, rather than a grep of
+# ~/.ssh/config: it prints the EFFECTIVE value after every Host and Match
+# stanza, the system file, and any -o carried in GIT_SSH_COMMAND or
+# core.sshCommand have been merged, which is the number the real dial used.
+#
+# The destination is parsed out of the URL here, USER INCLUDED, and neither
+# half of that is cosmetic:
+#   * ssh -G takes a destination, not a remote. Given
+#     `git@github.com:owner/repo.git` whole it reports a hostname of
+#     `github.com:owner/repo.git`, which matches no stanza, so a correctly
+#     configured push would be refused.
+#   * `Match user git` is a real way to carry this setting, and it only matches
+#     when the user is part of the destination: with one in ~/.ssh/config,
+#     `ssh -G git@github.com` answers 44 here while `ssh -G github.com`
+#     answers 0. Dropping the user would refuse that push too.
+# The suggested stanza below is keyed on the host alone, because `Host` is.
+ssh_dest_of() {
+	# git's own list of ssh transports, and all three carry a URL authority.
+	case "$1" in
+	ssh://* | git+ssh://* | ssh+git://*)
+		rest=${1#*://}
+		rest=${rest%%/*}
+		;;
+	# https, http, git, ftp: a transport with no idle SSH connection in it.
+	*://* | "") return 0 ;;
+	# scp-like `[user@]host:path`, including the bracketed IPv6 forms git
+	# documents for it. A local path that happens to contain a colon has a
+	# slash before the colon, and is not a remote at all.
+	*@\[*\]:* | \[*\]:*)
+		rest=${1%%\]:*}\]
+		;;
+	*:*)
+		rest=${1%%:*}
+		case "$rest" in
+		*/*) return 0 ;;
+		esac
+		;;
+	*) return 0 ;;
+	esac
+	user=""
+	case "$rest" in
+	*@*)
+		user=${rest%@*}@
+		rest=${rest##*@}
+		;;
+	esac
+	# A bracketed literal keeps its colons; anything else ends at the port.
+	# ssh takes the address WITHOUT the brackets as a destination (with them it
+	# reports `hostname [::1]`, which is not a host any stanza names).
+	case "$rest" in
+	\[*\]*)
+		rest=${rest%%\]*}
+		rest=${rest#\[}
+		;;
+	*) rest=${rest%%:*} ;;
+	esac
+	[ -n "$rest" ] || return 0
+	printf '%s%s' "$user" "$rest"
+}
+
+push_dest=$(ssh_dest_of "$2")
+if [ -n "$push_dest" ]; then
+	push_host=${push_dest##*@}
+	# git's own precedence, from its get_ssh_command(): GIT_SSH_COMMAND, then
+	# core.sshCommand, then GIT_SSH. The first two are handed to a shell by git,
+	# so they are handed to one here; GIT_SSH is exec'd as a program, so it is
+	# invoked as one, and a path with a space in it still works.
+	ssh_cmd=${GIT_SSH_COMMAND:-$(git config --get core.sshCommand || true)}
+	if [ -n "$ssh_cmd" ]; then
+		probe=$(sh -c "$ssh_cmd -G \"\$1\" 2>/dev/null" sh "$push_dest" </dev/null || true)
+	else
+		ssh_cmd=${GIT_SSH:-ssh}
+		probe=$("$ssh_cmd" -G "$push_dest" </dev/null 2>/dev/null || true)
+	fi
+	interval=$(printf '%s\n' "$probe" |
+		awk 'tolower($1)=="serveraliveinterval"{v=$2} END{if (v ~ /^[0-9]+$/) print v}')
+	if [ -z "$interval" ]; then
+		# A wrapper that is not OpenSSH (plink, a corporate shim) has no -G to
+		# ask. Not knowing is not a reason to refuse a push, so this is the one
+		# path that runs the gates anyway: it says what it could not read, the
+		# command that would show why, and what to do if the push then dies.
+		printf '\033[1m[pre-push]\033[0m Could not read the SSH keepalive for %s: `%s -G %s` gave no answer, so this run cannot say whether the connection outlives the gate. Run that command to see why. If the push dies after the last gate with no error line, that is #307: add `ServerAliveInterval 20` for %s to ~/.ssh/config.\n' \
+			"$push_host" "$ssh_cmd" "$push_dest" "$push_host"
+	# 0 is no keepalive at all. The upper bound is a budget rather than a
+	# measured server timeout: #307 has the connection already gone at the end
+	# of a 5m57s gate and nothing measured about where in between it went, so
+	# an interval of 300s or more — at most one probe inside a gate this long —
+	# is treated as none. 20s is the value measured to survive.
+	elif [ "$interval" -eq 0 ] || [ "$interval" -ge 300 ]; then
+		refuse \
+			"the SSH connection to $push_host would sit idle for the whole gate (ServerAliveInterval is $interval)." \
+			"git opened it before this hook started and holds it open for the ~5 minutes below. On #307 a connection idle that long was closed by github.com, and the push was then lost after every gate had passed. Add this to ~/.ssh/config, then push again:
+
+    Host $push_host
+        ServerAliveInterval 20
+        ServerAliveCountMax 30
+
+Or for one push: GIT_SSH_COMMAND=\"ssh -o ServerAliveInterval=20 -o ServerAliveCountMax=30\" git push"
+	fi
+fi
+
 printf '\n\033[1m[pre-push]\033[0m Gating %s with %d steps (~5 min).\n' \
 	"$(git rev-parse --short HEAD)" "$total"
 
