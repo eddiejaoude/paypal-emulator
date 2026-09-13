@@ -336,12 +336,12 @@ The complete inventory lives in one place: [`lib/features.ts`](lib/features.ts),
 
 By area:
 
-- **The offline emulator** — Orders v2 end-to-end with production's guards, authorize → capture → void, partial refunds, buyer approval page, OAuth token exchange, `PayPal-Request-Id` idempotency, failure simulation via magic amounts, pending eCheck captures, disputes, and a seeded dataset that demonstrates all of it. Most requests are validated against **PayPal's own published OpenAPI documents** (vendored at a pinned commit in `lib/emulator/openapi/specs`) before they are served, so a request that would 400 in sandbox 400s here first, with PayPal's `INVALID_REQUEST` envelope and its documented `details[].issue` names. The exceptions are deliberate and named: the form-encoded token exchange, Studio's own approval and certificate routes, and Disputes v1 and Payouts v1, which sandbox refuses with `VALIDATION_ERROR` rather than `INVALID_REQUEST` (Payouts v1 and four Disputes v1 operations are vendored with the gate off; the five further dispute actions the router serves are published upstream and not vendored at all). [Request validation](http://localhost:2999/docs/emulator#request-validation) lists them with their reasons, and `tests/unit/emulator-openapi.test.ts` checks that hand-maintained list: every route on it resolves to no gated operation, the gated operations and the routes listed as gated match one for one, and the list's length is pinned so a row cannot join or leave it silently. The lists are the record of those decisions, not a reading of the router
-- **Subscriptions & billing** — the Subscriptions v1 lifecycle, time-travel (renewals, failed payments, trials), plan changes, the plan/subscriber list, and catalog-as-code
-- **Webhooks** — Cloudflare tunnel with auto-registration, poll mode, fail-closed forwarding, real signature verification offline, handler coverage, the event feed and payload tools, resend, endpoint management, and journeys
-- **Your integration, observed** — the overview dashboard, payments with timelines, orders and reporting transactions kept distinct, customers, the recording API proxy and its request inspector, `Cmd+K` search, and pagination
-- **Tooling & automation** — the MCP server, the Connect wizard, the mode-aware Test Lab, test cards and sandbox accounts, and these docs served locally
-- **Environments & operations** — environment switching, a local database per environment, sync and sync history, per-mode health checks, the redacted diagnostic bundle, and reset
+- **The offline emulator**: Orders v2 end-to-end with production's guards, authorize → capture → void, partial refunds, buyer approval page, OAuth token exchange, `PayPal-Request-Id` idempotency, failure simulation via magic amounts, pending eCheck captures, disputes, and a seeded dataset that demonstrates all of it. Most requests are validated against **PayPal's own published OpenAPI documents** (vendored at a pinned commit in `lib/emulator/openapi/specs`) before they are served, so a request that would 400 in sandbox 400s here first, with PayPal's `INVALID_REQUEST` envelope and its documented `details[].issue` names. Which operations those are, which are validated by their handler instead, and which are validated by nothing is answered per operation by the [compatibility evidence matrix](http://localhost:2999/docs/compatibility), alongside the deliberate differences, the contract coverage and the last sandbox comparison each one has. Missing evidence there reads `not verified` rather than as a blank.
+- **Subscriptions & billing**: the Subscriptions v1 lifecycle, time-travel (renewals, failed payments, trials), plan changes, the plan/subscriber list, and catalog-as-code
+- **Webhooks**: Cloudflare tunnel with auto-registration, poll mode, fail-closed forwarding, real signature verification offline, handler coverage, the event feed and payload tools, resend, endpoint management, and journeys
+- **Your integration, observed**: the overview dashboard, payments with timelines, orders and reporting transactions kept distinct, customers, the recording API proxy and its request inspector, `Cmd+K` search, and pagination
+- **Tooling & automation**: the MCP server, the Connect wizard, the mode-aware Test Lab, test cards and sandbox accounts, and these docs served locally
+- **Environments & operations**: environment switching, a local database per environment, sync and sync history, per-mode health checks, the redacted diagnostic bundle, and reset
 
 ---
 
@@ -379,7 +379,7 @@ studio/
 │   │   └── health/forward-target/ # Is the STUDIO_FORWARD_URL app up?
 │   ├── approve/                 # Buyer approval page — offline's stand-in for paypal.com
 │   ├── setup/                   # Optional credential wizard (offline needs none)
-│   ├── docs/                    # The MDX docs served at /docs — an index plus 18 pages
+│   ├── docs/                    # The MDX docs served at /docs — an index plus 19 pages
 │   ├── studio-throw/            # Throws on render, to prove the boundary; see STUDIO_E2E
 │   └── dashboard/
 │       ├── page.tsx             # Overview stats
@@ -547,7 +547,7 @@ No external database. No auth service. No hosted service behind Studio. Credenti
 | Webhook management       | [Webhooks v1](https://developer.paypal.com/docs/api/webhooks/v1/)                         |
 | Webhook simulation       | [Simulate Event](https://developer.paypal.com/docs/api/webhooks/v1/#simulate-event)       |
 
-Coverage is operation-specific rather than all-or-nothing by API family. The emulator serves the core flows listed above, but Transaction Search, PayPal's `simulate-event`, and operations in several otherwise supported families still require sandbox. The [emulator and sandbox coverage table](http://localhost:2999/docs/emulator#coverage-compared-with-paypal-sandbox) lists route-complete, partial, and unserved APIs, every missing operation, sandbox-only Studio features, and fidelity limits. Served request contracts use slices of PayPal's own OpenAPI documents, vendored under `lib/emulator/openapi/specs/` at a pinned commit.
+Coverage is operation-specific rather than all-or-nothing by API family. The emulator serves the core flows listed above, but Transaction Search, PayPal's `simulate-event`, and operations in several otherwise supported families still require sandbox. The [emulator and sandbox coverage table](http://localhost:2999/docs/emulator#coverage-compared-with-paypal-sandbox) lists route-complete, partial, and unserved APIs, every missing operation, sandbox-only Studio features, and fidelity limits. Served request contracts use slices of PayPal's own OpenAPI documents, vendored under `lib/emulator/openapi/specs/` at a pinned commit. For what is known about one operation rather than one family, the [compatibility evidence matrix](http://localhost:2999/docs/compatibility) carries a row per served operation, and says `not verified` where the repository holds no evidence.
 
 ---
 
