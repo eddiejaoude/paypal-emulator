@@ -149,47 +149,56 @@ export interface MatrixRow {
 // head in its prose. Review caught the first version citing the unreachable
 // one, where the guard failed on a fresh clone and passed here only because
 // this checkout still held the object.
+//
+// The three run-five records below are in exactly that position and cannot
+// fix it themselves: they cite f6a31c0, PR #389's branch head, which is the
+// only commit carrying the tree those runs measured, and a record cannot
+// cite its own future squash sha. #391 repoints them the moment #389 lands,
+// and holds the options, including merging #389 as a merge commit so the
+// citation stays true without a second PR.
 
-const CONTRACT_RUN_FOUR: SandboxComparison = {
+const CONTRACT_RUN_FIVE: SandboxComparison = {
   kind: "compared",
-  commit: "e2a9a51",
-  date: "2026-09-08",
+  commit: "f6a31c0",
+  date: "2026-09-13",
   what:
-    "credentialed contract run four (PR #315, executed at its pre-rebase " +
-    "head 34589e5 and merged here): 34 of 34 scenario steps compared, this " +
-    "step's projected fields exact, against the scenarios in " +
+    "credentialed contract run five (PR #389, executed at f6a31c0): TWO " +
+    "consecutive runs, 34 of 34 scenario steps compared each time and this " +
+    "step's projected fields exact in both, against the scenarios in " +
     "tests/contract/support/scenarios.ts. The suite reported 37 tests, the " +
     "three extra being the contract runner's own data-directory guards from " +
-    "#312. It supersedes run three (f7ab88b, 2026-09-05, 31 of 31), every " +
-    "step of which ran again here. A later credentialed run the same day, at " +
-    "the same head, failed on the list plans step and skipped the eight " +
-    "steps after it, which is issue #314 and an assumption about the " +
-    "account's first page rather than a difference from PayPal",
+    "#312. It supersedes run four (e2a9a51, 2026-09-08, 34 of 34), every " +
+    "step of which ran again here. Run four's record noted a later run the " +
+    "same day failing on the list plans step, which was the account's first " +
+    "page rather than a difference from PayPal: that step now asks for one " +
+    "product's plans (#314), and the second run here is what proves it, " +
+    "because it listed an account the first run had just added a plan to",
 };
 
-const SUBSCRIPTION_CAPTURE_RUN_FOUR: SandboxComparison = {
+const SUBSCRIPTION_CAPTURE_RUN_FIVE: SandboxComparison = {
   kind: "compared",
-  commit: "e2a9a51",
-  date: "2026-09-08",
+  commit: "f6a31c0",
+  date: "2026-09-13",
   what:
-    "credentialed contract run four (PR #315, executed at its pre-rebase " +
-    "head 34589e5) ran the three subscription-capture steps green, with the " +
-    "differences on error.details, links and keyPaths printed as known " +
-    "rather than matched. The steps' refusal vocabulary was measured on " +
-    "sandbox in #228 and re-measured in #264",
+    "credentialed contract run five (PR #389, executed at f6a31c0) ran the " +
+    "three subscription-capture steps green in both consecutive runs, with " +
+    "the differences on error.details, links and keyPaths printed as known " +
+    "rather than matched, and no other difference printed. The steps' " +
+    "refusal vocabulary was measured on sandbox in #228 and re-measured in " +
+    "#264",
 };
 
 const ORDERS_CAPTURE_REFUSAL: SandboxComparison = {
   kind: "compared",
-  commit: "e2a9a51",
-  date: "2026-09-08",
+  commit: "f6a31c0",
+  date: "2026-09-13",
   what:
-    "the 422 ORDER_NOT_APPROVED refusal only, in credentialed contract run " +
-    "four (PR #315, executed at its pre-rebase head 34589e5), which " +
-    "re-executed the step run three first compared. A " +
-    "successful capture is not verified against sandbox: sandbox has no " +
-    "headless buyer approval, and the contract sandbox app has no Advanced " +
-    "Credit and Debit Card to stand in for one (CONTRIBUTING.md)",
+    "the 422 ORDER_NOT_APPROVED refusal only, re-executed in credentialed " +
+    "contract run five (PR #389, at f6a31c0), which ran every step run four " +
+    "compared. A successful capture is not verified against sandbox: " +
+    "sandbox has no headless buyer approval, and the contract sandbox app " +
+    "has no Advanced Credit and Debit Card to stand in for one " +
+    "(CONTRIBUTING.md)",
 };
 
 const PAYOUT_ENVELOPE_PROBE: SandboxComparison = {
@@ -436,6 +445,17 @@ const PLAN_PROVIDER_FIELDS =
   "Provider-generated optional fields and PayPal account permissions are not " +
   "reproduced.";
 
+const PLAN_LIST_PRODUCT_FILTER =
+  "The product_id filter is served from the stored plans, and sandbox was " +
+  "measured answering the same filtered query in run five (#314): both " +
+  "consecutive runs returned this run's plan and no other product's. " +
+  "Of the operation's other query parameters, none is served: plan_ids and " +
+  "page are ignored, total_pages is always 1, and the totals are emitted " +
+  "whatever total_required says. A plan stored without a product id matches " +
+  "no filter, because the response carries no product_id for it either, and " +
+  "the seeded sample plans declare none (#390), so a fresh offline Studio " +
+  "answers an empty list to any product filter.";
+
 // ─── The rows ────────────────────────────────────────────────────────────────
 
 /** `POST /v2/checkout/orders/{id}/capture` split into method and segments. */
@@ -570,7 +590,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     differences: [ORDERS_ONE_UNIT],
     scenarios: [ORDERS],
     driftFields: [],
-    sandbox: CONTRACT_RUN_FOUR,
+    sandbox: CONTRACT_RUN_FIVE,
   }),
   row({
     operation: "GET /v2/checkout/orders/{id}",
@@ -578,7 +598,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     differences: [ORDERS_ONE_UNIT],
     scenarios: [OAUTH, ORDERS],
     driftFields: [],
-    sandbox: CONTRACT_RUN_FOUR,
+    sandbox: CONTRACT_RUN_FIVE,
   }),
   row({
     operation: "POST /v2/checkout/orders/{id}/capture",
@@ -678,7 +698,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     differences: [SUBSCRIPTION_APPROVAL, SUBSCRIPTION_CLOCK],
     scenarios: [BILLING],
     driftFields: [],
-    sandbox: CONTRACT_RUN_FOUR,
+    sandbox: CONTRACT_RUN_FIVE,
   }),
   row({
     operation: "GET /v1/billing/subscriptions/{id}",
@@ -686,7 +706,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     differences: [SUBSCRIPTION_CLOCK],
     scenarios: [BILLING],
     driftFields: [],
-    sandbox: CONTRACT_RUN_FOUR,
+    sandbox: CONTRACT_RUN_FIVE,
   }),
   row({
     operation: "PATCH /v1/billing/subscriptions/{id}",
@@ -734,7 +754,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     differences: [SUBSCRIPTION_CLOCK],
     scenarios: [BILLING],
     driftFields: ["error.details", "keyPaths", "links"],
-    sandbox: SUBSCRIPTION_CAPTURE_RUN_FOUR,
+    sandbox: SUBSCRIPTION_CAPTURE_RUN_FIVE,
   }),
   row({
     operation: "GET /v1/billing/subscriptions/{id}/transactions",
@@ -747,10 +767,10 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
   row({
     operation: "GET /v1/billing/plans",
     ungated: null,
-    differences: [PLAN_PROVIDER_FIELDS],
+    differences: [PLAN_PROVIDER_FIELDS, PLAN_LIST_PRODUCT_FILTER],
     scenarios: [BILLING],
     driftFields: [],
-    sandbox: CONTRACT_RUN_FOUR,
+    sandbox: CONTRACT_RUN_FIVE,
   }),
   row({
     operation: "POST /v1/billing/plans",
@@ -758,7 +778,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     differences: [PLAN_PROVIDER_FIELDS],
     scenarios: [BILLING],
     driftFields: [],
-    sandbox: CONTRACT_RUN_FOUR,
+    sandbox: CONTRACT_RUN_FIVE,
   }),
   row({
     operation: "GET /v1/billing/plans/{id}",
@@ -766,7 +786,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     differences: [PLAN_PROVIDER_FIELDS],
     scenarios: [BILLING],
     driftFields: [],
-    sandbox: CONTRACT_RUN_FOUR,
+    sandbox: CONTRACT_RUN_FIVE,
   }),
   row({
     operation: "PATCH /v1/billing/plans/{id}",
@@ -782,7 +802,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     differences: [PLAN_PROVIDER_FIELDS],
     scenarios: [BILLING],
     driftFields: [],
-    sandbox: CONTRACT_RUN_FOUR,
+    sandbox: CONTRACT_RUN_FIVE,
   }),
   row({
     operation: "POST /v1/billing/plans/{id}/deactivate",
@@ -790,7 +810,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     differences: [PLAN_PROVIDER_FIELDS],
     scenarios: [BILLING],
     driftFields: [],
-    sandbox: CONTRACT_RUN_FOUR,
+    sandbox: CONTRACT_RUN_FIVE,
   }),
   row({
     operation: "POST /v1/billing/plans/{id}/update-pricing-schemes",
@@ -808,7 +828,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     differences: [PLAN_PROVIDER_FIELDS],
     scenarios: [BILLING],
     driftFields: [],
-    sandbox: CONTRACT_RUN_FOUR,
+    sandbox: CONTRACT_RUN_FIVE,
   }),
   row({
     operation: "GET /v1/catalogs/products",
@@ -842,7 +862,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     differences: [WEBHOOK_NO_DELIVERY],
     scenarios: [WEBHOOKS],
     driftFields: [],
-    sandbox: CONTRACT_RUN_FOUR,
+    sandbox: CONTRACT_RUN_FIVE,
   }),
   row({
     operation: "GET /v1/notifications/webhooks",
@@ -850,7 +870,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     differences: [WEBHOOK_NO_DELIVERY],
     scenarios: [WEBHOOKS],
     driftFields: [],
-    sandbox: CONTRACT_RUN_FOUR,
+    sandbox: CONTRACT_RUN_FIVE,
   }),
   row({
     operation: "GET /v1/notifications/webhooks/{id}",
@@ -858,7 +878,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     differences: [WEBHOOK_NO_DELIVERY],
     scenarios: [WEBHOOKS],
     driftFields: [],
-    sandbox: CONTRACT_RUN_FOUR,
+    sandbox: CONTRACT_RUN_FIVE,
   }),
   row({
     operation: "PATCH /v1/notifications/webhooks/{id}",
@@ -866,7 +886,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     differences: [WEBHOOK_NO_DELIVERY],
     scenarios: [WEBHOOKS],
     driftFields: [],
-    sandbox: CONTRACT_RUN_FOUR,
+    sandbox: CONTRACT_RUN_FIVE,
   }),
   row({
     operation: "DELETE /v1/notifications/webhooks/{id}",
@@ -874,7 +894,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     differences: [WEBHOOK_NO_DELIVERY],
     scenarios: [WEBHOOKS],
     driftFields: [],
-    sandbox: CONTRACT_RUN_FOUR,
+    sandbox: CONTRACT_RUN_FIVE,
   }),
   row({
     operation: "GET /v1/notifications/webhooks-events/{id}",
@@ -898,7 +918,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     differences: [WEBHOOK_VERIFY_REAL],
     scenarios: [WEBHOOKS],
     driftFields: [],
-    sandbox: CONTRACT_RUN_FOUR,
+    sandbox: CONTRACT_RUN_FIVE,
   }),
 
   // ── Payment Method Tokens v3 ───────────────────────────────────────────
@@ -1042,7 +1062,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     differences: [NO_CREDENTIAL_CHECK],
     scenarios: [OAUTH],
     driftFields: [],
-    sandbox: CONTRACT_RUN_FOUR,
+    sandbox: CONTRACT_RUN_FIVE,
   }),
   row({
     operation: "GET /approve",

@@ -435,7 +435,7 @@ export async function handleEmulatorRequest(
     segments[2] === "plans" &&
     hasSegments(segments, 3)
   ) {
-    return handleListPlans();
+    return handleListPlans(query);
   }
   if (
     method === "GET" &&

@@ -80,6 +80,18 @@ function listOf(exchange: ContractExchange, field: string): unknown[] {
 }
 
 /**
+ * A list element's `product_id`, through a guard rather than an asserted
+ * shape: an element that is not an object with one reads as `undefined` and
+ * fails the assertion that asked for it, which is the point — a response that
+ * dropped the field must not read as though it had kept it.
+ */
+function productIdOf(entry: unknown): unknown {
+  return typeof entry === "object" && entry !== null && "product_id" in entry
+    ? entry.product_id
+    : undefined;
+}
+
+/**
  * One element of a list body, by id — what `compareSubject` narrows a list
  * response down to so the diff is about this run's resource and not about
  * which other resources the account happens to hold.
@@ -594,9 +606,9 @@ const billingSteps: ScenarioStep[] = [
   },
   {
     name: "list plans",
-    request: () => ({
+    request: (context) => ({
       method: "GET",
-      path: "/v1/billing/plans?page_size=20&page=1",
+      path: `/v1/billing/plans?product_id=${context.get("productId")}&page_size=20&page=1`,
       headers: REPRESENTATION,
     }),
     expect: (exchange, context) => {
@@ -604,12 +616,23 @@ const billingSteps: ScenarioStep[] = [
       const plans = listOf(exchange, "plans");
       const ids = plans.map((plan) => (plan as { id?: unknown }).id);
       expect(ids).toContain(context.get("planId"));
+      // The filter is what makes this step deterministic, so assert that it
+      // held rather than assume it: a foreign product_id means the surface
+      // ignored the parameter and answered with the whole account again,
+      // which is the page-one roulette issue #314 is about. Collected as the
+      // offending product ids, so a failure names them instead of printing
+      // every plan that came back.
+      const foreignProducts = plans
+        .map(productIdOf)
+        .filter((productId) => productId !== context.get("productId"));
+      expect(foreignProducts).toEqual([]);
     },
-    // Sandbox lists every plan the account has — earlier runs, the
-    // maintainer's own experiments — and the emulator lists its seeded set,
-    // so unioning key paths over the elements compares two different
-    // populations. Compare THIS run's plan, at full depth; the envelope is
-    // asserted above on both surfaces.
+    // One product's plans is still not one POPULATION: sandbox lists every
+    // plan of this product the account holds, earlier runs included, and the
+    // emulator lists its own, so the key-path union across elements would
+    // report noise rather than drift (issue #314). The diff stays on THIS
+    // run's plan, at full depth; the id and the filter are what `expect`
+    // above holds on both surfaces.
     compareSubject: (body, context) =>
       elementById(body, "plans", context.get("planId")),
   },
