@@ -342,4 +342,24 @@ describe("the schema shapes the form renderer bets on", () => {
       ]);
     }
   });
+
+  // `tests/unit/no-live-host.test.ts` proves the live authority is in no
+  // tracked file. This is the other half of that decision: the example that
+  // carried it was KEPT, with the sandbox host in its place, rather than
+  // dropped. Webhooks Management publishes it for verify-webhook-signature,
+  // whose body is the one nobody wants to type by hand.
+  it("keep the example that named a live host, pointed at the sandbox", () => {
+    const detail = catalogOperationDetail(
+      "POST /v1/notifications/verify-webhook-signature",
+    );
+    const body = detail?.operation.requestBody;
+    expect(body?.kind).toBe("json");
+    if (body?.kind !== "json") return;
+
+    expect(body.examples.length).toBeGreaterThan(0);
+    const serialised = JSON.stringify(body.examples);
+    expect(serialised).toContain(
+      ["api-m", "sandbox", "paypal", "com"].join("."),
+    );
+  });
 });

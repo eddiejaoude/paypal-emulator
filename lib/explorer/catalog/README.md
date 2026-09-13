@@ -17,7 +17,7 @@ headers and responses those slices drop. `lib/explorer/catalog.ts` loads it,
 | `billing_subscriptions_v1`  | Subscriptions         | 1.8         |         16 |       16 |  96,078 |
 | `catalogs_products_v1`      | Catalog Products      | 1.0         |          4 |        4 |  28,874 |
 | `customer_disputes_v1`      | Disputes              | 1.11        |         15 |        4 |  54,574 |
-| `notifications_webhooks_v1` | Webhooks Management   | 1.11        |         16 |        8 |  36,556 |
+| `notifications_webhooks_v1` | Webhooks Management   | 1.11        |         16 |        8 |  36,588 |
 | `vault_payment_tokens_v3`   | Payment Method Tokens | 3.4         |          6 |        6 |  51,832 |
 | `reporting_transactions_v1` | Transaction Search    | 1.9         |          2 |        1 |  13,812 |
 | `invoicing_v2`              | Invoices              | 2.6         |         22 |        9 | 118,069 |
@@ -76,3 +76,17 @@ does not have.
 - **Security schemes.** Every operation in these documents is OAuth 2, and
   Studio mints the token itself: nothing in the Explorer asks a developer for
   a credential, so there is nothing to render.
+
+## The one rewrite
+
+Every field above is copied verbatim, with one exception: inside an EXAMPLE
+value, PayPal's live REST authority is replaced by the sandbox one. Webhooks
+Management v1 publishes a verify-webhook-signature example whose
+`resource.links` name the live host, and an example is exactly what gets
+copied: `tests/unit/no-live-host.test.ts` exists because a host nobody dials
+is still a host the next reader pastes. Studio has no live target, so the
+string has no business in the tree.
+
+Nothing else is rewritten, and the generator proves it: after a catalog file
+is built it is scanned for a live authority, and one found anywhere other
+than an example value fails the refresh rather than shipping.

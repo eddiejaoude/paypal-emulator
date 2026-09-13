@@ -468,6 +468,13 @@ interface NodeProps {
    * search says "Add field to purchase unit 2" rather than naming the body.
    */
   owner?: string;
+  /**
+   * Whether this node may take itself off the form. False for an array row's
+   * member: the row header already carries Remove, and a second control with
+   * the same accessible name doing the same thing is one a screen-reader user
+   * cannot tell apart from the first.
+   */
+  removable?: boolean;
 }
 
 function SchemaField(props: NodeProps) {
@@ -541,6 +548,7 @@ function ScalarField({
   pointer,
   name,
   required,
+  removable,
 }: ResolvedNodeProps & { kind: FieldKind }) {
   const { idPrefix, setPointer, violationsAt } = useRuntime();
   const [filter, setFilter] = useState("");
@@ -753,7 +761,9 @@ function ScalarField({
           : undefined
       }
       action={
-        required ? undefined : <RemoveField pointer={pointer} name={label} />
+        required || removable === false ? undefined : (
+          <RemoveField pointer={pointer} name={label} />
+        )
       }
     >
       {(describedBy) => (
@@ -799,6 +809,7 @@ function ObjectField({
   name,
   owner,
   required,
+  removable,
 }: ResolvedNodeProps) {
   const { idPrefix, violationsAt } = useRuntime();
   const [open, setOpen] = useState(true);
@@ -861,7 +872,9 @@ function ObjectField({
           )}
         </button>
         {resolved.deprecated === true && <DeprecatedChip />}
-        {!required && <RemoveField pointer={pointer} name={name} />}
+        {!required && removable !== false && (
+          <RemoveField pointer={pointer} name={name} />
+        )}
       </legend>
 
       {resolved.description !== undefined && (
@@ -1086,6 +1099,7 @@ function ArrayField({
                     pointer={rowPointer}
                     owner={rowLabel}
                     required={false}
+                    removable={false}
                     // An object row already has this shell for a header, so it
                     // renders bare inside it; a scalar row has nothing else to
                     // label its input.

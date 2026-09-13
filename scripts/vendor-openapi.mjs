@@ -431,6 +431,44 @@ const CATALOG_KEEP = new Set([
 /** The methods the Explorer can author, which is what `/api/paypal` forwards. */
 const CATALOG_METHODS = ["get", "post", "put", "patch", "delete"];
 
+/**
+ * PayPal's live authorities, and the sandbox one that replaces them in an
+ * example.
+ *
+ * Assembled from labels rather than written out, for the reason
+ * `tests/unit/no-live-host.test.ts` assembles them: Studio has no live target,
+ * that guard proves the string appears in no tracked file, and a generator
+ * that spelled it would be the one file the guard could never pass.
+ *
+ * The substitution is the catalog's only rewrite of PayPal's bytes. It is
+ * confined to EXAMPLE values, and it is there because an example is exactly
+ * what a developer copies: Webhooks Management v1 publishes a
+ * verify-webhook-signature example whose `resource.links` name the live host,
+ * and shipping it would put that host one "Use example" press away from a
+ * developer's clipboard. Dropping the example instead would cost the one
+ * operation whose body nobody wants to type by hand.
+ */
+const LIVE_HOSTS = [
+  ["api-m", "paypal", "com"].join("."),
+  ["api", "paypal", "com"].join("."),
+];
+const SANDBOX_HOST = ["api-m", "sandbox", "paypal", "com"].join(".");
+const SANDBOX_ALIAS = ["api", "sandbox", "paypal", "com"].join(".");
+
+/** `value` with every live authority inside it replaced by the sandbox one. */
+function sandboxed(value) {
+  if (typeof value === "string") {
+    return value
+      .replaceAll(LIVE_HOSTS[0], SANDBOX_HOST)
+      .replaceAll(LIVE_HOSTS[1], SANDBOX_ALIAS);
+  }
+  if (Array.isArray(value)) return value.map(sandboxed);
+  if (value === null || typeof value !== "object") return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([key, inner]) => [key, sandboxed(inner)]),
+  );
+}
+
 // ─── Plumbing ───────────────────────────────────────────────────────────────
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -769,11 +807,11 @@ function catalogRequestBodyOf(operation, needed) {
     examples.push({
       name,
       ...(example.summary ? { summary: example.summary } : {}),
-      value: example.value,
+      value: sandboxed(example.value),
     });
   }
   if (examples.length === 0 && json.example !== undefined) {
-    examples.push({ name: "example", value: json.example });
+    examples.push({ name: "example", value: sandboxed(json.example) });
   }
 
   return {
@@ -1041,6 +1079,20 @@ does not have.
 - **Security schemes.** Every operation in these documents is OAuth 2, and
   Studio mints the token itself: nothing in the Explorer asks a developer for
   a credential, so there is nothing to render.
+
+## The one rewrite
+
+Every field above is copied verbatim, with one exception: inside an EXAMPLE
+value, PayPal's live REST authority is replaced by the sandbox one. Webhooks
+Management v1 publishes a verify-webhook-signature example whose
+\`resource.links\` name the live host, and an example is exactly what gets
+copied: \`tests/unit/no-live-host.test.ts\` exists because a host nobody dials
+is still a host the next reader pastes. Studio has no live target, so the
+string has no business in the tree.
+
+Nothing else is rewritten, and the generator proves it: after a catalog file
+is built it is scanned for a live authority, and one found anywhere other
+than an example value fails the refresh rather than shipping.
 `;
 
 // ─── Run ────────────────────────────────────────────────────────────────────
@@ -1110,6 +1162,22 @@ for (const slice of SLICES) {
     `${JSON.stringify(catalog, null, 2)}\n`,
     catalogTarget,
   );
+  // The one thing that must never reach a tracked file, checked on the bytes
+  // rather than on the branch that was supposed to prevent it. `sandboxed`
+  // covers example values; a live host anywhere else — a description, an
+  // enum, a default — is a document that changed shape, and it fails the
+  // refresh instead of shipping a string
+  // `tests/unit/no-live-host.test.ts` would then find in CI.
+  for (const host of LIVE_HOSTS) {
+    if (!catalogText.includes(host)) continue;
+    throw new Error(
+      `${slice.out}: the catalog still names a live PayPal authority. ` +
+        `Only example VALUES are rewritten to the sandbox host, so this one ` +
+        `is somewhere else in the document — find it, and either widen ` +
+        `sandboxed() to cover that position or drop the field, and say which ` +
+        `in the generated README.`,
+    );
+  }
   emit(catalogTarget, catalogText, `catalog/${slice.out}.json`);
 
   families.push({
