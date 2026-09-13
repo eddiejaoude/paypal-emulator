@@ -4,6 +4,7 @@ import type { Metadata } from "next";
 import { getMockPublicUrl, isOffline } from "@/lib/env";
 import { hasStoredCredentials } from "@/lib/state-store";
 import { ADD_SANDBOX_HINT } from "@/lib/setup-credentials";
+import { MODE_CONTROL_LOCATION, MODE_LABEL } from "@/lib/mode-copy";
 import { CATALOG_INDEX } from "@/lib/explorer/catalog";
 import { resolveTestLabMode } from "@/lib/test-lab";
 import { navLabel } from "@/components/layout/nav-items";
@@ -72,8 +73,9 @@ export default async function ExplorerPage({
               A sandbox is required
             </p>
             <p className="mt-0.5 text-xs text-amber-500">
-              Add a sandbox {ADD_SANDBOX_HINT} to use the API tester against
-              PayPal.
+              Add a sandbox {ADD_SANDBOX_HINT} to send these requests to PayPal,
+              or point {MODE_CONTROL_LOCATION} back at the{" "}
+              {MODE_LABEL.offline.toLowerCase()}.
             </p>
           </div>
         </div>
