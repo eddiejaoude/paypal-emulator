@@ -8,17 +8,12 @@ import { test, expect } from "./support/coverage-fixture";
  * @action runJourneyAction
  */
 
-/**
- * The cards live under a collapsed "Scripted scenarios" summary row — the API
- * tester's Create Order form comes first on the page now — so every journey
- * test opens the section before touching a card.
- */
+/** Open the URL-backed Scenarios task before touching a journey card. */
 async function gotoScenarios(page: Page): Promise<void> {
-  await page.goto("/dashboard/sandbox");
-  const toggle = page.getByRole("button", { name: /Scripted scenarios/ });
-  await expect(toggle).toHaveAttribute("aria-expanded", "false");
-  await toggle.click();
-  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await page.goto("/dashboard/sandbox?tab=scenarios");
+  await expect(
+    page.getByRole("tab", { name: "Scenarios", selected: true }),
+  ).toBeVisible();
 }
 
 async function runJourney(page: Page, journeyId: string): Promise<void> {
@@ -30,7 +25,7 @@ async function runJourney(page: Page, journeyId: string): Promise<void> {
   await expect(runButton).toBeVisible();
   await expect(async () => {
     if (await runButton.isEnabled()) await runButton.click();
-    await expect(card.getByText("Done — see Orders")).toBeVisible({
+    await expect(card.getByText("Done. See Orders")).toBeVisible({
       timeout: 5_000,
     });
   }).toPass({ timeout: 15_000 });

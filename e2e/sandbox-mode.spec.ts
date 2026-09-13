@@ -283,7 +283,7 @@ test.describe("Sandbox mode", () => {
   test("the Subscriptions form creates a subscription at PayPal", async ({
     page,
   }) => {
-    await page.goto("/dashboard/sandbox");
+    await page.goto("/dashboard/sandbox?tab=subscriptions");
     // The plan list is the synced one, so this form is only usable because
     // the sync above worked.
     await page.getByLabel("Billing plan").selectOption("P-FAKE-ACTIVE");
@@ -349,7 +349,7 @@ test.describe("Sandbox mode", () => {
     page,
     request,
   }) => {
-    await page.goto("/dashboard/sandbox");
+    await page.goto("/dashboard/sandbox?tab=webhooks");
 
     // This section only exists because a registered endpoint was synced.
     await page
@@ -405,13 +405,16 @@ test.describe("Sandbox mode", () => {
       }),
     ).toBeEnabled();
 
-    // Journeys are offline-only, so the rail is one item shorter here.
-    const rail = page.getByRole("navigation", { name: "Test Lab sections" });
-    await expect(
-      rail.getByRole("link", { name: "Scripted scenarios" }),
-    ).toHaveCount(0);
+    // Scripted scenarios are offline-only, so this mode has four task tabs.
+    const tabs = page.getByRole("tablist", { name: "Test Lab tasks" });
+    await expect(tabs.getByRole("tab")).toHaveText([
+      "Orders",
+      "Subscriptions",
+      "Webhooks",
+      "Reference",
+    ]);
 
-    await rail.getByRole("link", { name: "Reference" }).click();
+    await tabs.getByRole("tab", { name: "Reference" }).click();
     await expect(
       page.getByRole("heading", { name: "Test Card Numbers" }),
     ).toBeVisible();
@@ -424,7 +427,7 @@ test.describe("Sandbox mode", () => {
   test("the mock-webhook simulator refuses with no forward URL", async ({
     page,
   }) => {
-    await page.goto("/dashboard/sandbox");
+    await page.goto("/dashboard/sandbox?tab=webhooks");
     // This server has STUDIO_FORWARD_URL unset, and the refusal has to name
     // the variable rather than reporting a delivery that never left.
     await expect(
@@ -459,11 +462,9 @@ test.describe("Sandbox mode", () => {
       page.getByRole("button", { name: "Open dispute" }),
     ).toHaveCount(0);
 
-    // Journeys generate simulated history, so they are absent entirely.
+    // Journeys generate simulated history, so their task is absent entirely.
     await page.goto("/dashboard/sandbox");
-    await expect(
-      page.getByRole("button", { name: /Scripted scenarios/ }),
-    ).toHaveCount(0);
+    await expect(page.getByRole("tab", { name: "Scenarios" })).toHaveCount(0);
 
     // The order actions refuse server-side, which is the half that matters:
     // hiding a button is not enforcement. Driven through MCP, the one caller

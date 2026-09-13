@@ -59,7 +59,7 @@ test.describe("Test Lab", () => {
 
     // PayPal's card guidance is sandbox-only — those cards are declined by
     // the emulator, which has its own mechanism (magic amounts).
-    await page.getByRole("button", { name: /Reference/ }).click();
+    await page.getByRole("tab", { name: "Reference" }).click();
     await expect(
       page.getByRole("heading", { name: /Magic Amounts/ }),
     ).toBeVisible();
@@ -67,6 +67,7 @@ test.describe("Test Lab", () => {
       page.getByRole("heading", { name: "Test Card Numbers" }),
     ).toHaveCount(0);
     await expect(page.getByText("CCREJECT-REFUSED")).toHaveCount(0);
+    await page.getByRole("tab", { name: "Orders" }).click();
 
     // Nothing is locked offline: the emulator is the safe place to press things.
     await expect(
@@ -77,44 +78,57 @@ test.describe("Test Lab", () => {
     ).toBeEnabled();
   });
 
-  test("every section is one click away from the top, and the rail says where you are", async ({
+  test("task tabs keep state in the URL, support the keyboard, and follow browser history", async ({
     page,
   }) => {
     await page.goto("/dashboard/sandbox");
-    const rail = page.getByRole("navigation", { name: "Test Lab sections" });
-    // The whole point: the navigation is on screen without scrolling.
-    await expect(rail).toBeInViewport();
-
-    const labels = await rail.getByRole("link").allTextContents();
-    expect(labels).toEqual([
+    const tabs = page.getByRole("tablist", { name: "Test Lab tasks" });
+    await expect(tabs).toBeInViewport();
+    await expect(tabs.getByRole("tab")).toHaveText([
       "Orders",
       "Subscriptions",
-      "Webhook simulator",
-      "Scripted scenarios",
-      "Endpoint reachability",
+      "Webhooks",
+      "Scenarios",
       "Reference",
     ]);
 
-    // Every rail link points at a section that exists.
-    for (const link of await rail.getByRole("link").all()) {
-      const href = await link.getAttribute("href");
-      await expect(page.locator(`${href}`)).toHaveCount(1);
-    }
+    const orders = tabs.getByRole("tab", { name: "Orders" });
+    const subscriptions = tabs.getByRole("tab", { name: "Subscriptions" });
+    const webhooks = tabs.getByRole("tab", { name: "Webhooks" });
+    const reference = tabs.getByRole("tab", { name: "Reference" });
+    await expect(orders).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByLabel("Amount")).toBeVisible();
+    await expect(page.getByLabel("Billing plan")).toBeHidden();
 
-    // Following a rail link marks that section as where you are.
-    const simulator = rail.getByRole("link", { name: "Webhook simulator" });
-    await simulator.click();
-    await expect(simulator).toHaveAttribute("aria-current", "location");
+    // A tab switch is a history entry, and hidden panels stay mounted so a
+    // partially completed request survives moving to another task.
+    await page.getByLabel("Amount").fill("45.67");
+    await subscriptions.click();
+    await expect(page).toHaveURL("/dashboard/sandbox?tab=subscriptions");
+    await expect(subscriptions).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByLabel("Amount")).toBeHidden();
+    await expect(page.getByLabel("Billing plan")).toBeVisible();
 
-    // The Reference row is collapsed, so its rail link has to open it —
-    // otherwise the anchor lands on a closed section.
-    const reference = page.getByRole("button", { name: /Reference/ });
-    await expect(reference).toHaveAttribute("aria-expanded", "false");
-    await rail.getByRole("link", { name: "Reference" }).click();
-    await expect(reference).toHaveAttribute("aria-expanded", "true");
+    // Selection follows focus through the shared tab keyboard contract.
+    await subscriptions.press("ArrowRight");
+    await expect(page).toHaveURL("/dashboard/sandbox?tab=webhooks");
+    await expect(webhooks).toBeFocused();
+    await expect(webhooks).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByLabel("Event type").first()).toBeVisible();
+
+    await webhooks.press("End");
+    await expect(page).toHaveURL("/dashboard/sandbox?tab=reference");
+    await expect(reference).toBeFocused();
     await expect(
       page.getByRole("heading", { name: /Magic Amounts/ }),
     ).toBeVisible();
+
+    await page.goBack();
+    await expect(webhooks).toHaveAttribute("aria-selected", "true");
+    await page.goBack();
+    await expect(subscriptions).toHaveAttribute("aria-selected", "true");
+    await orders.click();
+    await expect(page.getByLabel("Amount")).toHaveValue("45.67");
   });
 
   test("one shared response console holds the last call, whichever section fired it", async ({
@@ -136,6 +150,7 @@ test.describe("Test Lab", () => {
 
     // A different section reports into the SAME panel, and there is still
     // only one.
+    await page.getByRole("tab", { name: "Webhooks" }).click();
     await page.getByRole("button", { name: "Send mock event" }).click();
     await expect(
       console_.getByText("Webhook Simulator", { exact: true }),
@@ -194,27 +209,14 @@ test.describe("Test Lab", () => {
     ).toBeVisible();
   });
 
-  test("the Create Order form precedes the scripted scenarios in DOM order", async ({
+  test("the Scenarios task exposes its cards without another disclosure", async ({
     page,
   }) => {
-    await page.goto("/dashboard/sandbox");
-    const createOrder = page.getByText("Step 1 — Create order");
-    const scenarios = page.getByRole("button", {
-      name: /Scripted scenarios/,
-    });
-    await expect(createOrder).toBeVisible();
-    // Collapsed by default — a summary row, not a wall of cards
-    await expect(scenarios).toHaveAttribute("aria-expanded", "false");
-
-    const createOrderComesFirst = await createOrder.evaluate(
-      (el, other) =>
-        !!(
-          el.compareDocumentPosition(other as Node) &
-          Node.DOCUMENT_POSITION_FOLLOWING
-        ),
-      await scenarios.elementHandle(),
-    );
-    expect(createOrderComesFirst).toBe(true);
+    await page.goto("/dashboard/sandbox?tab=scenarios");
+    await expect(
+      page.getByRole("tab", { name: "Scenarios", selected: true }),
+    ).toBeVisible();
+    await expect(page.getByText("A subscriber's first quarter")).toBeVisible();
   });
 
   test("create → capture(422) → approve → capture(201) flow via the form", async ({

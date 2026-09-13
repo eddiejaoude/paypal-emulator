@@ -1,14 +1,13 @@
 "use client";
 
 /**
- * The Test Lab page's client root: the panels in DOM order, the rail that
- * tracks them, and the one console they all report into. Every panel lives in
- * its own module beside this one — this file is the composition and the two
- * pieces of state the page shares (the last response, and whether the
- * Reference row is open).
+ * The Test Lab page's client root: URL-backed task tabs, the panels they
+ * select, and the one console every request reports into. Every task panel
+ * stays mounted while hidden so switching tabs does not discard form state.
  */
 
 import React, { useState } from "react";
+import { useSearchParams } from "next/navigation";
 import type {
   BillingPlan,
   WebhookEndpoint,
@@ -17,7 +16,12 @@ import type {
 } from "@/types";
 import { isOrder } from "@/types";
 import type { SimulatableEvent } from "@/app/dashboard/sandbox/page";
-import type { TestLabTarget } from "@/lib/test-lab";
+import {
+  resolveTestLabTab,
+  TEST_LAB_TABS,
+  type TestLabTabId,
+  type TestLabTarget,
+} from "@/lib/test-lab";
 import { JourneysSection } from "@/components/dashboard/test-lab/journeys-panel";
 import { OrdersSection } from "@/components/dashboard/test-lab/orders-panel";
 import { SubscriptionsSection } from "@/components/dashboard/test-lab/subscriptions-panel";
@@ -27,16 +31,9 @@ import {
   ResponseConsole,
   type ConsoleEntry,
 } from "@/components/dashboard/test-lab/response-console";
-import {
-  SectionRail,
-  useActiveSection,
-  type NavItem,
-} from "@/components/dashboard/test-lab/section-rail";
-import {
-  ReferenceSection,
-  REFERENCE_ID,
-} from "@/components/dashboard/test-lab/reference";
-import { SectionLabel } from "@/components/ui/section-label";
+import { ReferenceSection } from "@/components/dashboard/test-lab/reference";
+import { ButtonLink } from "@/components/ui/button";
+import { onTabKeyDown } from "@/components/ui/tab-keys";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -55,15 +52,10 @@ interface Props {
   target: TestLabTarget;
   /** Preselect this event type in the webhook simulator (?simulate= links). */
   initialEventType?: string;
-  /**
-   * Static lookup tables rendered by the page (server): magic amounts and
-   * idempotency offline, test cards and rejection triggers on real sandbox.
-   * They live behind the collapsed Reference row so ~700px of documentation
-   * cannot push the forms off the screen.
-   */
+  /** Static lookup tables rendered by the server for the Reference task. */
   reference?: React.ReactNode;
-  /** One line naming what the Reference row holds, for its summary. */
-  referenceSummary?: string;
+  /** One line naming the target-specific values in the Reference task. */
+  referenceSummary: string;
 }
 
 // ─── Root component ───────────────────────────────────────────────────────────
@@ -80,91 +72,171 @@ export function SandboxClient({
   reference,
   referenceSummary,
 }: Props) {
-  // One console for the whole page: the last call, whichever section fired it.
+  // One console for the whole page: the last call, whichever task fired it.
   const [entry, setEntry] = useState<ConsoleEntry | null>(null);
-  const [referenceOpen, setReferenceOpen] = useState(false);
+  const searchParams = useSearchParams();
+  const tabs = TEST_LAB_TABS.filter(
+    (tab) =>
+      (tab.id !== "scenarios" || target === "emulator") &&
+      (tab.id !== "reference" || Boolean(reference)),
+  );
+  const selected = resolveTestLabTab({
+    tab: searchParams.get("tab"),
+    target,
+    hasReference: Boolean(reference),
+    hasSimulatorEvent: Boolean(initialEventType),
+  });
 
-  // DOM order — the rail highlights the topmost visible one.
-  const nav: NavItem[] = [
-    { id: "orders", label: "Orders" },
-    { id: "subscriptions", label: "Subscriptions" },
-    { id: "simulator", label: "Webhook simulator" },
-    ...(target === "emulator"
-      ? [{ id: "journeys", label: "Scripted scenarios" }]
-      : []),
-    ...(endpoints.length > 0
-      ? [{ id: "endpoint-ping", label: "Endpoint reachability" }]
-      : []),
-    ...(reference ? [{ id: REFERENCE_ID, label: "Reference" }] : []),
-  ];
-  const activeId = useActiveSection(nav.map((item) => item.id));
+  function hrefFor(id: TestLabTabId): string {
+    const query = new URLSearchParams(searchParams.toString());
+    query.set("tab", id);
+    return `/dashboard/sandbox?${query.toString()}`;
+  }
+
+  function selectTab(
+    event: React.MouseEvent<HTMLAnchorElement>,
+    id: TestLabTabId,
+    href: string,
+  ) {
+    // Keep Link's native new-tab and copy-address behavior. Plain activation
+    // uses the History API documented by this installed Next version, so no
+    // server render is needed and Back still restores the previous task.
+    if (
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey
+    ) {
+      return;
+    }
+    event.preventDefault();
+    if (id !== selected) window.history.pushState(null, "", href);
+  }
 
   return (
-    <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_22rem] xl:grid-cols-[minmax(0,1fr)_26rem]">
-      {/* Rail + console: one column, sticky beside the forms on wide screens.
-          First in DOM so the rail is the first thing reachable on narrow ones. */}
-      <aside className="order-1 flex min-w-0 flex-col gap-4 lg:order-2 lg:sticky lg:top-6 lg:self-start">
-        <SectionRail
-          items={nav}
-          activeId={activeId}
-          onNavigate={(id) => {
-            // A rail link into the collapsed Reference row has to open it,
-            // or the anchor lands on a closed section.
-            if (id === REFERENCE_ID) setReferenceOpen(true);
-          }}
-        />
-        <ResponseConsole entry={entry} target={target} />
-      </aside>
+    <div className="flex min-w-0 flex-col gap-4">
+      <div
+        role="tablist"
+        aria-label="Test Lab tasks"
+        onKeyDown={onTabKeyDown}
+        className="grid grid-cols-2 gap-1 rounded-lg border border-zinc-800 bg-zinc-900 p-1.5 sm:flex sm:w-fit"
+      >
+        {tabs.map((tab) => {
+          const active = tab.id === selected;
+          const href = hrefFor(tab.id);
+          return (
+            <ButtonLink
+              key={tab.id}
+              href={href}
+              prefetch={false}
+              scroll={false}
+              variant="ghost"
+              size="none"
+              role="tab"
+              id={`test-lab-tab-${tab.id}`}
+              aria-selected={active}
+              aria-controls={`test-lab-panel-${tab.id}`}
+              tabIndex={active ? 0 : -1}
+              onClick={(event) => selectTab(event, tab.id, href)}
+              className={`rounded-md border px-3 py-2 text-center text-xs font-medium ${
+                active
+                  ? "border-zinc-600 bg-zinc-800 text-zinc-50 hover:text-zinc-50"
+                  : "border-transparent hover:text-zinc-300"
+              }`}
+            >
+              {tab.label}
+            </ButtonLink>
+          );
+        })}
+      </div>
 
-      <div className="order-2 flex min-w-0 flex-col gap-5 lg:order-1">
-        {/* The label belongs directly above Step 1 — Create order: the Payments
-            page's "Test a payment →" CTA lands here and must show the form, not
-            a wall of scripted scenarios. The target itself is named by the page
-            and again beside the console, so it is not repeated a third time. */}
-        <SectionLabel as="p">API Tester</SectionLabel>
-        <OrdersSection
-          orders={payments.filter(isOrder)}
-          report={(result) => setEntry({ from: "Orders", result })}
-        />
-        <SubscriptionsSection
-          plans={plans}
-          report={(result) => setEntry({ from: "Subscriptions", result })}
-        />
-        <WebhookSection
-          events={events}
-          forwardUrl={forwardUrl}
-          payments={payments}
-          subscribers={subscribers}
-          initialEventType={initialEventType}
-          report={(result) => setEntry({ from: "Webhook Simulator", result })}
-        />
-        {/* Journeys are emulator-only: they generate simulated history */}
-        {target === "emulator" && (
-          <div id="journeys" className="scroll-mt-6">
-            <JourneysSection />
-          </div>
-        )}
-        {/* Last: the rarely-used PayPal-side ping, which needs a registered
-            endpoint to aim at. */}
-        {endpoints.length > 0 && (
-          <EndpointPingSection
-            endpoints={endpoints}
-            events={events}
-            initialEventType={initialEventType}
-            report={(result) =>
-              setEntry({ from: "Endpoint reachability", result })
-            }
-          />
-        )}
-        {reference && (
-          <ReferenceSection
-            summary={referenceSummary ?? ""}
-            open={referenceOpen}
-            onToggle={() => setReferenceOpen((prev) => !prev)}
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_22rem] xl:grid-cols-[minmax(0,1fr)_26rem]">
+        {/* The shared response comes before the active task on narrow screens so
+          the last result stays near the task switcher. It moves beside the
+          form at desktop widths. */}
+        <aside className="order-1 min-w-0 lg:order-2 lg:sticky lg:top-6 lg:self-start">
+          <ResponseConsole entry={entry} target={target} />
+        </aside>
+
+        <div className="order-2 min-w-0 lg:order-1">
+          <div
+            role="tabpanel"
+            id="test-lab-panel-orders"
+            aria-labelledby="test-lab-tab-orders"
+            hidden={selected !== "orders"}
           >
-            {reference}
-          </ReferenceSection>
-        )}
+            <OrdersSection
+              orders={payments.filter(isOrder)}
+              report={(result) => setEntry({ from: "Orders", result })}
+            />
+          </div>
+
+          <div
+            role="tabpanel"
+            id="test-lab-panel-subscriptions"
+            aria-labelledby="test-lab-tab-subscriptions"
+            hidden={selected !== "subscriptions"}
+          >
+            <SubscriptionsSection
+              plans={plans}
+              report={(result) => setEntry({ from: "Subscriptions", result })}
+            />
+          </div>
+
+          <div
+            role="tabpanel"
+            id="test-lab-panel-webhooks"
+            aria-labelledby="test-lab-tab-webhooks"
+            hidden={selected !== "webhooks"}
+            className="flex flex-col gap-5"
+          >
+            <WebhookSection
+              events={events}
+              forwardUrl={forwardUrl}
+              payments={payments}
+              subscribers={subscribers}
+              initialEventType={initialEventType}
+              report={(result) =>
+                setEntry({ from: "Webhook Simulator", result })
+              }
+            />
+            {endpoints.length > 0 && (
+              <EndpointPingSection
+                endpoints={endpoints}
+                events={events}
+                initialEventType={initialEventType}
+                report={(result) =>
+                  setEntry({ from: "Endpoint reachability", result })
+                }
+              />
+            )}
+          </div>
+
+          {target === "emulator" && (
+            <div
+              role="tabpanel"
+              id="test-lab-panel-scenarios"
+              aria-labelledby="test-lab-tab-scenarios"
+              hidden={selected !== "scenarios"}
+            >
+              <JourneysSection />
+            </div>
+          )}
+
+          {reference && (
+            <div
+              role="tabpanel"
+              id="test-lab-panel-reference"
+              aria-labelledby="test-lab-tab-reference"
+              hidden={selected !== "reference"}
+            >
+              <ReferenceSection summary={referenceSummary}>
+                {reference}
+              </ReferenceSection>
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

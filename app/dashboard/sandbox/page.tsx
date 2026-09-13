@@ -15,6 +15,7 @@ import {
 } from "@/lib/test-lab";
 import { SandboxClient } from "@/components/dashboard/test-lab";
 import Link from "next/link";
+import { Suspense } from "react";
 
 import type { Metadata } from "next";
 import { navLabel } from "@/components/layout/nav-items";
@@ -112,12 +113,10 @@ const rejectionTriggers = [
   { value: "CCREJECT-EC", label: "Expired card" },
   { value: "CCREJECT-SF", label: "Suspected fraud" },
 ];
-
 /**
  * The page's lookup tables: the emulator's magic amounts and idempotency
  * contract offline, PayPal's card-testing tables on real sandbox. Rendered on
- * the server and handed to the client, which keeps them behind the collapsed
- * Reference row so 700px of documentation cannot bury the forms.
+ * the server and handed to the client for the Reference task.
  */
 function SandboxReference({ target }: { target: TestLabTarget }) {
   return target === "emulator" ? (
@@ -431,25 +430,32 @@ export default async function SandboxPage({
         </div>
       )}
 
-      {/* Interactive API tester — it owns the page's in-page navigation, the
-          one shared response console, and the Reference row. */}
+      {/* The client root owns the URL-backed tasks and shared response
+          console. The boundary keeps useSearchParams's client-render scope
+          local if the route's server-side inputs become static later. */}
       {hasCredits || offline ? (
-        <SandboxClient
-          plans={activePlans}
-          endpoints={endpoints}
-          events={SIMULATABLE_EVENTS}
-          forwardUrl={forwardUrl}
-          payments={payments}
-          subscribers={subscribers}
-          target={target}
-          initialEventType={initialEventType}
-          reference={reference}
-          referenceSummary={
-            target === "emulator"
-              ? "Magic amounts for failure simulation, and the PayPal-Request-Id idempotency contract."
-              : "Sandbox test cards, and the rejection triggers that simulate declines."
+        <Suspense
+          fallback={
+            <p className="text-sm text-zinc-400">Loading Test Lab tasks…</p>
           }
-        />
+        >
+          <SandboxClient
+            plans={activePlans}
+            endpoints={endpoints}
+            events={SIMULATABLE_EVENTS}
+            forwardUrl={forwardUrl}
+            payments={payments}
+            subscribers={subscribers}
+            target={target}
+            initialEventType={initialEventType}
+            reference={reference}
+            referenceSummary={
+              target === "emulator"
+                ? "Magic amounts for failure simulation and the PayPal-Request-Id idempotency contract."
+                : "Sandbox test cards and the rejection triggers that simulate declines."
+            }
+          />
+        </Suspense>
       ) : (
         // No stored sandbox and not offline: no calls to make, so the lookup
         // tables are the whole page and stand on their own.

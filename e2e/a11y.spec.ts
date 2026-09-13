@@ -4,6 +4,7 @@ import { SETTINGS_TABS, settingsUrl } from "./support/settings";
 import { createOrder } from "./support/api";
 import { SAMPLE_EVENTS } from "@/lib/sample-ids";
 import { appPageRoutes } from "./support/routes";
+import { TEST_LAB_TABS } from "@/lib/test-lab";
 
 /**
  * The automated accessibility audit (#73 §2.8): axe over every surface Studio
@@ -20,13 +21,12 @@ import { appPageRoutes } from "./support/routes";
  * sidebar FOOTER, so the busiest page in Studio had never been audited once,
  * and a critical unlabelled input sat there behind that pass. A page added
  * under app/ is now audited whether or not anything links to it.
- *
  * Interactive state gets its own audits. axe sees only what is on screen, so
- * a dialog that is closed is a dialog that was not audited — the webhook
- * payload drawer, the keyboard-shortcut overlay and the ⌘K palette are each
- * opened and audited in place. The Settings page is the same problem in a
- * route: it mounts one of four tabs, so the bare route audits a quarter of it
- * and the other three tabs get a loop of their own.
+ * a dialog that is closed is a dialog that was not audited. The webhook
+ * payload drawer, keyboard-shortcut overlay, and command palette are each
+ * opened and audited in place. Settings mounts one selected panel and Test
+ * Lab hides its inactive panels, so both tab strips are audited one task at a
+ * time too.
  */
 
 /** Every static page route in app/, whether or not a nav links to it. */
@@ -118,6 +118,17 @@ test.describe("Accessibility", () => {
         page.getByRole("tab", { name: label, selected: true }),
       ).toBeVisible();
       await expectNoSeriousA11yViolations(page, settingsUrl(id));
+    }
+  });
+
+  test("every Test Lab task has no serious violations", async ({ page }) => {
+    for (const { id, label } of TEST_LAB_TABS) {
+      const url = `/dashboard/sandbox?tab=${id}`;
+      await page.goto(url);
+      await expect(
+        page.getByRole("tab", { name: label, selected: true }),
+      ).toBeVisible();
+      await expectNoSeriousA11yViolations(page, url);
     }
   });
 
