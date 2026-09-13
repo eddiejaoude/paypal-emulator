@@ -74,6 +74,9 @@ test.describe("Handler coverage", () => {
       "/dashboard/sandbox?simulate=" +
         encodeURIComponent("CHECKOUT.ORDER.APPROVED"),
     );
+    await expect(
+      page.getByRole("tab", { name: "Webhooks", selected: true }),
+    ).toBeVisible();
     await expect(page.getByLabel("Event type")).toHaveValue(
       "CHECKOUT.ORDER.APPROVED",
     );

@@ -144,7 +144,7 @@ test.describe("Webhook simulator", () => {
       (await inbox(request)).filter((d) => d.body.includes(EVENT)).length;
     const before = await countFor();
 
-    await page.goto("/dashboard/sandbox");
+    await page.goto("/dashboard/sandbox?tab=webhooks");
     await page.getByLabel("Event type").selectOption(EVENT);
     await page.getByRole("button", { name: "Send mock event" }).click();
 
@@ -216,7 +216,7 @@ test.describe("Unhappy delivery", () => {
     const EVENT = "PAYMENT.CAPTURE.REFUNDED";
     const before = (await bodiesFor(request, EVENT)).length;
 
-    await page.goto("/dashboard/sandbox");
+    await page.goto("/dashboard/sandbox?tab=webhooks");
     await page.getByLabel("Event type").selectOption(EVENT);
     await page.getByLabel("Delivery").selectOption("duplicate");
     await page.getByRole("button", { name: "Send mock event" }).click();
@@ -256,7 +256,7 @@ test.describe("Unhappy delivery", () => {
     const beforeFirst = (await bodiesFor(request, FIRST)).length;
     const beforeSecond = (await bodiesFor(request, SECOND)).length;
 
-    await page.goto("/dashboard/sandbox");
+    await page.goto("/dashboard/sandbox?tab=webhooks");
     await page.getByLabel("Event type").selectOption(FIRST);
     await page.getByLabel("Delivery").selectOption("out-of-order");
     await page.getByLabel("Second event").selectOption(SECOND);

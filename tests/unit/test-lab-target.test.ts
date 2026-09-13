@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { resolveTestLabMode, TEST_LAB_TARGET_LABELS } from "@/lib/test-lab";
+import {
+  resolveTestLabMode,
+  resolveTestLabTab,
+  TEST_LAB_TARGET_LABELS,
+} from "@/lib/test-lab";
 
 /**
  * The Test Lab's target (#6, narrowed by #274).
@@ -31,5 +35,64 @@ describe("the Test Lab target", () => {
       "emulator",
       "sandbox",
     ]);
+  });
+});
+
+describe("the Test Lab task URL", () => {
+  it("accepts an available task and rejects a mode-specific one", () => {
+    expect(
+      resolveTestLabTab({
+        tab: "subscriptions",
+        target: "sandbox",
+        hasReference: true,
+        hasSimulatorEvent: false,
+      }),
+    ).toBe("subscriptions");
+    expect(
+      resolveTestLabTab({
+        tab: "scenarios",
+        target: "sandbox",
+        hasReference: true,
+        hasSimulatorEvent: false,
+      }),
+    ).toBe("orders");
+  });
+
+  it("opens valid simulator deep links unless an available task is explicit", () => {
+    expect(
+      resolveTestLabTab({
+        tab: null,
+        target: "emulator",
+        hasReference: true,
+        hasSimulatorEvent: true,
+      }),
+    ).toBe("webhooks");
+    expect(
+      resolveTestLabTab({
+        tab: "reference",
+        target: "emulator",
+        hasReference: true,
+        hasSimulatorEvent: true,
+      }),
+    ).toBe("reference");
+  });
+
+  it("falls back to Orders when URL input names no available task", () => {
+    expect(
+      resolveTestLabTab({
+        tab: "constructor",
+        target: "emulator",
+        hasReference: false,
+        hasSimulatorEvent: false,
+      }),
+    ).toBe("orders");
+    expect(
+      resolveTestLabTab({
+        tab: "reference",
+        target: "emulator",
+        hasReference: false,
+        hasSimulatorEvent: false,
+      }),
+    ).toBe("orders");
   });
 });
