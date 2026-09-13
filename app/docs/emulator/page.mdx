@@ -12,7 +12,11 @@ condition, or error detail is identical to PayPal.
 This comparison was checked on 2026-09-08 against
 [PayPal's public REST OpenAPI catalog](https://github.com/paypal/paypal-rest-api-specifications/tree/main/openapi).
 An operation that is not listed in this guide is not implicitly supported:
-`/api/mock` returns `404` with `No mock handler` for an unserved route.
+`/api/mock` returns `404` with `No mock handler` for an unserved route. This
+page answers "can I run this API locally"; [compatibility
+evidence](/docs/compatibility) answers "what is known about this one
+operation", row by row, and says `not verified` where the repository holds no
+evidence.
 
 | PayPal API                             | Emulator coverage                                                                                                                            | What still requires PayPal sandbox                                                                                         |
 | -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
@@ -115,7 +119,11 @@ local counterpart:
   optional response fields are not exhaustive.
 - The credentialed contract suite compares representative OAuth, Orders,
   billing, and webhook behavior. Post-approval capture, refund, and void flows
-  are covered by emulator tests rather than a headless sandbox comparison.
+  are covered by emulator tests rather than a headless sandbox comparison,
+  because sandbox has no headless buyer approval and the contract sandbox app
+  has no Advanced Credit and Debit Card to stand in for one. The
+  [compatibility evidence matrix](/docs/compatibility) records that as a
+  `not verified` row per operation rather than leaving it to this paragraph.
 
 Use the emulator for deterministic development and failure recovery. Run the
 same integration against PayPal sandbox before release when it depends on real

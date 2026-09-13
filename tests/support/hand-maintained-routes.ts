@@ -14,6 +14,11 @@
  *   • tests/unit/emulator-replay-table.test.ts — every POST and PATCH route
  *     has a row in the per-operation replay table, and every row of that table
  *     is a route (issue #283).
+ *   • tests/unit/emulator-compatibility-matrix.test.ts — every route has a
+ *     row in the compatibility evidence matrix, and every row of that matrix
+ *     is a route (issue #283 item 13). That guard also dispatches each row
+ *     against the router itself, which is the one consumer that does not take
+ *     these rows on trust.
  *
  * Path segments carry sample ids (`ORD-1`), because both consumers match a
  * concrete request path rather than a template.

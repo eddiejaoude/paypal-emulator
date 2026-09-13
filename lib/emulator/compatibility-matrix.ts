@@ -1,0 +1,1275 @@
+/**
+ * What the evidence says about each operation the emulator serves, per
+ * operation, in one place both the docs page and its guard read.
+ *
+ * The shape is the one lib/emulator/idempotent-replay.ts already uses: the
+ * data lives under lib/, `app/docs/compatibility/page.mdx` renders it through
+ * components/docs/compatibility-matrix.tsx, and
+ * tests/unit/emulator-compatibility-matrix.test.ts holds it to the router and
+ * to the contract suite. A second convention for the same job would mean two
+ * places to look when a row is wrong.
+ *
+ * WHAT IS DERIVED, and therefore cannot go stale:
+ *
+ *   • request validation — `findOperation` is asked, per row, at import. A row
+ *     the vendored slices resolve reads "vendored OpenAPI" whatever the row
+ *     claims, and the guard fails the claim rather than the page printing it.
+ *   • the replay differences — `replayRuleFor` is asked, per row, so an
+ *     operation whose `PayPal-Request-Id` replay is Studio's approximation
+ *     says so here without a second copy of that table's reasoning.
+ *   • every count the page prints, computed at render from these rows.
+ *
+ * WHAT IS HAND-MAINTAINED, in the sense
+ * tests/support/hand-maintained-routes.ts means it: the rows themselves, the
+ * ungated declaration, the recorded differences, the contract-scenario names,
+ * the recorded drift fields, and the sandbox comparisons. Nothing below is
+ * read out of the router, and an operation added to the router and to no row
+ * is unheld until the guard is run: that guard dispatches every row and reads
+ * the hand-maintained route list, so it closes both directions of the
+ * bijection and neither more nor less (the route list's own header says why
+ * that is not the same as reading the router).
+ *
+ * WHAT NOTHING HOLDS, written down because the first review of this file
+ * found exactly this rot in two rows: the CONTENT of a sandbox comparison.
+ * The guard checks that a comparison cites a commit that exists and a real
+ * date that is not in the future. It checks nothing about whether that run is
+ * the LATEST one, what the run actually compared, or whether a later run has
+ * since disagreed with it. When the next credentialed run lands, every record
+ * in this file has to be re-read by a human against that run's output.
+ *
+ * MISSING EVIDENCE IS THE WORDS "not verified". Never a blank, never a dash.
+ * A cell reading `not verified` says the repository records no evidence for
+ * it, not that there is nothing to record, and the guard refuses a cell that
+ * renders empty or carries a dash as a value.
+ */
+
+import { findOperation } from "@/lib/emulator/openapi";
+import {
+  DEFAULT_REPLAY_RULE,
+  replayRuleFor,
+} from "@/lib/emulator/idempotent-replay";
+
+/** The words a cell with no evidence behind it prints. */
+export const NOT_VERIFIED = "not verified";
+
+/** What stands between a request and its handler. */
+export type ValidationSource = "vendored-openapi" | "handwritten" | "none";
+
+/** How each source reads on the page. */
+export const VALIDATION_LABELS: Record<ValidationSource, string> = {
+  "vendored-openapi": "vendored OpenAPI",
+  handwritten: "handwritten",
+  none: "none",
+};
+
+/**
+ * Why the spec gate does not validate a route, and what does instead.
+ * `handwritten` means the handler owns its own refusals; `none` means the
+ * request reaches the store with nothing in front of it but the bearer gate.
+ */
+export interface UngatedValidation {
+  readonly validation: "handwritten" | "none";
+  readonly why: string;
+}
+
+/** A credentialed run that compared this operation against PayPal's sandbox. */
+export interface SandboxComparison {
+  readonly kind: "compared";
+  /** Short sha the run is evidence for. */
+  readonly commit: string;
+  /** ISO date, Europe/London, as the run recorded it. */
+  readonly date: string;
+  /** What was compared, what was not, and where the run is written down. */
+  readonly what: string;
+}
+
+/** No credentialed run has compared this operation. */
+export interface SandboxUnverified {
+  readonly kind: "not-verified";
+  /** Why not, where the repository records a reason. */
+  readonly why: string | null;
+}
+
+export type SandboxEvidence = SandboxComparison | SandboxUnverified;
+
+/** One row, as a person typed it. */
+interface MatrixSource {
+  /** Method and path template, e.g. `POST /v2/checkout/orders/{id}/capture`. */
+  readonly operation: string;
+  /** Null when the vendored slices gate it, which the guard checks. */
+  readonly ungated: UngatedValidation | null;
+  /** Differences from PayPal that are decisions, each one a sentence. */
+  readonly differences: readonly string[];
+  /** Contract scenarios whose steps call this operation, by name. */
+  readonly scenarios: readonly string[];
+  /**
+   * Projections a contract step records a `knownDrift` entry for on this
+   * operation. The note itself stays on the step, so there is one copy of it.
+   */
+  readonly driftFields: readonly string[];
+  readonly sandbox: SandboxEvidence;
+}
+
+export interface MatrixRow {
+  readonly operation: string;
+  readonly method: string;
+  /** Path segments; a braced segment (`{id}`) matches any one segment. */
+  readonly segments: readonly string[];
+  /** The PayPal API this operation belongs to, as the emulator page names it. */
+  readonly family: MatrixFamily;
+  /**
+   * Every row is served offline: that is what being a row means, and the
+   * guard dispatches each one against the router to keep it true. The
+   * operations Studio does NOT serve are the ones with no row, listed by name
+   * on `/docs/emulator`.
+   */
+  readonly servedOffline: boolean;
+  /** Derived from `findOperation`, not from the row's own claim. */
+  readonly validation: ValidationSource;
+  readonly ungated: UngatedValidation | null;
+  /** The recorded differences, plus the ones the replay table already holds. */
+  readonly differences: readonly string[];
+  readonly scenarios: readonly string[];
+  readonly driftFields: readonly string[];
+  readonly sandbox: SandboxEvidence;
+}
+
+// ─── The runs the sandbox column cites ───────────────────────────────────────
+//
+// One record per run rather than one per row, so twenty rows citing the same
+// run cannot disagree about what it was. The LATEST run that touched a step
+// is the one its row cites: a superseded run is not evidence about today's
+// tree, and citing run three after run four had re-executed every one of its
+// steps is the mistake the first review of this file caught twice.
+//
+// A cited commit is one this repository CONTAINS, which the guard checks.
+// That is not the same as the commit a run was executed at: PR #315 ran at
+// its pre-rebase head, which no ref reaches and a fresh clone does not have,
+// so the record cites the merge carrying that tree and names the executed
+// head in its prose. Review caught the first version citing the unreachable
+// one, where the guard failed on a fresh clone and passed here only because
+// this checkout still held the object.
+
+const CONTRACT_RUN_FOUR: SandboxComparison = {
+  kind: "compared",
+  commit: "e2a9a51",
+  date: "2026-09-08",
+  what:
+    "credentialed contract run four (PR #315, executed at its pre-rebase " +
+    "head 34589e5 and merged here): 34 of 34 scenario steps compared, this " +
+    "step's projected fields exact, against the scenarios in " +
+    "tests/contract/support/scenarios.ts. The suite reported 37 tests, the " +
+    "three extra being the contract runner's own data-directory guards from " +
+    "#312. It supersedes run three (f7ab88b, 2026-09-05, 31 of 31), every " +
+    "step of which ran again here. A later credentialed run the same day, at " +
+    "the same head, failed on the list plans step and skipped the eight " +
+    "steps after it, which is issue #314 and an assumption about the " +
+    "account's first page rather than a difference from PayPal",
+};
+
+const SUBSCRIPTION_CAPTURE_RUN_FOUR: SandboxComparison = {
+  kind: "compared",
+  commit: "e2a9a51",
+  date: "2026-09-08",
+  what:
+    "credentialed contract run four (PR #315, executed at its pre-rebase " +
+    "head 34589e5) ran the three subscription-capture steps green, with the " +
+    "differences on error.details, links and keyPaths printed as known " +
+    "rather than matched. The steps' refusal vocabulary was measured on " +
+    "sandbox in #228 and re-measured in #264",
+};
+
+const ORDERS_CAPTURE_REFUSAL: SandboxComparison = {
+  kind: "compared",
+  commit: "e2a9a51",
+  date: "2026-09-08",
+  what:
+    "the 422 ORDER_NOT_APPROVED refusal only, in credentialed contract run " +
+    "four (PR #315, executed at its pre-rebase head 34589e5), which " +
+    "re-executed the step run three first compared. A " +
+    "successful capture is not verified against sandbox: sandbox has no " +
+    "headless buyer approval, and the contract sandbox app has no Advanced " +
+    "Credit and Debit Card to stand in for one (CONTRIBUTING.md)",
+};
+
+const PAYOUT_ENVELOPE_PROBE: SandboxComparison = {
+  kind: "compared",
+  commit: "7ae0cf7",
+  date: "2026-09-06",
+  what:
+    "the refusal envelope only, measured credentialed (PR #259): sandbox " +
+    "answers a payout schema violation VALIDATION_ERROR with prose " +
+    "details[].issue strings, where this emulator answers INVALID_REQUEST " +
+    "with issue names, so the envelope itself is a recorded difference and " +
+    "is why the family stays ungated. The run is quoted in " +
+    "scripts/vendor-openapi.mjs and in lib/emulator/handlers/payouts.ts",
+};
+
+const INVOICE_QR_PROBE: SandboxComparison = {
+  kind: "compared",
+  commit: "7ae0cf7",
+  date: "2026-09-06",
+  what:
+    "three rules only, measured credentialed (PR #259): sandbox enforces no " +
+    "integer constraint on width or height at all, answering 200 to width " +
+    '"200" and to width 200.5, and names a width below its minimum /width ' +
+    "INVALID_INTEGER_MIN_VALUE where this emulator answers " +
+    "INVALID_PARAMETER_VALUE. On qr_config.action the two agree: blank, " +
+    "whitespace and bogus are all /action INVALID_PARAMETER_SYNTAX on both " +
+    "sides. Nothing else about this operation has been compared " +
+    "(lib/emulator/handlers/invoicing.ts, and " +
+    "lib/emulator/openapi/specs/README.md)",
+};
+
+const INVOICE_BODY_PROBE: SandboxComparison = {
+  kind: "compared",
+  commit: "7ae0cf7",
+  date: "2026-09-06",
+  what:
+    "four of this operation's refusals only, measured credentialed (PR " +
+    "#259): sandbox answers 201 to an invoice with no items, to one with no " +
+    'recipients, to detail.currency_code "usd" and to a blank item name ' +
+    "(storing it as a space), each of which this emulator refuses. A " +
+    "numeric item quantity is NOT one of them: the vendored slice hands that " +
+    "property to the handler, which takes 2 as sandbox does. Nothing else " +
+    "about this operation has been compared " +
+    "(lib/emulator/handlers/invoicing.ts)",
+};
+
+const TRACKING_CAPTURE_ID_PROBE: SandboxComparison = {
+  kind: "compared",
+  commit: "7ae0cf7",
+  date: "2026-09-06",
+  what:
+    "the capture_id rule only, measured credentialed (PR #259): sandbox " +
+    'refuses capture_id "CAP-STUDIO-1" with INVALID_REQUEST /capture_id ' +
+    "INVALID_PARAMETER_SYNTAX, and the vendored slice drops that width and " +
+    "pattern on purpose so the emulator's own readable capture ids stay " +
+    "trackable (lib/emulator/openapi/specs/README.md). Nothing else about " +
+    "this operation has been compared",
+};
+
+/**
+ * The four money-path operations item 7 of issue #283 asked about. The answer
+ * is recorded rather than left as a gap nobody wrote down.
+ */
+const NO_HEADLESS_APPROVAL =
+  "sandbox has no headless buyer approval, and the contract sandbox app has " +
+  "no Advanced Credit and Debit Card, so a card payment_source cannot stand " +
+  "in for one (CONTRIBUTING.md, and the header of " +
+  "tests/contract/support/scenarios.ts). The money path is covered by " +
+  "tests/unit/emulator-money-path.test.ts and the Playwright suite instead";
+
+const MONEY_PATH: SandboxUnverified = {
+  kind: "not-verified",
+  why: NO_HEADLESS_APPROVAL,
+};
+
+/** Nothing recorded, and no reason recorded either. */
+const UNVERIFIED: SandboxUnverified = { kind: "not-verified", why: null };
+
+// ─── The contract scenarios, by the name they carry ──────────────────────────
+//
+// The guard holds these against CONTRACT_SCENARIOS, so a scenario renamed in
+// tests/contract/support/scenarios.ts fails here rather than quietly leaving
+// every row that cites it pointing at nothing.
+
+const OAUTH = "OAuth 2.0 token exchange";
+const ORDERS = "Orders v2";
+const BILLING = "Catalog products, billing plans and subscriptions";
+const WEBHOOKS = "Webhooks v1";
+
+// ─── The reasons a route is ungated, named once per family ───────────────────
+
+const OAUTH_UNGATED: UngatedValidation = {
+  validation: "handwritten",
+  why:
+    "form-encoded, and PayPal publishes no OpenAPI document for it: the " +
+    "handler requires Basic credentials and grant_type=client_credentials " +
+    "itself",
+};
+
+const APPROVE_UNGATED: UngatedValidation = {
+  validation: "none",
+  why:
+    "Studio's own buyer-approval leg stands in for paypal.com, so there is " +
+    "no PayPal contract to validate against",
+};
+
+const CERTS_UNGATED: UngatedValidation = {
+  validation: "none",
+  why:
+    "Studio serves the verification certificate as PEM; Webhooks Management " +
+    "publishes no such operation",
+};
+
+const DISPUTES_READ_UNGATED: UngatedValidation = {
+  validation: "none",
+  why:
+    "Disputes v1 is vendored with its gate deliberately off, because sandbox " +
+    "answers a schema violation VALIDATION_ERROR rather than the " +
+    "INVALID_REQUEST the gated families answer. A read carries no body to " +
+    "validate",
+};
+
+const DISPUTES_ACTION_UNGATED: UngatedValidation = {
+  validation: "handwritten",
+  why:
+    "Disputes v1 is vendored with its gate deliberately off, because sandbox " +
+    "answers a schema violation VALIDATION_ERROR rather than the " +
+    "INVALID_REQUEST the gated families answer, so " +
+    "lib/emulator/handlers/disputes.ts owns every refusal",
+};
+
+const DISPUTES_UNVENDORED_UNGATED: UngatedValidation = {
+  validation: "handwritten",
+  why:
+    "published upstream and not vendored, because the slice's gate would be " +
+    "off anyway, so lib/emulator/handlers/disputes.ts owns every refusal",
+};
+
+const PAYOUTS_ACTION_UNGATED: UngatedValidation = {
+  validation: "handwritten",
+  why:
+    "Payouts v1 is vendored with its gate deliberately off, because sandbox " +
+    "answers a payout schema violation VALIDATION_ERROR with prose issue " +
+    "strings, so lib/emulator/handlers/payouts.ts owns every refusal",
+};
+
+const PAYOUTS_READ_UNGATED: UngatedValidation = {
+  validation: "none",
+  why:
+    "Payouts v1 is vendored with its gate deliberately off, because sandbox " +
+    "answers a payout schema violation VALIDATION_ERROR with prose issue " +
+    "strings. A read carries no body to validate",
+};
+
+// ─── The differences that are decisions, named once where a family shares one ─
+//
+// Sourced from the fidelity limits and the sandbox column already published on
+// /docs/emulator, so the two pages cannot disagree.
+
+const ORDERS_ONE_UNIT =
+  "Exactly one purchase unit per order, so multiple purchase units and " +
+  "PayPal's hosted buyer experience are out of reach offline.";
+
+const STUDIO_APPROVAL =
+  "Buyer approval is Studio's own checkout, not paypal.com: approve, cancel, " +
+  "the return and cancel redirects and the supported 3D Secure outcomes are " +
+  "simulated, and a sandbox personal account's wallet is not.";
+
+const NO_CREDENTIAL_CHECK =
+  "Any non-empty client id and secret mint a token: PayPal validates the " +
+  "pair, the app's permissions, its scopes and the account's eligibility.";
+
+const BALANCES_DERIVED =
+  "Derived from the payments Studio holds, and withheld_balance is always " +
+  "zero because no account reserve is invented. The transaction search " +
+  "behind it is not served at all.";
+
+const DISPUTE_EVIDENCE_BYTES =
+  "Evidence keeps file metadata for validation and lifecycle behavior; the " +
+  "uploaded bytes are not retained.";
+
+const DISPUTE_ADJUDICATE =
+  "Sandbox-only at PayPal too: settling a dispute either way is a test " +
+  "affordance rather than a merchant operation.";
+
+const INVOICE_QR_LOCAL =
+  "The QR code points at local API links: Studio hosts neither PayPal's " +
+  "invoice detail page nor its payer checkout.";
+
+const PAYOUT_NO_MOVEMENT =
+  "No recipient accounts, no eligibility check, no provider processing time, " +
+  "and no money movement.";
+
+const PAYOUT_CREATE_WITHHOLDS =
+  "The create answers the batch header and a link, withholding the items and " +
+  "time_completed a re-read carries, because an integration that expected " +
+  "them offline would break against sandbox.";
+
+const VAULT_NO_INSTRUMENTS =
+  "No real instruments, no PayPal risk decision and no account consent: the " +
+  "3D Secure outcomes are simulated.";
+
+const SUBSCRIPTION_CLOCK =
+  "No PayPal billing clock, funding source or account restriction: renewals, " +
+  "trials and failed payments are Studio's time-travel simulations.";
+
+const SUBSCRIPTION_APPROVAL =
+  "A create answers APPROVAL_PENDING with an approve link, and only Studio's " +
+  "own approval page can move it to ACTIVE offline.";
+
+const WEBHOOK_VERIFY_REAL =
+  "Verification recomputes the signature rather than answering SUCCESS: the " +
+  "certificate scheme and the offline HMAC scheme poll mode and replayed " +
+  "samples carry are both checked.";
+
+const WEBHOOK_NO_DELIVERY =
+  "A registered endpoint is stored, not delivered to: offline events go to " +
+  "STUDIO_FORWARD_URL, and PayPal's own delivery, retry and event history " +
+  "need the sandbox target.";
+
+const TRACKING_ONE_SHIPMENT =
+  "Orders v2 tracking only: the standalone /v1/shipping/trackers batch API is " +
+  "not served.";
+
+const INVOICE_NO_HOSTED_PAGE =
+  "No reminders, no search, no templates and no accounting synchronization, " +
+  "and no PayPal-hosted invoice page for a payer to open.";
+
+const TRACKING_CAPTURE_ID_WIDER =
+  "A tracker accepts the emulator's own readable capture ids, which sandbox " +
+  'refuses: capture_id "CAP-STUDIO-1" is INVALID_REQUEST /capture_id ' +
+  "INVALID_PARAMETER_SYNTAX there, and the vendored slice drops that width " +
+  "and pattern deliberately so tracking stays reachable offline.";
+
+const INVOICE_STRICTER_THAN_SANDBOX =
+  "Four refusals are Studio's own rather than PayPal's, measured: sandbox " +
+  "answers 201 to an invoice with no items, to one with no recipients, to " +
+  'detail.currency_code "usd" and to a blank item name. They are kept ' +
+  "because an invoice with nothing on it and nobody to bill teaches nothing " +
+  "offline. A numeric item quantity is not among them: the handler takes 2 " +
+  "exactly as sandbox does.";
+
+const PLAN_PROVIDER_FIELDS =
+  "Provider-generated optional fields and PayPal account permissions are not " +
+  "reproduced.";
+
+// ─── The rows ────────────────────────────────────────────────────────────────
+
+/** `POST /v2/checkout/orders/{id}/capture` split into method and segments. */
+function row(source: MatrixSource): MatrixRow {
+  const [method, path] = source.operation.split(" ");
+  if (method === undefined || path === undefined) {
+    throw new Error(`Matrix row is not "METHOD /path": ${source.operation}`);
+  }
+  const segments = path.split("/").filter(Boolean);
+  return {
+    ...source,
+    method,
+    segments,
+    family: familyOf(path),
+    servedOffline: true,
+    validation: validationOf(method, segments, source.ungated),
+    differences: [
+      ...source.differences,
+      ...replayDifferences(method, segments),
+    ],
+  };
+}
+
+/**
+ * The vendored slices decide this, not the row: a row that claims to be
+ * ungated while `findOperation` resolves it is a row whose reason is a lie,
+ * and the guard says so instead of the page repeating it.
+ */
+function validationOf(
+  method: string,
+  segments: readonly string[],
+  ungated: UngatedValidation | null,
+): ValidationSource {
+  if (findOperation(method, [...segments]) !== null) return "vendored-openapi";
+  return ungated?.validation ?? "none";
+}
+
+/**
+ * What the replay table already knows about this operation, as a difference.
+ * Only the approximated facets: a row PayPal documents end to end is not a
+ * difference from PayPal at all.
+ */
+function replayDifferences(
+  method: string,
+  segments: readonly string[],
+): string[] {
+  if (method !== "POST" && method !== "PATCH") return [];
+  const rule = replayRuleFor(method, segments);
+  if (rule === DEFAULT_REPLAY_RULE) return [];
+  const approximated = [
+    rule.replayStatus.basis === "approximation" ? "status" : null,
+    rule.rendering.basis === "approximation" ? "body" : null,
+    rule.retentionMs.basis === "approximation" ? "window" : null,
+  ].filter((facet): facet is string => facet !== null);
+  if (approximated.length === 0) return [];
+  return [
+    `A PayPal-Request-Id replay answers a ${list(approximated)} PayPal ` +
+      `does not document, so that much of it is Studio's approximation ` +
+      `(lib/emulator/idempotent-replay.ts).`,
+  ];
+}
+
+/** `status`, `status and body`, `status, body and window`. */
+function list(parts: readonly string[]): string {
+  if (parts.length <= 1) return parts[0] ?? "";
+  return `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
+}
+
+/**
+ * The API families the matrix groups by, in the order the page renders them,
+ * named as /docs/emulator's coverage table already names them so the two
+ * pages cannot disagree about what an API is called.
+ */
+export const MATRIX_FAMILIES = [
+  "OAuth 2.0 token exchange",
+  "Orders v2",
+  "Payments v2",
+  "Subscriptions v1",
+  "Catalog Products v1",
+  "Customer Disputes v1",
+  "Invoicing v2",
+  "Payouts v1",
+  "Payment Method Tokens v3",
+  "Webhooks v1",
+  "Transaction Search v1",
+  "Studio's own routes",
+] as const;
+
+export type MatrixFamily = (typeof MATRIX_FAMILIES)[number];
+
+/**
+ * Which family a path belongs to, by prefix. ORDER MATTERS, twice:
+ * `/v1/notifications/webhooks` has to be tried before the certificate route
+ * under the same parent, and `/v1/payments/payouts` covers `payouts-item`
+ * only because a string prefix does.
+ */
+const FAMILIES: ReadonlyArray<{ prefix: string; name: MatrixFamily }> = [
+  { prefix: "/v1/oauth2/token", name: "OAuth 2.0 token exchange" },
+  { prefix: "/v2/checkout/orders", name: "Orders v2" },
+  { prefix: "/v2/payments", name: "Payments v2" },
+  { prefix: "/v1/billing", name: "Subscriptions v1" },
+  { prefix: "/v1/catalogs/products", name: "Catalog Products v1" },
+  { prefix: "/v1/customer/disputes", name: "Customer Disputes v1" },
+  { prefix: "/v2/invoicing", name: "Invoicing v2" },
+  { prefix: "/v1/payments/payouts", name: "Payouts v1" },
+  { prefix: "/v3/vault", name: "Payment Method Tokens v3" },
+  { prefix: "/v1/notifications/webhooks", name: "Webhooks v1" },
+  { prefix: "/v1/notifications/verify-webhook-signature", name: "Webhooks v1" },
+  { prefix: "/v1/reporting/balances", name: "Transaction Search v1" },
+  { prefix: "/v1/notifications/certs", name: "Studio's own routes" },
+  { prefix: "/approve", name: "Studio's own routes" },
+];
+
+function familyOf(path: string): MatrixFamily {
+  const match = FAMILIES.find((family) => path.startsWith(family.prefix));
+  if (match === undefined) {
+    throw new Error(`Matrix row belongs to no PayPal API family: ${path}`);
+  }
+  return match.name;
+}
+
+/**
+ * One row per operation lib/emulator/handlers/router.ts serves, in the order
+ * it dispatches them, which is the order
+ * tests/support/hand-maintained-routes.ts lists them in.
+ */
+export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
+  // ── Orders v2 ──────────────────────────────────────────────────────────
+  row({
+    operation: "POST /v2/checkout/orders",
+    ungated: null,
+    differences: [ORDERS_ONE_UNIT],
+    scenarios: [ORDERS],
+    driftFields: [],
+    sandbox: CONTRACT_RUN_FOUR,
+  }),
+  row({
+    operation: "GET /v2/checkout/orders/{id}",
+    ungated: null,
+    differences: [ORDERS_ONE_UNIT],
+    scenarios: [OAUTH, ORDERS],
+    driftFields: [],
+    sandbox: CONTRACT_RUN_FOUR,
+  }),
+  row({
+    operation: "POST /v2/checkout/orders/{id}/capture",
+    ungated: null,
+    differences: [STUDIO_APPROVAL],
+    scenarios: [ORDERS],
+    driftFields: [],
+    sandbox: ORDERS_CAPTURE_REFUSAL,
+  }),
+  row({
+    operation: "POST /v2/checkout/orders/{id}/authorize",
+    ungated: null,
+    differences: [STUDIO_APPROVAL],
+    scenarios: [],
+    driftFields: [],
+    sandbox: MONEY_PATH,
+  }),
+  row({
+    operation: "PATCH /v2/checkout/orders/{id}",
+    ungated: null,
+    differences: [ORDERS_ONE_UNIT],
+    scenarios: [],
+    driftFields: [],
+    sandbox: UNVERIFIED,
+  }),
+  row({
+    operation: "POST /v2/checkout/orders/{id}/track",
+    ungated: null,
+    differences: [TRACKING_ONE_SHIPMENT, TRACKING_CAPTURE_ID_WIDER],
+    scenarios: [],
+    driftFields: [],
+    sandbox: TRACKING_CAPTURE_ID_PROBE,
+  }),
+  row({
+    operation: "PATCH /v2/checkout/orders/{id}/trackers/{tracker}",
+    ungated: null,
+    differences: [TRACKING_ONE_SHIPMENT],
+    scenarios: [],
+    driftFields: [],
+    sandbox: UNVERIFIED,
+  }),
+
+  // ── Payments v2 ────────────────────────────────────────────────────────
+  row({
+    operation: "POST /v2/payments/captures/{id}/refund",
+    ungated: null,
+    differences: [],
+    scenarios: [],
+    driftFields: [],
+    sandbox: MONEY_PATH,
+  }),
+  row({
+    operation: "POST /v2/payments/authorizations/{id}/capture",
+    ungated: null,
+    differences: [],
+    scenarios: [],
+    driftFields: [],
+    sandbox: MONEY_PATH,
+  }),
+  row({
+    operation: "POST /v2/payments/authorizations/{id}/void",
+    ungated: null,
+    differences: [],
+    scenarios: [],
+    driftFields: [],
+    sandbox: MONEY_PATH,
+  }),
+  row({
+    operation: "GET /v2/payments/captures/{id}",
+    ungated: null,
+    differences: [],
+    scenarios: [],
+    driftFields: [],
+    sandbox: UNVERIFIED,
+  }),
+  row({
+    operation: "GET /v2/payments/authorizations/{id}",
+    ungated: null,
+    differences: [],
+    scenarios: [],
+    driftFields: [],
+    sandbox: UNVERIFIED,
+  }),
+  row({
+    operation: "GET /v2/payments/refunds/{id}",
+    ungated: null,
+    differences: [],
+    scenarios: [],
+    driftFields: [],
+    sandbox: UNVERIFIED,
+  }),
+
+  // ── Subscriptions v1 ───────────────────────────────────────────────────
+  row({
+    operation: "POST /v1/billing/subscriptions",
+    ungated: null,
+    differences: [SUBSCRIPTION_APPROVAL, SUBSCRIPTION_CLOCK],
+    scenarios: [BILLING],
+    driftFields: [],
+    sandbox: CONTRACT_RUN_FOUR,
+  }),
+  row({
+    operation: "GET /v1/billing/subscriptions/{id}",
+    ungated: null,
+    differences: [SUBSCRIPTION_CLOCK],
+    scenarios: [BILLING],
+    driftFields: [],
+    sandbox: CONTRACT_RUN_FOUR,
+  }),
+  row({
+    operation: "PATCH /v1/billing/subscriptions/{id}",
+    ungated: null,
+    differences: [SUBSCRIPTION_CLOCK],
+    scenarios: [],
+    driftFields: [],
+    sandbox: UNVERIFIED,
+  }),
+  row({
+    operation: "POST /v1/billing/subscriptions/{id}/suspend",
+    ungated: null,
+    differences: [SUBSCRIPTION_CLOCK],
+    scenarios: [],
+    driftFields: [],
+    sandbox: UNVERIFIED,
+  }),
+  row({
+    operation: "POST /v1/billing/subscriptions/{id}/cancel",
+    ungated: null,
+    differences: [SUBSCRIPTION_CLOCK],
+    scenarios: [],
+    driftFields: [],
+    sandbox: UNVERIFIED,
+  }),
+  row({
+    operation: "POST /v1/billing/subscriptions/{id}/activate",
+    ungated: null,
+    differences: [SUBSCRIPTION_CLOCK],
+    scenarios: [],
+    driftFields: [],
+    sandbox: UNVERIFIED,
+  }),
+  row({
+    operation: "POST /v1/billing/subscriptions/{id}/revise",
+    ungated: null,
+    differences: [SUBSCRIPTION_APPROVAL],
+    scenarios: [],
+    driftFields: [],
+    sandbox: UNVERIFIED,
+  }),
+  row({
+    operation: "POST /v1/billing/subscriptions/{id}/capture",
+    ungated: null,
+    differences: [SUBSCRIPTION_CLOCK],
+    scenarios: [BILLING],
+    driftFields: ["error.details", "keyPaths", "links"],
+    sandbox: SUBSCRIPTION_CAPTURE_RUN_FOUR,
+  }),
+  row({
+    operation: "GET /v1/billing/subscriptions/{id}/transactions",
+    ungated: null,
+    differences: [SUBSCRIPTION_CLOCK],
+    scenarios: [],
+    driftFields: [],
+    sandbox: UNVERIFIED,
+  }),
+  row({
+    operation: "GET /v1/billing/plans",
+    ungated: null,
+    differences: [PLAN_PROVIDER_FIELDS],
+    scenarios: [BILLING],
+    driftFields: [],
+    sandbox: CONTRACT_RUN_FOUR,
+  }),
+  row({
+    operation: "POST /v1/billing/plans",
+    ungated: null,
+    differences: [PLAN_PROVIDER_FIELDS],
+    scenarios: [BILLING],
+    driftFields: [],
+    sandbox: CONTRACT_RUN_FOUR,
+  }),
+  row({
+    operation: "GET /v1/billing/plans/{id}",
+    ungated: null,
+    differences: [PLAN_PROVIDER_FIELDS],
+    scenarios: [BILLING],
+    driftFields: [],
+    sandbox: CONTRACT_RUN_FOUR,
+  }),
+  row({
+    operation: "PATCH /v1/billing/plans/{id}",
+    ungated: null,
+    differences: [PLAN_PROVIDER_FIELDS],
+    scenarios: [],
+    driftFields: [],
+    sandbox: UNVERIFIED,
+  }),
+  row({
+    operation: "POST /v1/billing/plans/{id}/activate",
+    ungated: null,
+    differences: [PLAN_PROVIDER_FIELDS],
+    scenarios: [BILLING],
+    driftFields: [],
+    sandbox: CONTRACT_RUN_FOUR,
+  }),
+  row({
+    operation: "POST /v1/billing/plans/{id}/deactivate",
+    ungated: null,
+    differences: [PLAN_PROVIDER_FIELDS],
+    scenarios: [BILLING],
+    driftFields: [],
+    sandbox: CONTRACT_RUN_FOUR,
+  }),
+  row({
+    operation: "POST /v1/billing/plans/{id}/update-pricing-schemes",
+    ungated: null,
+    differences: [PLAN_PROVIDER_FIELDS],
+    scenarios: [],
+    driftFields: [],
+    sandbox: UNVERIFIED,
+  }),
+
+  // ── Catalog Products v1 ────────────────────────────────────────────────
+  row({
+    operation: "POST /v1/catalogs/products",
+    ungated: null,
+    differences: [PLAN_PROVIDER_FIELDS],
+    scenarios: [BILLING],
+    driftFields: [],
+    sandbox: CONTRACT_RUN_FOUR,
+  }),
+  row({
+    operation: "GET /v1/catalogs/products",
+    ungated: null,
+    differences: [PLAN_PROVIDER_FIELDS],
+    scenarios: [],
+    driftFields: [],
+    sandbox: UNVERIFIED,
+  }),
+  row({
+    operation: "GET /v1/catalogs/products/{id}",
+    ungated: null,
+    differences: [PLAN_PROVIDER_FIELDS],
+    scenarios: [],
+    driftFields: [],
+    sandbox: UNVERIFIED,
+  }),
+  row({
+    operation: "PATCH /v1/catalogs/products/{id}",
+    ungated: null,
+    differences: [PLAN_PROVIDER_FIELDS],
+    scenarios: [],
+    driftFields: [],
+    sandbox: UNVERIFIED,
+  }),
+
+  // ── Webhooks v1 ────────────────────────────────────────────────────────
+  row({
+    operation: "POST /v1/notifications/webhooks",
+    ungated: null,
+    differences: [WEBHOOK_NO_DELIVERY],
+    scenarios: [WEBHOOKS],
+    driftFields: [],
+    sandbox: CONTRACT_RUN_FOUR,
+  }),
+  row({
+    operation: "GET /v1/notifications/webhooks",
+    ungated: null,
+    differences: [WEBHOOK_NO_DELIVERY],
+    scenarios: [WEBHOOKS],
+    driftFields: [],
+    sandbox: CONTRACT_RUN_FOUR,
+  }),
+  row({
+    operation: "GET /v1/notifications/webhooks/{id}",
+    ungated: null,
+    differences: [WEBHOOK_NO_DELIVERY],
+    scenarios: [WEBHOOKS],
+    driftFields: [],
+    sandbox: CONTRACT_RUN_FOUR,
+  }),
+  row({
+    operation: "PATCH /v1/notifications/webhooks/{id}",
+    ungated: null,
+    differences: [WEBHOOK_NO_DELIVERY],
+    scenarios: [WEBHOOKS],
+    driftFields: [],
+    sandbox: CONTRACT_RUN_FOUR,
+  }),
+  row({
+    operation: "DELETE /v1/notifications/webhooks/{id}",
+    ungated: null,
+    differences: [WEBHOOK_NO_DELIVERY],
+    scenarios: [WEBHOOKS],
+    driftFields: [],
+    sandbox: CONTRACT_RUN_FOUR,
+  }),
+  row({
+    operation: "GET /v1/notifications/webhooks-events/{id}",
+    ungated: null,
+    differences: [WEBHOOK_NO_DELIVERY],
+    scenarios: [],
+    driftFields: [],
+    sandbox: UNVERIFIED,
+  }),
+  row({
+    operation: "POST /v1/notifications/webhooks-events/{id}/resend",
+    ungated: null,
+    differences: [WEBHOOK_NO_DELIVERY],
+    scenarios: [],
+    driftFields: [],
+    sandbox: UNVERIFIED,
+  }),
+  row({
+    operation: "POST /v1/notifications/verify-webhook-signature",
+    ungated: null,
+    differences: [WEBHOOK_VERIFY_REAL],
+    scenarios: [WEBHOOKS],
+    driftFields: [],
+    sandbox: CONTRACT_RUN_FOUR,
+  }),
+
+  // ── Payment Method Tokens v3 ───────────────────────────────────────────
+  row({
+    operation: "POST /v3/vault/setup-tokens",
+    ungated: null,
+    differences: [VAULT_NO_INSTRUMENTS],
+    scenarios: [],
+    driftFields: [],
+    sandbox: UNVERIFIED,
+  }),
+  row({
+    operation: "GET /v3/vault/setup-tokens/{id}",
+    ungated: null,
+    differences: [VAULT_NO_INSTRUMENTS],
+    scenarios: [],
+    driftFields: [],
+    sandbox: UNVERIFIED,
+  }),
+  row({
+    operation: "POST /v3/vault/payment-tokens",
+    ungated: null,
+    differences: [VAULT_NO_INSTRUMENTS],
+    scenarios: [],
+    driftFields: [],
+    sandbox: UNVERIFIED,
+  }),
+  row({
+    operation: "GET /v3/vault/payment-tokens",
+    ungated: null,
+    differences: [VAULT_NO_INSTRUMENTS],
+    scenarios: [],
+    driftFields: [],
+    sandbox: UNVERIFIED,
+  }),
+  row({
+    operation: "GET /v3/vault/payment-tokens/{id}",
+    ungated: null,
+    differences: [VAULT_NO_INSTRUMENTS],
+    scenarios: [],
+    driftFields: [],
+    sandbox: UNVERIFIED,
+  }),
+  row({
+    operation: "DELETE /v3/vault/payment-tokens/{id}",
+    ungated: null,
+    differences: [VAULT_NO_INSTRUMENTS],
+    scenarios: [],
+    driftFields: [],
+    sandbox: UNVERIFIED,
+  }),
+
+  // ── Transaction Search v1 ──────────────────────────────────────────────
+  row({
+    operation: "GET /v1/reporting/balances",
+    ungated: null,
+    differences: [BALANCES_DERIVED],
+    scenarios: [],
+    driftFields: [],
+    sandbox: UNVERIFIED,
+  }),
+
+  // ── Invoicing v2 ───────────────────────────────────────────────────────
+  row({
+    operation: "POST /v2/invoicing/generate-next-invoice-number",
+    ungated: null,
+    differences: [INVOICE_NO_HOSTED_PAGE],
+    scenarios: [],
+    driftFields: [],
+    sandbox: UNVERIFIED,
+  }),
+  row({
+    operation: "POST /v2/invoicing/invoices",
+    ungated: null,
+    differences: [INVOICE_NO_HOSTED_PAGE, INVOICE_STRICTER_THAN_SANDBOX],
+    scenarios: [],
+    driftFields: [],
+    sandbox: INVOICE_BODY_PROBE,
+  }),
+  row({
+    operation: "GET /v2/invoicing/invoices",
+    ungated: null,
+    differences: [INVOICE_NO_HOSTED_PAGE],
+    scenarios: [],
+    driftFields: [],
+    sandbox: UNVERIFIED,
+  }),
+  row({
+    operation: "GET /v2/invoicing/invoices/{id}",
+    ungated: null,
+    differences: [INVOICE_NO_HOSTED_PAGE],
+    scenarios: [],
+    driftFields: [],
+    sandbox: UNVERIFIED,
+  }),
+  row({
+    operation: "PUT /v2/invoicing/invoices/{id}",
+    ungated: null,
+    differences: [INVOICE_NO_HOSTED_PAGE],
+    scenarios: [],
+    driftFields: [],
+    sandbox: UNVERIFIED,
+  }),
+  row({
+    operation: "POST /v2/invoicing/invoices/{id}/send",
+    ungated: null,
+    differences: [INVOICE_NO_HOSTED_PAGE],
+    scenarios: [],
+    driftFields: [],
+    sandbox: UNVERIFIED,
+  }),
+  row({
+    operation: "POST /v2/invoicing/invoices/{id}/cancel",
+    ungated: null,
+    differences: [INVOICE_NO_HOSTED_PAGE],
+    scenarios: [],
+    driftFields: [],
+    sandbox: UNVERIFIED,
+  }),
+  row({
+    operation: "POST /v2/invoicing/invoices/{id}/payments",
+    ungated: null,
+    differences: [INVOICE_NO_HOSTED_PAGE],
+    scenarios: [],
+    driftFields: [],
+    sandbox: UNVERIFIED,
+  }),
+  row({
+    operation: "POST /v2/invoicing/invoices/{id}/generate-qr-code",
+    ungated: null,
+    differences: [INVOICE_QR_LOCAL],
+    scenarios: [],
+    driftFields: [],
+    sandbox: INVOICE_QR_PROBE,
+  }),
+
+  // ── OAuth 2.0 and Studio's own routes ──────────────────────────────────
+  row({
+    operation: "POST /v1/oauth2/token",
+    ungated: OAUTH_UNGATED,
+    differences: [NO_CREDENTIAL_CHECK],
+    scenarios: [OAUTH],
+    driftFields: [],
+    sandbox: CONTRACT_RUN_FOUR,
+  }),
+  row({
+    operation: "GET /approve",
+    ungated: APPROVE_UNGATED,
+    differences: [STUDIO_APPROVAL],
+    scenarios: [],
+    driftFields: [],
+    sandbox: UNVERIFIED,
+  }),
+  row({
+    operation: "GET /v1/notifications/certs/{id}",
+    ungated: CERTS_UNGATED,
+    differences: [WEBHOOK_VERIFY_REAL],
+    scenarios: [],
+    driftFields: [],
+    sandbox: UNVERIFIED,
+  }),
+
+  // ── Customer Disputes v1 ───────────────────────────────────────────────
+  row({
+    operation: "GET /v1/customer/disputes",
+    ungated: DISPUTES_READ_UNGATED,
+    differences: [],
+    scenarios: [],
+    driftFields: [],
+    sandbox: UNVERIFIED,
+  }),
+  row({
+    operation: "GET /v1/customer/disputes/{id}",
+    ungated: DISPUTES_READ_UNGATED,
+    differences: [],
+    scenarios: [],
+    driftFields: [],
+    sandbox: UNVERIFIED,
+  }),
+  row({
+    operation: "POST /v1/customer/disputes/{id}/accept-claim",
+    ungated: DISPUTES_ACTION_UNGATED,
+    differences: [],
+    scenarios: [],
+    driftFields: [],
+    sandbox: UNVERIFIED,
+  }),
+  row({
+    operation: "POST /v1/customer/disputes/{id}/adjudicate",
+    ungated: DISPUTES_ACTION_UNGATED,
+    differences: [DISPUTE_ADJUDICATE],
+    scenarios: [],
+    driftFields: [],
+    sandbox: UNVERIFIED,
+  }),
+  row({
+    operation: "POST /v1/customer/disputes/{id}/provide-evidence",
+    ungated: DISPUTES_UNVENDORED_UNGATED,
+    differences: [DISPUTE_EVIDENCE_BYTES],
+    scenarios: [],
+    driftFields: [],
+    sandbox: UNVERIFIED,
+  }),
+  row({
+    operation: "POST /v1/customer/disputes/{id}/send-message",
+    ungated: DISPUTES_UNVENDORED_UNGATED,
+    differences: [],
+    scenarios: [],
+    driftFields: [],
+    sandbox: UNVERIFIED,
+  }),
+  row({
+    operation: "POST /v1/customer/disputes/{id}/make-offer",
+    ungated: DISPUTES_UNVENDORED_UNGATED,
+    differences: [],
+    scenarios: [],
+    driftFields: [],
+    sandbox: UNVERIFIED,
+  }),
+  row({
+    operation: "POST /v1/customer/disputes/{id}/accept-offer",
+    ungated: DISPUTES_UNVENDORED_UNGATED,
+    differences: [],
+    scenarios: [],
+    driftFields: [],
+    sandbox: UNVERIFIED,
+  }),
+  row({
+    operation: "POST /v1/customer/disputes/{id}/escalate",
+    ungated: DISPUTES_UNVENDORED_UNGATED,
+    differences: [],
+    scenarios: [],
+    driftFields: [],
+    sandbox: UNVERIFIED,
+  }),
+
+  // ── Payouts v1 ─────────────────────────────────────────────────────────
+  row({
+    operation: "POST /v1/payments/payouts",
+    ungated: PAYOUTS_ACTION_UNGATED,
+    differences: [PAYOUT_NO_MOVEMENT, PAYOUT_CREATE_WITHHOLDS],
+    scenarios: [],
+    driftFields: [],
+    sandbox: PAYOUT_ENVELOPE_PROBE,
+  }),
+  row({
+    operation: "GET /v1/payments/payouts/{id}",
+    ungated: PAYOUTS_READ_UNGATED,
+    differences: [PAYOUT_NO_MOVEMENT],
+    scenarios: [],
+    driftFields: [],
+    sandbox: UNVERIFIED,
+  }),
+  row({
+    operation: "GET /v1/payments/payouts-item/{id}",
+    ungated: PAYOUTS_READ_UNGATED,
+    differences: [PAYOUT_NO_MOVEMENT],
+    scenarios: [],
+    driftFields: [],
+    sandbox: UNVERIFIED,
+  }),
+  row({
+    operation: "POST /v1/payments/payouts-item/{id}/cancel",
+    ungated: PAYOUTS_ACTION_UNGATED,
+    differences: [PAYOUT_NO_MOVEMENT],
+    scenarios: [],
+    driftFields: [],
+    sandbox: UNVERIFIED,
+  }),
+];
+
+// ─── How a row reads ─────────────────────────────────────────────────────────
+
+/**
+ * A braced segment (`{id}`) matches one segment; every other segment matches
+ * itself. The same rule the replay table matches on, because a matrix row and
+ * a replay row address the same operation.
+ */
+function matches(row: MatrixRow, segments: readonly string[]): boolean {
+  return (
+    row.segments.length === segments.length &&
+    row.segments.every(
+      (part, index) => part.startsWith("{") || part === segments[index],
+    )
+  );
+}
+
+/** The matrix row for a concrete request path, or null when there is none. */
+export function matrixRowFor(
+  method: string,
+  segments: readonly string[],
+): MatrixRow | null {
+  const wanted = method.toUpperCase();
+  return (
+    COMPATIBILITY_MATRIX.find(
+      (row) => row.method === wanted && matches(row, segments),
+    ) ?? null
+  );
+}
+
+/** Every row grouped for the page, in `MATRIX_FAMILIES` order. */
+export const MATRIX_BY_FAMILY: ReadonlyArray<{
+  family: MatrixFamily;
+  rows: readonly MatrixRow[];
+}> = MATRIX_FAMILIES.map((family) => ({
+  family,
+  rows: COMPATIBILITY_MATRIX.filter((row) => row.family === family),
+}));
+
+/** The column headings, in the order `matrixCells` answers them. */
+export const MATRIX_COLUMNS = [
+  "Operation",
+  "Served offline",
+  "Request validation",
+  "Known deliberate differences",
+  "Contract scenario coverage",
+  "Last sandbox comparison",
+] as const;
+
+/**
+ * One row as words, in `MATRIX_COLUMNS` order. The page renders this and the
+ * guard reads it, so a cell cannot print one thing and be checked as another,
+ * and missing evidence is the words `not verified` in both.
+ */
+export function matrixCells(row: MatrixRow): readonly string[] {
+  const differences =
+    row.differences.length === 0 ? NOT_VERIFIED : row.differences.join(" ");
+
+  // An empty coverage cell is a FACT the guard proves, not missing evidence:
+  // the same guard that credits every step a scenario calls fails when a row
+  // claims a scenario nothing runs, so "no scenario reaches this operation"
+  // is measured. `not verified` is reserved for what nobody has established.
+  let coverage = "none";
+  if (row.scenarios.length > 0) {
+    coverage = row.scenarios.join("; ");
+    if (row.driftFields.length > 0) {
+      coverage += `. Recorded drift on ${row.driftFields.join(", ")}`;
+    }
+  }
+
+  const sandbox =
+    row.sandbox.kind === "compared"
+      ? `${row.sandbox.commit} on ${row.sandbox.date}: ${row.sandbox.what}`
+      : row.sandbox.why === null
+        ? NOT_VERIFIED
+        : `${NOT_VERIFIED}: ${row.sandbox.why}`;
+
+  return [
+    row.operation,
+    row.servedOffline ? "yes" : "no",
+    VALIDATION_LABELS[row.validation],
+    differences,
+    coverage,
+    sandbox,
+  ];
+}
+
+/** The numbers the page states about itself, counted rather than typed. */
+export const MATRIX_TALLY = {
+  operations: COMPATIBILITY_MATRIX.length,
+  vendored: COMPATIBILITY_MATRIX.filter(
+    (row) => row.validation === "vendored-openapi",
+  ).length,
+  handwritten: COMPATIBILITY_MATRIX.filter(
+    (row) => row.validation === "handwritten",
+  ).length,
+  unvalidated: COMPATIBILITY_MATRIX.filter((row) => row.validation === "none")
+    .length,
+  covered: COMPATIBILITY_MATRIX.filter((row) => row.scenarios.length > 0)
+    .length,
+  compared: COMPATIBILITY_MATRIX.filter(
+    (row) => row.sandbox.kind === "compared",
+  ).length,
+} as const;

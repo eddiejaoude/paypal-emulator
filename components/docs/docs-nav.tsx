@@ -20,6 +20,7 @@ const SECTIONS: Array<{ title: string; items: Array<[string, string]> }> = [
     title: "The emulator",
     items: [
       ["/docs/emulator", "Emulator API coverage"],
+      ["/docs/compatibility", "Compatibility evidence"],
       ["/docs/failure-simulation", "Failure simulation"],
       ["/docs/subscriptions", "Subscriptions"],
       ["/docs/disputes", "Disputes"],
