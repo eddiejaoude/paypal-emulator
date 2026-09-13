@@ -383,12 +383,33 @@ test.describe("Dashboard shell & offline mode", () => {
         rows.map((row) => row.getBoundingClientRect().height),
       );
 
-    await page.goto("/dashboard");
-    await expect(overviewTitle).toBeVisible();
-
     // Hold the navigation payload — never the prefetch, which is what carries
-    // the fallback to the client — so the skeleton is observable for longer
-    // than the ~30ms this machine's SQLite read takes.
+    // the fallback to the client — so the fallback is what is on screen while
+    // the assertions below run.
+    //
+    // Held until this test lets go, rather than for a fixed two seconds, and
+    // that is the second half of the #380 fix. A timed hold makes the state
+    // under test expire on a clock the assertions do not share: `toBeVisible`
+    // alone polls for 5s, so a 2s hold had the observation window outliving
+    // the thing it observed, and on a machine loaded enough to delay React's
+    // commit of the fallback past the 2s mark the skeleton could never appear
+    // — `element(s) not found`, with 3s of the window still to run and the
+    // real page already on screen. The gate makes the window a consequence of
+    // the assertions instead of a race against them, and it costs the suite
+    // the two seconds it used to spend waiting.
+    let releaseNavigation = () => {};
+    const navigationHeld = new Promise<void>((resolve) => {
+      releaseNavigation = resolve;
+    });
+
+    // Installed BEFORE the navigation below, and that order is the first half
+    // of the fix rather than an accident: "Enabling routing disables http
+    // cache" (node_modules/playwright-core/types/types.d.ts, `page.route`).
+    // The /dashboard visited at :350 issues exactly the same shell prefetch
+    // as the one visited below — same URL, same `next-url` — so with the
+    // cache live the second visit may answer it out of Chromium's memory
+    // cache, emitting no response event at all. Routing from here on makes
+    // every one of them a real fetch, which is what `paymentsShell` waits on.
     await page.route(
       (url) => url.pathname === "/dashboard/payments",
       async (route) => {
@@ -396,10 +417,47 @@ test.describe("Dashboard shell & offline mode", () => {
           await route.continue();
           return;
         }
-        await page.waitForTimeout(2_000);
+        await navigationHeld;
         await route.continue();
       },
     );
+
+    // The click below can only paint a fallback that is already on the
+    // client, so the rail's prefetch of /dashboard/payments has to have
+    // landed before it. A dynamic route is prefetched as "layout to first
+    // loading boundary" (node_modules/next/dist/docs/01-app/02-guides/
+    // prefetching.md, "Prefetching static vs. dynamic routes"), and that
+    // shell IS this skeleton. Next prefetches the rail's 19 in-viewport links
+    // through one small task queue (same doc, "Prefetch scheduling"), so on a
+    // loaded machine Payments' turn can come after the click — and a click
+    // that beats it has nothing to stream: the navigation waits out the hold
+    // above and swaps the real page straight in, which is `element(s) not
+    // found` for the whole expect window below rather than a late skeleton.
+    //
+    // Which request carries it was measured rather than assumed, by holding
+    // one flavor at a time and counting the fallback: hold this `/_tree`
+    // segment prefetch and the skeleton never appears, hold the
+    // `metadata-only` prefetch beside it and nothing changes. `next-url` is
+    // the document that issued the prefetch, and it is what keeps the rail
+    // link /dashboard/payments prefetches for ITSELF on the way past (:368)
+    // from satisfying this wait. Registered before the navigation because the
+    // shell lands BEFORE `goto` resolves, so a wait set up afterwards would
+    // hang. A Next upgrade that renames these headers makes this time out
+    // here, naming the prefetch, instead of failing as an absent skeleton
+    // three lines later.
+    const paymentsShell = page.waitForResponse((response) => {
+      const headers = response.request().headers();
+      return (
+        new URL(response.url()).pathname === "/dashboard/payments" &&
+        headers["next-router-prefetch"] === "1" &&
+        headers["next-router-segment-prefetch"] === "/_tree" &&
+        headers["next-url"] === "/dashboard"
+      );
+    });
+
+    await page.goto("/dashboard");
+    await expect(overviewTitle).toBeVisible();
+    await paymentsShell;
 
     await page
       .locator("aside")
@@ -437,7 +495,9 @@ test.describe("Dashboard shell & offline mode", () => {
     expect(skeletonRow).toBeGreaterThanOrEqual(Math.min(...rowHeights));
     expect(skeletonRow).toBeLessThanOrEqual(Math.max(...rowHeights));
 
-    // …and it gives way to the page it stood in for.
+    // …and it gives way to the page it stood in for, once the payload it has
+    // been standing in for is allowed through.
+    releaseNavigation();
     await expect(
       page.getByRole("main").getByRole("heading", { name: "Payments" }),
     ).toBeVisible({ timeout: 15_000 });
