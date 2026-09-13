@@ -11,13 +11,19 @@
  * So the hook is run for real — the file in `.husky/`, under `sh -e` (its own
  * shebang is `sh`, and the `set -e` at its top is the same thing) and under
  * `bash -e` as well, because #225's review verified both by hand and the two
- * must not diverge. What is faked is only the
- * three programs it drives: `npm`, `npx` and `node` are replaced by stubs on
- * PATH that append their argv to a log and exit 0, except for one chosen
- * command which exits 1. Every assertion below is on the DECISION the hook made
- * — its exit status and which commands it actually invoked — never on the text
- * it printed. A test of banner strings gets deleted the first time someone
- * rewords a message, and takes the real coverage with it.
+ * must not diverge. What is faked is only the four programs it drives: `npm`,
+ * `npx`, `node` and `ssh` are replaced by stubs on PATH that append their argv
+ * to a log and exit 0, except for one chosen command which exits 1. Almost
+ * every assertion below is on the DECISION the hook made — its exit status and
+ * which commands it actually invoked — never on the text it printed. A test of
+ * banner strings gets deleted the first time someone rewords a message, and
+ * takes the real coverage with it.
+ *
+ * The named exception is the transport refusal (#307), where the message IS
+ * the deliverable: a push refused without the value that was read, the host it
+ * was read for, and the two lines that fix it is a push that gets retried with
+ * `--no-verify`. Those cases assert the fragments a reader acts on, not the
+ * sentences around them.
  *
  * `git` is deliberately NOT stubbed. The preamble's whole job is reading a real
  * repository (`git rev-parse HEAD`, `git diff HEAD --`, `git ls-files`), so
@@ -57,7 +63,7 @@ const ROOT = resolve(__dirname, "../..");
  *
  * The override is refused whenever npm is the caller ($npm_lifecycle_event is
  * set by `npm run test:unit`, and by the hook's step 6): a stale export in
- * somebody's profile would otherwise have all 44 hook runs prove a file the
+ * somebody's profile would otherwise have all 58 hook runs prove a file the
  * repo does not ship, silently, inside the gate. The seeded runs go through
  * `npx vitest run` directly, which sets it to "npx" — hence the exact test
  * for the one value npm scripts use.
@@ -119,6 +125,8 @@ interface Invocation {
   /** The one logged command line that exits 1; every other stub exits 0. */
   fail?: string;
   tree?: Tree;
+  /** Extra environment: what the `ssh` stub answers `ssh -G` with. */
+  env?: Record<string, string>;
 }
 
 interface Outcome {
@@ -127,6 +135,8 @@ interface Outcome {
   stderr: string;
   /** One line per stubbed command, in invocation order: `npm run lint`. */
   log: string[];
+  /** One line per `ssh` invocation: `ssh -G github.test`. */
+  sshProbes: string[];
 }
 
 // ─────────────────────────────────────────────────────── sandbox: stubs & repos
@@ -223,6 +233,26 @@ function writeStubs(): void {
     );
     chmodSync(path, 0o755);
   }
+  // `ssh -G <host>`, answering with the keepalive the case asked for, and
+  // logging its argv separately so the gate log stays a list of gates and a
+  // case can assert WHICH host was probed. That host is the whole point of the
+  // hook parsing the URL itself: handed `git@host:owner/repo.git`, ssh reports
+  // a hostname of `host:owner/repo.git`, which matches no Host stanza and
+  // would refuse a correctly configured push. No $STUB_SSH_INTERVAL is the
+  // wrapper with no `-G` to ask (plink, a corporate shim).
+  const ssh = join(stubDir, "ssh");
+  writeFileSync(
+    ssh,
+    [
+      "#!/bin/sh",
+      'printf \'%s\\n\' "ssh $*" >>"$STUB_SSH_LOG"',
+      '[ -n "$STUB_SSH_INTERVAL" ] || exit 255',
+      "printf 'serveralivecountmax 3\\nserveraliveinterval %s\\n' \"$STUB_SSH_INTERVAL\"",
+      "exit 0",
+      "",
+    ].join("\n"),
+  );
+  chmodSync(ssh, 0o755);
 }
 
 let headSha = "";
@@ -269,9 +299,17 @@ async function scratchRepo(tree: Tree): Promise<string> {
   return dir;
 }
 
+/** A stub's log, or an empty list when it was never called. */
+function logLines(path: string): string[] {
+  return existsSync(path)
+    ? readFileSync(path, "utf8").split("\n").filter(Boolean)
+    : [];
+}
+
 async function runHook(inv: Invocation): Promise<Outcome> {
   const cwd = await scratchRepo(inv.tree ?? "clean");
   const log = `${cwd}.log`;
+  const sshLog = `${cwd}.ssh`;
   const { code, stdout, stderr } = await exec(
     inv.shell,
     ["-e", HOOK, ...(inv.args ?? [])],
@@ -282,6 +320,8 @@ async function runHook(inv: Invocation): Promise<Outcome> {
         PATH: `${stubDir}:${process.env.PATH ?? ""}`,
         STUB_LOG: log,
         STUB_FAIL: inv.fail ?? "",
+        STUB_SSH_LOG: sshLog,
+        ...inv.env,
       }),
     },
   );
@@ -289,9 +329,8 @@ async function runHook(inv: Invocation): Promise<Outcome> {
     code,
     stdout,
     stderr,
-    log: existsSync(log)
-      ? readFileSync(log, "utf8").split("\n").filter(Boolean)
-      : [],
+    log: logLines(log),
+    sshProbes: logLines(sshLog),
   };
 }
 
@@ -328,6 +367,10 @@ interface Preamble {
   args?: string[] | null;
   stdin?: () => string;
   tree?: Tree;
+  /** What the `ssh` stub answers; absent means it has no `-G` to ask. */
+  env?: Record<string, string>;
+  /** The one `ssh` argv line expected, or `null` for "ssh is not involved". */
+  probes?: string | null;
 }
 
 const PREAMBLE: Preamble[] = [
@@ -392,6 +435,97 @@ const PREAMBLE: Preamble[] = [
   },
 ];
 
+/**
+ * The transport, which git dials BEFORE this hook runs and then holds open for
+ * the whole gate. Over SSH with no keepalive the remote closes that idle
+ * connection first, so every gate passes and git dies writing to a socket that
+ * is already gone: exit 141, no error line, and a branch that did not move
+ * (#307, measured three times in a row on git 2.55). Keepalives apply at the
+ * dial, which has already happened, so the hook cannot repair the connection
+ * it was handed — it can only decline to spend five minutes on one that will
+ * not be there at the end.
+ *
+ * A `.test` host throughout (RFC 6761): the probe is stubbed, and a typo that
+ * reached the network would resolve to nothing rather than to GitHub.
+ */
+const SSH_URL = "git@github.test:owner/repo.git";
+
+const TRANSPORT: Preamble[] = [
+  {
+    name: "an ssh remote with no keepalive",
+    decision: "refuse",
+    args: ["origin", SSH_URL],
+    stdin: headLine,
+    env: { STUB_SSH_INTERVAL: "0" },
+    probes: "ssh -G github.test",
+  },
+  // The boundary: 300s is where the remote was measured to close an idle
+  // connection, so a probe exactly that rare can leave the socket idle for the
+  // whole run, which is what having no keepalive at all does.
+  {
+    name: "an ssh remote probing as rarely as the remote closes",
+    decision: "refuse",
+    args: ["origin", SSH_URL],
+    stdin: headLine,
+    env: { STUB_SSH_INTERVAL: "300" },
+    probes: "ssh -G github.test",
+  },
+  {
+    name: "an ssh remote with keepalives",
+    decision: "gates",
+    args: ["origin", SSH_URL],
+    stdin: headLine,
+    env: { STUB_SSH_INTERVAL: "20" },
+    probes: "ssh -G github.test",
+  },
+  // The other URL shape, with a port on it: `%%:*` on the scp-like form would
+  // read this one's host as `github.test` only by accident, and reading it as
+  // `2222` or as the whole URL is a refusal nobody can act on.
+  {
+    name: "an ssh url with a port and no keepalive",
+    decision: "refuse",
+    args: ["origin", "ssh://git@github.test:2222/owner/repo.git"],
+    stdin: headLine,
+    env: { STUB_SSH_INTERVAL: "0" },
+    probes: "ssh -G github.test",
+  },
+  // Not knowing is not a reason to refuse a push: this one says so and runs.
+  {
+    name: "an ssh wrapper with no -G to ask",
+    decision: "gates",
+    args: ["origin", SSH_URL],
+    stdin: headLine,
+    probes: "ssh -G github.test",
+  },
+  {
+    name: "an https remote",
+    decision: "gates",
+    args: ["origin", "https://github.test/owner/repo.git"],
+    stdin: headLine,
+    env: { STUB_SSH_INTERVAL: "0" },
+    probes: null,
+  },
+  {
+    name: "a local path remote",
+    decision: "gates",
+    args: ["origin", "/tmp/mirrors/repo.git"],
+    stdin: headLine,
+    env: { STUB_SSH_INTERVAL: "0" },
+    probes: null,
+  },
+];
+
+/** One case's run: the same shape whether it is a preamble or a transport case. */
+function invocation(shell: Shell, c: Preamble): Invocation {
+  return {
+    shell,
+    args: c.args === null ? null : (c.args ?? GIT_ARGS),
+    stdin: c.stdin?.() ?? "",
+    tree: c.tree,
+    env: c.env,
+  };
+}
+
 const outcomes = new Map<string, Outcome>();
 
 /** The recorded run of one case, or a loud failure if the plan missed it. */
@@ -407,7 +541,7 @@ beforeAll(async () => {
   writeStubs();
   await buildTemplate();
   // Every hook run is independent (its own clone, its own log), so they all go
-  // at once: 44 five-minute gates, stubbed, in about a second.
+  // at once: 58 five-minute gates, stubbed, in about a second.
   const plan: [string, Invocation][] = [];
   for (const shell of SHELLS) {
     GATES.forEach((gate, index) =>
@@ -417,15 +551,9 @@ beforeAll(async () => {
       ]),
     );
     for (const c of PREAMBLE)
-      plan.push([
-        `pre:${shell}:${c.name}`,
-        {
-          shell,
-          args: c.args === null ? null : (c.args ?? GIT_ARGS),
-          stdin: c.stdin?.() ?? "",
-          tree: c.tree,
-        },
-      ]);
+      plan.push([`pre:${shell}:${c.name}`, invocation(shell, c)]);
+    for (const c of TRANSPORT)
+      plan.push([`tx:${shell}:${c.name}`, invocation(shell, c)]);
   }
   await Promise.all(
     plan.map(async ([id, inv]) => void outcomes.set(id, await runHook(inv))),
@@ -465,26 +593,67 @@ describe("pre-push fail-closed: a failing step aborts the push", () => {
 
 // ─────────────────────────────────────────────────────────────────── preamble
 
+/** The three decisions, as a caller observes them: exit code, and gates spent. */
+function expectDecision(run: Outcome, decision: Preamble["decision"]): void {
+  if (decision === "gates") {
+    expect(run.code).toBe(0);
+    expect(run.log).toEqual(ALL_GATES);
+  } else if (decision === "skip") {
+    // Nothing to prove: allowed, and not one gate spent on it.
+    expect(run.code).toBe(0);
+    expect(run.log).toEqual([]);
+  } else {
+    // Refused before step 1 — no gate is allowed to have measured a tree
+    // or a commit the hook cannot speak for.
+    expect(run.code).toBeGreaterThan(0);
+    expect(run.log).toEqual([]);
+  }
+}
+
 describe("pre-push preamble: what is actually being pushed", () => {
   for (const shell of SHELLS)
     for (const c of PREAMBLE)
       it(`${shell}: ${c.name} -> ${c.decision}`, () => {
-        const run = outcome(`pre:${shell}:${c.name}`);
-
-        if (c.decision === "gates") {
-          expect(run.code).toBe(0);
-          expect(run.log).toEqual(ALL_GATES);
-        } else if (c.decision === "skip") {
-          // Nothing to prove: allowed, and not one gate spent on it.
-          expect(run.code).toBe(0);
-          expect(run.log).toEqual([]);
-        } else {
-          // Refused before step 1 — no gate is allowed to have measured a tree
-          // or a commit the hook cannot speak for.
-          expect(run.code).toBeGreaterThan(0);
-          expect(run.log).toEqual([]);
-        }
+        expectDecision(outcome(`pre:${shell}:${c.name}`), c.decision);
       });
+});
+
+// ────────────────────────────────────────────────────────────────── transport
+
+describe("pre-push transport: a connection that outlives the gate (#307)", () => {
+  for (const shell of SHELLS)
+    for (const c of TRANSPORT)
+      it(`${shell}: ${c.name} -> ${c.decision}`, () => {
+        const run = outcome(`tx:${shell}:${c.name}`);
+
+        expectDecision(run, c.decision);
+        // The host it asked about, which is the half a wrong parse gets wrong
+        // silently: ssh answers for ANY string, so a bad host reads as
+        // "no keepalive" and refuses a push that was configured correctly.
+        expect(run.sshProbes).toEqual(c.probes == null ? [] : [c.probes]);
+      });
+
+  // A refusal nobody can act on is how a gate teaches people --no-verify, so
+  // the message carries the value read, the host, and the two lines that fix
+  // it. The `~/.ssh/config` stanza is asserted as its own line because the
+  // indentation is what makes it paste-able.
+  it("refuses with the value it read, the host, and the fix", () => {
+    const run = outcome("tx:sh:an ssh remote with no keepalive");
+
+    expect(run.stdout).toContain("ServerAliveInterval is 0");
+    expect(run.stdout).toContain("#307");
+    expect(run.stdout).toContain("    Host github.test");
+    expect(run.stdout).toContain("        ServerAliveInterval 20");
+    expect(run.stdout).toContain("GIT_SSH_COMMAND=");
+  });
+
+  it("names what it could not read instead of refusing, when ssh has no -G", () => {
+    const run = outcome("tx:sh:an ssh wrapper with no -G to ask");
+
+    expect(run.stdout).toContain(
+      "Could not read the SSH keepalive for github.test",
+    );
+  });
 });
 
 // ─────────────────────────────────────────────────────────── the sandbox itself

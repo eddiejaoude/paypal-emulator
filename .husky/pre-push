@@ -153,6 +153,92 @@ if [ -n "$untracked" ]; then
 	printf '%s\n' "$untracked" | sed 's/^/    /'
 fi
 
+# ------------------------------------------- will the connection outlive this?
+# git dials the remote BEFORE it runs this hook, and holds that connection open
+# for however long the hook takes. Over SSH the five minutes below are five
+# minutes of an idle socket: GitHub's sshd closes it first, and git then dies
+# writing to it AFTER every gate has passed. What that looks like is #307 —
+# "All 11 gates passed", then `send-pack: unexpected disconnect` or, worse,
+# exit 141 (SIGPIPE) with no error line at all, a green gate and a branch that
+# did not move. Measured three times in a row on git 2.55; the same push with
+# keepalives went first time.
+#
+# Keepalives have to be set before the dial, so this hook cannot apply them to
+# a connection git already made. What it can do is refuse to spend five minutes
+# on a connection that will not be there at the end, at second zero, naming the
+# cause — which is the difference between two lines in ~/.ssh/config and
+# reaching for --no-verify.
+#
+# `ssh -G <host>` is what decides it, rather than a grep of ~/.ssh/config: it
+# prints the EFFECTIVE value after every Host and Match stanza, the system
+# file, and any -o carried in GIT_SSH_COMMAND or core.sshCommand have been
+# merged, which is the number the real dial used. The host is parsed here
+# instead of handing ssh the whole URL because ssh -G takes a destination, not
+# a remote: given `git@github.com:owner/repo.git` it reports a hostname of
+# `github.com:owner/repo.git`, which matches no stanza and would refuse a
+# correctly configured push.
+ssh_host_of() {
+	case "$1" in
+	ssh://*)
+		rest=${1#ssh://}
+		rest=${rest%%/*}
+		rest=${rest##*@}
+		case "$rest" in
+		\[*\]*)
+			rest=${rest%%\]*}
+			printf '%s' "${rest#\[}"
+			;;
+		*) printf '%s' "${rest%%:*}" ;;
+		esac
+		;;
+	# https, http, git, ftp: a transport with no idle SSH connection in it.
+	*://* | "") ;;
+	# scp-like `[user@]host:path`, and its bracketed IPv6 form. A local path
+	# that happens to contain a colon has a slash before it.
+	\[*\]:*)
+		rest=${1%%\]*}
+		printf '%s' "${rest#\[}"
+		;;
+	*:*)
+		rest=${1%%:*}
+		case "$rest" in
+		*/* | "") ;;
+		*) printf '%s' "${rest##*@}" ;;
+		esac
+		;;
+	esac
+}
+
+push_host=$(ssh_host_of "$2")
+if [ -n "$push_host" ]; then
+	# The same precedence git uses to pick the program that dials.
+	ssh_cmd=${GIT_SSH_COMMAND:-$(git config --get core.sshCommand || true)}
+	[ -n "$ssh_cmd" ] || ssh_cmd=${GIT_SSH:-ssh}
+	probe=$(sh -c "$ssh_cmd -G \"\$1\" 2>/dev/null" sh "$push_host" </dev/null || true)
+	interval=$(printf '%s\n' "$probe" |
+		awk 'tolower($1)=="serveraliveinterval"{v=$2} END{if (v ~ /^[0-9]+$/) print v}')
+	if [ -z "$interval" ]; then
+		# A wrapper that is not OpenSSH (plink, a corporate shim) has no -G to
+		# ask. Not knowing is not a reason to refuse a push, so this is the one
+		# path that runs the gates anyway, saying what it could not check.
+		printf '\033[1m[pre-push]\033[0m Could not read the SSH keepalive for %s (`%s -G` gave no answer), so nothing here can say whether this connection outlives the gate. A push that dies after the last gate is #307.\n' \
+			"$push_host" "$ssh_cmd"
+	# 0 is no keepalive at all. 300 is where the remote was measured to close an
+	# idle connection, so a probe less often than that is the same as none: the
+	# socket can sit idle for the whole run either way.
+	elif [ "$interval" -eq 0 ] || [ "$interval" -ge 300 ]; then
+		refuse \
+			"the SSH connection to $push_host would sit idle for the whole gate (ServerAliveInterval is $interval)." \
+			"git opened it before this hook started and holds it open for the ~5 minutes below, so the remote closes it first and the push is lost after every gate has passed (#307). Add this to ~/.ssh/config, then push again:
+
+    Host $push_host
+        ServerAliveInterval 20
+        ServerAliveCountMax 30
+
+Or for one push: GIT_SSH_COMMAND=\"ssh -o ServerAliveInterval=20 -o ServerAliveCountMax=30\" git push"
+	fi
+fi
+
 printf '\n\033[1m[pre-push]\033[0m Gating %s with %d steps (~5 min).\n' \
 	"$(git rev-parse --short HEAD)" "$total"
 
