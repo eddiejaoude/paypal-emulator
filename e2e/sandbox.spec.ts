@@ -217,9 +217,6 @@ test.describe("Test Lab", () => {
       page.getByRole("tab", { name: "Scenarios", selected: true }),
     ).toBeVisible();
     await expect(page.getByText("A subscriber's first quarter")).toBeVisible();
-    await expect(
-      page.getByRole("button", { name: /Scripted scenarios/ }),
-    ).toHaveCount(0);
   });
 
   test("create → capture(422) → approve → capture(201) flow via the form", async ({

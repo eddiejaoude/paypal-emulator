@@ -6,13 +6,11 @@ import {
 } from "@/lib/test-lab";
 
 /**
- * The Test Lab's target (#6, narrowed by #274).
+ * Test Lab resolution at its two external boundaries.
  *
- * Every control on `/dashboard/sandbox` fires an HTTP call, so the page has to
- * answer one question before anything is pressed: where does that call land.
- *
- * There is no target Studio can reach that it may not write to, so the
- * decision is a single bit: the resolved API target.
+ * The target decides where every request lands. The task resolver validates
+ * `?tab=` against the current mode, lets a valid `?simulate=` deep link fall
+ * back to Webhooks, and otherwise falls back to Orders.
  */
 
 describe("the Test Lab target", () => {

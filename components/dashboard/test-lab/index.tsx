@@ -54,6 +54,8 @@ interface Props {
   initialEventType?: string;
   /** Static lookup tables rendered by the server for the Reference task. */
   reference?: React.ReactNode;
+  /** One line naming the target-specific values in the Reference task. */
+  referenceSummary: string;
 }
 
 // ─── Root component ───────────────────────────────────────────────────────────
@@ -68,6 +70,7 @@ export function SandboxClient({
   target,
   initialEventType,
   reference,
+  referenceSummary,
 }: Props) {
   // One console for the whole page: the last call, whichever task fired it.
   const [entry, setEntry] = useState<ConsoleEntry | null>(null);
@@ -149,6 +152,9 @@ export function SandboxClient({
       </div>
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_22rem] xl:grid-cols-[minmax(0,1fr)_26rem]">
+        {/* The shared response comes before the active task on narrow screens so
+          the last result stays near the task switcher. It moves beside the
+          form at desktop widths. */}
         <aside className="order-1 min-w-0 lg:order-2 lg:sticky lg:top-6 lg:self-start">
           <ResponseConsole entry={entry} target={target} />
         </aside>
@@ -225,7 +231,9 @@ export function SandboxClient({
               aria-labelledby="test-lab-tab-reference"
               hidden={selected !== "reference"}
             >
-              <ReferenceSection>{reference}</ReferenceSection>
+              <ReferenceSection summary={referenceSummary}>
+                {reference}
+              </ReferenceSection>
             </div>
           )}
         </div>

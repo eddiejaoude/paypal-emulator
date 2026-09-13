@@ -431,8 +431,8 @@ export default async function SandboxPage({
       )}
 
       {/* The client root owns the URL-backed tasks and shared response
-          console. useSearchParams stays inside a Suspense boundary so a
-          static render never bails the whole page to the client. */}
+          console. The boundary keeps useSearchParams's client-render scope
+          local if the route's server-side inputs become static later. */}
       {hasCredits || offline ? (
         <Suspense
           fallback={
@@ -449,6 +449,11 @@ export default async function SandboxPage({
             target={target}
             initialEventType={initialEventType}
             reference={reference}
+            referenceSummary={
+              target === "emulator"
+                ? "Magic amounts for failure simulation and the PayPal-Request-Id idempotency contract."
+                : "Sandbox test cards and the rejection triggers that simulate declines."
+            }
           />
         </Suspense>
       ) : (
