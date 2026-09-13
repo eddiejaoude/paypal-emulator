@@ -43,12 +43,23 @@ const hoisted = vi.hoisted(() => ({
   executed: [] as { sql: string; args: unknown[] }[],
 }));
 
+type FakeStatement = string | { sql: string; args: unknown[] };
+
 vi.mock("@/lib/db", async (importOriginal) => ({
   ...(await importOriginal<typeof DbModule>()),
   getDb: async () => ({
-    execute: async (statement: string | { sql: string; args: unknown[] }) => {
+    execute: async (statement: FakeStatement) => {
       if (typeof statement !== "string") hoisted.executed.push(statement);
       return { rows: [] };
+    },
+    // One recorded request is ONE write batch: the row plus a link per
+    // resource id its path or answer named (lib/api-log-store.ts), so the
+    // recorder has to see a batch as well as a lone statement.
+    batch: async (statements: FakeStatement[]) => {
+      for (const statement of statements) {
+        if (typeof statement !== "string") hoisted.executed.push(statement);
+      }
+      return [];
     },
   }),
 }));
@@ -57,6 +68,7 @@ vi.mock("@/lib/db", async (importOriginal) => ({
 const TARGET_ARG = 5;
 const REQUEST_BODY_ARG = 8;
 const RESPONSE_BODY_ARG = 9;
+const REQUEST_ID_ARG = 11;
 
 /** The target column of the recorded api_logs row. */
 function loggedTarget(): string {
@@ -132,6 +144,85 @@ describe("forwarding to PayPal's sandbox", () => {
     // The Requests page names where the call went, and "sandbox" is the only
     // non-offline answer there is.
     expect(loggedTarget()).toBe("sandbox");
+  });
+
+  it("records the PayPal-Request-Id it was sent, and none when it was sent none", async () => {
+    // The proxy is the ONLY writer of this column, on both targets: the
+    // emulator route deliberately records nothing (see the note at the log
+    // write in app/api/paypal/[...path]/route.ts), so a change that moved
+    // the write there would lose the sandbox half entirely. The offline half
+    // is pinned end to end in e2e/proxy-log.spec.ts.
+    fetchMock.mockResolvedValue(
+      new Response(JSON.stringify({ id: "ORD-1" }), {
+        status: 201,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+
+    await post(
+      proxyRequest("v2/checkout/orders", {
+        headers: {
+          "content-type": "application/json",
+          // Padded, because a header value is whatever the caller's client
+          // put there and a stored id with spaces round it matches nothing.
+          "paypal-request-id": "  idem-key-42  ",
+        },
+        body: JSON.stringify({ intent: "CAPTURE" }),
+      }),
+    );
+    expect(loggedInsert().args[REQUEST_ID_ARG]).toBe("idem-key-42");
+    expect(loggedTarget()).toBe("sandbox");
+
+    hoisted.executed.length = 0;
+    await post(
+      proxyRequest("v2/checkout/orders", {
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ intent: "CAPTURE" }),
+      }),
+    );
+    // NULL, not "", not "none": a placeholder is a value a later lookup
+    // would match on.
+    expect(loggedInsert().args[REQUEST_ID_ARG]).toBeNull();
+  });
+
+  it("links every id of an answer too large to store whole", async () => {
+    // A reporting page runs past the 20 KB storage cap, and JSON cut off
+    // mid-string does not parse: extracting from the STORED copy found no
+    // ids at all on a 26 KB answer, so a developer's biggest calls were the
+    // ones with no timeline link (found in review). The route therefore
+    // extracts from the whole redacted answer before truncating it.
+    const details = Array.from({ length: 60 }, (_, index) => ({
+      transaction_info: {
+        transaction_id: `TXN-BIG-${String(index).padStart(4, "0")}`,
+        transaction_note: "x".repeat(400),
+      },
+    }));
+    const body = JSON.stringify({ transaction_details: details });
+    expect(body.length).toBeGreaterThan(20_000);
+    fetchMock.mockResolvedValue(
+      new Response(body, {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+
+    await post(
+      proxyRequest("v1/reporting/transactions?start_date=2026-09-01", {
+        method: "GET",
+      }),
+    );
+
+    // Stored truncated, linked in full: the cap on links is MAX_RESOURCE_REFS
+    // (20), and it is a cap on the answer rather than on what fitted.
+    expect(storedLog().responseBody).toContain("[truncated]");
+    const links = hoisted.executed.filter((statement) =>
+      statement.sql.includes("INSERT OR REPLACE INTO api_log_resources"),
+    );
+    expect(links).toHaveLength(20);
+    expect(links.map((link) => String(link.args[1]))).toContain("TXN-BIG-0000");
+    expect(new Set(links.map((link) => String(link.args[2])))).toEqual(
+      new Set(["transaction"]),
+    );
   });
 
   it("forwards verify-webhook-signature to PayPal, not to the emulator", async () => {

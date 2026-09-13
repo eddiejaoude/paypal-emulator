@@ -5,6 +5,7 @@ import {
   MOCK_REQUEST_ID_PREFIX,
   SAMPLE_CAPTURES,
   SAMPLE_ORDERS,
+  SAMPLE_RETRY_REQUEST_ID,
   SAMPLE_STALE_SUBSCRIPTION_ID,
   SAMPLE_WEBHOOK_ENDPOINTS,
 } from "@/lib/sample-ids";
@@ -62,9 +63,10 @@ export function buildSampleApiLogs(): ApiLogEntry[] {
       durationMs: 11,
       target: "emulator",
       debugId: "mock-SAMPLE0429",
+      requestId: SAMPLE_RETRY_REQUEST_ID,
       requestHeaders: {
         ...JSON_POST,
-        "paypal-request-id": "demo-order-8f3k2p",
+        "paypal-request-id": SAMPLE_RETRY_REQUEST_ID,
       },
       requestBody: JSON.stringify({
         intent: "CAPTURE",
@@ -84,10 +86,12 @@ export function buildSampleApiLogs(): ApiLogEntry[] {
       status: 201,
       durationMs: 58,
       target: "emulator",
+      // Same request id as the 429 above — the retry pattern the docs teach,
+      // and the pair the request-id lookup is for.
+      requestId: SAMPLE_RETRY_REQUEST_ID,
       requestHeaders: {
         ...JSON_POST,
-        // Same id as the 429 above — the retry pattern the docs teach
-        "paypal-request-id": "demo-order-8f3k2p",
+        "paypal-request-id": SAMPLE_RETRY_REQUEST_ID,
       },
       requestBody: JSON.stringify({
         intent: "CAPTURE",

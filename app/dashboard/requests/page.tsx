@@ -1,5 +1,19 @@
-import { getApiLogs } from "@/lib/api-log-store";
+import { ButtonLink } from "@/components/ui/button";
+import {
+  getApiLogPage,
+  getApiLogs,
+  getResourceRefsForLogs,
+  resourceKindsForId,
+  type ApiLogEntry,
+  type ApiLogFilter,
+} from "@/lib/api-log-store";
 import { getMode } from "@/lib/env";
+import {
+  isResourceKind,
+  PAYMENT_RECORD_KINDS,
+  RESOURCE_KIND_LABELS,
+  type ResourceKind,
+} from "@/lib/request-correlation";
 import { CopyButton } from "@/components/ui/copy-button";
 import { RequestsClient } from "@/components/dashboard/requests-client";
 import { SeenMarker } from "@/components/dashboard/seen-marker";
@@ -11,17 +25,129 @@ import { Card } from "@/components/ui/card";
 
 export const metadata: Metadata = { title: navLabel("requests") };
 
+/** Rows per page while the list is filtered to one id. */
+const FILTERED_PAGE_SIZE = 20;
+
+/** Rows shown unfiltered, as the footer says. */
+const RECENT_LIMIT = 100;
+
+/**
+ * The longest filter value read from the URL.
+ *
+ * No id Studio stores approaches it (an order id is 17 characters, the
+ * column caps at 64), so slicing here cannot turn one id into another: a
+ * value this long matches nothing before and after the slice. What it stops
+ * is an arbitrarily large query string travelling into a query.
+ */
+const MAX_FILTER_VALUE = 256;
+
+/**
+ * One value from a query parameter that may legally arrive repeated.
+ *
+ * Next types a search parameter `string | string[] | undefined`, and
+ * `?resource=a&resource=b` really does arrive as an array: reading it as a
+ * string threw a TypeError and rendered the error boundary blaming a
+ * corrupted data file (found in review). The first value wins, because a
+ * list is one question asked twice.
+ */
+function firstParam(value: string | string[] | undefined): string | undefined {
+  const raw = Array.isArray(value) ? value[0] : value;
+  const trimmed = raw?.trim();
+  if (!trimmed) return undefined;
+  return trimmed.slice(0, MAX_FILTER_VALUE);
+}
+
+/**
+ * The page number a URL asks for, clamped to one SQLite can offset by.
+ *
+ * `?page=99999999999999999999` parsed to 1e20, became an offset no integer
+ * column can hold, and failed with SQLITE_MISMATCH, shown to the developer
+ * as a data problem (found in review). Anything that is not a safe positive
+ * integer is page 1, and the ceiling is far past the log table's own cap of
+ * 500 rows, so a real page is never refused: the pager already says when the
+ * page asked for does not exist.
+ */
+const MAX_PAGE = 1_000_000;
+function pageParam(value: string | string[] | undefined): number {
+  const parsed = Number.parseInt(firstParam(value) ?? "1", 10);
+  if (!Number.isFinite(parsed) || parsed < 1) return 1;
+  // A number too large to be safe is still a number the developer typed, so
+  // it lands on the ceiling and gets the pager's "that page does not exist"
+  // rather than silently becoming page 1, which reads as the filter having
+  // been ignored.
+  return Math.min(parsed, MAX_PAGE);
+}
+
 /**
  * API Requests — everything recorded by the /api/paypal proxy: what your
  * app actually sent, what came back, how long it took, and PayPal's
  * debug_id when things fail.
  *
+ * Two filters narrow it to one id, each backed by an index and paginated in
+ * SQL (lib/api-log-store.ts):
+ *
+ *   ?resource=<id>   the calls that named a PayPal resource, which is how a
+ *                    payment timeline links back to the calls that produced
+ *                    it (issue #283 item 14);
+ *   ?requestId=<id>  the calls that carried one PayPal-Request-Id, which is
+ *                    an attempt and its retries.
+ *
  * Visiting is what clears the rail's unseen count for this page:
  * <SeenMarker surface="requests" /> moves the watermark, because a render
  * may not write.
  */
-export default async function RequestsPage() {
-  const [logs, mode] = await Promise.all([getApiLogs(100), getMode()]);
+export default async function RequestsPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const params = await searchParams;
+  const resource = firstParam(params.resource);
+  const requestId = firstParam(params.requestId);
+  // The kind a timeline linked here with. An id string is only unique within
+  // a kind, so a timeline names both and gets exactly its own calls; a
+  // developer who typed `?resource=` alone gets every kind that id was named
+  // as, and the header below says which. An unrecognised kind is ignored
+  // rather than trusted: it arrived in a URL.
+  const kindParam = firstParam(params.kind);
+  const kind: ResourceKind | undefined =
+    kindParam && isResourceKind(kindParam) ? kindParam : undefined;
+  // An empty `?resource=` is not a filter on the empty string, which would
+  // match nothing and then say so as though a real id had come up dry.
+  // `resource` wins when both are present: one list answers one question.
+  const filter: ApiLogFilter | null = resource
+    ? { by: "resource", value: resource, ...(kind ? { kind } : {}) }
+    : requestId
+      ? { by: "requestId", value: requestId }
+      : null;
+  const page = pageParam(params.page);
+
+  const [{ logs, total }, mode] = await Promise.all([
+    filter
+      ? getApiLogPage(filter, {
+          limit: FILTERED_PAGE_SIZE,
+          offset: (page - 1) * FILTERED_PAGE_SIZE,
+        })
+      : recentLogs(),
+    getMode(),
+  ]);
+  // Every kind this id has been named as, asked of the whole table rather
+  // than read off the rows on screen: an id with 24 calls said one kind on
+  // page 1 and two on page 2, and offered a timeline link on the page where
+  // the second kind did not appear (found in review). Usually one. Two means
+  // the id is an Orders v2 id AND a Transaction Search transaction id, which
+  // PayPal allows and Studio keeps apart: the header then names both and
+  // offers no timeline link, because there are two timelines and picking one
+  // would be the merge issues #283 and #356 forbid. Empty when nothing
+  // matched, which is the only honest answer then.
+  const [refs, filteredKinds] = await Promise.all([
+    getResourceRefsForLogs(logs.map((log) => log.id)),
+    filter?.by === "resource"
+      ? resourceKindsForId(filter.value, kind)
+      : Promise.resolve<ResourceKind[]>([]),
+  ]);
+  const filteredKind: ResourceKind | undefined =
+    filteredKinds.length === 1 ? filteredKinds[0] : undefined;
 
   const envSnippet = "PAYPAL_API_BASE=http://localhost:2999/api/paypal";
 
@@ -61,6 +187,67 @@ export default async function RequestsPage() {
         </p>
       </div>
 
+      {filter && (
+        <Card>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-zinc-100">
+                {filter.by === "resource"
+                  ? "Calls that named one resource"
+                  : "Calls that carried one request id"}
+              </p>
+              <p className="mt-0.5 text-xs text-zinc-400">
+                {filter.by === "resource" ? (
+                  <>
+                    {filteredKinds.length > 0
+                      ? `${filteredKinds
+                          .map((each) => RESOURCE_KIND_LABELS[each])
+                          .join(" and ")} `
+                      : "Resource "}
+                    <span className="font-mono break-all text-zinc-300">
+                      {filter.value}
+                    </span>
+                    , named in the path or the response body of{" "}
+                    {total === 1 ? "1 call" : `${total} calls`}. Nothing here is
+                    matched by amount or by time.
+                    {filteredKinds.length > 1 &&
+                      " This id names more than one resource, so it has a timeline each: open the one you mean from the call that named it."}
+                  </>
+                ) : (
+                  <>
+                    <span className="font-mono break-all text-zinc-300">
+                      PayPal-Request-Id: {filter.value}
+                    </span>
+                    , sent with {total === 1 ? "1 call" : `${total} calls`}.
+                    More than one means an attempt and its retries.
+                  </>
+                )}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              {filter.by === "resource" &&
+                filteredKind &&
+                PAYMENT_RECORD_KINDS.includes(filteredKind) && (
+                  <ButtonLink
+                    href={`/dashboard/payments/${encodeURIComponent(filter.value)}`}
+                    variant="link"
+                    className="text-xs text-blue-400 hover:text-blue-300"
+                  >
+                    Open this payment&apos;s timeline
+                  </ButtonLink>
+                )}
+              <ButtonLink
+                href="/dashboard/requests"
+                variant="link"
+                className="text-xs text-blue-400 hover:text-blue-300"
+              >
+                Show all requests
+              </ButtonLink>
+            </div>
+          </div>
+        </Card>
+      )}
+
       {/* Setup callout */}
       <Card>
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -86,7 +273,25 @@ export default async function RequestsPage() {
         </div>
       </Card>
 
-      <RequestsClient logs={logs} version={pkg.version} />
+      <RequestsClient
+        logs={logs}
+        version={pkg.version}
+        resourceRefs={refs}
+        filter={filter}
+        page={page}
+        pageSize={FILTERED_PAGE_SIZE}
+        total={total}
+      />
     </div>
   );
+}
+
+/**
+ * The unfiltered list: the newest rows, with no count query behind them.
+ * `total` is the number on screen, because the footer's claim there is "newest
+ * 100 shown" and not a page of anything.
+ */
+async function recentLogs(): Promise<{ logs: ApiLogEntry[]; total: number }> {
+  const logs = await getApiLogs(RECENT_LIMIT);
+  return { logs, total: logs.length };
 }

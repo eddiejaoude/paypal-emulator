@@ -21,6 +21,7 @@ import {
   resolveDbEnv,
 } from "./state-store";
 import { nowIso } from "@/lib/now";
+import { extractResourceRefs } from "./request-correlation";
 
 /**
  * LibSQL (SQLite) client for PayPal Studio — one database file PER
@@ -615,6 +616,17 @@ export const ACTIVITY_SEEN_KEY = "activity_seen_at";
 export const REQUESTS_SEEN_KEY = "requests_seen_at";
 
 /**
+ * How far the resource-link recovery pass has read.
+ *
+ * Not a user-visible watermark like the two above: it exists so the pass that
+ * recovers links for rows this build did not write stays bounded when a
+ * directory is merely opened again. It holds the `created_at` of the newest
+ * row that pass has looked at, so an older build writing rows afterwards
+ * leaves them on the other side of it (see backfillApiLogResources).
+ */
+const API_LOG_LINKS_KEY = "api_log_links_read_to";
+
+/**
  * The `synced_transactions` column list, in one place.
  *
  * Two statements create this table — the CREATE TABLE below and the rebuild
@@ -940,12 +952,58 @@ export async function ensureSchema(db: Client): Promise<void> {
         duration_ms      INTEGER NOT NULL,
         target           TEXT NOT NULL DEFAULT 'emulator',
         debug_id         TEXT,
+        -- The PayPal-Request-Id the caller sent, when it sent one. Added by
+        -- ALTER below as well, for a file created before it existed.
+        request_id       TEXT,
         request_headers  TEXT NOT NULL DEFAULT '{}',
         request_body     TEXT NOT NULL DEFAULT '',
         response_body    TEXT NOT NULL DEFAULT '',
         created_at       TEXT NOT NULL
       )`,
       `CREATE INDEX IF NOT EXISTS idx_al_created_at ON api_logs (created_at DESC)`,
+
+      // The explicit resource ids each recorded call names: what links a log
+      // row to an order's, a subscription's or a reported transaction's
+      // timeline, and back (issue #283 item 14).
+      //
+      // A table of its own rather than columns on api_logs, for the reason
+      // payout_items is: one call names SEVERAL resources (an Orders capture
+      // answers with the order and the capture it minted), and the lookup
+      // runs the other way round — "which calls named this id" — which a
+      // JSON column could only answer with a LIKE over every row.
+      //
+      // `created_at` is the log row's own, copied. That duplication IS the
+      // index: with it, "the newest calls naming this id" is one range scan
+      // of idx_alr_resource that the LIMIT stops early, instead of sorting
+      // every matching log row. `source` is the evidence for the link, so a
+      // reader can see whether the id was addressed or merely echoed.
+      `CREATE TABLE IF NOT EXISTS api_log_resources (
+        log_id        TEXT NOT NULL,
+        resource_id   TEXT NOT NULL,
+        resource_kind TEXT NOT NULL,
+        source        TEXT NOT NULL,
+        created_at    TEXT NOT NULL,
+        -- The order the ids were found in: the addressed resource first,
+        -- then what the answer named. Stored because the alternative is
+        -- ordering a display list BY an opaque id, and an id says nothing
+        -- about order.
+        position      INTEGER NOT NULL,
+        -- One id per call, so a join back to api_logs can never return the
+        -- same call twice: an id has one kind here, and which one is settled
+        -- where it was read (lib/request-correlation.ts).
+        PRIMARY KEY (log_id, resource_id)
+      )`,
+      // Id AND kind, because an id string is only unique within a kind: a
+      // reporting row's transaction_id can equal an order id, and a timeline
+      // asks for one of the two. The first version of this index covered
+      // (resource_id, created_at DESC) and the lookups matched on the id
+      // alone, which put one capture call on both timelines (found in
+      // review). The DROP retires that index; it only ever existed on a
+      // machine that ran this branch before the fix, and dropping a missing
+      // index is a no-op.
+      `DROP INDEX IF EXISTS idx_alr_resource`,
+      `CREATE INDEX IF NOT EXISTS idx_alr_resource_kind
+         ON api_log_resources (resource_id, resource_kind, created_at DESC)`,
 
       // Sync run history — one row per syncAll() / seed call, shown on the Sync History page.
       `CREATE TABLE IF NOT EXISTS sync_runs (
@@ -1154,6 +1212,46 @@ export async function ensureSchema(db: Client): Promise<void> {
     );
   }
 
+  // The PayPal-Request-Id a recorded call carried, and the resource ids it
+  // named. Both are RECOVERED from the row itself, because both are already
+  // in it: `request_headers` has always stored the interesting request
+  // headers, `paypal-request-id` among them, and the response body is the
+  // same body the extractor reads at insert time.
+  //
+  // The first version of this migration recovered neither and said the
+  // header "is not recoverable from anything else in the row", which was
+  // simply wrong. What it cost was not theoretical: a row recorded by an
+  // older build displayed "Sent with no PayPal-Request-Id" directly above
+  // its own stored `paypal-request-id` header, and a capture of an order
+  // read "no order id appears in this call" while the path in the same panel
+  // carried one (found in review).
+  //
+  // It runs on EVERY open rather than only when the ALTER fires, because two
+  // builds share one data directory on a developer's machine: an older build
+  // opened after the migration writes rows with the column present and empty,
+  // and gating on the ALTER left exactly those rows lying about themselves
+  // (found in the second review). Both halves are bounded and idempotent: the
+  // UPDATE touches only rows whose stored headers hold an id the column does
+  // not, and the link pass reads only rows newer than the watermark it then
+  // advances, over a table capped at MAX_LOGS (500 rows,
+  // lib/api-log-store.ts).
+  //
+  // A row that genuinely carried no header still lands NULL, and that is the
+  // honest answer rather than a placeholder a later reader could match on.
+  //
+  // On a file created by THIS build the column is already in the CREATE
+  // TABLE above, where it reads beside debug_id; ALTER appends it last
+  // instead, and nothing depends on a column's position.
+  await addColumn(`ALTER TABLE api_logs ADD COLUMN request_id TEXT`);
+  await db.execute(
+    `UPDATE api_logs
+        SET request_id = json_extract(request_headers, '$."paypal-request-id"')
+      WHERE request_id IS NULL
+        AND json_valid(request_headers)
+        AND json_extract(request_headers, '$."paypal-request-id"') IS NOT NULL`,
+  );
+  await backfillApiLogResources(db);
+
   // Ingest time for the three tables the activity feed reads. Backfilled
   // from each table's business-time column, and only when the ALTER just
   // succeeded: a row that was already stored arrived at some unrecorded
@@ -1246,6 +1344,86 @@ export async function ensureSchema(db: Client): Promise<void> {
     `CREATE INDEX IF NOT EXISTS idx_we_resource_id
        ON webhook_events (resource_id)`,
   );
+
+  // "Which calls carried this PayPal-Request-Id" — the retry and the attempt
+  // it repeats, which is the pair a developer is looking for. Created out
+  // here, after the ALTER, for the same reason as the three above. NULLs are
+  // distinct to SQLite and `= ?` never matches one, so the rows with no
+  // header cost the index nothing and are unreachable through it.
+  await db.execute(
+    `CREATE INDEX IF NOT EXISTS idx_al_request_id ON api_logs (request_id)`,
+  );
+}
+
+/**
+ * The resource links for rows this build did not write.
+ *
+ * Every open, not only the one that ran the ALTER: an older build sharing the
+ * data directory writes rows with the column present and empty and no links
+ * at all, and gating on the ALTER left those rows denying ids they carry
+ * (found in review). The extractor is the same pure function the insert path
+ * uses (lib/request-correlation.ts), so a recovered row is linked by exactly
+ * the rule a fresh one is: an id genuinely in the request path or the
+ * response body, never inferred from an amount or a time.
+ *
+ * Bounded twice over. The table itself is capped at MAX_LOGS (500 rows,
+ * lib/api-log-store.ts), and the pass parses only rows the watermark has not
+ * read past, plus any row whose links do not carry the row's own timestamp.
+ * The second half is not redundant: `created_at` is not monotonic here,
+ * because the sample seeder re-dates its rows on every staleness check
+ * (lib/sample-freshness.ts), so a row can land BEHIND the mark. Keying on the
+ * timestamp rather than on the mere absence of links covers both shapes a
+ * re-dated row comes in: one an older build wrote with no links at all, and
+ * one whose links an older build left holding the instant before the shift
+ * (both found in review). Three columns, not the whole row.
+ *
+ * A stored body that was truncated at ingest yields no ids, which is the same
+ * answer the row got when it was written and the reason the proxy now
+ * extracts before it truncates. Such a row has no links to match, so it is
+ * re-read on every open: a parse of a body already in memory, which is what
+ * the re-dated cases above cost.
+ */
+async function backfillApiLogResources(db: Client): Promise<void> {
+  const mark = await db.execute({
+    sql: `SELECT value FROM studio_config WHERE key = ?`,
+    args: [API_LOG_LINKS_KEY],
+  });
+  const since = String(mark.rows[0]?.value ?? "");
+  const rows = await db.execute({
+    sql: `SELECT id, path, response_body, created_at FROM api_logs
+           WHERE created_at >= ?
+              OR NOT EXISTS (SELECT 1 FROM api_log_resources r
+                              WHERE r.log_id = api_logs.id
+                                AND r.created_at = api_logs.created_at)`,
+    args: [since],
+  });
+  if (rows.rows.length === 0) return;
+
+  let newest = since;
+  const statements = rows.rows.flatMap((row) => {
+    const id = String(row.id);
+    const createdAt = String(row.created_at);
+    if (createdAt > newest) newest = createdAt;
+    return extractResourceRefs({
+      path: String(row.path),
+      responseBody: String(row.response_body ?? ""),
+    }).map((ref, position) => ({
+      sql: `INSERT OR REPLACE INTO api_log_resources
+              (log_id, resource_id, resource_kind, source, created_at,
+               position)
+            VALUES (?, ?, ?, ?, ?, ?)`,
+      args: [id, ref.id, ref.kind, ref.source, createdAt, position],
+    }));
+  });
+  // The watermark moves even when nothing linked: a row with no ids in it is
+  // a row already answered, and re-parsing its body on every open would be
+  // the same work for the same nothing.
+  statements.push({
+    sql: `INSERT INTO studio_config (key, value) VALUES (?, ?)
+          ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+    args: [API_LOG_LINKS_KEY, newest],
+  });
+  await db.batch(statements, "write");
 }
 
 /**

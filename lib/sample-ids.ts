@@ -158,6 +158,14 @@ export const MOCK_REQUEST_ID_PREFIX = "MOCK-REQ-";
 export const SAMPLE_STALE_SUBSCRIPTION_ID = "I-STALEID404";
 
 /**
+ * The PayPal-Request-Id the sample request session retries under. Two of its
+ * rows carry it on purpose — the rate-limited create and the create that
+ * succeeded — so the "which calls carried this request id" lookup has a real
+ * pair to answer with offline (issue #283 item 14).
+ */
+export const SAMPLE_RETRY_REQUEST_ID = "demo-order-8f3k2p";
+
+/**
  * The id prefix every seeded dispute carries. Disputes are offline-only, so
  * nothing else wears it today; the prefix keeps the sample-marker rule
  * (lib/sample-freshness.ts) uniform across tables.

@@ -31,12 +31,22 @@ const hoisted = vi.hoisted(() => ({
   executed: [] as { sql: string; args: unknown[] }[],
 }));
 
+type FakeStatement = string | { sql: string; args: unknown[] };
+
 vi.mock("@/lib/db", async (importOriginal) => ({
   ...(await importOriginal<typeof DbModule>()),
   getDb: async () => ({
-    execute: async (statement: string | { sql: string; args: unknown[] }) => {
+    execute: async (statement: FakeStatement) => {
       if (typeof statement !== "string") hoisted.executed.push(statement);
       return { rows: [] };
+    },
+    // One recorded request is ONE write batch: the row plus a link per
+    // resource id its path or answer named (lib/api-log-store.ts).
+    batch: async (statements: FakeStatement[]) => {
+      for (const statement of statements) {
+        if (typeof statement !== "string") hoisted.executed.push(statement);
+      }
+      return [];
     },
   }),
 }));

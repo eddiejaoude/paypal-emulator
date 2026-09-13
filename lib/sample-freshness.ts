@@ -83,9 +83,9 @@ interface Marker {
 }
 
 /** `id LIKE 'PREFIX%'` — the marker for every table keyed by a sample prefix. */
-function idPrefixMarker(prefix: string): Marker {
+function idPrefixMarker(prefix: string, idColumn = "id"): Marker {
   return {
-    sql: `id LIKE ? ${LIKE_ESCAPE}`,
+    sql: `${idColumn} LIKE ? ${LIKE_ESCAPE}`,
     args: [likeStartsWith(prefix)],
   };
 }
@@ -234,6 +234,16 @@ export async function refreshSampleTimestamps(): Promise<number> {
       SAMPLE_ROW_MARKERS.endpoints(),
     ),
     update("api_logs", ["created_at"], offset, SAMPLE_ROW_MARKERS.apiLogs()),
+    // The link rows copy their call's timestamp and the timeline panel orders
+    // by it, so they move with the call rather than being left behind
+    // (issue #283 item 14). The same prefix finds them: a link's `log_id` IS
+    // the sample id the prefix matches.
+    update(
+      "api_log_resources",
+      ["created_at"],
+      offset,
+      idPrefixMarker(MOCK_REQUEST_ID_PREFIX, "log_id"),
+    ),
     update(
       "disputes",
       ["created_at", "updated_at"],
