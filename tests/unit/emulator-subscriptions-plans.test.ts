@@ -1549,7 +1549,9 @@ describe("GET /v1/billing/plans", () => {
 
   it("serves only the plans of the product_id asked for", async () => {
     const mine = await productWithPlan("Filtered", "P-OFFLINE-FILTER-MINE");
-    const other = await productWithPlan("Other", "P-OFFLINE-FILTER-OTHER");
+    // A second product's plan exists for the filter to leave out. The
+    // assertion below is an equality, so its absence is what passes.
+    await productWithPlan("Other", "P-OFFLINE-FILTER-OTHER");
 
     // The query a real integration writes, page parameters included: PayPal
     // documents product_id on this endpoint, so the emulator answers the
@@ -1567,7 +1569,6 @@ describe("GET /v1/billing/plans", () => {
 
     expect(res.status).toBe(200);
     expect(listedIds(res)).toEqual([mine.planId]);
-    expect(listedIds(res)).not.toContain(other.planId);
     expect(body(res).total_items).toBe(1);
     expect(body(res).total_pages).toBe(1);
   });

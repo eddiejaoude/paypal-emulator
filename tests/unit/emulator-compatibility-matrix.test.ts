@@ -484,7 +484,6 @@ describe("how every cell reads", () => {
     expect(cells[1]).toBe("yes");
     expect(cells[2]).toBe("vendored OpenAPI");
     expect(cells[4]).toBe("Orders v2");
-    expect(cells[5]).toContain("f6a31c0 on 2026-09-13");
   });
 
   it("reads `none` where the guard proved no scenario reaches the operation", () => {

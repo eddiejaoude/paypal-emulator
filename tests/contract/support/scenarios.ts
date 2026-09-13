@@ -627,13 +627,12 @@ const billingSteps: ScenarioStep[] = [
         .filter((productId) => productId !== context.get("productId"));
       expect(foreignProducts).toEqual([]);
     },
-    // Both surfaces are asked for ONE product's plans now (issue #314), so
-    // the two lists are comparable populations at last: sandbox answered with
-    // every plan the account has — earlier runs, the maintainer's own
-    // experiments — against the emulator's seeded set, and unioning key paths
-    // across those reports noise rather than drift. The filter is what keeps
-    // them comparable; this narrowing keeps the diff on THIS run's plan, at
-    // full depth, with the envelope asserted above on both surfaces.
+    // One product's plans is still not one POPULATION: sandbox lists every
+    // plan of this product the account holds, earlier runs included, and the
+    // emulator lists its own, so the key-path union across elements would
+    // report noise rather than drift (issue #314). The diff stays on THIS
+    // run's plan, at full depth; the id and the filter are what `expect`
+    // above holds on both surfaces.
     compareSubject: (body, context) =>
       elementById(body, "plans", context.get("planId")),
   },

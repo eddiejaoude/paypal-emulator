@@ -149,6 +149,13 @@ export interface MatrixRow {
 // head in its prose. Review caught the first version citing the unreachable
 // one, where the guard failed on a fresh clone and passed here only because
 // this checkout still held the object.
+//
+// The three run-five records below are in exactly that position and cannot
+// fix it themselves: they cite f6a31c0, PR #389's branch head, which is the
+// only commit carrying the tree those runs measured, and a record cannot
+// cite its own future squash sha. #391 repoints them the moment #389 lands,
+// and holds the options, including merging #389 as a merge commit so the
+// citation stays true without a second PR.
 
 const CONTRACT_RUN_FIVE: SandboxComparison = {
   kind: "compared",
@@ -442,9 +449,12 @@ const PLAN_LIST_PRODUCT_FILTER =
   "The product_id filter is served from the stored plans, and sandbox was " +
   "measured answering the same filtered query in run five (#314): both " +
   "consecutive runs returned this run's plan and no other product's. " +
-  "Neither plan_ids nor real paging is served, so total_pages is always 1. " +
-  "A plan stored without a product id matches no filter, because the " +
-  "response carries no product_id for it either.";
+  "Of the operation's other query parameters, none is served: plan_ids and " +
+  "page are ignored, total_pages is always 1, and the totals are emitted " +
+  "whatever total_required says. A plan stored without a product id matches " +
+  "no filter, because the response carries no product_id for it either, and " +
+  "the seeded sample plans declare none (#390), so a fresh offline Studio " +
+  "answers an empty list to any product filter.";
 
 // ─── The rows ────────────────────────────────────────────────────────────────
 
