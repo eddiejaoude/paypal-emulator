@@ -395,21 +395,23 @@ test.describe("Dashboard shell & offline mode", () => {
     // commit of the fallback past the 2s mark the skeleton could never appear
     // — `element(s) not found`, with 3s of the window still to run and the
     // real page already on screen. The gate makes the window a consequence of
-    // the assertions instead of a race against them, and it costs the suite
+    // the assertions instead of a race against them, and it saves the suite
     // the two seconds it used to spend waiting.
     let releaseNavigation = () => {};
     const navigationHeld = new Promise<void>((resolve) => {
       releaseNavigation = resolve;
     });
 
-    // Installed BEFORE the navigation below, and that order is the first half
-    // of the fix rather than an accident: "Enabling routing disables http
-    // cache" (node_modules/playwright-core/types/types.d.ts, `page.route`).
-    // The /dashboard visited at :350 issues exactly the same shell prefetch
-    // as the one visited below — same URL, same `next-url` — so with the
-    // cache live the second visit may answer it out of Chromium's memory
-    // cache, emitting no response event at all. Routing from here on makes
-    // every one of them a real fetch, which is what `paymentsShell` waits on.
+    // Installed BEFORE the navigation below, and that order is load bearing
+    // rather than incidental: with it installed afterwards the wait below
+    // hung in 15 of 30 runs under load, and moving it up here made the same
+    // 30 green. What differs is that interception is otherwise switched on
+    // in the middle of the prefetch burst it has to observe. The mechanism
+    // is measured, not explained: the http cache the `page.route` note in
+    // node_modules/playwright-core/types/types.d.ts warns about is NOT the
+    // explanation, because the shell response carries `Cache-Control:
+    // private, no-cache, no-store`. So leave this where it is rather than
+    // tidying it back down beside the click it reads as belonging to.
     await page.route(
       (url) => url.pathname === "/dashboard/payments",
       async (route) => {
@@ -437,26 +439,44 @@ test.describe("Dashboard shell & offline mode", () => {
     // Which request carries it was measured rather than assumed, by holding
     // one flavor at a time and counting the fallback: hold this `/_tree`
     // segment prefetch and the skeleton never appears, hold the
-    // `metadata-only` prefetch beside it and nothing changes. `next-url` is
-    // the document that issued the prefetch, and it is what keeps the rail
-    // link /dashboard/payments prefetches for ITSELF on the way past (:368)
-    // from satisfying this wait. Registered before the navigation because the
-    // shell lands BEFORE `goto` resolves, so a wait set up afterwards would
-    // hang. A Next upgrade that renames these headers makes this time out
-    // here, naming the prefetch, instead of failing as an absent skeleton
-    // three lines later.
-    const paymentsShell = page.waitForResponse((response) => {
-      const headers = response.request().headers();
-      return (
-        new URL(response.url()).pathname === "/dashboard/payments" &&
-        headers["next-router-prefetch"] === "1" &&
-        headers["next-router-segment-prefetch"] === "/_tree" &&
-        headers["next-url"] === "/dashboard"
-      );
-    });
+    // `metadata-only` prefetch beside it and nothing changes. The `next-url`
+    // condition pins the response to the document that issued it. On 16.3.4
+    // the `/_tree` condition alone already excludes the only other prefetch
+    // this path sees — the `metadata-only` one the Payments document makes
+    // for itself on the way past (:368) — so it is a pin against a future
+    // shape, not a filter earning its keep today. Registered before the
+    // navigation because the shell CAN land before `goto` resolves: traced
+    // both ~100ms before and 19ms after, on the same machine, so a wait set
+    // up afterwards is a coin toss. A Next upgrade that renames these
+    // headers makes this time out here, naming the prefetch, instead of
+    // failing as an absent skeleton three lines later.
+    const paymentsShell = page.waitForResponse(
+      (response) => {
+        const headers = response.request().headers();
+        return (
+          new URL(response.url()).pathname === "/dashboard/payments" &&
+          headers["next-router-prefetch"] === "1" &&
+          headers["next-router-segment-prefetch"] === "/_tree" &&
+          headers["next-url"] === "/dashboard"
+        );
+      },
+      // Short of the test's own budget deliberately. A waiter that dies with
+      // the test reports `Test timeout of 30000ms exceeded` and names
+      // nothing, and this step is the one most likely to be what broke.
+      { timeout: 15_000 },
+    );
 
     await page.goto("/dashboard");
     await expect(overviewTitle).toBeVisible();
+    // Headers, deliberately, not the body. Waiting for the body to complete
+    // as well — `await (await paymentsShell).finished()` — reads as the
+    // stricter choice, because Next fulfills the route cache entry only once
+    // it has buffered the body. It does not work: these prefetch responses
+    // are streamed and Playwright never reports them finished, so that line
+    // timed out in 28 of 30 runs and took the repeat run from 4.5 to 18
+    // minutes. The gap it was reaching for is real but does not bite here —
+    // a tree payload this small lands with its headers on loopback — and the
+    // headers-only wait is what has 30 of 30 under load behind it.
     await paymentsShell;
 
     await page
