@@ -10,6 +10,7 @@ import React, { useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import type { Order } from "@/types";
 import {
   sandboxCreateOrder,
   sandboxCaptureOrder,
@@ -27,7 +28,13 @@ import type { Report } from "@/components/dashboard/test-lab/response-console";
 import { isSafeHttpUrl } from "@/components/dashboard/test-lab/safe-url";
 import { SectionLabel } from "@/components/ui/section-label";
 
-export function OrdersSection({ report }: { report: Report }) {
+export function OrdersSection({
+  orders,
+  report,
+}: {
+  orders: readonly Order[];
+  report: Report;
+}) {
   const [createResult, setCreateResult] = useState<SandboxResult | null>(null);
   const [captureResult, setCaptureResult] = useState<SandboxResult | null>(
     null,
@@ -47,6 +54,9 @@ export function OrdersSection({ report }: { report: Report }) {
   const [createPending, startCreate] = useTransition();
   const [capturePending, startCapture] = useTransition();
   const [authPending, startAuth] = useTransition();
+  const selectedKnownOrder = orders.find(
+    (order) => order.id === captureOrderId,
+  );
 
   function handleCreate(e: React.FormEvent) {
     e.preventDefault();
@@ -62,6 +72,19 @@ export function OrdersSection({ report }: { report: Report }) {
         setCaptureResult(null);
       }
     });
+  }
+
+  function chooseOrder(orderId: string) {
+    setCaptureOrderId(orderId);
+
+    const selectedOrder = orders.find((order) => order.id === orderId);
+    if (selectedOrder) {
+      setCreatedIntent(selectedOrder.intent);
+    }
+  }
+
+  function handleOrderIdChange(e: React.ChangeEvent<HTMLInputElement>) {
+    chooseOrder(e.target.value);
   }
 
   function handleCapture(e: React.FormEvent) {
@@ -196,6 +219,26 @@ export function OrdersSection({ report }: { report: Report }) {
           }
           className="flex flex-col gap-3"
         >
+          {orders.length > 0 && (
+            <div>
+              <Label htmlFor="sandbox-known-order">
+                Known order (optional)
+              </Label>
+              <Select
+                id="sandbox-known-order"
+                value={selectedKnownOrder?.id ?? ""}
+                className={selectedKnownOrder ? "" : "text-zinc-400"}
+                onChange={(e) => chooseOrder(e.target.value)}
+              >
+                <option value="">Choose a known order</option>
+                {orders.map((order) => (
+                  <option key={order.id} value={order.id}>
+                    {order.id} · {order.status} · {order.intent}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          )}
           <div>
             <Label htmlFor="sandbox-capture-id">Order ID</Label>
             {/* A hint, never a plausible id: the old placeholder read like a
@@ -203,11 +246,15 @@ export function OrdersSection({ report }: { report: Report }) {
             <Input
               id="sandbox-capture-id"
               type="text"
+              autoComplete="off"
               value={captureOrderId}
-              onChange={(e) => setCaptureOrderId(e.target.value)}
-              placeholder="Order ID from step 1"
+              onChange={handleOrderIdChange}
+              placeholder="Enter an order ID"
               required
             />
+            <p className="mt-1.5 text-xs text-zinc-400">
+              Enter any valid order ID, including one Studio has not seen.
+            </p>
           </div>
           <SubmitButton
             pending={capturePending}
