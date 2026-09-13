@@ -15,6 +15,7 @@ import type {
   PaymentRecord,
   Subscriber,
 } from "@/types";
+import { isOrder } from "@/types";
 import type { SimulatableEvent } from "@/app/dashboard/sandbox/page";
 import type { TestLabTarget } from "@/lib/test-lab";
 import { JourneysSection } from "@/components/dashboard/test-lab/journeys-panel";
@@ -122,6 +123,7 @@ export function SandboxClient({
             and again beside the console, so it is not repeated a third time. */}
         <SectionLabel as="p">API Tester</SectionLabel>
         <OrdersSection
+          orders={payments.filter(isOrder)}
           report={(result) => setEntry({ from: "Orders", result })}
         />
         <SubscriptionsSection

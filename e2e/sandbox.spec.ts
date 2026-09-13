@@ -1,5 +1,5 @@
 import { test, expect } from "./support/coverage-fixture";
-import { approveOrder } from "./support/api";
+import { approveOrder, createOrder } from "./support/api";
 import { MODE_LABEL } from "@/lib/mode-copy";
 
 /**
@@ -143,16 +143,40 @@ test.describe("Test Lab", () => {
     await expect(page.getByRole("region", { name: "Response" })).toHaveCount(1);
   });
 
-  test("Step 2 starts empty, with a hint rather than a plausible order id", async ({
+  test("Step 2 starts with no selected order", async ({ page }) => {
+    await page.goto("/dashboard/sandbox");
+    await expect(page.getByLabel("Order ID")).toHaveValue("");
+  });
+
+  test("known order suggestions preserve free-form order ID entry", async ({
     page,
+    request,
   }) => {
+    const knownOrder = await createOrder(request, { intent: "AUTHORIZE" });
+    await approveOrder(request, knownOrder.id);
     await page.goto("/dashboard/sandbox");
     const orderId = page.getByLabel("Order ID");
-    await expect(orderId).toHaveValue("");
-    await expect(orderId).toHaveAttribute(
-      "placeholder",
-      "Order ID from step 1",
-    );
+    const knownOrders = page.getByLabel("Known order (optional)");
+    await expect(
+      knownOrders.locator(`option[value="${knownOrder.id}"]`),
+    ).toHaveText(`${knownOrder.id} · APPROVED · AUTHORIZE`);
+
+    const authorize = page.getByRole("button", {
+      name: "POST /v2/checkout/orders/{id}/authorize",
+    });
+    // A key pressed before hydration is swallowed, so retry the keyboard-only
+    // selection until React has attached the select handler.
+    await expect(async () => {
+      await knownOrders.selectOption("");
+      await knownOrders.focus();
+      await page.keyboard.type(knownOrder.id);
+      await expect(orderId).toHaveValue(knownOrder.id, { timeout: 1_000 });
+      await expect(authorize).toBeVisible({ timeout: 1_000 });
+    }).toPass({ timeout: 10_000 });
+
+    await orderId.fill("ORD-NOT-IN-STUDIO");
+    await expect(orderId).toHaveValue("ORD-NOT-IN-STUDIO");
+    await expect(knownOrders).toHaveValue("");
   });
 
   test("sandbox account logins are a link, not a second copy of the Accounts page", async ({
