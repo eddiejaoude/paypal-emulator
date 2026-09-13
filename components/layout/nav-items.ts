@@ -24,6 +24,7 @@ export type NavKey =
   | "activity"
   | "connect"
   | "sandbox"
+  | "explorer"
   | "catalog"
   | "payments"
   | "subscriptions"
@@ -108,6 +109,21 @@ export const navItems: readonly NavItem[] = [
     href: "/dashboard/sandbox",
     group: "Build",
     shortcut: "s",
+  },
+  {
+    key: "explorer",
+    // Beside the Test Lab rather than under Inspect (#357): both pages make
+    // calls, and the difference is only which ones — the Test Lab drives the
+    // handful of flows Studio has forms for, the Explorer drives anything in
+    // PayPal's published catalog. API Requests, one group down, is the
+    // read-only log of what either one sent.
+    label: "API Explorer",
+    href: "/dashboard/explorer",
+    group: "Build",
+    // The first letter of the label's second word, and free: `r` is API
+    // Requests, `o` is Overview, `p` is Payments and `l` is Sync History, so
+    // `e` is the one letter of "Explorer" a reader would reach for anyway.
+    shortcut: "e",
   },
   {
     key: "catalog",

@@ -1,0 +1,907 @@
+"use client";
+
+/**
+ * The API Explorer's client root: the operation picker, the one draft every
+ * pane reads, and the send that goes through Studio's recording proxy.
+ *
+ * All state lives here. The panes below it are presentational, so there is
+ * exactly one answer to "what would be sent": the draft this component holds,
+ * which the preview renders and the Server Action receives unchanged.
+ */
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
+
+import { MODE_CONTROL_LOCATION, MODE_LABEL } from "@/lib/mode-copy";
+import type { TestLabTarget } from "@/lib/test-lab";
+import {
+  buildExplorerRequest,
+  EXPLORER_HEADERS,
+  isMutating,
+  newRequestId,
+  pathParameterNames,
+  pathParameterProblem,
+  type ExplorerDraft,
+} from "@/lib/explorer/request";
+import type {
+  CatalogIndex,
+  CatalogOperationDetail,
+  CatalogParameter,
+} from "@/lib/explorer/types";
+import { plainText, seedRequired } from "@/lib/explorer/form";
+import {
+  loadExplorerOperation,
+  sendExplorerRequest,
+  type ExplorerViolation,
+} from "@/app/actions/explorer";
+import { SchemaForm } from "@/components/dashboard/explorer/schema-form";
+import {
+  MethodChip,
+  OperationPath,
+  OperationPicker,
+} from "@/components/dashboard/explorer/operation-picker";
+import { RequestPreview } from "@/components/dashboard/explorer/request-preview";
+import {
+  ResponsePane,
+  type ExplorerAnswer,
+} from "@/components/dashboard/explorer/response-pane";
+import { Button } from "@/components/ui/button";
+import { FIELD_CLASS, Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
+import { SectionLabel } from "@/components/ui/section-label";
+import { onTabKeyDown } from "@/components/ui/tab-keys";
+import { useServerAction } from "@/components/ui/use-server-action";
+
+/** Whether the proxy forwards a header the catalog declares. */
+function isForwarded(name: string): boolean {
+  const lower = name.toLowerCase();
+  return EXPLORER_HEADERS.some((header) => header.toLowerCase() === lower);
+}
+
+/**
+ * Why a header the catalog declares has no control.
+ *
+ * The proxy's allow-list (`FORWARD_REQUEST_HEADERS` in
+ * app/api/paypal/[...path]/route.ts) is a reviewed security boundary, so the
+ * answer is never to widen it. It is to say where the header went: a developer
+ * reading PayPal's page for `PayPal-Auth-Assertion` needs to know Studio drops
+ * it, not to wonder why the field is missing.
+ */
+function headerRefusal(name: string): string {
+  return name.toLowerCase() === "authorization"
+    ? "Studio mints the token for every call, so this header is not yours to set."
+    : "Studio's proxy does not forward this header.";
+}
+
+/**
+ * The idempotency-key row for a mutating operation whose document does not
+ * declare the header. PayPal honours it on every write, and an Explorer that
+ * only offered it where the document mentions it would leave the developer
+ * with no way to make a retry safe on the endpoints that need it most.
+ */
+const REQUEST_ID_PARAMETER: CatalogParameter = {
+  name: "PayPal-Request-Id",
+  in: "header",
+  required: false,
+  schema: { type: "string" },
+};
+
+interface Props {
+  index: CatalogIndex;
+  /**
+   * Where the requests point, resolved on the SERVER (lib/test-lab.ts) and
+   * handed down. Never recomputed here: a browser-derived target would be a
+   * label with nothing behind it.
+   */
+  target: TestLabTarget;
+  /** The operation named by `?op=`, already validated against the catalog. */
+  initialOperationId?: string;
+}
+
+export function ExplorerClient({ index, target, initialOperationId }: Props) {
+  const searchParams = useSearchParams();
+
+  // The selection IS `?op=`, not a copy of it: `window.history.pushState`
+  // integrates with the App Router (Next's linking-and-navigating guide), so
+  // useSearchParams re-renders this component on a pick AND on Back, which a
+  // second piece of state would have to be kept in step with by hand. The
+  // server validated the id it handed down; a hand-typed one is validated
+  // here for the same reason, so a stale link opens the picker instead of
+  // asking the action for an operation nothing published.
+  const fromUrl = searchParams.get("op");
+  const operationId =
+    fromUrl !== null &&
+    index.operations.some((candidate) => candidate.id === fromUrl)
+      ? fromUrl
+      : (initialOperationId ?? null);
+
+  const [detail, setDetail] = useState<CatalogOperationDetail | null>(null);
+  const [pathParams, setPathParams] = useState<Record<string, string>>({});
+  const [queryParams, setQueryParams] = useState<Record<string, string>>({});
+  const [headers, setHeaders] = useState<Record<string, string>>({});
+  /** The one body value. The JSON text below is its serialised twin. */
+  const [bodyValue, setBodyValue] = useState<unknown>(undefined);
+  const [bodyText, setBodyText] = useState("");
+  const [jsonError, setJsonError] = useState<string | null>(null);
+  const [bodyView, setBodyView] = useState<"form" | "json">("form");
+  const [exampleName, setExampleName] = useState("");
+  const [violations, setViolations] = useState<ExplorerViolation[]>([]);
+  const [answer, setAnswer] = useState<ExplorerAnswer | null>(null);
+
+  const searchRef = useRef<HTMLInputElement>(null);
+  const summaryRef = useRef<HTMLDivElement>(null);
+  /** The id whose detail has been requested, so the load runs once per pick. */
+  const requestedId = useRef<string | null>(null);
+
+  const loading = useServerAction({
+    fallbackError: "Studio could not read that operation from the catalog.",
+  });
+  const sending = useServerAction({
+    fallbackError: "Studio could not send the request.",
+  });
+
+  const operation = detail?.operation ?? null;
+  const body = operation?.requestBody ?? null;
+  const examples = body?.kind === "json" ? body.examples : [];
+
+  /** Open a freshly loaded operation on an empty draft. */
+  function seedDraft(loaded: CatalogOperationDetail) {
+    const loadedOperation = loaded.operation;
+    const nextPath: Record<string, string> = {};
+    for (const name of pathParameterNames(loadedOperation.path)) {
+      nextPath[name] = "";
+    }
+    const nextQuery: Record<string, string> = {};
+    for (const parameter of loadedOperation.parameters) {
+      if (parameter.in === "query") nextQuery[parameter.name] = "";
+    }
+    const nextHeaders: Record<string, string> = {};
+    // PayPal keys a retry of the same PayPal-Request-Id to the first answer,
+    // so the id is generated once per logical operation and left alone while
+    // the draft is retried: that is what makes a repeated capture idempotent
+    // instead of a second charge. "Generate a new id" is the only other way
+    // it changes.
+    if (isMutating(loadedOperation.method)) {
+      // Keyed by the name the document uses where it declares one, so the
+      // seeded value lands in the field the developer can see rather than in
+      // a second header beside it.
+      const declared = loadedOperation.parameters.find(
+        (parameter) =>
+          parameter.in === "header" &&
+          parameter.name.toLowerCase() === "paypal-request-id",
+      );
+      nextHeaders[declared?.name ?? REQUEST_ID_PARAMETER.name] = newRequestId();
+    }
+    setPathParams(nextPath);
+    setQueryParams(nextQuery);
+    setHeaders(nextHeaders);
+
+    if (loadedOperation.requestBody?.kind === "json") {
+      const seeded = seedRequired(
+        loadedOperation.requestBody.schema,
+        loaded.schemas,
+      );
+      setBodyValue(seeded);
+      setBodyText(JSON.stringify(seeded, null, 2));
+      setExampleName(loadedOperation.requestBody.examples[0]?.name ?? "");
+    } else {
+      setBodyValue(undefined);
+      setBodyText("");
+      setExampleName("");
+    }
+    setJsonError(null);
+    setBodyView("form");
+    setViolations([]);
+    setAnswer(null);
+    setDetail(loaded);
+  }
+
+  // One loading path for a pick, a permalink and a Back: whenever the URL
+  // names an operation whose detail has not been asked for, ask for it.
+  //
+  // The ref, not the dependency list, is what makes this run once per pick.
+  // `loading` is a fresh object on every render, so the list below cannot
+  // narrow anything; it is there because the rule is right that an effect
+  // calling `setDetail` with no list at all is one edit away from a loop.
+  useEffect(() => {
+    if (!operationId || requestedId.current === operationId) return;
+    requestedId.current = operationId;
+    setDetail(null);
+    loading.run(() => loadExplorerOperation(operationId), {
+      onSuccess: (result) => {
+        if (result.detail) seedDraft(result.detail);
+      },
+    });
+  }, [operationId, loading]);
+
+  function selectOperation(id: string) {
+    if (id === operationId) return;
+    // The URL follows the selection without a server round trip, the way the
+    // Test Lab's tab strip does it, so a permalink can be copied from the
+    // address bar. Bodies and headers stay out of it: they carry customer data.
+    const query = new URLSearchParams(searchParams.toString());
+    query.set("op", id);
+    window.history.pushState(null, "", `/dashboard/explorer?${query}`);
+  }
+
+  /**
+   * THE correctness rule on this page: the form and the JSON editor are two
+   * views of ONE value, and a JSON edit only reaches the form once it parses.
+   * An unparseable draft leaves the last valid value alone and blocks Send, so
+   * a half-typed brace can never silently discard the object the developer
+   * built in the form.
+   */
+  function editJson(text: string) {
+    setBodyText(text);
+    if (text.trim() === "") {
+      setJsonError(null);
+      setBodyValue(undefined);
+      return;
+    }
+    try {
+      setBodyValue(JSON.parse(text) as unknown);
+      setJsonError(null);
+    } catch (error) {
+      setJsonError(
+        error instanceof Error
+          ? error.message
+          : "The body is not valid JSON yet.",
+      );
+    }
+  }
+
+  /** A form edit serialises into the JSON view immediately. */
+  function editForm(next: unknown) {
+    setBodyValue(next);
+    setBodyText(JSON.stringify(next, null, 2));
+    setJsonError(null);
+  }
+
+  function loadExample() {
+    const chosen =
+      examples.find((example) => example.name === exampleName) ?? examples[0];
+    if (!chosen) return;
+    editForm(chosen.value);
+  }
+
+  const draft: ExplorerDraft = useMemo(
+    () => ({
+      operationId: operation?.id ?? "",
+      pathParams,
+      queryParams,
+      headers,
+      ...(bodyText.trim() === "" ? {} : { body: bodyText }),
+    }),
+    [operation, pathParams, queryParams, headers, bodyText],
+  );
+
+  const build = useMemo(
+    () => (operation ? buildExplorerRequest(operation, draft) : null),
+    [operation, draft],
+  );
+
+  // Why Send cannot run, in the order a developer would fix them. Every reason
+  // is on screen: a disabled button with no explanation is the bug this list
+  // exists to prevent.
+  const blockers: string[] = [];
+  if (operation) {
+    if (jsonError) {
+      blockers.push(`The request body is not valid JSON. ${jsonError}`);
+    }
+    if (body?.kind === "unsupported") {
+      blockers.push(
+        `Studio can only author JSON bodies, and this operation takes ${body.mediaTypes.join(", ")}. Send it with curl or your own client instead.`,
+      );
+    }
+    if (!operation.emulated && target === "emulator") {
+      blockers.push(
+        `The local emulator does not serve ${operation.method} ${operation.path}. Switch to ${MODE_LABEL.sandbox} with ${MODE_CONTROL_LOCATION} to send it.`,
+      );
+    }
+    if (build && !build.ok) blockers.push(build.error);
+  }
+
+  function send() {
+    if (!operation || blockers.length > 0 || sending.isPending) return;
+    setAnswer(null);
+    sending.run(
+      async () => {
+        const result = await sendExplorerRequest(draft);
+        // Read straight off the result: a refusal's field-level violations
+        // are the payload, and `run`'s failure path only carries the message.
+        setViolations(result.violations ?? []);
+        return result;
+      },
+      {
+        onSuccess: (result) =>
+          setAnswer({
+            status: result.status ?? 0,
+            body: result.responseBody ?? "",
+            target: result.target ?? target,
+            ...(result.debugId ? { debugId: result.debugId } : {}),
+            ...(result.durationMs === undefined
+              ? {}
+              : { durationMs: result.durationMs }),
+            ...(result.requestId ? { requestId: result.requestId } : {}),
+          }),
+      },
+    );
+  }
+
+  // A failed submit moves focus to the summary, so the reason is the next
+  // thing read rather than something to hunt for above the button.
+  useEffect(() => {
+    if (sending.error) summaryRef.current?.focus();
+  }, [sending.error]);
+
+  const family = index.families.find(
+    (candidate) => candidate.key === operation?.family,
+  );
+  const pathNames = operation ? pathParameterNames(operation.path) : [];
+  const queryParameters: CatalogParameter[] = operation
+    ? operation.parameters.filter((parameter) => parameter.in === "query")
+    : [];
+  const headerRows = useMemo<CatalogParameter[]>(() => {
+    if (!operation) return [];
+    const declared = operation.parameters.filter(
+      (parameter) => parameter.in === "header",
+    );
+    // The idempotency key belongs on every mutating call, whether or not the
+    // document happens to declare the header for this endpoint. One list, so
+    // the forwarded and the refused rows cannot drift into two renderings.
+    const declaresRequestId = declared.some(
+      (parameter) => parameter.name.toLowerCase() === "paypal-request-id",
+    );
+    return isMutating(operation.method) && !declaresRequestId
+      ? [REQUEST_ID_PARAMETER, ...declared]
+      : declared;
+  }, [operation]);
+
+  return (
+    <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_26rem] xl:grid-cols-[minmax(0,1fr)_32rem]">
+      {/* The answer comes before the form on narrow screens so a send does not
+          push it below the fold, and moves beside the form at desktop widths
+          where it can stay in view while the draft is edited.
+
+          A plain div, not an <aside>: the rail is already a complementary
+          landmark, and a second unlabelled one is a landmark a screen-reader
+          user cannot tell apart (axe landmark-unique). The response is a
+          labelled region in its own right, which is the landmark that earns
+          its place here. */}
+      <div className="order-1 min-w-0 lg:order-2 lg:sticky lg:top-6 lg:self-start">
+        <ResponsePane answer={answer} pending={sending.isPending} />
+      </div>
+
+      <div className="order-2 flex min-w-0 flex-col gap-5 lg:order-1">
+        <OperationPicker
+          operations={index.operations}
+          families={index.families}
+          selectedId={operationId}
+          onSelect={selectOperation}
+          inputRef={searchRef}
+        />
+
+        {loading.error && (
+          <p
+            role="alert"
+            className="rounded-lg border border-red-800 bg-red-950/50 px-4 py-3 text-sm text-red-400"
+          >
+            {loading.error}
+          </p>
+        )}
+
+        {!operation && loading.isPending && (
+          <p
+            role="status"
+            className="rounded-lg border border-zinc-800 bg-zinc-900 px-5 py-4 text-sm text-zinc-400"
+          >
+            Loading {operationId} from the catalog…
+          </p>
+        )}
+
+        {!operation && !loading.isPending && !loading.error && (
+          <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-5 py-12 text-center">
+            <p className="text-sm text-zinc-300">
+              Search for an operation to build a request.
+            </p>
+            <p className="mx-auto mt-1 max-w-prose text-xs text-zinc-400">
+              All {index.operations.length} operations come from PayPal&apos;s
+              published API documents, pinned at commit{" "}
+              <code className="font-mono text-zinc-300">
+                {index.commit.slice(0, 7)}
+              </code>
+              , so the fields you see are the fields PayPal documents.
+            </p>
+            <Button className="mt-4" onClick={() => searchRef.current?.focus()}>
+              Search operations
+            </Button>
+          </div>
+        )}
+
+        {/* `detail &&` as well as `operation &&`: the schema table the body
+            form needs lives on the detail, and narrowing the derived
+            `operation` does not narrow what it was derived from. */}
+        {detail && operation && (
+          <>
+            <section
+              aria-labelledby="explorer-operation-title"
+              className="rounded-lg border border-zinc-800 bg-zinc-900"
+            >
+              <div className="border-b border-zinc-800 px-5 py-4">
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  <MethodChip method={operation.method} />
+                  <OperationPath
+                    path={operation.path}
+                    className="min-w-0 text-sm text-zinc-200"
+                  />
+                </div>
+                <h2
+                  id="explorer-operation-title"
+                  className="mt-2 text-sm font-semibold text-zinc-100"
+                >
+                  {operation.summary}
+                </h2>
+                {operation.description && (
+                  <p className="mt-1 text-xs leading-relaxed text-zinc-400">
+                    {plainText(operation.description)}
+                  </p>
+                )}
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <span className="rounded border border-zinc-700 bg-zinc-800 px-1.5 py-0.5 text-[10px] font-medium text-zinc-300">
+                    {family
+                      ? `${family.title} v${family.version}`
+                      : operation.family}
+                  </span>
+                  {operation.emulated ? (
+                    <span className="rounded border border-violet-900/50 bg-violet-950/30 px-1.5 py-0.5 text-[10px] font-medium text-violet-300">
+                      The local emulator serves this operation
+                    </span>
+                  ) : (
+                    <span className="rounded border border-amber-900/50 bg-amber-950/30 px-1.5 py-0.5 text-[10px] font-medium text-amber-400">
+                      Needs the {MODE_LABEL.sandbox}
+                    </span>
+                  )}
+                  {operation.deprecated && (
+                    <span className="rounded border border-red-900/50 bg-red-950/30 px-1.5 py-0.5 text-[10px] font-medium text-red-400">
+                      Deprecated
+                    </span>
+                  )}
+                  <a
+                    href={operation.docs}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="rounded text-xs text-blue-400 underline underline-offset-2 hover:text-blue-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500"
+                  >
+                    PayPal reference <span aria-hidden="true">↗</span>
+                    <span className="sr-only">(opens in a new tab)</span>
+                  </a>
+                </div>
+              </div>
+            </section>
+
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                send();
+              }}
+              // Cmd/Ctrl + Enter sends from anywhere in the form, including
+              // from inside the JSON editor where Enter is a newline.
+              onKeyDown={(event) => {
+                if (event.key !== "Enter") return;
+                if (!event.metaKey && !event.ctrlKey) return;
+                event.preventDefault();
+                send();
+              }}
+              className="flex flex-col gap-5"
+            >
+              {sending.error && (
+                <div
+                  ref={summaryRef}
+                  tabIndex={-1}
+                  role="alert"
+                  className="rounded-lg border border-red-800 bg-red-950/50 px-4 py-3"
+                >
+                  <p className="text-sm font-medium text-red-300">
+                    Studio did not send this request
+                  </p>
+                  <p className="mt-1 text-xs text-red-400">{sending.error}</p>
+                  {violations.length > 0 && (
+                    <ul className="mt-2 flex flex-col gap-1 text-xs text-red-400">
+                      {violations.map((violation) => (
+                        <li
+                          key={`${violation.location}:${violation.field}:${violation.issue}`}
+                        >
+                          <span className="font-mono break-all">
+                            {violation.field}
+                          </span>{" "}
+                          {violation.description}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+
+              {pathNames.length > 0 && (
+                <section className="rounded-lg border border-zinc-800 bg-zinc-900 p-5">
+                  <SectionLabel as="h3" className="text-[10px]">
+                    Path parameters
+                  </SectionLabel>
+                  <div className="mt-3 flex flex-col gap-3">
+                    {pathNames.map((name) => {
+                      const value = pathParams[name] ?? "";
+                      const problem =
+                        value.trim() === ""
+                          ? null
+                          : pathParameterProblem(name, value);
+                      const declared = operation.parameters.find(
+                        (parameter) =>
+                          parameter.in === "path" && parameter.name === name,
+                      );
+                      return (
+                        <div key={name}>
+                          <label
+                            htmlFor={`explorer-path-${name}`}
+                            className="block text-xs font-medium text-zinc-400"
+                          >
+                            {name}{" "}
+                            <span className="font-normal text-zinc-400">
+                              (required)
+                            </span>
+                          </label>
+                          <Input
+                            id={`explorer-path-${name}`}
+                            value={value}
+                            spellCheck={false}
+                            aria-describedby={`explorer-path-${name}-help`}
+                            {...(problem ? { "aria-invalid": true } : {})}
+                            onChange={(event) =>
+                              setPathParams((previous) => ({
+                                ...previous,
+                                [name]: event.target.value,
+                              }))
+                            }
+                          />
+                          <p
+                            id={`explorer-path-${name}-help`}
+                            className={`mt-1 text-xs ${problem ? "text-red-400" : "text-zinc-400"}`}
+                          >
+                            {problem ??
+                              (declared?.description
+                                ? plainText(declared.description)
+                                : "Part of the path, so the request needs it.")}
+                          </p>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+              )}
+
+              {queryParameters.length > 0 && (
+                <section className="rounded-lg border border-zinc-800 bg-zinc-900 p-5">
+                  <SectionLabel as="h3" className="text-[10px]">
+                    Query parameters
+                  </SectionLabel>
+                  <div className="mt-3 flex flex-col gap-3">
+                    {queryParameters.map((parameter) => (
+                      <div key={parameter.name}>
+                        <label
+                          htmlFor={`explorer-query-${parameter.name}`}
+                          className="block text-xs font-medium text-zinc-400"
+                        >
+                          {parameter.name}{" "}
+                          <span className="font-normal text-zinc-400">
+                            {parameter.required ? "(required)" : "(optional)"}
+                          </span>
+                        </label>
+                        <Input
+                          id={`explorer-query-${parameter.name}`}
+                          value={queryParams[parameter.name] ?? ""}
+                          spellCheck={false}
+                          {...(parameter.example
+                            ? { placeholder: parameter.example }
+                            : {})}
+                          {...(parameter.description
+                            ? {
+                                "aria-describedby": `explorer-query-${parameter.name}-help`,
+                              }
+                            : {})}
+                          onChange={(event) =>
+                            setQueryParams((previous) => ({
+                              ...previous,
+                              [parameter.name]: event.target.value,
+                            }))
+                          }
+                        />
+                        {parameter.description && (
+                          <p
+                            id={`explorer-query-${parameter.name}-help`}
+                            className="mt-1 text-xs text-zinc-400"
+                          >
+                            {plainText(parameter.description)}
+                          </p>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              <section className="rounded-lg border border-zinc-800 bg-zinc-900 p-5">
+                <SectionLabel as="h3" className="text-[10px]">
+                  Headers
+                </SectionLabel>
+                <div className="mt-3 flex flex-col gap-3">
+                  {headerRows.map((parameter) => {
+                    const id = `explorer-header-${parameter.name}`;
+                    const forwarded = isForwarded(parameter.name);
+                    const isRequestId =
+                      parameter.name.toLowerCase() === "paypal-request-id";
+                    return (
+                      <div key={parameter.name}>
+                        <label
+                          htmlFor={id}
+                          className="block text-xs font-medium text-zinc-400"
+                        >
+                          {parameter.name}{" "}
+                          <span className="font-normal text-zinc-400">
+                            {parameter.required ? "(required)" : "(optional)"}
+                          </span>
+                        </label>
+                        <Input
+                          id={id}
+                          value={headers[parameter.name] ?? ""}
+                          disabled={!forwarded}
+                          spellCheck={false}
+                          aria-describedby={`${id}-help`}
+                          className={
+                            forwarded ? "" : "bg-zinc-900 text-zinc-400"
+                          }
+                          onChange={(event) =>
+                            setHeaders((previous) => ({
+                              ...previous,
+                              [parameter.name]: event.target.value,
+                            }))
+                          }
+                        />
+                        <p
+                          id={`${id}-help`}
+                          className="mt-1 text-xs text-zinc-400"
+                        >
+                          {forwarded
+                            ? isRequestId
+                              ? "PayPal answers a retry of this id with the first answer, so sending the same draft again is safe."
+                              : parameter.description
+                                ? plainText(parameter.description)
+                                : "Forwarded as it is typed."
+                            : headerRefusal(parameter.name)}
+                        </p>
+                        {forwarded && isRequestId && (
+                          <Button
+                            size="sm"
+                            className="mt-2"
+                            onClick={() =>
+                              setHeaders((previous) => ({
+                                ...previous,
+                                [parameter.name]: newRequestId(),
+                              }))
+                            }
+                          >
+                            Generate a new id
+                          </Button>
+                        )}
+                      </div>
+                    );
+                  })}
+
+                  {headerRows.length === 0 && (
+                    <p className="text-xs text-zinc-400">
+                      This operation declares no headers of its own. Studio
+                      sends the bearer token it mints and nothing else.
+                    </p>
+                  )}
+                </div>
+              </section>
+
+              {body?.kind === "unsupported" && (
+                <section className="rounded-lg border border-zinc-800 bg-zinc-900 p-5">
+                  <SectionLabel as="h3" className="text-[10px]">
+                    Body
+                  </SectionLabel>
+                  <p className="mt-2 text-xs text-zinc-400">
+                    PayPal publishes this body as {body.mediaTypes.join(", ")}.
+                    Studio authors JSON only, so this operation is here to read
+                    rather than to send. The reference link above has the field
+                    list.
+                  </p>
+                </section>
+              )}
+
+              {body?.kind === "json" && (
+                <section className="rounded-lg border border-zinc-800 bg-zinc-900 p-5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <SectionLabel as="h3" className="text-[10px]">
+                      Body
+                    </SectionLabel>
+                    <div
+                      role="tablist"
+                      aria-label="Body editor"
+                      onKeyDown={onTabKeyDown}
+                      className="flex gap-1 rounded-lg border border-zinc-800 bg-zinc-950 p-1"
+                    >
+                      {(["form", "json"] as const).map((view) => (
+                        <Button
+                          key={view}
+                          role="tab"
+                          id={`explorer-body-tab-${view}`}
+                          aria-selected={bodyView === view}
+                          aria-controls={`explorer-body-panel-${view}`}
+                          tabIndex={bodyView === view ? 0 : -1}
+                          variant="ghost"
+                          size="none"
+                          onClick={() => setBodyView(view)}
+                          className={`rounded-md border px-3 py-1.5 text-xs font-medium ${
+                            bodyView === view
+                              ? "border-zinc-600 bg-zinc-800 text-zinc-50 hover:text-zinc-50"
+                              : "border-transparent hover:text-zinc-300"
+                          }`}
+                        >
+                          {view === "form" ? "Form" : "JSON"}
+                        </Button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {body.description && (
+                    <p className="mt-2 text-xs text-zinc-400">
+                      {plainText(body.description)}
+                    </p>
+                  )}
+
+                  {examples.length > 0 && (
+                    <div className="mt-3 flex flex-wrap items-end gap-2 rounded-lg border border-zinc-800 bg-zinc-950/60 p-4">
+                      {examples.length > 1 && (
+                        <div className="min-w-0 flex-1">
+                          <label
+                            htmlFor="explorer-example"
+                            className="block text-xs font-medium text-zinc-400"
+                          >
+                            PayPal example
+                          </label>
+                          <Select
+                            id="explorer-example"
+                            value={exampleName}
+                            onChange={(event) =>
+                              setExampleName(event.target.value)
+                            }
+                          >
+                            {examples.map((example) => (
+                              <option key={example.name} value={example.name}>
+                                {example.summary
+                                  ? `${example.summary} (${example.name})`
+                                  : example.name}
+                              </option>
+                            ))}
+                          </Select>
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <Button onClick={loadExample}>
+                          Replace the body with this example
+                        </Button>
+                        <p className="mt-1 text-xs text-zinc-400">
+                          {examples.length > 1
+                            ? `${examples.length} examples published with this operation. Nothing is loaded until you ask.`
+                            : `One example published with this operation: ${examples[0]?.summary ?? examples[0]?.name}. Nothing is loaded until you ask.`}
+                        </p>
+                      </div>
+                    </div>
+                  )}
+
+                  <div
+                    role="tabpanel"
+                    id="explorer-body-panel-form"
+                    aria-labelledby="explorer-body-tab-form"
+                    hidden={bodyView !== "form"}
+                    className="mt-3"
+                  >
+                    <SchemaForm
+                      schema={body.schema}
+                      schemas={detail.schemas}
+                      value={bodyValue}
+                      onChange={editForm}
+                      violations={violations}
+                      idPrefix="explorer-body"
+                    />
+                  </div>
+
+                  <div
+                    role="tabpanel"
+                    id="explorer-body-panel-json"
+                    aria-labelledby="explorer-body-tab-json"
+                    hidden={bodyView !== "json"}
+                    className="mt-3"
+                  >
+                    <label
+                      htmlFor="explorer-body-json"
+                      className="block text-xs font-medium text-zinc-400"
+                    >
+                      Request body as JSON
+                    </label>
+                    <textarea
+                      id="explorer-body-json"
+                      value={bodyText}
+                      onChange={(event) => editJson(event.target.value)}
+                      rows={14}
+                      spellCheck={false}
+                      aria-describedby="explorer-body-json-help"
+                      {...(jsonError ? { "aria-invalid": true } : {})}
+                      className={`${FIELD_CLASS} resize-y`}
+                    />
+                    <p
+                      id="explorer-body-json-help"
+                      className="mt-1 text-xs text-zinc-400"
+                    >
+                      Edits reach the form as soon as the text parses. Until
+                      then the form keeps the last value that did.
+                    </p>
+                    {jsonError && (
+                      <p
+                        role="alert"
+                        className="mt-2 rounded border border-red-800 bg-red-950/50 px-3 py-1.5 text-xs text-red-400"
+                      >
+                        {jsonError}
+                      </p>
+                    )}
+                  </div>
+                </section>
+              )}
+
+              {/* What is about to go on the wire, immediately above the
+                  control that sends it: the preview is the answer to "why is
+                  Send disabled" as well as to "what will this send". */}
+              {build && <RequestPreview build={build} />}
+
+              <div className="flex flex-col gap-2">
+                <Button
+                  type="submit"
+                  variant="primary"
+                  size="lg"
+                  disabled={blockers.length > 0 || sending.isPending}
+                  aria-describedby="explorer-send-blocked"
+                  className="max-w-full font-mono"
+                >
+                  {sending.isPending ? (
+                    "Sending…"
+                  ) : (
+                    <span className="break-all text-left">
+                      {operation.method} {operation.path}
+                    </span>
+                  )}
+                </Button>
+                <p className="text-xs text-zinc-400">
+                  Cmd or Ctrl with Enter sends from anywhere in this form.
+                </p>
+                <div id="explorer-send-blocked" aria-live="polite">
+                  {blockers.length > 0 && (
+                    <ul className="flex flex-col gap-1">
+                      {blockers.map((reason) => (
+                        <li
+                          key={reason}
+                          className="rounded border border-amber-900/50 bg-amber-950/30 px-3 py-1.5 text-xs text-amber-400"
+                        >
+                          {reason}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              </div>
+            </form>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

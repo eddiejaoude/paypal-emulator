@@ -1,5 +1,5 @@
 {
-  "unit": { "lines": 92 },
+  "unit": { "lines": 93 },
   "total": { "lines": 94, "branches": 75 },
   "lib/**": { "lines": 96, "branches": 76 },
   "app/**": { "lines": 90, "branches": 67 },

@@ -255,4 +255,31 @@ test.describe("Accessibility", () => {
     await expect(sheet).toBeVisible();
     await expectNoSeriousA11yViolations(page, "the add-a-sandbox sheet");
   });
+
+  test("the API Explorer's generated request form has no serious violations", async ({
+    page,
+  }) => {
+    // The route loop above audits this page with nothing selected, which is
+    // the one state it does not ship a form in. Everything an explorer
+    // actually is — labelled inputs built from an OpenAPI schema, a nested
+    // fieldset per object, an Add field combobox, a repeatable array — only
+    // exists once an operation is chosen. `POST /v2/checkout/orders` is the
+    // deepest one PayPal publishes, so it draws every one of those at once.
+    await page.goto(
+      `/dashboard/explorer?op=${encodeURIComponent("POST /v2/checkout/orders")}`,
+    );
+    await expect(
+      page.getByRole("heading", { name: "Create order", level: 2 }),
+    ).toBeVisible();
+    await expect(page.getByLabel("intent Required")).toBeVisible();
+    await expectNoSeriousA11yViolations(
+      page,
+      "the API Explorer with an operation selected",
+    );
+
+    // The Add field list is a second state axe cannot reach from the route.
+    await page.getByLabel("Add field to the request body").click();
+    await expect(page.getByRole("listbox")).toBeVisible();
+    await expectNoSeriousA11yViolations(page, "the Explorer's Add field list");
+  });
 });

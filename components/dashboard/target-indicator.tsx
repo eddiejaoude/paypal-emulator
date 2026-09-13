@@ -1,0 +1,92 @@
+/**
+ * The card that names where a page's calls land, shared by the two Build
+ * pages that make them (the Test Lab and the API Explorer) — lifted out of
+ * app/dashboard/sandbox/page.tsx when the Explorer needed the same answer in
+ * the same words rather than a second one of its own.
+ *
+ * The two sentences lost their em dashes on the way across: the house voice
+ * has no dash in anything a user reads, and a string that moves into a new
+ * file is a string that gets the rule applied to it.
+ */
+
+import Link from "next/link";
+import { TEST_LAB_TARGET_LABELS, type TestLabTarget } from "@/lib/test-lab";
+
+/** Per-target paint: the dot, the border, and the two text colours. */
+export const TARGET_TONE: Record<
+  TestLabTarget,
+  { box: string; dot: string; title: string; detail: string }
+> = {
+  emulator: {
+    box: "border-violet-900/50 bg-violet-950/20",
+    dot: "bg-violet-400",
+    title: "text-violet-300",
+    detail: "text-violet-400/90",
+  },
+  sandbox: {
+    box: "border-amber-900/50 bg-amber-950/20",
+    dot: "bg-amber-400",
+    title: "text-amber-300",
+    detail: "text-amber-500",
+  },
+};
+
+/**
+ * What the forms on the page are aimed at, named before anything is pressed —
+ * the Test Lab's first acceptance criterion (#6) and the Explorer's too. One
+ * card per target instead of the three per-mode banners the Test Lab used to
+ * stack, so there is exactly one place that answers "where does this go".
+ *
+ * `testId` is the caller's, because each page's specs look for their own
+ * indicator: `test-lab-target` on the Test Lab, `explorer-target` on the
+ * Explorer.
+ */
+export function TargetIndicator({
+  target,
+  mockUrl,
+  testId,
+}: {
+  target: TestLabTarget;
+  mockUrl: string;
+  testId: string;
+}) {
+  const tone = TARGET_TONE[target];
+  return (
+    <section
+      data-testid={testId}
+      aria-label="Action target"
+      className={`flex items-start gap-3 rounded-lg border px-5 py-4 ${tone.box}`}
+    >
+      <span
+        className={`mt-1.5 h-2 w-2 flex-shrink-0 rounded-full ${tone.dot}`}
+      />
+      <div>
+        <p className={`text-sm font-medium ${tone.title}`}>
+          Target: {TEST_LAB_TARGET_LABELS[target]}
+        </p>
+        <p className={`mt-0.5 text-xs ${tone.detail}`}>
+          {target === "emulator" ? (
+            <>
+              Every call on this page hits Studio&apos;s built-in emulator at{" "}
+              <code className="font-mono text-violet-300">{mockUrl}</code>. No
+              PayPal account or internet needed: point your own app at the same
+              URL from{" "}
+              <Link
+                href="/dashboard/connect"
+                className="underline underline-offset-2 hover:text-violet-200"
+              >
+                Connect
+              </Link>
+              .
+            </>
+          ) : (
+            <>
+              Calls go to PayPal&apos;s sandbox API with your sandbox
+              credentials. Transactions are simulated, so no real money moves.
+            </>
+          )}
+        </p>
+      </div>
+    </section>
+  );
+}

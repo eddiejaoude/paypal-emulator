@@ -489,6 +489,13 @@ export const FEATURES: Feature[] = [
     area: "Tooling & automation",
   },
   {
+    title: "API Explorer",
+    summary:
+      "Author and send any request in PayPal's published API catalog from inside Studio: the fields are built from the operation's own OpenAPI schema, the call leaves through the recording proxy at whichever API target you are on, and it lands in the request log redacted like every other call.",
+    href: "/docs/api-explorer",
+    area: "Tooling & automation",
+  },
+  {
     title: "Test cards & sandbox accounts",
     summary:
       "The test card numbers and sandbox account reference you would otherwise keep in a browser tab.",

@@ -1,0 +1,305 @@
+/**
+ * Turning an API Explorer draft into a request.
+ *
+ * `buildExplorerRequest` runs twice per send: once in the browser to draw the
+ * preview pane, and once on the server inside `sendExplorerRequest` to decide
+ * what actually goes on the wire. That is the point of the module being pure,
+ * and it is what these cases defend: the preview cannot promise one request
+ * while the Server Action sends another, and nothing a browser puts in a draft
+ * can change which endpoint is addressed.
+ *
+ * The boundaries that matter are all about the path. A path parameter is
+ * interpolated into a URL, so an empty one collapses the template, a slash
+ * addresses a different endpoint, and a control character is never an id.
+ */
+import { describe, expect, it } from "vitest";
+import {
+  EXPLORER_HEADERS,
+  buildExplorerRequest,
+  isMutating,
+  newRequestId,
+  pathParameterNames,
+  pathParameterProblem,
+  type ExplorerDraft,
+} from "@/lib/explorer/request";
+import type { CatalogOperation, CatalogParameter } from "@/lib/explorer/types";
+import { SAMPLE_TRANSACTIONS } from "@/lib/sample-ids";
+
+function operation(
+  overrides: Partial<CatalogOperation> = {},
+): CatalogOperation {
+  return {
+    id: "POST /v2/checkout/orders",
+    family: "checkout_orders_v2",
+    method: "POST",
+    path: "/v2/checkout/orders",
+    operationId: "orders.create",
+    summary: "Create order",
+    tags: ["orders"],
+    emulated: true,
+    docs: "https://developer.paypal.com/api/orders/v2/orders-create",
+    parameters: [],
+    requestBody: {
+      kind: "json",
+      required: true,
+      schema: { type: "object" },
+      examples: [],
+    },
+    responses: [],
+    ...overrides,
+  };
+}
+
+function parameter(
+  name: string,
+  location: CatalogParameter["in"],
+  required = false,
+): CatalogParameter {
+  return { name, in: location, required, schema: { type: "string" } };
+}
+
+function draft(overrides: Partial<ExplorerDraft> = {}): ExplorerDraft {
+  return {
+    operationId: "POST /v2/checkout/orders",
+    pathParams: {},
+    queryParams: {},
+    headers: {},
+    ...overrides,
+  };
+}
+
+describe("pathParameterNames", () => {
+  it("reads the braces in order, and finds none in a literal template", () => {
+    expect(pathParameterNames("/v2/checkout/orders/{id}/capture")).toEqual([
+      "id",
+    ]);
+    expect(
+      pathParameterNames("/v1/payments/payouts-item/{payout_item_id}/cancel"),
+    ).toEqual(["payout_item_id"]);
+    expect(pathParameterNames("/v2/checkout/orders")).toEqual([]);
+  });
+});
+
+describe("pathParameterProblem", () => {
+  it("accepts an id the emulator or PayPal would mint", () => {
+    expect(pathParameterProblem("id", "ORD-4KJ2M9")).toBeNull();
+    expect(
+      pathParameterProblem("id", SAMPLE_TRANSACTIONS.referencedOrder),
+    ).toBeNull();
+    // Trimmed, because a pasted id brings whitespace with it.
+    expect(pathParameterProblem("id", "  ORD-1  ")).toBeNull();
+  });
+
+  it("refuses a value that would collapse or redirect the path", () => {
+    expect(pathParameterProblem("id", undefined)).toMatch(/required/);
+    expect(pathParameterProblem("id", "")).toMatch(/required/);
+    expect(pathParameterProblem("id", "   ")).toMatch(/required/);
+    expect(pathParameterProblem("id", "a/b")).toMatch(/slash/);
+    expect(pathParameterProblem("id", "ORD\u00001")).toMatch(
+      /control character/,
+    );
+    expect(pathParameterProblem("id", "ORD\t1")).toMatch(/control character/);
+    // Trailing whitespace from a paste is noise and is trimmed; a control
+    // character INSIDE the id is a mistake and is refused.
+    expect(pathParameterProblem("id", "ORD-1\n")).toBeNull();
+  });
+});
+
+describe("buildExplorerRequest", () => {
+  it("takes the method and template from the catalog, never from the draft", () => {
+    const built = buildExplorerRequest(
+      operation({ method: "PATCH", path: "/v2/checkout/orders/{id}" }),
+      draft({ pathParams: { id: "ORD-1" } }),
+    );
+    expect(built.ok).toBe(true);
+    if (!built.ok) return;
+    expect(built.request.method).toBe("PATCH");
+    expect(built.request.path).toBe("/v2/checkout/orders/ORD-1");
+  });
+
+  it("percent-encodes a path parameter rather than trusting it", () => {
+    const built = buildExplorerRequest(
+      operation({ method: "GET", path: "/v2/checkout/orders/{id}" }),
+      draft({ pathParams: { id: "ORD 1?x=2#y" } }),
+    );
+    expect(built.ok).toBe(true);
+    if (!built.ok) return;
+    expect(built.request.path).toBe("/v2/checkout/orders/ORD%201%3Fx%3D2%23y");
+  });
+
+  it("refuses a missing path parameter instead of sending a collapsed URL", () => {
+    const built = buildExplorerRequest(
+      operation({ method: "GET", path: "/v2/checkout/orders/{id}" }),
+      draft(),
+    );
+    expect(built).toEqual({ ok: false, error: expect.any(String) });
+  });
+
+  it("sends only the query parameters the document declares", () => {
+    const built = buildExplorerRequest(
+      operation({
+        method: "GET",
+        path: "/v1/catalogs/products",
+        requestBody: null,
+        parameters: [
+          parameter("page_size", "query"),
+          parameter("page", "query"),
+        ],
+      }),
+      draft({
+        queryParams: {
+          page_size: "20",
+          page: "  2  ",
+          total_required: "true",
+        },
+      }),
+    );
+    expect(built.ok).toBe(true);
+    if (!built.ok) return;
+    // `total_required` is undeclared, so it is dropped: the catalog is the
+    // contract, and a parameter PayPal does not publish has nothing to mean.
+    expect(built.request.path).toBe(
+      "/v1/catalogs/products?page_size=20&page=2",
+    );
+  });
+
+  it("treats a blank query value as a filter that was not applied", () => {
+    const built = buildExplorerRequest(
+      operation({
+        method: "GET",
+        path: "/v1/customer/disputes",
+        requestBody: null,
+        parameters: [parameter("dispute_state", "query")],
+      }),
+      draft({ queryParams: { dispute_state: "   " } }),
+    );
+    expect(built.ok).toBe(true);
+    if (!built.ok) return;
+    expect(built.request.path).toBe("/v1/customer/disputes");
+  });
+
+  it("refuses when a required query or header parameter is missing", () => {
+    const missingQuery = buildExplorerRequest(
+      operation({
+        method: "GET",
+        path: "/v3/vault/payment-tokens",
+        requestBody: null,
+        parameters: [parameter("customer_id", "query", true)],
+      }),
+      draft(),
+    );
+    expect(missingQuery.ok).toBe(false);
+    if (missingQuery.ok) return;
+    expect(missingQuery.error).toContain("customer_id");
+
+    const missingHeader = buildExplorerRequest(
+      operation({ parameters: [parameter("Prefer", "header", true)] }),
+      draft({ body: "{}" }),
+    );
+    expect(missingHeader.ok).toBe(false);
+    if (missingHeader.ok) return;
+    expect(missingHeader.error).toContain("Prefer");
+  });
+
+  it("forwards only the headers the proxy's allow-list carries", () => {
+    const built = buildExplorerRequest(
+      operation(),
+      draft({
+        body: "{}",
+        headers: {
+          "PayPal-Request-Id": "studio-1",
+          Prefer: "return=representation",
+          // Studio mints this one. A draft that set it would either leak a
+          // token or overwrite the real credential.
+          Authorization: "Bearer attacker",
+          "PayPal-Auth-Assertion": "nope",
+          "X-Forwarded-For": "10.0.0.1",
+        },
+      }),
+    );
+    expect(built.ok).toBe(true);
+    if (!built.ok) return;
+    expect(built.request.headers).toEqual({
+      "PayPal-Request-Id": "studio-1",
+      Prefer: "return=representation",
+      "Content-Type": "application/json",
+    });
+  });
+
+  it("declares a JSON content type only when a body is actually sent", () => {
+    const withBody = buildExplorerRequest(operation(), draft({ body: "{}" }));
+    expect(withBody.ok && withBody.request.headers["Content-Type"]).toBe(
+      "application/json",
+    );
+
+    const blankBody = buildExplorerRequest(operation(), draft({ body: "   " }));
+    expect(blankBody.ok).toBe(true);
+    if (!blankBody.ok) return;
+    expect(blankBody.request.body).toBeUndefined();
+    expect(blankBody.request.headers["Content-Type"]).toBeUndefined();
+
+    const noBodyOperation = buildExplorerRequest(
+      operation({ method: "GET", requestBody: null }),
+      draft({ body: '{"ignored":true}' }),
+    );
+    expect(noBodyOperation.ok).toBe(true);
+    if (!noBodyOperation.ok) return;
+    expect(noBodyOperation.request.body).toBeUndefined();
+  });
+
+  it("never sends a body on GET, whatever the draft holds", () => {
+    const built = buildExplorerRequest(
+      operation({ method: "GET" }),
+      draft({ body: '{"intent":"CAPTURE"}' }),
+    );
+    expect(built.ok).toBe(true);
+    if (!built.ok) return;
+    expect(built.request.body).toBeUndefined();
+  });
+
+  it("refuses to author a body PayPal publishes only as multipart", () => {
+    // The operation stays in the catalog so it is discoverable; the builder is
+    // where it stops, rather than the browser quietly posting JSON at it.
+    const built = buildExplorerRequest(
+      operation({
+        method: "POST",
+        path: "/v1/customer/disputes/{id}/accept-claim",
+        requestBody: {
+          kind: "unsupported",
+          required: true,
+          mediaTypes: ["multipart/form-data"],
+        },
+      }),
+      draft({ pathParams: { id: "PP-D-1" }, body: "{}" }),
+    );
+    expect(built.ok).toBe(true);
+    if (!built.ok) return;
+    expect(built.request.body).toBeUndefined();
+  });
+});
+
+describe("idempotency", () => {
+  it("names the methods that earn a PayPal-Request-Id", () => {
+    expect(isMutating("POST")).toBe(true);
+    expect(isMutating("PUT")).toBe(true);
+    expect(isMutating("PATCH")).toBe(true);
+    expect(isMutating("GET")).toBe(false);
+    expect(isMutating("DELETE")).toBe(false);
+    expect(isMutating("post")).toBe(false);
+  });
+
+  it("mints a distinct, prefixed key each time it is asked", () => {
+    const first = newRequestId();
+    const second = newRequestId();
+    expect(first).toMatch(/^studio-[0-9a-f-]{36}$/);
+    expect(second).not.toBe(first);
+  });
+
+  it("offers exactly the headers the proxy forwards", () => {
+    expect([...EXPLORER_HEADERS]).toEqual([
+      "PayPal-Request-Id",
+      "Prefer",
+      "PayPal-Partner-Attribution-Id",
+    ]);
+  });
+});

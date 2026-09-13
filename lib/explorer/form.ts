@@ -1,0 +1,528 @@
+/**
+ * One PayPal request-body schema, turned into something a form can draw.
+ *
+ * Pure functions over `CatalogSchema` and the `$ref` table that came with it:
+ * no React, no DOM, no catalog loading. The renderer that consumes them is
+ * `components/dashboard/explorer/schema-form.tsx`, and the split is the point
+ * — every rule about WHICH fields exist is decided here and is testable
+ * without a DOM, while the component decides only how a field is painted.
+ *
+ * The vendored documents are the specification for this module, not the JSON
+ * Schema standard: where the two disagree, the shape PayPal actually publishes
+ * wins, and the comment says which document showed it.
+ */
+
+import type { CatalogSchema, CatalogSchemas } from "@/lib/explorer/types";
+
+const REF_PREFIX = "#/components/schemas/";
+
+/**
+ * The same cap `deref` uses in lib/emulator/openapi/schema.ts. Two modules
+ * following the same `$ref` table to different depths would mean the form can
+ * draw a field the validator cannot see, so the number is copied deliberately
+ * rather than picked again.
+ */
+const MAX_REF_HOPS = 16;
+
+/**
+ * How deep `optionalFieldOptions` and `seedRequired` walk before they stop.
+ *
+ * Not a cycle guard: the `$ref` graph of all eleven documents in
+ * lib/explorer/catalog/ was walked and none of them contains a cycle, so an
+ * unbounded walk terminates on today's catalog. It is a SIZE bound, and the
+ * numbers behind it are `POST /v2/checkout/orders`, measured through this
+ * function: an empty draft offers 221 fields at depth 4 and 300 at both 6 and
+ * 8, and a draft holding a purchase unit, a line item and a card offers 242,
+ * 356 and 361. Four is too shallow — it loses every field under
+ * `purchase_units.0.amount.breakdown`, which is where taxes and shipping live.
+ * Six reaches the deepest path anyone hand-authors and leaves only the five
+ * fields under `supplementary_data.card.level_3.shipping_address`, which have
+ * a whole nested object of their own to be added through first.
+ *
+ * It is also the only thing standing between a re-vendored document that DID
+ * introduce a cycle and a render that never returns.
+ */
+const MAX_DEPTH = 6;
+
+/** The kinds the form can draw. Anything else is an explicit unsupported state. */
+export type FieldKind =
+  | "object"
+  | "array"
+  | "string"
+  | "number"
+  | "integer"
+  | "boolean"
+  /** `type` published as a LIST, which is "any JSON value". See `fieldKind`. */
+  | "json";
+
+/**
+ * The one record guard the Explorer form pair shares.
+ *
+ * A draft body is arbitrary developer-authored JSON, so there is no parsed
+ * type to consume here: every node the renderer walks is `unknown` until this
+ * proves it can be indexed. Exported rather than repeated in the renderer,
+ * because two copies of a narrowing guard is how the two files start
+ * disagreeing about what an object is.
+ */
+export function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * What a node IS, once its `$ref` and `allOf` are gone.
+ *
+ * Three cases, all earned from the vendored documents:
+ *
+ * A LIST of types is `json`. Catalog Products v1 and Webhooks Management v1
+ * both type a JSON-Patch `value` as the seven names spelled out, which is
+ * "any JSON value" and is the payload field of every PATCH operation. Drawing
+ * it as whichever type sorted first would be a lie; refusing to draw it at all
+ * would leave a patch authorable except for the change it carries.
+ *
+ * A single name is itself.
+ *
+ * `properties`/`required` with no `type` is an object: three vendored schemas
+ * describe one and never say so (`subscriber_request`'s allOf branches,
+ * `google_pay_decrypted_token_data.card`). The emulator's walker makes the
+ * same inference at lib/emulator/openapi/schema.ts, and a form that did not
+ * would silently drop their fields.
+ */
+export function fieldKind(schema: CatalogSchema): FieldKind | null {
+  if (Array.isArray(schema.type)) return "json";
+  if (typeof schema.type === "string") return schema.type;
+  if (schema.properties !== undefined || schema.required !== undefined) {
+    return "object";
+  }
+  if (schema.items !== undefined) return "array";
+  if (schema.enum !== undefined) return "string";
+  return null;
+}
+
+/** `#/components/schemas/order_request` as `order_request`. */
+export function refName(ref: string): string {
+  return ref.startsWith(REF_PREFIX) ? ref.slice(REF_PREFIX.length) : ref;
+}
+
+/**
+ * Follow `$ref` to the node it names.
+ *
+ * A `$ref` that cannot be resolved — a name missing from the detail's schema
+ * table, or a chain longer than the hop cap — comes back AS ITSELF, still
+ * carrying its `$ref`. That is the signal the renderer reads: an empty object
+ * would draw as a field with no type, no rules and no explanation, which looks
+ * like a field PayPal documented loosely rather than one Studio failed to
+ * load. `resolveSchema` never returns a live `$ref` for anything it resolved,
+ * so `resolved.$ref !== undefined` means exactly "undrawable, and here is the
+ * name to say so with".
+ */
+function followRef(
+  schema: CatalogSchema,
+  schemas: CatalogSchemas,
+): CatalogSchema {
+  let current = schema;
+  for (let hop = 0; current.$ref !== undefined && hop < MAX_REF_HOPS; hop++) {
+    const target = schemas[refName(current.$ref)];
+    if (target === undefined) return current;
+    current = target;
+  }
+  return current;
+}
+
+/** Copy `from` onto `into`, merging the keywords that compose rather than replace. */
+function absorb(
+  into: CatalogSchema,
+  from: CatalogSchema,
+  forbidden: CatalogSchema[],
+): void {
+  const rest: CatalogSchema = { ...from };
+  delete rest.allOf;
+  delete rest.properties;
+  delete rest.required;
+  delete rest.not;
+  // A `$ref` survives this copy on purpose. It is only still here when the
+  // branch could not be resolved, and a composed node missing one of its
+  // branches is a node the form must not half-draw: the renderer sees the
+  // `$ref` and says which definition is missing.
+  Object.assign(into, rest);
+
+  if (from.properties) {
+    into.properties = { ...into.properties, ...from.properties };
+  }
+  if (from.required) {
+    into.required = [...new Set([...(into.required ?? []), ...from.required])];
+  }
+  // Several branches can each forbid fields: `card_request` is an allOf whose
+  // first branch is itself an allOf carrying a `not`. Collected here and
+  // re-emitted as one `not` below, in the shape `forbiddenFields` reads.
+  if (from.not) forbidden.push(from.not);
+}
+
+function flatten(
+  schema: CatalogSchema,
+  schemas: CatalogSchemas,
+  depth: number,
+): CatalogSchema {
+  const node = followRef(schema, schemas);
+  if (node.$ref !== undefined) return node;
+  if (!node.allOf || node.allOf.length === 0 || depth >= MAX_REF_HOPS) {
+    return node;
+  }
+
+  const merged: CatalogSchema = {};
+  const forbidden: CatalogSchema[] = [];
+  for (const branch of node.allOf) {
+    absorb(merged, flatten(branch, schemas, depth + 1), forbidden);
+  }
+  // The node's OWN keywords land last, so they win over the branches they
+  // compose: `order_request.payer` is `allOf: [$ref payer, { description,
+  // deprecated }]`, where the contextual branch is the one that means
+  // something on this field. Same rule one level up for a node that carries
+  // both `allOf` and its own `title`.
+  absorb(merged, node, forbidden);
+
+  const first = forbidden[0];
+  if (forbidden.length === 1 && first !== undefined) {
+    merged.not = first;
+  } else if (forbidden.length > 1) {
+    merged.not = {
+      anyOf: forbidden.flatMap((not) =>
+        not.anyOf
+          ? not.anyOf
+          : not.required
+            ? [{ required: not.required }]
+            : [],
+      ),
+    };
+  }
+  return merged;
+}
+
+/**
+ * One node with `$ref` followed and `allOf` flattened into it.
+ *
+ * Flattening is not an optimisation: Orders v2 alone has 206 `allOf`s, and
+ * `order_request.purchase_units.items` is an allOf of a `$ref` and a title, so
+ * a renderer that read `properties` off the unflattened node would draw an
+ * empty purchase unit.
+ */
+export function resolveSchema(
+  schema: CatalogSchema,
+  schemas: CatalogSchemas,
+): CatalogSchema {
+  return flatten(schema, schemas, 0);
+}
+
+/**
+ * The names a `not` forbids in this position.
+ *
+ * PayPal writes "this field may not appear here" as `not: { required: [x] }`,
+ * or a `not` over an `anyOf` of those when several are forbidden: a card's
+ * `billing_address` is the full `address_portable` minus `address_line_3`,
+ * `admin_area_3`, `admin_area_4` and `address_details`. The emulator refuses
+ * those fields (lib/emulator/openapi/schema.ts, `forbiddenFields`), so
+ * offering them in the form would be offering a guaranteed refusal. Any other
+ * shape of `not` is left alone rather than guessed at, which matches the
+ * walker.
+ */
+function forbiddenFieldNames(schema: CatalogSchema): string[] {
+  const not = schema.not;
+  if (!not) return [];
+  if (not.required) return not.required;
+  if (not.anyOf) return not.anyOf.flatMap((branch) => branch.required ?? []);
+  return [];
+}
+
+/**
+ * The smallest draft that satisfies `schema`'s `required` list, recursively.
+ *
+ * A required scalar seeds as an EMPTY STRING, never as `0`, `false` or a
+ * plausible-looking sample. The form is a draft, not a guess: a fabricated
+ * number is a value the developer never chose and would not notice before it
+ * reached PayPal, where an amount of `0` is a real request with a real answer.
+ * An empty input is the honest state, and the emulator names the field in a
+ * MISSING_REQUIRED_PARAMETER before anything leaves the machine.
+ *
+ * A declared `default` is different: it is PayPal's own answer for the field,
+ * published in the document, so it seeds as itself.
+ */
+export function seedRequired(
+  schema: CatalogSchema,
+  schemas: CatalogSchemas,
+): unknown {
+  return seed(schema, schemas, 0);
+}
+
+function seed(
+  schema: CatalogSchema,
+  schemas: CatalogSchemas,
+  depth: number,
+): unknown {
+  const node = resolveSchema(schema, schemas);
+  if (node.$ref !== undefined) return "";
+  if (node.default !== undefined) return node.default;
+
+  const kind = fieldKind(node);
+  if (kind === "object") {
+    const out: Record<string, unknown> = {};
+    if (depth >= MAX_DEPTH) return out;
+    const forbidden = forbiddenFieldNames(node);
+    for (const name of node.required ?? []) {
+      const property = node.properties?.[name];
+      if (property === undefined || forbidden.includes(name)) continue;
+      // Response-only fields are never seeded for the same reason they are
+      // never offered: PayPal answers 400 for a read-only field in a request.
+      if (resolveSchema(property, schemas).readOnly === true) continue;
+      out[name] = seed(property, schemas, depth + 1);
+    }
+    return out;
+  }
+
+  if (kind === "array") {
+    const items = node.items;
+    if (items === undefined || depth >= MAX_DEPTH) return [];
+    // `minItems` is a refusal the emulator already enforces
+    // (INVALID_ARRAY_MIN_ITEMS), so seeding one row for an array that needs
+    // three would hand the developer a draft that cannot be sent.
+    const wanted = Math.max(1, node.minItems ?? 1);
+    const rows =
+      node.maxItems === undefined ? wanted : Math.min(wanted, node.maxItems);
+    return Array.from({ length: rows }, () => seed(items, schemas, depth + 1));
+  }
+
+  return "";
+}
+
+/**
+ * Immutably set `next` at a JSON-pointer path, creating the objects and arrays
+ * on the way. `next === undefined` removes the key, and removes an array
+ * member by splicing it out rather than leaving a hole that serialises as
+ * `null`.
+ *
+ * Segments are used verbatim: `~0`/`~1` escaping is not decoded because every
+ * pointer this takes is built by this module from property names in the
+ * vendored documents, and none of the 11 documents has a property name
+ * containing `/` or `~`. Decoding would only add a way to corrupt a name. For
+ * the same reason an all-digits segment is an array index: not one property
+ * name in the 11 documents is a number, so the two cannot be confused.
+ */
+export function setAtPointer(
+  value: unknown,
+  pointer: string,
+  next: unknown,
+): unknown {
+  const segments = pointer.split("/").filter((segment) => segment.length > 0);
+  return setAt(value, segments, 0, next);
+}
+
+function setAt(
+  value: unknown,
+  segments: string[],
+  index: number,
+  next: unknown,
+): unknown {
+  const segment = segments[index];
+  if (segment === undefined) return next;
+
+  const last = index === segments.length - 1;
+
+  if (/^\d+$/.test(segment)) {
+    const position = Number(segment);
+    const rows = Array.isArray(value) ? [...value] : [];
+    if (last && next === undefined) {
+      if (position < rows.length) rows.splice(position, 1);
+      return rows;
+    }
+    // A gap can only appear when a caller names a row past the end; filling it
+    // with empty objects keeps the array dense, because a hole survives
+    // JSON.stringify as `null` and PayPal reads that as a member.
+    while (rows.length < position) rows.push({});
+    rows[position] = setAt(rows[position], segments, index + 1, next);
+    return rows;
+  }
+
+  const fields: Record<string, unknown> = isRecord(value) ? { ...value } : {};
+  const child = setAt(fields[segment], segments, index + 1, next);
+  if (child === undefined) delete fields[segment];
+  else fields[segment] = child;
+  return fields;
+}
+
+/** One row of the "Add field" list. */
+export interface FieldOption {
+  /**
+   * A JSON pointer relative to the node the options were built for, ready for
+   * `setAtPointer` unchanged. Pointers, not dots, because they are also what
+   * a violation names and what the field ids are built from: one addressing
+   * scheme through the whole form.
+   */
+  path: string;
+  /** The same path for a human: `purchase_units.0.amount.value`. */
+  label: string;
+  /** PayPal's own prose, still carrying its HTML. The renderer strips it. */
+  description?: string;
+  /** `string`, `integer`, `object`, `string[]`, `one of 3`. */
+  typeLabel: string;
+}
+
+/**
+ * Every optional field in the tree that `present` does not already hold, with
+ * the dotted path that names it.
+ *
+ * This is the whole reason the Explorer is not Swagger UI: an empty Orders v2
+ * `POST /v2/checkout/orders` draft has 300 optional fields to choose from, and
+ * finding `payment_source.paypal.experience_context.shipping_preference` in a
+ * nested accordion is a two-minute job. As a filtered list it is one word.
+ *
+ * Absent objects are walked THROUGH: `payment_source` need not exist for
+ * `payment_source.card.name` to be offered, because `setAtPointer` builds the
+ * chain when it is picked. Arrays are the exception — only rows that already
+ * exist are walked into, since a pointer into row 3 of a two-row array would
+ * quietly create a row the developer never asked for.
+ */
+export function optionalFieldOptions(
+  schema: CatalogSchema,
+  schemas: CatalogSchemas,
+  present: unknown,
+): FieldOption[] {
+  const out: FieldOption[] = [];
+  collect(schema, schemas, present, "", "", 1, out);
+  return out;
+}
+
+function collect(
+  schema: CatalogSchema,
+  schemas: CatalogSchemas,
+  present: unknown,
+  pointer: string,
+  label: string,
+  depth: number,
+  out: FieldOption[],
+): void {
+  const node = resolveSchema(schema, schemas);
+  if (node.$ref !== undefined) return;
+
+  const kind = fieldKind(node);
+
+  if (kind === "array") {
+    const items = node.items;
+    if (items === undefined || !Array.isArray(present) || depth >= MAX_DEPTH) {
+      return;
+    }
+    present.forEach((member, index) => {
+      collect(
+        items,
+        schemas,
+        member,
+        `${pointer}/${index}`,
+        `${label}.${index}`,
+        depth + 1,
+        out,
+      );
+    });
+    return;
+  }
+
+  if (kind !== "object") return;
+
+  const fields = isRecord(present) ? present : undefined;
+  // Arrays, not Sets: a vendored `required` list is two to five names and a
+  // `not` forbids at most four, so building two hash sets per object node
+  // costs more than the scans it saves.
+  const required = node.required ?? [];
+  const forbidden = forbiddenFieldNames(node);
+
+  for (const [name, property] of Object.entries(node.properties ?? {})) {
+    if (forbidden.includes(name)) continue;
+    const child = resolveSchema(property, schemas);
+    if (child.readOnly === true) continue;
+
+    const childPointer = `${pointer}/${name}`;
+    const childLabel = label === "" ? name : `${label}.${name}`;
+    const childValue = fields?.[name];
+
+    if (!required.includes(name) && childValue === undefined) {
+      const description = child.description;
+      out.push({
+        path: childPointer,
+        label: childLabel,
+        typeLabel: typeLabel(child, schemas),
+        ...(description === undefined ? {} : { description }),
+      });
+    }
+
+    if (depth < MAX_DEPTH) {
+      collect(
+        property,
+        schemas,
+        childValue,
+        childPointer,
+        childLabel,
+        depth + 1,
+        out,
+      );
+    }
+  }
+}
+
+/** The short type a field wears in the list: `string`, `object[]`, `one of 3`. */
+function typeLabel(node: CatalogSchema, schemas: CatalogSchemas): string {
+  if (node.enum) return `one of ${node.enum.length}`;
+
+  const kind = fieldKind(node);
+  if (kind === "json") return "any JSON";
+  if (kind === "array") {
+    const items = node.items;
+    if (items === undefined) return "list";
+    return `${typeLabel(resolveSchema(items, schemas), schemas)}[]`;
+  }
+  // "value" rather than "unknown": the field exists and PayPal takes it, the
+  // form just cannot name its shape.
+  return kind ?? "value";
+}
+
+/**
+ * PayPal's `description` prose as readable text.
+ *
+ * The eleven catalog documents carry 381 `<code>` tags, 162 `<td>`, 154 `<li>`
+ * and 75 `<a>` in their descriptions, and the same field also holds Markdown
+ * links: `amount.currency_code` is written as "The [three-character ISO-4217
+ * currency code](/api/rest/reference/currency-codes/) that identifies the
+ * currency". Both are flattened to their text.
+ *
+ * Never through `dangerouslySetInnerHTML`: the catalog is generated from a
+ * vendored upstream document, so trusting its markup means trusting whatever a
+ * future re-vendor pulls in, on a page that holds the developer's sandbox
+ * credentials.
+ *
+ * Closing block tags leave punctuation behind and every other tag leaves a
+ * space, because `might be:<ul><li>An integer` renders as "might be:An
+ * integer" when tags are simply deleted.
+ *
+ * It lives here, beside the schema helpers, because every pane that shows a
+ * catalog description needs the same answer: two spellings of this drifted
+ * once already, and the operation summary and the field help then read the
+ * same PayPal sentence differently.
+ */
+export function plainText(html: string): string {
+  const text = html
+    .replace(/<\/(li|p|tr|blockquote|h[1-6])>/gi, ". ")
+    .replace(/<br\s*\/?>/gi, ". ")
+    .replace(/<\/(td|th)>/gi, ", ")
+    .replace(/<[^>]*>/g, " ")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&amp;/gi, "&")
+    .replace(/\s+/g, " ")
+    .replace(/\s+([.,])/g, "$1")
+    .replace(/([.,])(?:\s*[.,])+/g, "$1")
+    .trim();
+
+  // The punctuation this function ADDS is the only thing an empty element
+  // leaves behind: `<p></p>` came out as a lone ".", which renders as a help
+  // line made of one full stop. Nothing to say is said by saying nothing.
+  return /[^.,\s]/.test(text) ? text : "";
+}

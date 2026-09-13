@@ -181,6 +181,24 @@ export function IconSandbox() {
     </svg>
   );
 }
+/**
+ * API Explorer: a compass. Not a magnifier — the header's search box already
+ * owns that glyph, and the page is about steering through PayPal's whole
+ * published surface rather than finding one row in a list.
+ */
+export function IconExplorer() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden>
+      <circle cx="8" cy="8" r="6" stroke="currentColor" strokeWidth="1.5" />
+      <path
+        d="M11 5 9 9 5 11 7 7Z"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
 export function IconAccounts() {
   return (
     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden>

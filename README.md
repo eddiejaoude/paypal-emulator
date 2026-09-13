@@ -19,6 +19,7 @@ A local developer dashboard for your PayPal integration. Think Prisma Studio, bu
 - **Opens a public tunnel** via Cloudflare and auto-registers it as a PayPal webhook endpoint — so webhook events hit your machine in real time. The tunnel itself starts on either API target; the registration needs a stored sandbox app **and** the sandbox target. Or use **poll mode** (no tunnel, sandbox target only): Studio pulls new events from PayPal's API every few seconds — works behind any firewall
 - **Forwards those events** to your local app's webhook handler so you can test it without ngrok config or a deployed URL
 - **Lets you fire real API calls** from the Test Lab (`/dashboard/sandbox`) — create orders, create subscriptions, and simulate webhook events seeded with your actual data
+- **Puts PayPal's whole published API behind one form** in the API Explorer (`/dashboard/explorer`): pick an operation from PayPal's own OpenAPI documents, fill the fields it declares, and send it at the API target you are on. The response and the recorded request land together, redacted like every other call
 
 ---
 
@@ -340,7 +341,7 @@ By area:
 - **Subscriptions & billing**: the Subscriptions v1 lifecycle, time-travel (renewals, failed payments, trials), plan changes, the plan/subscriber list, and catalog-as-code
 - **Webhooks**: Cloudflare tunnel with auto-registration, poll mode, fail-closed forwarding, real signature verification offline, handler coverage, the event feed and payload tools, resend, endpoint management, and journeys
 - **Your integration, observed**: the overview dashboard, payments with timelines, orders and reporting transactions kept distinct, customers, the recording API proxy and its request inspector, `Cmd+K` search, and pagination
-- **Tooling & automation**: the MCP server, the Connect wizard, the mode-aware Test Lab, test cards and sandbox accounts, and these docs served locally
+- **Tooling & automation**: the MCP server, the Connect wizard, the mode-aware Test Lab, the API Explorer over PayPal's published operation catalog, test cards and sandbox accounts, and these docs served locally
 - **Environments & operations**: environment switching, a local database per environment, sync and sync history, per-mode health checks, the redacted diagnostic bundle, and reset
 
 ---
@@ -368,7 +369,7 @@ studio/
 │   ├── page.tsx                 # Landing page
 │   ├── error.tsx                # Route error boundary
 │   ├── global-error.tsx         # The root boundary — a crash in the layout itself
-│   ├── actions/                 # 22 Server Action modules + the shared result helper
+│   ├── actions/                 # 23 Server Action modules + the shared result helper
 │   ├── api/
 │   │   ├── paypal/[...path]/    # Recording proxy — the one base URL your app points at
 │   │   ├── mock/[...path]/      # PayPal API emulator (what the proxy forwards to offline)
@@ -379,7 +380,7 @@ studio/
 │   │   └── health/forward-target/ # Is the STUDIO_FORWARD_URL app up?
 │   ├── approve/                 # Buyer approval page — offline's stand-in for paypal.com
 │   ├── setup/                   # Optional credential wizard (offline needs none)
-│   ├── docs/                    # The MDX docs served at /docs — an index plus 19 pages
+│   ├── docs/                    # The MDX docs served at /docs — an index plus 20 pages
 │   ├── studio-throw/            # Throws on render, to prove the boundary; see STUDIO_E2E
 │   └── dashboard/
 │       ├── page.tsx             # Overview stats
@@ -395,6 +396,7 @@ studio/
 │       ├── webhooks/            # Event feed, payload inspector, endpoint manager
 │       ├── requests/            # Recording proxy log + error explainer
 │       ├── sandbox/             # Test Lab: API tester + webhook simulator
+│       ├── explorer/            # API Explorer: any published PayPal operation, as a form
 │       ├── catalog/             # Catalog-as-code browser, editor and apply
 │       ├── accounts/            # Sandbox buyer/seller accounts, test cards
 │       ├── health/              # Integration health checks (mode-aware)
@@ -411,6 +413,7 @@ studio/
 │   │   └── command-palette.tsx  # Cmd+K search over pages, actions and records
 │   ├── dashboard/               # Page-specific client components
 │   │   ├── test-lab/            # Test Lab: one module per panel + the shared console
+│   │   ├── explorer/            # API Explorer: operation picker, schema form, response
 │   │   ├── webhooks/            # Event feed, payload drawer, endpoints, coverage strip
 │   │   └── catalog/             # Catalog editor state, validation and generated code
 │   ├── approval/                # The approval card and its Approve / Cancel buttons
@@ -425,6 +428,7 @@ studio/
 │   │   ├── openapi/             # PayPal's published request contracts (pinned) + the validator
 │   │   └── seed.ts              # Sample dataset seeding for offline mode
 │   ├── catalog/                 # Catalog-as-code: load, diff, apply, codegen, lockfile
+│   ├── explorer/                # The generated operation catalog + request building
 │   ├── mcp/                     # The MCP server, its tools and their validation
 │   ├── db.ts                    # LibSQL (SQLite) singleton + schema
 │   ├── env.ts                   # Mode resolution (offline/sandbox) + config helpers
