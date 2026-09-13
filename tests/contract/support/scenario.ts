@@ -140,15 +140,16 @@ export interface ScenarioStep {
    * The part of the body the drift comparison should look at, when the whole
    * body is not comparable.
    *
-   * The list endpoints are the case this exists for: `GET /v1/billing/plans`
-   * on sandbox returns every plan the account has, including whatever earlier
-   * runs and the maintainer's own experiments left there, while the emulator
-   * returns its seeded set. Unioning key paths across those elements compares
-   * two different populations and reports noise. Narrowing to the resource
-   * THIS run created — which the step already knows the id of — compares the
-   * one thing both surfaces are supposed to agree about, at full depth. The
-   * envelope itself (`plans[]`, `webhooks[]`, `total_items`) is asserted by
-   * the step's own `expect` on both surfaces instead.
+   * The list endpoints are the case this exists for. Even asked for one
+   * product's plans (`GET /v1/billing/plans?product_id=…`, issue #314),
+   * sandbox and the emulator answer different POPULATIONS: sandbox lists
+   * every plan of that product the account has, including the ones earlier
+   * runs left there, and the emulator lists its own. Unioning key paths
+   * across those elements reports noise. Narrowing to the resource THIS run
+   * created, whose id the step already knows, compares the one thing both
+   * surfaces are supposed to agree about, at full depth. Whatever the
+   * envelope (`plans[]`, `webhooks[]`, `total_items`) is worth asserting is
+   * the step's own `expect`, which runs against both surfaces.
    */
   compareSubject?: (body: unknown, context: ScenarioContext) => unknown;
   /** Projected fields whose difference is already understood. */
