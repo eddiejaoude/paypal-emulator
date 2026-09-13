@@ -441,15 +441,14 @@ test.describe("Dashboard shell & offline mode", () => {
     // segment prefetch and the skeleton never appears, hold the
     // `metadata-only` prefetch beside it and nothing changes. The `next-url`
     // condition pins the response to the document that issued it. On 16.3.4
-    // the `/_tree` condition alone already excludes the only other prefetch
-    // this path sees — the `metadata-only` one the Payments document makes
-    // for itself on the way past (:368) — so it is a pin against a future
-    // shape, not a filter earning its keep today. Registered before the
-    // navigation because the shell CAN land before `goto` resolves: traced
-    // both ~100ms before and 19ms after, on the same machine, so a wait set
-    // up afterwards is a coin toss. A Next upgrade that renames these
-    // headers makes this time out here, naming the prefetch, instead of
-    // failing as an absent skeleton three lines later.
+    // the `/_tree` condition alone already excludes the other prefetch this
+    // path sees, which is `metadata-only`, so `next-url` is a pin against a
+    // future shape rather than a filter earning its keep today. Registered
+    // before the navigation because the shell CAN land before `goto`
+    // resolves: traced both ~100ms before and 19ms after, on the same
+    // machine, so a wait set up afterwards is a coin toss. A Next upgrade
+    // that renames these headers makes this time out here, naming the
+    // prefetch, instead of failing as an absent skeleton three lines later.
     const paymentsShell = page.waitForResponse(
       (response) => {
         const headers = response.request().headers();
@@ -468,15 +467,19 @@ test.describe("Dashboard shell & offline mode", () => {
 
     await page.goto("/dashboard");
     await expect(overviewTitle).toBeVisible();
-    // Headers, deliberately, not the body. Waiting for the body to complete
-    // as well — `await (await paymentsShell).finished()` — reads as the
-    // stricter choice, because Next fulfills the route cache entry only once
-    // it has buffered the body. It does not work: these prefetch responses
-    // are streamed and Playwright never reports them finished, so that line
-    // timed out in 28 of 30 runs and took the repeat run from 4.5 to 18
-    // minutes. The gap it was reaching for is real but does not bite here —
-    // a tree payload this small lands with its headers on loopback — and the
-    // headers-only wait is what has 30 of 30 under load behind it.
+    // Headers, deliberately, not the body. Waiting for the body as well —
+    // `await (await paymentsShell).finished()` — reads as the stricter
+    // choice, because Next fulfills the route cache entry only once it has
+    // buffered the body. It hangs: Next cancels these prefetches once it has
+    // drained them, so CDP reports `loadingFailed net::ERR_ABORTED
+    // canceled=true` for most of them (33 of 49 in one traced run), and
+    // Playwright resolves `finished()` on `requestFinished` only, never on
+    // `requestFailed`. That line timed out in 28 of 30 runs and took the
+    // repeat run from 4.5 to 18 minutes. The gap it reaches for is real and
+    // does not bite here: the 384-byte body lands 0.7ms behind its headers
+    // and ~20ms before the click, several renderer round trips clear. If it
+    // ever has to be closed, the primitive is a `requestfinished` plus
+    // `requestfailed` listener, not `finished()`.
     await paymentsShell;
 
     await page
