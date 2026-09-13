@@ -6,11 +6,13 @@ import {
 } from "@/lib/test-lab";
 
 /**
- * Test Lab resolution at its two external boundaries.
+ * Test Lab resolution at its external boundaries: #6 and #274 for the request
+ * target, and #395 for task navigation.
  *
- * The target decides where every request lands. The task resolver validates
- * `?tab=` against the current mode, lets a valid `?simulate=` deep link fall
- * back to Webhooks, and otherwise falls back to Orders.
+ * The target is exactly the emulator or PayPal sandbox; another label would
+ * advertise a destination Studio cannot reach. The task resolver validates
+ * `?tab=` against that mode, lets a valid `?simulate=` deep link fall back to
+ * Webhooks, and otherwise falls back to Orders.
  */
 
 describe("the Test Lab target", () => {
