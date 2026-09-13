@@ -108,6 +108,36 @@ agent with the usual 300-second command timeout kills the push mid-gate and
 buys you another five minutes on the retry, so raise the timeout above the
 run rather than discovering it at the last step.
 
+**Push over SSH with keepalives, or the hook turns you away at second zero.**
+git dials the remote BEFORE it runs the hook and holds that connection open
+for the whole gate, so over SSH those five minutes are five minutes of an idle
+socket. GitHub's sshd closes it first and git then dies writing to a
+connection that is already gone. Twice recorded on #307: once as
+`send-pack: unexpected disconnect while reading sideband packet` with exit
+128, and once with no error line at all and exit 141 (SIGPIPE) after
+`All 11 gates passed`, no `To github.com:` line, and a branch that had not
+moved. Keepalives only apply at the dial, which has already happened by the
+time a hook runs, so the hook cannot set them; it reads the effective value
+with `ssh -G` for the remote's own destination and refuses immediately rather
+than spending the gate on a connection that will not be there at the end. Two
+lines, once per machine:
+
+```text
+Host github.com
+    ServerAliveInterval 20
+    ServerAliveCountMax 30
+```
+
+`GIT_SSH_COMMAND="ssh -o ServerAliveInterval=20 -o ServerAliveCountMax=30" git
+push` does the same for one push, and so does `core.sshCommand`: the probe
+runs whichever of those git would have dialled with, in git's own precedence,
+so a keepalive carried there counts. The destination it asks about includes
+the URL's user, because `Match user git` is a real place to keep this and only
+matches when the user is there. An HTTPS, `git://` or local remote holds no
+idle connection and is not checked, and an ssh wrapper with no `-G` to ask
+(plink, a corporate shim) is named in a warning, with the command that shows
+why, and the gate runs anyway: not knowing is not a reason to refuse a push.
+
 The patch gate needs a base to diff against, which a runner reads from
 `GITHUB_BASE_REF`. There is no runner, so the hook passes `origin/main` as an
 argument instead (`scripts/coverage-gate.mjs` falls back to `argv[2]`), and
