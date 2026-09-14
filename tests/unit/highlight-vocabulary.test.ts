@@ -221,6 +221,21 @@ describe("one token vocabulary, three dialects (#188, #400)", () => {
     const viaCatalog = tokenizeTs("const a = `x ${y} z`;");
     expect(viaCatalog.find((t) => t.text === "`")?.type).toBe("punct");
   });
+
+  it("keeps an escaped quote inside a TypeScript string", () => {
+    // A docs fence that quotes a JSON body inline. Without the backslash
+    // skip, the string closes on `\"intent` and the rest of the snippet is
+    // read as code: `CAPTURE` would come back a bare word and the closing
+    // quote would open a second string that never ends.
+    const tokens = tokenizeSnippet(
+      'const body = "{\\"intent\\":\\"CAPTURE\\"}";',
+      "ts",
+    );
+    expect(tokens.find((t) => t.text.startsWith('"'))?.text).toBe(
+      '"{\\"intent\\":\\"CAPTURE\\"}"',
+    );
+    expect(tokens.filter((t) => t.type === "string")).toHaveLength(1);
+  });
 });
 
 /** The type the dialect gave `text`, for a body small enough to read inline. */
@@ -305,6 +320,9 @@ describe("the JSON dialect (#400)", () => {
     // No key, no number, no structure: one plain run, uncoloured.
     expect(typesIn(tokens)).toEqual(["plain"]);
     expect(tokens).toHaveLength(1);
+    // The 204 case: an empty body is no tokens, not one empty span, so the
+    // pane has nothing to render rather than a blank highlighted line.
+    expect(tokenizeJson("")).toEqual([]);
   });
 
   it("still colours a body that opens as JSON but never closes", () => {
@@ -401,6 +419,18 @@ describe("the shell dialect (#400)", () => {
     expect(shellType(code, "8080")).toBe("number");
     // A lone dash is not a flag: it is stdin, and it reads as an argument.
     expect(shellType("cat - | wc -l", "-")).toBe("plain");
+  });
+
+  it("keeps an escaped quote inside its argument", () => {
+    // The shape a copied curl example has: a JSON body inside a double
+    // quoted argument, its own quotes escaped. If the backslash did not
+    // skip the quote after it, the string would close on `\"intent`, and
+    // every word to the end of the block would be painted as though it
+    // were a new command.
+    const code = 'curl -d "{\\"intent\\":\\"CAPTURE\\"}" http://localhost:2999';
+    expect(shellType(code, "curl")).toBe("fn");
+    expect(shellType(code, '"{\\"intent\\":\\"CAPTURE\\"}"')).toBe("string");
+    expect(shellType(code, "http://localhost:2999")).toBe("plain");
   });
 
   it("opens a comment at a word start and nowhere else", () => {

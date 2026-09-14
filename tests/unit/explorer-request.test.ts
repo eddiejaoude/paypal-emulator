@@ -249,6 +249,9 @@ describe("buildExplorerRequest", () => {
           Authorization: "Bearer attacker",
           "PayPal-Auth-Assertion": "nope",
           "X-Forwarded-For": "10.0.0.1",
+          // Left blank in the form: a header nobody filled in is a header
+          // nobody sent, not an empty one PayPal has to interpret.
+          "PayPal-Partner-Attribution-Id": "   ",
         },
       }),
     );
