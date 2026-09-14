@@ -13,8 +13,10 @@
  */
 import { describe, expect, it } from "vitest";
 import {
+  blankRequiredFields,
   fieldKind,
   isRecord,
+  matchViolations,
   optionalFieldOptions,
   plainText,
   refName,
@@ -24,7 +26,7 @@ import {
 } from "@/lib/explorer/form";
 import { catalogOperationDetail } from "@/lib/explorer/catalog";
 import type { CatalogSchema, CatalogSchemas } from "@/lib/explorer/types";
-import { key } from "../support/at";
+import { at, key } from "../support/at";
 
 /** The request body schema and `$ref` table of a real catalog operation. */
 function bodyOf(id: string): {
@@ -168,6 +170,91 @@ describe("seedRequired", () => {
         {},
       ),
     ).toEqual({});
+  });
+});
+
+/**
+ * The other half of `seedRequired`'s decision. The seed hands the developer a
+ * blank for every required scalar, and the published documents do not refuse
+ * one: `walk` in lib/emulator/openapi/schema.ts counts `""` as present, so
+ * without this the blanks the form itself wrote would reach PayPal.
+ */
+describe("blankRequiredFields", () => {
+  it("names every blank in the draft the form seeds, by where the form drew it", () => {
+    const { schema, schemas } = bodyOf("POST /v1/payments/payouts");
+    const seeded = seedRequired(schema, schemas);
+    const blanks = blankRequiredFields(schema, schemas, seeded);
+
+    expect(blanks.map((one) => one.pointer)).toEqual([
+      "/items/0/amount/currency",
+      "/items/0/amount/value",
+      "/items/0/receiver",
+    ]);
+
+    // The pointers have to be the form's own, or the refusal shows at the top
+    // of the page instead of under the field it is about: `matchViolations`
+    // is what pins one to a row, and an array member is addressed by row.
+    const { byPointer, unclaimed } = matchViolations(
+      blanks.map((one) => ({
+        field: one.pointer,
+        location: "body" as const,
+        issue: "MISSING_REQUIRED_PARAMETER" as const,
+        description: "A required field was left blank.",
+      })),
+      seeded,
+      schema,
+      schemas,
+    );
+    expect(unclaimed).toEqual([]);
+    expect([...byPointer.keys()]).toEqual([
+      "/items/0/amount/currency",
+      "/items/0/amount/value",
+      "/items/0/receiver",
+    ]);
+  });
+
+  it("leaves alone every blank that is not a required string", () => {
+    const schema: CatalogSchema = {
+      type: "object",
+      required: ["given_name", "quantity", "patch_value", "created_at"],
+      properties: {
+        given_name: { type: "string" },
+        // Blank but optional: a field the developer did not fill in.
+        note: { type: "string" },
+        // Blank and required, but not a string: the walker already answers
+        // INVALID_PARAMETER_SYNTAX for `""` where a number is published.
+        quantity: { type: "integer" },
+        // A JSON-Patch value accepts any JSON, and `""` is a real one.
+        patch_value: { type: ["number", "integer", "string", "boolean"] },
+        // Response-only, so the form never draws it to be filled in.
+        created_at: { type: "string", readOnly: true },
+      },
+    };
+    const blanks = blankRequiredFields(
+      schema,
+      {},
+      {
+        given_name: "",
+        note: "",
+        quantity: "",
+        patch_value: "",
+        created_at: "",
+      },
+    );
+    expect(blanks.map((one) => one.pointer)).toEqual(["/given_name"]);
+  });
+
+  it("hands back the field's own schema, so a caller can ask what else refuses it", () => {
+    const { schema, schemas } = bodyOf("POST /v2/checkout/orders");
+    const blanks = blankRequiredFields(schema, schemas, {
+      intent: "  ",
+      purchase_units: [{ amount: { currency_code: "USD", value: "10.00" } }],
+    });
+    expect(blanks.map((one) => one.pointer)).toEqual(["/intent"]);
+    // Orders v2 publishes `intent` as an enum, which is the rule that already
+    // refuses the blank: the Server Action keeps that refusal rather than
+    // adding a second one for one field.
+    expect(at(blanks, 0).schema.enum).toEqual(["CAPTURE", "AUTHORIZE"]);
   });
 });
 

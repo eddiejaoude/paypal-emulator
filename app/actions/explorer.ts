@@ -40,6 +40,7 @@ import {
   catalogOperationDetail,
   enforceableParameterSchema,
 } from "@/lib/explorer/catalog";
+import { blankRequiredFields } from "@/lib/explorer/form";
 import {
   buildExplorerRequest,
   type ExplorerDraft,
@@ -54,10 +55,11 @@ import {
   parameterViolations,
 } from "@/lib/emulator/openapi/schema";
 import {
+  invalid,
   SHAPE_NAMED_ISSUES,
   type ValidationDetail,
 } from "@/lib/emulator/validate";
-import type { TestLabTarget } from "@/lib/test-lab";
+import { resolveTestLabMode, type TestLabTarget } from "@/lib/test-lab";
 
 /**
  * An operation id is a key into a fixed table of 102 entries, and the longest
@@ -211,6 +213,23 @@ export async function sendExplorerRequest(
     }
   }
 
+  // The one `required` in the document the gate used to leave to the round
+  // trip. A required query or header parameter is refused in
+  // `buildExplorerRequest`, and the walker below says nothing at all about an
+  // ABSENT body, so an emptied textarea on `POST /v2/checkout/orders` went to
+  // the target with no body and no Content-Type and came back a 400 the
+  // document had already answered.
+  if (
+    operation.requestBody?.kind === "json" &&
+    operation.requestBody.required &&
+    parsedBody === undefined
+  ) {
+    return fail(
+      "This operation requires a JSON body, so the request was not sent. " +
+        "Add a body and send again.",
+    );
+  }
+
   // Same BY_ID table `catalogOperation` just answered from, so this is the
   // `$ref` closure for an operation already found rather than a second lookup
   // that can disagree. The null branch is refused rather than asserted away:
@@ -245,6 +264,39 @@ export async function sendExplorerRequest(
         vocabulary,
       ),
     );
+    // The presence rule the published document does not carry: `walk` counts
+    // `""` as present, so a required string with no `minLength`, `pattern` or
+    // `enum` reaches the target blank and is refused there instead
+    // (`isBlank`, lib/emulator/validate.ts). `url` on
+    // `POST /v1/notifications/webhooks` is one, and the form seeds exactly
+    // that blank, so the page would promise a pre-dispatch refusal it did not
+    // make.
+    for (const blank of blankRequiredFields(
+      operation.requestBody.schema,
+      detail.schemas,
+      parsedBody,
+    )) {
+      // A field some other published rule already refuses keeps THAT
+      // refusal, so one blank field never reports twice: a blank past
+      // `minLength` is INVALID_STRING_LENGTH and a blank against a `pattern`
+      // is INVALID_PARAMETER_SYNTAX. Asked of the walker rather than guessed
+      // from the keywords, because a pattern that matches the empty string
+      // catches nothing.
+      const already = bodyViolations(
+        blank.schema,
+        "",
+        detail.schemas,
+        vocabulary,
+      );
+      if (already.length > 0) continue;
+      details.push(
+        invalid(
+          "MISSING_REQUIRED_PARAMETER",
+          blank.pointer,
+          "A required field was left blank. Type a value and send again.",
+        ),
+      );
+    }
   }
   for (const parameter of operation.parameters) {
     // A header has no `location` in PayPal's `details[]` vocabulary, and the
@@ -339,8 +391,14 @@ export async function sendExplorerRequest(
     });
     text = await res.text();
   } catch (err) {
+    // undici says `fetch failed` and nothing else, which names neither what
+    // broke nor what to do about it. The request never left the machine: this
+    // hop is loopback to Studio's own proxy, so the dev server going away IS
+    // the case, and the developer is the person who can start it again.
     return fail(
-      err instanceof Error ? err.message : "The request could not be sent.",
+      `Studio could not reach its own proxy on ${host}: ` +
+        `${err instanceof Error ? err.message : "the request could not be sent"}. ` +
+        "Check that the dev server is still running and send again.",
     );
   }
   const durationMs = Date.now() - startedAt;
@@ -371,7 +429,7 @@ export async function sendExplorerRequest(
       responseBody.length > MAX_RESPONSE_SHOWN
         ? `${responseBody.slice(0, MAX_RESPONSE_SHOWN)}… [truncated]`
         : responseBody,
-    target: (await isOffline()) ? "emulator" : "sandbox",
+    target: resolveTestLabMode({ offline: await isOffline() }).target,
     durationMs,
     ...(debugId ? { debugId } : {}),
     ...(requestId ? { requestId } : {}),

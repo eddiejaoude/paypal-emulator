@@ -20,6 +20,11 @@
  */
 
 import type { Schema } from "@/lib/emulator/openapi/schema";
+// Type-only, so nothing from the emulator's validator reaches the browser
+// bundle: the Explorer's refusals ARE `ValidationDetail`s (app/actions/
+// explorer.ts), so the union lives in one place rather than being widened
+// to `string` here.
+import type { ValidationDetail } from "@/lib/emulator/validate";
 
 /** The methods the Explorer can send, which is what `/api/paypal` forwards. */
 export const EXPLORER_METHODS = [
@@ -191,9 +196,7 @@ export interface CatalogOperationDetail {
  * in it. `location` is one of body, query or path: PayPal names those three,
  * and a header is not among them.
  */
-export interface ExplorerViolation {
-  field: string;
-  location: string;
-  issue: string;
-  description: string;
-}
+export type ExplorerViolation = Pick<
+  ValidationDetail,
+  "location" | "issue" | "description"
+> & { field: string };

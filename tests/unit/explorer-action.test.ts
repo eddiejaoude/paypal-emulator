@@ -215,6 +215,66 @@ describe("sendExplorerRequest", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  // The gap the published rules leave: `walk` in
+  // lib/emulator/openapi/schema.ts counts `""` as PRESENT, and Webhooks
+  // Management's `url` carries no `minLength`, `pattern` or `enum`, so the
+  // draft the form seeds for this operation used to reach the target blank
+  // and be refused THERE. The page promises the opposite.
+  it("refuses a required field left blank, naming it, before sending", async () => {
+    const result = await explorer.sendExplorerRequest(
+      draft("POST /v1/notifications/webhooks", {
+        body: JSON.stringify({
+          url: "",
+          event_types: [{ name: "PAYMENT.CAPTURE.COMPLETED" }],
+        }),
+      }),
+    );
+
+    expect(result.success).toBe(false);
+    expect(result.violations).toEqual([
+      {
+        field: "/url",
+        location: "body",
+        issue: "MISSING_REQUIRED_PARAMETER",
+        description:
+          "A required field was left blank. Type a value and send again.",
+      },
+    ]);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  // A blank is only refused where the document says the field is required.
+  // `event_types[].name` is required and filled in; `url` is the one blank,
+  // and an optional field left blank is a field the developer did not use.
+  it("sends a draft whose blanks are all optional", async () => {
+    const result = await explorer.sendExplorerRequest(
+      draft("POST /v1/notifications/webhooks", {
+        body: JSON.stringify({
+          url: "https://example.com/hooks",
+          event_types: [{ name: "PAYMENT.CAPTURE.COMPLETED", description: "" }],
+        }),
+      }),
+    );
+
+    expect(result.success).toBe(true);
+    expect(result.violations).toBeUndefined();
+  });
+
+  // `requestBody.required` is in the catalog, and this is the one `required`
+  // the gate used to leave to the round trip: an emptied textarea sent
+  // `POST /v2/checkout/orders` with no body and no Content-Type.
+  it("refuses a required body the draft does not carry", async () => {
+    const result = await explorer.sendExplorerRequest(
+      draft("POST /v2/checkout/orders", { body: "   " }),
+    );
+
+    expect(result.success).toBe(false);
+    expect(result.error).toContain("requires a JSON body");
+    expect(result.error).toContain("send again");
+    expect(result.violations).toBeUndefined();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("names a bad query value with the issue PayPal names it with", async () => {
     const result = await explorer.sendExplorerRequest(
       draft("GET /v1/catalogs/products", {
@@ -349,7 +409,10 @@ describe("sendExplorerRequest", () => {
     expect(result.responseBody?.length).toBe(20_000 + "… [truncated]".length);
   });
 
-  it("reports a target that never answered instead of hanging", async () => {
+  // undici says `fetch failed` and nothing else. The hop that failed is
+  // loopback to Studio's own proxy, so the answer names the host it tried and
+  // the one thing the developer can do about it.
+  it("says what to do when it cannot reach its own proxy", async () => {
     fetchMock.mockImplementation(async (input: string) => {
       if (String(input).includes("/v1/oauth2/token")) {
         return new Response(
@@ -357,14 +420,16 @@ describe("sendExplorerRequest", () => {
           { status: 200, headers: { "content-type": "application/json" } },
         );
       }
-      throw new Error("Target did not answer within 30s");
+      throw new Error("fetch failed");
     });
     const result = await explorer.sendExplorerRequest(
       draft("GET /v2/checkout/orders/{id}", { pathParams: { id: "ORD-1" } }),
     );
     expect(result).toEqual({
       success: false,
-      error: "Target did not answer within 30s",
+      error:
+        `Studio could not reach its own proxy on ${LOCAL_HOST}: fetch ` +
+        "failed. Check that the dev server is still running and send again.",
     });
   });
 

@@ -243,8 +243,13 @@ function forbiddenFieldNames(schema: CatalogSchema): string[] {
  * plausible-looking sample. The form is a draft, not a guess: a fabricated
  * number is a value the developer never chose and would not notice before it
  * reached PayPal, where an amount of `0` is a real request with a real answer.
- * An empty input is the honest state, and the emulator names the field in a
- * MISSING_REQUIRED_PARAMETER before anything leaves the machine.
+ * An empty input is the honest state, and `blankRequiredFields` below is what
+ * makes that honest rather than lossy: the Explorer's pre-dispatch gate names
+ * the field in a MISSING_REQUIRED_PARAMETER before anything leaves the
+ * machine, because the published document's own rules do not. The walker in
+ * lib/emulator/openapi/schema.ts counts `""` as PRESENT, so a required string
+ * with no `minLength`, `pattern` or `enum` would otherwise reach the target
+ * blank.
  *
  * A declared `default` is different: it is PayPal's own answer for the field,
  * published in the document, so it seeds as itself.
@@ -294,6 +299,101 @@ function seed(
   }
 
   return "";
+}
+
+/** One required field a draft is holding blank. */
+export interface BlankRequiredField {
+  /** JSON pointer into the draft, array members addressed by row. */
+  pointer: string;
+  /**
+   * The field's own resolved schema, so the caller can ask whether some other
+   * published rule already refuses the blank and one field reports once.
+   */
+  schema: CatalogSchema;
+}
+
+/**
+ * Every required STRING field `value` holds as a blank, as a pointer into it.
+ *
+ * This is the presence rule the published documents do not carry. `walk` in
+ * lib/emulator/openapi/schema.ts treats only `undefined` and `null` as
+ * missing, so `""` satisfies a `required` list, and the shipped catalog has
+ * required strings with no other rule to catch it: `url` on
+ * `POST /v1/notifications/webhooks`, `cert_url` and `transmission_time` on
+ * `POST /v1/notifications/verify-webhook-signature`,
+ * `items[].amount.value` and `items[].amount.currency` on
+ * `POST /v1/payments/payouts`. `seedRequired` above hands the developer
+ * exactly those blanks, and the rule applied to them is the second half of
+ * `isBlank` in lib/emulator/validate.ts: a string with nothing but
+ * whitespace in it. The first half, absent or null, is already the walker's
+ * MISSING_REQUIRED_PARAMETER and is not repeated here.
+ *
+ * Strings only. A required number seeded `""` is already
+ * INVALID_PARAMETER_SYNTAX to the walker, and a field typed as the list of
+ * every JSON type accepts an empty string as a real value: a JSON-Patch
+ * `value` of `""` is a developer clearing a field, not a mistake.
+ *
+ * Read-only and `not`-forbidden fields are skipped for the reason `seed` does
+ * not seed them: the form never draws them, so a refusal pointing at one
+ * would have nothing on screen to land on.
+ *
+ * No depth bound, unlike the two walks above: this one is driven by the DRAFT
+ * rather than by the schema graph, and a draft is finite JSON the action has
+ * already capped at 100 000 characters.
+ */
+export function blankRequiredFields(
+  schema: CatalogSchema,
+  schemas: CatalogSchemas,
+  value: unknown,
+): BlankRequiredField[] {
+  const out: BlankRequiredField[] = [];
+  collectBlank(schema, schemas, value, "", out);
+  return out;
+}
+
+function collectBlank(
+  schema: CatalogSchema,
+  schemas: CatalogSchemas,
+  value: unknown,
+  pointer: string,
+  out: BlankRequiredField[],
+): void {
+  const node = resolveSchema(schema, schemas);
+  const kind = fieldKind(node);
+
+  if (kind === "array") {
+    const items = node.items;
+    if (items === undefined || !Array.isArray(value)) return;
+    value.forEach((member, index) => {
+      collectBlank(items, schemas, member, `${pointer}/${index}`, out);
+    });
+    return;
+  }
+
+  if (kind !== "object" || !isRecord(value)) return;
+
+  const required = node.required ?? [];
+  const forbidden = forbiddenFieldNames(node);
+
+  for (const [name, property] of Object.entries(node.properties ?? {})) {
+    if (forbidden.includes(name)) continue;
+    const held = value[name];
+    if (held === undefined) continue;
+    const child = resolveSchema(property, schemas);
+    if (child.readOnly === true) continue;
+
+    const childPointer = `${pointer}/${name}`;
+    if (
+      required.includes(name) &&
+      fieldKind(child) === "string" &&
+      typeof held === "string" &&
+      held.trim() === ""
+    ) {
+      out.push({ pointer: childPointer, schema: child });
+      continue;
+    }
+    collectBlank(property, schemas, held, childPointer, out);
+  }
 }
 
 /**

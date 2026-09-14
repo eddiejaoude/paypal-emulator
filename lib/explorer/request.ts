@@ -29,13 +29,16 @@ export interface ExplorerDraft {
 }
 
 /**
- * The headers the Explorer lets a developer set.
+ * The headers the Explorer lets a developer set, in the case PayPal's own
+ * documentation spells them.
  *
- * The list is `FORWARD_REQUEST_HEADERS` in `app/api/paypal/[...path]/route.ts`
- * minus `authorization`, which Studio mints, and minus `content-type`, which
- * follows from the body. Anything else the form offers would be dropped by
- * the proxy without saying so, and a control that does nothing is worse than
- * no control.
+ * The list is `FORWARD_REQUEST_HEADERS` (lib/proxy-headers.ts) minus the
+ * three the developer does not own: `authorization`, which Studio mints;
+ * `content-type`, which follows from the body; and `accept`, which is
+ * `application/json` on every call the Explorer can author. Anything the form
+ * offered beyond the shared list would be dropped by the proxy without saying
+ * so, and a control that does nothing is worse than no control, which is what
+ * `tests/unit/explorer-request.test.ts` holds the two lists to.
  */
 export const EXPLORER_HEADERS = [
   "PayPal-Request-Id",
@@ -45,11 +48,10 @@ export const EXPLORER_HEADERS = [
 
 export type ExplorerHeader = (typeof EXPLORER_HEADERS)[number];
 
-const ALLOWED_HEADERS: Record<string, true> = {
-  "paypal-request-id": true,
-  prefer: true,
-  "paypal-partner-attribution-id": true,
-};
+/** The same list, lowercased, for matching what a draft spells any way it likes. */
+const ALLOWED_HEADERS: Record<string, true> = Object.fromEntries(
+  EXPLORER_HEADERS.map((name) => [name.toLowerCase(), true]),
+);
 
 /** Methods that carry a body and earn an idempotency key. */
 const MUTATING_METHODS: Record<string, true> = {
@@ -74,6 +76,17 @@ export function pathParameterNames(template: string): string[] {
  * refusing a value rather than quietly sending a different request than the
  * one the preview showed: an id with a slash in it is a mistake, not a nested
  * path, and an empty one would collapse the template.
+ *
+ * A value that is only dots is the same class of mistake and needs its own
+ * refusal, because `encodeURIComponent` leaves a dot alone and the WHATWG URL
+ * parser resolves the segment before the request leaves: the Server Action
+ * builds `http://${host}/api/paypal${path}`, and
+ * `new URL("http://h/api/paypal/v2/checkout/orders/../capture").pathname` is
+ * `/api/paypal/v2/checkout/capture`. It cannot climb above `/api/paypal`, but
+ * it would send, and record, a request under a path the preview never showed.
+ * A dot INSIDE an id is fine and stays allowed: `INV2-XXXX.1` is a real
+ * invoice number, and only a segment that is nothing but dots is resolved
+ * away.
  */
 export function pathParameterProblem(
   name: string,
@@ -88,6 +101,9 @@ export function pathParameterProblem(
   }
   if (value.includes("/")) {
     return `${name} contains a slash, which would address a different endpoint.`;
+  }
+  if (/^\.+$/.test(value)) {
+    return `${name} is only dots, which would address a different endpoint.`;
   }
   return null;
 }
@@ -148,9 +164,18 @@ export function buildExplorerRequest(
 
   const headers: Record<string, string> = {};
   for (const [name, value] of Object.entries(draft.headers)) {
-    if (value.trim() === "") continue;
+    const sent = value.trim();
+    if (sent === "") continue;
     if (ALLOWED_HEADERS[name.toLowerCase()] !== true) continue;
-    headers[name] = value.trim();
+    // Refused here rather than at the fetch, where undici answers
+    // `Headers.append: "..." is an invalid header value` and the developer
+    // reads an internal instead of which field is wrong. A newline in a
+    // header value is also how a request gets a second header nobody
+    // authored, so this is the same rule the path parameters get.
+    if (/[\u0000-\u001f\u007f]/.test(sent)) {
+      return { ok: false, error: `${name} contains a control character.` };
+    }
+    headers[name] = sent;
   }
   for (const parameter of operation.parameters) {
     if (parameter.in !== "header" || !parameter.required) continue;
