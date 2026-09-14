@@ -187,8 +187,8 @@ describe("a Server Action that throws", () => {
     ["an Error with an empty message", () => Promise.reject(new Error(""))],
     [
       // A thunk written without `async`, which throws before it ever returns
-      // a promise. The hook calls the thunk inside its own chain so that
-      // this settles the transition like any other rejection.
+      // a promise. The hook calls the thunk synchronously and turns that
+      // throw into a rejection, so it settles the transition like any other.
       "a thunk that throws synchronously",
       () => {
         throw new Error("the thunk threw before returning a promise");

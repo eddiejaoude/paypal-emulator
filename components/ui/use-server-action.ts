@@ -65,10 +65,15 @@ import type { Dispatch, SetStateAction } from "react";
  *
  * A thunk written without `async` can throw before it ever returns a promise,
  * and that throw would otherwise escape the rejection handler below and leave
- * the transition unsettled again. Calling it here rather than inside the
- * promise chain keeps the call synchronous with the click that caused it,
- * which is what the components expect: the Explorer's send button reads
- * "one send is already in flight" from state the action's first tick sets.
+ * the transition unsettled again. The call happens here, and not from inside
+ * the promise chain, so that it lands in the same tick as the `run` that
+ * asked for it. Routing it through `Promise.resolve().then(action)` costs a
+ * microtask and breaks that: tests/component/explorer-client.test.tsx:981-983
+ * clicks Send twice and asserts `toHaveBeenCalledTimes(1)` with no await in
+ * between, which fails at 0 when the first click has only queued the call.
+ * What stops the second click is separate and unaffected, the
+ * `sending.isPending` guard at components/dashboard/explorer/index.tsx:348,
+ * since `useTransition` raises that flag synchronously.
  */
 function start<R>(action: () => Promise<R>): Promise<R> {
   try {
