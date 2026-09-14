@@ -22,11 +22,13 @@ import type { Locator, Page } from "@playwright/test";
  * platform the run is on: macOS, because GitHub Actions is disabled for this
  * repository so the suite runs on the maintainer's machine, and Linux, taken
  * in the Playwright image against the day Actions comes back. A screenshot
- * compared across platforms compares font rasterisers, and process timezones
- * with them, since lib/format.ts pins no timeZone. CONTRIBUTING.md has a
- * command per set and says what environment each set is answerable to. On a
- * machine with no baselines for its own platform the guard below refuses to
- * run rather than manufacture them.
+ * compared across platforms compares font rasterizers, and since #379 that is
+ * the ONLY axis the two sets differ along: the project pins UTC on both sides
+ * of the render (playwright.config.ts), so a set is answerable to a platform
+ * rather than to a platform and whatever timezone the shell that launched it
+ * was in. CONTRIBUTING.md has a command per set and says what environment
+ * each set is answerable to. On a machine with no baselines for its own
+ * platform the guard below refuses to run rather than manufacture them.
  *
  * What is deliberately NOT here: anything mid-animation or mid-fetch. Each
  * shot waits for the content it is about, and the toast host is empty on a
@@ -112,6 +114,27 @@ function prefersReducedMotion(page: Page): Promise<boolean> {
 }
 
 /**
+ * "Jun 14, 2026, 02:23 PM" for an instant, in UTC whatever this process's
+ * timezone is: the oracle the server half of the timezone test compares the
+ * served HTML against (#379). Two skeletons rather than one combined
+ * pattern, joined with ", " and with ICU's narrow no-break space normalised,
+ * because that is the shape lib/format.ts produces and this must not be
+ * lib/format.ts: `fmtDateTimeMedium` resolves the timezone of whatever
+ * process calls it, which here is the test runner rather than Studio.
+ */
+const UTC_DATE = new Intl.DateTimeFormat("en-US", {
+  timeZone: "UTC",
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+});
+const UTC_TIME = new Intl.DateTimeFormat("en-US", {
+  timeZone: "UTC",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
+/**
  * The "visual" server's own data dir, wiped and re-seeded on every boot
  * (playwright.config.ts). Read here for the same reason
  * e2e/webhook-verify.spec.ts reads its server's file: some claims are about
@@ -132,6 +155,8 @@ type StoreFigures = {
     customer: string;
     amount: number;
     currency: string;
+    /** When the store says it was created: an ISO instant, UTC. */
+    createdAt: string;
   };
 };
 
@@ -184,7 +209,8 @@ async function readStoreFigures(): Promise<StoreFigures> {
         `SELECT COUNT(*) AS active FROM subscribers WHERE status = 'ACTIVE'`,
       ),
       db.execute(
-        `SELECT row_key, transaction_id, kind, customer, amount, currency
+        `SELECT row_key, transaction_id, kind, customer, amount, currency,
+                created_at
            FROM synced_transactions
           ORDER BY created_at DESC, row_key DESC
           LIMIT 1`,
@@ -218,6 +244,7 @@ async function readStoreFigures(): Promise<StoreFigures> {
         customer: String(row.customer),
         amount: Number(row.amount),
         currency: String(row.currency),
+        createdAt: String(row.created_at),
       },
     };
   } finally {
@@ -296,6 +323,103 @@ test.describe("Visual regression", () => {
 
     await page.goto("/");
     expect(await prefersReducedMotion(page)).toBe(true);
+  });
+
+  // The other pinned option no screenshot can vouch for, and the one that
+  // decides what every timestamp in the six shots below SAYS once the frozen
+  // clock has decided which instant they are about. It is a PAIR of pins:
+  // `timezoneId` on the project for the browser, `TZ` in that project's
+  // webServer env for the server (playwright.config.ts). Before them the
+  // committed baselines were per-shell as well as per-platform, and the
+  // failure that reveals it is a pixel count on the payments table with
+  // nothing in it naming a timezone (#379).
+  test("the project renders UTC, in the browser and on the server", async ({
+    page,
+    browser,
+  }) => {
+    // The control runs first, for the reason the reduced-motion test gives:
+    // once a context that ASKS for another zone has answered it, a pass below
+    // can only mean the project delivered UTC, not that the query is blind.
+    // It passes the key explicitly because a context that omits it inherits
+    // the project's own value.
+    const control = await browser.newContext({
+      timezoneId: "Australia/Sydney",
+    });
+    try {
+      const other = await control.newPage();
+      expect(
+        await other.evaluate(
+          () => Intl.DateTimeFormat().resolvedOptions().timeZone,
+        ),
+      ).toBe("Australia/Sydney");
+    } finally {
+      await control.close();
+    }
+
+    await page.goto("/dashboard/payments");
+    expect(
+      await page.evaluate(
+        () => Intl.DateTimeFormat().resolvedOptions().timeZone,
+      ),
+      "the browser is not on UTC, so every timestamp in these baselines is " +
+        "this machine's timezone rather than the project's `timezoneId`",
+    ).toBe("UTC");
+
+    // Then the SERVER half, which nothing in the page can report directly.
+    // The payments table is a client component
+    // (components/dashboard/payments-client.tsx), so each date is formatted
+    // twice: once into the HTML the fetch below receives, and again during
+    // hydration. Measured with the server pin removed and the browser on
+    // UTC: the HTML says "03:23 PM" where the DOM ends up saying "02:23 PM",
+    // the page throws React error #418 (a text hydration mismatch), and the
+    // hydrated string is the one a screenshot keeps — so an unpinned server
+    // is invisible to every other test in this file.
+    //
+    // The witness is the STORE, not the DOM. Comparing the served HTML
+    // against what the page currently shows would pass on a pre-hydration
+    // read, where the two are the same bytes by construction; comparing both
+    // against the instant the store holds cannot.
+    //
+    // How discriminating that instant is depends on a constant in another
+    // file, so name it here: the newest row is a June capture only because
+    // FROZEN_NOW is 2026-03-17, which is EARLIER than the seed's fixed June
+    // rows, so `refreshSampleTimestamps` computes a backwards shift and
+    // leaves them alone (lib/sample-freshness.ts:200, which only re-bases
+    // forward once a dataset is stale). Move the frozen clock past
+    // 2026-06-14T14:23:01Z and the re-base drags the whole seed onto the
+    // clock's month instead, so a winter clock would put these rows in GMT,
+    // where a Europe/London server prints what UTC prints and this
+    // assertion stops noticing it. That costs nothing in pixels — a zone
+    // that renders every string UTC renders produces the same screenshot —
+    // and every zone with a non-zero offset at the instant, which is the
+    // failure this file was written for, still fails here.
+    const figures = await readStoreFigures();
+    const at = new Date(figures.leadPayment.createdAt);
+    const expected = `${UTC_DATE.format(at)}, ${UTC_TIME.format(at)}`.replace(
+      /[\u202f\u00a0]/g,
+      " ",
+    );
+
+    // The browser's render, which also keeps `expected` honest: a drift
+    // between the shape built above and the one lib/format.ts prints fails
+    // here, naming both strings, rather than silently weakening the HTML
+    // assertion below.
+    const table = page.getByRole("table").first();
+    await expect(
+      table,
+      `the store's newest row is ${figures.leadPayment.createdAt}, which ` +
+        `reads "${expected}" in UTC, and the table does not show it`,
+    ).toContainText(expected);
+
+    // Asserted on the boolean: `toContain` against a whole document prints
+    // the document.
+    const html = await (await page.request.get("/dashboard/payments")).text();
+    expect(
+      html.includes(expected),
+      `the server did not render "${expected}" for ` +
+        `${figures.leadPayment.createdAt}, so its timezone is not the ` +
+        `browser's UTC`,
+    ).toBe(true);
   });
 
   test("the landing page", async ({ page }) => {
