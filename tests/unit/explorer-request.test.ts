@@ -181,18 +181,25 @@ describe("headerProblem", () => {
     expect(headerProblem("x:test", "v")).toMatch(/is not a header name/);
   });
 
-  // A name whose offending character is invisible would otherwise be echoed
-  // back inside a sentence that contradicts the screen: the developer reads
-  // "xtest is not a header name" and sees letters only.
-  it("names the character when a bad name holds one that cannot be seen", () => {
+  // A bad name is echoed back so the field can be found, which says nothing
+  // when the offending character is one the developer cannot see: they read
+  // "xtest is not a header name" and see letters only. The code point is what
+  // makes it findable, and it is true of a visible non-ASCII character too.
+  it("names the code point when a bad name holds a character outside ASCII", () => {
     expect(headerProblem("x\u200btest", "v")).toMatch(
-      /cannot be seen \(U\+200B\)/,
+      /cannot have \(U\+200B\)/,
     );
     expect(headerProblem("x\u00a0test", "v")).toMatch(
-      /cannot be seen \(U\+00A0\)/,
+      /cannot have \(U\+00A0\)/,
     );
     expect(headerProblem("x\u0001test", "v")).toMatch(
-      /cannot be seen \(U\+0001\)/,
+      /cannot have \(U\+0001\)/,
+    );
+    // A character above U+FFFF is two UTF-16 code units, so a class without
+    // the `u` flag names the surrogate half `U+D83D` here, for a character
+    // the developer can plainly see.
+    expect(headerProblem("x\u{1f600}test", "v")).toMatch(
+      /cannot have \(U\+1F600\)/,
     );
   });
 

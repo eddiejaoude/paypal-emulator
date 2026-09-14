@@ -130,12 +130,19 @@ const HEADER_NAME_TOKEN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 const REFUSED_IN_HEADER_VALUE = /[\u0000-\u0008\u000a-\u001f\u007f]/;
 
 /**
- * A character a header name cannot hold and the developer cannot see. A
+ * A character outside printable ASCII, which a header name cannot hold. A
  * plain space is deliberately outside this class: the sentence for a name
  * that merely holds one already says "with no spaces", which is findable,
  * while `U+0020` would be the one code point nobody needs told.
+ *
+ * `u` because this is the one pattern here whose MATCH is read rather than
+ * just tested: without it an astral character matches one UTF-16 code unit
+ * and the sentence below names a surrogate half (`U+D83D` for an emoji the
+ * developer can plainly see). The two patterns above are only ever tested,
+ * and no code unit of a surrogate pair falls inside either class, so they
+ * answer the same with or without the flag.
  */
-const INVISIBLE_IN_HEADER_NAME = /[^\u0020-\u007e]/;
+const OUTSIDE_PRINTABLE_ASCII = /[^\u0020-\u007e]/u;
 
 /**
  * A header the request can really carry, or the reason it cannot. The same
@@ -151,25 +158,31 @@ const INVISIBLE_IN_HEADER_NAME = /[^\u0020-\u007e]/;
  * or DEL fails later at dispatch with `invalid <name> header`, and a name
  * outside the token set fails `Headers.append` as an invalid header name. A
  * newline in a value is also how a request gets a second header nobody
- * authored, so this is the same rule the path parameters get.
+ * authored, which is why the value class stays as wide as it can: see
+ * `REFUSED_IN_HEADER_VALUE` for the one character it leaves out and why.
  */
 export function headerProblem(name: string, raw: string): string | null {
+  // Unreachable from either caller today (`parseHeaderLines` drops a nameless
+  // line, and the Explorer's allow-list never holds an empty key), and kept
+  // as this exported function's own contract, the way `pathParameterProblem`
+  // answers an empty value rather than leaving its sentence to read oddly.
   if (name === "") return "A header needs a name before its value.";
   if (!HEADER_NAME_TOKEN.test(name)) {
     // The name is echoed back so the developer can find the field it came
-    // from, which only works while the offending character is one they can
-    // see. A no-break space or a zero width space pasted out of a document
-    // would otherwise produce a sentence that contradicts the screen, so
-    // that case names the character by code point as well.
-    const invisible = name.match(INVISIBLE_IN_HEADER_NAME);
-    if (invisible) {
-      const point = (invisible[0].codePointAt(0) ?? 0)
+    // from, which says nothing when the offending character is one they
+    // cannot see: a no-break space or a zero width space pasted out of a
+    // document reads as a name that plainly holds letters. So the code point
+    // is named as well, which also covers the visible non-ASCII case, where
+    // "cannot be seen" would have been untrue.
+    const outside = name.match(OUTSIDE_PRINTABLE_ASCII);
+    if (outside) {
+      const point = (outside[0].codePointAt(0) ?? 0)
         .toString(16)
         .toUpperCase()
         .padStart(4, "0");
       return (
-        `${name} holds a character that cannot be seen (U+${point}), such ` +
-        "as a no-break space pasted from a document: retype the header name."
+        `${name} holds a character a header name cannot have (U+${point}), ` +
+        "and it may not be visible: retype the header name."
       );
     }
     return (
