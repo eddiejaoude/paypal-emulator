@@ -207,7 +207,8 @@ about that pin, by two different checks, and keeping them apart is the point:
 - **The pin matches upstream.** `npm run openapi:drift` resolves
   PayPal's `main` to an immutable SHA and compares the git blob id of the ten
   documents Studio consumes against `lib/emulator/openapi/specs/upstream.json`.
-  It reads, it names what moved, and it writes nothing. Exit 0 is current, 1 is
+  It reads, it names what moved, and it never writes a tracked file: its only
+  write is the untracked cache below. Exit 0 is current, 1 is
   drift with every changed document named, and 2 is "upstream could not be
   read", which is deliberately not the same answer as 0.
 
@@ -225,7 +226,8 @@ quiet.
 `.github/workflows/openapi-drift.yml` is the same check on a weekly schedule,
 where failing hurts nobody's work, and it is **disabled**: the job runs on
 manual dispatch, and on schedule only once the repository variable
-`OPENAPI_DRIFT_SCHEDULE` is set. Turn it on when the Actions allowance is back:
+`OPENAPI_DRIFT_SCHEDULE` is set to `enabled`. Turn it on when the allowance is
+back:
 
 ```bash
 gh variable set OPENAPI_DRIFT_SCHEDULE --body enabled -R eddiejaoude/paypal-dev-studio

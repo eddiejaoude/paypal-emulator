@@ -15,14 +15,25 @@
  * drift with every changed document named, 2 upstream unreadable. The third is
  * the one that matters most — an unreachable upstream reported as "current"
  * would be a freshness claim nobody made. `run()` takes its world as
- * arguments, so every case below drives it with a fake upstream and no cache
- * file (`stampPath: null`), and nothing here touches the network.
+ * arguments, so most cases drive it with a fake upstream and no cache file
+ * (`stampPath: null`); the stamp's own block uses a temp directory, and
+ * nothing here touches the network.
  */
-import { describe, expect, it } from "vitest";
-import { readFileSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { afterAll, describe, expect, it } from "vitest";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import {
   blobSha,
+  cli,
   compare,
   run,
   size,
@@ -176,50 +187,60 @@ interface Upstream {
   tree?: Record<string, string>;
   truncated?: boolean;
   status?: number;
+  headers?: Record<string, string>;
   throws?: boolean;
+  /** A body that is not the JSON the script expects. */
+  garbage?: boolean;
 }
 
-/** A fake GitHub, and a log of what was asked of it. */
+/**
+ * A fake GitHub, and a log of what was asked of it.
+ *
+ * Real `Response` objects, so `ok`, `status`, `headers` and `text()` behave
+ * the way the script's caller will find them, and the fake needs no cast to
+ * pass as a `fetch`.
+ */
 function upstream(world: Upstream) {
   const calls: string[] = [];
-  const reply = (body: unknown) => ({
-    ok: (world.status ?? 200) < 400,
-    status: world.status ?? 200,
-    headers: new Headers(),
-    // The script reads the body as text and parses it itself, so it can
-    // report the size the request actually cost.
-    text: async () => JSON.stringify(body),
-  });
-  const fetchImpl = async (url: string) => {
+  const fetchImpl: typeof fetch = async (input) => {
+    const url = String(input);
     calls.push(url);
     if (world.throws) throw new Error("getaddrinfo ENOTFOUND api.github.com");
-    if (url.includes("/git/ref/")) {
-      return reply({ object: { sha: "sha" in world ? world.sha : HEAD } });
-    }
-    return reply({
-      truncated: world.truncated ?? false,
-      tree: Object.entries(world.tree ?? {}).map(([path, sha]) => ({
-        path,
-        sha,
-        type: "blob",
-      })),
-    });
+    const body = url.includes("/git/ref/")
+      ? { object: { sha: "sha" in world ? world.sha : HEAD } }
+      : {
+          truncated: world.truncated ?? false,
+          tree: Object.entries(world.tree ?? {}).map(([path, sha]) => ({
+            path,
+            sha,
+            type: "blob",
+          })),
+        };
+    return new Response(
+      world.garbage ? "<html>nope</html>" : JSON.stringify(body),
+      { status: world.status ?? 200, headers: world.headers ?? {} },
+    );
   };
   return { calls, fetchImpl };
 }
 
-async function drift(world: Upstream, record = PINNED) {
+async function drift(
+  world: Upstream,
+  record = PINNED,
+  stampPath: string | null = null,
+  now = Date.parse("2026-09-14T12:00:00Z"),
+) {
   const out: string[] = [];
   const err: string[] = [];
   const { calls, fetchImpl } = upstream(world);
   const code = await run({
-    fetchImpl: fetchImpl as unknown as typeof fetch,
+    fetchImpl,
     env: {},
-    now: Date.parse("2026-09-14T12:00:00Z"),
+    now,
     out: (line: string) => out.push(line),
     err: (line: string) => err.push(line),
     record,
-    stampPath: null,
+    stampPath,
   });
   return { code, out: out.join("\n"), err: err.join("\n"), calls };
 }
@@ -230,21 +251,26 @@ const CURRENT = {
 };
 
 describe("run: the three answers a freshness check can give", () => {
-  it("exits 0 when upstream serves the pinned documents", async () => {
-    const result = await drift({ tree: CURRENT });
+  // Pinned at what `main` is: the plain case, and the only one where the
+  // verdict may say the pin IS the branch.
+  it("exits 0 when the pin is what main resolves to", async () => {
+    const result = await drift({ sha: PINNED.commit, tree: CURRENT });
 
     expect(result.code).toBe(0);
-    expect(result.out).toContain("current");
+    expect(result.out).toContain(`pinned at ${PINNED.commit.slice(0, 8)}`);
+    expect(result.out).toContain("which is main");
   });
 
   // The whole reason this compares documents instead of commits. Upstream
   // moves for reasons that are not ours, and a checker that cried drift over
-  // a README edit is a checker people stop reading.
+  // a README edit is a checker people stop reading. `HEAD` is not the pinned
+  // commit, so this is the moved-but-identical case and the one above is not.
   it("exits 0 when upstream moved but our documents did not", async () => {
     const result = await drift({ tree: CURRENT });
 
     expect(result.code).toBe(0);
     expect(result.out).toContain("byte-identical");
+    expect(result.out).toContain(HEAD.slice(0, 8));
   });
 
   it("exits 1 and names every changed document", async () => {
@@ -281,6 +307,64 @@ describe("run: the three answers a freshness check can give", () => {
 
     expect(result.code).toBe(2);
     expect(result.err).toContain("403");
+  });
+
+  // A quota is not a bug in the request, and the message has to carry the fix
+  // or the reader has no next step.
+  it("names the rate limit, and the way out of it, on an exhausted quota", async () => {
+    const result = await drift({
+      status: 403,
+      headers: { "x-ratelimit-remaining": "0" },
+      tree: CURRENT,
+    });
+
+    expect(result.code).toBe(2);
+    expect(result.err).toContain("rate limit exhausted");
+    expect(result.err).toContain("GITHUB_TOKEN");
+  });
+
+  it("exits 2 when the response is not the JSON it expects", async () => {
+    const result = await drift({ garbage: true, tree: CURRENT });
+
+    expect(result.code).toBe(2);
+    expect(result.err).toContain("UNKNOWN");
+  });
+
+  // The largest possible drift, and it must not read as "could not be read":
+  // a complete, untruncated tree that no longer carries our documents is an
+  // answer, and the answer is that every one of them is gone.
+  it("exits 1, not 2, when a complete tree carries none of our documents", async () => {
+    const result = await drift({ tree: { "docs/readme.md": "d".repeat(40) } });
+
+    expect(result.code).toBe(1);
+    expect(result.err).toContain("GONE     a.json");
+    expect(result.err).toContain("GONE     b.json");
+  });
+
+  // An empty tree is a shape this code does not understand, which is the
+  // other side of the case above.
+  it("exits 2 when the tree comes back with no entries at all", async () => {
+    const result = await drift({ tree: {} });
+
+    expect(result.code).toBe(2);
+    expect(result.err).toContain("no entries");
+  });
+
+  // The baseline names the repository it describes, so a baseline generated
+  // against a fork cannot be compared against PayPal's tree and called
+  // current.
+  it("exits 2 when the baseline describes another repository", async () => {
+    const result = await drift(
+      { tree: CURRENT },
+      {
+        ...PINNED,
+        repository: "someone/their-fork",
+      },
+    );
+
+    expect(result.code).toBe(2);
+    expect(result.err).toContain("someone/their-fork");
+    expect(result.calls).toEqual([]);
   });
 
   // A truncated tree drops entries, and a dropped entry reads as "this
@@ -349,5 +433,166 @@ describe("run: the three answers a freshness check can give", () => {
     [7013, "6.8 kB (7,013 bytes)"],
   ])("reports %i bytes as %s", (bytes, shown) => {
     expect(size(bytes)).toBe(shown);
+  });
+});
+
+// ──────────────────────────────────────────────────────────────────── the stamp
+
+/**
+ * The local record of the last successful answer.
+ *
+ * It exists for one message: the one printed when upstream cannot be read,
+ * where "freshness is unknown" is far more useful with "and the last real
+ * answer was three days ago" attached. So the cases here are the ones that
+ * message can get wrong: a stamp that is missing, corrupt, half-written, or
+ * about to be overwritten by a run that learned nothing.
+ */
+describe("the stamp: how old the last real answer was", () => {
+  const dir = mkdtempSync(join(tmpdir(), "studio-openapi-drift-"));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  let stamps = 0;
+  /** A fresh, nested path per case: the run has to create the directory too. */
+  const fresh = () => join(dir, `run-${stamps++}`, "openapi-drift.json");
+
+  const NOON = Date.parse("2026-09-14T12:00:00Z");
+
+  it("records the answer it reached, under a directory it creates", async () => {
+    const path = fresh();
+
+    expect(await drift({ tree: CURRENT }, PINNED, path)).toMatchObject({
+      code: 0,
+    });
+
+    expect(JSON.parse(readFileSync(path, "utf8"))).toMatchObject({
+      checkedAt: "2026-09-14T12:00:00.000Z",
+      pinnedCommit: PINNED.commit,
+      upstreamCommit: HEAD,
+      drift: [],
+    });
+  });
+
+  it("records which documents drifted, not merely that some did", async () => {
+    const path = fresh();
+
+    await drift(
+      { tree: { ...CURRENT, "openapi/b.json": "c".repeat(40) } },
+      PINNED,
+      path,
+    );
+
+    expect(JSON.parse(readFileSync(path, "utf8")).drift).toEqual(["b.json"]);
+  });
+
+  it("quotes the age and the drift of that answer when upstream is unreadable", async () => {
+    const path = fresh();
+    await drift(
+      { tree: { ...CURRENT, "openapi/b.json": "c".repeat(40) } },
+      PINNED,
+      path,
+    );
+
+    const later = await drift(
+      { throws: true },
+      PINNED,
+      path,
+      NOON + 3 * 24 * 3_600_000,
+    );
+
+    expect(later.code).toBe(2);
+    expect(later.err).toContain("3 days ago");
+    expect(later.err).toContain("drift in b.json");
+    expect(later.err).toContain(HEAD.slice(0, 8));
+  });
+
+  // Half an hour is not an hour. `Math.round` made it one, which overstates
+  // how much this machine knows (review of #406).
+  it.each([
+    [30 * 60_000, "under an hour ago"],
+    [90 * 60_000, "1 hour ago"],
+    [5 * 3_600_000, "5 hours ago"],
+  ])("reports a stamp %i ms old as %s", async (elapsed, shown) => {
+    const path = fresh();
+    await drift({ tree: CURRENT }, PINNED, path);
+
+    const later = await drift({ throws: true }, PINNED, path, NOON + elapsed);
+
+    expect(later.err).toContain(shown);
+  });
+
+  // Both used to be a crash rather than a message, and a crash exits 1, which
+  // the pre-push note reads as drift (review of #406).
+  it.each([
+    ["corrupt", "{not json"],
+    ["missing its fields", '{"checkedAt":"2026-09-14T12:00:00.000Z"}'],
+    ["holding the wrong types", '{"checkedAt":1,"upstreamCommit":2,"drift":3}'],
+  ])("survives a stamp that is %s", async (_case, content) => {
+    const path = fresh();
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, content);
+
+    const result = await drift({ throws: true }, PINNED, path);
+
+    expect(result.code).toBe(2);
+    expect(result.err).toContain("no previous successful check");
+  });
+
+  // A run that learned nothing must not erase what the last one knew, or the
+  // age in that message walks backwards every time the network blips.
+  it("leaves the previous answer alone when it could not look", async () => {
+    const path = fresh();
+    await drift({ tree: CURRENT }, PINNED, path);
+    const before = readFileSync(path, "utf8");
+
+    await drift({ throws: true }, PINNED, path, NOON + 3_600_000);
+
+    expect(readFileSync(path, "utf8")).toBe(before);
+  });
+
+  it("writes nothing at all when there is no stamp path", async () => {
+    const path = fresh();
+
+    await drift({ tree: CURRENT }, PINNED, null);
+
+    expect(existsSync(path)).toBe(false);
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────── the cli
+
+describe("cli: anything it did not compute is exit 2", () => {
+  // Node exits 1 on an uncaught rejection, and 1 is the code that means
+  // DRIFT: an unreadable baseline used to be reported by .husky/pre-push as
+  // "the pinned PayPal documents are behind upstream" (review of #406).
+  it("reports a crash as unknown rather than as drift", async () => {
+    const err: string[] = [];
+    // A baseline that parsed and is not a baseline. `run()` reads
+    // `record.documents` before it enters any try, so this is exactly the
+    // crash the cli has to absorb rather than let node exit 1 over.
+    const notABaseline = { commit: PINNED.commit } as unknown as typeof PINNED;
+    const code = await cli({
+      record: notABaseline,
+      stampPath: null,
+      err: (line: string) => err.push(line),
+    });
+
+    expect(code).toBe(2);
+    expect(err.join("\n")).toContain("crashed before it could answer");
+    expect(err.join("\n")).toContain("not drift");
+  });
+
+  it("passes a computed verdict straight through", async () => {
+    const { fetchImpl } = upstream({ tree: CURRENT });
+
+    expect(
+      await cli({
+        fetchImpl,
+        env: {},
+        record: PINNED,
+        stampPath: null,
+        out: () => {},
+        err: () => {},
+      }),
+    ).toBe(0);
   });
 });

@@ -246,14 +246,20 @@ export async function upstreamTree(
       `the tree at ${commit} came back truncated, so a missing document cannot be told from a removed one`,
     );
   }
+  // A response with no entries at all is a shape this code does not
+  // understand; a response with entries but nothing under `openapi/` is the
+  // largest drift there is. Telling them apart matters: the first is "could
+  // not be read" and the second is "every document we pin is gone", and the
+  // earlier version of this guard reported the second as the first (review of
+  // #406).
+  if (!Array.isArray(tree?.tree) || tree.tree.length === 0) {
+    throw new Error(`the tree at ${commit} came back with no entries`);
+  }
   const out = {};
-  for (const entry of tree?.tree ?? []) {
+  for (const entry of tree.tree) {
     if (entry.type === "blob" && entry.path.startsWith(UPSTREAM_DIR)) {
       out[entry.path] = entry.sha;
     }
-  }
-  if (Object.keys(out).length === 0) {
-    throw new Error(`the tree at ${commit} holds no ${UPSTREAM_DIR} documents`);
   }
   report.log(
     `${Object.keys(out).length} documents under ${UPSTREAM_DIR}, tree not truncated, ${size(report.bytes)} read in total`,
@@ -263,15 +269,30 @@ export async function upstreamTree(
 
 // ─── The local stamp ────────────────────────────────────────────────────────
 
+/**
+ * The last successful answer, or null.
+ *
+ * Validated, not merely parsed: the only reader is the message printed when
+ * upstream cannot be reached, and a stamp that parses without
+ * `upstreamCommit` or `drift` used to throw a TypeError from inside that
+ * error path — turning "I could not look" into a crash, which the hook then
+ * reports as drift (review of #406).
+ */
 function readStamp(path) {
   if (!path || !existsSync(path)) return null;
+  let stamp;
   try {
-    return JSON.parse(readFileSync(path, "utf8"));
+    stamp = JSON.parse(readFileSync(path, "utf8"));
   } catch {
     // A corrupt cache is not a reason to fail a freshness check. It is
     // overwritten by the next successful run.
     return null;
   }
+  return typeof stamp?.checkedAt === "string" &&
+    typeof stamp.upstreamCommit === "string" &&
+    Array.isArray(stamp.drift)
+    ? stamp
+    : null;
 }
 
 function writeStamp(path, stamp) {
@@ -284,10 +305,12 @@ function writeStamp(path, stamp) {
 function ageOf(stamp, now) {
   const then = Date.parse(stamp?.checkedAt ?? "");
   if (Number.isNaN(then)) return null;
-  const hours = Math.max(0, Math.round((now - then) / 3_600_000));
+  // Floor, not round: a 30-minute-old answer read as "1 hour ago" overstates
+  // how much is known, and this number exists to say how little is.
+  const hours = Math.max(0, Math.floor((now - then) / 3_600_000));
   if (hours < 1) return "under an hour ago";
   if (hours < 48) return `${hours} hour${hours === 1 ? "" : "s"} ago`;
-  const days = Math.round(hours / 24);
+  const days = Math.floor(hours / 24);
   return `${days} days ago`;
 }
 
@@ -335,6 +358,17 @@ export async function run({
   err(
     `openapi-drift: ${UPSTREAM_REPO}, ${files.length} documents pinned at ${pinned.slice(0, 8)}`,
   );
+
+  // The baseline says which repository it describes, so it is checked against
+  // the one this script reads. Without this the field is decoration, and a
+  // record generated against some other fork would be compared, confidently,
+  // against PayPal's tree (review of #406).
+  if (record.repository && record.repository !== UPSTREAM_REPO) {
+    err(
+      `openapi-drift: the baseline describes ${record.repository}, but this check reads ${UPSTREAM_REPO}. Freshness is UNKNOWN, not current.`,
+    );
+    return 2;
+  }
 
   const report = reporter(trace);
   let upstreamCommit;
@@ -423,6 +457,33 @@ export async function run({
   return 1;
 }
 
+/**
+ * The command's answer: `run()`, plus the rule that anything this code did not
+ * compute is exit 2.
+ *
+ * The catch is load-bearing, not defensive decoration: node exits 1 on an
+ * uncaught rejection, and 1 is the code that means DRIFT. An unreadable
+ * baseline, or any other crash, would have been reported by .husky/pre-push as
+ * "the pinned PayPal documents are behind upstream" (review of #406).
+ *
+ * @param {Parameters<typeof run>[0] & { err?: (line: string) => void }} [world]
+ * @returns {Promise<0 | 1 | 2>}
+ */
+export async function cli(world = {}) {
+  const err = world.err ?? console.error;
+  try {
+    return await run(world);
+  } catch (cause) {
+    err(
+      `openapi-drift: crashed before it could answer: ${cause?.stack ?? cause}`,
+    );
+    err(
+      "openapi-drift: freshness is UNKNOWN, not current, and this is not drift.",
+    );
+    return 2;
+  }
+}
+
 // A CLI when it is run, a module when it is imported. `process.argv[1]` is the
 // script node was handed, so a `node scripts/openapi-drift.mjs` from any cwd
 // matches and an import from a test never does.
@@ -430,5 +491,5 @@ if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
-  process.exit(await run());
+  process.exit(await cli());
 }
