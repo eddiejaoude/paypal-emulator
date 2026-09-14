@@ -9,6 +9,7 @@ import {
 } from "@/lib/emulator/signature";
 import { eventBus, REFRESH_UI } from "@/lib/event-bus";
 import { forbiddenOrigin } from "@/lib/request-origin";
+import { FORWARD_REQUEST_HEADERS } from "@/lib/proxy-headers";
 import { CASSETTE_MISS_STATUS, cassetteMissBody } from "@/lib/cassette";
 import {
   type Exchange,
@@ -73,16 +74,6 @@ const MAX_REQUEST_BODY_BYTES = 1_000_000;
  * forever — well past PayPal's own worst case, but finite.
  */
 const UPSTREAM_TIMEOUT_MS = 30_000;
-
-/** Request headers worth forwarding to the target. */
-const FORWARD_REQUEST_HEADERS = [
-  "authorization",
-  "content-type",
-  "accept",
-  "prefer",
-  "paypal-request-id",
-  "paypal-partner-attribution-id",
-];
 
 /** Response headers worth passing back to the caller. */
 const PASSTHROUGH_RESPONSE_HEADERS = [

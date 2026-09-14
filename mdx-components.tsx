@@ -2,6 +2,8 @@ import type { MDXComponents } from "mdx/types";
 import Link from "next/link";
 import { isValidElement, type ReactNode } from "react";
 import { CopyButton } from "@/components/ui/copy-button";
+import { tokenizeFence } from "@/lib/highlight";
+import { Highlighted } from "@/components/ui/code-block";
 
 /**
  * Global MDX component mapping — styles the /docs pages to match Studio's
@@ -81,23 +83,35 @@ const components: MDXComponents = {
   // tabIndex 0: a long snippet scrolls sideways, and a scrollable region that
   // cannot take focus cannot be scrolled from the keyboard at all (axe:
   // scrollable-region-focusable, serious).
-  pre: ({ children, ...props }) => (
-    <div className="mt-4 overflow-hidden rounded-lg border border-zinc-800 bg-zinc-950">
-      <div className="flex items-center justify-between gap-2 border-b border-zinc-800 px-3 py-2">
-        <span className="font-mono text-[11px] text-zinc-400">
-          {snippetLang(children)}
-        </span>
-        <CopyButton text={snippetText(children)} label="Copy" />
+  //
+  // The fence's word is what picks the dialect (`tokenizeFence`), and a word
+  // the highlighter does not know leaves the block uncoloured rather than
+  // guessing: a YAML key painted as a shell variable teaches the reader
+  // something untrue. The `<code>` element is rendered here rather than
+  // passing `children` through, because the tokens replace the block's single
+  // text node — the copy chip above still reads the text off `children`, so
+  // what is copied is the fence's own source either way.
+  pre: ({ children, ...props }) => {
+    const lang = snippetLang(children);
+    const code = snippetText(children);
+    return (
+      <div className="mt-4 overflow-hidden rounded-lg border border-zinc-800 bg-zinc-950">
+        <div className="flex items-center justify-between gap-2 border-b border-zinc-800 px-3 py-2">
+          <span className="font-mono text-[11px] text-zinc-400">{lang}</span>
+          <CopyButton text={code} label="Copy" />
+        </div>
+        <pre
+          tabIndex={0}
+          className="overflow-x-auto p-4 font-mono text-xs leading-relaxed text-zinc-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
+          {...props}
+        >
+          <code>
+            <Highlighted tokens={tokenizeFence(code, lang)} />
+          </code>
+        </pre>
       </div>
-      <pre
-        tabIndex={0}
-        className="overflow-x-auto p-4 font-mono text-xs leading-relaxed text-zinc-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500 [&_code]:bg-transparent [&_code]:p-0"
-        {...props}
-      >
-        {children}
-      </pre>
-    </div>
-  ),
+    );
+  },
   table: (props) => (
     <div className="mt-4 overflow-x-auto rounded-lg border border-zinc-800">
       <table className="w-full text-sm" {...props} />
@@ -129,9 +143,9 @@ const components: MDXComponents = {
  * The text a fenced block holds, which is what its copy chip writes.
  *
  * Read off the rendered children rather than from the MDX source, because
- * the mapping above is all this file is handed: a block arrives as a `code`
- * element wrapping one string today, and would arrive as nested spans the
- * day a highlighter is added. Walking the tree survives both.
+ * the mapping above is all this file is handed. It walks the tree because it
+ * has to: a highlighted block is nested spans, one per token (#400), and a
+ * fence in a dialect the router does not know is still one bare string.
  */
 function snippetText(node: ReactNode): string {
   if (typeof node === "string") return node;

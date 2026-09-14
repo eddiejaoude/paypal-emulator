@@ -8,12 +8,9 @@ import { getForwardUrl, isOffline, getMockPublicUrl } from "@/lib/env";
 import { hasStoredCredentials } from "@/lib/state-store";
 import { ADD_SANDBOX_HINT } from "@/lib/setup-credentials";
 import { TRACKED_EVENTS } from "@/lib/coverage";
-import {
-  resolveTestLabMode,
-  TEST_LAB_TARGET_LABELS,
-  type TestLabTarget,
-} from "@/lib/test-lab";
+import { resolveTestLabMode, type TestLabTarget } from "@/lib/test-lab";
 import { SandboxClient } from "@/components/dashboard/test-lab";
+import { TargetIndicator } from "@/components/dashboard/target-indicator";
 import Link from "next/link";
 import { Suspense } from "react";
 
@@ -289,79 +286,6 @@ function SandboxReference({ target }: { target: TestLabTarget }) {
   );
 }
 
-/** Per-target paint: the dot, the border, and the two text colours. */
-const TARGET_TONE: Record<
-  TestLabTarget,
-  { box: string; dot: string; title: string; detail: string }
-> = {
-  emulator: {
-    box: "border-violet-900/50 bg-violet-950/20",
-    dot: "bg-violet-400",
-    title: "text-violet-300",
-    detail: "text-violet-400/90",
-  },
-  sandbox: {
-    box: "border-amber-900/50 bg-amber-950/20",
-    dot: "bg-amber-400",
-    title: "text-amber-300",
-    detail: "text-amber-500",
-  },
-};
-
-/**
- * What the forms below are aimed at, named before anything is pressed — the
- * page's first acceptance criterion (#6). One card per target instead of the
- * three per-mode banners this page used to stack, so there is exactly one
- * place that answers "where does this go".
- */
-function TargetIndicator({
-  target,
-  mockUrl,
-}: {
-  target: TestLabTarget;
-  mockUrl: string;
-}) {
-  const tone = TARGET_TONE[target];
-  return (
-    <section
-      data-testid="test-lab-target"
-      aria-label="Action target"
-      className={`flex items-start gap-3 rounded-lg border px-5 py-4 ${tone.box}`}
-    >
-      <span
-        className={`mt-1.5 h-2 w-2 flex-shrink-0 rounded-full ${tone.dot}`}
-      />
-      <div>
-        <p className={`text-sm font-medium ${tone.title}`}>
-          Target: {TEST_LAB_TARGET_LABELS[target]}
-        </p>
-        <p className={`mt-0.5 text-xs ${tone.detail}`}>
-          {target === "emulator" ? (
-            <>
-              Every call on this page hits Studio&apos;s built-in emulator at{" "}
-              <code className="font-mono text-violet-300">{mockUrl}</code>. No
-              PayPal account or internet needed — point your own app at the same
-              URL from{" "}
-              <Link
-                href="/dashboard/connect"
-                className="underline underline-offset-2 hover:text-violet-200"
-              >
-                Connect
-              </Link>
-              .
-            </>
-          ) : (
-            <>
-              Calls go to PayPal&apos;s sandbox API with your sandbox
-              credentials. Transactions are simulated — no real money moves.
-            </>
-          )}
-        </p>
-      </div>
-    </section>
-  );
-}
-
 export default async function SandboxPage({
   searchParams,
 }: {
@@ -412,7 +336,11 @@ export default async function SandboxPage({
       </div>
 
       {/* Where the calls land — before any control that makes one. */}
-      <TargetIndicator target={target} mockUrl={mockUrl} />
+      <TargetIndicator
+        target={target}
+        mockUrl={mockUrl}
+        testId="test-lab-target"
+      />
 
       {/* No sandbox warning */}
       {!offline && !hasCredits && (

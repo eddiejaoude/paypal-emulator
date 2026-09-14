@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   TOKEN_CLASS,
+  tokenizeFence,
+  tokenizeJson,
   tokenizeSnippet,
   tokenizeTs,
   type TokenType,
@@ -16,18 +18,22 @@ import {
 } from "@/components/dashboard/connect-snippets";
 
 /**
- * #188 merged two highlighters into one module with ONE token→colour table.
- * That merge only leaves both surfaces looking the same because the two
- * scanners emit DISJOINT halves of the vocabulary: `fn` and `punct` are the
- * catalog dialect's alone, `literal` and `type` the snippet dialect's alone.
- * Where they overlap — comment, string, number, keyword, plain — the two old
- * tables already agreed byte for byte.
+ * #188 merged two highlighters into one module with ONE token→colour table,
+ * and the JSON dialect the payload surfaces render through (#400) is the third
+ * scanner to live off that table.
+ * The merge only leaves every surface looking the same because each scanner
+ * emits a DECLARED subset of the vocabulary: `literal` and `type` are the
+ * snippet dialect's alone, `key` JSON's alone, `punct` the catalog and JSON
+ * dialects', `fn` the catalog and shell ones. Where they overlap — comment,
+ * string, number, keyword, plain — the tables already agreed byte for byte.
  *
- * So the thing to defend is not a colour, it is the disjointness. Teach
- * `tokenizeSnippet` to emit `punct` and every wizard snippet silently goes
- * from zinc-300 punctuation to zinc-500; teach `tokenizeTs` to emit `literal`
- * and every `true` in a generated catalog file goes violet → amber. Neither
- * shows up in typecheck, and neither surface is under a visual baseline.
+ * So the thing to defend is not a colour, it is which scanner may emit what.
+ * Teach `tokenizeSnippet` to emit `punct` and every wizard snippet silently
+ * goes from zinc-300 punctuation to zinc-400; teach `tokenizeTs` to emit
+ * `literal` and every `true` in a generated catalog file goes violet → amber;
+ * teach `tokenizeJson` to emit `fn` and an object key changes colour when it
+ * happens to be followed by a bracket. None shows up in typecheck, and only
+ * the webhook drawer and the docs index are under a visual baseline.
  *
  * The corpus is the REAL snippets, imported rather than retyped: a copy here
  * would keep passing after the originals changed.
@@ -63,7 +69,27 @@ function typesIn(tokens: { type: TokenType }[]): TokenType[] {
   return [...new Set(tokens.map((t) => t.type))].sort();
 }
 
-describe("one token vocabulary, two dialects (#188)", () => {
+/**
+ * A response body in the shape the Explorer, the inspector and the webhook
+ * drawer all show: `JSON.stringify(value, null, 2)`, with the value types a
+ * PayPal payload actually carries.
+ */
+const BODY = JSON.stringify(
+  {
+    id: "ORD-4KJ2M9",
+    status: "CREATED",
+    amount: { currency_code: "USD", value: "42.00", exact: 42 },
+    tested: true,
+    expiry: null,
+    adjustment: -1.5,
+    ratio: 1.5e-7,
+    links: [{ href: "https://api-m.sandbox.paypal.com/v2/checkout/orders" }],
+  },
+  null,
+  2,
+);
+
+describe("one token vocabulary, three dialects (#188, #400)", () => {
   it("colours every token type, so no token can render unclassed", () => {
     for (const [type, cls] of Object.entries(TOKEN_CLASS)) {
       expect(cls, type).toMatch(/^text-/);
@@ -83,18 +109,21 @@ describe("one token vocabulary, two dialects (#188)", () => {
     expect(types).not.toContain("type");
   });
 
-  it("the snippet dialect never emits the catalog dialect's types", () => {
+  it("the snippet dialects never emit punctuation, and only the shell one calls", () => {
     const seen = new Set<TokenType>();
     for (const [name, [code, lang]] of Object.entries(SNIPPETS)) {
       const types = typesIn(tokenizeSnippet(code, lang));
       expect(types, name).not.toContain("punct");
+      // `fn` is the shell dialect's command word, and the wizard's three
+      // shell snippets are `.env` files: they declare variables and run
+      // nothing, so no command word exists to colour in this corpus.
       expect(types, name).not.toContain("fn");
       for (const t of types) seen.add(t);
     }
     // …and the corpus really was scanned. Measured, not assumed: the wizard's
     // eight snippets contain no `true`/`null` and no bare number, so `literal`
-    // and `number` are absent from this set — the synthetic case below is
-    // where `literal` is shown to be reachable at all.
+    // and `number` are absent from this set — the synthetic cases below are
+    // where each is shown to be reachable at all.
     expect([...seen].sort()).toEqual([
       "comment",
       "keyword",
@@ -105,6 +134,39 @@ describe("one token vocabulary, two dialects (#188)", () => {
     expect(
       typesIn(tokenizeSnippet("const ok = true;\nlet n = 4.5;", "ts")),
     ).toEqual(["keyword", "literal", "number", "plain"]);
+    // The TypeScript dialect has no command word, so `fn` stays the shell
+    // dialect's within the snippet family too.
+    expect(
+      typesIn(tokenizeSnippet("run(4);\nnpm.install();", "ts")),
+    ).not.toContain("fn");
+    expect(typesIn(tokenizeSnippet("npx next start -p 2999", "bash"))).toEqual([
+      "fn",
+      "literal",
+      "number",
+      "plain",
+    ]);
+  });
+
+  it("the JSON dialect emits keys and structure, never the code dialects' types", () => {
+    const types = typesIn(tokenizeJson(BODY));
+    // Every type a real body reaches, and nothing else: `key` is what the
+    // dialect exists for, `punct` is the dimmed structure it shares with the
+    // catalog dialect.
+    expect(types).toEqual([
+      "key",
+      "keyword",
+      "number",
+      "plain",
+      "punct",
+      "string",
+    ]);
+  });
+
+  it("no other dialect emits a key, so a snippet cannot turn sky blue", () => {
+    expect(typesIn(tokenizeTs(CATALOG))).not.toContain("key");
+    for (const [name, [code, lang]] of Object.entries(SNIPPETS)) {
+      expect(typesIn(tokenizeSnippet(code, lang)), name).not.toContain("key");
+    }
   });
 
   it("accounts for every character of every snippet", () => {
@@ -158,5 +220,304 @@ describe("one token vocabulary, two dialects (#188)", () => {
     // this snippet.
     const viaCatalog = tokenizeTs("const a = `x ${y} z`;");
     expect(viaCatalog.find((t) => t.text === "`")?.type).toBe("punct");
+  });
+
+  it("keeps an escaped quote inside a TypeScript string", () => {
+    // A docs fence that quotes a JSON body inline. Without the backslash
+    // skip, the string closes on `\"intent` and the rest of the snippet is
+    // read as code: `CAPTURE` would come back a bare word and the closing
+    // quote would open a second string that never ends.
+    const tokens = tokenizeSnippet(
+      'const body = "{\\"intent\\":\\"CAPTURE\\"}";',
+      "ts",
+    );
+    expect(tokens.find((t) => t.text.startsWith('"'))?.text).toBe(
+      '"{\\"intent\\":\\"CAPTURE\\"}"',
+    );
+    expect(tokens.filter((t) => t.type === "string")).toHaveLength(1);
+  });
+});
+
+/** The type the dialect gave `text`, for a body small enough to read inline. */
+function typeOf(json: string, text: string): TokenType | undefined {
+  return tokenizeJson(json).find((t) => t.text === text)?.type;
+}
+
+describe("the JSON dialect (#400)", () => {
+  it("tells a key from a string value, which are the same characters", () => {
+    // The distinction the whole dialect is for: `"status"` left of the colon
+    // is a name, `"status"` right of it is a value. A regex split could not
+    // make it without swallowing the colon into the key's token.
+    const json = '{"status":"status"}';
+    const strings = tokenizeJson(json).filter((t) => t.text === '"status"');
+    expect(strings.map((t) => t.type)).toEqual(["key", "string"]);
+  });
+
+  it("reads a key whose colon is on the next line", () => {
+    // Not what `JSON.stringify` emits, but the Explorer shows hand-edited
+    // bodies too, and a key that lost its colour on reformatting would look
+    // like a value.
+    expect(typeOf('{\n  "id"\n  : 1\n}', '"id"')).toBe("key");
+  });
+
+  it("keeps an escaped quote inside its string", () => {
+    // The scanner steps over `\"` rather than ending the token on it: a
+    // message containing a quote must not spill its colour over the rest of
+    // the body.
+    const json = '{"message":"say \\"yes\\" twice","ok":true}';
+    expect(typeOf(json, '"say \\"yes\\" twice"')).toBe("string");
+    expect(typeOf(json, "true")).toBe("keyword");
+  });
+
+  it("takes the whole number, sign and exponent included", () => {
+    for (const [literal, type] of [
+      ["42", "number"],
+      ["-1", "number"],
+      ["1.5", "number"],
+      ["-0.25", "number"],
+      ["1.5e-7", "number"],
+      ["2E+9", "number"],
+      // Not numbers, and not JSON either: a lone sign and a bare word stay
+      // plain rather than being coloured as values that are not there.
+      ["-", "plain"],
+      ["NaN", "plain"],
+      ["Infinity", "plain"],
+    ] as const) {
+      expect(typeOf(`{"n":${literal}}`, literal), literal).toBe(type);
+    }
+  });
+
+  it("dims the structure and nothing else", () => {
+    const punctuation = tokenizeJson(BODY)
+      .filter((t) => t.type === "punct")
+      .map((t) => t.text);
+    expect([...new Set(punctuation)].sort()).toEqual([
+      ",",
+      ":",
+      "[",
+      "]",
+      "{",
+      "}",
+    ]);
+  });
+
+  it("leaves a body that is not JSON exactly as it arrived", () => {
+    // The case the Explorer meets on a bad gateway. A real gateway page is
+    // the corpus on purpose: it carries digits, a version number, colons and
+    // a `null`, which is everything the scanner has an opinion about, so
+    // this fails the moment the "is it JSON" gate stops running first.
+    const page = [
+      "<html>",
+      "<head><title>502 Bad Gateway</title></head>",
+      "<body><center><h1>502 Bad Gateway</h1></center>",
+      "<hr><center>nginx/1.18.0</center></body>",
+      "</html>",
+      "Upstream timed out after 30000 ms: retry is null, status: 504",
+      "",
+    ].join("\n");
+    const tokens = tokenizeJson(page);
+    expect(tokens.map((t) => t.text).join("")).toBe(page);
+    // No key, no number, no structure: one plain run, uncoloured.
+    expect(typesIn(tokens)).toEqual(["plain"]);
+    expect(tokens).toHaveLength(1);
+    // The 204 case: an empty body is no tokens, not one empty span, so the
+    // pane has nothing to render rather than a blank highlighted line.
+    expect(tokenizeJson("")).toEqual([]);
+  });
+
+  it("still colours a body that opens as JSON but never closes", () => {
+    // The gate is the first non-whitespace character, not a parse: a response
+    // cut off mid-string is exactly what a `JSON.parse` gate would grey out,
+    // and it is the body a developer most needs to read.
+    expect(typeOf('{"id":"ORD-4KJ', '"id"')).toBe("key");
+    expect(typeOf('\n  [\n    {"id": 1}\n', '"id"')).toBe("key");
+    // A bare value is not a body this dialect colours: no object, no array.
+    expect(typeOf("42", "42")).toBe("plain");
+    expect(typeOf('"ORD-1"', '"ORD-1"')).toBe("plain");
+  });
+
+  it("accounts for every character of a body, whole or truncated", () => {
+    for (const [name, body] of [
+      ["pretty-printed", BODY],
+      ["minified", JSON.stringify(JSON.parse(BODY))],
+      ["empty", ""],
+      ["whitespace only", "\n  \t"],
+      // A response cut off mid-string: the tail must still render.
+      ["truncated mid-string", '{"id":"ORD-4KJ'],
+      ["truncated mid-escape", '{"id":"ORD\\'],
+      ["a bare value", "42"],
+      ["not json at all", "not json at all"],
+    ] as const) {
+      expect(
+        tokenizeJson(body)
+          .map((t) => t.text)
+          .join(""),
+        name,
+      ).toBe(body);
+    }
+  });
+});
+
+/** The type the shell dialect gave `text` in `code`. */
+function shellType(code: string, text: string): TokenType | undefined {
+  return tokenizeSnippet(code, "bash").find((t) => t.text === text)?.type;
+}
+
+describe("the shell dialect (#400)", () => {
+  it("tells the command from its arguments", () => {
+    // The reason this dialect is a scanner: which word is the command is a
+    // question of position, not of spelling, and the regex it replaced could
+    // not ask it — so every command in the docs read as one grey line.
+    const code =
+      "npm install\ngit clone <your-repo-url> paypal-studio\ncd paypal-studio";
+    expect(shellType(code, "npm")).toBe("fn");
+    expect(shellType(code, "git")).toBe("fn");
+    expect(shellType(code, "cd")).toBe("fn");
+    // Subcommands and paths are arguments, whatever they are called.
+    expect(shellType(code, "install")).toBe("plain");
+    expect(shellType(code, "clone")).toBe("plain");
+    expect(shellType(code, "paypal-studio")).toBe("plain");
+  });
+
+  it("opens a new command after a pipe or an &&, and not after a redirection", () => {
+    const piped = "cat log.txt | grep -i error && echo done";
+    for (const command of ["cat", "grep", "echo"]) {
+      expect(shellType(piped, command), command).toBe("fn");
+    }
+    // What follows a redirection is a path. The connect wizard's placeholder
+    // `PAYPAL_CLIENT_ID=<your sandbox client id>` is the case that matters:
+    // `your` is not a command, and painting it blue would say it was.
+    const placeholder = "PAYPAL_CLIENT_ID=<your sandbox client id>";
+    expect(shellType(placeholder, "PAYPAL_CLIENT_ID")).toBe("type");
+    expect(shellType(placeholder, "your")).toBe("plain");
+    expect(shellType("npm run dev > out.log", "out.log")).toBe("plain");
+    // `2>&1` and `&>` put a separator and a redirection in the same break
+    // run. The redirection wins: what follows is a file descriptor or a
+    // path, so neither `1` nor `out.log` is the command the `&` alone would
+    // have announced.
+    expect(shellType("npm run dev 2>&1", "1")).toBe("number");
+    expect(shellType("npm run dev &> out.log", "out.log")).toBe("plain");
+  });
+
+  it("keeps a continued line's words as arguments", () => {
+    // The docs' longest blocks are one command wrapped over five lines with
+    // backslashes. A newline that follows one does not start a command, so
+    // `--platform` and `bash` are still arguments of `docker`.
+    const code =
+      'docker run --rm \\\n  --platform linux/amd64 \\\n  image bash -c "ls"';
+    expect(shellType(code, "docker")).toBe("fn");
+    expect(shellType(code, "--platform")).toBe("literal");
+    expect(shellType(code, "bash")).toBe("plain");
+    expect(shellType(code, '"ls"')).toBe("string");
+  });
+
+  it("colours flags, ports and quoted arguments, and nothing else", () => {
+    const code = 'npx next start -p 2999 -H "127.0.0.1" 8080';
+    expect(shellType(code, "-p")).toBe("literal");
+    expect(shellType(code, "2999")).toBe("number");
+    expect(shellType(code, '"127.0.0.1"')).toBe("string");
+    expect(shellType(code, "8080")).toBe("number");
+    // A lone dash is not a flag: it is stdin, and it reads as an argument.
+    expect(shellType("cat - | wc -l", "-")).toBe("plain");
+  });
+
+  it("keeps an escaped quote inside its argument", () => {
+    // The shape a copied curl example has: a JSON body inside a double
+    // quoted argument, its own quotes escaped. If the backslash did not
+    // skip the quote after it, the string would close on `\"intent`, and
+    // every word to the end of the block would be painted as though it
+    // were a new command.
+    const code = 'curl -d "{\\"intent\\":\\"CAPTURE\\"}" http://localhost:2999';
+    expect(shellType(code, "curl")).toBe("fn");
+    expect(shellType(code, '"{\\"intent\\":\\"CAPTURE\\"}"')).toBe("string");
+    expect(shellType(code, "http://localhost:2999")).toBe("plain");
+  });
+
+  it("opens a comment at a word start and nowhere else", () => {
+    // `#` inside a word belongs to the word: a URL fragment and a colour are
+    // not the rest of the line commented out.
+    const code = "curl http://localhost:2999/docs#top # then read it\n";
+    expect(shellType(code, "http://localhost:2999/docs#top")).toBe("plain");
+    expect(shellType(code, "# then read it")).toBe("comment");
+  });
+
+  it("accounts for every character, command or not", () => {
+    for (const code of [
+      "npm run dev",
+      "STUDIO_OFFLINE=1 npm run dev\n",
+      'echo "unterminated',
+      "# just a comment\n",
+      "",
+      "   \n\t ",
+      "|| && ; () <>",
+    ]) {
+      expect(
+        tokenizeSnippet(code, "bash")
+          .map((t) => t.text)
+          .join(""),
+        JSON.stringify(code),
+      ).toBe(code);
+    }
+  });
+
+  it("leaves an environment prefix's command coloured", () => {
+    // `VAR=value cmd` is one command with a prefix, so the prefix declares a
+    // name and the command after it is still the command.
+    const code = "STUDIO_OFFLINE=1 STUDIO_FORWARD_URL=http://x/y npm run dev";
+    expect(shellType(code, "STUDIO_OFFLINE")).toBe("type");
+    expect(shellType(code, "STUDIO_FORWARD_URL")).toBe("type");
+    expect(shellType(code, "npm")).toBe("fn");
+  });
+});
+
+describe("the fence router (#400)", () => {
+  it("reads a fence's own word, aliases included", () => {
+    // A docs fence is only ever `class="language-bash"` by the time it reaches
+    // mdx-components, so this mapping is the entire question of which dialect
+    // a block gets. `sh` and `bash` are the same shell, and a reader who
+    // writes either meant it.
+    for (const lang of ["bash", "sh", "shell", "console"]) {
+      const tokens = tokenizeFence('# note\nFOO="bar"', lang);
+      expect(tokens.find((t) => t.text.startsWith("#"))?.type, lang).toBe(
+        "comment",
+      );
+      expect(tokens.find((t) => t.text === "FOO")?.type, lang).toBe("type");
+    }
+    for (const lang of ["ts", "tsx", "typescript", "js", "jsx", "javascript"]) {
+      const tokens = tokenizeFence("const ok = true;", lang);
+      expect(tokens.find((t) => t.text === "const")?.type, lang).toBe(
+        "keyword",
+      );
+      expect(tokens.find((t) => t.text === "true")?.type, lang).toBe("literal");
+    }
+    const json = tokenizeFence('{"id":1}', "json");
+    expect(json.find((t) => t.text === '"id"')?.type).toBe("key");
+  });
+
+  it("leaves a fence it cannot read uncoloured rather than guessing", () => {
+    // The docs carry `yaml`, `http`, `text` twice and seven blocks naming
+    // nothing. A dialect applied to the wrong language is worse than none: it
+    // would paint a YAML key as a shell variable and teach the reader
+    // something untrue. So the block comes back whole, in one plain token.
+    const yaml = "on:\n  push:\n    branches: [main]\n";
+    for (const lang of ["yaml", "http", "text", "", "rust"]) {
+      expect(tokenizeFence(yaml, lang), lang).toEqual([
+        { text: yaml, type: "plain" },
+      ]);
+    }
+  });
+
+  it("accounts for every character of a fence, whatever the word said", () => {
+    const snippet = 'npm run dev # start\nexport A="b"\n';
+    for (const lang of ["bash", "ts", "json", "text", ""]) {
+      expect(
+        tokenizeFence(snippet, lang)
+          .map((t) => t.text)
+          .join(""),
+        lang,
+      ).toBe(snippet);
+      // An empty block is no tokens at all, not one empty span.
+      expect(tokenizeFence("", lang), lang).toEqual([]);
+    }
   });
 });

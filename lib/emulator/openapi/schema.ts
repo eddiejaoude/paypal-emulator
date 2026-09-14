@@ -28,7 +28,18 @@ import type {
 /** The keyword subset the vendored slices contain. */
 export interface Schema {
   $ref?: string;
-  type?: "object" | "array" | "string" | "number" | "integer" | "boolean";
+  /**
+   * A single JSON-Schema type, or the LIST two documents publish. Catalog
+   * Products v1 and Webhooks Management v1 both type a JSON-Patch `value` as
+   * `["number","integer","string","boolean","null","array","object"]`, which
+   * is "any JSON value" spelled out, and `scripts/vendor-openapi.mjs` copies
+   * it verbatim like every other keyword. The walker below switches on the
+   * string cases, so a list falls through and is not enforced, which is the
+   * right answer for a field that accepts everything. The declaration says
+   * so rather than claiming a string the data does not always hold.
+   */
+  type?:
+    "object" | "array" | "string" | "number" | "integer" | "boolean" | string[];
   required?: string[];
   properties?: Record<string, Schema>;
   items?: Schema;

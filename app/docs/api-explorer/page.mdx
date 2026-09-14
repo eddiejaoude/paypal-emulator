@@ -1,0 +1,66 @@
+# API Explorer
+
+The Test Lab drives the handful of flows Studio has forms for. The **API Explorer** drives anything PayPal publishes: pick an operation, fill in the fields PayPal's own OpenAPI document declares, and send it at the current API target. It is at **/dashboard/explorer**, under Build, and `g` `e` gets you there.
+
+102 operations across ten APIs: Orders v2, Payments v2, Subscriptions v1, Catalog Products v1, Disputes v1, Webhooks Management v1, Payment Method Tokens v3, Transaction Search v1, Invoices v2 and Payouts v1.
+
+## Where the fields come from
+
+The operation contracts on the page are not hand-written. `scripts/vendor-openapi.mjs` generates `lib/explorer/catalog/` from the same pinned commit of [paypal/paypal-rest-api-specifications](https://github.com/paypal/paypal-rest-api-specifications) the emulator's validation slices come from, so the form, the help text, the enums and the examples are PayPal's, verbatim.
+
+Two artifacts come out of that one pass, because they want opposite things:
+
+- `lib/emulator/openapi/specs/` is the emulator's request gate. It keeps the keywords that can refuse a request and drops prose, examples, headers, responses and every operation the emulator does not route.
+- `lib/explorer/catalog/` is what you read while authoring one. It keeps exactly the four things the gate throws away.
+
+Neither can describe a different PayPal from the other, because both are generated together from the same document.
+
+## Authoring a request
+
+Pick an operation from the search box: it matches on method, path, summary, API and tag, so "capture order" and "/v2/checkout" both find the same thing. The URL follows your pick as `?op=POST /v2/checkout/orders`, which makes it a link you can paste into an issue. Your body and headers never go in the URL: a draft can hold customer data.
+
+On first visit, **Quick requests** offers six common read-only calls across products, plans, invoices, disputes, webhooks and balances. Each one works against the local emulator and has no required input, so you can choose it and send it immediately. The full catalog search remains directly above them.
+
+The request builder then gives you:
+
+- **Required fields first.** Optional ones are added through a searchable **Add field** control rather than rendered as one long accordion, so a 126-schema operation still opens on six inputs.
+- **The document's own controls.** An enum is a select carrying PayPal's values, a boolean is a three-state select (unset, true, false) because a checkbox cannot say "not sent", an array is repeatable rows that honor `minItems` and `maxItems`, and a nested object is a collapsible fieldset.
+- **Form and JSON over one value.** A form edit shows up in the JSON view immediately. A JSON edit reaches the form only once it parses: an unparseable draft keeps your last valid value, blocks Send, and says what the parser objected to. A half-typed brace cannot discard the object you built.
+- **Examples on request.** Where PayPal publishes examples, **Replace the body with this example** loads one. Nothing is loaded, and nothing is sent, until you ask.
+- **A generated `PayPal-Request-Id`** on every mutating call, stable while you retry the same draft, so sending a capture twice is idempotent rather than a second charge. **Generate a new id** starts a new logical operation.
+
+Fields marked read-only in the document are not offered at all: they belong to a response, and offering them invites a 400.
+
+## What is refused, and why
+
+A draft is validated against the published contract **before anything leaves your machine**, by the same walker the emulator's pre-dispatch gate uses. A missing `purchase_units` is named as `/purchase_units MISSING_REQUEST_PARAMETER` in the form, next to the field, with nothing sent. This runs against PayPal's sandbox too: it is PayPal's own document, and a round trip that comes back saying a required field is missing teaches you nothing the document already said.
+
+Two relaxations are deliberate, and they match the emulator's:
+
+- **Parameter patterns and widths are not enforced.** Orders v2 documents `id: ^[A-Z0-9]+$`, and the ids Studio mints are `ORD-4KJ2M9`: readable, with a dash, on purpose. Enforcing the published pattern would refuse the very order the emulator just handed you. Parameter `type`, `enum` and numeric bounds still apply, which is what catches `page_size=abc`. Request bodies keep every keyword.
+- **Unknown fields are accepted.** No request schema in these documents sets `additionalProperties: false`, and PayPal publishes no issue name for an unrecognized field.
+
+Send is also blocked, with the reason on screen, when the body does not parse, when a required path parameter is empty, when PayPal publishes the body only as `multipart` (four dispute endpoints), and when the operation is not one the local emulator serves while the emulator is your API target. That last one never hides the operation: it tells you to switch the **API target** control in the sidebar to PayPal's sandbox.
+
+## Headers
+
+Three headers are yours to set: `PayPal-Request-Id`, `Prefer` and `PayPal-Partner-Attribution-Id`. Those are the headers [the recording proxy](/docs/api-proxy) forwards that Studio does not fill in for you. It forwards three more, `Authorization`, `Content-Type` and `Accept`, and those three are Studio's to set.
+
+The others a document declares are shown and disabled rather than hidden, because a header that vanishes reads as a header PayPal does not have:
+
+- `Authorization` says Studio mints the token for every call, so it is not yours to set.
+- `PayPal-Auth-Assertion` and `PayPal-Client-Metadata-Id` say Studio's proxy does not forward them.
+
+## Where the request actually goes
+
+The **Request** pane shows the exact outgoing call before you send it: method, the full `/api/paypal` URL, the headers with the credential masked, and the body. **Copy as curl** turns that into a runnable command with `$PAYPAL_ACCESS_TOKEN` in place of the token.
+
+Send goes through a local-only Server Action, not from your browser. The action re-derives the request from the catalog entry, so the method and path come from PayPal's document rather than from anything the page posted, then mints a token and calls Studio's own `/api/paypal` proxy on loopback. That is what keeps the credential off the page and keeps the call in the log: recording, redaction, resource correlation and the error explainer all happen because the Explorer goes through the same proxy your app does.
+
+The answer comes back with its status, the round trip in milliseconds, PayPal's `debug_id`, and the body, redacted the way the log redacts it, with the keys, values and numbers colored the way every other payload in Studio is. **Expand** gives the body the whole window when the pane is too small for it: Escape or **Close** brings you back, and focus returns to the control you pressed. **Open in API Requests** follows the call to its recorded row, filtered by the `PayPal-Request-Id` the send used.
+
+Every call is limited to the local emulator or PayPal's sandbox. Studio has no live target and the Explorer does not add one.
+
+## Refreshing the catalog
+
+Bump `SPEC_COMMIT` in `scripts/vendor-openapi.mjs`, run `node scripts/vendor-openapi.mjs`, and read the diff. It rewrites the emulator slices and the Explorer catalog together, and `tests/unit/explorer-catalog.test.ts` holds the properties the page depends on: one pinned commit across both artifacts, operation ids unique across all ten APIs, `emulated` agreeing with what the emulator routes, and every `$ref` resolving.

@@ -1,0 +1,181 @@
+/**
+ * `components/dashboard/test-lab/response-console` — the Test Lab's only
+ * output surface.
+ *
+ * Four things it promises and nothing checked: the empty state says where a
+ * response will appear, a refusal prints its reason, the status line names a
+ * bodiless success as one (the file's own comment records 204 having read
+ * "Error" beside a green status and a filled body), and the request body sits
+ * behind a disclosure so the response is what you see first. The bodies
+ * themselves now render through `JsonBlock` (#400), so this also covers the
+ * disclosure actually producing the JSON it hides.
+ */
+import { describe, expect, it } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import {
+  ResponseConsole,
+  type ConsoleEntry,
+} from "@/components/dashboard/test-lab/response-console";
+
+/** A capture the way the Test Lab reports one. */
+const CAPTURED: ConsoleEntry = {
+  from: "Capture order",
+  result: {
+    success: true,
+    statusCode: 201,
+    method: "POST",
+    endpoint: "/v2/checkout/orders/ORD-1/capture",
+    requestBody: { note_to_payer: "Thanks" },
+    responseBody: {
+      id: "CAP-1",
+      status: "COMPLETED",
+      amount: { currency_code: "USD", value: "42.00" },
+      final_capture: true,
+    },
+  },
+};
+
+const console_ = () => screen.getByRole("region", { name: "Response" });
+const requestToggle = () =>
+  screen.getByRole("button", { name: /Request body/ });
+
+describe("ResponseConsole", () => {
+  it("says where a response will appear before there is one", () => {
+    render(<ResponseConsole entry={null} target="emulator" />);
+
+    expect(console_().textContent).toContain("Response will appear here");
+    expect(console_().querySelector("pre")).toBeNull();
+  });
+
+  it("reports the call, its status and its body", () => {
+    render(<ResponseConsole entry={CAPTURED} target="emulator" />);
+
+    const text = console_().textContent ?? "";
+    expect(text).toContain("Capture order");
+    expect(text).toContain("POST");
+    expect(text).toContain("/v2/checkout/orders/ORD-1/capture");
+    expect(text).toContain("201 Created");
+    expect(text).toContain('"status": "COMPLETED"');
+  });
+
+  it("keeps the request body behind a disclosure", () => {
+    render(<ResponseConsole entry={CAPTURED} target="emulator" />);
+
+    // The answer is what a developer came for; what they sent is one press
+    // away, and until then it is not in the document at all.
+    expect(console_().textContent).not.toContain("note_to_payer");
+    expect(requestToggle().textContent).toContain("+");
+
+    fireEvent.click(requestToggle());
+
+    expect(console_().textContent).toContain('"note_to_payer": "Thanks"');
+    expect(requestToggle().textContent).toContain("−");
+
+    fireEvent.click(requestToggle());
+    expect(console_().textContent).not.toContain("note_to_payer");
+  });
+
+  it("names both bodies, so two tab stops in a row are told apart", () => {
+    render(<ResponseConsole entry={CAPTURED} target="emulator" />);
+
+    // Each body is a focusable scroll region (#400). Back to back and
+    // nameless, a keyboard user hears two helpings of raw JSON and cannot
+    // tell which is the one they sent.
+    expect(
+      screen.getByRole("group", { name: "Response body" }).textContent,
+    ).toContain('"status": "COMPLETED"');
+
+    fireEvent.click(requestToggle());
+
+    expect(
+      screen.getByRole("group", { name: "Request body" }).textContent,
+    ).toContain('"note_to_payer": "Thanks"');
+  });
+
+  it("prints a refusal's reason, and no body it does not have", () => {
+    render(
+      <ResponseConsole
+        entry={{
+          from: "Capture order",
+          result: {
+            success: false,
+            error: "Enter a PayPal order id",
+            method: "POST",
+            endpoint: "/v2/checkout/orders/{id}/capture",
+          },
+        }}
+        target="sandbox"
+      />,
+    );
+
+    expect(console_().textContent).toContain("Enter a PayPal order id");
+    expect(console_().textContent).toContain("Error");
+    // No request and no response, so neither block is rendered.
+    expect(console_().querySelector("pre")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Request body/ })).toBeNull();
+  });
+
+  it("names each status the way PayPal answers it", () => {
+    // 204 is the boundary this ladder exists for: a bodiless success that the
+    // old fallback labelled "Error" beside a green status line.
+    for (const [statusCode, label] of [
+      [200, "200 OK"],
+      [201, "201 Created"],
+      [202, "202 Accepted"],
+      [204, "204 No Content"],
+      [422, "422 Error"],
+    ] as const) {
+      const view = render(
+        <ResponseConsole
+          entry={{
+            from: "Void authorization",
+            result: {
+              success: statusCode < 400,
+              statusCode,
+              method: "POST",
+              endpoint: "/v2/payments/authorizations/AUTH-1/void",
+            },
+          }}
+          target="emulator"
+        />,
+      );
+      expect(console_().textContent, label).toContain(label);
+      view.unmount();
+    }
+  });
+
+  it("falls back to the success flag when the action reported no status", () => {
+    // Not every Test Lab action is an HTTP call: the webhook senders report
+    // success without a status code, and "OK" is what the console has to say.
+    const view = render(
+      <ResponseConsole
+        entry={{
+          from: "Send webhook",
+          result: {
+            success: true,
+            method: "POST",
+            endpoint: "/api/webhooks/paypal",
+          },
+        }}
+        target="emulator"
+      />,
+    );
+    expect(console_().textContent).toContain("OK");
+
+    view.unmount();
+    render(
+      <ResponseConsole
+        entry={{
+          from: "Send webhook",
+          result: {
+            success: false,
+            method: "POST",
+            endpoint: "/api/webhooks/paypal",
+          },
+        }}
+        target="emulator"
+      />,
+    );
+    expect(console_().textContent).toContain("Error");
+  });
+});

@@ -11,9 +11,9 @@ import { SAMPLE_EVENTS } from "@/lib/sample-ids";
  * client-side behaviour works in a second engine, and leaves every mutation
  * to the Chromium projects that own it.
  *
- * The routes are the ones that only read. Connect, Test Lab, Catalog and
- * Settings are excluded on purpose — they carry write forms whose actions
- * belong to the specs that assert what they wrote.
+ * The routes are the ones that only read. Connect, Test Lab, API Explorer,
+ * Catalog and Settings are excluded on purpose — they carry write forms whose
+ * actions belong to the specs that assert what they wrote.
  */
 
 const READ_ONLY_ROUTES: Array<[string, string]> = [

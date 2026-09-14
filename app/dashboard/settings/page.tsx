@@ -40,6 +40,8 @@ import { resolveSettingsTab } from "@/app/dashboard/settings/tabs";
 
 import type { Metadata } from "next";
 import { Card } from "@/components/ui/card";
+import { Highlighted } from "@/components/ui/code-block";
+import { tokenizeSnippet } from "@/lib/highlight";
 
 // Not a rail page (it hangs off the sidebar footer), so its name is defined
 // here rather than in nav-items.ts.
@@ -419,7 +421,9 @@ export default async function SettingsPage({
                     tabIndex={0}
                     className="overflow-x-auto px-4 py-4 font-mono text-xs leading-relaxed text-zinc-300 whitespace-pre focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
                   >
-                    {curlSnippet}
+                    <Highlighted
+                      tokens={tokenizeSnippet(curlSnippet, "bash")}
+                    />
                   </pre>
                   <div className="border-t border-zinc-800 px-4 py-3">
                     <p className="text-xs text-zinc-400">

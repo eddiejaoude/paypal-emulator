@@ -1,0 +1,353 @@
+import { test, expect } from "./support/coverage-fixture";
+import { createOrder } from "./support/api";
+import { MODE_LABEL } from "@/lib/mode-copy";
+import { NO_CALLS_FOR_ID } from "@/lib/request-correlation";
+
+/**
+ * The API Explorer, driven through the UI on the OFFLINE server, so its target
+ * is the emulator and a send really reaches one.
+ *
+ * What is asserted here is the page's own promises, in the order a developer
+ * meets them: the target is named before any control that makes a call, an
+ * operation is findable by searching PayPal's own words, the form is built
+ * from the published document rather than hand-written, the exact outgoing
+ * request is on screen before Send, the call lands on API Requests, and an
+ * operation the emulator does not serve says so instead of disappearing.
+ *
+ * The two refusals matter as much as the send: a draft that breaks PayPal's
+ * contract is stopped with the field named and nothing is sent, and an
+ * unparseable JSON body cannot silently discard the value the form holds.
+ *
+ * @action loadExplorerOperation
+ * @action sendExplorerRequest
+ */
+
+const CREATE_ORDER = "POST /v2/checkout/orders";
+
+/** `?op=` is the page's permalink, and the only state that belongs in a URL. */
+function permalink(operationId: string): string {
+  return `/dashboard/explorer?op=${encodeURIComponent(operationId)}`;
+}
+
+test.describe("API Explorer", () => {
+  test("names the emulator as its target before offering any control", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/explorer");
+    await expect(
+      page.getByRole("main").getByRole("heading", { level: 1 }),
+    ).toHaveText("API Explorer");
+
+    const target = page.getByTestId("explorer-target");
+    await expect(target).toContainText(`Target: ${MODE_LABEL.offline}`);
+    await expect(target).toBeInViewport();
+
+    // The empty state offers common requests that need no input, as well as
+    // the full catalog search.
+    await expect(
+      page.getByRole("heading", { name: "Quick requests" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Build List products request" }),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Search all operations" }).click();
+    await expect(page.getByRole("combobox")).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(
+      page.getByRole("button", { name: "Build List products request" }),
+    ).toBeFocused();
+  });
+
+  test("opens and sends a quick request without required input", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/explorer");
+
+    await page
+      .getByRole("button", { name: "Build List products request" })
+      .click();
+    await expect(page).toHaveURL(/\?op=GET\+%2Fv1%2Fcatalogs%2Fproducts/);
+    await expect(
+      page.getByRole("heading", { name: "List products" }),
+    ).toBeVisible();
+
+    await page
+      .getByRole("button", { name: "GET /v1/catalogs/products" })
+      .click();
+    const response = page.getByRole("region", { name: "Response" });
+    await expect(response).toContainText("200", { timeout: 15_000 });
+    await expect(response).toContainText(MODE_LABEL.offline);
+  });
+
+  test("finds an operation by PayPal's own words and permalinks it", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/explorer");
+
+    const search = page.getByRole("combobox");
+    await search.fill("create order");
+    const option = page.getByRole("option", { name: /Create order/ }).first();
+    await expect(option).toBeVisible();
+    await option.click();
+
+    // The selection IS the URL, so the address bar is a shareable link. The
+    // body never goes in it: a draft can hold customer data.
+    await expect(page).toHaveURL(/\?op=POST\+%2Fv2%2Fcheckout%2Forders/);
+    await expect(
+      page.getByRole("heading", { name: "Create order" }),
+    ).toBeVisible();
+  });
+
+  test("builds the form from the published document and previews the exact request", async ({
+    page,
+  }) => {
+    await page.goto(permalink(CREATE_ORDER));
+    await expect(
+      page.getByRole("heading", { name: "Create order" }),
+    ).toBeVisible();
+
+    // The form is generated: `intent` is an enum in Orders v2, so it is a
+    // select carrying PayPal's own two values and not a free-text box.
+    const intent = page.getByLabel("intent Required", { exact: true });
+    await expect(intent).toBeVisible();
+    await expect(intent.locator("option")).toContainText(["CAPTURE"]);
+
+    // The idempotency key is generated for a mutating call, so a retry of the
+    // same draft cannot become a second order.
+    const requestId = page.getByLabel("PayPal-Request-Id (optional)", {
+      exact: true,
+    });
+    await expect(requestId).toHaveValue(/^studio-/);
+
+    // Studio mints the credential, so the header is shown and refused rather
+    // than missing: a developer reading PayPal's page has to see where it went.
+    await expect(
+      page.getByText("Studio mints the token for every call"),
+    ).toBeVisible();
+
+    // And the refusal is tied to the field with aria-describedby, so the
+    // field has to stay in the tab order for it to ever be announced:
+    // readOnly and aria-disabled, never `disabled`.
+    const authorization = page.getByLabel("Authorization (optional)", {
+      exact: true,
+    });
+    await expect(authorization).toHaveAttribute("aria-disabled", "true");
+    await expect(authorization).toHaveJSProperty("readOnly", true);
+    await authorization.focus();
+    await expect(authorization).toBeFocused();
+
+    // The exact outgoing request, before anything is sent.
+    const preview = page.getByRole("region", { name: "Request" });
+    await expect(preview).toContainText("/api/paypal/v2/checkout/orders");
+    await expect(preview).toContainText("Bearer");
+    await expect(
+      page.getByRole("button", { name: "Copy as curl" }),
+    ).toBeVisible();
+  });
+
+  test("refuses a draft that breaks the contract, naming the field, and sends nothing", async ({
+    page,
+  }) => {
+    await page.goto(permalink(CREATE_ORDER));
+    await expect(
+      page.getByRole("heading", { name: "Create order" }),
+    ).toBeVisible();
+
+    // Empty the body through the JSON view, which is the one place a draft can
+    // be made to disagree with the document.
+    await page.getByRole("tab", { name: "JSON" }).click();
+    await page.getByLabel("Request body as JSON").fill("{}");
+
+    const requestId = await page
+      .getByLabel("PayPal-Request-Id (optional)", { exact: true })
+      .inputValue();
+
+    await page.getByRole("button", { name: `${CREATE_ORDER}` }).click();
+
+    const summary = page.getByRole("alert").filter({
+      hasText: "Studio did not send this request",
+    });
+    await expect(summary).toBeVisible();
+    await expect(summary).toContainText("/purchase_units");
+
+    // Refused on this machine, so the proxy never saw it: the log has no row
+    // under the idempotency key the draft was carrying. Asserted by that key
+    // rather than by the path, because the page ships a seeded sample session
+    // that already contains Orders v2 calls.
+    await page.goto(
+      `/dashboard/requests?requestId=${encodeURIComponent(requestId)}`,
+    );
+    await expect(
+      page.getByRole("main").getByText(NO_CALLS_FOR_ID),
+    ).toBeVisible();
+  });
+
+  test("keeps the form intact while the JSON body does not parse", async ({
+    page,
+  }) => {
+    await page.goto(permalink(CREATE_ORDER));
+    await expect(
+      page.getByRole("heading", { name: "Create order" }),
+    ).toBeVisible();
+
+    await page.getByRole("tab", { name: "JSON" }).click();
+    await page.getByLabel("Request body as JSON").fill("{ oops");
+
+    const send = page.getByRole("button", { name: `${CREATE_ORDER}` });
+    await expect(send).toBeDisabled();
+    await expect(
+      page.getByText("The request body is not valid JSON"),
+    ).toBeVisible();
+
+    // The last valid value survives: the form still has the enum it had.
+    await page.getByRole("tab", { name: "Form" }).click();
+    await expect(page.getByLabel("intent Required")).toBeVisible();
+  });
+
+  test("sends a request to the emulator and lands it on API Requests", async ({
+    page,
+  }) => {
+    await page.goto(permalink(CREATE_ORDER));
+    await expect(
+      page.getByRole("heading", { name: "Create order" }),
+    ).toBeVisible();
+
+    await page.getByRole("tab", { name: "JSON" }).click();
+    await page.getByLabel("Request body as JSON").fill(
+      JSON.stringify({
+        intent: "CAPTURE",
+        purchase_units: [{ amount: { currency_code: "USD", value: "42.00" } }],
+      }),
+    );
+
+    const requestId = await page
+      .getByLabel("PayPal-Request-Id (optional)", { exact: true })
+      .inputValue();
+
+    await page.getByRole("button", { name: `${CREATE_ORDER}` }).click();
+
+    const response = page.getByRole("region", { name: "Response" });
+    await expect(response).toContainText("201", { timeout: 15_000 });
+    await expect(response).toContainText("CREATED");
+    await expect(response).toContainText(MODE_LABEL.offline);
+
+    // The call went through the recording proxy, so it is on the log, and the
+    // link carries the idempotency key that finds it.
+    await page.getByRole("link", { name: "Open in API Requests" }).click();
+    await expect(page).toHaveURL(
+      `/dashboard/requests?requestId=${encodeURIComponent(requestId)}`,
+    );
+    await expect(
+      page.getByRole("main").getByText("/v2/checkout/orders").first(),
+    ).toBeVisible();
+  });
+
+  test("reads an order the emulator minted, whose id PayPal's own pattern refuses", async ({
+    page,
+    request,
+  }) => {
+    // Studio's ids are readable and carry a dash (`ORD-4KJ2M9`), while Orders
+    // v2 documents `id: ^[A-Z0-9]+$`. Enforcing the published pattern would
+    // make "show me this order" unreachable offline, so the gate relaxes
+    // parameter rules exactly as the emulator's own slices do.
+    const order = await createOrder(request, { amount: "42.00" });
+
+    await page.goto(permalink("GET /v2/checkout/orders/{id}"));
+    await page.getByLabel("id (required)", { exact: true }).fill(order.id);
+    await page
+      .getByRole("button", { name: "GET /v2/checkout/orders/{id}" })
+      .click();
+
+    const response = page.getByRole("region", { name: "Response" });
+    await expect(response).toContainText("200", { timeout: 15_000 });
+    await expect(response).toContainText(order.id);
+  });
+
+  test("gives an answer the whole screen, and hands the keyboard back", async ({
+    page,
+    request,
+  }) => {
+    // A real order is longer than the pane: the rail is 26rem wide and the
+    // body is capped at half the viewport, so reading one means scrolling a
+    // window. Expand is the way out of that window, and Escape is the way
+    // back — with focus on the control that opened it, not on the page.
+    const order = await createOrder(request, { amount: "42.00" });
+
+    await page.goto(permalink("GET /v2/checkout/orders/{id}"));
+    await page.getByLabel("id (required)", { exact: true }).fill(order.id);
+    await page
+      .getByRole("button", { name: "GET /v2/checkout/orders/{id}" })
+      .click();
+
+    const response = page.getByRole("region", { name: "Response" });
+    await expect(response).toContainText("200", { timeout: 15_000 });
+
+    const expand = page.getByRole("button", { name: "Expand Response" });
+    await expand.click();
+
+    const overlay = page.getByRole("dialog", { name: "Response" });
+    await expect(overlay).toBeVisible();
+    await expect(overlay).toContainText(order.id);
+    // The body, not a copy of the pane: the status line and the API Requests
+    // link stay behind.
+    await expect(overlay).not.toContainText("Open in API Requests");
+
+    // Tab is kept inside. This needs a real browser: the body is in the tab
+    // order because it scrolls, so it is the last stop, and without the trap
+    // Tab off it would land on the page behind the backdrop.
+    const close = overlay.getByRole("button", { name: "Close (Esc)" });
+    await expect(close).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(overlay.locator("pre")).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(close).toBeFocused();
+
+    await page.keyboard.press("Escape");
+    await expect(overlay).toBeHidden();
+    await expect(expand).toBeFocused();
+  });
+
+  test("says an empty answer was empty, and offers nothing to expand", async ({
+    page,
+    request,
+  }) => {
+    // PayPal answers a patch with 204 and no body, and the emulator does the
+    // same for an empty patch document. A pane that printed nothing there
+    // would read as a send that never happened, and a control that opened an
+    // empty overlay would be a lie.
+    const order = await createOrder(request, { amount: "42.00" });
+
+    await page.goto(permalink("PATCH /v2/checkout/orders/{id}"));
+    await page.getByLabel("id (required)", { exact: true }).fill(order.id);
+    await page.getByRole("tab", { name: "JSON" }).click();
+    await page.getByLabel("Request body as JSON").fill("[]");
+    await page
+      .getByRole("button", { name: "PATCH /v2/checkout/orders/{id}" })
+      .click();
+
+    const response = page.getByRole("region", { name: "Response" });
+    await expect(response).toContainText("204", { timeout: 15_000 });
+    await expect(response).toContainText("This answer had an empty body.");
+    await expect(
+      page.getByRole("button", { name: "Expand Response" }),
+    ).toHaveCount(0);
+  });
+
+  test("keeps an operation the emulator does not serve, and says why Send is off", async ({
+    page,
+  }) => {
+    await page.goto(permalink("POST /v1/customer/disputes/{id}/escalate"));
+    await page.getByLabel("id (required)", { exact: true }).fill("PP-D-1");
+
+    const send = page.getByRole("button", {
+      name: "POST /v1/customer/disputes/{id}/escalate",
+    });
+    await expect(send).toBeDisabled();
+    await expect(
+      page.getByText(
+        `The local emulator does not serve POST /v1/customer/disputes/{id}/escalate`,
+      ),
+    ).toBeVisible();
+    await expect(page.getByText(MODE_LABEL.sandbox).first()).toBeVisible();
+  });
+});

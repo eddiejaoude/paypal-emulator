@@ -213,6 +213,7 @@ test.describe("Dashboard shell & offline mode", () => {
       ["Webhooks", "Webhooks"],
       ["Sync History", "Sync History"],
       ["Test Lab", "Test Lab"],
+      ["API Explorer", "API Explorer"],
     ];
     for (const [link, title] of pages) {
       await rail.getByRole("link", { name: link, exact: true }).click();

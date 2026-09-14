@@ -88,6 +88,7 @@ const SLICES = [
   {
     file: "checkout_orders_v2.json",
     out: "checkout_orders_v2",
+    docs: "https://developer.paypal.com/api/orders/v2",
     // `order_tracker_request.capture_id` keeps `required` and `type` and
     // loses its width and prefix rules — `minLength: 1`, `maxLength: 50`,
     // `pattern: ^[a-zA-Z0-9]*$` — for the reason PARAM_KEEP drops every
@@ -112,6 +113,7 @@ const SLICES = [
   {
     file: "payments_payment_v2.json",
     out: "payments_payment_v2",
+    docs: "https://developer.paypal.com/api/payments/v2",
     operations: [
       ["get", "/v2/payments/authorizations/{authorization_id}"],
       ["post", "/v2/payments/authorizations/{authorization_id}/capture"],
@@ -124,6 +126,7 @@ const SLICES = [
   {
     file: "billing_subscriptions_v1.json",
     out: "billing_subscriptions_v1",
+    docs: "https://developer.paypal.com/api/subscriptions/v1",
     // The two ids a caller echoes back into a Subscriptions request keep
     // their `required` and `type`, and lose their width and prefix rules —
     // `minLength`, `maxLength`, `pattern`.
@@ -178,6 +181,7 @@ const SLICES = [
   {
     file: "catalogs_products_v1.json",
     out: "catalogs_products_v1",
+    docs: "https://developer.paypal.com/api/catalog-products/v1",
     operations: [
       ["post", "/v1/catalogs/products"],
       ["get", "/v1/catalogs/products"],
@@ -188,6 +192,7 @@ const SLICES = [
   {
     file: "customer_disputes_v1.json",
     out: "customer_disputes_v1",
+    docs: "https://developer.paypal.com/api/customer-disputes/v1",
     // Vendored, but NOT gated pre-dispatch — `invalidRequest: null`.
     //
     // Disputes v1 is the one API here whose 400 responses do not reference
@@ -211,6 +216,7 @@ const SLICES = [
   {
     file: "notifications_webhooks_v1.json",
     out: "notifications_webhooks_v1",
+    docs: "https://developer.paypal.com/api/webhooks/v1",
     // `verify_webhook_signature.webhook_id` keeps `required` and `type` and
     // loses `pattern` (`^[a-zA-Z0-9]+$`) for the same reason as the
     // Subscriptions ids: PayPal's own webhook ids are bare alphanumerics, and
@@ -233,6 +239,7 @@ const SLICES = [
   {
     file: "vault_payment_tokens_v3.json",
     out: "vault_payment_tokens_v3",
+    docs: "https://developer.paypal.com/api/payment-tokens/v3",
     // Nothing relaxed. The vault's id rules describe ids PayPal minted
     // (`customer_4029352051`, `5C991763VB2781612`) and, unlike the
     // Subscriptions and Webhooks ones, they are wide enough for the readable
@@ -251,6 +258,7 @@ const SLICES = [
   {
     file: "reporting_transactions_v1.json",
     out: "reporting_transactions_v1",
+    docs: "https://developer.paypal.com/api/transaction-search/v1",
     // Balances only. The transaction SEARCH is not emulated — offline there
     // is no reporting pipeline behind it, and Studio's payments come from the
     // emulator's own Orders v2 captures rather than from a report about them
@@ -260,6 +268,7 @@ const SLICES = [
   {
     file: "invoicing_v2.json",
     out: "invoicing_v2",
+    docs: "https://developer.paypal.com/api/invoicing/v2",
     // Gated. TWENTY of the twenty 400 responses in this document reference
     // its own `error_400` component — `INVALID_REQUEST` and the message
     // `validationError` sends. Nineteen do it under `application/json`;
@@ -302,6 +311,7 @@ const SLICES = [
   {
     file: "payments_payouts_batch_v1.json",
     out: "payments_payouts_batch_v1",
+    docs: "https://developer.paypal.com/api/payments.payouts-batch/v1",
     // NOT gated — `invalidRequest: null`, for the reason Customer Disputes
     // v1 is not gated, and the reason is a measurement rather than a reading.
     //
@@ -393,10 +403,77 @@ const KEEP = new Set([
  */
 const PARAM_KEEP = new Set(["type", "enum", "minimum", "maximum"]);
 
+/**
+ * The keywords the API Explorer catalog keeps: every validation keyword
+ * above, plus `oneOf` and the documentation keywords the slices drop.
+ *
+ * The two artifacts want opposite things from the same document. The slice is
+ * a request gate, so it keeps only what can refuse a request and drops 2.4 MB
+ * of prose to stay out of the emulator's hot path. The catalog is what a
+ * developer reads while authoring one, so the prose IS the payload:
+ * `description` is the field help, `example` seeds a draft, `enum` becomes a
+ * select, `format` names PayPal's own type beside the input, and `readOnly`
+ * is how the form knows not to offer a response-only field.
+ */
+const CATALOG_KEEP = new Set([
+  ...KEEP,
+  "oneOf",
+  "title",
+  "description",
+  "format",
+  "default",
+  "example",
+  "readOnly",
+  "deprecated",
+  "additionalProperties",
+]);
+
+/** The methods the Explorer can author, which is what `/api/paypal` forwards. */
+const CATALOG_METHODS = ["get", "post", "put", "patch", "delete"];
+
+/**
+ * PayPal's live authorities, and the sandbox one that replaces them in an
+ * example.
+ *
+ * Assembled from labels rather than written out, for the reason
+ * `tests/unit/no-live-host.test.ts` assembles them: Studio has no live target,
+ * that guard proves the string appears in no tracked file, and a generator
+ * that spelled it would be the one file the guard could never pass.
+ *
+ * The substitution is the catalog's only rewrite of PayPal's bytes. It is
+ * confined to EXAMPLE values, and it is there because an example is exactly
+ * what a developer copies: Webhooks Management v1 publishes a
+ * verify-webhook-signature example whose `resource.links` name the live host,
+ * and shipping it would put that host one "Use example" press away from a
+ * developer's clipboard. Dropping the example instead would cost the one
+ * operation whose body nobody wants to type by hand.
+ */
+const LIVE_HOSTS = [
+  ["api-m", "paypal", "com"].join("."),
+  ["api", "paypal", "com"].join("."),
+];
+const SANDBOX_HOST = ["api-m", "sandbox", "paypal", "com"].join(".");
+const SANDBOX_ALIAS = ["api", "sandbox", "paypal", "com"].join(".");
+
+/** `value` with every live authority inside it replaced by the sandbox one. */
+function sandboxed(value) {
+  if (typeof value === "string") {
+    return value
+      .replaceAll(LIVE_HOSTS[0], SANDBOX_HOST)
+      .replaceAll(LIVE_HOSTS[1], SANDBOX_ALIAS);
+  }
+  if (Array.isArray(value)) return value.map(sandboxed);
+  if (value === null || typeof value !== "object") return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([key, inner]) => [key, sandboxed(inner)]),
+  );
+}
+
 // ─── Plumbing ───────────────────────────────────────────────────────────────
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const OUT_DIR = join(ROOT, "lib", "emulator", "openapi", "specs");
+const CATALOG_DIR = join(ROOT, "lib", "explorer", "catalog");
 
 /** Resolve a local `#/components/…` pointer against its document. */
 function pointer(doc, ref) {
@@ -411,8 +488,25 @@ function pointer(doc, ref) {
 }
 
 /**
- * Copy `node`, keeping only the validation keywords, and record every
+ * Copy `node`, keeping only the keywords in `keep`, and record every
  * `#/components/schemas/…` it references in `needed`.
+ *
+ * `keep` carries through the recursion, which is what lets the catalog reuse
+ * this with `CATALOG_KEEP`. Nothing changes for the slices: `PARAM_KEEP` is
+ * `type`, `enum` and two numeric bounds, whose values are scalars and arrays
+ * of scalars, so the recursion never reaches a keyword either set disagrees
+ * about — verified by running `--check` against the committed slices.
+ *
+ * `example` and `default` are the two keywords whose value is DATA rather
+ * than a schema, so they are copied whole instead of recursed into. Pruning
+ * them with the keyword filter would ship an object-valued example as `{}`
+ * (every key it holds is a field name, not a schema keyword) and would throw
+ * on an example that happens to carry a key named `$ref`. `example` goes
+ * through `sandboxed()` on the way, which is what makes the generated
+ * README's "the one rewrite" true of every example rather than only of the
+ * ones hanging off a request body. `default` does not: a live authority in a
+ * published default is a document that changed shape, and the byte guard
+ * below is meant to fail the refresh on it.
  */
 function prune(node, needed, keep = KEEP) {
   if (Array.isArray(node)) return node.map((item) => prune(item, needed, keep));
@@ -429,6 +523,14 @@ function prune(node, needed, keep = KEEP) {
       continue;
     }
     if (!keep.has(key)) continue;
+    if (key === "example") {
+      out[key] = sandboxed(value);
+      continue;
+    }
+    if (key === "default") {
+      out[key] = value;
+      continue;
+    }
     // `properties` keys are field names, not keywords: recurse into the
     // values with the keyword filter, never filter the keys themselves.
     out[key] =
@@ -436,16 +538,16 @@ function prune(node, needed, keep = KEEP) {
         ? Object.fromEntries(
             Object.entries(value).map(([name, schema]) => [
               name,
-              prune(schema, needed, KEEP),
+              prune(schema, needed, keep),
             ]),
           )
-        : prune(value, needed, KEEP);
+        : prune(value, needed, keep);
   }
   return out;
 }
 
 /** The transitive `#/components/schemas` closure of `needed`, pruned. */
-function closure(doc, needed) {
+function closure(doc, needed, keep = KEEP) {
   const schemas = {};
   const queue = [...needed];
   while (queue.length > 0) {
@@ -454,7 +556,7 @@ function closure(doc, needed) {
     const source = doc.components?.schemas?.[name];
     if (!source) throw new Error(`missing component schema: ${name}`);
     const found = new Set();
-    schemas[name] = prune(source, found);
+    schemas[name] = prune(source, found, keep);
     for (const next of found) if (!schemas[next]) queue.push(next);
   }
   return Object.fromEntries(
@@ -662,6 +764,161 @@ function sliceOf(doc, slice) {
   };
 }
 
+// ─── The API Explorer catalog ───────────────────────────────────────────────
+
+/**
+ * A parameter, resolved and pruned for the catalog.
+ *
+ * Header parameters are kept here where `parametersOf` drops them: the
+ * emulator's HTTP layer owns `Prefer` and `PayPal-Request-Id`, but a
+ * developer authoring a request has to be able to set them, and the three
+ * names these documents declare are exactly the three `/api/paypal` forwards.
+ */
+function catalogParametersOf(doc, pathItem, operation, needed) {
+  const declared = [
+    ...(pathItem.parameters ?? []),
+    ...(operation.parameters ?? []),
+  ];
+  const out = [];
+  for (const raw of declared) {
+    const parameter = raw.$ref ? pointer(doc, raw.$ref) : raw;
+    if (!["path", "query", "header"].includes(parameter.in)) continue;
+    out.push({
+      name: parameter.name,
+      in: parameter.in,
+      required: parameter.required === true,
+      ...(parameter.description ? { description: parameter.description } : {}),
+      ...(parameter.deprecated === true ? { deprecated: true } : {}),
+      ...(parameter.example === undefined
+        ? {}
+        : { example: String(parameter.example) }),
+      schema: prune(parameter.schema ?? {}, needed, CATALOG_KEEP),
+    });
+  }
+  return out;
+}
+
+/**
+ * The body the Explorer can author, or a named refusal.
+ *
+ * PayPal publishes `multipart/related`, `multipart/form-data` and
+ * `multipart/mixed` for the evidence and document-upload operations. The
+ * catalog records those rather than dropping them so the operation stays in
+ * the picker and says why Send is disabled: a missing row reads as "PayPal
+ * does not have this", which is the wrong thing to teach.
+ */
+function catalogRequestBodyOf(operation, needed) {
+  const content = operation.requestBody?.content;
+  if (!content) return null;
+  const required = operation.requestBody.required === true;
+
+  const json = content["application/json"];
+  if (!json)
+    return {
+      kind: "unsupported",
+      required,
+      mediaTypes: Object.keys(content).sort(),
+    };
+
+  const examples = [];
+  for (const [name, example] of Object.entries(json.examples ?? {})) {
+    if (example?.value === undefined) continue;
+    examples.push({
+      name,
+      ...(example.summary ? { summary: example.summary } : {}),
+      value: sandboxed(example.value),
+    });
+  }
+  if (examples.length === 0 && json.example !== undefined) {
+    examples.push({ name: "example", value: sandboxed(json.example) });
+  }
+
+  return {
+    kind: "json",
+    required,
+    ...(operation.requestBody.description
+      ? { description: operation.requestBody.description }
+      : {}),
+    schema: prune(json.schema ?? {}, needed, CATALOG_KEEP),
+    examples,
+  };
+}
+
+/**
+ * Every operation in `doc`, with the prose, examples, headers and responses
+ * the emulator's slice leaves behind — including the operations the emulator
+ * does not route, which is most of the point.
+ *
+ * `emulated` comes from the slice's own `operations` list, the same list that
+ * decides what is validated, so the Explorer's "this one needs the PayPal
+ * sandbox" cannot drift from what the emulator actually serves.
+ */
+function catalogOf(doc, slice) {
+  const routed = new Set(
+    slice.operations.map(([method, template]) => `${method} ${template}`),
+  );
+  const needed = new Set();
+  const operations = [];
+
+  for (const [template, pathItem] of Object.entries(doc.paths ?? {})) {
+    for (const method of CATALOG_METHODS) {
+      const operation = pathItem[method];
+      if (!operation) continue;
+      const operationId = operation.operationId;
+      if (!operationId) {
+        throw new Error(
+          `${slice.file}: ${method.toUpperCase()} ${template} has no operationId, ` +
+            `so there is no PayPal reference page to link it to`,
+        );
+      }
+      operations.push({
+        id: `${method.toUpperCase()} ${template}`,
+        family: slice.out,
+        method: method.toUpperCase(),
+        path: template,
+        operationId,
+        summary: operation.summary ?? "",
+        ...(operation.description
+          ? { description: operation.description }
+          : {}),
+        tags: operation.tags ?? [],
+        ...(operation.deprecated === true ? { deprecated: true } : {}),
+        emulated: routed.has(`${method} ${template}`),
+        // PayPal's reference page per operation is the family page plus the
+        // operationId with its dot as a dash: `orders.create` is
+        // /api/orders/v2/orders-create. Verified against the nav of all ten
+        // family pages when the catalog was added (#357).
+        docs: `${slice.docs}/${operationId.replaceAll(".", "-")}`,
+        parameters: catalogParametersOf(doc, pathItem, operation, needed),
+        requestBody: catalogRequestBodyOf(operation, needed),
+        responses: Object.entries(operation.responses ?? {}).map(
+          ([status, response]) => ({
+            status,
+            ...(response?.description
+              ? { description: response.description }
+              : {}),
+          }),
+        ),
+      });
+    }
+  }
+
+  operations.sort((a, b) => a.id.localeCompare(b.id));
+
+  return {
+    $comment:
+      "API Explorer catalog for one PayPal OpenAPI document. Generated by scripts/vendor-openapi.mjs. Do not hand-edit.",
+    source: `openapi/${slice.file}`,
+    commit: SPEC_COMMIT,
+    key: slice.out,
+    title: doc.info?.title ?? slice.out,
+    version: doc.info?.version ?? "",
+    docs: slice.docs,
+    operations,
+    schemas: closure(doc, needed, CATALOG_KEEP),
+  };
+}
+
 const README = (
   rows,
 ) => `<!-- Generated by scripts/vendor-openapi.mjs — do not hand-edit. -->
@@ -769,10 +1026,99 @@ written by hand.
   to the documented \`NOT_SUPPORTED\` issue.
 `;
 
+const CATALOG_README = (
+  rows,
+  summaries,
+) => `<!-- Generated by scripts/vendor-openapi.mjs. Do not hand-edit. -->
+
+# API Explorer catalog
+
+What \`/dashboard/explorer\` renders: every operation in the same ten PayPal
+OpenAPI documents the slices next door come from, with the prose, examples,
+headers and responses those slices drop. \`lib/explorer/catalog.ts\` loads it,
+\`lib/explorer/types.ts\` types it.
+
+**Upstream:** [paypal/paypal-rest-api-specifications](https://github.com/paypal/paypal-rest-api-specifications)
+**Pinned commit:** [\`${SPEC_COMMIT}\`](https://github.com/paypal/paypal-rest-api-specifications/tree/${SPEC_COMMIT}/openapi)
+
+| Family | Title | API version | Operations | Emulated | Bytes |
+| ------ | ----- | ----------- | ---------: | -------: | ----: |
+${rows}
+
+${summaries.length} operations in total, ${summaries.filter((one) => one.emulated).length} of them served by the local
+emulator. The rest need the PayPal sandbox: the Explorer keeps them selectable
+and says so rather than hiding them, because a missing operation reads as
+"PayPal does not publish this".
+
+## Why this is a second artifact
+
+\`lib/emulator/openapi/specs/\` is a request GATE. It keeps the keywords that
+can refuse a request and drops prose, examples, headers, responses and every
+operation the emulator does not route, which is how it stays small enough to
+sit in front of every emulated call.
+
+An explorer needs exactly the four things that gate throws away. Widening the
+slices in place would put this much documentation inside the emulator's hot
+path to no purpose, so both artifacts come out of one pass over the same
+pinned documents instead, and neither can describe a different PayPal than
+the other.
+
+## What a catalog file contains
+
+Per operation: \`summary\`, \`description\`, \`tags\`, \`deprecated\`, PayPal's
+own \`operationId\`, a link to its reference page, the path, query AND header
+parameters, the \`application/json\` request body schema with its published
+examples, and one row per documented response status. Plus the transitive
+\`$ref\` closure of everything above, in \`schemas\`.
+
+Keys kept on a schema node: the slices' validation set (\`$ref\`, \`type\`,
+\`required\`, \`properties\`, \`items\`, \`enum\`, \`pattern\`,
+\`minLength\`, \`maxLength\`, \`minItems\`, \`maxItems\`, \`minimum\`,
+\`maximum\`, \`allOf\`, \`anyOf\`, \`not\`) plus \`oneOf\`, \`title\`,
+\`description\`, \`format\`, \`default\`, \`example\`, \`readOnly\`,
+\`deprecated\` and \`additionalProperties\`. Nothing is reworded and nothing
+is invented.
+
+\`emulated\` is the one derived field, and it is derived from the \`operations\`
+list in \`scripts/vendor-openapi.mjs\`, the same list that decides which
+requests the emulator validates, so it cannot claim coverage the emulator
+does not have.
+
+## What is deliberately not here
+
+- **Response schemas.** Only the status and its description. The Explorer
+  shows what the target actually answered; a published response schema would
+  be a second, larger closure describing something the developer is already
+  looking at.
+- **A body for a multipart-only operation.** PayPal publishes
+  \`multipart/related\`, \`multipart/form-data\` and \`multipart/mixed\` for
+  the evidence and upload endpoints. Those carry
+  \`requestBody.kind: "unsupported"\` with the media types named, so the
+  operation stays in the picker and says why it cannot be sent from here.
+- **Security schemes.** Every operation in these documents is OAuth 2, and
+  Studio mints the token itself: nothing in the Explorer asks a developer for
+  a credential, so there is nothing to render.
+
+## The one rewrite
+
+Every field above is copied verbatim, with one exception: inside an EXAMPLE
+value, PayPal's live REST authority is replaced by the sandbox one. Webhooks
+Management v1 publishes a verify-webhook-signature example whose
+\`resource.links\` name the live host, and an example is exactly what gets
+copied: \`tests/unit/no-live-host.test.ts\` exists because a host nobody dials
+is still a host the next reader pastes. Studio has no live target, so the
+string has no business in the tree.
+
+Nothing else is rewritten, and the generator proves it: after a catalog file
+is built it is scanned for a live authority, and one found anywhere other
+than an example value fails the refresh rather than shipping.
+`;
+
 // ─── Run ────────────────────────────────────────────────────────────────────
 
 const check = process.argv.includes("--check");
 mkdirSync(OUT_DIR, { recursive: true });
+mkdirSync(CATALOG_DIR, { recursive: true });
 
 /**
  * The file as `npm run format` would write it.
@@ -794,49 +1140,139 @@ async function formatted(text, target) {
 }
 
 const rows = [];
+const catalogRows = [];
+const families = [];
+const summaries = [];
 let drifted = false;
+
+/**
+ * Write `text` to `target`, or report it as drift under `--check`.
+ *
+ * Five artifacts now come out of one pass, and the write-or-compare around
+ * each of them is the same three lines. One of them getting the comparison
+ * subtly wrong is exactly how a drift check stops meaning anything.
+ */
+function emit(target, text, label) {
+  if (!check) {
+    writeFileSync(target, text);
+    return;
+  }
+  const current = existsSync(target) ? readFileSync(target, "utf8") : "";
+  if (current === text) return;
+  console.error(`drift: ${label}`);
+  drifted = true;
+}
 
 for (const slice of SLICES) {
   const text = await download(slice.file);
   const doc = JSON.parse(text);
   const sha = createHash("sha256").update(text).digest("hex");
+
   const target = join(OUT_DIR, `${slice.out}.json`);
   const vendored = await formatted(
     `${JSON.stringify(sliceOf(doc, slice), null, 2)}\n`,
     target,
   );
+  emit(target, vendored, `${slice.out}.json`);
 
-  if (check) {
-    const current = existsSync(target) ? readFileSync(target, "utf8") : "";
-    if (current !== vendored) {
-      console.error(`drift: ${slice.out}.json`);
-      drifted = true;
-    }
-  } else {
-    writeFileSync(target, vendored);
+  const catalogTarget = join(CATALOG_DIR, `${slice.out}.json`);
+  const catalog = catalogOf(doc, slice);
+  const catalogText = await formatted(
+    `${JSON.stringify(catalog, null, 2)}\n`,
+    catalogTarget,
+  );
+  // The one thing that must never reach a tracked file, checked on the bytes
+  // rather than on the branch that was supposed to prevent it. `sandboxed`
+  // covers example values; a live host anywhere else — a description, an
+  // enum, a default — is a document that changed shape, and it fails the
+  // refresh instead of shipping a string
+  // `tests/unit/no-live-host.test.ts` would then find in CI.
+  for (const host of LIVE_HOSTS) {
+    if (!catalogText.includes(host)) continue;
+    throw new Error(
+      `${slice.out}: the catalog still names a live PayPal authority. ` +
+        `Only example VALUES are rewritten to the sandbox host, so this one ` +
+        `is somewhere else in the document — find it, and either widen ` +
+        `sandboxed() to cover that position or drop the field, and say which ` +
+        `in the generated README.`,
+    );
+  }
+  emit(catalogTarget, catalogText, `catalog/${slice.out}.json`);
+
+  families.push({
+    key: catalog.key,
+    title: catalog.title,
+    version: catalog.version,
+    source: catalog.source,
+    docs: catalog.docs,
+  });
+  for (const operation of catalog.operations) {
+    summaries.push({
+      id: operation.id,
+      family: operation.family,
+      method: operation.method,
+      path: operation.path,
+      summary: operation.summary,
+      tags: operation.tags,
+      emulated: operation.emulated,
+      ...(operation.deprecated ? { deprecated: true } : {}),
+    });
   }
 
   rows.push(
     `| \`${slice.out}\` | \`openapi/${slice.file}\` | ${doc.info?.version ?? "?"} | ${slice.operations.length} | ${vendored.length.toLocaleString("en-US")} | \`${sha.slice(0, 16)}…\` |`,
   );
+  const emulated = catalog.operations.filter((one) => one.emulated).length;
+  catalogRows.push(
+    `| \`${slice.out}\` | ${catalog.title} | ${catalog.version} | ${catalog.operations.length} | ${emulated} | ${catalogText.length.toLocaleString("en-US")} |`,
+  );
   console.log(
-    `${check ? "checked" : "wrote"} ${slice.out}.json (${vendored.length.toLocaleString("en-US")} bytes, ${slice.operations.length} operations)`,
+    `${check ? "checked" : "wrote"} ${slice.out}.json (${vendored.length.toLocaleString("en-US")} bytes, ${slice.operations.length} operations) ` +
+      `and catalog/${slice.out}.json (${catalogText.length.toLocaleString("en-US")} bytes, ${catalog.operations.length} operations, ${emulated} emulated)`,
   );
 }
 
+const duplicates = summaries
+  .map((one) => one.id)
+  .filter((id, index, all) => all.indexOf(id) !== index);
+if (duplicates.length > 0) {
+  throw new Error(
+    `two families publish the same operation id: ${duplicates.join(", ")} — ` +
+      `the Explorer addresses an operation by id alone, so they have to be unique`,
+  );
+}
+summaries.sort((a, b) => a.id.localeCompare(b.id));
+
+const indexTarget = join(CATALOG_DIR, "index.json");
+const indexText = await formatted(
+  `${JSON.stringify({ $comment: "API Explorer operation index. Generated by scripts/vendor-openapi.mjs. Do not hand-edit.", commit: SPEC_COMMIT, families, operations: summaries }, null, 2)}\n`,
+  indexTarget,
+);
+emit(indexTarget, indexText, "catalog/index.json");
+console.log(
+  `${check ? "checked" : "wrote"} catalog/index.json (${indexText.length.toLocaleString("en-US")} bytes, ${summaries.length} operations)`,
+);
+
 const readmeTarget = join(OUT_DIR, "README.md");
-const readme = await formatted(README(rows.join("\n")), readmeTarget);
+emit(
+  readmeTarget,
+  await formatted(README(rows.join("\n")), readmeTarget),
+  "README.md",
+);
+
+const catalogReadmeTarget = join(CATALOG_DIR, "README.md");
+emit(
+  catalogReadmeTarget,
+  await formatted(
+    CATALOG_README(catalogRows.join("\n"), summaries),
+    catalogReadmeTarget,
+  ),
+  "catalog/README.md",
+);
+
 if (check) {
-  const current = existsSync(readmeTarget)
-    ? readFileSync(readmeTarget, "utf8")
-    : "";
-  if (current !== readme) {
-    console.error("drift: README.md");
-    drifted = true;
-  }
   if (drifted) process.exit(1);
-  console.log("vendored slices are up to date");
+  console.log("vendored slices and the Explorer catalog are up to date");
 } else {
-  writeFileSync(readmeTarget, readme);
-  console.log(`wrote README.md`);
+  console.log("wrote README.md and catalog/README.md");
 }

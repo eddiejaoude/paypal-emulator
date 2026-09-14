@@ -25,6 +25,7 @@ import { Button, ButtonLink } from "@/components/ui/button";
 import { CopyButton } from "@/components/ui/copy-button";
 import { EmptyRow } from "@/components/ui/empty-state";
 import { FIELD_CLASS, Input } from "@/components/ui/input";
+import { JsonBlock } from "@/components/ui/json-view";
 import { RovingRow, RovingRowsProvider } from "@/components/ui/roving-rows";
 import { Select } from "@/components/ui/select";
 import { useServerAction } from "@/components/ui/use-server-action";
@@ -149,9 +150,11 @@ function Body({ title, text }: { title: string; text: string }) {
         <SectionLabel as="p">{title}</SectionLabel>
         <CopyButton text={text} label="Copy" />
       </div>
-      <pre className="max-h-64 overflow-auto rounded-lg border border-zinc-800 bg-zinc-950 p-3 font-mono text-xs leading-relaxed text-zinc-300">
-        {pretty(text)}
-      </pre>
+      <JsonBlock
+        text={pretty(text)}
+        label={title}
+        className="max-h-64 overflow-auto rounded-lg border border-zinc-800 bg-zinc-950 p-3 text-xs"
+      />
     </section>
   );
 }
@@ -370,11 +373,18 @@ function ReplayEditor({ log }: { log: ApiLogEntry }) {
           {error}
         </p>
       )}
-      {answer && (
-        <pre className="mt-2 max-h-64 overflow-auto rounded-lg border border-zinc-800 bg-zinc-950 p-3 font-mono text-xs leading-relaxed text-zinc-300">
-          {pretty(answer.body) || "(empty response)"}
-        </pre>
-      )}
+      {answer &&
+        (answer.body ? (
+          <JsonBlock
+            text={pretty(answer.body)}
+            label="Replay response body"
+            className="mt-2 max-h-64 overflow-auto rounded-lg border border-zinc-800 bg-zinc-950 p-3 text-xs"
+          />
+        ) : (
+          <p className="mt-2 rounded-lg border border-zinc-800 bg-zinc-950 p-3 font-mono text-xs text-zinc-400">
+            This answer had an empty body.
+          </p>
+        ))}
     </section>
   );
 }

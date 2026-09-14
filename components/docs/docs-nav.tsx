@@ -40,6 +40,7 @@ const SECTIONS: Array<{ title: string; items: Array<[string, string]> }> = [
     title: "Tooling",
     items: [
       ["/docs/command-palette", "Command palette"],
+      ["/docs/api-explorer", "API Explorer"],
       ["/docs/catalog", "Catalog-as-code"],
       ["/docs/api-proxy", "Recording API proxy"],
       ["/docs/cassettes", "Cassettes: record & replay"],

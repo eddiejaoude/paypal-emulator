@@ -1,0 +1,38 @@
+/**
+ * The request headers Studio's recording proxy forwards to the target.
+ *
+ * One list, in one module, because two surfaces have to agree about it. The
+ * proxy (`app/api/paypal/[...path]/route.ts`) forwards these and drops
+ * everything else, and the API Explorer offers a control only for the ones it
+ * can honestly promise will arrive (`EXPLORER_HEADERS` in
+ * lib/explorer/request.ts). A second copy of the list is how the Explorer
+ * comes to offer a field the proxy silently drops, or to hide one the proxy
+ * has started forwarding.
+ *
+ * Lowercase, because that is how a header name is looked up on a `Headers`
+ * and how the recorded row spells it.
+ *
+ * A Next entry file exports its handlers, `generateStaticParams`, the
+ * metadata pair and the route segment config, and nothing else: Next's own
+ * TypeScript plugin reports `"FORWARD_REQUEST_HEADERS" is not a valid
+ * Next.js entry export value.` for anything more (ALLOWED_EXPORTS in
+ * node_modules/next/dist/server/typescript/constant.js). So the constant
+ * cannot live beside the handler that reads it.
+ *
+ * Widening this list is a security decision, not a convenience: every entry
+ * is forwarded to PayPal with the developer's credentials attached and is
+ * recorded on the API Requests page.
+ *
+ * Client-safe: one array of literal strings, no `server-only` import, so the
+ * Explorer's pure request builder can read it in the browser.
+ */
+export const FORWARD_REQUEST_HEADERS = [
+  "authorization",
+  "content-type",
+  "accept",
+  "prefer",
+  "paypal-request-id",
+  "paypal-partner-attribution-id",
+] as const;
+
+export type ForwardedRequestHeader = (typeof FORWARD_REQUEST_HEADERS)[number];
