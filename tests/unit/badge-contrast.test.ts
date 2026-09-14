@@ -17,13 +17,30 @@ function contrast(fg: string, bg: string): number {
   return ratio(srgb(fg), srgb(bg));
 }
 
-/** "bg-green-950 text-green-400 border-green-900" → the three shades. */
+/**
+ * "bg-green-950 text-green-400 border-green-900" → the three shades.
+ *
+ * Every one has to be opaque. Before the resolver moved out of this file a
+ * translucent class reached `key(PALETTE, "green-950/40")` and threw; the
+ * shared `colorLayer` reads that alpha instead, so dropping it here would
+ * measure a badge nobody can see and report a ratio the screen does not
+ * have. This test measures flat shades against each other, so the honest
+ * answer to a translucent badge is to refuse it and composite it in
+ * tests/support/contrast.ts first.
+ */
 function shades(badge: string) {
-  return {
-    text: colorLayer(badge, "text").shade,
-    bg: colorLayer(badge, "bg").shade,
-    border: colorLayer(badge, "border").shade,
+  const shade = (prefix: string) => {
+    const layer = colorLayer(badge, prefix);
+    if (layer.alpha !== 1) {
+      throw new Error(
+        `badge "${badge}" paints ${prefix}-${layer.shade} at alpha ` +
+          `${layer.alpha}; this test measures opaque shades only, so ` +
+          "composite it with over() in tests/support/contrast.ts first",
+      );
+    }
+    return layer.shade;
   };
+  return { text: shade("text"), bg: shade("bg"), border: shade("border") };
 }
 
 describe("badge palette", () => {
