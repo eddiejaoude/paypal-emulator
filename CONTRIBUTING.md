@@ -78,6 +78,12 @@ for the gates to speak for. The hook adds no bypass of its own: no `SKIP=`,
 no per-step opt-out. Git's `--no-verify` is the only one there is, and it is
 for a WIP branch nobody will merge.
 
+Before the eleven gates, the hook runs one online check that is a note rather
+than a gate: whether PayPal has changed any of the OpenAPI documents the
+emulator is pinned to. It cannot abort a push, and it cannot report an
+unreachable upstream as current. See
+[Refreshing the pinned PayPal documents](#refreshing-the-pinned-paypal-documents).
+
 **How the hook reaches you, including in a linked worktree.**
 `core.hooksPath` is `.husky`, a tracked directory, and both hooks are
 committed mode 100755, so the hook exists wherever the repository does. `npm
@@ -186,6 +192,55 @@ couple of seconds. Whole-tree `format:check` and `lint` were taken back out
 of it: they cost seconds on every commit and reported files the commit never
 touched. The expensive run belongs where the code leaves your machine, which
 is the push.
+
+## Refreshing the pinned PayPal documents
+
+The emulator validates requests against slices of PayPal's published OpenAPI
+documents, pinned to one commit in `scripts/vendor-openapi.mjs` (`SPEC_COMMIT`)
+and vendored under `lib/emulator/openapi/specs/`. Two different claims are made
+about that pin, by two different checks, and keeping them apart is the point:
+
+- **The slices match the pin.** `node scripts/vendor-openapi.mjs --check` is
+  offline, byte-exact, and runs nowhere near a network. It proves the committed
+  slices, the Explorer catalog and `upstream.json` are what the pinned commit
+  generates.
+- **The pin matches upstream.** `node scripts/openapi-drift.mjs` resolves
+  PayPal's `main` to an immutable SHA and compares the git blob id of the ten
+  documents Studio consumes against `lib/emulator/openapi/specs/upstream.json`.
+  It reads, it names what moved, and it writes nothing. Exit 0 is current, 1 is
+  drift with every changed document named, and 2 is "upstream could not be
+  read", which is deliberately not the same answer as 0.
+
+`.husky/pre-push` runs the freshness check on every push, as a **note rather
+than a gate**: two GitHub API reads, about 8.6 kB, roughly 0.3s. It cannot
+refuse the push, because upstream drift is not a property of the commit you are
+pushing and the remedy is a reviewed refresh, not a fix in your branch. A gate
+whose only escape is `--no-verify` would take the eleven real gates down with
+it. The last successful answer is cached in `.cache/openapi-drift.json`
+(untracked), so an offline push reports how old that answer is instead of going
+quiet.
+
+`.github/workflows/openapi-drift.yml` is the same check on a weekly schedule,
+where failing hurts nobody's work, and it is **disabled**: the job runs on
+manual dispatch, and on schedule only once the repository variable
+`OPENAPI_DRIFT_SCHEDULE` is set. Turn it on when the Actions allowance is back:
+
+```bash
+gh variable set OPENAPI_DRIFT_SCHEDULE --body enabled -R eddiejaoude/paypal-dev-studio
+gh workflow run openapi-drift.yml -R eddiejaoude/paypal-dev-studio   # or run it now
+```
+
+When drift is real, the refresh is a reviewed change, because a newly
+`required` field becomes a 400 for every user of the emulator:
+
+1. Bump `SPEC_COMMIT` in `scripts/vendor-openapi.mjs` to the SHA the check
+   named.
+2. `node scripts/vendor-openapi.mjs`, then read the diff — the slices, the
+   catalog, and `upstream.json`.
+3. Run the offline gates (`.husky/pre-push` covers them).
+4. Run `npm run test:contract` when the document and sandbox disagree about a
+   rule. That suite needs credentials and creates sandbox resources, so it
+   stays a deliberate, separate step: see PayPal sandbox contract suite below.
 
 ## Indexed reads (`noUncheckedIndexedAccess`)
 

@@ -1,0 +1,345 @@
+#!/usr/bin/env node
+/**
+ * openapi-drift — is the pinned PayPal OpenAPI snapshot still what upstream
+ * `main` serves?
+ *
+ *   node scripts/openapi-drift.mjs
+ *
+ * A FRESHNESS check, and deliberately not an integrity one. `node
+ * scripts/vendor-openapi.mjs --check` proves the committed slices are what the
+ * pinned commit generates; it cannot notice that PayPal has published a new
+ * required field since. This script answers the other half, and the two claims
+ * stay separate on purpose: one is offline and byte-exact, the other needs the
+ * network and can only ever speak for the moment it ran (#338).
+ *
+ * It never writes a slice, never bumps the pin, and never regenerates
+ * anything. A refresh is a reviewed product change — a newly `required` field
+ * becomes a 400 for everyone using the emulator — so the most this may do is
+ * name what moved.
+ *
+ * ─── What it compares ───────────────────────────────────────────────────────
+ *
+ * The ten documents Studio actually consumes, one by one, NOT the upstream
+ * repository's commit. Upstream carries thirteen documents under `openapi/`
+ * and a docs-only or unrelated-API commit must not report emulator drift.
+ *
+ * The comparison is on git blob object ids, which is what makes a per-push
+ * check affordable: one `git/trees?recursive=1` request carries the blob id of
+ * every document in ~8.5 kB, where downloading the ten documents to hash them
+ * is ~3.0 MB (checkout_orders_v2.json alone is ~950 kB). The pinned side of
+ * the comparison is `lib/emulator/openapi/specs/upstream.json`, written by
+ * scripts/vendor-openapi.mjs during the same pass that writes the slices, so
+ * the baseline cannot disagree with the slices it describes.
+ *
+ * Blob ids are computed, not trusted: `sha1("blob " + length + "\0" + bytes)`
+ * is git's own object id, so the record is verifiable against upstream with no
+ * second source of truth and no `git` binary involved.
+ *
+ * ─── What it does about a mixed snapshot ────────────────────────────────────
+ *
+ * `main` is resolved to an immutable 40-character SHA once, and the tree is
+ * then read AT that SHA. Reading the ref and the documents independently would
+ * let an upstream push land between the two requests and report a snapshot
+ * that never existed.
+ *
+ * ─── Exit codes, because "it failed" is two different facts ─────────────────
+ *
+ *   0  the ten documents upstream `main` serves are the ones we pinned
+ *   1  drift: at least one of them changed or is gone, each named
+ *   2  upstream could not be read (offline, timeout, rate limit, truncated
+ *      tree) — nothing is known, which is NOT the same as "no drift"
+ *
+ * `.husky/pre-push` treats 1 and 2 as notes rather than refusals, and says
+ * why there; a scheduled Action treats 1 as a failure. Same script, two
+ * severities, one answer.
+ */
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+// ─── Configuration ──────────────────────────────────────────────────────────
+
+/** PayPal's official OpenAPI repository, and the branch that is its truth. */
+export const UPSTREAM_REPO = "paypal/paypal-rest-api-specifications";
+export const UPSTREAM_BRANCH = "main";
+
+/** Where upstream keeps the documents, as a prefix on every tree path. */
+const UPSTREAM_DIR = "openapi/";
+
+const API = "https://api.github.com";
+
+/**
+ * A bounded wait, so a hook cannot hang on a stalled socket. Ten seconds is
+ * far past the measured cost of both requests (~0.3s for ~8.6 kB total) and
+ * still short enough that a dead network reads as "unknown" quickly.
+ */
+const TIMEOUT_MS = 10_000;
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+
+/** The pinned side of the comparison, written by scripts/vendor-openapi.mjs. */
+export const RECORD = join(
+  ROOT,
+  "lib",
+  "emulator",
+  "openapi",
+  "specs",
+  "upstream.json",
+);
+
+/**
+ * The last successful answer, and the reason it is not tracked: it is a local
+ * observation, not a property of the commit. Two consequences shaped the
+ * choice. `.husky/pre-push:140` refuses a push while a TRACKED file is dirty,
+ * so a stamp written inside the gate would refuse the NEXT push. And a
+ * timestamp in git would conflict on every branch for no reader's benefit.
+ *
+ * Its one job: when upstream cannot be read, the note says how old the last
+ * real answer is instead of going quiet. A detector that stops detecting in
+ * silence is the failure this whole check exists to prevent.
+ */
+export const STAMP = join(ROOT, ".cache", "openapi-drift.json");
+
+// ─── The comparison ─────────────────────────────────────────────────────────
+
+/**
+ * Git's object id for a blob holding `bytes`, which is what the trees API
+ * reports per file: sha1 over the header `blob <length>\0` and the content.
+ */
+export function blobSha(bytes) {
+  const body = Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes);
+  return createHash("sha1")
+    .update(Buffer.from(`blob ${body.length}\0`, "latin1"))
+    .update(body)
+    .digest("hex");
+}
+
+/**
+ * The pinned documents against the blob ids upstream serves.
+ *
+ * `tree` is a `path -> blob id` map of everything under `openapi/`. Absent is
+ * reported separately from changed: a document that disappeared upstream is a
+ * different conversation (an API retired, a file renamed) from one that was
+ * edited, and a single "changed" bucket would hide it.
+ */
+export function compare(record, tree) {
+  const changed = [];
+  const missing = [];
+  const current = [];
+  for (const [file, pinned] of Object.entries(record.documents)) {
+    const upstream = tree[`${UPSTREAM_DIR}${file}`];
+    if (!upstream) missing.push(file);
+    else if (upstream !== pinned) changed.push({ file, pinned, upstream });
+    else current.push(file);
+  }
+  return { changed, missing, current };
+}
+
+// ─── Upstream ───────────────────────────────────────────────────────────────
+
+/** A GitHub API read that fails loudly rather than returning half an answer. */
+async function api(fetchImpl, path, env) {
+  const token = env.GITHUB_TOKEN;
+  const response = await fetchImpl(`${API}${path}`, {
+    headers: {
+      accept: "application/vnd.github+json",
+      "x-github-api-version": "2022-11-28",
+      // Sent so a rate-limited or blocked request is attributable to this
+      // script rather than to "some node process" in a support ticket.
+      "user-agent": "paypal-dev-studio openapi-drift",
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+    },
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  });
+  if (!response.ok) {
+    // The two that are worth naming: unauthenticated reads are 60 per hour per
+    // IP, and a 403/429 there is a quota, not a bug in the request.
+    const remaining = response.headers.get("x-ratelimit-remaining");
+    const rate =
+      remaining === "0"
+        ? " (GitHub API rate limit exhausted for this IP; set GITHUB_TOKEN to raise it)"
+        : "";
+    throw new Error(`GET ${path} -> ${response.status}${rate}`);
+  }
+  return await response.json();
+}
+
+/** `main` as an immutable 40-character SHA, or a refusal to guess. */
+export async function resolveBranch(fetchImpl, env) {
+  const ref = await api(
+    fetchImpl,
+    `/repos/${UPSTREAM_REPO}/git/ref/heads/${UPSTREAM_BRANCH}`,
+    env,
+  );
+  const sha = ref?.object?.sha;
+  if (typeof sha !== "string" || !/^[0-9a-f]{40}$/.test(sha)) {
+    throw new Error(
+      `${UPSTREAM_REPO}@${UPSTREAM_BRANCH} did not resolve to a 40-character SHA (got ${JSON.stringify(sha)})`,
+    );
+  }
+  return sha;
+}
+
+/**
+ * Every `openapi/` blob at `commit`, as `path -> blob id`.
+ *
+ * `truncated` is an error rather than a partial answer: the API caps a tree
+ * response, and a missing entry would read as "this document was removed
+ * upstream". Upstream holds 27 entries against a 100,000 cap, so this is a
+ * guard against the day that changes, not a live concern.
+ */
+export async function upstreamTree(fetchImpl, commit, env) {
+  const tree = await api(
+    fetchImpl,
+    `/repos/${UPSTREAM_REPO}/git/trees/${commit}?recursive=1`,
+    env,
+  );
+  if (tree?.truncated) {
+    throw new Error(
+      `the tree at ${commit} came back truncated, so a missing document cannot be told from a removed one`,
+    );
+  }
+  const out = {};
+  for (const entry of tree?.tree ?? []) {
+    if (entry.type === "blob" && entry.path.startsWith(UPSTREAM_DIR)) {
+      out[entry.path] = entry.sha;
+    }
+  }
+  if (Object.keys(out).length === 0) {
+    throw new Error(`the tree at ${commit} holds no ${UPSTREAM_DIR} documents`);
+  }
+  return out;
+}
+
+// ─── The local stamp ────────────────────────────────────────────────────────
+
+function readStamp(path) {
+  if (!path || !existsSync(path)) return null;
+  try {
+    return JSON.parse(readFileSync(path, "utf8"));
+  } catch {
+    // A corrupt cache is not a reason to fail a freshness check. It is
+    // overwritten by the next successful run.
+    return null;
+  }
+}
+
+function writeStamp(path, stamp) {
+  if (!path) return;
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, `${JSON.stringify(stamp, null, 2)}\n`);
+}
+
+/** "3 days ago", or null when there is no previous answer to be old. */
+function ageOf(stamp, now) {
+  const then = Date.parse(stamp?.checkedAt ?? "");
+  if (Number.isNaN(then)) return null;
+  const hours = Math.max(0, Math.round((now - then) / 3_600_000));
+  if (hours < 1) return "under an hour ago";
+  if (hours < 48) return `${hours} hour${hours === 1 ? "" : "s"} ago`;
+  const days = Math.round(hours / 24);
+  return `${days} days ago`;
+}
+
+// ─── Run ────────────────────────────────────────────────────────────────────
+
+/**
+ * The pinned baseline: upstream's commit, and the blob id of each document
+ * Studio consumes at it.
+ *
+ * @typedef {{ repository?: string, commit: string, documents: Record<string, string> }} PinRecord
+ */
+
+/**
+ * The whole check, with its world injected so the tests can drive it without a
+ * network and without touching a real cache file (`stampPath: null`).
+ *
+ * @param {{
+ *   fetchImpl?: typeof fetch,
+ *   env?: Record<string, string | undefined>,
+ *   now?: number,
+ *   out?: (line: string) => void,
+ *   err?: (line: string) => void,
+ *   record?: PinRecord,
+ *   stampPath?: string | null,
+ * }} [world]
+ * @returns {Promise<0 | 1 | 2>} 0 current, 1 drift, 2 upstream unreadable
+ */
+export async function run({
+  fetchImpl = fetch,
+  env = process.env,
+  now = Date.now(),
+  out = console.log,
+  err = console.error,
+  record = JSON.parse(readFileSync(RECORD, "utf8")),
+  stampPath = STAMP,
+} = {}) {
+  const pinned = record.commit;
+  let upstreamCommit;
+  let tree;
+  try {
+    upstreamCommit = await resolveBranch(fetchImpl, env);
+    tree = await upstreamTree(fetchImpl, upstreamCommit, env);
+  } catch (cause) {
+    const stamp = readStamp(stampPath);
+    const age = ageOf(stamp, now);
+    err(
+      `openapi-drift: could not read ${UPSTREAM_REPO}@${UPSTREAM_BRANCH}: ${cause.message}`,
+    );
+    err(
+      age
+        ? `openapi-drift: freshness is UNKNOWN, not current. Last successful check was ${age} (upstream ${stamp.upstreamCommit.slice(0, 8)}, ${stamp.drift.length === 0 ? "no drift" : `drift in ${stamp.drift.join(", ")}`}).`
+        : "openapi-drift: freshness is UNKNOWN, not current. This machine has no previous successful check.",
+    );
+    return 2;
+  }
+
+  const { changed, missing, current } = compare(record, tree);
+  const drift = [...changed.map((one) => one.file), ...missing];
+  writeStamp(stampPath, {
+    $comment:
+      "Local record of the last successful upstream check (scripts/openapi-drift.mjs). Not tracked: it describes this machine, not the commit.",
+    checkedAt: new Date(now).toISOString(),
+    pinnedCommit: pinned,
+    upstreamCommit,
+    drift,
+  });
+
+  if (drift.length === 0) {
+    out(
+      pinned === upstreamCommit
+        ? `openapi-drift: current. ${current.length} documents pinned at ${pinned.slice(0, 8)}, which is ${UPSTREAM_BRANCH}.`
+        : // The interesting case, and the reason this compares documents
+          // rather than commits: upstream moved, and none of it was ours.
+          `openapi-drift: current. ${UPSTREAM_BRANCH} is ${upstreamCommit.slice(0, 8)} and we pin ${pinned.slice(0, 8)}, but all ${current.length} documents Studio consumes are byte-identical.`,
+    );
+    return 0;
+  }
+
+  err(
+    `openapi-drift: DRIFT. ${drift.length} of ${drift.length + current.length} pinned documents differ from ${UPSTREAM_REPO}@${upstreamCommit.slice(0, 8)}:`,
+  );
+  for (const one of changed) {
+    err(
+      `  changed  ${one.file}  pinned ${one.pinned.slice(0, 8)} -> upstream ${one.upstream.slice(0, 8)}`,
+    );
+  }
+  for (const file of missing) {
+    err(`  gone     ${file}  no longer exists under ${UPSTREAM_DIR} upstream`);
+  }
+  err(
+    `openapi-drift: the emulator still validates against ${pinned.slice(0, 8)}. Refreshing the pin is a reviewed change: see "Refreshing the pinned PayPal documents" in CONTRIBUTING.md.`,
+  );
+  return 1;
+}
+
+// A CLI when it is run, a module when it is imported. `process.argv[1]` is the
+// script node was handed, so a `node scripts/openapi-drift.mjs` from any cwd
+// matches and an import from a test never does.
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(process.argv[1]).href
+) {
+  process.exit(await run());
+}

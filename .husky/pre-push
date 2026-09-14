@@ -270,6 +270,41 @@ Or for one push: GIT_SSH_COMMAND=\"ssh -o ServerAliveInterval=20 -o ServerAliveC
 	fi
 fi
 
+# ------------------------------------ is the pinned PayPal spec still current?
+# The ONE online check in this file, and the one thing here that is a NOTE
+# rather than a gate (#338).
+#
+# What it answers: the ten PayPal OpenAPI documents the emulator validates
+# against are pinned at a commit (scripts/vendor-openapi.mjs), and nothing
+# else in this hook can notice that PayPal has published a new required field
+# since. `node scripts/vendor-openapi.mjs --check` proves the slices match the
+# PIN; this proves the pin still matches UPSTREAM. Two claims, two checks.
+#
+# Why it cannot refuse the push, even though every other check here does:
+# upstream drift is not a property of the commit being pushed, and the remedy
+# is a reviewed spec refresh — read the diff, run the offline suite, resolve
+# any disagreement against sandbox — which is days of somebody else's work,
+# not something this commit can carry. A gate whose only escape is
+# `--no-verify` teaches `--no-verify`, and then the other eleven gates lose
+# their authority too. Same reasoning as the untracked-files note above.
+# The hard failure belongs to .github/workflows/openapi-drift.yml, where a red
+# run blocks nobody's work.
+#
+# Cost: two GitHub API reads, ~8.6 kB, ~0.3s. It compares git blob ids from
+# one `git/trees` request rather than downloading the ~3.0 MB of documents,
+# which is what makes it affordable on every push. Exit 2 (offline, timeout,
+# rate limit) is reported as UNKNOWN rather than as current, with the age of
+# the last successful answer, because a freshness check that goes quiet when
+# it cannot see is the failure it exists to prevent.
+printf '\n\033[1m[pre-push]\033[0m Upstream PayPal OpenAPI check (read-only, ~0.3s).\n'
+drift=0
+node scripts/openapi-drift.mjs || drift=$?
+if [ "$drift" -eq 1 ]; then
+	printf '\033[1m[pre-push]\033[0m Note: the pinned PayPal documents are behind upstream (named above). The push is ALLOWED — a spec refresh is a reviewed change, not this commit'"'"'s job. See CONTRIBUTING.md.\n'
+elif [ "$drift" -ne 0 ]; then
+	printf '\033[1m[pre-push]\033[0m Note: upstream freshness is UNKNOWN (above), which is not the same as current. The push is ALLOWED.\n'
+fi
+
 printf '\n\033[1m[pre-push]\033[0m Gating %s with %d steps (~5 min).\n' \
 	"$(git rev-parse --short HEAD)" "$total"
 

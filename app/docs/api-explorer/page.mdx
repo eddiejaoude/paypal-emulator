@@ -64,3 +64,5 @@ Every call is limited to the local emulator or PayPal's sandbox. Studio has no l
 ## Refreshing the catalog
 
 Bump `SPEC_COMMIT` in `scripts/vendor-openapi.mjs`, run `node scripts/vendor-openapi.mjs`, and read the diff. It rewrites the emulator slices and the Explorer catalog together, and `tests/unit/explorer-catalog.test.ts` holds the properties the page depends on: one pinned commit across both artifacts, operation ids unique across all ten APIs, `emulated` agreeing with what the emulator routes, and every `$ref` resolving.
+
+What tells you a bump is due: `node scripts/openapi-drift.mjs` compares the ten documents this catalog was generated from against PayPal's `main` and names the ones that moved. `.husky/pre-push` runs it on every push as a note, and a weekly Action runs it once it is enabled. The pin never moves on its own, because a changed PayPal contract changes what the emulator refuses.

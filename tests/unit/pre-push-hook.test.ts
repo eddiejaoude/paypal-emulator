@@ -89,7 +89,8 @@ const CI_WORKFLOW = fileUnderTest(
  * Every command the hook runs, in order, with the step it belongs to. Step 11
  * is two commands because `coverage_merge_and_gate` chains merge into gate.
  * This list is not documentation: the happy-path case asserts the invocation
- * log EQUALS it, so a gate added, removed, reordered or renamed lands here.
+ * log EQUALS the advisory below plus this list, so a gate added, removed,
+ * reordered or renamed lands here.
  */
 const GATES = [
   { step: 1, command: "npm run format:check" },
@@ -107,6 +108,18 @@ const GATES = [
 ] as const;
 
 const ALL_GATES = GATES.map((g) => g.command);
+
+/**
+ * The one thing the hook runs that is NOT a gate (#338): the online check of
+ * whether the pinned PayPal OpenAPI documents are still what upstream `main`
+ * serves. It runs before the gates, and its failure is a note — see the
+ * advisory describe block at the bottom of the fail-closed section for why a
+ * refusal there would be the wrong severity.
+ */
+const ADVISORY = "node scripts/openapi-drift.mjs";
+
+/** Everything a passing hook run invokes, in order. */
+const ALL_INVOCATIONS = [ADVISORY, ...ALL_GATES];
 
 /** The hook's shebang is `sh`; #225 verified bash by hand, so both are held. */
 const SHELLS = ["sh", "bash"] as const;
@@ -213,10 +226,12 @@ async function git(cwd: string, ...args: string[]): Promise<string> {
 
 /**
  * `npm`, `npx` and `node` — the only three programs the hook drives. They log
- * their argv and exit 0, unless the line matches $STUB_FAIL exactly. `node` is
- * stubbed too even though the hook never calls it directly: with all three
- * captured the log is a complete account of what ran, so the happy-path
- * equality assertion catches a step added as a bare `node scripts/…` as well.
+ * their argv and exit 0, unless the line matches $STUB_FAIL exactly, in which
+ * case they exit $STUB_EXIT (1 unless a case says otherwise: the freshness
+ * advisory distinguishes drift, 1, from an unreadable upstream, 2, and the
+ * hook words its note from that number). `node` used to be stubbed only so
+ * the log stayed a complete account of what ran; since #338 the hook really
+ * does call it.
  */
 function writeStubs(): void {
   mkdirSync(stubDir, { recursive: true });
@@ -228,7 +243,7 @@ function writeStubs(): void {
         "#!/bin/sh",
         `line="${name} $*"`,
         'printf \'%s\\n\' "$line" >>"$STUB_LOG"',
-        '[ "$line" = "$STUB_FAIL" ] && exit 1',
+        '[ "$line" = "$STUB_FAIL" ] && exit "${STUB_EXIT:-1}"',
         "exit 0",
         "",
       ].join("\n"),
@@ -651,6 +666,14 @@ beforeAll(async () => {
         { shell, args: GIT_ARGS, stdin: headLine(), fail: gate.command },
       ]),
     );
+    for (const [id, env] of [
+      ["drift", undefined],
+      ["unreachable", { STUB_EXIT: "2" }],
+    ] as const)
+      plan.push([
+        `advisory:${shell}:${id}`,
+        { shell, args: GIT_ARGS, stdin: headLine(), fail: ADVISORY, env },
+      ]);
     for (const c of PREAMBLE)
       plan.push([`pre:${shell}:${c.name}`, invocation(shell, c)]);
     for (const c of TRANSPORT)
@@ -674,7 +697,7 @@ describe("pre-push fail-closed: a failing step aborts the push", () => {
         expect(run.code).toBeGreaterThan(0);
         // The prefix says two things at once: every earlier step ran, in order,
         // and no command from a later step ran at all.
-        expect(run.log).toEqual(ALL_GATES.slice(0, index + 1));
+        expect(run.log).toEqual([ADVISORY, ...ALL_GATES.slice(0, index + 1)]);
         for (const later of ALL_GATES.slice(index + 1))
           expect(run.log).not.toContain(later);
       });
@@ -686,10 +709,51 @@ describe("pre-push fail-closed: a failing step aborts the push", () => {
     for (const shell of SHELLS) {
       const run = outcome(`pre:${shell}:a ref line at HEAD`);
       expect(run.code).toBe(0);
-      expect(run.log).toEqual(ALL_GATES);
+      expect(run.log).toEqual(ALL_INVOCATIONS);
     }
     expect(new Set(GATES.map((g) => g.step)).size).toBe(11);
   });
+});
+
+// ─────────────────────────────────────────────────────────── freshness advisory
+
+/**
+ * The upstream PayPal OpenAPI check (#338) is the one thing in this hook that
+ * must NOT abort a push, and the temptation to "fix" that by wrapping it in
+ * `run` is exactly why these two cases exist.
+ *
+ * Upstream drift is not a property of the commit being pushed: PayPal moved,
+ * and the remedy is a reviewed spec refresh. A gate whose only escape is
+ * `--no-verify` teaches `--no-verify`, and the eleven gates that DO speak for
+ * the commit lose their authority with it. The hard failure lives in
+ * .github/workflows/openapi-drift.yml instead.
+ *
+ * The message is asserted here, unlike almost everything else in this file,
+ * for the same reason the transport refusal's is: a note nobody can read is
+ * indistinguishable from the silence this check exists to break. Only the
+ * fragment a reader acts on, so rewording the sentence around it stays free.
+ */
+describe("pre-push freshness advisory: a note, never a refusal (#338)", () => {
+  for (const shell of SHELLS) {
+    it(`${shell}: drift does not abort the push, and every gate still runs`, () => {
+      const run = outcome(`advisory:${shell}:drift`);
+
+      expect(run.code).toBe(0);
+      expect(run.log).toEqual(ALL_INVOCATIONS);
+      expect(run.stdout).toContain("behind upstream");
+    });
+
+    // Exit 2 is "upstream could not be read", which the script keeps distinct
+    // from drift on purpose — reporting an unreachable upstream as current is
+    // the failure mode a freshness check cannot have.
+    it(`${shell}: an unreadable upstream is reported as unknown, not as current`, () => {
+      const run = outcome(`advisory:${shell}:unreachable`);
+
+      expect(run.code).toBe(0);
+      expect(run.log).toEqual(ALL_INVOCATIONS);
+      expect(run.stdout).toContain("UNKNOWN");
+    });
+  }
 });
 
 // ─────────────────────────────────────────────────────────────────── preamble
@@ -698,7 +762,7 @@ describe("pre-push fail-closed: a failing step aborts the push", () => {
 function expectDecision(run: Outcome, decision: Preamble["decision"]): void {
   if (decision === "gates") {
     expect(run.code).toBe(0);
-    expect(run.log).toEqual(ALL_GATES);
+    expect(run.log).toEqual(ALL_INVOCATIONS);
   } else if (decision === "skip") {
     // Nothing to prove: allowed, and not one gate spent on it.
     expect(run.code).toBe(0);
@@ -1827,13 +1891,13 @@ describe("hook delivery: this checkout's hooks are the tracked ones", () => {
 });
 
 describe("hook delivery: a real push", () => {
-  it("runs the eleven gates from the checkout that was set up", async () => {
+  it("runs the advisory and the eleven gates from the checkout that was set up", async () => {
     const { checkout } = await deliveryRepo("tracked");
 
     const push = await pushFrom(checkout);
 
     expect(push.code).toBe(0);
-    expect(push.log).toEqual(ALL_GATES);
+    expect(push.log).toEqual(ALL_INVOCATIONS);
   }, 60_000);
 
   it("runs them from a linked worktree that was never installed", async () => {
@@ -1845,7 +1909,7 @@ describe("hook delivery: a real push", () => {
     const push = await pushFrom(worktree);
 
     expect(push.code).toBe(0);
-    expect(push.log).toEqual(ALL_GATES);
+    expect(push.log).toEqual(ALL_INVOCATIONS);
   }, 60_000);
 
   it("is refused loudly from a worktree when a gate fails", async () => {
@@ -1869,6 +1933,7 @@ describe("hook delivery: a real push", () => {
 
     expect(code).toBeGreaterThan(0);
     expect(readFileSync(log, "utf8").split("\n").filter(Boolean)).toEqual([
+      ADVISORY,
       "npm run format:check",
     ]);
     // And the branch never reached the remote.
@@ -1892,7 +1957,7 @@ describe("hook delivery: a real push", () => {
     const installed = await pushFrom(checkout);
     const uninstalled = await pushFrom(worktree);
 
-    expect(installed.log).toEqual(ALL_GATES);
+    expect(installed.log).toEqual(ALL_INVOCATIONS);
     expect(uninstalled.code).toBe(0);
     expect(uninstalled.log).toEqual([]);
     // Silent, which is what made it survive five pull requests: git says

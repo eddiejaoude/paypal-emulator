@@ -453,6 +453,7 @@ studio/
 │   ├── flaky-report.mjs         # Names the specs that failed and then passed on retry
 │   ├── catalog.mjs              # npm run catalog:status | plan | apply
 │   ├── vendor-openapi.mjs       # Refreshes the pinned PayPal OpenAPI documents
+│   ├── openapi-drift.mjs        # Is the pinned PayPal spec still what upstream main serves?
 │   ├── set-repo-url.mjs         # npm run set-repo-url — stamps a fork's own URL
 │   └── postinstall.cjs          # Opt-in cloudflared download (npm run tunnel:install)
 ├── tests/

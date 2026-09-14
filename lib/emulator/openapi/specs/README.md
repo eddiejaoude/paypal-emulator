@@ -32,6 +32,12 @@ in that script, then read the diff: a newly `required` field becomes a 400
 for everyone using the emulator, so a spec bump is a reviewed change, not a
 lockfile refresh.
 
+`upstream.json` beside these slices is the same snapshot addressed the way
+GitHub addresses it: the git blob id of each document at the pinned commit.
+That is what `node scripts/openapi-drift.mjs` compares against `main`, so
+"the slices match the pin" (`node scripts/vendor-openapi.mjs --check`,
+offline) and "the pin matches upstream" (online) stay two separate claims.
+
 ## What a slice contains
 
 For the operations `lib/emulator/handlers/router.ts` serves: the

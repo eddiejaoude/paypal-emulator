@@ -1,0 +1,79 @@
+name: OpenAPI drift
+
+# Does upstream PayPal still serve the ten OpenAPI documents the emulator is
+# pinned to? (#338)
+#
+# ─── This workflow is DISABLED, deliberately ────────────────────────────────
+#
+# The schedule below does nothing until the repository variable
+# OPENAPI_DRIFT_SCHEDULE is set to `enabled`. Turn it on when the Actions
+# allowance resets, with no code change and no pull request:
+#
+#   gh variable set OPENAPI_DRIFT_SCHEDULE --body enabled \
+#     -R eddiejaoude/paypal-dev-studio
+#
+# and off again with `gh variable delete OPENAPI_DRIFT_SCHEDULE`. A scheduled
+# run while it is unset resolves the `if` to false and skips the job, so it
+# spends no runner minutes; `workflow_dispatch` always runs, so the button
+# works before the variable exists.
+#
+# Why a variable rather than a commented-out `schedule:` block: GitHub also
+# turns Actions back on for the whole repository at once, and a live schedule
+# in a file would start spending the moment that happens. The gate is a
+# variable somebody sets on purpose. Commented-out YAML would need a pull
+# request to flip, and it rots unread in the meantime.
+#
+# ─── What this is NOT ───────────────────────────────────────────────────────
+#
+# Not the freshness claim on its own. `.husky/pre-push` runs the same script on
+# every push, because a schedule that cannot run — Actions disabled, allowance
+# spent, or GitHub's own 60-day inactivity cutoff for scheduled workflows —
+# says nothing about being off, and that silence is the failure #338 is about.
+# This workflow is the redundant checker that catches drift during a week when
+# nobody pushes.
+#
+# Not a refresh either. It reads, names what moved, and fails. Bumping the pin
+# regenerates request validation for every emulator user, so it stays a
+# reviewed change: see "Refreshing the pinned PayPal documents" in
+# CONTRIBUTING.md.
+
+on:
+  schedule:
+    # Mondays, 06:17 UTC. Off the hour because GitHub queues schedules and
+    # drops runs that cannot start; nothing here needs a precise minute.
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+# Read-only. This job opens no pull request, writes no branch and needs no
+# issue: a failed run is the notification.
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  drift:
+    name: Pinned PayPal documents vs upstream main
+    if: github.event_name != 'schedule' || vars.OPENAPI_DRIFT_SCHEDULE == 'enabled'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      # No `npm ci`, and no npm cache: scripts/openapi-drift.mjs imports node
+      # builtins only, so the whole run is a checkout, a node, and two GitHub
+      # API reads of about 8.6 kB. An install would be 99% of the minutes.
+      #
+      # GITHUB_TOKEN raises the API rate limit from 60 requests per hour per IP
+      # (shared by every runner on that address) to 5,000, and grants nothing
+      # else: the read is of a public repository. Exit 1 is drift, exit 2 is
+      # "upstream could not be read", and both fail the job here — a scheduled
+      # run that cannot see upstream has not proved the pin is current.
+      - name: Compare the pinned documents with upstream main
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/openapi-drift.mjs
