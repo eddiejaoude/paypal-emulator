@@ -21,6 +21,7 @@ import { describe, expect, it } from "vitest";
 import {
   EXPLORER_HEADERS,
   buildExplorerRequest,
+  headerProblem,
   isMutating,
   newRequestId,
   pathParameterNames,
@@ -137,6 +138,43 @@ describe("pathParameterProblem", () => {
     expect(built.ok).toBe(false);
     if (built.ok) return;
     expect(built.error).toMatch(/only dots/);
+  });
+});
+
+// Both halves of a header are rejectable by undici, and the developer must
+// read which field is wrong rather than `Headers.append: "..." is an invalid
+// header value`. Measured against Node's own fetch: a value carrying NUL, CR
+// or LF fails `Headers.append`, a value carrying any other C0 character or
+// DEL reaches dispatch and fails there with `invalid <name> header`, and a
+// name holding a space, a colon or a control character fails
+// `Headers.append` as an invalid header name.
+describe("headerProblem", () => {
+  it("accepts a header PayPal publishes and a draft can send", () => {
+    expect(headerProblem("PayPal-Request-Id", "studio-1")).toBeNull();
+    expect(headerProblem("prefer", "return=representation")).toBeNull();
+    // A URL value keeps its colons and slashes: only the name is a token.
+    expect(
+      headerProblem("PayPal-Mock-Response", '{"mock_application_codes":"x"}'),
+    ).toBeNull();
+    // Whitespace around a pasted value is noise and is trimmed, exactly as
+    // `pathParameterProblem` treats a pasted id.
+    expect(headerProblem("prefer", " return=minimal\n")).toBeNull();
+  });
+
+  it("refuses a value carrying a control character, and names the header", () => {
+    expect(
+      headerProblem("PayPal-Request-Id", "studio-1\r\nPrefer: return=minimal"),
+    ).toMatch(/PayPal-Request-Id contains a control character/);
+    expect(headerProblem("prefer", "a\u0000b")).toMatch(/control character/);
+    expect(headerProblem("prefer", "a\u0001b")).toMatch(/control character/);
+    expect(headerProblem("prefer", "a\u007fb")).toMatch(/control character/);
+  });
+
+  it("refuses a name outside HTTP's token set, and names it", () => {
+    expect(headerProblem("x test", "v")).toMatch(/x test is not a header name/);
+    expect(headerProblem("x:test", "v")).toMatch(/is not a header name/);
+    expect(headerProblem("x\u0001test", "v")).toMatch(/is not a header name/);
+    expect(headerProblem("", "v")).toMatch(/is not a header name/);
   });
 });
 

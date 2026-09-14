@@ -108,6 +108,44 @@ export function pathParameterProblem(
   return null;
 }
 
+/**
+ * RFC 9110's token, which is every character a header name may be built
+ * from. Anything else is refused by `Headers.append` as an invalid header
+ * name.
+ */
+const HEADER_NAME_TOKEN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
+
+/**
+ * A header the request can really carry, or the reason it cannot. The same
+ * shape as `pathParameterProblem` above, and used by every path that lets a
+ * developer type a header: the Explorer's build below, and the Requests
+ * page's replay.
+ *
+ * Refused here rather than at the fetch, where undici answers
+ * `Headers.append: "..." is an invalid header value` and the developer reads
+ * an internal instead of which field is wrong. The name is checked as well
+ * as the value, because both halves are rejectable: a value carrying NUL,
+ * CR or LF fails `Headers.append`, a value carrying any other C0 character
+ * or DEL fails later at dispatch with `invalid <name> header`, and a name
+ * holding a space, a colon or a control character fails `Headers.append` as
+ * an invalid header name. A newline in a value is also how a request gets a
+ * second header nobody authored, so this is the same rule the path
+ * parameters get.
+ */
+export function headerProblem(name: string, raw: string): string | null {
+  if (!HEADER_NAME_TOKEN.test(name)) {
+    return (
+      `${name} is not a header name a request can carry: header names hold ` +
+      "letters, digits, and HTTP's punctuation, with no spaces or control " +
+      "characters."
+    );
+  }
+  if (/[\u0000-\u001f\u007f]/.test(raw.trim())) {
+    return `${name} contains a control character.`;
+  }
+  return null;
+}
+
 export interface BuiltRequest {
   method: ExplorerMethod;
   /** Path under the proxy, query string included: `/v2/checkout/orders?x=1`. */
@@ -167,14 +205,8 @@ export function buildExplorerRequest(
     const sent = value.trim();
     if (sent === "") continue;
     if (ALLOWED_HEADERS[name.toLowerCase()] !== true) continue;
-    // Refused here rather than at the fetch, where undici answers
-    // `Headers.append: "..." is an invalid header value` and the developer
-    // reads an internal instead of which field is wrong. A newline in a
-    // header value is also how a request gets a second header nobody
-    // authored, so this is the same rule the path parameters get.
-    if (/[\u0000-\u001f\u007f]/.test(sent)) {
-      return { ok: false, error: `${name} contains a control character.` };
-    }
+    const problem = headerProblem(name, sent);
+    if (problem) return { ok: false, error: problem };
     headers[name] = sent;
   }
   for (const parameter of operation.parameters) {
