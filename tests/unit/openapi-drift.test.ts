@@ -25,6 +25,7 @@ import {
   blobSha,
   compare,
   run,
+  size,
   UPSTREAM_REPO,
 } from "../../scripts/openapi-drift.mjs";
 
@@ -316,21 +317,37 @@ describe("run: the three answers a freshness check can give", () => {
 
   // A pass that checked ten documents and a pass that skipped one look
   // identical without this: the run has to account for every pinned document
-  // by name, and say which upstream documents it deliberately ignored.
+  // by name, and name every upstream document it deliberately ignored rather
+  // than counting them.
   it("accounts for every pinned document, and names the ones it ignores", async () => {
     const result = await drift({
-      tree: { ...CURRENT, "openapi/not_ours.json": "e".repeat(40) },
+      tree: {
+        ...CURRENT,
+        "openapi/not_ours.json": "e".repeat(40),
+        "openapi/nor_this.json": "f".repeat(40),
+      },
     });
 
     expect(result.code).toBe(0);
     expect(result.err).toContain("ok       a.json");
     expect(result.err).toContain("ok       b.json");
-    expect(result.err).toContain(
-      "ignored  1 upstream document Studio does not consume: not_ours.json",
-    );
-    // And the steps it took to get there, so the verdict is not a black box.
+    expect(result.err).toContain("ignored  not_ours.json");
+    expect(result.err).toContain("ignored  nor_this.json");
+    // The steps it took to get there, so the verdict is not a black box, and
+    // the size of the read the whole design is justified by.
     expect(result.err).toContain("step 1/3");
     expect(result.err).toContain("step 2/3");
     expect(result.err).toContain("step 3/3");
+    expect(result.err).toMatch(/read in total/);
+  });
+
+  // kB above a kilobyte, plain bytes below it: "0.4 kB" for a 372-byte
+  // response is a unit conversion pretending to be information.
+  it.each([
+    [372, "372 bytes"],
+    [1023, "1023 bytes"],
+    [7013, "6.8 kB (7,013 bytes)"],
+  ])("reports %i bytes as %s", (bytes, shown) => {
+    expect(size(bytes)).toBe(shown);
   });
 });

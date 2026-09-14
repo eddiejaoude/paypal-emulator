@@ -200,11 +200,11 @@ documents, pinned to one commit in `scripts/vendor-openapi.mjs` (`SPEC_COMMIT`)
 and vendored under `lib/emulator/openapi/specs/`. Two different claims are made
 about that pin, by two different checks, and keeping them apart is the point:
 
-- **The slices match the pin.** `node scripts/vendor-openapi.mjs --check` is
+- **The slices match the pin.** `npm run openapi:check` is
   offline, byte-exact, and runs nowhere near a network. It proves the committed
   slices, the Explorer catalog and `upstream.json` are what the pinned commit
   generates.
-- **The pin matches upstream.** `node scripts/openapi-drift.mjs` resolves
+- **The pin matches upstream.** `npm run openapi:drift` resolves
   PayPal's `main` to an immutable SHA and compares the git blob id of the ten
   documents Studio consumes against `lib/emulator/openapi/specs/upstream.json`.
   It reads, it names what moved, and it writes nothing. Exit 0 is current, 1 is
@@ -237,7 +237,7 @@ When drift is real, the refresh is a reviewed change, because a newly
 
 1. Bump `SPEC_COMMIT` in `scripts/vendor-openapi.mjs` to the SHA the check
    named.
-2. `node scripts/vendor-openapi.mjs`, then read the diff — the slices, the
+2. `npm run openapi:vendor`, then read the diff: the slices, the
    catalog, and `upstream.json`.
 3. Run the offline gates (`.husky/pre-push` covers them).
 4. Run `npm run test:contract` when the document and sandbox disagree about a

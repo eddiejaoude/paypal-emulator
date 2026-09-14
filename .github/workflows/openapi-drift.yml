@@ -76,4 +76,6 @@ jobs:
       - name: Compare the pinned documents with upstream main
         env:
           GITHUB_TOKEN: ${{ github.token }}
+        # `npm run openapi:drift` runs the same thing; node directly keeps the
+        # step independent of package.json's script names.
         run: node scripts/openapi-drift.mjs

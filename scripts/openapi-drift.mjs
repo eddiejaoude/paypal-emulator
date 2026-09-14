@@ -3,10 +3,10 @@
  * openapi-drift — is the pinned PayPal OpenAPI snapshot still what upstream
  * `main` serves?
  *
- *   node scripts/openapi-drift.mjs
+ *   npm run openapi:drift
  *
- * A FRESHNESS check, and deliberately not an integrity one. `node
- * scripts/vendor-openapi.mjs --check` proves the committed slices are what the
+ * A FRESHNESS check, and deliberately not an integrity one. `npm run
+ * openapi:check` proves the committed slices are what the
  * pinned commit generates; it cannot notice that PayPal has published a new
  * required field since. This script answers the other half, and the two claims
  * stay separate on purpose: one is offline and byte-exact, the other needs the
@@ -138,6 +138,25 @@ export function compare(record, tree) {
 
 // ─── Upstream ───────────────────────────────────────────────────────────────
 
+/** A byte count a human reads: bytes under 1 kB, kilobytes above it. */
+export function size(bytes) {
+  return bytes < 1024
+    ? `${bytes} bytes`
+    : `${(bytes / 1024).toFixed(1)} kB (${bytes.toLocaleString("en-US")} bytes)`;
+}
+
+/**
+ * Where a run reports its progress, and what it has spent doing it.
+ *
+ * One object rather than a `log` parameter and a byte counter threaded
+ * separately: the running total is only meaningful next to the lines that
+ * produced it, and two parameters that must be passed together are one
+ * parameter somebody forgets.
+ */
+function reporter(log = () => {}) {
+  return { log, bytes: 0 };
+}
+
 /**
  * A GitHub API read that fails loudly rather than returning half an answer,
  * and says what it cost.
@@ -146,7 +165,7 @@ export function compare(record, tree) {
  * whole design rests on: one tree request instead of ~3.0 MB of documents. A
  * number printed by the run is a number nobody has to take on trust.
  */
-async function api(fetchImpl, path, env, log = () => {}) {
+async function api(fetchImpl, path, env, report) {
   const token = env.GITHUB_TOKEN;
   const started = Date.now();
   const response = await fetchImpl(`${API}${path}`, {
@@ -171,21 +190,23 @@ async function api(fetchImpl, path, env, log = () => {}) {
     throw new Error(`GET ${path} -> ${response.status}${rate}`);
   }
   const body = await response.text();
-  log(
+  const bytes = Buffer.byteLength(body);
+  report.bytes += bytes;
+  report.log(
     `GET ${path}${token ? " (authenticated)" : ""} -> ${response.status}, ` +
-      `${Buffer.byteLength(body).toLocaleString("en-US")} bytes, ${Date.now() - started} ms`,
+      `${size(bytes)}, ${Date.now() - started} ms`,
   );
   return JSON.parse(body);
 }
 
 /** `main` as an immutable 40-character SHA, or a refusal to guess. */
-export async function resolveBranch(fetchImpl, env, log = () => {}) {
-  log(`step 1/3  resolve ${UPSTREAM_BRANCH} to an immutable commit`);
+export async function resolveBranch(fetchImpl, env, report = reporter()) {
+  report.log(`step 1/3  resolve ${UPSTREAM_BRANCH} to an immutable commit`);
   const ref = await api(
     fetchImpl,
     `/repos/${UPSTREAM_REPO}/git/ref/heads/${UPSTREAM_BRANCH}`,
     env,
-    log,
+    report,
   );
   const sha = ref?.object?.sha;
   if (typeof sha !== "string" || !/^[0-9a-f]{40}$/.test(sha)) {
@@ -193,7 +214,7 @@ export async function resolveBranch(fetchImpl, env, log = () => {}) {
       `${UPSTREAM_REPO}@${UPSTREAM_BRANCH} did not resolve to a 40-character SHA (got ${JSON.stringify(sha)})`,
     );
   }
-  log(`${UPSTREAM_BRANCH} is ${sha} (40 hex characters, validated)`);
+  report.log(`${UPSTREAM_BRANCH} is ${sha} (40 hex characters, validated)`);
   return sha;
 }
 
@@ -205,15 +226,20 @@ export async function resolveBranch(fetchImpl, env, log = () => {}) {
  * upstream". Upstream holds 27 entries against a 100,000 cap, so this is a
  * guard against the day that changes, not a live concern.
  */
-export async function upstreamTree(fetchImpl, commit, env, log = () => {}) {
-  log(
+export async function upstreamTree(
+  fetchImpl,
+  commit,
+  env,
+  report = reporter(),
+) {
+  report.log(
     `step 2/3  read the ${UPSTREAM_DIR} tree AT ${commit.slice(0, 8)}, never at ${UPSTREAM_BRANCH}`,
   );
   const tree = await api(
     fetchImpl,
     `/repos/${UPSTREAM_REPO}/git/trees/${commit}?recursive=1`,
     env,
-    log,
+    report,
   );
   if (tree?.truncated) {
     throw new Error(
@@ -229,8 +255,8 @@ export async function upstreamTree(fetchImpl, commit, env, log = () => {}) {
   if (Object.keys(out).length === 0) {
     throw new Error(`the tree at ${commit} holds no ${UPSTREAM_DIR} documents`);
   }
-  log(
-    `${Object.keys(out).length} documents under ${UPSTREAM_DIR}, tree not truncated`,
+  report.log(
+    `${Object.keys(out).length} documents under ${UPSTREAM_DIR}, tree not truncated, ${size(report.bytes)} read in total`,
   );
   return out;
 }
@@ -310,11 +336,12 @@ export async function run({
     `openapi-drift: ${UPSTREAM_REPO}, ${files.length} documents pinned at ${pinned.slice(0, 8)}`,
   );
 
+  const report = reporter(trace);
   let upstreamCommit;
   let tree;
   try {
-    upstreamCommit = await resolveBranch(fetchImpl, env, trace);
-    tree = await upstreamTree(fetchImpl, upstreamCommit, env, trace);
+    upstreamCommit = await resolveBranch(fetchImpl, env, report);
+    tree = await upstreamTree(fetchImpl, upstreamCommit, env, report);
   } catch (cause) {
     const stamp = readStamp(stampPath);
     const age = ageOf(stamp, now);
@@ -331,6 +358,15 @@ export async function run({
 
   trace("step 3/3  compare git blob ids, document by document");
   const { changed, missing, current } = compare(record, tree);
+  // The documents upstream carries that Studio does not consume. Listed, not
+  // counted: this is the constraint that makes the check one on the emulator
+  // rather than on upstream's commit log, and "3 ignored" asks the reader to
+  // take on trust which three.
+  const theirs = Object.keys(tree)
+    .map((path) => path.slice(UPSTREAM_DIR.length))
+    .filter((file) => !files.includes(file));
+  // One column width for both lists, so the ids line up down the whole block.
+  const column = Math.max(...[...files, ...theirs].map((file) => file.length));
   // Every pinned document gets a line, in the order the generator vendored
   // them: "ten documents were checked" is a claim, and this is the evidence
   // for it. A silent pass and a pass that skipped a document look identical
@@ -339,25 +375,21 @@ export async function run({
     const drifted = changed.find((one) => one.file === file);
     if (drifted) {
       trace(
-        `CHANGED  ${file.padEnd(34)} ${drifted.pinned.slice(0, 8)} -> ${drifted.upstream.slice(0, 8)}`,
+        `CHANGED  ${file.padEnd(column)}  ${drifted.pinned.slice(0, 8)} -> ${drifted.upstream.slice(0, 8)}`,
       );
     } else if (missing.includes(file)) {
-      trace(`GONE     ${file.padEnd(34)} no longer under ${UPSTREAM_DIR}`);
+      trace(
+        `GONE     ${file.padEnd(column)}  ${record.documents[file].slice(0, 8)} -> no longer under ${UPSTREAM_DIR}`,
+      );
     } else {
       trace(
-        `ok       ${file.padEnd(34)} ${record.documents[file].slice(0, 8)}`,
+        `ok       ${file.padEnd(column)}  ${record.documents[file].slice(0, 8)}`,
       );
     }
   }
-  // The constraint that makes this a check on the emulator and not on
-  // upstream's commit log, shown rather than asserted: these moved or did not,
-  // and either way it is none of Studio's business.
-  const theirs = Object.keys(tree)
-    .map((path) => path.slice(UPSTREAM_DIR.length))
-    .filter((file) => !files.includes(file));
-  if (theirs.length > 0) {
+  for (const file of theirs) {
     trace(
-      `ignored  ${theirs.length} upstream document${theirs.length === 1 ? "" : "s"} Studio does not consume: ${theirs.join(", ")}`,
+      `ignored  ${file.padEnd(column)}  ${tree[`${UPSTREAM_DIR}${file}`].slice(0, 8)}  not consumed by Studio`,
     );
   }
 

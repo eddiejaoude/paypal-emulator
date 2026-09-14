@@ -3,8 +3,8 @@
  * vendor-openapi — refresh the pinned PayPal OpenAPI slices the emulator
  * validates requests against.
  *
- *   node scripts/vendor-openapi.mjs            # rewrite lib/emulator/openapi/specs
- *   node scripts/vendor-openapi.mjs --check    # fail if the vendored files drifted
+ *   npm run openapi:vendor    # rewrite lib/emulator/openapi/specs and the catalog
+ *   npm run openapi:check     # fail if the vendored files drifted from the pin
  *
  * PayPal publishes its REST contracts as OpenAPI 3 documents in
  * github.com/paypal/paypal-rest-api-specifications. Those documents are the
@@ -955,15 +955,15 @@ reason.
 | ----- | ----------------- | ----------- | ---------: | ----: | ---------------- |
 ${rows}
 
-Refresh with \`node scripts/vendor-openapi.mjs\` after bumping \`SPEC_COMMIT\`
+Refresh with \`npm run openapi:vendor\` after bumping \`SPEC_COMMIT\`
 in that script, then read the diff: a newly \`required\` field becomes a 400
 for everyone using the emulator, so a spec bump is a reviewed change, not a
 lockfile refresh.
 
 \`upstream.json\` beside these slices is the same snapshot addressed the way
 GitHub addresses it: the git blob id of each document at the pinned commit.
-That is what \`node scripts/openapi-drift.mjs\` compares against \`main\`, so
-"the slices match the pin" (\`node scripts/vendor-openapi.mjs --check\`,
+That is what \`npm run openapi:drift\` compares against \`main\`, so
+"the slices match the pin" (\`npm run openapi:check\`,
 offline) and "the pin matches upstream" (online) stay two separate claims.
 
 ## What a slice contains
