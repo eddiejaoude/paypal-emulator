@@ -241,6 +241,9 @@ async function drift(
     err: (line: string) => err.push(line),
     record,
     stampPath,
+    // Deterministic output: whether the runner gave vitest a terminal is not
+    // this suite's business. The colouring itself has its own case.
+    color: false,
   });
   return { code, out: out.join("\n"), err: err.join("\n"), calls };
 }
@@ -423,6 +426,46 @@ describe("run: the three answers a freshness check can give", () => {
     expect(result.err).toContain("step 2/3");
     expect(result.err).toContain("step 3/3");
     expect(result.err).toMatch(/read in total/);
+  });
+
+  // The tally: a reader should not have to count the lines above to learn
+  // whether every pinned document was answered for, and the score has to move
+  // with the answer rather than reprint the pinned total.
+  it("closes with a tick and the full score when nothing drifted", async () => {
+    const result = await drift({
+      tree: { ...CURRENT, "openapi/not_ours.json": "e".repeat(40) },
+    });
+
+    expect(result.err).toContain(
+      "\u2713 2/2 pinned documents are what main serves, 1 ignored",
+    );
+  });
+
+  it("closes with a cross and the breakdown when something drifted", async () => {
+    const result = await drift({ tree: { "openapi/a.json": "c".repeat(40) } });
+
+    expect(result.err).toContain(
+      "\u2717 0/2 pinned documents are what main serves: 1 changed, 1 gone",
+    );
+  });
+
+  // Green in a terminal, nothing in a redirected file or an Actions log: an
+  // escape sequence in a log nobody colours is noise in the one line that has
+  // to be readable.
+  it("colours the tick only when it is asked to", async () => {
+    const err: string[] = [];
+    const { fetchImpl } = upstream({ tree: CURRENT });
+    await run({
+      fetchImpl,
+      env: {},
+      record: PINNED,
+      stampPath: null,
+      out: () => {},
+      err: (line: string) => err.push(line),
+      color: true,
+    });
+
+    expect(err.join("\n")).toContain("\u001b[32m\u2713\u001b[0m 2/2");
   });
 
   // kB above a kilobyte, plain bytes below it: "0.4 kB" for a 372-byte

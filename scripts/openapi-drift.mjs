@@ -3,10 +3,10 @@
  * openapi-drift — is the pinned PayPal OpenAPI snapshot still what upstream
  * `main` serves?
  *
- *   npm run openapi:drift
+ *   npm run paypal:drift
  *
  * A FRESHNESS check, and deliberately not an integrity one. `npm run
- * openapi:check` proves the committed slices are what the
+ * paypal:check` proves the committed slices are what the
  * pinned commit generates; it cannot notice that PayPal has published a new
  * required field since. This script answers the other half, and the two claims
  * stay separate on purpose: one is offline and byte-exact, the other needs the
@@ -335,6 +335,7 @@ function ageOf(stamp, now) {
  *   err?: (line: string) => void,
  *   record?: PinRecord,
  *   stampPath?: string | null,
+ *   color?: boolean,
  * }} [world]
  * @returns {Promise<0 | 1 | 2>} 0 current, 1 drift, 2 upstream unreadable
  */
@@ -346,6 +347,7 @@ export async function run({
   err = console.error,
   record = JSON.parse(readFileSync(RECORD, "utf8")),
   stampPath = STAMP,
+  color = Boolean(process.stderr.isTTY) && !env.NO_COLOR,
 } = {}) {
   const pinned = record.commit;
   const files = Object.keys(record.documents);
@@ -426,6 +428,23 @@ export async function run({
       `ignored  ${file.padEnd(column)}  ${tree[`${UPSTREAM_DIR}${file}`].slice(0, 8)}  not consumed by Studio`,
     );
   }
+
+  // The tally, because a reader should not have to count the lines above to
+  // learn whether all ten were answered for. Tick or cross, then the score,
+  // then what the score is made of.
+  //
+  // Coloured only when stderr is a terminal and NO_COLOR is unset: a green
+  // tick earns its place in a five-minute hook log and an escape sequence
+  // earns nothing in a redirected file or an Actions annotation.
+  const clean = changed.length + missing.length === 0;
+  const glyph = clean ? "\u2713" : "\u2717";
+  const mark = color ? `\u001b[${clean ? 32 : 31}m${glyph}\u001b[0m` : glyph;
+  trace(
+    `${mark} ${current.length}/${files.length} pinned documents are what ${UPSTREAM_BRANCH} serves` +
+      (clean
+        ? `, ${theirs.length} ignored`
+        : `: ${changed.length} changed, ${missing.length} gone`),
+  );
 
   const drift = [...changed.map((one) => one.file), ...missing];
   writeStamp(stampPath, {

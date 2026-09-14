@@ -452,8 +452,8 @@ studio/
 │   ├── coverage-common.mjs      # Shared configuration for the three coverage scripts
 │   ├── flaky-report.mjs         # Names the specs that failed and then passed on retry
 │   ├── catalog.mjs              # npm run catalog:status | plan | apply
-│   ├── vendor-openapi.mjs       # npm run openapi:vendor | openapi:check, the pinned PayPal documents
-│   ├── openapi-drift.mjs        # npm run openapi:drift, is the pin still what upstream main serves?
+│   ├── vendor-openapi.mjs       # npm run paypal:vendor | paypal:check, the pinned PayPal documents
+│   ├── openapi-drift.mjs        # npm run paypal:drift, is the pin still what upstream main serves?
 │   ├── set-repo-url.mjs         # npm run set-repo-url — stamps a fork's own URL
 │   └── postinstall.cjs          # Opt-in cloudflared download (npm run tunnel:install)
 ├── tests/

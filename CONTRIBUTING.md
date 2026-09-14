@@ -200,11 +200,11 @@ documents, pinned to one commit in `scripts/vendor-openapi.mjs` (`SPEC_COMMIT`)
 and vendored under `lib/emulator/openapi/specs/`. Two different claims are made
 about that pin, by two different checks, and keeping them apart is the point:
 
-- **The slices match the pin.** `npm run openapi:check` is
+- **The slices match the pin.** `npm run paypal:check` is
   offline, byte-exact, and runs nowhere near a network. It proves the committed
   slices, the Explorer catalog and `upstream.json` are what the pinned commit
   generates.
-- **The pin matches upstream.** `npm run openapi:drift` resolves
+- **The pin matches upstream.** `npm run paypal:drift` resolves
   PayPal's `main` to an immutable SHA and compares the git blob id of the ten
   documents Studio consumes against `lib/emulator/openapi/specs/upstream.json`.
   It reads, it names what moved, and it never writes a tracked file: its only
@@ -214,8 +214,10 @@ about that pin, by two different checks, and keeping them apart is the point:
 
 `.husky/pre-push` runs the freshness check on every push, as a **note rather
 than a gate**: two GitHub API reads, about 7.4 kB, roughly half a second. It
-prints every step it took, including one line per document, so a run that
-checked all ten is not indistinguishable from one that skipped some. It cannot
+prints every step it took, one line per document, and closes on the score:
+`✓ 10/10 pinned documents are what main serves, 3 ignored`, or a red `✗` with
+how many changed and how many are gone. A run that checked all ten is not
+indistinguishable from one that skipped some. It cannot
 refuse the push, because upstream drift is not a property of the commit you are
 pushing and the remedy is a reviewed refresh, not a fix in your branch. A gate
 whose only escape is `--no-verify` would take the eleven real gates down with
@@ -239,7 +241,7 @@ When drift is real, the refresh is a reviewed change, because a newly
 
 1. Bump `SPEC_COMMIT` in `scripts/vendor-openapi.mjs` to the SHA the check
    named.
-2. `npm run openapi:vendor`, then read the diff: the slices, the
+2. `npm run paypal:vendor`, then read the diff: the slices, the
    catalog, and `upstream.json`.
 3. Run the offline gates (`.husky/pre-push` covers them).
 4. Run `npm run test:contract` when the document and sandbox disagree about a
