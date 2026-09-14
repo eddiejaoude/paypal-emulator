@@ -212,7 +212,9 @@ about that pin, by two different checks, and keeping them apart is the point:
   read", which is deliberately not the same answer as 0.
 
 `.husky/pre-push` runs the freshness check on every push, as a **note rather
-than a gate**: two GitHub API reads, about 8.6 kB, roughly 0.3s. It cannot
+than a gate**: two GitHub API reads, about 7.4 kB, roughly half a second. It
+prints every step it took, including one line per document, so a run that
+checked all ten is not indistinguishable from one that skipped some. It cannot
 refuse the push, because upstream drift is not a property of the commit you are
 pushing and the remedy is a reviewed refresh, not a fix in your branch. A gate
 whose only escape is `--no-verify` would take the eleven real gates down with

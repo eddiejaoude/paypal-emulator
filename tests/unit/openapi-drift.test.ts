@@ -185,7 +185,9 @@ function upstream(world: Upstream) {
     ok: (world.status ?? 200) < 400,
     status: world.status ?? 200,
     headers: new Headers(),
-    json: async () => body,
+    // The script reads the body as text and parses it itself, so it can
+    // report the size the request actually cost.
+    text: async () => JSON.stringify(body),
   });
   const fetchImpl = async (url: string) => {
     calls.push(url);
@@ -310,5 +312,25 @@ describe("run: the three answers a freshness check can give", () => {
       `https://api.github.com/repos/${UPSTREAM_REPO}/git/ref/heads/main`,
       `https://api.github.com/repos/${UPSTREAM_REPO}/git/trees/${HEAD}?recursive=1`,
     ]);
+  });
+
+  // A pass that checked ten documents and a pass that skipped one look
+  // identical without this: the run has to account for every pinned document
+  // by name, and say which upstream documents it deliberately ignored.
+  it("accounts for every pinned document, and names the ones it ignores", async () => {
+    const result = await drift({
+      tree: { ...CURRENT, "openapi/not_ours.json": "e".repeat(40) },
+    });
+
+    expect(result.code).toBe(0);
+    expect(result.err).toContain("ok       a.json");
+    expect(result.err).toContain("ok       b.json");
+    expect(result.err).toContain(
+      "ignored  1 upstream document Studio does not consume: not_ours.json",
+    );
+    // And the steps it took to get there, so the verdict is not a black box.
+    expect(result.err).toContain("step 1/3");
+    expect(result.err).toContain("step 2/3");
+    expect(result.err).toContain("step 3/3");
   });
 });

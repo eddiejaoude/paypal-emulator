@@ -290,13 +290,16 @@ fi
 # The hard failure belongs to .github/workflows/openapi-drift.yml, where a red
 # run blocks nobody's work.
 #
-# Cost: two GitHub API reads, ~8.6 kB, ~0.3s. It compares git blob ids from
-# one `git/trees` request rather than downloading the ~3.0 MB of documents,
-# which is what makes it affordable on every push. Exit 2 (offline, timeout,
+# Cost, measured: two GitHub API reads, ~7.4 kB, ~0.5s. It compares the git
+# blob ids carried by one `git/trees` request rather than downloading the
+# ~3.0 MB of documents, which is what makes it affordable on every push. It
+# prints the steps it took — the ref it resolved, the tree it read, and a line
+# per document — so a pass that skipped one is not indistinguishable from a
+# pass that checked all ten. Exit 2 (offline, timeout,
 # rate limit) is reported as UNKNOWN rather than as current, with the age of
 # the last successful answer, because a freshness check that goes quiet when
 # it cannot see is the failure it exists to prevent.
-printf '\n\033[1m[pre-push]\033[0m Upstream PayPal OpenAPI check (read-only, ~0.3s).\n'
+printf '\n\033[1m[pre-push]\033[0m Upstream PayPal OpenAPI check (read-only, ~0.5s).\n'
 drift=0
 node scripts/openapi-drift.mjs || drift=$?
 if [ "$drift" -eq 1 ]; then

@@ -25,7 +25,7 @@
  *
  * The comparison is on git blob object ids, which is what makes a per-push
  * check affordable: one `git/trees?recursive=1` request carries the blob id of
- * every document in ~8.5 kB, where downloading the ten documents to hash them
+ * every document in ~7 kB, where downloading the ten documents to hash them
  * is ~3.0 MB (checkout_orders_v2.json alone is ~950 kB). The pinned side of
  * the comparison is `lib/emulator/openapi/specs/upstream.json`, written by
  * scripts/vendor-openapi.mjs during the same pass that writes the slices, so
@@ -71,7 +71,7 @@ const API = "https://api.github.com";
 
 /**
  * A bounded wait, so a hook cannot hang on a stalled socket. Ten seconds is
- * far past the measured cost of both requests (~0.3s for ~8.6 kB total) and
+ * far past the measured cost of both requests (~7.4 kB in ~0.5s) and
  * still short enough that a dead network reads as "unknown" quickly.
  */
 const TIMEOUT_MS = 10_000;
@@ -138,9 +138,17 @@ export function compare(record, tree) {
 
 // ─── Upstream ───────────────────────────────────────────────────────────────
 
-/** A GitHub API read that fails loudly rather than returning half an answer. */
-async function api(fetchImpl, path, env) {
+/**
+ * A GitHub API read that fails loudly rather than returning half an answer,
+ * and says what it cost.
+ *
+ * The size and the elapsed time are traced because they are the claim this
+ * whole design rests on: one tree request instead of ~3.0 MB of documents. A
+ * number printed by the run is a number nobody has to take on trust.
+ */
+async function api(fetchImpl, path, env, log = () => {}) {
   const token = env.GITHUB_TOKEN;
+  const started = Date.now();
   const response = await fetchImpl(`${API}${path}`, {
     headers: {
       accept: "application/vnd.github+json",
@@ -162,15 +170,22 @@ async function api(fetchImpl, path, env) {
         : "";
     throw new Error(`GET ${path} -> ${response.status}${rate}`);
   }
-  return await response.json();
+  const body = await response.text();
+  log(
+    `GET ${path}${token ? " (authenticated)" : ""} -> ${response.status}, ` +
+      `${Buffer.byteLength(body).toLocaleString("en-US")} bytes, ${Date.now() - started} ms`,
+  );
+  return JSON.parse(body);
 }
 
 /** `main` as an immutable 40-character SHA, or a refusal to guess. */
-export async function resolveBranch(fetchImpl, env) {
+export async function resolveBranch(fetchImpl, env, log = () => {}) {
+  log(`step 1/3  resolve ${UPSTREAM_BRANCH} to an immutable commit`);
   const ref = await api(
     fetchImpl,
     `/repos/${UPSTREAM_REPO}/git/ref/heads/${UPSTREAM_BRANCH}`,
     env,
+    log,
   );
   const sha = ref?.object?.sha;
   if (typeof sha !== "string" || !/^[0-9a-f]{40}$/.test(sha)) {
@@ -178,6 +193,7 @@ export async function resolveBranch(fetchImpl, env) {
       `${UPSTREAM_REPO}@${UPSTREAM_BRANCH} did not resolve to a 40-character SHA (got ${JSON.stringify(sha)})`,
     );
   }
+  log(`${UPSTREAM_BRANCH} is ${sha} (40 hex characters, validated)`);
   return sha;
 }
 
@@ -189,11 +205,15 @@ export async function resolveBranch(fetchImpl, env) {
  * upstream". Upstream holds 27 entries against a 100,000 cap, so this is a
  * guard against the day that changes, not a live concern.
  */
-export async function upstreamTree(fetchImpl, commit, env) {
+export async function upstreamTree(fetchImpl, commit, env, log = () => {}) {
+  log(
+    `step 2/3  read the ${UPSTREAM_DIR} tree AT ${commit.slice(0, 8)}, never at ${UPSTREAM_BRANCH}`,
+  );
   const tree = await api(
     fetchImpl,
     `/repos/${UPSTREAM_REPO}/git/trees/${commit}?recursive=1`,
     env,
+    log,
   );
   if (tree?.truncated) {
     throw new Error(
@@ -209,6 +229,9 @@ export async function upstreamTree(fetchImpl, commit, env) {
   if (Object.keys(out).length === 0) {
     throw new Error(`the tree at ${commit} holds no ${UPSTREAM_DIR} documents`);
   }
+  log(
+    `${Object.keys(out).length} documents under ${UPSTREAM_DIR}, tree not truncated`,
+  );
   return out;
 }
 
@@ -276,11 +299,22 @@ export async function run({
   stampPath = STAMP,
 } = {}) {
   const pinned = record.commit;
+  const files = Object.keys(record.documents);
+  // Progress goes to stderr, where progress goes: `out` is left carrying the
+  // verdict alone, so `node scripts/openapi-drift.mjs >/dev/null` still shows
+  // the work and a caller reading stdout still gets one line.
+  const trace = (line) =>
+    err(line.startsWith("step") ? `  ${line}` : `          ${line}`);
+
+  err(
+    `openapi-drift: ${UPSTREAM_REPO}, ${files.length} documents pinned at ${pinned.slice(0, 8)}`,
+  );
+
   let upstreamCommit;
   let tree;
   try {
-    upstreamCommit = await resolveBranch(fetchImpl, env);
-    tree = await upstreamTree(fetchImpl, upstreamCommit, env);
+    upstreamCommit = await resolveBranch(fetchImpl, env, trace);
+    tree = await upstreamTree(fetchImpl, upstreamCommit, env, trace);
   } catch (cause) {
     const stamp = readStamp(stampPath);
     const age = ageOf(stamp, now);
@@ -295,7 +329,38 @@ export async function run({
     return 2;
   }
 
+  trace("step 3/3  compare git blob ids, document by document");
   const { changed, missing, current } = compare(record, tree);
+  // Every pinned document gets a line, in the order the generator vendored
+  // them: "ten documents were checked" is a claim, and this is the evidence
+  // for it. A silent pass and a pass that skipped a document look identical
+  // otherwise.
+  for (const file of files) {
+    const drifted = changed.find((one) => one.file === file);
+    if (drifted) {
+      trace(
+        `CHANGED  ${file.padEnd(34)} ${drifted.pinned.slice(0, 8)} -> ${drifted.upstream.slice(0, 8)}`,
+      );
+    } else if (missing.includes(file)) {
+      trace(`GONE     ${file.padEnd(34)} no longer under ${UPSTREAM_DIR}`);
+    } else {
+      trace(
+        `ok       ${file.padEnd(34)} ${record.documents[file].slice(0, 8)}`,
+      );
+    }
+  }
+  // The constraint that makes this a check on the emulator and not on
+  // upstream's commit log, shown rather than asserted: these moved or did not,
+  // and either way it is none of Studio's business.
+  const theirs = Object.keys(tree)
+    .map((path) => path.slice(UPSTREAM_DIR.length))
+    .filter((file) => !files.includes(file));
+  if (theirs.length > 0) {
+    trace(
+      `ignored  ${theirs.length} upstream document${theirs.length === 1 ? "" : "s"} Studio does not consume: ${theirs.join(", ")}`,
+    );
+  }
+
   const drift = [...changed.map((one) => one.file), ...missing];
   writeStamp(stampPath, {
     $comment:
@@ -318,16 +383,8 @@ export async function run({
   }
 
   err(
-    `openapi-drift: DRIFT. ${drift.length} of ${drift.length + current.length} pinned documents differ from ${UPSTREAM_REPO}@${upstreamCommit.slice(0, 8)}:`,
+    `openapi-drift: DRIFT. ${drift.length} of ${drift.length + current.length} pinned documents differ from ${UPSTREAM_REPO}@${upstreamCommit.slice(0, 8)} (named above).`,
   );
-  for (const one of changed) {
-    err(
-      `  changed  ${one.file}  pinned ${one.pinned.slice(0, 8)} -> upstream ${one.upstream.slice(0, 8)}`,
-    );
-  }
-  for (const file of missing) {
-    err(`  gone     ${file}  no longer exists under ${UPSTREAM_DIR} upstream`);
-  }
   err(
     `openapi-drift: the emulator still validates against ${pinned.slice(0, 8)}. Refreshing the pin is a reviewed change: see "Refreshing the pinned PayPal documents" in CONTRIBUTING.md.`,
   );
