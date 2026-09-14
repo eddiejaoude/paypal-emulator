@@ -368,3 +368,46 @@ export function tokenizeJson(text: string): Token[] {
 
   return tokens;
 }
+
+// ─── Fenced blocks ───────────────────────────────────────────────────────────
+
+/**
+ * The dialect each fence word means. A table rather than a `switch`: the words
+ * are static data, and the fourteen `case` arms a switch needed were fourteen
+ * branches nothing at runtime could ever cover — the docs are prerendered, so
+ * every fence in the app is highlighted during `next build` and never again.
+ */
+const FENCE_DIALECT: Record<string, SnippetLang | "json"> = {
+  ts: "ts",
+  tsx: "ts",
+  typescript: "ts",
+  js: "ts",
+  jsx: "ts",
+  javascript: "ts",
+  bash: "bash",
+  sh: "bash",
+  shell: "bash",
+  console: "bash",
+  json: "json",
+};
+
+/**
+ * A fenced block from the docs, in whichever dialect its fence named.
+ *
+ * The docs are MDX, so a block arrives as `class="language-bash"` and nothing
+ * else — the fence's word is the only thing that says what the code is. Hence
+ * the aliases in the table above: `sh` and `bash` are the same shell, and a
+ * reader who writes either meant it.
+ *
+ * A word the table does not hold, and the fourteen blocks across the docs that
+ * name nothing at all, come back as ONE plain token: the text, uncoloured,
+ * exactly as it reads today. That is deliberate rather than a gap — a wrong
+ * dialect colours a YAML key as a shell variable and teaches the reader
+ * something untrue, and a `text` block is plain because it is prose.
+ */
+export function tokenizeFence(code: string, lang: string): Token[] {
+  const dialect = FENCE_DIALECT[lang];
+  if (dialect === "json") return tokenizeJson(code);
+  if (dialect) return tokenizeSnippet(code, dialect);
+  return code === "" ? [] : [{ text: code, type: "plain" }];
+}

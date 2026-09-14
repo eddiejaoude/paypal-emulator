@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   TOKEN_CLASS,
+  tokenizeFence,
   tokenizeJson,
   tokenizeSnippet,
   tokenizeTs,
@@ -300,6 +301,58 @@ describe("the JSON dialect (#400)", () => {
           .join(""),
         name,
       ).toBe(body);
+    }
+  });
+});
+
+describe("the fence router (#400)", () => {
+  it("reads a fence's own word, aliases included", () => {
+    // A docs fence is only ever `class="language-bash"` by the time it reaches
+    // mdx-components, so this mapping is the entire question of which dialect
+    // a block gets. `sh` and `bash` are the same shell, and a reader who
+    // writes either meant it.
+    for (const lang of ["bash", "sh", "shell", "console"]) {
+      const tokens = tokenizeFence('# note\nFOO="bar"', lang);
+      expect(tokens.find((t) => t.text.startsWith("#"))?.type, lang).toBe(
+        "comment",
+      );
+      expect(tokens.find((t) => t.text === "FOO")?.type, lang).toBe("type");
+    }
+    for (const lang of ["ts", "tsx", "typescript", "js", "jsx", "javascript"]) {
+      const tokens = tokenizeFence("const ok = true;", lang);
+      expect(tokens.find((t) => t.text === "const")?.type, lang).toBe(
+        "keyword",
+      );
+      expect(tokens.find((t) => t.text === "true")?.type, lang).toBe("literal");
+    }
+    const json = tokenizeFence('{"id":1}', "json");
+    expect(json.find((t) => t.text === '"id"')?.type).toBe("key");
+  });
+
+  it("leaves a fence it cannot read uncoloured rather than guessing", () => {
+    // The docs carry `yaml`, `http`, `text` and fourteen blocks naming
+    // nothing. A dialect applied to the wrong language is worse than none: it
+    // would paint a YAML key as a shell variable and teach the reader
+    // something untrue. So the block comes back whole, in one plain token.
+    const yaml = "on:\n  push:\n    branches: [main]\n";
+    for (const lang of ["yaml", "http", "text", "", "rust"]) {
+      expect(tokenizeFence(yaml, lang), lang).toEqual([
+        { text: yaml, type: "plain" },
+      ]);
+    }
+  });
+
+  it("accounts for every character of a fence, whatever the word said", () => {
+    const snippet = 'npm run dev # start\nexport A="b"\n';
+    for (const lang of ["bash", "ts", "json", "text", ""]) {
+      expect(
+        tokenizeFence(snippet, lang)
+          .map((t) => t.text)
+          .join(""),
+        lang,
+      ).toBe(snippet);
+      // An empty block is no tokens at all, not one empty span.
+      expect(tokenizeFence("", lang), lang).toEqual([]);
     }
   });
 });
