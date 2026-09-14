@@ -51,13 +51,46 @@ interface DiffRowStyle {
   bg: string;
   /** The gutter marker's colour. */
   gutter: string;
-  /** The gutter marker itself — what says "deleted" when colour does not. */
+  /**
+   * The gutter marker itself: what tells a SIGHTED reader "deleted" when
+   * colour does not. It says nothing to a screen reader, and neither does
+   * anything else on the row — the marker is aria-hidden in the render and
+   * the row carries no del/ins semantics. That gap is older than this table
+   * and is #413, not something this component solves by dimming or not
+   * dimming its text.
+   */
   sym: string;
+  /**
+   * Every class on the row's code, and the whole of it: the render puts this
+   * string on the span and nothing else, so a row's paint lives in this
+   * table alone and the contrast test walks it per row.
+   *
+   * Which is why none of the three carries `opacity-*`. A `del` row used to
+   * dim its code to 70%, and that put the tokens a reader most needs under
+   * the floor: `bg-red-950/40` over the container's zinc-950 composites to
+   * #22090a, and dimmed against that, `keyword` (violet-400) measured
+   * 3.79:1, `fn` (blue-400) 3.98:1, and `punct` and `comment` (zinc-400)
+   * 4.05:1 — all short of the 4.5:1 body text has to clear (#402). Dropped
+   * rather than brightened a shade, because clearing the floor at
+   * opacity-70 would have meant recolouring three TOKEN_CLASS entries for
+   * the one surface that dims them, and the dimming was never what carried
+   * the row: the red tint and the gutter's `-` both stay. Undimmed, the
+   * worst token on that composite is `keyword` at 6.65:1 and the best is
+   * `number` and `literal` (amber-300) at 13.10:1.
+   *
+   * Those are palette numbers, from tests/unit/diff-row-contrast.test.ts.
+   * Chromium, painting this component with the app's own CSS over a deleted
+   * line carrying every token type, agrees: the row composites to #21090b
+   * and `keyword` measures 6.65:1, `fn` 7.18:1, `punct` and `comment`
+   * 7.23:1 against 7.21:1 predicted, the 0.02 being the 8-bit quantisation
+   * of both the text (zinc-400 paints #9f9fa9) and the composite.
+   */
+  text: string;
 }
 
 /**
- * How a diff row paints, by line type: the row tint, and the gutter marker
- * that says which half of the diff the line belongs to.
+ * How a diff row paints, by line type: the row tint, the gutter marker that
+ * says which half of the diff the line belongs to, and the code itself.
  *
  * One exported table rather than three ternaries inside the render, so the
  * contrast a reader actually gets is measurable without a DOM — the same
@@ -65,33 +98,27 @@ interface DiffRowStyle {
  * (tests/unit/diff-row-contrast.test.ts).
  */
 export const DIFF_ROW: Record<LineType, DiffRowStyle> = {
-  add: { bg: "bg-emerald-950/40", gutter: "text-emerald-500", sym: "+" },
-  del: { bg: "bg-red-950/40", gutter: "text-red-500", sym: "-" },
+  add: {
+    bg: "bg-emerald-950/40",
+    gutter: "text-emerald-500",
+    sym: "+",
+    text: "whitespace-pre",
+  },
+  del: {
+    bg: "bg-red-950/40",
+    gutter: "text-red-500",
+    sym: "-",
+    text: "whitespace-pre",
+  },
   // A context line is untinted, and its marker is a space: the gutter keeps
   // its column so every line's code starts at the same x.
-  context: { bg: "", gutter: "text-zinc-700", sym: " " },
+  context: {
+    bg: "",
+    gutter: "text-zinc-700",
+    sym: " ",
+    text: "whitespace-pre",
+  },
 };
-
-/**
- * A diff row's code, at full opacity on every line type.
- *
- * A `del` row used to carry `opacity-70`, which put the tokens a reader most
- * needs under the floor: `bg-red-950/40` over the container's zinc-950
- * composites to #22090a, and dimmed to 70% against that, `keyword`
- * (violet-400) measured 3.79:1, `fn` (blue-400) 3.98:1, and `punct` and
- * `comment` (zinc-400) 4.05:1 — all short of the 4.5:1 body text has to
- * clear (#402). Dropped rather than brightened a shade, because clearing the
- * floor at opacity-70 would have meant recolouring three TOKEN_CLASS entries
- * for the one surface that dims them, and the dimming is not what carries the
- * row: the red tint and the gutter's `-` both stay. Undimmed, the worst
- * token on that composite measures 6.65:1 and the best 13.10:1.
- *
- * Those are palette numbers, from tests/unit/diff-row-contrast.test.ts. In
- * Chromium, painting this component with the app's own CSS, the row
- * composites one rounding step away at #21090b and the worst token on a
- * rendered deleted row measures 7.23:1.
- */
-export const DIFF_TEXT = "whitespace-pre";
 
 /**
  * Syntax-highlighted code block. Pass `prev` to show unsaved edits as a diff.
@@ -115,16 +142,16 @@ export function CodeBlock({ code, prev, className = "" }: Props) {
   return (
     <div tabIndex={0} className={`${CONTAINER} p-2 font-mono ${className}`}>
       {lines.map((line, i) => {
-        const { bg, gutter, sym } = DIFF_ROW[line.type];
+        const row = DIFF_ROW[line.type];
         return (
-          <div key={i} className={`flex ${bg}`}>
+          <div key={i} className={`flex ${row.bg}`}>
             <span
               aria-hidden
-              className={`w-5 shrink-0 select-none text-center ${gutter}`}
+              className={`w-5 shrink-0 select-none text-center ${row.gutter}`}
             >
-              {sym}
+              {row.sym}
             </span>
-            <span className={DIFF_TEXT}>
+            <span className={row.text}>
               <LineTokens text={line.text} />
             </span>
           </div>
