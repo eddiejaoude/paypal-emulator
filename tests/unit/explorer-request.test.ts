@@ -143,11 +143,13 @@ describe("pathParameterProblem", () => {
 
 // Both halves of a header are rejectable by undici, and the developer must
 // read which field is wrong rather than `Headers.append: "..." is an invalid
-// header value`. Measured against Node's own fetch: a value carrying NUL, CR
-// or LF fails `Headers.append`, a value carrying any other C0 character or
-// DEL reaches dispatch and fails there with `invalid <name> header`, and a
-// name holding a space, a colon or a control character fails
-// `Headers.append` as an invalid header name.
+// header value`. Measured against Node's own fetch (v26.8.2): a value
+// carrying NUL, CR or LF fails `Headers.append`, a value carrying any other
+// C0 character or DEL reaches dispatch and fails there with
+// `invalid <name> header`, a value carrying an interior tab is SENT, and a
+// name outside RFC 9110's token set fails `Headers.append` as an invalid
+// header name. The guard follows those measurements, so the tab is allowed
+// and everything else in the class is refused.
 describe("headerProblem", () => {
   it("accepts a header PayPal publishes and a draft can send", () => {
     expect(headerProblem("PayPal-Request-Id", "studio-1")).toBeNull();
@@ -159,6 +161,10 @@ describe("headerProblem", () => {
     // Whitespace around a pasted value is noise and is trimmed, exactly as
     // `pathParameterProblem` treats a pasted id.
     expect(headerProblem("prefer", " return=minimal\n")).toBeNull();
+    // An interior tab is the one member of the control class undici really
+    // sends, and RFC 9110 allows it in a field value, so a recorded value
+    // carrying one replays unedited instead of being refused.
+    expect(headerProblem("prefer", "return=minimal\tx")).toBeNull();
   });
 
   it("refuses a value carrying a control character, and names the header", () => {
@@ -173,8 +179,27 @@ describe("headerProblem", () => {
   it("refuses a name outside HTTP's token set, and names it", () => {
     expect(headerProblem("x test", "v")).toMatch(/x test is not a header name/);
     expect(headerProblem("x:test", "v")).toMatch(/is not a header name/);
-    expect(headerProblem("x\u0001test", "v")).toMatch(/is not a header name/);
-    expect(headerProblem("", "v")).toMatch(/is not a header name/);
+  });
+
+  // A name whose offending character is invisible would otherwise be echoed
+  // back inside a sentence that contradicts the screen: the developer reads
+  // "xtest is not a header name" and sees letters only.
+  it("names the character when a bad name holds one that cannot be seen", () => {
+    expect(headerProblem("x\u200btest", "v")).toMatch(
+      /cannot be seen \(U\+200B\)/,
+    );
+    expect(headerProblem("x\u00a0test", "v")).toMatch(
+      /cannot be seen \(U\+00A0\)/,
+    );
+    expect(headerProblem("x\u0001test", "v")).toMatch(
+      /cannot be seen \(U\+0001\)/,
+    );
+  });
+
+  it("says what is missing when a header has no name at all", () => {
+    expect(headerProblem("", "v")).toBe(
+      "A header needs a name before its value.",
+    );
   });
 });
 

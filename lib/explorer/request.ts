@@ -116,6 +116,28 @@ export function pathParameterProblem(
 const HEADER_NAME_TOKEN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 
 /**
+ * Every C0 character except HTAB, plus DEL: the characters a header value
+ * cannot carry.
+ *
+ * HTAB is left out on purpose. RFC 9110 allows it in a field value and
+ * undici really sends it (measured on Node v26.8.2: `x-a: a\tb` arrives
+ * intact at a loopback server, while `a\u0001b` and `a\u007fb` throw with
+ * cause `invalid x-a header`), so refusing it would refuse a recorded
+ * request the developer replayed without editing it. That is why this is not
+ * `pathParameterProblem`'s class, which refuses a tab as well: there a tab
+ * is never part of an id, here it is a value HTTP defines.
+ */
+const REFUSED_IN_HEADER_VALUE = /[\u0000-\u0008\u000a-\u001f\u007f]/;
+
+/**
+ * A character a header name cannot hold and the developer cannot see. A
+ * plain space is deliberately outside this class: the sentence for a name
+ * that merely holds one already says "with no spaces", which is findable,
+ * while `U+0020` would be the one code point nobody needs told.
+ */
+const INVISIBLE_IN_HEADER_NAME = /[^\u0020-\u007e]/;
+
+/**
  * A header the request can really carry, or the reason it cannot. The same
  * shape as `pathParameterProblem` above, and used by every path that lets a
  * developer type a header: the Explorer's build below, and the Requests
@@ -127,20 +149,35 @@ const HEADER_NAME_TOKEN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
  * as the value, because both halves are rejectable: a value carrying NUL,
  * CR or LF fails `Headers.append`, a value carrying any other C0 character
  * or DEL fails later at dispatch with `invalid <name> header`, and a name
- * holding a space, a colon or a control character fails `Headers.append` as
- * an invalid header name. A newline in a value is also how a request gets a
- * second header nobody authored, so this is the same rule the path
- * parameters get.
+ * outside the token set fails `Headers.append` as an invalid header name. A
+ * newline in a value is also how a request gets a second header nobody
+ * authored, so this is the same rule the path parameters get.
  */
 export function headerProblem(name: string, raw: string): string | null {
+  if (name === "") return "A header needs a name before its value.";
   if (!HEADER_NAME_TOKEN.test(name)) {
+    // The name is echoed back so the developer can find the field it came
+    // from, which only works while the offending character is one they can
+    // see. A no-break space or a zero width space pasted out of a document
+    // would otherwise produce a sentence that contradicts the screen, so
+    // that case names the character by code point as well.
+    const invisible = name.match(INVISIBLE_IN_HEADER_NAME);
+    if (invisible) {
+      const point = (invisible[0].codePointAt(0) ?? 0)
+        .toString(16)
+        .toUpperCase()
+        .padStart(4, "0");
+      return (
+        `${name} holds a character that cannot be seen (U+${point}), such ` +
+        "as a no-break space pasted from a document: retype the header name."
+      );
+    }
     return (
       `${name} is not a header name a request can carry: header names hold ` +
-      "letters, digits, and HTTP's punctuation, with no spaces or control " +
-      "characters."
+      "letters, digits, and HTTP's punctuation, with no spaces."
     );
   }
-  if (/[\u0000-\u001f\u007f]/.test(raw.trim())) {
+  if (REFUSED_IN_HEADER_VALUE.test(raw.trim())) {
     return `${name} contains a control character.`;
   }
   return null;
