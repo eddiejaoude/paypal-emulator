@@ -39,7 +39,7 @@ import type { Dispatch, SetStateAction } from "react";
  * client rebuilds the rejection as `Error("Minified React error #441; visit
  * https://react.dev/errors/441 ...")` with the digest attached and the stack
  * replaced (…client.browser.production.js:13-27, 1598-1601, 1734-1743).
- * A development build does keep the real message, so honouring it would mean
+ * A development build does keep the real message, so honoring it would mean
  * a developer testing locally never sees the string a user gets. The other
  * rejections that arrive here are the same kind of thing: "Failed to fetch"
  * from a dropped connection, and Next's "Server Action was not found on the
@@ -58,6 +58,25 @@ import type { Dispatch, SetStateAction } from "react";
  * that POST to a Route Handler (whose revalidation, per the same docs, only
  * marks the path for the next visit). Those call `router.refresh()` directly.
  */
+
+/**
+ * Call the thunk and hand back its promise, with a synchronous throw turned
+ * into a rejection.
+ *
+ * A thunk written without `async` can throw before it ever returns a promise,
+ * and that throw would otherwise escape the rejection handler below and leave
+ * the transition unsettled again. Calling it here rather than inside the
+ * promise chain keeps the call synchronous with the click that caused it,
+ * which is what the components expect: the Explorer's send button reads
+ * "one send is already in flight" from state the action's first tick sets.
+ */
+function start<R>(action: () => Promise<R>): Promise<R> {
+  try {
+    return action();
+  } catch (cause) {
+    return Promise.reject(cause);
+  }
+}
 
 interface RunHandlers<R> {
   onSuccess?: (result: R) => void;
@@ -91,10 +110,11 @@ export function useServerAction(
   const run: ServerActionRunner["run"] = (action, handlers = {}) => {
     setError(null);
     startTransition(async () => {
-      // Two arguments to `then` rather than try/catch, so only the action is
-      // guarded: a throw from `onSuccess` is the caller's own bug and must
-      // not reach the reader as a failure of an action that succeeded.
-      await action().then(
+      // The pair of `then` arguments, rather than a try block around
+      // everything, is what keeps the guard on the action alone: a throw
+      // from `onSuccess` is the caller's own bug and must not reach the
+      // reader as a failure of an action that succeeded.
+      await start(action).then(
         (result) => {
           if (result.success) handlers.onSuccess?.(result);
           else report(result.error ?? fallbackError);

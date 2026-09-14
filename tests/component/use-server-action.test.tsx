@@ -154,32 +154,55 @@ describe("a Server Action that throws", () => {
     expect(latest().isPending).toBe(false);
   });
 
-  it.each([
+  const failing: [string, () => Promise<ActionResult>][] = [
     [
       "a flight-masked production error",
-      Object.assign(
-        new Error(
-          "Minified React error #441; visit https://react.dev/errors/441 " +
-            "for the full message or use the non-minified dev environment " +
-            "for full errors and additional helpful warnings.",
+      () =>
+        Promise.reject(
+          Object.assign(
+            new Error(
+              "Minified React error #441; visit https://react.dev/errors/441 " +
+                "for the full message or use the non-minified dev environment " +
+                "for full errors and additional helpful warnings.",
+            ),
+            { digest: "3641266180" },
+          ),
         ),
-        { digest: "3641266180" },
-      ),
     ],
     [
       "a development throw carrying the action's own sentence",
-      new Error("The webhook tunnel refuses cross-origin requests."),
+      () =>
+        Promise.reject(
+          new Error("The webhook tunnel refuses cross-origin requests."),
+        ),
     ],
-    ["a dropped connection", new TypeError("Failed to fetch")],
-    ["a non-Error throw", "a bare string nobody wrote for a reader"],
-    ["an Error with an empty message", new Error("")],
-  ])(
+    [
+      "a dropped connection",
+      () => Promise.reject(new TypeError("Failed to fetch")),
+    ],
+    [
+      "a non-Error throw",
+      () => Promise.reject("a bare string nobody wrote for a reader"),
+    ],
+    ["an Error with an empty message", () => Promise.reject(new Error(""))],
+    [
+      // A thunk written without `async`, which throws before it ever returns
+      // a promise. The hook calls the thunk inside its own chain so that
+      // this settles the transition like any other rejection.
+      "a thunk that throws synchronously",
+      () => {
+        throw new Error("the thunk threw before returning a promise");
+      },
+    ],
+  ];
+
+  it.each(failing)(
     "shows the caller's message, never the thrown text, for %s",
-    async (_case, thrown) => {
+    async (_case, action) => {
       const latest = mountHost({ fallbackError: "Switching sandbox failed." });
 
       await act(async () => {
-        latest().run(() => Promise.reject(thrown));
+        latest().run(action);
       });
 
       expect(latest().error).toBe("Switching sandbox failed.");
