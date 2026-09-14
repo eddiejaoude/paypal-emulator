@@ -378,9 +378,21 @@ test.describe("Visual regression", () => {
     // The witness is the STORE, not the DOM. Comparing the served HTML
     // against what the page currently shows would pass on a pre-hydration
     // read, where the two are the same bytes by construction; comparing both
-    // against the instant the store holds cannot. The newest row is a June
-    // capture, so its UTC string differs in every zone that is not on UTC at
-    // that instant, Europe/London included because June is BST there.
+    // against the instant the store holds cannot.
+    //
+    // How discriminating that instant is depends on a constant in another
+    // file, so name it here: the newest row is a June capture only because
+    // FROZEN_NOW is 2026-03-17, which is EARLIER than the seed's fixed June
+    // rows, so `refreshSampleTimestamps` computes a backwards shift and
+    // leaves them alone (lib/sample-freshness.ts:200, which only re-bases
+    // forward once a dataset is stale). Move the frozen clock past
+    // 2026-06-14T14:23:01Z and the re-base drags the whole seed onto the
+    // clock's month instead, so a winter clock would put these rows in GMT,
+    // where a Europe/London server prints what UTC prints and this
+    // assertion stops noticing it. That costs nothing in pixels — a zone
+    // that renders every string UTC renders produces the same screenshot —
+    // and every zone with a non-zero offset at the instant, which is the
+    // failure this file was written for, still fails here.
     const figures = await readStoreFigures();
     const at = new Date(figures.leadPayment.createdAt);
     const expected = `${UTC_DATE.format(at)}, ${UTC_TIME.format(at)}`.replace(
