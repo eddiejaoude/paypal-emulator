@@ -3,8 +3,8 @@
  * vendor-openapi — refresh the pinned PayPal OpenAPI slices the emulator
  * validates requests against.
  *
- *   node scripts/vendor-openapi.mjs            # rewrite lib/emulator/openapi/specs
- *   node scripts/vendor-openapi.mjs --check    # fail if the vendored files drifted
+ *   npm run paypal:vendor    # rewrite lib/emulator/openapi/specs and the catalog
+ *   npm run paypal:check     # fail if the vendored files drifted from the pin
  *
  * PayPal publishes its REST contracts as OpenAPI 3 documents in
  * github.com/paypal/paypal-rest-api-specifications. Those documents are the
@@ -33,6 +33,12 @@ import { createHash } from "node:crypto";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { format, resolveConfig } from "prettier";
+// The upstream repository and the blob-id helper the freshness check compares
+// against, imported rather than repeated: a second copy of "how git names a
+// blob" is a second thing that can be subtly wrong, and a second spelling of
+// the repository is a baseline that can claim provenance it does not have
+// (#338, review of #406).
+import { blobSha, UPSTREAM_REPO } from "./openapi-drift.mjs";
 
 // ─── Configuration ──────────────────────────────────────────────────────────
 
@@ -43,7 +49,7 @@ import { format, resolveConfig } from "prettier";
  */
 const SPEC_COMMIT = "90e8041ffe02d80c452d2b476bedd59a8d219bdc";
 
-const RAW = `https://raw.githubusercontent.com/paypal/paypal-rest-api-specifications/${SPEC_COMMIT}/openapi`;
+const RAW = `https://raw.githubusercontent.com/${UPSTREAM_REPO}/${SPEC_COMMIT}/openapi`;
 
 /**
  * The emulated surface, spec by spec: every (method, path template) that
@@ -630,12 +636,21 @@ function requestBodyOf(operation, needed) {
   };
 }
 
+/**
+ * The document's exact bytes.
+ *
+ * Bytes rather than a string because the freshness record below pins each
+ * document by its git blob id, which is computed over the bytes upstream
+ * stores. Decoding to UTF-8 and re-encoding would agree for every document
+ * PayPal publishes today and would go silently wrong the day one of them
+ * carries a sequence that does not round-trip.
+ */
 async function download(file) {
   const response = await fetch(`${RAW}/${file}`);
   if (!response.ok) {
     throw new Error(`GET ${RAW}/${file} → ${response.status}`);
   }
-  return await response.text();
+  return Buffer.from(await response.arrayBuffer());
 }
 
 /**
@@ -941,10 +956,16 @@ reason.
 | ----- | ----------------- | ----------- | ---------: | ----: | ---------------- |
 ${rows}
 
-Refresh with \`node scripts/vendor-openapi.mjs\` after bumping \`SPEC_COMMIT\`
+Refresh with \`npm run paypal:vendor\` after bumping \`SPEC_COMMIT\`
 in that script, then read the diff: a newly \`required\` field becomes a 400
 for everyone using the emulator, so a spec bump is a reviewed change, not a
 lockfile refresh.
+
+\`upstream.json\` beside these slices is the same snapshot addressed the way
+GitHub addresses it: the git blob id of each document at the pinned commit.
+That is what \`npm run paypal:drift\` compares against \`main\`, so
+"the slices match the pin" (\`npm run paypal:check\`,
+offline) and "the pin matches upstream" (online) stay two separate claims.
 
 ## What a slice contains
 
@@ -1140,6 +1161,8 @@ async function formatted(text, target) {
 }
 
 const rows = [];
+/** `document -> git blob id` at SPEC_COMMIT: the freshness check's baseline. */
+const documents = {};
 const catalogRows = [];
 const families = [];
 const summaries = [];
@@ -1164,9 +1187,11 @@ function emit(target, text, label) {
 }
 
 for (const slice of SLICES) {
-  const text = await download(slice.file);
+  const bytes = await download(slice.file);
+  const text = bytes.toString("utf8");
   const doc = JSON.parse(text);
-  const sha = createHash("sha256").update(text).digest("hex");
+  const sha = createHash("sha256").update(bytes).digest("hex");
+  documents[slice.file] = blobSha(bytes);
 
   const target = join(OUT_DIR, `${slice.out}.json`);
   const vendored = await formatted(
@@ -1251,6 +1276,25 @@ const indexText = await formatted(
 emit(indexTarget, indexText, "catalog/index.json");
 console.log(
   `${check ? "checked" : "wrote"} catalog/index.json (${indexText.length.toLocaleString("en-US")} bytes, ${summaries.length} operations)`,
+);
+
+// ─── The freshness baseline ─────────────────────────────────────────────────
+// What upstream's ten documents WERE at SPEC_COMMIT, named the way GitHub's
+// trees API names them, so scripts/openapi-drift.mjs can ask "are these still
+// what `main` serves?" in one ~7 kB request instead of re-downloading ~3 MB.
+//
+// It is written here, in the same pass that writes the slices, because the
+// baseline and the slices have to describe the same snapshot: a record built
+// by a separate script could pin a commit the committed slices never came
+// from, and the freshness check would then be measuring nothing.
+const upstreamTarget = join(OUT_DIR, "upstream.json");
+const upstreamText = await formatted(
+  `${JSON.stringify({ $comment: "Upstream provenance of the vendored slices: the git blob id of every PayPal document this snapshot came from. Generated by scripts/vendor-openapi.mjs. Do not hand-edit. Compared against upstream main by scripts/openapi-drift.mjs.", repository: UPSTREAM_REPO, commit: SPEC_COMMIT, documents }, null, 2)}\n`,
+  upstreamTarget,
+);
+emit(upstreamTarget, upstreamText, "upstream.json");
+console.log(
+  `${check ? "checked" : "wrote"} upstream.json (${Object.keys(documents).length} documents at ${SPEC_COMMIT.slice(0, 8)})`,
 );
 
 const readmeTarget = join(OUT_DIR, "README.md");

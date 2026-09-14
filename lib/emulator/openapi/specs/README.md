@@ -27,10 +27,16 @@ reason.
 | `invoicing_v2`              | `openapi/invoicing_v2.json`              | 2.6         |          9 |  31,732 | `b38ec179b0a904ee…` |
 | `payments_payouts_batch_v1` | `openapi/payments_payouts_batch_v1.json` | 1.9         |          4 |   7,389 | `2a86549e2e7e42e9…` |
 
-Refresh with `node scripts/vendor-openapi.mjs` after bumping `SPEC_COMMIT`
+Refresh with `npm run paypal:vendor` after bumping `SPEC_COMMIT`
 in that script, then read the diff: a newly `required` field becomes a 400
 for everyone using the emulator, so a spec bump is a reviewed change, not a
 lockfile refresh.
+
+`upstream.json` beside these slices is the same snapshot addressed the way
+GitHub addresses it: the git blob id of each document at the pinned commit.
+That is what `npm run paypal:drift` compares against `main`, so
+"the slices match the pin" (`npm run paypal:check`,
+offline) and "the pin matches upstream" (online) stay two separate claims.
 
 ## What a slice contains
 

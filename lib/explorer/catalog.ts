@@ -9,7 +9,7 @@ import "server-only";
  * `$ref` closure that operation actually reaches. The worst case is
  * `POST /v2/checkout/orders` at 126 referenced schemas — the median is two.
  *
- * Regenerate with `node scripts/vendor-openapi.mjs`; nothing under
+ * Regenerate with `npm run paypal:vendor`; nothing under
  * `lib/explorer/catalog/` is hand-written.
  */
 
