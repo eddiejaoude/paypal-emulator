@@ -79,7 +79,9 @@ import {
  *   • port 3988 (project "visual"): the screenshot server, alone on an
  *     untouched seed and running with a FROZEN clock so the dataset it
  *     renders is the same one, to the millisecond, on every run
- *     (e2e/support/frozen-clock.cjs).
+ *     (e2e/support/frozen-clock.cjs), and with its timezone pinned on both
+ *     sides of the render so that dataset also reads as the same STRINGS
+ *     whatever the developer's shell says (#379).
  *
  *   • ports 3987 / 3986 (project "cassette"): the record-then-replay pair.
  *     Recording is sandbox-only and replay offline-only, so the one spec
@@ -316,11 +318,12 @@ const surfaceProjects = [
     use: {
       ...devices["Desktop Chrome"],
       // How the page RENDERS is pinned here, next to the frozen clock that
-      // decides what it renders. Neither key is what keeps the six baselines
-      // steady: `toHaveScreenshot` passes `animations: "disabled"` by default
-      // (there is no `expect` block in this config to change it). Measured:
-      // flipping `colorScheme` to "light" and turning reduced motion off both
-      // move ZERO pixels across all six (#216).
+      // decides what it renders. Two of the three keys move nothing on their
+      // own: `toHaveScreenshot` passes `animations: "disabled"` by default
+      // (there is no `expect` block in this config to change it), and
+      // measured, flipping `colorScheme` to "light" and turning reduced
+      // motion off both move ZERO pixels across all six (#216). `timezoneId`
+      // is the one that does, and its own paragraph below says why.
       //
       // `colorScheme` is a statement of intent that begins to matter the day
       // the app grows a light theme — today the app forces dark in CSS
@@ -371,6 +374,35 @@ const surfaceProjects = [
       // either way, because no type can tell you whether Playwright
       // actually DELIVERED the option to the context (#216).
       colorScheme: "dark" as const,
+
+      // `timezoneId` is the third render pin, and the only one of the three
+      // that moves pixels. The frozen clock fixes the INSTANT; the timezone
+      // decides the STRING, and lib/format.ts builds its Intl.DateTimeFormat
+      // instances with no `timeZone` (lib/format.ts:39-56), so without this
+      // the baselines were per-developer as well as per-platform: the June
+      // rows of the payments table read "03:23 PM" in Europe/London and
+      // "02:23 PM" in UTC. Measured before the pin: `TZ=UTC` on this Mac
+      // failed the payments table against the committed darwin baseline on
+      // 16183 pixels and a 16px height change, which reads as a visual
+      // regression and is nothing of the kind (#379). UTC rather than
+      // Europe/London because it is what GitHub's runners and the Playwright
+      // image already default to, so one environment needs an override
+      // instead of all of them.
+      //
+      // This pins the BROWSER. The `TZ: "UTC"` beside STUDIO_FROZEN_NOW in
+      // this server's `env` pins the SERVER, and BOTH are needed rather than
+      // either: the payments table is a client component
+      // (components/dashboard/payments-client.tsx:431), so its dates are
+      // formatted on the server AND again during hydration, and the
+      // hydration re-render is what the screenshot catches. Measured with
+      // the server pinned alone, browser on Europe/London: the SSR HTML says
+      // "02:23 PM", the DOM says "03:23 PM", the page carries React error
+      // #418 (a text hydration mismatch), and the run passes against the
+      // Europe/London baseline — a pin that changed nothing it was added
+      // for. e2e/visual.spec.ts asserts both halves for the same reason it
+      // asserts `reducedMotion`: no type can tell you what Playwright and
+      // Next actually delivered.
+      timezoneId: "UTC",
       contextOptions: { reducedMotion: "reduce" as const },
     } satisfies PlaywrightTestProject["use"],
   },
@@ -679,6 +711,12 @@ export default defineConfig({
         // masked table cell still resizes its column (e2e/support/frozen-clock.cjs).
         NODE_OPTIONS: "--require ./e2e/support/frozen-clock.cjs",
         STUDIO_FROZEN_NOW: FROZEN_NOW,
+        // A pinned timezone beside that clock, because the clock fixes the
+        // instant and the process still decides the string (#379). This is
+        // the SERVER half; the browser half is `timezoneId` on the visual
+        // project above, and the comment there has the measurement for why
+        // neither half is enough on its own.
+        TZ: "UTC",
       },
     }),
     studioServer({

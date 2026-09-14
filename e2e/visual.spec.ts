@@ -22,11 +22,13 @@ import type { Locator, Page } from "@playwright/test";
  * platform the run is on: macOS, because GitHub Actions is disabled for this
  * repository so the suite runs on the maintainer's machine, and Linux, taken
  * in the Playwright image against the day Actions comes back. A screenshot
- * compared across platforms compares font rasterisers, and process timezones
- * with them, since lib/format.ts pins no timeZone. CONTRIBUTING.md has a
- * command per set and says what environment each set is answerable to. On a
- * machine with no baselines for its own platform the guard below refuses to
- * run rather than manufacture them.
+ * compared across platforms compares font rasterisers, and since #379 that is
+ * the ONLY axis the two sets differ along: the project pins UTC on both sides
+ * of the render (playwright.config.ts), so a set is answerable to a platform
+ * rather than to a platform and whatever timezone the shell that launched it
+ * was in. CONTRIBUTING.md has a command per set and says what environment
+ * each set is answerable to. On a machine with no baselines for its own
+ * platform the guard below refuses to run rather than manufacture them.
  *
  * What is deliberately NOT here: anything mid-animation or mid-fetch. Each
  * shot waits for the content it is about, and the toast host is empty on a
@@ -110,6 +112,12 @@ function prefersReducedMotion(page: Page): Promise<boolean> {
     () => matchMedia("(prefers-reduced-motion: reduce)").matches,
   );
 }
+
+/**
+ * A timestamp as lib/format.ts prints one: "Jun 14, 2026, 03:23 PM". Global,
+ * because the timezone test collects every one the payments table shows.
+ */
+const RENDERED_TIMESTAMP = /[A-Z][a-z]{2} \d{1,2}, \d{4}, \d{2}:\d{2} [AP]M/g;
 
 /**
  * The "visual" server's own data dir, wiped and re-seeded on every boot
@@ -296,6 +304,83 @@ test.describe("Visual regression", () => {
 
     await page.goto("/");
     expect(await prefersReducedMotion(page)).toBe(true);
+  });
+
+  // The other pinned option no screenshot can vouch for, and the one that
+  // decides what every timestamp in the six shots below SAYS once the frozen
+  // clock has decided which instant they are about. It is a PAIR of pins:
+  // `timezoneId` on the project for the browser, `TZ` in that project's
+  // webServer env for the server (playwright.config.ts). Before them the
+  // committed baselines were per-shell as well as per-platform, and the
+  // failure that reveals it is a pixel count on the payments table with
+  // nothing in it naming a timezone (#379).
+  test("the project renders UTC, in the browser and on the server", async ({
+    page,
+    browser,
+  }) => {
+    // The control runs first, for the reason the reduced-motion test gives:
+    // once a context that ASKS for another zone has answered it, a pass below
+    // can only mean the project delivered UTC, not that the query is blind.
+    // It passes the key explicitly because a context that omits it inherits
+    // the project's own value.
+    const control = await browser.newContext({
+      timezoneId: "Australia/Sydney",
+    });
+    try {
+      const other = await control.newPage();
+      expect(
+        await other.evaluate(
+          () => Intl.DateTimeFormat().resolvedOptions().timeZone,
+        ),
+      ).toBe("Australia/Sydney");
+    } finally {
+      await control.close();
+    }
+
+    await page.goto("/dashboard/payments");
+    expect(
+      await page.evaluate(
+        () => Intl.DateTimeFormat().resolvedOptions().timeZone,
+      ),
+      "the browser is not on UTC, so every timestamp in these baselines is " +
+        "this machine's timezone rather than the project's `timezoneId`",
+    ).toBe("UTC");
+
+    // Then the SERVER half, which nothing in the page can report directly.
+    // The render can: the payments table is a client component
+    // (components/dashboard/payments-client.tsx), so each date is formatted
+    // twice — once into the HTML this fetch receives, again during hydration
+    // — and the two strings agreeing is precisely the claim that both sides
+    // are on one timezone. Measured with the server unpinned and the browser
+    // on UTC: the HTML says "02:23 PM" where the DOM says "03:23 PM", the
+    // page throws React error #418 (a text hydration mismatch), and the
+    // hydrated string is the one the screenshot keeps — so an unpinned
+    // server is invisible to every other test in this file.
+    const table = page.getByRole("table").first();
+    await expect(table).toBeVisible();
+    const hydrated = [
+      ...new Set((await table.innerText()).match(RENDERED_TIMESTAMP) ?? []),
+    ];
+
+    // Vacuous-pass guard: a regex that matched nothing would make the loop
+    // below an empty success. The seed fills this table, and the DST axis
+    // this test exists for is only visible in the rows either side of a
+    // transition, so it is every timestamp or none.
+    expect(
+      hydrated.length,
+      "no rendered timestamp was found in the payments table, so the " +
+        "comparison below would prove nothing",
+    ).toBeGreaterThan(1);
+
+    const html = await (await page.request.get("/dashboard/payments")).text();
+    for (const timestamp of hydrated) {
+      expect(
+        html,
+        `the server rendered a different string for ${timestamp}: its ` +
+          "timezone and the browser's disagree, which is a hydration " +
+          "mismatch the screenshots cannot show",
+      ).toContain(timestamp);
+    }
   });
 
   test("the landing page", async ({ page }) => {
