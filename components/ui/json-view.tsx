@@ -2,6 +2,7 @@
 
 import {
   memo,
+  useCallback,
   useEffect,
   useId,
   useRef,
@@ -28,9 +29,10 @@ import { Highlighted } from "@/components/ui/code-block";
  * colour wherever it is read, and so the scrollable-region focus rules are
  * decided once rather than per pane (axe: scrollable-region-focusable).
  *
- * A body that is not JSON is not an error here: `tokenizeJson` leaves what it
- * does not recognise `plain`, so a gateway's error page renders exactly as it
- * arrived.
+ * A body that is not JSON is not an error here: `tokenizeJson` decides that
+ * question before it scans, and anything that does not open with `{` or `[`
+ * comes back as one plain token, so a gateway's error page renders exactly
+ * as it arrived rather than half-coloured.
  */
 
 // tabIndex 0 and a focus ring on the block itself: these panes scroll in both
@@ -42,24 +44,41 @@ const BLOCK =
 interface JsonBlockProps extends ComponentPropsWithoutRef<"pre"> {
   /** The body to show, already pretty-printed by whoever owns it. */
   text: string;
+  /**
+   * What the keyboard has landed on, for the `group` this renders. Required
+   * rather than optional: the block is a tab stop on ten surfaces, two of
+   * them consecutive in the Test Lab, and an unnamed region announces itself
+   * as raw JSON. "Request body", "Response body", "Event payload JSON".
+   */
+  label: string;
 }
 
 /**
- * A JSON body as coloured spans in a `<pre>`.
+ * A JSON body as coloured spans in a named `<pre>`.
  *
  * Memoised on its props, which are the text and the classes. Highlighting
  * trades one text node for one span per token, and these bodies are big: a
  * 54 kB list response measured 16,402 tokens (0.98ms to scan). The Explorer
  * holds the request body in state, so without this every keystroke in the
  * form would rebuild the whole answer's worth of spans beside it.
+ *
+ * `role` and `aria-label` are written after the spread on purpose: the name
+ * is part of the contract, not a default a caller may drop.
  */
 export const JsonBlock = memo(function JsonBlock({
   text,
+  label,
   className,
   ...rest
 }: JsonBlockProps) {
   return (
-    <pre tabIndex={0} className={cn(BLOCK, className)} {...rest}>
+    <pre
+      tabIndex={0}
+      className={cn(BLOCK, className)}
+      {...rest}
+      role="group"
+      aria-label={label}
+    >
       <Highlighted tokens={tokenizeJson(text)} />
     </pre>
   );
@@ -80,6 +99,11 @@ export function ExpandJsonButton({
   title: string;
 }) {
   const [open, setOpen] = useState(false);
+  // Stable, because it is the overlay effect's only dependency: an inline
+  // closure would tear the trap down and set it up again on every parent
+  // render, handing focus back to this button and re-locking the scroll
+  // while the reader was still in the body (components/layout/nav-drawer).
+  const close = useCallback(() => setOpen(false), []);
 
   return (
     <>
@@ -94,9 +118,7 @@ export function ExpandJsonButton({
         <GlyphExpand />
         Expand
       </Button>
-      {open && (
-        <JsonOverlay text={text} title={title} onClose={() => setOpen(false)} />
-      )}
+      {open && <JsonOverlay text={text} title={title} onClose={close} />}
     </>
   );
 }
@@ -185,7 +207,8 @@ function JsonOverlay({
           </div>
           <JsonBlock
             text={text}
-            className="min-h-0 flex-1 overflow-auto px-5 py-4 text-xs text-zinc-300"
+            label={title}
+            className="min-h-0 flex-1 overflow-auto px-5 py-4 text-xs"
           />
         </div>
       </div>

@@ -102,8 +102,9 @@ export function DiagnosticBundleSection() {
           </div>
           <JsonBlock
             text={json}
+            label="Diagnostic bundle"
             data-diagnostic-bundle
-            className="max-h-80 overflow-auto px-4 py-4 text-xs text-zinc-300 whitespace-pre"
+            className="max-h-80 overflow-auto px-4 py-4 text-xs whitespace-pre"
           />
           <div className="flex items-center gap-2 border-t border-zinc-800 px-4 py-3">
             <Button onClick={download}>Download bundle</Button>

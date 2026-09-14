@@ -143,9 +143,9 @@ const components: MDXComponents = {
  * The text a fenced block holds, which is what its copy chip writes.
  *
  * Read off the rendered children rather than from the MDX source, because
- * the mapping above is all this file is handed: a block arrives as a `code`
- * element wrapping one string today, and would arrive as nested spans the
- * day a highlighter is added. Walking the tree survives both.
+ * the mapping above is all this file is handed. It walks the tree because it
+ * has to: a highlighted block is nested spans, one per token (#400), and a
+ * fence in a dialect the router does not know is still one bare string.
  */
 function snippetText(node: ReactNode): string {
   if (typeof node === "string") return node;

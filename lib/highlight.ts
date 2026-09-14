@@ -75,7 +75,14 @@ export const TOKEN_CLASS: Record<TokenType, string> = {
   // that recolouring one leaves the other where it is.
   key: "text-sky-300",
   fn: "text-blue-400",
-  punct: "text-zinc-500",
+  // zinc-400, not zinc-500: `punct` used to reach the catalog editor alone
+  // and now paints the structure of every payload Studio shows, at text-xs.
+  // zinc-500 measures 4.12:1 on zinc-950 and 3.67:1 on zinc-900, both under
+  // the 4.5:1 body text has to clear, and a JSON colon is not decoration —
+  // it is what tells a key from a value. zinc-400 measures 7.56:1 and
+  // 6.74:1, and still reads dimmer than `plain` (zinc-300), which is the
+  // whole point of dimming the structure.
+  punct: "text-zinc-400",
   plain: "text-zinc-300",
 };
 
@@ -227,7 +234,8 @@ function splitByRegex(
  *
  * They are two sets because of what comes AFTER them. A pipe, a separator or
  * a subshell opens a new command; a redirection is followed by a path, never
- * by a command. Measured on the connect wizard, where the placeholder
+ * by a command, and a run holding both (`2>&1`, `&>`) counts as a
+ * redirection. Measured on the connect wizard, where the placeholder
  * `PAYPAL_CLIENT_ID=<your sandbox client id>` would otherwise paint `your` as
  * the command it is not.
  */
@@ -319,9 +327,20 @@ function tokenizeShell(code: string): Token[] {
       while (j < n && SHELL_BREAKS.includes(code.charAt(j))) j++;
       const run = code.slice(i, j);
       tokens.push({ text: run, type: "plain" });
-      // A separator anywhere in the run opens a command; a run of nothing but
-      // redirections closes the slot, because what follows one is a path.
-      atCommand = [...run].some((b) => SHELL_SEPARATORS.includes(b));
+      // A separator anywhere in the run opens a command; any redirection in
+      // it closes the slot, because what follows a redirection is a path or
+      // a file descriptor. `2>&1` and `&>` are the two idioms that put both
+      // kinds in one run, and there the redirection wins: the `1` of `2>&1`
+      // is a descriptor, not the command the `&` would otherwise announce.
+      let opensCommand = false;
+      for (const b of run) {
+        if (SHELL_REDIRECTS.includes(b)) {
+          opensCommand = false;
+          break;
+        }
+        if (SHELL_SEPARATORS.includes(b)) opensCommand = true;
+      }
+      atCommand = opensCommand;
       i = j;
       continue;
     }
@@ -424,14 +443,30 @@ function startsJsonToken(c: string): boolean {
  * single-match-one-type split would have to swallow into the key's token.
  *
  * Bodies that are NOT JSON arrive here too, and that is not an error state:
- * an empty 204, a gateway's HTML error page, a plain-text proxy message. Only
- * JSON's own structure is dimmed, so unrecognised text stays `plain` and one
- * run of it is one token — a body renders exactly as it arrived either way.
+ * an empty 204, a gateway's HTML error page, a plain-text proxy message. So
+ * the question is answered once, before the scan: unless the first
+ * non-whitespace character is `{` or `[`, the whole body comes back as one
+ * `plain` token, the way `tokenizeFence` answers a word it does not know.
+ * Without that gate an nginx 502 page had its `502`, its `1.18.0` and its
+ * colons painted, which is the half-coloured state this dialect exists to
+ * avoid. A body truncated mid-string (`{"id":"ORD-4KJ`) still opens with a
+ * brace, so it is still coloured.
  */
 export function tokenizeJson(text: string): Token[] {
-  const tokens: Token[] = [];
   const n = text.length;
   let i = 0;
+
+  // The gate. Scanned rather than `trimStart`ed, because these bodies run to
+  // tens of kilobytes and the answer is in the first character of all but a
+  // blank one.
+  while (i < n && /\s/.test(text.charAt(i))) i++;
+  const opener = text.charAt(i);
+  if (opener !== "{" && opener !== "[") {
+    return n === 0 ? [] : [{ text, type: "plain" }];
+  }
+
+  const tokens: Token[] = [];
+  i = 0;
 
   while (i < n) {
     const c = text.charAt(i);
@@ -515,7 +550,7 @@ export function tokenizeJson(text: string): Token[] {
 
 /**
  * The dialect each fence word means. A table rather than a `switch`: the words
- * are static data, and the fourteen `case` arms a switch needed were fourteen
+ * are static data, and the eleven `case` arms a switch needed were eleven
  * branches nothing at runtime could ever cover — the docs are prerendered, so
  * every fence in the app is highlighted during `next build` and never again.
  */
@@ -541,9 +576,11 @@ const FENCE_DIALECT: Record<string, SnippetLang | "json"> = {
  * the aliases in the table above: `sh` and `bash` are the same shell, and a
  * reader who writes either meant it.
  *
- * A word the table does not hold, and the fourteen blocks across the docs that
+ * A word the table does not hold, and the seven blocks across the docs that
  * name nothing at all, come back as ONE plain token: the text, uncoloured,
- * exactly as it reads today. That is deliberate rather than a gap — a wrong
+ * exactly as it reads today. Of the 42 fences under app/docs, 31 are
+ * highlighted and 11 are not: the seven unnamed ones, `text` twice, `yaml`
+ * once and `http` once. That is deliberate rather than a gap — a wrong
  * dialect colours a YAML key as a shell variable and teaches the reader
  * something untrue, and a `text` block is plain because it is prose.
  */

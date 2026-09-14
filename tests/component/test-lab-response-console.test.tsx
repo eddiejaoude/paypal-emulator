@@ -75,6 +75,23 @@ describe("ResponseConsole", () => {
     expect(console_().textContent).not.toContain("note_to_payer");
   });
 
+  it("names both bodies, so two tab stops in a row are told apart", () => {
+    render(<ResponseConsole entry={CAPTURED} target="emulator" />);
+
+    // Each body is a focusable scroll region (#400). Back to back and
+    // nameless, a keyboard user hears two helpings of raw JSON and cannot
+    // tell which is the one they sent.
+    expect(
+      screen.getByRole("group", { name: "Response body" }).textContent,
+    ).toContain('"status": "COMPLETED"');
+
+    fireEvent.click(requestToggle());
+
+    expect(
+      screen.getByRole("group", { name: "Request body" }).textContent,
+    ).toContain('"note_to_payer": "Thanks"');
+  });
+
   it("prints a refusal's reason, and no body it does not have", () => {
     render(
       <ResponseConsole

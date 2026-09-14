@@ -35,7 +35,7 @@ const dialog = () => screen.getByRole("dialog", { name: "Response" });
 
 describe("JsonBlock", () => {
   it("renders the body verbatim, in the dialect's colours", () => {
-    const view = render(<JsonBlock text={BODY} />);
+    const view = render(<JsonBlock text={BODY} label="Response body" />);
 
     // Nothing added, nothing dropped: a highlighter that mangled the body
     // would still look plausible on screen.
@@ -49,21 +49,41 @@ describe("JsonBlock", () => {
     // colour, which is the one thing a reader is scanning for.
     expect(classOf('"status"')).not.toBe(classOf('"CREATED"'));
   });
-  it("is reachable from the keyboard, because it scrolls", () => {
+  it("is a named region, reachable from the keyboard because it scrolls", () => {
     // axe: scrollable-region-focusable. The panes that render this are
     // max-height boxes, and a scroll container outside the tab order cannot
-    // be scrolled without a mouse.
-    render(<JsonBlock text={BODY} role="group" aria-label="Event payload" />);
+    // be scrolled without a mouse. The name is the other half: the Test Lab
+    // puts two of these back to back, and an unnamed region announces
+    // itself to a screen reader as raw JSON.
+    render(<JsonBlock text={BODY} label="Event payload" />);
 
     expect(screen.getByRole("group", { name: "Event payload" }).tabIndex).toBe(
       0,
     );
   });
 
-  it("leaves a body that is not JSON readable", () => {
-    render(<JsonBlock text="502 Bad Gateway" role="group" />);
+  it("keeps its name when a caller passes its own attributes", () => {
+    // The name is the contract, not a default: a caller cannot spread one
+    // away and leave a nameless tab stop behind.
+    render(
+      <JsonBlock text={BODY} label="Response body" data-testid="inspector" />,
+    );
 
-    expect(screen.getByRole("group").textContent).toBe("502 Bad Gateway");
+    expect(screen.getByTestId("inspector")).toBe(
+      screen.getByRole("group", { name: "Response body" }),
+    );
+  });
+
+  it("leaves a body that is not JSON readable", () => {
+    // A gateway page reaches these panes, and the whole page is one plain
+    // run: nothing in it is coloured as JSON it is not.
+    const page = "<h1>502 Bad Gateway</h1>\nnginx/1.18.0\n";
+    render(<JsonBlock text={page} label="Response body" />);
+
+    const block = screen.getByRole("group", { name: "Response body" });
+    expect(block.textContent).toBe(page);
+    expect([...block.querySelectorAll("span")]).toHaveLength(1);
+    expect(classOf(page)).toBe(TOKEN_CLASS.plain);
   });
 });
 
@@ -124,6 +144,34 @@ describe("ExpandJsonButton", () => {
 
     // Not the page behind: the control the developer pressed.
     expect(document.activeElement).toBe(expandButton());
+  });
+
+  it("keeps the reader's focus when the page behind it re-renders", async () => {
+    // The Explorer polls and the inspector streams, so the parent re-renders
+    // while the overlay is open. With an inline `onClose` the trap's effect
+    // tears down and sets up again on each of those: focus is handed back to
+    // the Expand button behind the backdrop and the scroll lock is released
+    // and retaken, losing the place of anyone who had tabbed into the body.
+    const user = userEvent.setup();
+    function Host({ tick }: { tick: number }) {
+      return (
+        <>
+          <span>{tick}</span>
+          <ExpandJsonButton text={BODY} title="Response" />
+        </>
+      );
+    }
+    const view = render(<Host tick={1} />);
+
+    await user.click(expandButton());
+    await user.tab();
+    const body = screen.getByRole("group", { name: "Response" });
+    expect(document.activeElement).toBe(body);
+
+    view.rerender(<Host tick={2} />);
+
+    expect(document.activeElement).toBe(body);
+    expect(document.body.style.overflow).toBe("hidden");
   });
 
   it("keeps Tab inside the overlay", async () => {

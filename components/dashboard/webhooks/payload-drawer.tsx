@@ -394,13 +394,12 @@ export function EventDrawer({
                 which makes it a scrollable region, and a scrollable region
                 that cannot be focused cannot be scrolled from the keyboard at
                 all (axe: scrollable-region-focusable). `JsonBlock` puts it in
-                the tab order; the group role plus the name say what the
-                keyboard has landed on. */}
+                the tab order and turns `label` into the group role plus the
+                name that say what the keyboard has landed on. */}
             <JsonBlock
               text={payloadJson}
-              role="group"
-              aria-label="Event payload JSON"
-              className="overflow-x-auto rounded-lg border border-zinc-800 bg-zinc-900 p-4 text-xs text-zinc-300"
+              label="Event payload JSON"
+              className="overflow-x-auto rounded-lg border border-zinc-800 bg-zinc-900 p-4 text-xs"
             />
           </section>
         </div>

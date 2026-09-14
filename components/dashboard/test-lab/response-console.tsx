@@ -192,7 +192,8 @@ export function ResponseConsole({
               {reqOpen && (
                 <JsonBlock
                   text={JSON.stringify(result.requestBody, null, 2)}
-                  className="overflow-x-auto px-4 pb-3 text-zinc-400"
+                  label="Request body"
+                  className="overflow-x-auto px-4 pb-3"
                 />
               )}
             </div>
@@ -202,7 +203,8 @@ export function ResponseConsole({
           {result.responseBody != null && (
             <JsonBlock
               text={JSON.stringify(result.responseBody, null, 2)}
-              className="max-h-[50vh] overflow-auto px-4 py-3 text-zinc-300"
+              label="Response body"
+              className="max-h-[50vh] overflow-auto px-4 py-3"
             />
           )}
         </>

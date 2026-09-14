@@ -152,7 +152,8 @@ function Body({ title, text }: { title: string; text: string }) {
       </div>
       <JsonBlock
         text={pretty(text)}
-        className="max-h-64 overflow-auto rounded-lg border border-zinc-800 bg-zinc-950 p-3 text-xs text-zinc-300"
+        label={title}
+        className="max-h-64 overflow-auto rounded-lg border border-zinc-800 bg-zinc-950 p-3 text-xs"
       />
     </section>
   );
@@ -376,11 +377,12 @@ function ReplayEditor({ log }: { log: ApiLogEntry }) {
         (answer.body ? (
           <JsonBlock
             text={pretty(answer.body)}
-            className="mt-2 max-h-64 overflow-auto rounded-lg border border-zinc-800 bg-zinc-950 p-3 text-xs text-zinc-300"
+            label="Replay response body"
+            className="mt-2 max-h-64 overflow-auto rounded-lg border border-zinc-800 bg-zinc-950 p-3 text-xs"
           />
         ) : (
           <p className="mt-2 rounded-lg border border-zinc-800 bg-zinc-950 p-3 font-mono text-xs text-zinc-400">
-            (empty response)
+            This answer had an empty body.
           </p>
         ))}
     </section>

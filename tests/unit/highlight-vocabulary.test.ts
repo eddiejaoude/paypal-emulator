@@ -29,7 +29,7 @@ import {
  *
  * So the thing to defend is not a colour, it is which scanner may emit what.
  * Teach `tokenizeSnippet` to emit `punct` and every wizard snippet silently
- * goes from zinc-300 punctuation to zinc-500; teach `tokenizeTs` to emit
+ * goes from zinc-300 punctuation to zinc-400; teach `tokenizeTs` to emit
  * `literal` and every `true` in a generated catalog file goes violet → amber;
  * teach `tokenizeJson` to emit `fn` and an object key changes colour when it
  * happens to be followed by a bracket. None shows up in typecheck, and only
@@ -287,14 +287,35 @@ describe("the JSON dialect (#400)", () => {
   });
 
   it("leaves a body that is not JSON exactly as it arrived", () => {
-    // The case the Explorer meets on a bad gateway: the pane gets an HTML
-    // error page, and a highlighter that mangled it would hide the one thing
-    // the developer needs to read.
-    const page = "<!doctype html>\n<h1>Bad Gateway</h1>\n";
+    // The case the Explorer meets on a bad gateway. A real gateway page is
+    // the corpus on purpose: it carries digits, a version number, colons and
+    // a `null`, which is everything the scanner has an opinion about, so
+    // this fails the moment the "is it JSON" gate stops running first.
+    const page = [
+      "<html>",
+      "<head><title>502 Bad Gateway</title></head>",
+      "<body><center><h1>502 Bad Gateway</h1></center>",
+      "<hr><center>nginx/1.18.0</center></body>",
+      "</html>",
+      "Upstream timed out after 30000 ms: retry is null, status: 504",
+      "",
+    ].join("\n");
     const tokens = tokenizeJson(page);
     expect(tokens.map((t) => t.text).join("")).toBe(page);
-    // No key, no string, no structure: there is none in there to find.
+    // No key, no number, no structure: one plain run, uncoloured.
     expect(typesIn(tokens)).toEqual(["plain"]);
+    expect(tokens).toHaveLength(1);
+  });
+
+  it("still colours a body that opens as JSON but never closes", () => {
+    // The gate is the first non-whitespace character, not a parse: a response
+    // cut off mid-string is exactly what a `JSON.parse` gate would grey out,
+    // and it is the body a developer most needs to read.
+    expect(typeOf('{"id":"ORD-4KJ', '"id"')).toBe("key");
+    expect(typeOf('\n  [\n    {"id": 1}\n', '"id"')).toBe("key");
+    // A bare value is not a body this dialect colours: no object, no array.
+    expect(typeOf("42", "42")).toBe("plain");
+    expect(typeOf('"ORD-1"', '"ORD-1"')).toBe("plain");
   });
 
   it("accounts for every character of a body, whole or truncated", () => {
@@ -340,7 +361,7 @@ describe("the shell dialect (#400)", () => {
     expect(shellType(code, "paypal-studio")).toBe("plain");
   });
 
-  it("opens a new command after a pipe or an && , and not after a redirection", () => {
+  it("opens a new command after a pipe or an &&, and not after a redirection", () => {
     const piped = "cat log.txt | grep -i error && echo done";
     for (const command of ["cat", "grep", "echo"]) {
       expect(shellType(piped, command), command).toBe("fn");
@@ -352,6 +373,12 @@ describe("the shell dialect (#400)", () => {
     expect(shellType(placeholder, "PAYPAL_CLIENT_ID")).toBe("type");
     expect(shellType(placeholder, "your")).toBe("plain");
     expect(shellType("npm run dev > out.log", "out.log")).toBe("plain");
+    // `2>&1` and `&>` put a separator and a redirection in the same break
+    // run. The redirection wins: what follows is a file descriptor or a
+    // path, so neither `1` nor `out.log` is the command the `&` alone would
+    // have announced.
+    expect(shellType("npm run dev 2>&1", "1")).toBe("number");
+    expect(shellType("npm run dev &> out.log", "out.log")).toBe("plain");
   });
 
   it("keeps a continued line's words as arguments", () => {
@@ -438,7 +465,7 @@ describe("the fence router (#400)", () => {
   });
 
   it("leaves a fence it cannot read uncoloured rather than guessing", () => {
-    // The docs carry `yaml`, `http`, `text` and fourteen blocks naming
+    // The docs carry `yaml`, `http`, `text` twice and seven blocks naming
     // nothing. A dialect applied to the wrong language is worse than none: it
     // would paint a YAML key as a shell variable and teach the reader
     // something untrue. So the block comes back whole, in one plain token.
