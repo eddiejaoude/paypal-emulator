@@ -30,6 +30,7 @@ import {
   refreshDashboard,
   type ActionResult,
 } from "@/app/actions/result";
+import { headerProblem } from "@/lib/explorer/request";
 import {
   isReplayableMethod,
   isTokenExchange,
@@ -83,6 +84,21 @@ export async function replayRecordedRequest(
     );
   }
 
+  // Refused before the token is minted and before the fetch, because undici
+  // answers `Headers.append: "..." is an invalid header value` (or, for the
+  // rest of the control characters, `invalid <name> header` at dispatch) and
+  // the developer would read an internal instead of which line is wrong.
+  const replayHeaders = parseHeaderLines(input.headerLines);
+  for (const [name, value] of Object.entries(replayHeaders)) {
+    const problem = headerProblem(name, value);
+    if (problem) {
+      return fail(
+        `${problem} The replay was not sent: correct that header line and ` +
+          "send again.",
+      );
+    }
+  }
+
   let token: string;
   try {
     token = await getPayPalToken();
@@ -107,7 +123,7 @@ export async function replayRecordedRequest(
     res = await fetch(`http://${host}/api/paypal${path}`, {
       method,
       headers: {
-        ...parseHeaderLines(input.headerLines),
+        ...replayHeaders,
         authorization: `Bearer ${token}`,
       },
       ...(sendBody ? { body: input.body } : {}),
@@ -115,8 +131,14 @@ export async function replayRecordedRequest(
     });
     text = await res.text();
   } catch (err) {
+    // undici says `fetch failed` and nothing else, which names neither what
+    // broke nor what to do about it. The replay never left the machine: this
+    // hop is loopback to Studio's own proxy, so the dev server going away IS
+    // the case, and the developer is the person who can start it again.
     return fail(
-      err instanceof Error ? err.message : "The replay could not be sent.",
+      `Studio could not reach its own proxy on ${host}: ` +
+        `${err instanceof Error ? err.message : "the request could not be sent"}. ` +
+        "Check that the dev server is still running and send again.",
     );
   }
 

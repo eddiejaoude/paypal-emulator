@@ -1,0 +1,169 @@
+/**
+ * The Requests page's replay Server Action (app/actions/requests.ts).
+ *
+ * The claims here are about what a developer reads when the replay does not
+ * happen, because that is the half a round trip cannot teach them:
+ *
+ *  - the hop is loopback to Studio's own proxy, so `fetch failed` means the
+ *    dev server went away. The answer names the host it tried and the one
+ *    thing the developer can do about it, rather than repeating undici;
+ *  - a header line undici would reject is refused HERE, with the header
+ *    named, so `Headers.append: "..." is an invalid header value` never
+ *    reaches the browser. Both halves of the line are checked, because
+ *    undici rejects an invalid name as well as an invalid value.
+ *
+ * A non-2xx answer from the target is a SUCCESS: the status is the thing the
+ * replay exists to show. `success: false` means Studio refused to send or
+ * could not.
+ *
+ * The action is imported per test rather than statically, because it reads
+ * the data directory `tempDataDir` prepares above.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Mock } from "vitest";
+import type * as RequestActions from "@/app/actions/requests";
+import { tempDataDir } from "../support/temp-data-dir";
+
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+
+// The loopback host the action reads out of `headers()`, and the one
+// `assertLocalRequest` accepts.
+const LOCAL_HOST = "127.0.0.1:2999";
+const requestHeaders = vi.hoisted(() => ({ host: "127.0.0.1:2999" }));
+
+vi.mock("next/headers", () => ({
+  headers: async () =>
+    new Headers(
+      requestHeaders.host === "" ? {} : { host: requestHeaders.host },
+    ),
+}));
+
+tempDataDir("replay-action", { environment: "offline", noForwardUrl: true });
+
+let requests: typeof RequestActions;
+let fetchMock: Mock;
+
+/** The bearer the replay mints before it sends anything. */
+function tokenAnswer(): Response {
+  return new Response(
+    JSON.stringify({ access_token: "test-token", expires_in: 32000 }),
+    { status: 200, headers: { "content-type": "application/json" } },
+  );
+}
+
+/** Answers the token exchange, then whatever the test wants from the proxy. */
+function reply(status: number, body: string, extra: HeadersInit = {}): void {
+  fetchMock.mockImplementation(async (input: string) => {
+    if (String(input).includes("/v1/oauth2/token")) return tokenAnswer();
+    return new Response(body, {
+      status,
+      headers: { "content-type": "application/json", ...extra },
+    });
+  });
+}
+
+/** Answers the token exchange, then throws on the hop to the proxy. */
+function proxyThrows(thrown: unknown): void {
+  fetchMock.mockImplementation(async (input: string) => {
+    if (String(input).includes("/v1/oauth2/token")) return tokenAnswer();
+    throw thrown;
+  });
+}
+
+/** The loopback call the replay made, or a failure saying it made none. */
+function sent(): { url: string; init: RequestInit } {
+  const call = fetchMock.mock.calls.find(
+    (one) => !String(one[0]).includes("/v1/oauth2/token"),
+  );
+  if (!call) throw new Error("the replay sent nothing through the proxy");
+  return { url: String(call[0]), init: (call[1] ?? {}) as RequestInit };
+}
+
+beforeEach(async () => {
+  requestHeaders.host = LOCAL_HOST;
+  fetchMock = vi.fn();
+  vi.stubGlobal("fetch", fetchMock);
+  reply(200, JSON.stringify({ id: "ORD-1", status: "COMPLETED" }));
+  requests = await import("@/app/actions/requests");
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("replayRecordedRequest", () => {
+  it("sends the edited request through the proxy and answers with the status", async () => {
+    const result = await requests.replayRecordedRequest({
+      method: "GET",
+      path: "/v2/checkout/orders/ORD-1",
+      headerLines: "prefer: return=representation",
+    });
+    expect(result.success).toBe(true);
+    expect(result.status).toBe(200);
+    expect(sent().url).toBe(
+      `http://${LOCAL_HOST}/api/paypal/v2/checkout/orders/ORD-1`,
+    );
+    expect(sent().init.headers).toMatchObject({
+      prefer: "return=representation",
+      authorization: "Bearer test-token",
+    });
+  });
+
+  // undici says `fetch failed` and nothing else. The hop that failed is
+  // loopback to Studio's own proxy, so the answer names the host it tried and
+  // the one thing the developer can do about it.
+  it("says what to do when it cannot reach its own proxy", async () => {
+    proxyThrows(new Error("fetch failed"));
+    const result = await requests.replayRecordedRequest({
+      method: "GET",
+      path: "/v2/checkout/orders/ORD-1",
+      headerLines: "",
+    });
+    expect(result).toEqual({
+      success: false,
+      error:
+        `Studio could not reach its own proxy on ${LOCAL_HOST}: fetch ` +
+        "failed. Check that the dev server is still running and send again.",
+    });
+  });
+
+  // A throw that is not an Error carries no message to quote, and the answer
+  // still has to read as one sentence.
+  it("keeps the sentence readable when the throw carries no message", async () => {
+    proxyThrows("gone");
+    const result = await requests.replayRecordedRequest({
+      method: "GET",
+      path: "/v2/checkout/orders/ORD-1",
+      headerLines: "",
+    });
+    expect(result.error).toBe(
+      `Studio could not reach its own proxy on ${LOCAL_HOST}: the request ` +
+        "could not be sent. Check that the dev server is still running and " +
+        "send again.",
+    );
+  });
+
+  it("refuses a header value carrying a control character before it sends", async () => {
+    const result = await requests.replayRecordedRequest({
+      method: "GET",
+      path: "/v2/checkout/orders/ORD-1",
+      headerLines: "prefer: return=\u0001representation",
+    });
+    expect(result.success).toBe(false);
+    expect(result.error).toContain("prefer contains a control character.");
+    expect(result.error).toContain("correct that header line and send again");
+    expect(result.error).not.toMatch(/Headers\.append|invalid header/);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("refuses a header name undici would reject, and names it", async () => {
+    const result = await requests.replayRecordedRequest({
+      method: "GET",
+      path: "/v2/checkout/orders/ORD-1",
+      headerLines: "x test: value",
+    });
+    expect(result.success).toBe(false);
+    expect(result.error).toContain("x test is not a header name");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
