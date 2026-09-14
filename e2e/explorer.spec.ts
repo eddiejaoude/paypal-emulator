@@ -253,9 +253,45 @@ test.describe("API Explorer", () => {
     // link stay behind.
     await expect(overlay).not.toContainText("Open in API Requests");
 
+    // Tab is kept inside. This needs a real browser: the body is in the tab
+    // order because it scrolls, so it is the last stop, and without the trap
+    // Tab off it would land on the page behind the backdrop.
+    const close = overlay.getByRole("button", { name: "Close (Esc)" });
+    await expect(close).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(overlay.locator("pre")).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(close).toBeFocused();
+
     await page.keyboard.press("Escape");
     await expect(overlay).toBeHidden();
     await expect(expand).toBeFocused();
+  });
+
+  test("says an empty answer was empty, and offers nothing to expand", async ({
+    page,
+    request,
+  }) => {
+    // PayPal answers a patch with 204 and no body, and the emulator does the
+    // same for an empty patch document. A pane that printed nothing there
+    // would read as a send that never happened, and a control that opened an
+    // empty overlay would be a lie.
+    const order = await createOrder(request, { amount: "42.00" });
+
+    await page.goto(permalink("PATCH /v2/checkout/orders/{id}"));
+    await page.getByLabel("id (required)", { exact: true }).fill(order.id);
+    await page.getByRole("tab", { name: "JSON" }).click();
+    await page.getByLabel("Request body as JSON").fill("[]");
+    await page
+      .getByRole("button", { name: "PATCH /v2/checkout/orders/{id}" })
+      .click();
+
+    const response = page.getByRole("region", { name: "Response" });
+    await expect(response).toContainText("204", { timeout: 15_000 });
+    await expect(response).toContainText("This answer had an empty body.");
+    await expect(
+      page.getByRole("button", { name: "Expand Response" }),
+    ).toHaveCount(0);
   });
 
   test("keeps an operation the emulator does not serve, and says why Send is off", async ({
