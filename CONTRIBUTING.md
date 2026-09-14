@@ -601,10 +601,11 @@ repository so the suite runs on the maintainer's machine, and **Linux**
 (`*-linux.png`), taken in the Playwright Docker image. Neither set stands in
 for the other, and since #379 they differ along exactly one axis.
 
-That axis is the font rasteriser, which is why the guard in
+That axis is the font rasterizer, which is why the guard in
 `e2e/visual.spec.ts` keys on `process.platform`: the payments table is
-990x1874 on macOS and 990x1778 on Linux, because the Date column wraps to four
-lines there and three here.
+990x1874 on macOS and 990x1778 on Linux. Every visible Date cell wraps onto
+three lines in the Linux render, while macOS takes four for the two rows
+whose time spills past the column (`04:30 PM` and `08:05 PM`).
 
 The axis that used to be the second one is pinned now, and it is worth knowing
 it was ever there. `lib/format.ts` builds its `Intl.DateTimeFormat` instances
@@ -621,24 +622,29 @@ both halves are needed because the payments table is a client component
   half that decides the pixels, because the hydration re-render is what a
   screenshot catches.
 - `TZ: "UTC"` in that project's `webServer` env, beside `STUDIO_FROZEN_NOW`,
-  for the server. Measured without it: the HTML says `02:23 PM` where the DOM
-  says `03:23 PM` and the page throws React error #418, a text hydration
-  mismatch that no screenshot can show.
+  for the server. Measured with it removed and the browser still on UTC: the
+  HTML says `03:23 PM` where the DOM ends up saying `02:23 PM`, and the page
+  throws React error #418, a text hydration mismatch that no screenshot can
+  show.
 
 Both are asserted rather than only set, for the reason `reducedMotion` already
 is: no type can prove what Playwright and Next delivered. The test reads the
-browser's `Intl.DateTimeFormat().resolvedOptions().timeZone` and then checks
-that every timestamp in the hydrated payments table appears verbatim in the
-HTML the server sent, which is the only witness to the server's timezone a
-page has. The darwin set was regenerated under the pins, so on macOS
-`TZ=UTC`, `TZ=Australia/Sydney` and an unset `TZ` all pass (8 tests each).
+browser's `Intl.DateTimeFormat().resolvedOptions().timeZone`, and then checks
+the served HTML against the UTC render of the newest instant in
+`.studio-visual/offline.db` rather than against the page's own DOM: the DOM
+and the HTML are the same bytes before hydration, so comparing them to each
+other can pass on a read that is simply early, while the store cannot agree
+with both timezones at once. The darwin set was regenerated under the pins,
+so on macOS `TZ=UTC`, `TZ=Australia/Sydney` and an unset `TZ` all pass
+(8 tests each).
 
 Be exact about what the Linux set is. It is bytes that reproduce in
-`mcr.microsoft.com/playwright`: four fresh containers from the recipe below
+`mcr.microsoft.com/playwright`: five fresh containers from the recipe below
 wrote or matched them, one of those with no `--update-snapshots` at all and
-the fourth under the #379 timezone pins, which is why that set needed no
-regeneration when the macOS one did. It is not yet a measured match for the
-runner this repository would compare it on.
+the last two under the #379 timezone pins, one of which had the container
+clock on `Asia/Tokyo`. That is why the Linux set needed no regeneration when
+the macOS one did. It is not yet a measured match for the runner this
+repository would compare it on.
 `.github/workflows/ci.yml` runs the e2e job on a bare `ubuntu-latest` and
 installs browsers with `npx playwright install --with-deps chromium webkit`, so
 the Chromium build is the same one while the font packages and the fontconfig
@@ -747,13 +753,6 @@ others, and why the container gets a copy rather than the working tree itself.
   `CLOUDFLARED_BIN` regardless. The install inside the container is also what
   gets the `linux-x64-gnu` binaries (`@next/swc`, `lightningcss`, `@libsql`)
   that the host's darwin arm64 `node_modules` cannot provide.
-- There is deliberately no `-e TZ=UTC` any more. It was here because the
-  image and GitHub's runners both default to UTC and a baseline should not
-  rest on a default going unchanged; since #379 the project pins UTC on both
-  sides of the render itself, so the container's timezone decides nothing.
-  Measured twice: a host build under `TZ=Asia/Tokyo` leaves all six macOS
-  shots matching, and the container run that dropped the flag reproduced all
-  six committed Linux PNGs byte for byte.
 - `--platform linux/amd64`, because GitHub's `ubuntu-*` runners are x86_64 and
   the snapshot file name comes from `process.platform`, which cannot tell
   x86_64 from arm64. A set taken natively on an arm64 Mac lands under the same
@@ -770,6 +769,16 @@ others, and why the container gets a copy rather than the working tree itself.
   copy STALE PNGs over the committed baselines, silently and with a plausible
   looking diff. A review of this recipe found exactly that directory still
   holding an earlier run's files.
+
+What is deliberately absent is `-e TZ=UTC`. It was there because the image and
+GitHub's runners both default to UTC and a baseline should not rest on a
+default going unchanged; since #379 the project pins UTC on both sides of the
+render itself, so the container's timezone decides nothing. That is measured
+rather than reasoned, and a flagless run on a UTC-default image could not
+measure it: the capture was repeated with `-e TZ=Asia/Tokyo`, a zone nine
+hours from UTC and with no daylight saving to hide behind, and it reproduced
+all six committed Linux PNGs byte for byte. A host build under
+`TZ=Asia/Tokyo` likewise leaves all six macOS shots matching.
 
 Then review every changed PNG in the diff and say in the PR **why** it
 changed. A baseline updated without an explanation is a regression with a
