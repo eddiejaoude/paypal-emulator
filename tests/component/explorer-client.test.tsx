@@ -149,14 +149,25 @@ beforeEach(() => {
 });
 
 describe("choosing an operation", () => {
-  it("says what to do first, and carries the control that does it", () => {
+  it("offers a ready-to-send quick request and the full catalog search", () => {
     render(<ExplorerClient index={INDEX} target="emulator" />);
     expect(
-      screen.getByText("Search for an operation to build a request."),
+      screen.getByRole("heading", { name: "Quick requests" }),
     ).toBeDefined();
     expect(screen.getByText(/90e8041/)).toBeDefined();
 
-    fireEvent.click(screen.getByRole("button", { name: "Search operations" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Build List products request" }),
+    );
+    expect(window.history.pushState).toHaveBeenCalledWith(
+      null,
+      "",
+      "/dashboard/explorer?op=GET+%2Fv1%2Fcatalogs%2Fproducts",
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Search all operations" }),
+    );
     expect(screen.getByLabelText("Search operations")).toHaveProperty(
       "id",
       (document.activeElement as HTMLElement).id,
@@ -234,7 +245,7 @@ describe("choosing an operation", () => {
 
     expect(screen.queryByRole("heading", { name: "Create order" })).toBeNull();
     expect(
-      screen.getByText("Search for an operation to build a request."),
+      screen.getByRole("heading", { name: "Quick requests" }),
     ).toBeDefined();
   });
 
@@ -900,7 +911,7 @@ describe("the URL a permalink carries", () => {
     render(<ExplorerClient index={INDEX} target="emulator" />);
     expect(actions.load).not.toHaveBeenCalled();
     expect(
-      screen.getByText("Search for an operation to build a request."),
+      screen.getByRole("heading", { name: "Quick requests" }),
     ).toBeDefined();
   });
 

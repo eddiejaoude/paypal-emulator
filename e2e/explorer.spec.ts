@@ -42,13 +42,41 @@ test.describe("API Explorer", () => {
     await expect(target).toContainText(`Target: ${MODE_LABEL.offline}`);
     await expect(target).toBeInViewport();
 
-    // The empty state says what to do first and carries the control that does
-    // it, rather than showing a form with nothing selected.
+    // The empty state offers common requests that need no input, as well as
+    // the full catalog search.
     await expect(
-      page.getByText("Search for an operation to build a request."),
+      page.getByRole("heading", { name: "Quick requests" }),
     ).toBeVisible();
-    await page.getByRole("button", { name: "Search operations" }).click();
+    await expect(
+      page.getByRole("button", { name: "Build List products request" }),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Search all operations" }).click();
     await expect(page.getByRole("combobox")).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(
+      page.getByRole("button", { name: "Build List products request" }),
+    ).toBeFocused();
+  });
+
+  test("opens and sends a quick request without required input", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/explorer");
+
+    await page
+      .getByRole("button", { name: "Build List products request" })
+      .click();
+    await expect(page).toHaveURL(/\?op=GET\+%2Fv1%2Fcatalogs%2Fproducts/);
+    await expect(
+      page.getByRole("heading", { name: "List products" }),
+    ).toBeVisible();
+
+    await page
+      .getByRole("button", { name: "GET /v1/catalogs/products" })
+      .click();
+    const response = page.getByRole("region", { name: "Response" });
+    await expect(response).toContainText("200", { timeout: 15_000 });
+    await expect(response).toContainText(MODE_LABEL.offline);
   });
 
   test("finds an operation by PayPal's own words and permalinks it", async ({

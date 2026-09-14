@@ -28,8 +28,12 @@ import {
   catalogOperation,
   catalogOperationDetail,
 } from "@/lib/explorer/catalog";
-import { EXPLORER_METHODS, isExplorerMethod } from "@/lib/explorer/types";
-import type { CatalogSchema } from "@/lib/explorer/types";
+import {
+  EXPLORER_METHODS,
+  EXPLORER_QUICK_OPERATION_IDS,
+  isExplorerMethod,
+  type CatalogSchema,
+} from "@/lib/explorer/types";
 import { VENDORED_SPECS } from "@/lib/emulator/openapi";
 import { at, key } from "../support/at";
 
@@ -130,6 +134,24 @@ describe("emulator coverage", () => {
     expect(unserved.some((one) => one.family === "customer_disputes_v1")).toBe(
       true,
     );
+  });
+});
+
+describe("Explorer quick requests", () => {
+  it("stay safe to open and send without required input", () => {
+    for (const id of EXPLORER_QUICK_OPERATION_IDS) {
+      const operation = catalogOperation(id);
+      expect(operation, id).not.toBeNull();
+      if (!operation) continue;
+
+      expect(operation.method, id).toBe("GET");
+      expect(operation.emulated, id).toBe(true);
+      expect(
+        operation.parameters.filter((parameter) => parameter.required),
+        id,
+      ).toEqual([]);
+      expect(operation.requestBody?.required ?? false, id).toBe(false);
+    }
   });
 });
 

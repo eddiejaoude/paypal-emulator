@@ -42,6 +42,21 @@ export function isExplorerMethod(value: string): value is ExplorerMethod {
 }
 
 /**
+ * Curated, read-only requests that cover Studio's common PayPal surfaces and
+ * need no input before Send. The catalog test guards that promise against
+ * upstream OpenAPI changes; the Explorer filters these ids through the current
+ * index so a removed operation can never become a dead control.
+ */
+export const EXPLORER_QUICK_OPERATION_IDS = [
+  "GET /v1/catalogs/products",
+  "GET /v1/billing/plans",
+  "GET /v2/invoicing/invoices",
+  "GET /v1/customer/disputes",
+  "GET /v1/notifications/webhooks",
+  "GET /v1/reporting/balances",
+] as const;
+
+/**
  * A catalog schema node: every keyword the emulator's validator understands,
  * plus the documentation keywords it drops.
  *

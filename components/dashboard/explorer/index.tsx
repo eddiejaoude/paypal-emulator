@@ -23,11 +23,13 @@ import {
   pathParameterProblem,
   type ExplorerDraft,
 } from "@/lib/explorer/request";
-import type {
-  CatalogIndex,
-  ExplorerViolation,
-  CatalogOperationDetail,
-  CatalogParameter,
+import {
+  EXPLORER_QUICK_OPERATION_IDS,
+  type CatalogIndex,
+  type ExplorerViolation,
+  type CatalogOperationDetail,
+  type CatalogOperationSummary,
+  type CatalogParameter,
 } from "@/lib/explorer/types";
 import { plainText, seedRequired } from "@/lib/explorer/form";
 import {
@@ -150,6 +152,17 @@ export function ExplorerClient({ index, target, initialOperationId }: Props) {
   const operation = detail?.operation ?? null;
   const body = operation?.requestBody ?? null;
   const examples = body?.kind === "json" ? body.examples : [];
+  // Curated order rather than catalog order: the empty state is a short path
+  // into the common surfaces, not another rendering of all 102 operations.
+  // Memoized because every field edit re-renders this root.
+  const quickOperations = useMemo<CatalogOperationSummary[]>(
+    () =>
+      EXPLORER_QUICK_OPERATION_IDS.flatMap((id) => {
+        const found = index.operations.find((candidate) => candidate.id === id);
+        return found ? [found] : [];
+      }),
+    [index.operations],
+  );
 
   /** Open a freshly loaded operation on an empty draft. */
   function seedDraft(loaded: CatalogOperationDetail) {
@@ -465,22 +478,59 @@ export function ExplorerClient({ index, target, initialOperationId }: Props) {
         )}
 
         {!operation && operationId === null && !loading.error && (
-          <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-5 py-12 text-center">
-            <p className="text-sm text-zinc-300">
-              Search for an operation to build a request.
+          <section
+            aria-labelledby="explorer-quick-requests"
+            className="rounded-lg border border-zinc-800 bg-zinc-900 px-5 py-6"
+          >
+            <h2
+              id="explorer-quick-requests"
+              className="text-sm font-semibold text-zinc-100"
+            >
+              Quick requests
+            </h2>
+            <p className="mt-1 text-xs text-zinc-400">
+              Choose a common GET request. It opens ready to send, with no
+              required inputs.
             </p>
-            <p className="mx-auto mt-1 max-w-prose text-xs text-zinc-400">
-              All {index.operations.length} operations come from PayPal&apos;s
-              published API documents, pinned at commit{" "}
-              <code className="font-mono text-zinc-300">
-                {index.commit.slice(0, 7)}
-              </code>
-              , so the fields you see are the fields PayPal documents.
-            </p>
-            <Button className="mt-4" onClick={() => searchRef.current?.focus()}>
-              Search operations
-            </Button>
-          </div>
+            <div className="mt-4 grid gap-2 sm:grid-cols-2">
+              {quickOperations.map((quickOperation) => (
+                <Button
+                  key={quickOperation.id}
+                  size="none"
+                  aria-label={`Build ${quickOperation.summary} request`}
+                  onClick={() => selectOperation(quickOperation.id)}
+                  className="min-h-16 w-full flex-col items-start gap-1 p-3 text-left"
+                >
+                  <span className="flex min-w-0 items-center gap-2">
+                    <MethodChip method={quickOperation.method} />
+                    <span className="text-xs font-medium text-zinc-200">
+                      {quickOperation.summary}
+                    </span>
+                  </span>
+                  <OperationPath
+                    path={quickOperation.path}
+                    className="text-[11px] text-zinc-400"
+                  />
+                </Button>
+              ))}
+            </div>
+            <div className="mt-5 border-t border-zinc-800 pt-4">
+              <p className="text-xs text-zinc-400">
+                Search all {index.operations.length} operations from
+                PayPal&apos;s published API documents, pinned at commit{" "}
+                <code className="font-mono text-zinc-300">
+                  {index.commit.slice(0, 7)}
+                </code>
+                .
+              </p>
+              <Button
+                className="mt-3"
+                onClick={() => searchRef.current?.focus()}
+              >
+                Search all operations
+              </Button>
+            </div>
+          </section>
         )}
 
         {/* `detail &&` as well as `operation &&`: the schema table the body

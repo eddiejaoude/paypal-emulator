@@ -6,7 +6,7 @@ The Test Lab drives the handful of flows Studio has forms for. The **API Explore
 
 ## Where the fields come from
 
-Nothing on the page was hand-written. `scripts/vendor-openapi.mjs` generates `lib/explorer/catalog/` from the same pinned commit of [paypal/paypal-rest-api-specifications](https://github.com/paypal/paypal-rest-api-specifications) the emulator's validation slices come from, so the form, the help text, the enums and the examples are PayPal's, verbatim.
+The operation contracts on the page are not hand-written. `scripts/vendor-openapi.mjs` generates `lib/explorer/catalog/` from the same pinned commit of [paypal/paypal-rest-api-specifications](https://github.com/paypal/paypal-rest-api-specifications) the emulator's validation slices come from, so the form, the help text, the enums and the examples are PayPal's, verbatim.
 
 Two artifacts come out of that one pass, because they want opposite things:
 
@@ -18,6 +18,8 @@ Neither can describe a different PayPal from the other, because both are generat
 ## Authoring a request
 
 Pick an operation from the search box: it matches on method, path, summary, API and tag, so "capture order" and "/v2/checkout" both find the same thing. The URL follows your pick as `?op=POST /v2/checkout/orders`, which makes it a link you can paste into an issue. Your body and headers never go in the URL: a draft can hold customer data.
+
+On first visit, **Quick requests** offers six common read-only calls across products, plans, invoices, disputes, webhooks and balances. Each one works against the local emulator and has no required input, so you can choose it and send it immediately. The full catalog search remains directly above them.
 
 The request builder then gives you:
 

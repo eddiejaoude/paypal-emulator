@@ -273,6 +273,11 @@ export function OperationPicker({
           id={LISTBOX_ID}
           role="listbox"
           aria-label="PayPal API operations"
+          // Chromium puts scrollable regions in the Tab order. This listbox
+          // uses aria-activedescendant, so the input owns keyboard focus; a
+          // second stop here is both redundant and removed on blur, which
+          // otherwise drops focus on <body>.
+          tabIndex={-1}
           className="max-h-80 overflow-y-auto py-2"
         >
           {results.map((row, i) => {
