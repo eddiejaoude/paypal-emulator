@@ -15,6 +15,7 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { MODE_LABEL } from "@/lib/mode-copy";
 import type {
   CatalogFamily,
   CatalogOperationSummary,
@@ -322,7 +323,7 @@ export function OperationPicker({
                     )}
                     {!operation.emulated && (
                       <span className="flex-shrink-0 rounded border border-amber-900/50 bg-amber-950/30 px-1.5 py-0.5 text-[10px] font-medium text-amber-400">
-                        Sandbox only
+                        Needs the {MODE_LABEL.sandbox}
                       </span>
                     )}
                     {operation.deprecated && (

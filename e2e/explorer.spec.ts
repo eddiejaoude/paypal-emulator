@@ -97,6 +97,17 @@ test.describe("API Explorer", () => {
       page.getByText("Studio mints the token for every call"),
     ).toBeVisible();
 
+    // And the refusal is tied to the field with aria-describedby, so the
+    // field has to stay in the tab order for it to ever be announced:
+    // readOnly and aria-disabled, never `disabled`.
+    const authorization = page.getByLabel("Authorization (optional)", {
+      exact: true,
+    });
+    await expect(authorization).toHaveAttribute("aria-disabled", "true");
+    await expect(authorization).toHaveJSProperty("readOnly", true);
+    await authorization.focus();
+    await expect(authorization).toBeFocused();
+
     // The exact outgoing request, before anything is sent.
     const preview = page.getByRole("region", { name: "Request" });
     await expect(preview).toContainText("/api/paypal/v2/checkout/orders");

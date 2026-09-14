@@ -69,8 +69,33 @@ const ENUM_FILTER_THRESHOLD = 12;
 /** Rows the "Add field" listbox shows at once, as in the command palette. */
 const MAX_OPTIONS_SHOWN = 12;
 
-/** What `focusAfterAdd` will hand focus to once the new field has rendered. */
-const FOCUSABLE = "input, select, textarea, button, a[href]";
+/**
+ * The select value that means "this field is not in the request at all".
+ *
+ * A sentinel rather than "", because "" is a value a draft really holds:
+ * `seedRequired` writes one into every required scalar, so a control reading
+ * "Not sent" over a request carrying `"intent": ""` would be the form
+ * disagreeing with the request, which is the one thing this page may not do.
+ * Nothing can collide with it: of the 2,296 enum members in the eleven
+ * catalog documents, not one contains a colon.
+ */
+const NOT_SENT = "studio:not-sent";
+
+/**
+ * What `focusAfterAdd` will hand focus to once the new field has rendered.
+ * Disabled controls are excluded: `.focus()` on one is a no-op, and an array
+ * at `minItems` draws its Remove disabled.
+ */
+const FOCUSABLE =
+  "input:not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled]), a[href]";
+
+/**
+ * Preferred over `FOCUSABLE` inside a target that cannot take focus itself: a
+ * developer who just added a field wants to type in it, and an array row puts
+ * its Remove button ahead of the control that Remove takes away.
+ */
+const EDITABLE =
+  "input:not([disabled]), select:not([disabled]), textarea:not([disabled])";
 
 /**
  * The DOM id of the control that edits `pointer`. A JSON pointer is not an id,
@@ -303,6 +328,20 @@ function SchemaField(props: NodeProps) {
     );
   }
 
+  // A JSON `null` (pasted into the JSON tab, or carried over from a response
+  // body) is one value with four faces if each kind draws it: `String(null)`
+  // in a text input, blank in a number input, "Not sent" on a boolean, and an
+  // extra option named `null` on an enum. Answered once, here, because a null
+  // is not a state any of those controls has.
+  if (props.value === null) {
+    return (
+      <Unsupported
+        name={props.name ?? props.owner ?? "this field"}
+        reason="the draft holds null there, and no control has a null state"
+      />
+    );
+  }
+
   // No variant picker for `oneOf`/`anyOf`, and that is measured rather than
   // forgotten: across the eleven catalog documents `oneOf` appears zero times
   // and every one of the 15 `anyOf`s sits inside a `not`, which is PayPal's
@@ -349,6 +388,18 @@ function RemoveField({ pointer, name }: { pointer: string; name: string }) {
       Remove
     </Button>
   );
+}
+
+/**
+ * The option a select grows for a value it does not offer, so a draft that
+ * arrived from the JSON tab, a loaded example or another operation is never
+ * drawn as something it is not.
+ *
+ * An empty string is the commonest of them: `seedRequired` writes one into
+ * every required scalar, and that field IS in the request.
+ */
+function OtherValue({ text }: { text: string }) {
+  return <option value={text}>{text === "" ? "No value chosen" : text}</option>;
 }
 
 function ScalarField({
@@ -400,7 +451,15 @@ function ScalarField({
   );
 
   const needle = filter.trim().toLowerCase();
-  const current = value === undefined ? "" : String(value);
+  /**
+   * The draft's value as a select spells it. Only `undefined` is "Not sent":
+   * every other value is a key the request carries.
+   */
+  const chosenText = value === undefined ? NOT_SENT : String(value);
+  const other =
+    value !== undefined && !members.some((entry) => entry.text === chosenText)
+      ? chosenText
+      : null;
   const shown =
     needle === ""
       ? members
@@ -408,7 +467,8 @@ function ScalarField({
         // would silently move the select onto whatever sorted first.
         members.filter(
           (entry) =>
-            entry.text.toLowerCase().includes(needle) || entry.text === current,
+            entry.text.toLowerCase().includes(needle) ||
+            entry.text === chosenText,
         );
 
   const control = (describedBy: string | undefined) => {
@@ -416,7 +476,13 @@ function ScalarField({
       id,
       "aria-describedby": describedBy,
       "aria-invalid": invalid ? true : undefined,
-      className: cn(invalid && "border-red-700"),
+      // Painted from the ARIA state rather than from a second boolean: an
+      // attribute-qualified selector outranks `.border-zinc-700` on
+      // specificity, which a bare `border-red-700` cannot do here. `Input`
+      // and `Select` concatenate `className` onto `FIELD_CLASS` instead of
+      // merging it, and Tailwind orders the sheet by utility, emitting
+      // `.border-red-700` BEFORE `.border-zinc-700`.
+      className: "aria-invalid:border-red-700",
     };
 
     if (kind === "json") {
@@ -427,11 +493,7 @@ function ScalarField({
           spellCheck={false}
           aria-describedby={describedBy}
           aria-invalid={invalid || jsonError ? true : undefined}
-          className={cn(
-            FIELD_CLASS,
-            "resize-y",
-            (invalid || jsonError) && "border-red-700",
-          )}
+          className={cn(FIELD_CLASS, "resize-y aria-invalid:border-red-700")}
           value={text}
           onChange={(event) => {
             const raw = event.target.value;
@@ -460,24 +522,19 @@ function ScalarField({
       return (
         <Select
           {...shared}
-          value={current}
+          value={chosenText}
           onChange={(event) => {
             const chosen = event.target.value;
+            if (chosen === NOT_SENT) {
+              setPointer(pointer, undefined);
+              return;
+            }
             const entry = members.find((member) => member.text === chosen);
-            setPointer(
-              pointer,
-              chosen === "" ? undefined : (entry?.member ?? chosen),
-            );
+            setPointer(pointer, entry?.member ?? chosen);
           }}
         >
-          {/* A value the enum does not list still gets an option of its own:
-              a draft carried over from another operation would otherwise show
-              "Not sent" over a field that is about to send something. */}
-          <option value="">Not sent</option>
-          {current !== "" &&
-            !members.some((entry) => entry.text === current) && (
-              <option value={current}>{current}</option>
-            )}
+          <option value={NOT_SENT}>Not sent</option>
+          {other !== null && <OtherValue text={other} />}
           {shown.map((entry) => (
             <option key={entry.text} value={entry.text}>
               {entry.text}
@@ -490,16 +547,28 @@ function ScalarField({
     if (kind === "boolean") {
       // Three states, so never a checkbox: a checkbox has no way to say "not
       // sent", and PayPal reads an absent flag differently from a false one.
+      const literal =
+        value === true ? "true" : value === false ? "false" : null;
       return (
         <Select
           {...shared}
-          value={value === true ? "true" : value === false ? "false" : ""}
+          value={literal ?? chosenText}
           onChange={(event) => {
             const chosen = event.target.value;
-            setPointer(pointer, chosen === "" ? undefined : chosen === "true");
+            if (chosen === NOT_SENT) {
+              setPointer(pointer, undefined);
+              return;
+            }
+            setPointer(
+              pointer,
+              chosen === "true" || chosen === "false"
+                ? chosen === "true"
+                : chosen,
+            );
           }}
         >
-          <option value="">Not sent</option>
+          <option value={NOT_SENT}>Not sent</option>
+          {literal === null && other !== null && <OtherValue text={other} />}
           <option value="true">true</option>
           <option value="false">false</option>
         </Select>
@@ -567,7 +636,7 @@ function ScalarField({
       violations={violations}
       problem={
         jsonError
-          ? "This is not valid JSON, so the field is not in the request yet. Fix the syntax and it updates as you type."
+          ? "This is not valid JSON yet. The request keeps the last value that parsed until the syntax is fixed."
           : undefined
       }
       action={
@@ -799,6 +868,27 @@ function ObjectFields({
   );
 }
 
+/**
+ * `keys` resized to `length`: rows the draft grew take fresh ids, and a
+ * shorter draft drops the tail. Returns the list it was given when the length
+ * already matches, so a render may compare by identity.
+ *
+ * Length is all an outside edit can tell us. Only the Remove button knows
+ * WHICH row went, so it splices the list itself; a JSON-tab edit, a loaded
+ * example or an Add can only have changed how many there are.
+ */
+function fitRowKeys(keys: number[], length: number): number[] {
+  if (keys.length === length) return keys;
+  if (keys.length > length) return keys.slice(0, length);
+  const next = keys.slice();
+  // Ids are only ever appended and a splice keeps the order, so the last one
+  // is the largest: no scan, and no spread for a pasted array of 200,000 rows
+  // to overflow the call stack on.
+  let id = (next.at(-1) ?? -1) + 1;
+  while (next.length < length) next.push(id++);
+  return next;
+}
+
 function ArrayField({
   resolved,
   value,
@@ -814,6 +904,20 @@ function ArrayField({
   const items = resolved.items;
   const rows = Array.isArray(value) ? value : [];
   const violations = violationsAt(pointer);
+
+  // Rows need an identity of their own, because a key is a position and these
+  // rows hold state: an `ObjectField`'s open/shut, a `ScalarField`'s enum
+  // filter, an `AddField`'s half-typed query. Keyed by index, removing row 1
+  // of 3 hands row 2's data to row 1's component instance and unmounts the
+  // instance that belonged to a row still on screen.
+  const [rowKeys, setRowKeys] = useState<number[]>(() =>
+    rows.map((_, index) => index),
+  );
+  const keys = fitRowKeys(rowKeys, rows.length);
+  // Adjusted during render rather than from an effect, the way `ScalarField`
+  // re-reads a value that changed underneath it: an effect would paint one
+  // frame of rows keyed by the previous list first.
+  if (keys !== rowKeys) setRowKeys(keys);
 
   const itemIsObject = useMemo(
     () =>
@@ -840,6 +944,10 @@ function ArrayField({
 
   return (
     <fieldset
+      // `focusAfterAdd` hands focus to the element carrying this id, so an
+      // array added from a search lands the developer in its first control
+      // (the effect falls through a target that cannot take focus itself).
+      id={id}
       aria-describedby={
         resolved.description === undefined ? undefined : `${id}-help`
       }
@@ -879,42 +987,64 @@ function ArrayField({
           {rows.map((row, index) => {
             const rowPointer = `${pointer}/${index}`;
             const rowLabel = `${singular} ${index + 1}`;
+            // Not the pointer's own id: a scalar row's input takes
+            // `fieldId(idPrefix, rowPointer)` for itself, and two elements
+            // sharing one id leave `label htmlFor` resolving to the wrong one.
+            const rowId = `${fieldId(idPrefix, rowPointer)}-row`;
+            const rowLabelId = `${rowId}-label`;
             return (
-              // Keyed by position because a row has no identity of its own:
-              // removing row 1 of 3 renumbers the two below it, and the value
-              // they draw comes from the draft, not from their own state.
-              <li
-                key={rowPointer}
-                id={fieldId(idPrefix, rowPointer)}
-                className="min-w-0 border-l border-zinc-800 pl-3"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <SectionLabel as="p" className="text-[10px] font-medium">
-                    {rowLabel}
-                  </SectionLabel>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    disabled={atMin}
-                    aria-label={`Remove ${rowLabel}`}
-                    onClick={() => setPointer(rowPointer, undefined)}
-                  >
-                    Remove
-                  </Button>
-                </div>
-                <div className="mt-2">
-                  <SchemaField
-                    schema={items}
-                    value={row}
-                    pointer={rowPointer}
-                    owner={rowLabel}
-                    required={false}
-                    removable={false}
-                    // An object row already has this shell for a header, so it
-                    // renders bare inside it; a scalar row has nothing else to
-                    // label its input.
-                    {...(itemIsObject ? {} : { name: rowLabel })}
-                  />
+              <li key={keys[index] ?? index} className="min-w-0">
+                {/* A group named after the row. Every row of `purchase_units`
+                    offers the same three accessible names ("Remove amount",
+                    "Add field to amount", "value"), and the group's name is
+                    what says which purchase unit they belong to. The <li>
+                    keeps its listitem role: a role on it would leave the <ul>
+                    a list with no items in it. */}
+                <div
+                  role="group"
+                  id={rowId}
+                  aria-labelledby={rowLabelId}
+                  className="min-w-0 border-l border-zinc-800 pl-3"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <SectionLabel
+                      as="p"
+                      id={rowLabelId}
+                      className="text-[10px] font-medium"
+                    >
+                      {rowLabel}
+                    </SectionLabel>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={atMin}
+                      aria-label={`Remove ${rowLabel}`}
+                      onClick={() => {
+                        setRowKeys((current) => {
+                          const next = current.slice();
+                          next.splice(index, 1);
+                          return next;
+                        });
+                        setPointer(rowPointer, undefined);
+                      }}
+                    >
+                      Remove
+                    </Button>
+                  </div>
+                  <div className="mt-2">
+                    <SchemaField
+                      schema={items}
+                      value={row}
+                      pointer={rowPointer}
+                      owner={rowLabel}
+                      required={false}
+                      removable={false}
+                      // An object row already has this shell for a header, so
+                      // it renders bare inside it; a scalar row has nothing
+                      // else to label its input.
+                      {...(itemIsObject ? {} : { name: rowLabel })}
+                    />
+                  </div>
                 </div>
               </li>
             );
@@ -1071,9 +1201,14 @@ function AddField({
             return;
           }
           if (event.key === "Enter") {
-            // Always swallowed: inside a <form>, an unhandled Enter in a text
-            // input submits it, and the submit here is "send this request to
-            // PayPal".
+            // Cmd or Ctrl with Enter belongs to Send (index.tsx), and this
+            // keydown bubbles to the form that owns it: adding a field AND
+            // sending the draft as it was BEFORE the add is neither of the two
+            // things the developer asked for.
+            if (event.metaKey || event.ctrlKey) return;
+            // Always swallowed otherwise: inside a <form>, an unhandled Enter
+            // in a text input submits it, and the submit here is "send this
+            // request to PayPal".
             event.preventDefault();
             const picked = results[activeIndex];
             if (picked) add(picked.option);
@@ -1155,7 +1290,7 @@ function AddField({
                 ? `No optional field matches "${query}".`
                 : options.length > results.length
                   ? `${results.length} of ${options.length} fields shown. Type to narrow the list.`
-                  : `${results.length} fields shown.`}
+                  : `${results.length} field${results.length === 1 ? "" : "s"} shown.`}
         </p>
       </div>
     </div>
@@ -1251,12 +1386,23 @@ export function SchemaForm({
     pendingFocus.current = null;
     // The field that was just added is rendered by a DESCENDANT of this
     // component (the top-level search can add `payment_source.card.name`), so
-    // no ref reaches it and the id is the only handle. An array row is a <li>,
-    // which is not focusable: its first control is what the developer wants.
-    const target = document.getElementById(fieldId(idPrefix, pointer));
+    // no ref reaches it and the id is the only handle. The control owning the
+    // pointer is tried first; an array ROW has no control of its own (an
+    // object row renders bare inside its shell), so the row's own id is the
+    // fallback. Neither a row nor an array fieldset can take focus itself, so
+    // a control inside it is what the developer wants.
+    const id = fieldId(idPrefix, pointer);
+    const target =
+      document.getElementById(id) ?? document.getElementById(`${id}-row`);
     if (!target) return;
-    if (target.matches(FOCUSABLE)) target.focus();
-    else target.querySelector<HTMLElement>(FOCUSABLE)?.focus();
+    if (target.matches(FOCUSABLE)) {
+      target.focus();
+      return;
+    }
+    (
+      target.querySelector<HTMLElement>(EDITABLE) ??
+      target.querySelector<HTMLElement>(FOCUSABLE)
+    )?.focus();
   });
 
   return (

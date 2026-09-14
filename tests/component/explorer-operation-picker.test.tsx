@@ -14,6 +14,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { OperationPicker } from "@/components/dashboard/explorer/operation-picker";
+import { MODE_LABEL } from "@/lib/mode-copy";
 import type {
   CatalogFamily,
   CatalogOperationSummary,
@@ -135,8 +136,12 @@ describe("searching", () => {
     const { search } = picker();
     fireEvent.focus(search);
     fireEvent.change(search, { target: { value: "invoice" } });
-    // Never colour alone: the row says it.
-    expect(optionTexts().join(" ")).toMatch(/sandbox/i);
+    // Never colour alone: the row says it, in the one name the rest of the
+    // page uses for that target (the loaded operation's chip and the Send
+    // blocker both read it off MODE_LABEL).
+    expect(optionTexts().join(" ")).toContain(
+      `Needs the ${MODE_LABEL.sandbox}`,
+    );
   });
 });
 

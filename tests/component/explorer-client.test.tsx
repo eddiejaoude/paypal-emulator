@@ -194,6 +194,87 @@ describe("choosing an operation", () => {
       "could not read that operation",
     );
   });
+
+  it("offers a way back from a failed load, and says what is not on screen", async () => {
+    routing.params = new URLSearchParams({ op: CREATE.id });
+    actions.load.mockResolvedValue({
+      success: false,
+      error: "Studio could not read that operation from the catalog.",
+    } satisfies ExplorerOperationResult);
+
+    render(<ExplorerClient index={INDEX} target="emulator" />);
+    await act(async () => {});
+    expect(screen.getByRole("alert").textContent).toContain(
+      "stays off screen until its contract loads",
+    );
+
+    // The ref that makes a load run once per pick used to make a failure
+    // final: the id had been requested, so nothing ever asked again.
+    actions.load.mockResolvedValue({
+      success: true,
+      detail: detail(operation(CREATE)),
+    } satisfies ExplorerOperationResult);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await act(async () => {});
+
+    expect(screen.getByRole("heading", { name: "Create order" })).toBeDefined();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(actions.load).toHaveBeenCalledTimes(2);
+  });
+
+  it("takes the form down when the URL stops naming an operation", async () => {
+    const view = await open(operation(CREATE));
+    expect(screen.getByRole("heading", { name: "Create order" })).toBeDefined();
+
+    // Back to `/dashboard/explorer`. The URL IS the selection, so a form it
+    // no longer names cannot stay up with no "Selected" chip beside it.
+    routing.params = new URLSearchParams();
+    view.rerender(<ExplorerClient index={INDEX} target="emulator" />);
+    await act(async () => {});
+
+    expect(screen.queryByRole("heading", { name: "Create order" })).toBeNull();
+    expect(
+      screen.getByText("Search for an operation to build a request."),
+    ).toBeDefined();
+  });
+
+  it("drops a contract that arrives for an operation the URL no longer names", async () => {
+    routing.params = new URLSearchParams({ op: CREATE.id });
+    let landFirst: (result: ExplorerOperationResult) => void = () => {};
+    actions.load.mockImplementationOnce(
+      () =>
+        new Promise<ExplorerOperationResult>((resolve) => {
+          landFirst = resolve;
+        }),
+    );
+
+    const view = render(<ExplorerClient index={INDEX} target="emulator" />);
+
+    // A second pick while the first is still in flight, and it lands first.
+    routing.params = new URLSearchParams({ op: LIST.id });
+    actions.load.mockResolvedValue({
+      success: true,
+      detail: detail(operation(LIST)),
+    } satisfies ExplorerOperationResult);
+    view.rerender(<ExplorerClient index={INDEX} target="emulator" />);
+    await act(async () => {});
+    expect(
+      screen.getByRole("heading", { name: "List products" }),
+    ).toBeDefined();
+
+    // The first answer arrives late. Seeding it would put A's form, and A's
+    // Send, under `?op=B`.
+    await act(async () => {
+      landFirst({
+        success: true,
+        detail: detail(operation(CREATE)),
+      } satisfies ExplorerOperationResult);
+    });
+    expect(
+      screen.getByRole("heading", { name: "List products" }),
+    ).toBeDefined();
+    expect(screen.queryByRole("heading", { name: "Create order" })).toBeNull();
+  });
 });
 
 describe("the idempotency key", () => {
@@ -237,7 +318,7 @@ describe("the idempotency key", () => {
 });
 
 describe("headers the proxy will not carry", () => {
-  it("shows them disabled and says where they went", async () => {
+  it("keeps them reachable, refuses the edit, and says where they went", async () => {
     await open(
       operation(CREATE, {
         parameters: [
@@ -263,24 +344,28 @@ describe("headers the proxy will not carry", () => {
       }),
     );
 
-    expect(screen.getByLabelText("Authorization (optional)")).toHaveProperty(
-      "disabled",
-      true,
-    );
+    // `readOnly` rather than `disabled`: a disabled field leaves the tab
+    // order, and the reason it is empty is tied to the field with
+    // `aria-describedby`, which is only read when the field takes focus.
+    const auth = screen.getByLabelText("Authorization (optional)");
+    expect(auth).toHaveProperty("readOnly", true);
+    expect(auth).toHaveProperty("disabled", false);
+    expect(auth.getAttribute("aria-disabled")).toBe("true");
     expect(
       screen.getByText(/Studio mints the token for every call/),
     ).toBeDefined();
-    expect(
-      screen.getByLabelText("PayPal-Auth-Assertion (optional)"),
-    ).toHaveProperty("disabled", true);
+
+    const assertion = screen.getByLabelText("PayPal-Auth-Assertion (optional)");
+    expect(assertion).toHaveProperty("readOnly", true);
+    expect(assertion.getAttribute("aria-disabled")).toBe("true");
     expect(
       screen.getByText(/proxy does not forward this header/),
     ).toBeDefined();
-    // The three it does carry stay editable.
-    expect(screen.getByLabelText("Prefer (optional)")).toHaveProperty(
-      "disabled",
-      false,
-    );
+
+    // The ones it does carry stay editable, and say nothing about a refusal.
+    const prefer = screen.getByLabelText("Prefer (optional)");
+    expect(prefer).toHaveProperty("readOnly", false);
+    expect(prefer.getAttribute("aria-disabled")).toBeNull();
   });
 });
 
@@ -583,11 +668,11 @@ describe("the response pane", () => {
     ).toBeNull();
   });
 
-  it("reads a target that never answered as a network error, not a zero", async () => {
+  it("links an answer that carried no request id to the unfiltered log", async () => {
     await open(body);
     actions.send.mockResolvedValue({
       success: true,
-      status: 0,
+      status: 204,
       responseBody: "",
       target: "emulator",
     } satisfies ExplorerSendResult);
@@ -596,7 +681,7 @@ describe("the response pane", () => {
     await act(async () => {});
 
     const response = screen.getByRole("region", { name: "Response" });
-    expect(response.textContent).toContain("network error");
+    expect(response.textContent).toContain("204");
     expect(response.textContent).toContain("This answer had an empty body.");
     // With no request id sent, the link is the unfiltered log.
     expect(
@@ -673,6 +758,32 @@ describe("the body views", () => {
       "value",
       "",
     );
+  });
+
+  it("announces the JSON error once, politely, and ties it to the field", async () => {
+    await open(body);
+    const editor = screen.getByLabelText("Request body as JSON");
+    fireEvent.change(editor, { target: { value: "{ oops" } });
+
+    // The engine's message carries a character position, so it changes on
+    // nearly every keystroke: an assertive region interrupts a screen-reader
+    // user on each one, and this text was in two places at once.
+    expect(screen.queryByRole("alert")).toBeNull();
+    const blocker = screen.getByText(
+      "The request body is not valid JSON yet. Nothing is sent until it parses.",
+    );
+    expect(blocker.closest("[aria-live]")?.getAttribute("aria-live")).toBe(
+      "polite",
+    );
+
+    // The engine's own words stay beside the field, where taking focus reads
+    // them out.
+    const described = (editor.getAttribute("aria-describedby") ?? "")
+      .split(" ")
+      .map((id) => document.getElementById(id)?.textContent ?? "")
+      .join(" ");
+    expect(described).toContain("JSON");
+    expect(described).toContain("keeps the last value that did");
   });
 
   it("serialises a form edit into the JSON view immediately", async () => {
@@ -1070,8 +1181,16 @@ describe("the answer pane, status by status", () => {
     expect(pane.textContent).toContain("Local emulator");
   });
 
-  it("reports an answer with no status at all as a network error", async () => {
+  // `sendExplorerRequest` sets `status` on every answer it returns, and its
+  // result type leaves the field optional. The pane used to paint the gap as
+  // a zero labelled "network error", which is a status PayPal never sent.
+  it("reports an answer with no status instead of painting a zero", async () => {
     const pane = await answered({ success: true } as ExplorerSendResult);
-    expect(pane.textContent).toContain("network error");
+    expect(pane.textContent).toContain("No request sent yet");
+    expect(pane.textContent).not.toContain("0");
+    // Reported where a failed send is reported, with what to do next.
+    expect(screen.getByRole("alert").textContent).toContain(
+      "could not read the status of that answer. Send the request again.",
+    );
   });
 });

@@ -21,7 +21,7 @@ import { TargetChip } from "@/components/dashboard/test-lab/response-console";
 
 /** The last answer the Explorer got, as the pane needs it. */
 export interface ExplorerAnswer {
-  /** 0 when the request never reached a target. */
+  /** The HTTP status the target answered with. */
   status: number;
   body: string;
   debugId?: string;
@@ -88,9 +88,9 @@ export function ResponsePane({
         ) : answer ? (
           <>
             <span
-              className={`font-mono font-semibold ${answer.status === 0 ? "text-red-400" : httpStatusClass(answer.status)}`}
+              className={`font-mono font-semibold ${httpStatusClass(answer.status)}`}
             >
-              {answer.status === 0 ? "network error" : answer.status}
+              {answer.status}
             </span>
             {answer.durationMs !== undefined && (
               <span className="font-mono text-zinc-400">
@@ -114,7 +114,8 @@ export function ResponsePane({
           {bodyText ? (
             <JsonBlock
               text={bodyText}
-              className="max-h-[50vh] overflow-auto px-4 py-3 text-xs text-zinc-300"
+              label="Response body"
+              className="max-h-[50vh] overflow-auto px-4 py-3 text-xs"
             />
           ) : (
             <p className="px-4 py-3 font-mono text-xs text-zinc-400">

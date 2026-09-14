@@ -15,6 +15,7 @@
  * four levels of nesting. `tests/unit/explorer-catalog.test.ts` is what holds
  * that document to its shape; this is what the form does with it.
  */
+import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { SchemaForm } from "@/components/dashboard/explorer/schema-form";
@@ -49,7 +50,52 @@ function lastChange(onChange: ReturnType<typeof vi.fn>): unknown {
   return call[0];
 }
 
+/**
+ * A form that holds its own draft, the way the page does. The controlled
+ * `form` above is enough for asserting what comes out of `onChange`; this is
+ * for the behaviour that only exists ACROSS an edit: the focus that moves
+ * once the added field has rendered, and the state a row keeps when the row
+ * above it is removed.
+ */
+function statefulForm(
+  schema: CatalogSchema,
+  initial: unknown,
+  schemas: CatalogSchemas = {},
+) {
+  function Host() {
+    const [value, setValue] = useState<unknown>(initial);
+    return (
+      <SchemaForm
+        schema={schema}
+        schemas={schemas}
+        value={value}
+        onChange={setValue}
+        violations={[]}
+        idPrefix="t"
+      />
+    );
+  }
+  return render(<Host />);
+}
+
+/** Pick the option a developer would read, whatever value it carries. */
+function pick(select: HTMLElement, name: string) {
+  const option = within(select).getByRole("option", {
+    name,
+  }) as HTMLOptionElement;
+  fireEvent.change(select, { target: { value: option.value } });
+}
+
+/** The option a select is sitting on, as a developer reads it. */
+function selectedText(select: HTMLElement): string | undefined {
+  return (select as HTMLSelectElement).selectedOptions[0]?.textContent ?? "";
+}
+
 describe("scalar controls", () => {
+  // "Not sent" and an empty value are two different requests, and the page's
+  // rule is that the form and the request cannot disagree: `seedRequired`
+  // writes `""` into a required enum, so a control reading "Not sent" over a
+  // request carrying `"intent": ""` is the form lying about what it will send.
   it("draws an enum as a select of the document's own values", () => {
     const { onChange } = form(
       {
@@ -67,10 +113,45 @@ describe("scalar controls", () => {
       within(select)
         .getAllByRole("option")
         .map((one) => one.textContent),
-    ).toEqual(["Not sent", "CAPTURE", "AUTHORIZE"]);
+    ).toEqual(["Not sent", "No value chosen", "CAPTURE", "AUTHORIZE"]);
+    expect(selectedText(select)).toBe("No value chosen");
 
     fireEvent.change(select, { target: { value: "AUTHORIZE" } });
     expect(lastChange(onChange)).toEqual({ intent: "AUTHORIZE" });
+  });
+
+  it("tells an empty value apart from a field that is not sent", () => {
+    const schema: CatalogSchema = {
+      type: "object",
+      required: ["intent"],
+      properties: {
+        intent: { type: "string", enum: ["CAPTURE", "AUTHORIZE"] },
+      },
+    };
+    const { onChange, view } = form(schema, { intent: "" });
+
+    // "Not sent" really drops the key, and only a dropped key reads as one.
+    pick(screen.getByLabelText("intent Required"), "Not sent");
+    expect(lastChange(onChange)).toEqual({});
+
+    view.rerender(
+      <SchemaForm
+        schema={schema}
+        schemas={{}}
+        value={{}}
+        onChange={onChange}
+        violations={[]}
+        idPrefix="t"
+      />,
+    );
+    const absent = screen.getByLabelText("intent Required");
+    expect(selectedText(absent)).toBe("Not sent");
+    // No empty option to sit on either: there is no empty value to show.
+    expect(
+      within(absent)
+        .getAllByRole("option")
+        .map((one) => one.textContent),
+    ).toEqual(["Not sent", "CAPTURE", "AUTHORIZE"]);
   });
 
   // A checkbox has two states and the wire has three: true, false, and "the
@@ -89,13 +170,16 @@ describe("scalar controls", () => {
       within(select)
         .getAllByRole("option")
         .map((one) => one.textContent),
-    ).toEqual(["Not sent", "true", "false"]);
+    ).toEqual(["Not sent", "No value chosen", "true", "false"]);
+    // The seeded empty value is a key the request carries, so it may not
+    // share a state with the field that is absent.
+    expect(selectedText(select)).toBe("No value chosen");
 
     fireEvent.change(select, { target: { value: "false" } });
     expect(lastChange(onChange)).toEqual({ vault: false });
 
     onChange.mockClear();
-    fireEvent.change(select, { target: { value: "" } });
+    pick(select, "Not sent");
     expect(lastChange(onChange)).toEqual({});
   });
 
@@ -220,6 +304,110 @@ describe("objects and arrays", () => {
     onChange.mockClear();
     fireEvent.click(screen.getByRole("button", { name: "Remove unit 1" }));
     expect(lastChange(onChange)).toEqual({ units: ["b"] });
+  });
+});
+
+/**
+ * Array rows hold state of their own: an `ObjectField`'s open/shut, a
+ * `ScalarField`'s enum filter, an `AddField`'s half-typed query. None of it
+ * is in the draft, so none of it survives a key that is only a position.
+ */
+describe("array rows through a removal", () => {
+  const many = Array.from({ length: 30 }, (_, i) => `C${i}`);
+  const schema: CatalogSchema = {
+    type: "object",
+    required: ["units"],
+    properties: {
+      units: {
+        type: "array",
+        items: {
+          type: "object",
+          required: ["amount"],
+          properties: {
+            amount: {
+              type: "object",
+              required: ["code"],
+              properties: { code: { type: "string", enum: many } },
+            },
+          },
+        },
+      },
+    },
+  };
+
+  function row(name: string) {
+    return within(screen.getByRole("group", { name }));
+  }
+
+  it("keeps each surviving row's own state and value", () => {
+    statefulForm(schema, {
+      units: [
+        { amount: { code: "C1" } },
+        { amount: { code: "C2" } },
+        { amount: { code: "C3" } },
+      ],
+    });
+
+    // Two rows given state a screen cannot recover from the draft: unit 2's
+    // nested object collapsed, unit 3's enum filter half typed.
+    fireEvent.click(row("unit 2").getByRole("button", { name: /^amount/ }));
+    fireEvent.change(
+      row("unit 3").getByLabelText(/Filter the values offered for code/),
+      { target: { value: "C3" } },
+    );
+
+    fireEvent.click(
+      row("unit 1").getByRole("button", { name: "Remove unit 1" }),
+    );
+
+    // What was unit 2 is unit 1 now, and it brought its own state with it.
+    const first = row("unit 1");
+    expect(selectedText(first.getByLabelText("code Required"))).toBe("C2");
+    expect(
+      first
+        .getByRole("button", { name: /^amount/ })
+        .getAttribute("aria-expanded"),
+    ).toBe("false");
+
+    const second = row("unit 2");
+    expect(selectedText(second.getByLabelText("code Required"))).toBe("C3");
+    expect(
+      second
+        .getByRole("button", { name: /^amount/ })
+        .getAttribute("aria-expanded"),
+    ).toBe("true");
+    expect(
+      second.getByLabelText(/Filter the values offered for code/),
+    ).toHaveProperty("value", "C3");
+
+    expect(screen.queryByRole("group", { name: "unit 3" })).toBeNull();
+  });
+
+  it("gives each row a group of its own, and its control the id", () => {
+    // Two rows of one array offer the same accessible names ("Remove amount",
+    // "value"), so the row's group name is the only thing that says which
+    // unit a control belongs to. And a scalar row's <li> may not take the id
+    // its input needs: `label htmlFor` resolves to the first element with it.
+    form(
+      {
+        type: "object",
+        required: ["tags"],
+        properties: { tags: { type: "array", items: { type: "string" } } },
+      },
+      { tags: ["one", "two"] },
+    );
+
+    expect(
+      screen
+        .getAllByRole("group", { name: /^tag \d/ })
+        .map((group) => group.getAttribute("id")),
+    ).toEqual(["t-tags-0-row", "t-tags-1-row"]);
+    // One element with the id, and it is the one the label points at.
+    expect(document.querySelectorAll("#t-tags-0")).toHaveLength(1);
+    expect(screen.getByRole("textbox", { name: "tag 1" })).toHaveProperty(
+      "value",
+      "one",
+    );
   });
 });
 
@@ -435,6 +623,44 @@ describe("Add field", () => {
     fireEvent.change(search, { target: { value: "alpha" } });
     fireEvent.keyDown(search, { key: "Escape" });
     expect(search).toHaveProperty("value", "");
+  });
+
+  it("leaves Cmd or Ctrl with Enter to Send rather than adding a field", () => {
+    const { onChange } = form(
+      { type: "object", properties: { alpha: { type: "string" } } },
+      {},
+    );
+
+    const search = screen.getByLabelText("Add field to the request body");
+    fireEvent.focus(search);
+    // Not swallowed either: the send shortcut belongs to the form around it,
+    // and adding a field AND sending the draft as it was before the add is
+    // neither of the two things the developer asked for.
+    expect(fireEvent.keyDown(search, { key: "Enter", metaKey: true })).toBe(
+      true,
+    );
+    expect(fireEvent.keyDown(search, { key: "Enter", ctrlKey: true })).toBe(
+      true,
+    );
+    expect(onChange).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(search, { key: "Enter" });
+    expect(lastChange(onChange)).toEqual({ alpha: "" });
+  });
+
+  it("counts one remaining field in the singular", () => {
+    form(
+      {
+        type: "object",
+        properties: {
+          alpha: { type: "string" },
+          beta: { type: "string" },
+        },
+      },
+      { alpha: "" },
+    );
+    fireEvent.focus(screen.getByLabelText("Add field to the request body"));
+    expect(screen.getByText("1 field shown.")).toBeDefined();
   });
 
   it("names the object a nested search adds to", () => {
@@ -682,16 +908,20 @@ describe("against PayPal's deepest published operation", () => {
 
     const filter = screen.getByLabelText(/Filter the values offered for code/);
     const select = screen.getByLabelText("code Required");
-    expect(within(select).getAllByRole("option").length).toBeLessThan(
-      many.length + 2,
-    );
+    // Nothing is truncated: the typeahead is what makes 30 members scannable,
+    // not a list that quietly stops.
+    expect(
+      within(select)
+        .getAllByRole("option")
+        .map((one) => one.textContent),
+    ).toEqual(["Not sent", "No value chosen", ...many]);
 
     fireEvent.change(filter, { target: { value: "C29" } });
     expect(
       within(select)
         .getAllByRole("option")
         .map((one) => one.textContent),
-    ).toEqual(["Not sent", "C29"]);
+    ).toEqual(["Not sent", "No value chosen", "C29"]);
   });
 
   it("keeps a value the enum does not list, rather than showing it as unset", () => {
@@ -789,6 +1019,26 @@ describe("the boundaries a draft arrives in", () => {
     );
     fireEvent.change(screen.getByLabelText("note"), { target: { value: "" } });
     expect(lastChange(onChange)).toEqual({ note: "" });
+  });
+
+  it("says which field holds a null rather than drawing four faces for it", () => {
+    // One value, and every kind used to draw it differently: `String(null)`
+    // in a text input, blank in a number input, "Not sent" on a boolean.
+    form(
+      {
+        type: "object",
+        properties: {
+          note: { type: "string" },
+          count: { type: "integer" },
+          vault: { type: "boolean" },
+        },
+      },
+      { note: null, count: null, vault: null },
+    );
+
+    expect(screen.getAllByText(/holds null there/)).toHaveLength(3);
+    expect(screen.queryByDisplayValue("null")).toBeNull();
+    expect(screen.queryByRole("textbox")).toBeNull();
   });
 
   it("renders a field the document describes with nothing to say", () => {
@@ -1444,23 +1694,26 @@ describe("the last of the form's own behaviour", () => {
   });
 
   it("adds an optional array and lands the developer inside it", () => {
-    const { onChange } = form(
-      {
-        type: "object",
-        properties: {
-          units: {
-            type: "array",
-            minItems: 1,
-            items: { type: "string" },
-          },
+    const schema: CatalogSchema = {
+      type: "object",
+      properties: {
+        units: {
+          type: "array",
+          minItems: 1,
+          items: { type: "string" },
         },
       },
-      {},
-    );
+    };
+    statefulForm(schema, {});
 
     const search = screen.getByLabelText("Add field to the request body");
     fireEvent.focus(search);
     fireEvent.click(screen.getByRole("option", { name: /units/ }));
-    expect(lastChange(onChange)).toEqual({ units: [""] });
+
+    // The fieldset carries the added pointer's id and cannot take focus
+    // itself, so the first control inside it is where the developer lands.
+    const row = screen.getByRole("textbox", { name: "unit 1" });
+    expect(row).toHaveProperty("value", "");
+    expect(document.activeElement).toBe(row);
   });
 });

@@ -50,6 +50,7 @@ import { FIELD_CLASS, Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { SectionLabel } from "@/components/ui/section-label";
 import { onTabKeyDown } from "@/components/ui/tab-keys";
+import { cn } from "@/lib/cn";
 import { useServerAction } from "@/components/ui/use-server-action";
 
 /** Whether the proxy forwards a header the catalog declares. */
@@ -61,11 +62,11 @@ function isForwarded(name: string): boolean {
 /**
  * Why a header the catalog declares has no control.
  *
- * The proxy's allow-list (`FORWARD_REQUEST_HEADERS` in
- * app/api/paypal/[...path]/route.ts) is a reviewed security boundary, so the
- * answer is never to widen it. It is to say where the header went: a developer
- * reading PayPal's page for `PayPal-Auth-Assertion` needs to know Studio drops
- * it, not to wonder why the field is missing.
+ * The proxy's allow-list (`FORWARD_REQUEST_HEADERS` in lib/proxy-headers.ts)
+ * is a reviewed security boundary, so the answer is never to widen it. It is
+ * to say where the header went: a developer reading PayPal's page for
+ * `PayPal-Auth-Assertion` needs to know Studio drops it, not to wonder why
+ * the field is missing.
  */
 function headerRefusal(name: string): string {
   return name.toLowerCase() === "authorization"
@@ -127,6 +128,12 @@ export function ExplorerClient({ index, target, initialOperationId }: Props) {
   const [exampleName, setExampleName] = useState("");
   const [violations, setViolations] = useState<ExplorerViolation[]>([]);
   const [answer, setAnswer] = useState<ExplorerAnswer | null>(null);
+  /**
+   * Bumped by "Try again" after the ref is cleared, which is what turns a
+   * failed load back into a load: without a render there is nothing for the
+   * effect below to run in.
+   */
+  const [retryCount, setRetryCount] = useState(0);
 
   const searchRef = useRef<HTMLInputElement>(null);
   const summaryRef = useRef<HTMLDivElement>(null);
@@ -196,23 +203,40 @@ export function ExplorerClient({ index, target, initialOperationId }: Props) {
     setDetail(loaded);
   }
 
-  // One loading path for a pick, a permalink and a Back: whenever the URL
-  // names an operation whose detail has not been asked for, ask for it.
+  // One loading path for a pick, a permalink, a Back and a retry: whenever
+  // the URL names an operation whose detail has not been asked for, ask for
+  // it.
   //
   // The ref, not the dependency list, is what makes this run once per pick.
   // `loading` is a fresh object on every render, so the list below cannot
   // narrow anything; it is there because the rule is right that an effect
   // calling `setDetail` with no list at all is one edit away from a loop.
+  // `retryCount` is in it for the reader rather than for React: "Try again"
+  // clears the ref and bumps it, and this is where that lands.
   useEffect(() => {
-    if (!operationId || requestedId.current === operationId) return;
+    if (!operationId) {
+      // Back to the bare `/dashboard/explorer`. The URL is the selection, so
+      // an operation it no longer names has no form on screen either.
+      if (requestedId.current !== null) {
+        requestedId.current = null;
+        setDetail(null);
+      }
+      return;
+    }
+    if (requestedId.current === operationId) return;
     requestedId.current = operationId;
     setDetail(null);
     loading.run(() => loadExplorerOperation(operationId), {
       onSuccess: (result) => {
-        if (result.detail) seedDraft(result.detail);
+        if (!result.detail) return;
+        // A second pick while the first was still in flight: the answer for
+        // an operation the URL no longer names is dropped, so A's form (and
+        // A's Send) is never on screen under `?op=B`.
+        if (result.detail.operation.id !== requestedId.current) return;
+        seedDraft(result.detail);
       },
     });
-  }, [operationId, loading]);
+  }, [operationId, loading, retryCount]);
 
   function selectOperation(id: string) {
     if (id === operationId) return;
@@ -286,7 +310,13 @@ export function ExplorerClient({ index, target, initialOperationId }: Props) {
   const blockers: string[] = [];
   if (operation) {
     if (jsonError) {
-      blockers.push(`The request body is not valid JSON. ${jsonError}`);
+      // The sentence is stable on purpose: this list is a polite live region,
+      // and the engine's message carries a character position that changes on
+      // nearly every keystroke, which would re-announce the whole list each
+      // time. The engine's own words sit beside the field instead.
+      blockers.push(
+        "The request body is not valid JSON yet. Nothing is sent until it parses.",
+      );
     }
     if (body?.kind === "unsupported") {
       blockers.push(
@@ -313,9 +343,19 @@ export function ExplorerClient({ index, target, initialOperationId }: Props) {
         return result;
       },
       {
-        onSuccess: (result) =>
+        onSuccess: (result) => {
+          // `sendExplorerRequest` sets `status` on every answer it returns
+          // and its result type leaves the field optional, so this is the
+          // one shape the pane cannot describe. Reported rather than painted
+          // as a zero, which would read as a status PayPal never sent.
+          if (result.status === undefined) {
+            sending.setError(
+              "Studio could not read the status of that answer. Send the request again.",
+            );
+            return;
+          }
           setAnswer({
-            status: result.status ?? 0,
+            status: result.status,
             body: result.responseBody ?? "",
             target: result.target ?? target,
             ...(result.debugId ? { debugId: result.debugId } : {}),
@@ -323,7 +363,8 @@ export function ExplorerClient({ index, target, initialOperationId }: Props) {
               ? {}
               : { durationMs: result.durationMs }),
             ...(result.requestId ? { requestId: result.requestId } : {}),
-          }),
+          });
+        },
       },
     );
   }
@@ -388,15 +429,33 @@ export function ExplorerClient({ index, target, initialOperationId }: Props) {
         />
 
         {loading.error && (
-          <p
+          <div
             role="alert"
-            className="rounded-lg border border-red-800 bg-red-950/50 px-4 py-3 text-sm text-red-400"
+            className="rounded-lg border border-red-800 bg-red-950/50 px-4 py-3"
           >
-            {loading.error}
-          </p>
+            <p className="text-sm text-red-400">
+              {loading.error} The operation stays off screen until its contract
+              loads.
+            </p>
+            {operationId !== null && (
+              <Button
+                className="mt-3"
+                onClick={() => {
+                  requestedId.current = null;
+                  setRetryCount((count) => count + 1);
+                }}
+              >
+                Try again
+              </Button>
+            )}
+          </div>
         )}
 
-        {!operation && loading.isPending && (
+        {/* Keyed off the URL rather than off `isPending`: on a permalink load
+            the first render happens before the transition starts, and reading
+            the pending flag there flashed the "Search for an operation" empty
+            state for a frame. */}
+        {!operation && operationId !== null && !loading.error && (
           <p
             role="status"
             className="rounded-lg border border-zinc-800 bg-zinc-900 px-5 py-4 text-sm text-zinc-400"
@@ -405,7 +464,7 @@ export function ExplorerClient({ index, target, initialOperationId }: Props) {
           </p>
         )}
 
-        {!operation && !loading.isPending && !loading.error && (
+        {!operation && operationId === null && !loading.error && (
           <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-5 py-12 text-center">
             <p className="text-sm text-zinc-300">
               Search for an operation to build a request.
@@ -658,7 +717,13 @@ export function ExplorerClient({ index, target, initialOperationId }: Props) {
                         <Input
                           id={id}
                           value={headers[parameter.name] ?? ""}
-                          disabled={!forwarded}
+                          // `readOnly` and not `disabled`: a disabled field
+                          // leaves the tab order, and the refusal underneath
+                          // it is tied to the field with `aria-describedby`,
+                          // so a keyboard user would never hear why the
+                          // header is there and empty.
+                          readOnly={!forwarded}
+                          aria-disabled={forwarded ? undefined : true}
                           spellCheck={false}
                           aria-describedby={`${id}-help`}
                           className={
@@ -841,9 +906,16 @@ export function ExplorerClient({ index, target, initialOperationId }: Props) {
                       onChange={(event) => editJson(event.target.value)}
                       rows={14}
                       spellCheck={false}
-                      aria-describedby="explorer-body-json-help"
+                      aria-describedby={
+                        jsonError
+                          ? "explorer-body-json-help explorer-body-json-error"
+                          : "explorer-body-json-help"
+                      }
                       {...(jsonError ? { "aria-invalid": true } : {})}
-                      className={`${FIELD_CLASS} resize-y`}
+                      className={cn(
+                        FIELD_CLASS,
+                        "resize-y aria-invalid:border-red-700",
+                      )}
                     />
                     <p
                       id="explorer-body-json-help"
@@ -852,9 +924,16 @@ export function ExplorerClient({ index, target, initialOperationId }: Props) {
                       Edits reach the form as soon as the text parses. Until
                       then the form keeps the last value that did.
                     </p>
+                    {/* No `role="alert"`: the engine's message carries a
+                        character position, so an assertive region would
+                        interrupt a screen-reader user on nearly every
+                        keystroke. The stable sentence is announced once by the
+                        polite blocker list under Send, and this paragraph is
+                        tied to the field with `aria-describedby`, which is
+                        what reads it out on focus. */}
                     {jsonError && (
                       <p
-                        role="alert"
+                        id="explorer-body-json-error"
                         className="mt-2 rounded border border-red-800 bg-red-950/50 px-3 py-1.5 text-xs text-red-400"
                       >
                         {jsonError}

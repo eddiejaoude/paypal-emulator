@@ -115,7 +115,8 @@ export function RequestPreview({ build }: { build: BuildResult }) {
           {request.body ? (
             <JsonBlock
               text={request.body}
-              className="mt-1 max-h-64 overflow-auto rounded-lg border border-zinc-800 bg-zinc-950 p-3 text-xs text-zinc-300"
+              label="Request body"
+              className="mt-1 max-h-64 overflow-auto rounded-lg border border-zinc-800 bg-zinc-950 p-3 text-xs"
             />
           ) : (
             <p className="mt-1 rounded-lg border border-zinc-800 bg-zinc-950 p-3 font-mono text-xs text-zinc-400">
