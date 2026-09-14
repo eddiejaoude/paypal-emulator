@@ -15,13 +15,11 @@
  * A non-2xx answer from the target is a SUCCESS: the status is the thing the
  * replay exists to show. `success: false` means Studio refused to send or
  * could not.
- *
- * The action is imported per test rather than statically, because it reads
- * the data directory `tempDataDir` prepares above.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Mock } from "vitest";
 import type * as RequestActions from "@/app/actions/requests";
+import { clearPayPalToken } from "@/lib/paypal-api";
 import { tempDataDir } from "../support/temp-data-dir";
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
@@ -80,6 +78,12 @@ function sent(): { url: string; init: RequestInit } {
 }
 
 beforeEach(async () => {
+  // The token cache lives on `globalThis` for the whole worker
+  // (lib/paypal-api.ts:170) and `vi.unstubAllGlobals()` does not touch it, so
+  // without this every test after the first would run on test one's token.
+  // The two refusal cases below assert that NOTHING was fetched, which a
+  // warm cache would satisfy even with the guard placed after the mint.
+  clearPayPalToken();
   requestHeaders.host = LOCAL_HOST;
   fetchMock = vi.fn();
   vi.stubGlobal("fetch", fetchMock);
