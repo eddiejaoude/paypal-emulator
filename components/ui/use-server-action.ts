@@ -20,24 +20,32 @@ import type { Dispatch, SetStateAction } from "react";
  *
  * With no `onError`, a failure lands in `error` (cleared on the next run) so a
  * form can render it inline; pass `onError` to route it to a toast instead.
- * A THROWN action takes that same path (#397). `run` used to await the action
- * bare, so an action that rejected reached neither branch and the transition
- * never settled: `isPending` stayed true for ever and the button sat disabled
+ * A THROWN action settles the same transition, but reports `fallbackError`
+ * rather than the thrown text (#397). `run` used to await the action bare,
+ * so an action that rejected reached neither branch and the transition never
+ * settled: `isPending` stayed true for ever and the button sat disabled
  * saying nothing, in all twelve-plus components at once. Rejection is not
- * hypothetical — `assertLocalRequest` throws on a non-loopback Host or
- * Origin, and `exchangeToken` throws PayPal's 401 as a sentence — and Next's
- * error boundaries do not cover it, because the rejection belongs to a
- * promise this client awaited rather than to a render. The catch lives here
- * rather than at each call site for the reason the hook exists: twelve
- * hand-rolled copies of one rule is how the rule ends up applied eleven
- * times.
+ * hypothetical: `assertLocalRequest` throws on a non-loopback Host or
+ * Origin, `exchangeToken` throws PayPal's 401 as a sentence, and Next's
+ * error boundaries cover neither, because the rejection belongs to a promise
+ * this client awaited rather than to a render. The catch lives here rather
+ * than at each call site for the reason the hook exists: twelve hand-rolled
+ * copies of one rule is how the rule ends up applied eleven times.
  *
- * What the reader gets is one sentence, never the stack: in a production
- * build the thrown message is not even there to show, because React's flight
- * client replaces it with "An error occurred in the Server Components
- * render" plus a digest (the compiled react-server-dom client under
- * next/dist/compiled, production build), so `fallbackError` is what most
- * users will read and it is worth writing.
+ * The thrown text is never shown, because by the time it reaches this client
+ * it is not the action's sentence. A production build strips the message on
+ * the server (the flight server emits `{ digest }` alone,
+ * react-server-dom-webpack-server.node.production.js:1925-1927) and the
+ * client rebuilds the rejection as `Error("Minified React error #441; visit
+ * https://react.dev/errors/441 ...")` with the digest attached and the stack
+ * replaced (…client.browser.production.js:13-27, 1598-1601, 1734-1743).
+ * A development build does keep the real message, so honouring it would mean
+ * a developer testing locally never sees the string a user gets. The other
+ * rejections that arrive here are the same kind of thing: "Failed to fetch"
+ * from a dropped connection, and Next's "Server Action was not found on the
+ * server". So the reader always gets `fallbackError`, which makes that
+ * option worth writing at every call site, and the console gets the error
+ * object with its digest for whoever has to match it to a server log.
  *
  * It deliberately does NOT call `router.refresh()` (#24). Every action it
  * fires revalidates through `refreshDashboard()`, and Next's docs are explicit
@@ -58,7 +66,7 @@ interface RunHandlers<R> {
 
 /** Options for {@link useServerAction}. */
 export interface ServerActionOptions {
-  /** Message used when a failed action returns no `error` string, or when a thrown one carries none. */
+  /** Message shown when a failed action returns no `error` string, and for every throw. */
   fallbackError?: string;
 }
 
@@ -80,37 +88,32 @@ export function useServerAction(
   const [error, setError] = useState<string | null>(null);
   const { fallbackError = "Action failed" } = options;
 
-  function run<R extends { success: boolean; error?: string }>(
-    action: () => Promise<R>,
-    handlers: RunHandlers<R> = {},
-  ) {
+  const run: ServerActionRunner["run"] = (action, handlers = {}) => {
     setError(null);
     startTransition(async () => {
-      let result: R;
-      // Only the action is guarded: a throw from `onSuccess` is the caller's
-      // own bug and must not be reported to the user as an action failure.
-      try {
-        result = await action();
-      } catch (cause) {
-        // Two audiences: the log keeps the error object, and its stack, for
-        // whoever has to fix it.
-        console.error(
-          "[studio] useServerAction: the Server Action threw instead of " +
-            "returning a result.",
-          cause,
-        );
-        report(
-          cause instanceof Error && cause.message.trim() !== ""
-            ? cause.message
-            : fallbackError,
-        );
-        return;
-      }
-      if (result.success) {
-        handlers.onSuccess?.(result);
-      } else {
-        report(result.error ?? fallbackError);
-      }
+      // Two arguments to `then` rather than try/catch, so only the action is
+      // guarded: a throw from `onSuccess` is the caller's own bug and must
+      // not reach the reader as a failure of an action that succeeded.
+      await action().then(
+        (result) => {
+          if (result.success) handlers.onSuccess?.(result);
+          else report(result.error ?? fallbackError);
+        },
+        (cause: unknown) => {
+          // Two audiences. The log gets the error object, which in
+          // production carries the digest that matches a line in the
+          // server's output (the stack is overwritten there, so the digest
+          // is the thing to search for). The reader gets the caller's
+          // sentence, because the thrown text is React's placeholder by
+          // then: see the note above the hook.
+          console.error(
+            "[studio] useServerAction: the Server Action threw instead of " +
+              "returning a result.",
+            cause,
+          );
+          report(fallbackError);
+        },
+      );
     });
 
     /** The one place a failure message is routed, thrown or returned. */
@@ -118,7 +121,7 @@ export function useServerAction(
       if (handlers.onError) handlers.onError(message);
       else setError(message);
     }
-  }
+  };
 
   return { run, isPending, error, setError };
 }

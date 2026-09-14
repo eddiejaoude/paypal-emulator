@@ -8,9 +8,12 @@
  * stayed true, `error` stayed null, and the button sat disabled saying
  * nothing. Two live paths throw today (`assertLocalRequest` on a non-loopback
  * Host or Origin, `exchangeToken` on PayPal's 401), and twelve-plus
- * components share the hook, so the assertions that matter are that pending
- * comes back DOWN and that the message lands where a returned failure's
- * message lands.
+ * components share the hook, so what matters is that pending comes back
+ * DOWN, that the caller's `fallbackError` is what the reader gets, and that
+ * the thrown text goes to the console instead. A production build never
+ * delivers the action's sentence anyway: React's flight client rebuilds the
+ * rejection as `Minified React error #441 ...` with a digest, which is the
+ * shape one of the rows below uses.
  *
  * `isPending` is React state, so only a real mount can show it rising and
  * falling: hence the component project rather than tests/unit.
@@ -102,9 +105,9 @@ afterEach(() => {
 });
 
 describe("a Server Action that throws", () => {
-  it("clears pending and shows the message when no onError is given", async () => {
+  it("clears pending and shows the caller's message when no onError is given", async () => {
     const action = deferred<ActionResult>();
-    const latest = mountHost();
+    const latest = mountHost({ fallbackError: "Resetting the data failed." });
 
     act(() => latest().run(() => action.promise));
     expect(latest().isPending).toBe(true);
@@ -117,16 +120,24 @@ describe("a Server Action that throws", () => {
       );
     });
 
-    // The bug: without a catch, this transition never settled.
+    // The bug: without the rejection handler, this transition never settled.
     expect(latest().isPending).toBe(false);
-    expect(latest().error).toBe(
-      "The data reset only accepts requests addressed to localhost.",
-    );
+    expect(latest().error).toBe("Resetting the data failed.");
   });
 
-  it("routes the message to onError when one is given, leaving error null", async () => {
-    const onError = vi.fn();
+  it("uses the default message when the caller configured none", async () => {
     const latest = mountHost();
+
+    await act(async () => {
+      latest().run(() => Promise.reject(new Error("anything at all")));
+    });
+
+    expect(latest().error).toBe("Action failed");
+  });
+
+  it("routes that message to onError when one is given, leaving error null", async () => {
+    const onError = vi.fn();
+    const latest = mountHost({ fallbackError: "Reading that sandbox failed." });
 
     await act(async () => {
       latest().run(
@@ -136,7 +147,7 @@ describe("a Server Action that throws", () => {
     });
 
     expect(onError).toHaveBeenCalledExactlyOnceWith(
-      "PayPal refused those credentials.",
+      "Reading that sandbox failed.",
     );
     // A toast owns the message, so nothing is rendered inline as well.
     expect(latest().error).toBeNull();
@@ -144,47 +155,69 @@ describe("a Server Action that throws", () => {
   });
 
   it.each([
+    [
+      "a flight-masked production error",
+      Object.assign(
+        new Error(
+          "Minified React error #441; visit https://react.dev/errors/441 " +
+            "for the full message or use the non-minified dev environment " +
+            "for full errors and additional helpful warnings.",
+        ),
+        { digest: "3641266180" },
+      ),
+    ],
+    [
+      "a development throw carrying the action's own sentence",
+      new Error("The webhook tunnel refuses cross-origin requests."),
+    ],
+    ["a dropped connection", new TypeError("Failed to fetch")],
     ["a non-Error throw", "a bare string nobody wrote for a reader"],
     ["an Error with an empty message", new Error("")],
-    ["an Error with only whitespace", new Error("   ")],
-  ])("falls back to the caller's message for %s", async (_case, thrown) => {
-    const latest = mountHost({ fallbackError: "Switching sandbox failed." });
+  ])(
+    "shows the caller's message, never the thrown text, for %s",
+    async (_case, thrown) => {
+      const latest = mountHost({ fallbackError: "Switching sandbox failed." });
 
-    await act(async () => {
-      latest().run(() => Promise.reject(thrown));
-    });
+      await act(async () => {
+        latest().run(() => Promise.reject(thrown));
+      });
 
-    expect(latest().error).toBe("Switching sandbox failed.");
-    expect(latest().isPending).toBe(false);
-  });
+      expect(latest().error).toBe("Switching sandbox failed.");
+      expect(latest().isPending).toBe(false);
+    },
+  );
 
   it("keeps the cause out of the UI and in the log", async () => {
-    const cause = new Error(
-      "The webhook tunnel refuses cross-origin requests.",
+    const cause = Object.assign(
+      new Error(
+        "Minified React error #441; visit https://react.dev/errors/441",
+      ),
+      { digest: "3641266180" },
     );
-    const latest = mountHost();
+    const latest = mountHost({
+      fallbackError: "Deleting that endpoint failed.",
+    });
 
     await act(async () => {
       latest().run(() => Promise.reject(cause));
     });
 
-    // The log gets the error object, so the stack survives for a developer.
+    // The log gets the error object itself, digest and all, so a developer
+    // can match it to the line the server printed.
     const logged = vi
       .mocked(console.error)
-      .mock.calls.find((call) => String(call[0]).includes("useServerAction"));
-    expect(logged?.[1]).toBe(cause);
-    // The reader gets one sentence, and no stack with it.
-    expect(latest().error).toBe(
-      "The webhook tunnel refuses cross-origin requests.",
-    );
+      .mock.calls.find((call) => call[1] === cause);
+    expect(logged).toBeDefined();
+    // The reader gets the caller's sentence, and none of React's text.
+    expect(latest().error).toBe("Deleting that endpoint failed.");
   });
 
   it("leaves a throw from onSuccess to the caller, unblamed on the action", async () => {
     const latest = mountHost();
 
-    // Only the action is inside the try, deliberately: a broken success
-    // handler is the caller's bug and must not reach the reader as a
-    // sentence about the action, which succeeded.
+    // Only the action is guarded, deliberately: a broken success handler is
+    // the caller's bug and must not reach the reader as a sentence about the
+    // action, which succeeded.
     await expect(
       act(async () => {
         latest().run(() => Promise.resolve({ success: true }), {
