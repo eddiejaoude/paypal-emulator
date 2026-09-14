@@ -224,6 +224,40 @@ test.describe("API Explorer", () => {
     await expect(response).toContainText(order.id);
   });
 
+  test("gives an answer the whole screen, and hands the keyboard back", async ({
+    page,
+    request,
+  }) => {
+    // A real order is longer than the pane: the rail is 26rem wide and the
+    // body is capped at half the viewport, so reading one means scrolling a
+    // window. Expand is the way out of that window, and Escape is the way
+    // back — with focus on the control that opened it, not on the page.
+    const order = await createOrder(request, { amount: "42.00" });
+
+    await page.goto(permalink("GET /v2/checkout/orders/{id}"));
+    await page.getByLabel("id (required)", { exact: true }).fill(order.id);
+    await page
+      .getByRole("button", { name: "GET /v2/checkout/orders/{id}" })
+      .click();
+
+    const response = page.getByRole("region", { name: "Response" });
+    await expect(response).toContainText("200", { timeout: 15_000 });
+
+    const expand = page.getByRole("button", { name: "Expand Response" });
+    await expand.click();
+
+    const overlay = page.getByRole("dialog", { name: "Response" });
+    await expect(overlay).toBeVisible();
+    await expect(overlay).toContainText(order.id);
+    // The body, not a copy of the pane: the status line and the API Requests
+    // link stay behind.
+    await expect(overlay).not.toContainText("Open in API Requests");
+
+    await page.keyboard.press("Escape");
+    await expect(overlay).toBeHidden();
+    await expect(expand).toBeFocused();
+  });
+
   test("keeps an operation the emulator does not serve, and says why Send is off", async ({
     page,
   }) => {

@@ -282,4 +282,33 @@ test.describe("Accessibility", () => {
     await expect(page.getByRole("listbox")).toBeVisible();
     await expectNoSeriousA11yViolations(page, "the Explorer's Add field list");
   });
+
+  test("the Explorer's expanded response has no serious violations", async ({
+    page,
+    request,
+  }) => {
+    // A third state axe cannot reach from a route: the fullscreen body. It
+    // only exists after a send, so this audits one against an order the spec
+    // creates — the same way the approval interstitial above is reached.
+    const order = await createOrder(request, { amount: "42.00" });
+
+    await page.goto(
+      `/dashboard/explorer?op=${encodeURIComponent("GET /v2/checkout/orders/{id}")}`,
+    );
+    await page.getByLabel("id (required)", { exact: true }).fill(order.id);
+    await page
+      .getByRole("button", { name: "GET /v2/checkout/orders/{id}" })
+      .click();
+    await expect(page.getByRole("region", { name: "Response" })).toContainText(
+      "200",
+      { timeout: 15_000 },
+    );
+
+    await page.getByRole("button", { name: "Expand Response" }).click();
+    await expect(page.getByRole("dialog", { name: "Response" })).toBeVisible();
+    await expectNoSeriousA11yViolations(
+      page,
+      "the Explorer's expanded response",
+    );
+  });
 });

@@ -13,6 +13,7 @@ import { buildCurlCommand } from "@/lib/curl";
 import { MASK } from "@/lib/redact";
 import type { BuildResult } from "@/lib/explorer/request";
 import { CopyButton } from "@/components/ui/copy-button";
+import { JsonBlock } from "@/components/ui/json-view";
 import { SectionLabel } from "@/components/ui/section-label";
 import { MethodChip } from "@/components/dashboard/explorer/operation-picker";
 
@@ -111,12 +112,16 @@ export function RequestPreview({ build }: { build: BuildResult }) {
           <SectionLabel as="h3" className="text-[10px]">
             Body
           </SectionLabel>
-          <pre
-            tabIndex={0}
-            className="mt-1 max-h-64 overflow-auto rounded-lg border border-zinc-800 bg-zinc-950 p-3 font-mono text-xs leading-relaxed text-zinc-300"
-          >
-            {request.body ?? "This operation sends no body."}
-          </pre>
+          {request.body ? (
+            <JsonBlock
+              text={request.body}
+              className="mt-1 max-h-64 overflow-auto rounded-lg border border-zinc-800 bg-zinc-950 p-3 text-xs text-zinc-300"
+            />
+          ) : (
+            <p className="mt-1 rounded-lg border border-zinc-800 bg-zinc-950 p-3 font-mono text-xs text-zinc-400">
+              This operation sends no body.
+            </p>
+          )}
         </div>
       </div>
     </section>

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { getDiagnosticBundle } from "@/app/actions/diagnostics";
 import { Button } from "@/components/ui/button";
+import { JsonBlock } from "@/components/ui/json-view";
 
 /**
  * "Diagnostic bundle" in Settings — preview, then decide.
@@ -99,12 +100,11 @@ export function DiagnosticBundleSection() {
               {filename} · {bytes.toLocaleString("en-US")} bytes
             </span>
           </div>
-          <pre
+          <JsonBlock
+            text={json}
             data-diagnostic-bundle
-            className="max-h-80 overflow-auto px-4 py-4 font-mono text-xs leading-relaxed text-zinc-300 whitespace-pre"
-          >
-            {json}
-          </pre>
+            className="max-h-80 overflow-auto px-4 py-4 text-xs text-zinc-300 whitespace-pre"
+          />
           <div className="flex items-center gap-2 border-t border-zinc-800 px-4 py-3">
             <Button onClick={download}>Download bundle</Button>
             <Button variant="ghost" onClick={cancel}>

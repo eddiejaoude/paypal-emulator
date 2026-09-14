@@ -1,25 +1,30 @@
 /**
- * Studio's one syntax highlighter: dependency-free token scanning for the two
- * code dialects the UI shows.
+ * Studio's one syntax highlighter: dependency-free token scanning for the
+ * three code dialects the UI shows.
  *
- * There are two scanners because there are two dialects, not because nobody
- * merged them (#188). `tokenizeTs` reads the small, machine-written TypeScript
- * the catalog generates — `defineCatalog` with strings, numbers and object
- * keys — and dims its punctuation, which is what makes a generated file
+ * There are three scanners because there are three dialects, not because
+ * nobody merged them (#188). `tokenizeTs` reads the small, machine-written
+ * TypeScript the catalog generates — `defineCatalog` with strings, numbers and
+ * object keys — and dims its punctuation, which is what makes a generated file
  * skimmable. `tokenizeSnippet` reads the hand-written integration samples in
  * the connect wizard, which need template literals, block comments, class and
- * type names, and a shell dialect for `.env` blocks.
+ * type names, and a shell dialect for `.env` blocks. `tokenizeJson` reads the
+ * bodies Studio shows a developer — an API response, a webhook payload, the
+ * diagnostic bundle — where the object key is the thing worth a colour of its
+ * own, and where the input is regularly not JSON at all.
  *
  * What IS shared, and used to be written out twice: the token vocabulary below
  * and the class each token paints with (`TOKEN_CLASS`, components/ui/code-block).
- * The two scanners emit DISJOINT halves of that vocabulary — `fn` and `punct`
- * only ever come from `tokenizeTs`, `literal` and `type` only from
- * `tokenizeSnippet` — so one class map serves both without either surface
- * changing colour. Measured character by character in
- * tests/unit/highlight-vocabulary.test.ts.
+ * Each scanner emits a DECLARED subset of that vocabulary, so one class map
+ * serves all three without any surface changing colour: `fn` only ever comes
+ * from `tokenizeTs`, `literal` and `type` only from `tokenizeSnippet`, `key`
+ * only from `tokenizeJson`. `punct` is shared by the catalog and JSON dialects
+ * on purpose — dimmed structure is what makes both skimmable. Measured
+ * character by character in tests/unit/highlight-vocabulary.test.ts.
  *
- * Both scanners are pure and client-safe, and anything they do not recognise
- * stays `plain`: a scanner can colour less of a snippet, never break it.
+ * Both the scanners and the dialects they read are pure and client-safe, and
+ * anything they do not recognise stays `plain`: a scanner can colour less of
+ * an input, never break it.
  */
 
 export type TokenType =
@@ -34,6 +39,8 @@ export type TokenType =
   | "literal"
   /** A capitalised identifier: a class or type — snippet dialect only. */
   | "type"
+  /** An object key — JSON dialect only. */
+  | "key"
   /** An identifier being called — catalog dialect only. */
   | "fn"
   /** Anything else that is not a word — catalog dialect only. */
@@ -46,8 +53,8 @@ export interface Token {
 }
 
 /**
- * The colour each token type paints with — one table for both dialects, where
- * there used to be two with five of seven keys byte-identical (#188).
+ * The colour each token type paints with — one table for all three dialects,
+ * where there used to be two with five of seven keys byte-identical (#188).
  *
  * It lives beside the token types rather than in the component that renders
  * them so the disjointness the merge rests on is unit-testable without a DOM.
@@ -61,6 +68,10 @@ export const TOKEN_CLASS: Record<TokenType, string> = {
   keyword: "text-violet-400",
   literal: "text-amber-300",
   type: "text-sky-300",
+  // A key is a name, so it takes the same sky a snippet's type names do. The
+  // two agree by choice rather than by accident: they are separate entries so
+  // that recolouring one leaves the other where it is.
+  key: "text-sky-300",
   fn: "text-blue-400",
   punct: "text-zinc-500",
   plain: "text-zinc-300",
@@ -235,4 +246,125 @@ export function tokenizeSnippet(code: string, lang: SnippetLang): Token[] {
   return lang === "bash"
     ? splitByRegex(code, BASH_RE, BASH_GROUPS)
     : splitByRegex(code, TS_RE, TS_GROUPS);
+}
+
+// ─── JSON dialect ────────────────────────────────────────────────────────────
+
+/**
+ * A JSON number from one position: the leading minus and the exponent the
+ * grammar allows, which a digit-and-dot scan would cut in half at the `e`.
+ * Sticky, so it only ever matches where the scanner already is; `lastIndex` is
+ * set on every use and the scan between is synchronous, so nothing can be
+ * reading it in between.
+ */
+const JSON_NUMBER_RE = /-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/y;
+
+/** Whether `c` opens a token this dialect recognises. */
+function startsJsonToken(c: string): boolean {
+  return (
+    c === '"' ||
+    c === "-" ||
+    isDigit(c) ||
+    isIdentStart(c) ||
+    "{}[],:".includes(c) ||
+    /\s/.test(c)
+  );
+}
+
+/**
+ * Tokenize a JSON body — every payload Studio shows a developer: the
+ * Explorer's request and response, the API Requests inspector, a webhook
+ * event, the diagnostic bundle.
+ *
+ * A scanner rather than a `splitByRegex` dialect, for the one distinction that
+ * makes a body readable: a key and a string value are the same characters
+ * (`"id"`) and are told apart only by the `:` that follows, which a
+ * single-match-one-type split would have to swallow into the key's token.
+ *
+ * Bodies that are NOT JSON arrive here too, and that is not an error state:
+ * an empty 204, a gateway's HTML error page, a plain-text proxy message. Only
+ * JSON's own structure is dimmed, so unrecognised text stays `plain` and one
+ * run of it is one token — a body renders exactly as it arrived either way.
+ */
+export function tokenizeJson(text: string): Token[] {
+  const tokens: Token[] = [];
+  const n = text.length;
+  let i = 0;
+
+  while (i < n) {
+    const c = text.charAt(i);
+
+    // A quoted string: a key when a colon follows it, a value otherwise.
+    // Unterminated (a body truncated mid-string) runs to the end rather than
+    // dropping the rest of the input.
+    if (c === '"') {
+      let j = i + 1;
+      while (j < n) {
+        if (text.charAt(j) === "\\") {
+          j += 2;
+          continue;
+        }
+        if (text.charAt(j) === '"') {
+          j++;
+          break;
+        }
+        j++;
+      }
+      let k = j;
+      while (k < n && /\s/.test(text.charAt(k))) k++;
+      tokens.push({
+        text: text.slice(i, j),
+        type: text.charAt(k) === ":" ? "key" : "string",
+      });
+      i = j;
+      continue;
+    }
+
+    // Number. A lone `-` matches nothing and falls through to the run below.
+    if (c === "-" || isDigit(c)) {
+      JSON_NUMBER_RE.lastIndex = i;
+      const match = JSON_NUMBER_RE.exec(text);
+      if (match) {
+        tokens.push({ text: match[0], type: "number" });
+        i += match[0].length;
+        continue;
+      }
+    }
+
+    // `true`, `false` and `null` take the violet the catalog dialect gives
+    // them. Any other bare word is not JSON and stays plain.
+    if (isIdentStart(c)) {
+      let j = i + 1;
+      while (j < n && isIdent(text.charAt(j))) j++;
+      const word = text.slice(i, j);
+      const literal = word === "true" || word === "false" || word === "null";
+      tokens.push({ text: word, type: literal ? "keyword" : "plain" });
+      i = j;
+      continue;
+    }
+
+    // Whitespace runs stay plain — this is where the indentation lives.
+    if (/\s/.test(c)) {
+      let j = i + 1;
+      while (j < n && /\s/.test(text.charAt(j))) j++;
+      tokens.push({ text: text.slice(i, j), type: "plain" });
+      i = j;
+      continue;
+    }
+
+    if ("{}[],:".includes(c)) {
+      tokens.push({ text: c, type: "punct" });
+      i++;
+      continue;
+    }
+
+    // Anything else: text this dialect has no opinion about. Consumed as one
+    // run so an HTML error page is a handful of tokens, not one per character.
+    let j = i + 1;
+    while (j < n && !startsJsonToken(text.charAt(j))) j++;
+    tokens.push({ text: text.slice(i, j), type: "plain" });
+    i = j;
+  }
+
+  return tokens;
 }

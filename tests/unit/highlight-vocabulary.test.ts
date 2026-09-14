@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   TOKEN_CLASS,
+  tokenizeJson,
   tokenizeSnippet,
   tokenizeTs,
   type TokenType,
@@ -16,18 +17,22 @@ import {
 } from "@/components/dashboard/connect-snippets";
 
 /**
- * #188 merged two highlighters into one module with ONE token→colour table.
- * That merge only leaves both surfaces looking the same because the two
- * scanners emit DISJOINT halves of the vocabulary: `fn` and `punct` are the
- * catalog dialect's alone, `literal` and `type` the snippet dialect's alone.
- * Where they overlap — comment, string, number, keyword, plain — the two old
+ * #188 merged two highlighters into one module with ONE token→colour table,
+ * and the JSON dialect the payload surfaces render through (#400) is the third
+ * scanner to live off that table.
+ * The merge only leaves every surface looking the same because each scanner
+ * emits a DECLARED subset of the vocabulary: `fn` is the catalog dialect's
+ * alone, `literal` and `type` the snippet dialect's alone, `key` JSON's alone.
+ * Where they overlap — comment, string, number, keyword, punct, plain — the
  * tables already agreed byte for byte.
  *
- * So the thing to defend is not a colour, it is the disjointness. Teach
- * `tokenizeSnippet` to emit `punct` and every wizard snippet silently goes
- * from zinc-300 punctuation to zinc-500; teach `tokenizeTs` to emit `literal`
- * and every `true` in a generated catalog file goes violet → amber. Neither
- * shows up in typecheck, and neither surface is under a visual baseline.
+ * So the thing to defend is not a colour, it is which scanner may emit what.
+ * Teach `tokenizeSnippet` to emit `punct` and every wizard snippet silently
+ * goes from zinc-300 punctuation to zinc-500; teach `tokenizeTs` to emit
+ * `literal` and every `true` in a generated catalog file goes violet → amber;
+ * teach `tokenizeJson` to emit `fn` and an object key changes colour when it
+ * happens to be followed by a bracket. None shows up in typecheck, and only
+ * the webhook drawer is under a visual baseline.
  *
  * The corpus is the REAL snippets, imported rather than retyped: a copy here
  * would keep passing after the originals changed.
@@ -63,7 +68,27 @@ function typesIn(tokens: { type: TokenType }[]): TokenType[] {
   return [...new Set(tokens.map((t) => t.type))].sort();
 }
 
-describe("one token vocabulary, two dialects (#188)", () => {
+/**
+ * A response body in the shape the Explorer, the inspector and the webhook
+ * drawer all show: `JSON.stringify(value, null, 2)`, with the value types a
+ * PayPal payload actually carries.
+ */
+const BODY = JSON.stringify(
+  {
+    id: "ORD-4KJ2M9",
+    status: "CREATED",
+    amount: { currency_code: "USD", value: "42.00", exact: 42 },
+    tested: true,
+    expiry: null,
+    adjustment: -1.5,
+    ratio: 1.5e-7,
+    links: [{ href: "https://api-m.sandbox.paypal.com/v2/checkout/orders" }],
+  },
+  null,
+  2,
+);
+
+describe("one token vocabulary, three dialects (#188, #400)", () => {
   it("colours every token type, so no token can render unclassed", () => {
     for (const [type, cls] of Object.entries(TOKEN_CLASS)) {
       expect(cls, type).toMatch(/^text-/);
@@ -105,6 +130,28 @@ describe("one token vocabulary, two dialects (#188)", () => {
     expect(
       typesIn(tokenizeSnippet("const ok = true;\nlet n = 4.5;", "ts")),
     ).toEqual(["keyword", "literal", "number", "plain"]);
+  });
+
+  it("the JSON dialect emits keys and structure, never the code dialects' types", () => {
+    const types = typesIn(tokenizeJson(BODY));
+    // Every type a real body reaches, and nothing else: `key` is what the
+    // dialect exists for, `punct` is the dimmed structure it shares with the
+    // catalog dialect.
+    expect(types).toEqual([
+      "key",
+      "keyword",
+      "number",
+      "plain",
+      "punct",
+      "string",
+    ]);
+  });
+
+  it("no other dialect emits a key, so a snippet cannot turn sky blue", () => {
+    expect(typesIn(tokenizeTs(CATALOG))).not.toContain("key");
+    for (const [name, [code, lang]] of Object.entries(SNIPPETS)) {
+      expect(typesIn(tokenizeSnippet(code, lang)), name).not.toContain("key");
+    }
   });
 
   it("accounts for every character of every snippet", () => {
@@ -158,5 +205,101 @@ describe("one token vocabulary, two dialects (#188)", () => {
     // this snippet.
     const viaCatalog = tokenizeTs("const a = `x ${y} z`;");
     expect(viaCatalog.find((t) => t.text === "`")?.type).toBe("punct");
+  });
+});
+
+/** The type the dialect gave `text`, for a body small enough to read inline. */
+function typeOf(json: string, text: string): TokenType | undefined {
+  return tokenizeJson(json).find((t) => t.text === text)?.type;
+}
+
+describe("the JSON dialect (#400)", () => {
+  it("tells a key from a string value, which are the same characters", () => {
+    // The distinction the whole dialect is for: `"status"` left of the colon
+    // is a name, `"status"` right of it is a value. A regex split could not
+    // make it without swallowing the colon into the key's token.
+    const json = '{"status":"status"}';
+    const strings = tokenizeJson(json).filter((t) => t.text === '"status"');
+    expect(strings.map((t) => t.type)).toEqual(["key", "string"]);
+  });
+
+  it("reads a key whose colon is on the next line", () => {
+    // Not what `JSON.stringify` emits, but the Explorer shows hand-edited
+    // bodies too, and a key that lost its colour on reformatting would look
+    // like a value.
+    expect(typeOf('{\n  "id"\n  : 1\n}', '"id"')).toBe("key");
+  });
+
+  it("keeps an escaped quote inside its string", () => {
+    // The scanner steps over `\"` rather than ending the token on it: a
+    // message containing a quote must not spill its colour over the rest of
+    // the body.
+    const json = '{"message":"say \\"yes\\" twice","ok":true}';
+    expect(typeOf(json, '"say \\"yes\\" twice"')).toBe("string");
+    expect(typeOf(json, "true")).toBe("keyword");
+  });
+
+  it("takes the whole number, sign and exponent included", () => {
+    for (const [literal, type] of [
+      ["42", "number"],
+      ["-1", "number"],
+      ["1.5", "number"],
+      ["-0.25", "number"],
+      ["1.5e-7", "number"],
+      ["2E+9", "number"],
+      // Not numbers, and not JSON either: a lone sign and a bare word stay
+      // plain rather than being coloured as values that are not there.
+      ["-", "plain"],
+      ["NaN", "plain"],
+      ["Infinity", "plain"],
+    ] as const) {
+      expect(typeOf(`{"n":${literal}}`, literal), literal).toBe(type);
+    }
+  });
+
+  it("dims the structure and nothing else", () => {
+    const punctuation = tokenizeJson(BODY)
+      .filter((t) => t.type === "punct")
+      .map((t) => t.text);
+    expect([...new Set(punctuation)].sort()).toEqual([
+      ",",
+      ":",
+      "[",
+      "]",
+      "{",
+      "}",
+    ]);
+  });
+
+  it("leaves a body that is not JSON exactly as it arrived", () => {
+    // The case the Explorer meets on a bad gateway: the pane gets an HTML
+    // error page, and a highlighter that mangled it would hide the one thing
+    // the developer needs to read.
+    const page = "<!doctype html>\n<h1>Bad Gateway</h1>\n";
+    const tokens = tokenizeJson(page);
+    expect(tokens.map((t) => t.text).join("")).toBe(page);
+    // No key, no string, no structure: there is none in there to find.
+    expect(typesIn(tokens)).toEqual(["plain"]);
+  });
+
+  it("accounts for every character of a body, whole or truncated", () => {
+    for (const [name, body] of [
+      ["pretty-printed", BODY],
+      ["minified", JSON.stringify(JSON.parse(BODY))],
+      ["empty", ""],
+      ["whitespace only", "\n  \t"],
+      // A response cut off mid-string: the tail must still render.
+      ["truncated mid-string", '{"id":"ORD-4KJ'],
+      ["truncated mid-escape", '{"id":"ORD\\'],
+      ["a bare value", "42"],
+      ["not json at all", "not json at all"],
+    ] as const) {
+      expect(
+        tokenizeJson(body)
+          .map((t) => t.text)
+          .join(""),
+        name,
+      ).toBe(body);
+    }
   });
 });

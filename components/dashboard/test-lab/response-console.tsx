@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import type { SandboxResult } from "@/app/actions/sandbox";
 import { TEST_LAB_TARGET_LABELS, type TestLabTarget } from "@/lib/test-lab";
 import { isSafeHttpUrl } from "@/components/dashboard/test-lab/safe-url";
+import { JsonBlock } from "@/components/ui/json-view";
 import { SectionLabel } from "@/components/ui/section-label";
 
 /** The last call the page made, whichever section fired it. */
@@ -189,18 +190,20 @@ export function ResponseConsole({
                 <span className="font-mono">{reqOpen ? "−" : "+"}</span>
               </Button>
               {reqOpen && (
-                <pre className="overflow-x-auto px-4 pb-3 font-mono text-zinc-400">
-                  {JSON.stringify(result.requestBody, null, 2)}
-                </pre>
+                <JsonBlock
+                  text={JSON.stringify(result.requestBody, null, 2)}
+                  className="overflow-x-auto px-4 pb-3 text-zinc-400"
+                />
               )}
             </div>
           )}
 
           {/* Response — any JSON shape the API answers with */}
           {result.responseBody != null && (
-            <pre className="max-h-[50vh] overflow-auto px-4 py-3 font-mono text-zinc-300 leading-relaxed">
-              {JSON.stringify(result.responseBody, null, 2)}
-            </pre>
+            <JsonBlock
+              text={JSON.stringify(result.responseBody, null, 2)}
+              className="max-h-[50vh] overflow-auto px-4 py-3 text-zinc-300"
+            />
           )}
         </>
       )}

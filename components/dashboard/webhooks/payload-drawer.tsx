@@ -16,6 +16,7 @@ import { getWebhookEventDetail } from "@/app/actions/webhook";
 import { eventPayloadTypes, fixtureFileName } from "@/lib/payload-types";
 import { IconCopy, IconX } from "@/components/ui/icons";
 import { Button } from "@/components/ui/button";
+import { JsonBlock } from "@/components/ui/json-view";
 import { IconRefresh, IconShield } from "@/components/dashboard/webhooks/icons";
 import { AttemptTimeline } from "@/components/dashboard/webhooks/attempt-timeline";
 import { EventMeta } from "@/components/dashboard/webhooks/event-meta";
@@ -392,17 +393,15 @@ export function EventDrawer({
             {/* The payload is wider than the drawer, so this block scrolls —
                 which makes it a scrollable region, and a scrollable region
                 that cannot be focused cannot be scrolled from the keyboard at
-                all (axe: scrollable-region-focusable). tabIndex 0 puts it in
+                all (axe: scrollable-region-focusable). `JsonBlock` puts it in
                 the tab order; the group role plus the name say what the
                 keyboard has landed on. */}
-            <pre
-              tabIndex={0}
+            <JsonBlock
+              text={payloadJson}
               role="group"
               aria-label="Event payload JSON"
-              className="overflow-x-auto rounded-lg border border-zinc-800 bg-zinc-900 p-4 font-mono text-xs leading-relaxed text-zinc-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
-            >
-              {payloadJson}
-            </pre>
+              className="overflow-x-auto rounded-lg border border-zinc-800 bg-zinc-900 p-4 text-xs text-zinc-300"
+            />
           </section>
         </div>
 

@@ -1028,6 +1028,39 @@ describe("the answer pane, status by status", () => {
     expect(pane.textContent).not.toContain("debug_id");
   });
 
+  it("gives the body the whole screen on request", async () => {
+    // The pane is 26rem of a sticky rail with a max-height of half the
+    // viewport, so a real order is read through a window. An empty 204 has
+    // nothing to open, and a control that opens an empty overlay is a lie.
+    const pane = await answered({
+      success: true,
+      status: 201,
+      responseBody: '{"id":"ORD-1","status":"CREATED"}',
+      target: "emulator",
+    });
+    const expand = screen.getByRole("button", { name: "Expand Response" });
+    expect(pane.contains(expand)).toBe(true);
+
+    fireEvent.click(expand);
+    const overlay = screen.getByRole("dialog", { name: "Response" });
+    expect(overlay.textContent).toContain('"status": "CREATED"');
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("has nothing to expand when the answer had no body", async () => {
+    await answered({
+      success: true,
+      status: 204,
+      responseBody: "",
+      target: "emulator",
+    });
+    expect(
+      screen.queryByRole("button", { name: "Expand Response" }),
+    ).toBeNull();
+  });
+
   it("falls back to the page's own target when the answer names none", async () => {
     const pane = await answered({
       success: true,

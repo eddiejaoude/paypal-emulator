@@ -15,6 +15,7 @@ import { httpStatusClass } from "@/lib/format";
 import type { TestLabTarget } from "@/lib/test-lab";
 import { ButtonLink } from "@/components/ui/button";
 import { CopyButton } from "@/components/ui/copy-button";
+import { ExpandJsonButton, JsonBlock } from "@/components/ui/json-view";
 import { SectionLabel } from "@/components/ui/section-label";
 import { TargetChip } from "@/components/dashboard/test-lab/response-console";
 
@@ -68,7 +69,14 @@ export function ResponsePane({
         <SectionLabel as="h2" id="explorer-response-title" className="text-xs">
           Response
         </SectionLabel>
-        {answer && <CopyButton text={answer.body} label="Copy response body" />}
+        {answer && (
+          <div className="flex items-center gap-2">
+            {/* A body worth reading full-screen is a body that exists: an
+                empty 204 has nothing to expand. */}
+            {bodyText && <ExpandJsonButton text={bodyText} title="Response" />}
+            <CopyButton text={answer.body} label="Copy response body" />
+          </div>
+        )}
       </div>
 
       <div
@@ -103,12 +111,16 @@ export function ResponsePane({
 
       {answer ? (
         <>
-          <pre
-            tabIndex={0}
-            className="max-h-[50vh] overflow-auto px-4 py-3 font-mono text-xs leading-relaxed text-zinc-300"
-          >
-            {bodyText || "This answer had an empty body."}
-          </pre>
+          {bodyText ? (
+            <JsonBlock
+              text={bodyText}
+              className="max-h-[50vh] overflow-auto px-4 py-3 text-xs text-zinc-300"
+            />
+          ) : (
+            <p className="px-4 py-3 font-mono text-xs text-zinc-400">
+              This answer had an empty body.
+            </p>
+          )}
           <div className="border-t border-zinc-800 px-4 py-2.5">
             <ButtonLink
               href={requestsHref}
