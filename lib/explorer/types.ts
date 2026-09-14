@@ -179,3 +179,21 @@ export interface CatalogOperationDetail {
   operation: CatalogOperation;
   schemas: CatalogSchemas;
 }
+
+/**
+ * One way the draft breaks the contract PayPal publishes, in PayPal's own
+ * `details[]` vocabulary so the Explorer's refusal and the sandbox's 400 name
+ * a field the same way.
+ *
+ * `field` is a JSON pointer for a body violation (`/purchase_units/0/amount`)
+ * and a bare name for a parameter (`page_size`), which is how PayPal writes
+ * each; `"/"` means the refusal is about the body itself rather than a field
+ * in it. `location` is one of body, query or path: PayPal names those three,
+ * and a header is not among them.
+ */
+export interface ExplorerViolation {
+  field: string;
+  location: string;
+  issue: string;
+  description: string;
+}

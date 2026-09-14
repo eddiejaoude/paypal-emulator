@@ -12,7 +12,11 @@
  * wins, and the comment says which document showed it.
  */
 
-import type { CatalogSchema, CatalogSchemas } from "@/lib/explorer/types";
+import type {
+  CatalogSchema,
+  CatalogSchemas,
+  ExplorerViolation,
+} from "@/lib/explorer/types";
 
 const REF_PREFIX = "#/components/schemas/";
 
@@ -525,4 +529,213 @@ export function plainText(html: string): string {
   // leaves behind: `<p></p>` came out as a lone ".", which renders as a help
   // line made of one full stop. Nothing to say is said by saying nothing.
   return /[^.,\s]/.test(text) ? text : "";
+}
+
+// ─── Rendering decisions the renderer does not make ─────────────────────────
+
+/**
+ * The pure half of the form: what a field is CALLED, what its rules line says,
+ * and which drawn field a server refusal belongs to.
+ *
+ * None of it touches React, and all of it is what a spec bump changes. It sits
+ * beside `resolveSchema` and `optionalFieldOptions` rather than inside
+ * `components/dashboard/explorer/schema-form.tsx` for that reason: the
+ * renderer renders, and these three answers are testable as functions.
+ */
+
+/**
+ * The three `format` values in the catalog that really are JSON Schema
+ * formats. Every other one PayPal publishes is the name of a PayPal type
+ * (`ppaas_common_currency_code_v2`, `merchant_common_email_address_v2`), and
+ * labelling those "format" tells a developer nothing: they are the type, and
+ * they are searchable in PayPal's own reference under that name.
+ */
+const JSON_SCHEMA_FORMATS: Record<string, true> = {
+  "date-time": true,
+  int32: true,
+  uri: true,
+};
+
+// ─── Text ────────────────────────────────────────────────────────────────────
+
+/**
+ * `purchase_units` as `purchase unit`, so a button can say what it adds
+ * instead of "Add item". `ss` endings are left alone, or `address` would add
+ * an "addres".
+ */
+export function singularOf(name: string): string {
+  const words = name.replace(/_/g, " ");
+  if (words.endsWith("ies")) return `${words.slice(0, -3)}y`;
+  if (words.endsWith("s") && !words.endsWith("ss")) return words.slice(0, -1);
+  return words;
+}
+
+export interface MatchedViolations {
+  byPointer: Map<string, ExplorerViolation[]>;
+  unclaimed: ExplorerViolation[];
+}
+
+/**
+ * A violation's `field` as a pointer to a field this form is actually drawing.
+ *
+ * PayPal addresses an array member by its identity rather than its position:
+ * `/purchase_units/@reference_id=='default'/amount` is what sandbox writes and
+ * what the emulator reproduces (`memberKey`, lib/emulator/openapi/schema.ts).
+ * The form addresses it by row, so the selector is resolved against the draft
+ * itself: find the member whose `reference_id` is `default`, and use its row
+ * number. A wildcard match would have been three lines shorter and would paint
+ * the same error onto all three purchase units.
+ *
+ * The schema is walked alongside the draft because a pointer resolving is not
+ * the same as a field existing: `/gateway_only` resolves against any object,
+ * and pinning an error to a field that is not on screen loses it as surely as
+ * dropping it. A segment counts as drawn when the schema declares it, it is
+ * not read-only, and it is either required (the form draws required fields
+ * empty) or already on the draft.
+ *
+ * Null means nothing on screen owns this pointer, which is the caller's cue to
+ * show it at the top of the form rather than drop it.
+ */
+function normalizePointer(
+  field: string,
+  root: unknown,
+  rootSchema: CatalogSchema,
+  schemas: CatalogSchemas,
+): string | null {
+  if (field === "/" || !field.startsWith("/")) return null;
+
+  const out: string[] = [];
+  let current: unknown = root;
+  let schema = resolveSchema(rootSchema, schemas);
+
+  for (const segment of field.slice(1).split("/")) {
+    const selector = /^@([A-Za-z0-9_]+)==(.*)$/.exec(segment);
+    const key = selector?.[1];
+    const rawWanted = selector?.[2];
+    const items = schema.items;
+
+    if (key !== undefined && rawWanted !== undefined) {
+      if (!Array.isArray(current) || items === undefined) return null;
+      const wanted = rawWanted.replace(/^'(.*)'$/, "$1");
+      let row = current.findIndex(
+        (member) => isRecord(member) && String(member[key] ?? "") === wanted,
+      );
+      // `@reference_id=='default'` is also how PayPal names the purchase unit
+      // that carries no reference_id at all, and there is only ever one of
+      // those in an order.
+      if (row < 0 && wanted === "default" && current.length > 0) row = 0;
+      if (row < 0) return null;
+      out.push(String(row));
+      current = current[row];
+      schema = resolveSchema(items, schemas);
+      continue;
+    }
+
+    if (fieldKind(schema) === "array") {
+      if (!Array.isArray(current) || items === undefined) return null;
+      if (!/^\d+$/.test(segment)) return null;
+      const position = Number(segment);
+      if (position >= current.length) return null;
+      out.push(segment);
+      current = current[position];
+      schema = resolveSchema(items, schemas);
+      continue;
+    }
+
+    const property = schema.properties?.[segment];
+    if (property === undefined) return null;
+    const child = resolveSchema(property, schemas);
+    if (child.readOnly === true) return null;
+
+    const held = isRecord(current) ? current[segment] : undefined;
+    const isRequired = (schema.required ?? []).includes(segment);
+    // Not on the draft and not required means the form is not drawing it: a
+    // MISSING_REQUIRED_PARAMETER lands on a field that IS drawn, empty.
+    if (held === undefined && !isRequired) return null;
+
+    out.push(segment);
+    current = held;
+    schema = child;
+  }
+
+  return `/${out.join("/")}`;
+}
+
+export function matchViolations(
+  violations: ExplorerViolation[],
+  root: unknown,
+  rootSchema: CatalogSchema,
+  schemas: CatalogSchemas,
+): MatchedViolations {
+  const byPointer = new Map<string, ExplorerViolation[]>();
+  const unclaimed: ExplorerViolation[] = [];
+
+  for (const violation of violations) {
+    // Query and path violations belong to the parameter fields the page draws.
+    // Reporting them here as well would say the same thing twice, in the wrong
+    // place.
+    if (violation.location !== "body") continue;
+
+    const pointer = normalizePointer(
+      violation.field,
+      root,
+      rootSchema,
+      schemas,
+    );
+    if (pointer === null) {
+      unclaimed.push(violation);
+      continue;
+    }
+    const already = byPointer.get(pointer);
+    if (already) already.push(violation);
+    else byPointer.set(pointer, [violation]);
+  }
+
+  return { byPointer, unclaimed };
+}
+
+/** The type, format and limits a field carries, as one line of hint text. */
+export function hintText(
+  schema: CatalogSchema,
+  kind: FieldKind | null,
+): string {
+  const parts: string[] = [];
+
+  if (schema.enum) parts.push(`one of ${schema.enum.length}`);
+  else if (kind === "json") parts.push("any JSON");
+  else parts.push(kind ?? "value");
+
+  if (schema.format !== undefined) {
+    parts.push(
+      JSON_SCHEMA_FORMATS[schema.format] === true
+        ? `format ${schema.format}`
+        : `PayPal type ${schema.format}`,
+    );
+  }
+
+  const { minLength, maxLength, minimum, maximum, minItems, maxItems } = schema;
+  if (minLength !== undefined && maxLength !== undefined) {
+    parts.push(`${minLength} to ${maxLength} characters`);
+  } else if (maxLength !== undefined) {
+    parts.push(`up to ${maxLength} characters`);
+  } else if (minLength !== undefined) {
+    parts.push(`at least ${minLength} characters`);
+  }
+  if (minimum !== undefined && maximum !== undefined) {
+    parts.push(`${minimum} to ${maximum}`);
+  } else if (maximum !== undefined) {
+    parts.push(`at most ${maximum}`);
+  } else if (minimum !== undefined) {
+    parts.push(`at least ${minimum}`);
+  }
+  if (minItems !== undefined && maxItems !== undefined) {
+    parts.push(`${minItems} to ${maxItems} entries`);
+  } else if (maxItems !== undefined) {
+    parts.push(`up to ${maxItems} entries`);
+  } else if (minItems !== undefined) {
+    parts.push(`at least ${minItems} entries`);
+  }
+  if (schema.pattern !== undefined) parts.push(`pattern ${schema.pattern}`);
+
+  return parts.join(" · ");
 }

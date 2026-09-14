@@ -25,6 +25,7 @@ import {
 } from "@/lib/explorer/request";
 import type {
   CatalogIndex,
+  ExplorerViolation,
   CatalogOperationDetail,
   CatalogParameter,
 } from "@/lib/explorer/types";
@@ -32,7 +33,6 @@ import { plainText, seedRequired } from "@/lib/explorer/form";
 import {
   loadExplorerOperation,
   sendExplorerRequest,
-  type ExplorerViolation,
 } from "@/app/actions/explorer";
 import { SchemaForm } from "@/components/dashboard/explorer/schema-form";
 import {
