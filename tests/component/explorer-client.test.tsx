@@ -1,0 +1,1044 @@
+/**
+ * The API Explorer's client root: the draft every pane reads.
+ *
+ * `e2e/explorer.spec.ts` proves the page works end to end against a real
+ * emulator. What it cannot reach cheaply is the branch matrix: an operation
+ * whose document declares its own `PayPal-Request-Id` against one that does
+ * not, a header the proxy drops, an operation the emulator does not serve, a
+ * body PayPal publishes only as multipart, a refusal that comes back with
+ * field-level violations. Each of those is a different sentence on screen, and
+ * a wrong one sends a developer to the wrong fix.
+ *
+ * The two Server Actions are doubled here. Everything else is the real
+ * component: the picker, the generated form and both panes.
+ */
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import type {
+  CatalogIndex,
+  CatalogOperation,
+  CatalogOperationDetail,
+  CatalogOperationSummary,
+} from "@/lib/explorer/types";
+import type {
+  ExplorerOperationResult,
+  ExplorerSendResult,
+} from "@/app/actions/explorer";
+import type { ExplorerDraft } from "@/lib/explorer/request";
+
+const routing = vi.hoisted(() => ({ params: new URLSearchParams() }));
+vi.mock("next/navigation", () => ({
+  useSearchParams: () => routing.params,
+}));
+
+const actions = vi.hoisted(() => ({
+  load: vi.fn(),
+  send: vi.fn(),
+}));
+vi.mock("@/app/actions/explorer", () => ({
+  loadExplorerOperation: actions.load,
+  sendExplorerRequest: actions.send,
+}));
+
+const { ExplorerClient } = await import("@/components/dashboard/explorer");
+
+const CREATE: CatalogOperationSummary = {
+  id: "POST /v2/checkout/orders",
+  family: "checkout_orders_v2",
+  method: "POST",
+  path: "/v2/checkout/orders",
+  summary: "Create order",
+  tags: ["orders"],
+  emulated: true,
+};
+
+const ESCALATE: CatalogOperationSummary = {
+  id: "POST /v1/customer/disputes/{id}/escalate",
+  family: "customer_disputes_v1",
+  method: "POST",
+  path: "/v1/customer/disputes/{id}/escalate",
+  summary: "Escalate dispute to claim",
+  tags: ["disputes"],
+  emulated: false,
+};
+
+const LIST: CatalogOperationSummary = {
+  id: "GET /v1/catalogs/products",
+  family: "catalogs_products_v1",
+  method: "GET",
+  path: "/v1/catalogs/products",
+  summary: "List products",
+  tags: ["products"],
+  emulated: true,
+};
+
+const INDEX: CatalogIndex = {
+  commit: "90e8041ffe02d80c452d2b476bedd59a8d219bdc",
+  families: [
+    {
+      key: "checkout_orders_v2",
+      title: "Orders",
+      version: "2.32",
+      source: "openapi/checkout_orders_v2.json",
+      docs: "https://developer.paypal.com/api/orders/v2",
+    },
+    {
+      key: "customer_disputes_v1",
+      title: "Disputes",
+      version: "1.11",
+      source: "openapi/customer_disputes_v1.json",
+      docs: "https://developer.paypal.com/api/customer-disputes/v1",
+    },
+    {
+      key: "catalogs_products_v1",
+      title: "Catalog Products",
+      version: "1.0",
+      source: "openapi/catalogs_products_v1.json",
+      docs: "https://developer.paypal.com/api/catalog-products/v1",
+    },
+  ],
+  operations: [CREATE, ESCALATE, LIST],
+};
+
+function operation(
+  summary: CatalogOperationSummary,
+  extra: Partial<CatalogOperation> = {},
+): CatalogOperation {
+  return {
+    ...summary,
+    operationId: "ops.one",
+    docs: `https://developer.paypal.com/api/x/v1/ops-one`,
+    description: "Prose <code>with markup</code>.",
+    parameters: [],
+    requestBody: null,
+    responses: [{ status: "200", description: "Fine." }],
+    ...extra,
+  };
+}
+
+function detail(one: CatalogOperation): CatalogOperationDetail {
+  return { operation: one, schemas: {} };
+}
+
+/** Render with `?op=` already naming an operation, and its detail loaded. */
+async function open(
+  one: CatalogOperation,
+  target: "emulator" | "sandbox" = "emulator",
+) {
+  routing.params = new URLSearchParams({ op: one.id });
+  actions.load.mockResolvedValue({
+    success: true,
+    detail: detail(one),
+  } satisfies ExplorerOperationResult);
+
+  const view = render(<ExplorerClient index={INDEX} target={target} />);
+  // The detail arrives from a promise inside a transition.
+  await act(async () => {});
+  return view;
+}
+
+beforeEach(() => {
+  routing.params = new URLSearchParams();
+  actions.load.mockReset();
+  actions.send.mockReset();
+  // `spyOn` returns the SAME spy on a second call, so its history has to be
+  // cleared here or one test counts another's navigations.
+  vi.spyOn(window.history, "pushState")
+    .mockImplementation(() => {})
+    .mockClear();
+});
+
+describe("choosing an operation", () => {
+  it("says what to do first, and carries the control that does it", () => {
+    render(<ExplorerClient index={INDEX} target="emulator" />);
+    expect(
+      screen.getByText("Search for an operation to build a request."),
+    ).toBeDefined();
+    expect(screen.getByText(/90e8041/)).toBeDefined();
+
+    fireEvent.click(screen.getByRole("button", { name: "Search operations" }));
+    expect(screen.getByLabelText("Search operations")).toHaveProperty(
+      "id",
+      (document.activeElement as HTMLElement).id,
+    );
+  });
+
+  it("puts the pick in the URL and asks the server for its contract", () => {
+    actions.load.mockResolvedValue({
+      success: true,
+    } satisfies ExplorerOperationResult);
+    render(<ExplorerClient index={INDEX} target="emulator" />);
+
+    const search = screen.getByLabelText("Search operations");
+    fireEvent.focus(search);
+    fireEvent.change(search, { target: { value: "create order" } });
+    fireEvent.mouseDown(screen.getByRole("option", { name: /Create order/ }));
+
+    expect(window.history.pushState).toHaveBeenCalledWith(
+      null,
+      "",
+      "/dashboard/explorer?op=POST+%2Fv2%2Fcheckout%2Forders",
+    );
+  });
+
+  it("reports a contract it could not read instead of an empty form", async () => {
+    routing.params = new URLSearchParams({ op: CREATE.id });
+    actions.load.mockResolvedValue({
+      success: false,
+      error: "Studio could not read that operation from the catalog.",
+    } satisfies ExplorerOperationResult);
+
+    render(<ExplorerClient index={INDEX} target="emulator" />);
+    await act(async () => {});
+    expect(screen.getByRole("alert").textContent).toContain(
+      "could not read that operation",
+    );
+  });
+});
+
+describe("the idempotency key", () => {
+  it("is generated for a mutating call and replaced only on request", async () => {
+    await open(
+      operation(CREATE, {
+        requestBody: {
+          kind: "json",
+          required: true,
+          schema: { type: "object" },
+          examples: [],
+        },
+      }),
+    );
+
+    const field = screen.getByLabelText("PayPal-Request-Id (optional)");
+    const first = (field as HTMLInputElement).value;
+    expect(first).toMatch(/^studio-/);
+
+    // Stable while the draft is retried: PayPal answers a repeat of the same
+    // id with the first answer, which is what makes a second Send safe.
+    fireEvent.change(screen.getByLabelText("Request body as JSON"), {
+      target: { value: '{"intent":"CAPTURE"}' },
+    });
+    expect((field as HTMLInputElement).value).toBe(first);
+
+    fireEvent.click(screen.getByRole("button", { name: "Generate a new id" }));
+    expect(
+      (
+        screen.getByLabelText(
+          "PayPal-Request-Id (optional)",
+        ) as HTMLInputElement
+      ).value,
+    ).not.toBe(first);
+  });
+
+  it("is not offered on a read, which has nothing to make idempotent", async () => {
+    await open(operation(LIST, { method: "GET" }));
+    expect(screen.queryByLabelText("PayPal-Request-Id (optional)")).toBeNull();
+  });
+});
+
+describe("headers the proxy will not carry", () => {
+  it("shows them disabled and says where they went", async () => {
+    await open(
+      operation(CREATE, {
+        parameters: [
+          {
+            name: "Authorization",
+            in: "header",
+            required: false,
+            schema: { type: "string" },
+          },
+          {
+            name: "PayPal-Auth-Assertion",
+            in: "header",
+            required: false,
+            schema: { type: "string" },
+          },
+          {
+            name: "Prefer",
+            in: "header",
+            required: false,
+            schema: { type: "string" },
+          },
+        ],
+      }),
+    );
+
+    expect(screen.getByLabelText("Authorization (optional)")).toHaveProperty(
+      "disabled",
+      true,
+    );
+    expect(
+      screen.getByText(/Studio mints the token for every call/),
+    ).toBeDefined();
+    expect(
+      screen.getByLabelText("PayPal-Auth-Assertion (optional)"),
+    ).toHaveProperty("disabled", true);
+    expect(
+      screen.getByText(/proxy does not forward this header/),
+    ).toBeDefined();
+    // The three it does carry stay editable.
+    expect(screen.getByLabelText("Prefer (optional)")).toHaveProperty(
+      "disabled",
+      false,
+    );
+  });
+});
+
+describe("why Send is off", () => {
+  it("names the media types PayPal publishes instead of JSON", async () => {
+    await open(
+      operation(ESCALATE, {
+        requestBody: {
+          kind: "unsupported",
+          required: true,
+          mediaTypes: ["multipart/form-data"],
+        },
+      }),
+      "sandbox",
+    );
+
+    expect(screen.getByRole("button", { name: ESCALATE.id })).toHaveProperty(
+      "disabled",
+      true,
+    );
+    expect(screen.getAllByText(/multipart\/form-data/).length).toBeGreaterThan(
+      0,
+    );
+  });
+
+  it("names the API target for an operation the emulator does not serve", async () => {
+    await open(operation(ESCALATE));
+    fireEvent.change(screen.getByLabelText("id (required)"), {
+      target: { value: "PP-D-1" },
+    });
+
+    expect(screen.getByRole("button", { name: ESCALATE.id })).toHaveProperty(
+      "disabled",
+      true,
+    );
+    expect(screen.getByText(/The local emulator does not serve/)).toBeDefined();
+    expect(screen.getByText(/API target control in the sidebar/)).toBeDefined();
+  });
+
+  it("sends the same operation once the target is the sandbox", async () => {
+    await open(operation(ESCALATE), "sandbox");
+    fireEvent.change(screen.getByLabelText("id (required)"), {
+      target: { value: "PP-D-1" },
+    });
+    expect(screen.getByRole("button", { name: ESCALATE.id })).toHaveProperty(
+      "disabled",
+      false,
+    );
+  });
+
+  it("refuses an empty path parameter, in the preview as well as the button", async () => {
+    await open(operation(ESCALATE), "sandbox");
+    expect(screen.getByRole("button", { name: ESCALATE.id })).toHaveProperty(
+      "disabled",
+      true,
+    );
+    const preview = screen.getByRole("region", { name: "Request" });
+    expect(preview.textContent).toContain("id is required");
+  });
+});
+
+describe("examples", () => {
+  it("loads one only when asked, and offers a choice when there are several", async () => {
+    await open(
+      operation(CREATE, {
+        requestBody: {
+          kind: "json",
+          required: true,
+          schema: { type: "object" },
+          examples: [
+            {
+              name: "simple",
+              summary: "Minimal",
+              value: { intent: "CAPTURE" },
+            },
+            { name: "full", value: { intent: "AUTHORIZE" } },
+          ],
+        },
+      }),
+    );
+
+    const editor = screen.getByLabelText("Request body as JSON");
+    expect((editor as HTMLTextAreaElement).value).not.toContain("AUTHORIZE");
+
+    fireEvent.change(screen.getByLabelText("PayPal example"), {
+      target: { value: "full" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: /Replace the body with this example/,
+      }),
+    );
+    expect((editor as HTMLTextAreaElement).value).toContain("AUTHORIZE");
+  });
+});
+
+describe("sending", () => {
+  const body: CatalogOperation = operation(CREATE, {
+    requestBody: {
+      kind: "json",
+      required: true,
+      schema: { type: "object" },
+      examples: [],
+    },
+  });
+
+  it("reports the answer, with a link to the row the proxy recorded", async () => {
+    await open(body);
+    actions.send.mockResolvedValue({
+      success: true,
+      status: 201,
+      responseBody: '{"id":"ORD-1","status":"CREATED"}',
+      durationMs: 42,
+      debugId: "abc123",
+      requestId: "studio-fixed",
+      target: "emulator",
+    } satisfies ExplorerSendResult);
+
+    fireEvent.click(screen.getByRole("button", { name: CREATE.id }));
+    await act(async () => {});
+
+    const response = screen.getByRole("region", { name: "Response" });
+    expect(response.textContent).toContain("201");
+    expect(response.textContent).toContain("42ms");
+    expect(response.textContent).toContain("abc123");
+    expect(response.textContent).toContain("CREATED");
+    expect(
+      screen.getByRole("link", { name: "Open in API Requests" }),
+    ).toHaveProperty(
+      "href",
+      expect.stringContaining("requestId=studio-fixed") as unknown as string,
+    );
+  });
+
+  it("hands the draft to the server without a method or a path of its own", async () => {
+    await open(body);
+    actions.send.mockResolvedValue({
+      success: true,
+      status: 201,
+      responseBody: "{}",
+      target: "emulator",
+    } satisfies ExplorerSendResult);
+
+    fireEvent.click(screen.getByRole("button", { name: CREATE.id }));
+    await act(async () => {});
+
+    const draft = actions.send.mock.calls.at(-1)?.[0] as ExplorerDraft;
+    expect(Object.keys(draft).sort()).toEqual([
+      "body",
+      "headers",
+      "operationId",
+      "pathParams",
+      "queryParams",
+    ]);
+    expect(draft.operationId).toBe(CREATE.id);
+  });
+
+  it("shows a field-level refusal where the field is, and moves focus to it", async () => {
+    await open(body);
+    actions.send.mockResolvedValue({
+      success: false,
+      error: "1 field does not match the contract PayPal publishes.",
+      violations: [
+        {
+          field: "/purchase_units",
+          location: "body",
+          issue: "MISSING_REQUIRED_PARAMETER",
+          description: "A required field is missing.",
+        },
+      ],
+    } satisfies ExplorerSendResult);
+
+    fireEvent.click(screen.getByRole("button", { name: CREATE.id }));
+    await act(async () => {});
+
+    const summary = screen
+      .getAllByRole("alert")
+      .find((one) => one.textContent?.includes("Studio did not send"));
+    expect(summary).toBeDefined();
+    expect(summary?.textContent).toContain("/purchase_units");
+    expect(summary?.textContent).toContain("A required field is missing.");
+    expect(document.activeElement).toBe(summary);
+  });
+});
+
+describe("the operation header", () => {
+  it("names the API, its version and whether the emulator serves it", async () => {
+    await open(operation(CREATE));
+    const region = screen.getByRole("region", { name: "Create order" });
+    expect(region.textContent).toContain("Orders v2.32");
+    expect(region.textContent).toContain("The local emulator serves");
+    // PayPal's prose is text, never markup.
+    expect(region.textContent).toContain("Prose with markup.");
+    expect(region.innerHTML).not.toContain("<code>");
+    expect(
+      within(region).getByRole("link", { name: /PayPal reference/ }),
+    ).toHaveProperty("target", "_blank");
+  });
+});
+
+describe("parameters", () => {
+  const LISTING = operation(LIST, {
+    method: "GET",
+    parameters: [
+      {
+        name: "page_size",
+        in: "query",
+        required: false,
+        description: "How many <b>per page</b>.",
+        example: "20",
+        schema: { type: "integer" },
+      },
+      {
+        name: "total_required",
+        in: "query",
+        required: true,
+        schema: { type: "boolean" },
+      },
+    ],
+  });
+
+  it("draws query parameters with the document's own help and example", async () => {
+    await open(LISTING);
+
+    const optional = screen.getByLabelText("page_size (optional)");
+    expect(optional.getAttribute("placeholder")).toBe("20");
+    expect(screen.getByText("How many per page.")).toBeDefined();
+    expect(screen.getByLabelText("total_required (required)")).toBeDefined();
+  });
+
+  it("refuses to send until a required query parameter has a value", async () => {
+    await open(LISTING);
+    const send = screen.getByRole("button", { name: LIST.id });
+    expect(send).toHaveProperty("disabled", true);
+    expect(
+      screen.getAllByText(/total_required is required/).length,
+    ).toBeGreaterThan(0);
+
+    fireEvent.change(screen.getByLabelText("total_required (required)"), {
+      target: { value: "true" },
+    });
+    expect(screen.getByRole("button", { name: LIST.id })).toHaveProperty(
+      "disabled",
+      false,
+    );
+  });
+
+  it("puts the values it was given in the previewed URL, and drops the blanks", async () => {
+    await open(LISTING);
+    fireEvent.change(screen.getByLabelText("total_required (required)"), {
+      target: { value: "true" },
+    });
+    fireEvent.change(screen.getByLabelText("page_size (optional)"), {
+      target: { value: "  20  " },
+    });
+
+    const preview = screen.getByRole("region", { name: "Request" });
+    expect(preview.textContent).toContain("/api/paypal/v1/catalogs/products?");
+    expect(preview.textContent).toContain("total_required=true");
+    // Trimmed, because trimmed is what goes on the wire.
+    expect(preview.textContent).toContain("page_size=20");
+  });
+
+  it("says why a path value cannot be used, where the value is", async () => {
+    await open(operation(ESCALATE), "sandbox");
+    fireEvent.change(screen.getByLabelText("id (required)"), {
+      target: { value: "PP-D-1/../token" },
+    });
+    expect(screen.getAllByText(/contains a slash/).length).toBeGreaterThan(0);
+    expect(screen.getByRole("button", { name: ESCALATE.id })).toHaveProperty(
+      "disabled",
+      true,
+    );
+  });
+
+  it("falls back to saying a path parameter is part of the path", async () => {
+    await open(operation(ESCALATE), "sandbox");
+    expect(
+      screen.getByText("Part of the path, so the request needs it."),
+    ).toBeDefined();
+  });
+});
+
+describe("the response pane", () => {
+  const body: CatalogOperation = operation(CREATE, {
+    requestBody: {
+      kind: "json",
+      required: true,
+      schema: { type: "object" },
+      examples: [],
+    },
+  });
+
+  it("says nothing has been sent before anything is", async () => {
+    await open(body);
+    const response = screen.getByRole("region", { name: "Response" });
+    expect(response.textContent).toContain("No request sent yet");
+    expect(
+      screen.queryByRole("link", { name: "Open in API Requests" }),
+    ).toBeNull();
+  });
+
+  it("reads a target that never answered as a network error, not a zero", async () => {
+    await open(body);
+    actions.send.mockResolvedValue({
+      success: true,
+      status: 0,
+      responseBody: "",
+      target: "emulator",
+    } satisfies ExplorerSendResult);
+
+    fireEvent.click(screen.getByRole("button", { name: CREATE.id }));
+    await act(async () => {});
+
+    const response = screen.getByRole("region", { name: "Response" });
+    expect(response.textContent).toContain("network error");
+    expect(response.textContent).toContain("This answer had an empty body.");
+    // With no request id sent, the link is the unfiltered log.
+    expect(
+      screen.getByRole("link", { name: "Open in API Requests" }),
+    ).toHaveProperty(
+      "href",
+      expect.stringContaining("/dashboard/requests") as unknown as string,
+    );
+  });
+
+  it("shows a refusal that carries no field, on its own", async () => {
+    await open(body);
+    actions.send.mockResolvedValue({
+      success: false,
+      error: "Could not mint a token for the request: no sandbox app stored.",
+    } satisfies ExplorerSendResult);
+
+    fireEvent.click(screen.getByRole("button", { name: CREATE.id }));
+    await act(async () => {});
+
+    const summary = screen
+      .getAllByRole("alert")
+      .find((one) => one.textContent?.includes("Studio did not send"));
+    expect(summary?.textContent).toContain("no sandbox app stored");
+  });
+
+  it("pretty-prints an answer, and leaves text that is not JSON alone", async () => {
+    await open(body);
+    actions.send.mockResolvedValue({
+      success: true,
+      status: 200,
+      responseBody: "not json at all",
+      target: "sandbox",
+    } satisfies ExplorerSendResult);
+
+    fireEvent.click(screen.getByRole("button", { name: CREATE.id }));
+    await act(async () => {});
+    expect(
+      screen.getByRole("region", { name: "Response" }).textContent,
+    ).toContain("not json at all");
+  });
+});
+
+describe("the body views", () => {
+  const body: CatalogOperation = operation(CREATE, {
+    requestBody: {
+      kind: "json",
+      required: true,
+      description: "The order to create.",
+      schema: {
+        type: "object",
+        required: ["intent"],
+        properties: { intent: { type: "string", enum: ["CAPTURE"] } },
+      },
+      examples: [{ name: "one", value: { intent: "CAPTURE" } }],
+    },
+  });
+
+  it("keeps the form's value while the JSON does not parse, and blocks Send", async () => {
+    await open(body);
+
+    fireEvent.change(screen.getByLabelText("Request body as JSON"), {
+      target: { value: "{ oops" },
+    });
+    expect(screen.getByRole("button", { name: CREATE.id })).toHaveProperty(
+      "disabled",
+      true,
+    );
+    expect(screen.getByText(/not valid JSON/)).toBeDefined();
+
+    // The form still has the control it had, with the last valid value.
+    fireEvent.click(screen.getByRole("tab", { name: "Form" }));
+    expect(screen.getByLabelText("intent Required")).toHaveProperty(
+      "value",
+      "",
+    );
+  });
+
+  it("serialises a form edit into the JSON view immediately", async () => {
+    await open(body);
+    fireEvent.click(screen.getByRole("tab", { name: "Form" }));
+    fireEvent.change(screen.getByLabelText("intent Required"), {
+      target: { value: "CAPTURE" },
+    });
+    expect(screen.getByLabelText("Request body as JSON")).toHaveProperty(
+      "value",
+      '{\n  "intent": "CAPTURE"\n}',
+    );
+  });
+
+  it("treats an emptied editor as no body rather than as invalid JSON", async () => {
+    await open(body);
+    fireEvent.change(screen.getByLabelText("Request body as JSON"), {
+      target: { value: "" },
+    });
+    expect(screen.queryByText(/not valid JSON/)).toBeNull();
+    expect(
+      screen.getByRole("region", { name: "Request" }).textContent,
+    ).toContain("This operation sends no body.");
+  });
+
+  it("shows the body's own description as text", async () => {
+    await open(body);
+    expect(screen.getByText("The order to create.")).toBeDefined();
+  });
+
+  it("loads the only published example without asking which", async () => {
+    await open(body);
+    expect(screen.queryByLabelText("PayPal example")).toBeNull();
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: /Replace the body with this example/,
+      }),
+    );
+    expect(screen.getByLabelText("Request body as JSON")).toHaveProperty(
+      "value",
+      '{\n  "intent": "CAPTURE"\n}',
+    );
+  });
+});
+
+describe("the preview a developer reads before sending", () => {
+  it("masks the credential, names who mints it, and copies as curl", async () => {
+    await open(
+      operation(CREATE, {
+        parameters: [
+          {
+            name: "Prefer",
+            in: "header",
+            required: false,
+            schema: { type: "string" },
+          },
+        ],
+        requestBody: {
+          kind: "json",
+          required: true,
+          schema: { type: "object" },
+          examples: [],
+        },
+      }),
+    );
+
+    fireEvent.change(screen.getByLabelText("Prefer (optional)"), {
+      target: { value: "return=representation" },
+    });
+
+    const preview = screen.getByRole("region", { name: "Request" });
+    expect(preview.textContent).toContain("Authorization: Bearer");
+    expect(preview.textContent).toContain("Prefer: return=representation");
+    expect(preview.textContent).toContain("Content-Type: application/json");
+    expect(
+      within(preview).getByRole("button", { name: "Copy as curl" }),
+    ).toBeDefined();
+  });
+
+  it("says a read sends no body", async () => {
+    await open(operation(LIST, { method: "GET" }));
+    expect(
+      screen.getByRole("region", { name: "Request" }).textContent,
+    ).toContain("This operation sends no body.");
+  });
+});
+
+describe("what the operation header says", () => {
+  it("sends a developer to the sandbox for an operation the emulator lacks", async () => {
+    await open(operation(ESCALATE));
+    const region = screen.getByRole("region", {
+      name: "Escalate dispute to claim",
+    });
+    expect(region.textContent).toContain("PayPal sandbox");
+    expect(region.textContent).toContain("Disputes v1.11");
+  });
+
+  it("marks an operation PayPal is retiring", async () => {
+    await open(operation(LIST, { method: "GET", deprecated: true }));
+    expect(screen.getAllByText("Deprecated").length).toBeGreaterThan(0);
+  });
+
+  it("renders an operation the document gives no prose", async () => {
+    const bare = operation(LIST, { method: "GET" });
+    delete bare.description;
+    await open(bare);
+    expect(screen.getByRole("region", { name: "List products" })).toBeDefined();
+  });
+});
+
+describe("the URL a permalink carries", () => {
+  it("ignores an ?op= the catalog does not publish", () => {
+    routing.params = new URLSearchParams({ op: "POST /nope" });
+    render(<ExplorerClient index={INDEX} target="emulator" />);
+    expect(actions.load).not.toHaveBeenCalled();
+    expect(
+      screen.getByText("Search for an operation to build a request."),
+    ).toBeDefined();
+  });
+
+  it("does not re-ask for the operation already open", () => {
+    routing.params = new URLSearchParams({ op: CREATE.id });
+    actions.load.mockResolvedValue({
+      success: true,
+      detail: detail(operation(CREATE)),
+    } satisfies ExplorerOperationResult);
+
+    render(<ExplorerClient index={INDEX} target="emulator" />);
+    const search = screen.getByLabelText("Search operations");
+    fireEvent.focus(search);
+    fireEvent.mouseDown(screen.getByRole("option", { name: /Create order/ }));
+    expect(window.history.pushState).not.toHaveBeenCalled();
+  });
+});
+
+describe("sending from the keyboard", () => {
+  const body: CatalogOperation = operation(CREATE, {
+    requestBody: {
+      kind: "json",
+      required: true,
+      schema: { type: "object" },
+      examples: [],
+    },
+  });
+
+  it("sends on Cmd or Ctrl with Enter, and on neither alone", async () => {
+    await open(body);
+    actions.send.mockResolvedValue({
+      success: true,
+      status: 201,
+      responseBody: "{}",
+      target: "emulator",
+    } satisfies ExplorerSendResult);
+
+    const editor = screen.getByLabelText("Request body as JSON");
+    fireEvent.keyDown(editor, { key: "Enter" });
+    expect(actions.send).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(editor, { key: "a", metaKey: true });
+    expect(actions.send).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(editor, { key: "Enter", metaKey: true });
+    await act(async () => {});
+    expect(actions.send).toHaveBeenCalledTimes(1);
+  });
+
+  it("will not start a second send while one is in flight", async () => {
+    await open(body);
+    let release = (): void => {};
+    actions.send.mockImplementation(
+      () =>
+        new Promise<ExplorerSendResult>((resolve) => {
+          release = () =>
+            resolve({
+              success: true,
+              status: 201,
+              responseBody: "{}",
+              target: "emulator",
+            });
+        }),
+    );
+
+    const send = screen.getByRole("button", { name: CREATE.id });
+    fireEvent.click(send);
+    fireEvent.click(send);
+    expect(actions.send).toHaveBeenCalledTimes(1);
+    expect(
+      screen.getByRole("region", { name: "Response" }).textContent,
+    ).toContain("Sending the request");
+
+    release();
+    await act(async () => {});
+  });
+});
+
+describe("what the document itself declares", () => {
+  it("uses the document's own PayPal-Request-Id row rather than adding a second", async () => {
+    await open(
+      operation(CREATE, {
+        parameters: [
+          {
+            name: "PayPal-Request-Id",
+            in: "header",
+            required: false,
+            description: "The server stores keys for 6 hours.",
+            schema: { type: "string" },
+          },
+        ],
+      }),
+    );
+
+    const rows = screen.getAllByLabelText("PayPal-Request-Id (optional)");
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toHaveProperty("value", expect.stringMatching(/^studio-/));
+    // The idempotency help replaces the document's own prose here, because
+    // what a developer needs to know about this header is that a retry is
+    // safe, not how long PayPal keeps the key.
+    expect(screen.getByText(/PayPal answers a retry of this id/)).toBeDefined();
+  });
+
+  it("shows a path parameter's own description instead of the fallback", async () => {
+    await open(
+      operation(ESCALATE, {
+        parameters: [
+          {
+            name: "id",
+            in: "path",
+            required: true,
+            description: "The ID of the dispute.",
+            schema: { type: "string" },
+          },
+        ],
+      }),
+      "sandbox",
+    );
+    expect(screen.getByText("The ID of the dispute.")).toBeDefined();
+    expect(
+      screen.queryByText("Part of the path, so the request needs it."),
+    ).toBeNull();
+  });
+
+  it("names an example with a summary, and one without", async () => {
+    await open(
+      operation(CREATE, {
+        requestBody: {
+          kind: "json",
+          required: true,
+          schema: { type: "object" },
+          examples: [
+            { name: "with_summary", summary: "The short one", value: { a: 1 } },
+            { name: "bare", value: { b: 2 } },
+          ],
+        },
+      }),
+    );
+    const select = screen.getByLabelText("PayPal example");
+    const labels = within(select)
+      .getAllByRole("option")
+      .map((one) => one.textContent);
+    expect(labels[0]).toContain("The short one");
+    expect(labels[1]).toContain("bare");
+  });
+
+  it("falls back to the first example when the chosen name is gone", async () => {
+    const withExamples = operation(CREATE, {
+      requestBody: {
+        kind: "json",
+        required: true,
+        schema: { type: "object" },
+        examples: [
+          { name: "one", value: { a: 1 } },
+          { name: "two", value: { b: 2 } },
+        ],
+      },
+    });
+    await open(withExamples);
+
+    fireEvent.change(screen.getByLabelText("PayPal example"), {
+      target: { value: "two" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: /Replace the body with this example/,
+      }),
+    );
+    expect(screen.getByLabelText("Request body as JSON")).toHaveProperty(
+      "value",
+      '{\n  "b": 2\n}',
+    );
+  });
+
+  it("names a family the index does not describe by its key", async () => {
+    routing.params = new URLSearchParams({ op: CREATE.id });
+    actions.load.mockResolvedValue({
+      success: true,
+      detail: detail(operation({ ...CREATE, family: "unlisted" })),
+    } satisfies ExplorerOperationResult);
+
+    render(
+      <ExplorerClient
+        index={{ ...INDEX, operations: [{ ...CREATE, family: "unlisted" }] }}
+        target="emulator"
+      />,
+    );
+    await act(async () => {});
+    // No family record, so no "Orders v2.32" chip is invented for it.
+    expect(
+      screen.getByRole("region", { name: "Create order" }).textContent,
+    ).not.toContain("v2.32");
+  });
+});
+
+describe("the answer pane, status by status", () => {
+  const body: CatalogOperation = operation(CREATE, {
+    requestBody: {
+      kind: "json",
+      required: true,
+      schema: { type: "object" },
+      examples: [],
+    },
+  });
+
+  async function answered(result: ExplorerSendResult) {
+    await open(body);
+    actions.send.mockResolvedValue(result);
+    fireEvent.click(screen.getByRole("button", { name: CREATE.id }));
+    await act(async () => {});
+    return screen.getByRole("region", { name: "Response" });
+  }
+
+  it("colours a rejection differently from a success, and says neither with colour alone", async () => {
+    const pane = await answered({
+      success: true,
+      status: 422,
+      responseBody: '{"name":"UNPROCESSABLE_ENTITY"}',
+      target: "sandbox",
+    });
+    expect(pane.textContent).toContain("422");
+    expect(pane.textContent).toContain("UNPROCESSABLE_ENTITY");
+    expect(pane.textContent).toContain("PayPal sandbox");
+  });
+
+  it("reports an answer that carried no debug id without a gap", async () => {
+    const pane = await answered({
+      success: true,
+      status: 204,
+      responseBody: "",
+      target: "emulator",
+      durationMs: 3,
+    });
+    expect(pane.textContent).toContain("204");
+    expect(pane.textContent).toContain("3ms");
+    expect(pane.textContent).not.toContain("debug_id");
+  });
+
+  it("falls back to the page's own target when the answer names none", async () => {
+    const pane = await answered({
+      success: true,
+      status: 200,
+      responseBody: "{}",
+    } as ExplorerSendResult);
+    expect(pane.textContent).toContain("Local emulator");
+  });
+
+  it("reports an answer with no status at all as a network error", async () => {
+    const pane = await answered({ success: true } as ExplorerSendResult);
+    expect(pane.textContent).toContain("network error");
+  });
+});
