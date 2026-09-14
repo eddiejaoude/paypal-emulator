@@ -22,10 +22,10 @@ import {
  * and the JSON dialect the payload surfaces render through (#400) is the third
  * scanner to live off that table.
  * The merge only leaves every surface looking the same because each scanner
- * emits a DECLARED subset of the vocabulary: `fn` is the catalog dialect's
- * alone, `literal` and `type` the snippet dialect's alone, `key` JSON's alone.
- * Where they overlap — comment, string, number, keyword, punct, plain — the
- * tables already agreed byte for byte.
+ * emits a DECLARED subset of the vocabulary: `literal` and `type` are the
+ * snippet dialect's alone, `key` JSON's alone, `punct` the catalog and JSON
+ * dialects', `fn` the catalog and shell ones. Where they overlap — comment,
+ * string, number, keyword, plain — the tables already agreed byte for byte.
  *
  * So the thing to defend is not a colour, it is which scanner may emit what.
  * Teach `tokenizeSnippet` to emit `punct` and every wizard snippet silently
@@ -33,7 +33,7 @@ import {
  * `literal` and every `true` in a generated catalog file goes violet → amber;
  * teach `tokenizeJson` to emit `fn` and an object key changes colour when it
  * happens to be followed by a bracket. None shows up in typecheck, and only
- * the webhook drawer is under a visual baseline.
+ * the webhook drawer and the docs index are under a visual baseline.
  *
  * The corpus is the REAL snippets, imported rather than retyped: a copy here
  * would keep passing after the originals changed.
@@ -109,18 +109,21 @@ describe("one token vocabulary, three dialects (#188, #400)", () => {
     expect(types).not.toContain("type");
   });
 
-  it("the snippet dialect never emits the catalog dialect's types", () => {
+  it("the snippet dialects never emit punctuation, and only the shell one calls", () => {
     const seen = new Set<TokenType>();
     for (const [name, [code, lang]] of Object.entries(SNIPPETS)) {
       const types = typesIn(tokenizeSnippet(code, lang));
       expect(types, name).not.toContain("punct");
+      // `fn` is the shell dialect's command word, and the wizard's three
+      // shell snippets are `.env` files: they declare variables and run
+      // nothing, so no command word exists to colour in this corpus.
       expect(types, name).not.toContain("fn");
       for (const t of types) seen.add(t);
     }
     // …and the corpus really was scanned. Measured, not assumed: the wizard's
     // eight snippets contain no `true`/`null` and no bare number, so `literal`
-    // and `number` are absent from this set — the synthetic case below is
-    // where `literal` is shown to be reachable at all.
+    // and `number` are absent from this set — the synthetic cases below are
+    // where each is shown to be reachable at all.
     expect([...seen].sort()).toEqual([
       "comment",
       "keyword",
@@ -131,6 +134,17 @@ describe("one token vocabulary, three dialects (#188, #400)", () => {
     expect(
       typesIn(tokenizeSnippet("const ok = true;\nlet n = 4.5;", "ts")),
     ).toEqual(["keyword", "literal", "number", "plain"]);
+    // The TypeScript dialect has no command word, so `fn` stays the shell
+    // dialect's within the snippet family too.
+    expect(
+      typesIn(tokenizeSnippet("run(4);\nnpm.install();", "ts")),
+    ).not.toContain("fn");
+    expect(typesIn(tokenizeSnippet("npx next start -p 2999", "bash"))).toEqual([
+      "fn",
+      "literal",
+      "number",
+      "plain",
+    ]);
   });
 
   it("the JSON dialect emits keys and structure, never the code dialects' types", () => {
@@ -302,6 +316,100 @@ describe("the JSON dialect (#400)", () => {
         name,
       ).toBe(body);
     }
+  });
+});
+
+/** The type the shell dialect gave `text` in `code`. */
+function shellType(code: string, text: string): TokenType | undefined {
+  return tokenizeSnippet(code, "bash").find((t) => t.text === text)?.type;
+}
+
+describe("the shell dialect (#400)", () => {
+  it("tells the command from its arguments", () => {
+    // The reason this dialect is a scanner: which word is the command is a
+    // question of position, not of spelling, and the regex it replaced could
+    // not ask it — so every command in the docs read as one grey line.
+    const code =
+      "npm install\ngit clone <your-repo-url> paypal-studio\ncd paypal-studio";
+    expect(shellType(code, "npm")).toBe("fn");
+    expect(shellType(code, "git")).toBe("fn");
+    expect(shellType(code, "cd")).toBe("fn");
+    // Subcommands and paths are arguments, whatever they are called.
+    expect(shellType(code, "install")).toBe("plain");
+    expect(shellType(code, "clone")).toBe("plain");
+    expect(shellType(code, "paypal-studio")).toBe("plain");
+  });
+
+  it("opens a new command after a pipe or an && , and not after a redirection", () => {
+    const piped = "cat log.txt | grep -i error && echo done";
+    for (const command of ["cat", "grep", "echo"]) {
+      expect(shellType(piped, command), command).toBe("fn");
+    }
+    // What follows a redirection is a path. The connect wizard's placeholder
+    // `PAYPAL_CLIENT_ID=<your sandbox client id>` is the case that matters:
+    // `your` is not a command, and painting it blue would say it was.
+    const placeholder = "PAYPAL_CLIENT_ID=<your sandbox client id>";
+    expect(shellType(placeholder, "PAYPAL_CLIENT_ID")).toBe("type");
+    expect(shellType(placeholder, "your")).toBe("plain");
+    expect(shellType("npm run dev > out.log", "out.log")).toBe("plain");
+  });
+
+  it("keeps a continued line's words as arguments", () => {
+    // The docs' longest blocks are one command wrapped over five lines with
+    // backslashes. A newline that follows one does not start a command, so
+    // `--platform` and `bash` are still arguments of `docker`.
+    const code =
+      'docker run --rm \\\n  --platform linux/amd64 \\\n  image bash -c "ls"';
+    expect(shellType(code, "docker")).toBe("fn");
+    expect(shellType(code, "--platform")).toBe("literal");
+    expect(shellType(code, "bash")).toBe("plain");
+    expect(shellType(code, '"ls"')).toBe("string");
+  });
+
+  it("colours flags, ports and quoted arguments, and nothing else", () => {
+    const code = 'npx next start -p 2999 -H "127.0.0.1" 8080';
+    expect(shellType(code, "-p")).toBe("literal");
+    expect(shellType(code, "2999")).toBe("number");
+    expect(shellType(code, '"127.0.0.1"')).toBe("string");
+    expect(shellType(code, "8080")).toBe("number");
+    // A lone dash is not a flag: it is stdin, and it reads as an argument.
+    expect(shellType("cat - | wc -l", "-")).toBe("plain");
+  });
+
+  it("opens a comment at a word start and nowhere else", () => {
+    // `#` inside a word belongs to the word: a URL fragment and a colour are
+    // not the rest of the line commented out.
+    const code = "curl http://localhost:2999/docs#top # then read it\n";
+    expect(shellType(code, "http://localhost:2999/docs#top")).toBe("plain");
+    expect(shellType(code, "# then read it")).toBe("comment");
+  });
+
+  it("accounts for every character, command or not", () => {
+    for (const code of [
+      "npm run dev",
+      "STUDIO_OFFLINE=1 npm run dev\n",
+      'echo "unterminated',
+      "# just a comment\n",
+      "",
+      "   \n\t ",
+      "|| && ; () <>",
+    ]) {
+      expect(
+        tokenizeSnippet(code, "bash")
+          .map((t) => t.text)
+          .join(""),
+        JSON.stringify(code),
+      ).toBe(code);
+    }
+  });
+
+  it("leaves an environment prefix's command coloured", () => {
+    // `VAR=value cmd` is one command with a prefix, so the prefix declares a
+    // name and the command after it is still the command.
+    const code = "STUDIO_OFFLINE=1 STUDIO_FORWARD_URL=http://x/y npm run dev";
+    expect(shellType(code, "STUDIO_OFFLINE")).toBe("type");
+    expect(shellType(code, "STUDIO_FORWARD_URL")).toBe("type");
+    expect(shellType(code, "npm")).toBe("fn");
   });
 });
 

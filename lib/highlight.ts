@@ -7,19 +7,21 @@
  * TypeScript the catalog generates — `defineCatalog` with strings, numbers and
  * object keys — and dims its punctuation, which is what makes a generated file
  * skimmable. `tokenizeSnippet` reads the hand-written integration samples in
- * the connect wizard, which need template literals, block comments, class and
- * type names, and a shell dialect for `.env` blocks. `tokenizeJson` reads the
- * bodies Studio shows a developer — an API response, a webhook payload, the
- * diagnostic bundle — where the object key is the thing worth a colour of its
- * own, and where the input is regularly not JSON at all.
+ * the connect wizard and every fenced block in the docs, which need template
+ * literals, block comments, class and type names, and a shell dialect that
+ * knows a command from its arguments. `tokenizeJson` reads the bodies Studio
+ * shows a developer — an API response, a webhook payload, the diagnostic
+ * bundle — where the object key is the thing worth a colour of its own, and
+ * where the input is regularly not JSON at all.
  *
  * What IS shared, and used to be written out twice: the token vocabulary below
  * and the class each token paints with (`TOKEN_CLASS`, components/ui/code-block).
  * Each scanner emits a DECLARED subset of that vocabulary, so one class map
- * serves all three without any surface changing colour: `fn` only ever comes
- * from `tokenizeTs`, `literal` and `type` only from `tokenizeSnippet`, `key`
- * only from `tokenizeJson`. `punct` is shared by the catalog and JSON dialects
- * on purpose — dimmed structure is what makes both skimmable. Measured
+ * serves all three without any surface changing colour: `literal` and `type`
+ * only ever come from `tokenizeSnippet`, `key` only from `tokenizeJson`.
+ * `punct` is shared by the catalog and JSON dialects and `fn` by the catalog
+ * and shell ones, both on purpose: dimmed structure is what makes generated
+ * code and a payload skimmable, and a shell command is a call. Measured
  * character by character in tests/unit/highlight-vocabulary.test.ts.
  *
  * Both the scanners and the dialects they read are pure and client-safe, and
@@ -35,15 +37,15 @@ export type TokenType =
   | "number"
   /** `const`, `export`, `async`, … */
   | "keyword"
-  /** `true`, `null`, `undefined`, `this` — snippet dialect only. */
+  /** `true`, `null`, `undefined`, `this`, and a shell flag — snippet only. */
   | "literal"
-  /** A capitalised identifier: a class or type — snippet dialect only. */
+  /** A name: a capitalised identifier, or `VAR` left of an `=` — snippet only. */
   | "type"
   /** An object key — JSON dialect only. */
   | "key"
-  /** An identifier being called — catalog dialect only. */
+  /** An identifier being called, and a shell command — catalog and shell. */
   | "fn"
-  /** Anything else that is not a word — catalog dialect only. */
+  /** Anything else that is not a word — catalog and JSON dialects. */
   | "punct"
   | "plain";
 
@@ -218,10 +220,150 @@ function splitByRegex(
   return out;
 }
 
-/** `# comment`, quoted values, and `NAME=` on the left of an assignment. */
-const BASH_RE =
-  /(#[^\n]*)|("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')|(^[A-Za-z_][A-Za-z0-9_]*(?==))/gm;
-const BASH_GROUPS = ["comment", "string", "type"] as const;
+/**
+ * The characters that end a shell word. Both kinds stay `plain` — a dimmed
+ * pipe would be `punct`, which is the catalog dialect's way of making
+ * generated code skimmable and not something a two-line command needs.
+ *
+ * They are two sets because of what comes AFTER them. A pipe, a separator or
+ * a subshell opens a new command; a redirection is followed by a path, never
+ * by a command. Measured on the connect wizard, where the placeholder
+ * `PAYPAL_CLIENT_ID=<your sandbox client id>` would otherwise paint `your` as
+ * the command it is not.
+ */
+const SHELL_SEPARATORS = "|&;()";
+const SHELL_REDIRECTS = "<>";
+const SHELL_BREAKS = SHELL_SEPARATORS + SHELL_REDIRECTS;
+
+/** `VAR=` on the left of an assignment, and the `=` that proves it is one. */
+const SHELL_ASSIGN_RE = /^[A-Za-z_][A-Za-z0-9_]*(?==)/;
+
+/** A bare number: a port, a count, a timeout. */
+const SHELL_NUMBER_RE = /^\d+(?:\.\d+)?$/;
+
+/**
+ * Tokenize a shell block — the docs' commands and the `.env` files beside
+ * them.
+ *
+ * A scanner rather than the regex split this used to be, because the thing
+ * worth colouring in a command is the command, and which word that is depends
+ * on position: the first word of a line, of a pipe, of an `&&`, and of
+ * whatever follows a `VAR=value` prefix. A regex that matched a word could
+ * not tell `npm` from `run`, which is why every command in the docs read as
+ * one grey line until now.
+ *
+ * What is coloured, and nothing else: the command (`fn`, the same blue the
+ * catalog dialect gives a call), its flags (`literal`), bare numbers such as
+ * a port, quoted strings, a `#` comment, and the name left of an `=`. A `#`
+ * only opens a comment at the start of a word, so the fragment in a URL stays
+ * part of the URL, and `//` is never a comment here at all.
+ */
+function tokenizeShell(code: string): Token[] {
+  const tokens: Token[] = [];
+  const n = code.length;
+  let i = 0;
+  // Whether the next word is a command rather than one of its arguments.
+  let atCommand = true;
+
+  while (i < n) {
+    const c = code.charAt(i);
+    const previous = code.charAt(i - 1);
+
+    // Whitespace runs stay plain. A newline starts a new command unless the
+    // line was continued with a backslash, where what follows is still the
+    // previous command's arguments.
+    if (/\s/.test(c)) {
+      let j = i + 1;
+      while (j < n && /\s/.test(code.charAt(j))) j++;
+      const gap = code.slice(i, j);
+      if (gap.includes("\n") && previous !== "\\") atCommand = true;
+      tokens.push({ text: gap, type: "plain" });
+      i = j;
+      continue;
+    }
+
+    // `# comment`, but only where a word starts: `orders#tail` is a URL.
+    if (
+      c === "#" &&
+      (i === 0 || /\s/.test(previous) || SHELL_BREAKS.includes(previous))
+    ) {
+      let j = i + 1;
+      while (j < n && code.charAt(j) !== "\n") j++;
+      tokens.push({ text: code.slice(i, j), type: "comment" });
+      i = j;
+      continue;
+    }
+
+    // A quoted argument, escapes included.
+    if (c === '"' || c === "'") {
+      let j = i + 1;
+      while (j < n) {
+        if (code.charAt(j) === "\\") {
+          j += 2;
+          continue;
+        }
+        if (code.charAt(j) === c) {
+          j++;
+          break;
+        }
+        j++;
+      }
+      tokens.push({ text: code.slice(i, j), type: "string" });
+      atCommand = false;
+      i = j;
+      continue;
+    }
+
+    if (SHELL_BREAKS.includes(c)) {
+      let j = i + 1;
+      while (j < n && SHELL_BREAKS.includes(code.charAt(j))) j++;
+      const run = code.slice(i, j);
+      tokens.push({ text: run, type: "plain" });
+      // A separator anywhere in the run opens a command; a run of nothing but
+      // redirections closes the slot, because what follows one is a path.
+      atCommand = [...run].some((b) => SHELL_SEPARATORS.includes(b));
+      i = j;
+      continue;
+    }
+
+    // A word: everything up to the next gap, break or quote.
+    let j = i;
+    while (j < n) {
+      const d = code.charAt(j);
+      if (/\s/.test(d) || SHELL_BREAKS.includes(d) || d === '"' || d === "'") {
+        break;
+      }
+      j++;
+    }
+    const word = code.slice(i, j);
+    i = j;
+
+    // `VAR=value`, wherever it appears: the name is coloured, the value is
+    // not, and an environment prefix leaves the command slot open for the
+    // command it prefixes (`STUDIO_OFFLINE=1 npm run dev`).
+    const name = SHELL_ASSIGN_RE.exec(word)?.[0];
+    if (name !== undefined) {
+      tokens.push({ text: name, type: "type" });
+      tokens.push({ text: word.slice(name.length), type: "plain" });
+      continue;
+    }
+    if (atCommand) {
+      tokens.push({ text: word, type: "fn" });
+      atCommand = false;
+      continue;
+    }
+    if (word.length > 1 && word.startsWith("-")) {
+      tokens.push({ text: word, type: "literal" });
+      continue;
+    }
+    tokens.push({
+      text: word,
+      type: SHELL_NUMBER_RE.test(word) ? "number" : "plain",
+    });
+  }
+
+  return tokens;
+}
 
 const TS_RE =
   /(\/\/[^\n]*|\/\*[\s\S]*?\*\/)|(`(?:[^`\\]|\\.)*`|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')|(\b\d+(?:\.\d+)?\b)|(\b(?:const|let|var|function|async|await|return|import|from|export|new|if|else|switch|case|break|default|type|interface|extends|implements|of|in|as|void|typeof|class|public|private|readonly|for|while|throw|try|catch)\b)|(\b(?:true|false|null|undefined|this)\b)|(\b[A-Z][A-Za-z0-9_]*\b)/g;
@@ -235,16 +377,16 @@ const TS_GROUPS = [
 ] as const;
 
 /**
- * Tokenize a hand-written snippet — the connect wizard's integration samples
- * and the `.env` blocks beside them.
+ * Tokenize a hand-written snippet — the connect wizard's integration samples,
+ * the `.env` blocks beside them, and every fenced block in the docs.
  *
- * `lang` picks the dialect: `bash` colours comments, quoted values and the
- * variable name left of an `=`; `ts` also knows template literals, block
- * comments, numbers, the full keyword set, literals and capitalised types.
+ * `lang` picks the dialect: `bash` reads a shell block, command word included
+ * ({@link tokenizeShell}); `ts` knows template literals, block comments,
+ * numbers, the full keyword set, literals and capitalised types.
  */
 export function tokenizeSnippet(code: string, lang: SnippetLang): Token[] {
   return lang === "bash"
-    ? splitByRegex(code, BASH_RE, BASH_GROUPS)
+    ? tokenizeShell(code)
     : splitByRegex(code, TS_RE, TS_GROUPS);
 }
 
