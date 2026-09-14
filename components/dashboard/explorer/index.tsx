@@ -359,16 +359,22 @@ export function ExplorerClient({ index, target, initialOperationId }: Props) {
 
   return (
     <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_26rem] xl:grid-cols-[minmax(0,1fr)_32rem]">
-      {/* The answer comes before the form on narrow screens so a send does not
-          push it below the fold, and moves beside the form at desktop widths
-          where it can stay in view while the draft is edited.
+      {/* Request above answer, both in one sticky rail: the exact outgoing
+          call stays on screen while a field eight levels down is edited,
+          which is the whole reason the preview exists and is what Square's
+          explorer and Stripe's Workbench both do. The answer sits under it
+          so a send does not move either one.
 
-          A plain div, not an <aside>: the rail is already a complementary
-          landmark, and a second unlabelled one is a landmark a screen-reader
-          user cannot tell apart (axe landmark-unique). The response is a
-          labelled region in its own right, which is the landmark that earns
-          its place here. */}
-      <div className="order-1 min-w-0 lg:order-2 lg:sticky lg:top-6 lg:self-start">
+          On a phone the rail comes FIRST, so the last answer stays near the
+          picker instead of below a form that can be a screen and a half.
+
+          A plain div, not an <aside>: the nav rail is already a
+          complementary landmark, and a second unlabelled one is a landmark a
+          screen-reader user cannot tell apart (axe landmark-unique). Both
+          panes are labelled regions in their own right, which is the
+          landmark that earns its place here. */}
+      <div className="order-1 flex min-w-0 flex-col gap-5 lg:order-2 lg:sticky lg:top-6 lg:self-start">
+        {build && <RequestPreview build={build} />}
         <ResponsePane answer={answer} pending={sending.isPending} />
       </div>
 
@@ -857,11 +863,6 @@ export function ExplorerClient({ index, target, initialOperationId }: Props) {
                   </div>
                 </section>
               )}
-
-              {/* What is about to go on the wire, immediately above the
-                  control that sends it: the preview is the answer to "why is
-                  Send disabled" as well as to "what will this send". */}
-              {build && <RequestPreview build={build} />}
 
               <div className="flex flex-col gap-2">
                 <Button
