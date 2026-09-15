@@ -143,16 +143,16 @@ export function ExplorerClient({ index, target, initialOperationId }: Props) {
   const requestedId = useRef<string | null>(null);
 
   const loading = useServerAction({
-    // The surface completes this: index.tsx:453-456 appends what it affected
-    // ("stays off screen until its contract loads") and renders a "Try again"
-    // button as the next step, so the sentence stays what happened alone
-    // (#415 review). tests/component/explorer-client.test.tsx:199,213 pins it.
+    // The surface completes this: the loading.error block below appends what
+    // it affected ("stays off screen until its contract loads") and renders a
+    // Try again button as the next step, so the sentence stays what happened
+    // alone (#415 review). explorer-client.test.tsx:199,213 pins it.
     fallbackError: "Studio could not read that operation from the catalog.",
   });
   const sending = useServerAction({
-    // Renders under the bold "Studio did not send this request" heading
-    // (index.tsx:623-626), which owns what happened, so the body carries only
-    // what it affected and the next step rather than repeating the subject.
+    // Renders under the bold "Studio did not send this request" heading the
+    // sending.error block renders, which owns what happened, so the body
+    // carries only what it affected and the next step, not the subject again.
     fallbackError:
       "Nothing came back from Studio. Check the API Requests page for a " +
       "recorded row before sending it again.",
