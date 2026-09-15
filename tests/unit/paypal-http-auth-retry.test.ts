@@ -1,5 +1,6 @@
 /**
- * The PayPal HTTP client's two "don't make it worse" behaviours.
+ * The PayPal HTTP client's "don't make it worse" behaviours: what it does
+ * with a 401, a rate limit, a deadline, and a run of transient failures.
  *
  * Re-authentication: a cached access token lives 9 hours, so a secret rotated
  * (or an app revoked) mid-session means every later call carries a token
@@ -12,10 +13,16 @@
  * spends the quota again and is refused. When the instruction doesn't fit the
  * budget the 429 is surfaced, carrying retryAfterMs for callers that keep
  * their own clock (lib/poller.ts).
+ *
+ * The deadline and the budget: every attempt has its own timeout, and the
+ * backoff between attempts is capped. Both bound how long a Server Action or
+ * a webhook forward can sit in front of an unresponsive PayPal, and neither
+ * is visible to a caller until it is wrong.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { at } from "../support/at";
 import {
+  hangUntilAborted,
   json,
   recordFetch,
   type RecordedCall,
@@ -57,7 +64,9 @@ import { clearPayPalToken, getPayPalToken } from "@/lib/paypal-api";
  * recorded path. `reply` sees each request in the order Studio made it;
  * the returned array is the transcript to assert on.
  */
-function stubFetch(reply: (call: RecordedCall) => Response): RecordedCall[] {
+function stubFetch(
+  reply: (call: RecordedCall) => Response | Promise<Response>,
+): RecordedCall[] {
   return recordFetch(reply, { base: env.API_BASE });
 }
 
@@ -193,5 +202,125 @@ describe("Retry-After", () => {
 
     expect(res.status).toBe(200);
     expect(calls).toHaveLength(2);
+  });
+});
+
+describe("the per-attempt deadline", () => {
+  it("gives up at timeoutMs and reports a timeout, not a network failure", async () => {
+    vi.useFakeTimers();
+    let aborted = false;
+    const calls = stubFetch(({ signal }) => {
+      if (!signal) throw new Error("the request carried no abort signal");
+      return hangUntilAborted(signal, () => (aborted = true));
+    });
+
+    const pending = paypalRequest("/v1/billing/plans", {
+      token: "TOKEN-1",
+      timeoutMs: 250,
+      retries: 0,
+    }).catch((err: unknown) => err);
+
+    await vi.advanceTimersByTimeAsync(249);
+    expect(aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(aborted).toBe(true);
+
+    const failure = (await pending) as PayPalApiError;
+    expect(calls).toHaveLength(1);
+    expect(failure.status).toBeNull();
+    // A caller that cannot tell a deadline from an unreachable host retries
+    // the wrong one of the two (app/actions/result.ts reads `reason`).
+    expect(failure.reason).toBe("timeout");
+    expect(failure.message).toContain("no response within 250ms");
+  });
+
+  it("gives each attempt its own deadline rather than one for the whole call", async () => {
+    vi.useFakeTimers();
+    const aborts: number[] = [];
+    const calls = stubFetch(({ signal }) => {
+      if (!signal) throw new Error("the request carried no abort signal");
+      return hangUntilAborted(signal, () => aborts.push(Date.now()));
+    });
+
+    const started = Date.now();
+    const pending = paypalRequest("/v1/billing/plans", {
+      token: "TOKEN-1",
+      timeoutMs: 250,
+      retries: 1,
+    }).catch((err: unknown) => err);
+
+    // First attempt aborts at 250ms, 300ms of backoff, second attempt runs
+    // its own full 250ms rather than inheriting a spent budget.
+    await vi.advanceTimersByTimeAsync(250 + 300 + 250);
+    await pending;
+
+    expect(calls).toHaveLength(2);
+    expect(aborts.map((at) => at - started)).toEqual([250, 800]);
+  });
+});
+
+describe("the retry budget for a transient status", () => {
+  it("dials a 503 retries + 1 times and then reports it", async () => {
+    vi.useFakeTimers();
+    const calls = stubFetch(() => json(503, { name: "SERVICE_UNAVAILABLE" }));
+
+    const pending = paypalRequest("/v1/billing/plans", {
+      token: "TOKEN-1",
+      retries: 2,
+    }).catch((err: unknown) => err);
+
+    await vi.advanceTimersByTimeAsync(300 + 600);
+    const failure = (await pending) as PayPalApiError;
+
+    expect(calls).toHaveLength(3);
+    expect(failure.status).toBe(503);
+    // The last answer, not a synthesized "gave up": the body PayPal sent is
+    // what names the outage.
+    expect(failure.body).toEqual({ name: "SERVICE_UNAVAILABLE" });
+  });
+
+  it("never backs off longer than 5s, however many attempts have failed", async () => {
+    // 300 * 2^5 is 9.6s. Uncapped, a run of transient failures parks the
+    // Server Action that is waiting on it for the better part of a minute.
+    vi.useFakeTimers();
+    const calls = stubFetch(() => json(503, { name: "SERVICE_UNAVAILABLE" }));
+
+    const pending = paypalRequest("/v1/billing/plans", {
+      token: "TOKEN-1",
+      retries: 6,
+    }).catch((err: unknown) => err);
+
+    // Through the first five gaps: 300, 600, 1200, 2400, 4800.
+    await vi.advanceTimersByTimeAsync(9_300);
+    expect(calls).toHaveLength(6);
+
+    // The sixth gap would be 9.6s uncapped, and is 5s.
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(calls).toHaveLength(6);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(calls).toHaveLength(7);
+
+    await pending;
+  });
+
+  it("keeps a rate-limit body PayPal did not send as JSON in the refusal", async () => {
+    // A proxy in front of PayPal answers a rate limit with plain text, and
+    // that text is the only thing saying which limit was hit.
+    const calls = stubFetch(
+      () =>
+        new Response("Too many requests from this app", {
+          status: 429,
+          headers: { "retry-after": "30" },
+        }),
+    );
+
+    const failure = (await paypalRequest("/v1/billing/plans", {
+      token: "TOKEN-1",
+    }).catch((err: unknown) => err)) as PayPalApiError;
+
+    expect(calls).toHaveLength(1);
+    expect(failure.message).toContain(
+      "Too many requests from this app — not retried",
+    );
   });
 });
