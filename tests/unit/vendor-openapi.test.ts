@@ -444,10 +444,13 @@ describe("catalogRequestBodyOf", () => {
   });
 
   it("boundary, throws on a pointer that does not resolve or leaves #/components/requestBodies", () => {
-    // The resolver is `requestBodyComponent`, the one the gate already uses,
-    // so these refusals are inherited rather than reimplemented. A second
-    // resolver here is what the issue asked not to add, and these two cases
-    // are what would go quiet if one appeared.
+    // Both artifacts read their body through `resolvedRequestBody`, which
+    // owns the pointer resolution and both content refusals, so these are
+    // inherited rather than reimplemented. A second copy of any of them here
+    // is what the issue asked not to add, and these cases are what would go
+    // quiet if one appeared: seeding a refusal reddens a case under this
+    // describe AND one under `requestBodyOf`, which is the property the
+    // review round made structural (#419 review, `4019063693`).
     expect(() =>
       catalogVendor(doc({ other: documented() }), {
         requestBody: { $ref: "#/components/requestBodies/patch_request" },

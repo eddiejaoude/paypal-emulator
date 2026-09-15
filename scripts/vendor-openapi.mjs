@@ -754,31 +754,37 @@ function requestBodyComponent(doc, ref) {
 }
 
 /**
- * The operation's `application/json` request body, or null when the operation
- * declares none.
+ * The operation's request body, resolved and read once, or null when the
+ * operation declares none.
  *
- * `null` means one thing: this operation takes no body, so the gate has
- * nothing to validate and is right to have nothing. It used to mean that OR
- * "this script could not read the body it has", because it read
- * `operation.requestBody.content` directly and PayPal writes a body two ways:
- * inline, and as a `$ref` into `#/components/requestBodies`, which is what
- * both Subscriptions v1 PATCH operations use. Those vendored as
- * `requestBody: null` and reached their handlers with the pre-dispatch gate
- * holding nothing, on routes the census reports as gated (#257).
+ * `null` means one thing: this operation publishes no body, so both
+ * artifacts are right to record nothing. It used to mean that OR "this
+ * script could not read the body it has", because the two callers below read
+ * `operation.requestBody.content` directly and PayPal writes a body two
+ * ways: inline, and as a `$ref` into `#/components/requestBodies`. Four
+ * operations use the second spelling. The gate half shipped the two
+ * Subscriptions v1 PATCH routes with nothing to validate (#257) and the
+ * Explorer offered no body to author on the same two (#419).
  *
- * So `null` is now answered for exactly one thing, and nothing else is
- * guessed at. A `$ref` that does not resolve, one that points outside
- * `#/components/requestBodies`, a body that declares no content at all, and
- * an `application/json` entry that carries no `schema` all throw: the
- * refresh fails rather than shipping a route that looks validated. A body
- * PayPal publishes in some other media type — Disputes v1 accepts
- * `multipart/form-data` on accept-claim, and nothing else — is vendored as
- * the media types themselves, so the slice says "there is a body here and it
- * is not JSON" where it used to say "there is no body". The gate validates
- * JSON, so `sliceOf` refuses that answer on a GATED slice rather than
- * skipping the body quietly.
+ * Five things throw here rather than being guessed at: a `$ref` that does
+ * not resolve, one that points outside `#/components/requestBodies`, a chain
+ * that closes on itself, a body that declares no content at all, and an
+ * `application/json` entry that carries no `schema`. The last one is the
+ * subtle one, and it is decided BEFORE the media types are read: an
+ * `application/json` entry with no schema is not a non-JSON body, and
+ * answering the media-type branch for it would put two meanings back into
+ * the one value this function exists to keep single. The slice would say
+ * "there is a body here and it is not JSON" about a body the document
+ * publishes as JSON, and the catalog would draw a form with no fields.
+ *
+ * This is one function rather than two because the callers kept the same
+ * five failures by hand: an edit to one no-content check did not reach the
+ * other, so "the same failures throw on both artifacts" was a promise in a
+ * comment instead of a property of the code (#419 review). What is left to
+ * the callers is what genuinely differs: `prune`'s keyword set, the vendored
+ * shape, and the prose and examples only the Explorer keeps.
  */
-export function requestBodyOf(doc, operation, needed, id) {
+function resolvedRequestBody(doc, operation, id) {
   const declared = operation.requestBody;
   if (declared === undefined) return null;
 
@@ -788,32 +794,50 @@ export function requestBodyOf(doc, operation, needed, id) {
       : requestBodyComponent(doc, declared.$ref);
   const json = body?.content?.["application/json"];
   const schema = json?.schema;
-  const required = body?.required ? { required: true } : {};
-  if (schema) return { ...required, schema: prune(schema, needed) };
-
   const mediaTypes = Object.keys(body?.content ?? {}).sort();
+
   if (mediaTypes.length === 0) {
     throw new Error(
-      `${id} declares a requestBody with no content — either PayPal publishes ` +
+      `${id} declares a requestBody with no content: either PayPal publishes ` +
         `a body here and this script cannot read it, or the document changed ` +
-        `shape; vendoring null would say the operation takes no body at all`,
+        `shape. Answering null would say the operation takes no body at all, ` +
+        `on the gate's slice and on the Explorer's catalog alike`,
     );
   }
-  // An `application/json` entry with no `schema` is NOT a non-JSON body, and
-  // answering the media-type branch for it would put two meanings back into
-  // one value: the slice would say "there is a body here and it is not JSON"
-  // about a body the document publishes as JSON, and on an ungated slice
-  // nothing would say anything at all. Same conflation as the `null` this
-  // function stopped answering, one media type along.
-  if (json !== undefined) {
+  if (json !== undefined && !schema) {
     throw new Error(
       `${id} publishes an application/json body that carries no schema: ` +
         `either PayPal moved the schema somewhere this script does not read, ` +
-        `or the document changed shape. Vendoring its media type would say ` +
-        `the body is not JSON, and the gate would validate nothing on a route ` +
-        `that reports as gated`,
+        `or the document changed shape. Recording its media type would say ` +
+        `the body is not JSON, so the gate would validate nothing on a route ` +
+        `that reports as gated and the Explorer would draw a form with no ` +
+        `fields`,
     );
   }
+
+  return { body, json, schema, mediaTypes };
+}
+
+/**
+ * The operation's `application/json` request body for the emulator's slice,
+ * or null when the operation declares none.
+ *
+ * `resolvedRequestBody` above owns what `null` means and what throws. What is
+ * decided here is the vendored shape: a schema pruned to the gate's keyword
+ * set, or the media types themselves for a body PayPal publishes only in
+ * another one. Disputes v1 accepts `multipart/form-data` on accept-claim and
+ * nothing else, so the slice says "there is a body here and it is not JSON"
+ * where it used to say "there is no body". The gate validates JSON, so
+ * `sliceOf` refuses that answer on a GATED slice rather than skipping the
+ * body quietly.
+ */
+export function requestBodyOf(doc, operation, needed, id) {
+  const resolved = resolvedRequestBody(doc, operation, id);
+  if (resolved === null) return null;
+
+  const { body, schema, mediaTypes } = resolved;
+  const required = body?.required ? { required: true } : {};
+  if (schema) return { ...required, schema: prune(schema, needed) };
   return { ...required, mediaTypes };
 }
 
@@ -1014,49 +1038,34 @@ function catalogParametersOf(doc, pathItem, operation, needed) {
 /**
  * The body the Explorer can author, or a named refusal.
  *
- * PayPal publishes `multipart/related`, `multipart/form-data` and
- * `multipart/mixed` for the evidence and document-upload operations. The
- * catalog records those rather than dropping them so the operation stays in
- * the picker and says why Send is disabled: a missing row reads as "PayPal
- * does not have this", which is the wrong thing to teach.
+ * `resolvedRequestBody` above owns what `null` means and which five failures
+ * throw, so a body the script cannot read never reaches this form as silence
+ * (#419). What is decided here is what a developer sees.
  *
- * `null` answers exactly one thing: this operation publishes no body, so the
- * form has nothing to offer and is right to offer nothing. It used to mean
- * that OR "this script could not read the body it has", because it read
- * `operation.requestBody.content` directly and PayPal writes a body two
- * ways: inline, and as a `$ref` into `#/components/requestBodies`. Four
- * operations use the second spelling, and both Subscriptions v1 PATCH
- * operations are among them, so the Explorer offered no body to author on
- * two routes whose whole purpose is the body (#419).
+ * `kind: "json"` carries the schema pruned to the catalog's wider keyword set
+ * plus the examples the document publishes, which is what the form draws
+ * from. `kind: "unsupported"` carries the media types instead: PayPal
+ * publishes `multipart/related`, `multipart/form-data` and `multipart/mixed`
+ * for the evidence and document-upload operations, and the catalog records
+ * those rather than dropping them so the operation stays in the picker and
+ * says why Send is disabled. A missing row reads as "PayPal does not have
+ * this", which is the wrong thing to teach.
  *
- * The pointer is followed by `requestBodyComponent`, the resolver the gate's
- * `requestBodyOf` already owns, and the same failures throw here as there: a
- * pointer that does not resolve, one that leaves
- * `#/components/requestBodies`, a chain that closes on itself, a body that
- * declares no content, and an `application/json` entry carrying no schema.
- * A refresh that fails loudly beats a picker teaching that an operation takes
- * no body.
- *
- * The media-type refusal is decided AFTER the JSON branch and after those
- * throws, for the reason `requestBodyOf` decides it there: a `$ref`'d body
- * published as multipart is `kind: "unsupported"` with its media types named,
- * never `kind: "json"` with an empty schema, which would draw a form with no
- * fields and a Send button that could not work.
+ * That refusal is decided after the JSON branch, so a `$ref`'d body
+ * published as multipart lands there rather than as `kind: "json"` with an
+ * empty schema, which would draw a form with no fields and a Send button
+ * that could not work. Disputes v1's `provide-evidence` and `appeal` are
+ * exactly that case: both point at the multipart-only `evidences` component.
  */
 export function catalogRequestBodyOf(doc, operation, needed, id) {
-  const declared = operation.requestBody;
-  if (declared === undefined) return null;
+  const resolved = resolvedRequestBody(doc, operation, id);
+  if (resolved === null) return null;
 
-  const body =
-    declared.$ref === undefined
-      ? declared
-      : requestBodyComponent(doc, declared.$ref);
+  const { body, json, schema, mediaTypes } = resolved;
   // OpenAPI 3 replaces the whole object a `$ref` sits on, so `required` and
   // `description` come off the resolved component rather than off the pointer
   // site, the same way the gate reads them.
   const required = body?.required === true;
-  const json = body?.content?.["application/json"];
-  const schema = json?.schema;
 
   if (schema) {
     const examples = [];
@@ -1081,24 +1090,6 @@ export function catalogRequestBodyOf(doc, operation, needed, id) {
     };
   }
 
-  const mediaTypes = Object.keys(body?.content ?? {}).sort();
-  if (mediaTypes.length === 0) {
-    throw new Error(
-      `${id} declares a requestBody with no content: either PayPal publishes ` +
-        `a body here and this script cannot read it, or the document changed ` +
-        `shape. Recording null would tell a developer the operation takes no ` +
-        `body at all`,
-    );
-  }
-  if (json !== undefined) {
-    throw new Error(
-      `${id} publishes an application/json body that carries no schema: ` +
-        `either PayPal moved the schema somewhere this script does not read, ` +
-        `or the document changed shape. Recording its media type would say ` +
-        `the body is not JSON, and recording an empty schema would draw a ` +
-        `form with no fields`,
-    );
-  }
   return { kind: "unsupported", required, mediaTypes };
 }
 
@@ -1367,8 +1358,8 @@ way whichever of the two spellings a document uses, inline on the operation or
 a \`$ref\` into \`#/components/requestBodies\`, because reading only the first
 left \`null\` also meaning "this script could not read the body", which is how
 two Subscriptions v1 PATCH operations reached the Explorer with no body to
-author (#419). A body this script cannot turn into a schema or a media type
-now fails the refresh rather than recording \`null\`.
+author (#419). A body this script cannot turn into a schema or
+a media type now fails the refresh rather than recording \`null\`.
 
 Keys kept on a schema node: the slices' validation set (\`$ref\`, \`type\`,
 \`required\`, \`properties\`, \`items\`, \`enum\`, \`pattern\`,
