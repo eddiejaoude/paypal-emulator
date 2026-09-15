@@ -1,11 +1,14 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it, vi } from "vitest";
+import { at } from "../support/at";
 import { tempDataDir } from "../support/temp-data-dir";
 import { specViolations } from "@/lib/emulator/openapi";
+import { asObject } from "@/lib/emulator/wire";
 import type * as InvoicingHandlers from "@/lib/emulator/handlers/invoicing";
+import type * as PayoutsHandlers from "@/lib/emulator/handlers/payouts";
 import type { Json } from "@/lib/emulator/wire";
-import type { Invoice } from "@/types";
+import type { Invoice, PayoutBatch } from "@/types";
 
 /**
  * Every request body a Server Action hands straight to an emulator handler,
@@ -19,43 +22,70 @@ import type { Invoice } from "@/types";
  * same body over HTTP earned PayPal's own
  * `400 MISSING_REQUIRED_PARAMETER /amount/currency_code` (#258).
  *
- * The bodies here are the ones the actions really build: the handler module is
- * wrapped to record what it was handed and then delegates to the real
+ * The bodies here are the ones the actions really build: each handler module
+ * is wrapped to record what it was handed and then delegates to the real
  * implementation, so the transitions, the refusals and the webhooks stay the
- * emulator's own (`tests/unit/emulator-invoicing.test.ts` owns those). What
- * this file asserts is the gate's verdict on the recorded body, which is the
- * answer a developer meets the moment the same call goes over HTTP.
+ * emulator's own (`tests/unit/emulator-invoicing.test.ts` and
+ * `tests/unit/emulator-payouts.test.ts` own those). What this file asserts is
+ * the gate's verdict on the recorded body, which is the answer a developer
+ * meets the moment the same call goes over HTTP.
  *
- * The last describe closes the class rather than the instance: a new direct
- * handler call anywhere in app/actions fails here until its body is measured.
+ * The last describe closes the class rather than the instance: it reads the
+ * import clauses of every `"use server"` module under app/actions, so a new
+ * emulator handler reached in process fails here until it is enumerated with
+ * a reason.
  */
 
 /**
- * What the invoicing handlers were handed, in call order. `vi.hoisted`
- * because the mock factory below is lifted above every import.
+ * What the handlers were handed, in call order, and which handlers are
+ * wrapped to record it. `vi.hoisted` because the mock factories below are
+ * lifted above every import.
  */
-const recorded = vi.hoisted(() => ({
-  calls: [] as Array<{ handler: string; args: unknown[] }>,
-}));
+const recorded = vi.hoisted(() => {
+  const calls: Array<{ handler: string; args: unknown[] }> = [];
+  const wrapped = new Set<string>();
+  return {
+    calls,
+    wrapped,
+    record: <A extends unknown[], R>(
+      handler: string,
+      real: (...args: A) => R,
+    ) => {
+      wrapped.add(handler);
+      return (...args: A): R => {
+        calls.push({ handler, args });
+        return real(...args);
+      };
+    },
+  };
+});
 
 vi.mock("@/lib/emulator/handlers/invoicing", async (importOriginal) => {
   const original = await importOriginal<typeof InvoicingHandlers>();
-  const record =
-    <A extends unknown[], R>(handler: string, real: (...args: A) => R) =>
-    (...args: A): R => {
-      recorded.calls.push({ handler, args });
-      return real(...args);
-    };
   return {
     ...original,
-    handleRecordInvoicePayment: record(
+    handleRecordInvoicePayment: recorded.record(
       "handleRecordInvoicePayment",
       original.handleRecordInvoicePayment,
     ),
-    handleSendInvoice: record("handleSendInvoice", original.handleSendInvoice),
-    handleCancelInvoice: record(
+    handleSendInvoice: recorded.record(
+      "handleSendInvoice",
+      original.handleSendInvoice,
+    ),
+    handleCancelInvoice: recorded.record(
       "handleCancelInvoice",
       original.handleCancelInvoice,
+    ),
+  };
+});
+
+vi.mock("@/lib/emulator/handlers/payouts", async (importOriginal) => {
+  const original = await importOriginal<typeof PayoutsHandlers>();
+  return {
+    ...original,
+    handleCancelPayoutItem: recorded.record(
+      "handleCancelPayoutItem",
+      original.handleCancelPayoutItem,
     ),
   };
 });
@@ -67,8 +97,9 @@ vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 tempDataDir("action-spec-gate", { environment: "offline", credentials: false });
 
 // Deferred, not static: the data dir above has to be in the environment before
-// the action's module graph first reads it (tests/support/temp-data-dir.ts).
-const actionsPromise = import("@/app/actions/invoice");
+// the actions' module graph first reads it (tests/support/temp-data-dir.ts).
+const invoiceActionsPromise = import("@/app/actions/invoice");
+const payoutActionsPromise = import("@/app/actions/payout");
 
 /**
  * One invoice per assertion: a payment moves the row it lands on, so tests
@@ -79,6 +110,11 @@ const EUR_INVOICE = "INV2-GATE-0002";
 const DRAFT_INVOICE = "INV2-GATE-0003";
 const BALANCE_INVOICE = "INV2-GATE-0004";
 const CANCEL_INVOICE = "INV2-GATE-0005";
+const REFUSED_INVOICE = "INV2-GATE-0006";
+const MISLABELLED_INVOICE = "INV2-GATE-0007";
+
+const PAYOUT_BATCH = "PAYOUT-GATE-0001";
+const PAYOUT_ITEM = "PAYOUTITEM-GATE-0001";
 
 function invoiceRow(
   id: string,
@@ -102,13 +138,54 @@ function invoiceRow(
   };
 }
 
+/**
+ * A settled batch holding one item the sender can still cancel. Only an
+ * UNCLAIMED item is cancellable (`handleCancelPayoutItem`), and an item
+ * reaches that status when the batch it belongs to is completed.
+ */
+function payoutBatchRow(): PayoutBatch {
+  return {
+    id: PAYOUT_BATCH,
+    status: "SUCCESS",
+    senderBatchId: "gate-batch-0001",
+    amount: 40.49,
+    currency: "USD",
+    fees: 0.81,
+    items: [
+      {
+        id: PAYOUT_ITEM,
+        batchId: PAYOUT_BATCH,
+        status: "UNCLAIMED",
+        amount: 40.49,
+        currency: "USD",
+        receiver: "payee@example.com",
+        recipientType: "EMAIL",
+        senderItemId: "gate-item-0001",
+        createdAt: "2026-08-01T00:00:00Z",
+        updatedAt: "2026-08-01T00:00:00Z",
+      },
+    ],
+    createdAt: "2026-08-01T00:00:00Z",
+    updatedAt: "2026-08-01T00:00:00Z",
+    completedAt: "2026-08-01T00:00:00Z",
+  };
+}
+
 beforeAll(async () => {
-  const store = await import("@/lib/invoice-store");
-  await store.insertInvoice(invoiceRow(USD_INVOICE, "USD", "SENT"));
-  await store.insertInvoice(invoiceRow(EUR_INVOICE, "EUR", "SENT"));
-  await store.insertInvoice(invoiceRow(DRAFT_INVOICE, "USD", "DRAFT"));
-  await store.insertInvoice(invoiceRow(BALANCE_INVOICE, "USD", "SENT"));
-  await store.insertInvoice(invoiceRow(CANCEL_INVOICE, "USD", "SENT"));
+  const invoices = await import("@/lib/invoice-store");
+  await invoices.insertInvoice(invoiceRow(USD_INVOICE, "USD", "SENT"));
+  await invoices.insertInvoice(invoiceRow(EUR_INVOICE, "EUR", "SENT"));
+  await invoices.insertInvoice(invoiceRow(DRAFT_INVOICE, "USD", "DRAFT"));
+  await invoices.insertInvoice(invoiceRow(BALANCE_INVOICE, "USD", "SENT"));
+  await invoices.insertInvoice(invoiceRow(CANCEL_INVOICE, "USD", "SENT"));
+  await invoices.insertInvoice(invoiceRow(REFUSED_INVOICE, "USD", "SENT"));
+  // A currency no `money` object has room for: three characters is the whole
+  // of the vendored `currency_code` schema, and `insertInvoice` checks none
+  // of it.
+  await invoices.insertInvoice(invoiceRow(MISLABELLED_INVOICE, "EURO", "SENT"));
+
+  const payouts = await import("@/lib/payout-store");
+  await payouts.insertPayoutBatch(payoutBatchRow());
 });
 
 /** The arguments of the last call to `handler`. */
@@ -118,6 +195,18 @@ function lastCall(handler: string): unknown[] {
     .at(-1);
   expect(call, `${handler} was never called`).toBeDefined();
   return call?.args ?? [];
+}
+
+/**
+ * The body `handler` was last handed, as a `Json`. Read through `at()` and
+ * `asObject()` rather than cast: a handler called with the id alone fails
+ * here naming the index and how many arguments there were, instead of
+ * measuring an empty object and calling the contract satisfied.
+ */
+function bodyOf(handler: string): Json {
+  const body = at(lastCall(handler), 1);
+  expect(body).toBeTypeOf("object");
+  return asObject(body);
 }
 
 /**
@@ -131,23 +220,23 @@ function verdict(segments: string[], body: Json): string[] {
   );
 }
 
+/** The payments route for one invoice, as path segments. */
+function paymentsRoute(id: string): string[] {
+  return ["v2", "invoicing", "invoices", id, "payments"];
+}
+
 describe("recordInvoicePaymentAction builds a body the gate accepts", () => {
   it("omits the money object when the whole remaining balance is paid", async () => {
-    const actions = await actionsPromise;
+    const actions = await invoiceActionsPromise;
     const result = await actions.recordInvoicePaymentAction(BALANCE_INVOICE);
 
     expect(result.success).toBe(true);
-    const [, body] = lastCall("handleRecordInvoicePayment");
+    const body = bodyOf("handleRecordInvoicePayment");
     // No amount means "the whole balance", PayPal's own default, and needs no
     // money object at all. A currency invented for an amount nobody sent
     // would be a second bug.
     expect(body).not.toHaveProperty("amount");
-    expect(
-      verdict(
-        ["v2", "invoicing", "invoices", BALANCE_INVOICE, "payments"],
-        body as Json,
-      ),
-    ).toEqual([]);
+    expect(verdict(paymentsRoute(BALANCE_INVOICE), body)).toEqual([]);
   });
 
   /** [the invoice, the currency it is denominated in] */
@@ -159,24 +248,51 @@ describe("recordInvoicePaymentAction builds a body the gate accepts", () => {
   it.each(CURRENCIES)(
     "carries %s's own currency (%s) beside the amount",
     async (id, currency) => {
-      const actions = await actionsPromise;
+      const actions = await invoiceActionsPromise;
       const result = await actions.recordInvoicePaymentAction(id, 25);
 
       expect(result.success).toBe(true);
-      const [, body] = lastCall("handleRecordInvoicePayment");
-      expect(
-        verdict(["v2", "invoicing", "invoices", id, "payments"], body as Json),
-      ).toEqual([]);
+      const body = bodyOf("handleRecordInvoicePayment");
+      expect(verdict(paymentsRoute(id), body)).toEqual([]);
       // Two invoices in two currencies, one action: the currency can only be
       // coming from the row being paid, which is the only truthful source.
-      expect((body as Json).amount).toEqual({
+      expect(body.amount).toEqual({
         currency_code: currency,
         value: "25.00",
       });
     },
   );
 
-  /** The amounts that must never reach a handler at all. */
+  it("forwards a stored currency the gate refuses, rather than inventing a good one", async () => {
+    const actions = await invoiceActionsPromise;
+    const result = await actions.recordInvoicePaymentAction(
+      MISLABELLED_INVOICE,
+      25,
+    );
+
+    // In process the payment lands: the handler validates the amount, never
+    // the currency. So this row is the gate's whole job in one call — the
+    // action forwards what the store holds, and the same request over HTTP
+    // earns a 400 naming the field, which is the answer a developer needs
+    // rather than a silently corrected code.
+    expect(result.success).toBe(true);
+    expect(bodyOf("handleRecordInvoicePayment").amount).toEqual({
+      currency_code: "EURO",
+      value: "25.00",
+    });
+    expect(
+      verdict(
+        paymentsRoute(MISLABELLED_INVOICE),
+        bodyOf("handleRecordInvoicePayment"),
+      ),
+    ).toEqual(["INVALID_STRING_LENGTH /amount/currency_code"]);
+  });
+
+  /**
+   * The amounts that must never reach a handler at all. The messages are
+   * `tests/unit/action-input.test.ts`'s subject; what is asserted here is
+   * that no body was built to measure, which is this file's.
+   */
   const REFUSED: ReadonlyArray<[string, number]> = [
     ["not a number", Number.NaN],
     ["zero", 0],
@@ -186,10 +302,13 @@ describe("recordInvoicePaymentAction builds a body the gate accepts", () => {
   ];
 
   it.each(REFUSED)("dispatches nothing for %s", async (_label, amount) => {
-    const actions = await actionsPromise;
+    const actions = await invoiceActionsPromise;
     const before = recorded.calls.length;
+    // Its own invoice, untouched by every other case: 100.01 is over the
+    // balance because 100.00 is what is due, not because an earlier payment
+    // moved the row.
     const result = await actions.recordInvoicePaymentAction(
-      EUR_INVOICE,
+      REFUSED_INVOICE,
       amount,
     );
 
@@ -198,7 +317,7 @@ describe("recordInvoicePaymentAction builds a body the gate accepts", () => {
   });
 
   it("invents no currency for an invoice that is not there", async () => {
-    const actions = await actionsPromise;
+    const actions = await invoiceActionsPromise;
     const result = await actions.recordInvoicePaymentAction(
       "INV2-GATE-NONE",
       25,
@@ -207,20 +326,15 @@ describe("recordInvoicePaymentAction builds a body the gate accepts", () => {
     // The 404 is the handler's to answer, so the call is dispatched: what
     // must not happen is a money object built around a currency nobody knows.
     expect(result.success).toBe(false);
-    const [, body] = lastCall("handleRecordInvoicePayment");
+    const body = bodyOf("handleRecordInvoicePayment");
     expect(body).not.toHaveProperty("amount");
-    expect(
-      verdict(
-        ["v2", "invoicing", "invoices", "INV2-GATE-NONE", "payments"],
-        body as Json,
-      ),
-    ).toEqual([]);
+    expect(verdict(paymentsRoute("INV2-GATE-NONE"), body)).toEqual([]);
   });
 });
 
-describe("the invoicing actions that send no body", () => {
+describe("the actions whose handler call carries no body", () => {
   it("sends a draft with nothing for the gate to refuse", async () => {
-    const actions = await actionsPromise;
+    const actions = await invoiceActionsPromise;
     const result = await actions.sendInvoiceAction(DRAFT_INVOICE);
 
     expect(result.success).toBe(true);
@@ -233,7 +347,7 @@ describe("the invoicing actions that send no body", () => {
   });
 
   it("cancels a sent invoice with nothing for the gate to refuse", async () => {
-    const actions = await actionsPromise;
+    const actions = await invoiceActionsPromise;
     const result = await actions.cancelInvoiceAction(CANCEL_INVOICE);
 
     expect(result.success).toBe(true);
@@ -243,59 +357,158 @@ describe("the invoicing actions that send no body", () => {
     ).toEqual([]);
   });
 
-  it("cancels a payout item with nothing for the gate to refuse", () => {
-    // `cancelPayoutItemAction` reaches `handleCancelPayoutItem(itemId)` the
-    // same way: one argument, so an empty body on PayPal's own route.
+  it("cancels a payout item with nothing for the gate to refuse", async () => {
+    const actions = await payoutActionsPromise;
+    const result = await actions.cancelPayoutItemAction(PAYOUT_ITEM);
+
+    expect(result.success).toBe(true);
+    expect(lastCall("handleCancelPayoutItem")).toEqual([PAYOUT_ITEM]);
     expect(
-      verdict(["v1", "payments", "payouts-item", "PAYOUTITEM-1", "cancel"], {}),
+      verdict(["v1", "payments", "payouts-item", PAYOUT_ITEM, "cancel"], {}),
     ).toEqual([]);
   });
 });
 
+const ACTIONS_DIR = "app/actions";
+
 /**
- * The call sites above are the whole class as of #258. Everything else in
- * app/actions reaches the emulator through `handleEmulatorRequest`, which runs
- * the gate before it dispatches, so those bodies are checked by construction.
+ * Why an emulator handler import inside a Server Action is not an unmeasured
+ * request body.
+ *
+ * - `ROUTED`: it reaches the emulator through `handleEmulatorRequest`, which
+ *   runs the gate before it dispatches, so the body is measured by
+ *   construction.
+ * - `MEASURED`: it answers in process, skipping the router, so its body is
+ *   recorded and measured above.
+ * - `NO_REQUEST`: it takes and returns Studio's own types and builds no
+ *   request body at all, so PayPal publishes no operation to measure it
+ *   against. `openDisputeForOrder` opens a simulated dispute from an `Order`
+ *   and a `DisputeReason`; the payouts entries derive a fee, an outcome, a
+ *   webhook resource or an error name from a stored row.
  */
-const GATE_BYPASSES: ReadonlyArray<[string, string]> = [
-  ["app/actions/invoice.ts", "handleSendInvoice"],
-  ["app/actions/invoice.ts", "handleRecordInvoicePayment"],
-  ["app/actions/invoice.ts", "handleCancelInvoice"],
-  ["app/actions/payout.ts", "handleCancelPayoutItem"],
+type HandlerImportReason = "ROUTED" | "MEASURED" | "NO_REQUEST";
+
+/**
+ * Every value a Server Action imports from an emulator handler module.
+ *
+ * The class is "a handler reached in process", not "an identifier spelled
+ * `handleX`": `openDisputeForOrder` belongs to it under the first definition
+ * and hides from the second, and so would a future `recordSomething` export.
+ * So the guard reads the import clauses, and every binding has to be named
+ * here with the reason its body is covered.
+ */
+const HANDLER_IMPORTS: ReadonlyArray<[string, string, HandlerImportReason]> = [
+  ["app/actions/approval.ts", "handleEmulatorRequest", "ROUTED"],
+  ["app/actions/dispute.ts", "handleEmulatorRequest", "ROUTED"],
+  ["app/actions/dispute.ts", "openDisputeForOrder", "NO_REQUEST"],
+  ["app/actions/invoice.ts", "handleCancelInvoice", "MEASURED"],
+  ["app/actions/invoice.ts", "handleRecordInvoicePayment", "MEASURED"],
+  ["app/actions/invoice.ts", "handleSendInvoice", "MEASURED"],
+  ["app/actions/payout.ts", "deniesPayoutBatch", "NO_REQUEST"],
+  ["app/actions/payout.ts", "handleCancelPayoutItem", "MEASURED"],
+  ["app/actions/payout.ts", "payoutBatchFee", "NO_REQUEST"],
+  ["app/actions/payout.ts", "payoutBatchResource", "NO_REQUEST"],
+  ["app/actions/payout.ts", "payoutItemOutcomeFor", "NO_REQUEST"],
+  ["app/actions/payout.ts", "payoutItemResource", "NO_REQUEST"],
+  ["app/actions/payout.ts", "PAYOUT_ITEM_ERRORS", "NO_REQUEST"],
+  ["app/actions/payout.ts", "PAYOUT_ITEM_EVENTS", "NO_REQUEST"],
+  ["app/actions/subscription.ts", "handleEmulatorRequest", "ROUTED"],
+  ["app/actions/vault.ts", "handleEmulatorRequest", "ROUTED"],
 ];
 
-describe("the set of Server Actions that bypass the gate", () => {
-  /** `handleThing(` at a call site, which `handleThing,` in an import is not. */
-  const HANDLER_CALL = /\bhandle([A-Z]\w*)\s*\(/g;
+describe("the Server Actions that reach an emulator handler", () => {
+  /** `import { a, b as c } from "@/lib/emulator/handlers…";` */
+  const NAMED_IMPORT =
+    /import\s+(type\s+)?\{([^}]*)\}\s+from\s+"(@\/lib\/emulator\/handlers[^"]*)";/g;
 
-  it("is exactly the set measured above", () => {
-    const found = new Set<string>();
-    for (const file of readdirSync("app/actions").filter((name) =>
-      name.endsWith(".ts"),
-    )) {
-      const path = join("app/actions", file);
-      const source = readFileSync(path, "utf8");
-      // Only "use server" modules: every export in one is a public endpoint.
-      if (!/^\s*["']use server["'];/m.test(source)) continue;
-      for (const match of source.matchAll(HANDLER_CALL)) {
-        const name = `handle${match[1]}`;
-        // The router IS the gate, so reaching the emulator through it is the
-        // safe way and not a bypass.
-        if (name === "handleEmulatorRequest") continue;
-        found.add(`${path} ${name}`);
+  /**
+   * Every way a module names a handler module: the clause above, and also a
+   * namespace import, a default import and a dynamic `import("…")`, which
+   * bypass the gate exactly the same way.
+   */
+  const REACHES_HANDLERS =
+    /\b(?:from|import)\s*\(?\s*"(@\/lib\/emulator\/handlers[^"]*)"/g;
+
+  /** The `"use server"` modules under app/actions, with their source. */
+  function serverActionModules(): Array<{ path: string; source: string }> {
+    return (
+      readdirSync(ACTIONS_DIR)
+        .filter((name) => name.endsWith(".ts"))
+        .map((name) => ({
+          path: join(ACTIONS_DIR, name),
+          source: readFileSync(join(ACTIONS_DIR, name), "utf8"),
+        }))
+        // Only "use server" modules: every export in one is a public endpoint.
+        .filter(({ source }) => /^\s*["']use server["'];/m.test(source))
+    );
+  }
+
+  /** The exported names a module imports from a handler module. */
+  function handlerImports(source: string): string[] {
+    const names: string[] = [];
+    for (const match of source.matchAll(NAMED_IMPORT)) {
+      // Group 1 is the optional `type` keyword, so it is read as a presence
+      // check; groups 2 and 3 always participate. A type-only import pulls
+      // in no runtime handler.
+      if (match[1] !== undefined) continue;
+      for (const raw of at(match, 2).split(",")) {
+        const name = raw.trim().replace(/^type\s+/, "");
+        // `handleThing as thing` — the EXPORTED name is what identifies the
+        // handler, whatever the action chose to call it locally.
+        if (name) names.push(at(name.split(/\s+as\s+/), 0));
       }
     }
+    return names;
+  }
 
-    expect([...found].sort()).toEqual(
-      GATE_BYPASSES.map(([file, handler]) => `${file} ${handler}`).sort(),
+  it("import exactly the values enumerated above", () => {
+    const found = serverActionModules().flatMap(({ path, source }) =>
+      handlerImports(source).map((name) => `${path} ${name}`),
+    );
+
+    expect(found.sort()).toEqual(
+      HANDLER_IMPORTS.map(([file, name]) => `${file} ${name}`).sort(),
     );
   });
 
-  it("finds the call sites it is checking", () => {
-    // A scan that stopped matching would make the assertion above pass
+  it("reads every reference to a handler module, whatever its shape", () => {
+    for (const { path, source } of serverActionModules()) {
+      const referenced = [...source.matchAll(REACHES_HANDLERS)].map((match) =>
+        at(match, 1),
+      );
+      const read = [...source.matchAll(NAMED_IMPORT)].map((match) =>
+        at(match, 3),
+      );
+      expect(
+        read,
+        `${path} names ${referenced.join(", ") || "(no handler module)"}, ` +
+          `and the clause scan read ${read.length} of those. A namespace ` +
+          `import, a default import or a dynamic import reaches the handlers ` +
+          `the same way, so it has to be enumerated too`,
+      ).toEqual(referenced);
+    }
+  });
+
+  it("records the body of every handler answered in process", async () => {
+    // The wrapping happens when the mocked modules load, which the two
+    // deferred imports are what triggers.
+    await invoiceActionsPromise;
+    await payoutActionsPromise;
+
+    expect([...recorded.wrapped].sort()).toEqual(
+      HANDLER_IMPORTS.filter(([, , reason]) => reason === "MEASURED")
+        .map(([, name]) => name)
+        .sort(),
+    );
+  });
+
+  it("finds the imports it is checking", () => {
+    // A scan that stopped matching would make the assertions above pass
     // vacuously, which is how a guard quietly stops guarding.
+    const paths = serverActionModules().map(({ path }) => path);
+    expect(paths).toContain(join(ACTIONS_DIR, "invoice.ts"));
     expect(
-      readFileSync("app/actions/invoice.ts", "utf8").match(HANDLER_CALL),
-    ).not.toBeNull();
+      handlerImports(readFileSync(join(ACTIONS_DIR, "invoice.ts"), "utf8")),
+    ).toContain("handleRecordInvoicePayment");
   });
 });
