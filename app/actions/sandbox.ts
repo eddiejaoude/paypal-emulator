@@ -500,7 +500,8 @@ export async function sandboxFireMockWebhook(
     statusCode: last?.status ?? undefined,
     // On failure, also set `error` — programmatic callers (the MCP tool's
     // unwrap) surface that field, and without it a 500 from the handler
-    // degrades to a generic "Action failed" with the status detail lost.
+    // degrades to unwrap's own no-reason sentence, with the status detail
+    // lost.
     ...(ok ? {} : { error: `Endpoint returned ${rejected?.status}.` }),
     responseBody: {
       message: ok
