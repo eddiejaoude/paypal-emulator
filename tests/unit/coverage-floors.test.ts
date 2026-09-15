@@ -316,8 +316,7 @@ type Case = {
   status: number;
 };
 
-const NO_HEADROOM =
-  "no headroom for the next merge, add tests or lower the floor";
+const NO_HEADROOM = "no headroom for the next merge, add tests";
 
 const CASES: readonly Case[] = [
   {
@@ -337,9 +336,11 @@ const CASES: readonly Case[] = [
     status: 0,
   },
   {
-    boundary: "floor + 0.26, the first row clear of it",
-    branches: { hit: 7726, of: 10000 },
-    printed: "77.26%",
+    boundary:
+      "floor + 0.25, the first row clear of the headroom threshold, which is " +
+      "where `<` and `<=` part company",
+    branches: { hit: 7725, of: 10000 },
+    printed: "77.25%",
     note: "ok",
     refused: [],
     status: 0,

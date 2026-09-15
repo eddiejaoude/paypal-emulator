@@ -174,10 +174,16 @@ const HEADROOM_POINTS = 0.25;
 const BUMP_POINTS = 1;
 
 /**
- * Percentage points as whole hundredths. A percentage arrives rounded to two
- * decimals from `linesPct`/`branchesPct`, so hundredths are exact integers
- * where the subtraction is not: `77.1 - 77` answers 0.10000000000000142, and
- * a row sitting exactly on a threshold should not be decided by that.
+ * Percentage points as whole hundredths, which is what both comparisons below
+ * are made in. Not a fix for a bug either threshold has today: both are
+ * dyadic, a percentage arrives rounded to two decimals from
+ * `linesPct`/`branchesPct`, and every `x.25` and `x.00` subtracts exactly
+ * (`77.25 - 77` answers 0.25, `78 - 77` answers 1), so the raw subtraction
+ * would decide 0.25 and 1 correctly. It is what keeps that true of a
+ * threshold that is NOT dyadic: `77.1 - 77` answers 0.09999999999999432, so
+ * a 0.1 or 0.3 band compared by subtraction would sit on the wrong side of
+ * its own boundary, and the next person to pick a threshold should not have
+ * to know which fractions are safe.
  */
 const hundredths = (points) => Math.round(points * 100);
 
@@ -191,7 +197,7 @@ const noteFor = (pct, floor, pass) => {
   const headroom = hundredths(pct) - hundredths(floor);
   if (!pass) return "below floor, add tests";
   if (headroom < hundredths(HEADROOM_POINTS))
-    return "no headroom for the next merge, add tests or lower the floor";
+    return "no headroom for the next merge, add tests";
   if (headroom > hundredths(BUMP_POINTS)) return "bump the floor";
   return "ok";
 };
