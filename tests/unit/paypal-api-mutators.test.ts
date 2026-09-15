@@ -44,6 +44,7 @@ import {
   captureAuthorizationById,
   capturePayPalOrder,
   createPayPalOrder,
+  createPayPalProduct,
   createPayPalSubscription,
   createPayPalWebhookEndpoint,
   deletePayPalWebhookEndpoint,
@@ -133,6 +134,62 @@ describe("the bearer and idempotency headers every mutation carries", () => {
     expect(at(calls, 0).headers["PayPal-Request-Id"]).toBe(
       at(calls, 1).headers["PayPal-Request-Id"],
     );
+  });
+});
+
+// ─── Catalog ─────────────────────────────────────────────────────────────────
+
+describe("createPayPalProduct", () => {
+  it("omits an optional string the developer left empty, which PayPal 400s on", async () => {
+    // description and category are minLength: 1 in PayPal's schema, so ""
+    // is INVALID_STRING_LENGTH rather than "no description".
+    replyWith({ id: "PROD-1" }, 201);
+
+    await createPayPalProduct("TOKEN-A", {
+      id: "PROD-1",
+      name: "Pro",
+      description: "",
+      type: "SERVICE",
+      category: "",
+    });
+
+    expect(sentJson()).toEqual({ id: "PROD-1", name: "Pro", type: "SERVICE" });
+  });
+
+  it("replays the caller's derived idempotency key instead of a fresh one", async () => {
+    // Catalog apply derives `catalog:product:<id>`, so a create whose answer
+    // was lost returns the original product on retry rather than a second.
+    // The transport's own replay across retries is above; this is the same
+    // guarantee across two separate calls.
+    replyWith({ id: "PROD-1" }, 201);
+
+    await createPayPalProduct(
+      "TOKEN-A",
+      {
+        id: "PROD-1",
+        name: "Pro",
+        description: "Pro tier",
+        type: "SERVICE",
+        category: "SOFTWARE",
+      },
+      "catalog:product:PROD-1",
+    );
+
+    expect(only().headers["PayPal-Request-Id"]).toBe("catalog:product:PROD-1");
+  });
+
+  it("refuses an answer with no product id rather than returning undefined", async () => {
+    replyWith({ status: "CREATED" }, 201);
+
+    await expect(
+      createPayPalProduct("TOKEN-A", {
+        id: "PROD-1",
+        name: "Pro",
+        description: "Pro tier",
+        type: "SERVICE",
+        category: "SOFTWARE",
+      }),
+    ).rejects.toThrow("missing id");
   });
 });
 
@@ -554,7 +611,7 @@ describe("updatePayPalWebhookEndpoint", () => {
       ],
     },
     {
-      boundary: "changing both sends both ops, url first",
+      boundary: "changing both sends both ops",
       changes: {
         url: "https://app.example.com/new",
         events: ["PAYMENT.CAPTURE.REFUNDED"],
@@ -587,7 +644,11 @@ describe("updatePayPalWebhookEndpoint", () => {
 
     expect(only().method).toBe("PATCH");
     expect(only().path).toBe("/v1/notifications/webhooks/WH-1");
-    expect(sentJson()).toEqual(patch);
+    // Order-insensitive: JSON Patch applies two replaces on different paths
+    // independently, so what is defended is that neither is dropped.
+    const ops: unknown = sentJson();
+    expect(ops).toHaveLength(patch.length);
+    expect(ops).toEqual(expect.arrayContaining(patch));
   });
 
   it("refuses an empty change locally instead of sending an empty patch", async () => {

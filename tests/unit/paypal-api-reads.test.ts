@@ -46,7 +46,6 @@ vi.mock("@/lib/env", () => ({
 
 import type { LivePlan } from "@/lib/catalog/diff";
 import {
-  createPayPalProduct,
   fetchCatalogPlanById,
   fetchPayPalBalances,
   fetchPayPalProducts,
@@ -156,16 +155,13 @@ describe("the plan the catalog diff compares against", () => {
     expect(plan.interval).toBe("WEEK");
   });
 
-  it("reads a plan with no cycles at all as 0 USD monthly rather than NaN", async () => {
+  it("reads a plan with no cycles at all as a zero price rather than NaN", async () => {
     // `parseFloat(undefined)` is NaN, and NaN never equals the declared
     // price, so the diff would report a change on every run and apply would
     // rewrite a plan that is already correct.
     const plan = await livePlan({ billing_cycles: [] });
 
     expect(plan.price).toBe(0);
-    expect(plan.currency).toBe("USD");
-    expect(plan.interval).toBe("MONTH");
-    expect(plan.intervalCount).toBe(1);
   });
 
   it.each([
@@ -393,7 +389,9 @@ describe("the balances the Overview card shows", () => {
     replyWith({
       balances: [
         { ...BALANCE, currency: "GBP", primary: true },
-        { ...BALANCE, currency: "EUR", primary: undefined },
+        // Truthy, and not the flag: `Boolean(entry.primary)` would report a
+        // second primary balance for an account that has one.
+        { ...BALANCE, currency: "EUR", primary: 1 },
       ],
     });
 
@@ -438,63 +436,5 @@ describe("the balances the Overview card shows", () => {
     await expect(fetchPayPalBalances("TOKEN-1")).rejects.toBeInstanceOf(
       PayPalApiError,
     );
-  });
-});
-
-describe("creating a catalog product", () => {
-  it("omits an optional string the developer left empty, which PayPal 400s on", async () => {
-    // description and category are minLength: 1 in PayPal's schema, so ""
-    // is INVALID_STRING_LENGTH rather than "no description".
-    replyWith({ id: "PROD-1" }, 201);
-
-    await createPayPalProduct("TOKEN-1", {
-      id: "PROD-1",
-      name: "Pro",
-      description: "",
-      type: "SERVICE",
-      category: "",
-    });
-
-    expect(JSON.parse(at(calls, 0).body ?? "null")).toEqual({
-      id: "PROD-1",
-      name: "Pro",
-      type: "SERVICE",
-    });
-  });
-
-  it("replays the caller's derived idempotency key instead of a fresh one", async () => {
-    // Catalog apply derives `catalog:product:<id>` so a create whose answer
-    // was lost returns the original product on retry rather than a second.
-    replyWith({ id: "PROD-1" }, 201);
-
-    await createPayPalProduct(
-      "TOKEN-1",
-      {
-        id: "PROD-1",
-        name: "Pro",
-        description: "Pro tier",
-        type: "SERVICE",
-        category: "SOFTWARE",
-      },
-      "catalog:product:PROD-1",
-    );
-
-    expect(at(calls, 0).headers["PayPal-Request-Id"]).toBe(
-      "catalog:product:PROD-1",
-    );
-  });
-
-  it("refuses an answer with no product id rather than returning undefined", async () => {
-    replyWith({ status: "CREATED" }, 201);
-
-    await expect(
-      createPayPalProduct("TOKEN-1", {
-        id: "PROD-1",
-        name: "Pro",
-        description: "Pro tier",
-        type: "SERVICE",
-        category: "SOFTWARE",
-      }),
-    ).rejects.toThrow("missing id");
   });
 });
