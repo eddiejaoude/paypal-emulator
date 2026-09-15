@@ -26,7 +26,9 @@ import { TEST_LAB_TABS } from "@/lib/test-lab";
  * payload drawer, keyboard-shortcut overlay, and command palette are each
  * opened and audited in place. Settings mounts one selected panel and Test
  * Lab hides its inactive panels, so both tab strips are audited one task at a
- * time too.
+ * time too. The catalog page has a state a route cannot reach either: its
+ * code panel is a listing until a field changes and a diff afterwards, so it
+ * is edited and audited dirty (#413).
  */
 
 /** Every static page route in app/, whether or not a nav links to it. */
@@ -130,6 +132,44 @@ test.describe("Accessibility", () => {
       ).toBeVisible();
       await expectNoSeriousA11yViolations(page, url);
     }
+  });
+
+  test("the catalog page's unsaved-edits diff has no serious violations, and says which lines Save would remove", async ({
+    page,
+  }) => {
+    // The route loop above audits /dashboard/catalog in its CLEAN state: the
+    // code panel is a plain listing until a field changes, and renders the
+    // diff only then (components/dashboard/catalog/diff-panel.tsx). So the
+    // rows #413 is about had never been on screen while axe was looking, and
+    // the dirty state was reached by one spec that asserts the saved FILE
+    // (e2e/catalog-editor-fields.spec.ts).
+    await page.goto("/dashboard/catalog");
+    await expect(page.locator("main")).toBeVisible();
+
+    // Dirtied by label, the way that spec dirties it, and deliberately NOT
+    // saved: this server's throwaway catalog file has to stay exactly as the
+    // other surface suites found it.
+    await page.getByLabel("studio-pro product name").fill("Studio Pro Edited");
+    await expect(page.getByText("· unsaved changes")).toBeVisible();
+
+    // The accessibility TREE, not a class name. Chromium exposes the block
+    // as one text run, and before #413 that run read
+    // `name: "Studio Pro", name: "Studio Pro Edited",` — the same field
+    // twice, with the tint and the aria-hidden gutter marker carrying the
+    // difference and nothing saying it. A test that asserted `sr-only` was
+    // on a span would pass with the span empty.
+    //
+    // Every space after a colon is written `\s` on purpose: an aria snapshot
+    // is parsed as YAML, and a literal ": " inside the pattern is a nested
+    // mapping ("Nested mappings are not allowed in compact mappings").
+    await expect(page.getByRole("main")).toMatchAriaSnapshot(`
+      - text: /Removed:\\s+name:\\s+"Studio Pro",\\s+Added:\\s+name:\\s+"Studio Pro Edited",/
+    `);
+
+    await expectNoSeriousA11yViolations(
+      page,
+      "/dashboard/catalog with unsaved edits",
+    );
   });
 
   test("the payment and customer detail routes have no serious violations", async ({
