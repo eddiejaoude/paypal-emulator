@@ -1552,12 +1552,34 @@ const webhookSteps: ScenarioStep[] = [
       // those three accept one, and a shared rule would have flattened this
       // route with them: it is the boundary that keeps the change honest.
       //
-      // The name is asserted from the ENVELOPE rather than from
-      // `details[]`, which is this family's legacy shape: its 404 does the
-      // same and sends `details: []` (#218 B.2), so `issues()` has nothing
-      // to read here.
+      // MEASURED here: the status and the code. INFERRED: that the code
+      // sits in the envelope's `name` with an empty `details[]`, which is
+      // why the assertion reads `name` rather than `issues()`. The
+      // reasoning is this family's own 404, observed doing exactly that
+      // (#218 B.2); this step is what judges it.
       expect(exchange.status).toBe(400);
       expect(text(exchange, "name")).toBe("WEBHOOK_PATCH_REQUEST_NO_CHANGE");
+      expectDebugId(exchange);
+    },
+  },
+  {
+    name: "patch the endpoint with a `path` that is not a string",
+    request: (context) => ({
+      method: "PATCH",
+      path: `/v1/notifications/webhooks/${context.get("webhookId")}`,
+      json: [{ op: "replace", path: 42, value: "https://example.com/x" }],
+    }),
+    expect: (exchange) => {
+      // The fourth v1 patch family on #418's item 4. The probe measured
+      // `400 /0/path INVALID_PATCH_PATH` on the v1 families and the suite
+      // was pinning three of them, so this step is what turns the webhook
+      // route from a probe recollection into a comparison (review of PR
+      // #436).
+      expect(exchange.status).toBe(400);
+      expect(issues(exchange)).toContainEqual({
+        field: "/0/path",
+        issue: "INVALID_PATCH_PATH",
+      });
       expectDebugId(exchange);
     },
   },

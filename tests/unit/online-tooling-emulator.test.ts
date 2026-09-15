@@ -251,12 +251,19 @@ describe("PATCH /v1/notifications/webhooks/{id}", () => {
     const created = (await endpoint()) as unknown as { id: string };
     // The one patch route in the emulator that refuses a no-op, and the
     // reason the three that accept one (plans, subscriptions, products) did
-    // not take this rule with them: measured credentialed (#418, three probe
-    // rounds), sandbox answers `[]` here with
-    // `400 WEBHOOK_PATCH_REQUEST_NO_CHANGE` and answers the other three
-    // `204 No Content`. The name is in the envelope's `name` with an empty
-    // `details[]`, this family's legacy shape (#218 B.2), so a handler
-    // branches on `name` here and on `details[].issue` elsewhere.
+    // not take this rule with them.
+    //
+    // MEASURED (#418, credentialed, three probe rounds): the STATUS and the
+    // CODE. Sandbox answers `[]` here `400 WEBHOOK_PATCH_REQUEST_NO_CHANGE`
+    // and answers the other three `204 No Content`.
+    //
+    // INFERRED, and asserted below because the emulator has to answer
+    // something: that the code sits in the envelope's `name` with an empty
+    // `details[]`. The probe recorded the code, not the envelope. The
+    // reasoning is this family's own 404, which does exactly that (#218 B.2,
+    // observed), so a handler branches on `name` here and on
+    // `details[].issue` elsewhere. The contract step for this route asserts
+    // `name`, so the first credentialed run judges the inference.
     const empty = await call(
       "PATCH",
       ["v1", "notifications", "webhooks", created.id],
@@ -291,6 +298,39 @@ describe("PATCH /v1/notifications/webhooks/{id}", () => {
       ] as unknown as Record<string, unknown>,
     );
     expect(missing.status).toBe(404);
+  });
+
+  it("boundary, names a wrong-typed path and a non-object member as this family does", async () => {
+    // The fourth v1 patch family's side of #418's item 4, which nothing on
+    // this route asserted (review of PR #436): `FAMILY_ISSUES` gives
+    // Webhooks Management v1 the same `patchPath` name as the Billing and
+    // Catalog slices, and `MISMATCH_ISSUES` names the `patch` type for every
+    // slice, so both answers changed here and only the wiring was held.
+    // Both were INVALID_PARAMETER_SYNTAX before.
+    const created = (await endpoint()) as unknown as { id: string };
+    for (const [operations, expected] of [
+      [
+        [{ op: "replace", path: 42, value: "x" }],
+        { field: "/0/path", issue: "INVALID_PATCH_PATH" },
+      ],
+      [["not an object"], { field: "/0", issue: "MALFORMED_REQUEST_JSON" }],
+    ] as const) {
+      const res = await call(
+        "PATCH",
+        ["v1", "notifications", "webhooks", created.id],
+        operations as unknown as Record<string, unknown>,
+      );
+      expect(res.status, JSON.stringify(operations)).toBe(400);
+      expect(
+        at((res.body as { details: Array<Record<string, string>> }).details, 0),
+        JSON.stringify(operations),
+      ).toMatchObject(expected);
+    }
+    // Neither was applied.
+    const stored = await store.getSyncedWebhookEndpoints();
+    expect(stored.find((e) => e.id === created.id)?.url).toBe(
+      "https://patch-me.example.com/hooks",
+    );
   });
 });
 

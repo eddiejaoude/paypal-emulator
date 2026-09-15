@@ -232,8 +232,11 @@ const PLAN_PATCH_RUN_SIX: SandboxComparison = {
     "UNSUPPORTED_PATCH_OPERATION` where the handler said " +
     "INVALID_PARAMETER_VALUE with no field, and a `path` that is not a " +
     "string is 400 `/0/path INVALID_PATCH_PATH` where the walker said " +
-    "INVALID_PARAMETER_SYNTAX. A SUCCESSFUL plan patch IS now compared: " +
-    "the `from: 42` step is a real `replace` of `/description`",
+    "INVALID_PARAMETER_SYNTAX. One CORRECTION of this record, which no " +
+    'branch caused: it used to end "A SUCCESSFUL plan patch is not ' +
+    'compared", and that was wrong when written. The `from: 42` step has ' +
+    "been a real `replace` of `/description` since #257, so a successful " +
+    "patch was already compared and nothing about it changed in #418",
 };
 
 /**
@@ -371,6 +374,32 @@ const MONEY_PATH: SandboxUnverified = {
 
 /** Nothing recorded, and no reason recorded either. */
 const UNVERIFIED: SandboxUnverified = { kind: "not-verified", why: null };
+
+/**
+ * The tracker patch route, which has three answers nobody has measured and
+ * which #418 MOVED without measuring: `handlerOwned: [["patch", "from"],
+ * ["patch", "path"]]` on the checkout_orders_v2 slice strips keywords from
+ * the `patch` component, and this operation reaches the same component as
+ * the order patch. Recorded here rather than left in a commit message
+ * because this column is where a probe looks for what to send next (review
+ * of PR #436).
+ */
+const TRACKER_PATCH_UNMEASURED: SandboxUnverified = {
+  kind: "not-verified",
+  why:
+    "no credentialed run has compared this operation, and three of its " +
+    "answers moved in #418 as a consequence of the order patch's " +
+    "`handlerOwned` entry rather than from a measurement: a wrong-typed " +
+    "`from` is now applied with a 204, a wrong-typed `path` is now the " +
+    "handler's own 400 `/0/path INVALID_PARAMETER_VALUE` instead of the " +
+    "gate's INVALID_PARAMETER_SYNTAX, and a member that is not an object is " +
+    "now MALFORMED_REQUEST_JSON. All three are pinned in " +
+    "tests/unit/emulator-tracking.test.ts and open on #433, which also asks " +
+    "what sandbox answers an empty patch array here. Reaching this route " +
+    "needs a CAPTURED order, which the contract suite cannot produce " +
+    "without a buyer approval it has no way to perform, so the probe is a " +
+    "hand-run request",
+};
 
 // ─── The contract scenarios, by the name they carry ──────────────────────────
 //
@@ -733,7 +762,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     differences: [TRACKING_ONE_SHIPMENT],
     scenarios: [],
     driftFields: [],
-    sandbox: UNVERIFIED,
+    sandbox: TRACKER_PATCH_UNMEASURED,
   }),
 
   // ── Payments v2 ────────────────────────────────────────────────────────
