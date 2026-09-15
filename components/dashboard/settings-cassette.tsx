@@ -120,8 +120,13 @@ export function CassetteSettings({
   const modeChange = useServerAction({ fallbackError: MODE_CHANGE_FAILED });
   const strictChange = useServerAction({ fallbackError: STRICT_CHANGE_FAILED });
   const removal = useServerAction({ fallbackError: DELETE_FAILED });
-  // Any of the three in flight disables all of them: they are three writes to
-  // one proxy setting and the second would race the first.
+  // One flag for three runners, so the panel disables exactly what the single
+  // runner before this diff disabled: the three actions were mutually
+  // exclusive then, and splitting them for their sentences must not quietly
+  // make them concurrent. Only mode and strict write the same config key;
+  // the delete is an `rmSync` on one file (`deleteCassette`,
+  // lib/cassette-store.ts:213-219) and races nothing, so it is the composite
+  // that keeps the behavior rather than the delete needing it.
   const isPending =
     modeChange.isPending || strictChange.isPending || removal.isPending;
 
