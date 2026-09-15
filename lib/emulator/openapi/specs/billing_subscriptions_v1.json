@@ -596,9 +596,7 @@
             "type": "string"
           },
           "value": {},
-          "from": {
-            "type": "string"
-          }
+          "from": {}
         },
         "required": ["op"]
       },

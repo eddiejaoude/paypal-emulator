@@ -588,8 +588,15 @@ export async function handlePatchSubscription(
   id: string,
   body: Json,
 ): Promise<EmulatorResponse> {
-  // The patch body is a JSON ARRAY, not an object — readBody hands arrays
-  // through unchanged (see the plan patch, which does the same).
+  // The patch body is a JSON ARRAY. Since #257 the vendored slice carries
+  // this route's `patch_request`, so the gate has already refused a non-array
+  // body and a member whose `op` is missing or outside PayPal's six. What
+  // arrives here is an array, or undefined when the request carried no body
+  // at all — which is what the coercion is for.
+  //
+  // Nothing else moved to the gate: the document publishes no `minItems`,
+  // says nothing about WHICH op each path takes, and types a patch `value`
+  // as any JSON value, so every rule below is this emulator's own.
   const operations: unknown[] = Array.isArray(body) ? body : [];
   if (operations.length === 0) {
     return unprocessable(

@@ -165,6 +165,23 @@ const SLICES = [
       ["subscription_request_post", "plan_id"],
       ["subscription_revise_request", "plan_id"],
     ],
+    // `patch.from` keeps NO validation keywords. The document types it
+    // `string`; PayPal never reads it on this family, so the type is a rule
+    // that cannot fire there and does fire here — a refusal the API does not
+    // make, which is the divergence this gate exists to prevent, pointing the
+    // wrong way.
+    //
+    // Measured, not read (#257's credentialed runs, sandbox):
+    // `PATCH /v1/billing/plans/{id}` answers 204 to a `replace` carrying
+    // `from: 42` and to one carrying `from: ""`, and 204 to an `add`
+    // carrying `from: 42`. The two ops that would USE a `from` never get
+    // that far: `move` and `copy` are refused `422 /0/op
+    // UNSUPPORTED_PATCH_OPERATION` whatever `from` holds, including when it
+    // is absent. So no op on this family reaches the field.
+    //
+    // The type goes alone: `from` carries no other keyword, and the walker
+    // switches on `type`, so removing it leaves nothing that can never fire.
+    handlerOwned: [["patch", "from"]],
     operations: [
       ["post", "/v1/billing/plans"],
       ["get", "/v1/billing/plans"],
@@ -188,6 +205,12 @@ const SLICES = [
     file: "catalogs_products_v1.json",
     out: "catalogs_products_v1",
     docs: "https://developer.paypal.com/api/catalog-products/v1",
+    // `patch.from`, for the reason Subscriptions v1 relaxes it: sandbox
+    // answers 204 to `PATCH /v1/catalogs/products/{product_id}` carrying
+    // `from: 42` and `from: ""` (#257, credentialed). Its `patch` schema is
+    // this document's own copy of the same shape, so the same measurement
+    // decides it.
+    handlerOwned: [["patch", "from"]],
     operations: [
       ["post", "/v1/catalogs/products"],
       ["get", "/v1/catalogs/products"],
@@ -231,6 +254,14 @@ const SLICES = [
     // call quoting the endpoint id the emulator issued must not be refused
     // for quoting it correctly.
     relaxIds: [["verify_webhook_signature", "webhook_id"]],
+    // `patch.from`, for the reason the other two v1 patch families relax it.
+    // Measured twice here, because the first answer could not be read as
+    // evidence: a `replace` of `/url` carrying `from: 42` earned
+    // `400 WEBHOOK_PATCH_REQUEST_NO_CHANGE`, which is a BUSINESS refusal (the
+    // url sent was the one already stored) and would have masked a type
+    // refusal. Sending a fresh url on every call answers 200 to `from: 42`
+    // and to `from: ""` (#257, credentialed).
+    handlerOwned: [["patch", "from"]],
     operations: [
       ["post", "/v1/notifications/webhooks"],
       ["get", "/v1/notifications/webhooks"],

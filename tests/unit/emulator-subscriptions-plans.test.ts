@@ -1022,6 +1022,63 @@ describe("PATCH /v1/billing/subscriptions/{id}", () => {
     expect(issue(badOp)).toBe("INVALID_PARAMETER_VALUE");
   });
 
+  it("boundary, refuses at the gate what the document types: op and a non-array body", async () => {
+    const id = await activeSubscription();
+    for (const [payload, expected] of [
+      [
+        [{ op: "banana", path: "/quantity", value: "3" }],
+        { field: "/0/op", issue: "INVALID_PARAMETER_VALUE" },
+      ],
+      [
+        [{ path: "/quantity", value: "3" }],
+        { field: "/0/op", issue: "MISSING_REQUIRED_PARAMETER" },
+      ],
+      [
+        { op: "replace", path: "/quantity", value: "3" },
+        { field: "/", issue: "MALFORMED_REQUEST_JSON" },
+      ],
+    ] as const) {
+      const res = await patch(id, payload);
+      expect(res.status, JSON.stringify(payload)).toBe(400);
+      expect(at(details(res), 0), JSON.stringify(payload)).toMatchObject(
+        expected,
+      );
+    }
+    // None of them was applied.
+    expect((await store.getSubscriberById(id))?.overrides).toBeUndefined();
+  });
+
+  it("boundary, applies a patch carrying a `from` the document types as a string", async () => {
+    // The document types `from` as a string and Subscriptions v1 never reads
+    // it: sandbox answers 204 to a `replace` carrying `from: 42`, and refuses
+    // the only two ops that would use one (`move`, `copy`) with
+    // `422 /0/op UNSUPPORTED_PATCH_OPERATION` whatever it holds (#257,
+    // credentialed). So `patch.from` is `handlerOwned` in the slice, and this
+    // is the case that fails if someone vendors the type back: a refusal
+    // PayPal does not make is the divergence the gate exists to prevent.
+    const id = await activeSubscription();
+    const res = await patch(id, [
+      { op: "replace", path: "/quantity", value: "3", from: 42 },
+    ]);
+    expect(res.status).toBe(204);
+    expect((await store.getSubscriberById(id))?.overrides?.quantity).toBe("3");
+  });
+
+  it("refuses a blank path at the handler, which the document permits", async () => {
+    // The document types `path` as a string and says nothing about a blank
+    // one, so the gate passes `""` and `"   "` through and the handler's
+    // patchable-path table is still what refuses them. Probed both ways
+    // because a rule that reads as enforced and is not is the defect
+    // vendoring a body was meant to close.
+    const id = await activeSubscription();
+    for (const path of ["", "   "]) {
+      const res = await patch(id, [{ op: "replace", path, value: "3" }]);
+      expect(res.status, JSON.stringify(path)).toBe(422);
+      expect(issue(res), JSON.stringify(path)).toBe("INVALID_PATCH_PATH");
+    }
+    expect((await store.getSubscriberById(id))?.overrides).toBeUndefined();
+  });
+
   it("validates each patched value", async () => {
     const id = await activeSubscription();
     for (const [operation, expected] of [
@@ -2476,12 +2533,64 @@ describe("PATCH /v1/billing/plans/{id}", () => {
     );
   }
 
-  it("refuses an empty or non-array patch body", async () => {
+  it("refuses an empty patch body, and refuses a non-array one at the gate", async () => {
     const planId = await createPlan();
+    // The document publishes no `minItems`, so an empty array is the
+    // handler's refusal and stays one. An absent body arrives at the handler
+    // the same way, which is what its array coercion is for.
     expect((await patch(planId, [])).status).toBe(422);
+
+    // A non-array body is the document's own type error, so the refusal moved
+    // in front of the handler once the body was vendored (#257): the 400 and
+    // the `"/"` pointer sandbox answers, instead of the handler's 422.
     const notAnArray = await patch(planId, { op: "replace" });
-    expect(notAnArray.status).toBe(422);
-    expect(at(details(notAnArray), 0).description).toContain("non-empty array");
+    expect(notAnArray.status).toBe(400);
+    expect(at(details(notAnArray), 0)).toMatchObject({
+      field: "/",
+      issue: "MALFORMED_REQUEST_JSON",
+    });
+  });
+
+  it("boundary, refuses at the gate what the document types: op and a member that is not an object", async () => {
+    const planId = await createPlan();
+    for (const [operations, expected] of [
+      [
+        [{ op: "banana", path: "/name", value: "x" }],
+        { field: "/0/op", issue: "INVALID_PARAMETER_VALUE" },
+      ],
+      [
+        [{ path: "/name", value: "x" }],
+        { field: "/0/op", issue: "MISSING_REQUIRED_PARAMETER" },
+      ],
+      [["not an object"], { field: "/0", issue: "INVALID_PARAMETER_SYNTAX" }],
+    ] as const) {
+      const res = await patch(planId, operations);
+      expect(res.status, JSON.stringify(operations)).toBe(400);
+      expect(at(details(res), 0), JSON.stringify(operations)).toMatchObject(
+        expected,
+      );
+    }
+    // None of them was applied.
+    expect(
+      (await store.getSyncedPlans()).find((p) => p.id === planId)?.name,
+    ).toBe("Test Plan");
+  });
+
+  it("boundary, applies a patch carrying a `from` the document types as a string", async () => {
+    // Sandbox answers 204 to this patch, and refuses `move` and `copy` — the
+    // only two ops that read a `from` — with `422 /0/op
+    // UNSUPPORTED_PATCH_OPERATION` whatever it holds (#257, credentialed).
+    // The field is therefore unreachable at PayPal, so `patch.from` is
+    // `handlerOwned` in the slice and this case fails if the type is vendored
+    // back.
+    const planId = await createPlan();
+    const res = await patch(planId, [
+      { op: "replace", path: "/name", value: "Renamed", from: 42 },
+    ]);
+    expect(res.status).toBe(204);
+    expect(
+      (await store.getSyncedPlans()).find((p) => p.id === planId)?.name,
+    ).toBe("Renamed");
   });
 
   it("refuses an op other than replace, and a non-string value", async () => {
@@ -2503,13 +2612,25 @@ describe("PATCH /v1/billing/plans/{id}", () => {
     );
   });
 
-  it("refuses a blank name and any path PayPal would reject", async () => {
+  it("refuses a blank name, a blank path and any path PayPal would reject", async () => {
     const planId = await createPlan();
     const blank = await patch(planId, [
       { op: "replace", path: "/name", value: "   " },
     ]);
     expect(blank.status).toBe(422);
-    expect(at(details(blank), 0).description).toContain("empty value");
+    expect(issue(blank)).toBe("INVALID_PARAMETER_VALUE");
+
+    // A blank PATH is a legal string by the document, so the gate passes it
+    // and the handler is still the one that refuses it. Both blanks are
+    // probed because a rule that reads as enforced and is not is the defect
+    // vendoring a body was meant to close, not to open somewhere else.
+    for (const path of ["", "   "]) {
+      const blankPath = await patch(planId, [
+        { op: "replace", path, value: "x" },
+      ]);
+      expect(blankPath.status, JSON.stringify(path)).toBe(422);
+      expect(issue(blankPath), JSON.stringify(path)).toBe("INVALID_PATCH_PATH");
+    }
 
     const badPath = await patch(planId, [
       { op: "replace", path: "/price", value: "1.00" },
