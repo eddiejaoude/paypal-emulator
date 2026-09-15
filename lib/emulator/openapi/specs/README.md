@@ -53,6 +53,23 @@ Keys kept: `$ref`, `type`, `required`, `properties`, `items`,
 Everything else is dropped, and nothing is added: no key in these files was
 written by hand.
 
+Each operation's `requestBody` is one of three things, so nothing has to be
+inferred from a missing key: `null` when the operation publishes no body at
+all, `{ schema }` for the `application/json` schema this gate validates
+against, and `{ mediaTypes }` for a body PayPal publishes only in some
+other type. The third answer belongs to an ungated slice alone, and
+`POST /v1/customer/disputes/{id}/accept-claim` (`multipart/form-data`) is
+the only operation with it at this pin: `npm run paypal:vendor` fails
+rather than let a gated family vendor a body the gate would skip, and it
+fails the same way on an `application/json` entry that carries no schema,
+because a route cannot report as gated while nothing checks its body.
+
+The API Explorer's catalog records the same fact in its own vocabulary,
+`requestBody.kind: "json" | "unsupported"` with the media types named
+(`lib/explorer/catalog/README.md`). The two shapes are not merged on
+purpose: the picker has to tell a developer why Send is disabled, where this
+gate only has to know whether there is a schema to walk.
+
 ## Deliberate omissions
 
 - **Parameter `pattern` and length**, on path and query alike. Orders v2

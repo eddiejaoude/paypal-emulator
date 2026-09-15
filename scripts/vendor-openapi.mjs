@@ -181,6 +181,14 @@ const SLICES = [
     //
     // The type goes alone: `from` carries no other keyword, and the walker
     // switches on `type`, so removing it leaves nothing that can never fire.
+    //
+    // No handler reads `from` either. `handlePatchPlan`,
+    // `handlePatchSubscription` and the products and webhooks patch handlers
+    // never touch the field, so it is unvalidated on BOTH surfaces, by
+    // design: `handlerOwned` says whose the whole rule set is, and here that
+    // rule set is empty because neither surface has a rule to apply. "Handed
+    // to the handlers" in #257 means that and nothing more, so nobody goes
+    // looking in plans.ts for a rule that is not there.
     handlerOwned: [["patch", "from"]],
     operations: [
       ["post", "/v1/billing/plans"],
@@ -703,14 +711,15 @@ function requestBodyComponent(doc, ref) {
  *
  * So `null` is now answered for exactly one thing, and nothing else is
  * guessed at. A `$ref` that does not resolve, one that points outside
- * `#/components/requestBodies`, and a body that declares no content at all
- * throw: the refresh fails rather than shipping a route that looks
- * validated. A body PayPal publishes in some other media type — Disputes v1
- * accepts `multipart/form-data` on accept-claim, and nothing else — is
- * vendored as the media types themselves, so the slice says "there is a body
- * here and it is not JSON" where it used to say "there is no body". The gate
- * validates JSON, so `sliceOf` refuses that answer on a GATED slice rather
- * than skipping the body quietly.
+ * `#/components/requestBodies`, a body that declares no content at all, and
+ * an `application/json` entry that carries no `schema` all throw: the
+ * refresh fails rather than shipping a route that looks validated. A body
+ * PayPal publishes in some other media type — Disputes v1 accepts
+ * `multipart/form-data` on accept-claim, and nothing else — is vendored as
+ * the media types themselves, so the slice says "there is a body here and it
+ * is not JSON" where it used to say "there is no body". The gate validates
+ * JSON, so `sliceOf` refuses that answer on a GATED slice rather than
+ * skipping the body quietly.
  */
 export function requestBodyOf(doc, operation, needed, id) {
   const declared = operation.requestBody;
@@ -720,7 +729,8 @@ export function requestBodyOf(doc, operation, needed, id) {
     declared.$ref === undefined
       ? declared
       : requestBodyComponent(doc, declared.$ref);
-  const schema = body?.content?.["application/json"]?.schema;
+  const json = body?.content?.["application/json"];
+  const schema = json?.schema;
   const required = body?.required ? { required: true } : {};
   if (schema) return { ...required, schema: prune(schema, needed) };
 
@@ -730,6 +740,21 @@ export function requestBodyOf(doc, operation, needed, id) {
       `${id} declares a requestBody with no content — either PayPal publishes ` +
         `a body here and this script cannot read it, or the document changed ` +
         `shape; vendoring null would say the operation takes no body at all`,
+    );
+  }
+  // An `application/json` entry with no `schema` is NOT a non-JSON body, and
+  // answering the media-type branch for it would put two meanings back into
+  // one value: the slice would say "there is a body here and it is not JSON"
+  // about a body the document publishes as JSON, and on an ungated slice
+  // nothing would say anything at all. Same conflation as the `null` this
+  // function stopped answering, one media type along.
+  if (json !== undefined) {
+    throw new Error(
+      `${id} publishes an application/json body that carries no schema: ` +
+        `either PayPal moved the schema somewhere this script does not read, ` +
+        `or the document changed shape. Vendoring its media type would say ` +
+        `the body is not JSON, and the gate would validate nothing on a route ` +
+        `that reports as gated`,
     );
   }
   return { ...required, mediaTypes };
@@ -788,7 +813,7 @@ function envelopeOf(doc, slice) {
   throw new Error(`${slice.file} pins no 400 envelope`);
 }
 
-function sliceOf(doc, slice) {
+export function sliceOf(doc, slice) {
   const needed = new Set();
   const paths = {};
   for (const [method, template] of slice.operations) {
@@ -1097,6 +1122,23 @@ Keys kept: \`$ref\`, \`type\`, \`required\`, \`properties\`, \`items\`,
 
 Everything else is dropped, and nothing is added: no key in these files was
 written by hand.
+
+Each operation's \`requestBody\` is one of three things, so nothing has to be
+inferred from a missing key: \`null\` when the operation publishes no body at
+all, \`{ schema }\` for the \`application/json\` schema this gate validates
+against, and \`{ mediaTypes }\` for a body PayPal publishes only in some
+other type. The third answer belongs to an ungated slice alone, and
+\`POST /v1/customer/disputes/{id}/accept-claim\` (\`multipart/form-data\`) is
+the only operation with it at this pin: \`npm run paypal:vendor\` fails
+rather than let a gated family vendor a body the gate would skip, and it
+fails the same way on an \`application/json\` entry that carries no schema,
+because a route cannot report as gated while nothing checks its body.
+
+The API Explorer's catalog records the same fact in its own vocabulary,
+\`requestBody.kind: "json" | "unsupported"\` with the media types named
+(\`lib/explorer/catalog/README.md\`). The two shapes are not merged on
+purpose: the picker has to tell a developer why Send is disabled, where this
+gate only has to know whether there is a schema to walk.
 
 ## Deliberate omissions
 
