@@ -14,9 +14,9 @@ headers and responses those slices drop. `lib/explorer/catalog.ts` loads it,
 | --------------------------- | --------------------- | ----------- | ---------: | -------: | ------: |
 | `checkout_orders_v2`        | Orders                | 2.32        |          9 |        7 | 288,791 |
 | `payments_payment_v2`       | Payments              | 2.12        |          8 |        6 |  71,009 |
-| `billing_subscriptions_v1`  | Subscriptions         | 1.8         |         16 |       16 |  96,077 |
+| `billing_subscriptions_v1`  | Subscriptions         | 1.8         |         16 |       16 |  97,891 |
 | `catalogs_products_v1`      | Catalog Products      | 1.0         |          4 |        4 |  28,873 |
-| `customer_disputes_v1`      | Disputes              | 1.11        |         15 |        4 |  54,573 |
+| `customer_disputes_v1`      | Disputes              | 1.11        |         15 |        4 |  54,791 |
 | `notifications_webhooks_v1` | Webhooks Management   | 1.11        |         16 |        8 |  36,587 |
 | `vault_payment_tokens_v3`   | Payment Method Tokens | 3.4         |          6 |        6 |  51,831 |
 | `reporting_transactions_v1` | Transaction Search    | 1.9         |          2 |        1 |  13,811 |
@@ -48,6 +48,18 @@ own `operationId`, a link to its reference page, the path, query AND header
 parameters, the `application/json` request body schema with its published
 examples, and one row per documented response status. Plus the transitive
 `$ref` closure of everything above, in `schemas`.
+
+`requestBody` takes three values and each says one thing.
+`kind: "json"` carries the schema and the published examples the form draws
+from. `kind: "unsupported"` carries the media types PayPal publishes
+instead, so the operation stays in the picker and says why Send is disabled.
+`null` means the operation publishes no body at all. It is resolved the same
+way whichever of the two spellings a document uses, inline on the operation or
+a `$ref` into `#/components/requestBodies`, because reading only the first
+left `null` also meaning "this script could not read the body", which is how
+two Subscriptions v1 PATCH operations reached the Explorer with no body to
+author (#419). A body this script cannot turn into a schema or a media type
+now fails the refresh rather than recording `null`.
 
 Keys kept on a schema node: the slices' validation set (`$ref`, `type`,
 `required`, `properties`, `items`, `enum`, `pattern`,

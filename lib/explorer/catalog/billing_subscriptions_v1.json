@@ -314,7 +314,14 @@
           }
         }
       ],
-      "requestBody": null,
+      "requestBody": {
+        "kind": "json",
+        "required": false,
+        "schema": {
+          "$ref": "#/components/schemas/patch_request"
+        },
+        "examples": []
+      },
       "responses": [
         {
           "status": "204",
@@ -371,7 +378,14 @@
           }
         }
       ],
-      "requestBody": null,
+      "requestBody": {
+        "kind": "json",
+        "required": false,
+        "schema": {
+          "$ref": "#/components/schemas/patch_request"
+        },
+        "examples": []
+      },
       "responses": [
         {
           "status": "204",
@@ -1623,6 +1637,39 @@
         }
       },
       "required": ["currency_code", "value"]
+    },
+    "patch": {
+      "type": "object",
+      "title": "Patch",
+      "description": "The JSON patch object to apply partial updates to resources.",
+      "properties": {
+        "op": {
+          "type": "string",
+          "description": "The operation.",
+          "enum": ["add", "remove", "replace", "move", "copy", "test"]
+        },
+        "path": {
+          "type": "string",
+          "description": "The <a href=\"https://tools.ietf.org/html/rfc6901\">JSON Pointer</a> to the target document location at which to complete the operation."
+        },
+        "value": {
+          "title": "Patch Value",
+          "description": "The value to apply. The <code>remove</code>, <code>copy</code>, and <code>move</code> operations do not require a value. Since <a href=\"https://www.rfc-editor.org/rfc/rfc69021\">JSON Patch</a> allows any type for <code>value</code>, the <code>type</code> property is not specified."
+        },
+        "from": {
+          "type": "string",
+          "description": "The <a href=\"https://tools.ietf.org/html/rfc6901\">JSON Pointer</a> to the target document location from which to move the value. Required for the <code>move</code> operation."
+        }
+      },
+      "required": ["op"]
+    },
+    "patch_request": {
+      "type": "array",
+      "title": "Patch Request",
+      "description": "An array of JSON patch objects to apply partial updates to resources.",
+      "items": {
+        "$ref": "#/components/schemas/patch"
+      }
     },
     "payee_payment_method_preference": {
       "type": "string",
