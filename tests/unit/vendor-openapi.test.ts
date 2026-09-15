@@ -1,8 +1,9 @@
 /**
- * Tests for `requestBodyOf` and `sliceOf` in `scripts/vendor-openapi.mjs` —
- * the two functions that decide what the emulator's pre-dispatch gate has to
- * validate against, and whether a slice is allowed to publish a body the
- * gate cannot read.
+ * Tests for `requestBodyOf`, `sliceOf` and `catalogRequestBodyOf` in
+ * `scripts/vendor-openapi.mjs` — the functions that decide what the
+ * emulator's pre-dispatch gate has to validate against, whether a slice is
+ * allowed to publish a body the gate cannot read, and what body the API
+ * Explorer offers a developer to author.
  *
  * One value carried two meanings here, and that was the defect (#257): `null`
  * meant "this operation publishes no body" AND "this script could not read
@@ -27,13 +28,27 @@
  * nothing else in the suite would notice the guard being narrowed to
  * `gate === true`.
  *
+ * `catalogRequestBodyOf` is the same defect on the other artifact (#419), so
+ * the same three-way distinction is asserted on it: it was reading
+ * `operation.requestBody.content` directly after the gate half was fixed, so
+ * the Explorer recorded `requestBody: null` for both those PATCH operations
+ * and offered no body to author on two routes whose whole purpose is the
+ * body. Its own boundary is the one the catalog has and the slice does not: a
+ * `$ref`'d body published as multipart is `kind: "unsupported"` with its
+ * media types named, never `kind: "json"` with an empty schema, which would
+ * draw a form with no fields.
+ *
  * The documents are built here rather than downloaded: these are the shapes
  * PayPal's ten documents put in front of this function plus the ones that
  * break naive resolution code, and a test that needed the network would run
  * nowhere.
  */
 import { describe, expect, it } from "vitest";
-import { requestBodyOf, sliceOf } from "../../scripts/vendor-openapi.mjs";
+import {
+  catalogRequestBodyOf,
+  requestBodyOf,
+  sliceOf,
+} from "../../scripts/vendor-openapi.mjs";
 
 /** The `patch`/`patch_request` pair every PayPal document publishes. */
 const SCHEMAS = {
@@ -273,5 +288,175 @@ describe("sliceOf", () => {
         },
       },
     });
+  });
+});
+
+/**
+ * The catalog's spelling of a JSON body: the same schema pointer the gate
+ * reads, plus the prose and the published example the gate throws away and
+ * the Explorer's form is built out of.
+ */
+function documented(extra: Record<string, unknown> = {}): unknown {
+  return {
+    ...extra,
+    description: "An array of JSON patch objects.",
+    content: {
+      "application/json": {
+        schema: { $ref: "#/components/schemas/patch_request" },
+        examples: {
+          patch_request: {
+            summary: "Replace a description",
+            value: [{ op: "replace", path: "/description", value: "Premium" }],
+          },
+        },
+      },
+    },
+  };
+}
+
+/** `catalogRequestBodyOf` plus the schema names it asked the closure for. */
+function catalogVendor(
+  document: unknown,
+  operation: unknown,
+): { body: unknown; needed: string[] } {
+  const needed = new Set<string>();
+  const body = catalogRequestBodyOf(
+    document,
+    operation,
+    needed,
+    "test: PATCH /thing",
+  );
+  return { body, needed: [...needed].sort() };
+}
+
+describe("catalogRequestBodyOf", () => {
+  it("records a $ref'd JSON body as the same shape as the equivalent inline one", () => {
+    const referenced = catalogVendor(
+      doc({ patch_request: documented({ required: true }) }),
+      { requestBody: { $ref: "#/components/requestBodies/patch_request" } },
+    );
+
+    // Same body, two spellings, one answer: this is the whole of #419. The
+    // shape is spelled out rather than only compared, because "both are
+    // null" would satisfy an equality on its own.
+    expect(referenced.body).toEqual({
+      kind: "json",
+      required: true,
+      description: "An array of JSON patch objects.",
+      schema: { $ref: "#/components/schemas/patch_request" },
+      examples: [
+        {
+          name: "patch_request",
+          summary: "Replace a description",
+          value: [{ op: "replace", path: "/description", value: "Premium" }],
+        },
+      ],
+    });
+    expect(referenced).toEqual(
+      catalogVendor(doc(), { requestBody: documented({ required: true }) }),
+    );
+    // Without this the family's closure omits `patch_request` and the form
+    // renders a pointer to a schema the catalog does not ship, which draws
+    // as an unsupported field.
+    expect(referenced.needed).toEqual(["patch_request"]);
+  });
+
+  it("reads `required` and `description` off the resolved component, not the $ref site", () => {
+    // OpenAPI 3 replaces the whole object a `$ref` sits on, so a sibling
+    // keyword is not part of the body. Reading one would mark a body required
+    // that the document does not, and the form would refuse a valid draft.
+    const { body } = catalogVendor(doc({ patch_request: inline() }), {
+      requestBody: {
+        $ref: "#/components/requestBodies/patch_request",
+        required: true,
+        description: "not part of the body",
+      },
+    });
+
+    expect(body).toEqual({
+      kind: "json",
+      required: false,
+      schema: { $ref: "#/components/schemas/patch_request" },
+      examples: [],
+    });
+  });
+
+  it("records null only for an operation that publishes no body", () => {
+    expect(catalogVendor(doc(), { responses: {} }).body).toBeNull();
+  });
+
+  it("boundary, records a $ref'd multipart body as unsupported rather than as JSON", () => {
+    // Disputes v1 publishes `provide-evidence` and `appeal` as a `$ref` at
+    // the multipart-only `evidences` component. Resolving the pointer and
+    // then reading `content["application/json"]` would hand the form an
+    // empty schema, so the operation would draw a body with no fields and a
+    // Send button that cannot work. The refusal is what keeps it honest.
+    const { body, needed } = catalogVendor(
+      doc({
+        evidences: {
+          required: true,
+          content: { "multipart/related": {}, "multipart/form-data": {} },
+        },
+      }),
+      { requestBody: { $ref: "#/components/requestBodies/evidences" } },
+    );
+
+    expect(body).toEqual({
+      kind: "unsupported",
+      required: true,
+      mediaTypes: ["multipart/form-data", "multipart/related"],
+    });
+    expect(needed).toEqual([]);
+  });
+
+  it("boundary, throws on a body that declares no content", () => {
+    expect(() =>
+      catalogVendor(doc({ patch_request: { required: true } }), {
+        requestBody: { $ref: "#/components/requestBodies/patch_request" },
+      }),
+    ).toThrow();
+    expect(() =>
+      catalogVendor(doc(), { requestBody: { content: {} } }),
+    ).toThrow();
+  });
+
+  it("boundary, throws on an application/json body that carries no schema", () => {
+    // `prune({})` would answer an empty schema here, which is the same
+    // silence as the `null` this function stopped recording: a form with no
+    // fields for a body the document publishes AS JSON.
+    expect(() =>
+      catalogVendor(
+        doc({ patch_request: { content: { "application/json": {} } } }),
+        { requestBody: { $ref: "#/components/requestBodies/patch_request" } },
+      ),
+    ).toThrow();
+
+    // And it decides before the media types are read, so an unreadable JSON
+    // body beside a real multipart one still fails rather than recording the
+    // multipart refusal for both.
+    expect(() =>
+      catalogVendor(doc(), {
+        requestBody: {
+          content: { "application/json": {}, "multipart/form-data": {} },
+        },
+      }),
+    ).toThrow();
+  });
+
+  it("boundary, throws on a pointer that does not resolve or leaves #/components/requestBodies", () => {
+    // The resolver is `requestBodyComponent`, the one the gate already uses,
+    // so these refusals are inherited rather than reimplemented. A second
+    // resolver here is what the issue asked not to add, and these two cases
+    // are what would go quiet if one appeared.
+    expect(() =>
+      catalogVendor(doc({ other: documented() }), {
+        requestBody: { $ref: "#/components/requestBodies/patch_request" },
+      }),
+    ).toThrow();
+    expect(() =>
+      catalogVendor(doc(), {
+        requestBody: { $ref: "#/components/schemas/patch_request" },
+      }),
+    ).toThrow();
   });
 });

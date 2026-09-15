@@ -163,6 +163,16 @@ describe("seedRequired", () => {
     ).toEqual({ intent: "CAPTURE" });
   });
 
+  // `bodyOf` throws for an operation the catalog records as `null`, so this
+  // is the form half of #419: before the vendor script resolved a `$ref`'d
+  // request body, `PATCH /v1/billing/subscriptions/{id}` had no schema here
+  // to seed from and the Explorer drew no body section at all, on a route
+  // whose whole purpose is the body.
+  it("seeds a body for a patch route whose schema arrives through a $ref", () => {
+    const { schema, schemas } = bodyOf("PATCH /v1/billing/subscriptions/{id}");
+    expect(seedRequired(schema, schemas)).toEqual([{ op: "" }]);
+  });
+
   it("seeds nothing for a schema that requires nothing", () => {
     expect(
       seedRequired(

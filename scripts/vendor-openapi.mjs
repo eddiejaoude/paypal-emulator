@@ -1019,42 +1019,87 @@ function catalogParametersOf(doc, pathItem, operation, needed) {
  * catalog records those rather than dropping them so the operation stays in
  * the picker and says why Send is disabled: a missing row reads as "PayPal
  * does not have this", which is the wrong thing to teach.
+ *
+ * `null` answers exactly one thing: this operation publishes no body, so the
+ * form has nothing to offer and is right to offer nothing. It used to mean
+ * that OR "this script could not read the body it has", because it read
+ * `operation.requestBody.content` directly and PayPal writes a body two
+ * ways: inline, and as a `$ref` into `#/components/requestBodies`. Four
+ * operations use the second spelling, and both Subscriptions v1 PATCH
+ * operations are among them, so the Explorer offered no body to author on
+ * two routes whose whole purpose is the body (#419).
+ *
+ * The pointer is followed by `requestBodyComponent`, the resolver the gate's
+ * `requestBodyOf` already owns, and the same failures throw here as there: a
+ * pointer that does not resolve, one that leaves
+ * `#/components/requestBodies`, a chain that closes on itself, a body that
+ * declares no content, and an `application/json` entry carrying no schema.
+ * A refresh that fails loudly beats a picker teaching that an operation takes
+ * no body.
+ *
+ * The media-type refusal is decided AFTER the JSON branch and after those
+ * throws, for the reason `requestBodyOf` decides it there: a `$ref`'d body
+ * published as multipart is `kind: "unsupported"` with its media types named,
+ * never `kind: "json"` with an empty schema, which would draw a form with no
+ * fields and a Send button that could not work.
  */
-function catalogRequestBodyOf(operation, needed) {
-  const content = operation.requestBody?.content;
-  if (!content) return null;
-  const required = operation.requestBody.required === true;
+export function catalogRequestBodyOf(doc, operation, needed, id) {
+  const declared = operation.requestBody;
+  if (declared === undefined) return null;
 
-  const json = content["application/json"];
-  if (!json)
+  const body =
+    declared.$ref === undefined
+      ? declared
+      : requestBodyComponent(doc, declared.$ref);
+  // OpenAPI 3 replaces the whole object a `$ref` sits on, so `required` and
+  // `description` come off the resolved component rather than off the pointer
+  // site, the same way the gate reads them.
+  const required = body?.required === true;
+  const json = body?.content?.["application/json"];
+  const schema = json?.schema;
+
+  if (schema) {
+    const examples = [];
+    for (const [name, example] of Object.entries(json.examples ?? {})) {
+      if (example?.value === undefined) continue;
+      examples.push({
+        name,
+        ...(example.summary ? { summary: example.summary } : {}),
+        value: sandboxed(example.value),
+      });
+    }
+    if (examples.length === 0 && json.example !== undefined) {
+      examples.push({ name: "example", value: sandboxed(json.example) });
+    }
+
     return {
-      kind: "unsupported",
+      kind: "json",
       required,
-      mediaTypes: Object.keys(content).sort(),
+      ...(body.description ? { description: body.description } : {}),
+      schema: prune(schema, needed, CATALOG_KEEP),
+      examples,
     };
-
-  const examples = [];
-  for (const [name, example] of Object.entries(json.examples ?? {})) {
-    if (example?.value === undefined) continue;
-    examples.push({
-      name,
-      ...(example.summary ? { summary: example.summary } : {}),
-      value: sandboxed(example.value),
-    });
-  }
-  if (examples.length === 0 && json.example !== undefined) {
-    examples.push({ name: "example", value: sandboxed(json.example) });
   }
 
-  return {
-    kind: "json",
-    required,
-    ...(operation.requestBody.description
-      ? { description: operation.requestBody.description }
-      : {}),
-    schema: prune(json.schema ?? {}, needed, CATALOG_KEEP),
-    examples,
-  };
+  const mediaTypes = Object.keys(body?.content ?? {}).sort();
+  if (mediaTypes.length === 0) {
+    throw new Error(
+      `${id} declares a requestBody with no content: either PayPal publishes ` +
+        `a body here and this script cannot read it, or the document changed ` +
+        `shape. Recording null would tell a developer the operation takes no ` +
+        `body at all`,
+    );
+  }
+  if (json !== undefined) {
+    throw new Error(
+      `${id} publishes an application/json body that carries no schema: ` +
+        `either PayPal moved the schema somewhere this script does not read, ` +
+        `or the document changed shape. Recording its media type would say ` +
+        `the body is not JSON, and recording an empty schema would draw a ` +
+        `form with no fields`,
+    );
+  }
+  return { kind: "unsupported", required, mediaTypes };
 }
 
 /**
@@ -1084,8 +1129,9 @@ function catalogOf(doc, slice) {
             `so there is no PayPal reference page to link it to`,
         );
       }
+      const id = `${method.toUpperCase()} ${template}`;
       operations.push({
-        id: `${method.toUpperCase()} ${template}`,
+        id,
         family: slice.out,
         method: method.toUpperCase(),
         path: template,
@@ -1103,7 +1149,12 @@ function catalogOf(doc, slice) {
         // family pages when the catalog was added (#357).
         docs: `${slice.docs}/${operationId.replaceAll(".", "-")}`,
         parameters: catalogParametersOf(doc, pathItem, operation, needed),
-        requestBody: catalogRequestBodyOf(operation, needed),
+        requestBody: catalogRequestBodyOf(
+          doc,
+          operation,
+          needed,
+          `${slice.file}: ${id}`,
+        ),
         responses: Object.entries(operation.responses ?? {}).map(
           ([status, response]) => ({
             status,
@@ -1306,6 +1357,18 @@ own \`operationId\`, a link to its reference page, the path, query AND header
 parameters, the \`application/json\` request body schema with its published
 examples, and one row per documented response status. Plus the transitive
 \`$ref\` closure of everything above, in \`schemas\`.
+
+\`requestBody\` takes three values and each says one thing.
+\`kind: "json"\` carries the schema and the published examples the form draws
+from. \`kind: "unsupported"\` carries the media types PayPal publishes
+instead, so the operation stays in the picker and says why Send is disabled.
+\`null\` means the operation publishes no body at all. It is resolved the same
+way whichever of the two spellings a document uses, inline on the operation or
+a \`$ref\` into \`#/components/requestBodies\`, because reading only the first
+left \`null\` also meaning "this script could not read the body", which is how
+two Subscriptions v1 PATCH operations reached the Explorer with no body to
+author (#419). A body this script cannot turn into a schema or a media type
+now fails the refresh rather than recording \`null\`.
 
 Keys kept on a schema node: the slices' validation set (\`$ref\`, \`type\`,
 \`required\`, \`properties\`, \`items\`, \`enum\`, \`pattern\`,

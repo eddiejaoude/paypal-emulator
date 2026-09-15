@@ -253,6 +253,70 @@ describe("catalogOperationDetail", () => {
     expect(body.mediaTypes).toContain("multipart/form-data");
   });
 
+  it("resolves a $ref'd JSON body, so both Subscriptions v1 patch routes can be authored", () => {
+    // PayPal publishes these two bodies as a `$ref` into
+    // `#/components/requestBodies` where the other patch routes publish
+    // theirs inline, and reading `requestBody.content` directly recorded
+    // `null` for both: the Explorer offered no body to author on the two
+    // routes whose whole purpose is the body (#419).
+    for (const id of [
+      "PATCH /v1/billing/plans/{id}",
+      "PATCH /v1/billing/subscriptions/{id}",
+    ]) {
+      const detail = catalogOperationDetail(id);
+      expect(detail, id).not.toBeNull();
+      if (!detail) continue;
+
+      const body = detail.operation.requestBody;
+      expect(body?.kind, id).toBe("json");
+      if (body?.kind !== "json") continue;
+      expect(body.schema, id).toEqual({
+        $ref: "#/components/schemas/patch_request",
+      });
+
+      // The pointer has to land inside the closure this operation ships or
+      // the form renders an unsupported field where the patch editor goes.
+      const request: CatalogSchema = key(detail.schemas, "patch_request");
+      expect(request.type, id).toBe("array");
+      const patch: CatalogSchema = key(detail.schemas, "patch");
+      expect(patch.required, id).toContain("op");
+    }
+  });
+
+  it("boundary, names a $ref'd multipart body unsupported rather than JSON with no schema", () => {
+    // `evidences` is the multipart-only component `provide-evidence` and
+    // `appeal` both point at. Following the pointer and then reading
+    // `content["application/json"]` would answer an empty schema, so the
+    // operation would draw a body with no fields and a Send button that
+    // cannot work. accept-claim above is the inline spelling of the same
+    // refusal, which is what makes this the boundary rather than a repeat.
+    const detail = catalogOperationDetail(
+      "POST /v1/customer/disputes/{id}/provide-evidence",
+    );
+    expect(detail).not.toBeNull();
+    const body = detail?.operation.requestBody;
+    expect(body?.kind).toBe("unsupported");
+    if (body?.kind !== "unsupported") return;
+    expect(body.mediaTypes).toEqual(["multipart/form-data"]);
+  });
+
+  it("boundary, records null only where a document publishes no body at all", () => {
+    expect(
+      catalogOperationDetail("GET /v1/customer/disputes")?.operation
+        .requestBody,
+    ).toBeNull();
+
+    // The other way the old second meaning of `null` could come back is a
+    // body recorded as authorable with nothing to author: every JSON body in
+    // all ten families ships a schema, across every operation rather than
+    // the four this branch moved.
+    for (const summary of CATALOG_INDEX.operations) {
+      const body = catalogOperationDetail(summary.id)?.operation.requestBody;
+      if (body?.kind !== "json") continue;
+      expect(Object.keys(body.schema).length, summary.id).toBeGreaterThan(0);
+    }
+  });
+
   it("answers null for an operation nothing published", () => {
     expect(catalogOperationDetail("PATCH /nope")).toBeNull();
   });
