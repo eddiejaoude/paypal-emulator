@@ -22,7 +22,9 @@ interface Props {
  */
 export function CatalogApply({ status, mode }: Props) {
   const { run, isPending, error, setError } = useServerAction({
-    fallbackError: "Apply failed",
+    fallbackError:
+      "Studio could not apply the catalog. Reload the page to see what " +
+      "landed, then apply again.",
   });
   const [done, setDone] = useState<string | null>(null);
   // The e2e suite waits for `data-hydrated` before clicking Apply (#121):

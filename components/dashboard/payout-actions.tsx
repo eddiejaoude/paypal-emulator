@@ -24,7 +24,11 @@ export function PayoutBatchActions({
   status: PayoutBatchStatus;
 }) {
   const toast = useToast();
-  const { run: runAction, isPending } = useServerAction();
+  const { run: runAction, isPending } = useServerAction({
+    fallbackError:
+      "Studio could not move that payout batch on. Reload the page to see " +
+      "the batch's status, then try again.",
+  });
 
   function run(headline: string, action: () => Promise<PayoutActionResult>) {
     runAction(action, {
@@ -84,7 +88,11 @@ export function PayoutItemActions({
   status: string;
 }) {
   const toast = useToast();
-  const { run: runAction, isPending } = useServerAction();
+  const { run: runAction, isPending } = useServerAction({
+    fallbackError:
+      "Studio could not cancel that payout item. Reload the page to see " +
+      "the item's status, then try again.",
+  });
 
   if (status !== "UNCLAIMED") {
     return <span className="text-[11px] text-zinc-400">—</span>;

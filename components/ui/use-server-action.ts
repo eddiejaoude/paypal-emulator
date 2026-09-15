@@ -15,7 +15,10 @@ import type { Dispatch, SetStateAction } from "react";
  * the toast buttons (a different action + headline per press) and the
  * inline-error forms (one action, its message shown in place):
  *
- *   const { run, isPending, error } = useServerAction();
+ *   const { run, isPending, error } = useServerAction({
+ *     fallbackError: "Studio could not delete that endpoint. Reload the " +
+ *       "page to see whether it went, then try again.",
+ *   });
  *   run(() => deleteWebhookEndpoint(id), { onSuccess: () => setGone(true) });
  *
  * With no `onError`, a failure lands in `error` (cleared on the next run) so a
@@ -43,9 +46,17 @@ import type { Dispatch, SetStateAction } from "react";
  * a developer testing locally never sees the string a user gets. The other
  * rejections that arrive here are the same kind of thing: "Failed to fetch"
  * from a dropped connection, and Next's "Server Action was not found on the
- * server". So the reader always gets `fallbackError`, which makes that
- * option worth writing at every call site, and the console gets the error
- * object with its digest for whoever has to match it to a server log.
+ * server". So the reader always gets `fallbackError`, and the console gets
+ * the error object with its digest for whoever has to match it to a server
+ * log.
+ *
+ * Which is why the option is REQUIRED rather than defaulted (#415). It used
+ * to fall back to "Action failed", which named neither what failed nor what
+ * to do about it, and thirteen call sites took it: "Cancel" on a payout and
+ * "Save" on a webhook endpoint read identically. A default that can never
+ * be good copy, because it does not know which action it stands in for, is
+ * better expressed as a type error at the one moment somebody could still
+ * write the sentence. The long version of that decision is on #415.
  *
  * It deliberately does NOT call `router.refresh()` (#24). Every action it
  * fires revalidates through `refreshDashboard()`, and Next's docs are explicit
@@ -90,8 +101,12 @@ interface RunHandlers<R> {
 
 /** Options for {@link useServerAction}. */
 export interface ServerActionOptions {
-  /** Message shown when a failed action returns no `error` string, and for every throw. */
-  fallbackError?: string;
+  /**
+   * Message shown when a failed action returns no `error` string, and for
+   * every throw. Required: see the note above the hook. It says what failed,
+   * what it affected, and what to do next, per the house voice rules.
+   */
+  fallbackError: string;
 }
 
 /** The runner and its state, as {@link useServerAction} hands them back. */
@@ -106,11 +121,11 @@ export interface ServerActionRunner {
 }
 
 export function useServerAction(
-  options: ServerActionOptions = {},
+  options: ServerActionOptions,
 ): ServerActionRunner {
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
-  const { fallbackError = "Action failed" } = options;
+  const { fallbackError } = options;
 
   const run: ServerActionRunner["run"] = (action, handlers = {}) => {
     setError(null);

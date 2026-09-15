@@ -215,7 +215,11 @@ export function SubscriberActions({
   offline,
 }: Props) {
   const toast = useToast();
-  const { run: runAction, isPending } = useServerAction();
+  const { run: runAction, isPending } = useServerAction({
+    fallbackError:
+      "Studio could not run that subscription action. Reload the page to " +
+      "see the subscription's status, then try again.",
+  });
   const [confirmingCancel, setConfirmingCancel] = useState(false);
   const [changingPlan, setChangingPlan] = useState(false);
   const [selectedPlan, setSelectedPlan] = useState("");

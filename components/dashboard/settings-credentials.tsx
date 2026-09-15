@@ -190,7 +190,11 @@ function TokenInspector({ exchanges }: { exchanges: TokenExchange[] }) {
 
 function TestCredentialsPanel({ mode }: { mode: string }) {
   const [result, setResult] = useState<TestCredentialsResult | null>(null);
-  const { run, isPending } = useServerAction();
+  const { run, isPending } = useServerAction({
+    fallbackError:
+      "Studio could not test those credentials. Nothing about the sandbox " +
+      "changed: try the test again.",
+  });
 
   function handleTest() {
     setResult(null);
@@ -347,7 +351,11 @@ function ProfileSwitcher({
  */
 function ProfileRow({ profile }: { profile: CredentialProfileSummary }) {
   const { run, isPending, error } = useServerAction({
-    fallbackError: "Switching profile failed.",
+    // One hook for both of this row's actions, so the sentence covers the
+    // switch and the delete rather than naming one of them.
+    fallbackError:
+      "Studio could not change that sandbox. Reload the page to see the " +
+      "stored sandboxes, then try again.",
   });
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deleteData, setDeleteData] = useState(false);
@@ -486,7 +494,9 @@ function CredentialReveal({ profile }: { profile: CredentialProfileSummary }) {
     secret: string;
   } | null>(null);
   const { run, isPending, error } = useServerAction({
-    fallbackError: "Could not read those credentials.",
+    fallbackError:
+      "Studio could not read those credentials. Nothing was revealed: try " +
+      "showing them again.",
   });
 
   useEffect(() => {

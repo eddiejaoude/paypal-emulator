@@ -69,7 +69,9 @@ function Host({
  * assert against the state before the action ever ran.
  */
 function mountHost(
-  options: ServerActionOptions = {},
+  options: ServerActionOptions = {
+    fallbackError: "Studio could not do that. Try again.",
+  },
 ): () => ServerActionRunner {
   const held: { api: ServerActionRunner | null } = { api: null };
   render(
@@ -123,16 +125,6 @@ describe("a Server Action that throws", () => {
     // The bug: without the rejection handler, this transition never settled.
     expect(latest().isPending).toBe(false);
     expect(latest().error).toBe("Resetting the data failed.");
-  });
-
-  it("uses the default message when the caller configured none", async () => {
-    const latest = mountHost();
-
-    await act(async () => {
-      latest().run(() => Promise.reject(new Error("anything at all")));
-    });
-
-    expect(latest().error).toBe("Action failed");
   });
 
   it("routes that message to onError when one is given, leaving error null", async () => {
@@ -297,12 +289,16 @@ describe("a Server Action that returns", () => {
   });
 
   it("still falls back when a failure carries no error string", async () => {
-    const latest = mountHost({ fallbackError: "Apply failed" });
+    const latest = mountHost({
+      fallbackError: "Studio could not apply the catalog. Try again.",
+    });
 
     await act(async () => {
       latest().run(() => Promise.resolve({ success: false }));
     });
 
-    expect(latest().error).toBe("Apply failed");
+    expect(latest().error).toBe(
+      "Studio could not apply the catalog. Try again.",
+    );
   });
 });

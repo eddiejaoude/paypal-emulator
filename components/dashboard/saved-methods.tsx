@@ -22,7 +22,11 @@ export function DeleteSavedMethod({
   label: string;
 }) {
   const toast = useToast();
-  const { run, isPending } = useServerAction();
+  const { run, isPending } = useServerAction({
+    fallbackError:
+      "Studio could not forget that payment method. Reload the page to see " +
+      "whether it went, then try again.",
+  });
 
   return (
     <Button

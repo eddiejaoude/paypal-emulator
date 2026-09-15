@@ -143,10 +143,14 @@ export function ExplorerClient({ index, target, initialOperationId }: Props) {
   const requestedId = useRef<string | null>(null);
 
   const loading = useServerAction({
-    fallbackError: "Studio could not read that operation from the catalog.",
+    fallbackError:
+      "Studio could not read that operation from the catalog. Try again, " +
+      "or pick a different operation.",
   });
   const sending = useServerAction({
-    fallbackError: "Studio could not send the request.",
+    fallbackError:
+      "Studio could not send the request. Check the API Requests page for a " +
+      "recorded row, then send it again.",
   });
 
   const operation = detail?.operation ?? null;

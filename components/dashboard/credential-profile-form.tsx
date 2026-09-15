@@ -91,7 +91,9 @@ export function CredentialProfileForm({
   const [accountEmail, setAccountEmail] = useState("");
   const [showSecret, setShowSecret] = useState(false);
   const { run, isPending, error, setError } = useServerAction({
-    fallbackError: "Saving the sandbox failed.",
+    fallbackError:
+      "Studio could not save that sandbox. Reload the page to see whether " +
+      "it was added, then try again.",
   });
 
   // One id prefix per instance: the header sheet and the Settings card can be

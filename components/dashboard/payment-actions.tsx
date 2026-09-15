@@ -135,7 +135,11 @@ export function PaymentActions({
   const router = useRouter();
   const pathname = usePathname();
   const toast = useToast();
-  const { run: runAction, isPending } = useServerAction();
+  const { run: runAction, isPending } = useServerAction({
+    fallbackError:
+      "Studio could not update that payment. Reload the page to see the " +
+      "payment's status, then try again.",
+  });
   const [confirming, setConfirming] = useState<Confirming>(null);
   const remaining = Math.round((amount - refundedAmount) * 100) / 100;
   const [refundValue, setRefundValue] = useState("");

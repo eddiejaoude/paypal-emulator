@@ -67,7 +67,11 @@ export function CassetteSettings({
   const [strictOn, setStrictOn] = useState(strict);
   const [openSession, setOpenSession] = useState(session);
   const [deleted, setDeleted] = useState<string[]>([]);
-  const { run, isPending, error } = useServerAction();
+  const { run, isPending, error } = useServerAction({
+    fallbackError:
+      "Studio could not change the cassette settings. Reload the page to " +
+      "see what the proxy is set to, then try again.",
+  });
 
   // Every one of these three is a server setting the radio group and switch
   // only mirror: a reset, or a mode change made on another tab, revalidates

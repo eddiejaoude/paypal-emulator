@@ -37,7 +37,9 @@ export function SimulateDisputeForm({ orders }: Props) {
   // state itself still holds any of the reasons the <select> can produce.
   const [reason, setReason] = useState<string>(REASONS[0].value);
   const { run, isPending, error } = useServerAction({
-    fallbackError: "Simulation failed",
+    fallbackError:
+      "Studio could not open that dispute. Check the Disputes page for a " +
+      "new row, then simulate again.",
   });
 
   function submit(e: React.FormEvent) {
