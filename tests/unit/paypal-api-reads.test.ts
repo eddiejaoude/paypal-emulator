@@ -1,0 +1,500 @@
+/**
+ * The READ side of lib/paypal-api.ts: how a PayPal answer becomes the object
+ * Studio compares, shows and decides on. The mutating half is pinned by
+ * paypal-api-mutators.test.ts, and the plans QUERY by
+ * billing-plans-query.test.ts; what neither covers is the parsing, the
+ * pagination cap, and the two error paths that a caller reads as an answer.
+ *
+ * These are the failures that do not look like failures:
+ *
+ *   * `toLivePlan` feeds the catalog diff. A trial window parsed with the
+ *     wrong multiplier, a price that comes back `NaN`, or a description
+ *     invented where PayPal sent none, all read as "the developer changed
+ *     something" and apply then writes a change nobody asked for.
+ *   * `fetchCatalogPlanById` answers `null` for a plan PayPal does not have.
+ *     That null is what apply uses to decide CREATE, so a 500 swallowed into
+ *     it mints a duplicate plan against a live catalog (lib/paypal-api.ts:941-946).
+ *   * `fetchAllPages` stops at ten pages. Truncating quietly would report a
+ *     resource that exists as missing, which is the same duplicate.
+ *   * A balance PayPal did not send is UNKNOWN, and an unknown balance
+ *     rendered as `0` tells a developer their sandbox is empty.
+ *
+ * `fetch` is stubbed; the module under test is not. lib/env is mocked away
+ * because it resolves the API base off the real filesystem, the same seam
+ * paypal-api-mutators.test.ts uses.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { at } from "../support/at";
+import {
+  json,
+  recordFetch,
+  type RecordedCall,
+} from "../support/fetch-recorder";
+
+const env = vi.hoisted(() => ({
+  API_BASE: "https://api-m.sandbox.paypal.com",
+}));
+
+vi.mock("@/lib/env", () => ({
+  getApiBase: async () => env.API_BASE,
+  isOffline: async () => false,
+  getApprovalReturnUrls: () => ({
+    returnUrl: "http://localhost:2999/approve",
+    cancelUrl: "http://localhost:2999/approve?cancelled=1",
+  }),
+}));
+
+import type { LivePlan } from "@/lib/catalog/diff";
+import {
+  createPayPalProduct,
+  fetchCatalogPlanById,
+  fetchPayPalBalances,
+  fetchPayPalProducts,
+} from "@/lib/paypal-api";
+import { PayPalApiError } from "@/lib/paypal-http";
+
+let calls: RecordedCall[] = [];
+
+function stubFetch(reply: (call: RecordedCall) => Response): void {
+  calls = recordFetch(reply, { base: env.API_BASE });
+}
+
+/** Answer every request with the same payload. */
+function replyWith(payload: unknown, status = 200): void {
+  stubFetch(() => json(status, payload));
+}
+
+/** One raw plan as the billing API returns it, with the fields under test. */
+interface RawCycle {
+  tenure_type?: string;
+  pricing_scheme?: { fixed_price?: { value: string; currency_code: string } };
+  frequency?: { interval_unit: string; interval_count: number };
+}
+
+interface RawPlanOverrides {
+  billing_cycles?: RawCycle[];
+  description?: string;
+  product_id?: string;
+}
+
+function planPayload(overrides: RawPlanOverrides): Record<string, unknown> {
+  return {
+    id: "P-1",
+    name: "Pro",
+    status: "ACTIVE",
+    create_time: "2026-01-01T00:00:00Z",
+    ...overrides,
+  };
+}
+
+/** Fetch one plan through the catalog read, which is `toLivePlan`'s driver. */
+async function livePlan(overrides: RawPlanOverrides): Promise<LivePlan> {
+  replyWith(planPayload(overrides));
+  const plan = await fetchCatalogPlanById("TOKEN-1", "P-1");
+  if (!plan) throw new Error("the read answered null for a plan it was given");
+  return plan;
+}
+
+const REGULAR: RawCycle = {
+  tenure_type: "REGULAR",
+  pricing_scheme: { fixed_price: { value: "29.00", currency_code: "GBP" } },
+  frequency: { interval_unit: "MONTH", interval_count: 1 },
+};
+
+beforeEach(() => {
+  calls = [];
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe("the plan the catalog diff compares against", () => {
+  it("takes price, currency and interval from the REGULAR cycle, not the first one listed", async () => {
+    // PayPal lists the trial first. Reading cycle[0] would diff every
+    // trialling plan against its trial price and rewrite it every apply.
+    const plan = await livePlan({
+      billing_cycles: [
+        {
+          tenure_type: "TRIAL",
+          pricing_scheme: {
+            fixed_price: { value: "0.00", currency_code: "GBP" },
+          },
+          frequency: { interval_unit: "DAY", interval_count: 14 },
+        },
+        {
+          tenure_type: "REGULAR",
+          pricing_scheme: {
+            fixed_price: { value: "29.00", currency_code: "GBP" },
+          },
+          frequency: { interval_unit: "YEAR", interval_count: 2 },
+        },
+      ],
+    });
+
+    expect(plan.price).toBe(29);
+    expect(plan.currency).toBe("GBP");
+    expect(plan.interval).toBe("YEAR");
+    expect(plan.intervalCount).toBe(2);
+  });
+
+  it("falls back to the only cycle when none is labelled REGULAR", async () => {
+    const plan = await livePlan({
+      billing_cycles: [
+        {
+          pricing_scheme: {
+            fixed_price: { value: "5.00", currency_code: "EUR" },
+          },
+          frequency: { interval_unit: "WEEK", interval_count: 3 },
+        },
+      ],
+    });
+
+    expect(plan.price).toBe(5);
+    expect(plan.currency).toBe("EUR");
+    expect(plan.interval).toBe("WEEK");
+  });
+
+  it("reads a plan with no cycles at all as 0 USD monthly rather than NaN", async () => {
+    // `parseFloat(undefined)` is NaN, and NaN never equals the declared
+    // price, so the diff would report a change on every run and apply would
+    // rewrite a plan that is already correct.
+    const plan = await livePlan({ billing_cycles: [] });
+
+    expect(plan.price).toBe(0);
+    expect(plan.currency).toBe("USD");
+    expect(plan.interval).toBe("MONTH");
+    expect(plan.intervalCount).toBe(1);
+  });
+
+  it.each([
+    { boundary: "a 14-day trial is 14 days", unit: "DAY", count: 14, days: 14 },
+    { boundary: "a 2-week trial is 14 days", unit: "WEEK", count: 2, days: 14 },
+    {
+      boundary: "a 1-month trial is 30 days",
+      unit: "MONTH",
+      count: 1,
+      days: 30,
+    },
+    {
+      boundary: "a 1-year trial is 365 days",
+      unit: "YEAR",
+      count: 1,
+      days: 365,
+    },
+  ])("$boundary", async ({ unit, count, days }) => {
+    // The declared trial is written in days, so the multiplier is what
+    // decides whether a plan diffs clean or gets rewritten every apply.
+    const plan = await livePlan({
+      billing_cycles: [
+        {
+          tenure_type: "TRIAL",
+          pricing_scheme: {
+            fixed_price: { value: "0.00", currency_code: "GBP" },
+          },
+          frequency: { interval_unit: unit, interval_count: count },
+        },
+        REGULAR,
+      ],
+    });
+
+    expect(plan.trial).toEqual({ days, price: 0 });
+  });
+
+  it("reads a trial with no frequency as zero days rather than NaN days", async () => {
+    const plan = await livePlan({
+      billing_cycles: [{ tenure_type: "TRIAL" }, REGULAR],
+    });
+
+    expect(plan.trial).toEqual({ days: 0, price: 0 });
+  });
+
+  it("carries a paid trial's own price", async () => {
+    const plan = await livePlan({
+      billing_cycles: [
+        {
+          tenure_type: "TRIAL",
+          pricing_scheme: {
+            fixed_price: { value: "1.00", currency_code: "GBP" },
+          },
+          frequency: { interval_unit: "DAY", interval_count: 7 },
+        },
+        REGULAR,
+      ],
+    });
+
+    expect(plan.trial).toEqual({ days: 7, price: 1 });
+  });
+
+  it("leaves trial off entirely when PayPal listed no TRIAL cycle", async () => {
+    const plan = await livePlan({ billing_cycles: [REGULAR] });
+
+    // Absent, not `undefined`: the diff walks the keys it was given.
+    expect("trial" in plan).toBe(false);
+  });
+
+  it.each([
+    {
+      boundary: "an absent description is unknown, so the key is omitted",
+      overrides: { billing_cycles: [REGULAR] },
+      present: false,
+    },
+    {
+      // The boundary that separates "unknown" from "cleared". An empty
+      // string is a value the developer chose, and dropping it would make
+      // apply stop clearing a description it was told to clear.
+      boundary: "a description cleared to empty is still a description",
+      overrides: { billing_cycles: [REGULAR], description: "" },
+      present: true,
+    },
+  ])("$boundary", async ({ overrides, present }) => {
+    const plan = await livePlan(overrides);
+
+    expect("description" in plan).toBe(present);
+  });
+
+  it("omits productId when PayPal reported no product", async () => {
+    const plan = await livePlan({ billing_cycles: [REGULAR] });
+
+    expect("productId" in plan).toBe(false);
+  });
+});
+
+describe("reading one plan that may not exist", () => {
+  it("answers null for a 404, which is what apply reads as create", async () => {
+    replyWith({ name: "RESOURCE_NOT_FOUND" }, 404);
+
+    await expect(fetchCatalogPlanById("TOKEN-1", "P-GONE")).resolves.toBeNull();
+  });
+
+  it("raises any other refusal instead of reporting the plan missing", async () => {
+    // A 500 read as "missing" mints a SECOND plan against a live catalog.
+    replyWith({ name: "INTERNAL_SERVICE_ERROR" }, 500);
+
+    await expect(fetchCatalogPlanById("TOKEN-1", "P-1")).rejects.toBeInstanceOf(
+      PayPalApiError,
+    );
+  });
+
+  it("escapes a plan id that would otherwise break out of the path", async () => {
+    replyWith(planPayload({ billing_cycles: [REGULAR] }));
+
+    await fetchCatalogPlanById("TOKEN-1", "P 1/../products");
+
+    expect(at(calls, 0).path).toBe("/v1/billing/plans/P%201%2F..%2Fproducts");
+  });
+});
+
+describe("a paginated list", () => {
+  /** Answer every page with `total_pages`, and one product per page. */
+  function pagesOf(totalPages: number): void {
+    stubFetch((call) => {
+      const page = new URL(call.url).searchParams.get("page") ?? "1";
+      return json(200, {
+        products: [{ id: `PROD-${page}`, name: `Product ${page}` }],
+        total_pages: totalPages,
+      });
+    });
+  }
+
+  it("asks for exactly one page when PayPal reports one", async () => {
+    pagesOf(1);
+
+    const products = await fetchPayPalProducts("TOKEN-1");
+
+    expect(calls).toHaveLength(1);
+    expect(products).toEqual([{ id: "PROD-1", name: "Product 1" }]);
+  });
+
+  it("stops at the tenth page and says so, rather than truncating quietly", async () => {
+    // A resource on page 11 read as missing is a duplicate waiting to be
+    // created, so the cap has to be audible in the log.
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    pagesOf(12);
+
+    const products = await fetchPayPalProducts("TOKEN-1");
+
+    expect(calls).toHaveLength(10);
+    expect(products).toHaveLength(10);
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining("12 pages available but only 10 fetched"),
+    );
+  });
+
+  it("names a product PayPal listed without one as empty rather than undefined", async () => {
+    replyWith({ products: [{ id: "PROD-1" }] });
+
+    await expect(fetchPayPalProducts("TOKEN-1")).resolves.toEqual([
+      { id: "PROD-1", name: "" },
+    ]);
+  });
+
+  it("reads a page with no products as an empty list", async () => {
+    replyWith({});
+
+    await expect(fetchPayPalProducts("TOKEN-1")).resolves.toEqual([]);
+  });
+});
+
+describe("the balances the Overview card shows", () => {
+  const BALANCE = {
+    currency: "GBP",
+    primary: true,
+    total_balance: { value: "120.00", currency_code: "GBP" },
+    available_balance: { value: "100.00", currency_code: "GBP" },
+    withheld_balance: { value: "20.00", currency_code: "GBP" },
+  };
+
+  it.each([
+    {
+      boundary: "a currency filter is sent as currency_code",
+      opts: { currency: "GBP" },
+      path: "/v1/reporting/balances?currency_code=GBP",
+    },
+    {
+      boundary: "no filter sends no query string at all",
+      opts: {},
+      path: "/v1/reporting/balances",
+    },
+  ])("$boundary", async ({ opts, path }) => {
+    replyWith({ balances: [BALANCE] });
+
+    await fetchPayPalBalances("TOKEN-1", opts);
+
+    expect(at(calls, 0).path).toBe(path);
+  });
+
+  it("keeps an omitted available or withheld balance unknown, not zero", async () => {
+    // `0` is a fact about the account. `null` is "PayPal did not say", and
+    // the card prints them differently on purpose.
+    replyWith({
+      balances: [
+        {
+          currency: "USD",
+          primary: false,
+          total_balance: { value: "10.00", currency_code: "USD" },
+        },
+      ],
+    });
+
+    const { balances } = await fetchPayPalBalances("TOKEN-1");
+
+    expect(at(balances, 0)).toEqual({
+      currency: "USD",
+      primary: false,
+      total: "10.00",
+      available: null,
+      withheld: null,
+    });
+  });
+
+  it("marks primary only where PayPal flagged it, not where a value is merely truthy", async () => {
+    replyWith({
+      balances: [
+        { ...BALANCE, currency: "GBP", primary: true },
+        { ...BALANCE, currency: "EUR", primary: undefined },
+      ],
+    });
+
+    const { balances } = await fetchPayPalBalances("TOKEN-1");
+
+    expect(balances.map((b) => b.primary)).toEqual([true, false]);
+  });
+
+  it("reads an answer with no balances and no timestamps as empty and unknown", async () => {
+    replyWith({});
+
+    await expect(fetchPayPalBalances("TOKEN-1")).resolves.toEqual({
+      balances: [],
+      asOfTime: null,
+      lastRefreshTime: null,
+    });
+  });
+
+  it("turns the 403 into the one instruction that fixes it, quoting PayPal", async () => {
+    // The developer meets this before they ever press Sync, so "403" on its
+    // own would send them looking at their credentials instead of at the
+    // app's features.
+    replyWith({ name: "NOT_AUTHORIZED" }, 403);
+
+    const failure = await fetchPayPalBalances("TOKEN-1").catch(
+      (err: unknown) => err,
+    );
+
+    expect(failure).toBeInstanceOf(Error);
+    const { message } = failure as Error;
+    expect(message).toContain(
+      'Enable the "Transaction Search" feature on your app',
+    );
+    // PayPal's own answer rides along: the guidance is a guess until the
+    // developer can see what the account actually said.
+    expect(message).toContain('PayPal response: {"name":"NOT_AUTHORIZED"}');
+  });
+
+  it("leaves any other refusal as the PayPalApiError the caller classifies", async () => {
+    replyWith({ name: "INTERNAL_SERVICE_ERROR" }, 500);
+
+    await expect(fetchPayPalBalances("TOKEN-1")).rejects.toBeInstanceOf(
+      PayPalApiError,
+    );
+  });
+});
+
+describe("creating a catalog product", () => {
+  it("omits an optional string the developer left empty, which PayPal 400s on", async () => {
+    // description and category are minLength: 1 in PayPal's schema, so ""
+    // is INVALID_STRING_LENGTH rather than "no description".
+    replyWith({ id: "PROD-1" }, 201);
+
+    await createPayPalProduct("TOKEN-1", {
+      id: "PROD-1",
+      name: "Pro",
+      description: "",
+      type: "SERVICE",
+      category: "",
+    });
+
+    expect(JSON.parse(at(calls, 0).body ?? "null")).toEqual({
+      id: "PROD-1",
+      name: "Pro",
+      type: "SERVICE",
+    });
+  });
+
+  it("replays the caller's derived idempotency key instead of a fresh one", async () => {
+    // Catalog apply derives `catalog:product:<id>` so a create whose answer
+    // was lost returns the original product on retry rather than a second.
+    replyWith({ id: "PROD-1" }, 201);
+
+    await createPayPalProduct(
+      "TOKEN-1",
+      {
+        id: "PROD-1",
+        name: "Pro",
+        description: "Pro tier",
+        type: "SERVICE",
+        category: "SOFTWARE",
+      },
+      "catalog:product:PROD-1",
+    );
+
+    expect(at(calls, 0).headers["PayPal-Request-Id"]).toBe(
+      "catalog:product:PROD-1",
+    );
+  });
+
+  it("refuses an answer with no product id rather than returning undefined", async () => {
+    replyWith({ status: "CREATED" }, 201);
+
+    await expect(
+      createPayPalProduct("TOKEN-1", {
+        id: "PROD-1",
+        name: "Pro",
+        description: "Pro tier",
+        type: "SERVICE",
+        category: "SOFTWARE",
+      }),
+    ).rejects.toThrow("missing id");
+  });
+});
