@@ -22,7 +22,12 @@ import type { Dispatch, SetStateAction } from "react";
  *   run(() => deleteWebhookEndpoint(id), { onSuccess: () => setGone(true) });
  *
  * With no `onError`, a failure lands in `error` (cleared on the next run) so a
- * form can render it inline; pass `onError` to route it to a toast instead.
+ * form can render it inline; pass `onError` to route it somewhere else, to a
+ * toast or to a surface of the caller's own. Passing one TAKES OVER the
+ * message: `error` is then never filled, so an `onError` that does not put
+ * `message` on screen has swallowed it. That is #425, where two handlers
+ * reverted their control and showed nothing, and it looks like working code
+ * in review.
  * A THROWN action settles the same transition, but reports `fallbackError`
  * rather than the thrown text (#397). `run` used to await the action bare,
  * so an action that rejected reached neither branch and the transition never
