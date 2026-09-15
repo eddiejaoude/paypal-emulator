@@ -135,6 +135,10 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+  // Always, so a failed assertion inside a fake-timer test cannot leave the
+  // rest of the file running on fake timers or a mocked console.
+  vi.useRealTimers();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -198,7 +202,8 @@ describe("replayRecordedRequest", () => {
     // A network mint failure walks paypalRequest's real retry budget
     // (DEFAULT_RETRIES with 300ms then 600ms backoff), so fake timers keep
     // the test off ~900ms of real sleep, the way verify-webhook-signature
-    // does. The dropped cause is logged, so silence it here and assert it.
+    // does. The dropped cause is logged, so silence it here and assert it;
+    // afterEach restores the timers and the spy even if an assertion throws.
     vi.useFakeTimers();
     const logged = vi.spyOn(console, "error").mockImplementation(() => {});
     nothingAnswers();
@@ -209,7 +214,6 @@ describe("replayRecordedRequest", () => {
     });
     await vi.runAllTimersAsync();
     const result = await pending;
-    vi.useRealTimers();
     expect(result).toEqual({
       success: false,
       error:
@@ -219,7 +223,6 @@ describe("replayRecordedRequest", () => {
     });
     // Two audiences: the reader got the sentence, the log got the detail.
     expect(logged).toHaveBeenCalled();
-    logged.mockRestore();
   });
 
   // A null-status failure that is NOT an unreachable origin: the redirect

@@ -110,6 +110,10 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+  // Always, so a failed assertion inside a fake-timer test cannot leave the
+  // rest of the file running on fake timers or a mocked console.
+  vi.useRealTimers();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -439,8 +443,9 @@ describe("sendExplorerRequest", () => {
   // developer used to read undici's `fetch failed` wrapped in an internal
   // about an OAuth path (#414). What is pinned is Studio's sentence.
   it("says what to check when its own emulator does not answer the mint", async () => {
-    // Fake timers keep this off ~900ms of real retry backoff, and the
-    // dropped cause is silenced and asserted (the log gets the detail).
+    // Fake timers keep this off ~900ms of real retry backoff, and the dropped
+    // cause is silenced and asserted (the log gets the detail); afterEach
+    // restores the timers and the spy even if an assertion throws.
     vi.useFakeTimers();
     const logged = vi.spyOn(console, "error").mockImplementation(() => {});
     clearPayPalToken();
@@ -452,7 +457,6 @@ describe("sendExplorerRequest", () => {
     );
     await vi.runAllTimersAsync();
     const result = await pending;
-    vi.useRealTimers();
     expect(result).toEqual({
       success: false,
       error:
@@ -461,7 +465,6 @@ describe("sendExplorerRequest", () => {
         "still running and send again.",
     });
     expect(logged).toHaveBeenCalled();
-    logged.mockRestore();
   });
 
   // The boundary either side of that: a mint that WAS answered and refused
