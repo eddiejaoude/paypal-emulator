@@ -305,7 +305,10 @@ describe("PATCH /v1/notifications/webhooks/{id}", () => {
     // Catalog slices, and `MISMATCH_ISSUES` names the `patch` type for every
     // slice, so both answers changed here and only the wiring was held.
     // Both were INVALID_PARAMETER_SYNTAX before.
-    const created = (await endpoint()) as unknown as { id: string };
+    // No cast: `endpoint()` is a `WebhookEndpoint`, which carries `id`. The
+    // five identical casts elsewhere in this describe predate this branch
+    // and are #443.
+    const created = await endpoint();
     for (const [operations, expected] of [
       [
         [{ op: "replace", path: 42, value: "x" }],
