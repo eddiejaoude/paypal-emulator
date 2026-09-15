@@ -276,7 +276,11 @@ function ReplayEditor({ log }: { log: ApiLogEntry }) {
     body: string;
     debugId?: string;
   } | null>(null);
-  const { run, isPending, error } = useServerAction();
+  const { run, isPending, error } = useServerAction({
+    fallbackError:
+      "Studio could not replay that request. Check the log above for a new " +
+      "row, then send it again.",
+  });
 
   function send() {
     setAnswer(null);

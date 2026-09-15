@@ -50,7 +50,11 @@ export function DisputeActions({
   amount,
 }: Props) {
   const toast = useToast();
-  const { run: runAction, isPending } = useServerAction();
+  const { run: runAction, isPending } = useServerAction({
+    fallbackError:
+      "Studio could not run that dispute action. Reload the page to see " +
+      "whether the dispute moved, then try again.",
+  });
   const [open, setOpen] = useState<OpenForm | null>(null);
   const [text, setText] = useState("");
   const [offerAmount, setOfferAmount] = useState("");

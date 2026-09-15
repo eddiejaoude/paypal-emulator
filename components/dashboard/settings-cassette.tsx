@@ -67,7 +67,15 @@ export function CassetteSettings({
   const [strictOn, setStrictOn] = useState(strict);
   const [openSession, setOpenSession] = useState(session);
   const [deleted, setDeleted] = useState<string[]>([]);
-  const { run, isPending, error } = useServerAction();
+  const { run, isPending, error } = useServerAction({
+    // The mode radio's and strict switch's onError both revert the control and
+    // drop the message, and the hook only fills `error` when there is no
+    // onError, so the InlineError below is reached by removeCassette alone.
+    // Word it for the delete (#415 review).
+    fallbackError:
+      "Studio could not delete that cassette. Reload the page to see " +
+      "whether it went, then try again.",
+  });
 
   // Every one of these three is a server setting the radio group and switch
   // only mirror: a reset, or a mode change made on another tab, revalidates

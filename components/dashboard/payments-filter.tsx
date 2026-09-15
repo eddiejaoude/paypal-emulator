@@ -177,7 +177,9 @@ function SyncFilters({
   const [currency, setCurrency] = useState(initial.currency ?? "");
   const [saved, setSaved] = useState<TransactionSearchFilters | null>(null);
   const { run, isPending, error } = useServerAction({
-    fallbackError: "Saving the sync filters failed.",
+    fallbackError:
+      "Studio could not save the sync filters. Reload the page to see which " +
+      "are stored, then save again.",
   });
 
   // Same reconciliation as the URL-backed inputs above, for the same reason:

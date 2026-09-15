@@ -46,7 +46,7 @@ vi.mock("@/lib/env", () => ({
   }),
 }));
 
-import { paypalRequest } from "@/lib/paypal-http";
+import { paypalRequest, PayPalApiError } from "@/lib/paypal-http";
 
 const SANDBOX_BASE = "https://api-m.sandbox.paypal.com";
 /** The emulator's base — the one that carries a path of its own. */
@@ -201,5 +201,76 @@ describe("a base that answers with a redirect", () => {
       paypalRequest("/v2/checkout/orders", { token: "TOKEN", retries: 1 }),
     ).rejects.toThrow("fetch failed");
     expect(calls).toHaveLength(2);
+  });
+});
+
+/**
+ * A null-status failure carries a typed `reason` so a caller can tell an
+ * unreachable origin (network, timeout) from the redirect fence without
+ * matching the message (#414 review). The three arms are set where the catch
+ * already tells them apart; the copy that reads them lives in
+ * app/actions/result.ts (failMint), pinned by the action tests.
+ */
+describe("the reason a null-status failure carries", () => {
+  /** Reject once, run the request with no retries, and hand back the error. */
+  async function reasonOf(throwValue: unknown): Promise<PayPalApiError> {
+    recordFetch(() => {
+      throw throwValue;
+    });
+    try {
+      await paypalRequest("/v2/checkout/orders", {
+        token: "TOKEN",
+        retries: 0,
+      });
+    } catch (err) {
+      if (err instanceof PayPalApiError) return err;
+      throw err;
+    }
+    throw new Error("paypalRequest resolved instead of throwing");
+  }
+
+  it("is network for a plain fetch failure", async () => {
+    const err = await reasonOf(new TypeError("fetch failed"));
+    expect(err.status).toBeNull();
+    expect(err.reason).toBe("network");
+  });
+
+  it("is network for a non-Error throw, quoting it as its detail", async () => {
+    // A throw that is not an Error is neither a redirect nor a timeout (both
+    // read `err.name`), so it is the network arm, and its detail is the
+    // stringified value rather than a message.
+    const err = await reasonOf("connection reset by peer");
+    expect(err.reason).toBe("network");
+    expect(err.message).toContain("connection reset by peer");
+  });
+
+  it("is timeout when the per-attempt deadline aborts the request", async () => {
+    const abort = new Error("the operation was aborted");
+    abort.name = "AbortError";
+    const err = await reasonOf(abort);
+    expect(err.reason).toBe("timeout");
+    expect(err.message).toContain("no response within");
+  });
+
+  it("is redirect when the fence refuses a 3xx off the base", async () => {
+    const err = await reasonOf(
+      new TypeError("fetch failed", {
+        cause: new Error("unexpected redirect"),
+      }),
+    );
+    expect(err.reason).toBe("redirect");
+    expect(err.message).toContain("something other than PayPal is answering");
+  });
+
+  it("is null for a status-bearing failure", async () => {
+    recordFetch(() => json(400, { name: "INVALID_REQUEST" }));
+    try {
+      await paypalRequest("/v2/checkout/orders", { token: "TOKEN" });
+      throw new Error("expected a rejection");
+    } catch (err) {
+      expect(err).toBeInstanceOf(PayPalApiError);
+      expect((err as PayPalApiError).status).toBe(400);
+      expect((err as PayPalApiError).reason).toBeNull();
+    }
   });
 });

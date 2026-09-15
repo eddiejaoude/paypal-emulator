@@ -25,7 +25,11 @@ interface Props {
  */
 export function InvoiceActions({ invoiceId, status }: Props) {
   const toast = useToast();
-  const { run: runAction, isPending } = useServerAction();
+  const { run: runAction, isPending } = useServerAction({
+    fallbackError:
+      "Studio could not update that invoice. Reload the page to see the " +
+      "invoice's status, then try again.",
+  });
 
   function run(headline: string, action: () => Promise<InvoiceActionResult>) {
     runAction(action, {

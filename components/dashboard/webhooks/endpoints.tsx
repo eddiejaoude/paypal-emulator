@@ -78,7 +78,9 @@ function AddEndpointForm() {
   const [open, setOpen] = useState(false);
   const [url, setUrl] = useState("");
   const { run, isPending, error, setError } = useServerAction({
-    fallbackError: "Create failed",
+    fallbackError:
+      "Studio could not create that endpoint. Reload the page to see " +
+      "whether it was added, then try again.",
   });
 
   function submit(e: React.FormEvent) {
@@ -155,7 +157,9 @@ function EndpointCard({
   trackedEventTypes,
 }: EndpointCardProps) {
   const { run, isPending, error } = useServerAction({
-    fallbackError: "Delete failed",
+    fallbackError:
+      "Studio could not delete that endpoint. Reload the page to see " +
+      "whether it went, then try again.",
   });
   const [deleted, setDeleted] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -305,7 +309,9 @@ function EventTypeEditor({
 }) {
   const [selected, setSelected] = useState<string[]>(endpoint.events);
   const { run, isPending, error } = useServerAction({
-    fallbackError: "Update failed",
+    fallbackError:
+      "Studio could not update this endpoint's event types. Reload the page " +
+      "to see which are subscribed, then try again.",
   });
 
   const offered = [...new Set([...endpoint.events, ...trackedEventTypes])];
