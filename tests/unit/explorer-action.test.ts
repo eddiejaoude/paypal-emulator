@@ -25,6 +25,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Mock } from "vitest";
 import type * as ExplorerActions from "@/app/actions/explorer";
 import type { ExplorerDraft } from "@/lib/explorer/request";
+import { clearPayPalToken } from "@/lib/paypal-api";
 import { tempDataDir } from "../support/temp-data-dir";
 import { at } from "../support/at";
 
@@ -431,6 +432,49 @@ describe("sendExplorerRequest", () => {
         `Studio could not reach its own proxy on ${LOCAL_HOST}: fetch ` +
         "failed. Check that the dev server is still running and send again.",
     });
+  });
+
+  // The mint runs BEFORE the proxy hop, and offline it dials Studio's own
+  // loopback (lib/env.ts:88-90), so a stopped dev server fails here and the
+  // developer used to read undici's `fetch failed` wrapped in an internal
+  // about an OAuth path (#414). What is pinned is Studio's sentence.
+  it("says what to check when its own emulator does not answer the mint", async () => {
+    clearPayPalToken();
+    fetchMock.mockImplementation(async () => {
+      throw new TypeError("fetch failed");
+    });
+    const result = await explorer.sendExplorerRequest(
+      draft("GET /v2/checkout/orders/{id}", { pathParams: { id: "ORD-1" } }),
+    );
+    expect(result).toEqual({
+      success: false,
+      error:
+        "Studio could not mint a token for the request: its own emulator " +
+        `on ${LOCAL_HOST} did not answer. Check that the dev server is ` +
+        "still running and send again.",
+    });
+  });
+
+  // The boundary either side of that: a mint that WAS answered and refused
+  // is not an unreachable origin, so it keeps PayPal's own words and gains
+  // no advice about a dev server that is plainly running.
+  it("keeps the refusal when the mint was answered rather than missed", async () => {
+    clearPayPalToken();
+    fetchMock.mockImplementation(async (input: string) => {
+      if (String(input).includes("/v1/oauth2/token")) {
+        return new Response(JSON.stringify({ error: "invalid_client" }), {
+          status: 401,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      throw new Error("the request reached the proxy without a token");
+    });
+    const result = await explorer.sendExplorerRequest(
+      draft("GET /v2/checkout/orders/{id}", { pathParams: { id: "ORD-1" } }),
+    );
+    expect(result.error).toContain("Could not mint a token for the request:");
+    expect(result.error).toContain("401");
+    expect(result.error).not.toContain("dev server");
   });
 
   it("refuses a cross-origin call rather than sending it", async () => {

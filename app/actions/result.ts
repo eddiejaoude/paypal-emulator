@@ -3,7 +3,8 @@ import "server-only";
 import { headers } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { eventBus, REFRESH_UI } from "@/lib/event-bus";
-import { isOffline } from "@/lib/env";
+import { getApiBase, isOffline } from "@/lib/env";
+import { PayPalApiError } from "@/lib/paypal-http";
 import { isLocalHostHeader, isLocalOrigin } from "@/lib/request-origin";
 
 /**
@@ -29,6 +30,74 @@ export type ActionResult<T = unknown> = {
  */
 export function fail(error: string): { success: false; error: string } {
   return { success: false, error };
+}
+
+/**
+ * The only next step there is when Studio's OWN origin does not answer: the
+ * developer reading it is the person who can start their dev server again.
+ * One string because two different hops have the same answer, and a second
+ * copy of it is how the two sentences drift apart (#414).
+ */
+const DEV_SERVER_NEXT_STEP =
+  "Check that the dev server is still running and send again.";
+
+/**
+ * The answer a send gives when one of its hops produced no response at all.
+ *
+ * Both send paths make the same two hops: mint a bearer token, then call
+ * Studio's own recording proxy with it. Either can fail with nothing to
+ * report, and then the sentence IS the whole answer, so both actions ask
+ * here rather than each writing their own (#414). It also keeps the decision
+ * in one place: which origin was dialled, and therefore what the developer
+ * should do about it.
+ *
+ * The proxy hop quotes what was thrown, because that throw is undici's own
+ * and `fetch failed` is at least the true reason. The mint hop does not: the
+ * throw there is a `PayPalApiError`, whose message names the OAuth path and
+ * says "PayPal" even when the call went to the local emulator, and showing
+ * internals in copy is what this issue is about.
+ */
+export async function failUnreachable(
+  hop:
+    | { kind: "proxy"; host: string | null; cause: unknown }
+    | { kind: "mint"; surface: string; cause: unknown },
+): Promise<{ success: false; error: string }> {
+  if (hop.kind === "proxy") {
+    return fail(
+      `Studio could not reach its own proxy on ${hop.host}: ` +
+        `${hop.cause instanceof Error ? hop.cause.message : "the request could not be sent"}. ` +
+        DEV_SERVER_NEXT_STEP,
+    );
+  }
+
+  // `status` is null for exactly the no-response case (lib/paypal-http.ts:29
+  // -30), so the branch needs no matching on message text. Any other mint
+  // failure is an answer: PayPal refused the credential pair and said why,
+  // and there is no unreachable origin to send anyone after.
+  if (!(hop.cause instanceof PayPalApiError) || hop.cause.status !== null) {
+    return fail(
+      hop.cause instanceof Error
+        ? `Could not mint a token for ${hop.surface}: ${hop.cause.message}`
+        : `Could not mint a token for ${hop.surface}.`,
+    );
+  }
+
+  // Offline, the mint is a call to the emulator this same dev server serves
+  // (lib/env.ts:88-90, `http://127.0.0.1:2999/api/mock`), so the origin that
+  // went away is Studio's own. Against sandbox it is PayPal, and telling a
+  // developer whose dev server is plainly running to restart it would send
+  // them after the wrong thing. Both reads are the mode, not the network, so
+  // they run together.
+  const [offline, base] = await Promise.all([isOffline(), getApiBase()]);
+  const host = new URL(base).host;
+  return fail(
+    offline
+      ? `Studio could not mint a token for ${hop.surface}: its own emulator ` +
+          `on ${host} did not answer. ${DEV_SERVER_NEXT_STEP}`
+      : `Studio could not mint a token for ${hop.surface}: PayPal did not ` +
+          `answer on ${host}. Check this machine's connection to PayPal, ` +
+          "then send again.",
+  );
 }
 
 /**

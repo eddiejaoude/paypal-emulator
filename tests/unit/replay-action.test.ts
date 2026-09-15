@@ -68,6 +68,30 @@ function proxyThrows(thrown: unknown): void {
   });
 }
 
+/**
+ * Nothing answers at all, mint included. Offline the mint is a call to
+ * Studio's own loopback (lib/env.ts:88-90), so a stopped dev server fails
+ * THIS hop first and the proxy hop is never reached.
+ */
+function nothingAnswers(): void {
+  fetchMock.mockImplementation(async () => {
+    throw new TypeError("fetch failed");
+  });
+}
+
+/** The token endpoint answers, and refuses. */
+function mintRefused(): void {
+  fetchMock.mockImplementation(async (input: string) => {
+    if (String(input).includes("/v1/oauth2/token")) {
+      return new Response(JSON.stringify({ error: "invalid_client" }), {
+        status: 401,
+        headers: { "content-type": "application/json" },
+      });
+    }
+    throw new Error("the replay reached the proxy without a token");
+  });
+}
+
 /** The loopback call the replay made, or a failure saying it made none. */
 function sent(): { url: string; init: RequestInit } {
   const call = fetchMock.mock.calls.find(
@@ -145,6 +169,41 @@ describe("replayRecordedRequest", () => {
         "could not be sent. Check that the dev server is still running and " +
         "send again.",
     );
+  });
+
+  // The mint runs BEFORE the proxy hop, and offline it dials Studio's own
+  // loopback, so a stopped dev server fails here and the developer used to
+  // read undici's `fetch failed` wrapped in an internal about an OAuth path
+  // (#414). What is pinned is Studio's sentence, not undici's words.
+  it("says what to check when its own emulator does not answer the mint", async () => {
+    nothingAnswers();
+    const result = await requests.replayRecordedRequest({
+      method: "GET",
+      path: "/v2/checkout/orders/ORD-1",
+      headerLines: "",
+    });
+    expect(result).toEqual({
+      success: false,
+      error:
+        "Studio could not mint a token for the replay: its own emulator on " +
+        `${LOCAL_HOST} did not answer. Check that the dev server is still ` +
+        "running and send again.",
+    });
+  });
+
+  // The boundary either side of that: a mint that WAS answered and refused
+  // is not an unreachable origin, so it keeps PayPal's own words and gains
+  // no advice about a dev server that is plainly running.
+  it("keeps the refusal when the mint was answered rather than missed", async () => {
+    mintRefused();
+    const result = await requests.replayRecordedRequest({
+      method: "GET",
+      path: "/v2/checkout/orders/ORD-1",
+      headerLines: "",
+    });
+    expect(result.error).toContain("Could not mint a token for the replay:");
+    expect(result.error).toContain("401");
+    expect(result.error).not.toContain("dev server");
   });
 
   it("refuses a header value carrying a control character before it sends", async () => {
