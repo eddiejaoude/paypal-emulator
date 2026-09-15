@@ -65,9 +65,26 @@ interface VendoredParameter {
   schema: Schema;
 }
 
+/**
+ * The body an operation publishes: the JSON schema this gate validates
+ * against, or the media types PayPal publishes instead when none of them is
+ * `application/json` — Disputes v1's accept-claim is `multipart/form-data`,
+ * and it is the only one of the vendored operations.
+ *
+ * `null` is reserved for an operation that publishes NO body. It used to mean
+ * that or "the vendoring script could not read the body", which is how two
+ * gated PATCH routes reached their handlers with this gate holding nothing
+ * (#257). A slice that names media types instead of a schema is only ever an
+ * ungated one: scripts/vendor-openapi.mjs fails the refresh rather than let a
+ * gated family publish a body this module would skip.
+ */
+type VendoredBody =
+  | { required?: boolean; schema: Schema }
+  | { required?: boolean; mediaTypes: string[] };
+
 interface VendoredOperation {
   parameters: VendoredParameter[];
-  requestBody: { required?: boolean; schema: Schema } | null;
+  requestBody: VendoredBody | null;
 }
 
 export interface VendoredSpec {
@@ -106,7 +123,7 @@ export interface Operation {
   /** The path template, split — `"{id}"` marks a parameter. */
   template: string[];
   parameters: VendoredParameter[];
-  requestBody: { required?: boolean; schema: Schema } | null;
+  requestBody: VendoredBody | null;
   /** The `$ref` table of the slice this operation came from. */
   schemas: Schemas;
   /** The `details[].issue` names this operation's API family answers. */
@@ -226,7 +243,10 @@ export function specViolations(
 
   const details: ValidationDetail[] = [];
 
-  if (operation.requestBody) {
+  // A body published in some other media type carries no schema to walk. Only
+  // an ungated slice can hold one, so this branch is not a silent skip: see
+  // VendoredBody.
+  if (operation.requestBody && "schema" in operation.requestBody) {
     details.push(
       ...bodyViolations(
         operation.requestBody.schema,

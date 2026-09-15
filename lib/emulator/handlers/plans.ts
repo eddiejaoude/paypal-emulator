@@ -622,8 +622,16 @@ export async function handlePatchPlan(
   const plans = await getSyncedPlans().catch(() => []);
   if (!plans.some((p) => p.id === id)) return notFound(`Plan ${id} not found`);
 
-  // The patch body is a JSON ARRAY, not an object — readBody hands arrays
-  // through unchanged.
+  // The patch body is a JSON ARRAY. Since #257 the vendored slice carries
+  // this route's `patch_request`, so the gate has already refused a non-array
+  // body and a member whose `op` is missing or outside PayPal's six. What
+  // arrives here is an array, or undefined when the request carried no body
+  // at all — which is what the coercion is for, and what the refusal below
+  // answers.
+  //
+  // Nothing else moved to the gate, because nothing else is the document's:
+  // it publishes no `minItems`, types `value` as anything JSON Patch allows,
+  // and lists four patchable paths where this emulator models two.
   const operations: unknown[] = Array.isArray(body) ? body : [];
   if (operations.length === 0) {
     return unprocessable(

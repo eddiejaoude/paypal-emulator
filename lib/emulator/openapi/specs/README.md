@@ -18,10 +18,10 @@ reason.
 | --------------------------- | ---------------------------------------- | ----------- | ---------: | ------: | ------------------- |
 | `checkout_orders_v2`        | `openapi/checkout_orders_v2.json`        | 2.32        |          7 | 137,242 | `14db0b9e0d7440e3…` |
 | `payments_payment_v2`       | `openapi/payments_payment_v2.json`       | 2.12        |          6 |   9,446 | `ecd8bc60e133bd4b…` |
-| `billing_subscriptions_v1`  | `openapi/billing_subscriptions_v1.json`  | 1.8         |         16 |  32,613 | `ef9d5dd5d81fba9d…` |
-| `catalogs_products_v1`      | `openapi/catalogs_products_v1.json`      | 1.0         |          4 |  20,098 | `32a729f6373cf2f2…` |
-| `customer_disputes_v1`      | `openapi/customer_disputes_v1.json`      | 1.11        |          4 |   3,060 | `a72134c1a48d800f…` |
-| `notifications_webhooks_v1` | `openapi/notifications_webhooks_v1.json` | 1.11        |          8 |   8,510 | `4702a4c2601a087c…` |
+| `billing_subscriptions_v1`  | `openapi/billing_subscriptions_v1.json`  | 1.8         |         16 |  33,298 | `ef9d5dd5d81fba9d…` |
+| `catalogs_products_v1`      | `openapi/catalogs_products_v1.json`      | 1.0         |          4 |  20,058 | `32a729f6373cf2f2…` |
+| `customer_disputes_v1`      | `openapi/customer_disputes_v1.json`      | 1.11        |          4 |   3,115 | `a72134c1a48d800f…` |
+| `notifications_webhooks_v1` | `openapi/notifications_webhooks_v1.json` | 1.11        |          8 |   8,470 | `4702a4c2601a087c…` |
 | `vault_payment_tokens_v3`   | `openapi/vault_payment_tokens_v3.json`   | 3.4         |          6 |  22,126 | `acac6fb026868e36…` |
 | `reporting_transactions_v1` | `openapi/reporting_transactions_v1.json` | 1.9         |          1 |     931 | `40f2af0c02c204dd…` |
 | `invoicing_v2`              | `openapi/invoicing_v2.json`              | 2.6         |          9 |  31,732 | `b38ec179b0a904ee…` |
@@ -52,6 +52,23 @@ Keys kept: `$ref`, `type`, `required`, `properties`, `items`,
 
 Everything else is dropped, and nothing is added: no key in these files was
 written by hand.
+
+Each operation's `requestBody` is one of three things, so nothing has to be
+inferred from a missing key: `null` when the operation publishes no body at
+all, `{ schema }` for the `application/json` schema this gate validates
+against, and `{ mediaTypes }` for a body PayPal publishes only in some
+other type. The third answer belongs to an ungated slice alone, and
+`POST /v1/customer/disputes/{id}/accept-claim` (`multipart/form-data`) is
+the only operation with it at this pin: `npm run paypal:vendor` fails
+rather than let a gated family vendor a body the gate would skip, and it
+fails the same way on an `application/json` entry that carries no schema,
+because a route cannot report as gated while nothing checks its body.
+
+The API Explorer's catalog records the same fact in its own vocabulary,
+`requestBody.kind: "json" | "unsupported"` with the media types named
+(`lib/explorer/catalog/README.md`). The two shapes are not merged on
+purpose: the picker has to tell a developer why Send is disabled, where this
+gate only has to know whether there is a schema to walk.
 
 ## Deliberate omissions
 

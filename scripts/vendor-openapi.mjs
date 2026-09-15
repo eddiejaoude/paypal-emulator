@@ -30,7 +30,7 @@
 
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { join, dirname } from "node:path";
+import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { format, resolveConfig } from "prettier";
 // The upstream repository and the blob-id helper the freshness check compares
@@ -165,6 +165,31 @@ const SLICES = [
       ["subscription_request_post", "plan_id"],
       ["subscription_revise_request", "plan_id"],
     ],
+    // `patch.from` keeps NO validation keywords. The document types it
+    // `string`; PayPal never reads it on this family, so the type is a rule
+    // that cannot fire there and does fire here — a refusal the API does not
+    // make, which is the divergence this gate exists to prevent, pointing the
+    // wrong way.
+    //
+    // Measured, not read (#257's credentialed runs, sandbox):
+    // `PATCH /v1/billing/plans/{id}` answers 204 to a `replace` carrying
+    // `from: 42` and to one carrying `from: ""`, and 204 to an `add`
+    // carrying `from: 42`. The two ops that would USE a `from` never get
+    // that far: `move` and `copy` are refused `422 /0/op
+    // UNSUPPORTED_PATCH_OPERATION` whatever `from` holds, including when it
+    // is absent. So no op on this family reaches the field.
+    //
+    // The type goes alone: `from` carries no other keyword, and the walker
+    // switches on `type`, so removing it leaves nothing that can never fire.
+    //
+    // No handler reads `from` either. `handlePatchPlan`,
+    // `handlePatchSubscription` and the products and webhooks patch handlers
+    // never touch the field, so it is unvalidated on BOTH surfaces, by
+    // design: `handlerOwned` says whose the whole rule set is, and here that
+    // rule set is empty because neither surface has a rule to apply. "Handed
+    // to the handlers" in #257 means that and nothing more, so nobody goes
+    // looking in plans.ts for a rule that is not there.
+    handlerOwned: [["patch", "from"]],
     operations: [
       ["post", "/v1/billing/plans"],
       ["get", "/v1/billing/plans"],
@@ -188,6 +213,12 @@ const SLICES = [
     file: "catalogs_products_v1.json",
     out: "catalogs_products_v1",
     docs: "https://developer.paypal.com/api/catalog-products/v1",
+    // `patch.from`, for the reason Subscriptions v1 relaxes it: sandbox
+    // answers 204 to `PATCH /v1/catalogs/products/{product_id}` carrying
+    // `from: 42` and `from: ""` (#257, credentialed). Its `patch` schema is
+    // this document's own copy of the same shape, so the same measurement
+    // decides it.
+    handlerOwned: [["patch", "from"]],
     operations: [
       ["post", "/v1/catalogs/products"],
       ["get", "/v1/catalogs/products"],
@@ -231,6 +262,14 @@ const SLICES = [
     // call quoting the endpoint id the emulator issued must not be refused
     // for quoting it correctly.
     relaxIds: [["verify_webhook_signature", "webhook_id"]],
+    // `patch.from`, for the reason the other two v1 patch families relax it.
+    // Measured twice here, because the first answer could not be read as
+    // evidence: a `replace` of `/url` carrying `from: 42` earned
+    // `400 WEBHOOK_PATCH_REQUEST_NO_CHANGE`, which is a BUSINESS refusal (the
+    // url sent was the one already stored) and would have masked a type
+    // refusal. Sending a fresh url on every call answers 200 to `from: 42`
+    // and to `from: ""` (#257, credentialed).
+    handlerOwned: [["patch", "from"]],
     operations: [
       ["post", "/v1/notifications/webhooks"],
       ["get", "/v1/notifications/webhooks"],
@@ -625,15 +664,100 @@ function parametersOf(doc, pathItem, operation, needed) {
   return out;
 }
 
-/** The operation's `application/json` request body, or null when it has none. */
-function requestBodyOf(operation, needed) {
-  const body = operation.requestBody;
-  const schema = body?.content?.["application/json"]?.schema;
-  if (!schema) return null;
-  return {
-    ...(body.required ? { required: true } : {}),
-    schema: prune(schema, needed),
-  };
+/**
+ * A `#/components/requestBodies/…` pointer resolved to the Request Body
+ * Object it names, following a chain of them.
+ *
+ * The target is checked rather than trusted, for the reason `prune` checks a
+ * schema `$ref`'s target: a pointer somewhere else in the document is a
+ * document that changed shape, and vendoring whatever it happened to address
+ * would put a shape nobody read into the gate. A chain that closes on itself
+ * would spin here instead of answering, so the pointers already followed are
+ * remembered and a repeat fails.
+ */
+function requestBodyComponent(doc, ref) {
+  const followed = new Set();
+  let node = { $ref: ref };
+  while (node !== null && typeof node === "object" && node.$ref !== undefined) {
+    const target = node.$ref;
+    if (!target.startsWith("#/components/requestBodies/")) {
+      throw new Error(
+        `unexpected requestBody $ref target: ${target} — a request body is ` +
+          `either inline on the operation or a pointer into ` +
+          `#/components/requestBodies`,
+      );
+    }
+    if (followed.has(target)) {
+      throw new Error(`circular requestBody $ref: ${target}`);
+    }
+    followed.add(target);
+    node = pointer(doc, target);
+  }
+  return node;
+}
+
+/**
+ * The operation's `application/json` request body, or null when the operation
+ * declares none.
+ *
+ * `null` means one thing: this operation takes no body, so the gate has
+ * nothing to validate and is right to have nothing. It used to mean that OR
+ * "this script could not read the body it has", because it read
+ * `operation.requestBody.content` directly and PayPal writes a body two ways:
+ * inline, and as a `$ref` into `#/components/requestBodies`, which is what
+ * both Subscriptions v1 PATCH operations use. Those vendored as
+ * `requestBody: null` and reached their handlers with the pre-dispatch gate
+ * holding nothing, on routes the census reports as gated (#257).
+ *
+ * So `null` is now answered for exactly one thing, and nothing else is
+ * guessed at. A `$ref` that does not resolve, one that points outside
+ * `#/components/requestBodies`, a body that declares no content at all, and
+ * an `application/json` entry that carries no `schema` all throw: the
+ * refresh fails rather than shipping a route that looks validated. A body
+ * PayPal publishes in some other media type — Disputes v1 accepts
+ * `multipart/form-data` on accept-claim, and nothing else — is vendored as
+ * the media types themselves, so the slice says "there is a body here and it
+ * is not JSON" where it used to say "there is no body". The gate validates
+ * JSON, so `sliceOf` refuses that answer on a GATED slice rather than
+ * skipping the body quietly.
+ */
+export function requestBodyOf(doc, operation, needed, id) {
+  const declared = operation.requestBody;
+  if (declared === undefined) return null;
+
+  const body =
+    declared.$ref === undefined
+      ? declared
+      : requestBodyComponent(doc, declared.$ref);
+  const json = body?.content?.["application/json"];
+  const schema = json?.schema;
+  const required = body?.required ? { required: true } : {};
+  if (schema) return { ...required, schema: prune(schema, needed) };
+
+  const mediaTypes = Object.keys(body?.content ?? {}).sort();
+  if (mediaTypes.length === 0) {
+    throw new Error(
+      `${id} declares a requestBody with no content — either PayPal publishes ` +
+        `a body here and this script cannot read it, or the document changed ` +
+        `shape; vendoring null would say the operation takes no body at all`,
+    );
+  }
+  // An `application/json` entry with no `schema` is NOT a non-JSON body, and
+  // answering the media-type branch for it would put two meanings back into
+  // one value: the slice would say "there is a body here and it is not JSON"
+  // about a body the document publishes as JSON, and on an ungated slice
+  // nothing would say anything at all. Same conflation as the `null` this
+  // function stopped answering, one media type along.
+  if (json !== undefined) {
+    throw new Error(
+      `${id} publishes an application/json body that carries no schema: ` +
+        `either PayPal moved the schema somewhere this script does not read, ` +
+        `or the document changed shape. Vendoring its media type would say ` +
+        `the body is not JSON, and the gate would validate nothing on a route ` +
+        `that reports as gated`,
+    );
+  }
+  return { ...required, mediaTypes };
 }
 
 /**
@@ -689,7 +813,7 @@ function envelopeOf(doc, slice) {
   throw new Error(`${slice.file} pins no 400 envelope`);
 }
 
-function sliceOf(doc, slice) {
+export function sliceOf(doc, slice) {
   const needed = new Set();
   const paths = {};
   for (const [method, template] of slice.operations) {
@@ -700,10 +824,27 @@ function sliceOf(doc, slice) {
         `${slice.file} has no ${method.toUpperCase()} ${template}`,
       );
     }
+    const id = `${slice.file}: ${method.toUpperCase()} ${template}`;
+    const requestBody = requestBodyOf(doc, operation, needed, id);
+    // The gate speaks JSON, so a gated operation whose body is published in
+    // some other media type would be dispatched with nothing validating it —
+    // the same hole a null body was (#257), one media type along. Disputes
+    // v1's accept-claim is the one such operation, and its slice is not
+    // gated; a gated family that grows one fails the refresh here, where a
+    // person decides whether the handler owns that body or the route leaves
+    // the emulated surface.
+    if (requestBody?.mediaTypes !== undefined && slice.gate !== false) {
+      throw new Error(
+        `${id} publishes its body as ${requestBody.mediaTypes.join(", ")} ` +
+          `and this slice is gated — the pre-dispatch gate validates ` +
+          `application/json, so the route would report as gated with nothing ` +
+          `checking its body`,
+      );
+    }
     paths[template] ??= {};
     paths[template][method] = {
       parameters: parametersOf(doc, pathItem, operation, needed),
-      requestBody: requestBodyOf(operation, needed),
+      requestBody,
     };
   }
 
@@ -982,6 +1123,23 @@ Keys kept: \`$ref\`, \`type\`, \`required\`, \`properties\`, \`items\`,
 Everything else is dropped, and nothing is added: no key in these files was
 written by hand.
 
+Each operation's \`requestBody\` is one of three things, so nothing has to be
+inferred from a missing key: \`null\` when the operation publishes no body at
+all, \`{ schema }\` for the \`application/json\` schema this gate validates
+against, and \`{ mediaTypes }\` for a body PayPal publishes only in some
+other type. The third answer belongs to an ungated slice alone, and
+\`POST /v1/customer/disputes/{id}/accept-claim\` (\`multipart/form-data\`) is
+the only operation with it at this pin: \`npm run paypal:vendor\` fails
+rather than let a gated family vendor a body the gate would skip, and it
+fails the same way on an \`application/json\` entry that carries no schema,
+because a route cannot report as gated while nothing checks its body.
+
+The API Explorer's catalog records the same fact in its own vocabulary,
+\`requestBody.kind: "json" | "unsupported"\` with the media types named
+(\`lib/explorer/catalog/README.md\`). The two shapes are not merged on
+purpose: the picker has to tell a developer why Send is disabled, where this
+gate only has to know whether there is a schema to walk.
+
 ## Deliberate omissions
 
 - **Parameter \`pattern\` and length**, on path and query alike. Orders v2
@@ -1137,186 +1295,206 @@ than an example value fails the refresh rather than shipping.
 
 // ─── Run ────────────────────────────────────────────────────────────────────
 
-const check = process.argv.includes("--check");
-mkdirSync(OUT_DIR, { recursive: true });
-mkdirSync(CATALOG_DIR, { recursive: true });
-
 /**
- * The file as `npm run format` would write it.
+ * Refresh (or, with `--check`, compare) every generated artifact, and answer
+ * the exit code the CLI reports.
  *
- * `--check` compares bytes and `npm run format:check` covers this directory,
- * so the script has to write what prettier writes or one of the two is
- * permanently red. It used to be `--check`: it compared its own
- * `JSON.stringify` against the prettier-formatted files that were committed,
- * and reported drift on five slices and the README in a clean tree (#227).
- * Formatting here rather than teaching `--check` to ignore whitespace is
- * deliberate — a drift check that stops comparing bytes is the defect this
- * repo keeps paying for.
+ * A function rather than top-level statements because the pure helpers above
+ * are what `tests/unit/vendor-openapi.test.ts` drives, and importing this
+ * module used to mean downloading eleven documents: a test would have had to
+ * choose between the network and no test at all. Same split, same guard, as
+ * scripts/openapi-drift.mjs and scripts/check-docs.mjs.
  */
-async function formatted(text, target) {
-  return await format(text, {
-    ...(await resolveConfig(target)),
-    filepath: target,
-  });
-}
+export async function main(argv = process.argv) {
+  const check = argv.includes("--check");
+  mkdirSync(OUT_DIR, { recursive: true });
+  mkdirSync(CATALOG_DIR, { recursive: true });
 
-const rows = [];
-/** `document -> git blob id` at SPEC_COMMIT: the freshness check's baseline. */
-const documents = {};
-const catalogRows = [];
-const families = [];
-const summaries = [];
-let drifted = false;
-
-/**
- * Write `text` to `target`, or report it as drift under `--check`.
- *
- * Five artifacts now come out of one pass, and the write-or-compare around
- * each of them is the same three lines. One of them getting the comparison
- * subtly wrong is exactly how a drift check stops meaning anything.
- */
-function emit(target, text, label) {
-  if (!check) {
-    writeFileSync(target, text);
-    return;
-  }
-  const current = existsSync(target) ? readFileSync(target, "utf8") : "";
-  if (current === text) return;
-  console.error(`drift: ${label}`);
-  drifted = true;
-}
-
-for (const slice of SLICES) {
-  const bytes = await download(slice.file);
-  const text = bytes.toString("utf8");
-  const doc = JSON.parse(text);
-  const sha = createHash("sha256").update(bytes).digest("hex");
-  documents[slice.file] = blobSha(bytes);
-
-  const target = join(OUT_DIR, `${slice.out}.json`);
-  const vendored = await formatted(
-    `${JSON.stringify(sliceOf(doc, slice), null, 2)}\n`,
-    target,
-  );
-  emit(target, vendored, `${slice.out}.json`);
-
-  const catalogTarget = join(CATALOG_DIR, `${slice.out}.json`);
-  const catalog = catalogOf(doc, slice);
-  const catalogText = await formatted(
-    `${JSON.stringify(catalog, null, 2)}\n`,
-    catalogTarget,
-  );
-  // The one thing that must never reach a tracked file, checked on the bytes
-  // rather than on the branch that was supposed to prevent it. `sandboxed`
-  // covers example values; a live host anywhere else — a description, an
-  // enum, a default — is a document that changed shape, and it fails the
-  // refresh instead of shipping a string
-  // `tests/unit/no-live-host.test.ts` would then find in CI.
-  for (const host of LIVE_HOSTS) {
-    if (!catalogText.includes(host)) continue;
-    throw new Error(
-      `${slice.out}: the catalog still names a live PayPal authority. ` +
-        `Only example VALUES are rewritten to the sandbox host, so this one ` +
-        `is somewhere else in the document — find it, and either widen ` +
-        `sandboxed() to cover that position or drop the field, and say which ` +
-        `in the generated README.`,
-    );
-  }
-  emit(catalogTarget, catalogText, `catalog/${slice.out}.json`);
-
-  families.push({
-    key: catalog.key,
-    title: catalog.title,
-    version: catalog.version,
-    source: catalog.source,
-    docs: catalog.docs,
-  });
-  for (const operation of catalog.operations) {
-    summaries.push({
-      id: operation.id,
-      family: operation.family,
-      method: operation.method,
-      path: operation.path,
-      summary: operation.summary,
-      tags: operation.tags,
-      emulated: operation.emulated,
-      ...(operation.deprecated ? { deprecated: true } : {}),
+  /**
+   * The file as `npm run format` would write it.
+   *
+   * `--check` compares bytes and `npm run format:check` covers this directory,
+   * so the script has to write what prettier writes or one of the two is
+   * permanently red. It used to be `--check`: it compared its own
+   * `JSON.stringify` against the prettier-formatted files that were committed,
+   * and reported drift on five slices and the README in a clean tree (#227).
+   * Formatting here rather than teaching `--check` to ignore whitespace is
+   * deliberate — a drift check that stops comparing bytes is the defect this
+   * repo keeps paying for.
+   */
+  async function formatted(text, target) {
+    return await format(text, {
+      ...(await resolveConfig(target)),
+      filepath: target,
     });
   }
 
-  rows.push(
-    `| \`${slice.out}\` | \`openapi/${slice.file}\` | ${doc.info?.version ?? "?"} | ${slice.operations.length} | ${vendored.length.toLocaleString("en-US")} | \`${sha.slice(0, 16)}…\` |`,
+  const rows = [];
+  /** `document -> git blob id` at SPEC_COMMIT: the freshness check's baseline. */
+  const documents = {};
+  const catalogRows = [];
+  const families = [];
+  const summaries = [];
+  let drifted = false;
+
+  /**
+   * Write `text` to `target`, or report it as drift under `--check`.
+   *
+   * Five artifacts now come out of one pass, and the write-or-compare around
+   * each of them is the same three lines. One of them getting the comparison
+   * subtly wrong is exactly how a drift check stops meaning anything.
+   */
+  function emit(target, text, label) {
+    if (!check) {
+      writeFileSync(target, text);
+      return;
+    }
+    const current = existsSync(target) ? readFileSync(target, "utf8") : "";
+    if (current === text) return;
+    console.error(`drift: ${label}`);
+    drifted = true;
+  }
+
+  for (const slice of SLICES) {
+    const bytes = await download(slice.file);
+    const text = bytes.toString("utf8");
+    const doc = JSON.parse(text);
+    const sha = createHash("sha256").update(bytes).digest("hex");
+    documents[slice.file] = blobSha(bytes);
+
+    const target = join(OUT_DIR, `${slice.out}.json`);
+    const vendored = await formatted(
+      `${JSON.stringify(sliceOf(doc, slice), null, 2)}\n`,
+      target,
+    );
+    emit(target, vendored, `${slice.out}.json`);
+
+    const catalogTarget = join(CATALOG_DIR, `${slice.out}.json`);
+    const catalog = catalogOf(doc, slice);
+    const catalogText = await formatted(
+      `${JSON.stringify(catalog, null, 2)}\n`,
+      catalogTarget,
+    );
+    // The one thing that must never reach a tracked file, checked on the bytes
+    // rather than on the branch that was supposed to prevent it. `sandboxed`
+    // covers example values; a live host anywhere else — a description, an
+    // enum, a default — is a document that changed shape, and it fails the
+    // refresh instead of shipping a string
+    // `tests/unit/no-live-host.test.ts` would then find in CI.
+    for (const host of LIVE_HOSTS) {
+      if (!catalogText.includes(host)) continue;
+      throw new Error(
+        `${slice.out}: the catalog still names a live PayPal authority. ` +
+          `Only example VALUES are rewritten to the sandbox host, so this one ` +
+          `is somewhere else in the document — find it, and either widen ` +
+          `sandboxed() to cover that position or drop the field, and say which ` +
+          `in the generated README.`,
+      );
+    }
+    emit(catalogTarget, catalogText, `catalog/${slice.out}.json`);
+
+    families.push({
+      key: catalog.key,
+      title: catalog.title,
+      version: catalog.version,
+      source: catalog.source,
+      docs: catalog.docs,
+    });
+    for (const operation of catalog.operations) {
+      summaries.push({
+        id: operation.id,
+        family: operation.family,
+        method: operation.method,
+        path: operation.path,
+        summary: operation.summary,
+        tags: operation.tags,
+        emulated: operation.emulated,
+        ...(operation.deprecated ? { deprecated: true } : {}),
+      });
+    }
+
+    rows.push(
+      `| \`${slice.out}\` | \`openapi/${slice.file}\` | ${doc.info?.version ?? "?"} | ${slice.operations.length} | ${vendored.length.toLocaleString("en-US")} | \`${sha.slice(0, 16)}…\` |`,
+    );
+    const emulated = catalog.operations.filter((one) => one.emulated).length;
+    catalogRows.push(
+      `| \`${slice.out}\` | ${catalog.title} | ${catalog.version} | ${catalog.operations.length} | ${emulated} | ${catalogText.length.toLocaleString("en-US")} |`,
+    );
+    console.log(
+      `${check ? "checked" : "wrote"} ${slice.out}.json (${vendored.length.toLocaleString("en-US")} bytes, ${slice.operations.length} operations) ` +
+        `and catalog/${slice.out}.json (${catalogText.length.toLocaleString("en-US")} bytes, ${catalog.operations.length} operations, ${emulated} emulated)`,
+    );
+  }
+
+  const duplicates = summaries
+    .map((one) => one.id)
+    .filter((id, index, all) => all.indexOf(id) !== index);
+  if (duplicates.length > 0) {
+    throw new Error(
+      `two families publish the same operation id: ${duplicates.join(", ")} — ` +
+        `the Explorer addresses an operation by id alone, so they have to be unique`,
+    );
+  }
+  summaries.sort((a, b) => a.id.localeCompare(b.id));
+
+  const indexTarget = join(CATALOG_DIR, "index.json");
+  const indexText = await formatted(
+    `${JSON.stringify({ $comment: "API Explorer operation index. Generated by scripts/vendor-openapi.mjs. Do not hand-edit.", commit: SPEC_COMMIT, families, operations: summaries }, null, 2)}\n`,
+    indexTarget,
   );
-  const emulated = catalog.operations.filter((one) => one.emulated).length;
-  catalogRows.push(
-    `| \`${slice.out}\` | ${catalog.title} | ${catalog.version} | ${catalog.operations.length} | ${emulated} | ${catalogText.length.toLocaleString("en-US")} |`,
-  );
+  emit(indexTarget, indexText, "catalog/index.json");
   console.log(
-    `${check ? "checked" : "wrote"} ${slice.out}.json (${vendored.length.toLocaleString("en-US")} bytes, ${slice.operations.length} operations) ` +
-      `and catalog/${slice.out}.json (${catalogText.length.toLocaleString("en-US")} bytes, ${catalog.operations.length} operations, ${emulated} emulated)`,
+    `${check ? "checked" : "wrote"} catalog/index.json (${indexText.length.toLocaleString("en-US")} bytes, ${summaries.length} operations)`,
   );
-}
 
-const duplicates = summaries
-  .map((one) => one.id)
-  .filter((id, index, all) => all.indexOf(id) !== index);
-if (duplicates.length > 0) {
-  throw new Error(
-    `two families publish the same operation id: ${duplicates.join(", ")} — ` +
-      `the Explorer addresses an operation by id alone, so they have to be unique`,
+  // ─── The freshness baseline ─────────────────────────────────────────────────
+  // What upstream's ten documents WERE at SPEC_COMMIT, named the way GitHub's
+  // trees API names them, so scripts/openapi-drift.mjs can ask "are these still
+  // what `main` serves?" in one ~7 kB request instead of re-downloading ~3 MB.
+  //
+  // It is written here, in the same pass that writes the slices, because the
+  // baseline and the slices have to describe the same snapshot: a record built
+  // by a separate script could pin a commit the committed slices never came
+  // from, and the freshness check would then be measuring nothing.
+  const upstreamTarget = join(OUT_DIR, "upstream.json");
+  const upstreamText = await formatted(
+    `${JSON.stringify({ $comment: "Upstream provenance of the vendored slices: the git blob id of every PayPal document this snapshot came from. Generated by scripts/vendor-openapi.mjs. Do not hand-edit. Compared against upstream main by scripts/openapi-drift.mjs.", repository: UPSTREAM_REPO, commit: SPEC_COMMIT, documents }, null, 2)}\n`,
+    upstreamTarget,
   );
-}
-summaries.sort((a, b) => a.id.localeCompare(b.id));
+  emit(upstreamTarget, upstreamText, "upstream.json");
+  console.log(
+    `${check ? "checked" : "wrote"} upstream.json (${Object.keys(documents).length} documents at ${SPEC_COMMIT.slice(0, 8)})`,
+  );
 
-const indexTarget = join(CATALOG_DIR, "index.json");
-const indexText = await formatted(
-  `${JSON.stringify({ $comment: "API Explorer operation index. Generated by scripts/vendor-openapi.mjs. Do not hand-edit.", commit: SPEC_COMMIT, families, operations: summaries }, null, 2)}\n`,
-  indexTarget,
-);
-emit(indexTarget, indexText, "catalog/index.json");
-console.log(
-  `${check ? "checked" : "wrote"} catalog/index.json (${indexText.length.toLocaleString("en-US")} bytes, ${summaries.length} operations)`,
-);
+  const readmeTarget = join(OUT_DIR, "README.md");
+  emit(
+    readmeTarget,
+    await formatted(README(rows.join("\n")), readmeTarget),
+    "README.md",
+  );
 
-// ─── The freshness baseline ─────────────────────────────────────────────────
-// What upstream's ten documents WERE at SPEC_COMMIT, named the way GitHub's
-// trees API names them, so scripts/openapi-drift.mjs can ask "are these still
-// what `main` serves?" in one ~7 kB request instead of re-downloading ~3 MB.
-//
-// It is written here, in the same pass that writes the slices, because the
-// baseline and the slices have to describe the same snapshot: a record built
-// by a separate script could pin a commit the committed slices never came
-// from, and the freshness check would then be measuring nothing.
-const upstreamTarget = join(OUT_DIR, "upstream.json");
-const upstreamText = await formatted(
-  `${JSON.stringify({ $comment: "Upstream provenance of the vendored slices: the git blob id of every PayPal document this snapshot came from. Generated by scripts/vendor-openapi.mjs. Do not hand-edit. Compared against upstream main by scripts/openapi-drift.mjs.", repository: UPSTREAM_REPO, commit: SPEC_COMMIT, documents }, null, 2)}\n`,
-  upstreamTarget,
-);
-emit(upstreamTarget, upstreamText, "upstream.json");
-console.log(
-  `${check ? "checked" : "wrote"} upstream.json (${Object.keys(documents).length} documents at ${SPEC_COMMIT.slice(0, 8)})`,
-);
-
-const readmeTarget = join(OUT_DIR, "README.md");
-emit(
-  readmeTarget,
-  await formatted(README(rows.join("\n")), readmeTarget),
-  "README.md",
-);
-
-const catalogReadmeTarget = join(CATALOG_DIR, "README.md");
-emit(
-  catalogReadmeTarget,
-  await formatted(
-    CATALOG_README(catalogRows.join("\n"), summaries),
+  const catalogReadmeTarget = join(CATALOG_DIR, "README.md");
+  emit(
     catalogReadmeTarget,
-  ),
-  "catalog/README.md",
-);
+    await formatted(
+      CATALOG_README(catalogRows.join("\n"), summaries),
+      catalogReadmeTarget,
+    ),
+    "catalog/README.md",
+  );
 
-if (check) {
-  if (drifted) process.exit(1);
-  console.log("vendored slices and the Explorer catalog are up to date");
-} else {
+  if (check) {
+    if (drifted) return 1;
+    console.log("vendored slices and the Explorer catalog are up to date");
+    return 0;
+  }
   console.log("wrote README.md and catalog/README.md");
+  return 0;
+}
+
+if (
+  process.argv[1] &&
+  resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+) {
+  process.exit(await main());
 }
