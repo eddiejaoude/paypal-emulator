@@ -28,7 +28,8 @@ import {
 import { getInvoiceById } from "@/lib/invoice-store";
 import { isPayPalId, parseMoney } from "@/lib/action-input";
 import { WEBHOOK_EVENTS } from "@/types";
-import type { EmulatorResponse } from "@/lib/emulator/wire";
+import type { Invoice } from "@/types";
+import type { EmulatorResponse, Json } from "@/lib/emulator/wire";
 
 export type InvoiceActionResult = ActionResult<{
   /** The webhook this action fired, so the toast can name it. */
@@ -114,6 +115,44 @@ export async function sendInvoiceAction(
 }
 
 /**
+ * A read of the invoice an action is acting on, answered once however many of
+ * that action's decisions ask for it.
+ */
+type InvoiceReader = () => Promise<Invoice | null>;
+
+function invoiceOnce(id: string): InvoiceReader {
+  let pending: Promise<Invoice | null> | null = null;
+  return () => (pending ??= getInvoiceById(id));
+}
+
+/**
+ * The `payment_detail` body for a payment of `value`, or for the whole
+ * remaining balance when there is no `value`.
+ *
+ * An amount travels with the invoice's own currency. PayPal's `money`
+ * requires `currency_code` beside `value` — the vendored slice says so
+ * (lib/emulator/openapi/specs/invoicing_v2.json, `money.required`) and
+ * sandbox refuses a money object without it — and the row being paid is the
+ * only truthful source for one, so a literal would be wrong the first time
+ * a developer opens an invoice that is not in dollars.
+ *
+ * No invoice to read a currency from means no amount is sent: the handler
+ * answers a missing invoice with PayPal's own 404, which is what that call
+ * earns either way.
+ */
+async function paymentDetail(
+  readInvoice: InvoiceReader,
+  value: string | undefined,
+): Promise<Json> {
+  const detail: Json = { type: "EXTERNAL", method: "BANK_TRANSFER" };
+  if (value === undefined) return detail;
+  const invoice = await readInvoice();
+  return invoice
+    ? { ...detail, amount: { currency_code: invoice.currency, value } }
+    : detail;
+}
+
+/**
  * Record a payment against a sent invoice. `amount` omitted marks the whole
  * remaining balance paid, exactly as the API does.
  */
@@ -131,16 +170,17 @@ export async function recordInvoicePaymentAction(
       "Enter a payment amount greater than zero with at most two decimal places.",
     );
   }
+  // An amount needs the invoice twice over — its currency for the money
+  // object, its balance for the refusal below — and reading it twice would
+  // let the two halves of one decision disagree. Nothing reads it when no
+  // amount was named.
+  const readInvoice = invoiceOnce(id);
   return run(
     id,
     WEBHOOK_EVENTS.INVOICE_PAID,
-    () =>
-      handleRecordInvoicePayment(id, {
-        type: "EXTERNAL",
-        method: "BANK_TRANSFER",
-        ...(value === undefined ? {} : { amount: { value } }),
-      }),
-    value === undefined ? undefined : () => overDue(id, value),
+    async () =>
+      handleRecordInvoicePayment(id, await paymentDetail(readInvoice, value)),
+    value === undefined ? undefined : () => overDue(readInvoice, id, value),
   );
 }
 
@@ -151,8 +191,12 @@ export async function recordInvoicePaymentAction(
  * answers that with PayPal's own 404, and duplicating it here would decide
  * the same thing twice in two wordings.
  */
-async function overDue(id: string, value: string): Promise<string | null> {
-  const invoice = await getInvoiceById(id);
+async function overDue(
+  readInvoice: InvoiceReader,
+  id: string,
+  value: string,
+): Promise<string | null> {
+  const invoice = await readInvoice();
   if (!invoice) return null;
   const due = Math.round((invoice.amount - invoice.paidAmount) * 100) / 100;
   return Number(value) > due
