@@ -635,14 +635,18 @@ test.describe("Visual regression", () => {
     // nothing, and four values byte-identical to the control is equally what
     // you would see if the pair never reached the rasterizer at all. Nothing
     // here shows CoreGraphics or Skia inside the renderer reading that
-    // domain. So the PERSISTED AppleFontSmoothing preference is UNTESTED —
-    // and that is exactly the state a reboot could have changed, so the
-    // 11:27Z hypothesis above stays open rather than closed by an experiment
-    // that may not have reached it. For the record it is absent from both
-    // the user and the per-host domain today (`defaults read -g
+    // domain. So the PERSISTED AppleFontSmoothing preference is UNTESTED,
+    // which means the rows above do NOT close the 11:27Z hypothesis. Not
+    // because a reboot could have changed that preference — it could not,
+    // since a persisted default lives in ~/Library/Preferences and survives
+    // a reboot by definition — but because of what a reboot does do: it
+    // restarts every process, so anything read once at process start is
+    // re-read, and it is the moment a pending system update lands. Nothing
+    // here measured the host after either. For the record the key is absent
+    // from both the user and the per-host domain today (`defaults read -g
     // AppleFontSmoothing` and the -currentHost form both report no such
-    // key), which is consistent with a value having been lost, and equally
-    // consistent with there never having been one.
+    // key), which is consistent with a value having existed and been
+    // removed, and equally consistent with there never having been one.
     //
     // (Why the pair had to go in the awkward way: Playwright refuses it in
     // launchOptions.args with "Arguments can not specify page to be opened",
