@@ -561,47 +561,120 @@ test.describe("Visual regression", () => {
 
     // ── The baseline this is compared against ────────────────────────────
     //
-    // Regenerated at #432, because the committed one was reproducible by no
-    // configuration this machine can launch. The measurement that settled
-    // it, so the question does not have to be reopened: this same test fails
-    // at 4a7458c — the commit that WROTE that baseline (#399) — with output
-    // byte-identical to the tip's, md5 558aaf98 both times against the
-    // baseline's dfd0d42f, and the baseline blob is the same git object at
-    // both commits. The render never moved, so the environment that wrote
-    // the file is simply gone. Seventeen configurations were measured one at
-    // a time and none produced dfd0d42f: GPU off, LCD text off, hinting off,
-    // font subpixel positioning off, the legacy screenshot path,
-    // --force-device-scale-factor at 1 and 2, --window-position, and four
-    // colour-profile states including removing Playwright's own
-    // --force-color-profile=srgb.
+    // Regenerated at #432. The committed one was reproducible by no
+    // configuration this machine can launch, and what stopped reproducing
+    // it is NOT identified — so read the window below before concluding
+    // anything from a two-pixel failure on this shot.
     //
-    // It is not only this shot, and that is the useful part:
-    // `--update-snapshots=all` rewrites all SIX darwin baselines in this
-    // file, so the drift reaches every one of them. The other five stay
-    // inside `toHaveScreenshot`'s default threshold and this one does not,
-    // which is the entire difference between a green gate and a push refused
-    // at .husky/pre-push step 10.
+    // WHAT IS ESTABLISHED. The render did not move: this same test fails at
+    // 4a7458c, the commit that WROTE the old baseline (#399), with output
+    // byte-identical to the tip's — md5 558aaf98 both times, against the old
+    // baseline's dfd0d42f — and the baseline blob is the same git object at
+    // both commits. No repository change is implicated either:
+    // app/globals.css, app/layout.tsx, next.config.ts and package-lock.json
+    // are untouched between those commits, as are app/dashboard/** and
+    // lib/format.ts, and none of the changed files under components/dashboard
+    // is in the import closure of app/dashboard/page.tsx.
     //
-    // WHICH browser renders decides the bytes, and Playwright installs two:
-    // `npx playwright install chromium` (CONTRIBUTING.md) brings down
-    // chromium-1234 AND chromium_headless_shell-1234, and a headless
-    // chromium project launches the SHELL unless a channel says otherwise —
-    // "chromium" is the documented opt-in to new headless mode
-    // (node_modules/playwright/types/test.d.ts, on `channel`). Measured
-    // here: 558aaf98 from the shell, e6470aee from the full browser,
-    // 67b6f29c headed at 969 pixels, and `next dev` a fourth image 35
-    // pixels out. So a baseline is never updated from a dev server or from
-    // a headed run. Revisions 1217, 1228 and 1234 each give those same
-    // renders, so it is the binary and not the build.
+    // THE WINDOW, which is hours and not history. The old baseline was GREEN
+    // in step 10 twice on 2026-09-15: at 3e67136 (#423, merged 09:04Z, step
+    // 10 "563 passed in 5.3m") and again at 9f87365 (#429, merged 10:46Z,
+    // "All 11 gates passed for 9f87365"). It then failed on a clean tree at
+    // 17:10Z the same day with no repository change in between. So this
+    // machine accepted dfd0d42f at 10:46Z and refused it by 17:10Z. One
+    // dated machine event sits in that window: a reboot at 11:27Z
+    // (`sysctl -n kern.boottime`), 41 minutes after the last green gate.
+    // That is a fact inside the window and NOT a cause — kern.boottime
+    // reports only the most recent boot, and nothing measured here ties a
+    // reboot to glyph rasterization. What follows from it is the part worth
+    // keeping: if the trigger recurs or reverses, this baseline flips back
+    // and the failure looks exactly like #432 did. Read this block first
+    // instead of re-deriving it, and if the trigger is ever found — a system
+    // update, a font cache, a display or colour-profile change — this is the
+    // line it gets written on.
     //
-    // The binary is deliberately NOT pinned with `channel`, though naming it
-    // was the obvious move: this baseline passes under BOTH binaries, so
-    // there is no live variance left to remove, and the pin costs something
-    // today. Measured: with `channel: "chromium-headless-shell"` the project
-    // renders 558aaf98 under `--headed`, i.e. the flag is silently ignored,
-    // no window and no error, against 67b6f29c without it. A pin that makes
-    // the one flag you reach for when a shot moves lie about what it did is
-    // worse than no pin at all.
+    // WHAT THE LAUNCH CANNOT EXPLAIN. One run per configuration, each md5
+    // the render's own, taken with --update-snapshots=all rather than
+    // inferred from pass or fail. Everything Playwright can set from inside
+    // a launch:
+    //
+    //   558aaf98  default, i.e. chromium_headless_shell-1234
+    //   558aaf98  that same shell at revisions 1228 and 1217
+    //   558aaf98  --disable-gpu
+    //   558aaf98  --disable-lcd-text
+    //   558aaf98  --font-render-hinting=none
+    //   558aaf98  --disable-font-subpixel-positioning
+    //   558aaf98  --disable-skia-runtime-opts
+    //   558aaf98  PLAYWRIGHT_LEGACY_SCREENSHOT=1
+    //   558aaf98  --disable-features=CDPScreenshotNewSurface
+    //   558aaf98  --force-device-scale-factor=1
+    //   558aaf98  --window-position=0,0
+    //   558aaf98  --force-color-profile=srgb re-applied, and REMOVED
+    //   558aaf98  --force-color-profile=display-p3
+    //   558aaf98  -AppleFontSmoothing 0, 1, 2, 3, and an inert -key pair
+    //   a0c0f107  --force-color-profile=generic-rgb    (4 px over threshold)
+    //   5fe87edd  --force-device-scale-factor=2      (980 px over threshold)
+    //   e6470aee  chromium-1234, the full browser in new headless mode
+    //   e6470aee  that full browser at 1228 and 1217, and with -AppleFontSmoothing 0
+    //   67b6f29c  headed                             (969 px over threshold)
+    //   66b4ba4e  `next dev` instead of `next start`  (35 px over threshold)
+    //
+    // None of them is dfd0d42f. Two things follow. A baseline is never
+    // updated from a dev server or from a headed run: those are different
+    // images of the same page, not the same image. And host font smoothing
+    // cannot matter on this page whatever it is set to, because
+    // app/layout.tsx renders <body className="... antialiased"> and
+    // Tailwind's `antialiased` is -webkit-font-smoothing: antialiased, which
+    // forces greyscale antialiasing — which is why those four values are
+    // byte-identical to the control. (AppleFontSmoothing is an
+    // NSUserDefaults argument-domain pair, so Playwright refuses it in
+    // launchOptions.args with "Arguments can not specify page to be opened";
+    // it reached the browser here through a wrapper script passed as
+    // executablePath, with an inert -key pair as the control. An earlier
+    // screening pass reported it as a PASS, wrongly: the harness had split
+    // arguments on a comma, so the pair became positional, and a helper read
+    // the missing actual PNG as a pass. Re-measured with that fixed.)
+    //
+    // THE DRIFT REACHES ALL SIX SHOTS, which is what makes the next trip
+    // recognisable. --update-snapshots=all rewrites every darwin baseline in
+    // this file. Raw differing pixels and max per-channel delta against the
+    // committed bytes, measured at 17b5b39:
+    //
+    //   landing              1968 /  921600   max 67
+    //   payments-table       1473 / 1855260   max 39
+    //   webhook-drawer       1346 /  345600   max 48
+    //   docs                12649 / 3166720   max 55
+    //   test-lab             3608 / 1113600   max 48
+    //   dashboard-overview      0 / 1113600   max  0   (regenerated here)
+    //
+    // Only this one crossed the comparator, and raw delta is NOT the
+    // comparator's metric: `landing` carries a 67 of its own and passes,
+    // because toHaveScreenshot measures YIQ distance against `threshold`
+    // (0.2 by default), not a channel difference. So those numbers are a
+    // fingerprint of the drift's size, never a prediction of which shot goes
+    // next. The five keep their committed bytes deliberately — a regen of a
+    // passing baseline has no failing measurement behind it — and if one of
+    // them crosses later it is this same drift, and it gets its own issue
+    // rather than a bulk update.
+    //
+    // WHY THE BINARY IS NOT PINNED, though naming it was the obvious move.
+    // Playwright installs two (`npx playwright install chromium`,
+    // CONTRIBUTING.md, brings down both) and a headless chromium project
+    // launches the SHELL unless a channel says otherwise; "chromium" is the
+    // documented opt-in to new headless mode
+    // (node_modules/playwright/types/test.d.ts, on `channel`). The variance
+    // is LIVE, and bigger than it looks: 558aaf98 and e6470aee differ on
+    // 105391 of 1113600 pixels with a max per-channel delta of 83. What is
+    // absent is variance the COMPARATOR sees — both pass against this
+    // baseline, every one of those 105391 pixels landing inside the default
+    // threshold. And the pin costs something today: with
+    // `channel: "chromium-headless-shell"`, --headed renders 558aaf98, the
+    // headless image, with no window and no error, against 67b6f29c without
+    // it. A pin that makes the one flag you reach for when a shot moves lie
+    // about what it did is worse than no pin. Anyone who later adds
+    // `channel: "chromium"` for unrelated reasons is running against a
+    // baseline written by the other binary with that 105391-pixel margin,
+    // and that is the number to re-measure at the time.
     //
     // No `maxDiffPixels` and no loosened `threshold` came with any of this:
     // the allowance is still Playwright's default of zero, so the next real
