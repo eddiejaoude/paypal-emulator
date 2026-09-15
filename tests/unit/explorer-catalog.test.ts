@@ -290,14 +290,21 @@ describe("catalogOperationDetail", () => {
     // operation would draw a body with no fields and a Send button that
     // cannot work. accept-claim above is the inline spelling of the same
     // refusal, which is what makes this the boundary rather than a repeat.
-    const detail = catalogOperationDetail(
+    //
+    // Both operations, because the catalog records a body per operation even
+    // where two share one component: one of them dropping back to `null`
+    // would otherwise pass on its sibling.
+    for (const id of [
       "POST /v1/customer/disputes/{id}/provide-evidence",
-    );
-    expect(detail).not.toBeNull();
-    const body = detail?.operation.requestBody;
-    expect(body?.kind).toBe("unsupported");
-    if (body?.kind !== "unsupported") return;
-    expect(body.mediaTypes).toEqual(["multipart/form-data"]);
+      "POST /v1/customer/disputes/{id}/appeal",
+    ]) {
+      const detail = catalogOperationDetail(id);
+      expect(detail, id).not.toBeNull();
+      const body = detail?.operation.requestBody;
+      expect(body?.kind, id).toBe("unsupported");
+      if (body?.kind !== "unsupported") continue;
+      expect(body.mediaTypes, id).toEqual(["multipart/form-data"]);
+    }
   });
 
   it("boundary, records null only where a document publishes no body at all", () => {
@@ -305,11 +312,15 @@ describe("catalogOperationDetail", () => {
       catalogOperationDetail("GET /v1/customer/disputes")?.operation
         .requestBody,
     ).toBeNull();
+  });
 
-    // The other way the old second meaning of `null` could come back is a
-    // body recorded as authorable with nothing to author: every JSON body in
-    // all ten families ships a schema, across every operation rather than
-    // the four this branch moved.
+  it("boundary, no JSON body anywhere ships an empty schema", () => {
+    // The other way the old second meaning of `null` could come back: a body
+    // recorded as authorable with nothing to author. `prune({})` answers
+    // exactly that, so this is the regression the refusal on an
+    // `application/json` entry with no schema exists to prevent, asserted
+    // across all ten families rather than on the four operations this branch
+    // moved.
     for (const summary of CATALOG_INDEX.operations) {
       const body = catalogOperationDetail(summary.id)?.operation.requestBody;
       if (body?.kind !== "json") continue;
