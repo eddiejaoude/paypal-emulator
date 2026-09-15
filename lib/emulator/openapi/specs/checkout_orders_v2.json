@@ -2515,19 +2515,9 @@
             "type": "string",
             "enum": ["add", "remove", "replace", "move", "copy", "test"]
           },
-          "path": {
-            "type": "string",
-            "minLength": 0,
-            "maxLength": 2147483647,
-            "pattern": "^[\\S\\s]*$"
-          },
+          "path": {},
           "value": {},
-          "from": {
-            "type": "string",
-            "minLength": 0,
-            "maxLength": 2147483647,
-            "pattern": "^[\\S\\s]*$"
-          }
+          "from": {}
         }
       },
       "patch_request": {
