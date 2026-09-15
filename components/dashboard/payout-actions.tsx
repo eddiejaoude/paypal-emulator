@@ -25,9 +25,11 @@ export function PayoutBatchActions({
 }) {
   const toast = useToast();
   const { run: runAction, isPending } = useServerAction({
+    // Names the two buttons this hook stands behind, Process batch (:59) and
+    // Complete batch (:75), rather than inventing a verb (#415 review).
     fallbackError:
-      "Studio could not move that payout batch on. Reload the page to see " +
-      "the batch's status, then try again.",
+      "Studio could not process or complete that payout batch. Reload the " +
+      "page to see the batch's status, then try again.",
   });
 
   function run(headline: string, action: () => Promise<PayoutActionResult>) {

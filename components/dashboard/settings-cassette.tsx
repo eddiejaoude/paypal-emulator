@@ -68,9 +68,13 @@ export function CassetteSettings({
   const [openSession, setOpenSession] = useState(session);
   const [deleted, setDeleted] = useState<string[]>([]);
   const { run, isPending, error } = useServerAction({
+    // The mode radio and strict switch both pass an onError that reverts the
+    // control and drops the message (:129-132, :181-183), and the hook only
+    // fills `error` when there is no onError, so the InlineError below is
+    // reached by removeCassette alone. Word it for the delete (#415 review).
     fallbackError:
-      "Studio could not change the cassette settings. Reload the page to " +
-      "see what the proxy is set to, then try again.",
+      "Studio could not delete that cassette. Reload the page to see " +
+      "whether it went, then try again.",
   });
 
   // Every one of these three is a server setting the radio group and switch
