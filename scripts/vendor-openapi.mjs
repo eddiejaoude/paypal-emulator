@@ -106,6 +106,37 @@ const SLICES = [
     // lib/emulator/handlers/tracking.ts, which is where they have to be once
     // `minLength` goes with the pattern.
     relaxIds: [["order_tracker_request", "capture_id"]],
+    // `patch.from` and `patch.path` keep NO validation keywords, the same
+    // relaxation the three v1 patch families carry (see below) and for the
+    // same reason: a rule the gate enforces and PayPal does not is a refusal
+    // this emulator invents. Measured credentialed on
+    // `PATCH /v2/checkout/orders/{id}` (#418, three probe rounds):
+    //
+    //   • a `replace` carrying `from: 42` answers 204, where the vendored
+    //     `string` type made this gate answer
+    //     `400 /0/from INVALID_PARAMETER_SYNTAX`. #257 relaxed the three v1
+    //     families on this field and left Orders v2 alone deliberately,
+    //     because its patch vocabulary is its own; this is that measurement
+    //     for this family.
+    //   • `path: 42` answers `422 UNPROCESSABLE_ENTITY`, field `path`, issue
+    //     `INVALID_JSON_POINTER_FORMAT`, which is a STATUS a pre-dispatch
+    //     400 cannot carry. lib/emulator/handlers/orders.ts already answered
+    //     exactly that (`applyOperation`, the non-string `path` branch) and
+    //     the gate's type check was shadowing it. The v1 families answer the
+    //     same mistake `400 /0/path INVALID_PATCH_PATH` from the gate, so
+    //     neither reading is copied onto the other family.
+    //
+    // `path` loses its bounds and its pattern with the type, which is what
+    // `handlerOwned` means, and no row moves with them: the document writes
+    // `minLength: 0`, `maxLength: 2147483647` and `pattern: ^[\S\s]*$`, so
+    // the type check was the only rule of the four that could ever fire. An
+    // ABSENT `path` is untouched too, because `patch.required` is `["op"]`
+    // alone: the handler's own PATCH_PATH_REQUIRED 422 answered that before
+    // this change and answers it after.
+    handlerOwned: [
+      ["patch", "from"],
+      ["patch", "path"],
+    ],
     operations: [
       ["post", "/v2/checkout/orders"],
       ["get", "/v2/checkout/orders/{id}"],
