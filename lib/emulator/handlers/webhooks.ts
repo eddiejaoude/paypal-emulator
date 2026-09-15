@@ -188,7 +188,11 @@ export async function handlePatchWebhookEndpoint(
   // a shared one would have flattened the difference the probe found.
   //
   // The 400 wears this family's LEGACY envelope, where the code is the
-  // `name` and `details[]` is empty, the same shape as its 404 (#218 B.2).
+  // `name` and `details[]` is empty. That part is INFERRED and not
+  // measured: the probe recorded the status and the code, and the envelope
+  // position comes from this family's own 404, which was observed sending
+  // exactly that shape (#218 B.2). lib/emulator/wire.ts `legacyRefusal`
+  // carries the split and says what judges it.
   if (operations.length === 0) {
     return legacyRefusal(
       400,

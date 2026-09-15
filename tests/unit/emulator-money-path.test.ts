@@ -1275,14 +1275,19 @@ describe("POST /v2/checkout/orders — amount breakdown and items", () => {
 /** The unit's own address in every patch path and error field. */
 const AT = "/purchase_units/@reference_id=='default'";
 
-function patch(
-  id: string,
-  operations: Array<Record<string, unknown>>,
-): Promise<EmulatorResponse> {
+/**
+ * A patch request. `operations` is `unknown` because half the cases here
+ * send a body the type would refuse on purpose (a member that is not an
+ * object, a `path` that is not a string), and the router's parameter is the
+ * parsed JSON body, so the narrowing belongs at this one boundary rather
+ * than at every call site. Same shape as the three patch helpers in
+ * tests/unit/emulator-subscriptions-plans.test.ts.
+ */
+function patch(id: string, operations: unknown): Promise<EmulatorResponse> {
   return handlers.handleEmulatorRequest(
     "PATCH",
     ["v2", "checkout", "orders", id],
-    operations as unknown as Record<string, unknown>,
+    operations as Record<string, unknown>,
     new URLSearchParams(),
     { headers: new Headers({ authorization: `Bearer ${token}` }) },
   );
@@ -1570,15 +1575,24 @@ describe("PATCH /v2/checkout/orders/{id}", () => {
     });
   });
 
-  it("boundary, refuses a `path` that is not a string with this family's own 422", async () => {
-    // The four wrong types, and the row that separates this family from the
-    // v1 ones: sandbox answers `path: 42` here
-    // `422 UNPROCESSABLE_ENTITY`, field `path`, issue
+  it("boundary, refuses a `path` that is not a string with this family's own 422, one type measured and three inferred", async () => {
+    // The row that separates this family from the v1 ones: sandbox answers
+    // `path: 42` here `422 UNPROCESSABLE_ENTITY`, field `path`, issue
     // `INVALID_JSON_POINTER_FORMAT` (#418, credentialed), where plans,
     // subscriptions, products and webhooks answer
     // `400 /0/path INVALID_PATCH_PATH` from the gate. Both readings are in
     // the tree and neither is copied onto the other: `patch.path` is
     // `handlerOwned` in this slice, so the handler answers it.
+    //
+    // `42` is the MEASURED type. The object, the array and `null` are this
+    // handler's extension of it and nobody has sent them to sandbox, so a
+    // probe reading this file knows which three rows are still open. `null`
+    // is the one worth sending: a deserializer that treats it as absent
+    // would answer `PATCH_PATH_REQUIRED` instead, which is what the
+    // walker's own `null` handling does on the gate side
+    // (lib/emulator/openapi/schema.ts, the `object` case's property loop
+    // skips null), and the handler is what makes the answer the same for
+    // all four here.
     const id = await createOrder("25.00");
     for (const path of [42, { pointer: `${AT}/amount` }, [AT], null]) {
       const res = await patch(id, [
@@ -1603,9 +1617,7 @@ describe("PATCH /v2/checkout/orders/{id}", () => {
     // vocabularies, where the walker's own name for a non-object was
     // INVALID_PARAMETER_SYNTAX.
     const id = await createOrder("25.00");
-    const res = await patch(id, ["not an object"] as unknown as Array<
-      Record<string, unknown>
-    >);
+    const res = await patch(id, ["not an object"]);
     expect(res.status).toBe(400);
     expect(at(details(res), 0)).toMatchObject({
       field: "/0",
