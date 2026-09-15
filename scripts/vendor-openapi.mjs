@@ -625,15 +625,83 @@ function parametersOf(doc, pathItem, operation, needed) {
   return out;
 }
 
-/** The operation's `application/json` request body, or null when it has none. */
-function requestBodyOf(operation, needed) {
-  const body = operation.requestBody;
+/**
+ * A `#/components/requestBodies/…` pointer resolved to the Request Body
+ * Object it names, following a chain of them.
+ *
+ * The target is checked rather than trusted, for the reason `prune` checks a
+ * schema `$ref`'s target: a pointer somewhere else in the document is a
+ * document that changed shape, and vendoring whatever it happened to address
+ * would put a shape nobody read into the gate. A chain that closes on itself
+ * would spin here instead of answering, so the pointers already followed are
+ * remembered and a repeat fails.
+ */
+function requestBodyComponent(doc, ref) {
+  const followed = new Set();
+  let node = { $ref: ref };
+  while (node !== null && typeof node === "object" && node.$ref !== undefined) {
+    const target = node.$ref;
+    if (!target.startsWith("#/components/requestBodies/")) {
+      throw new Error(
+        `unexpected requestBody $ref target: ${target} — a request body is ` +
+          `either inline on the operation or a pointer into ` +
+          `#/components/requestBodies`,
+      );
+    }
+    if (followed.has(target)) {
+      throw new Error(`circular requestBody $ref: ${target}`);
+    }
+    followed.add(target);
+    node = pointer(doc, target);
+  }
+  return node;
+}
+
+/**
+ * The operation's `application/json` request body, or null when the operation
+ * declares none.
+ *
+ * `null` means one thing: this operation takes no body, so the gate has
+ * nothing to validate and is right to have nothing. It used to mean that OR
+ * "this script could not read the body it has", because it read
+ * `operation.requestBody.content` directly and PayPal writes a body two ways:
+ * inline, and as a `$ref` into `#/components/requestBodies`, which is what
+ * both Subscriptions v1 PATCH operations use. Those vendored as
+ * `requestBody: null` and reached their handlers with the pre-dispatch gate
+ * holding nothing, on routes the census reports as gated (#257).
+ *
+ * So `null` is now answered for exactly one thing, and nothing else is
+ * guessed at. A `$ref` that does not resolve, one that points outside
+ * `#/components/requestBodies`, and a body that declares no content at all
+ * throw: the refresh fails rather than shipping a route that looks
+ * validated. A body PayPal publishes in some other media type — Disputes v1
+ * accepts `multipart/form-data` on accept-claim, and nothing else — is
+ * vendored as the media types themselves, so the slice says "there is a body
+ * here and it is not JSON" where it used to say "there is no body". The gate
+ * validates JSON, so `sliceOf` refuses that answer on a GATED slice rather
+ * than skipping the body quietly.
+ */
+export function requestBodyOf(doc, operation, needed, id) {
+  const declared = operation.requestBody;
+  if (declared === undefined) return null;
+
+  const body =
+    declared.$ref === undefined
+      ? declared
+      : requestBodyComponent(doc, declared.$ref);
   const schema = body?.content?.["application/json"]?.schema;
-  if (!schema) return null;
-  return {
-    ...(body.required ? { required: true } : {}),
-    schema: prune(schema, needed),
-  };
+  const required = body?.required ? { required: true } : {};
+  if (schema) return { ...required, schema: prune(schema, needed) };
+
+  const mediaTypes = Object.keys(body?.content ?? {}).sort();
+  if (mediaTypes.length === 0) {
+    throw new Error(
+      `${id} declares a requestBody with no content — either PayPal publishes ` +
+        `a body here and this script cannot read it, or the document changed ` +
+        `shape; vendoring null would say the operation takes no body at all`,
+    );
+  }
+  return { ...required, mediaTypes };
 }
 
 /**
@@ -700,10 +768,27 @@ function sliceOf(doc, slice) {
         `${slice.file} has no ${method.toUpperCase()} ${template}`,
       );
     }
+    const id = `${slice.file}: ${method.toUpperCase()} ${template}`;
+    const requestBody = requestBodyOf(doc, operation, needed, id);
+    // The gate speaks JSON, so a gated operation whose body is published in
+    // some other media type would be dispatched with nothing validating it —
+    // the same hole a null body was (#257), one media type along. Disputes
+    // v1's accept-claim is the one such operation, and its slice is not
+    // gated; a gated family that grows one fails the refresh here, where a
+    // person decides whether the handler owns that body or the route leaves
+    // the emulated surface.
+    if (requestBody?.mediaTypes !== undefined && slice.gate !== false) {
+      throw new Error(
+        `${id} publishes its body as ${requestBody.mediaTypes.join(", ")} ` +
+          `and this slice is gated — the pre-dispatch gate validates ` +
+          `application/json, so the route would report as gated with nothing ` +
+          `checking its body`,
+      );
+    }
     paths[template] ??= {};
     paths[template][method] = {
       parameters: parametersOf(doc, pathItem, operation, needed),
-      requestBody: requestBodyOf(operation, needed),
+      requestBody,
     };
   }
 
