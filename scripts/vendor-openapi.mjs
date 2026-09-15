@@ -770,12 +770,15 @@ function requestBodyComponent(doc, ref) {
  * not resolve, one that points outside `#/components/requestBodies`, a chain
  * that closes on itself, a body that declares no content at all, and an
  * `application/json` entry that carries no `schema`. The last one is the
- * subtle one, and it is decided BEFORE the media types are read: an
- * `application/json` entry with no schema is not a non-JSON body, and
- * answering the media-type branch for it would put two meanings back into
- * the one value this function exists to keep single. The slice would say
- * "there is a body here and it is not JSON" about a body the document
- * publishes as JSON, and the catalog would draw a form with no fields.
+ * subtle one, and it is decided before either caller answers the media-type
+ * branch: the media types are read here first, because the no-content
+ * refusal needs them, but neither caller reaches its `mediaTypes` answer
+ * until this function has thrown. An `application/json` entry with no schema
+ * is not a non-JSON body, and answering the media-type branch for it would
+ * put two meanings back into the one value this function exists to keep
+ * single. The slice would say "there is a body here and it is not JSON"
+ * about a body the document publishes as JSON, and the catalog would draw a
+ * form with no fields.
  *
  * This is one function rather than two because the callers kept the same
  * five failures by hand: an edit to one no-content check did not reach the

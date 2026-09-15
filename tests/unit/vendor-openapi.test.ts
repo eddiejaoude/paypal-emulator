@@ -197,9 +197,9 @@ describe("requestBodyOf", () => {
       vendor(doc(), { requestBody: { content: { "application/json": {} } } }),
     ).toThrow();
 
-    // And it decides before the media types are read, so a document that
-    // carries an unreadable JSON body beside a real multipart one still
-    // fails instead of vendoring the multipart answer for both.
+    // And it decides before the vendored answer is a media-type list, so a
+    // document that carries an unreadable JSON body beside a real multipart
+    // one still fails instead of vendoring the multipart answer for both.
     expect(() =>
       vendor(doc(), {
         requestBody: {
@@ -431,9 +431,9 @@ describe("catalogRequestBodyOf", () => {
       ),
     ).toThrow();
 
-    // And it decides before the media types are read, so an unreadable JSON
-    // body beside a real multipart one still fails rather than recording the
-    // multipart refusal for both.
+    // And it decides before the recorded answer is a media-type list, so an
+    // unreadable JSON body beside a real multipart one still fails rather
+    // than recording the multipart refusal for both.
     expect(() =>
       catalogVendor(doc(), {
         requestBody: {
