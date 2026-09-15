@@ -115,7 +115,10 @@ describe("diff row contrast", () => {
     // Why dropping the dimming costs a sighted reader nothing they rely on:
     // the tint was never the only carrier. A context row's marker is a
     // space, so there is nothing there to measure — that is the absence of a
-    // marker, by design. None of it reaches a screen reader, which is #413.
+    // marker, by design. None of it reaches a screen reader, which is what
+    // `DiffRowStyle.announcement` now carries instead (#413); the text of
+    // that announcement is asserted where it is rendered, in
+    // tests/component/code-block-diff-state.test.tsx.
     expect(DIFF_ROW.del.sym).toBe("-");
     expect(DIFF_ROW.add.sym).toBe("+");
     for (const type of ["del", "add"] as const) {

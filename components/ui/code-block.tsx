@@ -41,10 +41,19 @@ interface Props {
 // keyboard at all — the catalog page's committed-file view is exactly that
 // (axe: scrollable-region-focusable, serious).
 //
+// `relative` is what keeps the diff rows' sr-only announcements INSIDE this
+// scroller. An absolutely positioned box is contained by its nearest
+// positioned ancestor, and with none here each announcement was laid out
+// against the page instead: measured on /dashboard/catalog with one field
+// edited, the document's scrollHeight went from 870 to 1680 at 1280x720 and
+// from 667 to 3680 at 375x667, and an announcement stayed at y=1679 while its
+// own row scrolled to y=244. `relative` with no offsets moves nothing itself
+// and puts the announcement back at its static position in its row (#413).
+//
 // Exported because it names the surface a diff row's tint is painted over,
 // which is what the row's contrast is measured against.
 export const CONTAINER =
-  "overflow-auto rounded-lg border border-zinc-800 bg-zinc-950 text-xs leading-relaxed focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500";
+  "relative overflow-auto rounded-lg border border-zinc-800 bg-zinc-950 text-xs leading-relaxed focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500";
 
 interface DiffRowStyle {
   /** The row tint, painted over the container's own zinc-950. */
@@ -53,13 +62,24 @@ interface DiffRowStyle {
   gutter: string;
   /**
    * The gutter marker itself: what tells a SIGHTED reader "deleted" when
-   * colour does not. It says nothing to a screen reader, and neither does
-   * anything else on the row — the marker is aria-hidden in the render and
-   * the row carries no del/ins semantics. That gap is older than this table
-   * and is #413, not something this component solves by dimming or not
-   * dimming its text.
+   * colour does not. It is aria-hidden in the render, so it would otherwise
+   * be read as stray punctuation; `announcement` below is the half a screen
+   * reader gets.
    */
   sym: string;
+  /**
+   * What a screen reader is told the row is, announced from an `sr-only`
+   * span in front of the code: "Removed" or "Added", and null on a context
+   * line, which stays unannounced.
+   *
+   * Text rather than `<del>` / `<ins>`, which carry the meaning natively
+   * and do not say it: MDN's `<del>` page states that its presence "is not
+   * announced by most screen reading technology in its default
+   * configuration", and its remedy is `::before` / `::after` content, which
+   * is this string in a place no test can read. Long version, with the
+   * options table, on #413.
+   */
+  announcement: string | null;
   /**
    * Every class on the row's code, and the whole of it: the render puts this
    * string on the span and nothing else, so a row's paint lives in this
@@ -90,7 +110,8 @@ interface DiffRowStyle {
 
 /**
  * How a diff row paints, by line type: the row tint, the gutter marker that
- * says which half of the diff the line belongs to, and the code itself.
+ * says which half of the diff the line belongs to, the code itself, and what
+ * a screen reader is told instead of that marker.
  *
  * One exported table rather than three ternaries inside the render, so the
  * contrast a reader actually gets is measurable without a DOM — the same
@@ -102,20 +123,24 @@ export const DIFF_ROW: Record<LineType, DiffRowStyle> = {
     bg: "bg-emerald-950/40",
     gutter: "text-emerald-500",
     sym: "+",
+    announcement: "Added",
     text: "whitespace-pre",
   },
   del: {
     bg: "bg-red-950/40",
     gutter: "text-red-500",
     sym: "-",
+    announcement: "Removed",
     text: "whitespace-pre",
   },
   // A context line is untinted, and its marker is a space: the gutter keeps
-  // its column so every line's code starts at the same x.
+  // its column so every line's code starts at the same x. It is unchanged by
+  // the edit, so it is announced as nothing at all.
   context: {
     bg: "",
     gutter: "text-zinc-700",
     sym: " ",
+    announcement: null,
     text: "whitespace-pre",
   },
 };
@@ -151,6 +176,26 @@ export function CodeBlock({ code, prev, className = "" }: Props) {
             >
               {row.sym}
             </span>
+            {/* The row's state as TEXT, because that is the half the gutter
+                marker cannot carry: it is aria-hidden, so without this a
+                deleted line and an added line read as one run of code
+                (#413). In front of the code span rather than inside its
+                `whitespace-pre` run, so nothing here depends on how that
+                run treats a clipped child.
+
+                `select-none` for the same reason the gutter marker above
+                wears it: the panel invites the reader to copy the block by
+                hand, and without it a drag-select pasted "Removed:" and
+                "Added:" in with the code. Chromium exposes the text as
+                StaticText either way, so the announcement is unaffected.
+
+                Out of flow, so it adds no row height, but NOT free of
+                layout: `sr-only` is position:absolute, and it is
+                `relative` on CONTAINER that keeps it inside this
+                scroller. That comment has the measurement. */}
+            {row.announcement !== null && (
+              <span className="sr-only select-none">{`${row.announcement}: `}</span>
+            )}
             <span className={row.text}>
               <LineTokens text={line.text} />
             </span>
