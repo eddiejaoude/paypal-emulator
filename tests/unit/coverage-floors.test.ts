@@ -13,14 +13,26 @@
  * is compared against and its two decisions are not obvious from the name: an
  * outcome the run never reached counts as missed, and an empty population
  * answers 100.
+ *
+ * The last half runs the gate itself, over a synthetic merged report, for the
+ * note beside each row: `ok`, `no headroom` and `bump the floor` are three
+ * states of a passing row, and #427 is what the missing middle one cost. It
+ * runs as a subprocess rather than an import because the script's exit code is
+ * half of what is being asserted (the note must never change it), and because
+ * the script does its work at module scope and exits.
  */
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 import {
   GATED_METRICS,
   SOURCE_DIRS,
   branchesPct,
   parseLcov,
 } from "../../scripts/coverage-common.mjs";
+import { gitSandboxEnv } from "../support/git-sandbox";
 import floors from "../../coverage-floors.json" with { type: "json" };
 
 const byScope: Record<
@@ -127,4 +139,253 @@ describe("branchesPct", () => {
     expect(branchesPct(files, (path) => path.startsWith("app/"))).toBe(0);
     expect(branchesPct(files)).toBe(50);
   });
+});
+
+const ROOT = resolve(__dirname, "../..");
+
+/** A coverage figure exactly as a report states it: `hit` covered of `of`. */
+type Fraction = { hit: number; of: number };
+
+/** A file's two figures in the synthetic report. */
+type Measured = { lines: Fraction; branches: Fraction };
+
+/**
+ * The floors the synthetic report is measured against. `lib/**` branches is
+ * 77, the real floor #399 ratcheted to and the one #427 was refused by, so the
+ * arithmetic under test runs on the numbers that produced the defect.
+ */
+const SANDBOX_FLOORS = {
+  unit: { lines: 93 },
+  total: { lines: 90, branches: 70 },
+  "lib/**": { lines: 96, branches: 77 },
+  "app/**": { lines: 91, branches: 69 },
+  "components/**": { lines: 93, branches: 75 },
+};
+
+/** The floor every case moves `lib/**` branches around. */
+const LIB_BRANCH_FLOOR = SANDBOX_FLOORS["lib/**"].branches;
+
+/**
+ * Every figure the cases do not move, parked between 0.25 and 1.00 points
+ * clear of its floor: each of those rows reads `ok` and passes in every case,
+ * so the row under test is the only one that can change a note or the exit
+ * code.
+ */
+const UNMOVED: Record<string, Measured> = {
+  "app/a.ts": {
+    lines: { hit: 183, of: 200 },
+    branches: { hit: 139, of: 200 },
+  },
+  "components/a.tsx": {
+    lines: { hit: 187, of: 200 },
+    branches: { hit: 151, of: 200 },
+  },
+};
+
+/** `lib/**` lines, likewise parked: 96.50% against a floor of 96. */
+const LIB_LINES: Fraction = { hit: 193, of: 200 };
+
+/**
+ * Git's variables are scrubbed because `.husky/pre-push` runs this suite and
+ * git exports an absolute `GIT_DIR` to a hook in a linked worktree: inherited,
+ * the gate would resolve `main` from the real repository and run its patch
+ * half over whatever is checked out there. The four GitHub variables go for
+ * the same reason on the other side: they decide whether the gate appends to
+ * a step summary, which base ref it resolves, and whether it reaches for `gh`
+ * to upsert a PR comment, and a unit run must do none of that. `undefined`
+ * unsets a key rather than emptying it, which is how node builds a child's
+ * environment.
+ */
+const CHILD_ENV: NodeJS.ProcessEnv = {
+  ...gitSandboxEnv(),
+  GITHUB_STEP_SUMMARY: undefined,
+  GITHUB_EVENT_NAME: undefined,
+  GITHUB_EVENT_PATH: undefined,
+  GITHUB_BASE_REF: undefined,
+};
+
+/** One lcov record: the first `hit` of `of` lines and branch outcomes taken. */
+function record(path: string, { lines, branches }: Measured): string {
+  return [
+    `SF:${path}`,
+    ...Array.from(
+      { length: lines.of },
+      (_, index) => `DA:${index + 1},${index < lines.hit ? 1 : 0}`,
+    ),
+    ...Array.from(
+      { length: branches.of },
+      (_, index) => `BRDA:${index + 1},0,0,${index < branches.hit ? 1 : 0}`,
+    ),
+    "end_of_record",
+  ].join("\n");
+}
+
+/** What the gate printed and what it exited with. */
+type GateRun = { status: number | null; stdout: string; stderr: string };
+
+/** One project-floors row, as the table states it. */
+type Row = { measured: string; note: string };
+
+let sandbox: string;
+
+beforeAll(() => {
+  sandbox = mkdtempSync(join(tmpdir(), "coverage-gate-"));
+});
+
+afterAll(() => {
+  rmSync(sandbox, { recursive: true, force: true });
+});
+
+/** The gate, run over a report whose `lib/**` branches figure is `branches`. */
+function runGate(branches: Fraction): GateRun {
+  const dir = mkdtempSync(join(sandbox, "run-"));
+  const files: Record<string, Measured> = {
+    "lib/a.ts": { lines: LIB_LINES, branches },
+    ...UNMOVED,
+  };
+  mkdirSync(join(dir, "coverage", "merged"), { recursive: true });
+  for (const path of Object.keys(files)) {
+    mkdirSync(join(dir, dirname(path)), { recursive: true });
+    // The gate refuses a measured key that names no file on disk (#223), so
+    // every path in the report is a real file in the sandbox.
+    writeFileSync(join(dir, path), "export const measured = true;\n");
+  }
+  writeFileSync(
+    join(dir, "coverage-floors.json"),
+    `${JSON.stringify(SANDBOX_FLOORS, null, 2)}\n`,
+  );
+  writeFileSync(
+    join(dir, "coverage", "merged", "lcov.info"),
+    `${Object.entries(files)
+      .map(([path, measured]) => record(path, measured))
+      .join("\n")}\n`,
+  );
+
+  const run = spawnSync("node", [join(ROOT, "scripts", "coverage-gate.mjs")], {
+    cwd: dir,
+    env: CHILD_ENV,
+    encoding: "utf8",
+  });
+  return {
+    status: run.status,
+    stdout: run.stdout ?? "",
+    stderr: run.stderr ?? "",
+  };
+}
+
+/**
+ * The row for one scope and metric, with the tick stripped off the note. Cells
+ * of `| \`scope\` | metric | measured | floor | mark note |`, so the figure is
+ * at 3 and the note at 5.
+ */
+function rowOf(stdout: string, scope: string, metric: string): Row {
+  const line = stdout
+    .split("\n")
+    .find((candidate) => candidate.startsWith(`| \`${scope}\` | ${metric} |`));
+  if (line === undefined)
+    throw new Error(`the gate printed no ${scope} ${metric} row:\n${stdout}`);
+  const cells = line.split("|").map((cell) => cell.trim());
+  return {
+    measured: cells[3] ?? "",
+    note: (cells[5] ?? "").replace(/^[\u2705\u274c]\s*/, ""),
+  };
+}
+
+/** `<scope> <metric>` of every row the gate marked as failing. */
+function refusedRows(stdout: string): string[] {
+  return stdout
+    .split("\n")
+    .filter((line) => line.startsWith("| `") && line.includes("\u274c"))
+    .map((line) => {
+      const cells = line.split("|").map((cell) => cell.trim());
+      return `${(cells[1] ?? "").replaceAll("`", "")} ${cells[2] ?? ""}`;
+    });
+}
+
+/** One boundary of the note, and the whole answer the gate gives at it. */
+type Case = {
+  /** Where this row sits relative to its floor, for the title. */
+  boundary: string;
+  /** `lib/**` branches, as a fraction so the percentage is not asserted twice. */
+  branches: Fraction;
+  /** The figure that fraction prints as, which is the Measured cell. */
+  printed: string;
+  note: string;
+  /** Rows marked as failing, which is what decides the exit code. */
+  refused: readonly string[];
+  status: number;
+};
+
+const NO_HEADROOM =
+  "no headroom for the next merge, add tests or lower the floor";
+
+const CASES: readonly Case[] = [
+  {
+    boundary: `exactly on the floor (${LIB_BRANCH_FLOOR}.00, the #423 row)`,
+    branches: { hit: 7700, of: 10000 },
+    printed: "77.00%",
+    note: NO_HEADROOM,
+    refused: [],
+    status: 0,
+  },
+  {
+    boundary: "floor + 0.24, the last row inside the headroom threshold",
+    branches: { hit: 7724, of: 10000 },
+    printed: "77.24%",
+    note: NO_HEADROOM,
+    refused: [],
+    status: 0,
+  },
+  {
+    boundary: "floor + 0.26, the first row clear of it",
+    branches: { hit: 7726, of: 10000 },
+    printed: "77.26%",
+    note: "ok",
+    refused: [],
+    status: 0,
+  },
+  {
+    boundary: "floor + 1.00, the last row before the ratchet note",
+    branches: { hit: 7800, of: 10000 },
+    printed: "78.00%",
+    note: "ok",
+    refused: [],
+    status: 0,
+  },
+  {
+    boundary: "floor + 1.01, one hundredth past it",
+    branches: { hit: 7801, of: 10000 },
+    printed: "78.01%",
+    note: "bump the floor",
+    refused: [],
+    status: 0,
+  },
+  {
+    boundary: "below the floor (9040 of 11744, the `e6a5672` row)",
+    branches: { hit: 9040, of: 11744 },
+    printed: "76.98%",
+    note: "below floor, add tests",
+    refused: ["lib/** branches"],
+    status: 1,
+  },
+];
+
+describe("the project-floors note", () => {
+  for (const expected of CASES) {
+    it(`reads "${expected.note}" for lib/** branches ${expected.boundary}`, () => {
+      const run = runGate(expected.branches);
+      const row = rowOf(run.stdout, "lib/**", "branches");
+
+      expect(row.measured, run.stdout).toBe(expected.printed);
+      expect(row.note, run.stdout).toBe(expected.note);
+      // Beside the note, always: the note is advisory, so the only thing that
+      // may move an exit code is a row below its floor. A `no headroom` row
+      // exiting 1 would refuse `main` for a floor somebody set correctly,
+      // which is the option this issue chose against (#428).
+      expect(refusedRows(run.stdout), run.stdout).toEqual([
+        ...expected.refused,
+      ]);
+      expect(run.status, run.stderr).toBe(expected.status);
+    });
+  }
 });

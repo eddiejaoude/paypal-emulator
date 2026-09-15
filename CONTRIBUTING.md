@@ -920,12 +920,24 @@ it would have caught; branches are where the untested decisions were. Revisit
 with a case, not with a preference.
 
 **Floors only ever ratchet up.** A PR that improves coverage past `floor + 1`
-prints "bump the floor" and may raise the number; a PR may never lower a floor.
+prints "bump the floor" and may raise the number, to the integer below
+measured and never to the figure it just measured (see the paragraph below); a
+PR may never lower a floor.
 The hint stays advisory rather than becoming a failure, decided in #309: every
 line margin in this repository is under one point (`app/**` had 0.40), so a
 gate that failed on a floor left below measured would charge the next unrelated
 PR for headroom it did not create. Every `coverage.exclude`/source-filter
 exemption carries a one-line justification (see `scripts/coverage-common.mjs`).
+
+**A floor with no headroom is named, not refused** (#428). A row within 0.25
+points of its floor prints "no headroom for the next merge, add tests or lower
+the floor" rather than "ok", because a floor equal to the figure that set it
+does not gate the branch that raised it: merging adds that branch's own lines
+to the population, so the deficit lands on whoever pushes next. That is #427,
+where `lib/**` branches passed at 77.00 against a floor of 77 and the same code
+measured 76.98 once merged, with `.husky/pre-push` then refusing everybody. The
+note is advisory like "bump the floor": it cannot change an exit code, so it
+can never refuse a floor somebody raised correctly.
 
 The gate's table names the metric per row and says which file it read, because
 `coverage:merge` prints monocart's own percentages in the same step and the two
