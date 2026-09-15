@@ -619,21 +619,40 @@ test.describe("Visual regression", () => {
     //   67b6f29c  headed                             (969 px over threshold)
     //   66b4ba4e  `next dev` instead of `next start`  (35 px over threshold)
     //
-    // None of them is dfd0d42f. Two things follow. A baseline is never
-    // updated from a dev server or from a headed run: those are different
-    // images of the same page, not the same image. And host font smoothing
-    // cannot matter on this page whatever it is set to, because
-    // app/layout.tsx renders <body className="... antialiased"> and
-    // Tailwind's `antialiased` is -webkit-font-smoothing: antialiased, which
-    // forces greyscale antialiasing — which is why those four values are
-    // byte-identical to the control. (AppleFontSmoothing is an
-    // NSUserDefaults argument-domain pair, so Playwright refuses it in
-    // launchOptions.args with "Arguments can not specify page to be opened";
-    // it reached the browser here through a wrapper script passed as
+    // None of them is dfd0d42f. Two things follow, and the second one is
+    // narrower than it looks. A baseline is never updated from a dev server
+    // or from a headed run: those are different images of the same page, not
+    // the same image.
+    //
+    // And host font smoothing is EXPECTED not to matter on this page,
+    // because app/layout.tsx:23 renders <body className="... antialiased">
+    // and Tailwind defines `antialiased` as -webkit-font-smoothing:
+    // antialiased plus -moz-osx-font-smoothing: grayscale, which asks for
+    // greyscale antialiasing, and nothing under app/ or components/
+    // overrides it. That is an expectation from the CSS, NOT a conclusion
+    // from the rows above, and the two must not be welded together: what
+    // those rows show is that an NSUserDefaults ARGUMENT-domain pair changes
+    // nothing, and four values byte-identical to the control is equally what
+    // you would see if the pair never reached the rasterizer at all. Nothing
+    // here shows CoreGraphics or Skia inside the renderer reading that
+    // domain. So the PERSISTED AppleFontSmoothing preference is UNTESTED —
+    // and that is exactly the state a reboot could have changed, so the
+    // 11:27Z hypothesis above stays open rather than closed by an experiment
+    // that may not have reached it. For the record it is absent from both
+    // the user and the per-host domain today (`defaults read -g
+    // AppleFontSmoothing` and the -currentHost form both report no such
+    // key), which is consistent with a value having been lost, and equally
+    // consistent with there never having been one.
+    //
+    // (Why the pair had to go in the awkward way: Playwright refuses it in
+    // launchOptions.args with "Arguments can not specify page to be opened",
+    // so it reached the browser through a wrapper script passed as
     // executablePath, with an inert -key pair as the control. An earlier
     // screening pass reported it as a PASS, wrongly: the harness had split
     // arguments on a comma, so the pair became positional, and a helper read
-    // the missing actual PNG as a pass. Re-measured with that fixed.)
+    // the missing actual PNG as a pass. Re-measured with that fixed. Testing
+    // the persisted preference would mean `defaults write` against this
+    // machine, which is shared state and not ours to change.)
     //
     // THE DRIFT REACHES ALL SIX SHOTS, which is what makes the next trip
     // recognisable. --update-snapshots=all rewrites every darwin baseline in
@@ -648,9 +667,17 @@ test.describe("Visual regression", () => {
     //   dashboard-overview      0 / 1113600   max  0   (regenerated here)
     //
     // Only this one crossed the comparator, and raw delta is NOT the
-    // comparator's metric: `landing` carries a 67 of its own and passes,
-    // because toHaveScreenshot measures YIQ distance against `threshold`
-    // (0.2 by default), not a channel difference. So those numbers are a
+    // comparator's metric: `landing` carries a 67 of its own and passes.
+    // There are TWO reasons a differing pixel does not count, and this file
+    // should not guess which applies. toHaveScreenshot calls pixelmatch with
+    // `threshold` alone (playwright-core coreBundle.js, the pixelmatch
+    // branch), so pixelmatch's own `includeAA: false` default is in force:
+    // a pixel counts only if its YIQ delta exceeds 35215 * threshold^2 AND
+    // `antialiased()` classifies it as anti-aliasing in NEITHER image. So a
+    // 67 passes either by landing inside that YIQ bound — which a 67 on one
+    // channel of a coloured pixel does, while a 67 on all three channels of
+    // a grey one does not, which is how the Overview's two came to fail — or
+    // by being excluded as anti-aliasing. So those numbers are a
     // fingerprint of the drift's size, never a prediction of which shot goes
     // next. The five keep their committed bytes deliberately — a regen of a
     // passing baseline has no failing measurement behind it — and if one of
@@ -665,9 +692,12 @@ test.describe("Visual regression", () => {
     // (node_modules/playwright/types/test.d.ts, on `channel`). The variance
     // is LIVE, and bigger than it looks: 558aaf98 and e6470aee differ on
     // 105391 of 1113600 pixels with a max per-channel delta of 83. What is
-    // absent is variance the COMPARATOR sees — both pass against this
-    // baseline, every one of those 105391 pixels landing inside the default
-    // threshold. And the pin costs something today: with
+    // absent is variance the COMPARATOR COUNTS: both pass against this
+    // baseline, none of those 105391 pixels counted, either inside
+    // `threshold` or excluded as anti-aliasing. Which bucket each falls in
+    // is not measured, and a max delta of 83 on a grey pixel would be well
+    // over the bound, so assume the second bucket carries some of them.
+    // And the pin costs something today: with
     // `channel: "chromium-headless-shell"`, --headed renders 558aaf98, the
     // headless image, with no window and no error, against 67b6f29c without
     // it. A pin that makes the one flag you reach for when a shot moves lie
