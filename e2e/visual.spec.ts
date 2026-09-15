@@ -559,6 +559,53 @@ test.describe("Visual regression", () => {
       customer: SAMPLE_EMAILS.chen,
     });
 
+    // ── The baseline this is compared against ────────────────────────────
+    //
+    // Regenerated at #432, because the committed one was reproducible by no
+    // configuration this machine can launch. The measurement that settled
+    // it, so the question does not have to be reopened: this same test fails
+    // at 4a7458c — the commit that WROTE that baseline (#399) — with output
+    // byte-identical to the tip's, md5 558aaf98 both times against the
+    // baseline's dfd0d42f, and the baseline blob is the same git object at
+    // both commits. The render never moved, so the environment that wrote
+    // the file is simply gone. Seventeen configurations were measured one at
+    // a time and none produced dfd0d42f: GPU off, LCD text off, hinting off,
+    // font subpixel positioning off, the legacy screenshot path,
+    // --force-device-scale-factor at 1 and 2, --window-position, and four
+    // colour-profile states including removing Playwright's own
+    // --force-color-profile=srgb.
+    //
+    // It is not only this shot, and that is the useful part:
+    // `--update-snapshots=all` rewrites all SIX darwin baselines in this
+    // file, so the drift reaches every one of them. The other five stay
+    // inside `toHaveScreenshot`'s default threshold and this one does not,
+    // which is the entire difference between a green gate and a push refused
+    // at .husky/pre-push step 10.
+    //
+    // WHICH browser renders decides the bytes, and Playwright installs two:
+    // `npx playwright install chromium` (CONTRIBUTING.md) brings down
+    // chromium-1234 AND chromium_headless_shell-1234, and a headless
+    // chromium project launches the SHELL unless a channel says otherwise —
+    // "chromium" is the documented opt-in to new headless mode
+    // (node_modules/playwright/types/test.d.ts, on `channel`). Measured
+    // here: 558aaf98 from the shell, e6470aee from the full browser,
+    // 67b6f29c headed at 969 pixels, and `next dev` a fourth image 35
+    // pixels out. So a baseline is never updated from a dev server or from
+    // a headed run. Revisions 1217, 1228 and 1234 each give those same
+    // renders, so it is the binary and not the build.
+    //
+    // The binary is deliberately NOT pinned with `channel`, though naming it
+    // was the obvious move: this baseline passes under BOTH binaries, so
+    // there is no live variance left to remove, and the pin costs something
+    // today. Measured: with `channel: "chromium-headless-shell"` the project
+    // renders 558aaf98 under `--headed`, i.e. the flag is silently ignored,
+    // no window and no error, against 67b6f29c without it. A pin that makes
+    // the one flag you reach for when a shot moves lie about what it did is
+    // worse than no pin at all.
+    //
+    // No `maxDiffPixels` and no loosened `threshold` came with any of this:
+    // the allowance is still Playwright's default of zero, so the next real
+    // two-pixel regression on this card fails exactly the way this one did.
     await expect(page).toHaveScreenshot("dashboard-overview.png", {
       fullPage: true,
     });
