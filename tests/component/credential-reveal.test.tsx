@@ -133,16 +133,17 @@ describe("Show credentials", () => {
     // runs after it, one macrotask later. On a loaded machine that macrotask
     // lands after the jumps below, so the minute gets counted from a clock
     // the test had already moved and the pair never goes away (#409). Drain
-    // the effect first, and prove it armed rather than assuming it.
+    // the effect first, and prove the hide is scheduled rather than assuming
+    // it: this is the whole fix.
     await act(async () => {});
     expect(vi.getTimerCount()).toBe(1);
-    const armedAt = Date.now();
 
-    // Just short of the minute it promises, then past it — measured from the
-    // instant the hide was armed, not from wherever the clock has crept to,
-    // because `shouldAdvanceTime` keeps real time flowing into it.
+    // Just short of the minute it promises, then past it. Safe from here: the
+    // deadline is `T_armed + 60_000` and the arm is proven above, so the only
+    // slack is `shouldAdvanceTime`'s creep, bounded at 20 ms per tick against
+    // a 1 s margin.
     await act(async () => {
-      vi.advanceTimersByTime(armedAt + 59_000 - Date.now());
+      vi.advanceTimersByTime(59_000);
     });
     expect(
       screen.getByText("EMarketplaceSecret000000000000000000001234"),
