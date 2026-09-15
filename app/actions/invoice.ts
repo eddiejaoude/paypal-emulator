@@ -18,6 +18,7 @@ import { isOffline } from "@/lib/env";
 import {
   type ActionResult,
   fail,
+  failThrown,
   refreshDashboard,
 } from "@/app/actions/result";
 import {
@@ -100,7 +101,10 @@ async function run(
       ...invoiceLink(id),
     };
   } catch (err) {
-    return fail(err instanceof Error ? err.message : "Action failed");
+    // One phrase for all three actions on purpose: they are the Invoices
+    // page's buttons, and that page's own client fallback names the same
+    // subject (components/dashboard/invoice-actions.tsx).
+    return failThrown("update that invoice", err);
   }
 }
 

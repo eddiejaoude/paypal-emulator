@@ -19,6 +19,7 @@ import { handleEmulatorRequest } from "@/lib/emulator/handlers";
 import {
   type ActionResult,
   fail,
+  failThrown,
   refreshDashboard,
   requireOffline,
 } from "@/app/actions/result";
@@ -51,6 +52,6 @@ export async function deletePaymentTokenAction(
       firedEvent: "VAULT.PAYMENT-TOKEN.DELETED",
     };
   } catch (err) {
-    return fail(err instanceof Error ? err.message : "Action failed");
+    return failThrown("forget that payment method", err);
   }
 }

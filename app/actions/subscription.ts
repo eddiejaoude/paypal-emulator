@@ -18,6 +18,7 @@ import { isOffline } from "@/lib/env";
 import {
   type ActionResult,
   fail,
+  failThrown,
   refreshDashboard,
 } from "@/app/actions/result";
 import {
@@ -74,13 +75,26 @@ const FEED_LINK = {
   hrefLabel: "View the webhook feed",
 } as const;
 
-/** Pull a human-readable error out of an emulator response body. */
+/**
+ * Pull a human-readable error out of an emulator response body.
+ *
+ * The last fallback is the emulator answering a lifecycle call with a
+ * non-success status and a body carrying neither `details[0].description` nor
+ * `message`, so there is nothing of PayPal's own to quote (#426). It is
+ * worded as a refusal rather than as a throw because that is what happened:
+ * the call was answered, and the answer said no.
+ */
 function emulatorError(body: unknown): string {
   const b = body as {
     message?: string;
     details?: Array<{ description?: string }>;
   } | null;
-  return b?.details?.[0]?.description ?? b?.message ?? "Action failed";
+  return (
+    b?.details?.[0]?.description ??
+    b?.message ??
+    "Studio's emulator refused that subscription action and gave no reason. " +
+      "Reload the page to see the subscription's status, then try again."
+  );
 }
 
 /**
@@ -144,7 +158,7 @@ async function lifecycleAction(
     refreshDashboard();
     return { success: true, firedEvent: LIFECYCLE[action].event };
   } catch (err) {
-    return fail(err instanceof Error ? err.message : "Action failed");
+    return failThrown("run that subscription action", err);
   }
 }
 

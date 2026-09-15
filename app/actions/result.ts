@@ -33,6 +33,44 @@ export function fail(error: string): { success: false; error: string } {
 }
 
 /**
+ * The answer an action gives when the work inside its `try` threw and the
+ * throw carries no sentence of its own: a non-Error value, or an `Error` with
+ * an empty message. Nine catch blocks across the invoice, vault, payout,
+ * order and subscription actions had inlined the same
+ * `err instanceof Error ? err.message : <two words>` expression, and those
+ * two words named neither what failed nor what to do next (#426).
+ *
+ * `surface` is the verb phrase for what the developer pressed, so the one
+ * sentence lands as that surface's own ("process that payout batch" ->
+ * "Studio could not process that payout batch."). It is the argument rather
+ * than a per-file copy of the helper, which is what stops the nine sentences
+ * drifting apart again.
+ *
+ * A real `Error.message` still wins: every refusal these actions can meet is
+ * one the emulator or PayPal already phrased, and this sentence must not
+ * replace it. Only the messageless throw reaches it, which is also why the
+ * cause is logged: it is dropped from the returned result (an
+ * `ActionResult` carries a string, not a stack), and the terminal is then the
+ * only record of what was actually thrown.
+ */
+export function failThrown(
+  surface: string,
+  cause: unknown,
+): { success: false; error: string } {
+  if (cause instanceof Error && cause.message !== "")
+    return fail(cause.message);
+  // Two audiences: the reader gets one sentence and a next step, the log
+  // gets the value that was thrown.
+  console.error(
+    `[studio] could not ${surface}: the failure carried no message.`,
+    cause,
+  );
+  return fail(
+    `Studio could not ${surface}. Reload the page to see what changed, then try again.`,
+  );
+}
+
+/**
  * The only next step there is when Studio's OWN origin does not answer: the
  * developer reading it is the person who can start their dev server again.
  * One string because two different hops have the same answer, and a second

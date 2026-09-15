@@ -24,6 +24,7 @@ import { isOffline } from "@/lib/env";
 import {
   type ActionResult,
   fail,
+  failThrown,
   refreshDashboard,
 } from "@/app/actions/result";
 import {
@@ -133,7 +134,7 @@ export async function processPayoutBatchAction(
     refreshDashboard();
     return { success: true, firedEvent, ...batchLink(id) };
   } catch (err) {
-    return fail(err instanceof Error ? err.message : "Action failed");
+    return failThrown("process that payout batch", err);
   }
 }
 
@@ -196,7 +197,7 @@ export async function completePayoutBatchAction(
     refreshDashboard();
     return { success: true, firedEvent, ...batchLink(id) };
   } catch (err) {
-    return fail(err instanceof Error ? err.message : "Action failed");
+    return failThrown("complete that payout batch", err);
   }
 }
 
@@ -231,6 +232,6 @@ export async function cancelPayoutItemAction(
       ...batchLink(item.batchId),
     };
   } catch (err) {
-    return fail(err instanceof Error ? err.message : "Action failed");
+    return failThrown("cancel that payout item", err);
   }
 }
