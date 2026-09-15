@@ -64,12 +64,27 @@ afterEach(() => {
 });
 
 describe("a mint that PayPal does not answer", () => {
+  // Each network mint failure walks paypalRequest's real retry backoff, so
+  // fake timers keep both tests off ~900ms of real sleep. The dropped cause
+  // is silenced and asserted (the log keeps the detail).
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
   it("tells the replay's reader to check the connection to PayPal", async () => {
-    const result = await requests.replayRecordedRequest({
+    const pending = requests.replayRecordedRequest({
       method: "GET",
       path: "/v2/checkout/orders/ORD-1",
       headerLines: "",
     });
+    await vi.runAllTimersAsync();
+    const result = await pending;
     expect(result).toEqual({
       success: false,
       error:
@@ -77,15 +92,18 @@ describe("a mint that PayPal does not answer", () => {
         `answer on ${PAYPAL_HOST}. Check this machine's connection to ` +
         "PayPal, then send again.",
     });
+    expect(console.error).toHaveBeenCalled();
   });
 
   it("tells the Explorer's reader the same, and never to restart a dev server", async () => {
-    const result = await explorer.sendExplorerRequest({
+    const pending = explorer.sendExplorerRequest({
       operationId: "GET /v2/checkout/orders/{id}",
       pathParams: { id: "ORD-1" },
       queryParams: {},
       headers: {},
     });
+    await vi.runAllTimersAsync();
+    const result = await pending;
     expect(result.error).toBe(
       "Studio could not mint a token for the request: PayPal did not " +
         `answer on ${PAYPAL_HOST}. Check this machine's connection to ` +

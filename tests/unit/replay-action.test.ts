@@ -92,6 +92,25 @@ function mintRefused(): void {
   });
 }
 
+/**
+ * The token endpoint trips the redirect fence: undici answers a 3xx with
+ * `redirect: "error"`, surfacing a network error whose `cause` carries
+ * "unexpected redirect" (lib/paypal-http.ts, `isUnexpectedRedirect`). This is
+ * a null-status failure that is NOT an unreachable origin, so its own
+ * diagnosis must survive rather than be reburied as a flaky network (#414
+ * review).
+ */
+function mintRedirectFenced(): void {
+  fetchMock.mockImplementation(async (input: string) => {
+    if (String(input).includes("/v1/oauth2/token")) {
+      throw new TypeError("fetch failed", {
+        cause: new Error("unexpected redirect"),
+      });
+    }
+    throw new Error("the replay reached the proxy without a token");
+  });
+}
+
 /** The loopback call the replay made, or a failure saying it made none. */
 function sent(): { url: string; init: RequestInit } {
   const call = fetchMock.mock.calls.find(
@@ -176,12 +195,21 @@ describe("replayRecordedRequest", () => {
   // read undici's `fetch failed` wrapped in an internal about an OAuth path
   // (#414). What is pinned is Studio's sentence, not undici's words.
   it("says what to check when its own emulator does not answer the mint", async () => {
+    // A network mint failure walks paypalRequest's real retry budget
+    // (DEFAULT_RETRIES with 300ms then 600ms backoff), so fake timers keep
+    // the test off ~900ms of real sleep, the way verify-webhook-signature
+    // does. The dropped cause is logged, so silence it here and assert it.
+    vi.useFakeTimers();
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
     nothingAnswers();
-    const result = await requests.replayRecordedRequest({
+    const pending = requests.replayRecordedRequest({
       method: "GET",
       path: "/v2/checkout/orders/ORD-1",
       headerLines: "",
     });
+    await vi.runAllTimersAsync();
+    const result = await pending;
+    vi.useRealTimers();
     expect(result).toEqual({
       success: false,
       error:
@@ -189,6 +217,26 @@ describe("replayRecordedRequest", () => {
         `${LOCAL_HOST} did not answer. Check that the dev server is still ` +
         "running and send again.",
     });
+    // Two audiences: the reader got the sentence, the log got the detail.
+    expect(logged).toHaveBeenCalled();
+    logged.mockRestore();
+  });
+
+  // A null-status failure that is NOT an unreachable origin: the redirect
+  // fence #274 made loud. Its one-line diagnosis must survive rather than
+  // become "check the connection", which would send the developer after the
+  // wrong thing the fence exists to prevent (#414 review).
+  it("keeps the redirect fence's own words rather than reburying it", async () => {
+    mintRedirectFenced();
+    const result = await requests.replayRecordedRequest({
+      method: "GET",
+      path: "/v2/checkout/orders/ORD-1",
+      headerLines: "",
+    });
+    expect(result.error).toContain("Could not mint a token for the replay:");
+    expect(result.error).toContain("something other than PayPal is answering");
+    expect(result.error).not.toContain("did not answer");
+    expect(result.error).not.toContain("dev server");
   });
 
   // The boundary either side of that: a mint that WAS answered and refused

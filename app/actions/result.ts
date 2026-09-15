@@ -42,59 +42,73 @@ const DEV_SERVER_NEXT_STEP =
   "Check that the dev server is still running and send again.";
 
 /**
- * The answer a send gives when one of its hops produced no response at all.
- *
- * Both send paths make the same two hops: mint a bearer token, then call
- * Studio's own recording proxy with it. Either can fail with nothing to
- * report, and then the sentence IS the whole answer, so both actions ask
- * here rather than each writing their own (#414). It also keeps the decision
- * in one place: which origin was dialled, and therefore what the developer
- * should do about it.
- *
- * The proxy hop quotes what was thrown, because that throw is undici's own
- * and `fetch failed` is at least the true reason. The mint hop does not: the
- * throw there is a `PayPalApiError`, whose message names the OAuth path and
- * says "PayPal" even when the call went to the local emulator, and showing
- * internals in copy is what this issue is about.
+ * The answer a replay or Explorer send gives when it cannot reach Studio's
+ * own recording proxy on loopback (#414). Synchronous: it only quotes the
+ * cause, because that throw is undici's own and `fetch failed` is at least
+ * the true reason. The dev server going away IS this case, so the host it
+ * tried and the one thing the developer can do about it is the whole answer.
  */
-export async function failUnreachable(
-  hop:
-    | { kind: "proxy"; host: string | null; cause: unknown }
-    | { kind: "mint"; surface: string; cause: unknown },
+export function failProxyUnreachable(
+  host: string | null,
+  cause: unknown,
+): { success: false; error: string } {
+  return fail(
+    `Studio could not reach its own proxy on ${host}: ` +
+      `${cause instanceof Error ? cause.message : "the request could not be sent"}. ` +
+      DEV_SERVER_NEXT_STEP,
+  );
+}
+
+/**
+ * The answer a replay or Explorer send gives when minting the bearer token
+ * failed (#414). The mint is the FIRST hop, and offline it dials the emulator
+ * this same dev server serves (lib/env.ts:88-90), so a stopped server fails
+ * here before the proxy hop is ever reached.
+ *
+ * Only a genuinely unreachable origin earns the "start the dev server" / "check
+ * the connection" answer, and `status === null` alone does not mean that: it
+ * also covers the redirect fence #274 made loud, whose one-line diagnosis
+ * ("something other than PayPal is answering for the configured base") must
+ * not be reburied as a flaky network. So the branch is taken only for the two
+ * no-response reasons the transport tells apart (`network`, `timeout`); a
+ * `redirect`, a status-bearing refusal, or a non-transport throw such as
+ * `NO_SANDBOX_CREDENTIALS_MESSAGE` keeps its own message. The dropped cause
+ * is logged either way, so the terminal still says which of the two it was
+ * (house rule: the reader gets the sentence, the log gets the detail).
+ */
+export async function failMint(
+  surface: string,
+  cause: unknown,
 ): Promise<{ success: false; error: string }> {
-  if (hop.kind === "proxy") {
+  const unreachable =
+    cause instanceof PayPalApiError &&
+    (cause.reason === "network" || cause.reason === "timeout");
+
+  if (!unreachable) {
     return fail(
-      `Studio could not reach its own proxy on ${hop.host}: ` +
-        `${hop.cause instanceof Error ? hop.cause.message : "the request could not be sent"}. ` +
-        DEV_SERVER_NEXT_STEP,
+      cause instanceof Error
+        ? `Could not mint a token for ${surface}: ${cause.message}`
+        : `Could not mint a token for ${surface}.`,
     );
   }
 
-  // `status` is null for exactly the no-response case (lib/paypal-http.ts:29
-  // -30), so the branch needs no matching on message text. Any other mint
-  // failure is an answer: PayPal refused the credential pair and said why,
-  // and there is no unreachable origin to send anyone after.
-  if (!(hop.cause instanceof PayPalApiError) || hop.cause.status !== null) {
-    return fail(
-      hop.cause instanceof Error
-        ? `Could not mint a token for ${hop.surface}: ${hop.cause.message}`
-        : `Could not mint a token for ${hop.surface}.`,
-    );
-  }
+  // Two audiences: the reader gets one sentence and a next step, the log gets
+  // the transport's own words so a timeout and a DNS failure stay apart.
+  console.error(
+    `[studio] the token mint for ${surface} got no response.`,
+    cause,
+  );
 
-  // Offline, the mint is a call to the emulator this same dev server serves
-  // (lib/env.ts:88-90, `http://127.0.0.1:2999/api/mock`), so the origin that
-  // went away is Studio's own. Against sandbox it is PayPal, and telling a
-  // developer whose dev server is plainly running to restart it would send
-  // them after the wrong thing. Both reads are the mode, not the network, so
-  // they run together.
+  // Which origin went away is the mode, not the network: offline it is
+  // Studio's own loopback, against sandbox it is PayPal, and each has a
+  // different next step. Both reads are of the mode, so they run together.
   const [offline, base] = await Promise.all([isOffline(), getApiBase()]);
   const host = new URL(base).host;
   return fail(
     offline
-      ? `Studio could not mint a token for ${hop.surface}: its own emulator ` +
+      ? `Studio could not mint a token for ${surface}: its own emulator ` +
           `on ${host} did not answer. ${DEV_SERVER_NEXT_STEP}`
-      : `Studio could not mint a token for ${hop.surface}: PayPal did not ` +
+      : `Studio could not mint a token for ${surface}: PayPal did not ` +
           `answer on ${host}. Check this machine's connection to PayPal, ` +
           "then send again.",
   );

@@ -27,7 +27,8 @@ import { redactForStorage } from "@/lib/redact";
 import {
   assertLocalRequest,
   fail,
-  failUnreachable,
+  failMint,
+  failProxyUnreachable,
   refreshDashboard,
   type ActionResult,
 } from "@/app/actions/result";
@@ -104,11 +105,7 @@ export async function replayRecordedRequest(
   try {
     token = await getPayPalToken();
   } catch (err) {
-    return await failUnreachable({
-      kind: "mint",
-      surface: "the replay",
-      cause: err,
-    });
+    return await failMint("the replay", err);
   }
 
   // Loopback, and validated as such by assertLocalRequest above — so the
@@ -136,7 +133,7 @@ export async function replayRecordedRequest(
     // broke nor what to do about it. The replay never left the machine: this
     // hop is loopback to Studio's own proxy, so the dev server going away IS
     // the case, and the developer is the person who can start it again.
-    return await failUnreachable({ kind: "proxy", host, cause: err });
+    return failProxyUnreachable(host, err);
   }
 
   // The proxy recorded the replay, so the page has a new row to show.

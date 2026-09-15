@@ -439,13 +439,20 @@ describe("sendExplorerRequest", () => {
   // developer used to read undici's `fetch failed` wrapped in an internal
   // about an OAuth path (#414). What is pinned is Studio's sentence.
   it("says what to check when its own emulator does not answer the mint", async () => {
+    // Fake timers keep this off ~900ms of real retry backoff, and the
+    // dropped cause is silenced and asserted (the log gets the detail).
+    vi.useFakeTimers();
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
     clearPayPalToken();
     fetchMock.mockImplementation(async () => {
       throw new TypeError("fetch failed");
     });
-    const result = await explorer.sendExplorerRequest(
+    const pending = explorer.sendExplorerRequest(
       draft("GET /v2/checkout/orders/{id}", { pathParams: { id: "ORD-1" } }),
     );
+    await vi.runAllTimersAsync();
+    const result = await pending;
+    vi.useRealTimers();
     expect(result).toEqual({
       success: false,
       error:
@@ -453,6 +460,8 @@ describe("sendExplorerRequest", () => {
         `on ${LOCAL_HOST} did not answer. Check that the dev server is ` +
         "still running and send again.",
     });
+    expect(logged).toHaveBeenCalled();
+    logged.mockRestore();
   });
 
   // The boundary either side of that: a mint that WAS answered and refused

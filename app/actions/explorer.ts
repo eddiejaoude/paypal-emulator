@@ -28,7 +28,8 @@ import { headers } from "next/headers";
 import {
   assertLocalRequest,
   fail,
-  failUnreachable,
+  failMint,
+  failProxyUnreachable,
   refreshDashboard,
   type ActionResult,
 } from "@/app/actions/result";
@@ -366,11 +367,7 @@ export async function sendExplorerRequest(
   try {
     token = await getPayPalToken();
   } catch (err) {
-    return await failUnreachable({
-      kind: "mint",
-      surface: "the request",
-      cause: err,
-    });
+    return await failMint("the request", err);
   }
 
   // Loopback, and validated as such by assertLocalRequest above — so the
@@ -396,7 +393,7 @@ export async function sendExplorerRequest(
     // broke nor what to do about it. The request never left the machine: this
     // hop is loopback to Studio's own proxy, so the dev server going away IS
     // the case, and the developer is the person who can start it again.
-    return await failUnreachable({ kind: "proxy", host, cause: err });
+    return failProxyUnreachable(host, err);
   }
   const durationMs = Date.now() - startedAt;
 
