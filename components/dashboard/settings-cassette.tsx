@@ -56,6 +56,38 @@ const MODE_COPY: Record<CassetteMode, { label: string; description: string }> =
     },
   };
 
+/**
+ * The sentence a reader gets when one of the three actions gives none of its
+ * own, which after #397 is every THROW: a stale action id after a redeploy, a
+ * dropped connection, `assertLocalRequest` refusing a non-loopback Host. One
+ * per control, because `fallbackError` is the WHOLE message by then (#415) and
+ * "could not delete that cassette" is not what a failed mode change says.
+ */
+const MODE_CHANGE_FAILED =
+  "Studio could not change the cassette mode. Reload the page to see " +
+  "whether it changed, then try again.";
+const STRICT_CHANGE_FAILED =
+  "Studio could not change strict replay. Reload the page to see whether " +
+  "it changed, then try again.";
+const DELETE_FAILED =
+  "Studio could not delete that cassette. Reload the page to see " +
+  "whether it went, then try again.";
+
+/**
+ * The panel's one message, and which control it belongs to — so it renders
+ * beside the control that failed and is announced as that control's
+ * description, rather than as a bar at the bottom of a panel with three
+ * controls in it (#425).
+ */
+type Failure =
+  | { control: "mode"; message: string }
+  | { control: "strict"; message: string }
+  | { control: "delete"; cassette: string; message: string };
+
+const MODE_ERROR_ID = "cassette-mode-error";
+const STRICT_ERROR_ID = "cassette-strict-error";
+const DELETE_ERROR_ID = "cassette-delete-error";
+
 export function CassetteSettings({
   mode,
   strict,
@@ -67,15 +99,31 @@ export function CassetteSettings({
   const [strictOn, setStrictOn] = useState(strict);
   const [openSession, setOpenSession] = useState(session);
   const [deleted, setDeleted] = useState<string[]>([]);
-  const { run, isPending, error } = useServerAction({
-    // The mode radio's and strict switch's onError both revert the control and
-    // drop the message, and the hook only fills `error` when there is no
-    // onError, so the InlineError below is reached by removeCassette alone.
-    // Word it for the delete (#415 review).
-    fallbackError:
-      "Studio could not delete that cassette. Reload the page to see " +
-      "whether it went, then try again.",
-  });
+  /**
+   * One message at a time, beside the control that failed.
+   *
+   * Each control runs through its own runner, because `fallbackError` is per
+   * instance and each sentence names its own action (above). All three route
+   * their message into this one `failure`, so a second failure REPLACES the
+   * first rather than stacking a second bar under the panel. A RETURNED
+   * refusal keeps the server's own words — `updateCassetteMode` names the
+   * switch to make — because the fallback only stands in when there were
+   * none.
+   *
+   * Reverting the control is not enough on its own: that was the whole of
+   * both `onError` handlers before #425, and since the hook fills its own
+   * inline `error` only when no `onError` was passed, the message was
+   * dropped. The developer saw the control move and move back, and was told
+   * neither what happened nor what to do.
+   */
+  const [failure, setFailure] = useState<Failure | null>(null);
+  const modeChange = useServerAction({ fallbackError: MODE_CHANGE_FAILED });
+  const strictChange = useServerAction({ fallbackError: STRICT_CHANGE_FAILED });
+  const removal = useServerAction({ fallbackError: DELETE_FAILED });
+  // Any of the three in flight disables all of them: they are three writes to
+  // one proxy setting and the second would race the first.
+  const isPending =
+    modeChange.isPending || strictChange.isPending || removal.isPending;
 
   // Every one of these three is a server setting the radio group and switch
   // only mirror: a reset, or a mode change made on another tab, revalidates
@@ -127,13 +175,20 @@ export function CassetteSettings({
                   value={candidate}
                   checked={current === candidate}
                   disabled={!!reason || isPending}
+                  aria-describedby={
+                    failure?.control === "mode" ? MODE_ERROR_ID : undefined
+                  }
                   onChange={() => {
                     const previous = current;
                     setCurrent(candidate);
-                    run(() => updateCassetteMode(candidate), {
+                    setFailure(null);
+                    modeChange.run(() => updateCassetteMode(candidate), {
                       onSuccess: (result) =>
                         setOpenSession(result.session ?? null),
-                      onError: () => setCurrent(previous),
+                      onError: (message) => {
+                        setCurrent(previous);
+                        setFailure({ control: "mode", message });
+                      },
                     });
                   }}
                   className="mt-0.5 accent-violet-500"
@@ -158,7 +213,11 @@ export function CassetteSettings({
             switching to Off closes it.
           </p>
         )}
-        {error && <InlineError>{error}</InlineError>}
+        {failure?.control === "mode" && (
+          <InlineError role="alert" id={MODE_ERROR_ID}>
+            {failure.message}
+          </InlineError>
+        )}
       </fieldset>
 
       {/* Strict replay */}
@@ -179,16 +238,28 @@ export function CassetteSettings({
             type="checkbox"
             checked={strictOn}
             disabled={isPending}
+            aria-describedby={
+              failure?.control === "strict" ? STRICT_ERROR_ID : undefined
+            }
             onChange={(event) => {
               const next = event.target.checked;
               setStrictOn(next);
-              run(() => updateCassetteStrict(next), {
-                onError: () => setStrictOn(!next),
+              setFailure(null);
+              strictChange.run(() => updateCassetteStrict(next), {
+                onError: (message) => {
+                  setStrictOn(!next);
+                  setFailure({ control: "strict", message });
+                },
               });
             }}
             className="mt-0.5 flex-shrink-0 accent-violet-500"
           />
         </label>
+        {failure?.control === "strict" && (
+          <InlineError role="alert" id={STRICT_ERROR_ID}>
+            {failure.message}
+          </InlineError>
+        )}
       </div>
 
       {/* Cassettes on disk */}
@@ -220,18 +291,36 @@ export function CassetteSettings({
                   variant="danger"
                   size="sm"
                   disabled={isPending}
-                  onClick={() =>
-                    run(() => removeCassette(cassette.name), {
+                  aria-describedby={
+                    failure?.control === "delete" &&
+                    failure.cassette === cassette.name
+                      ? DELETE_ERROR_ID
+                      : undefined
+                  }
+                  onClick={() => {
+                    setFailure(null);
+                    removal.run(() => removeCassette(cassette.name), {
                       onSuccess: () =>
                         setDeleted((names) => [...names, cassette.name]),
-                    })
-                  }
+                      onError: (message) =>
+                        setFailure({
+                          control: "delete",
+                          cassette: cassette.name,
+                          message,
+                        }),
+                    });
+                  }}
                 >
                   Delete
                 </Button>
               </li>
             ))}
           </ul>
+        )}
+        {failure?.control === "delete" && (
+          <InlineError role="alert" id={DELETE_ERROR_ID}>
+            {failure.message}
+          </InlineError>
         )}
       </div>
     </div>
