@@ -693,7 +693,7 @@ const billingSteps: ScenarioStep[] = [
           "closed here because the emulator answers INVALID_PARAMETER_VALUE " +
           "to EVERY enum violation on every family, and Orders v2 is measured " +
           "answering exactly that for the same mistake on its own patch " +
-          "route (`/op INVALID_PARAMETER_VALUE`, same run) — so this is one " +
+          "route (`/op INVALID_PARAMETER_VALUE`, same run): this is one " +
           "family's vocabulary, not a wrong answer, and renaming it globally " +
           "would break the family that is already right. What would close " +
           "it: a per-family name for an enum violation, measured on more " +
@@ -708,8 +708,8 @@ const billingSteps: ScenarioStep[] = [
           "on a route it was not measured on: sandbox omits links exactly " +
           "when the request body failed DESERIALISATION, and its own answer " +
           "here is MALFORMED_REQUEST_JSON, which is that layer saying so. " +
-          "Not closed for the same reason as there — the emulator drops the " +
-          "class before the envelope — and closing it in one place would " +
+          "Not closed for the same reason as there, that the emulator drops " +
+          "the class before the envelope, and closing it in one place would " +
           "close it in both.",
       },
       {
@@ -722,6 +722,67 @@ const billingSteps: ScenarioStep[] = [
           "separately because the projection compares key paths in their own " +
           "comparison, so recording the cause alone leaves the run red on " +
           "its consequence (#264).",
+      },
+    ],
+  },
+  {
+    // The third refusal #257 moved to the gate, and the one whose
+    // measurement lived only in the pull request body until review of PR
+    // #421 put it here: a patch member that is not an object. Sandbox
+    // answers `400 /0 MALFORMED_REQUEST_JSON` and the emulator answers
+    // `400 /0 INVALID_PARAMETER_SYNTAX` from lib/emulator/openapi/schema.ts,
+    // which is the difference recorded below. Before the body was vendored
+    // both surfaces' answers were unreachable from here: the handler refused
+    // this body with a 422 and no pointer.
+    name: "patch a plan with a member that is not an object",
+    request: (context) => ({
+      method: "PATCH",
+      path: `/v1/billing/plans/${context.get("planId")}`,
+      json: ["not an object"],
+      requestId: context.requestId("plan-patch-non-object-member"),
+    }),
+    expect: (exchange) => {
+      expect(exchange.status).toBe(400);
+      // The pointer both surfaces send, at the member rather than at the
+      // document. The NAME is the recorded difference below, so it is not
+      // asserted here.
+      expect(issues(exchange).map((one) => one.field)).toContain("/0");
+      expectDebugId(exchange);
+    },
+    knownDrift: [
+      {
+        field: "error.details",
+        note:
+          "Sandbox calls a patch member that is not an object " +
+          "MALFORMED_REQUEST_JSON and the emulator calls it " +
+          "INVALID_PARAMETER_SYNTAX, both at `/0` with the same 400 " +
+          "INVALID_REQUEST envelope (#257, measured). Not closed for the " +
+          "reason the enum entry above gives, one layer along: " +
+          "INVALID_PARAMETER_SYNTAX is what lib/emulator/openapi/schema.ts " +
+          "answers for a value of the wrong TYPE on every family, so " +
+          "renaming it for this one would make every other family wrong. " +
+          "What would close it is the same per-family naming #318 is for.",
+      },
+      {
+        field: "links",
+        note:
+          "Sandbox sends `links: []` here and the emulator attaches its " +
+          "`information_link`, the same discriminator as the enum entry " +
+          "above and on the same route: sandbox omits links exactly when " +
+          "the request body failed DESERIALISATION, and its own answer here " +
+          "is MALFORMED_REQUEST_JSON, which is that layer saying so. " +
+          "Closing it in one place closes it in both.",
+      },
+      {
+        field: "keyPaths",
+        note:
+          "The `links` difference one level down (`links[].href`, " +
+          "`links[].method`, `links[].rel`), plus `details[].value`: the " +
+          "emulator echoes the offending member and sandbox's " +
+          "deserialisation answer carries no `value` at all. Recorded " +
+          "separately because the projection compares key paths in their " +
+          "own comparison, so recording the cause alone leaves the run red " +
+          "on its consequence (#264).",
       },
     ],
   },

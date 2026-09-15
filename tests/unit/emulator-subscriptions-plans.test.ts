@@ -1022,11 +1022,26 @@ describe("PATCH /v1/billing/subscriptions/{id}", () => {
     expect(issue(badOp)).toBe("INVALID_PARAMETER_VALUE");
   });
 
-  it("boundary, refuses at the gate what the document types: op and a non-array body", async () => {
+  it("boundary, refuses at the gate what the document types: op, a blank op and a non-array body", async () => {
     const id = await activeSubscription();
     for (const [payload, expected] of [
       [
         [{ op: "banana", path: "/quantity", value: "3" }],
+        { field: "/0/op", issue: "INVALID_PARAMETER_VALUE" },
+      ],
+      // Blank and whitespace-only `op`. The enum walk in
+      // lib/emulator/openapi/schema.ts does not skip blanks, so both are
+      // enum violations at the gate and not the handler's refusal. `op` is
+      // the one rule that changed hands with #257 (handler 422, now the
+      // gate's 400), so a walker taught to skip blanks would drop these two
+      // back to the handler with a different status and nothing else here
+      // would notice.
+      [
+        [{ op: "", path: "/quantity", value: "3" }],
+        { field: "/0/op", issue: "INVALID_PARAMETER_VALUE" },
+      ],
+      [
+        [{ op: "   ", path: "/quantity", value: "3" }],
         { field: "/0/op", issue: "INVALID_PARAMETER_VALUE" },
       ],
       [
@@ -1049,13 +1064,21 @@ describe("PATCH /v1/billing/subscriptions/{id}", () => {
   });
 
   it("boundary, applies a patch carrying a `from` the document types as a string", async () => {
-    // The document types `from` as a string and Subscriptions v1 never reads
-    // it: sandbox answers 204 to a `replace` carrying `from: 42`, and refuses
-    // the only two ops that would use one (`move`, `copy`) with
+    // The document types `from` as a string, and no handler on either
+    // surface reads it. The measurement is the PLAN route's: sandbox answers
+    // 204 to a `replace` carrying `from: 42` there, and refuses the only two
+    // ops that would use one (`move`, `copy`) with
     // `422 /0/op UNSUPPORTED_PATCH_OPERATION` whatever it holds (#257,
-    // credentialed). So `patch.from` is `handlerOwned` in the slice, and this
-    // is the case that fails if someone vendors the type back: a refusal
-    // PayPal does not make is the divergence the gate exists to prevent.
+    // credentialed). This route is relaxed by inheritance, not by its own
+    // probe: `handlerOwned` is per slice and both PATCH operations in
+    // billing_subscriptions_v1.json point at the one `patch` component. It
+    // was not probed here because it is not reachable from the contract
+    // suite: the subscription that suite can reach is APPROVAL_PENDING, and
+    // sandbox answers any well-formed patch of one 404 INVALID_RESOURCE_ID
+    // (measured, #257), so only the body layer of this route is comparable.
+    // What the case still holds is the emulator's half: vendor the type back
+    // and this goes red, because a refusal PayPal does not make is the
+    // divergence the gate exists to prevent.
     const id = await activeSubscription();
     const res = await patch(id, [
       { op: "replace", path: "/quantity", value: "3", from: 42 },
@@ -2551,11 +2574,22 @@ describe("PATCH /v1/billing/plans/{id}", () => {
     });
   });
 
-  it("boundary, refuses at the gate what the document types: op and a member that is not an object", async () => {
+  it("boundary, refuses at the gate what the document types: op, a blank op and a member that is not an object", async () => {
     const planId = await createPlan();
     for (const [operations, expected] of [
       [
         [{ op: "banana", path: "/name", value: "x" }],
+        { field: "/0/op", issue: "INVALID_PARAMETER_VALUE" },
+      ],
+      // The blank pair, for the reason the subscription twin above gives:
+      // the enum walk does not skip blanks, and `op` is the rule that
+      // changed hands.
+      [
+        [{ op: "", path: "/name", value: "x" }],
+        { field: "/0/op", issue: "INVALID_PARAMETER_VALUE" },
+      ],
+      [
+        [{ op: "   ", path: "/name", value: "x" }],
         { field: "/0/op", issue: "INVALID_PARAMETER_VALUE" },
       ],
       [

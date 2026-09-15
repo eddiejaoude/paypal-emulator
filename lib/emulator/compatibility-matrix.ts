@@ -216,7 +216,15 @@ const PLAN_PATCH_RUN_SIX: SandboxComparison = {
     "document's six at `/0/op` under the same 400 INVALID_REQUEST envelope " +
     "the emulator sends, calling it MALFORMED_REQUEST_JSON where the " +
     "emulator says INVALID_PARAMETER_VALUE, printed as known drift with " +
-    "`links` and `keyPaths`. A SUCCESSFUL plan patch is not compared: the " +
+    "`links` and `keyPaths`. A third step landed in review of PR #421 and " +
+    "was measured in a second credentialed run on this branch the same day " +
+    "(41 of 41 steps passed, every entry of the earlier round still " +
+    "matching): a patch member that is not an object answers 400 " +
+    "INVALID_REQUEST at `/0` on both surfaces, MALFORMED_REQUEST_JSON at " +
+    "sandbox where the emulator says INVALID_PARAMETER_SYNTAX, printed as " +
+    "known drift on the same three fields. That difference was measured " +
+    "for #257 and recorded nowhere but its pull request body until then. " +
+    "A SUCCESSFUL plan patch is not compared: the " +
     "run's own patches are the refusal probes",
 };
 
