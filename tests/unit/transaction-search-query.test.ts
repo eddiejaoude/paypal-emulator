@@ -36,6 +36,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { tempDataDir, TEST_PROFILE_ID } from "../support/temp-data-dir";
 import type { DbEnv } from "@/lib/state-store";
+import type { PaymentTransaction } from "@/types";
 import { toUtcIso, transactionRowKey } from "@/lib/payment-key";
 import { at } from "../support/at";
 
@@ -76,8 +77,12 @@ interface TransactionDetail {
     transaction_amount: { value: string; currency_code: string };
     transaction_initiation_date: string;
     transaction_updated_date?: string;
+    fee_amount?: { value: string; currency_code: string };
   };
-  payer_info: { email_address: string };
+  payer_info?: {
+    email_address?: string;
+    payer_name?: { given_name?: string; surname?: string };
+  };
 }
 
 function detail(over: {
@@ -87,6 +92,8 @@ function detail(over: {
   initiated: string;
   value?: string;
   updated?: string;
+  fee?: string;
+  payer?: TransactionDetail["payer_info"];
 }): TransactionDetail {
   return {
     transaction_info: {
@@ -99,8 +106,13 @@ function detail(over: {
       },
       transaction_initiation_date: over.initiated,
       ...(over.updated ? { transaction_updated_date: over.updated } : {}),
+      ...(over.fee !== undefined
+        ? { fee_amount: { value: over.fee, currency_code: "USD" } }
+        : {}),
     },
-    payer_info: { email_address: "buyer@example.com" },
+    ...("payer" in over
+      ? { payer_info: over.payer }
+      : { payer_info: { email_address: "buyer@example.com" } }),
   };
 }
 
@@ -194,6 +206,158 @@ describe("Transaction Search request parameters", () => {
     expect(Date.parse(params.get("start_date") ?? "")).toBeLessThan(
       Date.parse(params.get("end_date") ?? ""),
     );
+  });
+});
+
+describe("the optional filters PayPal applies for us", () => {
+  it.each([
+    {
+      boundary: "a status filter is sent as transaction_status",
+      filters: { status: "S" },
+      sent: [["transaction_status", "S"]],
+    },
+    {
+      boundary: "a type filter is sent as transaction_type",
+      filters: { type: "T0006" },
+      sent: [["transaction_type", "T0006"]],
+    },
+    {
+      boundary: "a currency filter is sent as transaction_currency",
+      filters: { currency: "GBP" },
+      sent: [["transaction_currency", "GBP"]],
+    },
+  ])("$boundary", async ({ filters, sent }) => {
+    const { fetchPayPalTransactions } = await apiPromise;
+    respondWith([]);
+
+    await fetchPayPalTransactions("TOKEN", 7, filters);
+
+    const params = sentParams();
+    for (const [name, value] of sent)
+      expect(params.get(String(name))).toBe(value);
+  });
+
+  it("sends no filter parameter at all when none was chosen", async () => {
+    // PayPal reads `transaction_status=` as a status code of zero
+    // characters and answers 400, so an unset filter must be absent rather
+    // than empty.
+    const { fetchPayPalTransactions } = await apiPromise;
+    respondWith([]);
+
+    await fetchPayPalTransactions("TOKEN", 7, {});
+
+    const params = sentParams();
+    expect(params.has("transaction_status")).toBe(false);
+    expect(params.has("transaction_type")).toBe(false);
+    expect(params.has("transaction_currency")).toBe(false);
+  });
+});
+
+describe("who a transaction row belongs to", () => {
+  /** The one row PayPal answered with, mapped. */
+  async function rowFor(
+    payer: TransactionDetail["payer_info"],
+  ): Promise<PaymentTransaction> {
+    const { fetchPayPalTransactions } = await apiPromise;
+    respondWith([
+      detail({
+        id: "9PAYER0000000001",
+        initiated: "2026-08-01T11:00:00Z",
+        payer,
+      }),
+    ]);
+    return at(await fetchPayPalTransactions("TOKEN", 7), 0);
+  }
+
+  it("keys the customer on the email address, which is what a subscriber joins on", async () => {
+    const row = await rowFor({
+      email_address: "buyer@example.com",
+      payer_name: { given_name: "Ada", surname: "Lovelace" },
+    });
+
+    // The name is display only: keying on it would split one person into two
+    // customers the moment PayPal reports the email without it.
+    expect(row.customer).toBe("buyer@example.com");
+    expect(row.customerName).toBe("Ada Lovelace");
+  });
+
+  it("falls back to the name when PayPal reported no email", async () => {
+    const row = await rowFor({
+      payer_name: { given_name: "Ada", surname: "Lovelace" },
+    });
+
+    expect(row.customer).toBe("Ada Lovelace");
+  });
+
+  it("says Unknown rather than an empty customer when PayPal reported neither", async () => {
+    const row = await rowFor(undefined);
+
+    expect(row.customer).toBe("Unknown");
+    expect(row.customerName).toBeUndefined();
+  });
+
+  it.each([
+    {
+      boundary: "a surname with no given name",
+      payer_name: { surname: "Lovelace" },
+      name: "Lovelace",
+    },
+    {
+      boundary: "a given name with no surname",
+      payer_name: { given_name: "Ada" },
+      name: "Ada",
+    },
+    {
+      boundary: "a payer_name with neither half",
+      payer_name: {},
+      name: undefined,
+    },
+  ])(
+    "trims $boundary instead of leaving the gap in",
+    async ({ payer_name, name }) => {
+      const row = await rowFor({ payer_name });
+
+      expect(row.customerName).toBe(name);
+    },
+  );
+});
+
+describe("the money on a transaction row", () => {
+  /** The one row PayPal answered with, for a given fee_amount value. */
+  async function rowWithFee(fee?: string): Promise<PaymentTransaction> {
+    const { fetchPayPalTransactions } = await apiPromise;
+    respondWith([
+      detail({
+        id: "9FEE000000000001",
+        initiated: "2026-08-01T11:00:00Z",
+        ...(fee === undefined ? {} : { fee }),
+      }),
+    ]);
+    return at(await fetchPayPalTransactions("TOKEN", 7), 0);
+  }
+
+  it("carries the fee PayPal charged, as a number", async () => {
+    expect((await rowWithFee("-1.75")).fee).toBe(-1.75);
+  });
+
+  it.each([
+    { boundary: "no fee_amount at all", fee: undefined },
+    // `parseFloat("")` is NaN, and a NaN in a fee column poisons every total
+    // computed from it while looking like a number to the type checker.
+    { boundary: "a fee_amount PayPal sent with no digits", fee: "" },
+  ])("leaves the fee unknown for $boundary", async ({ fee }) => {
+    expect((await rowWithFee(fee)).fee).toBeUndefined();
+  });
+
+  it("leaves updatedAt unset until PayPal restates the transaction", async () => {
+    const { fetchPayPalTransactions } = await apiPromise;
+    respondWith([
+      detail({ id: "9UPD000000000001", initiated: "2026-08-01T11:00:00Z" }),
+    ]);
+
+    const row = at(await fetchPayPalTransactions("TOKEN", 7), 0);
+
+    expect(row.updatedAt).toBeUndefined();
   });
 });
 
