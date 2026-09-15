@@ -130,11 +130,14 @@ function invoiceOnce(id: string): InvoiceReader {
  * remaining balance when there is no `value`.
  *
  * An amount travels with the invoice's own currency. PayPal's `money`
- * requires `currency_code` beside `value` — the vendored slice says so
- * (lib/emulator/openapi/specs/invoicing_v2.json, `money.required`) and
- * sandbox refuses a money object without it — and the row being paid is the
- * only truthful source for one, so a literal would be wrong the first time
- * a developer opens an invoice that is not in dollars.
+ * requires `currency_code` beside `value`: the vendored slice says so
+ * (lib/emulator/openapi/specs/invoicing_v2.json, `money.required`), and
+ * sandbox refuses the same money object on Orders v2, which shares that
+ * component (#258). The invoicing endpoint itself is unmeasured — the
+ * contract app's token carries no invoicing scope, so every Invoicing v2
+ * call answers 403 before schema validation, which is #416. The row being
+ * paid is the only truthful source for a currency, so a literal would be
+ * wrong the first time a developer opens an invoice that is not in dollars.
  *
  * No invoice to read a currency from means no amount is sent: the handler
  * answers a missing invoice with PayPal's own 404, which is what that call
