@@ -53,13 +53,24 @@ interface DiffRowStyle {
   gutter: string;
   /**
    * The gutter marker itself: what tells a SIGHTED reader "deleted" when
-   * colour does not. It says nothing to a screen reader, and neither does
-   * anything else on the row — the marker is aria-hidden in the render and
-   * the row carries no del/ins semantics. That gap is older than this table
-   * and is #413, not something this component solves by dimming or not
-   * dimming its text.
+   * colour does not. It is aria-hidden in the render, so it would otherwise
+   * be read as stray punctuation; `announcement` below is the half a screen
+   * reader gets.
    */
   sym: string;
+  /**
+   * What a screen reader is told the row is, announced from an `sr-only`
+   * span in front of the code: "Removed" or "Added", and null on a context
+   * line, which stays unannounced.
+   *
+   * Text rather than `<del>` / `<ins>`, which carry the meaning natively
+   * and do not say it: MDN's `<del>` page states that its presence "is not
+   * announced by most screen reading technology in its default
+   * configuration", and its remedy is `::before` / `::after` content, which
+   * is this string in a place no test can read. Long version, with the
+   * options table, on #413.
+   */
+  announcement: string | null;
   /**
    * Every class on the row's code, and the whole of it: the render puts this
    * string on the span and nothing else, so a row's paint lives in this
@@ -90,7 +101,8 @@ interface DiffRowStyle {
 
 /**
  * How a diff row paints, by line type: the row tint, the gutter marker that
- * says which half of the diff the line belongs to, and the code itself.
+ * says which half of the diff the line belongs to, the code itself, and what
+ * a screen reader is told instead of that marker.
  *
  * One exported table rather than three ternaries inside the render, so the
  * contrast a reader actually gets is measurable without a DOM — the same
@@ -102,20 +114,24 @@ export const DIFF_ROW: Record<LineType, DiffRowStyle> = {
     bg: "bg-emerald-950/40",
     gutter: "text-emerald-500",
     sym: "+",
+    announcement: "Added",
     text: "whitespace-pre",
   },
   del: {
     bg: "bg-red-950/40",
     gutter: "text-red-500",
     sym: "-",
+    announcement: "Removed",
     text: "whitespace-pre",
   },
   // A context line is untinted, and its marker is a space: the gutter keeps
-  // its column so every line's code starts at the same x.
+  // its column so every line's code starts at the same x. It is unchanged by
+  // the edit, so it is announced as nothing at all.
   context: {
     bg: "",
     gutter: "text-zinc-700",
     sym: " ",
+    announcement: null,
     text: "whitespace-pre",
   },
 };
@@ -151,6 +167,17 @@ export function CodeBlock({ code, prev, className = "" }: Props) {
             >
               {row.sym}
             </span>
+            {/* The row's state as TEXT, because that is the half the gutter
+                marker cannot carry: it is aria-hidden, so without this a
+                deleted line and an added line read as one run of code
+                (#413). `sr-only` is position:absolute, so this span is out
+                of the row's flex flow and the row paints exactly as it did
+                before. In front of the code span rather than inside its
+                `whitespace-pre` run, so nothing here depends on how that
+                run treats a clipped child. */}
+            {row.announcement !== null && (
+              <span className="sr-only">{`${row.announcement}: `}</span>
+            )}
             <span className={row.text}>
               <LineTokens text={line.text} />
             </span>
