@@ -42,7 +42,7 @@ export async function updateCassetteMode(
   const offline = await isOffline();
   if (mode === "record" && offline) {
     return fail(
-      "Recording needs a real target. Switch Studio to Sandbox first — " +
+      "Recording needs a real target. Switch Studio to Sandbox first: " +
         "there is nothing to record off the emulator.",
     );
   }
