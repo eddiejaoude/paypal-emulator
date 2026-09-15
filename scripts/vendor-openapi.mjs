@@ -1353,12 +1353,12 @@ examples, and one row per documented response status. Plus the transitive
 \`kind: "json"\` carries the schema and the published examples the form draws
 from. \`kind: "unsupported"\` carries the media types PayPal publishes
 instead, so the operation stays in the picker and says why Send is disabled.
-\`null\` means the operation publishes no body at all. It is resolved the same
-way whichever of the two spellings a document uses, inline on the operation or
-a \`$ref\` into \`#/components/requestBodies\`, because reading only the first
-left \`null\` also meaning "this script could not read the body", which is how
-two Subscriptions v1 PATCH operations reached the Explorer with no body to
-author (#419). A body this script cannot turn into a schema or
+\`null\` means the operation publishes no body at all. The body is resolved the
+same way whichever of the two spellings a document uses, inline on the
+operation or a \`$ref\` into \`#/components/requestBodies\`, because reading
+only the first left \`null\` also meaning "this script could not read the
+body", which is how two Subscriptions v1 PATCH operations reached the Explorer
+with no body to author (#419). A body this script cannot turn into a schema or
 a media type now fails the refresh rather than recording \`null\`.
 
 Keys kept on a schema node: the slices' validation set (\`$ref\`, \`type\`,
