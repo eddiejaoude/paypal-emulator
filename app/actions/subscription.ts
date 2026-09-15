@@ -89,9 +89,12 @@ function emulatorError(body: unknown): string {
     message?: string;
     details?: Array<{ description?: string }>;
   } | null;
+  // `||`, not `??`: an empty `description` or `message` is a body that said
+  // nothing, and passing it on renders a failure card with nothing in it,
+  // which is the same hole `failThrown` closes for a messageless throw.
   return (
-    b?.details?.[0]?.description ??
-    b?.message ??
+    b?.details?.[0]?.description ||
+    b?.message ||
     "Studio's emulator refused that subscription action and gave no reason. " +
       "Reload the page to see the subscription's status, then try again."
   );
@@ -197,7 +200,7 @@ export async function reviseSubscriber(
     refreshDashboard();
     return { success: true, approveUrl: approveUrl ?? undefined };
   } catch (err) {
-    return fail(err instanceof Error ? err.message : "Plan change failed");
+    return failThrown("change that subscription's plan", err);
   }
 }
 
@@ -231,7 +234,7 @@ export async function approveSubscriber(
       firedEvent: WEBHOOK_EVENTS.SUBSCRIPTION_ACTIVATED,
     };
   } catch (err) {
-    return fail(err instanceof Error ? err.message : "Approval failed");
+    return failThrown("approve that subscription", err);
   }
 }
 
@@ -366,7 +369,7 @@ export async function fireRenewal(
       ...FEED_LINK,
     };
   } catch (err) {
-    return fail(err instanceof Error ? err.message : "Renewal failed");
+    return failThrown("renew that subscription", err);
   }
 }
 
@@ -413,7 +416,7 @@ export async function advanceCycles(
       ...FEED_LINK,
     };
   } catch (err) {
-    return fail(err instanceof Error ? err.message : "Renewal failed");
+    return failThrown("advance that subscription's billing cycles", err);
   }
 }
 
@@ -462,7 +465,7 @@ export async function endTrialNow(
       ...FEED_LINK,
     };
   } catch (err) {
-    return fail(err instanceof Error ? err.message : "Trial conversion failed");
+    return failThrown("end that subscription's trial", err);
   }
 }
 
@@ -520,7 +523,7 @@ export async function failNextPayment(
       ...FEED_LINK,
     };
   } catch (err) {
-    return fail(err instanceof Error ? err.message : "Simulation failed");
+    return failThrown("fail that subscription's next payment", err);
   }
 }
 
@@ -565,7 +568,7 @@ export async function startBillingNow(
       nextBillingDate: nextBilling,
     };
   } catch (err) {
-    return fail(err instanceof Error ? err.message : "Activation failed");
+    return failThrown("start billing that subscription", err);
   }
 }
 
@@ -607,7 +610,7 @@ export async function expireSubscription(
       firedEvent: WEBHOOK_EVENTS.SUBSCRIPTION_EXPIRED,
     };
   } catch (err) {
-    return fail(err instanceof Error ? err.message : "Simulation failed");
+    return failThrown("expire that subscription's term", err);
   }
 }
 
@@ -632,6 +635,12 @@ export async function expireSubscription(
 async function reverseLastPayment(
   subscriptionId: string,
   eventType: string,
+  /**
+   * What the developer pressed, for the one sentence a messageless throw
+   * gets. Both callers share the mechanism and not the wording: a refund is
+   * a merchant action, a reversal is PayPal's own.
+   */
+  surface: string,
 ): Promise<SubscriberActionResult> {
   const checked = await requireOfflineSubscriber(
     subscriptionId,
@@ -674,7 +683,7 @@ async function reverseLastPayment(
     refreshDashboard();
     return { success: true, firedEvent: eventType, ...FEED_LINK };
   } catch (err) {
-    return fail(err instanceof Error ? err.message : "Simulation failed");
+    return failThrown(surface, err);
   }
 }
 
@@ -682,7 +691,11 @@ async function reverseLastPayment(
 export async function refundLastPayment(
   subscriptionId: string,
 ): Promise<SubscriberActionResult> {
-  return reverseLastPayment(subscriptionId, WEBHOOK_EVENTS.SALE_REFUNDED);
+  return reverseLastPayment(
+    subscriptionId,
+    WEBHOOK_EVENTS.SALE_REFUNDED,
+    "refund that subscription's last payment",
+  );
 }
 
 /**
@@ -692,5 +705,9 @@ export async function refundLastPayment(
 export async function reverseLastPaymentByPayPal(
   subscriptionId: string,
 ): Promise<SubscriberActionResult> {
-  return reverseLastPayment(subscriptionId, WEBHOOK_EVENTS.SALE_REVERSED);
+  return reverseLastPayment(
+    subscriptionId,
+    WEBHOOK_EVENTS.SALE_REVERSED,
+    "reverse that subscription's last payment",
+  );
 }

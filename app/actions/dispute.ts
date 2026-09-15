@@ -11,6 +11,7 @@
 import {
   type ActionResult,
   fail,
+  failThrown,
   refreshDashboard,
   requireOffline,
 } from "@/app/actions/result";
@@ -125,7 +126,7 @@ export async function simulateDispute(
     refreshDashboard();
     return { success: true };
   } catch (err) {
-    return fail(err instanceof Error ? err.message : "Simulation failed");
+    return failThrown("open that dispute", err);
   }
 }
 
@@ -143,9 +144,12 @@ function emulatorError(body: unknown): string {
     message?: string;
     details?: Array<{ description?: string }>;
   } | null;
+  // `||`, not `??`: an empty `description` or `message` is a body that said
+  // nothing, and passing it on renders a failure card with nothing in it,
+  // which is the same hole `failThrown` closes for a messageless throw.
   return (
-    b?.details?.[0]?.description ??
-    b?.message ??
+    b?.details?.[0]?.description ||
+    b?.message ||
     "Studio's emulator refused that dispute action and gave no reason. " +
       "Reload the page to see whether the dispute moved, then try again."
   );

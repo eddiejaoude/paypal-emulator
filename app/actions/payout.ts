@@ -219,10 +219,15 @@ export async function cancelPayoutItemAction(
         message?: string;
         details?: Array<{ description?: string }>;
       };
+      // `||`, not `??`: an empty description or message is a body that said
+      // nothing, and passing it on renders a failure card with nothing in
+      // it (#426).
       return fail(
-        body.details?.[0]?.description ??
-          body.message ??
-          "Payout item could not be cancelled",
+        body.details?.[0]?.description ||
+          body.message ||
+          "Studio's emulator refused to cancel that payout item and gave " +
+            "no reason. Reload the page to see the item's status, then try " +
+            "again.",
       );
     }
     refreshDashboard();
