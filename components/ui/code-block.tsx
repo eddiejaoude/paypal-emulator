@@ -41,10 +41,19 @@ interface Props {
 // keyboard at all — the catalog page's committed-file view is exactly that
 // (axe: scrollable-region-focusable, serious).
 //
+// `relative` is what keeps the diff rows' sr-only announcements INSIDE this
+// scroller. An absolutely positioned box is contained by its nearest
+// positioned ancestor, and with none here each announcement was laid out
+// against the page instead: measured on /dashboard/catalog with one field
+// edited, the document's scrollHeight went from 870 to 1680 at 1280x720 and
+// from 667 to 3680 at 375x667, and an announcement stayed at y=1679 while its
+// own row scrolled to y=244. `relative` with no offsets moves nothing itself
+// and puts the announcement back at its static position in its row (#413).
+//
 // Exported because it names the surface a diff row's tint is painted over,
 // which is what the row's contrast is measured against.
 export const CONTAINER =
-  "overflow-auto rounded-lg border border-zinc-800 bg-zinc-950 text-xs leading-relaxed focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500";
+  "relative overflow-auto rounded-lg border border-zinc-800 bg-zinc-950 text-xs leading-relaxed focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500";
 
 interface DiffRowStyle {
   /** The row tint, painted over the container's own zinc-950. */
@@ -170,13 +179,22 @@ export function CodeBlock({ code, prev, className = "" }: Props) {
             {/* The row's state as TEXT, because that is the half the gutter
                 marker cannot carry: it is aria-hidden, so without this a
                 deleted line and an added line read as one run of code
-                (#413). `sr-only` is position:absolute, so this span is out
-                of the row's flex flow and the row paints exactly as it did
-                before. In front of the code span rather than inside its
+                (#413). In front of the code span rather than inside its
                 `whitespace-pre` run, so nothing here depends on how that
-                run treats a clipped child. */}
+                run treats a clipped child.
+
+                `select-none` for the same reason the gutter marker above
+                wears it: the panel invites the reader to copy the block by
+                hand, and without it a drag-select pasted "Removed:" and
+                "Added:" in with the code. Chromium exposes the text as
+                StaticText either way, so the announcement is unaffected.
+
+                Out of flow, so it adds no row height, but NOT free of
+                layout: `sr-only` is position:absolute, and it is
+                `relative` on CONTAINER that keeps it inside this
+                scroller. That comment has the measurement. */}
             {row.announcement !== null && (
-              <span className="sr-only">{`${row.announcement}: `}</span>
+              <span className="sr-only select-none">{`${row.announcement}: `}</span>
             )}
             <span className={row.text}>
               <LineTokens text={line.text} />

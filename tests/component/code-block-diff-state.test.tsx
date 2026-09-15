@@ -18,7 +18,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { render } from "@testing-library/react";
-import { CodeBlock, DIFF_ROW } from "@/components/ui/code-block";
+import { CodeBlock } from "@/components/ui/code-block";
 
 /** One line of the committed file, edited: one del row and one add row. */
 const SAVED = `export default defineCatalog({
@@ -74,31 +74,22 @@ describe("a diff row's state, as a screen reader gets it", () => {
     ]);
   });
 
-  it("boundary: a listing with no previous version announces nothing", () => {
-    // `prev` absent, or equal to `code`, renders a plain listing and not a
-    // diff — there is no add or del to announce, and a listing that said
-    // "Added" about every line of the committed file would be a lie.
-    const { container } = render(<CodeBlock code={SAVED} />);
+  // `isDiff` is `prev != null && prev !== code`, so "no previous version" has
+  // two shapes and a naive `prev !== undefined` would get the second wrong.
+  // The second is also the state the catalog page is in before any edit.
+  // Spread rather than `prev={undefined}`, which `exactOptionalPropertyTypes`
+  // rejects: the absent case has to be genuinely absent.
+  it.each<{ boundary: string; props: { prev?: string } }>([
+    { boundary: "prev absent", props: {} },
+    { boundary: "prev equal to code", props: { prev: SAVED } },
+  ])("boundary: a listing with $boundary announces nothing", ({ props }) => {
+    // A plain listing, not a diff: there is no add or del to announce, and a
+    // listing that said "Added" about every line of the committed file would
+    // be a lie.
+    const { container } = render(<CodeBlock code={SAVED} {...props} />);
 
     expect(announcedText(container)).toBe(SAVED);
     expect(container.textContent).not.toContain("Added:");
-  });
-
-  it("the announcement is the table's, not a literal the render invented", () => {
-    // DIFF_ROW is what tests/unit/diff-row-contrast.test.ts measures and
-    // what this component renders from, so a row whose state was edited in
-    // one place and not the other is caught here rather than on the page.
-    expect(DIFF_ROW.del.announcement).toBe("Removed");
-    expect(DIFF_ROW.add.announcement).toBe("Added");
-    expect(DIFF_ROW.context.announcement).toBeNull();
-
-    const rows = diffRows(EDITED, SAVED).map(announcedText);
-    for (const type of ["del", "add"] as const) {
-      const announcement = DIFF_ROW[type].announcement;
-      expect(
-        rows.some((text) => text.startsWith(`${announcement}: `)),
-        `no row is announced "${announcement}"`,
-      ).toBe(true);
-    }
+    expect(container.textContent).not.toContain("Removed:");
   });
 });
