@@ -44,15 +44,28 @@ beforeAll(async () => {
   token = auth.issueToken().accessToken;
 });
 
+/**
+ * `payload` takes an ARRAY as well as an object because the webhook PATCH
+ * route's body is a JSON-patch array, and the router's parameter is the
+ * parsed JSON body whatever shape it came in. One narrowing here rather than
+ * a cast at every array call site, the same shape
+ * tests/unit/emulator-tracking.test.ts uses for the same router. `readonly`
+ * so an `as const` table of cases can be passed straight in: nothing
+ * downstream writes to the body.
+ */
 function call(
   method: string,
   segments: string[],
-  payload: Record<string, unknown> = {},
+  payload: Record<string, unknown> | readonly unknown[] = {},
   query = new URLSearchParams(),
 ): Promise<EmulatorResponse> {
-  return handlers.handleEmulatorRequest(method, segments, payload, query, {
-    headers: new Headers({ authorization: `Bearer ${token}` }),
-  });
+  return handlers.handleEmulatorRequest(
+    method,
+    segments,
+    payload as Record<string, unknown>,
+    query,
+    { headers: new Headers({ authorization: `Bearer ${token}` }) },
+  );
 }
 
 let txnSeq = 0;
@@ -171,7 +184,7 @@ describe("PATCH /v1/notifications/webhooks/{id}", () => {
           path: "/event_types",
           value: [{ name: "CHECKOUT.ORDER.APPROVED" }],
         },
-      ] as unknown as Record<string, unknown>,
+      ],
     );
     expect(patched.status).toBe(200);
     const b = patched.body as {
@@ -197,9 +210,7 @@ describe("PATCH /v1/notifications/webhooks/{id}", () => {
     const patched = await call(
       "PATCH",
       ["v1", "notifications", "webhooks", created.id],
-      [
-        { op: "replace", path: "/url", value: "https://moved.example.com/x" },
-      ] as unknown as Record<string, unknown>,
+      [{ op: "replace", path: "/url", value: "https://moved.example.com/x" }],
     );
     expect((patched.body as { url: string }).url).toBe(
       "https://moved.example.com/x",
@@ -212,10 +223,7 @@ describe("PATCH /v1/notifications/webhooks/{id}", () => {
     const wrongOp = await call(
       "PATCH",
       ["v1", "notifications", "webhooks", created.id],
-      [{ op: "add", path: "/event_types", value: [] }] as unknown as Record<
-        string,
-        unknown
-      >,
+      [{ op: "add", path: "/event_types", value: [] }],
     );
     expect(wrongOp.status).toBe(400);
     expect(
@@ -226,10 +234,7 @@ describe("PATCH /v1/notifications/webhooks/{id}", () => {
     const wrongField = await call(
       "PATCH",
       ["v1", "notifications", "webhooks", created.id],
-      [{ op: "replace", path: "/id", value: "WH-X" }] as unknown as Record<
-        string,
-        unknown
-      >,
+      [{ op: "replace", path: "/id", value: "WH-X" }],
     );
     expect(wrongField.status).toBe(400);
     expect(
@@ -240,9 +245,7 @@ describe("PATCH /v1/notifications/webhooks/{id}", () => {
     const badUrl = await call(
       "PATCH",
       ["v1", "notifications", "webhooks", created.id],
-      [
-        { op: "replace", path: "/url", value: "javascript:alert(1)" },
-      ] as unknown as Record<string, unknown>,
+      [{ op: "replace", path: "/url", value: "javascript:alert(1)" }],
     );
     expect(badUrl.status).toBe(400);
   });
@@ -267,7 +270,7 @@ describe("PATCH /v1/notifications/webhooks/{id}", () => {
     const empty = await call(
       "PATCH",
       ["v1", "notifications", "webhooks", created.id],
-      [] as unknown as Record<string, unknown>,
+      [],
     );
     expect(empty.status).toBe(400);
     expect(empty.body).toMatchObject({
@@ -283,19 +286,14 @@ describe("PATCH /v1/notifications/webhooks/{id}", () => {
     const emptyEvents = await call(
       "PATCH",
       ["v1", "notifications", "webhooks", created.id],
-      [{ op: "replace", path: "/event_types", value: [] }] as unknown as Record<
-        string,
-        unknown
-      >,
+      [{ op: "replace", path: "/event_types", value: [] }],
     );
     expect(emptyEvents.status).toBe(400);
 
     const missing = await call(
       "PATCH",
       ["v1", "notifications", "webhooks", "WH-NOT-A-THING"],
-      [
-        { op: "replace", path: "/url", value: "https://x.example.com" },
-      ] as unknown as Record<string, unknown>,
+      [{ op: "replace", path: "/url", value: "https://x.example.com" }],
     );
     expect(missing.status).toBe(404);
   });
@@ -318,7 +316,7 @@ describe("PATCH /v1/notifications/webhooks/{id}", () => {
       const res = await call(
         "PATCH",
         ["v1", "notifications", "webhooks", created.id],
-        operations as unknown as Record<string, unknown>,
+        operations,
       );
       expect(res.status, JSON.stringify(operations)).toBe(400);
       expect(
