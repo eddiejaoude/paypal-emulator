@@ -66,16 +66,24 @@ export class PayPalApiError extends Error {
    */
   readonly reason: PayPalErrorReason;
 
-  constructor(args: {
-    method: PayPalHttpMethod;
-    path: string;
-    status: number | null;
-    body: unknown;
-    debugId: string | null;
-    retryAfterMs?: number | null;
-    reason?: PayPalErrorReason;
-    detail?: string;
-  }) {
+  constructor(
+    args: {
+      method: PayPalHttpMethod;
+      path: string;
+      body: unknown;
+      debugId: string | null;
+      retryAfterMs?: number | null;
+      detail?: string;
+    } &
+      // The domain modelled so the wrong state cannot be typed: a null-status
+      // failure MUST name why (network | timeout | redirect), and a
+      // status-bearing one cannot carry a reason at all. The next null-status
+      // throw cannot forget it, and none can land as `reason: null` by mistake.
+      (
+        | { status: number; reason?: never }
+        | { status: null; reason: Exclude<PayPalErrorReason, null> }
+      ),
+  ) {
     const summary =
       args.detail ??
       (typeof args.body === "string"
