@@ -201,6 +201,39 @@ const ORDERS_CAPTURE_REFUSAL: SandboxComparison = {
     "(CONTRIBUTING.md)",
 };
 
+const PLAN_PATCH_RUN_SIX: SandboxComparison = {
+  kind: "compared",
+  commit: "c2971cc",
+  date: "2026-09-15",
+  what:
+    "this route's BODY refusals only, measured credentialed (#257, executed " +
+    "at c2971cc, that issue's branch head, which is the only commit carrying " +
+    "the tree the run measured: the position the run-five records are in and " +
+    "#391 repoints). 40 of 40 steps passed, and the two steps added for " +
+    "this route ran green. Sandbox applies a `replace` carrying a " +
+    "wrong-typed `from` with a 204, which is why the slice hands " +
+    "`patch.from` to the handler, and it refuses an `op` outside the " +
+    "document's six at `/0/op` under the same 400 INVALID_REQUEST envelope " +
+    "the emulator sends, calling it MALFORMED_REQUEST_JSON where the " +
+    "emulator says INVALID_PARAMETER_VALUE, printed as known drift with " +
+    "`links` and `keyPaths`. A SUCCESSFUL plan patch is not compared: the " +
+    "run's own patches are the refusal probes",
+};
+
+const SUBSCRIPTION_PATCH_RUN_SIX: SandboxComparison = {
+  kind: "compared",
+  commit: "c2971cc",
+  date: "2026-09-15",
+  what:
+    "one refusal only, measured credentialed (#257, executed at c2971cc): a " +
+    "patch member with no `op` answers 400 INVALID_REQUEST `/0/op " +
+    "MISSING_REQUIRED_PARAMETER` on both surfaces, exact, with no " +
+    "difference printed. Nothing else about this operation is compared: a " +
+    "well-formed patch of the APPROVAL_PENDING subscription this suite can " +
+    "reach answers 404 INVALID_RESOURCE_ID at sandbox and 422 " +
+    "SUBSCRIPTION_STATUS_INVALID here, so only the body layer is reachable",
+};
+
 const PAYOUT_ENVELOPE_PROBE: SandboxComparison = {
   kind: "compared",
   commit: "7ae0cf7",
@@ -712,9 +745,9 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     operation: "PATCH /v1/billing/subscriptions/{id}",
     ungated: null,
     differences: [SUBSCRIPTION_CLOCK],
-    scenarios: [],
+    scenarios: [BILLING],
     driftFields: [],
-    sandbox: UNVERIFIED,
+    sandbox: SUBSCRIPTION_PATCH_RUN_SIX,
   }),
   row({
     operation: "POST /v1/billing/subscriptions/{id}/suspend",
@@ -792,9 +825,9 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     operation: "PATCH /v1/billing/plans/{id}",
     ungated: null,
     differences: [PLAN_PROVIDER_FIELDS],
-    scenarios: [],
-    driftFields: [],
-    sandbox: UNVERIFIED,
+    scenarios: [BILLING],
+    driftFields: ["error.details", "links", "keyPaths"],
+    sandbox: PLAN_PATCH_RUN_SIX,
   }),
   row({
     operation: "POST /v1/billing/plans/{id}/activate",
