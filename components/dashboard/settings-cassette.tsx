@@ -123,10 +123,16 @@ export function CassetteSettings({
   // One flag for three runners, so the panel disables exactly what the single
   // runner before this diff disabled: the three actions were mutually
   // exclusive then, and splitting them for their sentences must not quietly
-  // make them concurrent. Only mode and strict write the same config key;
-  // the delete is an `rmSync` on one file (`deleteCassette`,
-  // lib/cassette-store.ts:213-219) and races nothing, so it is the composite
-  // that keeps the behavior rather than the delete needing it.
+  // make them concurrent. Mode and strict write DIFFERENT keys
+  // (`cassette_mode` and `cassette_strict`, lib/cassette-store.ts:51-53), but
+  // both go through `setConfig`, which is a read-modify-write of the whole
+  // state file (lib/state-store.ts:413-417: `readState()`, assign the one
+  // key, `writeState(state)`) — so the second write in flight would land on
+  // a state it read before the first one wrote, and drop it, whichever key
+  // each of them set. The delete touches no config at all: it is an `rmSync`
+  // on one cassette file (`deleteCassette`, lib/cassette-store.ts:213-219).
+  // So it is the composite flag that keeps the old behavior, rather than the
+  // delete needing it.
   const isPending =
     modeChange.isPending || strictChange.isPending || removal.isPending;
 
