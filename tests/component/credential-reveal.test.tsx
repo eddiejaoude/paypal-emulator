@@ -112,8 +112,12 @@ describe("Show credentials", () => {
 
   it("puts the pair away by itself after a minute", async () => {
     // `shouldAdvanceTime`: React's scheduler and userEvent both wait on real
-    // timers, so a frozen clock hangs the click that opens the panel. This
-    // clock still runs, and `advanceTimersByTime` below jumps it a minute.
+    // timers, so a frozen clock hangs the click that opens the panel. It is
+    // not optional under Vitest either — testing-library's async wrapper
+    // waits on a bare `setTimeout(…, 0)` and only pumps the clock when the
+    // `jest` global exists (@testing-library/react/dist/pure.js asyncWrapper,
+    // @testing-library/dom/dist/helpers.js jestFakeTimersAreEnabled), which
+    // it never does here.
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     renderCard();
@@ -125,7 +129,19 @@ describe("Show credentials", () => {
       ).toBeTruthy();
     });
 
-    // Just short of the minute it promises, then past it.
+    // The pair on screen is a commit; the hide is armed by the effect that
+    // runs after it, one macrotask later. On a loaded machine that macrotask
+    // lands after the jumps below, so the minute gets counted from a clock
+    // the test had already moved and the pair never goes away (#409). Drain
+    // the effect first, and prove the hide is scheduled rather than assuming
+    // it: this is the whole fix.
+    await act(async () => {});
+    expect(vi.getTimerCount()).toBe(1);
+
+    // Just short of the minute it promises, then past it. Safe from here: the
+    // deadline is `T_armed + 60_000` and the arm is proven above, so the only
+    // slack is `shouldAdvanceTime`'s creep, bounded at 20 ms per tick against
+    // a 1 s margin.
     await act(async () => {
       vi.advanceTimersByTime(59_000);
     });
