@@ -524,6 +524,15 @@ const EXPLAINERS: readonly (readonly [
   string,
   (body: unknown) => void,
   () => Promise<Failure>,
+  /**
+   * A body PayPal itself phrased, and the message it must produce. Per row,
+   * because the read is five separate copies rather than one helper, and
+   * `vault.ts` reads only `message` where the other four read `details`
+   * first. One shared case would prove one copy (#431 finding 3 is the
+   * duplication itself).
+   */
+  unknown,
+  string,
 ])[] = [
   [
     "dispute actions",
@@ -535,6 +544,11 @@ const EXPLAINERS: readonly (readonly [
       );
     },
     () => dispute.acceptClaim("PP-D-COPY01"),
+    {
+      message: "The requested action could not be performed.",
+      details: [{ description: "RESOURCE_NOT_ELIGIBLE: already final" }],
+    },
+    "RESOURCE_NOT_ELIGIBLE: already final",
   ],
   [
     "subscription actions",
@@ -546,6 +560,11 @@ const EXPLAINERS: readonly (readonly [
       );
     },
     () => subscription.suspendSubscriber(SUB_ACTIVE),
+    {
+      message: "The requested action could not be performed.",
+      details: [{ description: "RESOURCE_NOT_ELIGIBLE: already final" }],
+    },
+    "RESOURCE_NOT_ELIGIBLE: already final",
   ],
   [
     "invoice actions",
@@ -557,6 +576,11 @@ const EXPLAINERS: readonly (readonly [
       );
     },
     () => invoice.sendInvoiceAction("INV2-COPY-0001"),
+    {
+      message: "The requested action could not be performed.",
+      details: [{ description: "INVOICE_NOT_SENDABLE: not a draft" }],
+    },
+    "INVOICE_NOT_SENDABLE: not a draft",
   ],
   [
     "vault delete",
@@ -568,6 +592,10 @@ const EXPLAINERS: readonly (readonly [
       );
     },
     () => vault.deletePaymentTokenAction("8kk8451t"),
+    // No `details` here: this copy reads `message` only, so a row that sent
+    // a description would assert a field the code never looks at.
+    { message: "PAYMENT_TOKEN_IN_USE: a subscription still charges it" },
+    "PAYMENT_TOKEN_IN_USE: a subscription still charges it",
   ],
   [
     "payout item cancel",
@@ -579,6 +607,11 @@ const EXPLAINERS: readonly (readonly [
       );
     },
     () => payout.cancelPayoutItemAction(ITEM_ID),
+    {
+      message: "The requested action could not be performed.",
+      details: [{ description: "PAYOUT_ITEM_NOT_CANCELLABLE: not unclaimed" }],
+    },
+    "PAYOUT_ITEM_NOT_CANCELLABLE: not unclaimed",
   ],
 ];
 
@@ -608,22 +641,15 @@ describe("an emulator refusal with no reason in it names the surface", () => {
     },
   );
 
-  it("happy path: PayPal's own description wins over the fallback", async () => {
-    vi.mocked(handlers.handleEmulatorRequest).mockImplementationOnce(
-      async () => ({
-        status: 422,
-        body: {
-          message: "The requested action could not be performed.",
-          details: [{ description: "RESOURCE_NOT_ELIGIBLE: already final" }],
-        },
-      }),
-    );
+  it.each(EXPLAINERS)(
+    "%s: happy path, the message PayPal phrased wins over the fallback",
+    async (_site, sentence, refuseWith, act, quoted, expected) => {
+      refuseWith(quoted);
 
-    const result = await subscription.suspendSubscriber(SUB_ACTIVE);
+      const result = await act();
 
-    expect(result).toEqual({
-      success: false,
-      error: "RESOURCE_NOT_ELIGIBLE: already final",
-    });
-  });
+      expect(result).toEqual({ success: false, error: expected });
+      expect(result.error).not.toBe(sentence);
+    },
+  );
 });

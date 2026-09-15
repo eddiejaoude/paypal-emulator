@@ -35,16 +35,17 @@ export function fail(error: string): { success: false; error: string } {
 /**
  * The answer an action gives when the work inside its `try` threw and the
  * throw carries no sentence of its own: a non-Error value, or an `Error` with
- * an empty message. Nine catch blocks across the invoice, vault, payout,
- * order and subscription actions had inlined the same
+ * an empty message. The catch blocks across the invoice, vault, payout,
+ * order, subscription and dispute actions had each inlined the same
  * `err instanceof Error ? err.message : <two words>` expression, and those
  * two words named neither what failed nor what to do next (#426).
  *
  * `surface` is the verb phrase for what the developer pressed, so the one
  * sentence lands as that surface's own ("process that payout batch" ->
  * "Studio could not process that payout batch."). It is the argument rather
- * than a per-file copy of the helper, which is what stops the nine sentences
- * drifting apart again.
+ * than a per-file copy of the helper: every call site shares this wording and
+ * differs only in its phrase, which is what stops the sentences drifting
+ * apart again as more of them arrive (#431).
  *
  * A real `Error.message` still wins: every refusal these actions can meet is
  * one the emulator or PayPal already phrased, and this sentence must not
