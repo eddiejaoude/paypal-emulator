@@ -16,10 +16,17 @@
  * second one under the panel.
  */
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import {
+  render,
+  screen,
+  fireEvent,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { CassetteSettings } from "@/components/dashboard/settings-cassette";
 import type { CassetteModeResult } from "@/app/actions/cassette";
 import type { ActionResult } from "@/app/actions/result";
+import type { CassetteSummary } from "@/lib/cassette-store";
 
 const updateCassetteMode = vi.fn<() => Promise<CassetteModeResult>>();
 const updateCassetteStrict = vi.fn<() => Promise<ActionResult>>();
@@ -31,26 +38,32 @@ vi.mock("@/app/actions/cassette", () => ({
   removeCassette: () => removeCassette(),
 }));
 
+/** One cassette on disk, named the way a recording session names its file. */
+const cassette = (name: string): CassetteSummary => ({
+  name,
+  entries: 2,
+  bytes: 2048,
+  createdAt: "2026-09-15T09:00:00.000Z",
+  environment: "sandbox",
+});
+
+const FIRST = "2026-09-15T09-00-00.json";
+const SECOND = "2026-09-15T10-00-00.json";
+
 /**
  * Offline, mode off, strict off: the state the panel is in on a fresh Studio,
  * and the one where Replay is the enabled radio (Record needs sandbox, and a
  * disabled radio cannot be the subject of a failure).
  */
-function renderPanel(over: { strict?: boolean } = {}) {
+function renderPanel(
+  over: { strict?: boolean; cassettes?: CassetteSummary[] } = {},
+) {
   return render(
     <CassetteSettings
       mode="off"
       strict={over.strict ?? false}
       session={null}
-      cassettes={[
-        {
-          name: "2026-09-15T09-00-00.json",
-          entries: 2,
-          bytes: 2048,
-          createdAt: "2026-09-15T09:00:00.000Z",
-          environment: "sandbox",
-        },
-      ]}
+      cassettes={over.cassettes ?? [cassette(FIRST)]}
       offline
     />,
   );
@@ -221,5 +234,27 @@ describe("the cassette panel's one message region", () => {
     expect(describedBy(screen.getByRole("button", { name: "Delete" }))).toBe(
       message(),
     );
+  });
+
+  it("boundary, two cassettes: only the failed row's Delete is described", async () => {
+    // With one row on screen the per-row match cannot be false, so a panel
+    // that described EVERY Delete with the one message would pass the test
+    // above. Two rows is the smallest case that can tell them apart.
+    removeCassette.mockRejectedValueOnce(new Error("EACCES"));
+    renderPanel({ cassettes: [cassette(FIRST), cassette(SECOND)] });
+
+    const deleteIn = (name: string) => {
+      const row = screen.getByText(name).closest("li");
+      if (!(row instanceof HTMLElement)) {
+        throw new Error(`no cassette row for ${name}`);
+      }
+      return within(row).getByRole("button", { name: "Delete" });
+    };
+
+    fireEvent.click(deleteIn(SECOND));
+
+    await waitFor(() => expect(messages()).toHaveLength(1));
+    expect(describedBy(deleteIn(SECOND))).toBe(message());
+    expect(deleteIn(FIRST).getAttribute("aria-describedby")).toBeNull();
   });
 });
