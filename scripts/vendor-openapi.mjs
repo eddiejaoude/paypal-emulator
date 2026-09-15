@@ -30,7 +30,7 @@
 
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { join, dirname } from "node:path";
+import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { format, resolveConfig } from "prettier";
 // The upstream repository and the blob-id helper the freshness check compares
@@ -1137,186 +1137,206 @@ than an example value fails the refresh rather than shipping.
 
 // ─── Run ────────────────────────────────────────────────────────────────────
 
-const check = process.argv.includes("--check");
-mkdirSync(OUT_DIR, { recursive: true });
-mkdirSync(CATALOG_DIR, { recursive: true });
-
 /**
- * The file as `npm run format` would write it.
+ * Refresh (or, with `--check`, compare) every generated artifact, and answer
+ * the exit code the CLI reports.
  *
- * `--check` compares bytes and `npm run format:check` covers this directory,
- * so the script has to write what prettier writes or one of the two is
- * permanently red. It used to be `--check`: it compared its own
- * `JSON.stringify` against the prettier-formatted files that were committed,
- * and reported drift on five slices and the README in a clean tree (#227).
- * Formatting here rather than teaching `--check` to ignore whitespace is
- * deliberate — a drift check that stops comparing bytes is the defect this
- * repo keeps paying for.
+ * A function rather than top-level statements because the pure helpers above
+ * are what `tests/unit/vendor-openapi.test.ts` drives, and importing this
+ * module used to mean downloading eleven documents: a test would have had to
+ * choose between the network and no test at all. Same split, same guard, as
+ * scripts/openapi-drift.mjs and scripts/check-docs.mjs.
  */
-async function formatted(text, target) {
-  return await format(text, {
-    ...(await resolveConfig(target)),
-    filepath: target,
-  });
-}
+export async function main(argv = process.argv) {
+  const check = argv.includes("--check");
+  mkdirSync(OUT_DIR, { recursive: true });
+  mkdirSync(CATALOG_DIR, { recursive: true });
 
-const rows = [];
-/** `document -> git blob id` at SPEC_COMMIT: the freshness check's baseline. */
-const documents = {};
-const catalogRows = [];
-const families = [];
-const summaries = [];
-let drifted = false;
-
-/**
- * Write `text` to `target`, or report it as drift under `--check`.
- *
- * Five artifacts now come out of one pass, and the write-or-compare around
- * each of them is the same three lines. One of them getting the comparison
- * subtly wrong is exactly how a drift check stops meaning anything.
- */
-function emit(target, text, label) {
-  if (!check) {
-    writeFileSync(target, text);
-    return;
-  }
-  const current = existsSync(target) ? readFileSync(target, "utf8") : "";
-  if (current === text) return;
-  console.error(`drift: ${label}`);
-  drifted = true;
-}
-
-for (const slice of SLICES) {
-  const bytes = await download(slice.file);
-  const text = bytes.toString("utf8");
-  const doc = JSON.parse(text);
-  const sha = createHash("sha256").update(bytes).digest("hex");
-  documents[slice.file] = blobSha(bytes);
-
-  const target = join(OUT_DIR, `${slice.out}.json`);
-  const vendored = await formatted(
-    `${JSON.stringify(sliceOf(doc, slice), null, 2)}\n`,
-    target,
-  );
-  emit(target, vendored, `${slice.out}.json`);
-
-  const catalogTarget = join(CATALOG_DIR, `${slice.out}.json`);
-  const catalog = catalogOf(doc, slice);
-  const catalogText = await formatted(
-    `${JSON.stringify(catalog, null, 2)}\n`,
-    catalogTarget,
-  );
-  // The one thing that must never reach a tracked file, checked on the bytes
-  // rather than on the branch that was supposed to prevent it. `sandboxed`
-  // covers example values; a live host anywhere else — a description, an
-  // enum, a default — is a document that changed shape, and it fails the
-  // refresh instead of shipping a string
-  // `tests/unit/no-live-host.test.ts` would then find in CI.
-  for (const host of LIVE_HOSTS) {
-    if (!catalogText.includes(host)) continue;
-    throw new Error(
-      `${slice.out}: the catalog still names a live PayPal authority. ` +
-        `Only example VALUES are rewritten to the sandbox host, so this one ` +
-        `is somewhere else in the document — find it, and either widen ` +
-        `sandboxed() to cover that position or drop the field, and say which ` +
-        `in the generated README.`,
-    );
-  }
-  emit(catalogTarget, catalogText, `catalog/${slice.out}.json`);
-
-  families.push({
-    key: catalog.key,
-    title: catalog.title,
-    version: catalog.version,
-    source: catalog.source,
-    docs: catalog.docs,
-  });
-  for (const operation of catalog.operations) {
-    summaries.push({
-      id: operation.id,
-      family: operation.family,
-      method: operation.method,
-      path: operation.path,
-      summary: operation.summary,
-      tags: operation.tags,
-      emulated: operation.emulated,
-      ...(operation.deprecated ? { deprecated: true } : {}),
+  /**
+   * The file as `npm run format` would write it.
+   *
+   * `--check` compares bytes and `npm run format:check` covers this directory,
+   * so the script has to write what prettier writes or one of the two is
+   * permanently red. It used to be `--check`: it compared its own
+   * `JSON.stringify` against the prettier-formatted files that were committed,
+   * and reported drift on five slices and the README in a clean tree (#227).
+   * Formatting here rather than teaching `--check` to ignore whitespace is
+   * deliberate — a drift check that stops comparing bytes is the defect this
+   * repo keeps paying for.
+   */
+  async function formatted(text, target) {
+    return await format(text, {
+      ...(await resolveConfig(target)),
+      filepath: target,
     });
   }
 
-  rows.push(
-    `| \`${slice.out}\` | \`openapi/${slice.file}\` | ${doc.info?.version ?? "?"} | ${slice.operations.length} | ${vendored.length.toLocaleString("en-US")} | \`${sha.slice(0, 16)}…\` |`,
+  const rows = [];
+  /** `document -> git blob id` at SPEC_COMMIT: the freshness check's baseline. */
+  const documents = {};
+  const catalogRows = [];
+  const families = [];
+  const summaries = [];
+  let drifted = false;
+
+  /**
+   * Write `text` to `target`, or report it as drift under `--check`.
+   *
+   * Five artifacts now come out of one pass, and the write-or-compare around
+   * each of them is the same three lines. One of them getting the comparison
+   * subtly wrong is exactly how a drift check stops meaning anything.
+   */
+  function emit(target, text, label) {
+    if (!check) {
+      writeFileSync(target, text);
+      return;
+    }
+    const current = existsSync(target) ? readFileSync(target, "utf8") : "";
+    if (current === text) return;
+    console.error(`drift: ${label}`);
+    drifted = true;
+  }
+
+  for (const slice of SLICES) {
+    const bytes = await download(slice.file);
+    const text = bytes.toString("utf8");
+    const doc = JSON.parse(text);
+    const sha = createHash("sha256").update(bytes).digest("hex");
+    documents[slice.file] = blobSha(bytes);
+
+    const target = join(OUT_DIR, `${slice.out}.json`);
+    const vendored = await formatted(
+      `${JSON.stringify(sliceOf(doc, slice), null, 2)}\n`,
+      target,
+    );
+    emit(target, vendored, `${slice.out}.json`);
+
+    const catalogTarget = join(CATALOG_DIR, `${slice.out}.json`);
+    const catalog = catalogOf(doc, slice);
+    const catalogText = await formatted(
+      `${JSON.stringify(catalog, null, 2)}\n`,
+      catalogTarget,
+    );
+    // The one thing that must never reach a tracked file, checked on the bytes
+    // rather than on the branch that was supposed to prevent it. `sandboxed`
+    // covers example values; a live host anywhere else — a description, an
+    // enum, a default — is a document that changed shape, and it fails the
+    // refresh instead of shipping a string
+    // `tests/unit/no-live-host.test.ts` would then find in CI.
+    for (const host of LIVE_HOSTS) {
+      if (!catalogText.includes(host)) continue;
+      throw new Error(
+        `${slice.out}: the catalog still names a live PayPal authority. ` +
+          `Only example VALUES are rewritten to the sandbox host, so this one ` +
+          `is somewhere else in the document — find it, and either widen ` +
+          `sandboxed() to cover that position or drop the field, and say which ` +
+          `in the generated README.`,
+      );
+    }
+    emit(catalogTarget, catalogText, `catalog/${slice.out}.json`);
+
+    families.push({
+      key: catalog.key,
+      title: catalog.title,
+      version: catalog.version,
+      source: catalog.source,
+      docs: catalog.docs,
+    });
+    for (const operation of catalog.operations) {
+      summaries.push({
+        id: operation.id,
+        family: operation.family,
+        method: operation.method,
+        path: operation.path,
+        summary: operation.summary,
+        tags: operation.tags,
+        emulated: operation.emulated,
+        ...(operation.deprecated ? { deprecated: true } : {}),
+      });
+    }
+
+    rows.push(
+      `| \`${slice.out}\` | \`openapi/${slice.file}\` | ${doc.info?.version ?? "?"} | ${slice.operations.length} | ${vendored.length.toLocaleString("en-US")} | \`${sha.slice(0, 16)}…\` |`,
+    );
+    const emulated = catalog.operations.filter((one) => one.emulated).length;
+    catalogRows.push(
+      `| \`${slice.out}\` | ${catalog.title} | ${catalog.version} | ${catalog.operations.length} | ${emulated} | ${catalogText.length.toLocaleString("en-US")} |`,
+    );
+    console.log(
+      `${check ? "checked" : "wrote"} ${slice.out}.json (${vendored.length.toLocaleString("en-US")} bytes, ${slice.operations.length} operations) ` +
+        `and catalog/${slice.out}.json (${catalogText.length.toLocaleString("en-US")} bytes, ${catalog.operations.length} operations, ${emulated} emulated)`,
+    );
+  }
+
+  const duplicates = summaries
+    .map((one) => one.id)
+    .filter((id, index, all) => all.indexOf(id) !== index);
+  if (duplicates.length > 0) {
+    throw new Error(
+      `two families publish the same operation id: ${duplicates.join(", ")} — ` +
+        `the Explorer addresses an operation by id alone, so they have to be unique`,
+    );
+  }
+  summaries.sort((a, b) => a.id.localeCompare(b.id));
+
+  const indexTarget = join(CATALOG_DIR, "index.json");
+  const indexText = await formatted(
+    `${JSON.stringify({ $comment: "API Explorer operation index. Generated by scripts/vendor-openapi.mjs. Do not hand-edit.", commit: SPEC_COMMIT, families, operations: summaries }, null, 2)}\n`,
+    indexTarget,
   );
-  const emulated = catalog.operations.filter((one) => one.emulated).length;
-  catalogRows.push(
-    `| \`${slice.out}\` | ${catalog.title} | ${catalog.version} | ${catalog.operations.length} | ${emulated} | ${catalogText.length.toLocaleString("en-US")} |`,
-  );
+  emit(indexTarget, indexText, "catalog/index.json");
   console.log(
-    `${check ? "checked" : "wrote"} ${slice.out}.json (${vendored.length.toLocaleString("en-US")} bytes, ${slice.operations.length} operations) ` +
-      `and catalog/${slice.out}.json (${catalogText.length.toLocaleString("en-US")} bytes, ${catalog.operations.length} operations, ${emulated} emulated)`,
+    `${check ? "checked" : "wrote"} catalog/index.json (${indexText.length.toLocaleString("en-US")} bytes, ${summaries.length} operations)`,
   );
-}
 
-const duplicates = summaries
-  .map((one) => one.id)
-  .filter((id, index, all) => all.indexOf(id) !== index);
-if (duplicates.length > 0) {
-  throw new Error(
-    `two families publish the same operation id: ${duplicates.join(", ")} — ` +
-      `the Explorer addresses an operation by id alone, so they have to be unique`,
+  // ─── The freshness baseline ─────────────────────────────────────────────────
+  // What upstream's ten documents WERE at SPEC_COMMIT, named the way GitHub's
+  // trees API names them, so scripts/openapi-drift.mjs can ask "are these still
+  // what `main` serves?" in one ~7 kB request instead of re-downloading ~3 MB.
+  //
+  // It is written here, in the same pass that writes the slices, because the
+  // baseline and the slices have to describe the same snapshot: a record built
+  // by a separate script could pin a commit the committed slices never came
+  // from, and the freshness check would then be measuring nothing.
+  const upstreamTarget = join(OUT_DIR, "upstream.json");
+  const upstreamText = await formatted(
+    `${JSON.stringify({ $comment: "Upstream provenance of the vendored slices: the git blob id of every PayPal document this snapshot came from. Generated by scripts/vendor-openapi.mjs. Do not hand-edit. Compared against upstream main by scripts/openapi-drift.mjs.", repository: UPSTREAM_REPO, commit: SPEC_COMMIT, documents }, null, 2)}\n`,
+    upstreamTarget,
   );
-}
-summaries.sort((a, b) => a.id.localeCompare(b.id));
+  emit(upstreamTarget, upstreamText, "upstream.json");
+  console.log(
+    `${check ? "checked" : "wrote"} upstream.json (${Object.keys(documents).length} documents at ${SPEC_COMMIT.slice(0, 8)})`,
+  );
 
-const indexTarget = join(CATALOG_DIR, "index.json");
-const indexText = await formatted(
-  `${JSON.stringify({ $comment: "API Explorer operation index. Generated by scripts/vendor-openapi.mjs. Do not hand-edit.", commit: SPEC_COMMIT, families, operations: summaries }, null, 2)}\n`,
-  indexTarget,
-);
-emit(indexTarget, indexText, "catalog/index.json");
-console.log(
-  `${check ? "checked" : "wrote"} catalog/index.json (${indexText.length.toLocaleString("en-US")} bytes, ${summaries.length} operations)`,
-);
+  const readmeTarget = join(OUT_DIR, "README.md");
+  emit(
+    readmeTarget,
+    await formatted(README(rows.join("\n")), readmeTarget),
+    "README.md",
+  );
 
-// ─── The freshness baseline ─────────────────────────────────────────────────
-// What upstream's ten documents WERE at SPEC_COMMIT, named the way GitHub's
-// trees API names them, so scripts/openapi-drift.mjs can ask "are these still
-// what `main` serves?" in one ~7 kB request instead of re-downloading ~3 MB.
-//
-// It is written here, in the same pass that writes the slices, because the
-// baseline and the slices have to describe the same snapshot: a record built
-// by a separate script could pin a commit the committed slices never came
-// from, and the freshness check would then be measuring nothing.
-const upstreamTarget = join(OUT_DIR, "upstream.json");
-const upstreamText = await formatted(
-  `${JSON.stringify({ $comment: "Upstream provenance of the vendored slices: the git blob id of every PayPal document this snapshot came from. Generated by scripts/vendor-openapi.mjs. Do not hand-edit. Compared against upstream main by scripts/openapi-drift.mjs.", repository: UPSTREAM_REPO, commit: SPEC_COMMIT, documents }, null, 2)}\n`,
-  upstreamTarget,
-);
-emit(upstreamTarget, upstreamText, "upstream.json");
-console.log(
-  `${check ? "checked" : "wrote"} upstream.json (${Object.keys(documents).length} documents at ${SPEC_COMMIT.slice(0, 8)})`,
-);
-
-const readmeTarget = join(OUT_DIR, "README.md");
-emit(
-  readmeTarget,
-  await formatted(README(rows.join("\n")), readmeTarget),
-  "README.md",
-);
-
-const catalogReadmeTarget = join(CATALOG_DIR, "README.md");
-emit(
-  catalogReadmeTarget,
-  await formatted(
-    CATALOG_README(catalogRows.join("\n"), summaries),
+  const catalogReadmeTarget = join(CATALOG_DIR, "README.md");
+  emit(
     catalogReadmeTarget,
-  ),
-  "catalog/README.md",
-);
+    await formatted(
+      CATALOG_README(catalogRows.join("\n"), summaries),
+      catalogReadmeTarget,
+    ),
+    "catalog/README.md",
+  );
 
-if (check) {
-  if (drifted) process.exit(1);
-  console.log("vendored slices and the Explorer catalog are up to date");
-} else {
+  if (check) {
+    if (drifted) return 1;
+    console.log("vendored slices and the Explorer catalog are up to date");
+    return 0;
+  }
   console.log("wrote README.md and catalog/README.md");
+  return 0;
+}
+
+if (
+  process.argv[1] &&
+  resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+) {
+  process.exit(await main());
 }
