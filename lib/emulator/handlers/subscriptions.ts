@@ -34,6 +34,7 @@ import {
   moneyValue,
   required,
   SUBSCRIPTIONS_V1_ISSUES,
+  unsupportedPatchOperation,
   validate,
 } from "@/lib/emulator/validate";
 import {
@@ -598,15 +599,25 @@ export async function handlePatchSubscription(
   // says nothing about WHICH op each path takes, and types a patch `value`
   // as any JSON value, so every rule below is this emulator's own.
   const operations: unknown[] = Array.isArray(body) ? body : [];
-  if (operations.length === 0) {
-    return unprocessable(
-      "INVALID_PARAMETER_VALUE",
-      "A subscription patch is a non-empty array of JSON-patch operations.",
-    );
-  }
 
   const sub = await getSubscriberById(id);
   if (!sub) return notFound(`Subscription ${id} not found`);
+
+  // A no-op patch is 204, and it is answered BEFORE the status question.
+  // Both halves are measured (#418, credentialed): sandbox answers `[]` with
+  // `204 No Content` on the subscription this probe created, and that
+  // subscription was APPROVAL_PENDING — a well-formed patch of one answers
+  // 404 INVALID_RESOURCE_ID at sandbox (#257). So the no-op is decided in
+  // front of whatever refuses a patch the subscription's state cannot take,
+  // and the order here says so. The lookup stays first because no probe
+  // reached it: the resource existed in every round.
+  if (operations.length === 0) return { status: 204, body: null };
+
+  // `move` and `copy`, with PayPal's name and a pointer at the member. Also
+  // in front of the status check, for the reason above: it is a judgement
+  // about the patch document rather than about the subscription.
+  const unsupported = unsupportedPatchOperation(operations);
+  if (unsupported) return unsupported;
 
   if (!canPatchSubscription(sub.status)) {
     return unprocessable(

@@ -43,6 +43,7 @@ import {
   asString,
   buildWebhookEndpoint,
   legacyNotFound,
+  legacyRefusal,
   notFound,
   randomId,
   serverError,
@@ -178,13 +179,22 @@ export async function handlePatchWebhookEndpoint(
   // The patch body is a JSON ARRAY, exactly as PATCH /v1/billing/plans is —
   // readBody hands arrays through unchanged.
   const operations: unknown[] = Array.isArray(body) ? body : [];
+
+  // The one patch route that refuses a no-op, and PayPal's own name for it:
+  // sandbox answers `[]` here with `400 WEBHOOK_PATCH_REQUEST_NO_CHANGE`
+  // while the plan, subscription and product patches answer 204 (#418,
+  // credentialed, three probe rounds). So the refusal stays and the three
+  // others went, which is why this rule is per handler rather than shared:
+  // a shared one would have flattened the difference the probe found.
+  //
+  // The 400 wears this family's LEGACY envelope, where the code is the
+  // `name` and `details[]` is empty, the same shape as its 404 (#218 B.2).
   if (operations.length === 0) {
-    return validationFailure(
-      invalid(
-        "INVALID_PARAMETER_VALUE",
-        "/",
-        "A webhook patch is a non-empty array of JSON-patch operations.",
-      ),
+    return legacyRefusal(
+      400,
+      "WEBHOOK_PATCH_REQUEST_NO_CHANGE",
+      "The patch request asks for no change. Send a replace operation for " +
+        "/url or /event_types.",
     );
   }
 

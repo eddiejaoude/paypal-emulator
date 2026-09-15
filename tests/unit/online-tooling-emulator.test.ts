@@ -247,14 +247,31 @@ describe("PATCH /v1/notifications/webhooks/{id}", () => {
     expect(badUrl.status).toBe(400);
   });
 
-  it("empties are refused, and an unknown id is a 404", async () => {
+  it("boundary, refuses an empty patch with PayPal's own name, and 404s an unknown id", async () => {
     const created = (await endpoint()) as unknown as { id: string };
+    // The one patch route in the emulator that refuses a no-op, and the
+    // reason the three that accept one (plans, subscriptions, products) did
+    // not take this rule with them: measured credentialed (#418, three probe
+    // rounds), sandbox answers `[]` here with
+    // `400 WEBHOOK_PATCH_REQUEST_NO_CHANGE` and answers the other three
+    // `204 No Content`. The name is in the envelope's `name` with an empty
+    // `details[]`, this family's legacy shape (#218 B.2), so a handler
+    // branches on `name` here and on `details[].issue` elsewhere.
     const empty = await call(
       "PATCH",
       ["v1", "notifications", "webhooks", created.id],
       [] as unknown as Record<string, unknown>,
     );
     expect(empty.status).toBe(400);
+    expect(empty.body).toMatchObject({
+      name: "WEBHOOK_PATCH_REQUEST_NO_CHANGE",
+      details: [],
+    });
+    // The endpoint is untouched.
+    const stored = await store.getSyncedWebhookEndpoints();
+    expect(stored.find((e) => e.id === created.id)?.url).toBe(
+      "https://patch-me.example.com/hooks",
+    );
 
     const emptyEvents = await call(
       "PATCH",

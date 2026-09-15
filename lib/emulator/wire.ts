@@ -202,13 +202,36 @@ export function notFound(
  * be inventing a shape.
  */
 export function legacyNotFound(): EmulatorResponse {
+  return legacyRefusal(404, "INVALID_RESOURCE_ID", "Resource id is invalid");
+}
+
+/**
+ * The same LEGACY v1 envelope at another status, for a Webhooks v1 business
+ * refusal that carries its own name.
+ *
+ * Measured on sandbox (#418, credentialed, three probe rounds):
+ * `PATCH /v1/notifications/webhooks/{webhook_id}` with an empty patch array
+ * answers `400 WEBHOOK_PATCH_REQUEST_NO_CHANGE`, where the same body is a
+ * `204 No Content` on the plan, subscription and product patches. The name
+ * is in the envelope's `name`, the position this family puts a code in: its
+ * 404 does the same, and that is the whole reason this envelope exists apart
+ * from `validationFailure`'s `INVALID_REQUEST` plus `details[]`.
+ *
+ * The MESSAGE is Studio's, and says what to do next rather than only what
+ * happened: the probe recorded the name, not the sentence.
+ */
+export function legacyRefusal(
+  status: number,
+  name: string,
+  message: string,
+): EmulatorResponse {
   return {
-    status: 404,
+    status,
     body: {
-      name: "INVALID_RESOURCE_ID",
-      message: "Resource id is invalid",
+      name,
+      message,
       debug_id: debugId(),
-      information_link: informationLink("INVALID_RESOURCE_ID").href,
+      information_link: informationLink(name).href,
       details: [],
       links: [],
     },
