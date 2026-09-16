@@ -559,6 +559,160 @@ test.describe("Visual regression", () => {
       customer: SAMPLE_EMAILS.chen,
     });
 
+    // ── The baseline this is compared against ────────────────────────────
+    //
+    // Regenerated at #432. The committed one was reproducible by no
+    // configuration this machine can launch, and what stopped reproducing
+    // it is NOT identified — so read the window below before concluding
+    // anything from a two-pixel failure on this shot.
+    //
+    // WHAT IS ESTABLISHED. The render did not move: this same test fails at
+    // 4a7458c, the commit that WROTE the old baseline (#399), with output
+    // byte-identical to the tip's — md5 558aaf98 both times, against the old
+    // baseline's dfd0d42f — and the baseline blob is the same git object at
+    // both commits. No repository change is implicated either:
+    // app/globals.css, app/layout.tsx, next.config.ts and package-lock.json
+    // are untouched between those commits, as are app/dashboard/** and
+    // lib/format.ts, and none of the changed files under components/dashboard
+    // is in the import closure of app/dashboard/page.tsx.
+    //
+    // THE WINDOW, which is hours and not history. The old baseline was GREEN
+    // in step 10 twice on 2026-09-15: at 3e67136 (#423, merged 09:04Z, step
+    // 10 "563 passed in 5.3m") and again at 9f87365 (#429, merged 10:46Z,
+    // "All 11 gates passed for 9f87365"). It then failed on a clean tree at
+    // 17:10Z the same day with no repository change in between. So this
+    // machine accepted dfd0d42f at 10:46Z and refused it by 17:10Z. One
+    // dated machine event sits in that window: a reboot at 11:27Z
+    // (`sysctl -n kern.boottime`), 41 minutes after the last green gate.
+    // That is a fact inside the window and NOT a cause — kern.boottime
+    // reports only the most recent boot, and nothing measured here ties a
+    // reboot to glyph rasterization. What follows from it is the part worth
+    // keeping: if the trigger recurs or reverses, this baseline flips back
+    // and the failure looks exactly like #432 did. Read this block first
+    // instead of re-deriving it, and if the trigger is ever found — a system
+    // update, a font cache, a display or colour-profile change — this is the
+    // line it gets written on.
+    //
+    // WHAT THE LAUNCH CANNOT EXPLAIN. One run per configuration, each md5
+    // the render's own, taken with --update-snapshots=all rather than
+    // inferred from pass or fail. Everything Playwright can set from inside
+    // a launch:
+    //
+    //   558aaf98  default, i.e. chromium_headless_shell-1234
+    //   558aaf98  that same shell at revisions 1228 and 1217
+    //   558aaf98  --disable-gpu
+    //   558aaf98  --disable-lcd-text
+    //   558aaf98  --font-render-hinting=none
+    //   558aaf98  --disable-font-subpixel-positioning
+    //   558aaf98  --disable-skia-runtime-opts
+    //   558aaf98  PLAYWRIGHT_LEGACY_SCREENSHOT=1
+    //   558aaf98  --disable-features=CDPScreenshotNewSurface
+    //   558aaf98  --force-device-scale-factor=1
+    //   558aaf98  --window-position=0,0
+    //   558aaf98  --force-color-profile=srgb re-applied, and REMOVED
+    //   558aaf98  --force-color-profile=display-p3
+    //   558aaf98  -AppleFontSmoothing 0, 1, 2, 3, and an inert -key pair
+    //   a0c0f107  --force-color-profile=generic-rgb    (4 px over threshold)
+    //   5fe87edd  --force-device-scale-factor=2      (980 px over threshold)
+    //   e6470aee  chromium-1234, the full browser in new headless mode
+    //   e6470aee  that full browser at 1228 and 1217, and with -AppleFontSmoothing 0
+    //   67b6f29c  headed                             (969 px over threshold)
+    //   66b4ba4e  `next dev` instead of `next start`  (35 px over threshold)
+    //
+    // None of them is dfd0d42f. Two things follow, and the second one is
+    // narrower than it looks. A baseline is never updated from a dev server
+    // or from a headed run: those are different images of the same page, not
+    // the same image.
+    //
+    // And host font smoothing is EXPECTED not to matter on this page,
+    // because app/layout.tsx:23 renders <body className="... antialiased">
+    // and Tailwind defines `antialiased` as -webkit-font-smoothing:
+    // antialiased plus -moz-osx-font-smoothing: grayscale, which asks for
+    // greyscale antialiasing, and nothing under app/ or components/
+    // overrides it. That is an expectation from the CSS, NOT a conclusion
+    // from the rows above, and the two must not be welded together: what
+    // those rows show is that an NSUserDefaults ARGUMENT-domain pair changes
+    // nothing, and four values byte-identical to the control is equally what
+    // you would see if the pair never reached the rasterizer at all. Nothing
+    // here shows CoreGraphics or Skia inside the renderer reading that
+    // domain. So the PERSISTED AppleFontSmoothing preference is UNTESTED,
+    // which means the rows above do NOT close the 11:27Z hypothesis. Not
+    // because a reboot could have changed that preference — it could not,
+    // since a persisted default lives in ~/Library/Preferences and survives
+    // a reboot by definition — but because of what a reboot does do: it
+    // restarts every process, so anything read once at process start is
+    // re-read, and it is the moment a pending system update lands. Nothing
+    // here measured the host after either. For the record the key is absent
+    // from both the user and the per-host domain today (`defaults read -g
+    // AppleFontSmoothing` and the -currentHost form both report no such
+    // key), which is consistent with a value having existed and been
+    // removed, and equally consistent with there never having been one.
+    //
+    // (Why the pair had to go in the awkward way: Playwright refuses it in
+    // launchOptions.args with "Arguments can not specify page to be opened",
+    // so it reached the browser through a wrapper script passed as
+    // executablePath, with an inert -key pair as the control. An earlier
+    // screening pass reported it as a PASS, wrongly: the harness had split
+    // arguments on a comma, so the pair became positional, and a helper read
+    // the missing actual PNG as a pass. Re-measured with that fixed. Testing
+    // the persisted preference would mean `defaults write` against this
+    // machine, which is shared state and not ours to change.)
+    //
+    // THE DRIFT REACHES ALL SIX SHOTS, which is what makes the next trip
+    // recognisable. --update-snapshots=all rewrites every darwin baseline in
+    // this file. Raw differing pixels and max per-channel delta against the
+    // committed bytes, measured at 17b5b39:
+    //
+    //   landing              1968 /  921600   max 67
+    //   payments-table       1473 / 1855260   max 39
+    //   webhook-drawer       1346 /  345600   max 48
+    //   docs                12649 / 3166720   max 55
+    //   test-lab             3608 / 1113600   max 48
+    //   dashboard-overview      0 / 1113600   max  0   (regenerated here)
+    //
+    // Only this one crossed the comparator, and raw delta is NOT the
+    // comparator's metric: `landing` carries a 67 of its own and passes.
+    // There are TWO reasons a differing pixel does not count, and this file
+    // should not guess which applies. toHaveScreenshot calls pixelmatch with
+    // `threshold` alone (playwright-core coreBundle.js, the pixelmatch
+    // branch), so pixelmatch's own `includeAA: false` default is in force:
+    // a pixel counts only if its YIQ delta exceeds 35215 * threshold^2 AND
+    // `antialiased()` classifies it as anti-aliasing in NEITHER image. So a
+    // 67 passes either by landing inside that YIQ bound — which a 67 on one
+    // channel of a coloured pixel does, while a 67 on all three channels of
+    // a grey one does not, which is how the Overview's two came to fail — or
+    // by being excluded as anti-aliasing. So those numbers are a
+    // fingerprint of the drift's size, never a prediction of which shot goes
+    // next. The five keep their committed bytes deliberately — a regen of a
+    // passing baseline has no failing measurement behind it — and if one of
+    // them crosses later it is this same drift, and it gets its own issue
+    // rather than a bulk update.
+    //
+    // WHY THE BINARY IS NOT PINNED, though naming it was the obvious move.
+    // Playwright installs two (`npx playwright install chromium`,
+    // CONTRIBUTING.md, brings down both) and a headless chromium project
+    // launches the SHELL unless a channel says otherwise; "chromium" is the
+    // documented opt-in to new headless mode
+    // (node_modules/playwright/types/test.d.ts, on `channel`). The variance
+    // is LIVE, and bigger than it looks: 558aaf98 and e6470aee differ on
+    // 105391 of 1113600 pixels with a max per-channel delta of 83. What is
+    // absent is variance the COMPARATOR COUNTS: both pass against this
+    // baseline, none of those 105391 pixels counted, either inside
+    // `threshold` or excluded as anti-aliasing. Which bucket each falls in
+    // is not measured, and a max delta of 83 on a grey pixel would be well
+    // over the bound, so assume the second bucket carries some of them.
+    // And the pin costs something today: with
+    // `channel: "chromium-headless-shell"`, --headed renders 558aaf98, the
+    // headless image, with no window and no error, against 67b6f29c without
+    // it. A pin that makes the one flag you reach for when a shot moves lie
+    // about what it did is worse than no pin. Anyone who later adds
+    // `channel: "chromium"` for unrelated reasons is running against a
+    // baseline written by the other binary with that 105391-pixel margin,
+    // and that is the number to re-measure at the time.
+    //
+    // No `maxDiffPixels` and no loosened `threshold` came with any of this:
+    // the allowance is still Playwright's default of zero, so the next real
+    // two-pixel regression on this card fails exactly the way this one did.
     await expect(page).toHaveScreenshot("dashboard-overview.png", {
       fullPage: true,
     });
