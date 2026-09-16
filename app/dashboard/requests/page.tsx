@@ -9,11 +9,17 @@ import {
 } from "@/lib/api-log-store";
 import { getMode } from "@/lib/env";
 import {
+  isPaymentRecordKind,
   isResourceKind,
-  PAYMENT_RECORD_KINDS,
+  NO_TIMELINE_FOR_ID,
+  PAYMENT_SEARCH_LABEL,
+  paymentSearchHref,
+  resourceRefKey,
   RESOURCE_KIND_LABELS,
+  type PaymentRecordRef,
   type ResourceKind,
 } from "@/lib/request-correlation";
+import { resolveTimelineRowKeys } from "@/lib/paypal";
 import { CopyButton } from "@/components/ui/copy-button";
 import { RequestsClient } from "@/components/dashboard/requests-client";
 import { SeenMarker } from "@/components/dashboard/seen-marker";
@@ -149,6 +155,41 @@ export default async function RequestsPage({
   const filteredKind: ResourceKind | undefined =
     filteredKinds.length === 1 ? filteredKinds[0] : undefined;
 
+  // Where each timeline link goes. A link cannot carry the PayPal id: the
+  // route resolves it through getPaymentById, which answers on `row_key`
+  // first, so a `?kind=transaction` view whose id is ALSO an Orders v2 id
+  // linked to the order (issue #384). The row key for the kind is resolved
+  // here instead, in one round trip per kind for every link on the page —
+  // the header's and every ref in every Correlation panel.
+  //
+  // A third read rather than a fourth entry in the wave above, because its
+  // input IS that wave's output: the refs every panel link resolves come
+  // from getResourceRefsForLogs. Hoisting the header's own pair alone (both
+  // kinds, since `filteredKind` is not known yet) would leave the panel's
+  // batch exactly where it is, so the page would still make three reads and
+  // one of them would resolve a kind no link asks for (review of #384).
+  const headerRef: PaymentRecordRef[] =
+    filter?.by === "resource" &&
+    filteredKind &&
+    isPaymentRecordKind(filteredKind)
+      ? [{ id: filter.value, kind: filteredKind }]
+      : [];
+  const timelineRowKeys = await resolveTimelineRowKeys([
+    ...Object.values(refs)
+      .flat()
+      .flatMap((ref) =>
+        isPaymentRecordKind(ref.kind) ? [{ id: ref.id, kind: ref.kind }] : [],
+      ),
+    ...headerRef,
+  ]);
+  // The row key the header's link opens, or undefined where this id names no
+  // single record of its kind: never synced, since removed, or one
+  // transaction_id covering several reporting rows. The page then says why
+  // rather than offering a link that lies.
+  const headerRowKey = headerRef[0]
+    ? timelineRowKeys[resourceRefKey(headerRef[0].kind, headerRef[0].id)]
+    : undefined;
+
   const envSnippet = "PAYPAL_API_BASE=http://localhost:2999/api/paypal";
 
   return (
@@ -212,6 +253,9 @@ export default async function RequestsPage({
                     matched by amount or by time.
                     {filteredKinds.length > 1 &&
                       " This id names more than one resource, so it has a timeline each: open the one you mean from the call that named it."}
+                    {headerRef.length > 0 &&
+                      !headerRowKey &&
+                      ` ${NO_TIMELINE_FOR_ID}`}
                   </>
                 ) : (
                   <>
@@ -225,17 +269,28 @@ export default async function RequestsPage({
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-3">
-              {filter.by === "resource" &&
-                filteredKind &&
-                PAYMENT_RECORD_KINDS.includes(filteredKind) && (
-                  <ButtonLink
-                    href={`/dashboard/payments/${encodeURIComponent(filter.value)}`}
-                    variant="link"
-                    className="text-xs text-blue-400 hover:text-blue-300"
-                  >
-                    Open this payment&apos;s timeline
-                  </ButtonLink>
-                )}
+              {headerRowKey && (
+                <ButtonLink
+                  href={`/dashboard/payments/${encodeURIComponent(headerRowKey)}`}
+                  variant="link"
+                  className="text-xs text-blue-400 hover:text-blue-300"
+                >
+                  Open this payment&apos;s timeline
+                </ButtonLink>
+              )}
+              {/* The way out, where no timeline link can be built: the
+                  Payments page filtered to this id lists every row that
+                  answers to it, which is where a transaction_id covering
+                  several reporting rows was resolved by hand before. */}
+              {headerRef.length > 0 && !headerRowKey && (
+                <ButtonLink
+                  href={paymentSearchHref(filter.value)}
+                  variant="link"
+                  className="text-xs text-blue-400 hover:text-blue-300"
+                >
+                  {PAYMENT_SEARCH_LABEL}
+                </ButtonLink>
+              )}
               <ButtonLink
                 href="/dashboard/requests"
                 variant="link"
@@ -277,6 +332,7 @@ export default async function RequestsPage({
         logs={logs}
         version={pkg.version}
         resourceRefs={refs}
+        timelineRowKeys={timelineRowKeys}
         filter={filter}
         page={page}
         pageSize={FILTERED_PAGE_SIZE}
