@@ -28,6 +28,7 @@
  * wrong reason.
  */
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import type { InArgs, InStatement } from "@libsql/client";
 import { tempDataDir } from "../support/temp-data-dir";
 import { withRowKey } from "@/lib/payment-key";
 import {
@@ -36,6 +37,7 @@ import {
 } from "@/lib/request-correlation";
 import { SAMPLE_ORDERS, SAMPLE_TRANSACTIONS } from "@/lib/sample-ids";
 import type { Order, StoredPayment } from "@/types";
+import type * as DbModule from "@/lib/db";
 import type * as PayPalModule from "@/lib/paypal";
 import type * as SyncStoreModule from "@/lib/sync-store";
 
@@ -47,12 +49,15 @@ tempDataDir("timeline-link-target", {
 
 let paypal: typeof PayPalModule;
 let store: typeof SyncStoreModule;
+let dbModule: typeof DbModule;
 
-// The data dir has to be in place before the module graph reaches lib/db.
+// Deferred, as every database test here defers: the data dir has to be in
+// place before the module graph reaches lib/db.
 beforeAll(async () => {
-  [paypal, store] = await Promise.all([
+  [paypal, store, dbModule] = await Promise.all([
     import("@/lib/paypal"),
     import("@/lib/sync-store"),
+    import("@/lib/db"),
   ]);
 });
 
@@ -234,8 +239,26 @@ describe("an id that answers to no single record of its kind", () => {
     });
   });
 
-  it("asks the database nothing when there is nothing to resolve", async () => {
-    expect(await paypal.resolveTimelineRowKeys([])).toEqual({});
+  it("answers an empty list without reading anything", async () => {
+    // The panel asks about every id a page's calls named, so a `?requestId=`
+    // view and a page with no payment ids on it both arrive here with
+    // nothing: the answer is empty by construction, and it must not cost
+    // the sample-fallback probe to say so (review of #384).
+    const reads: string[] = [];
+    const db = await dbModule.getDb();
+    const execute = db.execute.bind(db);
+    db.execute = (stmtOrSql: InStatement | string, args?: InArgs) => {
+      reads.push(typeof stmtOrSql === "string" ? stmtOrSql : stmtOrSql.sql);
+      return typeof stmtOrSql === "string" && args !== undefined
+        ? execute(stmtOrSql, args)
+        : execute(stmtOrSql);
+    };
+    try {
+      expect(await paypal.resolveTimelineRowKeys([])).toEqual({});
+      expect(reads).toEqual([]);
+    } finally {
+      db.execute = execute;
+    }
   });
 });
 

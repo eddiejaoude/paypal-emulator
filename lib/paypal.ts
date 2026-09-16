@@ -283,6 +283,11 @@ export async function countPaymentsForTransactionId(
 export async function resolveTimelineRowKeys(
   refs: readonly PaymentRecordRef[],
 ): Promise<Record<string, string>> {
+  // Before the fallback decision, not after it: a `?requestId=` view and an
+  // unfiltered page with no payment ids on it would otherwise pay a
+  // sync_meta read for an answer that is empty by construction, which is
+  // how getResourceRefsForLogs orders the same guard (review of #384).
+  if (refs.length === 0) return {};
   if (await samplesStandIn(hasSyncedTransactions)) {
     const resolved: Record<string, string> = {};
     for (const ref of refs) {
