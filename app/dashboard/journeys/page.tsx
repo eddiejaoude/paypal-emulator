@@ -1,14 +1,15 @@
 import type { Metadata } from "next";
-import { JourneyInspectorMockup } from "@/components/dashboard/journey-inspector-mockup";
+import { JourneysIndexMockup } from "@/components/dashboard/journeys-index-mockup";
 import { navLabel } from "@/components/layout/nav-items";
 
 export const metadata: Metadata = { title: navLabel("journeys") };
 
 /**
- * Interaction-only prototype for issue #356. The trace is intentionally fed
- * by fixed example data so the product shape can be reviewed before the data
- * query and correlation contracts are implemented.
+ * Interaction-only prototype for issues #444 and #356. The list, the saved
+ * journeys behind it and the example journeys it links to are fixed example
+ * data, so the workflow can be reviewed before the recording-session id, the
+ * journey query and the correlation contracts are implemented.
  */
 export default function JourneysPage() {
-  return <JourneyInspectorMockup />;
+  return <JourneysIndexMockup />;
 }

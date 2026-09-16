@@ -13,26 +13,42 @@ import {
   TabStrip,
   TONE_CLASSES,
   type ExperienceState,
-  type JourneyEvent,
-  type JourneyResource,
   type Tone,
 } from "@/components/dashboard/journey-visuals";
+import {
+  DEFAULT_RECORDING,
+  DEFAULT_SOURCE,
+  RECORDINGS,
+  SOURCES,
+  stepState,
+  type GuideStep,
+  type Recording,
+  type Snippet,
+  type Source,
+  type SourceId,
+  type StepEvidence,
+  type StepHelp,
+  type StepState,
+} from "@/components/dashboard/journey-fixtures";
+import {
+  appendSaved,
+  readSession,
+  SESSION_DEFAULT,
+  writeSession,
+  type StoredSession,
+} from "@/components/dashboard/journey-prototype-store";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { CopyButton } from "@/components/ui/copy-button";
 import { cn } from "@/lib/cn";
-import {
-  SAMPLE_CAPTURES,
-  SAMPLE_EVENTS,
-  SAMPLE_ORDERS,
-} from "@/lib/sample-ids";
 
 /**
  * Guided recording session, interaction prototype for issue #444.
  *
- * Nothing here reads Studio records. The three recordings below are the
- * fixture, and the "simulate" strip stands in for the activity stream the real
- * page subscribes to: in the product a step flips because the server
- * correlated recorded evidence, never because the developer pressed a button.
+ * Nothing here reads Studio records. The recordings in
+ * components/dashboard/journey-fixtures.ts are the fixture, and the
+ * "simulate" strip stands in for the activity stream the real page
+ * subscribes to: in the product a step flips because the server correlated
+ * recorded evidence, never because the developer pressed a button.
  *
  * Three decisions the fixture encodes, because they are the point of the
  * issue rather than decoration:
@@ -48,1248 +64,16 @@ import {
  *   the guide offers "Stop and save" rather than inventing a verdict.
  *
  *   SOURCE AND COVERAGE TRAVEL TOGETHER. The example store and Test Lab are
- *   labelled on the session strip, on the trace, and on the saved journey, and
- *   both say what they do not prove.
+ *   labelled on the session strip, on the trace, and on the saved journey,
+ *   and both say what they do not prove.
+ *
+ * The session and the saved journeys live in
+ * components/dashboard/journey-prototype-store.ts, shared with the Journeys
+ * list and one saved journey, so the whole workflow is walkable.
  */
-
-type Stage = "empty" | "choose" | "recording" | "saved";
-
-type SourceId = "app" | "example" | "testlab";
-
-type StepState =
-  "waiting" | "completed" | "failed" | "not-configured" | "not-expected";
-
-/** The states a step can hold before, or instead of, evidence arriving. */
-type PendingState = "waiting" | "not-configured" | "not-expected";
-
-interface Source {
-  id: SourceId;
-  label: string;
-  /** How the recording is labelled everywhere it appears. */
-  badge: string;
-  recommendation: string;
-  /** What this source does and does not prove. Never implied. */
-  coverage: string;
-  coverageTone: Tone;
-  description: string;
-  traceCaption: string;
-}
-
-const SOURCES: readonly Source[] = [
-  {
-    id: "app",
-    label: "My application",
-    badge: "Your application",
-    recommendation: "Recommended",
-    coverage: "Proves your own checkout UI end to end.",
-    coverageTone: "green",
-    description:
-      "Studio watches its proxy while you check out in your own application, so the recording is your integration rather than a simulation of it.",
-    traceCaption:
-      "Recorded from your application through Studio's proxy. Select a row to inspect its evidence.",
-  },
-  {
-    id: "example",
-    label: "Example store",
-    badge: "Example application",
-    recommendation: "Fastest",
-    coverage: "Proves Studio and PayPal, not your UI.",
-    coverageTone: "amber",
-    description:
-      "The bundled storefront at 127.0.0.1:2998 already points at Studio's proxy. Its recordings are kept as examples and are never listed as your own history.",
-    traceCaption:
-      "Recorded from the bundled example store. It proves Studio and PayPal, not your application UI.",
-  },
-  {
-    id: "testlab",
-    label: "Test Lab scenario",
-    badge: "Test Lab",
-    recommendation: "Studio-generated",
-    coverage: "Does not exercise your application UI.",
-    coverageTone: "amber",
-    description:
-      "Studio makes the calls itself. Useful when you need activity to inspect, and honest about what it leaves untested: no request comes from your application.",
-    traceCaption:
-      "Test Lab drove these calls. Nothing here proves your application UI.",
-  },
-];
-
-const DEFAULT_SOURCE = SOURCES[0]!;
-
-interface EvidenceField {
-  name: string;
-  value: string;
-  /** PayPal's own values stay verbatim in mono. */
-  mono?: boolean;
-}
-
-interface StepEvidence {
-  label: string;
-  fields: readonly EvidenceField[];
-  /** The full redacted record behind the claim. */
-  record?: { label: string; href: string };
-  payload?: Record<string, unknown>;
-}
-
-/** A line the developer can copy: a proxy base URL, a forwarding target. */
-interface Snippet {
-  label: string;
-  text: string;
-}
-
-interface StepHelp {
-  summary: string;
-  action?: { label: string; href: string; external?: boolean };
-  snippet?: Snippet;
-  steps: readonly string[];
-}
-
-/**
- * What settles a step. `session` is true for as long as the recording session
- * is open; `event` names the recorded event; `nothing` says that this
- * recording can never settle the step, which is the difference between "not
- * yet" and "not in this story".
- */
-type Settles =
-  { by: "session" } | { by: "event"; index: number } | { by: "nothing" };
-
-interface GuideStep {
-  id: string;
-  title: string;
-  /** Plain language: why a developer should care that this step passed. */
-  why: string;
-  settledBy: Settles;
-  evidence?: StepEvidence;
-  /** Shown while the step has no evidence, or none can arrive. */
-  pending: { state: PendingState } & StepHelp;
-  /** Shown when the settling event failed. */
-  failure?: { evidence: StepEvidence } & StepHelp;
-}
-
-interface Recording {
-  id: string;
-  label: string;
-  sessionId: string;
-  mode: "Emulator" | "Sandbox";
-  proxyBase: string;
-  events: readonly JourneyEvent[];
-  resources: readonly JourneyResource[];
-  steps: readonly GuideStep[];
-}
-
-const PROXY_BASE = "http://127.0.0.1:2999/api/paypal";
-
-/* The sample order and capture the rest of the dashboard already shows, so
-   "Open payment record" leads somewhere real and the ids match what the
-   emulator mints (tests/unit/sample-ids.test.ts enforces the import). */
-const ORDER_ID = SAMPLE_ORDERS.chenCaptured;
-
-const CAPTURE_ID = SAMPLE_CAPTURES.chenCaptured;
-
-const WEBHOOK_ID = SAMPLE_EVENTS.captureCompleted;
-
-const CONNECT_HELP: StepHelp = {
-  summary: "Studio has not received a request from your application yet.",
-  action: { label: "Open connection help", href: "/dashboard/connect" },
-  snippet: { label: "Point your application here", text: PROXY_BASE },
-  steps: [
-    "Set PAYPAL_API_BASE to Studio's proxy, then restart your dev server. Next.js reads .env.local at boot, so a running server keeps the old base URL.",
-    "A call that reaches api-m.sandbox.paypal.com directly is invisible to Studio, so this step stays waiting until a request arrives on the proxy.",
-    "Studio completes this step from the recorded request itself, not from a reachability check.",
-  ],
-};
-
-/** Emulator: every step settles, including approval and the generated webhook. */
-const COMPLETE_RECORDING: Recording = {
-  id: "emulator-complete",
-  label: "Emulator: complete",
-  sessionId: "rec_7ka2f1",
-  mode: "Emulator",
-  proxyBase: PROXY_BASE,
-  events: [
-    {
-      id: "create-order",
-      at: 0,
-      durationMs: 412,
-      from: "app",
-      to: "paypal",
-      viaStudio: true,
-      title: "Create order",
-      request: { method: "POST", path: "/v2/checkout/orders" },
-      status: "201",
-      outcome: "success",
-      note: "First request on Studio's proxy",
-      summary:
-        "Your application asked for an order through Studio's proxy, and the emulator answered with an order id.",
-      evidenceLabel: `Request recorded on Studio's proxy, and order ${ORDER_ID} read from the response body`,
-      requestEvidence: {
-        intent: "CAPTURE",
-        purchase_units: [{ amount: { currency_code: "USD", value: "84.00" } }],
-      },
-      responseEvidence: {
-        id: ORDER_ID,
-        status: "CREATED",
-        links: [{ rel: "approve", href: "http://127.0.0.1:2999/approve" }],
-      },
-      experience: "connecting",
-      touches: [{ kind: "Order", to: "CREATED", voice: "api", tone: "green" }],
-    },
-    {
-      id: "approval-opened",
-      at: 640,
-      from: "paypal",
-      to: "customer",
-      title: "Buyer approval opened",
-      detail: "Emulator approval page",
-      outcome: "success",
-      summary:
-        "The approve link returned with the order was opened, which is where the buyer says yes.",
-      evidenceLabel: "approve link in the create order response body",
-      requestEvidence: {
-        rel: "approve",
-        href: "http://127.0.0.1:2999/approve?token=" + ORDER_ID,
-      },
-      experience: "approval",
-    },
-    {
-      id: "buyer-approved",
-      at: 5210,
-      from: "customer",
-      to: "paypal",
-      viaStudio: true,
-      title: "Buyer approved",
-      detail: "Approval event",
-      note: "An event, not an elapsed-time guess",
-      outcome: "success",
-      summary:
-        "The emulator recorded an approval event naming this order, so the order moved to APPROVED.",
-      evidenceLabel: `emulator approval event naming order ${ORDER_ID}`,
-      requestEvidence: {
-        event: "checkout.order.approved",
-        order_id: ORDER_ID,
-        payer: { payer_id: "QYR5Z8XDVJNXQ" },
-      },
-      experience: "processing",
-      touches: [
-        {
-          kind: "Order",
-          from: "CREATED",
-          to: "APPROVED",
-          voice: "api",
-          tone: "green",
-        },
-      ],
-    },
-    {
-      id: "capture-order",
-      at: 6120,
-      durationMs: 486,
-      from: "app",
-      to: "paypal",
-      viaStudio: true,
-      title: "Capture order",
-      request: {
-        method: "POST",
-        path: `/v2/checkout/orders/${ORDER_ID}/capture`,
-      },
-      status: "201",
-      outcome: "success",
-      summary:
-        "Your application captured the approved order, and the emulator returned a completed capture.",
-      evidenceLabel: `order id in the request path, capture id ${CAPTURE_ID} in the response body`,
-      requestEvidence: { order_id: ORDER_ID },
-      responseEvidence: {
-        id: ORDER_ID,
-        status: "COMPLETED",
-        purchase_units: [
-          {
-            payments: {
-              captures: [
-                {
-                  id: CAPTURE_ID,
-                  status: "COMPLETED",
-                  amount: { currency_code: "USD", value: "84.00" },
-                },
-              ],
-            },
-          },
-        ],
-      },
-      experience: "success",
-      touches: [
-        {
-          kind: "Order",
-          from: "APPROVED",
-          to: "COMPLETED",
-          voice: "api",
-          tone: "green",
-        },
-        { kind: "Capture", to: "COMPLETED", voice: "api", tone: "green" },
-      ],
-    },
-    {
-      id: "webhook-received",
-      at: 7890,
-      from: "paypal",
-      to: "studio",
-      title: "Webhook received",
-      detail: "PAYMENT.CAPTURE.COMPLETED",
-      outcome: "success",
-      summary:
-        "The emulator generated the capture webhook, and its payload names this capture.",
-      evidenceLabel: `capture id ${CAPTURE_ID} in the webhook resource`,
-      requestEvidence: {
-        id: WEBHOOK_ID,
-        event_type: "PAYMENT.CAPTURE.COMPLETED",
-        resource: { id: CAPTURE_ID, status: "COMPLETED" },
-      },
-      experience: "success",
-      touches: [
-        { kind: "Webhook", to: "Received", voice: "studio", tone: "green" },
-      ],
-    },
-    {
-      id: "signature-verified",
-      at: 7940,
-      from: "studio",
-      to: "studio",
-      title: "Signature verified",
-      detail: "SUCCESS",
-      note: "Verification result stored with the event",
-      outcome: "success",
-      summary:
-        "Studio verified the transmission signature against the raw body before parsing it, and stored the verdict.",
-      evidenceLabel: "stored verification result for this webhook id",
-      requestEvidence: {
-        verification_status: "SUCCESS",
-        transmission_id: "b8c1f0e2-4d31-11f0-9c8a-0242ac120002",
-      },
-      experience: "success",
-    },
-    {
-      id: "handler-accepted",
-      at: 8010,
-      durationMs: 142,
-      from: "studio",
-      to: "app",
-      title: "Handler accepted",
-      request: { method: "POST", path: "/api/webhooks/paypal" },
-      status: "200",
-      outcome: "success",
-      note: "Attempt 1 of 1",
-      summary:
-        "Studio forwarded the verified event to your handler, and your handler accepted it.",
-      evidenceLabel: "forwarding attempt recorded against this webhook id",
-      requestEvidence: {
-        target: "http://localhost:3000/api/webhooks/paypal",
-        attempt: 1,
-      },
-      responseEvidence: { status: 200, duration_ms: 142, body: '{"ok":true}' },
-      experience: "success",
-      touches: [
-        {
-          kind: "Webhook",
-          from: "Received",
-          to: "Forwarded",
-          voice: "studio",
-          tone: "green",
-        },
-      ],
-    },
-  ],
-  resources: [
-    { kind: "Order", id: ORDER_ID, focusEvent: 0 },
-    { kind: "Capture", id: CAPTURE_ID, focusEvent: 3 },
-    { kind: "Webhook", id: WEBHOOK_ID, focusEvent: 4 },
-  ],
-  steps: [
-    {
-      id: "listening",
-      title: "Studio is listening",
-      why: "A recording only holds calls that reached Studio's proxy, so the session has to be open before your application sends anything.",
-      settledBy: { by: "session" },
-      evidence: {
-        label: "Recording session",
-        fields: [
-          { name: "Session", value: "rec_7ka2f1", mono: true },
-          { name: "Proxy base URL", value: PROXY_BASE, mono: true },
-          { name: "Target", value: "Local emulator" },
-        ],
-      },
-      pending: {
-        state: "waiting",
-        summary: "The recording session is not open yet.",
-        steps: ["Start the recording to open a session and watch the proxy."],
-      },
-    },
-    {
-      id: "connected",
-      title: "Application connected",
-      why: "This is the step that proves your application talked to PayPal through Studio. Without it the rest of the story would be Studio talking to itself.",
-      settledBy: { by: "event", index: 0 },
-      evidence: {
-        label: "First request on Studio's proxy",
-        fields: [
-          { name: "Received on", value: "127.0.0.1:2999", mono: true },
-          { name: "Path", value: "/api/paypal/v2/checkout/orders", mono: true },
-          { name: "Forwarded to", value: "Local emulator" },
-        ],
-        record: { label: "Open recorded request", href: "/dashboard/requests" },
-        payload: {
-          method: "POST",
-          path: "/api/paypal/v2/checkout/orders",
-          proxy_hop: "studio",
-        },
-      },
-      pending: { state: "waiting", ...CONNECT_HELP },
-    },
-    {
-      id: "create-order-observed",
-      title: "Create order request observed",
-      why: "Studio matches the recorded endpoint and request body, so the journey follows a real Orders v2 call rather than a guess about what your code intended.",
-      settledBy: { by: "event", index: 0 },
-      evidence: {
-        label: "Recorded create order request",
-        fields: [
-          { name: "Endpoint", value: "POST /v2/checkout/orders", mono: true },
-          { name: "Intent", value: "CAPTURE", mono: true },
-          { name: "Amount", value: "84.00 USD" },
-        ],
-        record: { label: "Open recorded request", href: "/dashboard/requests" },
-        payload: {
-          intent: "CAPTURE",
-          purchase_units: [
-            { amount: { currency_code: "USD", value: "84.00" } },
-          ],
-        },
-      },
-      pending: {
-        state: "waiting",
-        summary: "No create order request has arrived on the proxy yet.",
-        steps: [
-          "Start a checkout in your application and choose PayPal.",
-          "Studio watches for POST /v2/checkout/orders on its proxy and picks the first one as this recording's focus.",
-        ],
-      },
-    },
-    {
-      id: "order-created",
-      title: "Order created",
-      why: "The order id from the response is what every later step is matched against: the capture path, the webhook resource, and the handler attempt.",
-      settledBy: { by: "event", index: 0 },
-      evidence: {
-        label: "Order id from the recorded response",
-        fields: [
-          { name: "Order", value: ORDER_ID, mono: true },
-          { name: "Status", value: "CREATED", mono: true },
-          { name: "Read from", value: "Response body" },
-        ],
-        record: {
-          label: "Open recorded response",
-          href: "/dashboard/requests",
-        },
-        payload: { id: ORDER_ID, status: "CREATED" },
-      },
-      pending: {
-        state: "waiting",
-        summary: "PayPal has not returned an order id yet.",
-        steps: [
-          "A 4xx response here means the order was never created: open the recorded response to see which field PayPal rejected.",
-        ],
-      },
-    },
-    {
-      id: "approved",
-      title: "Buyer approved",
-      why: "An order that nobody approved cannot be captured. Studio takes approval from an event or a resource state, never from how long the order has been sitting there.",
-      settledBy: { by: "event", index: 2 },
-      evidence: {
-        label: "Approval event",
-        fields: [
-          { name: "Event", value: "checkout.order.approved", mono: true },
-          { name: "Order", value: ORDER_ID, mono: true },
-          { name: "Source", value: "Emulator approval page" },
-        ],
-        record: { label: "Open recorded event", href: "/dashboard/requests" },
-        payload: { event: "checkout.order.approved", order_id: ORDER_ID },
-      },
-      pending: {
-        state: "waiting",
-        summary: "The order is created and waiting for the buyer.",
-        action: { label: "Open buyer approval", href: "/approve" },
-        steps: [
-          "Open the approve link from the create order response, or send the buyer to it from your application.",
-          "Studio completes this step from an approval event, an explicit PayPal resource state, or a later capture request for this order. Elapsed time is never evidence.",
-        ],
-      },
-    },
-    {
-      id: "captured",
-      title: "Capture completed or failed",
-      why: "Capture is where money moves. A failed capture is a finished step with a reason, not a gap in the story.",
-      settledBy: { by: "event", index: 3 },
-      evidence: {
-        label: "Capture response",
-        fields: [
-          { name: "Capture", value: CAPTURE_ID, mono: true },
-          { name: "Status", value: "COMPLETED", mono: true },
-          { name: "Amount", value: "84.00 USD" },
-        ],
-        record: { label: "Open payment record", href: "/dashboard/payments" },
-        payload: {
-          id: CAPTURE_ID,
-          status: "COMPLETED",
-          amount: { currency_code: "USD", value: "84.00" },
-        },
-      },
-      pending: {
-        state: "waiting",
-        summary:
-          "The buyer approved, and your application has not captured yet.",
-        action: {
-          label: "Open application",
-          href: "http://127.0.0.1:2998",
-          external: true,
-        },
-        steps: [
-          "Return to your application so its approval return route runs and calls capture.",
-          "Studio matches the capture by the order id in the request path, so a capture for another order starts its own journey.",
-        ],
-      },
-    },
-    {
-      id: "webhook",
-      title: "Webhook received",
-      why: "Most integrations settle on the webhook rather than the capture response, so a story that stops before it leaves you guessing in production.",
-      settledBy: { by: "event", index: 4 },
-      evidence: {
-        label: "Webhook payload",
-        fields: [
-          {
-            name: "Event type",
-            value: "PAYMENT.CAPTURE.COMPLETED",
-            mono: true,
-          },
-          { name: "Names capture", value: CAPTURE_ID, mono: true },
-          { name: "Delivery", value: "Emulator" },
-        ],
-        record: { label: "Open webhook event", href: "/dashboard/webhooks" },
-        payload: {
-          event_type: "PAYMENT.CAPTURE.COMPLETED",
-          resource: { id: CAPTURE_ID, status: "COMPLETED" },
-        },
-      },
-      pending: {
-        state: "waiting",
-        summary: "No webhook naming this order or capture has arrived yet.",
-        action: { label: "Open webhooks", href: "/dashboard/webhooks" },
-        steps: [
-          "Studio only completes this step when the payload names the order or the capture, so an unrelated event cannot close it.",
-        ],
-      },
-    },
-    {
-      id: "signature",
-      title: "Signature verified or rejected",
-      why: "An event Studio could not authenticate is never forwarded to your handler, so the verdict is the difference between a delivery problem and a security one.",
-      settledBy: { by: "event", index: 5 },
-      evidence: {
-        label: "Stored verification result",
-        fields: [
-          { name: "Result", value: "SUCCESS", mono: true },
-          { name: "Checked against", value: "Raw body, before parsing" },
-          {
-            name: "Transmission",
-            value: "b8c1f0e2-4d31-11f0-9c8a-0242ac120002",
-            mono: true,
-          },
-        ],
-        record: { label: "Open webhook event", href: "/dashboard/webhooks" },
-        payload: { verification_status: "SUCCESS" },
-      },
-      pending: {
-        state: "waiting",
-        summary: "There is no stored verification result yet.",
-        steps: [
-          "Studio verifies a signature when a payload arrives, so this step waits on the webhook above rather than on anything you can change.",
-        ],
-      },
-    },
-    {
-      id: "handler",
-      title: "Application handler accepted or rejected",
-      why: "This is your code's own verdict. Studio shows the target, the status, how long it took, and every attempt, so a 500 in your handler does not read as a PayPal problem.",
-      settledBy: { by: "event", index: 6 },
-      evidence: {
-        label: "Forwarding attempt",
-        fields: [
-          {
-            name: "Target",
-            value: "http://localhost:3000/api/webhooks/paypal",
-            mono: true,
-          },
-          { name: "Status", value: "200 OK", mono: true },
-          { name: "Took", value: "142 ms" },
-          { name: "Attempts", value: "1 of 1" },
-        ],
-        record: {
-          label: "Open forwarding attempts",
-          href: "/dashboard/webhooks",
-        },
-        payload: { attempt: 1, status: 200, duration_ms: 142 },
-      },
-      pending: {
-        state: "waiting",
-        summary: "Studio has not forwarded this event yet.",
-        steps: [
-          "A verified event is forwarded once it arrives, so this step waits on the two steps above it.",
-        ],
-      },
-    },
-  ],
-};
-
-/** Sandbox: real delivery is asynchronous, so the story ends with a gap. */
-const DELAYED_RECORDING: Recording = {
-  id: "sandbox-delayed",
-  label: "Sandbox: webhook not delivered",
-  sessionId: "rec_2m93be",
-  mode: "Sandbox",
-  proxyBase: PROXY_BASE,
-  events: [
-    {
-      id: "create-order",
-      at: 0,
-      durationMs: 918,
-      from: "app",
-      to: "paypal",
-      viaStudio: true,
-      title: "Create order",
-      request: { method: "POST", path: "/v2/checkout/orders" },
-      status: "201",
-      outcome: "success",
-      note: "First request on Studio's proxy",
-      summary:
-        "Your application created a sandbox order through Studio's proxy.",
-      evidenceLabel: `Request recorded on Studio's proxy, and order ${ORDER_ID} read from the response body`,
-      requestEvidence: {
-        intent: "CAPTURE",
-        purchase_units: [{ amount: { currency_code: "USD", value: "84.00" } }],
-      },
-      responseEvidence: { id: ORDER_ID, status: "CREATED" },
-      experience: "connecting",
-      touches: [{ kind: "Order", to: "CREATED", voice: "api", tone: "green" }],
-    },
-    {
-      id: "approval-opened",
-      at: 1180,
-      from: "paypal",
-      to: "customer",
-      title: "Buyer approval opened",
-      detail: "PayPal checkout page",
-      outcome: "success",
-      summary: "The buyer was sent to PayPal's own approval page.",
-      evidenceLabel: "approve link in the create order response body",
-      requestEvidence: {
-        rel: "approve",
-        href: "https://www.sandbox.paypal.com/checkoutnow",
-      },
-      experience: "approval",
-    },
-    {
-      id: "capture-order",
-      at: 24400,
-      durationMs: 1244,
-      from: "app",
-      to: "paypal",
-      viaStudio: true,
-      title: "Capture order",
-      request: {
-        method: "POST",
-        path: `/v2/checkout/orders/${ORDER_ID}/capture`,
-      },
-      status: "201",
-      outcome: "success",
-      summary:
-        "The capture succeeded, which is also the evidence that the buyer approved: PayPal rejects a capture for an unapproved order.",
-      evidenceLabel: `order id in the request path, capture id ${CAPTURE_ID} in the response body`,
-      requestEvidence: { order_id: ORDER_ID },
-      responseEvidence: {
-        status: "COMPLETED",
-        purchase_units: [
-          { payments: { captures: [{ id: CAPTURE_ID, status: "COMPLETED" }] } },
-        ],
-      },
-      experience: "success",
-      touches: [
-        {
-          kind: "Order",
-          from: "CREATED",
-          to: "COMPLETED",
-          voice: "api",
-          tone: "green",
-        },
-        { kind: "Capture", to: "COMPLETED", voice: "api", tone: "green" },
-      ],
-    },
-    {
-      id: "webhook-waiting",
-      at: 27000,
-      from: "paypal",
-      to: "studio",
-      title: "No webhook received yet",
-      detail: "Waiting for PAYMENT.CAPTURE.COMPLETED",
-      outcome: "missing",
-      summary:
-        "Sandbox delivery is asynchronous. Studio keeps this open rather than deciding that the webhook will never come.",
-      evidenceLabel: "no stored webhook names this order or capture",
-      requestEvidence: {
-        searched_for: { order_id: ORDER_ID, capture_id: CAPTURE_ID },
-        matches: 0,
-      },
-      experience: "success",
-      touches: [
-        {
-          kind: "Webhook",
-          to: "Not received",
-          voice: "studio",
-          tone: "amber",
-          absent: true,
-        },
-      ],
-    },
-  ],
-  resources: [
-    { kind: "Order", id: ORDER_ID, focusEvent: 0 },
-    { kind: "Capture", id: CAPTURE_ID, focusEvent: 2 },
-    { kind: "Webhook", focusEvent: 3 },
-  ],
-  steps: [
-    {
-      id: "listening",
-      title: "Studio is listening",
-      why: "A recording only holds calls that reached Studio's proxy, so the session has to be open before your application sends anything.",
-      settledBy: { by: "session" },
-      evidence: {
-        label: "Recording session",
-        fields: [
-          { name: "Session", value: "rec_2m93be", mono: true },
-          { name: "Proxy base URL", value: PROXY_BASE, mono: true },
-          { name: "Target", value: "PayPal sandbox" },
-        ],
-      },
-      pending: {
-        state: "waiting",
-        summary: "The recording session is not open yet.",
-        steps: ["Start the recording to open a session and watch the proxy."],
-      },
-    },
-    {
-      id: "connected",
-      title: "Application connected",
-      why: "This is the step that proves your application talked to PayPal through Studio. Without it the rest of the story would be Studio talking to itself.",
-      settledBy: { by: "event", index: 0 },
-      evidence: {
-        label: "First request on Studio's proxy",
-        fields: [
-          { name: "Received on", value: "127.0.0.1:2999", mono: true },
-          { name: "Path", value: "/api/paypal/v2/checkout/orders", mono: true },
-          { name: "Forwarded to", value: "api-m.sandbox.paypal.com" },
-        ],
-        record: { label: "Open recorded request", href: "/dashboard/requests" },
-        payload: {
-          method: "POST",
-          path: "/api/paypal/v2/checkout/orders",
-          proxy_hop: "studio",
-        },
-      },
-      pending: { state: "waiting", ...CONNECT_HELP },
-    },
-    {
-      id: "create-order-observed",
-      title: "Create order request observed",
-      why: "Studio matches the recorded endpoint and request body, so the journey follows a real Orders v2 call rather than a guess about what your code intended.",
-      settledBy: { by: "event", index: 0 },
-      evidence: {
-        label: "Recorded create order request",
-        fields: [
-          { name: "Endpoint", value: "POST /v2/checkout/orders", mono: true },
-          { name: "Intent", value: "CAPTURE", mono: true },
-          { name: "Amount", value: "84.00 USD" },
-        ],
-        record: { label: "Open recorded request", href: "/dashboard/requests" },
-      },
-      pending: {
-        state: "waiting",
-        summary: "No create order request has arrived on the proxy yet.",
-        steps: [
-          "Start a checkout in your application and choose PayPal.",
-          "Studio watches for POST /v2/checkout/orders on its proxy and picks the first one as this recording's focus.",
-        ],
-      },
-    },
-    {
-      id: "order-created",
-      title: "Order created",
-      why: "The order id from the response is what every later step is matched against: the capture path, the webhook resource, and the handler attempt.",
-      settledBy: { by: "event", index: 0 },
-      evidence: {
-        label: "Order id from the recorded response",
-        fields: [
-          { name: "Order", value: ORDER_ID, mono: true },
-          { name: "Status", value: "CREATED", mono: true },
-          { name: "Read from", value: "Response body" },
-        ],
-        record: {
-          label: "Open recorded response",
-          href: "/dashboard/requests",
-        },
-      },
-      pending: {
-        state: "waiting",
-        summary: "PayPal has not returned an order id yet.",
-        steps: [
-          "A 4xx response here means the order was never created: open the recorded response to see which field PayPal rejected.",
-        ],
-      },
-    },
-    {
-      id: "approved",
-      title: "Buyer approved",
-      why: "An order that nobody approved cannot be captured. Studio takes approval from an event or a resource state, never from how long the order has been sitting there.",
-      settledBy: { by: "event", index: 2 },
-      evidence: {
-        label: "Later capture request for this order",
-        fields: [
-          { name: "Evidence", value: "Capture accepted for this order" },
-          {
-            name: "Request",
-            value: `POST /v2/checkout/orders/${ORDER_ID}/capture`,
-            mono: true,
-          },
-          {
-            name: "Why it counts",
-            value: "PayPal refuses to capture an unapproved order",
-          },
-        ],
-        record: { label: "Open recorded request", href: "/dashboard/requests" },
-      },
-      pending: {
-        state: "waiting",
-        summary:
-          "Sandbox does not send Studio an approval event, so this step waits for an explicit resource state or a capture for this order.",
-        action: { label: "Open buyer approval", href: "/approve" },
-        steps: [
-          "Approve as your sandbox buyer, then return to your application.",
-          "Studio will not mark approval from elapsed time, so a long wait stays a wait.",
-        ],
-      },
-    },
-    {
-      id: "captured",
-      title: "Capture completed or failed",
-      why: "Capture is where money moves. A failed capture is a finished step with a reason, not a gap in the story.",
-      settledBy: { by: "event", index: 2 },
-      evidence: {
-        label: "Capture response",
-        fields: [
-          { name: "Capture", value: CAPTURE_ID, mono: true },
-          { name: "Status", value: "COMPLETED", mono: true },
-          { name: "Took", value: "1.2 s" },
-        ],
-        record: { label: "Open payment record", href: "/dashboard/payments" },
-      },
-      pending: {
-        state: "waiting",
-        summary:
-          "The buyer approved, and your application has not captured yet.",
-        steps: [
-          "Return to your application so its approval return route runs and calls capture.",
-        ],
-      },
-    },
-    {
-      id: "webhook",
-      title: "Webhook received",
-      why: "Most integrations settle on the webhook rather than the capture response, so a story that stops before it leaves you guessing in production.",
-      settledBy: { by: "event", index: 3 },
-      pending: {
-        state: "waiting",
-        summary:
-          "No stored webhook names this order or capture. Sandbox delivery is asynchronous and can take minutes.",
-        action: { label: "Open webhooks", href: "/dashboard/webhooks" },
-        steps: [
-          "Check that your sandbox webhook subscription includes PAYMENT.CAPTURE.COMPLETED and points at this Studio.",
-          "Waiting never becomes a failure here: a missing webhook is shown as missing until one arrives.",
-          "Stop and save keeps this recording honestly labelled as incomplete if you would rather come back to it.",
-        ],
-      },
-    },
-    {
-      id: "signature",
-      title: "Signature verified or rejected",
-      why: "An event Studio could not authenticate is never forwarded to your handler, so the verdict is the difference between a delivery problem and a security one.",
-      settledBy: { by: "nothing" },
-      pending: {
-        state: "waiting",
-        summary:
-          "There is no payload to verify yet, so there is no verdict to show.",
-        steps: [
-          "This step settles as soon as a webhook arrives, whether the signature passes or fails.",
-        ],
-      },
-    },
-    {
-      id: "handler",
-      title: "Application handler accepted or rejected",
-      why: "This is your code's own verdict. Studio shows the target, the status, how long it took, and every attempt, so a 500 in your handler does not read as a PayPal problem.",
-      settledBy: { by: "nothing" },
-      pending: {
-        state: "not-configured",
-        summary:
-          "No forwarding target is configured, so Studio has nowhere to send a verified event.",
-        action: { label: "Open webhook settings", href: "/dashboard/settings" },
-        snippet: {
-          label: "Set a forwarding target",
-          text: "STUDIO_FORWARD_URL=http://localhost:3000/api/webhooks/paypal",
-        },
-        steps: [
-          "Studio stores and shows every event either way, so nothing is lost while this is unset.",
-          "With a target set, Studio records the status, the duration, and each attempt against the event.",
-        ],
-      },
-    },
-  ],
-};
-
-/** Emulator: the capture is rejected, so later steps are not expected. */
-const REJECTED_RECORDING: Recording = {
-  id: "emulator-rejected",
-  label: "Emulator: capture rejected",
-  sessionId: "rec_51c7ad",
-  mode: "Emulator",
-  proxyBase: PROXY_BASE,
-  events: [
-    {
-      id: "create-order",
-      at: 0,
-      durationMs: 388,
-      from: "app",
-      to: "paypal",
-      viaStudio: true,
-      title: "Create order",
-      request: { method: "POST", path: "/v2/checkout/orders" },
-      status: "201",
-      outcome: "success",
-      note: "First request on Studio's proxy",
-      summary: "Your application created an order through Studio's proxy.",
-      evidenceLabel: `Request recorded on Studio's proxy, and order ${ORDER_ID} read from the response body`,
-      requestEvidence: {
-        intent: "CAPTURE",
-        purchase_units: [{ amount: { currency_code: "USD", value: "84.00" } }],
-      },
-      responseEvidence: { id: ORDER_ID, status: "CREATED" },
-      experience: "connecting",
-      touches: [{ kind: "Order", to: "CREATED", voice: "api", tone: "green" }],
-    },
-    {
-      id: "buyer-approved",
-      at: 4100,
-      from: "customer",
-      to: "paypal",
-      viaStudio: true,
-      title: "Buyer approved",
-      detail: "Approval event",
-      outcome: "success",
-      summary: "The emulator recorded an approval event naming this order.",
-      evidenceLabel: `emulator approval event naming order ${ORDER_ID}`,
-      requestEvidence: { event: "checkout.order.approved", order_id: ORDER_ID },
-      experience: "processing",
-      touches: [
-        {
-          kind: "Order",
-          from: "CREATED",
-          to: "APPROVED",
-          voice: "api",
-          tone: "green",
-        },
-      ],
-    },
-    {
-      id: "capture-rejected",
-      at: 4620,
-      durationMs: 244,
-      from: "app",
-      to: "paypal",
-      viaStudio: true,
-      title: "Capture rejected",
-      request: {
-        method: "POST",
-        path: `/v2/checkout/orders/${ORDER_ID}/capture`,
-      },
-      status: "422",
-      statusLabel: "UNPROCESSABLE_ENTITY",
-      outcome: "error",
-      note: "ORDER_ALREADY_CAPTURED",
-      summary:
-        "The order had already been captured, so PayPal refused the second capture. No second charge was made.",
-      evidenceLabel:
-        "order id in the request path, issue name in the response body",
-      requestEvidence: { order_id: ORDER_ID },
-      responseEvidence: {
-        name: "UNPROCESSABLE_ENTITY",
-        details: [
-          {
-            issue: "ORDER_ALREADY_CAPTURED",
-            description: "Order already captured.",
-          },
-        ],
-        debug_id: "f2c4a8e1d9b3",
-      },
-      experience: "error",
-      touches: [
-        {
-          kind: "Capture",
-          to: "Not created",
-          voice: "studio",
-          tone: "red",
-          absent: true,
-        },
-      ],
-    },
-    {
-      id: "webhook-not-expected",
-      at: 4900,
-      from: "paypal",
-      to: "studio",
-      title: "No capture webhook expected",
-      detail: "No capture was created",
-      outcome: "missing",
-      summary:
-        "There is no capture, so no capture webhook is due. Studio marks this not expected rather than waiting, so a rejected capture does not read as a delivery problem.",
-      evidenceLabel: "no capture id exists for this order in this recording",
-      requestEvidence: { capture_id: null, reason: "capture rejected" },
-      experience: "error",
-      touches: [
-        {
-          kind: "Webhook",
-          to: "Not expected",
-          voice: "studio",
-          tone: "amber",
-          absent: true,
-        },
-      ],
-    },
-  ],
-  resources: [
-    { kind: "Order", id: ORDER_ID, focusEvent: 0 },
-    { kind: "Capture", focusEvent: 2 },
-    { kind: "Webhook", focusEvent: 3 },
-  ],
-  steps: [
-    {
-      id: "listening",
-      title: "Studio is listening",
-      why: "A recording only holds calls that reached Studio's proxy, so the session has to be open before your application sends anything.",
-      settledBy: { by: "session" },
-      evidence: {
-        label: "Recording session",
-        fields: [
-          { name: "Session", value: "rec_51c7ad", mono: true },
-          { name: "Proxy base URL", value: PROXY_BASE, mono: true },
-          { name: "Target", value: "Local emulator" },
-        ],
-      },
-      pending: {
-        state: "waiting",
-        summary: "The recording session is not open yet.",
-        steps: ["Start the recording to open a session and watch the proxy."],
-      },
-    },
-    {
-      id: "connected",
-      title: "Application connected",
-      why: "This is the step that proves your application talked to PayPal through Studio. Without it the rest of the story would be Studio talking to itself.",
-      settledBy: { by: "event", index: 0 },
-      evidence: {
-        label: "First request on Studio's proxy",
-        fields: [
-          { name: "Received on", value: "127.0.0.1:2999", mono: true },
-          { name: "Path", value: "/api/paypal/v2/checkout/orders", mono: true },
-          { name: "Forwarded to", value: "Local emulator" },
-        ],
-        record: { label: "Open recorded request", href: "/dashboard/requests" },
-      },
-      pending: { state: "waiting", ...CONNECT_HELP },
-    },
-    {
-      id: "create-order-observed",
-      title: "Create order request observed",
-      why: "Studio matches the recorded endpoint and request body, so the journey follows a real Orders v2 call rather than a guess about what your code intended.",
-      settledBy: { by: "event", index: 0 },
-      evidence: {
-        label: "Recorded create order request",
-        fields: [
-          { name: "Endpoint", value: "POST /v2/checkout/orders", mono: true },
-          { name: "Intent", value: "CAPTURE", mono: true },
-          { name: "Amount", value: "84.00 USD" },
-        ],
-        record: { label: "Open recorded request", href: "/dashboard/requests" },
-      },
-      pending: {
-        state: "waiting",
-        summary: "No create order request has arrived on the proxy yet.",
-        steps: ["Start a checkout in your application and choose PayPal."],
-      },
-    },
-    {
-      id: "order-created",
-      title: "Order created",
-      why: "The order id from the response is what every later step is matched against: the capture path, the webhook resource, and the handler attempt.",
-      settledBy: { by: "event", index: 0 },
-      evidence: {
-        label: "Order id from the recorded response",
-        fields: [
-          { name: "Order", value: ORDER_ID, mono: true },
-          { name: "Status", value: "CREATED", mono: true },
-          { name: "Read from", value: "Response body" },
-        ],
-        record: {
-          label: "Open recorded response",
-          href: "/dashboard/requests",
-        },
-      },
-      pending: {
-        state: "waiting",
-        summary: "PayPal has not returned an order id yet.",
-        steps: [
-          "A 4xx response here means the order was never created: open the recorded response to see which field PayPal rejected.",
-        ],
-      },
-    },
-    {
-      id: "approved",
-      title: "Buyer approved",
-      why: "An order that nobody approved cannot be captured. Studio takes approval from an event or a resource state, never from how long the order has been sitting there.",
-      settledBy: { by: "event", index: 1 },
-      evidence: {
-        label: "Approval event",
-        fields: [
-          { name: "Event", value: "checkout.order.approved", mono: true },
-          { name: "Order", value: ORDER_ID, mono: true },
-          { name: "Source", value: "Emulator approval page" },
-        ],
-        record: { label: "Open recorded event", href: "/dashboard/requests" },
-      },
-      pending: {
-        state: "waiting",
-        summary: "The order is created and waiting for the buyer.",
-        action: { label: "Open buyer approval", href: "/approve" },
-        steps: [
-          "Open the approve link from the create order response, or send the buyer to it from your application.",
-        ],
-      },
-    },
-    {
-      id: "captured",
-      title: "Capture completed or failed",
-      why: "Capture is where money moves. A failed capture is a finished step with a reason, not a gap in the story.",
-      settledBy: { by: "event", index: 2 },
-      failure: {
-        evidence: {
-          label: "Capture response",
-          fields: [
-            { name: "Status", value: "422 UNPROCESSABLE_ENTITY", mono: true },
-            { name: "Issue", value: "ORDER_ALREADY_CAPTURED", mono: true },
-            { name: "Debug id", value: "f2c4a8e1d9b3", mono: true },
-            { name: "Money moved", value: "None" },
-          ],
-          record: {
-            label: "Open recorded response",
-            href: "/dashboard/requests",
-          },
-          payload: {
-            name: "UNPROCESSABLE_ENTITY",
-            details: [{ issue: "ORDER_ALREADY_CAPTURED" }],
-            debug_id: "f2c4a8e1d9b3",
-          },
-        },
-        summary:
-          "PayPal refused the capture because this order was already captured. The buyer was not charged twice.",
-        action: {
-          label: "Open recorded response",
-          href: "/dashboard/requests",
-        },
-        steps: [
-          "Capture each order once: a retry after a successful capture returns this issue rather than a second payment.",
-          "If your approval return route can run twice, make capture idempotent behind your own order record.",
-          "Studio keeps the failure as the step's result, so the journey stays readable instead of looking unfinished.",
-        ],
-      },
-      pending: {
-        state: "waiting",
-        summary:
-          "The buyer approved, and your application has not captured yet.",
-        steps: [
-          "Return to your application so its approval return route runs and calls capture.",
-        ],
-      },
-    },
-    {
-      id: "webhook",
-      title: "Webhook received",
-      why: "Most integrations settle on the webhook rather than the capture response, so a story that stops before it leaves you guessing in production.",
-      settledBy: { by: "event", index: 3 },
-      pending: {
-        state: "not-expected",
-        summary:
-          "No capture exists, so no capture webhook is due. This is not a delivery problem.",
-        steps: [
-          "Repair the capture above and record again to see the webhook, signature, and handler steps settle.",
-        ],
-      },
-    },
-    {
-      id: "signature",
-      title: "Signature verified or rejected",
-      why: "An event Studio could not authenticate is never forwarded to your handler, so the verdict is the difference between a delivery problem and a security one.",
-      settledBy: { by: "nothing" },
-      pending: {
-        state: "not-expected",
-        summary: "There is no payload to verify, because no event arrived.",
-        steps: [
-          "This step settles once a webhook arrives, whether its signature passes or fails.",
-        ],
-      },
-    },
-    {
-      id: "handler",
-      title: "Application handler accepted or rejected",
-      why: "This is your code's own verdict. Studio shows the target, the status, how long it took, and every attempt, so a 500 in your handler does not read as a PayPal problem.",
-      settledBy: { by: "nothing" },
-      pending: {
-        state: "not-expected",
-        summary: "Nothing was forwarded, because no event arrived.",
-        steps: [
-          "Your handler is configured at http://localhost:3000/api/webhooks/paypal and was never called in this recording.",
-        ],
-      },
-    },
-  ],
-};
-
-const RECORDINGS: readonly Recording[] = [
-  COMPLETE_RECORDING,
-  DELAYED_RECORDING,
-  REJECTED_RECORDING,
-];
-
-const DEFAULT_RECORDING = COMPLETE_RECORDING;
 
 /** How fast the prototype pretends activity is arriving. */
 const SIMULATION_STEP_MS = 1100;
-
-const STORAGE_KEY = "studio.journeys.recording-prototype";
 
 const STATE_COPY: Record<StepState, { label: string; tone: Tone }> = {
   completed: { label: "Completed", tone: "green" },
@@ -1323,27 +107,7 @@ function StepIcon({ state }: { state: StepState }) {
   return <AbsentIcon />;
 }
 
-/**
- * The state of a step, from evidence only. A step with `{ by: "event" }` whose
- * event has not been recorded yet keeps its pending state, and an event
- * recorded as missing settles the step as pending too: that is how "waiting"
- * and "not expected" stay distinguishable without a timer deciding.
- */
-function stepState(
-  step: GuideStep,
-  recording: Recording,
-  cursor: number,
-): StepState {
-  if (step.settledBy.by === "session") return "completed";
-  if (step.settledBy.by === "nothing") return step.pending.state;
-  const event = recording.events[step.settledBy.index];
-  if (!event || cursor < step.settledBy.index) return step.pending.state;
-  if (event.outcome === "error") return "failed";
-  if (event.outcome === "missing") return step.pending.state;
-  return "completed";
-}
-
-function StateBadge({ state }: { state: StepState }) {
+export function StateBadge({ state }: { state: StepState }) {
   const copy = STATE_COPY[state];
   return (
     <span
@@ -1475,7 +239,7 @@ function HelpBlock({ help, tone }: { help: StepHelp; tone: Tone }) {
 }
 
 /** The checklist: one row per step, its state, and the evidence in one line. */
-function Checklist({
+export function Checklist({
   recording,
   cursor,
   selectedStepId,
@@ -1562,7 +326,7 @@ function Checklist({
 }
 
 /** Summary first, then the evidence or the way out of a waiting step. */
-function StepPanel({
+export function StepPanel({
   step,
   state,
   position,
@@ -1622,58 +386,16 @@ function StepPanel({
   );
 }
 
-/** The empty Journeys page: what a fresh installation opens on. */
-function EmptyJourneys({
-  onRecord,
-  onExample,
-}: {
-  onRecord: () => void;
-  onExample: () => void;
-}) {
-  return (
-    <section
-      aria-labelledby="empty-title"
-      className="rounded-xl border border-zinc-800 bg-zinc-900 px-6 py-10 text-center"
-    >
-      <h2 id="empty-title" className="text-base font-semibold text-zinc-50">
-        No journeys recorded yet
-      </h2>
-      <p className="mx-auto mt-2 max-w-xl text-sm leading-6 text-zinc-400">
-        A journey is one recorded checkout: the calls your application made, the
-        PayPal resources they created, the webhook that followed, and what your
-        handler did with it. Record one to see your own checkout end to end.
-      </p>
-      <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
-        <Button variant="primary" size="md" onClick={onRecord}>
-          Record a journey
-        </Button>
-        <ButtonLink href="/dashboard/connect" variant="default" size="md">
-          Connect your app
-        </ButtonLink>
-        <Button variant="ghost" size="md" onClick={onExample}>
-          Try the example store
-        </Button>
-      </div>
-      <p className="mx-auto mt-6 max-w-xl text-[11px] leading-5 text-zinc-400">
-        The example store is a bundled application. Its recordings are labelled
-        as examples and are never listed as your own history.
-      </p>
-    </section>
-  );
-}
-
 function SourceChooser({
   sourceId,
   onSource,
   recordingId,
   onStart,
-  onBack,
 }: {
   sourceId: SourceId;
   onSource: (id: SourceId) => void;
   recordingId: string;
   onStart: () => void;
-  onBack: () => void;
 }) {
   const recording =
     RECORDINGS.find((candidate) => candidate.id === recordingId) ??
@@ -1746,9 +468,9 @@ function SourceChooser({
           guide keeps those gaps visible.
         </p>
         <div className="flex items-center gap-2">
-          <Button variant="ghost" size="md" onClick={onBack}>
+          <ButtonLink href="/dashboard/journeys" variant="ghost" size="md">
             Back to journeys
-          </Button>
+          </ButtonLink>
           <Button variant="primary" size="md" onClick={onStart}>
             Start recording
           </Button>
@@ -1764,7 +486,7 @@ function SourceChooser({
  * conflating the two is how a developer reads "incomplete" and goes looking
  * for evidence that was never due.
  */
-type SavedOutcome = "complete" | "failed" | "incomplete";
+export type SavedOutcome = "complete" | "failed" | "incomplete";
 
 function SavedJourney({
   recording,
@@ -1850,100 +572,22 @@ function SavedJourney({
         </div>
       </dl>
       <div className="mt-4 flex flex-wrap items-center gap-2">
-        <ButtonLink href="/dashboard/journeys" variant="primary" size="md">
+        <ButtonLink
+          href={`/dashboard/journeys/${recording.sessionId}`}
+          variant="primary"
+          size="md"
+        >
           Open journey
         </ButtonLink>
         <Button variant="ghost" size="md" onClick={onRecordAnother}>
           Record another
         </Button>
+        <ButtonLink href="/dashboard/journeys" variant="ghost" size="md">
+          Back to journeys
+        </ButtonLink>
       </div>
-      <p className="mt-3 text-[11px] leading-5 text-zinc-400">
-        In the product this opens the saved journey at /dashboard/journeys/
-        {recording.sessionId}. In this prototype the button opens the journey
-        inspector from issue #356.
-      </p>
     </section>
   );
-}
-
-type SecondRoot = "none" | "offered" | "kept" | "switched";
-
-/** What Studio persists so a refresh resumes rather than restarts. */
-interface StoredSession {
-  stage: Stage;
-  sourceId: SourceId;
-  recordingId: string;
-  cursor: number;
-  secondRoot: SecondRoot;
-}
-
-const STAGES: readonly Stage[] = ["empty", "choose", "recording", "saved"];
-
-const SECOND_ROOTS: readonly SecondRoot[] = [
-  "none",
-  "offered",
-  "kept",
-  "switched",
-];
-
-/** Narrow whatever is in storage: a hand-edited value must not crash the page. */
-function readStored(raw: string): StoredSession | null {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    return null;
-  }
-  if (typeof parsed !== "object" || parsed === null) return null;
-  const candidate = parsed as Record<string, unknown>;
-  const stage = STAGES.find((value) => value === candidate.stage);
-  const source = SOURCES.find((value) => value.id === candidate.sourceId);
-  const recording = RECORDINGS.find(
-    (value) => value.id === candidate.recordingId,
-  );
-  const secondRoot = SECOND_ROOTS.find(
-    (value) => value === candidate.secondRoot,
-  );
-  const cursor = candidate.cursor;
-  if (!stage || !source || !recording || !secondRoot) return null;
-  if (typeof cursor !== "number" || !Number.isInteger(cursor)) return null;
-  return {
-    stage,
-    sourceId: source.id,
-    recordingId: recording.id,
-    cursor: Math.min(Math.max(cursor, -1), recording.events.length - 1),
-    secondRoot,
-  };
-}
-const SESSION_DEFAULT: StoredSession = {
-  stage: "empty",
-  sourceId: DEFAULT_SOURCE.id,
-  recordingId: DEFAULT_RECORDING.id,
-  cursor: -1,
-  secondRoot: "none",
-};
-/**
- * The session is persisted in localStorage so a reload resumes the recording
- * instead of restarting the guide, which is one of the issue's acceptance
- * criteria. The product will hold this server side against the
- * recording-session id; the mechanism differs, the behavior does not.
- *
- * Reading it is deferred to a queued callback after mount rather than done
- * during render, because the server render has no storage and a value read
- * during hydration would not match it. `useSyncExternalStore` is the
- * documented alternative and was tried first: on React 19.2 the hydrating
- * render keeps the server snapshot, and neither an inline nor a timer-queued
- * notification from `subscribe` made React re-read the client snapshot, so a
- * restored session stayed invisible until an unrelated store event arrived.
- * Measured on this page, not assumed.
- *
- * `null` therefore means "not read yet" and renders a restoring notice, which
- * keeps it distinct from "nothing stored" flashing the empty state over a
- * live recording.
- */
-function restoreSession(): StoredSession {
-  const raw = window.localStorage.getItem(STORAGE_KEY);
-  return (raw ? readStored(raw) : null) ?? SESSION_DEFAULT;
 }
 
 export function JourneyRecordingMockup() {
@@ -1954,7 +598,7 @@ export function JourneyRecordingMockup() {
   useEffect(() => {
     /* Queued, so the state change lands after the commit rather than inside
        it: a synchronous setState here is a cascading render. */
-    queueMicrotask(() => setStored(restoreSession()));
+    queueMicrotask(() => setStored(readSession()));
   }, []);
   const { stage, sourceId, recordingId, cursor, secondRoot } = session;
   /* Selection and the simulate timer are this tab's business, so they stay in
@@ -1979,7 +623,7 @@ export function JourneyRecordingMockup() {
   const update = useCallback(
     (patch: Partial<StoredSession>) => {
       const next = { ...session, ...patch };
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+      writeSession(next);
       setStored(next);
     },
     [session],
@@ -2066,18 +710,28 @@ export function JourneyRecordingMockup() {
 
   function stopRecording() {
     setSimulating(false);
+    /* The recording's own id is the journey's id: each fixture is one
+       journey, so stopping the same one twice replaces it rather than
+       listing it twice. */
+    appendSaved({
+      id: recording.sessionId,
+      recordingId: recording.id,
+      sourceId: source.id,
+      cursor,
+      savedAt: new Date().toISOString(),
+    });
     update({ stage: "saved" });
   }
 
   /* The way out that is not a save. Without it an open session is a trap: the
      stage is persisted, so a developer who started a recording never saw the
-     empty state or its Record a journey action again, in this tab or any
-     other. In the product this discards recorded evidence, so it needs a
-     confirm step there; here it only drops the fixture's cursor. */
+     entry actions again, in this tab or any other. In the product this
+     discards recorded evidence, so it needs a confirm step there; here it
+     only drops the fixture's cursor. */
   function discardRecording() {
     setSimulating(false);
     setStartedHere(false);
-    update({ stage: "empty", cursor: -1, secondRoot: "none" });
+    update({ stage: "choose", cursor: -1, secondRoot: "none" });
   }
 
   function selectTraceRow(index: number) {
@@ -2204,20 +858,12 @@ export function JourneyRecordingMockup() {
           </p>
         ) : null}
 
-        {!restoring && stage === "empty" ? (
-          <EmptyJourneys
-            onRecord={() => update({ stage: "choose" })}
-            onExample={() => startRecording("example")}
-          />
-        ) : null}
-
         {!restoring && stage === "choose" ? (
           <SourceChooser
             sourceId={sourceId}
             onSource={(next) => update({ sourceId: next })}
             recordingId={recording.id}
             onStart={() => startRecording()}
-            onBack={() => update({ stage: "empty" })}
           />
         ) : null}
 
