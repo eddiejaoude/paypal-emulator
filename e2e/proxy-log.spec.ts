@@ -399,10 +399,6 @@ test.describe("Correlating calls with a resource", () => {
     const reportingRowKey = `${id.toLowerCase()}~T0006~e2ecollision01`;
     const feeRowKey = `${reportingRowKey}-fee`;
     const logId = `REQ-E2E-COLLIDE-${Date.now()}`;
-    // Registered before the first write, so afterEach cleans up whatever
-    // landed even if an assertion below never runs.
-    collisionRowKeys = [reportingRowKey, feeRowKey];
-    collisionLogId = logId;
     const db = createClient({ url: COLLISION_DB });
     try {
       // Whatever the transactions mark is now, so afterEach can put it back.
@@ -418,6 +414,12 @@ test.describe("Correlating calls with a resource", () => {
             count: Number(mark.record_count),
           }
         : null;
+      // Registered here: after the mark has been read, so the restore can
+      // only ever run against one this test saw, and before the write below,
+      // which is one transaction and so has either all landed or none of it.
+      collisionRowKeys = [reportingRowKey, feeRowKey];
+      collisionLogId = logId;
+
       await db.batch(
         [
           {

@@ -27,8 +27,7 @@
  * "nothing is stored under this id" case written on it would pass for the
  * wrong reason.
  */
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
-import type { InArgs, InStatement } from "@libsql/client";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { tempDataDir } from "../support/temp-data-dir";
 import { withRowKey } from "@/lib/payment-key";
 import {
@@ -244,20 +243,14 @@ describe("an id that answers to no single record of its kind", () => {
     // view and a page with no payment ids on it both arrive here with
     // nothing: the answer is empty by construction, and it must not cost
     // the sample-fallback probe to say so (review of #384).
-    const reads: string[] = [];
     const db = await dbModule.getDb();
-    const execute = db.execute.bind(db);
-    db.execute = (stmtOrSql: InStatement | string, args?: InArgs) => {
-      reads.push(typeof stmtOrSql === "string" ? stmtOrSql : stmtOrSql.sql);
-      return typeof stmtOrSql === "string" && args !== undefined
-        ? execute(stmtOrSql, args)
-        : execute(stmtOrSql);
-    };
+    // Passes through, so this observes rather than stubs.
+    const execute = vi.spyOn(db, "execute");
     try {
       expect(await paypal.resolveTimelineRowKeys([])).toEqual({});
-      expect(reads).toEqual([]);
+      expect(execute).not.toHaveBeenCalled();
     } finally {
-      db.execute = execute;
+      execute.mockRestore();
     }
   });
 });
