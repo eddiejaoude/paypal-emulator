@@ -16,6 +16,8 @@ import { getDb, removeOrphanedEnvDbs } from "./db";
 import { parseEnum, parseJson } from "./row-parse";
 import { LIKE_ESCAPE, likeContains } from "./sql-like";
 import { orderRowKey } from "./payment-key";
+import { resourceRefKey } from "./request-correlation";
+import type { PaymentRecordRef } from "./request-correlation";
 import { parseSubscriptionStatus } from "./subscription-status";
 import { parseTransactionFilters } from "./transaction-filters";
 import type { TransactionSearchFilters } from "./transaction-filters";
@@ -916,6 +918,87 @@ export async function countPaymentsByTransactionId(
     args: [transactionId],
   });
   return Number(result.rows[0]?.count ?? 0);
+}
+
+/**
+ * The row key each (id, kind) pair addresses, keyed by resourceRefKey(). A
+ * pair the store cannot resolve to exactly ONE row of that kind is absent
+ * from the answer rather than present with a guess.
+ *
+ * This is what a timeline link has to carry. `/dashboard/payments/<id>`
+ * resolves through {@link getPaymentById}, which answers on `row_key` first,
+ * so an id string that is BOTH an Orders v2 id and a reporting row's
+ * transaction_id opened the ORDER from a link the transaction view emitted
+ * (issue #384). PayPal promises no such thing as "an order id can never
+ * equal a transaction id", and Studio keeps the two records apart
+ * everywhere else, so the link resolves the kind it came from:
+ *
+ *   - `order` — the `row_key` row, and only when that row really is an
+ *     order. An order's row key IS its Orders v2 id (lib/payment-key.ts).
+ *   - `transaction` — the reporting row PayPal published under this
+ *     transaction_id, and only when exactly one row answers to it. Two
+ *     rows sharing one is documented and ordinary, and picking either is
+ *     how the wrong row reaches the developer.
+ *
+ * One round trip per kind for the whole page, because the Correlation panel
+ * asks about every id every listed call named: a lookup per ref would be an
+ * N+1 over a page of 100 rows. Bounded by the page size times
+ * MAX_RESOURCE_REFS, both fixed (lib/api-log-store.ts).
+ *
+ * Reads: orders by primary key, reporting rows through idx_st_txn_id.
+ */
+export async function resolvePaymentRowKeys(
+  refs: readonly PaymentRecordRef[],
+): Promise<Record<string, string>> {
+  const orderIds = [
+    ...new Set(refs.flatMap((ref) => (ref.kind === "order" ? ref.id : []))),
+  ];
+  const transactionIds = [
+    ...new Set(
+      refs.flatMap((ref) => (ref.kind === "transaction" ? ref.id : [])),
+    ),
+  ];
+  if (orderIds.length === 0 && transactionIds.length === 0) return {};
+
+  const db = await getDb();
+  const [orders, transactions] = await Promise.all([
+    orderIds.length === 0
+      ? undefined
+      : db.execute({
+          sql: `SELECT row_key FROM synced_transactions
+                 WHERE kind = 'order'
+                   AND row_key IN (${orderIds.map(() => "?").join(", ")})`,
+          args: orderIds,
+        }),
+    transactionIds.length === 0
+      ? undefined
+      : db.execute({
+          // HAVING COUNT(*) = 1 drops a transaction_id covering several
+          // rows, so each surviving group is one row and MIN(row_key) is
+          // that row's key. Grouping in SQL also caps the answer at one row
+          // per id asked about, however many rows share one.
+          sql: `SELECT transaction_id, MIN(row_key) AS row_key
+                  FROM synced_transactions
+                 WHERE kind = 'transaction'
+                   AND transaction_id IN (${transactionIds
+                     .map(() => "?")
+                     .join(", ")})
+                 GROUP BY transaction_id
+                HAVING COUNT(*) = 1`,
+          args: transactionIds,
+        }),
+  ]);
+
+  const resolved: Record<string, string> = {};
+  for (const row of orders?.rows ?? []) {
+    const rowKey = String(row.row_key);
+    resolved[resourceRefKey("order", rowKey)] = rowKey;
+  }
+  for (const row of transactions?.rows ?? []) {
+    resolved[resourceRefKey("transaction", String(row.transaction_id))] =
+      String(row.row_key);
+  }
+  return resolved;
 }
 
 /**

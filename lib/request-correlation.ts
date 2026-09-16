@@ -118,9 +118,7 @@ export const RESOURCE_SOURCE_LABELS: Record<ResourceRefSource, string> = {
 
 /**
  * The kinds that address a row on the Payments page, and so a timeline: an
- * Orders v2 order by its id, a Transaction Search row by its transaction id
- * (lib/sync-store.ts's getPaymentById resolves both, and refuses a
- * transaction id that covers several rows rather than picking one).
+ * Orders v2 order by its id, a Transaction Search row by its transaction id.
  *
  * A capture, an authorization or a refund is a STEP on an order's timeline
  * rather than a record of its own, so it has no page to link to. The call
@@ -129,10 +127,51 @@ export const RESOURCE_SOURCE_LABELS: Record<ResourceRefSource, string> = {
  * one — and that is the link a developer follows. Deriving the order from
  * the capture id's shape would be the id parsing this file refuses.
  */
-export const PAYMENT_RECORD_KINDS: readonly ResourceKind[] = [
+const PAYMENT_RECORD_KINDS = [
   "order",
   "transaction",
-];
+] as const satisfies readonly ResourceKind[];
+
+/** An `order` or a `transaction`: the two kinds a timeline link can open. */
+export type PaymentRecordKind = (typeof PAYMENT_RECORD_KINDS)[number];
+
+export function isPaymentRecordKind(
+  kind: ResourceKind,
+): kind is PaymentRecordKind {
+  return (PAYMENT_RECORD_KINDS as readonly ResourceKind[]).includes(kind);
+}
+
+/**
+ * One id named as one kind: what a timeline link is resolved FROM. An id
+ * string is only unique within a kind, so neither half identifies a record
+ * on its own (lib/sync-store.ts's resolvePaymentRowKeys answers the pair).
+ */
+export interface PaymentRecordRef {
+  id: string;
+  kind: PaymentRecordKind;
+}
+
+/**
+ * The key a resolved row key is stored under, and the React key of a ref in
+ * a list. Written once because a lookup that dropped the kind is exactly the
+ * collision issue #384 is about.
+ */
+export function resourceRefKey(kind: ResourceKind, id: string): string {
+  return `${kind}:${id}`;
+}
+
+/**
+ * Said wherever a payment id resolves to no single stored record, on both
+ * surfaces that offer a timeline link. One wording, one home.
+ *
+ * True of all three ways resolution comes up empty: the record was never
+ * synced, it has been removed, or the id covers several reporting rows. In
+ * every one of them there is no single timeline to open, and a link that
+ * picked a record would be the merge issues #283 and #356 forbid.
+ */
+export const NO_TIMELINE_FOR_ID =
+  "Studio has no single stored record for this id, so there is no timeline " +
+  "to open. Sync your PayPal data, or find the record on the Payments page.";
 
 /**
  * The PayPal collections a path can address, and the kind of resource each
