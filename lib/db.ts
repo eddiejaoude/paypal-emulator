@@ -955,6 +955,10 @@ export async function ensureSchema(db: Client): Promise<void> {
         -- The PayPal-Request-Id the caller sent, when it sent one. Added by
         -- ALTER below as well, for a file created before it existed.
         request_id       TEXT,
+        -- The Studio-local recording session that was open when the proxy
+        -- recorded this call, never sent to PayPal (#444). Added by ALTER
+        -- below as well, for a file created before it existed.
+        session_id       TEXT,
         request_headers  TEXT NOT NULL DEFAULT '{}',
         request_body     TEXT NOT NULL DEFAULT '',
         response_body    TEXT NOT NULL DEFAULT '',
@@ -1004,6 +1008,38 @@ export async function ensureSchema(db: Client): Promise<void> {
       `DROP INDEX IF EXISTS idx_alr_resource`,
       `CREATE INDEX IF NOT EXISTS idx_alr_resource_kind
          ON api_log_resources (resource_id, resource_kind, created_at DESC)`,
+
+      // One row per recorded journey (#444). `recording_id` is the id the
+      // proxy stamps onto api_logs.session_id while this row's status is
+      // 'recording', so a journey's evidence is found by asking for the
+      // calls that session captured rather than by guessing at a window of
+      // time. It is a column of its own rather than the primary key because
+      // one session can yield SIBLING journeys: a second unrelated checkout
+      // the developer chose to preserve rather than merge into the
+      // recording gets a journey of its own, and both read the same
+      // captured calls.
+      //
+      // `focus_order_id` is which order a journey is ABOUT when its session
+      // saw more than one, and NULL until that question is asked: a
+      // single-order recording never needs an answer.
+      `CREATE TABLE IF NOT EXISTS journeys (
+        id             TEXT PRIMARY KEY,
+        recording_id   TEXT NOT NULL,
+        source         TEXT NOT NULL,
+        mode           TEXT NOT NULL,
+        status         TEXT NOT NULL,
+        started_at     TEXT NOT NULL,
+        ended_at       TEXT,
+        saved_at       TEXT,
+        focus_order_id TEXT
+      )`,
+      // "Is a recording open", and the saved list newest-first: a status
+      // plus its sort, which is the pair every journey read asks for.
+      `CREATE INDEX IF NOT EXISTS idx_j_status ON journeys (status, started_at DESC)`,
+      // The other direction: which journeys a captured session belongs to.
+      // That is how a stamped call finds its recording, and it is what the
+      // prune exemption in lib/api-log-store.ts asks on every trim.
+      `CREATE INDEX IF NOT EXISTS idx_j_recording ON journeys (recording_id)`,
 
       // Sync run history — one row per syncAll() / seed call, shown on the Sync History page.
       `CREATE TABLE IF NOT EXISTS sync_runs (
@@ -1252,6 +1288,17 @@ export async function ensureSchema(db: Client): Promise<void> {
   );
   await backfillApiLogResources(db);
 
+  // The recording session a call belonged to (#444). Nothing is backfilled
+  // and nothing can be: an existing file holds calls that predate every
+  // session, so they stay NULL rather than being adopted by a recording
+  // that never saw them. A journey is evidence, and a journey built from
+  // calls it did not capture is a fabricated one.
+  //
+  // Same shape as request_id above: on a file created by THIS build the
+  // column is already in the CREATE TABLE, and ALTER appends it last on an
+  // older one.
+  await addColumn(`ALTER TABLE api_logs ADD COLUMN session_id TEXT`);
+
   // Ingest time for the three tables the activity feed reads. Backfilled
   // from each table's business-time column, and only when the ALTER just
   // succeeded: a row that was already stored arrived at some unrecorded
@@ -1345,6 +1392,17 @@ export async function ensureSchema(db: Client): Promise<void> {
        ON webhook_events (resource_id)`,
   );
 
+  // A journey asks "which deliveries name this order" through BOTH the
+  // resource id and the Payments v2 related_ids order id — a capture
+  // delivery names the order only in the second of those
+  // (getEventsForResources in lib/webhook-store.ts) — so the second
+  // predicate gets the same index the first one has (#444). Without it half
+  // the lookup is a scan of the stored deliveries.
+  await db.execute(
+    `CREATE INDEX IF NOT EXISTS idx_we_related_order_id
+       ON webhook_events (related_order_id)`,
+  );
+
   // "Which calls carried this PayPal-Request-Id" — the retry and the attempt
   // it repeats, which is the pair a developer is looking for. Created out
   // here, after the ALTER, for the same reason as the three above. NULLs are
@@ -1352,6 +1410,16 @@ export async function ensureSchema(db: Client): Promise<void> {
   // header cost the index nothing and are unreachable through it.
   await db.execute(
     `CREATE INDEX IF NOT EXISTS idx_al_request_id ON api_logs (request_id)`,
+  );
+
+  // "Which calls this recording captured", in the order they happened:
+  // (session_id, created_at) answers the filter and the sort in one range
+  // scan, which is what a journey page reads on every render. Created out
+  // here, after the ALTER, for the same reason as the four above. A call
+  // recorded outside any recording is NULL and unreachable through it,
+  // which is the honest answer rather than a placeholder session.
+  await db.execute(
+    `CREATE INDEX IF NOT EXISTS idx_al_session ON api_logs (session_id, created_at)`,
   );
 }
 

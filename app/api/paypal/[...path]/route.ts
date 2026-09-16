@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getApiBase, isOffline } from "@/lib/env";
 import { addApiLog } from "@/lib/api-log-store";
+import { activeRecordingId } from "@/lib/journey-store";
 import { extractResourceRefs } from "@/lib/request-correlation";
 import { redactForStorage } from "@/lib/redact";
 import {
@@ -212,6 +213,22 @@ async function handle(req: Request): Promise<Response> {
   const target = (await isOffline()) ? "emulator" : "sandbox";
   const targetUrl = `${await getApiBase()}/${path}${url.search}`;
 
+  /**
+   * The recording session that is open right now, resolved ONCE per proxied
+   * request and stamped onto every row `record()` writes below (#444).
+   *
+   * Studio's own id, and Studio's alone: it is not in
+   * FORWARD_REQUEST_HEADERS and must never be added there. PayPal is never
+   * told which local recording a developer happens to be making.
+   *
+   * A store that cannot answer leaves the stamp ABSENT rather than failing
+   * the developer's request: the call is still forwarded and still recorded,
+   * it is simply not claimed by a journey. Recording is an observation of
+   * the request, so it must never be what breaks it — the same trade the
+   * observed-order write below makes.
+   */
+  const sessionId = await activeRecordingId().catch(() => null);
+
   /** Set once the body has been read — every recording below reads it. */
   let requestLogBody = "";
 
@@ -256,6 +273,10 @@ async function handle(req: Request): Promise<Response> {
       // every proxied offline call and log Studio's own calls as the
       // developer's.
       requestId: req.headers.get("paypal-request-id")?.trim() || undefined,
+      // The recording this call belongs to, resolved above. Spread rather
+      // than written as `undefined`, so a call recorded with no recording
+      // open stores NULL: the absence is the answer (#444).
+      ...(sessionId ? { sessionId } : {}),
       requestHeaders: redactedHeaders(req),
       requestBody: truncate(redacted.requestBody, MAX_REQUEST_BODY_STORED),
       responseBody: truncate(redacted.responseBody, MAX_RESPONSE_BODY_STORED),

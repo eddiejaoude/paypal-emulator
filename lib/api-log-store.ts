@@ -40,6 +40,17 @@ export interface ApiLogEntry {
    * absence and neither can be invented (lib/db.ts).
    */
   requestId?: string;
+  /**
+   * The recording session that was open when this call was ingested, as the
+   * proxy resolved it (#444). Studio's own id: it names a row in `journeys`
+   * and is never sent to PayPal.
+   *
+   * Absent means the call was recorded outside any recording session, which
+   * is the honest answer and never a placeholder — a journey is built from
+   * the calls its session captured, so a stand-in value here would hand a
+   * journey evidence it never recorded.
+   */
+  sessionId?: string;
   /** Redacted, interesting-only request headers. */
   requestHeaders: Record<string, string>;
   requestBody: string;
@@ -78,6 +89,7 @@ function rowToEntry(row: Row): ApiLogEntry {
     requestBody: String(row.request_body),
     responseBody: String(row.response_body),
     createdAt: String(row.created_at),
+    ...(row.session_id ? { sessionId: String(row.session_id) } : {}),
   };
 }
 
@@ -140,8 +152,8 @@ function apiLogStatements(entry: ApiLogEntry) {
       sql: `INSERT OR REPLACE INTO api_logs
             (id, method, path, status, duration_ms, target, debug_id,
              request_headers, request_body, response_body, created_at,
-             request_id)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             request_id, session_id)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       args: [
         entry.id,
         entry.method,
@@ -155,6 +167,7 @@ function apiLogStatements(entry: ApiLogEntry) {
         entry.responseBody,
         entry.createdAt,
         entry.requestId ?? null,
+        entry.sessionId ?? null,
       ],
     },
     ...refs.map((ref, position) => ({
@@ -186,6 +199,18 @@ let sinceLastPrune = PRUNE_EVERY;
  * over MAX_LOGS. The table can therefore overshoot the cap by up to
  * PRUNE_EVERY rows between trims, which is the point of the cap being a
  * round number rather than a promise.
+ *
+ * The cap has one exemption: a call a journey depends on (#444). A recording
+ * that is still open, and a journey the developer chose to save, keep every
+ * call their session captured however far down the table it has fallen — a
+ * journey whose evidence was swept is a journey that lies about what
+ * happened. A discarded recording keeps nothing, so its calls are pruned
+ * like any other.
+ *
+ * Asked as raw SQL against the `journeys` table rather than through
+ * lib/journey-store.ts on purpose: that module READS this one, so importing
+ * it back here would be a cycle. The status vocabulary is
+ * JourneyStatus (lib/journey-model.ts).
  */
 async function pruneApiLogs(db: Client): Promise<void> {
   sinceLastPrune += 1;
@@ -196,8 +221,12 @@ async function pruneApiLogs(db: Client): Promise<void> {
   await db.batch(
     [
       {
-        sql: `DELETE FROM api_logs WHERE id NOT IN
-            (SELECT id FROM api_logs ORDER BY created_at DESC LIMIT ?)`,
+        sql: `DELETE FROM api_logs
+               WHERE id NOT IN
+                     (SELECT id FROM api_logs ORDER BY created_at DESC LIMIT ?)
+                 AND (session_id IS NULL
+                      OR session_id NOT IN (SELECT recording_id FROM journeys
+                                             WHERE status IN ('recording','saved')))`,
         args: [MAX_LOGS],
       },
       // Then the links whose call has just gone. Written as "no log row owns
@@ -256,6 +285,12 @@ export async function getApiLogs(limit = 100): Promise<ApiLogEntry[]> {
 //
 // Neither lookup is a scan of api_logs, which is what an unindexed id filter
 // over a table the proxy writes to on every call would be.
+//
+// A third read sits beside these two and is deliberately not one of them:
+// the calls one recording session captured (getApiLogsForSession, #444). It
+// answers with the whole window a journey is projected from rather than a
+// page of it, and idx_al_session (session_id, created_at) covers both its
+// filter and its order.
 
 /**
  * Which id a filtered request list is about.
@@ -428,6 +463,40 @@ export async function getApiLogSummariesForResource(
     ...(row.request_id ? { requestId: String(row.request_id) } : {}),
     createdAt: String(row.created_at),
   }));
+}
+
+/**
+ * Every call a recording captured, oldest first: the order it happened in.
+ *
+ * The evidence half of a journey (#444). Oldest first because a journey is a
+ * story and a story is told forwards — every other read here is newest-first
+ * because it answers "what just happened". `id` breaks a tie for two calls
+ * that share a millisecond, exactly as getApiLogPage does: it is Studio's own
+ * row key, never PayPal's, and it is a tie-break rather than a claim that an
+ * id means anything.
+ *
+ * Whole rows, bodies included: the projection reads a recorded body for the
+ * amount, the order status and PayPal's own error name
+ * (lib/journey-model.ts), so a narrower select would only send the caller
+ * back for them. `limit` is the caller's ceiling on one journey's evidence,
+ * over a table already capped at MAX_LOGS.
+ *
+ * Indexed by idx_al_session (session_id, created_at), so the filter and the
+ * sort are one range scan rather than a scan of every recorded call.
+ */
+export async function getApiLogsForSession(
+  recordingId: string,
+  window: { limit: number },
+): Promise<ApiLogEntry[]> {
+  const db = await getDb();
+  const result = await db.execute({
+    sql: `SELECT * FROM api_logs
+           WHERE session_id = ?
+           ORDER BY created_at, id
+           LIMIT ?`,
+    args: [recordingId, window.limit],
+  });
+  return result.rows.map(rowToEntry);
 }
 
 /**

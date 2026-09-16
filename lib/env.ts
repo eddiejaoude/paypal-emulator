@@ -115,6 +115,23 @@ function getStudioOrigin(): string {
 }
 
 /**
+ * The URL a developer points `PAYPAL_API_BASE` at: Studio's recording proxy
+ * (app/api/paypal/[...path]/route.ts).
+ *
+ * One base URL for every mode, which is the proxy's whole promise — it
+ * follows Studio's own API target, so switching between the local emulator
+ * and the PayPal sandbox never changes the application's configuration.
+ *
+ * The one place this URL is composed. The guided journey's connect step, the
+ * Connect wizard and the docs all say the same sentence to the developer, and
+ * a second copy of it is how one of them ends up naming a port Studio is not
+ * served on (#444).
+ */
+export function getProxyBaseUrl(): string {
+  return `${getStudioOrigin()}/api/paypal`;
+}
+
+/**
  * The application_context URLs Studio sends with a subscription create — where
  * PayPal returns the buyer after they approve or cancel.
  *
