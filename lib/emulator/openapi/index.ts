@@ -37,6 +37,7 @@
 import {
   SHAPE_NAMED_ISSUES,
   SUBSCRIPTIONS_V1_ISSUES,
+  V1_PATCH_ISSUES,
   validationError,
   type IssueVocabulary,
   type ValidationDetail,
@@ -135,14 +136,23 @@ export interface Operation {
  * `source` — the upstream path, which is the one field that names the family
  * and cannot drift out of step with the file.
  *
- * Only Subscriptions v1 has been measured on this axis (#228, the capture
- * endpoint). Orders v2 has been measured the OTHER way, by this repo's own
- * contract suite: `create an order with a two-letter currency code` compares
- * the `field`+`issue` set exactly, carries no `knownDrift`, and passed 31/31
- * on PR #219's credentialed runs while the emulator answered
- * INVALID_STRING_LENGTH. So a family absent from this table is not merely
- * unprobed — for Orders v2 it is probed and disagrees, and for the rest the
- * shape names are what they have always answered.
+ * Two axes have been measured. On the DOMAIN axis only Subscriptions v1
+ * (#228, the capture endpoint): Orders v2 has been measured the OTHER way, by
+ * this repo's own contract suite — `create an order with a two-letter
+ * currency code` compares the `field`+`issue` set exactly, carries no
+ * `knownDrift`, and passed 31/31 on PR #219's credentialed runs while the
+ * emulator answered INVALID_STRING_LENGTH. So a family absent from this table
+ * is not merely unprobed — for Orders v2 it is probed and disagrees, and for
+ * the rest the shape names are what they have always answered.
+ *
+ * On the PATCH-PATH axis, the three slices that publish a `patch` schema and
+ * answer `400 /0/path INVALID_PATCH_PATH` (#418, credentialed): the two
+ * Billing v1 patch routes live in billing_subscriptions_v1.json and are
+ * carried by the row that was already here, and Catalog Products v1 and
+ * Webhooks Management v1 need rows of their own, which is what they have.
+ * Orders v2 publishes the fourth `patch` schema and is absent for the same
+ * reason as above: it is probed and answers something this gate cannot send
+ * (422 `path` INVALID_JSON_POINTER_FORMAT), so its handler owns the field.
  *
  * Invoicing v2 arrived here gated (#227) and is absent for that second
  * reason: nobody has probed it on the issue-name axis, and the shape names
@@ -155,6 +165,8 @@ export interface Operation {
  */
 export const FAMILY_ISSUES: Record<string, IssueVocabulary> = {
   "openapi/billing_subscriptions_v1.json": SUBSCRIPTIONS_V1_ISSUES,
+  "openapi/catalogs_products_v1.json": V1_PATCH_ISSUES,
+  "openapi/notifications_webhooks_v1.json": V1_PATCH_ISSUES,
 };
 
 /**

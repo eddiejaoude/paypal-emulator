@@ -106,6 +106,63 @@ const SLICES = [
     // lib/emulator/handlers/tracking.ts, which is where they have to be once
     // `minLength` goes with the pattern.
     relaxIds: [["order_tracker_request", "capture_id"]],
+    // `patch.from` and `patch.path` keep NO validation keywords, the same
+    // relaxation the three v1 patch families carry (see below) and for the
+    // same reason: a rule the gate enforces and PayPal does not is a refusal
+    // this emulator invents. Measured credentialed on
+    // `PATCH /v2/checkout/orders/{id}` (#418, three probe rounds):
+    //
+    //   • a `replace` carrying `from: 42` answers 204, where the vendored
+    //     `string` type made this gate answer
+    //     `400 /0/from INVALID_PARAMETER_SYNTAX`. #257 relaxed the three v1
+    //     families on this field and left Orders v2 alone deliberately,
+    //     because its patch vocabulary is its own; this is that measurement
+    //     for this family.
+    //   • `path: 42` answers `422 UNPROCESSABLE_ENTITY`, field `path`, issue
+    //     `INVALID_JSON_POINTER_FORMAT`, which is a STATUS a pre-dispatch
+    //     400 cannot carry. lib/emulator/handlers/orders.ts already answered
+    //     exactly that (`applyOperation`, the non-string `path` branch) and
+    //     the gate's type check was shadowing it. The v1 families answer the
+    //     same mistake `400 /0/path INVALID_PATCH_PATH` from the gate, so
+    //     neither reading is copied onto the other family.
+    //
+    // `path` loses its bounds and its pattern with the type, which is what
+    // `handlerOwned` means, and no rule moves with them on the route that
+    // was measured: the document writes `minLength: 0`,
+    // `maxLength: 2147483647` and `pattern: ^[\S\s]*$`, so the type check
+    // was the only one of the four that could ever fire. An ABSENT `path`
+    // is untouched too, because `patch.required` is `["op"]` alone: the
+    // handler's own PATCH_PATH_REQUIRED 422 answered that before this
+    // change and answers it after.
+    //
+    // IT REACHES TWO ROUTES, not one, and that is the entry's real blast
+    // radius (review of PR #436). `handlerOwned` deletes keywords from the
+    // COMPONENT, and both operations in this document that vendor
+    // `patch_request` reach the same `patch` component: the order patch,
+    // which #418 measured, and
+    // `PATCH /v2/checkout/orders/{id}/trackers/{tracker_id}`, which nobody
+    // has. Three answers move on the tracker route as a consequence: a
+    // wrong-typed `from` is applied with a 204 (its handler never reads the
+    // field either), a wrong-typed `path` becomes its handler's own
+    // `400 /0/path INVALID_PARAMETER_VALUE` instead of the gate's type
+    // name, and a non-object member follows MISMATCH_ISSUES to
+    // MALFORMED_REQUEST_JSON. All three are pinned in
+    // tests/unit/emulator-tracking.test.ts, labelled there as this change's
+    // consequence rather than as a measurement, and recorded on #433 for
+    // the probe that will settle them.
+    //
+    // The alternative was narrowing the strip to the one measured route,
+    // and it was rejected: `patch` is one component in PayPal's own
+    // document, so narrowing means this script copying it per operation,
+    // which makes the slice a shape upstream does not have and makes every
+    // future `handlerOwned` entry ambiguous about which copy it hits. The
+    // relaxation is also the honest answer on the tracker route by the same
+    // argument #257 made: `move` and `copy` are refused on every patch
+    // route PayPal publishes, so no operation there can read a `from`.
+    handlerOwned: [
+      ["patch", "from"],
+      ["patch", "path"],
+    ],
     operations: [
       ["post", "/v2/checkout/orders"],
       ["get", "/v2/checkout/orders/{id}"],

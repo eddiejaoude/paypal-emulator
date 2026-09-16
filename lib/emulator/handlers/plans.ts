@@ -27,6 +27,7 @@ import {
   required,
   requiredList,
   SUBSCRIPTIONS_V1_ISSUES,
+  unsupportedPatchOperation,
   validate,
   validationFailure,
 } from "@/lib/emulator/validate";
@@ -626,19 +627,30 @@ export async function handlePatchPlan(
   // this route's `patch_request`, so the gate has already refused a non-array
   // body and a member whose `op` is missing or outside PayPal's six. What
   // arrives here is an array, or undefined when the request carried no body
-  // at all — which is what the coercion is for, and what the refusal below
-  // answers.
+  // at all — which is what the coercion is for.
   //
   // Nothing else moved to the gate, because nothing else is the document's:
   // it publishes no `minItems`, types `value` as anything JSON Patch allows,
   // and lists four patchable paths where this emulator models two.
   const operations: unknown[] = Array.isArray(body) ? body : [];
-  if (operations.length === 0) {
-    return unprocessable(
-      "INVALID_PARAMETER_VALUE",
-      "A plan patch is a non-empty array of JSON-patch operations.",
-    );
-  }
+
+  // An empty patch changes nothing and PayPal answers 204, measured
+  // credentialed on this very route (#418, three probe rounds): `[]` earns
+  // `204 No Content` on the plan, subscription and product patches alike.
+  // This handler used to refuse it 422 INVALID_PARAMETER_VALUE, a rule the
+  // published document does not make — `patch_request` has no `minItems` —
+  // and PayPal does not enforce. The one route that DOES refuse a no-op is
+  // `PATCH /v1/notifications/webhooks/{webhook_id}`, with its own name
+  // (WEBHOOK_PATCH_REQUEST_NO_CHANGE), which is why this is a rule per
+  // handler and not a shared one.
+  if (operations.length === 0) return { status: 204, body: null };
+
+  // `move` and `copy`, which PayPal refuses on this whole vocabulary with
+  // its own name and a pointer at the member: lib/emulator/validate.ts
+  // carries the measurement. It runs before the loop because it is a
+  // judgement about the patch DOCUMENT, whatever paths the members name.
+  const unsupported = unsupportedPatchOperation(operations);
+  if (unsupported) return unsupported;
 
   const fields: { name?: string; description?: string } = {};
   for (const raw of operations) {
@@ -797,15 +809,16 @@ export async function handlePatchProduct(
   // The patch body is a JSON ARRAY, as it is for plans and webhooks —
   // readBody hands arrays through unchanged.
   const operations: unknown[] = Array.isArray(body) ? body : [];
-  if (operations.length === 0) {
-    return validationFailure(
-      invalid(
-        "INVALID_PARAMETER_VALUE",
-        "/",
-        "A product patch is a non-empty array of JSON-patch operations.",
-      ),
-    );
-  }
+
+  // A no-op patch is 204 here too, measured on this route (#418): sandbox
+  // answers `[]` with `204 No Content`, where this handler used to send a
+  // 422 for a `minItems` the document does not publish. See handlePatchPlan
+  // above for the whole row, and the webhook handler for the one route that
+  // is right to refuse one.
+  if (operations.length === 0) return { status: 204, body: null };
+
+  const unsupported = unsupportedPatchOperation(operations);
+  if (unsupported) return unsupported;
 
   const patched = { ...product };
   for (const raw of operations) {

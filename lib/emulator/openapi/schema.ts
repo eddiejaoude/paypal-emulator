@@ -58,6 +58,16 @@ export interface Schema {
 }
 
 /**
+ * The description the two refusals that are about the BODY rather than about
+ * a field in it carry: app/api/mock/[...path]/route.ts sends this exact text
+ * for a body it could not parse, `bodyViolations` sends it for a body that
+ * parsed into the wrong JSON type, and the walker sends it for a JSON-patch
+ * member that is not an object (MISMATCH_ISSUES). PayPal's own, verbatim from
+ * its `MALFORMED_REQUEST_JSON` example.
+ */
+const MALFORMED_BODY = "The request JSON is not well formed.";
+
+/**
  * PayPal's descriptions for the issues a schema violation can raise, verbatim
  * from its own 400 examples and error tables:
  *
@@ -80,10 +90,11 @@ export interface Schema {
  * teaching text lives on the rules that are Studio's (lib/emulator/validate.ts
  * and the per-API handlers), where it is not pretending to be PayPal's.
  *
- * The last two entries are the exception, and are labelled as such: the
- * sandbox probe behind DOMAIN_TYPES and TYPE_ISSUES (issue #228) recorded
- * `details[].issue` NAMES, not descriptions, so the wording of those two is
- * Studio's. Nothing
+ * Three entries are the exception, and are labelled as such: the sandbox
+ * probe behind DOMAIN_TYPES and TYPE_ISSUES (issue #228) recorded
+ * `details[].issue` NAMES, not descriptions, and so did the JSON-patch probe
+ * behind MISMATCH_ISSUES (#418), so the wording of `INVALID_STRING_MAX_LENGTH`,
+ * `INVALID_CAPTURE_TYPE` and `INVALID_PATCH_PATH` is Studio's. Nothing
  * branches on a description — the contract suite compares `field` and `issue`
  * — but a comment claiming PayPal's authorship for text nobody measured
  * would be exactly the quiet infidelity that probe was run to find.
@@ -102,15 +113,9 @@ const DESCRIPTIONS: Record<string, string> = {
   NOT_SUPPORTED: "This field is not currently supported.",
   INVALID_STRING_MAX_LENGTH: "The value of a field is too long.",
   INVALID_CAPTURE_TYPE: "The value of a field is invalid.",
+  INVALID_PATCH_PATH: "The patch path must be a JSON pointer string.",
+  MALFORMED_REQUEST_JSON: MALFORMED_BODY,
 };
-
-/**
- * The one description that is not keyed by issue, because the refusal it
- * belongs to is not about a field: app/api/mock/[...path]/route.ts sends this
- * exact text for a body it could not parse, and `bodyViolations` sends it for
- * a body that parsed into the wrong JSON type.
- */
-const MALFORMED_BODY = "The request JSON is not well formed.";
 
 /**
  * The vendored types whose value is a DOMAIN and not just a shape — a
@@ -152,13 +157,48 @@ const TYPE_ISSUES: Record<string, ValidationIssue> = {
 };
 
 /**
- * Every key of both tables, for the test that resolves them against the
+ * The `issue` a value of the WRONG JSON TYPE earns, where sandbox names the
+ * request type rather than the shape the walker checked. Keyed like
+ * TYPE_ISSUES above, and resolved against the slices by the same test.
+ *
+ * One entry, measured credentialed in #418 (three probe rounds): a JSON-patch
+ * member that is not an object — `["not an object"]` — answers
+ * `400 /0 MALFORMED_REQUEST_JSON` on all five patch routes the probe sent it
+ * to, the four v1 families and `PATCH /v2/checkout/orders/{id}`, where the
+ * walker's own name for a non-object is INVALID_PARAMETER_SYNTAX. Two
+ * vocabularies answering one name is why this needs no family scoping: it is
+ * a fact about the `patch` type, which four documents vendor the same way.
+ *
+ * It is NOT evidence about wrong-typed objects generally, which is the open
+ * question the subscription-capture `knownDrift` entry records (a string
+ * where a money object belongs, whose answer sandbox splits by whether the
+ * string is empty). That entry stays open; this closes the patch-member row
+ * of it alone.
+ */
+const MISMATCH_ISSUES: Record<string, ValidationIssue> = {
+  patch: "MALFORMED_REQUEST_JSON",
+};
+
+/**
+ * The one wrong-typed value whose name is the FAMILY's rather than the
+ * type's, so it comes from `IssueVocabulary.patchPath` instead of the table
+ * above: a patch `path` that is not a string. The four v1 patch families
+ * answer `400 /0/path INVALID_PATCH_PATH` and Orders v2 answers
+ * `422 path INVALID_JSON_POINTER_FORMAT` from its handler (#418, measured);
+ * lib/emulator/validate.ts carries both readings.
+ */
+const PATCH_PATH_TYPE = "patch/path";
+
+/**
+ * Every key of every table above, for the test that resolves them against the
  * vendored slices — so a re-vendored document that renames a type fails
  * loudly instead of silently dropping a measured name.
  */
 export const DOMAIN_KEYS: readonly string[] = [
   ...Object.keys(DOMAIN_TYPES),
   ...Object.keys(TYPE_ISSUES),
+  ...Object.keys(MISMATCH_ISSUES),
+  PATCH_PATH_TYPE,
 ];
 
 /** How PayPal echoes an offending value back in `details[].value`. */
@@ -348,6 +388,18 @@ function walk(
     here !== undefined && DOMAIN_TYPES[here] === true
       ? (vocabulary.domain ?? undefined)
       : undefined;
+  // What a value of the wrong JSON TYPE is called here, which outranks the
+  // shape name the branches below would send and is outranked by `domain`.
+  // Only the two patch rows use it, so it is read at the `object` and
+  // `string` mismatches alone: `patch` is an object and `patch/path` a
+  // string, and threading it through the array, number and boolean branches
+  // would be a parameter no key can reach.
+  const mismatch =
+    here === undefined
+      ? undefined
+      : here === PATCH_PATH_TYPE
+        ? (vocabulary.patchPath ?? undefined)
+        : MISMATCH_ISSUES[here];
 
   for (const branch of resolved.allOf ?? []) {
     walk(branch, value, field, context, here);
@@ -399,7 +451,12 @@ function walk(
       if (value === undefined) break;
       if (typeof value !== "object" || value === null || Array.isArray(value)) {
         out.push(
-          detail("INVALID_PARAMETER_SYNTAX", field, context.location, value),
+          detail(
+            mismatch ?? "INVALID_PARAMETER_SYNTAX",
+            field,
+            context.location,
+            value,
+          ),
         );
         break;
       }
@@ -468,7 +525,7 @@ function walk(
       if (typeof value !== "string") {
         out.push(
           detail(
-            domain ?? "INVALID_PARAMETER_SYNTAX",
+            domain ?? mismatch ?? "INVALID_PARAMETER_SYNTAX",
             field,
             context.location,
             value,
