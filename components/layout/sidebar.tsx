@@ -37,6 +37,7 @@ import {
   IconExplorer,
   IconHealth,
   IconInvoices,
+  IconJourneys,
   IconLogs,
   IconOverview,
   IconPayouts,
@@ -65,6 +66,7 @@ import { SectionLabel } from "@/components/ui/section-label";
 const NAV_ICONS: Record<NavKey, ReactNode> = {
   overview: <IconOverview />,
   activity: <IconActivity />,
+  journeys: <IconJourneys />,
   connect: <IconConnect />,
   sandbox: <IconSandbox />,
   explorer: <IconExplorer />,

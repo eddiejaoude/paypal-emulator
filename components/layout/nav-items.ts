@@ -22,6 +22,7 @@ export type NavGroup = "Build" | "Inspect" | "System";
 export type NavKey =
   | "overview"
   | "activity"
+  | "journeys"
   | "connect"
   | "sandbox"
   | "explorer"
@@ -131,6 +132,14 @@ export const navItems: readonly NavItem[] = [
     href: "/dashboard/catalog",
     group: "Build",
     shortcut: "a",
+  },
+
+  {
+    key: "journeys",
+    label: "Journeys",
+    href: "/dashboard/journeys",
+    group: "Inspect",
+    shortcut: "j",
   },
 
   {

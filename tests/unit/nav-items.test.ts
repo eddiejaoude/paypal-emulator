@@ -52,6 +52,7 @@ describe("the shared nav list", () => {
       "Catalog",
     ]);
     expect(labels("Inspect")).toEqual([
+      "Journeys",
       "Payments",
       "Subscriptions",
       "Customers",
@@ -109,6 +110,7 @@ describe("the shared nav list", () => {
     const everyKey: Record<NavKey, true> = {
       overview: true,
       activity: true,
+      journeys: true,
       connect: true,
       sandbox: true,
       explorer: true,
