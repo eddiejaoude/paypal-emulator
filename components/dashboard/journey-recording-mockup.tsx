@@ -2069,6 +2069,17 @@ export function JourneyRecordingMockup() {
     update({ stage: "saved" });
   }
 
+  /* The way out that is not a save. Without it an open session is a trap: the
+     stage is persisted, so a developer who started a recording never saw the
+     empty state or its Record a journey action again, in this tab or any
+     other. In the product this discards recorded evidence, so it needs a
+     confirm step there; here it only drops the fixture's cursor. */
+  function discardRecording() {
+    setSimulating(false);
+    setStartedHere(false);
+    update({ stage: "empty", cursor: -1, secondRoot: "none" });
+  }
+
   function selectTraceRow(index: number) {
     const step = recording.steps.find(
       (candidate) =>
@@ -2266,6 +2277,14 @@ export function JourneyRecordingMockup() {
                   {failedCount > 0 ? `, ${failedCount} failed` : ""} ·{" "}
                   {formatElapsed(elapsedMs)}
                 </p>
+                <Button
+                  variant="ghost"
+                  size="md"
+                  onClick={discardRecording}
+                  className="border border-zinc-700"
+                >
+                  Discard recording
+                </Button>
                 <Button variant="primary" size="md" onClick={stopRecording}>
                   Stop and save
                 </Button>
