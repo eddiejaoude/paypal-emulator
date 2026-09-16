@@ -1,10 +1,11 @@
 import type { APIRequestContext } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { readFileSync } from "node:fs";
+import { createClient } from "@libsql/client";
 import { PROXY, authed, createOrder, mintToken } from "./support/api";
 import { at } from "@/tests/support/at";
 import { expectNoSeriousA11yViolations } from "./support/axe";
-import { NO_CALLS_FOR_ID } from "@/lib/request-correlation";
+import { NO_CALLS_FOR_ID, NO_TIMELINE_FOR_ID } from "@/lib/request-correlation";
 import { SAMPLE_ORDERS, SAMPLE_RETRY_REQUEST_ID } from "@/lib/sample-ids";
 
 /**
@@ -25,6 +26,11 @@ import { SAMPLE_ORDERS, SAMPLE_RETRY_REQUEST_ID } from "@/lib/sample-ids";
 const BASIC = Buffer.from("e2e-proxy-client:e2e-proxy-secret").toString(
   "base64",
 );
+
+/** The colliding-id fixture's payer and reporting date. Synthetic, and its
+ *  own so the assertions cannot match a seeded sample row. */
+const COLLISION_PAYER = "collision.reported@example.com";
+const COLLISION_REPORTED_AT = "2026-09-02T09:00:00.000Z";
 
 test.describe("Recording API proxy", () => {
   test("forwards to the emulator and behaves identically", async ({
@@ -295,6 +301,149 @@ test.describe("Correlating calls with a resource", () => {
     await back.press("Enter");
     await page.waitForURL(new RegExp(`/dashboard/requests\\?resource=${id}`));
     await expect(page.locator("tbody tr")).toHaveCount(2);
+  });
+
+  test("a colliding id links to the record of the kind the page is about", async ({
+    page,
+    request,
+  }) => {
+    // The bug (#384): the link carried the PayPal id, and
+    // /dashboard/payments/<id> resolves on `row_key` before it falls back to
+    // `transaction_id` — so where one string is both an Orders v2 id and a
+    // reporting row's transaction_id, the link the ?kind=transaction view
+    // emitted opened the ORDER.
+    //
+    // The order half comes through the proxy, so the row and its recorded
+    // call are real. The reporting half is written straight to the database,
+    // as the webhook specs write a legacy delivery: PayPal chooses the ids,
+    // so a collision cannot be arranged through the API, and offline
+    // Transaction Search reports the emulator's own rows and not this one.
+    const { id } = await createOrder(request, { base: PROXY, amount: "33.00" });
+    // Capture refuses an unapproved order with a 422, as PayPal's does.
+    await request.get(`${PROXY}/approve?token=${id}`);
+    const captured = await request.post(
+      `${PROXY}/v2/checkout/orders/${id}/capture`,
+      { headers: await authed(request) },
+    );
+    expect(captured.status()).toBe(201);
+
+    const reportingRowKey = `${id.toLowerCase()}~T0006~e2ecollision01`;
+    const logId = `REQ-E2E-COLLIDE-${Date.now()}`;
+    const db = createClient({ url: "file:.studio-e2e/offline.db" });
+    try {
+      await db.batch(
+        [
+          {
+            sql: `INSERT INTO synced_transactions
+                    (row_key, transaction_id, kind, event_code, status, amount,
+                     currency, fee, customer, customer_name, created_at, raw,
+                     source, first_seen_at)
+                  VALUES (?, ?, 'transaction', 'T0006', 'COMPLETED', 64.00,
+                          'USD', -2.16, ?, 'Rep Orted', ?, '{}', 'reporting',
+                          ?)`,
+            args: [
+              reportingRowKey,
+              id,
+              COLLISION_PAYER,
+              COLLISION_REPORTED_AT,
+              COLLISION_REPORTED_AT,
+            ],
+          },
+          {
+            sql: `INSERT INTO api_logs
+                    (id, method, path, status, duration_ms, target,
+                     request_headers, request_body, response_body, created_at)
+                  VALUES (?, 'GET',
+                          '/v1/reporting/transactions?start_date=2026-09-02',
+                          200, 88, 'emulator', '{}', '', ?, ?)`,
+            args: [
+              logId,
+              JSON.stringify({
+                transaction_details: [
+                  { transaction_info: { transaction_id: id } },
+                ],
+              }),
+              COLLISION_REPORTED_AT,
+            ],
+          },
+          {
+            sql: `INSERT INTO api_log_resources
+                    (log_id, resource_id, resource_kind, source, created_at,
+                     position)
+                  VALUES (?, ?, 'transaction', 'response', ?, 0)`,
+            args: [logId, id, COLLISION_REPORTED_AT],
+          },
+        ],
+        "write",
+      );
+
+      // The transaction view: one link, and it carries the reporting row's
+      // key rather than the id both records answer to.
+      await page.goto(`/dashboard/requests?resource=${id}&kind=transaction`);
+      const timeline = page.getByRole("link", {
+        name: "Open this payment's timeline",
+      });
+      await expect(timeline).toHaveAttribute(
+        "href",
+        `/dashboard/payments/${reportingRowKey}`,
+      );
+      await timeline.press("Enter");
+      await page.waitForURL(`**/dashboard/payments/${reportingRowKey}`);
+      // The reporting row, told from the order by what only it shows.
+      await expect(
+        page.getByText("PayPal transaction ID", { exact: true }),
+      ).toBeVisible();
+      await expect(page.getByText(COLLISION_PAYER).first()).toBeVisible();
+      await expect(page.getByText("Intent", { exact: true })).toHaveCount(0);
+
+      // The order view of the same string still opens the order, whose row
+      // key IS that string.
+      await page.goto(`/dashboard/requests?resource=${id}&kind=order`);
+      await expect(
+        page.getByRole("link", { name: "Open this payment's timeline" }),
+      ).toHaveAttribute("href", `/dashboard/payments/${id}`);
+
+      // A second reporting row under the same transaction_id, which PayPal
+      // documents as ordinary: neither row is "the" record, so the link goes
+      // rather than pointing at one of them.
+      await db.execute({
+        sql: `INSERT INTO synced_transactions
+                (row_key, transaction_id, kind, event_code, status, amount,
+                 currency, customer, created_at, raw, source, first_seen_at)
+              VALUES (?, ?, 'transaction', 'T0107', 'COMPLETED', -2.16, 'USD',
+                      ?, ?, '{}', 'reporting', ?)`,
+        args: [
+          `${reportingRowKey}-fee`,
+          id,
+          COLLISION_PAYER,
+          COLLISION_REPORTED_AT,
+          COLLISION_REPORTED_AT,
+        ],
+      });
+      await page.goto(`/dashboard/requests?resource=${id}&kind=transaction`);
+      await expect(
+        page.getByRole("link", { name: "Open this payment's timeline" }),
+      ).toHaveCount(0);
+      await expect(page.getByText(NO_TIMELINE_FOR_ID)).toBeVisible();
+    } finally {
+      // The rows are this test's alone, and a reporting-source row left in a
+      // shared offline database is money on every other spec's Overview.
+      await db.batch(
+        [
+          {
+            sql: `DELETE FROM synced_transactions WHERE row_key IN (?, ?)`,
+            args: [reportingRowKey, `${reportingRowKey}-fee`],
+          },
+          {
+            sql: `DELETE FROM api_log_resources WHERE log_id = ?`,
+            args: [logId],
+          },
+          { sql: `DELETE FROM api_logs WHERE id = ?`, args: [logId] },
+        ],
+        "write",
+      );
+      db.close();
+    }
   });
 
   test("the calls sharing one request id are shown as the pair they are", async ({
