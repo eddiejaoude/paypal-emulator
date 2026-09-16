@@ -19,6 +19,7 @@ import { handleEmulatorRequest } from "@/lib/emulator/handlers";
 import {
   type ActionResult,
   fail,
+  failThrown,
   refreshDashboard,
   requireOffline,
 } from "@/app/actions/result";
@@ -43,7 +44,15 @@ export async function deletePaymentTokenAction(
     );
     if (response.status !== 204) {
       const body = (response.body ?? {}) as { message?: string };
-      return fail(body.message ?? `Could not delete ${tokenId}`);
+      // `||`, not `??`, and no token id in the sentence: an empty `message`
+      // is a body that said nothing, and an id is not something to tell a
+      // reader who is looking at the row it names (#426).
+      return fail(
+        body.message ||
+          "Studio's emulator refused to forget that payment method and " +
+            "gave no reason. Reload the page to see whether it went, then " +
+            "try again.",
+      );
     }
     refreshDashboard();
     return {
@@ -51,6 +60,6 @@ export async function deletePaymentTokenAction(
       firedEvent: "VAULT.PAYMENT-TOKEN.DELETED",
     };
   } catch (err) {
-    return fail(err instanceof Error ? err.message : "Action failed");
+    return failThrown("forget that payment method", err);
   }
 }

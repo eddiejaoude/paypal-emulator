@@ -18,6 +18,7 @@ import { isOffline } from "@/lib/env";
 import {
   type ActionResult,
   fail,
+  failThrown,
   refreshDashboard,
 } from "@/app/actions/result";
 import {
@@ -56,18 +57,29 @@ function invoiceLink(id: string): { href: string; hrefLabel: string } {
 }
 
 /**
- * The message inside a PayPal-shaped error body, or a fallback. Every refusal
- * these actions can meet is one the handler already phrased (422
- * INVOICE_NOT_SENDABLE, 404 RESOURCE_NOT_FOUND, a 400 detail), so the toast
- * shows PayPal's own wording rather than a second, vaguer sentence.
+ * What the emulator said, or the sentence for when it said nothing at all.
+ *
+ * Every refusal these actions can meet is normally one the handler already
+ * phrased (422 INVOICE_NOT_SENDABLE, 404 RESOURCE_NOT_FOUND, a 400 detail),
+ * so the toast shows PayPal's own wording rather than a second, vaguer
+ * sentence. `fallback` is only reached by an error body carrying neither, and
+ * it is worded as a refusal rather than as a failed attempt because the call
+ * was answered (#426).
+ *
+ * `||`, not `??`: an empty `description` or `message` is a body that said
+ * nothing, and passing it on renders a failure card with nothing in it.
  */
 function errorMessage(response: EmulatorResponse, fallback: string): string {
   const body = (response.body ?? {}) as {
     message?: string;
     details?: Array<{ description?: string }>;
   };
-  return body.details?.[0]?.description ?? body.message ?? fallback;
+  return body.details?.[0]?.description || body.message || fallback;
 }
+
+const EMULATOR_REFUSED =
+  "Studio's emulator refused that invoice action and gave no reason. " +
+  "Reload the page to see the invoice's status, then try again.";
 
 async function run(
   id: string,
@@ -91,7 +103,7 @@ async function run(
   try {
     const response = await call();
     if (response.status >= 400) {
-      return fail(errorMessage(response, "Invoice action failed"));
+      return fail(errorMessage(response, EMULATOR_REFUSED));
     }
     refreshDashboard();
     return {
@@ -100,7 +112,10 @@ async function run(
       ...invoiceLink(id),
     };
   } catch (err) {
-    return fail(err instanceof Error ? err.message : "Action failed");
+    // One phrase for all three actions on purpose: they are the Invoices
+    // page's buttons, and that page's own client fallback names the same
+    // subject (components/dashboard/invoice-actions.tsx).
+    return failThrown("update that invoice", err);
   }
 }
 

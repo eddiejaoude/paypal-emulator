@@ -25,6 +25,7 @@ import { isOffline } from "@/lib/env";
 import {
   type ActionResult,
   fail,
+  failThrown,
   refreshDashboard,
 } from "@/app/actions/result";
 import { setPaymentStatus, getPaymentById } from "@/lib/sync-store";
@@ -132,7 +133,11 @@ async function run(
     refreshDashboard();
     return { success: true, firedEvent, ...paymentLink(orderId) };
   } catch (err) {
-    return fail(err instanceof Error ? err.message : "Action failed");
+    // `run` carries capture, authorize, capture-authorization and void, so
+    // the phrase is the one the Payments page's own client fallback uses
+    // (components/dashboard/payment-actions.tsx) rather than four guesses at
+    // which button was pressed.
+    return failThrown("update that payment", err);
   }
 }
 
@@ -200,7 +205,7 @@ export async function refundOrderAction(
       ...paymentLink(orderId),
     };
   } catch (err) {
-    return fail(err instanceof Error ? err.message : "Action failed");
+    return failThrown("refund that payment", err);
   }
 }
 
@@ -250,7 +255,7 @@ export async function settleCaptureAction(
     refreshDashboard();
     return { success: true, firedEvent, ...paymentLink(orderId) };
   } catch (err) {
-    return fail(err instanceof Error ? err.message : "Action failed");
+    return failThrown("settle that capture", err);
   }
 }
 

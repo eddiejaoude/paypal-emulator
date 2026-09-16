@@ -11,6 +11,7 @@
 import {
   type ActionResult,
   fail,
+  failThrown,
   refreshDashboard,
   requireOffline,
 } from "@/app/actions/result";
@@ -125,16 +126,33 @@ export async function simulateDispute(
     refreshDashboard();
     return { success: true };
   } catch (err) {
-    return fail(err instanceof Error ? err.message : "Simulation failed");
+    return failThrown("open that dispute", err);
   }
 }
 
+/**
+ * Pull a human-readable error out of an emulator response body.
+ *
+ * The last fallback is the emulator answering with a non-success status and a
+ * body carrying neither `details[0].description` nor `message`, so there is
+ * nothing of PayPal's own to quote (#426). It is worded as a refusal rather
+ * than as a throw because that is what happened: the call was answered, and
+ * the answer said no.
+ */
 function emulatorError(body: unknown): string {
   const b = body as {
     message?: string;
     details?: Array<{ description?: string }>;
   } | null;
-  return b?.details?.[0]?.description ?? b?.message ?? "Action failed";
+  // `||`, not `??`: an empty `description` or `message` is a body that said
+  // nothing, and passing it on renders a failure card with nothing in it,
+  // which is the same hole `failThrown` closes for a messageless throw.
+  return (
+    b?.details?.[0]?.description ||
+    b?.message ||
+    "Studio's emulator refused that dispute action and gave no reason. " +
+      "Reload the page to see whether the dispute moved, then try again."
+  );
 }
 
 /** Accept liability — resolves in the buyer's favour and refunds. */

@@ -24,6 +24,7 @@ import { isOffline } from "@/lib/env";
 import {
   type ActionResult,
   fail,
+  failThrown,
   refreshDashboard,
 } from "@/app/actions/result";
 import {
@@ -133,7 +134,7 @@ export async function processPayoutBatchAction(
     refreshDashboard();
     return { success: true, firedEvent, ...batchLink(id) };
   } catch (err) {
-    return fail(err instanceof Error ? err.message : "Action failed");
+    return failThrown("process that payout batch", err);
   }
 }
 
@@ -196,7 +197,7 @@ export async function completePayoutBatchAction(
     refreshDashboard();
     return { success: true, firedEvent, ...batchLink(id) };
   } catch (err) {
-    return fail(err instanceof Error ? err.message : "Action failed");
+    return failThrown("complete that payout batch", err);
   }
 }
 
@@ -218,10 +219,15 @@ export async function cancelPayoutItemAction(
         message?: string;
         details?: Array<{ description?: string }>;
       };
+      // `||`, not `??`: an empty description or message is a body that said
+      // nothing, and passing it on renders a failure card with nothing in
+      // it (#426).
       return fail(
-        body.details?.[0]?.description ??
-          body.message ??
-          "Payout item could not be cancelled",
+        body.details?.[0]?.description ||
+          body.message ||
+          "Studio's emulator refused to cancel that payout item and gave " +
+            "no reason. Reload the page to see the item's status, then try " +
+            "again.",
       );
     }
     refreshDashboard();
@@ -231,6 +237,6 @@ export async function cancelPayoutItemAction(
       ...batchLink(item.batchId),
     };
   } catch (err) {
-    return fail(err instanceof Error ? err.message : "Action failed");
+    return failThrown("cancel that payout item", err);
   }
 }

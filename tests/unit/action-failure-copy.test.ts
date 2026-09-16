@@ -1,0 +1,655 @@
+/**
+ * What a Server Action tells the reader when the failure carries no sentence
+ * of its own (#426).
+ *
+ * Two boundaries, and neither is reachable from a browser, because both need
+ * the emulator or the store to misbehave:
+ *
+ *   1. The work inside the action's `try` throws something with no message:
+ *      a non-Error value, or an `Error` whose message is empty. That used to
+ *      return the bare two words #415 removed from the client hook, or
+ *      `error: ""`, which `useServerAction` passes through `??` and renders
+ *      as a failure card with nothing in it.
+ *   2. The emulator ANSWERS, with a non-success status and a body carrying
+ *      neither `details[0].description` nor `message` (or carrying an empty
+ *      one), so the explainers have nothing of PayPal's own to quote.
+ *
+ * ONE ROW PER CALL SITE, not per file and not per string. The phrase is the
+ * only thing that differs between call sites, and the plausible bug is a call
+ * site pointed at the wrong one: a per-file row would pass on a neighbour's
+ * copy, and a test that called `failThrown` directly would prove nothing
+ * about any call site at all. Each row therefore drives the real action, with
+ * the one dependency its `try` block reaches first made to throw.
+ *
+ * What is NOT repeated per row: the conditions that live in the helper rather
+ * than at the call site. An `Error` with an empty message, the precedence of
+ * a real message over the fallback, and the log of the dropped value are one
+ * test each, through a real call site, because nineteen more rows would
+ * re-prove one `if`.
+ */
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import type { MockInstance } from "vitest";
+import { tempDataDir } from "../support/temp-data-dir";
+import type * as DisputeActions from "@/app/actions/dispute";
+import type * as EmulatorEvents from "@/lib/emulator/events";
+import type * as EmulatorSales from "@/lib/emulator/sales";
+import type * as HandlersModule from "@/lib/emulator/handlers";
+import type * as InvoiceActions from "@/app/actions/invoice";
+import type * as InvoicingHandlers from "@/lib/emulator/handlers/invoicing";
+import type * as OrderActions from "@/app/actions/order";
+import type * as PayoutActions from "@/app/actions/payout";
+import type * as PayoutHandlers from "@/lib/emulator/handlers/payouts";
+import type * as PayoutStore from "@/lib/payout-store";
+import type * as PayPalApi from "@/lib/paypal-api";
+import type * as SubscriptionActions from "@/app/actions/subscription";
+import type * as SyncStore from "@/lib/sync-store";
+import type * as VaultActions from "@/app/actions/vault";
+
+// revalidatePath needs a Next request context; every path here fails before
+// the refresh, or is stubbed out of reaching it.
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+
+// The seams: the dependency each action's `try` block reaches first, kept
+// real except in the row that makes it throw. Spread rather than replaced, so
+// every other import from the same module stays the genuine one.
+vi.mock("@/lib/emulator/handlers", async (importOriginal) => {
+  const actual = await importOriginal<typeof HandlersModule>();
+  return {
+    ...actual,
+    handleEmulatorRequest: vi.fn(actual.handleEmulatorRequest),
+    openDisputeForOrder: vi.fn(actual.openDisputeForOrder),
+  };
+});
+vi.mock("@/lib/emulator/handlers/invoicing", async (importOriginal) => {
+  const actual = await importOriginal<typeof InvoicingHandlers>();
+  return { ...actual, handleSendInvoice: vi.fn(actual.handleSendInvoice) };
+});
+vi.mock("@/lib/emulator/handlers/payouts", async (importOriginal) => {
+  const actual = await importOriginal<typeof PayoutHandlers>();
+  return {
+    ...actual,
+    handleCancelPayoutItem: vi.fn(actual.handleCancelPayoutItem),
+  };
+});
+vi.mock("@/lib/payout-store", async (importOriginal) => {
+  const actual = await importOriginal<typeof PayoutStore>();
+  return { ...actual, updatePayoutBatch: vi.fn(actual.updatePayoutBatch) };
+});
+vi.mock("@/lib/sync-store", async (importOriginal) => {
+  const actual = await importOriginal<typeof SyncStore>();
+  return {
+    ...actual,
+    setPaymentStatus: vi.fn(actual.setPaymentStatus),
+    updateSubscriberStatus: vi.fn(actual.updateSubscriberStatus),
+  };
+});
+vi.mock("@/lib/emulator/events", async (importOriginal) => {
+  const actual = await importOriginal<typeof EmulatorEvents>();
+  return { ...actual, emitWebhook: vi.fn(actual.emitWebhook) };
+});
+vi.mock("@/lib/emulator/sales", async (importOriginal) => {
+  const actual = await importOriginal<typeof EmulatorSales>();
+  return { ...actual, lastRecordedSale: vi.fn(actual.lastRecordedSale) };
+});
+// The order actions reach the emulator over HTTP through lib/paypal-api, and
+// no server listens in a unit run. The token mint is the first call inside
+// `run`'s try, which is the seam three of those rows use.
+vi.mock("@/lib/paypal-api", () => ({
+  getPayPalToken: vi.fn(async () => "unit-test-token"),
+  capturePayPalOrder: vi.fn(async () => ({})),
+  refundCaptureById: vi.fn(async () => ({})),
+  authorizePayPalOrder: vi.fn(async () => ({})),
+  captureAuthorizationById: vi.fn(async () => ({})),
+  voidAuthorizationById: vi.fn(async () => ({})),
+}));
+
+tempDataDir("failure-copy", {
+  environment: "offline",
+  credentials: false,
+  noForwardUrl: true,
+});
+
+let events: typeof EmulatorEvents;
+let handlers: typeof HandlersModule;
+let invoicing: typeof InvoicingHandlers;
+let payoutHandlers: typeof PayoutHandlers;
+let payoutStore: typeof PayoutStore;
+let paypalApi: typeof PayPalApi;
+let sales: typeof EmulatorSales;
+let dispute: typeof DisputeActions;
+let invoice: typeof InvoiceActions;
+let order: typeof OrderActions;
+let payout: typeof PayoutActions;
+let subscription: typeof SubscriptionActions;
+let vault: typeof VaultActions;
+let store: typeof SyncStore;
+let logged: MockInstance<typeof console.error>;
+
+const ORDER_ID = "ORD-COPY0001";
+const SETTLE_ID = "ORD-COPY0002";
+const DISPUTED_ID = "ORD-COPY0003";
+const BATCH_ID = "PB-COPY0001";
+const PROCESSING_BATCH_ID = "PB-COPY0002";
+const ITEM_ID = "PAYOUTITEM-COPY01";
+const SUB_ACTIVE = "I-COPYACTIVE01";
+const SUB_APPROVED = "I-COPYAPPROVED";
+const SUB_TRIAL = "I-COPYTRIAL001";
+
+/** A subscriber row, with only the fields a seeded one needs to differ in. */
+function subscriber(
+  id: string,
+  status: "ACTIVE" | "APPROVED",
+  trialEndsAt?: string,
+): Parameters<typeof SyncStore.upsertSubscriber>[0] {
+  return {
+    id,
+    planId: "P-COPY00001",
+    planName: "Pro Monthly",
+    email: "subscriber@example.com",
+    status,
+    nextBillingDate: "2026-09-01",
+    amount: 29,
+    currency: "USD",
+    createdAt: "2026-08-01T00:00:00Z",
+    ...(trialEndsAt ? { trialEndsAt } : {}),
+  };
+}
+
+// Imported here rather than statically: `tempDataDir` above has to point
+// STUDIO_DATA_DIR at the throwaway directory before anything under test
+// reads it, which is the harness every store-backed unit file uses.
+beforeAll(async () => {
+  events = await import("@/lib/emulator/events");
+  handlers = await import("@/lib/emulator/handlers");
+  invoicing = await import("@/lib/emulator/handlers/invoicing");
+  payoutHandlers = await import("@/lib/emulator/handlers/payouts");
+  payoutStore = await import("@/lib/payout-store");
+  paypalApi = await import("@/lib/paypal-api");
+  sales = await import("@/lib/emulator/sales");
+  dispute = await import("@/app/actions/dispute");
+  invoice = await import("@/app/actions/invoice");
+  order = await import("@/app/actions/order");
+  payout = await import("@/app/actions/payout");
+  subscription = await import("@/app/actions/subscription");
+  vault = await import("@/app/actions/vault");
+  store = await import("@/lib/sync-store");
+
+  // Every action reads its row before reaching its seam, so each row here
+  // exists to get the guards out of the way and leave the thrown value as
+  // the only thing the action meets.
+  await store.insertPayment(
+    {
+      kind: "order",
+      id: ORDER_ID,
+      status: "APPROVED",
+      intent: "CAPTURE",
+      amount: 42,
+      currency: "USD",
+      customer: "buyer@example.com",
+      createdAt: "2026-08-01T00:00:00Z",
+    },
+    "emulator",
+  );
+  // Settlement checks the row's own status INSIDE its try, so its seam is
+  // only reachable for an eCheck capture that is still waiting to clear.
+  await store.insertPayment(
+    {
+      kind: "order",
+      id: SETTLE_ID,
+      status: "PENDING_SETTLEMENT",
+      intent: "CAPTURE",
+      amount: 24,
+      currency: "USD",
+      customer: "buyer@example.com",
+      createdAt: "2026-08-01T00:00:00Z",
+    },
+    "emulator",
+  );
+  // Only a captured payment can be disputed.
+  await store.insertPayment(
+    {
+      kind: "order",
+      id: DISPUTED_ID,
+      status: "COMPLETED",
+      intent: "CAPTURE",
+      amount: 18,
+      currency: "USD",
+      customer: "buyer@example.com",
+      createdAt: "2026-08-01T00:00:00Z",
+    },
+    "emulator",
+  );
+  await payoutStore.insertPayoutBatch({
+    id: BATCH_ID,
+    status: "PENDING",
+    senderBatchId: "copy-0001",
+    amount: 0,
+    currency: "USD",
+    fees: 0,
+    items: [],
+    createdAt: "2026-08-01T00:00:00Z",
+    updatedAt: "2026-08-01T00:00:00Z",
+  });
+  // A batch mid-flight for the completion step, carrying the one item the
+  // item-cancel action needs to find. UNCLAIMED, so completion's own loop
+  // skips it and neither action writes anything before its seam.
+  await payoutStore.insertPayoutBatch({
+    id: PROCESSING_BATCH_ID,
+    status: "PROCESSING",
+    senderBatchId: "copy-0002",
+    amount: 5,
+    currency: "USD",
+    fees: 0,
+    items: [
+      {
+        id: ITEM_ID,
+        batchId: PROCESSING_BATCH_ID,
+        status: "UNCLAIMED",
+        amount: 5,
+        currency: "USD",
+        receiver: "payee@example.com",
+        recipientType: "EMAIL",
+        senderItemId: "copy-item-0001",
+        createdAt: "2026-08-01T00:00:00Z",
+        updatedAt: "2026-08-01T00:00:00Z",
+      },
+    ],
+    createdAt: "2026-08-01T00:00:00Z",
+    updatedAt: "2026-08-01T00:00:00Z",
+  });
+  // The time-travel simulations each demand a particular status: billing ones
+  // an ACTIVE subscription, the start-date one an APPROVED subscription, and
+  // the trial one a trial that is running.
+  await store.upsertSubscriber(subscriber(SUB_ACTIVE, "ACTIVE"));
+  await store.upsertSubscriber(subscriber(SUB_APPROVED, "APPROVED"));
+  await store.upsertSubscriber(subscriber(SUB_TRIAL, "ACTIVE", "2026-09-15"));
+
+  // The dropped cause is logged rather than returned, so the terminal is the
+  // only record of it: kept quiet here, and asserted below.
+  logged = vi.spyOn(console, "error").mockImplementation(() => {});
+});
+
+afterEach(() => {
+  vi.clearAllMocks();
+});
+
+/** A failed action result, narrowed to the two fields the reader sees. */
+type Failure = { success: boolean; error?: string };
+
+/** Make this row's seam throw `thrown` on its next call. */
+type BreakSeam = (thrown: unknown) => void;
+
+const throwOnce =
+  (mock: MockInstance<(...args: never[]) => unknown>): BreakSeam =>
+  (thrown) => {
+    mock.mockImplementationOnce(() => {
+      throw thrown;
+    });
+  };
+
+/**
+ * Every `failThrown` call site in the branch, as "break its seam, then press
+ * its button". The second element is the phrase that call site passes, and
+ * the sentence the reader gets is asserted from it in full.
+ */
+const CALL_SITES: readonly (readonly [
+  string,
+  string,
+  BreakSeam,
+  () => Promise<Failure>,
+])[] = [
+  [
+    "invoice actions",
+    "update that invoice",
+    (thrown) => throwOnce(vi.mocked(invoicing.handleSendInvoice))(thrown),
+    () => invoice.sendInvoiceAction("INV2-COPY-0001"),
+  ],
+  [
+    "vault delete",
+    "forget that payment method",
+    (thrown) => throwOnce(vi.mocked(handlers.handleEmulatorRequest))(thrown),
+    () => vault.deletePaymentTokenAction("8kk8451t"),
+  ],
+  [
+    "payout processing",
+    "process that payout batch",
+    (thrown) => throwOnce(vi.mocked(payoutStore.updatePayoutBatch))(thrown),
+    () => payout.processPayoutBatchAction(BATCH_ID),
+  ],
+  [
+    "payout completion",
+    "complete that payout batch",
+    (thrown) => throwOnce(vi.mocked(payoutStore.updatePayoutBatch))(thrown),
+    () => payout.completePayoutBatchAction(PROCESSING_BATCH_ID),
+  ],
+  [
+    "payout item cancel",
+    "cancel that payout item",
+    (thrown) =>
+      throwOnce(vi.mocked(payoutHandlers.handleCancelPayoutItem))(thrown),
+    () => payout.cancelPayoutItemAction(ITEM_ID),
+  ],
+  [
+    "order capture",
+    "update that payment",
+    (thrown) => throwOnce(vi.mocked(paypalApi.getPayPalToken))(thrown),
+    () => order.captureOrderAction(ORDER_ID),
+  ],
+  [
+    "order refund",
+    "refund that payment",
+    (thrown) => throwOnce(vi.mocked(paypalApi.getPayPalToken))(thrown),
+    () => order.refundOrderAction(ORDER_ID),
+  ],
+  [
+    "order settlement",
+    "settle that capture",
+    (thrown) => throwOnce(vi.mocked(store.setPaymentStatus))(thrown),
+    () => order.settleCaptureAction(SETTLE_ID, "complete"),
+  ],
+  [
+    "subscription lifecycle",
+    "run that subscription action",
+    (thrown) => throwOnce(vi.mocked(handlers.handleEmulatorRequest))(thrown),
+    () => subscription.suspendSubscriber(SUB_ACTIVE),
+  ],
+  [
+    "subscription plan change",
+    "change that subscription's plan",
+    (thrown) => throwOnce(vi.mocked(handlers.handleEmulatorRequest))(thrown),
+    () => subscription.reviseSubscriber(SUB_ACTIVE, "P-COPY00002"),
+  ],
+  [
+    "subscription approval",
+    "approve that subscription",
+    (thrown) => throwOnce(vi.mocked(handlers.handleEmulatorRequest))(thrown),
+    () => subscription.approveSubscriber(SUB_APPROVED),
+  ],
+  [
+    "subscription renewal",
+    "renew that subscription",
+    (thrown) => throwOnce(vi.mocked(store.updateSubscriberStatus))(thrown),
+    () => subscription.fireRenewal(SUB_ACTIVE),
+  ],
+  [
+    "subscription cycle advance",
+    "advance that subscription's billing cycles",
+    (thrown) => throwOnce(vi.mocked(store.updateSubscriberStatus))(thrown),
+    () => subscription.advanceCycles(SUB_ACTIVE, 2),
+  ],
+  [
+    "subscription trial end",
+    "end that subscription's trial",
+    (thrown) => throwOnce(vi.mocked(store.updateSubscriberStatus))(thrown),
+    () => subscription.endTrialNow(SUB_TRIAL),
+  ],
+  [
+    "subscription failed payment",
+    "fail that subscription's next payment",
+    (thrown) => throwOnce(vi.mocked(store.updateSubscriberStatus))(thrown),
+    () => subscription.failNextPayment(SUB_ACTIVE),
+  ],
+  [
+    "subscription billing start",
+    "start billing that subscription",
+    (thrown) => throwOnce(vi.mocked(store.updateSubscriberStatus))(thrown),
+    () => subscription.startBillingNow(SUB_APPROVED),
+  ],
+  [
+    "subscription expiry",
+    "expire that subscription's term",
+    (thrown) => throwOnce(vi.mocked(store.updateSubscriberStatus))(thrown),
+    () => subscription.expireSubscription(SUB_ACTIVE),
+  ],
+  [
+    "subscription payment refund",
+    "refund that subscription's last payment",
+    (thrown) => {
+      recordedSaleOnce();
+      throwOnce(vi.mocked(events.emitWebhook))(thrown);
+    },
+    () => subscription.refundLastPayment(SUB_ACTIVE),
+  ],
+  [
+    "subscription payment reversal",
+    "reverse that subscription's last payment",
+    (thrown) => {
+      recordedSaleOnce();
+      throwOnce(vi.mocked(events.emitWebhook))(thrown);
+    },
+    () => subscription.reverseLastPaymentByPayPal(SUB_ACTIVE),
+  ],
+  [
+    "dispute simulation",
+    "open that dispute",
+    (thrown) => throwOnce(vi.mocked(handlers.openDisputeForOrder))(thrown),
+    () =>
+      dispute.simulateDispute(
+        DISPUTED_ID,
+        "MERCHANDISE_OR_SERVICE_NOT_RECEIVED",
+      ),
+  ],
+];
+
+/**
+ * A payment for the reversal actions to act on. Answered from the mock rather
+ * than seeded: the sale is read from recorded webhook DELIVERIES, so seeding
+ * one means firing a renewal first, and that would put the run's outcome
+ * behind a second action's success. The read is before the try either way, so
+ * it is the row's state, not the code under test.
+ */
+function recordedSaleOnce(): void {
+  vi.mocked(sales.lastRecordedSale).mockImplementationOnce(async () => ({
+    saleId: "SALE-COPY0001",
+    amount: 29,
+    currency: "USD",
+    time: "2026-08-01T00:00:00Z",
+    refunded: 0,
+  }));
+}
+
+/** The whole sentence a call site's phrase produces. */
+function sentenceFor(surface: string): string {
+  return `Studio could not ${surface}. Reload the page to see what changed, then try again.`;
+}
+
+describe("a throw with no message in it names the surface that failed", () => {
+  it.each(CALL_SITES)(
+    "%s: boundary, a non-Error throw still answers with a whole sentence",
+    async (_site, surface, breakSeam, act) => {
+      breakSeam("the store exploded");
+
+      const result = await act();
+
+      // The whole sentence, and nothing else in the result: the next step is
+      // the half #426 says was missing, so asserting only the prefix would
+      // pass on a sentence that stopped after naming the surface.
+      expect(result).toEqual({ success: false, error: sentenceFor(surface) });
+      expect(result.error).not.toMatch(/[—–]/);
+    },
+  );
+
+  it("boundary: an Error with an empty message is no message at all", async () => {
+    // Before this branch the empty string came back as `error: ""`, and
+    // useServerAction passes a returned error through `??`, so the reader got
+    // a failure card with nothing in it.
+    vi.mocked(handlers.handleEmulatorRequest).mockImplementationOnce(() => {
+      throw new Error("");
+    });
+
+    const result = await vault.deletePaymentTokenAction("8kk8451t");
+
+    expect(result).toEqual({
+      success: false,
+      error: sentenceFor("forget that payment method"),
+    });
+  });
+
+  it("happy path: a real Error.message wins over the fallback", async () => {
+    vi.mocked(invoicing.handleSendInvoice).mockImplementationOnce(() => {
+      throw new Error("INVOICE_NOT_SENDABLE: the invoice is not a draft");
+    });
+
+    const result = await invoice.sendInvoiceAction("INV2-COPY-0001");
+
+    expect(result).toEqual({
+      success: false,
+      error: "INVOICE_NOT_SENDABLE: the invoice is not a draft",
+    });
+  });
+
+  it("logs the thrown value it could not report", async () => {
+    vi.mocked(handlers.handleEmulatorRequest).mockImplementationOnce(() => {
+      throw "the store exploded";
+    });
+
+    await vault.deletePaymentTokenAction("8kk8451t");
+
+    // Two audiences: the reader got one sentence, the terminal keeps the
+    // value, which is the only surviving record of what was thrown.
+    expect(logged).toHaveBeenCalledWith(
+      expect.stringContaining("forget that payment method"),
+      "the store exploded",
+    );
+  });
+});
+
+/**
+ * The other shape: the emulator answered, and the answer said no without
+ * saying why. Worded as a refusal rather than as a failed attempt, because
+ * the call was made and it was answered.
+ */
+const EXPLAINERS: readonly (readonly [
+  string,
+  string,
+  (body: unknown) => void,
+  () => Promise<Failure>,
+  /**
+   * A body PayPal itself phrased, and the message it must produce. Per row,
+   * because the read is five separate copies rather than one helper, and
+   * `vault.ts` reads only `message` where the other four read `details`
+   * first. One shared case would prove one copy (#431 finding 3 is the
+   * duplication itself).
+   */
+  unknown,
+  string,
+])[] = [
+  [
+    "dispute actions",
+    "Studio's emulator refused that dispute action and gave no reason. " +
+      "Reload the page to see whether the dispute moved, then try again.",
+    (body) => {
+      vi.mocked(handlers.handleEmulatorRequest).mockImplementationOnce(
+        async () => ({ status: 500, body }),
+      );
+    },
+    () => dispute.acceptClaim("PP-D-COPY01"),
+    {
+      message: "The requested action could not be performed.",
+      details: [{ description: "RESOURCE_NOT_ELIGIBLE: already final" }],
+    },
+    "RESOURCE_NOT_ELIGIBLE: already final",
+  ],
+  [
+    "subscription actions",
+    "Studio's emulator refused that subscription action and gave no reason. " +
+      "Reload the page to see the subscription's status, then try again.",
+    (body) => {
+      vi.mocked(handlers.handleEmulatorRequest).mockImplementationOnce(
+        async () => ({ status: 500, body }),
+      );
+    },
+    () => subscription.suspendSubscriber(SUB_ACTIVE),
+    {
+      message: "The requested action could not be performed.",
+      details: [{ description: "RESOURCE_NOT_ELIGIBLE: already final" }],
+    },
+    "RESOURCE_NOT_ELIGIBLE: already final",
+  ],
+  [
+    "invoice actions",
+    "Studio's emulator refused that invoice action and gave no reason. " +
+      "Reload the page to see the invoice's status, then try again.",
+    (body) => {
+      vi.mocked(invoicing.handleSendInvoice).mockImplementationOnce(
+        async () => ({ status: 422, body }),
+      );
+    },
+    () => invoice.sendInvoiceAction("INV2-COPY-0001"),
+    {
+      message: "The requested action could not be performed.",
+      details: [{ description: "INVOICE_NOT_SENDABLE: not a draft" }],
+    },
+    "INVOICE_NOT_SENDABLE: not a draft",
+  ],
+  [
+    "vault delete",
+    "Studio's emulator refused to forget that payment method and gave no " +
+      "reason. Reload the page to see whether it went, then try again.",
+    (body) => {
+      vi.mocked(handlers.handleEmulatorRequest).mockImplementationOnce(
+        async () => ({ status: 500, body }),
+      );
+    },
+    () => vault.deletePaymentTokenAction("8kk8451t"),
+    // No `details` here: this copy reads `message` only, so a row that sent
+    // a description would assert a field the code never looks at.
+    { message: "PAYMENT_TOKEN_IN_USE: a subscription still charges it" },
+    "PAYMENT_TOKEN_IN_USE: a subscription still charges it",
+  ],
+  [
+    "payout item cancel",
+    "Studio's emulator refused to cancel that payout item and gave no " +
+      "reason. Reload the page to see the item's status, then try again.",
+    (body) => {
+      vi.mocked(payoutHandlers.handleCancelPayoutItem).mockImplementationOnce(
+        async () => ({ status: 422, body }),
+      );
+    },
+    () => payout.cancelPayoutItemAction(ITEM_ID),
+    {
+      message: "The requested action could not be performed.",
+      details: [{ description: "PAYOUT_ITEM_NOT_CANCELLABLE: not unclaimed" }],
+    },
+    "PAYOUT_ITEM_NOT_CANCELLABLE: not unclaimed",
+  ],
+];
+
+describe("an emulator refusal with no reason in it names the surface", () => {
+  it.each(EXPLAINERS)(
+    "%s: boundary, the error body carries neither description nor message",
+    async (_site, sentence, refuseWith, act) => {
+      refuseWith({});
+
+      const result = await act();
+
+      expect(result).toEqual({ success: false, error: sentence });
+      expect(result.error).not.toMatch(/[—–]/);
+    },
+  );
+
+  it.each(EXPLAINERS)(
+    "%s: boundary, an EMPTY description and message are no reason either",
+    async (_site, sentence, refuseWith, act) => {
+      // `??` let these through and the toast rendered nothing, which is the
+      // same hole the thrown shape had.
+      refuseWith({ message: "", details: [{ description: "" }] });
+
+      const result = await act();
+
+      expect(result).toEqual({ success: false, error: sentence });
+    },
+  );
+
+  it.each(EXPLAINERS)(
+    "%s: happy path, the message PayPal phrased wins over the fallback",
+    async (_site, sentence, refuseWith, act, quoted, expected) => {
+      refuseWith(quoted);
+
+      const result = await act();
+
+      expect(result).toEqual({ success: false, error: expected });
+      expect(result.error).not.toBe(sentence);
+    },
+  );
+});

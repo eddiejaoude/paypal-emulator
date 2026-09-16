@@ -192,7 +192,17 @@ describe("unwrap", () => {
   });
   it("rethrows a failed action's error so it surfaces as isError", () => {
     expect(() => unwrap({ success: false, error: "nope" })).toThrow("nope");
-    expect(() => unwrap({ success: false })).toThrow("Action failed");
+  });
+  // Boundary: the failure the agent can read nothing out of. Both shapes
+  // used to reach a bare two-word message (#426), and the empty string got
+  // through the `??` altogether.
+  it.each([
+    ["no error field at all", { success: false }],
+    ["an empty error string", { success: false, error: "" }],
+  ])("names a next step when a failure carries %s", (_label, result) => {
+    expect(() => unwrap(result)).toThrow(
+      /The Studio action failed and reported no reason\. .*call this tool again\./,
+    );
   });
 });
 
