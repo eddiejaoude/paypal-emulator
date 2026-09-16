@@ -1,0 +1,385 @@
+/**
+ * The journey store (lib/journey-store.ts) — which recorded evidence belongs
+ * to which journey.
+ *
+ * The session is the only thing stored. Everything a journey shows is
+ * projected from the records, so the invariants worth pinning here are the
+ * ones about ownership: one open recording at a time, a saved journey frozen
+ * at the moment it stopped, and two concurrent checkouts that never borrow
+ * each other's calls.
+ */
+import { afterEach, describe, expect, it } from "vitest";
+
+import { tempDataDir } from "../support/temp-data-dir";
+import type { JourneyRow } from "@/lib/journey-store";
+
+tempDataDir("journey-store", {
+  environment: "offline",
+  credentials: false,
+  noForwardUrl: true,
+});
+
+/* Deferred, not static: every store module under test reads the data
+   directory, and tempDataDir() has to have pointed STUDIO_DATA_DIR at this
+   file's throwaway copy before any of them is evaluated. This is the shape
+   every store test in tests/unit uses. */
+const {
+  activeRecordingId,
+  buildJourneyFor,
+  discardRecording,
+  getJourneyRow,
+  getRecordingJourney,
+  keepSeparate,
+  listJourneyRows,
+  saveRecording,
+  startRecording,
+  switchFocus,
+} = await import("@/lib/journey-store");
+const { addApiLog } = await import("@/lib/api-log-store");
+const { addEvent } = await import("@/lib/webhook-store");
+const { getDb } = await import("@/lib/db");
+
+const ORDER_ID = "8XJ4517413602293K";
+
+const OTHER_ORDER_ID = "9CV12345AB678901C";
+
+const CAPTURE_ID = "3C679366HH908993F";
+
+let clock = 0;
+
+/** One recorded proxy call, stamped with the recording that captured it. */
+async function record(opts: {
+  id: string;
+  sessionId?: string;
+  path: string;
+  status?: number;
+  responseBody: string;
+  refs: readonly {
+    id: string;
+    kind: "order" | "capture";
+    source: "path" | "response";
+  }[];
+  createdAt?: string;
+}): Promise<void> {
+  clock += 1;
+  await addApiLog({
+    id: opts.id,
+    method: "POST",
+    path: opts.path,
+    status: opts.status ?? 201,
+    durationMs: 120,
+    target: "emulator",
+    requestHeaders: {},
+    requestBody: JSON.stringify({
+      intent: "CAPTURE",
+      purchase_units: [{ amount: { currency_code: "USD", value: "84.00" } }],
+    }),
+    responseBody: opts.responseBody,
+    resourceRefs: opts.refs,
+    createdAt:
+      opts.createdAt ??
+      new Date(
+        Date.parse("2026-09-16T09:00:00.000Z") + clock * 1000,
+      ).toISOString(),
+    ...(opts.sessionId ? { sessionId: opts.sessionId } : {}),
+  });
+}
+
+function createBody(orderId: string): string {
+  return JSON.stringify({
+    id: orderId,
+    status: "CREATED",
+    purchase_units: [{ amount: { currency_code: "USD", value: "84.00" } }],
+  });
+}
+
+const CAPTURE_BODY = JSON.stringify({
+  id: ORDER_ID,
+  status: "COMPLETED",
+  purchase_units: [
+    {
+      payments: {
+        captures: [
+          {
+            id: CAPTURE_ID,
+            status: "COMPLETED",
+            amount: { currency_code: "USD", value: "84.00" },
+          },
+        ],
+      },
+    },
+  ],
+});
+
+afterEach(async () => {
+  const db = await getDb();
+  await db.execute(`DELETE FROM journeys`);
+  await db.execute(`DELETE FROM api_log_resources`);
+  await db.execute(`DELETE FROM api_logs`);
+  await db.execute(`DELETE FROM webhook_events`);
+  clock = 0;
+});
+
+describe("the recording session", () => {
+  it("opens one session and stamps that id on the calls it captures", async () => {
+    const row = await startRecording("app");
+    expect(row.status).toBe("recording");
+    expect(row.mode).toBe("offline");
+    expect(await activeRecordingId()).toBe(row.recordingId);
+  });
+
+  it("joins the open session instead of opening a rival one", async () => {
+    const first = await startRecording("app");
+    const second = await startRecording("example");
+    expect(second.id).toBe(first.id);
+    // The source of the OPEN session wins: a second tab does not relabel a
+    // recording that is already running.
+    expect(second.source).toBe("app");
+  });
+
+  it("stops stamping once the recording is saved, and lists it as history", async () => {
+    const row = await startRecording("app");
+    await saveRecording(row.id);
+    expect(await activeRecordingId()).toBeNull();
+    expect(await getRecordingJourney()).toBeNull();
+    const saved = await getJourneyRow(row.id);
+    expect(saved?.status).toBe("saved");
+    expect(saved?.savedAt).toBeTruthy();
+    expect(saved?.endedAt).toBeTruthy();
+    expect((await listJourneyRows(50)).map((item) => item.id)).toEqual([
+      row.id,
+    ]);
+  });
+
+  it("keeps no journey for a discarded recording", async () => {
+    const row = await startRecording("app");
+    await discardRecording(row.id);
+    expect(await activeRecordingId()).toBeNull();
+    expect((await getJourneyRow(row.id))?.status).toBe("discarded");
+    expect(await listJourneyRows(50)).toEqual([]);
+  });
+
+  it("refuses to save or discard a recording that already stopped", async () => {
+    const row = await startRecording("app");
+    await saveRecording(row.id);
+    await discardRecording(row.id);
+    // The save stands: a stopped recording is not reopened by a later call.
+    expect((await getJourneyRow(row.id))?.status).toBe("saved");
+  });
+
+  it("answers nothing for an id that was never recorded", async () => {
+    expect(await getJourneyRow("jr_nope")).toBeNull();
+    expect(await getJourneyRow("")).toBeNull();
+  });
+});
+
+describe("building a journey from stamped calls", () => {
+  it("takes only the calls its own recording captured", async () => {
+    const row = await startRecording("app");
+    await record({
+      id: "log-mine",
+      sessionId: row.recordingId,
+      path: "/v2/checkout/orders",
+      responseBody: createBody(ORDER_ID),
+      refs: [{ id: ORDER_ID, kind: "order", source: "response" }],
+    });
+    // Recorded by the proxy with no session open: real traffic, no journey.
+    await record({
+      id: "log-unstamped",
+      path: "/v2/checkout/orders",
+      responseBody: createBody(OTHER_ORDER_ID),
+      refs: [{ id: OTHER_ORDER_ID, kind: "order", source: "response" }],
+    });
+
+    const journey = await buildJourneyFor(row);
+    expect(journey.focusOrderId).toBe(ORDER_ID);
+    expect(journey.events).toHaveLength(1);
+    expect(journey.otherRoots).toEqual([]);
+  });
+
+  it("persists the focus so a later read cannot pick a different root", async () => {
+    const row = await startRecording("app");
+    await record({
+      id: "log-create",
+      sessionId: row.recordingId,
+      path: "/v2/checkout/orders",
+      responseBody: createBody(ORDER_ID),
+      refs: [{ id: ORDER_ID, kind: "order", source: "response" }],
+    });
+    await buildJourneyFor(row);
+    expect((await getJourneyRow(row.id))?.focusOrderId).toBe(ORDER_ID);
+  });
+
+  it("correlates a delivery that names the capture, and ignores one that does not", async () => {
+    const row = await startRecording("app");
+    await record({
+      id: "log-create",
+      sessionId: row.recordingId,
+      path: "/v2/checkout/orders",
+      responseBody: createBody(ORDER_ID),
+      refs: [{ id: ORDER_ID, kind: "order", source: "response" }],
+    });
+    await record({
+      id: "log-capture",
+      sessionId: row.recordingId,
+      path: `/v2/checkout/orders/${ORDER_ID}/capture`,
+      responseBody: CAPTURE_BODY,
+      refs: [
+        { id: ORDER_ID, kind: "order", source: "path" },
+        { id: CAPTURE_ID, kind: "capture", source: "response" },
+      ],
+    });
+
+    await addEvent({
+      id: "WH-OURS",
+      type: "PAYMENT.CAPTURE.COMPLETED",
+      receivedAt: "2026-09-16T09:00:05.000Z",
+      headers: {},
+      rawBody: JSON.stringify({
+        event_type: "PAYMENT.CAPTURE.COMPLETED",
+        resource: { id: CAPTURE_ID },
+      }),
+      forwarded: false,
+      attempts: [],
+      verification: "studio-signed",
+      origin: "local",
+      resourceId: CAPTURE_ID,
+    });
+    await addEvent({
+      id: "WH-SOMEONE-ELSE",
+      type: "PAYMENT.CAPTURE.COMPLETED",
+      receivedAt: "2026-09-16T09:00:06.000Z",
+      headers: {},
+      rawBody: JSON.stringify({
+        event_type: "PAYMENT.CAPTURE.COMPLETED",
+        resource: { id: "CAP-NOT-OURS" },
+      }),
+      forwarded: false,
+      attempts: [],
+      verification: "studio-signed",
+      origin: "local",
+      resourceId: "CAP-NOT-OURS",
+    });
+
+    const journey = await buildJourneyFor(row);
+    const webhookStep = journey.steps.find((step) => step.id === "webhook");
+    expect(webhookStep?.state).toBe("completed");
+    expect(JSON.stringify(journey.events)).not.toContain("CAP-NOT-OURS");
+  });
+
+  it("freezes a saved journey at the moment it stopped", async () => {
+    const row = await startRecording("app");
+    await record({
+      id: "log-create",
+      sessionId: row.recordingId,
+      path: "/v2/checkout/orders",
+      responseBody: createBody(ORDER_ID),
+      refs: [{ id: ORDER_ID, kind: "order", source: "response" }],
+      createdAt: "2026-09-16T09:00:01.000Z",
+    });
+    await saveRecording(row.id);
+    const saved = await getJourneyRow(row.id);
+    if (!saved) throw new Error("saved journey missing");
+
+    // A capture that arrives after the save belongs to whatever is recorded
+    // next, not retroactively to this story. Dated from the row's own
+    // ended_at so the case holds whatever the clock says.
+    const afterSave = new Date(
+      Date.parse(saved.endedAt ?? "") + 1_000,
+    ).toISOString();
+    await record({
+      id: "log-late-capture",
+      sessionId: row.recordingId,
+      path: `/v2/checkout/orders/${ORDER_ID}/capture`,
+      responseBody: CAPTURE_BODY,
+      refs: [
+        { id: ORDER_ID, kind: "order", source: "path" },
+        { id: CAPTURE_ID, kind: "capture", source: "response" },
+      ],
+      createdAt: afterSave,
+    });
+
+    const journey = await buildJourneyFor(saved);
+    expect(journey.events).toHaveLength(1);
+    expect(journey.steps.find((step) => step.id === "captured")?.state).toBe(
+      "waiting",
+    );
+    expect(journey.outcome).toBe("incomplete");
+  });
+});
+
+describe("two checkouts in one recording", () => {
+  async function twoRoots(): Promise<JourneyRow> {
+    const row = await startRecording("app");
+    await record({
+      id: "log-create-1",
+      sessionId: row.recordingId,
+      path: "/v2/checkout/orders",
+      responseBody: createBody(ORDER_ID),
+      refs: [{ id: ORDER_ID, kind: "order", source: "response" }],
+    });
+    await record({
+      id: "log-create-2",
+      sessionId: row.recordingId,
+      path: "/v2/checkout/orders",
+      responseBody: createBody(OTHER_ORDER_ID),
+      refs: [{ id: OTHER_ORDER_ID, kind: "order", source: "response" }],
+    });
+    return row;
+  }
+
+  it("offers the second root instead of merging it", async () => {
+    const row = await twoRoots();
+    const journey = await buildJourneyFor(row);
+    expect(journey.focusOrderId).toBe(ORDER_ID);
+    expect(journey.otherRoots.map((root) => root.orderId)).toEqual([
+      OTHER_ORDER_ID,
+    ]);
+  });
+
+  it("preserves the other checkout as its own journey and stops asking", async () => {
+    const row = await twoRoots();
+    await buildJourneyFor(row);
+    await keepSeparate(row.id, OTHER_ORDER_ID);
+
+    const open = await getJourneyRow(row.id);
+    if (!open) throw new Error("recording missing");
+    const journey = await buildJourneyFor(open);
+    expect(journey.focusOrderId).toBe(ORDER_ID);
+    expect(journey.otherRoots).toEqual([]);
+
+    const sibling = (await listJourneyRows(50)).find(
+      (item) => item.focusOrderId === OTHER_ORDER_ID,
+    );
+    expect(sibling).toBeDefined();
+    expect(sibling?.id).not.toBe(row.id);
+    if (!sibling) throw new Error("sibling missing");
+    const siblingJourney = await buildJourneyFor(sibling);
+    expect(siblingJourney.focusOrderId).toBe(OTHER_ORDER_ID);
+    // Neither journey borrows the other's evidence.
+    expect(JSON.stringify(siblingJourney.events)).not.toContain(ORDER_ID);
+    expect(siblingJourney.events).toHaveLength(1);
+  });
+
+  it("keeps the abandoned checkout when the developer switches focus", async () => {
+    const row = await twoRoots();
+    await buildJourneyFor(row);
+    await switchFocus(row.id, OTHER_ORDER_ID);
+
+    const open = await getJourneyRow(row.id);
+    expect(open?.focusOrderId).toBe(OTHER_ORDER_ID);
+    expect(
+      (await listJourneyRows(50)).map((item) => item.focusOrderId),
+    ).toEqual([ORDER_ID]);
+    if (!open) throw new Error("recording missing");
+    const journey = await buildJourneyFor(open);
+    expect(journey.otherRoots).toEqual([]);
+  });
+
+  it("ignores a keep-separate for a recording that already stopped", async () => {
+    const row = await twoRoots();
+    await saveRecording(row.id);
+    await keepSeparate(row.id, OTHER_ORDER_ID);
+    expect(await listJourneyRows(50)).toHaveLength(1);
+  });
+});
