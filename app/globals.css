@@ -20,6 +20,45 @@
       transform: scaleX(1);
     }
   }
+
+  /* The journey inspector's replay: a dot travels along the active call's
+     line (both directions, hence two keyframes) and the storefront cross-
+     fades as the customer's screen changes. Registered here for the same
+     reason as tab-progress above - Tailwind 4 drops keyframes no utility
+     references - and switched off for reduced motion by `motion-reduce:` on
+     the elements themselves, so the replay stays usable without the motion. */
+  --animate-journey-travel: journey-travel 850ms linear infinite;
+  --animate-journey-travel-back: journey-travel-back 850ms linear infinite;
+  --animate-journey-fade: journey-fade 240ms ease-out;
+
+  @keyframes journey-travel {
+    from {
+      left: 0%;
+    }
+    to {
+      left: 100%;
+    }
+  }
+
+  @keyframes journey-travel-back {
+    from {
+      right: 0%;
+    }
+    to {
+      right: 100%;
+    }
+  }
+
+  @keyframes journey-fade {
+    from {
+      opacity: 0;
+      transform: translateY(3px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
 }
 
 /* Tailwind 4 preflight leaves buttons on cursor: default (native-app
