@@ -243,23 +243,33 @@ test.describe("Recording API proxy", () => {
  */
 test.describe("Correlating calls with a resource", () => {
   /**
-   * The rows the colliding-id case writes straight to the database, and the
-   * hook that removes them however that test ends.
+   * The state the colliding-id case writes straight to the database, and the
+   * hook that puts it back however that test ends.
    *
    * Not a `finally` in the test body: a timeout abandons the body mid-await,
-   * so the deletes would be skipped, and a `reporting`-source row left in
+   * so the restore would be skipped, and a `reporting`-source row left in
    * the shared offline database is $64 on every later spec's Overview. This
    * hook runs on its own budget, as the cleanup in e2e/mcp.spec.ts does.
+   *
+   * `sync_meta` is part of that state: with no transactions sync recorded,
+   * every payment read serves the SAMPLE set instead of the database
+   * (lib/paypal.ts, samplesStandIn), so rows inserted here would be
+   * invisible and the assertions would fail for a reason that has nothing to
+   * do with the collision. Whatever the mark was is restored, because a spec
+   * that ran before this one may have cleared it on purpose.
    */
   let collisionRowKeys: string[] = [];
   let collisionLogId: string | null = null;
+  let priorSyncMark: { lastSynced: string | null; count: number } | null = null;
 
   test.afterEach(async () => {
     if (collisionLogId === null) return;
     const logId = collisionLogId;
     const rowKeys = collisionRowKeys;
+    const mark = priorSyncMark;
     collisionLogId = null;
     collisionRowKeys = [];
+    priorSyncMark = null;
     const db = createClient({ url: COLLISION_DB });
     try {
       await db.batch(
@@ -274,6 +284,17 @@ test.describe("Correlating calls with a resource", () => {
             args: [logId],
           },
           { sql: `DELETE FROM api_logs WHERE id = ?`, args: [logId] },
+          mark === null
+            ? {
+                sql: `DELETE FROM sync_meta WHERE data_type = 'transactions'`,
+                args: [],
+              }
+            : {
+                sql: `INSERT OR REPLACE INTO sync_meta
+                        (data_type, last_synced, record_count)
+                      VALUES ('transactions', ?, ?)`,
+                args: [mark.lastSynced, mark.count],
+              },
         ],
         "write",
       );
@@ -384,6 +405,19 @@ test.describe("Correlating calls with a resource", () => {
     collisionLogId = logId;
     const db = createClient({ url: COLLISION_DB });
     try {
+      // Whatever the transactions mark is now, so afterEach can put it back.
+      const marks = await db.execute(
+        `SELECT last_synced, record_count FROM sync_meta
+          WHERE data_type = 'transactions'`,
+      );
+      const mark = marks.rows[0];
+      priorSyncMark = mark
+        ? {
+            lastSynced:
+              mark.last_synced === null ? null : String(mark.last_synced),
+            count: Number(mark.record_count),
+          }
+        : null;
       await db.batch(
         [
           {
@@ -425,6 +459,14 @@ test.describe("Correlating calls with a resource", () => {
                      position)
                   VALUES (?, ?, 'transaction', 'response', ?, 0)`,
             args: [logId, id, COLLISION_REPORTED_AT],
+          },
+          // With no transactions sync recorded, every payment read serves
+          // the sample set and these rows are invisible (lib/paypal.ts).
+          {
+            sql: `INSERT OR REPLACE INTO sync_meta
+                    (data_type, last_synced, record_count)
+                  VALUES ('transactions', ?, 1)`,
+            args: [COLLISION_REPORTED_AT],
           },
         ],
         "write",
