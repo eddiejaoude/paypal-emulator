@@ -12,6 +12,8 @@ import {
   isPaymentRecordKind,
   isResourceKind,
   NO_TIMELINE_FOR_ID,
+  PAYMENT_SEARCH_LABEL,
+  paymentSearchHref,
   resourceRefKey,
   RESOURCE_KIND_LABELS,
   type PaymentRecordRef,
@@ -160,9 +162,12 @@ export default async function RequestsPage({
   // here instead, in one round trip per kind for every link on the page —
   // the header's and every ref in every Correlation panel.
   //
-  // A third read rather than a fourth entry in the wave above, because it
-  // takes what those two answered: the refs to resolve and the kind the
-  // header link would use.
+  // A third read rather than a fourth entry in the wave above, because its
+  // input IS that wave's output: the refs every panel link resolves come
+  // from getResourceRefsForLogs. Hoisting the header's own pair alone (both
+  // kinds, since `filteredKind` is not known yet) would leave the panel's
+  // batch exactly where it is, so the page would still make three reads and
+  // one of them would resolve a kind no link asks for (review of #384).
   const headerRef: PaymentRecordRef[] =
     filter?.by === "resource" &&
     filteredKind &&
@@ -271,6 +276,19 @@ export default async function RequestsPage({
                   className="text-xs text-blue-400 hover:text-blue-300"
                 >
                   Open this payment&apos;s timeline
+                </ButtonLink>
+              )}
+              {/* The way out, where no timeline link can be built: the
+                  Payments page filtered to this id lists every row that
+                  answers to it, which is where a transaction_id covering
+                  several reporting rows was resolved by hand before. */}
+              {headerRef.length > 0 && !headerRowKey && (
+                <ButtonLink
+                  href={paymentSearchHref(filter.value)}
+                  variant="link"
+                  className="text-xs text-blue-400 hover:text-blue-300"
+                >
+                  {PAYMENT_SEARCH_LABEL}
                 </ButtonLink>
               )}
               <ButtonLink

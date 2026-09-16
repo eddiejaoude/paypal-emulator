@@ -162,16 +162,38 @@ export function resourceRefKey(kind: ResourceKind, id: string): string {
 
 /**
  * Said wherever a payment id resolves to no single stored record, on both
- * surfaces that offer a timeline link. One wording, one home.
+ * surfaces that offer a timeline link. One meaning, two lengths, one home.
  *
  * True of all three ways resolution comes up empty: the record was never
  * synced, it has been removed, or the id covers several reporting rows. In
  * every one of them there is no single timeline to open, and a link that
  * picked a record would be the merge issues #283 and #356 forbid.
+ *
+ * Neither sentence carries the advice: the way out is the control beside it,
+ * a link to the Payments page filtered by the id ({@link PAYMENT_SEARCH_LABEL}).
+ * The Payments page is the honest first move in all three cases, where a
+ * sync only helps the first, and it is where the several-rows case used to
+ * land on its own (app/dashboard/payments/[id]/page.tsx redirects a
+ * transaction_id covering several rows to `?q=`).
+ *
+ * The panel says the short form because one expanded row can list
+ * {@link MAX_RESOURCE_REFS} ids and none of them resolves before a sync: the
+ * header's full sentence, twenty times over, is what a screen reader then
+ * reads out.
  */
 export const NO_TIMELINE_FOR_ID =
   "Studio has no single stored record for this id, so there is no timeline " +
-  "to open. Sync your PayPal data, or find the record on the Payments page.";
+  "to open.";
+
+export const NO_TIMELINE_SHORT = "No single stored record, so no timeline.";
+
+/** The control both surfaces offer instead of the link they cannot build. */
+export const PAYMENT_SEARCH_LABEL = "Find this payment";
+
+/** The Payments page, filtered to one id: every row that answers to it. */
+export function paymentSearchHref(id: string): string {
+  return `/dashboard/payments?q=${encodeURIComponent(id)}`;
+}
 
 /**
  * The PayPal collections a path can address, and the kind of resource each

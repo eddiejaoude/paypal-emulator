@@ -5,7 +5,9 @@ import type { ApiLogEntry, ApiLogFilter } from "@/lib/api-log-store";
 import {
   isPaymentRecordKind,
   NO_CALLS_FOR_ID,
-  NO_TIMELINE_FOR_ID,
+  NO_TIMELINE_SHORT,
+  PAYMENT_SEARCH_LABEL,
+  paymentSearchHref,
   resourceRefKey,
   RESOURCE_KIND_LABELS,
   RESOURCE_SOURCE_LABELS,
@@ -253,7 +255,20 @@ function Correlation({
                   )}
                   {isPaymentRecordKind(ref.kind) && !rowKey && (
                     <>
-                      <span>{NO_TIMELINE_FOR_ID}</span>{" "}
+                      {/* The short form, because one row can list twenty ids
+                          and none of them resolves before a sync. The
+                          Payments page filtered to the id is the way out,
+                          and it carries the id for the same reason the
+                          links do. */}
+                      <span>{NO_TIMELINE_SHORT}</span>{" "}
+                      <ButtonLink
+                        href={paymentSearchHref(ref.id)}
+                        variant="link"
+                        className="text-blue-400 hover:text-blue-300"
+                        aria-label={`Find the payment records for ${ref.id}`}
+                      >
+                        {PAYMENT_SEARCH_LABEL}
+                      </ButtonLink>{" "}
                     </>
                   )}
                   <ButtonLink

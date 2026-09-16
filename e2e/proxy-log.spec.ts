@@ -5,7 +5,12 @@ import { createClient } from "@libsql/client";
 import { PROXY, authed, createOrder, mintToken } from "./support/api";
 import { at } from "@/tests/support/at";
 import { expectNoSeriousA11yViolations } from "./support/axe";
-import { NO_CALLS_FOR_ID, NO_TIMELINE_FOR_ID } from "@/lib/request-correlation";
+import {
+  NO_CALLS_FOR_ID,
+  NO_TIMELINE_FOR_ID,
+  NO_TIMELINE_SHORT,
+  PAYMENT_SEARCH_LABEL,
+} from "@/lib/request-correlation";
 import { SAMPLE_ORDERS, SAMPLE_RETRY_REQUEST_ID } from "@/lib/sample-ids";
 
 /**
@@ -27,10 +32,13 @@ const BASIC = Buffer.from("e2e-proxy-client:e2e-proxy-secret").toString(
   "base64",
 );
 
-/** The colliding-id fixture's payer and reporting date. Synthetic, and its
- *  own so the assertions cannot match a seeded sample row. */
+/** The colliding-id fixture's payer and reporting date, and the database it
+ *  writes to (this project's own throwaway dir, see playwright.config.ts).
+ *  Synthetic, and its own so the assertions cannot match a seeded sample
+ *  row. */
 const COLLISION_PAYER = "collision.reported@example.com";
 const COLLISION_REPORTED_AT = "2026-09-02T09:00:00.000Z";
+const COLLISION_DB = "file:.studio-e2e/offline.db";
 
 test.describe("Recording API proxy", () => {
   test("forwards to the emulator and behaves identically", async ({
@@ -234,6 +242,46 @@ test.describe("Recording API proxy", () => {
  * goes red.
  */
 test.describe("Correlating calls with a resource", () => {
+  /**
+   * The rows the colliding-id case writes straight to the database, and the
+   * hook that removes them however that test ends.
+   *
+   * Not a `finally` in the test body: a timeout abandons the body mid-await,
+   * so the deletes would be skipped, and a `reporting`-source row left in
+   * the shared offline database is $64 on every later spec's Overview. This
+   * hook runs on its own budget, as the cleanup in e2e/mcp.spec.ts does.
+   */
+  let collisionRowKeys: string[] = [];
+  let collisionLogId: string | null = null;
+
+  test.afterEach(async () => {
+    if (collisionLogId === null) return;
+    const logId = collisionLogId;
+    const rowKeys = collisionRowKeys;
+    collisionLogId = null;
+    collisionRowKeys = [];
+    const db = createClient({ url: COLLISION_DB });
+    try {
+      await db.batch(
+        [
+          {
+            sql: `DELETE FROM synced_transactions
+                   WHERE row_key IN (${rowKeys.map(() => "?").join(", ")})`,
+            args: rowKeys,
+          },
+          {
+            sql: `DELETE FROM api_log_resources WHERE log_id = ?`,
+            args: [logId],
+          },
+          { sql: `DELETE FROM api_logs WHERE id = ?`, args: [logId] },
+        ],
+        "write",
+      );
+    } finally {
+      db.close();
+    }
+  });
+
   test("an emulated call stores its request id, and links to the timeline and back", async ({
     page,
     request,
@@ -328,8 +376,13 @@ test.describe("Correlating calls with a resource", () => {
     expect(captured.status()).toBe(201);
 
     const reportingRowKey = `${id.toLowerCase()}~T0006~e2ecollision01`;
+    const feeRowKey = `${reportingRowKey}-fee`;
     const logId = `REQ-E2E-COLLIDE-${Date.now()}`;
-    const db = createClient({ url: "file:.studio-e2e/offline.db" });
+    // Registered before the first write, so afterEach cleans up whatever
+    // landed even if an assertion below never runs.
+    collisionRowKeys = [reportingRowKey, feeRowKey];
+    collisionLogId = logId;
+    const db = createClient({ url: COLLISION_DB });
     try {
       await db.batch(
         [
@@ -387,6 +440,17 @@ test.describe("Correlating calls with a resource", () => {
         "href",
         `/dashboard/payments/${reportingRowKey}`,
       );
+
+      // The Correlation panel is the second surface the issue names, and it
+      // resolves each ref by the kind that call named it as.
+      await page
+        .getByRole("button", { name: /Expand request GET/ })
+        .first()
+        .click();
+      await expect(
+        page.getByRole("link", { name: `Open the timeline for ${id}` }),
+      ).toHaveAttribute("href", `/dashboard/payments/${reportingRowKey}`);
+
       await timeline.press("Enter");
       await page.waitForURL(`**/dashboard/payments/${reportingRowKey}`);
       // The reporting row, told from the order by what only it shows.
@@ -404,8 +468,8 @@ test.describe("Correlating calls with a resource", () => {
       ).toHaveAttribute("href", `/dashboard/payments/${id}`);
 
       // A second reporting row under the same transaction_id, which PayPal
-      // documents as ordinary: neither row is "the" record, so the link goes
-      // rather than pointing at one of them.
+      // documents as ordinary: neither row is "the" record, so both surfaces
+      // drop the link, say why, and offer the Payments page instead.
       await db.execute({
         sql: `INSERT INTO synced_transactions
                 (row_key, transaction_id, kind, event_code, status, amount,
@@ -413,7 +477,7 @@ test.describe("Correlating calls with a resource", () => {
               VALUES (?, ?, 'transaction', 'T0107', 'COMPLETED', -2.16, 'USD',
                       ?, ?, '{}', 'reporting', ?)`,
         args: [
-          `${reportingRowKey}-fee`,
+          feeRowKey,
           id,
           COLLISION_PAYER,
           COLLISION_REPORTED_AT,
@@ -425,23 +489,22 @@ test.describe("Correlating calls with a resource", () => {
         page.getByRole("link", { name: "Open this payment's timeline" }),
       ).toHaveCount(0);
       await expect(page.getByText(NO_TIMELINE_FOR_ID)).toBeVisible();
+      await expect(
+        page.getByRole("link", { name: PAYMENT_SEARCH_LABEL }).first(),
+      ).toHaveAttribute("href", `/dashboard/payments?q=${id}`);
+
+      await page
+        .getByRole("button", { name: /Expand request GET/ })
+        .first()
+        .click();
+      await expect(
+        page.getByRole("link", { name: `Open the timeline for ${id}` }),
+      ).toHaveCount(0);
+      await expect(page.getByText(NO_TIMELINE_SHORT)).toBeVisible();
+      await expect(
+        page.getByRole("link", { name: `Find the payment records for ${id}` }),
+      ).toHaveAttribute("href", `/dashboard/payments?q=${id}`);
     } finally {
-      // The rows are this test's alone, and a reporting-source row left in a
-      // shared offline database is money on every other spec's Overview.
-      await db.batch(
-        [
-          {
-            sql: `DELETE FROM synced_transactions WHERE row_key IN (?, ?)`,
-            args: [reportingRowKey, `${reportingRowKey}-fee`],
-          },
-          {
-            sql: `DELETE FROM api_log_resources WHERE log_id = ?`,
-            args: [logId],
-          },
-          { sql: `DELETE FROM api_logs WHERE id = ?`, args: [logId] },
-        ],
-        "write",
-      );
       db.close();
     }
   });
