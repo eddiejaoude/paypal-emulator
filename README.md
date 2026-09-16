@@ -369,7 +369,7 @@ studio/
 │   ├── page.tsx                 # Landing page
 │   ├── error.tsx                # Route error boundary
 │   ├── global-error.tsx         # The root boundary — a crash in the layout itself
-│   ├── actions/                 # 23 Server Action modules + the shared result helper
+│   ├── actions/                 # 24 Server Action modules + the shared result helper
 │   ├── api/
 │   │   ├── paypal/[...path]/    # Recording proxy — the one base URL your app points at
 │   │   ├── mock/[...path]/      # PayPal API emulator (what the proxy forwards to offline)

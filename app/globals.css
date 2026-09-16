@@ -21,39 +21,17 @@
     }
   }
 
-  /* The journey surfaces' replay: a dot travels along the active call's line
-     (both directions, hence two keyframes) and the storefront slides as the
-     customer's screen changes. Registered here for the same reason as
-     tab-progress above - Tailwind 4 drops keyframes no utility references -
-     and switched off for reduced motion by `motion-reduce:` on the elements
-     themselves, so the replay stays usable without the motion.
+  /* The buyer's screen slides as the customer's state changes. Registered
+     here for the same reason as tab-progress above - Tailwind 4 drops
+     keyframes no utility references - and switched off for reduced motion by
+     `motion-reduce:` on the element itself.
 
-     The screen change slides and does NOT fade: axe measures the colour a
-     text node actually renders in, so animating opacity from 0 reports the
-     storefront's own copy as a serious contrast failure. The e2e audit caught
-     it at 2.06:1 on /dashboard/journeys, where the inspector opens on a
-     failed capture and the audit runs before any animation has settled. */
-  --animate-journey-travel: journey-travel 850ms linear infinite;
-  --animate-journey-travel-back: journey-travel-back 850ms linear infinite;
+     It slides and does NOT fade: axe measures the colour a text node
+     actually renders in, so animating opacity from 0 reports the screen's
+     own copy as a serious contrast failure. The e2e audit caught it at
+     2.06:1 on /dashboard/journeys, where the page opened on a failed capture
+     and the audit ran before any animation had settled. */
   --animate-journey-shift: journey-shift 240ms ease-out;
-
-  @keyframes journey-travel {
-    from {
-      left: 0%;
-    }
-    to {
-      left: 100%;
-    }
-  }
-
-  @keyframes journey-travel-back {
-    from {
-      right: 0%;
-    }
-    to {
-      right: 100%;
-    }
-  }
 
   @keyframes journey-shift {
     from {

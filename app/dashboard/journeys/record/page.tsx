@@ -1,19 +1,36 @@
 import type { Metadata } from "next";
-import { JourneyRecordingMockup } from "@/components/dashboard/journey-recording-mockup";
+import { JourneyRecording } from "@/components/dashboard/journey-recording";
+import { SOURCES } from "@/lib/journey-model";
+import { isOffline } from "@/lib/env";
+import { buildJourneyFor, getRecordingJourney } from "@/lib/journey-store";
 
 export const metadata: Metadata = { title: "Record a journey" };
 
 /**
- * Interaction-only prototype for issue #444. The recordings, the activity that
- * arrives during a session, and every piece of evidence behind a checked step
- * are fixed example data, so the guided experience can be reviewed before the
- * recording-session id, the activity stream, and the server-side correlation
- * contracts exist.
+ * The guided recording session for issue #444.
  *
- * The Journeys empty state is rendered here as the guide's first stage rather
- * than on /dashboard/journeys, so this branch reviews end to end without
- * editing the #356 inspector route that the same directory owns.
+ * Two states, and the server decides which: an open `journeys` row means a
+ * session is recording, so the page renders the guide built from the evidence
+ * that row's recording id was stamped onto; no open row means the developer is
+ * choosing what Studio should watch.
+ *
+ * The guide stays live without an activity stream of its own. The proxy emits
+ * REFRESH_UI after each call it records, the header's single EventSource
+ * debounces that into `router.refresh()`, and the dashboard layout is
+ * force-dynamic: a step flips because the server correlated recorded evidence,
+ * which is the only thing allowed to flip it.
  */
-export default function RecordJourneyPage() {
-  return <JourneyRecordingMockup />;
+export default async function RecordJourneyPage() {
+  const [open, offline] = await Promise.all([
+    getRecordingJourney(),
+    isOffline(),
+  ]);
+  const journey = open ? await buildJourneyFor(open) : null;
+  return (
+    <JourneyRecording
+      journey={journey}
+      sources={SOURCES}
+      mode={offline ? "offline" : "sandbox"}
+    />
+  );
 }

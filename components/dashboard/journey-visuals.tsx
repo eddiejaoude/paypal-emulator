@@ -1,6 +1,15 @@
 "use client";
 
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef } from "react";
+import type {
+  ExperienceState,
+  JourneyEvent,
+  JourneyResource,
+  LaneId,
+  Outcome,
+  ResourceTouch,
+  Tone,
+} from "@/lib/journey-model";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 
@@ -8,8 +17,10 @@ import { cn } from "@/lib/cn";
  * The visual vocabulary the journey surfaces share: lanes, tones, the state
  * chip, the customer's screen, and the swimlane trace itself.
  *
- * It was extracted from components/dashboard/journey-inspector-mockup.tsx when
- * the guided recording prototype for issue #444 needed the same trace live.
+ * The shapes it draws are NOT defined here: lib/journey-model.ts owns the
+ * trace vocabulary (LaneId, Outcome, Tone, ExperienceState, ResourceTouch,
+ * JourneyEvent, JourneyResource), because the projection that mints an event
+ * and the component that paints it must not hold two definitions of one.
  * Two surfaces drawing a recorded journey with two sets of tone classes would
  * disagree about what "not observed" looks like, and the whole point of the
  * chip is that absence has one look everywhere.
@@ -24,7 +35,7 @@ import { cn } from "@/lib/cn";
  *   ONE HEIGHT PER ROW. Rows used to be 79 to 156px tall because their content
  *   set the height, so a 192px stage showed 1.6 rows of an 841px list. A row
  *   is now exactly 52px and a waiting band 20px, which puts the longest
- *   fixture (7 rows, 2 bands) inside a 412px rows area without scrolling.
+ *   recorded trace inside a 412px rows area without scrolling.
  *
  *   FOUR COLUMNS, NOT SEVEN CARDS. Time gutter 44px, the four lanes as equal
  *   columns with hairlines that run the full height of the stage, and a 192px
@@ -37,69 +48,6 @@ import { cn } from "@/lib/cn";
  *   Every pill override therefore starts `flex flex-col items-start`, and
  *   tailwind-merge drops the base's conflicting utilities (see lib/cn.ts).
  */
-export type LaneId = "customer" | "app" | "studio" | "paypal";
-
-export type Outcome = "success" | "error" | "missing";
-
-export type Tone = "green" | "red" | "amber" | "blue" | "zinc";
-
-export type ExperienceState =
-  "checkout" | "connecting" | "approval" | "processing" | "success" | "error";
-
-/**
- * A state a call left behind. `voice: "api"` is PayPal's own value and stays
- * verbatim in mono caps (`CREATED`); `voice: "studio"` is Studio's word and
- * follows the house sentence case (`Not created`). `absent` marks the states
- * that record something did NOT happen, which is the one visual the review
- * asked to keep, so the row gutter and the footer chip share it.
- */
-export interface ResourceTouch {
-  kind: string;
-  from?: string;
-  to: string;
-  voice: "api" | "studio";
-  tone: Tone;
-  absent?: boolean;
-}
-
-export interface JourneyEvent {
-  id: string;
-  /** Milliseconds from the start of the journey. */
-  at: number;
-  /** Round trip for a call; omitted for a one-sided event. */
-  durationMs?: number;
-  from: LaneId;
-  to: LaneId;
-  /** Draws the "via Studio" suffix instead of a Studio lane hop. */
-  viaStudio?: boolean;
-  title: string;
-  /** Request line of a call. */
-  request?: { method: string; path: string };
-  /** Second line when there is no request: an amount, an event type. */
-  detail?: string;
-  /** Response status code, past the arrowhead at the destination lane. */
-  status?: string;
-  /** PayPal's name for the status, shown under the status when it failed. */
-  statusLabel?: string;
-  /** Studio's own note about the hop: "Signature verified". */
-  note?: string;
-  outcome: Outcome;
-  summary: string;
-  evidenceLabel: string;
-  requestEvidence: Record<string, unknown>;
-  responseEvidence?: Record<string, unknown>;
-  experience: ExperienceState;
-  touches?: ResourceTouch[];
-}
-
-export interface JourneyResource {
-  kind: string;
-  /** Absent when the resource was never created. */
-  id?: string;
-  /** Event this chip selects, so the footer is a way into the trace. */
-  focusEvent: number;
-}
-
 export const LANES: ReadonlyArray<{ id: LaneId; label: string }> = [
   { id: "customer", label: "Customer" },
   { id: "app", label: "Your app" },
@@ -208,9 +156,9 @@ export function outcomeTone(outcome: Outcome): Tone {
 }
 
 /**
- * The tone of the fact a row records. An absence carries its own tone from the
- * fixture, because "Studio is still listening" (blue) and "nothing is due"
- * (zinc) are two different absences and the trace has to agree with the
+ * The tone of the fact a row records. An absence carries its own tone from
+ * the projection, because "Studio is still listening" (blue) and "nothing is
+ * due" (zinc) are two different absences and the trace has to agree with the
  * checklist about which one it is looking at.
  */
 function eventTone(event: JourneyEvent): Tone {
@@ -241,14 +189,13 @@ const LANE_WIDTH_PCT = 100 / LANES.length;
  */
 const TRACE_COLUMNS = "grid-cols-[3.25rem_minmax(0,1fr)_12.5rem]";
 
-/** The last state a kind was left in at or before `cursor`. */
+/** The last state a recorded call left a resource kind in. */
 export function latestTouch(
   events: readonly JourneyEvent[],
   kind: string,
-  cursor: number,
 ): ResourceTouch | undefined {
   let latest: ResourceTouch | undefined;
-  events.slice(0, cursor + 1).forEach((event) => {
+  events.forEach((event) => {
     event.touches?.forEach((touch) => {
       if (touch.kind === kind) latest = touch;
     });
@@ -308,23 +255,6 @@ export function AbsentIcon() {
         strokeLinecap="round"
         strokeDasharray="2 2"
       />
-    </svg>
-  );
-}
-
-export function PlayIcon({ playing }: { playing: boolean }) {
-  return playing ? (
-    <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden>
-      <path
-        d="M3 2v8M9 2v8"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-      />
-    </svg>
-  ) : (
-    <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden>
-      <path d="m3 2 7 4-7 4V2Z" fill="currentColor" />
     </svg>
   );
 }
@@ -464,97 +394,6 @@ export function ResourceStateLine({
 }
 
 /**
- * A tablist that behaves like one: roving tabindex, arrow keys, Home and End,
- * and every tab pointing at the panel it controls. The first draft used
- * `role="tab"` with no `aria-controls` and no `role="tabpanel"` anywhere,
- * which announces tabs that control nothing.
- */
-export function TabStrip<T extends string>({
-  items,
-  value,
-  onChange,
-  label,
-  describedById,
-  panelId,
-  className,
-  tabClassName,
-  disabled = false,
-}: {
-  items: ReadonlyArray<{ value: T; label: string }>;
-  value: T;
-  onChange: (next: T) => void;
-  label: string;
-  /** Element holding the sentence that explains the tabs, where showing it
-      would add a line of visible chrome the layout cannot spare. */
-  describedById?: string;
-  panelId: string;
-  className?: string;
-  tabClassName: (selected: boolean) => string;
-  /** True where the tabs would rewrite something that is no longer live: a
-      saved recording session, for one. */
-  disabled?: boolean;
-}) {
-  const refs = useRef<Array<HTMLButtonElement | null>>([]);
-  const index = items.findIndex((item) => item.value === value);
-
-  function move(next: number) {
-    if (disabled) return;
-    const target = items[(next + items.length) % items.length];
-    if (!target) return;
-    onChange(target.value);
-    refs.current[(next + items.length) % items.length]?.focus();
-  }
-
-  return (
-    <div
-      role="tablist"
-      aria-label={label}
-      aria-describedby={describedById}
-      className={className}
-    >
-      {items.map((item, itemIndex) => {
-        const selected = item.value === value;
-        return (
-          <Button
-            key={item.value}
-            ref={(node) => {
-              refs.current[itemIndex] = node;
-            }}
-            variant="ghost"
-            size="none"
-            role="tab"
-            id={`${panelId}-tab-${item.value}`}
-            aria-selected={selected}
-            aria-controls={panelId}
-            tabIndex={selected ? 0 : -1}
-            disabled={disabled}
-            onClick={() => onChange(item.value)}
-            onKeyDown={(event) => {
-              const next =
-                event.key === "ArrowRight" || event.key === "ArrowDown"
-                  ? index + 1
-                  : event.key === "ArrowLeft" || event.key === "ArrowUp"
-                    ? index - 1
-                    : event.key === "Home"
-                      ? 0
-                      : event.key === "End"
-                        ? items.length - 1
-                        : null;
-              if (next === null) return;
-              event.preventDefault();
-              move(next);
-            }}
-            className={tabClassName(selected)}
-          >
-            {item.label}
-          </Button>
-        );
-      })}
-    </div>
-  );
-}
-
-/**
  * The customer's screen as a phone, capped to its content. It used to be a
  * browser frame stretched to the trace's height: 985px of column for 348px of
  * content at 1440x900, measured. It is cut from the live recording page and
@@ -685,17 +524,11 @@ export function Storefront({ state }: { state: ExperienceState }) {
  */
 function EventRow({
   event,
-  index,
-  cursor,
-  playing,
   selected,
   onSelect,
   waitMs,
 }: {
   event: JourneyEvent;
-  index: number;
-  cursor: number;
-  playing: boolean;
   selected: boolean;
   onSelect: () => void;
   /** Idle time before this event, rendered as a band above it. */
@@ -707,15 +540,13 @@ function EventRow({
   const self = to === from;
   const left = (Math.min(from, to) + 0.5) * LANE_WIDTH_PCT;
   const right = (Math.max(from, to) + 0.5) * LANE_WIDTH_PCT;
-  const reached = index <= cursor;
-  /* The fact's own tone drives the icon; the displayed tone greys out until
-     the cursor reaches the row, so replay reads as "not yet" rather than
-     "recorded". */
-  const factTone = eventTone(event);
-  const tone = reached ? factTone : "zinc";
+  /* Every row a journey holds was recorded, so every row is drawn in the
+     tone of the fact it records. The prototype greyed rows a replay cursor
+     had not reached yet; a recording has no cursor, and a row that exists is
+     a thing that happened. */
+  const tone = eventTone(event);
   const absent = event.outcome === "missing";
   const failed = event.outcome === "error";
-  const traveling = playing && index === cursor;
   /* The pill is a summary: a long path keeps its method and its last segment
      ("POST /.../capture") because the full one needs 330px at 12px mono and a
      two-lane span is 290px wide at 1440. The whole path is on the pill's
@@ -773,7 +604,7 @@ function EventRow({
           list item: an `<ol>` whose children are not all list items is an
           accessibility violation, and a separate row was one. */}
       {waitMs >= WAIT_ROW_THRESHOLD_MS ? (
-        <div className={cn("grid", TRACE_COLUMNS, reached ? "" : "opacity-40")}>
+        <div className={cn("grid", TRACE_COLUMNS)}>
           <div />
           <div className="flex h-5 items-center gap-2 px-3">
             <span
@@ -795,10 +626,9 @@ function EventRow({
         className={cn(
           "grid h-[52px]",
           TRACE_COLUMNS,
-          reached ? "" : "opacity-40",
           selected
             ? "bg-zinc-900"
-            : failed && reached
+            : failed
               ? "bg-red-950/20 hover:bg-red-950/30"
               : "hover:bg-zinc-900/60",
         )}
@@ -859,7 +689,7 @@ function EventRow({
                   {failed ? (
                     <CrossIcon />
                   ) : absent ? (
-                    factTone === "blue" ? (
+                    tone === "blue" ? (
                       <ClockIcon />
                     ) : (
                       <AbsentIcon />
@@ -917,18 +747,6 @@ function EventRow({
                     : LINE_CLASSES[tone],
                 )}
               />
-              {traveling ? (
-                <span
-                  aria-hidden
-                  className={cn(
-                    "absolute top-1/2 h-1.5 w-1.5 -translate-y-1/2 rounded-full motion-reduce:hidden",
-                    DOT_CLASSES[factTone],
-                    forward
-                      ? "animate-journey-travel"
-                      : "animate-journey-travel-back",
-                  )}
-                />
-              ) : null}
               <span
                 aria-hidden
                 className={cn(
@@ -986,8 +804,6 @@ function EventRow({
  */
 export function JourneyTrace({
   events,
-  cursor,
-  playing,
   selectedIndex,
   selectedKinds,
   onSelect,
@@ -995,12 +811,9 @@ export function JourneyTrace({
   onSelectResource,
   caption = "Matched on explicit request, response, resource, webhook and handler values only.",
   emptyLabel,
-  controls,
   stageClassName = "h-[412px]",
 }: {
   events: readonly JourneyEvent[];
-  cursor: number;
-  playing: boolean;
   selectedIndex: number;
   /** Resource kinds the selected event changed: they get the blue underline. */
   selectedKinds: ReadonlySet<string>;
@@ -1010,8 +823,6 @@ export function JourneyTrace({
   caption?: string;
   /** What a trace with no events yet is waiting for. */
   emptyLabel?: string;
-  /** Playback controls for a finished recording, at the header's right end. */
-  controls?: ReactNode;
   /** Height of the rows scroller. 412px keeps the whole panel at 504px:
       32 header + 24 lane header + 412 rows + 36 footer. */
   stageClassName?: string;
@@ -1031,9 +842,6 @@ export function JourneyTrace({
         <p className="min-w-0 flex-1 truncate text-xs text-zinc-400">
           {caption}
         </p>
-        {controls ? (
-          <div className="flex shrink-0 items-center gap-1">{controls}</div>
-        ) : null}
       </div>
       {/* The legend for where the dots and arrowheads land. */}
       <div
@@ -1091,9 +899,6 @@ export function JourneyTrace({
                 <EventRow
                   key={event.id}
                   event={event}
-                  index={index}
-                  cursor={cursor}
-                  playing={playing}
                   selected={selectedIndex === index}
                   onSelect={() => onSelect(index)}
                   waitMs={
@@ -1123,17 +928,17 @@ export function JourneyTrace({
             linked by explicit id only
           </span>
         </span>
-        {/* One row at 36px whenever the chips fit, which is every recorded
-            journey in this prototype. Three unobserved chips ("No id recorded
-            · Not observed yet" three times) and the 17-character ids of the
-            example journeys need 796px of the 725px this footer has at 1440,
-            so they wrap onto a second line rather than clip: `justify-end`
+        {/* One row at 36px whenever the chips fit, which is every journey
+            Studio has drawn so far. Three unobserved chips ("No id recorded
+            · Not observed yet" three times) and three 17-character resource
+            ids need 796px of the 725px this footer has at 1440, so they wrap
+            onto a second line rather than clip: `justify-end`
             overflows to the LEFT, and the chips painted over "State now",
             measured. `overflow-hidden` and the truncating id are the last
             resort under that, for a window narrower than the layout supports. */}
         <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-2 overflow-hidden">
           {resources.map((resource) => {
-            const touch = latestTouch(events, resource.kind, cursor);
+            const touch = latestTouch(events, resource.kind);
             const changed = selectedKinds.has(resource.kind);
             return (
               <Button
