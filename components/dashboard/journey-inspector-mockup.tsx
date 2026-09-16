@@ -877,25 +877,35 @@ function Storefront({ state }: { state: ExperienceState }) {
   );
 }
 
-/** The chip a row and a resource card share: one look per state. */
+/**
+ * The chip a row and a resource card share: one look per state.
+ *
+ * `hideKind` is for the resource card, which is already titled with the kind:
+ * repeating it there cost 40px the 12rem column does not have, and the chip
+ * overflowed the card by 26px, measured. It also wraps rather than pushing
+ * past its container, because "Order CREATED to APPROVED" is the widest thing
+ * in the trace and the same chip renders in three places.
+ */
 function StateChip({
   touch,
   highlighted = false,
+  hideKind = false,
 }: {
   touch: ResourceTouch;
   highlighted?: boolean;
+  hideKind?: boolean;
 }) {
   const valueClass = touch.voice === "api" ? "font-mono" : "";
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[11px]",
+        "inline-flex max-w-full flex-wrap items-center gap-x-1 gap-y-0.5 rounded border px-1.5 py-0.5 text-[11px]",
         TONE_CLASSES[touch.tone],
         touch.absent ? "border-dashed" : "",
         highlighted ? "ring-1 ring-blue-500/70" : "",
       )}
     >
-      <span className="text-zinc-400">{touch.kind}</span>
+      {hideKind ? null : <span className="text-zinc-400">{touch.kind}</span>}
       {touch.from ? (
         <>
           <span className={cn("opacity-60", valueClass)}>{touch.from}</span>
@@ -1294,7 +1304,7 @@ function ResourceMap({
                 </span>
               </span>
               {touch ? (
-                <StateChip touch={touch} />
+                <StateChip touch={touch} hideKind />
               ) : (
                 <span className="rounded border border-dashed border-zinc-700 px-1.5 py-0.5 text-[11px] text-zinc-400">
                   Not observed yet
