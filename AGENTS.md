@@ -23,3 +23,10 @@ Repo: `eddiejaoude/paypal-dev-studio` (working directory `studio`, so pass
 Board: project `21`, addressed as `--owner "@me"`.
 
 <!-- END:house-rules -->
+
+## Validation and push cadence
+
+For issue branches, commit locally as often as useful, but do not push intermediate commits by
+default. Run focused tests while implementing, then run the full pre-push gate once when the branch
+is ready for its pull request. After review, batch related fixes and push them together after focused
+verification. Push earlier only when the user requests it or a handoff or remote backup requires it.
