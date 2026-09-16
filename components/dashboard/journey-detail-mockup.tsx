@@ -4,9 +4,9 @@ import { Suspense, useEffect, useState, type ReactNode } from "react";
 import { useParams, useSearchParams } from "next/navigation";
 import {
   JourneyTrace,
-  ResourceMap,
+  StatusChip,
   Storefront,
-  TONE_CLASSES,
+  type ChipState,
   type Tone,
 } from "@/components/dashboard/journey-visuals";
 import {
@@ -28,16 +28,24 @@ import {
   type SavedJourney,
 } from "@/components/dashboard/journey-prototype-store";
 import {
-  Checklist,
   EvidenceBlock,
   HelpBlock,
-  StateBadge,
+  JourneyBanner,
+  JourneyPageHeader,
+  JourneySessionLine,
+  JourneyStepper,
+  STATE_COPY,
+  stepChipState,
   type SavedOutcome,
+  type StepperCell,
 } from "@/components/dashboard/journey-recording-mockup";
-import { JourneyInspectorMockup } from "@/components/dashboard/journey-inspector-mockup";
+import {
+  JourneyInspectorMockup,
+  PLAYBACK_STEP_MS,
+  TraceControls,
+} from "@/components/dashboard/journey-inspector-mockup";
 import { ButtonLink } from "@/components/ui/button";
 import { fmtIsoLondon } from "@/lib/format";
-import { cn } from "@/lib/cn";
 
 /**
  * One saved journey, interaction prototype for issues #444 and #356. Nothing
@@ -65,18 +73,25 @@ import { cn } from "@/lib/cn";
  *   NEITHER is said plainly, with the id that was looked for and the two ways
  *   on: back to the list, or record a journey.
  *
- * Two things this page owes the workflow it is the end of:
+ * Both journeys wear the recording page's shape, because a recorded journey
+ * and an example journey are one concept: the header row, the unboxed session
+ * line, the outcome card, the stepper and the 504px stage all come from
+ * components/dashboard/journey-recording-mockup.tsx rather than from a second
+ * copy here. What history is allowed to differ in is small and deliberate:
  *
  *   IT IS WHERE SAVING LANDS. The record page saves and navigates here with
  *   ?saved=1 rather than showing a confirmation screen of its own, so the
- *   arrival banner below is the only "journey saved" surface there is.
+ *   outcome card below is the only "journey saved" surface there is.
  *
  *   IT READS AS HISTORY. The trace comes first with the step that failed, or
- *   the one that stopped waiting, already selected, which is the order the
- *   #356 inspector uses for a finished journey. The checklist, the per-step
- *   evidence and the four step states sit below and beside it, in read-only
- *   copy: this page has no control that could settle a step, so it never
- *   tells a developer to press one.
+ *   the one that stopped waiting, already selected, and its header carries
+ *   Previous, Replay and Next: a finished journey is replayed, not recorded.
+ *   The step panel is past tense throughout, because this page has no control
+ *   that could settle a step and so never tells a developer to press one.
+ *
+ *   IT KEEPS THE BUYER'S SCREEN. The live page cuts the customer experience
+ *   to get the repair above the fold; here it is the only place the buyer's
+ *   view of the journey can be seen, so it sits under the step panel.
  */
 
 /** What a source leaves untested, said once on the journey it recorded. */
@@ -95,58 +110,56 @@ const PENDING_TONE: Record<PendingState, Tone> = {
   "not-expected": "zinc",
 };
 
-function JourneyShell({
-  heading,
-  label,
-  lead,
-  actions,
+/** The outcome in the shared state language, so the word carries an icon. */
+const OUTCOME_CHIP: Record<SavedOutcome, ChipState> = {
+  complete: "completed",
+  failed: "failed",
+  incomplete: "waiting",
+};
+
+const OUTCOME_TONE: Record<SavedOutcome, Tone> = {
+  complete: "green",
+  failed: "red",
+  incomplete: "amber",
+};
+
+/**
+ * The page frame both journeys share: the 32px header row with the h1, the
+ * prototype pill and the controls, then the regions on a 16px rhythm.
+ */
+function JourneyPage({
+  title,
+  badge,
+  controls,
   children,
 }: {
-  heading: string;
-  /** A second badge beside "UI prototype": what kind of journey this is. */
-  label?: { text: string; tone: Tone };
-  lead: string;
-  actions?: ReactNode;
+  title: string;
+  /** Whose data this is, where a reader looks first: the title. */
+  badge?: ReactNode;
+  controls: ReactNode;
   children: ReactNode;
 }) {
   return (
     <div className="flex min-w-0 flex-col gap-4 p-4 sm:p-6">
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-xl font-semibold text-zinc-50">{heading}</h1>
-            <span className="rounded-full border border-violet-800/60 bg-violet-950/30 px-2 py-0.5 text-[11px] font-medium text-violet-300">
-              UI prototype
-            </span>
-            {label ? (
-              <span
-                className={cn(
-                  "rounded-full border px-2 py-0.5 text-[11px] font-medium",
-                  TONE_CLASSES[label.tone],
-                )}
-              >
-                {label.text}
-              </span>
-            ) : null}
-          </div>
-          <p className="mt-1 max-w-3xl text-sm text-zinc-400">{lead}</p>
-        </div>
-        {actions}
-      </header>
-
+      <JourneyPageHeader
+        title={title}
+        prototypePill
+        badge={badge}
+        controls={controls}
+      />
       {children}
-
-      <p className="text-center text-[11px] text-zinc-400">
-        Prototype data only. This branch defines the interaction for issues #444
-        and #356 and does not read Studio&apos;s records yet.
-      </p>
     </div>
   );
 }
 
+/** Back to the list: a navigation, so it keeps a link's weight. */
 function BackToJourneys() {
   return (
-    <ButtonLink href="/dashboard/journeys" variant="ghost" size="md">
+    <ButtonLink
+      href="/dashboard/journeys"
+      variant="link"
+      className="text-xs text-zinc-300 hover:text-zinc-100"
+    >
       Back to journeys
     </ButtonLink>
   );
@@ -158,7 +171,7 @@ function LoadingJourney({ label }: { label: string }) {
     <div className="p-4 sm:p-6">
       <p
         role="status"
-        className="rounded-xl border border-zinc-800 bg-zinc-900 px-4 py-6 text-center text-xs text-zinc-300"
+        className="rounded-lg border border-zinc-800 bg-zinc-900 px-4 py-6 text-center text-[13px] text-zinc-300"
       >
         {label}
       </p>
@@ -171,14 +184,30 @@ function LoadingJourney({ label }: { label: string }) {
  * stopped waiting on, else the first. A developer opens a journey to find out
  * what went wrong, and the first step is "Studio is listening".
  */
-function openingStep(recording: Recording, cursor: number): string {
+function openingStep(recording: Recording, cursor: number): number {
   const states = recording.steps.map((step) =>
     stepState(step, recording, cursor),
   );
   const failed = states.indexOf("failed");
   const waiting = states.indexOf("waiting");
-  const index = failed !== -1 ? failed : waiting !== -1 ? waiting : 0;
-  return recording.steps[index]!.id;
+  return failed !== -1 ? failed : waiting !== -1 ? waiting : 0;
+}
+
+/** The recorded row a step points at, or -1 when it never held one. */
+function eventForStep(step: GuideStep, cursor: number): number {
+  return step.settledBy.by === "event" && step.settledBy.index <= cursor
+    ? step.settledBy.index
+    : -1;
+}
+
+/** The step a recorded row settled, if any row settled one. */
+function stepForEvent(
+  recording: Recording,
+  index: number,
+): GuideStep | undefined {
+  return recording.steps.find(
+    (step) => step.settledBy.by === "event" && step.settledBy.index === index,
+  );
 }
 
 /**
@@ -236,12 +265,14 @@ function savedPendingHelp(
  *
  * A step that never settled reads "Waiting when saved" rather than "Waiting",
  * because the record is immutable: nothing is still waiting on a page that
- * cannot record. The four states stay four states, and the matching rule is
- * printed whatever the state, because it is the claim the whole page rests on.
+ * cannot record. The four states stay four states; the matching claim they
+ * all rest on is printed once, in the trace's footer, rather than in every
+ * panel.
  */
 function SavedStepPanel({
   step,
   state,
+  chip,
   position,
   total,
   recording,
@@ -249,6 +280,7 @@ function SavedStepPanel({
 }: {
   step: GuideStep;
   state: StepState;
+  chip: ChipState;
   position: number;
   total: number;
   recording: Recording;
@@ -259,10 +291,10 @@ function SavedStepPanel({
   return (
     <section
       aria-labelledby="step-title"
-      className="overflow-hidden rounded-xl border border-zinc-800 bg-zinc-950"
+      className="flex h-[504px] min-w-0 flex-col overflow-hidden rounded-lg border border-zinc-800 bg-zinc-950"
     >
-      <div className="border-b border-zinc-800 p-4">
-        <p className="text-[11px] font-medium text-zinc-400">
+      <div className="shrink-0 border-b border-zinc-800 p-4">
+        <p className="text-xs text-zinc-400">
           Step {position} of {total}
         </p>
         <div className="mt-1 flex items-start justify-between gap-3">
@@ -272,13 +304,17 @@ function SavedStepPanel({
           >
             {step.title}
           </h2>
-          <StateBadge
-            state={state}
-            label={state === "waiting" ? "Waiting when saved" : undefined}
+          <StatusChip
+            state={chip}
+            label={
+              state === "waiting"
+                ? "Waiting when saved"
+                : STATE_COPY[state].label
+            }
           />
         </div>
       </div>
-      <div className="space-y-4 p-4">
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
         {state === "failed" && step.failure ? (
           <>
             <HelpBlock help={step.failure} tone="red" />
@@ -294,39 +330,8 @@ function SavedStepPanel({
             tone={PENDING_TONE[step.pending.state]}
           />
         ) : null}
-        <p className="border-t border-zinc-800 pt-3 text-[11px] leading-5 text-zinc-400">
-          Matched on explicit request, response, resource, webhook, and handler
-          values only. No amount, timestamp, or id-shape matching.
-        </p>
       </div>
     </section>
-  );
-}
-
-/**
- * What the record page's Save journey led to. It is the whole of the old save
- * confirmation screen: the outcome in one line, and the two things a
- * developer does next.
- */
-function ArrivalBanner({ line }: { line: string }) {
-  return (
-    <div
-      role="status"
-      aria-live="polite"
-      className="flex flex-col gap-3 rounded-xl border border-zinc-700 bg-zinc-900 px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
-    >
-      <p className="min-w-0 text-xs leading-5 text-zinc-100">{line}</p>
-      <div className="flex shrink-0 flex-wrap items-center gap-2">
-        <ButtonLink
-          href="/dashboard/journeys/record"
-          variant="primary"
-          size="md"
-        >
-          Record another
-        </ButtonLink>
-        <BackToJourneys />
-      </div>
-    </div>
   );
 }
 
@@ -360,8 +365,6 @@ function SavedJourneyView({
       : failedIndex === -1
         ? "complete"
         : "failed";
-  const tone: Tone =
-    outcome === "complete" ? "green" : outcome === "failed" ? "red" : "amber";
   const chip =
     outcome === "complete"
       ? "Complete"
@@ -369,213 +372,252 @@ function SavedJourneyView({
         ? `Failed at step ${failedIndex + 1} of ${total}`
         : `Incomplete: ${completedCount} of ${total}`;
 
-  const [picked, setPicked] = useState(() => openingStep(recording, cursor));
-  const selectedStep =
-    recording.steps.find((step) => step.id === picked) ?? recording.steps[0]!;
-  const selectedState = stepState(selectedStep, recording, cursor);
-  const selectedPosition =
-    recording.steps.findIndex((step) => step.id === selectedStep.id) + 1;
-  /* The trace row the selected step points at, or -1 when the journey never
-     held that evidence: a waiting step highlights nothing rather than a
-     guess. */
-  const focusIndex =
-    selectedStep.settledBy.by === "event" &&
-    selectedStep.settledBy.index <= cursor
-      ? selectedStep.settledBy.index
-      : -1;
   const reachedEvents = recording.events.slice(0, cursor + 1);
-  const selectedKinds = new Set(
-    (recording.events[focusIndex]?.touches ?? []).map((touch) => touch.kind),
+  const lastEvent = reachedEvents.length - 1;
+  /* One selection, two views of it: the recorded row and the guide step it
+     settled. Holding them in one object is what keeps the trace and the
+     stepper pointing at the same moment, including when a step holds no row
+     at all (a step that was still waiting highlights nothing rather than a
+     guess). */
+  const [selection, setSelection] = useState<{ step: string; event: number }>(
+    () => {
+      const index = openingStep(recording, cursor);
+      const step = recording.steps[index];
+      return {
+        step: step?.id ?? "",
+        event: step ? eventForStep(step, cursor) : -1,
+      };
+    },
   );
+  /* Replay is the one thing this page animates: it re-plays the rows it
+     already holds. `cursor` stays at what was saved, so nothing is ever
+     revealed that the recording did not contain. */
+  const [replay, setReplay] = useState({ cursor, playing: false });
+  const finished = replay.cursor >= cursor;
+
+  useEffect(() => {
+    if (!replay.playing || replay.cursor >= cursor) return;
+    const next = replay.cursor + 1;
+    const timer = window.setTimeout(() => {
+      setReplay({ cursor: next, playing: next < cursor });
+      setSelection((previous) => ({
+        event: next,
+        step: stepForEvent(recording, next)?.id ?? previous.step,
+      }));
+    }, PLAYBACK_STEP_MS);
+    return () => window.clearTimeout(timer);
+  }, [replay, cursor, recording]);
+
+  function selectRow(index: number) {
+    setReplay({ cursor, playing: false });
+    setSelection((previous) => ({
+      event: index,
+      step: stepForEvent(recording, index)?.id ?? previous.step,
+    }));
+  }
+
+  function selectStep(id: string) {
+    const step = recording.steps.find((candidate) => candidate.id === id);
+    if (!step) return;
+    setReplay({ cursor, playing: false });
+    setSelection({ step: id, event: eventForStep(step, cursor) });
+  }
+
+  function toggleReplay() {
+    if (replay.playing) {
+      setReplay({ cursor: replay.cursor, playing: false });
+      return;
+    }
+    if (lastEvent <= 0) {
+      selectRow(lastEvent);
+      return;
+    }
+    if (finished) {
+      setReplay({ cursor: 0, playing: true });
+      setSelection((previous) => ({
+        event: 0,
+        step: stepForEvent(recording, 0)?.id ?? previous.step,
+      }));
+      return;
+    }
+    setReplay({ cursor: replay.cursor, playing: true });
+  }
+
+  const selectedStep =
+    recording.steps.find((step) => step.id === selection.step) ??
+    recording.steps[0];
+  const selectedState = selectedStep
+    ? stepState(selectedStep, recording, cursor)
+    : "waiting";
+  const selectedPosition = selectedStep
+    ? recording.steps.findIndex((step) => step.id === selectedStep.id) + 1
+    : 0;
+  const selectedKinds = new Set(
+    (reachedEvents[selection.event]?.touches ?? []).map((touch) => touch.kind),
+  );
+  const cells: StepperCell[] = recording.steps.map((step, index) => {
+    const state = stepState(step, recording, cursor);
+    return {
+      id: step.id,
+      title: step.title,
+      chip: {
+        /* Only the step the recording stopped on is blue; the ones after it
+           keep the same icon and word in zinc, so the four honesty states
+           stay four and the eye still finds the one that mattered. */
+        state: stepChipState(state, index === waitingIndex),
+        label:
+          state === "waiting" ? "Waiting when saved" : STATE_COPY[state].label,
+      },
+    };
+  });
   const waitingStep =
-    waitingIndex === -1 ? undefined : recording.steps[waitingIndex]!;
+    waitingIndex === -1 ? undefined : recording.steps[waitingIndex];
   const failedStep =
-    failedIndex === -1 ? undefined : recording.steps[failedIndex]!;
+    failedIndex === -1 ? undefined : recording.steps[failedIndex];
   const note = SOURCE_NOTE[source.id];
-  /* Why the journey carries the label it carries, said once. The count in the
-     chip says how much was checked; this says what the count means. */
+  /* Why the journey carries the label it carries, said once. The chip says
+     how much was checked; this says what the count means. */
   const labeling =
     outcome === "incomplete" && waitingStep
       ? `It is labeled incomplete because step ${waitingIndex + 1} of ${total} was still waiting when it was saved: ${waitingStep.title}.`
       : outcome === "failed" && failedStep
         ? `Every step settled and step ${failedIndex + 1} of ${total} failed: ${failedStep.title}. The failure and its evidence are kept rather than hidden.`
         : `All ${total} steps were checked from recorded evidence.`;
-  const arrival = !arrived
-    ? null
-    : outcome === "incomplete" && waitingStep
-      ? `Saved. ${chip}. It stopped while step ${waitingIndex + 1} of ${total} was waiting: ${waitingStep.title}.`
-      : outcome === "failed" && failedStep
-        ? `Saved. ${chip}. Every step settled, and the failure is kept: ${failedStep.title}.`
-        : `Saved. ${chip}. All ${total} steps were checked from recorded evidence.`;
-
-  function selectTraceRow(index: number) {
-    const step = recording.steps.find(
-      (candidate) =>
-        candidate.settledBy.by === "event" &&
-        candidate.settledBy.index === index,
-    );
-    if (step) setPicked(step.id);
-  }
 
   return (
-    <JourneyShell
-      heading={recording.title}
-      lead="A journey you recorded and saved. It shows the evidence the recording held when you stopped it, and it cannot be changed from here."
-      /* The banner carries both ways on, so the header does not repeat one. */
-      actions={arrival ? undefined : <BackToJourneys />}
+    <JourneyPage
+      title={recording.title}
+      controls={
+        <div className="flex items-center gap-3">
+          <ButtonLink
+            href="/dashboard/journeys/record"
+            variant="primary"
+            size="md"
+          >
+            Record another
+          </ButtonLink>
+          <BackToJourneys />
+        </div>
+      }
     >
-      {arrival ? <ArrivalBanner line={arrival} /> : null}
-
-      <section
-        aria-labelledby="saved-journey-title"
-        className="flex flex-col gap-3 rounded-xl border border-zinc-800 bg-zinc-900 px-4 py-3 lg:flex-row lg:items-center lg:justify-between"
-      >
-        <h2 id="saved-journey-title" className="sr-only">
-          Journey summary
-        </h2>
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <span className="font-mono text-xs text-zinc-300">{saved.id}</span>
-          {/* Where it came from, not what its source proves: the coverage
-              claim belongs to the source, and the count beside it already
-              says how much this journey checked. */}
-          <span className="rounded border border-zinc-700 px-1.5 py-0.5 text-[11px] text-zinc-300">
-            {source.recordedFrom}
-          </span>
-          <span className="rounded border border-zinc-700 px-1.5 py-0.5 text-[11px] text-zinc-300">
-            {recording.mode}
-          </span>
-          <span className="text-[11px] text-zinc-400">
+      <JourneySessionLine
+        facts={[
+          <span key="id" className="font-mono">
+            {saved.id}
+          </span>,
+          source.recordedFrom,
+          recording.mode,
+          <span key="saved">
             Saved{" "}
             <time dateTime={saved.savedAt}>{fmtIsoLondon(saved.savedAt)}</time>{" "}
             Europe/London
-          </span>
-        </div>
-        <span
-          className={cn(
-            "shrink-0 rounded-full border px-3 py-1 text-xs font-semibold tabular-nums",
-            TONE_CLASSES[tone],
-          )}
-        >
-          {chip}
-        </span>
-      </section>
+          </span>,
+        ]}
+        right={<StatusChip state={OUTCOME_CHIP[outcome]} label={chip} />}
+      />
+
+      {/* The banner slot: the outcome card, which is also the whole of the old
+          save confirmation screen. */}
+      <JourneyBanner
+        tone={OUTCOME_TONE[outcome]}
+        role={arrived ? "status" : undefined}
+      >
+        {arrived ? "Saved. " : ""}
+        {chip}. {labeling}
+      </JourneyBanner>
 
       <p className="text-xs leading-5 text-zinc-400">
-        A saved journey is immutable history: nothing on this page records,
-        re-runs, or edits it. {labeling}
+        Immutable history: nothing on this page records, re-runs, or edits it.
+        {note ? ` ${note}` : ""}
       </p>
 
-      {note ? (
-        <p className="rounded-xl border border-amber-800/70 bg-amber-950/20 px-4 py-2.5 text-xs leading-5 text-amber-100/90">
-          {note}
-        </p>
-      ) : null}
+      <JourneyStepper
+        cells={cells}
+        selectedId={selection.step}
+        onSelect={selectStep}
+        label="Checkout guide"
+        description="Each step was checked from recorded evidence. Nothing here was marked done by hand, and nothing on this page can change it."
+      />
 
       <p aria-live="polite" role="status" className="sr-only">
-        {`Showing step ${selectedPosition} of ${total}: ${selectedStep.title}.`}
+        {selectedStep
+          ? `Showing step ${selectedPosition} of ${total}: ${selectedStep.title}.`
+          : ""}
       </p>
 
-      {/* The #356 reading order for a finished journey: the trace first with
-          the step that failed, or the one that stopped waiting, already
-          selected, the checklist under it, and that step's evidence beside
-          it. The left column is state at the selected moment. */}
-      <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[12rem_minmax(0,1fr)] xl:grid-cols-[12rem_minmax(0,1fr)_20rem]">
+      {/* The stage: the trace at full width with the step panel beside it, the
+          same two columns the recording page uses. The buyer's screen is the
+          one region the live page does not have, and it sits under the panel
+          so the trace keeps the fold. */}
+      <div className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_21rem]">
+        <JourneyTrace
+          events={reachedEvents}
+          cursor={replay.cursor}
+          playing={replay.playing}
+          selectedIndex={selection.event}
+          selectedKinds={selectedKinds}
+          onSelect={selectRow}
+          caption={source.traceCaption}
+          emptyLabel="This journey was saved before any request reached Studio's proxy, so it holds no trace."
+          resources={recording.resources}
+          onSelectResource={selectRow}
+          controls={
+            <TraceControls
+              playing={replay.playing}
+              finished={finished}
+              canGoBack={selection.event > 0}
+              canGoForward={selection.event < lastEvent}
+              onPrevious={() => selectRow(Math.max(0, selection.event - 1))}
+              onToggle={toggleReplay}
+              onNext={() => selectRow(Math.min(lastEvent, selection.event + 1))}
+            />
+          }
+        />
         <div className="flex min-w-0 flex-col gap-4">
+          {selectedStep ? (
+            <SavedStepPanel
+              key={selectedStep.id}
+              step={selectedStep}
+              state={selectedState}
+              chip={stepChipState(
+                selectedState,
+                selectedPosition - 1 === waitingIndex,
+              )}
+              position={selectedPosition}
+              total={total}
+              recording={recording}
+              cursor={cursor}
+            />
+          ) : null}
           {source.hasBuyerScreen ? (
             <Storefront
-              state={recording.events[cursor]?.experience ?? "checkout"}
+              state={recording.events[replay.cursor]?.experience ?? "checkout"}
             />
           ) : (
-            <p className="rounded-xl border border-zinc-800 bg-zinc-950 p-3 text-[11px] leading-5 text-zinc-400">
+            <p className="rounded-lg border border-zinc-800 bg-zinc-950 p-3 text-xs leading-5 text-zinc-400">
               No buyer screen: Test Lab made these calls itself.
             </p>
           )}
-          <ResourceMap
-            resources={recording.resources}
-            events={reachedEvents}
-            cursor={cursor}
-            selectedKinds={selectedKinds}
-            onSelect={selectTraceRow}
-          />
         </div>
-        <div className="flex min-w-0 flex-col gap-4">
-          <JourneyTrace
-            events={reachedEvents}
-            cursor={cursor}
-            playing={false}
-            selectedIndex={focusIndex}
-            selectedKinds={selectedKinds}
-            onSelect={selectTraceRow}
-            caption={source.traceCaption}
-            emptyLabel="This journey was saved before any request reached Studio's proxy, so it holds no trace."
-          />
-          <Checklist
-            recording={recording}
-            cursor={cursor}
-            selectedStepId={selectedStep.id}
-            onSelect={setPicked}
-            waitingLabel="Waiting when saved"
-          />
-        </div>
-        <aside
-          aria-label="Selected step"
-          className="lg:col-span-2 xl:sticky xl:top-4 xl:col-span-1"
-        >
-          <SavedStepPanel
-            key={selectedStep.id}
-            step={selectedStep}
-            state={selectedState}
-            position={selectedPosition}
-            total={total}
-            recording={recording}
-            cursor={cursor}
-          />
-        </aside>
       </div>
-    </JourneyShell>
+    </JourneyPage>
   );
 }
 
 /** Studio's own sample data, inspected through the #356 inspector. */
 function ExampleJourneyView({ journey }: { journey: ExampleJourney }) {
   return (
-    <JourneyShell
-      /* The short name, because the inspector's own status strip carries the
-         full title and the description right below it. */
-      heading={journey.label}
-      label={{ text: "Example journey", tone: "amber" }}
-      lead="This is Studio's own sample data, not a recording of your application. It is here so the inspector can be read before you have recorded anything of your own."
-      actions={<BackToJourneys />}
-    >
-      <JourneyInspectorMockup journey={journey} />
-    </JourneyShell>
-  );
-}
-
-/** No journey with that id, said plainly, with the two ways on. */
-function NoSuchJourney({ id }: { id: string }) {
-  return (
-    <JourneyShell
-      heading="Journey not found"
-      lead="Nothing was opened, because nothing with this id is stored."
-    >
-      <section
-        aria-labelledby="not-found-title"
-        className="rounded-xl border border-zinc-800 bg-zinc-900 p-4"
-      >
-        <h2
-          id="not-found-title"
-          className="text-base font-semibold text-zinc-50"
-        >
-          No journey with this id
-        </h2>
-        <p className="mt-1 max-w-2xl text-xs leading-5 text-zinc-400">
-          Looked for <span className="font-mono text-zinc-200">{id}</span>. It
-          is not one of your saved journeys and not one of Studio&apos;s example
-          journeys. Saved journeys live in this browser, so a journey recorded
-          in another browser or profile will not be found here.
-        </p>
-        <div className="mt-4 flex flex-wrap items-center gap-2">
+    <JourneyPage
+      title={journey.title}
+      /* Zinc, not amber: an example journey is a label, not a state, and
+         amber on this page means "you have something to do about it". */
+      badge={
+        <span className="rounded border border-zinc-700 px-1.5 py-0.5 text-xs text-zinc-300">
+          Example journey
+        </span>
+      }
+      controls={
+        <div className="flex items-center gap-3">
           <ButtonLink
             href="/dashboard/journeys/record"
             variant="primary"
@@ -585,8 +627,44 @@ function NoSuchJourney({ id }: { id: string }) {
           </ButtonLink>
           <BackToJourneys />
         </div>
+      }
+    >
+      <JourneyInspectorMockup journey={journey} />
+    </JourneyPage>
+  );
+}
+
+/** No journey with that id, said plainly, with the two ways on. */
+function NoSuchJourney({ id }: { id: string }) {
+  return (
+    <JourneyPage title="Journey not found" controls={<BackToJourneys />}>
+      <section
+        aria-labelledby="not-found-title"
+        className="rounded-lg border border-zinc-800 bg-zinc-900 p-4"
+      >
+        <h2
+          id="not-found-title"
+          className="text-sm font-semibold text-zinc-100"
+        >
+          No journey with this id
+        </h2>
+        <p className="mt-2 max-w-2xl text-[13px] leading-5 text-zinc-300">
+          Looked for <span className="font-mono text-zinc-200">{id}</span>. It
+          is not one of your saved journeys and not one of Studio&apos;s example
+          journeys. Saved journeys live in this browser, so a journey recorded
+          in another browser or profile will not be found here.
+        </p>
+        <div className="mt-4">
+          <ButtonLink
+            href="/dashboard/journeys/record"
+            variant="primary"
+            size="md"
+          >
+            Record a journey
+          </ButtonLink>
+        </div>
       </section>
-    </JourneyShell>
+    </JourneyPage>
   );
 }
 

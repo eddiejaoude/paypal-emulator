@@ -661,7 +661,10 @@ const DELAYED_RECORDING: Recording = {
           kind: "Webhook",
           to: "Not received",
           voice: "studio",
-          tone: "amber",
+          /* Blue, not amber: Studio is still listening for this, which is the
+             same thing the checklist's waiting chip says. Amber is reserved
+             for something the developer can act on. */
+          tone: "blue",
           absent: true,
         },
       ],
@@ -929,7 +932,9 @@ const REJECTED_RECORDING: Recording = {
           kind: "Webhook",
           to: "Not expected",
           voice: "studio",
-          tone: "amber",
+          /* Zinc: nothing is due and nothing can be done, so it should not
+             carry the colour of an action. */
+          tone: "zinc",
           absent: true,
         },
       ],

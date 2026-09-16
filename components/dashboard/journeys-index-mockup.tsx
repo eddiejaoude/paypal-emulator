@@ -3,12 +3,8 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import {
-  AbsentIcon,
-  CheckIcon,
-  CrossIcon,
-  OutcomeIcon,
-  TONE_CLASSES,
-  type Tone,
+  StatusChip,
+  type ChipState,
 } from "@/components/dashboard/journey-visuals";
 import {
   DEFAULT_RECORDING,
@@ -31,7 +27,6 @@ import {
 import type { SavedOutcome } from "@/components/dashboard/journey-recording-mockup";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { fmtRelativeTime } from "@/lib/format";
-import { cn } from "@/lib/cn";
 
 /**
  * The Journeys list, interaction prototype for issues #444 and #356: the page
@@ -61,10 +56,13 @@ import { cn } from "@/lib/cn";
  * which is two answers to the same question on one screen.
  */
 
-const OUTCOME_TONES: Record<SavedOutcome, Tone> = {
-  complete: "green",
-  failed: "red",
-  incomplete: "amber",
+/* The list says a state the way the recording page and the saved page say it:
+   the shared chip, so "Incomplete: 5 of 6" here and on the journey itself are
+   one object rather than two lookalikes. */
+const OUTCOME_CHIP: Record<SavedOutcome, ChipState> = {
+  complete: "completed",
+  failed: "failed",
+  incomplete: "waiting",
 };
 
 /** One saved journey, as the list needs it: fixture plus derived outcome. */
@@ -114,38 +112,10 @@ function describe(saved: SavedJourney): DescribedJourney {
   return { saved, recording, source, outcome, chip };
 }
 
-/** The word and the icon, so the outcome is never carried by colour alone. */
-function OutcomeChip({
-  outcome,
-  label,
-}: {
-  outcome: SavedOutcome;
-  label: string;
-}) {
-  return (
-    <span
-      className={cn(
-        "inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium",
-        TONE_CLASSES[OUTCOME_TONES[outcome]],
-        outcome === "incomplete" ? "border-dashed" : "",
-      )}
-    >
-      {outcome === "complete" ? (
-        <CheckIcon />
-      ) : outcome === "failed" ? (
-        <CrossIcon />
-      ) : (
-        <AbsentIcon />
-      )}
-      {label}
-    </span>
-  );
-}
-
 /** A fact about a row: its source, its mode, what it is. */
 function MetaChip({ children }: { children: React.ReactNode }) {
   return (
-    <span className="inline-flex shrink-0 items-center rounded border border-zinc-700 bg-zinc-950 px-1.5 py-0.5 text-[11px] text-zinc-300">
+    <span className="inline-flex shrink-0 items-center rounded border border-zinc-700 bg-zinc-950 px-1.5 py-0.5 text-xs text-zinc-300">
       {children}
     </span>
   );
@@ -160,11 +130,11 @@ const ROW_TITLE =
 function SavedRow({ described }: { described: DescribedJourney }) {
   const { saved, recording, source, outcome, chip } = described;
   return (
-    <li className="rounded-xl border border-zinc-800 bg-zinc-950 p-3">
+    <li className="rounded-lg border border-zinc-800 bg-zinc-950 p-3">
       <Link href={`/dashboard/journeys/${saved.id}`} className={ROW_LINK}>
         <span className="flex flex-wrap items-center gap-2">
           <span className={ROW_TITLE}>{recording.title}</span>
-          <OutcomeChip outcome={outcome} label={chip} />
+          <StatusChip state={OUTCOME_CHIP[outcome]} label={chip} />
         </span>
         <span className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-zinc-400">
           <span className="font-mono text-zinc-300">{saved.id}</span>
@@ -173,12 +143,9 @@ function SavedRow({ described }: { described: DescribedJourney }) {
           <span>Saved</span>
           <time dateTime={saved.savedAt}>{fmtRelativeTime(saved.savedAt)}</time>
         </span>
-        <span
-          className={cn(
-            "mt-2 inline-flex rounded border px-1.5 py-0.5 text-[11px]",
-            TONE_CLASSES[source.coverageTone],
-          )}
-        >
+        {/* What the source proves, as the claim it is: a sentence, not a
+            state-coloured badge. */}
+        <span className="mt-2 block max-w-2xl text-xs leading-5 text-zinc-400">
           {source.coverage}
         </span>
       </Link>
@@ -189,22 +156,17 @@ function SavedRow({ described }: { described: DescribedJourney }) {
 function ExampleRow({ example }: { example: ExampleJourney }) {
   const failure = example.outcome === "Failed";
   return (
-    <li className="rounded-xl border border-zinc-800 bg-zinc-950 p-3">
+    <li className="rounded-lg border border-zinc-800 bg-zinc-950 p-3">
       <Link href={`/dashboard/journeys/${example.id}`} className={ROW_LINK}>
         <span className="flex flex-wrap items-center gap-2">
           <span className={ROW_TITLE}>{example.title}</span>
-          <span
-            className={cn(
-              "inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium",
-              TONE_CLASSES[failure ? "red" : "green"],
-            )}
-          >
-            <OutcomeIcon outcome={failure ? "error" : "success"} />
-            {example.outcome}
-          </span>
+          <StatusChip
+            state={failure ? "failed" : "completed"}
+            label={example.outcome}
+          />
           <MetaChip>Example journey</MetaChip>
         </span>
-        <span className="mt-1.5 block max-w-3xl text-xs leading-5 text-zinc-400">
+        <span className="mt-1.5 block max-w-3xl text-[13px] leading-5 text-zinc-300">
           {example.description}
         </span>
         <span className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-zinc-400">
@@ -229,12 +191,12 @@ function EmptyJourneys() {
   return (
     <section
       aria-labelledby="empty-title"
-      className="rounded-xl border border-zinc-800 bg-zinc-900 px-6 py-10 text-center"
+      className="rounded-lg border border-zinc-800 bg-zinc-900 px-6 py-10 text-center"
     >
-      <h2 id="empty-title" className="text-base font-semibold text-zinc-50">
+      <h2 id="empty-title" className="text-sm font-semibold text-zinc-100">
         No journeys recorded yet
       </h2>
-      <p className="mx-auto mt-2 max-w-xl text-sm leading-6 text-zinc-400">
+      <p className="mx-auto mt-2 max-w-xl text-[13px] leading-5 text-zinc-300">
         Record a journey to see your own checkout end to end. If no application
         is pointed at Studio yet, record the bundled example store instead and
         read a journey through before you connect anything.
@@ -248,7 +210,7 @@ function EmptyJourneys() {
           Try the example store
         </ButtonLink>
       </div>
-      <p className="mx-auto mt-6 max-w-xl text-[11px] leading-5 text-zinc-400">
+      <p className="mx-auto mt-6 max-w-xl text-xs leading-5 text-zinc-400">
         The example store is a bundled application. Its recordings are labeled
         as examples and are never listed as your own history.
       </p>
@@ -311,7 +273,7 @@ export function JourneysIndexMockup() {
               UI prototype
             </span>
           </div>
-          <p className="mt-1 max-w-3xl text-sm text-zinc-400">
+          <p className="mt-1 max-w-3xl text-[13px] leading-5 text-zinc-300">
             A journey is one recorded checkout, from the call your application
             made to the webhook your handler answered.
           </p>
@@ -337,7 +299,7 @@ export function JourneysIndexMockup() {
       {openRecording ? (
         <section
           aria-labelledby="open-session-title"
-          className="rounded-xl border border-blue-900/50 bg-blue-950/20 p-3"
+          className="rounded-lg border border-blue-900/50 bg-blue-950/20 p-3"
         >
           <h2
             id="open-session-title"
@@ -345,7 +307,7 @@ export function JourneysIndexMockup() {
           >
             Recording in progress
           </h2>
-          <p className="mt-1 max-w-3xl text-xs leading-5 text-blue-200/80">
+          <p className="mt-1 max-w-3xl text-[13px] leading-5 text-blue-200/90">
             A session is still open on {openRecording.title}. It keeps
             collecting evidence until you save it, and it is not listed below
             until you do.
@@ -363,7 +325,7 @@ export function JourneysIndexMockup() {
       ) : null}
 
       {rows === null ? (
-        <p className="rounded-xl border border-zinc-800 bg-zinc-900 p-4 text-xs text-zinc-400">
+        <p className="rounded-lg border border-zinc-800 bg-zinc-900 p-4 text-[13px] text-zinc-300">
           Loading your recorded journeys.
         </p>
       ) : rows.length === 0 ? (
@@ -372,15 +334,15 @@ export function JourneysIndexMockup() {
         <>
           <section
             aria-labelledby="recordings-title"
-            className="rounded-xl border border-zinc-800 bg-zinc-900 p-4"
+            className="rounded-lg border border-zinc-800 bg-zinc-900 p-4"
           >
             <h2
               id="recordings-title"
-              className="text-base font-semibold text-zinc-50"
+              className="text-sm font-semibold text-zinc-100"
             >
               Your recordings
             </h2>
-            <p className="mt-1 max-w-3xl text-xs leading-5 text-zinc-400">
+            <p className="mt-1 max-w-3xl text-[13px] leading-5 text-zinc-300">
               Newest first. Each row keeps the source it was recorded from and
               what that source proves, because only a recording of your own
               application proves your own checkout UI.
@@ -397,13 +359,13 @@ export function JourneysIndexMockup() {
               no control that deletes recorded history. */}
           <section
             aria-label="Prototype controls"
-            className="flex flex-col gap-3 rounded-xl border border-dashed border-violet-900/60 bg-violet-950/10 p-3 lg:flex-row lg:items-center lg:justify-between"
+            className="flex flex-col gap-3 rounded-md border border-dashed border-violet-800/60 p-3 lg:flex-row lg:items-center lg:justify-between"
           >
             <div className="min-w-0">
               <p className="text-[11px] font-semibold text-violet-300">
                 Prototype: saved journeys live in this browser
               </p>
-              <p className="mt-0.5 text-[11px] leading-5 text-zinc-400">
+              <p className="mt-0.5 text-xs leading-5 text-zinc-400">
                 In the product a recorded journey is immutable history. Clearing
                 them here is how this prototype gets back to the empty state.
               </p>
@@ -417,15 +379,12 @@ export function JourneysIndexMockup() {
 
       <section
         aria-labelledby="examples-title"
-        className="rounded-xl border border-zinc-800 bg-zinc-900 p-4"
+        className="rounded-lg border border-zinc-800 bg-zinc-900 p-4"
       >
-        <h2
-          id="examples-title"
-          className="text-base font-semibold text-zinc-50"
-        >
+        <h2 id="examples-title" className="text-sm font-semibold text-zinc-100">
           Example journeys from Studio, not your history
         </h2>
-        <p className="mt-1 max-w-3xl text-xs leading-5 text-zinc-400">
+        <p className="mt-1 max-w-3xl text-[13px] leading-5 text-zinc-300">
           Studio ships these three so the inspector has something to show before
           you have recorded anything. They are Studio&apos;s own sample data:
           they prove nothing about your application, and they are never counted
