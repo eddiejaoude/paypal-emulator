@@ -344,7 +344,7 @@ export function Storefront({ state }: { state: ExperienceState }) {
         </div>
         <div
           key={state}
-          className="animate-journey-fade rounded-b-[1.2rem] bg-zinc-950 px-3 pb-4 pt-3 motion-reduce:animate-none"
+          className="animate-journey-shift rounded-b-[1.2rem] bg-zinc-950 px-3 pb-4 pt-3 motion-reduce:animate-none"
         >
           {isApproval ? (
             <div className="rounded-xl border border-blue-900/60 bg-blue-950/20 p-3 text-center">
