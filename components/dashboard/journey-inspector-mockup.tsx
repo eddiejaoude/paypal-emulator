@@ -42,11 +42,11 @@ const PLAYBACK_STEP_MS = 850;
 
 function EvidencePanel({
   event,
-  step,
+  position,
   total,
 }: {
   event: JourneyEvent;
-  step: number;
+  position: number;
   total: number;
 }) {
   const [tab, setTab] = useState<"summary" | "evidence">("summary");
@@ -60,7 +60,7 @@ function EvidencePanel({
     >
       <div className="border-b border-zinc-800 p-4">
         <p className="text-[11px] font-medium text-zinc-400">
-          Selected event · step {step} of {total}
+          Selected event {position} of {total}
         </p>
         <div className="mt-1 flex items-start justify-between gap-3">
           <h2
@@ -249,13 +249,17 @@ export function JourneyInspectorMockup({
       : "red"
     : "blue";
   /* One place for progress and outcome (item 10). The old header carried a
-     "Failed" pill, a 100% progress bar and a 9 / 9 counter at once, so a
-     failed journey read as a completed one. */
+     "Failed" pill, a 100% progress bar and a counter at once, so a failed
+     journey read as a completed one.
+
+     Counted in events, not steps: a saved recording's checklist counts steps
+     of the checkout guide, and one word for both is how "step 4 of 5" and
+     "step 4 of 6" end up on two pages meaning different things. */
   const status = complete
     ? journey.outcome === "Failed"
-      ? `Failed at step ${failureIndex + 1} of ${journey.events.length}`
-      : `Passed in ${journey.events.length} steps`
-    : `Step ${cursor + 1} of ${journey.events.length}`;
+      ? `Failed at event ${failureIndex + 1} of ${journey.events.length}`
+      : `Passed in ${journey.events.length} events`
+    : `Event ${cursor + 1} of ${journey.events.length}`;
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
@@ -320,7 +324,7 @@ export function JourneyInspectorMockup({
       </div>
 
       <p aria-live="polite" role="status" className="sr-only">
-        {`Step ${cursor + 1} of ${journey.events.length}. ${
+        {`Event ${cursor + 1} of ${journey.events.length}. ${
           journey.events[cursor]?.title ?? ""
         }${
           journey.events[cursor]?.status
@@ -361,7 +365,7 @@ export function JourneyInspectorMockup({
           <EvidencePanel
             key={selectedEvent.id}
             event={selectedEvent}
-            step={selectedIndex + 1}
+            position={selectedIndex + 1}
             total={journey.events.length}
           />
         </aside>

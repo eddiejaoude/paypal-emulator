@@ -23,7 +23,7 @@ import {
  * both drop the stored value when they cannot trust it.
  */
 
-export type Stage = "choose" | "recording" | "saved";
+export type Stage = "choose" | "recording";
 
 export type SecondRoot = "none" | "offered" | "kept" | "switched";
 
@@ -51,7 +51,11 @@ export const SESSION_KEY = "studio.journeys.recording-prototype";
 
 export const SAVED_KEY = "studio.journeys.saved-prototype";
 
-const STAGES: readonly Stage[] = ["choose", "recording", "saved"];
+/* A session is either being set up or live. Saving navigates to the saved
+   journey and clears the session, so there is no third stage: a "saved" stage
+   left behind by an older build is not in this list, so parseSession rejects
+   it and readSession drops the key and returns to the chooser. */
+const STAGES: readonly Stage[] = ["choose", "recording"];
 
 const SECOND_ROOTS: readonly SecondRoot[] = [
   "none",

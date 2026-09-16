@@ -53,8 +53,12 @@ import { cn } from "@/lib/cn";
  *   evidence arrived is incomplete; a journey whose capture PayPal rejected is
  *   a finished journey with a failure in it. See `describe`.
  *
- *   EXAMPLES ARE LABELLED WHERE THEY ARE SHOWN. The example section says whose
+ *   EXAMPLES ARE LABELED WHERE THEY ARE SHOWN. The example section says whose
  *   data it is in its heading, and every row in it repeats the label.
+ *
+ * And one thing it says exactly once: what a journey is, and how to record
+ * one. Both used to appear twice, in the header and again in the empty state,
+ * which is two answers to the same question on one screen.
  */
 
 const OUTCOME_TONES: Record<SavedOutcome, Tone> = {
@@ -69,7 +73,7 @@ interface DescribedJourney {
   recording: Recording;
   source: Source;
   outcome: SavedOutcome;
-  /** "Complete", "Failed at step 4 of 9", "Incomplete: 5 of 9". */
+  /** "Complete", "Failed at step 4 of 6", "Incomplete: 5 of 6". */
   chip: string;
 }
 
@@ -153,49 +157,31 @@ const ROW_LINK =
 const ROW_TITLE =
   "text-sm font-semibold text-zinc-100 underline-offset-2 group-hover:underline";
 
-function SavedRow({
-  described,
-  onRemove,
-}: {
-  described: DescribedJourney;
-  onRemove: (id: string) => void;
-}) {
+function SavedRow({ described }: { described: DescribedJourney }) {
   const { saved, recording, source, outcome, chip } = described;
   return (
     <li className="rounded-xl border border-zinc-800 bg-zinc-950 p-3">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <Link href={`/dashboard/journeys/${saved.id}`} className={ROW_LINK}>
-          <span className="flex flex-wrap items-center gap-2">
-            <span className={ROW_TITLE}>{recording.title}</span>
-            <OutcomeChip outcome={outcome} label={chip} />
-          </span>
-          <span className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-zinc-400">
-            <span className="font-mono text-zinc-300">{saved.id}</span>
-            <MetaChip>{source.badge}</MetaChip>
-            <MetaChip>{recording.mode}</MetaChip>
-            <span>Saved</span>
-            <time dateTime={saved.savedAt}>
-              {fmtRelativeTime(saved.savedAt)}
-            </time>
-          </span>
-          <span
-            className={cn(
-              "mt-2 inline-flex rounded border px-1.5 py-0.5 text-[11px]",
-              TONE_CLASSES[source.coverageTone],
-            )}
-          >
-            {source.coverage}
-          </span>
-        </Link>
-        <Button
-          variant="ghost"
-          size="md"
-          onClick={() => onRemove(saved.id)}
-          aria-label={`Remove ${recording.title}, ${chip}, from the prototype's saved journeys`}
+      <Link href={`/dashboard/journeys/${saved.id}`} className={ROW_LINK}>
+        <span className="flex flex-wrap items-center gap-2">
+          <span className={ROW_TITLE}>{recording.title}</span>
+          <OutcomeChip outcome={outcome} label={chip} />
+        </span>
+        <span className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-zinc-400">
+          <span className="font-mono text-zinc-300">{saved.id}</span>
+          <MetaChip>{source.badge}</MetaChip>
+          <MetaChip>{recording.mode}</MetaChip>
+          <span>Saved</span>
+          <time dateTime={saved.savedAt}>{fmtRelativeTime(saved.savedAt)}</time>
+        </span>
+        <span
+          className={cn(
+            "mt-2 inline-flex rounded border px-1.5 py-0.5 text-[11px]",
+            TONE_CLASSES[source.coverageTone],
+          )}
         >
-          Remove journey
-        </Button>
-      </div>
+          {source.coverage}
+        </span>
+      </Link>
     </li>
   );
 }
@@ -230,7 +216,15 @@ function ExampleRow({ example }: { example: ExampleJourney }) {
   );
 }
 
-/** The empty Journeys page: what a fresh installation opens on. */
+/**
+ * The empty Journeys page: what a fresh installation opens on.
+ *
+ * It does not repeat the header's sentence about what a journey is, and it
+ * does not carry a second Record a journey button. The one control it does
+ * carry is the one the header does not offer: recording the bundled example
+ * store, which it asks for by source so the chooser opens on it rather than
+ * on My application.
+ */
 function EmptyJourneys() {
   return (
     <section
@@ -241,27 +235,21 @@ function EmptyJourneys() {
         No journeys recorded yet
       </h2>
       <p className="mx-auto mt-2 max-w-xl text-sm leading-6 text-zinc-400">
-        A journey is one recorded checkout: the calls your application made, the
-        PayPal resources they created, the webhook that followed, and what your
-        handler did with it. Record one to see your own checkout end to end.
+        Record a journey to see your own checkout end to end. If no application
+        is pointed at Studio yet, record the bundled example store instead and
+        read a journey through before you connect anything.
       </p>
       <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
         <ButtonLink
-          href="/dashboard/journeys/record"
-          variant="primary"
+          href="/dashboard/journeys/record?source=example"
+          variant="default"
           size="md"
         >
-          Record a journey
-        </ButtonLink>
-        <ButtonLink href="/dashboard/connect" variant="default" size="md">
-          Connect your app
-        </ButtonLink>
-        <ButtonLink href="/dashboard/journeys/record" variant="ghost" size="md">
           Try the example store
         </ButtonLink>
       </div>
       <p className="mx-auto mt-6 max-w-xl text-[11px] leading-5 text-zinc-400">
-        The example store is a bundled application. Its recordings are labelled
+        The example store is a bundled application. Its recordings are labeled
         as examples and are never listed as your own history.
       </p>
     </section>
@@ -274,18 +262,36 @@ export function JourneysIndexMockup() {
      for the commit. */
   const [saved, setSaved] = useState<SavedJourney[] | null>(null);
   const [session, setSession] = useState<StoredSession | null>(null);
+  /* The page has no count line any more, so the two changes a sighted reader
+     sees happen silently: the rows arriving from localStorage after the
+     commit, and the prototype reset emptying them. */
+  const [announcement, setAnnouncement] = useState("");
 
   useEffect(() => {
     /* Queued, so the state change lands after the commit rather than inside
        it: a synchronous setState here is a cascading render. */
     queueMicrotask(() => {
-      setSaved(readSaved());
+      const entries = readSaved();
+      setSaved(entries);
       setSession(readSession());
+      setAnnouncement(
+        entries.length === 0
+          ? "No recorded journeys are saved in this browser."
+          : `${entries.length} recorded ${entries.length === 1 ? "journey" : "journeys"} loaded.`,
+      );
     });
   }, []);
 
-  const remove = useCallback((id: string) => {
-    setSaved(removeSaved(id));
+  /* The prototype's reset. `removeSaved` is the store's only delete, so the
+     rows go one at a time over a snapshot of the ids. */
+  const clearSaved = useCallback(() => {
+    const stored = readSaved();
+    let remaining = stored;
+    for (const entry of stored) remaining = removeSaved(entry.id);
+    setSaved(remaining);
+    setAnnouncement(
+      "Saved journeys cleared from this browser. Only Studio's example journeys are listed now.",
+    );
   }, []);
 
   const rows = saved?.map(describe) ?? null;
@@ -294,10 +300,6 @@ export function JourneysIndexMockup() {
       ? (RECORDINGS.find((candidate) => candidate.id === session.recordingId) ??
         DEFAULT_RECORDING)
       : null;
-  const status =
-    rows === null
-      ? "Loading your recorded journeys."
-      : `${rows.length} recorded ${rows.length === 1 ? "journey" : "journeys"} and ${EXAMPLE_JOURNEYS.length} example journeys listed.`;
 
   return (
     <div className="flex flex-col gap-4 p-4 sm:p-6">
@@ -314,17 +316,22 @@ export function JourneysIndexMockup() {
             made to the webhook your handler answered.
           </p>
         </div>
-        <ButtonLink
-          href="/dashboard/journeys/record"
-          variant="primary"
-          size="md"
-        >
-          Record a journey
-        </ButtonLink>
+        <div className="flex flex-wrap items-center gap-2">
+          <ButtonLink
+            href="/dashboard/journeys/record"
+            variant="primary"
+            size="md"
+          >
+            Record a journey
+          </ButtonLink>
+          <ButtonLink href="/dashboard/connect" variant="default" size="md">
+            Connect your app
+          </ButtonLink>
+        </div>
       </header>
 
-      <p aria-live="polite" className="text-xs text-zinc-400">
-        {status}
+      <p aria-live="polite" role="status" className="sr-only">
+        {announcement}
       </p>
 
       {openRecording ? (
@@ -340,8 +347,8 @@ export function JourneysIndexMockup() {
           </h2>
           <p className="mt-1 max-w-3xl text-xs leading-5 text-blue-200/80">
             A session is still open on {openRecording.title}. It keeps
-            collecting evidence until you stop and save it, and it is not listed
-            below until you do.
+            collecting evidence until you save it, and it is not listed below
+            until you do.
           </p>
           <div className="mt-2">
             <ButtonLink
@@ -362,36 +369,50 @@ export function JourneysIndexMockup() {
       ) : rows.length === 0 ? (
         <EmptyJourneys />
       ) : (
-        <section
-          aria-labelledby="recordings-title"
-          className="rounded-xl border border-zinc-800 bg-zinc-900 p-4"
-        >
-          <h2
-            id="recordings-title"
-            className="text-base font-semibold text-zinc-50"
+        <>
+          <section
+            aria-labelledby="recordings-title"
+            className="rounded-xl border border-zinc-800 bg-zinc-900 p-4"
           >
-            Your recordings
-          </h2>
-          <p className="mt-1 max-w-3xl text-xs leading-5 text-zinc-400">
-            Newest first. Each row keeps the source it was recorded from and
-            what that source proves, because only a recording of your own
-            application proves your own checkout UI.
-          </p>
-          <ul className="mt-4 space-y-2">
-            {rows.map((described) => (
-              <SavedRow
-                key={described.saved.id}
-                described={described}
-                onRemove={remove}
-              />
-            ))}
-          </ul>
-          <p className="mt-3 border-t border-zinc-800 pt-3 text-[11px] leading-5 text-zinc-400">
-            Removing a journey drops the prototype&apos;s saved journey from
-            this browser, which is how you get back to the empty state. In the
-            product a recorded journey is immutable history.
-          </p>
-        </section>
+            <h2
+              id="recordings-title"
+              className="text-base font-semibold text-zinc-50"
+            >
+              Your recordings
+            </h2>
+            <p className="mt-1 max-w-3xl text-xs leading-5 text-zinc-400">
+              Newest first. Each row keeps the source it was recorded from and
+              what that source proves, because only a recording of your own
+              application proves your own checkout UI.
+            </p>
+            <ul className="mt-4 space-y-2">
+              {rows.map((described) => (
+                <SavedRow key={described.saved.id} described={described} />
+              ))}
+            </ul>
+          </section>
+
+          {/* Scaffolding in the dashed vocabulary the record page uses for
+              its replay strip, because that is what it is: the product has
+              no control that deletes recorded history. */}
+          <section
+            aria-label="Prototype controls"
+            className="flex flex-col gap-3 rounded-xl border border-dashed border-violet-900/60 bg-violet-950/10 p-3 lg:flex-row lg:items-center lg:justify-between"
+          >
+            <div className="min-w-0">
+              <p className="text-[11px] font-semibold text-violet-300">
+                Prototype: saved journeys live in this browser
+              </p>
+              <p className="mt-0.5 text-[11px] leading-5 text-zinc-400">
+                In the product a recorded journey is immutable history. Clearing
+                them here is how this prototype gets back to the empty state.
+              </p>
+            </div>
+            <Button variant="ghost" size="md" onClick={clearSaved}>
+              Clear saved journeys
+            </Button>
+          </section>
+        </>
       )}
 
       <section

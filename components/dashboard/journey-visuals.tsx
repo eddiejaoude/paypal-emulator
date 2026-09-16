@@ -252,6 +252,7 @@ export function TabStrip<T extends string>({
   panelId,
   className,
   tabClassName,
+  disabled = false,
 }: {
   items: ReadonlyArray<{ value: T; label: string }>;
   value: T;
@@ -260,11 +261,15 @@ export function TabStrip<T extends string>({
   panelId: string;
   className?: string;
   tabClassName: (selected: boolean) => string;
+  /** True where the tabs would rewrite something that is no longer live: a
+      saved recording session, for one. */
+  disabled?: boolean;
 }) {
   const refs = useRef<Array<HTMLButtonElement | null>>([]);
   const index = items.findIndex((item) => item.value === value);
 
   function move(next: number) {
+    if (disabled) return;
     const target = items[(next + items.length) % items.length];
     if (!target) return;
     onChange(target.value);
@@ -288,6 +293,7 @@ export function TabStrip<T extends string>({
             aria-selected={selected}
             aria-controls={panelId}
             tabIndex={selected ? 0 : -1}
+            disabled={disabled}
             onClick={() => onChange(item.value)}
             onKeyDown={(event) => {
               const next =
@@ -888,8 +894,11 @@ export function ResourceMap({
                 <span className="text-xs font-medium text-zinc-300">
                   {resource.kind}
                 </span>
+                {/* An id shown for a resource nothing has touched yet
+                    contradicts "Linked by explicit id only": the id is only
+                    known once recorded evidence names it. */}
                 <span className="min-w-0 truncate font-mono text-[11px] text-zinc-400">
-                  {resource.id ?? "No id recorded"}
+                  {touch && resource.id ? resource.id : "No id recorded"}
                 </span>
               </span>
               {touch ? (

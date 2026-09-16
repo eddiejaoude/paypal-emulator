@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   AbsentIcon,
   CheckIcon,
@@ -24,7 +25,6 @@ import {
   type GuideStep,
   type Recording,
   type Snippet,
-  type Source,
   type SourceId,
   type StepEvidence,
   type StepHelp,
@@ -32,6 +32,7 @@ import {
 } from "@/components/dashboard/journey-fixtures";
 import {
   appendSaved,
+  clearSession,
   readSession,
   SESSION_DEFAULT,
   writeSession,
@@ -61,10 +62,10 @@ import { cn } from "@/lib/cn";
  *
  *   WAITING NEVER DECAYS INTO FAILURE. The sandbox recording ends with a
  *   webhook that has not arrived. It stays "waiting" with delivery help, and
- *   the guide offers "Stop and save" rather than inventing a verdict.
+ *   the guide offers "Save journey" rather than inventing a verdict.
  *
  *   SOURCE AND COVERAGE TRAVEL TOGETHER. The example store and Test Lab are
- *   labelled on the session strip, on the trace, and on the saved journey,
+ *   labeled on the session strip, on the trace, and on the saved journey,
  *   and both say what they do not prove.
  *
  * The session and the saved journeys live in
@@ -107,7 +108,14 @@ function StepIcon({ state }: { state: StepState }) {
   return <AbsentIcon />;
 }
 
-export function StateBadge({ state }: { state: StepState }) {
+export function StateBadge({
+  state,
+  label,
+}: {
+  state: StepState;
+  /** Overrides the live word: a saved journey says "Waiting when saved". */
+  label?: string;
+}) {
   const copy = STATE_COPY[state];
   return (
     <span
@@ -120,7 +128,7 @@ export function StateBadge({ state }: { state: StepState }) {
       )}
     >
       <StepIcon state={state} />
-      {copy.label}
+      {label ?? copy.label}
     </span>
   );
 }
@@ -143,7 +151,15 @@ function SnippetLine({ snippet }: { snippet: Snippet }) {
   );
 }
 
-function EvidenceBlock({ evidence }: { evidence: StepEvidence }) {
+export function EvidenceBlock({
+  evidence,
+  hideRecord = false,
+}: {
+  evidence: StepEvidence;
+  /** A failed step carries the record link above the table instead, so the
+      table does not repeat it (review finding 4). */
+  hideRecord?: boolean;
+}) {
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between gap-2">
@@ -167,7 +183,7 @@ function EvidenceBlock({ evidence }: { evidence: StepEvidence }) {
           </div>
         ))}
       </dl>
-      {evidence.record ? (
+      {evidence.record && !hideRecord ? (
         <ButtonLink
           href={evidence.record.href}
           variant="ghost"
@@ -195,17 +211,20 @@ function EvidenceBlock({ evidence }: { evidence: StepEvidence }) {
   );
 }
 
-function HelpBlock({ help, tone }: { help: StepHelp; tone: Tone }) {
-  return (
-    <div className="space-y-3">
-      <p
-        className={cn(
-          "rounded-lg border px-3 py-2 text-xs leading-5",
-          TONE_CLASSES[tone],
-        )}
-      >
-        {help.summary}
-      </p>
+export function HelpBlock({
+  help,
+  tone,
+  actionAfterSteps = false,
+}: {
+  help: StepHelp;
+  tone: Tone;
+  /** A failed step reads what happened, then the repair, then the one link to
+      the record. A waiting step leads with its control instead, because there
+      the control is the way out. */
+  actionAfterSteps?: boolean;
+}) {
+  const controls = (
+    <>
       {help.action ? (
         help.action.external ? (
           <a
@@ -223,6 +242,20 @@ function HelpBlock({ help, tone }: { help: StepHelp; tone: Tone }) {
         )
       ) : null}
       {help.snippet ? <SnippetLine snippet={help.snippet} /> : null}
+    </>
+  );
+
+  return (
+    <div className="space-y-3">
+      <p
+        className={cn(
+          "rounded-lg border px-3 py-2 text-xs leading-5",
+          TONE_CLASSES[tone],
+        )}
+      >
+        {help.summary}
+      </p>
+      {actionAfterSteps ? null : controls}
       <ul className="space-y-2 text-xs leading-5 text-zinc-300">
         {help.steps.map((line) => (
           <li key={line} className="flex gap-2">
@@ -234,7 +267,97 @@ function HelpBlock({ help, tone }: { help: StepHelp; tone: Tone }) {
           </li>
         ))}
       </ul>
+      {actionAfterSteps ? controls : null}
     </div>
+  );
+}
+
+/**
+ * One checklist row. When it becomes the selected step it scrolls itself into
+ * the checklist's own scroller and moves nothing else: selection follows the
+ * recording rather than the developer, so the row that needs attention would
+ * otherwise sit below the list's fold (review finding 1). scrollIntoView
+ * would also move whichever page container the checklist sits in.
+ */
+function ChecklistRow({
+  step,
+  state,
+  index,
+  cursor,
+  selected,
+  waitingLabel,
+  onSelect,
+}: {
+  step: GuideStep;
+  state: StepState;
+  index: number;
+  /** Only a dependency: every row's height changes with the evidence the
+      recording has reached, so the scroll is recomputed when it moves. */
+  cursor: number;
+  selected: boolean;
+  waitingLabel?: string;
+  onSelect: () => void;
+}) {
+  const rowRef = useRef<HTMLLIElement | null>(null);
+  useEffect(() => {
+    const row = rowRef.current;
+    const list = row?.parentElement;
+    if (!selected || !row || !list) return;
+    const top = row.offsetTop - list.offsetTop;
+    const bottom = top + row.offsetHeight;
+    if (top < list.scrollTop) list.scrollTop = top;
+    else if (bottom > list.scrollTop + list.clientHeight)
+      list.scrollTop = bottom - list.clientHeight;
+  }, [cursor, selected]);
+
+  const evidence = state === "failed" ? step.failure?.evidence : step.evidence;
+  const settled = state === "completed" || state === "failed";
+  const detail = settled
+    ? evidence?.fields[0]
+      ? `${evidence.fields[0].name}: ${evidence.fields[0].value}`
+      : evidence?.label
+    : step.pending.summary;
+
+  return (
+    <li ref={rowRef}>
+      <Button
+        variant="ghost"
+        size="none"
+        onClick={onSelect}
+        aria-pressed={selected}
+        className={cn(
+          "flex w-full flex-col items-start justify-start gap-1 px-4 py-3 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500",
+          selected
+            ? "bg-zinc-900 ring-2 ring-inset ring-blue-500/70"
+            : "hover:bg-zinc-900/60",
+        )}
+      >
+        <span className="flex w-full items-start justify-between gap-2">
+          <span className="flex min-w-0 gap-2">
+            <span className="mt-0.5 text-[11px] tabular-nums text-zinc-500">
+              {index + 1}
+            </span>
+            <span className="min-w-0 text-xs font-semibold text-zinc-100">
+              {step.title}
+            </span>
+          </span>
+          <StateBadge
+            state={state}
+            label={state === "waiting" ? waitingLabel : undefined}
+          />
+        </span>
+        {detail ? (
+          <span
+            className={cn(
+              "w-full min-w-0 break-words pl-5 text-[11px] leading-4",
+              settled ? "text-zinc-400" : "text-zinc-300",
+            )}
+          >
+            {detail}
+          </span>
+        ) : null}
+      </Button>
+    </li>
   );
 }
 
@@ -243,11 +366,15 @@ export function Checklist({
   recording,
   cursor,
   selectedStepId,
+  waitingLabel,
   onSelect,
 }: {
   recording: Recording;
   cursor: number;
   selectedStepId: string;
+  /** A saved journey says "Waiting when saved": the row is history there,
+      not a step that might still arrive. */
+  waitingLabel?: string;
   onSelect: (id: string) => void;
 }) {
   return (
@@ -267,80 +394,52 @@ export function Checklist({
           marked done by hand.
         </p>
       </div>
-      {/* The stage is capped so the trace under it stays reachable without a
-          long page scroll: nine steps are 670px unbounded, measured. */}
-      <ol className="max-h-[23rem] divide-y divide-zinc-800/70 overflow-y-auto">
-        {recording.steps.map((step, index) => {
-          const state = stepState(step, recording, cursor);
-          const selected = step.id === selectedStepId;
-          const evidence =
-            state === "failed" ? step.failure?.evidence : step.evidence;
-          const settled = state === "completed" || state === "failed";
-          const detail = settled
-            ? evidence?.fields[0]
-              ? `${evidence.fields[0].name}: ${evidence.fields[0].value}`
-              : evidence?.label
-            : step.pending.summary;
-          return (
-            <li key={step.id}>
-              <Button
-                variant="ghost"
-                size="none"
-                onClick={() => onSelect(step.id)}
-                aria-pressed={selected}
-                className={cn(
-                  "flex w-full flex-col items-start justify-start gap-1 px-4 py-3 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500",
-                  selected
-                    ? "bg-zinc-900 ring-2 ring-inset ring-blue-500/70"
-                    : "hover:bg-zinc-900/60",
-                )}
-              >
-                <span className="flex w-full items-start justify-between gap-2">
-                  <span className="flex min-w-0 gap-2">
-                    <span className="mt-0.5 text-[11px] tabular-nums text-zinc-500">
-                      {index + 1}
-                    </span>
-                    <span className="min-w-0 text-xs font-semibold text-zinc-100">
-                      {step.title}
-                    </span>
-                  </span>
-                  <StateBadge state={state} />
-                </span>
-                {detail ? (
-                  <span
-                    className={cn(
-                      "w-full min-w-0 break-words pl-5 text-[11px] leading-4",
-                      settled ? "text-zinc-400" : "text-zinc-300",
-                    )}
-                  >
-                    {detail}
-                  </span>
-                ) : null}
-              </Button>
-            </li>
-          );
-        })}
+      {/* Capped at 384px, so even with the resume and settled lines on the
+          strip the selected row stays inside the 900px viewport: six steps
+          are 458px unbounded, and a wrapped waiting line adds to that. The
+          selected row scrolls itself into this box. */}
+      <ol className="max-h-[24rem] divide-y divide-zinc-800/70 overflow-y-auto">
+        {recording.steps.map((step, index) => (
+          <ChecklistRow
+            key={step.id}
+            step={step}
+            state={stepState(step, recording, cursor)}
+            index={index}
+            cursor={cursor}
+            selected={step.id === selectedStepId}
+            waitingLabel={waitingLabel}
+            onSelect={() => onSelect(step.id)}
+          />
+        ))}
       </ol>
     </section>
   );
 }
 
-/** Summary first, then the evidence or the way out of a waiting step. */
+/**
+ * A settled step reads what happened, the evidence that says so, and exactly
+ * one link to the record behind it. "Why this step matters" stays on a step
+ * that has not settled, where it says why the wait is worth having; on a
+ * completed step it was 30 words between the developer and the evidence, and
+ * on the failed one it pushed the repair below the fold (review finding 4).
+ */
 export function StepPanel({
   step,
   state,
   position,
   total,
+  happened,
 }: {
   step: GuideStep;
   state: StepState;
   position: number;
   total: number;
+  /** One sentence naming what the evidence behind a settled step shows. */
+  happened?: string;
 }) {
-  const evidence =
-    state === "failed" ? step.failure?.evidence : (step.evidence ?? undefined);
+  const failure = state === "failed" ? step.failure : undefined;
+  const evidence = failure ? failure.evidence : (step.evidence ?? undefined);
   const settled = state === "completed" || state === "failed";
-  const help = state === "failed" ? step.failure : step.pending;
 
   return (
     <section
@@ -362,18 +461,30 @@ export function StepPanel({
         </div>
       </div>
       <div className="space-y-4 p-4">
-        <div className="rounded-lg border border-blue-900/50 bg-blue-950/20 p-3">
-          <p className="text-xs font-semibold text-blue-300">
-            Why this step matters
-          </p>
-          <p className="mt-1 text-xs leading-5 text-blue-200/80">{step.why}</p>
-        </div>
-        {settled && evidence ? <EvidenceBlock evidence={evidence} /> : null}
-        {state === "failed" && step.failure ? (
-          <HelpBlock help={step.failure} tone="red" />
+        {failure ? (
+          <HelpBlock help={failure} tone="red" actionAfterSteps />
         ) : null}
-        {!settled && help ? (
-          <HelpBlock help={help} tone={STATE_COPY[state].tone} />
+        {settled && !failure && happened ? (
+          <p className="text-xs leading-5 text-zinc-300">{happened}</p>
+        ) : null}
+        {!settled ? (
+          <HelpBlock help={step.pending} tone={STATE_COPY[state].tone} />
+        ) : null}
+        {settled && evidence ? (
+          <EvidenceBlock
+            evidence={evidence}
+            hideRecord={Boolean(failure?.action)}
+          />
+        ) : null}
+        {!settled ? (
+          <div className="rounded-lg border border-blue-900/50 bg-blue-950/20 p-3">
+            <p className="text-xs font-semibold text-blue-300">
+              Why this step matters
+            </p>
+            <p className="mt-1 text-xs leading-5 text-blue-200/80">
+              {step.why}
+            </p>
+          </div>
         ) : null}
         {settled && evidence ? (
           <p className="border-t border-zinc-800 pt-3 text-[11px] leading-5 text-zinc-400">
@@ -391,15 +502,24 @@ function SourceChooser({
   onSource,
   recordingId,
   onStart,
+  focusOnMount,
 }: {
   sourceId: SourceId;
   onSource: (id: SourceId) => void;
   recordingId: string;
   onStart: () => void;
+  /** True when the chooser is back because a recording was discarded, so
+      focus lands on the chosen source rather than on the document body
+      (review finding 3). */
+  focusOnMount: boolean;
 }) {
   const recording =
     RECORDINGS.find((candidate) => candidate.id === recordingId) ??
     DEFAULT_RECORDING;
+  const selectedRef = useRef<HTMLInputElement | null>(null);
+  useEffect(() => {
+    if (focusOnMount) selectedRef.current?.focus();
+  }, [focusOnMount]);
 
   return (
     <section className="rounded-xl border border-zinc-800 bg-zinc-900 p-4">
@@ -409,7 +529,7 @@ function SourceChooser({
         </legend>
         <p className="mt-1 text-xs text-zinc-400">
           Only the first option proves your own checkout UI. The other two are
-          labelled for what they are wherever they appear.
+          labeled for what they are wherever they appear.
         </p>
         <div className="mt-4 grid gap-3 lg:grid-cols-3">
           {SOURCES.map((source) => {
@@ -426,6 +546,7 @@ function SourceChooser({
               >
                 <span className="flex items-start gap-2">
                   <input
+                    ref={selected ? selectedRef : null}
                     type="radio"
                     name="journey-source"
                     value={source.id}
@@ -481,136 +602,64 @@ function SourceChooser({
 }
 
 /**
- * How the recording is labelled once it is saved. A capture that PayPal
- * rejected is a finished journey with a failure in it, not an unfinished one:
- * conflating the two is how a developer reads "incomplete" and goes looking
- * for evidence that was never due.
+ * How a saved journey is labeled: a capture that PayPal rejected is a
+ * finished journey with a failure in it, not an unfinished one. Conflating
+ * the two is how a developer reads "incomplete" and goes looking for evidence
+ * that was never due. The Journeys list and the saved journey both read it.
  */
 export type SavedOutcome = "complete" | "failed" | "incomplete";
 
-function SavedJourney({
-  recording,
-  source,
-  outcome,
-  completedCount,
-  failedStep,
-  onRecordAnother,
-}: {
-  recording: Recording;
-  source: Source;
-  outcome: SavedOutcome;
-  completedCount: number;
-  failedStep?: { title: string; position: number };
-  onRecordAnother: () => void;
-}) {
-  const total = recording.steps.length;
-  const tone: Tone =
-    outcome === "complete" ? "green" : outcome === "failed" ? "red" : "amber";
-  const heading =
-    outcome === "complete"
-      ? "Journey saved"
-      : outcome === "failed"
-        ? "Journey saved with a failure"
-        : "Incomplete journey saved";
-  const summary =
-    outcome === "complete"
-      ? `All ${total} steps were checked from recorded evidence. The journey is now immutable history.`
-      : outcome === "failed"
-        ? `Every step is settled and step ${failedStep?.position} failed: ${failedStep?.title}. The failure and its evidence are kept rather than hidden.`
-        : `Stopped with ${completedCount} of ${total} steps checked. It is stored and labelled incomplete, so it never reads as a finished checkout.`;
-  const chip =
-    outcome === "complete"
-      ? "Complete"
-      : outcome === "failed"
-        ? `Failed at step ${failedStep?.position} of ${total}`
-        : `Incomplete: ${completedCount} of ${total}`;
-
-  return (
-    <section
-      aria-labelledby="saved-title"
-      className={cn(
-        "rounded-xl border-y border-r border-l-2 border-zinc-800 bg-zinc-900 p-4",
-        tone === "green"
-          ? "border-l-green-700"
-          : tone === "red"
-            ? "border-l-red-700"
-            : "border-l-amber-600",
-      )}
-    >
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h2 id="saved-title" className="text-base font-semibold text-zinc-50">
-            {heading}
-          </h2>
-          <p className="mt-1 max-w-2xl text-xs leading-5 text-zinc-400">
-            {summary}
-          </p>
-        </div>
-        <span
-          className={cn(
-            "shrink-0 rounded-full border px-3 py-1 text-xs font-semibold",
-            TONE_CLASSES[tone],
-          )}
-        >
-          {chip}
-        </span>
-      </div>
-      <dl className="mt-4 grid gap-3 border-t border-zinc-800 pt-4 text-xs sm:grid-cols-3">
-        <div>
-          <dt className="text-zinc-400">Recording</dt>
-          <dd className="mt-0.5 font-mono text-zinc-200">
-            {recording.sessionId}
-          </dd>
-        </div>
-        <div>
-          <dt className="text-zinc-400">Source</dt>
-          <dd className="mt-0.5 text-zinc-200">{source.badge}</dd>
-        </div>
-        <div>
-          <dt className="text-zinc-400">Coverage</dt>
-          <dd className="mt-0.5 text-zinc-200">{source.coverage}</dd>
-        </div>
-      </dl>
-      <div className="mt-4 flex flex-wrap items-center gap-2">
-        <ButtonLink
-          href={`/dashboard/journeys/${recording.sessionId}`}
-          variant="primary"
-          size="md"
-        >
-          Open journey
-        </ButtonLink>
-        <Button variant="ghost" size="md" onClick={onRecordAnother}>
-          Record another
-        </Button>
-        <ButtonLink href="/dashboard/journeys" variant="ghost" size="md">
-          Back to journeys
-        </ButtonLink>
-      </div>
-    </section>
-  );
-}
-
 export function JourneyRecordingMockup() {
+  const router = useRouter();
   const [stored, setStored] = useState<StoredSession | null>(null);
   const restoring = stored === null;
   const session = stored ?? SESSION_DEFAULT;
 
   useEffect(() => {
     /* Queued, so the state change lands after the commit rather than inside
-       it: a synchronous setState here is a cascading render. */
-    queueMicrotask(() => setStored(readSession()));
+       it: a synchronous setState here is a cascading render.
+
+       The Journeys list links here with ?source=example, so a developer who
+       asked for the example store does not arrive with "My application"
+       preselected. Read from the location rather than with useSearchParams:
+       this component is the whole page, and a hook that suspends would
+       suspend all of it. */
+    queueMicrotask(() => {
+      const restored = readSession();
+      const asked = new URLSearchParams(window.location.search).get("source");
+      const wanted = SOURCES.find((candidate) => candidate.id === asked);
+      setStored(
+        wanted && restored.stage === "choose"
+          ? { ...restored, sourceId: wanted.id }
+          : restored,
+      );
+    });
   }, []);
   const { stage, sourceId, recordingId, cursor, secondRoot } = session;
-  /* Selection and the simulate timer are this tab's business, so they stay in
-     component state: a reload should resume the recording, not the cursor the
-     developer happened to be reading. */
-  const [selectedStepId, setSelectedStepId] = useState(
-    DEFAULT_RECORDING.steps[0]!.id,
-  );
+  /* The simulate timer is this tab's business, so it stays in component
+     state: a reload should resume the recording, not the replay. */
   const [simulating, setSimulating] = useState(false);
   /* A recording this tab started is not a resumed one, which is how the
      resume notice stays honest without persisting a flag. */
   const [startedHere, setStartedHere] = useState(false);
+  /* The developer's own step choice, and the settled count it was made at: it
+     holds until the next piece of evidence lands, and then selection goes
+     back to following the work (review finding 1). */
+  const [pick, setPick] = useState<{
+    stepId: string;
+    atSettled: number;
+  } | null>(null);
+  const [confirmingDiscard, setConfirmingDiscard] = useState(false);
+  /* Set the moment a journey is saved. The page is on its way to the saved
+     journey, and a prototype control pressed on the way out must not write a
+     new session behind it (review finding 12). */
+  const [saved, setSaved] = useState(false);
+  /* What the live region says after an action that replaces the page around
+     the developer. Empty means the count line speaks instead. */
+  const [notice, setNotice] = useState("");
+  const discardRef = useRef<HTMLButtonElement | null>(null);
+  const keepRef = useRef<HTMLButtonElement | null>(null);
+  const confirmOpened = useRef(false);
 
   const recording =
     RECORDINGS.find((candidate) => candidate.id === recordingId) ??
@@ -619,6 +668,8 @@ export function JourneyRecordingMockup() {
     SOURCES.find((candidate) => candidate.id === sourceId) ?? DEFAULT_SOURCE;
   const lastIndex = recording.events.length - 1;
   const resumed = stage === "recording" && !startedHere;
+  /* The replay controls may only drive a live session. */
+  const stripLive = stage === "recording" && !saved;
 
   const update = useCallback(
     (patch: Partial<StoredSession>) => {
@@ -639,27 +690,21 @@ export function JourneyRecordingMockup() {
     return () => window.clearTimeout(timer);
   }, [cursor, lastIndex, simulating, stage, update]);
 
-  const selectedStep =
-    recording.steps.find((step) => step.id === selectedStepId) ??
-    recording.steps[0]!;
-  const selectedState = stepState(selectedStep, recording, cursor);
-  const selectedPosition =
-    recording.steps.findIndex((step) => step.id === selectedStep.id) + 1;
-  /* The trace row the selected step points at, or -1 when its evidence has
-     not arrived: a waiting step highlights nothing rather than a guess. */
-  const focusIndex =
-    selectedStep.settledBy.by === "event" &&
-    selectedStep.settledBy.index <= cursor
-      ? selectedStep.settledBy.index
-      : -1;
-  const reachedEvents = recording.events.slice(0, cursor + 1);
-  const latestEvent = recording.events[cursor];
-  const elapsedMs = latestEvent
-    ? latestEvent.at + (latestEvent.durationMs ?? 0)
-    : 0;
-  const selectedKinds = new Set(
-    (recording.events[focusIndex]?.touches ?? []).map((touch) => touch.kind),
-  );
+  /* Closing the confirm returns focus to the control that opened it, and
+     opening it moves focus to the safe answer: a two-step confirm that drops
+     focus on the body is the bug it was added to fix (review finding 3). */
+  useEffect(() => {
+    if (confirmingDiscard) {
+      confirmOpened.current = true;
+      keepRef.current?.focus();
+      return;
+    }
+    if (!confirmOpened.current) return;
+    confirmOpened.current = false;
+    discardRef.current?.focus();
+  }, [confirmingDiscard]);
+
+  const total = recording.steps.length;
   const states = recording.steps.map((step) =>
     stepState(step, recording, cursor),
   );
@@ -677,42 +722,93 @@ export function JourneyRecordingMockup() {
   const waitingStep =
     waitingIndex === -1 ? undefined : recording.steps[waitingIndex];
   const settledAll = waitingIndex === -1;
-  /* Derived rather than stored, so the saved view stays consistent with the
-     evidence the recording actually holds. */
-  const outcome: SavedOutcome = !settledAll
-    ? "incomplete"
-    : failedIndex === -1
-      ? "complete"
-      : "failed";
+  /* Steps settled by evidence, which is the number that moves when the
+     recording learns something. */
+  const settledCount = states.filter(
+    (state) => state === "completed" || state === "failed",
+  ).length;
+  /* The step that needs attention: the first one waiting or failed, and the
+     last step once nothing is waiting. Selection follows it, so a developer
+     never arrives at a settled recording reading step 1 with the failure
+     below the fold (review finding 1). */
+  const attentionIndex = states.findIndex(
+    (state) => state === "waiting" || state === "failed",
+  );
+  const pickedIndex =
+    pick && pick.atSettled === settledCount
+      ? recording.steps.findIndex((step) => step.id === pick.stepId)
+      : -1;
+  const selectedIndex =
+    pickedIndex !== -1
+      ? pickedIndex
+      : attentionIndex !== -1
+        ? attentionIndex
+        : total - 1;
+  const selectedStep = recording.steps[selectedIndex] ?? recording.steps[0]!;
+  const selectedState = stepState(selectedStep, recording, cursor);
+  const selectedPosition = recording.steps.indexOf(selectedStep) + 1;
+  /* The trace row the selected step points at, or -1 when its evidence has
+     not arrived: a waiting step highlights nothing rather than a guess. */
+  const focusIndex =
+    selectedStep.settledBy.by === "event" &&
+    selectedStep.settledBy.index <= cursor
+      ? selectedStep.settledBy.index
+      : -1;
+  /* What happened, in the words of the event that settled the step. */
+  const settlingEvent =
+    focusIndex === -1 ? undefined : recording.events[focusIndex];
+  const reachedEvents = recording.events.slice(0, cursor + 1);
+  const latestEvent = recording.events[cursor];
+  const elapsedMs = latestEvent
+    ? latestEvent.at + (latestEvent.durationMs ?? 0)
+    : 0;
+  const selectedKinds = new Set(
+    (recording.events[focusIndex]?.touches ?? []).map((touch) => touch.kind),
+  );
   const experience: ExperienceState =
     recording.events[cursor]?.experience ?? "checkout";
+  const recordedCount = cursor + 1;
+  const discardPrompt =
+    recordedCount === 0
+      ? "Discard this recording? Nothing has been recorded yet."
+      : recordedCount === 1
+        ? "Discard this recording? Its 1 recorded event will not be kept."
+        : `Discard this recording? Its ${recordedCount} recorded events will not be kept.`;
+  /* The label says what the session is doing and the count says how far it
+     got: "Recording, idle" read as a contradiction once every step had
+     settled (review finding 18). */
+  const status = settledAll
+    ? "Settled"
+    : simulating
+      ? "Recording"
+      : "Waiting for activity";
+  const statusTone: Tone = simulating ? "red" : settledAll ? "green" : "blue";
 
-  function startRecording(nextSource?: SourceId) {
-    update({
-      stage: "recording",
-      cursor: -1,
-      secondRoot: "none",
-      ...(nextSource ? { sourceId: nextSource } : {}),
-    });
-    setSelectedStepId(recording.steps[0]!.id);
+  function startRecording() {
+    update({ stage: "recording", cursor: -1, secondRoot: "none" });
+    setPick(null);
+    setNotice("");
+    setConfirmingDiscard(false);
     setStartedHere(true);
     setSimulating(true);
   }
 
   function chooseRecording(nextId: string) {
+    if (saved) return;
     const next =
       RECORDINGS.find((candidate) => candidate.id === nextId) ??
       DEFAULT_RECORDING;
     update({ recordingId: next.id, cursor: -1, secondRoot: "none" });
-    setSelectedStepId(next.steps[0]!.id);
+    setPick(null);
     setSimulating(false);
   }
 
-  function stopRecording() {
+  function saveJourney() {
     setSimulating(false);
+    setSaved(true);
     /* The recording's own id is the journey's id: each fixture is one
-       journey, so stopping the same one twice replaces it rather than
-       listing it twice. */
+       journey, so saving the same one twice replaces it rather than listing
+       it twice. */
     appendSaved({
       id: recording.sessionId,
       recordingId: recording.id,
@@ -720,18 +816,36 @@ export function JourneyRecordingMockup() {
       cursor,
       savedAt: new Date().toISOString(),
     });
-    update({ stage: "saved" });
+    /* The journey is the record now, so the session is over and the developer
+       lands on the journey rather than on a confirmation screen that repeats
+       what the journey already says (review finding 2). */
+    clearSession();
+    router.push(`/dashboard/journeys/${recording.sessionId}?saved=1`);
   }
 
   /* The way out that is not a save. Without it an open session is a trap: the
      stage is persisted, so a developer who started a recording never saw the
-     entry actions again, in this tab or any other. In the product this
-     discards recorded evidence, so it needs a confirm step there; here it
-     only drops the fixture's cursor. */
+     entry actions again, in this tab or any other. It discards recorded
+     evidence, so it asks first. */
   function discardRecording() {
+    const lost =
+      recordedCount === 0
+        ? "Nothing had been recorded."
+        : recordedCount === 1
+          ? "Its 1 recorded event was not kept."
+          : `Its ${recordedCount} recorded events were not kept.`;
     setSimulating(false);
     setStartedHere(false);
+    setConfirmingDiscard(false);
+    setPick(null);
+    setNotice(
+      `Recording discarded. ${lost} Choose a source to record another journey.`,
+    );
     update({ stage: "choose", cursor: -1, secondRoot: "none" });
+  }
+
+  function selectStep(id: string) {
+    setPick({ stepId: id, atSettled: settledCount });
   }
 
   function selectTraceRow(index: number) {
@@ -740,16 +854,8 @@ export function JourneyRecordingMockup() {
         candidate.settledBy.by === "event" &&
         candidate.settledBy.index === index,
     );
-    if (step) setSelectedStepId(step.id);
+    if (step) selectStep(step.id);
   }
-
-  const status = resumed
-    ? "Session resumed"
-    : stage === "recording"
-      ? simulating
-        ? "Recording"
-        : "Recording, idle"
-      : "Saved";
 
   return (
     <div className="flex flex-col gap-4 p-4 sm:p-6">
@@ -769,76 +875,18 @@ export function JourneyRecordingMockup() {
         </p>
       </header>
 
-      <section
-        aria-label="Prototype controls"
-        className="flex flex-col gap-3 rounded-xl border border-dashed border-violet-900/60 bg-violet-950/10 p-3 lg:flex-row lg:items-center lg:justify-between"
-      >
-        <div className="min-w-0">
-          <p className="text-[11px] font-semibold text-violet-300">
-            Prototype: which recording to replay
-          </p>
-          <p className="mt-0.5 text-[11px] leading-5 text-zinc-400">
-            The product has no play control. These buttons stand in for activity
-            arriving from your application, which is what flips a step in the
-            real page.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <TabStrip
-            items={RECORDINGS.map((candidate) => ({
-              value: candidate.id,
-              label: candidate.label,
-            }))}
-            value={recording.id}
-            onChange={chooseRecording}
-            label="Prototype recordings"
-            panelId="recording-stage"
-            className="flex min-w-0 gap-1 overflow-x-auto"
-            tabClassName={(selected) =>
-              cn(
-                "whitespace-nowrap rounded-lg px-3 py-2 text-xs font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500",
-                selected
-                  ? "bg-zinc-700 text-zinc-50"
-                  : "text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200",
-              )
-            }
-          />
-          <div className="flex items-center gap-1.5">
-            <Button
-              size="md"
-              variant="ghost"
-              onClick={() => {
-                setSimulating(false);
-                update({ cursor: Math.min(lastIndex, cursor + 1) });
-              }}
-              disabled={stage !== "recording" || cursor >= lastIndex}
-            >
-              Step
-            </Button>
-            <Button
-              size="md"
-              variant="default"
-              onClick={() => setSimulating((current) => !current)}
-              disabled={stage !== "recording" || cursor >= lastIndex}
-            >
-              <PlayIcon playing={simulating} />
-              {simulating ? "Pause" : "Simulate"}
-            </Button>
-            <Button
-              size="md"
-              variant="ghost"
-              onClick={() =>
-                update({
-                  secondRoot: secondRoot === "none" ? "offered" : "none",
-                })
-              }
-              disabled={stage !== "recording"}
-            >
-              Second checkout
-            </Button>
-          </div>
-        </div>
-      </section>
+      {/* One region for both stages, so discarding a recording announces its
+          result even though the strip that held the count has gone. */}
+      <p aria-live="polite" role="status" className="sr-only">
+        {notice ||
+          (stage === "recording"
+            ? `${completedCount} of ${total} steps checked. ${
+                waitingStep
+                  ? `Waiting for ${waitingStep.title}.`
+                  : "No step is waiting."
+              }`
+            : "")}
+      </p>
 
       {/* One panel for every stage, because the prototype tabs point at it:
           an aria-controls naming an element that only exists mid-recording is
@@ -863,18 +911,8 @@ export function JourneyRecordingMockup() {
             sourceId={sourceId}
             onSource={(next) => update({ sourceId: next })}
             recordingId={recording.id}
-            onStart={() => startRecording()}
-          />
-        ) : null}
-
-        {!restoring && stage === "saved" ? (
-          <SavedJourney
-            recording={recording}
-            source={source}
-            outcome={outcome}
-            completedCount={completedCount}
-            {...(failedStep ? { failedStep } : {})}
-            onRecordAnother={() => update({ stage: "choose" })}
+            onStart={startRecording}
+            focusOnMount={notice !== ""}
           />
         ) : null}
 
@@ -885,7 +923,7 @@ export function JourneyRecordingMockup() {
                 <span
                   className={cn(
                     "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold",
-                    TONE_CLASSES[simulating ? "red" : "blue"],
+                    TONE_CLASSES[statusTone],
                   )}
                 >
                   <span
@@ -894,7 +932,9 @@ export function JourneyRecordingMockup() {
                       "h-2 w-2 rounded-full",
                       simulating
                         ? "animate-pulse bg-red-400 motion-reduce:animate-none"
-                        : "bg-blue-400",
+                        : settledAll
+                          ? "bg-green-400"
+                          : "bg-blue-400",
                     )}
                   />
                   {status}
@@ -917,22 +957,63 @@ export function JourneyRecordingMockup() {
                   {recording.mode}
                 </span>
               </div>
-              <div className="flex flex-wrap items-center gap-2">
+              {/* Discard sits at the left of the action group, with the count
+                  between it and the primary: it used to be 7px from "Stop and
+                  save" and took a finished recording with one click. */}
+              <div className="flex flex-wrap items-center gap-3">
+                {confirmingDiscard ? (
+                  <div
+                    role="alert"
+                    onKeyDown={(event) => {
+                      if (event.key !== "Escape") return;
+                      event.stopPropagation();
+                      setConfirmingDiscard(false);
+                    }}
+                    className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-800/70 bg-amber-950/20 px-2.5 py-1.5"
+                  >
+                    <p className="text-[11px] leading-4 text-amber-100">
+                      {discardPrompt}
+                    </p>
+                    <Button
+                      variant="danger"
+                      size="sm"
+                      onClick={discardRecording}
+                    >
+                      Discard recording
+                    </Button>
+                    <Button
+                      ref={keepRef}
+                      variant="ghost"
+                      size="sm"
+                      className="border border-amber-800/70"
+                      onClick={() => setConfirmingDiscard(false)}
+                    >
+                      Keep recording
+                    </Button>
+                  </div>
+                ) : (
+                  <Button
+                    ref={discardRef}
+                    variant="ghost"
+                    size="md"
+                    onClick={() => setConfirmingDiscard(true)}
+                    className="border border-zinc-700"
+                  >
+                    Discard recording
+                  </Button>
+                )}
                 <p className="text-xs tabular-nums text-zinc-400">
-                  {completedCount} of {recording.steps.length} steps checked
+                  {completedCount} of {total} steps checked
                   {failedCount > 0 ? `, ${failedCount} failed` : ""} ·{" "}
                   {formatElapsed(elapsedMs)}
                 </p>
                 <Button
-                  variant="ghost"
+                  variant="primary"
                   size="md"
-                  onClick={discardRecording}
-                  className="border border-zinc-700"
+                  onClick={saveJourney}
+                  disabled={saved}
                 >
-                  Discard recording
-                </Button>
-                <Button variant="primary" size="md" onClick={stopRecording}>
-                  Stop and save
+                  Save journey
                 </Button>
               </div>
             </div>
@@ -945,28 +1026,17 @@ export function JourneyRecordingMockup() {
               </p>
             ) : null}
 
-            {waitingStep ? (
-              <p className="text-xs leading-5 text-zinc-400">
-                Waiting for:{" "}
-                <span className="text-zinc-200">{waitingStep.title}</span>.{" "}
-                {waitingStep.pending.summary}
-              </p>
-            ) : settledAll ? (
-              <div
+            {settledAll ? (
+              <p
                 className={cn(
-                  "flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3",
-                  TONE_CLASSES[outcome === "failed" ? "red" : "green"],
+                  "rounded-xl border px-4 py-3 text-xs leading-5",
+                  TONE_CLASSES[failedStep ? "red" : "green"],
                 )}
               >
-                <p className="min-w-0 text-xs leading-5">
-                  {outcome === "failed"
-                    ? `Every step is settled and step ${failedStep?.position} failed. Save the journey to keep the failure and its evidence.`
-                    : "Every step is checked from recorded evidence. Save the journey to keep it as history."}
-                </p>
-                <Button variant="primary" size="md" onClick={stopRecording}>
-                  Open saved journey
-                </Button>
-              </div>
+                {failedStep
+                  ? `Every step is settled and step ${failedStep.position} failed. Save the journey to keep the failure and its evidence.`
+                  : "Every step is checked from recorded evidence. Save the journey to keep it as history."}
+              </p>
             ) : null}
 
             {secondRoot === "offered" ? (
@@ -997,7 +1067,7 @@ export function JourneyRecordingMockup() {
                     className="border border-amber-800/70"
                     onClick={() => update({ secondRoot: "kept" })}
                   >
-                    Keep it as a separate journey
+                    Keep following this checkout
                   </Button>
                 </div>
               </div>
@@ -1006,22 +1076,39 @@ export function JourneyRecordingMockup() {
             {secondRoot === "kept" || secondRoot === "switched" ? (
               <p className="rounded-xl border border-zinc-800 bg-zinc-900 px-4 py-2.5 text-xs leading-5 text-zinc-300">
                 {secondRoot === "kept"
-                  ? "The second checkout is recording as its own journey. Neither recording borrows evidence from the other."
+                  ? "This recording keeps following the first checkout, and neither checkout borrows evidence from the other. The prototype does not record the second checkout, so there is no second journey to open."
                   : "Focus moved to the new checkout. The first one was preserved as its own journey, with the steps it had already checked."}
               </p>
             ) : null}
 
-            <p aria-live="polite" role="status" className="sr-only">
-              {`${completedCount} of ${recording.steps.length} steps checked. ${
-                waitingStep
-                  ? `Waiting for ${waitingStep.title}.`
-                  : "No step is waiting."
-              }`}
-            </p>
-
-            <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[13rem_minmax(0,1fr)] xl:grid-cols-[13rem_minmax(0,1fr)_20rem]">
+            {/* Checklist, then the step it selected, then the customer's
+                screen with the resources under it: the developer reads left
+                to right in the order the work arrives. */}
+            <div className="grid min-w-0 items-start gap-4 lg:grid-cols-2 xl:grid-cols-[minmax(0,19rem)_minmax(0,1fr)_minmax(0,18rem)]">
+              <Checklist
+                recording={recording}
+                cursor={cursor}
+                selectedStepId={selectedStep.id}
+                onSelect={selectStep}
+              />
+              <aside aria-label="Selected step" className="min-w-0">
+                <StepPanel
+                  key={selectedStep.id}
+                  step={selectedStep}
+                  state={selectedState}
+                  position={selectedPosition}
+                  total={total}
+                  happened={settlingEvent?.summary}
+                />
+              </aside>
               <div className="flex min-w-0 flex-col gap-4">
-                <Storefront state={experience} />
+                {source.hasBuyerScreen ? (
+                  <Storefront state={experience} />
+                ) : (
+                  <p className="rounded-xl border border-zinc-800 bg-zinc-950 p-3 text-xs leading-5 text-zinc-300">
+                    No buyer screen: Test Lab made these calls itself.
+                  </p>
+                )}
                 <ResourceMap
                   resources={recording.resources}
                   events={reachedEvents}
@@ -1030,13 +1117,22 @@ export function JourneyRecordingMockup() {
                   onSelect={selectTraceRow}
                 />
               </div>
-              <div className="flex min-w-0 flex-col gap-4">
-                <Checklist
-                  recording={recording}
-                  cursor={cursor}
-                  selectedStepId={selectedStep.id}
-                  onSelect={setSelectedStepId}
-                />
+            </div>
+
+            {/* The trace is the same evidence in a second grammar, so it is
+                one disclosure away rather than a fourth panel. Under the
+                checklist its heading measured y=836 mid-recording and y=956
+                once the resume and settled lines are on the strip, in a 900px
+                viewport, and a 270px column cannot hold four lanes: opened
+                here it gets the stage's full width. #444 asks that selecting
+                a checklist step focuses the matching trace node, which now
+                needs this open. */}
+            <details className="min-w-0 rounded-xl border border-zinc-800 bg-zinc-900/40">
+              <summary className="cursor-pointer rounded-xl px-4 py-3 text-xs font-medium text-zinc-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500">
+                Integration trace: every recorded call, its latency and its
+                waits, with the selected step&apos;s row highlighted
+              </summary>
+              <div className="border-t border-zinc-800 p-3">
                 <JourneyTrace
                   events={reachedEvents}
                   cursor={cursor}
@@ -1046,25 +1142,87 @@ export function JourneyRecordingMockup() {
                   onSelect={selectTraceRow}
                   caption={source.traceCaption}
                   emptyLabel="Nothing recorded yet. The first request your application sends through Studio's proxy starts this trace."
-                  listClassName="max-h-[19rem]"
+                  listClassName="max-h-[22rem]"
                 />
               </div>
-              <aside
-                aria-label="Selected step"
-                className="lg:col-span-2 xl:sticky xl:top-4 xl:col-span-1"
-              >
-                <StepPanel
-                  key={selectedStep.id}
-                  step={selectedStep}
-                  state={selectedState}
-                  position={selectedPosition}
-                  total={recording.steps.length}
-                />
-              </aside>
-            </div>
+            </details>
           </div>
         ) : null}
       </div>
+
+      {/* Below the stage: the product surface reads first, and the dashed
+          strip is scaffolding rather than the first thing on the page. */}
+      <section
+        aria-label="Prototype controls"
+        className="flex flex-col gap-3 rounded-xl border border-dashed border-violet-900/60 bg-violet-950/10 p-3 lg:flex-row lg:items-center lg:justify-between"
+      >
+        <div className="min-w-0">
+          <p className="text-[11px] font-semibold text-violet-300">
+            Prototype: which recording to replay
+          </p>
+          <p className="mt-0.5 text-[11px] leading-5 text-zinc-400">
+            The product has no play control. These buttons stand in for activity
+            arriving from your application, which is what flips a step in the
+            real page.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <TabStrip
+            items={RECORDINGS.map((candidate) => ({
+              value: candidate.id,
+              label: candidate.label,
+            }))}
+            value={recording.id}
+            onChange={chooseRecording}
+            label="Prototype recordings"
+            panelId="recording-stage"
+            disabled={saved}
+            className="flex min-w-0 gap-1 overflow-x-auto"
+            tabClassName={(selected) =>
+              cn(
+                "whitespace-nowrap rounded-lg px-3 py-2 text-xs font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500",
+                selected
+                  ? "bg-zinc-700 text-zinc-50"
+                  : "text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200",
+              )
+            }
+          />
+          <div className="flex items-center gap-1.5">
+            <Button
+              size="md"
+              variant="ghost"
+              onClick={() => {
+                setSimulating(false);
+                update({ cursor: Math.min(lastIndex, cursor + 1) });
+              }}
+              disabled={!stripLive || cursor >= lastIndex}
+            >
+              Next event
+            </Button>
+            <Button
+              size="md"
+              variant="default"
+              onClick={() => setSimulating((current) => !current)}
+              disabled={!stripLive || cursor >= lastIndex}
+            >
+              <PlayIcon playing={simulating} />
+              {simulating ? "Pause" : "Simulate"}
+            </Button>
+            <Button
+              size="md"
+              variant="ghost"
+              onClick={() =>
+                update({
+                  secondRoot: secondRoot === "none" ? "offered" : "none",
+                })
+              }
+              disabled={!stripLive}
+            >
+              Second checkout
+            </Button>
+          </div>
+        </div>
+      </section>
 
       <p className="text-center text-[11px] text-zinc-400">
         Prototype data only. This branch defines the interaction for issue #444
