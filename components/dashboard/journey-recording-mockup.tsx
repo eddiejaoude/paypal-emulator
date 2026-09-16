@@ -303,11 +303,14 @@ function ChecklistRow({
     const row = rowRef.current;
     const list = row?.parentElement;
     if (!selected || !row || !list) return;
-    const top = row.offsetTop - list.offsetTop;
-    const bottom = top + row.offsetHeight;
-    if (top < list.scrollTop) list.scrollTop = top;
-    else if (bottom > list.scrollTop + list.clientHeight)
-      list.scrollTop = bottom - list.clientHeight;
+    /* Aligned to the top of the scroller rather than merely brought inside
+       it: the list sits below the trace, so a row scrolled to the bottom of
+       the box lands under the fold at 1440x900. Top alignment also shows the
+       steps that come after the one being worked on. */
+    list.scrollTop = Math.min(
+      row.offsetTop - list.offsetTop,
+      list.scrollHeight - list.clientHeight,
+    );
   }, [cursor, selected]);
 
   const evidence = state === "failed" ? step.failure?.evidence : step.evidence;
@@ -398,7 +401,7 @@ export function Checklist({
           strip the selected row stays inside the 900px viewport: six steps
           are 458px unbounded, and a wrapped waiting line adds to that. The
           selected row scrolls itself into this box. */}
-      <ol className="max-h-[24rem] divide-y divide-zinc-800/70 overflow-y-auto">
+      <ol className="max-h-[15rem] divide-y divide-zinc-800/70 overflow-y-auto">
         {recording.steps.map((step, index) => (
           <ChecklistRow
             key={step.id}
@@ -1081,10 +1084,29 @@ export function JourneyRecordingMockup() {
               </p>
             ) : null}
 
-            {/* Checklist, then the step it selected, then the customer's
-                screen with the resources under it: the developer reads left
-                to right in the order the work arrives. */}
-            <div className="grid min-w-0 items-start gap-4 lg:grid-cols-2 xl:grid-cols-[minmax(0,19rem)_minmax(0,1fr)_minmax(0,18rem)]">
+            {/* The trace is the most visual evidence on the page, so it gets
+                the stage's full width above the columns rather than a column
+                that cannot hold four lanes: 1120px at 1440, against the
+                608px the lanes need, with the scrolling stage capped so the
+                checklist and the step it selected stay above the fold. */}
+            <JourneyTrace
+              events={reachedEvents}
+              cursor={cursor}
+              playing={simulating}
+              selectedIndex={focusIndex}
+              selectedKinds={selectedKinds}
+              onSelect={selectTraceRow}
+              caption={source.traceCaption}
+              emptyLabel="Nothing recorded yet. The first request your application sends through Studio's proxy starts this trace."
+              listClassName="max-h-[12rem]"
+            />
+
+            {/* Under the trace: the checklist and the step it selected, in
+                that reading order, and the buyer's screen with the resources
+                below them. Four panels do not fit one 900px viewport, so the
+                order is the order of urgency: the trace, then what to do
+                next, then the state at this moment. */}
+            <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,19rem)_minmax(0,1fr)]">
               <Checklist
                 recording={recording}
                 cursor={cursor}
@@ -1101,51 +1123,23 @@ export function JourneyRecordingMockup() {
                   happened={settlingEvent?.summary}
                 />
               </aside>
-              <div className="flex min-w-0 flex-col gap-4">
-                {source.hasBuyerScreen ? (
-                  <Storefront state={experience} />
-                ) : (
-                  <p className="rounded-xl border border-zinc-800 bg-zinc-950 p-3 text-xs leading-5 text-zinc-300">
-                    No buyer screen: Test Lab made these calls itself.
-                  </p>
-                )}
-                <ResourceMap
-                  resources={recording.resources}
-                  events={reachedEvents}
-                  cursor={cursor}
-                  selectedKinds={selectedKinds}
-                  onSelect={selectTraceRow}
-                />
-              </div>
             </div>
-
-            {/* The trace is the same evidence in a second grammar, so it is
-                one disclosure away rather than a fourth panel. Under the
-                checklist its heading measured y=836 mid-recording and y=956
-                once the resume and settled lines are on the strip, in a 900px
-                viewport, and a 270px column cannot hold four lanes: opened
-                here it gets the stage's full width. #444 asks that selecting
-                a checklist step focuses the matching trace node, which now
-                needs this open. */}
-            <details className="min-w-0 rounded-xl border border-zinc-800 bg-zinc-900/40">
-              <summary className="cursor-pointer rounded-xl px-4 py-3 text-xs font-medium text-zinc-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500">
-                Integration trace: every recorded call, its latency and its
-                waits, with the selected step&apos;s row highlighted
-              </summary>
-              <div className="border-t border-zinc-800 p-3">
-                <JourneyTrace
-                  events={reachedEvents}
-                  cursor={cursor}
-                  playing={simulating}
-                  selectedIndex={focusIndex}
-                  selectedKinds={selectedKinds}
-                  onSelect={selectTraceRow}
-                  caption={source.traceCaption}
-                  emptyLabel="Nothing recorded yet. The first request your application sends through Studio's proxy starts this trace."
-                  listClassName="max-h-[22rem]"
-                />
-              </div>
-            </details>
+            <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,19rem)_minmax(0,1fr)]">
+              {source.hasBuyerScreen ? (
+                <Storefront state={experience} />
+              ) : (
+                <p className="rounded-xl border border-zinc-800 bg-zinc-950 p-3 text-xs leading-5 text-zinc-300">
+                  No buyer screen: Test Lab made these calls itself.
+                </p>
+              )}
+              <ResourceMap
+                resources={recording.resources}
+                events={reachedEvents}
+                cursor={cursor}
+                selectedKinds={selectedKinds}
+                onSelect={selectTraceRow}
+              />
+            </div>
           </div>
         ) : null}
       </div>
