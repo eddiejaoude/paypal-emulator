@@ -475,7 +475,11 @@ const DASH = /[\u2014\u2013]/;
 type CopyCase = {
   /** The path through the gate, for the title. */
   surface: string;
-  /** The string this case defends, so a failure names the line to edit. */
+  /**
+   * The branch of `scripts/coverage-gate.mjs` that prints the string, named
+   * rather than numbered: a line number in here would point at the wrong code
+   * the day anything above it in that file moves, and no test would say so.
+   */
   source: string;
   /** The sandbox that reaches it. */
   options: GateOptions;
@@ -487,7 +491,7 @@ const COPY_CASES: readonly CopyCase[] = [
   {
     surface:
       "the patch note when the project floors pass and the base ref is missing",
-    source: "scripts/coverage-gate.mjs:253",
+    source: "the !base note in the patch gate",
     options: {},
     status: 0,
     // The italic note the patch section prints instead of a table, naming the
@@ -497,7 +501,7 @@ const COPY_CASES: readonly CopyCase[] = [
   {
     surface:
       "the patch note when the base resolves and no measured line changed",
-    source: "scripts/coverage-gate.mjs:300",
+    source: "the measuredTotal === 0 note in the patch gate",
     // One commit in a sandbox repository, so `main` resolves and the patch
     // half runs: the diff against it is empty, which is the branch every
     // scripts-only or docs-only push takes.
@@ -507,7 +511,7 @@ const COPY_CASES: readonly CopyCase[] = [
   },
   {
     surface: "the unresolved-keys refusal when a report key names no file",
-    source: "scripts/coverage-gate.mjs:95 and :97",
+    source: "the unresolved.length refusal",
     options: { phantom: ["lib/phantom.ts"] },
     status: 1,
     // The key the case injected, listed back by the refusal.
@@ -515,7 +519,7 @@ const COPY_CASES: readonly CopyCase[] = [
   },
   {
     surface: "the missing-floor refusal when a measured scope has no floor",
-    source: "scripts/coverage-gate.mjs:136",
+    source: "floorFor",
     options: {
       floors: {
         unit: { lines: 93 },
@@ -530,7 +534,7 @@ const COPY_CASES: readonly CopyCase[] = [
   },
   {
     surface: "the project-floors refusal when a row is below its floor",
-    source: "scripts/coverage-gate.mjs:198 and :381",
+    source: "noteFor and the exit-code footer",
     options: { branches: { hit: 9040, of: 11744 } },
     status: 1,
     // The refused row itself, marked and measured.
@@ -545,9 +549,10 @@ describe("the gate's printed copy", () => {
       const printed = `${run.stdout}${run.stderr}`;
 
       expect(run.status, printed).toBe(expected.status);
-      expect(printed, `${expected.source} was never printed`).toMatch(
-        expected.reaches,
-      );
+      expect(
+        printed,
+        `${expected.source} printed nothing, so this case would count dashes over an output that cannot carry them`,
+      ).toMatch(expected.reaches);
       // The whole line is expected rather than the character, so a failure
       // names the string to fix.
       expect(printed.split("\n").filter((line) => DASH.test(line))).toEqual([]);
