@@ -158,7 +158,17 @@ describe("GET /v1/reporting/balances", () => {
 });
 
 describe("PATCH /v1/notifications/webhooks/{id}", () => {
-  async function endpoint(): Promise<WebhookEndpoint> {
+  /**
+   * A registered endpoint, reduced to the one field every case below reads:
+   * its id. `Pick` rather than the whole `WebhookEndpoint`, because the
+   * create 201 is not one — `buildWebhookEndpoint` (lib/emulator/wire.ts)
+   * puts `event_types` on the wire and withholds `events` and `createdAt`
+   * deliberately, so a helper typed `WebhookEndpoint` would let a case read
+   * two fields that are never there. The id is the field both shapes share,
+   * and it is the id the store wrote, which is what lets a case find the row
+   * again through `getSyncedWebhookEndpoints()`.
+   */
+  async function endpoint(): Promise<Pick<WebhookEndpoint, "id">> {
     const created = await call("POST", ["v1", "notifications", "webhooks"], {
       url: "https://patch-me.example.com/hooks",
       event_types: [
@@ -166,14 +176,11 @@ describe("PATCH /v1/notifications/webhooks/{id}", () => {
         { name: "CHECKOUT.ORDER.APPROVED" },
       ],
     });
-    return created.body as unknown as WebhookEndpoint & {
-      id: string;
-      event_types: Array<{ name: string }>;
-    };
+    return created.body as Pick<WebhookEndpoint, "id">;
   }
 
   it("replaces the event types in place, keeping the id", async () => {
-    const created = (await endpoint()) as unknown as { id: string };
+    const created = await endpoint();
 
     const patched = await call(
       "PATCH",
@@ -206,7 +213,7 @@ describe("PATCH /v1/notifications/webhooks/{id}", () => {
   });
 
   it("replaces the url", async () => {
-    const created = (await endpoint()) as unknown as { id: string };
+    const created = await endpoint();
     const patched = await call(
       "PATCH",
       ["v1", "notifications", "webhooks", created.id],
@@ -218,7 +225,7 @@ describe("PATCH /v1/notifications/webhooks/{id}", () => {
   });
 
   it("refuses a non-replace op, an unpatchable field, and a bad url", async () => {
-    const created = (await endpoint()) as unknown as { id: string };
+    const created = await endpoint();
 
     const wrongOp = await call(
       "PATCH",
@@ -251,7 +258,7 @@ describe("PATCH /v1/notifications/webhooks/{id}", () => {
   });
 
   it("boundary, refuses an empty patch with PayPal's own name, and 404s an unknown id", async () => {
-    const created = (await endpoint()) as unknown as { id: string };
+    const created = await endpoint();
     // The one patch route in the emulator that refuses a no-op, and the
     // reason the three that accept one (plans, subscriptions, products) did
     // not take this rule with them.
@@ -305,9 +312,6 @@ describe("PATCH /v1/notifications/webhooks/{id}", () => {
     // Catalog slices, and `MISMATCH_ISSUES` names the `patch` type for every
     // slice, so both answers changed here and only the wiring was held.
     // Both were INVALID_PARAMETER_SYNTAX before.
-    // No cast: `endpoint()` is a `WebhookEndpoint`, which carries `id`. The
-    // five identical casts elsewhere in this describe predate this branch
-    // and are #443.
     const created = await endpoint();
     for (const [operations, expected] of [
       [
