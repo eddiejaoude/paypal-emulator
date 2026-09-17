@@ -10,10 +10,9 @@
  * saying the same thing.
  *
  * The whole rail is rendered rather than a stand-in for it: the badge is only
- * correct if it reaches a specific row, in a specific list (Activity is
- * top-level, API Requests is inside the "Inspect" group), and a copy of
+ * correct if it reaches the right row in the Observe list, and a copy of
  * `NavRow` in a test would prove neither. Everything mocked here is a seam
- * the rail merely passes through — the router, the env toggle's Server
+ * the rail merely passes through: the router, the environment toggle's Server
  * Actions, and `fetch`, which is how the live count arrives.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

@@ -189,8 +189,8 @@ test.describe("Dashboard shell & offline mode", () => {
     await page.goto("/dashboard");
     const rail = page.locator("aside");
 
-    // #96: three labelled sections, each holding its pages in nav order, with
-    // Overview the only row above them. The labels come from the list's
+    // #445: three labelled sections, each holding its pages in nav order, with
+    // Overview and Journeys above them. The labels come from the list's
     // accessible name, so the grouping is real for a screen reader too.
     //
     // DERIVED from the shared nav list rather than repeated as a literal:
@@ -245,7 +245,7 @@ test.describe("Dashboard shell & offline mode", () => {
       await expect(page).toHaveTitle(`${title} · PayPal Studio`);
     }
 
-    // Accounts keeps one home — the page the System group points at.
+    // Accounts keeps one home: the page Build & test points at.
     await rail.getByRole("link", { name: "Accounts", exact: true }).click();
     await expect(
       page.getByRole("main").getByRole("heading", { level: 1 }),

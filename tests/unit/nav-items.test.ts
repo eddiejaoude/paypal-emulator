@@ -20,11 +20,9 @@ import {
 
 describe("the shared nav list", () => {
   it("puts every item bar the top-level rows in exactly one group", () => {
-    // Overview and Activity are the two rows above the sections (#146): the
-    // feed spans all three groups, and it is the only row that carries a
-    // count, which inside a group's list would read as that group's count.
+    // The two cross-product views stay above the task-oriented groups (#445).
     const topLevel = navItems.filter((item) => item.group === null);
-    expect(topLevel.map((item) => item.key)).toEqual(["overview", "activity"]);
+    expect(topLevel.map((item) => item.key)).toEqual(["overview", "journeys"]);
 
     for (const item of navItems) {
       if (item.group === null) continue;
@@ -40,29 +38,33 @@ describe("the shared nav list", () => {
     }
   });
 
-  it("groups the pages the way #96 asked for, in nav order", () => {
+  it("groups every destination in the #445 navigation order", () => {
     const labels = (group: string) =>
       navItems.filter((item) => item.group === group).map((item) => item.label);
 
-    expect([...navGroups]).toEqual(["Build", "Inspect", "System"]);
-    expect(labels("Build")).toEqual([
+    expect([...navGroups]).toEqual(["Build & test", "Resources", "Observe"]);
+    expect(labels("Build & test")).toEqual([
       "Connect",
       "Test Lab",
       "API Explorer",
       "Catalog",
+      "Accounts",
     ]);
-    expect(labels("Inspect")).toEqual([
-      "Journeys",
+    expect(labels("Resources")).toEqual([
       "Payments",
       "Subscriptions",
       "Customers",
       "Disputes",
       "Invoices",
       "Payouts",
+    ]);
+    expect(labels("Observe")).toEqual([
+      "Activity",
       "Webhooks",
       "API Requests",
+      "Health",
+      "Sync History",
     ]);
-    expect(labels("System")).toEqual(["Health", "Sync History", "Accounts"]);
   });
 
   it("keys and hrefs identify one page each", () => {

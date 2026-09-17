@@ -290,10 +290,9 @@ function SidebarPanel({
     requestsUnseen,
   );
 
-  // The two unseen-feed rows and the words each number is owed. Built once and
-  // read by both lists below, because API Requests sits in a group and
-  // Activity does not: a per-list rule would have to be written twice and
-  // would be wrong in one of them within a release.
+  // The two unseen-feed rows and the words each number is owed. Both rows now
+  // sit in Observe, but this remains keyed by page so their meanings cannot
+  // drift when the navigation is regrouped again.
   const badges: Partial<Record<NavKey, FeedNavBadge>> = {
     activity: {
       count: unseen,
@@ -328,8 +327,8 @@ function SidebarPanel({
         </span>
       </div>
 
-      {/* Navigation — one <nav>, four lists: the top-level Overview and
-          Activity rows and the three labelled sections (#96). Groups are
+      {/* Navigation: one <nav>, four lists for the top-level Overview and
+          Journeys rows plus the three labelled sections (#445). Groups are
           announced by name through each list's aria-label rather than an id
           the panel would duplicate when it renders again inside the drawer. */}
       <nav className="px-2 py-2">
@@ -342,9 +341,6 @@ function SidebarPanel({
                 item={item}
                 pathname={pathname}
                 touch={touch}
-                // Activity is the unseen-feed row in this list. Health's
-                // persistent status is intentionally a separate prop.
-                feedBadge={badges[item.key]}
               />
             ))}
         </ul>
@@ -362,8 +358,8 @@ function SidebarPanel({
                     item={item}
                     pathname={pathname}
                     touch={touch}
-                    // API Requests is this list's unseen feed. Health receives
-                    // the status loaded once by the Sidebar wrapper below.
+                    // Activity and API Requests receive unseen-feed badges.
+                    // Health receives the current status loaded by the wrapper.
                     feedBadge={badges[item.key]}
                     healthStatus={
                       item.key === "health" ? healthStatus : undefined

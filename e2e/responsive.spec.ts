@@ -193,9 +193,9 @@ test.describe("Dashboard on a phone", () => {
       await expectTouchTarget(link, `drawer link ${await link.innerText()}`);
     }
 
-    // The drawer renders the same Sidebar panel, so #96's grouping arrives
-    // here for free — and the denser desktop rows must not follow it.
-    for (const group of ["Build", "Inspect", "System"]) {
+    // The drawer renders the same Sidebar panel, so #445's grouping arrives
+    // here for free, while the denser desktop rows do not follow it.
+    for (const group of ["Build & test", "Resources", "Observe"]) {
       await expect(
         drawer(page).getByText(group, { exact: true }),
       ).toBeVisible();
