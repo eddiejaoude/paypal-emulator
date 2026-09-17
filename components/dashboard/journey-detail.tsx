@@ -2,6 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 import {
+  formatElapsed,
   JourneyTrace,
   StatusChip,
   Storefront,
@@ -13,12 +14,15 @@ import {
   failedStep,
   JOURNEY_MODE_LABEL,
   sourceFor,
+  type EvidenceField,
+  type EvidencePayload,
   type Journey,
   type JourneyEvent,
   type JourneyOutcome,
   type JourneySourceId,
   type JourneyStep,
   type PendingState,
+  type StepEvidence,
   type StepHelp,
   type Tone,
 } from "@/lib/journey-model";
@@ -201,6 +205,9 @@ function SavedStepPanel({
   settlingEvent: JourneyEvent | undefined;
 }) {
   const settled = step.state === "completed" || step.state === "failed";
+  /* The idempotency key this step's own call shared with its retry, where it
+     shared one: the evidence drawer prints it and links to the pair. */
+  const shares = settlingEvent?.sharesRequestId;
 
   return (
     <section
@@ -232,11 +239,17 @@ function SavedStepPanel({
         {step.state === "failed" && step.failure ? (
           <>
             <HelpBlock help={step.failure} tone="red" />
-            <EvidenceBlock evidence={step.failure.evidence} />
+            <EvidenceBlock
+              evidence={step.failure.evidence}
+              {...(shares ? { shares } : {})}
+            />
           </>
         ) : null}
         {step.state === "completed" && step.evidence ? (
-          <EvidenceBlock evidence={step.evidence} />
+          <EvidenceBlock
+            evidence={step.evidence}
+            {...(shares ? { shares } : {})}
+          />
         ) : null}
         {!settled && step.pending ? (
           <HelpBlock
@@ -249,7 +262,15 @@ function SavedStepPanel({
   );
 }
 
-export function JourneyDetail({
+/**
+ * A saved checkout journey: the six-step guide read back from the evidence
+ * that settled it.
+ *
+ * Only a journey whose root is an order reaches this shape, because that is
+ * the only root the guide describes (#356). Everything else lands in
+ * `InspectedJourney` below, which is the same page without a checklist.
+ */
+function GuidedJourney({
   journey,
   arrived,
 }: {
@@ -451,4 +472,254 @@ export function JourneyDetail({
       </div>
     </JourneyPage>
   );
+}
+
+/**
+ * What an inspected journey says where the guide's stepper would be.
+ *
+ * Verbatim, because it is the whole claim this page makes about itself: the
+ * six-step guide is #444's CHECKOUT guide, and it would say nothing true
+ * about a subscription, an invoice, a payout, a dispute or one delivery. It
+ * is not an apology and not a missing feature: what #356 asks an inspector
+ * for is the trace, the resource map and the evidence behind each call, and
+ * that is the whole page below.
+ */
+const INSPECTED_NOTE =
+  "Inspected from recorded evidence. The checkout guide belongs to a " +
+  "recorded checkout, so this journey shows its trace, its resources and " +
+  "its evidence instead.";
+
+/**
+ * The selected recorded call, read in the order #356 specifies: what it was,
+ * what happened, the fields that matter with its status, then the request,
+ * the response and anything that is neither.
+ *
+ * It is the step panel's job on a journey that has no steps, and it invents
+ * nothing to do it: every field below is a value the `JourneyEvent` already
+ * carries for the trace row that is drawn from the same object, and a part
+ * the recording does not hold is absent rather than empty. An unanswered
+ * call has no response, and that is a fact worth reading.
+ */
+function InspectedEventPanel({
+  event,
+  position,
+  total,
+}: {
+  event: JourneyEvent;
+  position: number;
+  total: number;
+}) {
+  const fields: EvidenceField[] = [
+    ...(event.request
+      ? [
+          {
+            /* Not "Request": that word names the request PAYLOAD region
+               below, and two rows called the same thing in one drawer is
+               one thing to misread. */
+            name: "Endpoint",
+            value: `${event.request.method} ${event.request.path}`,
+            mono: true,
+          },
+        ]
+      : []),
+    ...(event.detail ? [{ name: "Detail", value: event.detail }] : []),
+    ...(event.status
+      ? [
+          {
+            name: "Status",
+            value: event.statusLabel
+              ? `${event.status} ${event.statusLabel}`
+              : event.status,
+            mono: true,
+          },
+        ]
+      : []),
+    ...(event.durationMs
+      ? [{ name: "Round trip", value: formatElapsed(event.durationMs) }]
+      : []),
+    { name: "Recorded at", value: formatElapsed(event.at) },
+    ...(event.note ? [{ name: "Studio note", value: event.note }] : []),
+  ];
+  /* An empty object is not a payload: an absence row records that something
+     did not happen and carries no body at all, and "{}" in a disclosure
+     reads as a body that happened to be empty. */
+  const payload: EvidencePayload = {
+    ...(Object.keys(event.requestEvidence).length > 0
+      ? { request: event.requestEvidence }
+      : {}),
+    ...(event.responseEvidence && Object.keys(event.responseEvidence).length > 0
+      ? { response: event.responseEvidence }
+      : {}),
+  };
+  const evidence: StepEvidence = {
+    label: event.evidenceLabel,
+    fields,
+    ...(Object.keys(payload).length > 0 ? { payload } : {}),
+  };
+
+  return (
+    <section
+      aria-labelledby="event-title"
+      className="flex h-[504px] min-w-0 flex-col overflow-hidden rounded-lg border border-zinc-800 bg-zinc-950"
+    >
+      <div className="shrink-0 border-b border-zinc-800 p-4">
+        <p className="text-xs text-zinc-400">
+          Recorded event {position} of {total}
+        </p>
+        <h2
+          id="event-title"
+          className="mt-1 min-w-0 text-sm font-semibold text-zinc-100"
+        >
+          {event.title}
+        </h2>
+      </div>
+      {/* The one scroller in the panel, focusable because a region that
+          scrolls has to be reachable from the keyboard. */}
+      <div
+        tabIndex={0}
+        className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500"
+      >
+        <p className="text-[13px] leading-5 text-zinc-300">{event.summary}</p>
+        <EvidenceBlock
+          evidence={evidence}
+          {...(event.sharesRequestId ? { shares: event.sharesRequestId } : {})}
+        />
+      </div>
+    </section>
+  );
+}
+
+/**
+ * A journey whose root is not an order: a subscription, an invoice, a payout,
+ * a dispute, a webhook event, or any other id a developer pressed "Inspect
+ * journey" on (#356).
+ *
+ * The whole difference from the guided page above is that the checklist is
+ * gone, and gone completely rather than emptied: no stepper, no step panel,
+ * no "N of 6 steps checked" count, and no outcome chip. `journey.outcome` is
+ * "complete" here only because the type has no fourth value, and "Complete"
+ * over a journey with no checklist is a claim about six steps nobody asked,
+ * which is the exact class of unearned claim this work exists to remove.
+ *
+ * What stays is what an inspection IS: the trace, the resource map under it,
+ * and the evidence behind whichever call is selected. Selection is the
+ * recorded event itself rather than a step that points at one, so a row
+ * click, a resource chip and the trace table's roving cursor all drive the
+ * one panel.
+ */
+function InspectedJourney({ journey }: { journey: Journey }) {
+  const source = sourceFor(journey.source);
+  const [selected, setSelected] = useState(0);
+  const selectedEvent = journey.events[selected];
+  const selectedKinds = new Set(
+    (selectedEvent?.touches ?? []).map((touch) => touch.kind),
+  );
+  const note = SOURCE_NOTE[journey.source];
+
+  /* A resource chip whose kind no recorded row named points at -1, and
+     emptying the evidence panel is not an answer to a click: the selection
+     holds where there is no row to move it to. */
+  function selectEvent(index: number) {
+    if (index < 0 || index >= journey.events.length) return;
+    setSelected(index);
+  }
+
+  return (
+    <JourneyPage
+      title={journey.title}
+      controls={
+        <div className="flex items-center gap-3">
+          <ButtonLink
+            href="/dashboard/journeys/record"
+            variant="primary"
+            size="md"
+          >
+            Record another
+          </ButtonLink>
+          <BackToJourneys />
+        </div>
+      }
+    >
+      <JourneySessionLine
+        facts={[
+          ...(journey.root
+            ? [
+                <span key="root">
+                  {journey.root.label}{" "}
+                  <span className="font-mono">{journey.root.id}</span>
+                </span>,
+              ]
+            : []),
+          source.recordedFrom,
+          JOURNEY_MODE_LABEL[journey.mode],
+          ...(journey.savedAt
+            ? [
+                <span key="saved">
+                  Saved{" "}
+                  <time dateTime={journey.savedAt}>
+                    {fmtIsoLondon(journey.savedAt)}
+                  </time>{" "}
+                  Europe/London
+                </span>,
+              ]
+            : []),
+        ]}
+      />
+
+      <JourneyBanner tone="zinc">{INSPECTED_NOTE}</JourneyBanner>
+
+      <p className="text-xs leading-5 text-zinc-400">
+        Immutable history: nothing on this page records, re-runs, or edits it.
+        {note ? ` ${note}` : ""}
+      </p>
+
+      <p aria-live="polite" role="status" className="sr-only">
+        {selectedEvent
+          ? `Showing evidence for ${selectedEvent.title}, recorded event ${selected + 1} of ${journey.events.length}.`
+          : ""}
+      </p>
+
+      <div className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_21rem]">
+        <JourneyTrace
+          events={journey.events}
+          selectedIndex={selected}
+          selectedKinds={selectedKinds}
+          onSelect={selectEvent}
+          caption={source.traceCaption}
+          emptyLabel="Studio holds no recorded call, delivery or forwarding attempt that names this id, so this journey has no trace."
+          resources={journey.resources}
+          onSelectResource={selectEvent}
+        />
+        {selectedEvent ? (
+          <InspectedEventPanel
+            event={selectedEvent}
+            position={selected + 1}
+            total={journey.events.length}
+          />
+        ) : null}
+      </div>
+    </JourneyPage>
+  );
+}
+
+/**
+ * One saved journey, in whichever of its two shapes the projection gave it.
+ *
+ * The switch is `journey.steps`, and it is the model's answer rather than
+ * this page's guess: the guide is empty for every root that is not an order
+ * (lib/journey-model.ts), so a page that drew a stepper anyway would print
+ * six checkout steps over a payout. `arrived` reaches the guided page only,
+ * because the only journey a developer arrives at from a save is the
+ * checkout a recording followed.
+ */
+export function JourneyDetail({
+  journey,
+  arrived,
+}: {
+  journey: Journey;
+  /** True when the record page has just saved this journey and come here. */
+  arrived: boolean;
+}) {
+  if (journey.steps.length === 0) return <InspectedJourney journey={journey} />;
+  return <GuidedJourney journey={journey} arrived={arrived} />;
 }

@@ -6,6 +6,7 @@ import {
   CrossIcon,
   formatElapsed,
   JourneyTrace,
+  retryNote,
   StatusChip,
   TONE_CLASSES,
   type ChipState,
@@ -19,6 +20,7 @@ import {
   settledCount,
   sourceFor,
   type Journey,
+  type JourneyEvent,
   type JourneyMode,
   type JourneySourceId,
   type JourneyStep,
@@ -40,6 +42,7 @@ import {
 import { Button, ButtonLink } from "@/components/ui/button";
 import { CopyButton } from "@/components/ui/copy-button";
 import { InlineError } from "@/components/ui/inline-error";
+import { JsonBlock } from "@/components/ui/json-view";
 import { useServerAction } from "@/components/ui/use-server-action";
 import { cn } from "@/lib/cn";
 
@@ -99,6 +102,23 @@ const FOCUS_FAILED =
   "Studio could not record that choice. This recording still follows the " +
   "checkout it started with, and the other checkout is untouched. Choose " +
   "again.";
+
+/**
+ * The one state this page must never paint quietly.
+ *
+ * `Journey.steps` is empty for any root that is not an order (#356), and a
+ * recording's root is always its order: the create-order call the session
+ * recorded is what opens the story. So the projection always hands this page
+ * the six-step guide, and a session that arrives without one is a bug in the
+ * store rather than a journey to draw. Drawn anyway, it is an empty stepper
+ * band over a live region counting "0 of 0 steps checked", which reads as a
+ * page that is working and has recorded nothing.
+ */
+const NO_GUIDE =
+  "Studio cannot show the checkout guide for this recording, because the " +
+  "recording has no checkout at its root. Nothing was lost: the session is " +
+  "still open and every call is still being recorded. Open the journeys " +
+  "list to read what it has recorded so far.";
 
 export const STATE_COPY: Record<StepState, { label: string; tone: Tone }> = {
   completed: { label: "Completed", tone: "green" },
@@ -173,15 +193,72 @@ function SnippetLine({ snippet }: { snippet: Snippet }) {
   );
 }
 
+/**
+ * One part of the record behind a claim, in a region of its own.
+ *
+ * #356 asks the drawer to read summary, important fields and status,
+ * request, response, raw payload. Three regions rather than the one
+ * "Recorded payload" block that was here, because an absent response is a
+ * FACT - PayPal never answered - and a merged block cannot say it. A part
+ * the evidence does not carry renders nothing, rather than an empty box
+ * claiming there is something to open.
+ *
+ * Rendered through `JsonBlock`, which is the one way Studio shows a
+ * developer a JSON body (components/ui/json-view.tsx): the same colours as
+ * the API Requests inspector, and the same focusable scroller, so a payload
+ * read here and the same payload read there are one surface rather than two.
+ * The copy control is the house `CopyButton` for the same reason. Both
+ * bodies are redacted at ingest by the proxy, which is what the tag above
+ * the fields says.
+ */
+function PayloadPart({
+  label,
+  value,
+}: {
+  label: string;
+  value: Record<string, unknown>;
+}) {
+  const text = JSON.stringify(value, null, 2);
+  return (
+    <details className="rounded-lg border border-zinc-800 bg-zinc-900/60">
+      <summary className="cursor-pointer px-3 py-2 text-xs text-zinc-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500">
+        {label}
+      </summary>
+      <div className="flex items-center justify-end border-t border-zinc-800 px-3 py-1.5">
+        {/* Three of these can be open at once, so each is named for the part
+            it copies. The name contains the visible word (WCAG 2.5.3). */}
+        <CopyButton
+          text={text}
+          label="Copy"
+          ariaLabel={`Copy ${label.toLowerCase()}`}
+        />
+      </div>
+      <JsonBlock
+        text={text}
+        label={label}
+        className="max-h-48 overflow-auto border-t border-zinc-800 bg-black/30 p-3 text-xs leading-5"
+      />
+    </details>
+  );
+}
+
 export function EvidenceBlock({
   evidence,
   hideRecord = false,
+  shares,
 }: {
   evidence: StepEvidence;
   /** A failed step carries the record link above the table instead, so the
       table does not repeat it (review finding 4). */
   hideRecord?: boolean;
+  /** Set when the call behind this evidence shared its `PayPal-Request-Id`
+      with another recorded call, which makes the pair one operation and its
+      retry. It is a field rather than a line of prose because that is where
+      a developer reads an id, and it carries the link to the pair because
+      `EvidenceField` holds text and nothing else. */
+  shares?: JourneyEvent["sharesRequestId"];
 }) {
+  const payload = evidence.payload;
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between gap-2">
@@ -204,6 +281,30 @@ export function EvidenceBlock({
             </dd>
           </div>
         ))}
+        {shares ? (
+          <div className="flex justify-between gap-3">
+            <dt className="shrink-0 text-zinc-400">PayPal-Request-Id</dt>
+            <dd className="flex min-w-0 flex-col items-end gap-1 text-right">
+              {/* Mono and whole, so it can be pasted into a support ticket
+                  or a PayPal dashboard search. */}
+              <span className="break-all font-mono text-zinc-200">
+                {shares.requestId}
+              </span>
+              <span className="text-zinc-400">
+                {retryNote(shares)}, so the retry is not a second operation.
+              </span>
+              {/* The surface that already lists exactly this pair, under the
+                  label it uses there (components/dashboard/requests-client). */}
+              <ButtonLink
+                href={`/dashboard/requests?requestId=${encodeURIComponent(shares.requestId)}`}
+                variant="link"
+                className="text-blue-400 hover:text-blue-300"
+              >
+                Show this attempt and its retries
+              </ButtonLink>
+            </dd>
+          </div>
+        ) : null}
       </dl>
       {evidence.record && !hideRecord ? (
         <ButtonLink
@@ -215,19 +316,14 @@ export function EvidenceBlock({
           {evidence.record.label}
         </ButtonLink>
       ) : null}
-      {evidence.payload ? (
-        <details className="rounded-lg border border-zinc-800 bg-zinc-900/60">
-          <summary className="cursor-pointer px-3 py-2 text-xs text-zinc-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500">
-            Recorded payload
-          </summary>
-          <pre
-            tabIndex={0}
-            aria-label="Recorded payload"
-            className="max-h-48 overflow-auto border-t border-zinc-800 bg-black/30 p-3 font-mono text-xs leading-5 text-zinc-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500"
-          >
-            <code>{JSON.stringify(evidence.payload, null, 2)}</code>
-          </pre>
-        </details>
+      {payload?.request ? (
+        <PayloadPart label="Request" value={payload.request} />
+      ) : null}
+      {payload?.response ? (
+        <PayloadPart label="Response" value={payload.response} />
+      ) : null}
+      {payload?.raw ? (
+        <PayloadPart label="Raw payload" value={payload.raw} />
       ) : null}
     </div>
   );
@@ -512,6 +608,7 @@ export function StepPanel({
   position,
   total,
   happened,
+  shares,
 }: {
   step: JourneyStep;
   /** "waiting-later" where the recording has not reached this step yet, so
@@ -521,6 +618,9 @@ export function StepPanel({
   total: number;
   /** One sentence naming what the evidence behind a settled step shows. */
   happened?: string;
+  /** The idempotency key the settling call shared with its retry, where it
+      shared one. */
+  shares?: JourneyEvent["sharesRequestId"];
 }) {
   const failure = step.state === "failed" ? step.failure : undefined;
   const evidence = failure ? failure.evidence : step.evidence;
@@ -564,6 +664,7 @@ export function StepPanel({
           <EvidenceBlock
             evidence={evidence}
             hideRecord={Boolean(failure?.action)}
+            {...(shares ? { shares } : {})}
           />
         ) : null}
         {!settled ? (
@@ -834,6 +935,20 @@ export function JourneyRecording({
             error={start.error}
             focusOnMount={notice !== ""}
           />
+        </div>
+      </div>
+    );
+  }
+
+  if (steps.length === 0) {
+    return (
+      <div className="flex flex-col p-4 sm:p-6">
+        <JourneyPageHeader title="Record a journey" />
+        <InlineError role="alert">{NO_GUIDE}</InlineError>
+        <div className="mt-3">
+          <ButtonLink href="/dashboard/journeys" variant="primary" size="md">
+            Go to journeys
+          </ButtonLink>
         </div>
       </div>
     );
@@ -1119,6 +1234,9 @@ export function JourneyRecording({
               position={selectedIndex + 1}
               total={total}
               {...(settlingEvent ? { happened: settlingEvent.summary } : {})}
+              {...(settlingEvent?.sharesRequestId
+                ? { shares: settlingEvent.sharesRequestId }
+                : {})}
             />
           ) : null}
         </aside>

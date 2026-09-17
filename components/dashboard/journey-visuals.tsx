@@ -183,6 +183,26 @@ export function formatElapsed(ms: number): string {
 }
 
 /**
+ * What a call that shares a `PayPal-Request-Id` with another recorded call
+ * says about itself.
+ *
+ * That header is an idempotency key, so the pair is ONE operation and its
+ * retry rather than two operations, and a trace that draws two rows and says
+ * nothing lets a developer read a retried capture as a second charge. #283
+ * stored the header for exactly this pair (#356).
+ *
+ * One sentence, three surfaces: the lane row's own band, the table
+ * equivalent's detail cell, and the evidence drawer's field. The count is
+ * words rather than a tint, because a fact carried by colour alone is not
+ * carried at all.
+ */
+export function retryNote(
+  shares: NonNullable<JourneyEvent["sharesRequestId"]>,
+): string {
+  return `Attempt ${shares.attempt} of ${shares.of} of one idempotent request`;
+}
+
+/**
  * A row's accessible name: the recorded facts in the order the row draws
  * them. The pill paints a summary rather than the facts (a truncated path, a
  * "via Studio" suffix it drops when a status label needs the room), so the
@@ -200,6 +220,9 @@ function eventLabel(event: JourneyEvent): string {
       ? `${event.request.method} ${event.request.path}`
       : event.detail,
     event.status ? `status ${event.status} ${event.statusLabel ?? ""}` : "",
+    event.sharesRequestId
+      ? `${retryNote(event.sharesRequestId)}, PayPal-Request-Id ${event.sharesRequestId.requestId}`
+      : "",
     `at ${formatElapsed(event.at)}`,
   ]
     .filter(Boolean)
@@ -669,6 +692,29 @@ function EventRow({
           <div />
         </div>
       ) : null}
+      {/* The retry belongs to the attempt that retried, so it reads in that
+          attempt's own list item, exactly as the waiting band above belongs
+          to the event that waited. A band rather than another line inside
+          the pill or the status area: the row is a fixed 52px, the status
+          area already stacks a code and a status label in its 40px, and a
+          third line there overlaps the row below it (measured). The text is
+          left aligned with the dashes trailing it, so it reads as a caption
+          on the row beneath rather than as a symmetric gap marker. */}
+      {event.sharesRequestId ? (
+        <div className={cn("grid", TRACE_COLUMNS)}>
+          <div />
+          <div className="flex h-5 items-center gap-2 px-3">
+            <span className="whitespace-nowrap text-xs leading-4 text-zinc-400">
+              {retryNote(event.sharesRequestId)}
+            </span>
+            <span
+              aria-hidden
+              className="h-0 flex-1 border-t border-dashed border-zinc-800"
+            />
+          </div>
+          <div />
+        </div>
+      ) : null}
       <div
         className={cn(
           "grid h-[52px]",
@@ -938,6 +984,14 @@ function TraceTableRow({
         className={cn(TRACE_CELL, event.request ? "break-all font-mono" : "")}
       >
         {detail}
+        {/* The idempotency key's pair, in the cell that carries the request
+            the key was sent with. Not a column of its own: a column would be
+            empty on every row of every journey that never retried. */}
+        {event.sharesRequestId ? (
+          <span className="mt-0.5 block font-sans text-zinc-400">
+            {retryNote(event.sharesRequestId)}
+          </span>
+        ) : null}
       </td>
       <td className={cn(TRACE_CELL, event.status ? "font-mono" : "")}>
         {status}
@@ -1249,20 +1303,33 @@ export function JourneyTrace({
                     : "border-dashed border-zinc-700",
                 )}
               >
-                <span className="shrink-0 text-zinc-400">{resource.kind}</span>
-                {/* An id shown for a resource nothing has touched yet
-                    contradicts "linked by explicit id only": the id is only
-                    known once recorded evidence names it. The id is the part
-                    that gives way when the footer is tight, because the kind
-                    and the state are words the developer reads and the whole
-                    id is in the step panel's evidence table. */}
-                {touch && resource.id ? (
+                {/* The gaps are flex `gap-1.5`, which the accessible name
+                    cannot see: the chip announced itself as
+                    "SubscriptionI-BW452GLLEP1G". A whitespace-only flex item
+                    is not rendered (CSS Flexbox 4.1), so these spaces move
+                    no pixel and make the name read as words. */}
+                <span className="shrink-0 text-zinc-400">{resource.kind}</span>{" "}
+                {/* The id and the state are two facts, and this chip used to
+                    conflate them. The id says whether recorded evidence
+                    NAMED this resource; the state says whether a recorded
+                    call left it somewhere. An inspected subscription,
+                    invoice, payout or dispute is identified by
+                    api_log_resources and may carry no parsed state at all,
+                    so gating the id on the touch printed "No id recorded"
+                    across the very id the journey is about (#356). A capture
+                    known before any state transition was recorded had the
+                    same defect. "Not observed yet" beside the id is the
+                    honest pair. The id is still the part that gives way when
+                    the footer is tight, because the kind and the state are
+                    words the developer reads and the whole id is in the
+                    evidence panel. */}
+                {resource.id ? (
                   <span className="min-w-0 truncate font-mono text-zinc-300">
                     {resource.id}
                   </span>
                 ) : (
                   <span className="shrink-0 text-zinc-400">No id recorded</span>
-                )}
+                )}{" "}
                 {/* The spec writes the unobserved chip as "No id recorded ·
                     Not observed yet", and only there does the dot earn its
                     14px: with it on every chip, "ORD-8F3K2P" lost 3px to an
