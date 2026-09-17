@@ -21,8 +21,23 @@
  * the proxy forwards to. The stub simulates no behavior of its own, so what
  * runs here is the whole chain a Test Lab run really travels: token
  * exchange, proxy recording, emulator handler.
+ *
+ * The one thing it does simulate is a transport that FAILED, through
+ * `intercept`: every user-visible failure sentence a run can produce is
+ * behind a call that answered wrongly or never answered at all, and each of
+ * those sentences is asserted below by the words a developer reads.
  */
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import type { MockInstance } from "vitest";
 import { tempDataDir } from "../support/temp-data-dir";
 import { JOURNEY_CATALOG } from "@/lib/journey-catalog";
 import type * as JourneysModule from "@/lib/emulator/journeys";
@@ -40,6 +55,17 @@ let store: typeof SyncStoreModule;
 /** The handlers one route exports, by the methods a journey sends. */
 type RouteHandlers = Record<string, (req: Request) => Promise<Response>>;
 
+/** The base a run is told to dial, as the Server Action composes it. */
+const PROXY_BASE = "http://127.0.0.1:2999/api/paypal";
+
+/**
+ * Stand in for the route a call would have reached: return a `Response` to
+ * answer it, throw to fail the transport, or return null to let the real
+ * route answer. Reset after every test.
+ */
+type Intercept = (method: string, url: string) => Response | null;
+let intercept: Intercept | null = null;
+
 beforeAll(async () => {
   journeys = await import("@/lib/emulator/journeys");
   store = await import("@/lib/sync-store");
@@ -47,15 +73,15 @@ beforeAll(async () => {
   const { seedOfflineData } = await import("@/lib/emulator/seed");
   await seedOfflineData();
 
-  // Deferred like the modules above: both routes read the data directory
-  // this file redirected, and the bases have to be the ones the code under
-  // test will really dial.
-  const { getApiBase, getProxyLoopbackUrl } = await import("@/lib/env");
+  // Deferred like the modules above: the emulator route reads the data
+  // directory this file redirected, and the forward base has to be the one
+  // the proxy will really dial.
+  const { getApiBase } = await import("@/lib/env");
   const proxy = await import("@/app/api/paypal/[...path]/route");
   const emulator = await import("@/app/api/mock/[...path]/route");
   const served: { base: string; handlers: RouteHandlers }[] = [
     {
-      base: getProxyLoopbackUrl(),
+      base: PROXY_BASE,
       handlers: { GET: proxy.GET, POST: proxy.POST },
     },
     // Where the proxy forwards offline, which is the emulator's own route.
@@ -70,6 +96,8 @@ beforeAll(async () => {
     async (input: RequestInfo | URL, init: RequestInit = {}) => {
       const url = input instanceof Request ? input.url : String(input);
       const method = (init.method ?? "GET").toUpperCase();
+      const forced = intercept?.(method, url);
+      if (forced) return forced;
       const handler = served.find((entry) => url.startsWith(`${entry.base}/`))
         ?.handlers[method];
       // Loud rather than a canned answer: an unrecognized address means the
@@ -89,13 +117,17 @@ beforeAll(async () => {
   );
 });
 
+afterEach(() => {
+  intercept = null;
+});
+
 afterAll(() => {
   vi.unstubAllGlobals();
 });
 
 /** Run a journey and fail loudly with its own error if it did not finish. */
 async function run(id: string): Promise<JourneysModule.JourneyRunResult> {
-  const result = await journeys.runJourney(id);
+  const result = await journeys.runJourney(id, { proxyBase: PROXY_BASE });
   expect(result.error).toBeUndefined();
   expect(result.success).toBe(true);
   expect(result.journeyId).toBe(id);
@@ -106,13 +138,17 @@ async function run(id: string): Promise<JourneysModule.JourneyRunResult> {
 describe("runJourney — the catalogue", () => {
   it("has a runner for every catalogued journey", async () => {
     for (const meta of JOURNEY_CATALOG) {
-      const result = await journeys.runJourney(meta.id);
+      const result = await journeys.runJourney(meta.id, {
+        proxyBase: PROXY_BASE,
+      });
       expect(result.success).toBe(true);
     }
   });
 
   it("reports an unknown journey rather than throwing", async () => {
-    const result = await journeys.runJourney("not-a-journey");
+    const result = await journeys.runJourney("not-a-journey", {
+      proxyBase: PROXY_BASE,
+    });
     expect(result).toEqual({
       journeyId: "not-a-journey",
       success: false,
@@ -146,9 +182,9 @@ describe("what a run created", () => {
   });
 
   it("omits the field for a journey id that names nothing", async () => {
-    expect(await journeys.runJourney("not-a-journey")).not.toHaveProperty(
-      "resources",
-    );
+    expect(
+      await journeys.runJourney("not-a-journey", { proxyBase: PROXY_BASE }),
+    ).not.toHaveProperty("resources");
   });
 });
 
@@ -361,5 +397,151 @@ describe("failure-recovery", () => {
     const { steps } = await run("failure-recovery");
     expect(steps).toHaveLength(4);
     expect(at(steps, 2).label).toBe("Rate-limited 429, retry succeeded");
+  });
+});
+
+/**
+ * The four failure paths behind every sentence a developer reads when a run
+ * stops: a refused token exchange, a step that answered something the story
+ * cannot continue from, a body that is not JSON, and a proxy that never
+ * answered at all (classified into its three causes, because reporting a
+ * restarted dev server as a ten-second timeout sends the reader hunting for
+ * a slow server that is not there).
+ *
+ * Asserted on the whole sentence, deliberately: this text is what the Test
+ * Lab toast and the card show verbatim (components/dashboard/test-lab/
+ * journeys-panel.tsx), so the words ARE the behavior.
+ */
+describe("what a developer reads when a run stops", () => {
+  const CHAOS_ADVICE =
+    "Chaos settings inject failures across the emulator: check Settings, " +
+    "then run again.";
+
+  /** An emulator-shaped refusal, which is what the sentences read from. */
+  function refusal(status: number, name: string): Response {
+    return new Response(JSON.stringify({ name }), {
+      status,
+      headers: { "content-type": "application/json" },
+    });
+  }
+
+  let logged: MockInstance;
+
+  beforeEach(() => {
+    // The run logs the dropped cause; captured so the assertion can read it
+    // and so a deliberate failure does not print over the suite's output.
+    logged = vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    logged.mockRestore();
+  });
+
+  it("names the status when the token exchange refuses", async () => {
+    intercept = (_method, url) =>
+      url.endsWith("/v1/oauth2/token")
+        ? refusal(500, "INTERNAL_SERVER_ERROR")
+        : null;
+
+    const result = await journeys.runJourney("purchase-refund", {
+      proxyBase: PROXY_BASE,
+    });
+    expect(result.success).toBe(false);
+    expect(result.error).toBe(
+      `The token exchange answered 500 (INTERNAL_SERVER_ERROR). ${CHAOS_ADVICE}`,
+    );
+    // Nothing was authenticated, so the story never started.
+    expect(result.steps).toEqual([]);
+  });
+
+  it("names the status, the issue and the step when one step refuses", async () => {
+    intercept = (_method, url) =>
+      url.endsWith("/refund") ? refusal(422, "CAPTURE_FULLY_REFUNDED") : null;
+
+    const result = await journeys.runJourney("purchase-refund", {
+      proxyBase: PROXY_BASE,
+    });
+    expect(result.error).toBe(
+      `The refund answered 422 (CAPTURE_FULLY_REFUNDED). ${CHAOS_ADVICE}`,
+    );
+    // The steps it did finish are still reported, so the card shows how far
+    // the story got rather than only that it stopped.
+    expect(result.steps.map((s) => s.label)).toEqual([
+      "Order created and approved",
+      "Payment captured",
+    ]);
+    // And the terminal gets what the sentence left out: which scenario, how
+    // far it got, and the cause.
+    expect(logged).toHaveBeenCalledWith(
+      "[studio] the purchase-refund scenario stopped after 2 step(s), " +
+        "last: Payment captured.",
+      expect.any(Error),
+    );
+  });
+
+  it("says the body was not JSON rather than reporting a timeout", async () => {
+    intercept = (method, url) =>
+      method === "POST" && url.endsWith("/v2/checkout/orders")
+        ? new Response("<!doctype html><title>404</title>", { status: 200 })
+        : null;
+
+    const result = await journeys.runJourney("purchase-refund", {
+      proxyBase: PROXY_BASE,
+    });
+    expect(result.error).toBe(
+      "POST v2/checkout/orders answered 200 with a body that is not JSON, " +
+        "which the emulator never sends. Run the scenario again, and open " +
+        "the recorded call on API Requests if it happens twice.",
+    );
+  });
+
+  it("blames an unreachable proxy on the dev server, not on a timeout", async () => {
+    intercept = () => {
+      // What undici throws when nothing is listening, message and all.
+      throw new TypeError("fetch failed", { cause: new Error("ECONNREFUSED") });
+    };
+
+    const result = await journeys.runJourney("purchase-refund", {
+      proxyBase: PROXY_BASE,
+    });
+    expect(result.error).toBe(
+      "Studio could not reach its own proxy for POST v1/oauth2/token. " +
+        "Check that the dev server is still running and send again.",
+    );
+  });
+
+  it("calls a deadline a deadline, and points at the injected latency", async () => {
+    intercept = () => {
+      throw new DOMException("The operation was aborted", "TimeoutError");
+    };
+
+    const result = await journeys.runJourney("purchase-refund", {
+      proxyBase: PROXY_BASE,
+    });
+    expect(result.error).toBe(
+      "POST v1/oauth2/token did not answer within 10 seconds, so the " +
+        "scenario stopped there. A scenario's calls pass through the chaos " +
+        "settings like any other call: lower the injected latency in " +
+        "Settings, then run again.",
+    );
+  });
+
+  it("reports the redirect fence as a redirect, not as a dead server", async () => {
+    intercept = () => {
+      // The refusal `redirect: "error"` produces, as undici words it.
+      throw new TypeError("fetch failed", {
+        cause: new Error("unexpected redirect"),
+      });
+    };
+
+    const result = await journeys.runJourney("purchase-refund", {
+      proxyBase: PROXY_BASE,
+    });
+    expect(result.error).toBe(
+      "POST v1/oauth2/token was answered by a redirect rather than by " +
+        "Studio's own proxy, so the scenario stopped instead of following " +
+        "it. Check that nothing else is serving the port Studio runs on, " +
+        "then run the scenario again.",
+    );
   });
 });

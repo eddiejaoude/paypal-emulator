@@ -74,10 +74,12 @@ export function failThrown(
 /**
  * The only next step there is when Studio's OWN origin does not answer: the
  * developer reading it is the person who can start their dev server again.
- * One string because two different hops have the same answer, and a second
- * copy of it is how the two sentences drift apart (#414).
+ * One string because three different hops have the same answer, and a second
+ * copy of it is how the sentences drift apart (#414, #444): the replay and
+ * the Explorer send below, and a Test Lab scenario's own steps, which dial
+ * this proxy from the server (lib/emulator/journeys.ts).
  */
-const DEV_SERVER_NEXT_STEP =
+export const DEV_SERVER_NEXT_STEP =
   "Check that the dev server is still running and send again.";
 
 /**

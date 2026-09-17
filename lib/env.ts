@@ -145,26 +145,6 @@ export function getProxyBaseUrl(): string {
 }
 
 /**
- * The same proxy, as Studio's own server-side callers dial it.
- *
- * The guided journeys (lib/emulator/journeys.ts) drive every step of a Test
- * Lab run through here, so the run is recorded on the API Requests page and
- * claimed by an open recording session exactly as an application's traffic
- * is (#444). In process, which is how those steps used to run, nothing
- * writes `api_logs` at all: the proxy route is the only writer.
- *
- * Loopback-hosted for the reason LOOPBACK_HOST gives, and deliberately NOT
- * the URL a developer is told to configure — that is getProxyBaseUrl above,
- * which keeps the origin the developer reached Studio on. The path is shared
- * between the two so a change to it cannot reach one and miss the other.
- */
-export function getProxyLoopbackUrl(): string {
-  const origin = new URL(getStudioOrigin());
-  origin.hostname = LOOPBACK_HOST;
-  return `${origin.origin}${PROXY_PATH}`;
-}
-
-/**
  * The application_context URLs Studio sends with a subscription create — where
  * PayPal returns the buyer after they approve or cancel.
  *
