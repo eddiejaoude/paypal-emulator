@@ -184,14 +184,15 @@ export async function handleListPlans(
   // specViolations): a filter spelled out but left blank was not applied.
   const productId = query.get("product_id") ?? "";
   const stored = await getSyncedPlans().catch(() => []);
-  // A plan has no product id when its row predates the column, and also when
-  // it is one of the seeded sample plans: `mockPlans` in lib/mock.ts declares
-  // none, against the optional `productId` of types/index.ts, so a fresh
-  // offline Studio answers an empty list to ANY product filter (#390).
-  // Empty is the honest answer rather than a miss: planWire leaves PayPal's
-  // own product_id absent for those rows, so matching them would hand the
-  // caller a plan under a field the response does not carry, for a product
-  // it cannot name.
+  // A plan has no product id only when its row predates the column: the
+  // emulator's own create refuses a body without one, and the seeded sample
+  // plans all bill for the seeded sample product (lib/mock.ts mockProducts,
+  // #390), so a fresh offline Studio answers this filter with its sample
+  // catalog instead of an empty list. Such a legacy row matches no filter,
+  // which is the honest answer rather than a miss: planWire leaves PayPal's
+  // own product_id absent for it, so matching it would hand the caller a
+  // plan under a field the response does not carry, for a product it cannot
+  // name.
   const plans = productId
     ? stored.filter((plan) => plan.productId === productId)
     : stored;

@@ -22,12 +22,14 @@
 import {
   mockPayments,
   mockPlans,
+  mockProducts,
   mockSubscribers,
   mockWebhookEndpoints,
 } from "@/lib/mock";
 import {
   replacePayments,
   replacePlans,
+  replaceProducts,
   replaceWebhookEndpoints,
   upsertSubscribers,
   setSyncMeta,
@@ -83,6 +85,12 @@ export async function seedOfflineData(): Promise<void> {
   // the Activity badge announce them as new on every reseed.
   await replacePayments(mockPayments, "emulator", PAYMENT_SOURCES);
   await setSyncMeta("transactions", mockPayments.length);
+
+  // The catalog before the plans that bill for it, the order a real
+  // integration has to use: the emulator's plan create validates product_id
+  // against this table, so a seed that wrote the plans first would be
+  // describing a catalog it had not built yet.
+  await replaceProducts(mockProducts);
 
   await replacePlans(mockPlans);
   await setSyncMeta("plans", mockPlans.length);

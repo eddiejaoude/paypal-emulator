@@ -1401,6 +1401,37 @@ export async function insertProduct(product: Product): Promise<void> {
   });
 }
 
+/**
+ * Swap the whole product table for the set handed in — the sample seeder,
+ * which owns the offline catalog the same way it owns the plans that bill for
+ * it (lib/emulator/seed.ts). Atomic, like replacePlans: a reader between the
+ * delete and the insert would see a plan whose product had vanished, and the
+ * plan create validates against exactly that table.
+ */
+export async function replaceProducts(products: Product[]): Promise<void> {
+  const db = await getDb();
+  await db.batch(
+    [
+      `DELETE FROM synced_products`,
+      ...products.map((product) => ({
+        sql: `INSERT INTO synced_products
+                (id, name, description, type, category, created_at, raw)
+              VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        args: [
+          product.id,
+          product.name,
+          product.description,
+          product.type,
+          product.category,
+          product.createdAt,
+          JSON.stringify(product),
+        ],
+      })),
+    ],
+    "write",
+  );
+}
+
 // ─── Webhook endpoints ────────────────────────────────────────────────────────
 
 export async function hasSyncedWebhookEndpoints(): Promise<boolean> {

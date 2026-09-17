@@ -20,11 +20,17 @@
  *
  * The second half checks the fence guards something true: it seeds a real
  * SQLite database and reads back what landed, so the constants are the ids the
- * store actually holds rather than a list that agrees only with itself.
+ * store actually holds rather than a list that agrees only with itself. The
+ * third block reads that same seed back through the emulator's router, where
+ * the ids have to agree across two endpoints rather than one table: the plan
+ * list filtered by product, and the product list.
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
+import type { EmulatorRequestOptions } from "@/lib/emulator/handlers";
+import type * as HandlersModule from "@/lib/emulator/handlers";
+import type { EmulatorResponse } from "@/lib/emulator/wire";
 import {
   MOCK_EVENT_ID_PREFIX,
   MOCK_REQUEST_ID_PREFIX,
@@ -46,6 +52,7 @@ import {
   SAMPLE_PAYOUT_SENDER_ITEM_IDS,
   SAMPLE_PAYOUT_TRANSACTIONS,
   SAMPLE_PLANS,
+  SAMPLE_PRODUCTS,
   SAMPLE_SALES,
   SAMPLE_STALE_SUBSCRIPTION_ID,
   SAMPLE_SUBSCRIBERS,
@@ -58,6 +65,16 @@ tempDataDir("sample-ids", {
   environment: "offline",
   credentials: false,
   noForwardUrl: true,
+});
+
+// One seed for the file: both blocks below read the same dataset out of the
+// same temp data dir, one through the store and one through the router.
+// Deferred so tempDataDir() above has set STUDIO_DATA_DIR before the seeder
+// first reads the data dir. Belt and braces since #285: lib/db resolves the
+// dir per use, so a static import would work too.
+beforeAll(async () => {
+  const { seedOfflineData } = await import("@/lib/emulator/seed");
+  await seedOfflineData();
 });
 
 /** Repo root: this file is `<root>/tests/unit/sample-ids.test.ts`. */
@@ -87,6 +104,7 @@ const GUARDED: string[] = [
   ...Object.values(SAMPLE_SALES),
   ...Object.values(SAMPLE_TRANSACTIONS),
   ...Object.values(SAMPLE_PLANS),
+  ...Object.values(SAMPLE_PRODUCTS),
   ...Object.values(SAMPLE_SUBSCRIBERS),
   ...Object.values(SAMPLE_WEBHOOK_ENDPOINTS),
   ...Object.values(SAMPLE_EVENTS),
@@ -200,6 +218,7 @@ describe("sample identifiers live in lib/sample-ids.ts", () => {
         Object.keys(SAMPLE_SALES).length +
         Object.keys(SAMPLE_TRANSACTIONS).length +
         Object.keys(SAMPLE_PLANS).length +
+        Object.keys(SAMPLE_PRODUCTS).length +
         Object.keys(SAMPLE_SUBSCRIBERS).length +
         Object.keys(SAMPLE_WEBHOOK_ENDPOINTS).length +
         Object.keys(SAMPLE_EVENTS).length +
@@ -225,16 +244,8 @@ function sorted(values: Iterable<string>): string[] {
 }
 
 describe("the seeder writes exactly these ids", () => {
-  beforeAll(async () => {
-    // Deferred so tempDataDir() above has set STUDIO_DATA_DIR before the
-    // seeder first reads the data dir. Belt and braces since #285: lib/db
-    // resolves the dir per use, so a static import would work too.
-    const { seedOfflineData } = await import("@/lib/emulator/seed");
-    await seedOfflineData();
-  });
-
-  it("seeds every sample order, plan and subscriber under its constant", async () => {
-    // Deferred for the same reason as the seeder above.
+  it("seeds every sample order, plan, product and subscriber under its constant", async () => {
+    // Deferred for the same reason as the seeder at the top of the file.
     const store = await import("@/lib/sync-store");
     const { isOrder } = await import("@/types");
 
@@ -252,6 +263,17 @@ describe("the seeder writes exactly these ids", () => {
 
     expect(sorted((await store.getSyncedPlans()).map((p) => p.id))).toEqual(
       sorted(Object.values(SAMPLE_PLANS)),
+    );
+
+    // The plan/product coupling #390 closed: each seeded plan names the
+    // seeded product, and the product table holds exactly that product, so
+    // the plan list and the catalog cannot disagree about it.
+    const plans = await store.getSyncedPlans();
+    expect(plans.map((plan) => plan.productId)).toEqual(
+      plans.map(() => SAMPLE_PRODUCTS.studioSaas),
+    );
+    expect(sorted((await store.getSyncedProducts()).map((p) => p.id))).toEqual(
+      sorted(Object.values(SAMPLE_PRODUCTS)),
     );
 
     expect(sorted((await store.getSubscribers()).map((s) => s.id))).toEqual(
@@ -323,5 +345,85 @@ describe("the seeder writes exactly these ids", () => {
       orderId: SAMPLE_ORDERS.bianchiCaptured,
       customer: SAMPLE_EMAILS.bianchi,
     });
+  });
+});
+
+/**
+ * The seeded catalog, read back through the two endpoints that have to agree
+ * about it. The store-level coupling is asserted above; this is the answer an
+ * offline integration actually gets, which is what #390 was about: the plans
+ * were seeded with no product, so the documented `product_id` filter replied
+ * with an empty list on a fresh install and taught a reader their query was
+ * wrong.
+ */
+describe("the seeded catalog answers the documented product filter", () => {
+  let handlers: typeof HandlersModule;
+  let auth: EmulatorRequestOptions;
+
+  beforeAll(async () => {
+    // Deferred for the same reason as the seeder above.
+    handlers = await import("@/lib/emulator/handlers");
+    const { issueToken } = await import("@/lib/emulator/auth");
+    auth = {
+      headers: new Headers({
+        authorization: `Bearer ${issueToken().accessToken}`,
+      }),
+    };
+  });
+
+  function get(
+    segments: string[],
+    query = new URLSearchParams(),
+  ): Promise<EmulatorResponse> {
+    return handlers.handleEmulatorRequest("GET", segments, {}, query, auth);
+  }
+
+  function body(res: EmulatorResponse): Record<string, unknown> {
+    return (res.body ?? {}) as Record<string, unknown>;
+  }
+
+  /** The ids a list response served, off the named array. */
+  function ids(res: EmulatorResponse, key: string): string[] {
+    const entries = (body(res)[key] ?? []) as Array<Record<string, unknown>>;
+    return entries.map((entry) => String(entry.id));
+  }
+
+  // The page parameters a subscriptions integration really sends are on the
+  // filtered rows: PayPal documents them on this operation, so the query
+  // under test is the whole query rather than the filter alone.
+  const PAGING = { page_size: "20", page: "1" };
+
+  it.each([
+    {
+      rule: "the seeded product id serves every seeded plan",
+      query: { product_id: SAMPLE_PRODUCTS.studioSaas, ...PAGING },
+      served: Object.values(SAMPLE_PLANS),
+    },
+    {
+      rule: "boundary: another product's id serves an empty list",
+      query: { product_id: "PROD-NOT-THE-SEEDED-ONE", ...PAGING },
+      served: [],
+    },
+    {
+      rule: "boundary: a blank product_id is no filter, so every seeded plan",
+      query: { product_id: "" },
+      served: Object.values(SAMPLE_PLANS),
+    },
+  ])("$rule", async ({ query, served }) => {
+    const res = await get(
+      ["v1", "billing", "plans"],
+      new URLSearchParams(query),
+    );
+
+    expect(res.status).toBe(200);
+    expect(sorted(ids(res, "plans"))).toEqual(sorted(served));
+    expect(body(res).total_items).toBe(served.length);
+  });
+
+  it("lists the seeded product, so the filter and the catalog agree", async () => {
+    const res = await get(["v1", "catalogs", "products"]);
+
+    expect(res.status).toBe(200);
+    expect(ids(res, "products")).toEqual([SAMPLE_PRODUCTS.studioSaas]);
   });
 });

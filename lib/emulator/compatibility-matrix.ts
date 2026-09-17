@@ -576,9 +576,10 @@ const PLAN_LIST_PRODUCT_FILTER =
   "Of the operation's other query parameters, none is served: plan_ids and " +
   "page are ignored, total_pages is always 1, and the totals are emitted " +
   "whatever total_required says. A plan stored without a product id matches " +
-  "no filter, because the response carries no product_id for it either, and " +
-  "the seeded sample plans declare none (#390), so a fresh offline Studio " +
-  "answers an empty list to any product filter.";
+  "no filter, because the response carries no product_id for it either; only " +
+  "a row predating the column is in that state, since the seeded sample " +
+  "plans all bill for the seeded sample product (#390), so a fresh offline " +
+  "Studio answers the filter for that product with its whole sample catalog.";
 
 // ─── The rows ────────────────────────────────────────────────────────────────
 
