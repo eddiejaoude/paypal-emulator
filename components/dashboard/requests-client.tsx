@@ -3,8 +3,12 @@
 import { Fragment, useMemo, useState } from "react";
 import type { ApiLogEntry, ApiLogFilter } from "@/lib/api-log-store";
 import {
+  isPaymentRecordKind,
   NO_CALLS_FOR_ID,
-  PAYMENT_RECORD_KINDS,
+  NO_TIMELINE_SHORT,
+  PAYMENT_SEARCH_LABEL,
+  paymentSearchHref,
+  resourceRefKey,
   RESOURCE_KIND_LABELS,
   RESOURCE_SOURCE_LABELS,
   type ResourceRef,
@@ -174,9 +178,11 @@ function Body({ title, text }: { title: string; text: string }) {
 function Correlation({
   log,
   refs,
+  rowKeys,
 }: {
   log: ApiLogEntry;
   refs: readonly ResourceRef[];
+  rowKeys: Record<string, string>;
 }) {
   return (
     <section>
@@ -211,51 +217,82 @@ function Correlation({
           </p>
         ) : (
           <ul className="space-y-1.5">
-            {refs.map((ref) => (
-              <li key={`${ref.kind}:${ref.id}`} className="text-zinc-400">
-                <span className="text-zinc-300">
-                  {RESOURCE_KIND_LABELS[ref.kind]}
-                </span>{" "}
-                <span className="font-mono break-all text-zinc-300">
-                  {ref.id}
-                </span>{" "}
-                <span>({RESOURCE_SOURCE_LABELS[ref.source]})</span>{" "}
-                {/* Each label repeats down the list, so each carries the id
-                    it acts on: "Open timeline" three times in a row says
-                    nothing to a screen reader. */}
-                {PAYMENT_RECORD_KINDS.includes(ref.kind) && (
-                  <>
-                    <ButtonLink
-                      href={`/dashboard/payments/${encodeURIComponent(ref.id)}`}
-                      variant="link"
-                      className="text-blue-400 hover:text-blue-300"
-                      aria-label={`Open the timeline for ${ref.id}`}
-                    >
-                      Open timeline
-                    </ButtonLink>{" "}
-                  </>
-                )}
-                <ButtonLink
-                  href={`/dashboard/requests?resource=${encodeURIComponent(ref.id)}`}
-                  variant="link"
-                  className="text-blue-400 hover:text-blue-300"
-                  aria-label={`Show all calls that named ${ref.id}`}
+            {refs.map((ref) => {
+              // The row key the link opens, resolved on the server for the
+              // kind this call named the id AS. Absent means no single
+              // stored record answers to the pair, and the id itself is not
+              // a substitute: one string can be an order id and a reporting
+              // row's transaction_id at once (issue #384).
+              const rowKey = isPaymentRecordKind(ref.kind)
+                ? rowKeys[resourceRefKey(ref.kind, ref.id)]
+                : undefined;
+              return (
+                <li
+                  key={resourceRefKey(ref.kind, ref.id)}
+                  className="text-zinc-400"
                 >
-                  All calls for this id
-                </ButtonLink>{" "}
-                {/* The same evidence as one story: the calls, the deliveries
-                    that named this id and every forwarding attempt, in the
-                    order they happened (#356, #447). */}
-                <ButtonLink
-                  href={`/dashboard/journeys/${encodeURIComponent(ref.id)}`}
-                  variant="link"
-                  className="text-blue-400 hover:text-blue-300"
-                  aria-label={`Inspect the journey for ${ref.id}`}
-                >
-                  Inspect journey
-                </ButtonLink>
-              </li>
-            ))}
+                  <span className="text-zinc-300">
+                    {RESOURCE_KIND_LABELS[ref.kind]}
+                  </span>{" "}
+                  <span className="font-mono break-all text-zinc-300">
+                    {ref.id}
+                  </span>{" "}
+                  <span>({RESOURCE_SOURCE_LABELS[ref.source]})</span>{" "}
+                  {/* Each label repeats down the list, so each carries the id
+                      it acts on: "Open timeline" three times in a row says
+                      nothing to a screen reader. */}
+                  {rowKey && (
+                    <>
+                      <ButtonLink
+                        href={`/dashboard/payments/${encodeURIComponent(rowKey)}`}
+                        variant="link"
+                        className="text-blue-400 hover:text-blue-300"
+                        aria-label={`Open the timeline for ${ref.id}`}
+                      >
+                        Open timeline
+                      </ButtonLink>{" "}
+                    </>
+                  )}
+                  {isPaymentRecordKind(ref.kind) && !rowKey && (
+                    <>
+                      {/* The short form, because one row can list twenty ids
+                          and none of them resolves before a sync. The
+                          Payments page filtered to the id is the way out,
+                          and it carries the id for the same reason the
+                          links do. */}
+                      <span>{NO_TIMELINE_SHORT}</span>{" "}
+                      <ButtonLink
+                        href={paymentSearchHref(ref.id)}
+                        variant="link"
+                        className="text-blue-400 hover:text-blue-300"
+                        aria-label={`Find the payment records for ${ref.id}`}
+                      >
+                        {PAYMENT_SEARCH_LABEL}
+                      </ButtonLink>{" "}
+                    </>
+                  )}
+                  <ButtonLink
+                    href={`/dashboard/requests?resource=${encodeURIComponent(ref.id)}`}
+                    variant="link"
+                    className="text-blue-400 hover:text-blue-300"
+                    aria-label={`Show all calls that named ${ref.id}`}
+                  >
+                    All calls for this id
+                  </ButtonLink>{" "}
+                  {/* The same evidence as one story: the calls, the deliveries
+                      that named this id and every forwarding attempt, in the
+                      order they happened (#356, #447). */}
+                  <ButtonLink
+                    href={`/dashboard/journeys/${encodeURIComponent(ref.id)}`}
+                    variant="link"
+                    className="text-blue-400 hover:text-blue-300"
+                    aria-label={`Inspect the journey for ${ref.id}`}
+                  >
+                    Inspect journey
+                  </ButtonLink>
+                </li>
+              );
+            })}
           </ul>
         )}
       </div>
@@ -489,6 +526,7 @@ export function RequestsClient({
   logs,
   version,
   resourceRefs,
+  timelineRowKeys,
   filter,
   page,
   pageSize,
@@ -499,6 +537,14 @@ export function RequestsClient({
   version: string;
   /** The explicit resource ids each shown row named, keyed by log id. */
   resourceRefs: Record<string, ResourceRef[]>;
+  /**
+   * Studio's row key for each (kind, id) pair above that addresses one
+   * stored payment, keyed by resourceRefKey(). A pair that is absent has no
+   * single record to open, and the panel says so instead of linking: the id
+   * itself is not a URL, since one string can be an order id AND a reporting
+   * row's transaction_id (issue #384).
+   */
+  timelineRowKeys: Record<string, string>;
   /** The id this list is narrowed to, or null for the newest calls. */
   filter: ApiLogFilter | null;
   page: number;
@@ -757,6 +803,7 @@ export function RequestsClient({
                             <Correlation
                               log={log}
                               refs={resourceRefs[log.id] ?? []}
+                              rowKeys={timelineRowKeys}
                             />
                           </div>
                         </td>
