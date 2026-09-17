@@ -97,6 +97,18 @@ export const SAMPLE_TRANSACTIONS = {
   referencedOrder: "5O190127TN364715T",
 } as const;
 
+/**
+ * The catalog product every sample plan bills for. PayPal's plan create
+ * refuses a body without a `product_id` and its list documents a `product_id`
+ * filter, so a seeded set whose plans named no product answered that filter
+ * with nothing on a fresh install (#390). One product for all six plans: the
+ * sample story is one SaaS catalog, and the filter a subscriptions
+ * integration writes first has to answer it offline.
+ */
+export const SAMPLE_PRODUCTS = {
+  studioSaas: "PROD-SAMPLE01",
+} as const;
+
 /** Sample billing plans. */
 export const SAMPLE_PLANS = {
   proMonthlyTrial: "P-TRIAL14PRO",

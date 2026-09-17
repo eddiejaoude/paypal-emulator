@@ -169,7 +169,8 @@ function planImmutableBlock(
     };
   }
   // Only when the API told us which product the plan belongs to: a source that
-  // omits product_id (the offline emulator's plan list) must not read as a move.
+  // omits product_id (a plan row stored before that column existed, whichever
+  // list it is read from) must not read as a move.
   if (live.productId && live.productId !== desired.productId) {
     return {
       reason: `product ${live.productId} → ${desired.productId}`,

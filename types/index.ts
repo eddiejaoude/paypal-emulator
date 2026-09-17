@@ -304,8 +304,9 @@ export interface BillingPlan {
    * every plan has (its create refuses a body without one).
    *
    * Optional because a row stored before this field existed does not carry
-   * it, and neither do the sample plans: a plan whose product is unknown must
-   * read as unknown rather than as one pointing at some other product.
+   * it: a plan whose product is unknown must read as unknown rather than as
+   * one pointing at some other product. The sample plans do carry it, so the
+   * documented product filter answers offline (lib/mock.ts, issue #390).
    */
   productId?: string;
   name: string;
