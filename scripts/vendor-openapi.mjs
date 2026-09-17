@@ -392,7 +392,19 @@ const SLICES = [
     // The bounds and the numeric pattern go with the type: without a `type`
     // the walker never reaches them, and a keyword that cannot fire is
     // exactly the dead rule the pattern guard below refuses to ship.
-    // lib/emulator/handlers/invoicing.ts owns all three, as it did before.
+    //
+    // What that cost on `item.quantity`, and where the cost is now paid
+    // (#266): the entry took the document's `pattern: \d+(.\d{1,5})?$` and
+    // its `maxLength: 14` with the type, and nothing replaced the pattern,
+    // so `"abc"` was a 201 here where sandbox answers
+    // `/items/0/quantity INVALID_PARAMETER_SYNTAX`. ITEM_QUANTITY in
+    // lib/emulator/handlers/invoicing.ts is that pattern, character for
+    // character, applied to the value's wire text so `quantity: 2` still
+    // passes. `maxLength` is not replaced: nothing has measured a
+    // fifteen-character quantity, so a refusal would be invented.
+    //
+    // lib/emulator/handlers/invoicing.ts owns all three, and says rule by
+    // rule which of these keywords it stands in for.
     handlerOwned: [
       ["qr_config", "width"],
       ["qr_config", "height"],
@@ -951,10 +963,26 @@ export function sliceOf(doc, slice) {
 
   // A property whose whole rule set is the handler's, because the document
   // is stricter than the API it describes. Every validation keyword goes,
-  // not a chosen one: the walker switches on `type`, so a property left
-  // without one carries its `minimum`, `pattern` and friends as rules that
-  // can never fire — and a rule that looks enforced and is not is the defect
-  // the pattern guard below exists to prevent.
+  // not a chosen one: an entry here empties the property object, so `type`
+  // goes and with it `pattern`, `format`, `enum`, `minLength` /
+  // `maxLength` and `minimum` / `maximum`, whichever of them the document
+  // wrote. That is not tidiness. The walker switches on `type`, so a
+  // property left without one carries its `minimum`, `pattern` and friends
+  // as rules that can never fire — and a rule that looks enforced and is
+  // not is the defect the pattern guard below exists to prevent.
+  //
+  // The price, because #266 paid it: an entry CANNOT express "relax the
+  // type, keep the pattern", and the field that needed exactly that is
+  // where the gap showed. `item.quantity` in invoicing_v2 was handed over
+  // for its `type: string`, lost `\d+(.\d{1,5})?$` in the same move, and
+  // `"abc"` became a 201 where sandbox answers
+  // `/items/0/quantity INVALID_PARAMETER_SYNTAX`. So adding an entry is
+  // taking on every keyword it deletes: the handler re-states the ones
+  // that were right and leaves the rest on the record rather than by
+  // omission. Each slice's note above says which keywords its entry
+  // deletes and which handler stands in for them, or points at the note
+  // that says it: the Products v1 and Webhooks Management v1 entries defer
+  // to the earlier v1 patch notes rather than repeating them.
   for (const [schemaName, property] of slice.handlerOwned ?? []) {
     const target = declaredProperty(schemas[schemaName], property);
     if (target === undefined || Object.keys(target).length === 0) {
