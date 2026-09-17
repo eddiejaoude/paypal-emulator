@@ -12,11 +12,12 @@
  * button to the `<tr>`, and a test that renders the cell on its own asserts
  * about a path that does not exist.
  *
- * The keyboard half is the same press. Enter on a focused button dispatches a
- * click, so it bubbles to the row exactly as the mouse's does, and
- * `useRovingRow` only opens the row for keys the row itself received
- * (components/ui/roving-rows.tsx:156-173). One guard covers both; both are
- * pinned here because the issue was reported for both.
+ * The keyboard half is the same press. Enter and Space on a focused button
+ * both dispatch a click, so it bubbles to the row exactly as the mouse's
+ * does, and `useRovingRow` only opens the row for keys the row itself
+ * received (components/ui/roving-rows.tsx:156-173). One guard covers all
+ * three; all three are pinned here because the issue was reported for mouse
+ * and keyboard both.
  *
  * The Server Actions are mocked: what is under test is where a press goes,
  * not what any action would do to an invoice.
@@ -90,6 +91,24 @@ const PRESSES: Array<[InvoiceStatus, string, typeof sendInvoiceAction]> = [
   ["PARTIALLY_PAID", "Record payment", recordInvoicePaymentAction],
 ];
 
+/**
+ * Both keys that activate a control, because they do not travel the same
+ * path. Enter fires the click on keydown, Space fires it on keyup, and the
+ * row's own handler opens on either (components/ui/roving-rows.tsx:167). So
+ * Space is where a regression in the row's `e.target !== e.currentTarget`
+ * rule would surface first: the row would open on the keyup the button was
+ * about to act on.
+ */
+const KEYS: Array<[string, string]> = [
+  ["Enter", "{Enter}"],
+  ["Space", " "],
+];
+
+/** Every button, pressed with every activation key. */
+const KEYBOARD_PRESSES = PRESSES.flatMap(([status, name, action]) =>
+  KEYS.map(([key, sequence]) => ({ status, name, action, key, sequence })),
+);
+
 describe("pressing an invoice row action", () => {
   it.each(PRESSES)(
     "clicking %s's %s runs the action and leaves the page where it was",
@@ -105,14 +124,14 @@ describe("pressing an invoice row action", () => {
     },
   );
 
-  it.each(PRESSES)(
-    "keyboard boundary: Enter on %s's %s does the same as a click",
-    async (status, name, action) => {
+  it.each(KEYBOARD_PRESSES)(
+    "keyboard boundary: $key on $status's $name does the same as a click",
+    async ({ status, name, action, sequence }) => {
       const user = userEvent.setup();
       renderRow(status);
 
       screen.getByRole("button", { name }).focus();
-      await user.keyboard("{Enter}");
+      await user.keyboard(sequence);
 
       expect(action).toHaveBeenCalledTimes(1);
       expect(action).toHaveBeenCalledWith(INVOICE_ID);
@@ -132,23 +151,29 @@ describe("pressing the invoice row away from its actions", () => {
     expect(sendInvoiceAction).not.toHaveBeenCalled();
   });
 
-  it("row boundary: Enter on the row itself still opens the invoice", async () => {
-    const user = userEvent.setup();
-    renderRow("DRAFT");
+  it.each(KEYS)(
+    "row boundary: %s on the row itself still opens the invoice",
+    async (_key, sequence) => {
+      const user = userEvent.setup();
+      renderRow("DRAFT");
 
-    screen.getByRole("row").focus();
-    await user.keyboard("{Enter}");
+      screen.getByRole("row").focus();
+      await user.keyboard(sequence);
 
-    expect(routerPush).toHaveBeenCalledWith(HREF);
-    expect(sendInvoiceAction).not.toHaveBeenCalled();
-  });
+      expect(routerPush).toHaveBeenCalledWith(HREF);
+      expect(sendInvoiceAction).not.toHaveBeenCalled();
+    },
+  );
 });
 
 /**
- * The cell's other half: a status with nothing to press still has nothing to
- * press. Asserted because the guard is added to the branches that render
- * buttons, and a cell that grew a button while acquiring one would offer an
- * action the emulator refuses (app/actions/invoice.ts).
+ * The cell's status gate, which had nothing holding it before this branch: a
+ * settled or cancelled invoice offers nothing to press at all
+ * (app/actions/invoice.ts refuses those transitions, so a button there could
+ * only 422). Nothing in the propagation guard can move that line, and both
+ * cases passed on the base commit; they are here because "no button" is the
+ * other answer to where a press goes, and this is the file that renders the
+ * cell inside its row.
  */
 describe("an invoice whose status allows no action", () => {
   it.each<InvoiceStatus>(["PAID", "CANCELLED"])(

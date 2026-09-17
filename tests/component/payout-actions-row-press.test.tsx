@@ -12,11 +12,12 @@
  * button to the `<tr>`, and a test that renders the cell on its own asserts
  * about a path that does not exist.
  *
- * The keyboard half is the same press. Enter on a focused button dispatches a
- * click, so it bubbles to the row exactly as the mouse's does, and
- * `useRovingRow` only opens the row for keys the row itself received
- * (components/ui/roving-rows.tsx:156-173). One guard covers both; both are
- * pinned here because the issue was reported for both.
+ * The keyboard half is the same press. Enter and Space on a focused button
+ * both dispatch a click, so it bubbles to the row exactly as the mouse's
+ * does, and `useRovingRow` only opens the row for keys the row itself
+ * received (components/ui/roving-rows.tsx:156-173). One guard covers all
+ * three; all three are pinned here because the issue was reported for mouse
+ * and keyboard both.
  *
  * The item cell is deliberately absent: the batch page renders its items as
  * plain rows that open nothing (app/dashboard/payouts/[id]/page.tsx:121), so
@@ -95,6 +96,24 @@ const PRESSES: Array<
   ["PROCESSING", "Complete batch", completePayoutBatchAction],
 ];
 
+/**
+ * Both keys that activate a control, because they do not travel the same
+ * path. Enter fires the click on keydown, Space fires it on keyup, and the
+ * row's own handler opens on either (components/ui/roving-rows.tsx:167). So
+ * Space is where a regression in the row's `e.target !== e.currentTarget`
+ * rule would surface first: the row would open on the keyup the button was
+ * about to act on.
+ */
+const KEYS: Array<[string, string]> = [
+  ["Enter", "{Enter}"],
+  ["Space", " "],
+];
+
+/** Every button, pressed with every activation key. */
+const KEYBOARD_PRESSES = PRESSES.flatMap(([status, name, action]) =>
+  KEYS.map(([key, sequence]) => ({ status, name, action, key, sequence })),
+);
+
 describe("pressing a payout batch row action", () => {
   it.each(PRESSES)(
     "clicking %s's %s runs the action and leaves the page where it was",
@@ -110,14 +129,14 @@ describe("pressing a payout batch row action", () => {
     },
   );
 
-  it.each(PRESSES)(
-    "keyboard boundary: Enter on %s's %s does the same as a click",
-    async (status, name, action) => {
+  it.each(KEYBOARD_PRESSES)(
+    "keyboard boundary: $key on $status's $name does the same as a click",
+    async ({ status, name, action, sequence }) => {
       const user = userEvent.setup();
       renderRow(status);
 
       screen.getByRole("button", { name }).focus();
-      await user.keyboard("{Enter}");
+      await user.keyboard(sequence);
 
       expect(action).toHaveBeenCalledTimes(1);
       expect(action).toHaveBeenCalledWith(BATCH_ID);
@@ -137,23 +156,29 @@ describe("pressing the payout batch row away from its actions", () => {
     expect(processPayoutBatchAction).not.toHaveBeenCalled();
   });
 
-  it("row boundary: Enter on the row itself still opens the batch", async () => {
-    const user = userEvent.setup();
-    renderRow("PENDING");
+  it.each(KEYS)(
+    "row boundary: %s on the row itself still opens the batch",
+    async (_key, sequence) => {
+      const user = userEvent.setup();
+      renderRow("PENDING");
 
-    screen.getByRole("row").focus();
-    await user.keyboard("{Enter}");
+      screen.getByRole("row").focus();
+      await user.keyboard(sequence);
 
-    expect(routerPush).toHaveBeenCalledWith(HREF);
-    expect(processPayoutBatchAction).not.toHaveBeenCalled();
-  });
+      expect(routerPush).toHaveBeenCalledWith(HREF);
+      expect(processPayoutBatchAction).not.toHaveBeenCalled();
+    },
+  );
 });
 
 /**
- * The cell's other half: a finished batch still offers nothing. Asserted
- * because the guard is added to the branches that render buttons, and a batch
- * PayPal has closed has no step left for Studio to take
- * (app/actions/payout.ts).
+ * The cell's status gate, which had nothing holding it before this branch: a
+ * batch PayPal has closed offers no step for Studio to take at all
+ * (app/actions/payout.ts refuses those transitions, so a button there could
+ * only be refused). Nothing in the propagation guard can move that line, and
+ * both cases passed on the base commit; they are here because "no button" is
+ * the other answer to where a press goes, and this is the file that renders
+ * the cell inside its row.
  */
 describe("a payout batch whose status allows no action", () => {
   it.each<PayoutBatchStatus>(["SUCCESS", "DENIED"])(
