@@ -4,7 +4,7 @@
  * It lives here rather than inside `sidebar.tsx` so the surfaces that are not
  * the rail — the command palette, keyboard "go to" shortcuts, the header — can
  * read ONE definition of the pages and their grouping without importing a
- * client component (and its thirteen inline icons) to get at it.
+ * client component (and its eighteen inline icons) to get at it.
  *
  * Deliberately icon-free: an icon is a rendering decision, so `sidebar.tsx`
  * keeps the `NavKey → icon` map and the type below makes a missing entry a
@@ -53,7 +53,7 @@ export interface NavItem {
    * `g g` would be a chord that opens its own prefix. Taken from the label
    * where that letter is free, otherwise from another letter of the word:
    * Catalog is `a`, Customers is `u`, Subscriptions is `b` (billing),
-   * Payouts is `y`.
+   * Payouts is `y`, Activity is `t`, and Accounts is `n`.
    * `tests/unit/nav-items.test.ts` holds the rules.
    */
   shortcut: string;

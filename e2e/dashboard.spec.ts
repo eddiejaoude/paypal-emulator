@@ -197,7 +197,7 @@ test.describe("Dashboard shell & offline mode", () => {
     // this test is about the rail RENDERING what nav-items.ts declares, and a
     // second hand-written copy only breaks every time a page is added (it
     // already went stale twice). The list's own invariants — the grouping
-    // #96 asked for, one group per item, unique keys — are asserted against
+    // #445 asked for, one group per item, unique keys — are asserted against
     // literals in tests/unit/nav-items.test.ts, which is where a claim about
     // the data belongs.
     const groups: Array<[string, string[]]> = navGroups.map((group) => [
@@ -213,15 +213,18 @@ test.describe("Dashboard shell & offline mode", () => {
       ).toHaveText(
         links.map((label) => {
           // Three rows can append live status text to their label. Activity
-          // and API Requests append an unseen count when one exists. Health
-          // appends its status chip and screen-reader summary (#452). Those
-          // values have their own behavioral coverage; this assertion is
-          // about the rows remaining in the declared group and order.
+          // appends an unseen count, API Requests appends a new count, and
+          // Health appends its status chip and screen-reader summary (#452).
+          // Those values have their own behavioral coverage; this assertion
+          // is about the rows remaining in the declared group and order.
           if (label === "Health") {
             return /^Health.+\. Health status: .+$/;
           }
-          if (label === "Activity" || label === "API Requests") {
-            return new RegExp(`^${label}(?:\\d+ unseen)?$`);
+          if (label === "Activity") {
+            return /^Activity(?:\d+\+? unseen)?$/;
+          }
+          if (label === "API Requests") {
+            return /^API Requests(?:\d+\+? new)?$/;
           }
           return new RegExp(`^${label}$`);
         }),
