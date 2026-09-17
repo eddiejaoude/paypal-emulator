@@ -20,6 +20,17 @@
  * runs as a subprocess rather than an import because the script's exit code is
  * half of what is being asserted (the note must never change it), and because
  * the script does its work at module scope and exits.
+ *
+ * The same subprocess runs answer the copy rule the gate's output is held to:
+ * `.husky/pre-push` makes this table and these refusals the only CI output
+ * this repository has, so a dash in them is copy a person reads. FIVE printed
+ * strings carried an em dash until #441: the two patch-section notes, both
+ * halves of the unresolved-keys refusal, and the missing-floor refusal. Two of
+ * the five were written as `\u2014` escapes rather than the literal character,
+ * which is why a grep of the source undercounted them at three and why this
+ * check runs the script and reads what it PRINTS instead. Each case below
+ * builds the sandbox that reaches one of those strings, because a guard over
+ * a line the harness never prints cannot fail.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { spawnSync } from "node:child_process";
@@ -32,7 +43,7 @@ import {
   branchesPct,
   parseLcov,
 } from "../../scripts/coverage-common.mjs";
-import { gitSandboxEnv } from "../support/git-sandbox";
+import { gitSandboxEnv, initSandboxRepo } from "../support/git-sandbox";
 import floors from "../../coverage-floors.json" with { type: "json" };
 
 const byScope: Record<
@@ -236,23 +247,61 @@ afterAll(() => {
   rmSync(sandbox, { recursive: true, force: true });
 });
 
-/** The gate, run over a report whose `lib/**` branches figure is `branches`. */
-function runGate(branches: Fraction): GateRun {
+/**
+ * What a run's sandbox is, beyond the passing default. Every field moves the
+ * sandbox rather than the gate, because the point of running the script as a
+ * subprocess is that each refusal is reached the way a developer reaches it.
+ */
+type GateOptions = {
+  /** `lib/**` branches, the figure the note-boundary cases move. */
+  branches?: Fraction;
+  /** Written instead of `SANDBOX_FLOORS`, for the missing-floor refusal. */
+  floors?: Record<string, Record<string, number>>;
+  /**
+   * Report keys written into the lcov and deliberately NOT created on disk,
+   * which is the phantom the gate refuses (#223).
+   */
+  phantom?: readonly string[];
+  /**
+   * Make the sandbox a git repository with one commit, so `main` resolves and
+   * the patch half actually runs. Without it `resolveBase` answers null and
+   * every run takes the skipped-note branch.
+   */
+  git?: boolean;
+};
+
+/** `lib/**` branches a full point clear of its floor: every row passes, `ok`. */
+const PASSING_BRANCHES: Fraction = { hit: 7800, of: 10000 };
+
+/** The gate, run over a synthetic report in a sandbox `options` describes. */
+function runGate(options: GateOptions = {}): GateRun {
   const dir = mkdtempSync(join(sandbox, "run-"));
+  const phantom = options.phantom ?? [];
   const files: Record<string, Measured> = {
-    "lib/a.ts": { lines: LIB_LINES, branches },
+    "lib/a.ts": {
+      lines: LIB_LINES,
+      branches: options.branches ?? PASSING_BRANCHES,
+    },
     ...UNMOVED,
+    ...Object.fromEntries(
+      phantom.map((path) => [
+        path,
+        { lines: { hit: 10, of: 10 }, branches: { hit: 10, of: 10 } },
+      ]),
+    ),
   };
   mkdirSync(join(dir, "coverage", "merged"), { recursive: true });
   for (const path of Object.keys(files)) {
-    mkdirSync(join(dir, dirname(path)), { recursive: true });
     // The gate refuses a measured key that names no file on disk (#223), so
-    // every path in the report is a real file in the sandbox.
+    // every path in the report is a real file in the sandbox unless the case
+    // is the one asking for that refusal.
+    if (phantom.includes(path)) continue;
+    mkdirSync(join(dir, dirname(path)), { recursive: true });
     writeFileSync(join(dir, path), "export const measured = true;\n");
   }
   writeFileSync(
     join(dir, "coverage-floors.json"),
-    `${JSON.stringify(SANDBOX_FLOORS, null, 2)}\n`,
+    `${JSON.stringify(options.floors ?? SANDBOX_FLOORS, null, 2)}\n`,
   );
   writeFileSync(
     join(dir, "coverage", "merged", "lcov.info"),
@@ -260,6 +309,23 @@ function runGate(branches: Fraction): GateRun {
       .map(([path, measured]) => record(path, measured))
       .join("\n")}\n`,
   );
+  if (options.git) {
+    // Through the support helper, never a bare `git init`: it probes first, so
+    // a sandbox can never re-initialise the worktree running the suite (#233).
+    initSandboxRepo(dir, CHILD_ENV);
+    for (const args of [
+      ["add", "--all"],
+      ["commit", "--quiet", "-m", "base"],
+    ]) {
+      const done = spawnSync("git", args, {
+        cwd: dir,
+        env: CHILD_ENV,
+        encoding: "utf8",
+      });
+      if (done.status !== 0)
+        throw new Error(`git ${args.join(" ")} failed: ${done.stderr}`);
+    }
+  }
 
   const run = spawnSync("node", [join(ROOT, "scripts", "coverage-gate.mjs")], {
     cwd: dir,
@@ -374,7 +440,7 @@ const CASES: readonly Case[] = [
 describe("the project-floors note", () => {
   for (const expected of CASES) {
     it(`reads "${expected.note}" for lib/** branches ${expected.boundary}`, () => {
-      const run = runGate(expected.branches);
+      const run = runGate({ branches: expected.branches });
       const row = rowOf(run.stdout, "lib/**", "branches");
 
       expect(row.measured, run.stdout).toBe(expected.printed);
@@ -387,6 +453,109 @@ describe("the project-floors note", () => {
         ...expected.refused,
       ]);
       expect(run.status, run.stderr).toBe(expected.status);
+    });
+  }
+});
+
+/** An em dash or an en dash, the two the Voice rule forbids in copy. */
+const DASH = /[\u2014\u2013]/;
+
+/**
+ * One printed string the copy rule is checked over, and the sandbox that
+ * reaches it. `reaches` is asserted BEFORE the dash count, because a case
+ * whose string was never printed passes the dash count over an output that
+ * does not contain it: the first version of this check ran every case in a
+ * non-git temp directory, so four of the five strings were unreachable and a
+ * dash put back in any of them stayed green (found in review of #464).
+ *
+ * Each `reaches` is data the case itself put into the sandbox, or the field
+ * the message has to name to be useful, never the wording around it: any
+ * dash-free rewrite of these sentences still passes.
+ */
+type CopyCase = {
+  /** The path through the gate, for the title. */
+  surface: string;
+  /**
+   * The branch of `scripts/coverage-gate.mjs` that prints the string, named
+   * rather than numbered: a line number in here would point at the wrong code
+   * the day anything above it in that file moves, and no test would say so.
+   */
+  source: string;
+  /** The sandbox that reaches it. */
+  options: GateOptions;
+  status: number;
+  reaches: RegExp;
+};
+
+const COPY_CASES: readonly CopyCase[] = [
+  {
+    surface:
+      "the patch note when the project floors pass and the base ref is missing",
+    source: "the !base note in the patch gate",
+    options: {},
+    status: 0,
+    // The italic note the patch section prints instead of a table, naming the
+    // ref it could not resolve.
+    reaches: /^_.*base ref.*_$/im,
+  },
+  {
+    surface:
+      "the patch note when the base resolves and no measured line changed",
+    source: "the measuredTotal === 0 note in the patch gate",
+    // One commit in a sandbox repository, so `main` resolves and the patch
+    // half runs: the diff against it is empty, which is the branch every
+    // scripts-only or docs-only push takes.
+    options: { git: true },
+    status: 0,
+    reaches: /^_.*lib\/app\/components.*_$/im,
+  },
+  {
+    surface: "the unresolved-keys refusal when a report key names no file",
+    source: "the unresolved.length refusal",
+    options: { phantom: ["lib/phantom.ts"] },
+    status: 1,
+    // The key the case injected, listed back by the refusal.
+    reaches: /lib\/phantom\.ts/,
+  },
+  {
+    surface: "the missing-floor refusal when a measured scope has no floor",
+    source: "floorFor",
+    options: {
+      floors: {
+        unit: { lines: 93 },
+        total: SANDBOX_FLOORS.total,
+        "lib/**": SANDBOX_FLOORS["lib/**"],
+        "app/**": SANDBOX_FLOORS["app/**"],
+      },
+    },
+    status: 1,
+    // The scope and metric whose floor was left out, named back.
+    reaches: /`components\/\*\*`\.lines/,
+  },
+  {
+    surface: "the project-floors refusal when a row is below its floor",
+    source: "noteFor and the exit-code footer",
+    options: { branches: { hit: 9040, of: 11744 } },
+    status: 1,
+    // The refused row itself, marked and measured.
+    reaches: /\| `lib\/\*\*` \| branches \| 76\.98% \| 77% \| \u274c/,
+  },
+];
+
+describe("the gate's printed copy", () => {
+  for (const expected of COPY_CASES) {
+    it(`carries no em dash or en dash in ${expected.surface}`, () => {
+      const run = runGate(expected.options);
+      const printed = `${run.stdout}${run.stderr}`;
+
+      expect(run.status, printed).toBe(expected.status);
+      expect(
+        printed,
+        `${expected.source} printed nothing, so this case would count dashes over an output that cannot carry them`,
+      ).toMatch(expected.reaches);
+      // The whole line is expected rather than the character, so a failure
+      // names the string to fix.
+      expect(printed.split("\n").filter((line) => DASH.test(line))).toEqual([]);
     });
   }
 });

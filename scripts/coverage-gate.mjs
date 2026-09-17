@@ -92,10 +92,10 @@ if (unresolved.length) {
       `again at 0%. Two causes:\n` +
       `    • a source path normalizeTurbopackSourcePath ` +
       `(scripts/coverage-common.mjs) did not bring back to a repo-relative ` +
-      `path — fix the normalizer;\n` +
+      `path: fix the normalizer;\n` +
       `    • a report merged against a stale build: a measured file was ` +
-      `renamed or deleted and its old path is still in the raw data — re-run ` +
-      `\`npm run test:e2e:coverage\` (which rebuilds) and ` +
+      `renamed or deleted and its old path is still in the raw data, so ` +
+      `re-run \`npm run test:e2e:coverage\` (which rebuilds) and ` +
       `\`npm run coverage:merge\`.`,
   );
   process.exit(1);
@@ -133,7 +133,7 @@ const floorFor = (scope, metric) => {
   if (typeof floor !== "number") {
     console.error(
       `\u2717 ${FLOORS} has no \`${scope}\`.${metric} floor. Every dir in ` +
-        `SOURCE_DIRS needs one per metric — measure it from the merged ` +
+        `SOURCE_DIRS needs one per metric: measure it from the merged ` +
         `report and add it.`,
     );
     process.exit(1);
@@ -250,7 +250,7 @@ let patchNote = "";
 
 if (!base) {
   patchNote =
-    "base ref unavailable \u2014 patch gate skipped (fetch the base branch in CI).";
+    "Base ref unavailable, so the patch gate was skipped: fetch the base branch in CI.";
 } else {
   const changed = sh(`git diff --name-only ${base}...HEAD`)
     .split("\n")
@@ -297,7 +297,7 @@ if (!base) {
     patchFailed = patchPct < PATCH_TARGET;
   } else {
     patchNote =
-      "no covered new lines in lib/app/components \u2014 nothing to gate.";
+      "No covered new lines in lib/app/components, so there is nothing to gate.";
   }
 }
 
