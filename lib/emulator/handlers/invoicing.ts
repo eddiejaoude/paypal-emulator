@@ -113,9 +113,16 @@ function invoiceResource(invoice: Invoice) {
  * PayPal's own document accepts, on no measurement, which is the mistake
  * #266 is about with the sign flipped.
  *
- * `maxLength: 14` is deliberately NOT restored: nothing has measured a
- * fifteen-character quantity, and INVALID_STRING_MAX_LENGTH on one would be
- * an invented refusal. `minLength: 0` could never fire.
+ * `maxLength: 14` is NOT restored with it, and the difference is one
+ * measurement, not one reading. The pattern has a refusal behind it that
+ * sandbox actually made — `"abc"` is `/items/0/quantity
+ * INVALID_PARAMETER_SYNTAX` there (#266) — so restoring it puts the
+ * emulator back on a line the API has been seen to hold. `maxLength` has
+ * none: nobody has sent a fifteen-character quantity, so
+ * INVALID_STRING_MAX_LENGTH on one would be a refusal invented from the
+ * document alone, which is the failure mode this whole gate exists to
+ * avoid. The divergence that leaves is recorded on #475, with the one
+ * credentialed request that settles it. `minLength: 0` could never fire.
  */
 const ITEM_QUANTITY = /\d+(.\d{1,5})?$/;
 

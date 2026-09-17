@@ -963,25 +963,23 @@ export function sliceOf(doc, slice) {
 
   // A property whose whole rule set is the handler's, because the document
   // is stricter than the API it describes. Every validation keyword goes,
-  // not a chosen one: the walker switches on `type`, so a property left
-  // without one carries its `minimum`, `pattern` and friends as rules that
-  // can never fire — and a rule that looks enforced and is not is the defect
-  // the pattern guard below exists to prevent.
+  // not a chosen one: an entry here empties the property object, so `type`
+  // goes and with it `pattern`, `format`, `enum`, `minLength` /
+  // `maxLength` and `minimum` / `maximum`, whichever of them the document
+  // wrote. That is not tidiness. The walker switches on `type`, so a
+  // property left without one carries its `minimum`, `pattern` and friends
+  // as rules that can never fire — and a rule that looks enforced and is
+  // not is the defect the pattern guard below exists to prevent.
   //
-  // Which is worth stating as a price rather than as a mechanism, because
-  // #266 paid it. An entry here empties the property object: `type` goes,
-  // and with it `pattern`, `format`, `enum`, `minLength` / `maxLength` and
-  // `minimum` / `maximum`, whichever of them the document wrote. It CANNOT
-  // express "relax the type, keep the pattern", and the field that needed
-  // exactly that is where the gap showed: `item.quantity` in invoicing_v2
-  // was handed over for its `type: string`, lost `\d+(.\d{1,5})?$` in the
-  // same move, and `"abc"` became a 201 where sandbox answers
-  // `/items/0/quantity INVALID_PARAMETER_SYNTAX`.
-  //
-  // So adding an entry here is taking on every keyword it deletes: the
-  // handler re-states the ones that were right, in the form the measurement
-  // supports, and drops the ones nothing has measured on the record rather
-  // than by omission. Each slice's note above says which keywords its entry
+  // The price, because #266 paid it: an entry CANNOT express "relax the
+  // type, keep the pattern", and the field that needed exactly that is
+  // where the gap showed. `item.quantity` in invoicing_v2 was handed over
+  // for its `type: string`, lost `\d+(.\d{1,5})?$` in the same move, and
+  // `"abc"` became a 201 where sandbox answers
+  // `/items/0/quantity INVALID_PARAMETER_SYNTAX`. So adding an entry is
+  // taking on every keyword it deletes: the handler re-states the ones
+  // that were right and leaves the rest on the record rather than by
+  // omission. Each slice's note above says which keywords its entry
   // deletes and which handler stands in for them.
   for (const [schemaName, property] of slice.handlerOwned ?? []) {
     const target = declaredProperty(schemas[schemaName], property);

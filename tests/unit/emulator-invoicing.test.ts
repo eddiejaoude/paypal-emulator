@@ -163,8 +163,9 @@ describe("POST /v2/invoicing/invoices", () => {
     // `item.name` is `pattern: ^[\S\s]*$` with `minLength: 0`, so the gate
     // has nothing to say about `""` or `"   "` — the trap PR #224 hit, and
     // the reason a handler rule stands here at all. `quantity` is the case
-    // below, and it is the other way round: the gate has a pattern for it
-    // and cannot reach it.
+    // below, and it arrives the other way round: the document has a pattern
+    // for it, `handlerOwned` hands the whole property over so the gate never
+    // sees one, and the handler applies it.
     for (const blank of ["", "   "]) {
       const refused = await call("POST", ["v2", "invoicing", "invoices"], {
         ...createBody(),
@@ -196,11 +197,11 @@ describe("POST /v2/invoicing/invoices", () => {
     // `/items/0/quantity INVALID_PARAMETER_SYNTAX` at sandbox and was a 201
     // here.
     //
-    // Three rows are measured, and they say so. The rest follow from the
-    // document: its prose puts the range at -1000000 to 1000000 with up to
-    // five decimal places, and its pattern is unanchored at the start, which
-    // is why six decimals are something it cannot refuse. Those rows record
-    // what the restored rule does, not what sandbox answers.
+    // Three rows are measured, and they say so. Every other row records
+    // what the restored rule does rather than what sandbox answers, and two
+    // of them pass for a mechanical reason rather than because anything
+    // blessed the value: the document's pattern is unanchored at the start,
+    // so `\d+` is free to match digits anywhere up to the end.
     const cases: Array<{
       label: string;
       quantity: unknown;
@@ -211,7 +212,14 @@ describe("POST /v2/invoicing/invoices", () => {
       { label: "five decimal places", quantity: "2.50000", issue: null },
       { label: "zero", quantity: "0", issue: null },
       {
-        label: "negative, which the document's prose permits",
+        // Passes for the same reason as the six-decimal row below: the
+        // pattern is unanchored at the start and carries no `-`, so `\d+`
+        // matches the `5`. The document's prose does put the range at
+        // -1000000 to 1000000, but this row is not what enforces that, and
+        // `itemsFrom` clamps the stored quantity with `Math.max(..., 0)`, so
+        // the 201 stores `0`. Accepted here means the status and nothing
+        // more.
+        label: "negative, which the unanchored start cannot refuse",
         quantity: "-5",
         issue: null,
       },
@@ -262,8 +270,14 @@ describe("POST /v2/invoicing/invoices", () => {
       ).toMatchObject([{ field: "/items/0/quantity", issue }]);
     }
 
-    // An ABSENT quantity stays the slice's: `item.required` lists it, and
-    // `handlerOwned` empties the property's schema without touching that.
+    // An ABSENT quantity: this row guards the ANSWER, not whose rule it is.
+    // Both surfaces give the same one — `item.required` in the vendored
+    // slice lists `quantity`, and `required()` in the handler treats
+    // `undefined` as blank (`isBlank`, lib/emulator/validate.ts) — so the
+    // row would still pass if either went away, and it cannot tell them
+    // apart. It is here because the answer is the contract: an item with no
+    // quantity is `/items/0/quantity MISSING_REQUIRED_PARAMETER`, and #266
+    // put a second rule on this field without moving that.
     const absent = await call("POST", ["v2", "invoicing", "invoices"], {
       ...createBody(),
       items: [
