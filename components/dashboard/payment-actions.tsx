@@ -148,11 +148,23 @@ export function PaymentActions({
   // the first row's sentence.
   const removalWhyId = useId();
   const removalQuestionId = useId();
+  const voidQuestionId = useId();
+  const refundQuestionId = useId();
+  // The safe answer of whichever question is open. One ref for all three:
+  // an observation returns early with only Remove, void needs AUTHORIZED
+  // and refund needs a capture, so a row never renders two Keeps at once.
   const keepRef = useRef<HTMLButtonElement>(null);
+  // The refund question's own target, because Keep is the wrong one there:
+  // the input is pre-filled with the remaining balance, and reading or
+  // changing that number is what the developer opened the question for.
+  const refundAmountRef = useRef<HTMLInputElement>(null);
   const removeRef = useRef<HTMLButtonElement>(null);
-  // Set by Keep, read once by the effect below. A ref, not state: nothing
-  // renders from it, and it must not cause the render it is answering.
-  const returnToRemove = useRef(false);
+  const voidRef = useRef<HTMLButtonElement>(null);
+  const refundRef = useRef<HTMLButtonElement>(null);
+  // Which control the question was asked from, set by Keep and read once by
+  // the effect below. A ref, not state: nothing renders from it, and it must
+  // not cause the render it is answering.
+  const returnTo = useRef<Confirming>(null);
 
   // Focus follows the question, both ways. The press that asks it unmounts
   // the button it came from, so without this focus falls to <body>: the
@@ -162,14 +174,26 @@ export function PaymentActions({
   // settings-credentials.tsx). Keep then unmounts itself, so the way back
   // is the control the developer started from.
   useEffect(() => {
-    if (confirming === "remove") {
+    if (confirming === "refund") {
+      const input = refundAmountRef.current;
+      input?.focus();
+      // Selected, not just focused: the field already holds the whole
+      // remaining balance, so the edit this question exists for replaces
+      // that number. Typing 5 at the end of an unselected "42.00" asks to
+      // refund 42.005, which the button then rejects for being over the
+      // remainder.
+      input?.select();
+      return;
+    }
+    if (confirming) {
       keepRef.current?.focus();
       return;
     }
-    if (returnToRemove.current) {
-      returnToRemove.current = false;
-      removeRef.current?.focus();
-    }
+    const trigger = returnTo.current;
+    if (!trigger) return;
+    returnTo.current = null;
+    const triggers = { remove: removeRef, void: voidRef, refund: refundRef };
+    triggers[trigger].current?.focus();
   }, [confirming]);
 
   /**
@@ -255,7 +279,7 @@ export function PaymentActions({
             <Button
               ref={keepRef}
               onClick={() => {
-                returnToRemove.current = true;
+                returnTo.current = "remove";
                 setConfirming(null);
               }}
               variant="default"
@@ -362,13 +386,33 @@ export function PaymentActions({
       {status === "AUTHORIZED" &&
         (confirming === "void" ? (
           <>
-            <span className="text-[11px] text-red-400">
-              Void — releases the funds?
+            <span id={voidQuestionId} className="text-[11px] text-red-400">
+              Void this authorization? It releases the reserved funds.
             </span>
             <Button
-              onClick={() => setConfirming(null)}
+              // Load-bearing, not decoration. Without distinct keys React
+              // reconciles this Button into the Void button that opened the
+              // question, because both states of this slot are fragments
+              // whose second child is a Button: the node stays, keeps the
+              // focus it already had, and the effect's focus() fires no
+              // focus event, so a screen reader hears nothing about the
+              // question or its new description. Keyed, the trigger unmounts
+              // and Keep mounts. The other two questions get that remount
+              // without keys for reasons of their own: refund's slot holds a
+              // fragment while the question is open and a bare Button while
+              // it is not, and Remove's two fragments differ at their first
+              // child, a span against a Button. Either way the element type
+              // at the compared position changes, which is what this pair
+              // lacked.
+              key="keep"
+              ref={keepRef}
+              onClick={() => {
+                returnTo.current = "void";
+                setConfirming(null);
+              }}
               variant="default"
               size="sm"
+              aria-describedby={voidQuestionId}
             >
               Keep
             </Button>
@@ -381,6 +425,7 @@ export function PaymentActions({
               disabled={isPending}
               variant="danger"
               size="sm"
+              aria-describedby={voidQuestionId}
             >
               Yes, void
             </Button>
@@ -401,6 +446,10 @@ export function PaymentActions({
               Capture
             </Button>
             <Button
+              // The other half of the pair keyed above: this key is what
+              // makes Keep a different child rather than this node relabelled.
+              key="void"
+              ref={voidRef}
               onClick={() => setConfirming("void")}
               disabled={isPending}
               title="Release the reserved funds — terminal"
@@ -446,8 +495,11 @@ export function PaymentActions({
       {refundable &&
         (confirming === "refund" ? (
           <>
-            <span className="text-[11px] text-red-400">Refund — no undo?</span>
+            <span id={refundQuestionId} className="text-[11px] text-red-400">
+              Refund this capture? It cannot be undone.
+            </span>
             <input
+              ref={refundAmountRef}
               type="number"
               min="0.01"
               step="0.01"
@@ -455,12 +507,18 @@ export function PaymentActions({
               value={refundValue}
               onChange={(e) => setRefundValue(e.target.value)}
               aria-label="Refund amount"
+              aria-describedby={refundQuestionId}
               className="w-20 rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 font-mono text-[11px] text-zinc-200 focus:outline-none focus:ring-1 focus:ring-red-800"
             />
             <Button
-              onClick={() => setConfirming(null)}
+              ref={keepRef}
+              onClick={() => {
+                returnTo.current = "refund";
+                setConfirming(null);
+              }}
               variant="default"
               size="sm"
+              aria-describedby={refundQuestionId}
             >
               Keep
             </Button>
@@ -484,12 +542,14 @@ export function PaymentActions({
               disabled={isPending}
               variant="danger"
               size="sm"
+              aria-describedby={refundQuestionId}
             >
               Yes, refund
             </Button>
           </>
         ) : (
           <Button
+            ref={refundRef}
             onClick={() => {
               setRefundValue(remaining.toFixed(2));
               setConfirming("refund");

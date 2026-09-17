@@ -53,7 +53,9 @@ test.describe("Payments page actions", () => {
 
     // Refund backs out on Keep…
     await clickRowAction(row, "Refund", async () => {
-      await expect(row.getByText("Refund — no undo?")).toBeVisible({
+      await expect(
+        row.getByText("Refund this capture? It cannot be undone."),
+      ).toBeVisible({
         timeout: 2_000,
       });
     });
@@ -62,7 +64,9 @@ test.describe("Payments page actions", () => {
 
     // …and goes through on confirm
     await clickRowAction(row, "Refund", async () => {
-      await expect(row.getByText("Refund — no undo?")).toBeVisible({
+      await expect(
+        row.getByText("Refund this capture? It cannot be undone."),
+      ).toBeVisible({
         timeout: 2_000,
       });
     });
@@ -256,7 +260,11 @@ test.describe("Payments page actions", () => {
     });
 
     await clickRowAction(row, "Void", async () => {
-      await expect(row.getByText("Void — releases the funds?")).toBeVisible({
+      await expect(
+        row.getByText(
+          "Void this authorization? It releases the reserved funds.",
+        ),
+      ).toBeVisible({
         timeout: 2_000,
       });
     });
@@ -297,7 +305,9 @@ test.describe("Payments page actions", () => {
     }).toPass({ timeout: 10_000 });
 
     await page.getByRole("button", { name: "Refund", exact: true }).click();
-    await expect(page.getByText("Refund — no undo?")).toBeVisible();
+    await expect(
+      page.getByText("Refund this capture? It cannot be undone."),
+    ).toBeVisible();
     await page.getByRole("button", { name: "Yes, refund" }).click();
     await expect(page.getByText("REFUNDED", { exact: true })).toBeVisible();
   });
