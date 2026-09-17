@@ -607,6 +607,44 @@ describe("a recording whose create call is not in the window", () => {
       "Studio has not recorded an order yet, so there is nothing for a buyer to approve.",
     );
   });
+
+  it("waits when the only call naming the order is one PayPal refused", () => {
+    // The boundary the predicate exists for: lib/request-correlation.ts writes
+    // a path ref whatever the answer, so a lookup that came back 404 puts the
+    // id in api_log_resources exactly as a successful call does. A record
+    // saying no such order exists must not settle the create step.
+    const refused = call({
+      id: "log-lookup-404",
+      method: "GET",
+      path: `/v2/checkout/orders/${ORDER_ID}`,
+      status: 404,
+      responseBody: JSON.stringify({
+        name: "RESOURCE_NOT_FOUND",
+        details: [{ issue: "INVALID_RESOURCE_ID" }],
+      }),
+      refs: [{ id: ORDER_ID, kind: "order", source: "path" }],
+    });
+    const journey = buildJourney(
+      evidenceFor({ focusOrderId: ORDER_ID, calls: [refused] }),
+    );
+    expect(stateOf(journey.steps, "order-created")).toBe("waiting");
+
+    // And a successful lookup of the same id does settle it, so the boundary
+    // is the status rather than the method or the ref source.
+    const found = call({
+      ...refused,
+      id: "log-lookup-200",
+      status: 200,
+      responseBody: JSON.stringify({ id: ORDER_ID, status: "APPROVED" }),
+    });
+    expect(
+      stateOf(
+        buildJourney(evidenceFor({ focusOrderId: ORDER_ID, calls: [found] }))
+          .steps,
+        "order-created",
+      ),
+    ).toBe("completed");
+  });
 });
 
 describe("webhook correlation", () => {

@@ -176,6 +176,13 @@ export interface Source {
   coverageTone: Tone;
   description: string;
   traceCaption: string;
+  /**
+   * What the empty trace is waiting for, named for THIS source: "your
+   * application" is false on a Test Lab or example-store recording, where the
+   * source card two lines above has already said no request comes from the
+   * developer's application (round 3 review).
+   */
+  firstRequest: string;
   /** The address a developer opens for this source, when it has one. */
   url?: string;
 }
@@ -198,6 +205,7 @@ export const SOURCES: readonly [Source, ...Source[]] = [
       "Studio watches its proxy while you check out in your own application, so the recording is your integration rather than a simulation of it.",
     traceCaption:
       "Recorded from your application through Studio's proxy. Select a row to inspect its evidence.",
+    firstRequest: "The first request your application sends",
   },
   {
     id: "example",
@@ -213,6 +221,7 @@ export const SOURCES: readonly [Source, ...Source[]] = [
       "The bundled storefront at 127.0.0.1:2998 already points at Studio's proxy. Its recordings are kept as examples and are never listed as your own history.",
     traceCaption:
       "Recorded from the bundled example store. It proves Studio and PayPal, not your application UI.",
+    firstRequest: "The first request the example store sends",
   },
   {
     id: "testlab",
@@ -227,6 +236,7 @@ export const SOURCES: readonly [Source, ...Source[]] = [
       "Studio makes the calls itself. Useful when you need activity to inspect, and honest about what it leaves untested: no request comes from your application.",
     traceCaption:
       "Test Lab drove these calls. Nothing here proves your application UI.",
+    firstRequest: "The first call a scenario makes",
   },
 ];
 
@@ -251,6 +261,7 @@ export const UNKNOWN_SOURCE: Source = {
     "Built from the calls, deliveries and attempts Studio already held for this resource. Record a journey to watch the same story arrive.",
   traceCaption:
     "Reconstructed from recorded evidence. Matched on explicit recorded values only.",
+  firstRequest: "The first recorded call",
 };
 
 export function sourceFor(id: JourneySourceId): Source {
@@ -1325,11 +1336,18 @@ function project(input: ProjectInput): Built {
      that Studio recorded a create: it can arrive as a reference another call
      carried, or as the id a developer opened the inspector on. The order is
      created where a recorded value says so, the order record Studio holds or
-     another recorded call PayPal answered about that id, and the step waits
-     otherwise rather than checking itself off (round 2 review). */
+     another recorded call PayPal ANSWERED about that id, and the step waits
+     otherwise rather than checking itself off (round 2 review).
+
+     "Answered" is the whole predicate, so the status is read too: a lookup
+     that came back 404 names the id in api_log_resources exactly as a
+     successful one does (lib/request-correlation.ts writes the path ref
+     whatever the answer), and a call saying no such order exists is the one
+     record that must not settle this step (round 3 review). */
   const prunedOrderRecorded =
     focusOrderId !== undefined &&
-    (evidence.order !== undefined || focusCalls.length > 0);
+    (evidence.order !== undefined ||
+      focusCalls.some((call) => isSuccessStatus(call.status)));
   let orderEventIndex = -1;
   if (focusCall) {
     const amount =

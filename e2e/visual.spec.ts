@@ -47,7 +47,7 @@ import type {
 // (playwright.config.ts) rather than in this file, beside the frozen clock,
 // at DIFFERENT depths — `colorScheme` under `use`, `reducedMotion` under
 // `use.contextOptions`, which is the only place @playwright/test 1.62 reads
-// it from. Neither is what holds these six shots still: `toHaveScreenshot`
+// it from. Neither is what holds these eight shots still: `toHaveScreenshot`
 // defaults to `animations: "disabled"`, so the matcher has already dealt
 // with every CSS animation in frame before it compares a byte. Measured —
 // these baselines were taken under the flat spelling, i.e. with the
@@ -92,13 +92,31 @@ function baselineFor(name: string): string {
  * whose linux pair was deleted as stale rather than compared against (see
  * CONTRIBUTING.md, Visual baselines).
  *
- * `target` is whatever the shot is of, the page or a locator, and `expect`
- * resolves the matcher off that union (`SpecificMatchers` distributes over
- * it, playwright/types/test.d.ts) so the call needs no cast. The options are
- * the PAGE set, the wider of the two: a locator shot cannot use `fullPage`
- * and no caller here passes it one, while `mask` — the Test Lab's port —
- * belongs to both.
+ * `target` is whatever the shot is of, the page or a locator, and the two
+ * overloads keep the option sets apart: a page shot may pass `fullPage` and
+ * `clip`, a locator shot may not, because `LocatorAssertions.toHaveScreenshot`
+ * takes neither (playwright/types/test.d.ts). Playwright exports a named type
+ * for the page set only; the locator set is DERIVED from it by omitting those
+ * two rather than retyped, so a Playwright upgrade that adds an option cannot
+ * leave the two lists disagreeing. The implementation takes the union, and
+ * `expect` resolves the matcher off it without a cast (`SpecificMatchers`
+ * distributes over the union), so the single call site survives the split.
  */
+type LocatorShotOptions = Omit<
+  PageAssertionsToHaveScreenshotOptions,
+  "fullPage" | "clip"
+>;
+
+async function shot(
+  name: string,
+  target: Page,
+  options?: PageAssertionsToHaveScreenshotOptions,
+): Promise<void>;
+async function shot(
+  name: string,
+  target: Locator,
+  options?: LocatorShotOptions,
+): Promise<void>;
 async function shot(
   name: string,
   target: Page | Locator,
@@ -323,7 +341,7 @@ test.describe("Visual regression", () => {
   // PlaywrightTestProject["use"]` now on that literal is what makes the
   // wrong spelling a compile error rather than a silent no-op. This test
   // covers what the type cannot: whether Playwright DELIVERED the option to
-  // the context. Nothing else in this file can see it — the six shots look
+  // the context. Nothing else in this file can see it: every shot looks
   // identical either way, which is exactly why the config was wrong for so
   // long (#216).
   test("the project runs with prefers-reduced-motion: reduce", async ({
@@ -360,7 +378,7 @@ test.describe("Visual regression", () => {
   });
 
   // The other pinned option no screenshot can vouch for, and the one that
-  // decides what every timestamp in the six shots below SAYS once the frozen
+  // decides what every timestamp in the shots below SAYS once the frozen
   // clock has decided which instant they are about. It is a PAIR of pins:
   // `timezoneId` on the project for the browser, `TZ` in that project's
   // webServer env for the server (playwright.config.ts). Before them the

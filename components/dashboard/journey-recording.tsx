@@ -753,7 +753,7 @@ export function JourneyRecording({
             selectedKinds={selectedKinds}
             onSelect={selectTraceRow}
             caption={`${source.recordedFrom} through Studio's proxy. Matched on explicit recorded values only.`}
-            emptyLabel="Nothing recorded yet. The first request your application sends through Studio's proxy starts this trace."
+            emptyLabel={`Nothing recorded yet. ${source.firstRequest} through Studio's proxy starts this trace.`}
             resources={journey.resources}
             onSelectResource={selectTraceRow}
             stageClassName="flex-1 min-h-0"
