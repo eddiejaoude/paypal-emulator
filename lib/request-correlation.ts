@@ -8,7 +8,7 @@
  * edge between two payment records is a false financial relationship, and it
  * looks exactly like a true one.
  *
- * Two consequences worth stating, because both are deliberate absences:
+ * Three consequences worth stating, because all three are deliberate absences:
  *
  *   • Orders v2 and Transaction Search stay separate records. A reporting row
  *     reports `paypal_reference_id` with type `ODR`, which names an order,
@@ -21,6 +21,12 @@
  *     which is sound for Studio's own webhooks and is still id parsing. Ids
  *     are opaque here: a kind comes from WHERE the id was found, never from
  *     what it looks like.
+ *   • The cross-model ids the #356 families hand out are left alone for the
+ *     same reason as `paypal_reference_id`: a payout item's
+ *     `transaction_id` and a dispute's `seller_transaction_id` name a row in
+ *     another API's model, and which model is a guess from the field's
+ *     position rather than something the answer states. A payout links to
+ *     payout ids, a dispute to its dispute id.
  *
  * Pure and free of "server-only" on purpose, like lib/event-mapping.ts: the
  * store calls it at insert time, the Requests page renders its labels, and
@@ -32,6 +38,9 @@
  *   https://developer.paypal.com/docs/api/payments/v2/
  *   https://developer.paypal.com/docs/api/subscriptions/v1/
  *   https://developer.paypal.com/docs/api/transaction-search/v1/
+ *   https://developer.paypal.com/docs/api/invoicing/v2/
+ *   https://developer.paypal.com/docs/api/payments.payouts-batch/v1/
+ *   https://developer.paypal.com/docs/api/customer-disputes/v1/
  */
 
 import { parseJson } from "@/lib/row-parse";
@@ -45,6 +54,17 @@ export const RESOURCE_KINDS = [
   "subscription",
   /** A Transaction Search row. Never an order, see the header. */
   "transaction",
+  /**
+   * The three #356 added, because Studio serves all three of these APIs
+   * (lib/emulator/handlers/invoicing.ts, payouts.ts and disputes.ts) and a
+   * call to any of them used to store no link at all: a developer could
+   * create an invoice, send a payout or open a dispute and the data map had
+   * nothing to show.
+   */
+  "invoice",
+  /** A Payouts v1 batch OR one of its items, see RESOURCE_KIND_LABELS. */
+  "payout",
+  "dispute",
 ] as const;
 
 export type ResourceKind = (typeof RESOURCE_KINDS)[number];
@@ -108,6 +128,14 @@ export const RESOURCE_KIND_LABELS: Record<ResourceKind, string> = {
   // two models apart is that a developer can see which one they are looking
   // at (the `kind` column in lib/sync-store.ts draws the same line).
   transaction: "Reported transaction",
+  invoice: "Invoice",
+  // One label for a batch and for one of its items, because that is the
+  // truth about the ids: Payouts v1 hands out a `payout_batch_id` and a
+  // `payout_item_id`, and both are opaque, so nothing here can tell which
+  // of the two an id is without parsing it. A developer reading the chip
+  // has the id beside the word and the call in the trace.
+  payout: "Payout",
+  dispute: "Dispute",
 };
 
 /** How the evidence for a link reads in the UI. */
@@ -128,6 +156,14 @@ export const RESOURCE_SOURCE_LABELS: Record<ResourceRefSource, string> = {
  * Orders v2 capture, in `supplementary_data.related_ids` for a Payments v2
  * one — and that is the link a developer follows. Deriving the order from
  * the capture id's shape would be the id parsing this file refuses.
+ *
+ * An invoice, a payout and a dispute are not payment records either, for a
+ * different reason: each has its own dashboard page, but a Payments row is an
+ * Orders v2 order or a reported transaction and neither of those is what an
+ * invoice id names. Adding one here would send a developer to a Payments
+ * lookup that can only answer "not found": lib/sync-store.ts's
+ * getPaymentById reads synced_transactions and nothing else, and an invoice
+ * lives in its own table.
  */
 export const PAYMENT_RECORD_KINDS: readonly ResourceKind[] = [
   "order",
@@ -149,6 +185,19 @@ const COLLECTIONS = {
   refunds: { prefix: "v2/payments/refunds", kind: "refund" },
   subscriptions: { prefix: "v1/billing/subscriptions", kind: "subscription" },
   transactions: { prefix: "v1/reporting/transactions", kind: "transaction" },
+  // Invoicing v2, Payouts v1 and Customer Disputes v1: the prefixes PayPal
+  // publishes in the documents Studio vendors, and the ones the emulator
+  // routes on (lib/emulator/openapi/specs/invoicing_v2.json,
+  // payments_payouts_batch_v1.json and customer_disputes_v1.json, matched in
+  // lib/emulator/handlers/router.ts).
+  invoices: { prefix: "v2/invoicing/invoices", kind: "invoice" },
+  payouts: { prefix: "v1/payments/payouts", kind: "payout" },
+  // A separate collection rather than a path under `payouts`, because that is
+  // how PayPal addresses an item: `payouts-item/{payout_item_id}`, a sibling
+  // of `payouts`. The hyphen is what keeps the two apart here too, since a
+  // prefix matches on `${prefix}/` and `payouts-item/...` is not that.
+  payoutItems: { prefix: "v1/payments/payouts-item", kind: "payout" },
+  disputes: { prefix: "v1/customer/disputes", kind: "dispute" },
 } as const satisfies Record<string, { prefix: string; kind: ResourceKind }>;
 
 type CollectionName = keyof typeof COLLECTIONS;
@@ -164,8 +213,10 @@ interface PathParts {
 /**
  * Split a recorded path into the collection it addresses, the id it names and
  * the action it performs. Undefined for a path in none of the collections
- * above (a token exchange, a webhook registration, an invoice): those carry
- * no resource this correlation covers.
+ * above (a token exchange, a webhook registration, a product, a plan, or
+ * `v2/invoicing/generate-next-invoice-number`, which sits beside the invoice
+ * collection rather than in it): those carry no resource this correlation
+ * covers.
  */
 function readPath(path: string): PathParts | undefined {
   const normalized = path.split("?")[0]?.replace(/^\/+/, "") ?? "";
@@ -310,6 +361,53 @@ export function extractResourceRefs(input: {
   for (const detail of asArray(body.transaction_details)) {
     const info = asRecord(asRecord(detail)?.transaction_info);
     add(info?.transaction_id, "transaction", "response");
+  }
+
+  // Invoicing v2 needs no read of its own, and that is the point worth
+  // writing down: an invoice is keyed by a plain `id`, which the read above
+  // already took, and every other id-shaped thing on the answer is refused.
+  // What is refused, and why:
+  //   • `detail.invoice_number` — the human number a merchant prints. The
+  //     emulator mints it separately from the id and says why
+  //     (lib/emulator/wire.ts, buildInvoice): an integration that reconciles
+  //     on the number must not be able to read it as the id. It also repeats
+  //     across accounts, so a link on it would join one developer's invoice
+  //     to another's.
+  //   • `items[].id` — a line on the invoice, not a resource. The emulator
+  //     derives it from the line's position (`ITEM-1`), which is as good a
+  //     demonstration as any that it addresses nothing.
+  //   • `payments.transactions[].payment_id` — the merchant's note of money
+  //     taken outside PayPal, which belongs to no collection here.
+  //   • the entries of a list page. A list is walked only for Transaction
+  //     Search, where the list IS the endpoint: there is no
+  //     `/v1/reporting/transactions/{id}` to address a row by. Invoices,
+  //     disputes and payouts each have their own read, so walking their
+  //     pages would put one browse call on twenty resources' timelines.
+
+  // Customer Disputes v1 publishes no `id` at all: the dispute is
+  // `dispute_id`, which is also the field Studio's event feed reads
+  // (lib/event-mapping.ts). `disputed_transactions[].seller_transaction_id`
+  // is left alone as a cross-model id, see the header.
+  //
+  // Every dispute endpoint PayPal publishes carries the id in the path as
+  // well, so this read is the net rather than the common case: it keeps the
+  // rule uniform (the body's own name for the resource is evidence) and it
+  // is what still links a dispute whose path id could not be stored.
+  add(body.dispute_id, "dispute", "response");
+
+  // Payouts v1 publishes no `id` either. The batch is named in
+  // `batch_header.payout_batch_id`, which is ALL the create 201 carries; a
+  // batch read lists its items; an item read names the item and its batch.
+  // Left alone: `sender_batch_id` and `sender_item_id`, which are the
+  // caller's own strings rather than PayPal's ids (the emulator invents an
+  // item one when the caller omits it, lib/emulator/handlers/payouts.ts), so
+  // two integrations can pick the same one and neither addresses anything;
+  // and `transaction_id` on a landed item, which is cross-model.
+  add(asRecord(body.batch_header)?.payout_batch_id, "payout", "response");
+  add(body.payout_batch_id, "payout", "response");
+  add(body.payout_item_id, "payout", "response");
+  for (const item of asArray(body.items)) {
+    add(asRecord(item)?.payout_item_id, "payout", "response");
   }
 
   return refs;
