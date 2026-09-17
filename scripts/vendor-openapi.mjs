@@ -392,7 +392,19 @@ const SLICES = [
     // The bounds and the numeric pattern go with the type: without a `type`
     // the walker never reaches them, and a keyword that cannot fire is
     // exactly the dead rule the pattern guard below refuses to ship.
-    // lib/emulator/handlers/invoicing.ts owns all three, as it did before.
+    //
+    // What that cost on `item.quantity`, and where the cost is now paid
+    // (#266): the entry took the document's `pattern: \d+(.\d{1,5})?$` and
+    // its `maxLength: 14` with the type, and nothing replaced the pattern,
+    // so `"abc"` was a 201 here where sandbox answers
+    // `/items/0/quantity INVALID_PARAMETER_SYNTAX`. ITEM_QUANTITY in
+    // lib/emulator/handlers/invoicing.ts is that pattern, character for
+    // character, applied to the value's wire text so `quantity: 2` still
+    // passes. `maxLength` is not replaced: nothing has measured a
+    // fifteen-character quantity, so a refusal would be invented.
+    //
+    // lib/emulator/handlers/invoicing.ts owns all three, and says rule by
+    // rule which of these keywords it stands in for.
     handlerOwned: [
       ["qr_config", "width"],
       ["qr_config", "height"],
@@ -955,6 +967,22 @@ export function sliceOf(doc, slice) {
   // without one carries its `minimum`, `pattern` and friends as rules that
   // can never fire — and a rule that looks enforced and is not is the defect
   // the pattern guard below exists to prevent.
+  //
+  // Which is worth stating as a price rather than as a mechanism, because
+  // #266 paid it. An entry here empties the property object: `type` goes,
+  // and with it `pattern`, `format`, `enum`, `minLength` / `maxLength` and
+  // `minimum` / `maximum`, whichever of them the document wrote. It CANNOT
+  // express "relax the type, keep the pattern", and the field that needed
+  // exactly that is where the gap showed: `item.quantity` in invoicing_v2
+  // was handed over for its `type: string`, lost `\d+(.\d{1,5})?$` in the
+  // same move, and `"abc"` became a 201 where sandbox answers
+  // `/items/0/quantity INVALID_PARAMETER_SYNTAX`.
+  //
+  // So adding an entry here is taking on every keyword it deletes: the
+  // handler re-states the ones that were right, in the form the measurement
+  // supports, and drops the ones nothing has measured on the record rather
+  // than by omission. Each slice's note above says which keywords its entry
+  // deletes and which handler stands in for them.
   for (const [schemaName, property] of slice.handlerOwned ?? []) {
     const target = declaredProperty(schemas[schemaName], property);
     if (target === undefined || Object.keys(target).length === 0) {

@@ -162,7 +162,9 @@ describe("POST /v2/invoicing/invoices", () => {
   it("refuses a blank item name, which the document's own pattern allows", async () => {
     // `item.name` is `pattern: ^[\S\s]*$` with `minLength: 0`, so the gate
     // has nothing to say about `""` or `"   "` — the trap PR #224 hit, and
-    // the reason this rule is not deleted along with `quantity`'s.
+    // the reason a handler rule stands here at all. `quantity` is the case
+    // below, and it is the other way round: the gate has a pattern for it
+    // and cannot reach it.
     for (const blank of ["", "   "]) {
       const refused = await call("POST", ["v2", "invoicing", "invoices"], {
         ...createBody(),
@@ -182,13 +184,63 @@ describe("POST /v2/invoicing/invoices", () => {
         { field: "/items/0/name", issue: "MISSING_REQUIRED_PARAMETER" },
       ]);
     }
+  });
 
-    // `quantity` is still the handler's, because the vendored slice hands
-    // the whole property over: sandbox answers 201 to `quantity: 2` and
-    // stores it as `"2"`, so the document's `type: string` would refuse a
-    // request PayPal takes (PR #259, credentialed).
-    for (const quantity of ["", "   "]) {
-      const refused = await call("POST", ["v2", "invoicing", "invoices"], {
+  it("enforces the document's quantity pattern, and keeps the forms sandbox takes", async () => {
+    // `item.quantity` is the handler's whole contract: the vendored slice
+    // hands the property over (`handlerOwned` in scripts/vendor-openapi.mjs)
+    // because the document types it `string` and sandbox answers 201 to
+    // `quantity: 2`, storing it as `"2"` (PR #259, credentialed). The type
+    // took the document's `pattern: \d+(.\d{1,5})?$` with it, so the handler
+    // applies that pattern itself (#266): `"abc"` is
+    // `/items/0/quantity INVALID_PARAMETER_SYNTAX` at sandbox and was a 201
+    // here.
+    //
+    // Three rows are measured, and they say so. The rest follow from the
+    // document: its prose puts the range at -1000000 to 1000000 with up to
+    // five decimal places, and its pattern is unanchored at the start, which
+    // is why six decimals are something it cannot refuse. Those rows record
+    // what the restored rule does, not what sandbox answers.
+    const cases: Array<{
+      label: string;
+      quantity: unknown;
+      issue: string | null;
+    }> = [
+      { label: "a JSON number (measured: 201)", quantity: 2, issue: null },
+      { label: "a numeric string (measured: 201)", quantity: "2", issue: null },
+      { label: "five decimal places", quantity: "2.50000", issue: null },
+      { label: "zero", quantity: "0", issue: null },
+      {
+        label: "negative, which the document's prose permits",
+        quantity: "-5",
+        issue: null,
+      },
+      {
+        label: "six decimals, which the document's own pattern cannot refuse",
+        quantity: "1.234567",
+        issue: null,
+      },
+      {
+        label: "letters (measured: 400 INVALID_PARAMETER_SYNTAX)",
+        quantity: "abc",
+        issue: "INVALID_PARAMETER_SYNTAX",
+      },
+      {
+        label: "a trailing unit",
+        quantity: "2 units",
+        issue: "INVALID_PARAMETER_SYNTAX",
+      },
+      { label: "a boolean", quantity: true, issue: "INVALID_PARAMETER_SYNTAX" },
+      { label: "empty", quantity: "", issue: "MISSING_REQUIRED_PARAMETER" },
+      {
+        label: "whitespace",
+        quantity: "   ",
+        issue: "MISSING_REQUIRED_PARAMETER",
+      },
+    ];
+
+    for (const { label, quantity, issue } of cases) {
+      const res = await call("POST", ["v2", "invoicing", "invoices"], {
         ...createBody(),
         items: [
           {
@@ -198,28 +250,35 @@ describe("POST /v2/invoicing/invoices", () => {
           },
         ],
       });
-      expect(refused.status, JSON.stringify(quantity)).toBe(400);
+      if (issue === null) {
+        expect(res.status, label).toBe(201);
+        continue;
+      }
+      expect(res.status, label).toBe(400);
+      expect(body(res).name, label).toBe("INVALID_REQUEST");
       expect(
-        body(refused).details as Array<{ field: string; issue: string }>,
-        JSON.stringify(quantity),
-      ).toMatchObject([
-        { field: "/items/0/quantity", issue: "MISSING_REQUIRED_PARAMETER" },
-      ]);
+        body(res).details as Array<{ field: string; issue: string }>,
+        label,
+      ).toMatchObject([{ field: "/items/0/quantity", issue }]);
     }
 
-    // The control, and the regression this guards: a JSON number is a
-    // quantity, as it is at PayPal.
-    const numeric = await call("POST", ["v2", "invoicing", "invoices"], {
+    // An ABSENT quantity stays the slice's: `item.required` lists it, and
+    // `handlerOwned` empties the property's schema without touching that.
+    const absent = await call("POST", ["v2", "invoicing", "invoices"], {
       ...createBody(),
       items: [
         {
           name: "Support plan",
-          quantity: 2,
           unit_amount: { currency_code: "USD", value: "1.00" },
         },
       ],
     });
-    expect(numeric.status).toBe(201);
+    expect(absent.status).toBe(400);
+    expect(
+      body(absent).details as Array<{ field: string; issue: string }>,
+    ).toMatchObject([
+      { field: "/items/0/quantity", issue: "MISSING_REQUIRED_PARAMETER" },
+    ]);
   });
 
   it("hands out the next number, and honours one the caller chose", async () => {

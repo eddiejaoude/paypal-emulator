@@ -28,6 +28,7 @@ import { getMockPublicUrl } from "@/lib/env";
 import {
   AMOUNT_VALUE,
   currencyCode,
+  matches,
   moneyValue,
   required,
   requiredList,
@@ -99,6 +100,26 @@ function invoiceResource(invoice: Invoice) {
 // ─── Validation ──────────────────────────────────────────────────────────────
 
 /**
+ * The quantity pattern from the invoicing document, copied character for
+ * character: `item.quantity` is `type: string` with
+ * `pattern: "\\d+(.\\d{1,5})?$"`, `minLength: 0` and `maxLength: 14`.
+ *
+ * Verbatim, sloppiness included, because the job is to restore the rule the
+ * vendored slice stopped applying and not to write a better one. PayPal's
+ * pattern is unanchored at the start and its `.` is unescaped, so it admits
+ * `"abc5"` and `"1.234567"` — exactly as the pre-dispatch gate would have,
+ * since `compilePattern` in lib/emulator/openapi/schema.ts builds a bare
+ * RegExp and calls `test` on it. Anchoring it here would refuse values
+ * PayPal's own document accepts, on no measurement, which is the mistake
+ * #266 is about with the sign flipped.
+ *
+ * `maxLength: 14` is deliberately NOT restored: nothing has measured a
+ * fifteen-character quantity, and INVALID_STRING_MAX_LENGTH on one would be
+ * an invented refusal. `minLength: 0` could never fire.
+ */
+const ITEM_QUANTITY = /\d+(.\d{1,5})?$/;
+
+/**
  * The rules on one `items[]` entry that stay with the handler. `item`
  * requires `name`, `quantity` and `unit_amount`, so ABSENCE is the vendored
  * slice's; each rule below is a value the document lets through:
@@ -112,12 +133,16 @@ function invoiceResource(invoice: Invoice) {
  *     belongs with a decision about what an offline invoice line should be,
  *     recorded here rather than argued from the document.
  *   • `quantity` — the document types it a STRING matching
- *     `\d+(.\d{1,5})?$`, and sandbox does not: `quantity: 2` is a 201 there,
- *     stored as `"2"`. The slice hands the whole property over
- *     (`handlerOwned` in scripts/vendor-openapi.mjs) so the emulator does
- *     not refuse a request PayPal takes, which leaves the blank to this
- *     rule — sandbox refuses `""` and `"   "`, with prose issues on the
- *     numeric bounds rather than a name in our vocabulary.
+ *     `\d+(.\d{1,5})?$`, and sandbox does not enforce the type:
+ *     `quantity: 2` is a 201 there, stored as `"2"`. The slice hands the
+ *     whole property over (`handlerOwned` in scripts/vendor-openapi.mjs) so
+ *     the emulator does not refuse a request PayPal takes, and the PATTERN
+ *     went with the type: `"abc"` was a 201 here where sandbox answers
+ *     `/items/0/quantity INVALID_PARAMETER_SYNTAX` (#266). So BOTH rules
+ *     are this function's now — the pattern, applied to the value's wire
+ *     text so a JSON number still passes, and the blank, because sandbox
+ *     refuses `""` and `"   "` with prose issues on the numeric bounds
+ *     rather than a name in our vocabulary.
  *   • `unit_amount.value` — the schema's money pattern takes `-5` and
  *     `12.345`; PayPal takes neither (see lib/emulator/openapi's header).
  */
@@ -134,6 +159,16 @@ function itemDetails(
       `${at}/quantity`,
       item.quantity,
       "Every invoice item needs a quantity.",
+    ),
+    matches(
+      `${at}/quantity`,
+      // Sandbox takes `quantity: 2` as a JSON number and stores it as `"2"`
+      // (PR #259, credentialed), so a number is checked as the text PayPal
+      // keeps. Every other type arrives unchanged and misses a string
+      // pattern, which is what the gate would have answered for it.
+      typeof item.quantity === "number" ? String(item.quantity) : item.quantity,
+      ITEM_QUANTITY,
+      'The quantity, as a number with at most five decimal places, e.g. "2".',
     ),
     moneyValue(
       `${at}/unit_amount/value`,
