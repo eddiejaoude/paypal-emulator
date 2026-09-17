@@ -313,6 +313,36 @@ const PROJECT_RETRIES: Record<string, number> = { visual: 0 };
  * Each one brings its own `use`, which is the point: a Pixel 7 is a device
  * (412×839 at DSR 2.625, touch, mobile UA), not a narrow window, and WebKit
  * is a different engine rather than a different viewport.
+ *
+ * Every entry's `use` carries `satisfies PlaywrightTestProject["use"]`,
+ * including the three that are a bare device descriptor today, and on those
+ * entries that clause is the ONLY thing type-checking them. This array is a
+ * plain const with no contextual type, and by the time the entries reach
+ * `projects` below they have been spread in alongside `dedicatedProjects`,
+ * to whose shape the element union is subtype-reduced — so a surface `use`
+ * is never compared against the project type at all. Excess-property
+ * checking is the easy half to blame and it is not the whole story: a wrong
+ * VALUE for a known key goes unreported too. Measured on this file at
+ * 83e828d1 with no clause on the entry, all three at `tsc --noEmit` exit 0:
+ * a `colourScheme` typo hand-written into "a11y", `colorScheme: "purple" as
+ * const` hand-written into "mobile", and `colorScheme: "purple"` in the
+ * visual literal below with its clause deleted. With the clause each lands
+ * on the offending line: TS2561 for the typo, TS2353 when the key has no
+ * near-miss to suggest, TS2322 for the value.
+ *
+ * It has to be on the entry. The `projects` spread below carries the same
+ * clause, and measured, it does NOT cover this: the "a11y" typo with only
+ * the entry's clause removed is exit 0 again, because the key reaches that
+ * literal through a spread and excess-property checking needs a fresh one.
+ * A wrong VALUE is caught in both places; an unknown KEY only here (#249).
+ *
+ * On the descriptor entries the clause reports nothing today, which is
+ * exactly why it goes in before there is a key for it to catch: every
+ * property a device descriptor carries is a genuine `use` option, so it
+ * costs nothing now and is already there the day someone tidies a key into
+ * one of them. Why the type is `PlaywrightTestProject["use"]` rather than
+ * `Partial<PlaywrightTestOptions>` is argued in the visual entry below,
+ * where the clause was first needed.
  */
 const surfaceProjects = [
   {
@@ -363,20 +393,18 @@ const surfaceProjects = [
       // `contextOptions.reducedMotion` — the form e2e/mcp.spec.ts and
       // e2e/payment-actions.spec.ts already use.
       //
-      // `satisfies` is load-bearing, not decoration. Without it this literal
-      // is never compared against the project `use` type at all: the
-      // `projects` array below spreads these entries in alongside
-      // `dedicatedProjects`, and the element union is subtype-reduced to the
-      // dedicated shape, so even `colorScheme: "purple"` type-checks clean
-      // (measured). With it, tidying `reducedMotion` up one level is a
-      // TS2353 at this line instead of a silent no-op. It is
-      // `PlaywrightTestProject["use"]` and NOT `Partial<
-      // PlaywrightTestOptions>` on purpose: the latter rejects worker
-      // options that belong here perfectly well — `trace: "on"` is a TS2353
-      // under it (measured) — which would be a guard giving a confidently
-      // wrong answer. The runtime assertion in e2e/visual.spec.ts stays
-      // either way, because no type can tell you whether Playwright
-      // actually DELIVERED the option to the context (#216).
+      // `satisfies` is load-bearing, not decoration: it is the only thing
+      // that compares this literal against the project `use` type at all,
+      // for the reason recorded in this array's comment above (#249). With
+      // it, tidying `reducedMotion` up one level is a TS2353 at this line
+      // instead of a silent no-op. It is `PlaywrightTestProject["use"]` and
+      // NOT `Partial<PlaywrightTestOptions>` on purpose: the latter rejects
+      // worker options that belong here perfectly well — `trace: "on"` is a
+      // TS2353 under it (re-measured on 1.62.1) — which would be a guard
+      // giving a confidently wrong answer. The runtime assertion in
+      // e2e/visual.spec.ts stays either way, because no type can tell you
+      // whether Playwright actually DELIVERED the option to the context
+      // (#216).
       colorScheme: "dark" as const,
 
       // `timezoneId` is the third render pin, and the only one of the three
@@ -414,19 +442,19 @@ const surfaceProjects = [
     name: "a11y",
     port: SURFACES_PORT,
     testMatch: /a11y\.spec\.ts/,
-    use: devices["Desktop Chrome"],
+    use: devices["Desktop Chrome"] satisfies PlaywrightTestProject["use"],
   },
   {
     name: "mobile",
     port: SURFACES_PORT,
     testMatch: /mobile-shell\.spec\.ts/,
-    use: devices["Pixel 7"],
+    use: devices["Pixel 7"] satisfies PlaywrightTestProject["use"],
   },
   {
     name: "webkit",
     port: SURFACES_PORT,
     testMatch: /webkit-readonly\.spec\.ts/,
-    use: devices["Desktop Safari"],
+    use: devices["Desktop Safari"] satisfies PlaywrightTestProject["use"],
   },
 ];
 
@@ -464,13 +492,27 @@ export default defineConfig({
   use: {
     trace: "on-first-retry",
   },
+  // Every `use` in this array carries the same `satisfies
+  // PlaywrightTestProject["use"]` clause the surfaceProjects entries do, for
+  // a different reason: these three ARE compared against the project type
+  // already, because `defineConfig` contextually types the array. What that
+  // check does not give is locality, in either sense. It reports as a TS2769
+  // "No overload matches this call" against the whole entry: measured at
+  // 83e828d1, one wrong VALUE seeded in the map below printed the entry's
+  // entire inferred type through nested "not assignable" clauses, twice,
+  // once per spread site, and named no line but the entry's. The clause does
+  // not replace that; it adds the one diagnostic a reader can act on, a
+  // TS2322 or TS2561 on the offending key. And the contextual check belongs
+  // to the ARRAY rather than to the literal: hoist an entry into a const the
+  // way surfaceProjects is hoisted and it leaves with it, silently, which is
+  // exactly how the hole above came to exist (#249).
   projects: [
     {
       name: "chromium",
       use: {
         ...devices["Desktop Chrome"],
         baseURL: `http://localhost:${PORT}`,
-      },
+      } satisfies PlaywrightTestProject["use"],
       // These need their own servers (credentials / a forward target), so they
       // run under the dedicated projects below.
       testIgnore: chromiumTestIgnore,
@@ -480,12 +522,15 @@ export default defineConfig({
       use: {
         ...devices["Desktop Chrome"],
         baseURL: `http://localhost:${p.port}`,
-      },
+      } satisfies PlaywrightTestProject["use"],
       testMatch: p.testMatch,
     })),
     ...surfaceProjects.map((p) => ({
       name: p.name,
-      use: { ...p.use, baseURL: `http://localhost:${p.port}` },
+      use: {
+        ...p.use,
+        baseURL: `http://localhost:${p.port}`,
+      } satisfies PlaywrightTestProject["use"],
       testMatch: p.testMatch,
       // `undefined` for a project with no override, which Playwright reads as
       // "inherit the top-level retries".
