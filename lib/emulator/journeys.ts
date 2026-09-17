@@ -45,7 +45,7 @@ import {
   updateSubscriberStatus,
   getSyncedPlans,
 } from "@/lib/sync-store";
-import { DEV_SERVER_NEXT_STEP } from "@/app/actions/result";
+import { DEV_SERVER_NEXT_STEP } from "@/lib/mode-copy";
 import { emitWebhook } from "@/lib/emulator/events";
 import {
   asObject,

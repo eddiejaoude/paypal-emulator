@@ -6,11 +6,8 @@
  */
 
 import { headers } from "next/headers";
-import {
-  assertLocalRequest,
-  DEV_SERVER_NEXT_STEP,
-  refreshDashboard,
-} from "@/app/actions/result";
+import { assertLocalRequest, refreshDashboard } from "@/app/actions/result";
+import { DEV_SERVER_NEXT_STEP } from "@/lib/mode-copy";
 import { isOffline } from "@/lib/env";
 import { runJourney, type JourneyRunResult } from "@/lib/emulator/journeys";
 
