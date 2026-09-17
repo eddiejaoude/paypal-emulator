@@ -179,7 +179,9 @@ describe("PATCH /v1/notifications/webhooks/{id}", () => {
         { name: "CHECKOUT.ORDER.APPROVED" },
       ],
     });
-    // Status before body, as this file's reads already do: a refused fixture
+    // Status before body, as the per-currency balances case does at line 107.
+    // It is that one case, not a rule this file keeps: the balance reads
+    // below it narrow `.body` with no status check at all. A refused fixture
     // would otherwise leave `id` undefined and fail every case on the PATCH
     // with a 404, rather than here at the create.
     expect(created.status).toBe(201);
