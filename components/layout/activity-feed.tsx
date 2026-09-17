@@ -47,7 +47,7 @@ function timeAgo(iso: string): string {
 
 /**
  * The live feed: the items to show, and how many things each of the rail's
- * two badged rows has that the developer has not seen — seeded by the server
+ * two unseen-feed rows has that the developer has not seen — seeded by the server
  * render and kept current from the client.
  *
  * All three numbers come back from ONE endpoint: /api/studio/activity returns

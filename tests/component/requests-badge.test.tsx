@@ -44,13 +44,36 @@ afterEach(() => {
 });
 
 /** The rail as the dashboard layout mounts it, with both counts server-rendered. */
-function rail(activityUnseen: number, requestsUnseen: number) {
+function rail(
+  activityUnseen: number,
+  requestsUnseen: number,
+  liveFeed = { unseen: 0, unseenRequests: 0 },
+) {
+  fetchMock.mockImplementation((input: RequestInfo | URL) => {
+    if (String(input) === "/api/studio/health") {
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            pass: 8,
+            warn: 0,
+            fail: 0,
+            overallStatus: "pass",
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+      );
+    }
+    return Promise.resolve(
+      feedResponse(liveFeed.unseen, liveFeed.unseenRequests),
+    );
+  });
   return render(
     <ToastProvider>
       <NavDrawerProvider>
         <Sidebar
           environment="offline"
           credentialState="none"
+          healthContextKey="offline:none"
           activityItems={[]}
           activityUnseen={activityUnseen}
           requestsUnseen={requestsUnseen}
@@ -137,8 +160,7 @@ describe("the API Requests badge", () => {
     // The API Requests page moved its watermark and dispatched the event; the
     // rail refetches the one feed answer and the chip goes away, while the
     // reader is still on the page that cleared it.
-    fetchMock.mockResolvedValue(feedResponse(0, 0));
-    rail(0, 3);
+    rail(0, 3, { unseen: 0, unseenRequests: 0 });
     expect(
       screen.getByRole("link", { name: linkName("API Requests", "3", "new") }),
     ).toBeTruthy();
@@ -156,8 +178,7 @@ describe("the API Requests badge", () => {
   it("arrives on the same answer as the activity count", async () => {
     // One subscription, two badges: a sync that records requests AND ingests
     // feed items updates both rows from a single fetch.
-    fetchMock.mockResolvedValue(feedResponse(2, 7));
-    rail(0, 0);
+    rail(0, 0, { unseen: 2, unseenRequests: 7 });
 
     fireEvent(window, new Event("paypal:synced"));
 
@@ -171,7 +192,11 @@ describe("the API Requests badge", () => {
     expect(
       screen.getByRole("link", { name: linkName("Activity", "2", "unseen") }),
     ).toBeTruthy();
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(
+      fetchMock.mock.calls.filter(
+        ([input]) => String(input) === "/api/studio/activity",
+      ),
+    ).toHaveLength(1);
   });
 
   it("leaves Activity's own wording alone", () => {

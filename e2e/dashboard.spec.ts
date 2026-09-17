@@ -3,10 +3,17 @@ import { settingsUrl } from "./support/settings";
 import { navGroups, navItems } from "@/components/layout/nav-items";
 import { SAMPLE_EMAILS, SAMPLE_TRANSACTIONS } from "@/lib/sample-ids";
 import { MODE_LABEL, OFFLINE_PIN_HINT } from "@/lib/mode-copy";
+import type { HealthSummary } from "@/lib/health-summary";
 
 /**
  * First-run experience: the zero-config offline promise — seeded data on
  * every page, offline mode clearly badged, sidebar navigation working.
+ *
+ * The navigation's health summary is driven from here rather than from
+ * studio-routes.spec.ts: what it has to agree with is the Health PAGE's own
+ * render of the same checks, and that page is part of this shell.
+ *
+ * @route /api/studio/health
  */
 
 test.describe("Dashboard shell & offline mode", () => {
@@ -203,7 +210,18 @@ test.describe("Dashboard shell & offline mode", () => {
       await expect(rail.getByText(group, { exact: true })).toBeVisible();
       await expect(
         rail.getByRole("list", { name: group }).getByRole("link"),
-      ).toHaveText(links);
+      ).toHaveText(
+        links.map((label) =>
+          // Health is the one row whose text is more than its label: the
+          // status chip, and the summary sentence a screen reader reads after
+          // it (#452). What those numbers say is asserted in "health page and
+          // navigation report the same offline checks"; here the claim is the
+          // grouping, so the row is pinned to its label plus that shape.
+          label === "Health"
+            ? /^Health.+\. Health status: .+$/
+            : new RegExp(`^${label}$`),
+        ),
+      );
     }
 
     const pages: Array<[string, string]> = [
@@ -528,7 +546,10 @@ test.describe("Dashboard shell & offline mode", () => {
     await expect(skeleton).toHaveCount(0);
   });
 
-  test("health page reports honest offline checks", async ({ page }) => {
+  test("health page and navigation report the same offline checks", async ({
+    page,
+    request,
+  }) => {
     await page.goto("/dashboard/health");
     await expect(page.getByText(`${MODE_LABEL.offline} active`)).toBeVisible();
     await expect(page.getByText("PayPal API emulator")).toBeVisible();
@@ -547,6 +568,41 @@ test.describe("Dashboard shell & offline mode", () => {
       /No real deliveries yet|No forward attempts in the last \d+ real deliveries/,
     );
     await expect(deliveries).not.toContainText("rejected by your handler");
+
+    const response = await request.get("/api/studio/health");
+    expect(response.status()).toBe(200);
+    const summary = (await response.json()) as HealthSummary;
+
+    // The endpoint is a second reader of the same checks, so the three
+    // numbers it serves have to be the three numbers this page rendered
+    // server-side. Read off the page rather than off the response, or the
+    // assertion only proves the response equals itself.
+    for (const [label, count] of [
+      ["Passing", summary.pass],
+      ["Warnings", summary.warn],
+      ["Failing", summary.fail],
+    ] as const) {
+      const card = page
+        .getByRole("main")
+        .locator("div")
+        .filter({ hasText: new RegExp(`^${label}\\d+$`) })
+        .first();
+      await expect(card).toHaveText(`${label}${count}`);
+    }
+
+    const visibleBadge =
+      summary.fail > 0
+        ? `${summary.fail} fail`
+        : summary.warn > 0
+          ? `${summary.warn} warn`
+          : `${summary.pass} pass`;
+    const warnings = `${summary.warn} warning${summary.warn === 1 ? "" : "s"}`;
+    const healthLink = page.locator("aside").getByRole("link", {
+      name: new RegExp(
+        `Health.*${summary.pass} passing, ${warnings}, ${summary.fail} failing`,
+      ),
+    });
+    await expect(healthLink).toContainText(visibleBadge);
   });
 
   test("sync history records the sample-data seed", async ({ page }) => {
