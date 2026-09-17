@@ -148,7 +148,7 @@ test.describe("Illustrative journey references", () => {
 
     await page.goto("/dashboard/journeys/examples/webhook-retry-recovered");
     await expect(
-      page.getByRole("button", { name: /^Handler attempt 2,.*status 200/ }),
+      page.getByRole("button", { name: /^Handler accepted,.*status 200/ }),
     ).toHaveAttribute("aria-current", "true");
     await expect(page.getByText("7.0 s", { exact: true })).toBeVisible();
     await expect(

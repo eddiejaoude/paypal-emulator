@@ -44,6 +44,7 @@ import { fmtIsoLondon } from "@/lib/format";
 
 /** Controls and scope copy shown only for a static illustrative reference. */
 export interface IllustrativeJourneyPresentation {
+  /** `null` when no Studio surface can reproduce the reference deterministically. */
   action: { label: string; href: string } | null;
   actionDescription: string;
 }
@@ -769,14 +770,15 @@ function InspectedJourney({
 }
 
 /**
- * One saved journey, in whichever of its two shapes the projection gave it.
+ * One read-only journey, in whichever of its two shapes the model gave it.
  *
  * The switch is `journey.steps`, and it is the model's answer rather than
  * this page's guess: the guide is empty for every root that is not an order
  * (lib/journey-model.ts), so a page that drew a stepper anyway would print
  * six checkout steps over a payout. `arrived` reaches the guided page only,
  * because the only journey a developer arrives at from a save is the
- * checkout a recording followed.
+ * checkout a recording followed. Illustrative references can use either
+ * shape while remaining outside persistence.
  */
 export function JourneyDetail({
   journey,
@@ -786,6 +788,7 @@ export function JourneyDetail({
   journey: Journey;
   /** True when the record page has just saved this journey and come here. */
   arrived: boolean;
+  /** Static reference controls and provenance; absent for recorded evidence. */
   illustrative?: IllustrativeJourneyPresentation;
 }) {
   if (journey.steps.length === 0) {

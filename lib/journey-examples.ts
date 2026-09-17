@@ -559,10 +559,9 @@ const retryEvents: readonly JourneyEvent[] = [
     durationMs: 100,
     from: "studio",
     to: "app",
-    title: "Handler attempt 1",
+    title: "Handler rejected",
     request: { method: "POST", path: "/webhooks/paypal" },
     status: "500",
-    statusLabel: "HANDLER_ERROR",
     note: "Sent again manually 7.0 s later",
     outcome: "error",
     summary:
@@ -580,7 +579,14 @@ const retryEvents: readonly JourneyEvent[] = [
     },
     experience: "processing",
     touches: [
-      { kind: "Webhook", to: "Retrying", voice: "studio", tone: "amber" },
+      {
+        kind: "Webhook",
+        from: "Verified",
+        to: "Not accepted",
+        voice: "studio",
+        tone: "red",
+        absent: true,
+      },
     ],
   },
   {
@@ -589,7 +595,7 @@ const retryEvents: readonly JourneyEvent[] = [
     durationMs: 80,
     from: "studio",
     to: "app",
-    title: "Handler attempt 2",
+    title: "Handler accepted",
     request: { method: "POST", path: "/webhooks/paypal" },
     status: "200",
     statusLabel: "OK",
@@ -608,7 +614,7 @@ const retryEvents: readonly JourneyEvent[] = [
     touches: [
       {
         kind: "Webhook",
-        from: "Retrying",
+        from: "Not accepted",
         to: "Accepted",
         voice: "studio",
         tone: "green",
@@ -651,7 +657,7 @@ const WEBHOOK_RETRY_RECOVERED: Journey = {
         label: "Illustrative retry recovery",
         fields: [
           { name: "Event", value: RETRY_EVENT_ID, mono: true },
-          { name: "Attempt 1", value: "500 HANDLER_ERROR", mono: true },
+          { name: "Attempt 1", value: "500", mono: true },
           { name: "Second attempt after", value: "7.0 s" },
           { name: "Attempt 2", value: "200 OK", mono: true },
         ],
