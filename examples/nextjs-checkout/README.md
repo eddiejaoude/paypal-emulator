@@ -74,6 +74,8 @@ Sandbox mode refuses to run without credentials instead of falling back to `stud
 
 Each line carries the event id and type when the body parses, each truncated to its first 64 characters followed by an ellipsis because the body is still unverified, the transmission id and time, the authentication algorithm, the certificate URL without its query string, and whether the webhook id came from `PAYPAL_WEBHOOK_ID` or Studio's `x-studio-webhook-id` header. A certificate URL that will not parse is logged as the word `unparseable` rather than as an address. The body, the transmission signature, the webhook id value, and the credentials are never logged.
 
+One of those verification failures is a Studio that never answered, and the client logs its own line for that: `paypal_request_failed`, at error level, from `src/lib/paypal.ts`. It is not a webhook line. `requestJson()` logs it for any request a target never answered, so the token exchange, order creation, and capture on the storefront path produce it too. Each line carries the target, the request path, the `address` the request was really sent to, and whether it timed out. The fetch error is passed to `console.error` whole rather than as a `cause` field of its own, so the reason the socket failed, an `ECONNREFUSED` for example, is nested inside that error. The sentence the demo shows names the same address and the variable that set it, so a demo pointed at another port never asks you to check the default one.
+
 ## Validate independently
 
 ```bash

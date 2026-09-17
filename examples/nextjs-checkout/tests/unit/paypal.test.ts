@@ -60,6 +60,10 @@ describe("PayPal client boundaries", () => {
       "http://paypal.example:2999/api/paypal",
       "https://127.0.0.1:2999/api/paypal",
       "http://user:secret@127.0.0.1:2999/api/paypal",
+      // Not a URL at all, which is the shape of a developer writing the
+      // address without its scheme.
+      "127.0.0.1:2996",
+      "not a url",
     ]) {
       vi.stubEnv("PAYPAL_API_BASE", refused);
       expect(() => checkoutApiBase("studio"), refused).toThrow(
@@ -314,6 +318,137 @@ describe("PayPal client boundaries", () => {
       issue: "INSTRUMENT_DECLINED",
       debugId: "debug-declined",
     });
+  });
+
+  /** A refused connection as Node reports one, cause and all. */
+  function connectionRefused(address: string): TypeError {
+    return new TypeError("fetch failed", {
+      cause: new Error(`connect ECONNREFUSED ${address}`),
+    });
+  }
+
+  function requestTimeout(): Error {
+    const error = new Error("The operation was aborted due to timeout");
+    error.name = "TimeoutError";
+    return error;
+  }
+
+  /** The copy a refused Studio connection produces for one address. */
+  function studioUnreachable(address: string): string {
+    return `Studio could not be reached at ${address}, the address PAYPAL_API_BASE resolves to. Start Studio offline there, or point PAYPAL_API_BASE at the Studio you are running, then try again.`;
+  }
+
+  it.each([
+    {
+      boundary: "a configured non-default port",
+      base: "http://127.0.0.1:2996/api/paypal",
+      target: "studio",
+      error: connectionRefused("127.0.0.1:2996"),
+      address: "127.0.0.1:2996",
+      timedOut: false,
+      message: studioUnreachable("127.0.0.1:2996"),
+    },
+    {
+      boundary: "an unset PAYPAL_API_BASE, which is the default port",
+      base: "",
+      target: "studio",
+      error: connectionRefused("127.0.0.1:2999"),
+      address: "127.0.0.1:2999",
+      timedOut: false,
+      message: studioUnreachable("127.0.0.1:2999"),
+    },
+    {
+      boundary: "a protocol-default port, which URL.host leaves off",
+      base: "http://localhost/api/paypal",
+      target: "studio",
+      error: connectionRefused("localhost"),
+      address: "localhost",
+      timedOut: false,
+      message: studioUnreachable("localhost"),
+    },
+    {
+      boundary: "an IPv6 loopback, which URL.host keeps in brackets",
+      base: "http://[::1]:2999/api/paypal",
+      target: "studio",
+      error: connectionRefused("[::1]:2999"),
+      address: "[::1]:2999",
+      timedOut: false,
+      message: studioUnreachable("[::1]:2999"),
+    },
+    {
+      boundary: "a timeout, which waited on the configured port",
+      base: "http://127.0.0.1:2996/api/paypal",
+      target: "studio",
+      error: requestTimeout(),
+      address: "127.0.0.1:2996",
+      timedOut: true,
+      message:
+        "Studio took too long to answer at 127.0.0.1:2996, the address PAYPAL_API_BASE resolves to. Check that Studio is running there, or point PAYPAL_API_BASE at the Studio you are running, then try again.",
+    },
+    {
+      boundary: "the sandbox, whose address no variable can move",
+      base: "http://127.0.0.1:2996/api/paypal",
+      target: "sandbox",
+      error: connectionRefused("api-m.sandbox.paypal.com"),
+      address: "api-m.sandbox.paypal.com",
+      timedOut: false,
+      message:
+        "PayPal's sandbox API could not be reached. Check this machine's network connection, then try again.",
+    },
+  ] as const)(
+    "names the address it dialed, given $boundary",
+    async ({ base, target, error, address, timedOut, message }) => {
+      vi.stubEnv("PAYPAL_API_BASE", base);
+      const fetchMock = vi.fn<typeof fetch>().mockRejectedValue(error);
+      vi.stubGlobal("fetch", fetchMock);
+      const consoleError = vi
+        .spyOn(console, "error")
+        .mockImplementation(() => {});
+
+      const result = await createOrder({
+        amountMinor: 4_800,
+        currency: "USD",
+        requestId: "request-1",
+        target,
+      });
+
+      // Exact, per row: a bare colon from an empty port or a value the
+      // derivation never found fails the row here, which is why there is no
+      // separate substring guard beside it.
+      expect(result).toEqual({ ok: false, message });
+
+      // The whole error is logged, so the cause of a failure the caller
+      // reports as one sentence is still recoverable.
+      expect(consoleError).toHaveBeenCalledWith({
+        event: "paypal_request_failed",
+        target,
+        path: "/v1/oauth2/token",
+        address,
+        timedOut,
+        error,
+      });
+    },
+  );
+
+  it("refuses a PAYPAL_API_BASE that is not an address, naming no port", async () => {
+    // Nothing is dialed, so there is no port to name: the copy has to say
+    // which variable is wrong instead of inventing a number to check.
+    vi.stubEnv("PAYPAL_API_BASE", "127.0.0.1:2996");
+    const fetchMock = vi.fn<typeof fetch>();
+    vi.stubGlobal("fetch", fetchMock);
+
+    const failure = await createOrder({
+      amountMinor: 4_800,
+      currency: "USD",
+      requestId: "request-1",
+      target: "studio",
+    }).catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(Error);
+    const message = failure instanceof Error ? failure.message : "";
+    expect(message).toContain("PAYPAL_API_BASE");
+    expect(message).not.toMatch(/\d/);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("preserves webhook JSON and prefers configured identity", async () => {
