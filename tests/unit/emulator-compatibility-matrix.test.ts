@@ -359,8 +359,7 @@ describe("the sandbox comparison column", () => {
     expect(
       shallow,
       "this check needs full history: clone without --depth, or set " +
-        "fetch-depth: 0 the way ci.yml's gate job does. Its checks job " +
-        "still checks out at depth 1, which is #383",
+        "fetch-depth: 0 the way ci.yml's checks and coverage jobs do",
     ).toBe("false");
 
     const cited = new Set(
