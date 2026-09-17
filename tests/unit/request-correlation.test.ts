@@ -12,7 +12,12 @@
  *     link, which merges the two payment models the dashboard keeps apart;
  *   • deriving an order id from a capture id's shape (ORD-X ⇄ CAP-X), which
  *     is id parsing dressed up as correlation;
- *   • letting one reporting page write an unbounded number of links.
+ *   • letting one reporting page write an unbounded number of links;
+ *   • reading an invoice's printed NUMBER, an invoice line, or a payout's
+ *     sender-supplied batch and item ids as though they addressed a
+ *     resource, which is what #356's three new kinds put in reach;
+ *   • matching `v1/payments/payouts-item` with the `v1/payments/payouts`
+ *     prefix, which files an item under an id that reads "item".
  *
  * Pure: no database, no proxy, no seeded data.
  */
@@ -24,7 +29,16 @@ import {
 } from "@/lib/request-correlation";
 import {
   SAMPLE_CAPTURES,
+  SAMPLE_DISPUTES,
+  SAMPLE_INVOICE_NUMBERS,
+  SAMPLE_INVOICE_PAYMENTS,
+  SAMPLE_INVOICES,
   SAMPLE_ORDERS,
+  SAMPLE_PAYOUT_BATCHES,
+  SAMPLE_PAYOUT_ITEMS,
+  SAMPLE_PAYOUT_SENDER_BATCH_IDS,
+  SAMPLE_PAYOUT_SENDER_ITEM_IDS,
+  SAMPLE_PAYOUT_TRANSACTIONS,
   SAMPLE_SUBSCRIBERS,
   SAMPLE_TRANSACTIONS,
 } from "@/lib/sample-ids";
@@ -348,5 +362,196 @@ describe("boundaries", () => {
       { id: AUTHORIZATION_ID, kind: "authorization", source: "response" },
       { id: REFUND_ID, kind: "refund", source: "response" },
     ]);
+  });
+});
+
+describe("invoices, payouts and disputes (#356)", () => {
+  it("links an invoice a create answered with, and never its number", () => {
+    // The fixture is the emulator's own answer shape (buildInvoice in
+    // lib/emulator/wire.ts): the id, the printed number down in `detail`, a
+    // line item with an id of its own, and a recorded payment. Only the
+    // first of those four addresses a resource.
+    const found = refs("/v2/invoicing/invoices", {
+      id: SAMPLE_INVOICES.draft,
+      status: "DRAFT",
+      detail: { invoice_number: SAMPLE_INVOICE_NUMBERS.draft },
+      items: [{ id: "ITEM-1", name: "Consulting" }],
+      payments: {
+        transactions: [{ payment_id: SAMPLE_INVOICE_PAYMENTS.deposit }],
+      },
+    });
+    expect(found).toEqual([
+      { id: SAMPLE_INVOICES.draft, kind: "invoice", source: "response" },
+    ]);
+    // Spelled out, because each of the three is a plausible id-shaped string
+    // sitting one field away from the id that is real.
+    expect(found.map((ref) => ref.id)).not.toContain(
+      SAMPLE_INVOICE_NUMBERS.draft,
+    );
+    expect(found.map((ref) => ref.id)).not.toContain("ITEM-1");
+    expect(found.map((ref) => ref.id)).not.toContain(
+      SAMPLE_INVOICE_PAYMENTS.deposit,
+    );
+  });
+
+  it("keeps an invoice addressed and echoed as one link, from the path", () => {
+    expect(
+      refs(`/v2/invoicing/invoices/${SAMPLE_INVOICES.sent}`, {
+        id: SAMPLE_INVOICES.sent,
+        status: "SENT",
+      }),
+    ).toEqual([{ id: SAMPLE_INVOICES.sent, kind: "invoice", source: "path" }]);
+  });
+
+  it("links the batch a payout create names in its header", () => {
+    // PayPal's 201 carries the batch HEADER and nothing else: no top-level
+    // `id`, no items. The sender's own batch id sits beside PayPal's and is
+    // not one: the caller chose it, so it addresses nothing.
+    const found = refs("/v1/payments/payouts", {
+      batch_header: {
+        payout_batch_id: SAMPLE_PAYOUT_BATCHES.pending,
+        batch_status: "PENDING",
+        sender_batch_header: {
+          sender_batch_id: SAMPLE_PAYOUT_SENDER_BATCH_IDS.pending,
+        },
+      },
+    });
+    expect(found).toEqual([
+      { id: SAMPLE_PAYOUT_BATCHES.pending, kind: "payout", source: "response" },
+    ]);
+    expect(found.map((ref) => ref.id)).not.toContain(
+      SAMPLE_PAYOUT_SENDER_BATCH_IDS.pending,
+    );
+  });
+
+  it("links a payout batch read to the batch and to each of its items", () => {
+    const found = refs(
+      `/v1/payments/payouts/${SAMPLE_PAYOUT_BATCHES.success}`,
+      {
+        batch_header: {
+          payout_batch_id: SAMPLE_PAYOUT_BATCHES.success,
+          batch_status: "SUCCESS",
+        },
+        total_items: 2,
+        items: [
+          {
+            payout_item_id: SAMPLE_PAYOUT_ITEMS.succeeded,
+            payout_batch_id: SAMPLE_PAYOUT_BATCHES.success,
+            transaction_id: SAMPLE_PAYOUT_TRANSACTIONS.succeeded,
+            transaction_status: "SUCCESS",
+            payout_item: {
+              sender_item_id: SAMPLE_PAYOUT_SENDER_ITEM_IDS.succeeded,
+            },
+          },
+          {
+            payout_item_id: SAMPLE_PAYOUT_ITEMS.unclaimed,
+            payout_batch_id: SAMPLE_PAYOUT_BATCHES.success,
+            transaction_status: "UNCLAIMED",
+          },
+        ],
+      },
+    );
+    expect(found).toEqual([
+      { id: SAMPLE_PAYOUT_BATCHES.success, kind: "payout", source: "path" },
+      {
+        id: SAMPLE_PAYOUT_ITEMS.succeeded,
+        kind: "payout",
+        source: "response",
+      },
+      {
+        id: SAMPLE_PAYOUT_ITEMS.unclaimed,
+        kind: "payout",
+        source: "response",
+      },
+    ]);
+    // The landed item reports the Transaction Search row it became. Linking
+    // it would merge the two models, exactly as `paypal_reference_id` would.
+    expect(found.map((ref) => ref.id)).not.toContain(
+      SAMPLE_PAYOUT_TRANSACTIONS.succeeded,
+    );
+    expect(found.map((ref) => ref.id)).not.toContain(
+      SAMPLE_PAYOUT_SENDER_ITEM_IDS.succeeded,
+    );
+  });
+
+  it("links a payout item read to the item and to its batch", () => {
+    // `payouts-item` is its own collection, not a path under `payouts`: a
+    // prefix match that ignored the hyphen would read the id as "item".
+    expect(
+      refs(
+        `/v1/payments/payouts-item/${SAMPLE_PAYOUT_ITEMS.unclaimed}/cancel`,
+        {
+          payout_item_id: SAMPLE_PAYOUT_ITEMS.unclaimed,
+          payout_batch_id: SAMPLE_PAYOUT_BATCHES.success,
+          transaction_status: "RETURNED",
+        },
+      ),
+    ).toEqual([
+      { id: SAMPLE_PAYOUT_ITEMS.unclaimed, kind: "payout", source: "path" },
+      { id: SAMPLE_PAYOUT_BATCHES.success, kind: "payout", source: "response" },
+    ]);
+  });
+
+  it("links a dispute, which PayPal keys by dispute_id and not by id", () => {
+    const found = refs(`/v1/customer/disputes/${SAMPLE_DISPUTES.buyerWon}`, {
+      dispute_id: SAMPLE_DISPUTES.buyerWon,
+      status: "RESOLVED",
+      disputed_transactions: [
+        { seller_transaction_id: SAMPLE_TRANSACTIONS.completed },
+      ],
+    });
+    expect(found).toEqual([
+      { id: SAMPLE_DISPUTES.buyerWon, kind: "dispute", source: "path" },
+    ]);
+    // The disputed transaction belongs to another API's model, and which one
+    // is a guess from the field's position.
+    expect(found.map((ref) => ref.id)).not.toContain(
+      SAMPLE_TRANSACTIONS.completed,
+    );
+  });
+
+  it("reads the dispute the body names when the path id is unusable", () => {
+    // The one case the body read exists for: every dispute endpoint names the
+    // id in the path, so the answer's own `dispute_id` matters only when the
+    // path's is not an id this file will store. 65 characters, one over the
+    // cap, and the dispute is still linked rather than lost.
+    expect(
+      refs(`/v1/customer/disputes/${"A".repeat(65)}`, {
+        dispute_id: SAMPLE_DISPUTES.needsResponse,
+      }),
+    ).toEqual([
+      {
+        id: SAMPLE_DISPUTES.needsResponse,
+        kind: "dispute",
+        source: "response",
+      },
+    ]);
+  });
+
+  it("finds nothing in a browse page or a neighboring endpoint", () => {
+    // A list has no id in its path, and its entries are not walked: one
+    // browse call must not land on twenty resources' timelines. Transaction
+    // Search is the documented exception, because there the list is the only
+    // endpoint there is.
+    expect(
+      refs("/v2/invoicing/invoices?page=1", {
+        items: [{ id: SAMPLE_INVOICES.paid }],
+        total_items: 1,
+      }),
+    ).toEqual([]);
+    expect(
+      refs("/v1/customer/disputes?dispute_state=REQUIRED_ACTION", {
+        items: [{ dispute_id: SAMPLE_DISPUTES.needsResponse }],
+      }),
+    ).toEqual([]);
+    // Beside the invoice collection rather than in it: a prefix test that
+    // dropped the separator would read `generate-next-invoice-number` as an
+    // invoice id.
+    expect(
+      refs("/v2/invoicing/generate-next-invoice-number", {
+        invoice_number: SAMPLE_INVOICE_NUMBERS.cancelled,
+      }),
+    ).toEqual([]);
+    expect(refs("/v2/invoicing/templates", { templates: [] })).toEqual([]);
   });
 });

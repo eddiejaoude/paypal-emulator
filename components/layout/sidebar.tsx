@@ -23,6 +23,7 @@ import {
   type ProfileVerification,
 } from "@/components/dashboard/credential-profile-identity";
 import { ADD_SANDBOX_HINT } from "@/lib/setup-credentials";
+import { EXAMPLE_STORE_URL } from "@/lib/journey-model";
 import {
   MODE_CONTROL_LABEL,
   MODE_LABEL,
@@ -42,6 +43,7 @@ import {
   IconExplorer,
   IconHealth,
   IconInvoices,
+  IconJourneys,
   IconLogs,
   IconOverview,
   IconPayouts,
@@ -70,6 +72,7 @@ import { SectionLabel } from "@/components/ui/section-label";
 const NAV_ICONS: Record<NavKey, ReactNode> = {
   overview: <IconOverview />,
   activity: <IconActivity />,
+  journeys: <IconJourneys />,
   connect: <IconConnect />,
   sandbox: <IconSandbox />,
   explorer: <IconExplorer />,
@@ -392,7 +395,7 @@ function SidebarPanel({
         />
 
         <a
-          href="http://127.0.0.1:2998"
+          href={EXAMPLE_STORE_URL}
           target="_blank"
           rel="noopener noreferrer"
           className={`flex items-center gap-2 rounded-md border border-zinc-700 bg-zinc-900 px-2 text-xs font-medium text-zinc-200 transition-colors hover:border-zinc-600 hover:bg-zinc-800 hover:text-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950 ${

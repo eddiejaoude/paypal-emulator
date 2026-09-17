@@ -2,7 +2,9 @@
  * The words Studio uses for its two API targets, and for the controls that
  * move between them. ONE definition each, because the sidebar, the header
  * chips, the data-source strip, the Server Actions that refuse a switch and
- * the docs all render the same sentences.
+ * the docs all render the same sentences. A sentence that more than one
+ * surface prints and that belongs to no single one of them lives here too:
+ * see DEV_SERVER_NEXT_STEP.
  *
  * Client-safe on purpose — no `server-only` fence, nothing from
  * `process.env` — so a Client Component and a Server Action share them.
@@ -71,6 +73,25 @@ export const PROFILE_IDLE_HINT =
 export const VERIFIED_MEANING =
   "PayPal accepted these credentials when they were last tested. It is a " +
   "record of that test, not a live connection.";
+
+// ─── Studio's own origin ──────────────────────────────────────────────────────
+
+/**
+ * The only next step there is when Studio's OWN origin does not answer: the
+ * developer reading it is the person who can start their dev server again.
+ * One string because three different hops have the same answer, and a second
+ * copy of it is how the sentences drift apart (#414, #444): a replay and an
+ * Explorer send (app/actions/result.ts), and a Test Lab scenario's own steps,
+ * which dial the recording proxy from the server (lib/emulator/journeys.ts).
+ *
+ * It lives HERE rather than beside those callers because
+ * lib/emulator/journeys.ts is not an app module: importing the sentence from
+ * `@/app/actions/result` reversed the direction every other lib module keeps
+ * and dragged `next/headers` into the emulator (#451 review). This file is
+ * already the shared home for a sentence more than one surface prints.
+ */
+export const DEV_SERVER_NEXT_STEP =
+  "Check that the dev server is still running and send again.";
 
 // ─── Partial syncs ────────────────────────────────────────────────────────────
 

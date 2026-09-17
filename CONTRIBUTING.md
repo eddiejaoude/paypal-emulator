@@ -649,18 +649,23 @@ unmeasured claim this suite exists to remove.
 
 ### Visual baselines
 
-`e2e/visual.spec.ts` (project `visual`) screenshots the landing page, the
-dashboard overview, the payments table, the webhook drawer, the docs and the
-Test Lab. Its Studio server runs with a **frozen clock**
+`e2e/visual.spec.ts` (project `visual`) screenshots the surfaces that are
+supposed to hold still: the landing page, the dashboard overview, the payments
+table, the webhook drawer, the docs, the Test Lab, the empty journeys history
+and the journey source chooser. Its Studio server runs with a **frozen clock**
 (`e2e/support/frozen-clock.cjs`), so the seeded dataset renders identical
 pixels on every run — masking a timestamp cannot do that, because a masked
 cell still resizes its column and everything to its right moves with it.
 
-Two sets are committed, and Playwright picks the file for the platform the run
-is on: **macOS** (`*-darwin.png`), because GitHub Actions is disabled for this
-repository so the suite runs on the maintainer's machine, and **Linux**
-(`*-linux.png`), taken in the Playwright Docker image. Neither set stands in
-for the other, and since #379 they differ along exactly one axis.
+Baselines are committed per platform and Playwright picks the file for the
+platform the run is on: **macOS** (`*-darwin.png`), because GitHub Actions is
+disabled for this repository so the suite runs on the maintainer's machine,
+and **Linux** (`*-linux.png`), taken in the Playwright Docker image. The
+macOS set is complete; the Linux set currently covers the landing page and the
+payments table only, and a shot with no baseline for the running platform
+skips with a message pointing here rather than comparing against a stale
+file, so regenerate the Linux set below to bring the rest back. Neither set
+stands in for the other, and since #379 they differ along exactly one axis.
 
 That axis is the font rasterizer, which is why the guard in
 `e2e/visual.spec.ts` keys on `process.platform`: the payments table is
@@ -696,8 +701,9 @@ the served HTML against the UTC render of the newest instant in
 and the HTML are the same bytes before hydration, so comparing them to each
 other can pass on a read that is simply early, while the store cannot agree
 with both timezones at once. The darwin set was regenerated under the pins,
-so on macOS `TZ=UTC`, `TZ=Australia/Sydney` and an unset `TZ` all pass
-(8 tests each).
+so on macOS `TZ=UTC`, `TZ=Australia/Sydney` and an unset `TZ` all pass, every
+test in the project each time. The count is deliberately not written here: it
+has been wrong twice, once per shot added since.
 
 Be exact about what the Linux set is. It is bytes that reproduce in
 `mcr.microsoft.com/playwright`: five fresh containers from the recipe below

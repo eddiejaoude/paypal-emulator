@@ -6,6 +6,7 @@ import { eventBus, REFRESH_UI } from "@/lib/event-bus";
 import { getApiBase, isOffline } from "@/lib/env";
 import { PayPalApiError } from "@/lib/paypal-http";
 import { isLocalHostHeader, isLocalOrigin } from "@/lib/request-origin";
+import { DEV_SERVER_NEXT_STEP } from "@/lib/mode-copy";
 
 /**
  * The shape every Server Action returns: a success flag, an optional error
@@ -70,15 +71,6 @@ export function failThrown(
     `Studio could not ${surface}. Reload the page to see what changed, then try again.`,
   );
 }
-
-/**
- * The only next step there is when Studio's OWN origin does not answer: the
- * developer reading it is the person who can start their dev server again.
- * One string because two different hops have the same answer, and a second
- * copy of it is how the two sentences drift apart (#414).
- */
-const DEV_SERVER_NEXT_STEP =
-  "Check that the dev server is still running and send again.";
 
 /**
  * The answer a replay or Explorer send gives when it cannot reach Studio's

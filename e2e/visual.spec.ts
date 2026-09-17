@@ -1,15 +1,22 @@
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { createClient } from "@libsql/client";
 import { test, expect } from "./support/coverage-fixture";
 import { SAMPLE_EMAILS, SAMPLE_EVENTS, SAMPLE_ORDERS } from "@/lib/sample-ids";
 import { fmtCurrency } from "@/lib/format";
-import type { Locator, Page } from "@playwright/test";
+import type {
+  Locator,
+  Page,
+  PageAssertionsToHaveScreenshotOptions,
+} from "@playwright/test";
 
 /**
  * Visual regression on the surfaces that are supposed to hold still (#73
  * Part 3): the landing page, the dashboard overview, the payments table, the
- * webhook payload drawer, the docs, and the Test Lab.
+ * webhook payload drawer, the docs, the Test Lab, and the two states of the
+ * recorded-journey surface that hold still (#448 — the block above those two
+ * tests has the measurement for why the states carrying recorded evidence
+ * cannot).
  *
  * Determinism comes from the server, not from tolerances. This project runs
  * against its own Studio (port BASE-12) with a FROZEN clock, so the seeded
@@ -27,8 +34,9 @@ import type { Locator, Page } from "@playwright/test";
  * of the render (playwright.config.ts), so a set is answerable to a platform
  * rather than to a platform and whatever timezone the shell that launched it
  * was in. CONTRIBUTING.md has a command per set and says what environment
- * each set is answerable to. On a machine with no baselines for its own
- * platform the guard below refuses to run rather than manufacture them.
+ * each set is answerable to. A shot with no baseline for the platform the run
+ * is on skips itself (every shot goes through `shot` below) rather than
+ * writing an expectation this run just made and then comparing against it.
  *
  * What is deliberately NOT here: anything mid-animation or mid-fetch. Each
  * shot waits for the content it is about, and the toast host is empty on a
@@ -39,7 +47,7 @@ import type { Locator, Page } from "@playwright/test";
 // (playwright.config.ts) rather than in this file, beside the frozen clock,
 // at DIFFERENT depths — `colorScheme` under `use`, `reducedMotion` under
 // `use.contextOptions`, which is the only place @playwright/test 1.62 reads
-// it from. Neither is what holds these six shots still: `toHaveScreenshot`
+// it from. Neither is what holds these eight shots still: `toHaveScreenshot`
 // defaults to `animations: "disabled"`, so the matcher has already dealt
 // with every CSS animation in frame before it compares a byte. Measured —
 // these baselines were taken under the flat spelling, i.e. with the
@@ -63,47 +71,96 @@ const SNAPSHOT_DIR = join(__dirname, "visual.spec.ts-snapshots");
 const PLATFORM = process.env.STUDIO_E2E_VISUAL_PLATFORM || process.platform;
 
 /**
- * Whether any `*-visual-<platform>.png` baseline is committed. `-visual-` is
- * the project name Playwright puts in the default snapshot path, and this spec
- * only runs under that project.
+ * The baseline `toHaveScreenshot(name)` compares against on this platform.
+ * Playwright injects this spec's project name (`-visual-`) into the snapshot
+ * path, so a shot named "foo.png" answers to foo-visual-<PLATFORM>.png here.
  */
-const HAS_BASELINES =
-  existsSync(SNAPSHOT_DIR) &&
-  readdirSync(SNAPSHOT_DIR).some((f) => f.endsWith(`-visual-${PLATFORM}.png`));
-
-/**
- * On CI with no baselines for the runner's platform every screenshot
- * assertion WRITES its expectation to disk and fails: six failures that read
- * like a visual regression, and one Playwright release away from passing on a
- * retry against the file the first attempt just wrote (#175). The project
- * pins `retries: 0` so a comparison is never re-asked; this skip is the other
- * half, so such a platform reports "skipped, and here is why" rather than
- * either outcome.
- *
- * Locally (no CI) the miss is left to fail loudly: that is a machine where
- * the baselines can actually be generated, and the failure names the command.
- */
-const SKIP_REASON =
-  `visual: no *-visual-${PLATFORM}.png baselines are committed in ` +
-  `e2e/visual.spec.ts-snapshots — skipping the visual project on CI rather ` +
-  `than comparing each screenshot against one this run wrote itself (#175). ` +
-  `Take baselines on ${PLATFORM} (CONTRIBUTING.md) to enable it.`;
-
-if (process.env.CI && !HAS_BASELINES) {
-  // The reason belongs in the run log as well as the report: a skipped project
-  // is invisible in a CI summary that only counts failures.
-  console.log(SKIP_REASON);
+function baselineFor(name: string): string {
+  const base = name.endsWith(".png") ? name.slice(0, -".png".length) : name;
+  return join(SNAPSHOT_DIR, `${base}-visual-${PLATFORM}.png`);
 }
 
-test.skip(!!process.env.CI && !HAS_BASELINES, SKIP_REASON);
+/**
+ * Take a visual shot, skipping this test when the running platform has no
+ * baseline committed for it. This is the file's ONLY `toHaveScreenshot`
+ * call, which is what makes the guard unforgettable rather than merely
+ * conventional: the matcher has one call site to grep for, so a new shot has
+ * nowhere else to be taken from. A shot with no baseline for this platform
+ * skips instead of writing its own expectation and failing under
+ * `retries: 0`, which is the #175 failure this guard exists to prevent. Six
+ * of the eight are darwin-only today: the two journey states, and the four
+ * whose linux pair was deleted as stale rather than compared against (see
+ * CONTRIBUTING.md, Visual baselines).
+ *
+ * `target` is whatever the shot is of, the page or a locator, and the two
+ * overloads keep the option sets apart: a page shot may pass `fullPage` and
+ * `clip`, a locator shot may not, because `LocatorAssertions.toHaveScreenshot`
+ * takes neither (playwright/types/test.d.ts). Playwright exports a named type
+ * for the page set only; the locator set is DERIVED from it by omitting those
+ * two rather than retyped, so a Playwright upgrade that adds an option cannot
+ * leave the two lists disagreeing. The implementation takes the union, and
+ * `expect` resolves the matcher off it without a cast (`SpecificMatchers`
+ * distributes over the union), so the single call site survives the split.
+ */
+type LocatorShotOptions = Omit<
+  PageAssertionsToHaveScreenshotOptions,
+  "fullPage" | "clip"
+>;
+
+async function shot(
+  name: string,
+  target: Page,
+  options?: PageAssertionsToHaveScreenshotOptions,
+): Promise<void>;
+async function shot(
+  name: string,
+  target: Locator,
+  options?: LocatorShotOptions,
+): Promise<void>;
+async function shot(
+  name: string,
+  target: Page | Locator,
+  options?: PageAssertionsToHaveScreenshotOptions,
+): Promise<void> {
+  test.skip(
+    !existsSync(baselineFor(name)),
+    `visual: no ${name} baseline committed for ${PLATFORM}; take it on ` +
+      `${PLATFORM} (CONTRIBUTING.md) to enable this shot`,
+  );
+  await expect(target).toHaveScreenshot(name, options);
+}
 
 /**
  * Wait for the page to be visually settled: fonts loaded (a fallback face
- * shifts every line of text) and no pending network.
+ * shifts every line of text), no pending network, and the navigation rail's
+ * health verdict arrived where there is a rail.
+ *
+ * The health chip is the one piece of the shell that lands AFTER the load
+ * event: #454 serves it from its own uncached endpoint and fetches it once
+ * the shell has painted, deliberately, so the emulator and PayPal probes
+ * stay off the layout's blocking path. `networkidle` does not cover a
+ * request that has not started yet, and the chip's arrival makes the Health
+ * row one pixel taller, so a full-page shot taken before it is a different
+ * IMAGE from one taken after: 1280x900 against 1280x901, which fails as a
+ * size mismatch rather than as a pixel diff. Waiting for the verdict rather
+ * than for `Checking` is the point, since the loading chip is the narrower
+ * of the two states.
+ *
+ * Keyed on the Health ROW, not on the rail: the docs have an `aside nav` of
+ * their own, so waiting wherever one exists made the docs shot wait thirty
+ * seconds for a chip that page never renders.
  */
 async function settled(page: Page): Promise<void> {
   await page.waitForLoadState("networkidle");
   await page.evaluate(() => document.fonts.ready);
+  const healthRow = page
+    .locator("aside nav")
+    .getByRole("link", { name: /^Health/ });
+  if ((await healthRow.count()) > 0) {
+    await healthRow
+      .getByText(/^(?:Unknown|\d+ (?:pass|warn|fail))$/)
+      .waitFor({ state: "visible" });
+  }
 }
 
 /** Whether this page's context asked the CSS engine for reduced motion. */
@@ -253,6 +310,25 @@ async function readStoreFigures(): Promise<StoreFigures> {
 }
 
 /**
+ * How many journeys this server has recorded.
+ *
+ * Zero is the state the two journey shots below are of, and the guard that
+ * keeps them honest. It guards the Overview and payments shots too: opening a
+ * recording writes a `journeys` row (lib/journey-store.ts) and recording
+ * through it writes payment rows, so a non-zero count means this data dir is
+ * no longer the untouched seed every shot in this file assumes.
+ */
+async function countJourneys(): Promise<number> {
+  const db = createClient({ url: `file:${VISUAL_DATA_DIR}/offline.db` });
+  try {
+    const counted = await db.execute(`SELECT COUNT(*) AS n FROM journeys`);
+    return Number(counted.rows[0]?.n ?? 0);
+  } finally {
+    db.close();
+  }
+}
+
+/**
  * The scope chip a freshly-seeded offline Studio prints. Transcribed rather
  * than imported: `paymentScopeLabel` lives in lib/dashboard-metrics, which
  * reaches `server-only` through lib/paypal-api.
@@ -289,7 +365,7 @@ test.describe("Visual regression", () => {
   // PlaywrightTestProject["use"]` now on that literal is what makes the
   // wrong spelling a compile error rather than a silent no-op. This test
   // covers what the type cannot: whether Playwright DELIVERED the option to
-  // the context. Nothing else in this file can see it — the six shots look
+  // the context. Nothing else in this file can see it: every shot looks
   // identical either way, which is exactly why the config was wrong for so
   // long (#216).
   test("the project runs with prefers-reduced-motion: reduce", async ({
@@ -326,7 +402,7 @@ test.describe("Visual regression", () => {
   });
 
   // The other pinned option no screenshot can vouch for, and the one that
-  // decides what every timestamp in the six shots below SAYS once the frozen
+  // decides what every timestamp in the shots below SAYS once the frozen
   // clock has decided which instant they are about. It is a PAIR of pins:
   // `timezoneId` on the project for the browser, `TZ` in that project's
   // webServer env for the server (playwright.config.ts). Before them the
@@ -442,7 +518,7 @@ test.describe("Visual regression", () => {
     // block, which is the part of the landing page that is supposed to hold
     // still. The diagram's own behaviour is covered functionally by
     // e2e/landing.spec.ts, where an assertion can wait for it.
-    await expect(page).toHaveScreenshot("landing.png");
+    await shot("landing.png", page);
   });
 
   test("the dashboard overview", async ({ page }) => {
@@ -713,9 +789,7 @@ test.describe("Visual regression", () => {
     // No `maxDiffPixels` and no loosened `threshold` came with any of this:
     // the allowance is still Playwright's default of zero, so the next real
     // two-pixel regression on this card fails exactly the way this one did.
-    await expect(page).toHaveScreenshot("dashboard-overview.png", {
-      fullPage: true,
-    });
+    await shot("dashboard-overview.png", page, { fullPage: true });
   });
 
   test("the payments table", async ({ page }) => {
@@ -726,7 +800,7 @@ test.describe("Visual regression", () => {
 
     // The table alone, not the whole page: this shot is about the row layout,
     // the status chips and the money column.
-    await expect(table).toHaveScreenshot("payments-table.png");
+    await shot("payments-table.png", table);
   });
 
   test("the webhook payload drawer", async ({ page }) => {
@@ -738,7 +812,7 @@ test.describe("Visual regression", () => {
     await expect(drawer).toContainText(SAMPLE_EVENTS.captureCompleted);
     await settled(page);
 
-    await expect(drawer).toHaveScreenshot("webhook-drawer.png");
+    await shot("webhook-drawer.png", drawer);
   });
 
   test("the docs", async ({ page }) => {
@@ -746,7 +820,7 @@ test.describe("Visual regression", () => {
     await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
     await settled(page);
 
-    await expect(page).toHaveScreenshot("docs.png", { fullPage: true });
+    await shot("docs.png", page, { fullPage: true });
   });
 
   test("the Test Lab", async ({ page }) => {
@@ -761,9 +835,114 @@ test.describe("Visual regression", () => {
     // another by exactly the digits that differ. Mask that one <code>: it is
     // monospace, so the mask covers the same box whatever the digits are and
     // nothing to its right moves.
-    await expect(page).toHaveScreenshot("test-lab.png", {
+    await shot("test-lab.png", page, {
       fullPage: true,
       mask: [page.locator("code", { hasText: "/api/mock" })],
     });
+  });
+
+  // ── The recorded-journey surface (#444, #448) ─────────────────────────
+  //
+  // Two states, and only two: the empty history and the source chooser.
+  // Both are read-only renders of a Studio that has recorded nothing, which
+  // is what a fresh installation opens on, and neither holds a generated id
+  // or a rendered time.
+  //
+  // WHY THE TWO STATES THAT CARRY EVIDENCE — a live recording and a saved
+  // journey — ARE NOT HERE. Not because their ids and times could not be
+  // held still. Measured, both could:
+  //
+  //   IDS ARE FIXED WIDTH. The emulator mints `ORD-${randomId(6)}`
+  //   (lib/emulator/handlers/orders.ts:480) and derives CAP-/AUTH-/REF- from
+  //   that same suffix, and every place a journey prints one is `font-mono`
+  //   (the trace's resource chips and the step panel's evidence table), so a
+  //   mask covers the same box whatever the six characters are. The Test Lab
+  //   shot above already leans on exactly that for its port.
+  //
+  //   TIMES ARE FROZEN, not merely maskable. Every instant a journey renders
+  //   comes from `Date.now()` inside this server, and this is the one server
+  //   with a frozen clock (STUDIO_FROZEN_NOW, e2e/support/frozen-clock.cjs),
+  //   so a whole recording happens at one instant: every trace row's `at` is
+  //   "0 ms", every duration is absent, and no gap reaches the 1500 ms that
+  //   draws a waiting band (WAIT_ROW_THRESHOLD_MS).
+  //
+  // What rules them out is the DATA DIR. A recording is only evidence if a
+  // real create, approve and capture went through the proxy, and the
+  // emulator writes a payment row for each (`insertPayment(order,
+  // "emulator")`, lib/emulator/handlers/orders.ts:491) into
+  // .studio-visual/offline.db — the seed the Overview and payments shots
+  // above are OF. Measured against that file:
+  //
+  //   synced_transactions   21 rows, every one source = emulator
+  //   USD COMPLETED          8 rows, 1028.98 gross
+  //   payments page size    50 (app/dashboard/payments/page.tsx:16)
+  //
+  // So one recorded checkout takes the payments table from 21 rows to 22 on
+  // its only page, which fails as a screenshot SIZE mismatch rather than as
+  // a pixel diff, and takes the Overview's Completed Payments from 8 to 9
+  // and its USD gross from 1028.98 to 1112.98 for an 84.00 capture. Two
+  // committed baselines move, so an evidence-bearing journey cannot be
+  // photographed on this server at all.
+  //
+  // The gate on those two states is therefore not a screenshot: axe runs on
+  // the live recording and on a saved journey in
+  // e2e/journey-recording.spec.ts, whose server is allowed to record, and
+  // the trace's table equivalent is asserted in
+  // tests/component/journey-trace-table.test.tsx.
+
+  test("the empty journeys history", async ({ page }) => {
+    expect(
+      await countJourneys(),
+      "this server has recorded a journey, so neither this shot nor the " +
+        "Overview and payments shots above are of the untouched seed",
+    ).toBe(0);
+
+    await page.goto("/dashboard/journeys");
+    const main = page.getByRole("main");
+    await expect(main.getByRole("heading", { level: 1 })).toHaveText(
+      "Journeys",
+    );
+    // The state, checked before it is photographed. "No journeys" has two
+    // renders — this panel, and the list with an open recording in it — and
+    // only this one tells the developer what to do first.
+    await expect(
+      main.getByRole("heading", { name: "No journeys recorded yet" }),
+    ).toBeVisible();
+    await settled(page);
+
+    await shot("journeys-empty.png", page, { fullPage: true });
+  });
+
+  test("the journey source chooser", async ({ page }) => {
+    expect(
+      await countJourneys(),
+      "this server has an open or saved recording, so the record page " +
+        "renders the guide rather than the chooser",
+    ).toBe(0);
+
+    await page.goto("/dashboard/journeys/record");
+    const main = page.getByRole("main");
+    await expect(main.getByRole("heading", { level: 1 })).toHaveText(
+      "Record a journey",
+    );
+    // Both states of this route answer to that one h1, so the control is
+    // what says which of them is on screen.
+    await expect(
+      page.getByRole("button", { name: "Start recording" }),
+    ).toBeVisible();
+    // And the target sentence, which this shot is as much about as the three
+    // source cards: it names what a session opened now would record against,
+    // read on the server as the page rendered, and this server is offline.
+    await expect(
+      page.getByText("Studio will record against the local emulator", {
+        exact: false,
+      }),
+    ).toBeVisible();
+    await settled(page);
+
+    // No mask: the chooser prints no port, no id and no time. The one place
+    // this surface shows the proxy base is the snippet on the LIVE guide
+    // (components/dashboard/journey-recording.tsx), which is not this state.
+    await shot("journey-chooser.png", page, { fullPage: true });
   });
 });

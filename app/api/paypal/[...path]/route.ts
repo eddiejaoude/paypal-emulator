@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getApiBase, isOffline } from "@/lib/env";
 import { addApiLog } from "@/lib/api-log-store";
+import { activeRecordingId, noteFocusOrder } from "@/lib/journey-store";
 import { extractResourceRefs } from "@/lib/request-correlation";
 import { redactForStorage } from "@/lib/redact";
 import {
@@ -92,6 +93,16 @@ const PASSTHROUGH_RESPONSE_HEADERS = [
  */
 const ORDER_WRITE_PATH =
   /^v2\/checkout\/orders(?:\/[^/]+\/(?:capture|authorize))?$/;
+
+/**
+ * The create-order call alone: `POST v2/checkout/orders` with no id suffix.
+ * The one whose answer mints a NEW order id, which is the focus a recording
+ * follows. Capture and authorize name an order that already exists, so they
+ * are not where a recording's root is decided (noteFocusOrder in
+ * lib/journey-store.ts, and firstCreatedOrderId, which reads the same
+ * create-only evidence in memory).
+ */
+const CREATE_ORDER_PATH = /^v2\/checkout\/orders$/;
 
 function truncate(text: string, max: number): string {
   return text.length > max ? `${text.slice(0, max)}… [truncated]` : text;
@@ -212,6 +223,22 @@ async function handle(req: Request): Promise<Response> {
   const target = (await isOffline()) ? "emulator" : "sandbox";
   const targetUrl = `${await getApiBase()}/${path}${url.search}`;
 
+  /**
+   * The recording session that is open right now, resolved ONCE per proxied
+   * request and stamped onto every row `record()` writes below (#444).
+   *
+   * Studio's own id, and Studio's alone: it is not in
+   * FORWARD_REQUEST_HEADERS and must never be added there. PayPal is never
+   * told which local recording a developer happens to be making.
+   *
+   * A store that cannot answer leaves the stamp ABSENT rather than failing
+   * the developer's request: the call is still forwarded and still recorded,
+   * it is simply not claimed by a journey. Recording is an observation of
+   * the request, so it must never be what breaks it — the same trade the
+   * observed-order write below makes.
+   */
+  const sessionId = await activeRecordingId().catch(() => null);
+
   /** Set once the body has been read — every recording below reads it. */
   let requestLogBody = "";
 
@@ -231,6 +258,15 @@ async function handle(req: Request): Promise<Response> {
       path: pathWithQuery,
       requestBody: requestLogBody,
       responseBody: outcome.responseBody,
+    });
+    // Extracted from the WHOLE redacted answer, before the storage
+    // truncation below. A Transaction Search page runs to tens of kilobytes
+    // and the stored copy stops mid-string, so JSON.parse of it fails and
+    // the ids in it are lost rather than partly kept (found in review).
+    // Read once here because the focus stamp below reads the same order id.
+    const resourceRefs = extractResourceRefs({
+      path: pathWithQuery,
+      responseBody: redacted.responseBody,
     });
     await addApiLog({
       id: `req-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
@@ -256,17 +292,14 @@ async function handle(req: Request): Promise<Response> {
       // every proxied offline call and log Studio's own calls as the
       // developer's.
       requestId: req.headers.get("paypal-request-id")?.trim() || undefined,
+      // The recording this call belongs to, resolved above. Spread rather
+      // than written as `undefined`, so a call recorded with no recording
+      // open stores NULL: the absence is the answer (#444).
+      ...(sessionId ? { sessionId } : {}),
       requestHeaders: redactedHeaders(req),
       requestBody: truncate(redacted.requestBody, MAX_REQUEST_BODY_STORED),
       responseBody: truncate(redacted.responseBody, MAX_RESPONSE_BODY_STORED),
-      // Extracted from the WHOLE redacted answer, before the truncation on
-      // the line above. A Transaction Search page runs to tens of kilobytes
-      // and the stored copy stops mid-string, so JSON.parse of it fails and
-      // the ids in it are lost rather than partly kept (found in review).
-      resourceRefs: extractResourceRefs({
-        path: pathWithQuery,
-        responseBody: redacted.responseBody,
-      }),
+      resourceRefs,
       createdAt: nowIso(),
     }).catch(() => undefined);
 
@@ -313,6 +346,34 @@ async function handle(req: Request): Promise<Response> {
             error,
           );
         }
+      }
+    }
+
+    // The focus a recording follows, stamped at INGEST the first time a
+    // create order call answers on the proxy (#444 review). Done here, where
+    // the answer is already parsed, so buildJourneyFor stays read-only: a
+    // render reports the focus rather than writing it. Gated on the session
+    // this call was stamped with (noteFocusOrder only touches the OPEN
+    // recording that carries this id) and on the create endpoint, the same
+    // create-only evidence firstCreatedOrderId derives in memory. NOT gated
+    // by target: an offline recording's create goes through the emulator
+    // too, so unlike the observed-order write above this must fire either
+    // way. The order id is read from the extracted refs rather than
+    // orderFromResponseBody, because a minimal create carries an id but no
+    // amount and so maps to no payment row. A failed stamp leaves the
+    // request untouched, the same trade every recording write here makes.
+    if (
+      sessionId &&
+      req.method === "POST" &&
+      outcome.status >= 200 &&
+      outcome.status < 300 &&
+      CREATE_ORDER_PATH.test(path)
+    ) {
+      const createdOrderId = resourceRefs.find(
+        (ref) => ref.kind === "order" && ref.source === "response",
+      )?.id;
+      if (createdOrderId) {
+        await noteFocusOrder(sessionId, createdOrderId).catch(() => undefined);
       }
     }
 

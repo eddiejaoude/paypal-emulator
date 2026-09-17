@@ -20,6 +20,27 @@
       transform: scaleX(1);
     }
   }
+
+  /* The buyer's screen slides as the customer's state changes. Registered
+     here for the same reason as tab-progress above - Tailwind 4 drops
+     keyframes no utility references - and switched off for reduced motion by
+     `motion-reduce:` on the element itself.
+
+     It slides and does NOT fade: axe measures the colour a text node
+     actually renders in, so animating opacity from 0 reports the screen's
+     own copy as a serious contrast failure. The e2e audit caught it at
+     2.06:1 on /dashboard/journeys, where the page opened on a failed capture
+     and the audit ran before any animation had settled. */
+  --animate-journey-shift: journey-shift 240ms ease-out;
+
+  @keyframes journey-shift {
+    from {
+      transform: translateY(3px);
+    }
+    to {
+      transform: none;
+    }
+  }
 }
 
 /* Tailwind 4 preflight leaves buttons on cursor: default (native-app

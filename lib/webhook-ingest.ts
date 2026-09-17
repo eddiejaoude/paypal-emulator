@@ -25,7 +25,7 @@ import {
   type ForwardBlockReason,
   type ForwardDecision,
 } from "@/lib/webhook-policy";
-import { eventBus, WEBHOOK_RECEIVED } from "@/lib/event-bus";
+import { eventBus, REFRESH_UI, WEBHOOK_RECEIVED } from "@/lib/event-bus";
 import {
   getPayPalToken,
   getPayPalTokenForProfile,
@@ -311,6 +311,14 @@ export async function forwardStored(opts: ForwardStoredOpts): Promise<boolean> {
     opts.rawBody,
   );
   await addAttempt(opts.rowId, result.attempt);
+  // The attempt needs a nudge of its own. The receive path broadcasts
+  // WEBHOOK_RECEIVED when the delivery is STORED, and this forward is
+  // fire-and-forget from there (queueForwardStored below), so its outcome
+  // lands on the row seconds after that broadcast has been and gone.
+  // Without this, a journey page showing the handler step sits on "waiting"
+  // until some unrelated nudge happens along, and the developer refreshes by
+  // hand to see a result Studio already had (#444).
+  eventBus.emit(REFRESH_UI);
   return result.ok;
 }
 
@@ -753,6 +761,12 @@ export async function retryForward(eventId: string): Promise<NextResponse> {
     logForwardDecision(eventId, event.type, decision.blockReason, true);
   }
   await addAttempt(eventId, result.attempt);
+  /* The drawer that asked for this retry refreshes itself from the response,
+     but a journey open in another tab is showing the same attempt history
+     and has nothing to tell it. The emulator's own retry path already pairs
+     addAttempt with this emit (lib/emulator/events.ts), so this is the same
+     rule applied to the manual one (#444). */
+  eventBus.emit(REFRESH_UI);
 
   if (!result.ok && result.status === null) {
     // No HTTP status came back at all — the forward target refused the

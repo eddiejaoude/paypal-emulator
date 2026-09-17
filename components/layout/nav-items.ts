@@ -22,6 +22,7 @@ export type NavGroup = "Build" | "Inspect" | "System";
 export type NavKey =
   | "overview"
   | "activity"
+  | "journeys"
   | "connect"
   | "sandbox"
   | "explorer"
@@ -65,9 +66,13 @@ export const navGroups: readonly NavGroup[] = ["Build", "Inspect", "System"];
  * Every dashboard page in the rail, in render order.
  *
  * The grouping is the point (#96): "Build" is where you make things happen,
- * "Inspect" is the read-only views over what happened, "System" is Studio's
- * own plumbing. Thirteen items in one flat list buried the Test Lab — the
- * primary do-things page — second from the bottom.
+ * "Inspect" is the views over what happened, and "System" is Studio's own
+ * plumbing. Journeys sits in Inspect, not Build, because a journey makes no
+ * call of its own: unlike the Test Lab or the Explorer, which drive PayPal
+ * themselves, recording only marks which of your own traffic to correlate,
+ * and inspecting an id you never recorded is a pure read. Thirteen items in
+ * one flat list buried the Test Lab, the primary do-things page, second from
+ * the bottom.
  */
 export const navItems: readonly NavItem[] = [
   {
@@ -131,6 +136,14 @@ export const navItems: readonly NavItem[] = [
     href: "/dashboard/catalog",
     group: "Build",
     shortcut: "a",
+  },
+
+  {
+    key: "journeys",
+    label: "Journeys",
+    href: "/dashboard/journeys",
+    group: "Inspect",
+    shortcut: "j",
   },
 
   {

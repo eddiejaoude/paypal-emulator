@@ -81,12 +81,22 @@ function getMockUrlOverride(): string | null {
 }
 
 /**
+ * The address Studio dials itself on, server-side. 127.0.0.1 rather than
+ * localhost avoids IPv6 resolution mismatches on a self-call: a name that
+ * resolves to ::1 first reaches nothing when the server is listening on IPv4
+ * only, and the refusal reads as "Studio is down" rather than as the
+ * resolution mismatch it is.
+ */
+const LOOPBACK_HOST = "127.0.0.1";
+
+/**
  * Base URL the local emulator is served from. Used internally by Studio's own
  * API client so it dogfoods the exact same endpoints the developer's SDK hits.
- * 127.0.0.1 (not localhost) avoids IPv6 resolution mismatches on self-calls.
  */
 export function getMockBaseUrl(): string {
-  return getMockUrlOverride() ?? `http://127.0.0.1:${DEFAULT_PORT}/api/mock`;
+  return (
+    getMockUrlOverride() ?? `http://${LOOPBACK_HOST}:${DEFAULT_PORT}/api/mock`
+  );
 }
 
 /** Human-friendly emulator URL shown in the Connect wizard and docs. */
@@ -112,6 +122,26 @@ function getStudioOrigin(): string {
     }
   }
   return `http://localhost:${DEFAULT_PORT}`;
+}
+
+/** The path Studio's recording proxy answers on, under Studio's own origin. */
+const PROXY_PATH = "/api/paypal";
+
+/**
+ * The URL a developer points `PAYPAL_API_BASE` at: Studio's recording proxy
+ * (app/api/paypal/[...path]/route.ts).
+ *
+ * One base URL for every mode, which is the proxy's whole promise — it
+ * follows Studio's own API target, so switching between the local emulator
+ * and the PayPal sandbox never changes the application's configuration.
+ *
+ * The one place this URL is composed. The guided journey's connect step, the
+ * Connect wizard and the docs all say the same sentence to the developer, and
+ * a second copy of it is how one of them ends up naming a port Studio is not
+ * served on (#444).
+ */
+export function getProxyBaseUrl(): string {
+  return `${getStudioOrigin()}${PROXY_PATH}`;
 }
 
 /**

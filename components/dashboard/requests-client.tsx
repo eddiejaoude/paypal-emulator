@@ -18,6 +18,7 @@ import { buildHar, exportFileName } from "@/lib/har";
 import { buildPostmanCollection } from "@/lib/postman";
 import { explainPayPalError } from "@/lib/paypal-errors";
 import { fmtTimeWithSeconds, httpStatusClass } from "@/lib/format";
+import { InspectJourneyLink } from "@/components/dashboard/inspect-journey-link";
 import {
   formatHeaderLines,
   isTokenExchange,
@@ -278,7 +279,11 @@ function Correlation({
                     aria-label={`Show all calls that named ${ref.id}`}
                   >
                     All calls for this id
-                  </ButtonLink>
+                  </ButtonLink>{" "}
+                  {/* The same evidence as one story: the calls, the deliveries
+                      that named this id and every forwarding attempt, in the
+                      order they happened (#356, #447). */}
+                  <InspectJourneyLink id={ref.id} />
                 </li>
               );
             })}
