@@ -20,6 +20,11 @@
  * runs as a subprocess rather than an import because the script's exit code is
  * half of what is being asserted (the note must never change it), and because
  * the script does its work at module scope and exits.
+ *
+ * The same subprocess run answers the copy rule the gate's output is held to:
+ * `.husky/pre-push` makes this table the only CI output this repository has,
+ * so a dash in it is copy a person reads. Three strings carried one until
+ * #441, having survived #337's sweep because nothing checked them.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { spawnSync } from "node:child_process";
@@ -389,4 +394,33 @@ describe("the project-floors note", () => {
       expect(run.status, run.stderr).toBe(expected.status);
     });
   }
+});
+
+/** An em dash or an en dash, the two the Voice rule forbids in copy. */
+const DASH = /[\u2014\u2013]/;
+
+describe("the gate's printed copy", () => {
+  it("carries no em dash or en dash when both gates pass", () => {
+    const run = runGate({ hit: 7800, of: 10000 });
+
+    expect(run.status, run.stderr).toBe(0);
+    // The whole line is expected rather than the character, so a failure
+    // names the string to fix.
+    expect(
+      `${run.stdout}${run.stderr}`
+        .split("\n")
+        .filter((line) => DASH.test(line)),
+    ).toEqual([]);
+  });
+
+  it("carries no em dash or en dash in the refusal a below-floor row prints", () => {
+    const run = runGate({ hit: 9040, of: 11744 });
+
+    expect(run.status, run.stderr).toBe(1);
+    expect(
+      `${run.stdout}${run.stderr}`
+        .split("\n")
+        .filter((line) => DASH.test(line)),
+    ).toEqual([]);
+  });
 });
