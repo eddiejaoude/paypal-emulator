@@ -326,10 +326,13 @@ async function focusMoves(act: () => Promise<void>): Promise<Element[]> {
  *
  * Void reached that state by a longer road, which is why its two buttons
  * carry keys. Unkeyed, React reconciled the Void button into Keep, since
- * both are the fragment's second child: the node survived with new text, so
- * focus never moved and no focus event fired. Keyed, the trigger unmounts
- * and the effect's focus is a real one, the same as Remove and refund get
- * from their own first child changing element type.
+ * both states of that slot are fragments whose second child is a Button:
+ * the node survived with new text, so focus never moved and no focus event
+ * fired. Keyed, the trigger unmounts and the effect's focus is a real one.
+ * The other two questions get the remount from their own shapes rather than
+ * from keys: refund's slot is a fragment while the question is open and a
+ * bare Button while it is not, and Remove's two fragments differ at their
+ * first child, a span against a Button.
  *
  * The two questions do not have the same answer. Void's is Keep, the safe
  * half, which is where Studio's other confirmations land

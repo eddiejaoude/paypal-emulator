@@ -392,13 +392,18 @@ export function PaymentActions({
             <Button
               // Load-bearing, not decoration. Without distinct keys React
               // reconciles this Button into the Void button that opened the
-              // question, because both sit at the fragment's second child:
-              // the node stays, keeps the focus it already had, and the
-              // effect's focus() fires no focus event, so a screen reader
-              // hears nothing about the question or its new description.
-              // Keyed, the trigger unmounts and Keep mounts, which is what
-              // Remove and Refund already get for free from their own first
-              // child changing element type.
+              // question, because both states of this slot are fragments
+              // whose second child is a Button: the node stays, keeps the
+              // focus it already had, and the effect's focus() fires no
+              // focus event, so a screen reader hears nothing about the
+              // question or its new description. Keyed, the trigger unmounts
+              // and Keep mounts. The other two questions get that remount
+              // without keys for reasons of their own: refund's slot holds a
+              // fragment while the question is open and a bare Button while
+              // it is not, and Remove's two fragments differ at their first
+              // child, a span against a Button. Either way the element type
+              // at the compared position changes, which is what this pair
+              // lacked.
               key="keep"
               ref={keepRef}
               onClick={() => {
