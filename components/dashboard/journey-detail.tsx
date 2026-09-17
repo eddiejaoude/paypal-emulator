@@ -1,19 +1,20 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
   formatElapsed,
   JourneyTrace,
   StatusChip,
   Storefront,
-  type ChipState,
 } from "@/components/dashboard/journey-visuals";
 import {
   attentionStep,
   completedCount,
   failedStep,
   JOURNEY_MODE_LABEL,
+  outcomeChip,
   sourceFor,
+  type ChipState,
   type EvidenceField,
   type EvidencePayload,
   type Journey,
@@ -31,12 +32,13 @@ import {
   HelpBlock,
   JourneyBanner,
   JourneyPageHeader,
+  JourneyPanel,
   JourneySessionLine,
   JourneyStepper,
   STATE_COPY,
   stepChipState,
   type StepperCell,
-} from "@/components/dashboard/journey-recording";
+} from "@/components/dashboard/journey-shell";
 import { ButtonLink } from "@/components/ui/button";
 import { fmtIsoLondon } from "@/lib/format";
 
@@ -53,9 +55,10 @@ import { fmtIsoLondon } from "@/lib/format";
  *
  * It wears the recording page's shape, because a recorded journey and the
  * session that recorded it are one concept: the header row, the unboxed
- * session line, the outcome card, the stepper and the stage all come from
- * components/dashboard/journey-recording.tsx rather than from a second copy
- * here. What history is allowed to differ in is small and deliberate:
+ * session line, the outcome card, the stepper, the panel frame and the stage
+ * all come from components/dashboard/journey-shell.tsx rather than from a
+ * second copy here. What history is allowed to differ in is small and
+ * deliberate:
  *
  *   IT IS WHERE SAVING LANDS. The record page saves and navigates here with
  *   ?saved=1 rather than showing a confirmation screen of its own, so the
@@ -90,17 +93,14 @@ const PENDING_TONE: Record<PendingState, Tone> = {
   "not-expected": "zinc",
 };
 
-/** The outcome in the shared state language, so the word carries an icon. */
-const OUTCOME_CHIP: Record<JourneyOutcome, ChipState> = {
-  complete: "completed",
-  failed: "failed",
-  incomplete: "waiting",
-};
-
+/* The banner tone travels with the outcome chip: an incomplete journey wears
+   the quiet waiting-later chip, because a saved journey is never listening, so
+   the card behind it is quiet too rather than amber (review finding 1).
+   Complete and failed keep their green and red. */
 const OUTCOME_TONE: Record<JourneyOutcome, Tone> = {
   complete: "green",
   failed: "red",
-  incomplete: "amber",
+  incomplete: "zinc",
 };
 
 /**
@@ -210,55 +210,43 @@ function SavedStepPanel({
   const shares = settlingEvent?.sharesRequestId;
 
   return (
-    <section
-      aria-labelledby="step-title"
-      className="flex h-[504px] min-w-0 flex-col overflow-hidden rounded-lg border border-zinc-800 bg-zinc-950"
+    <JourneyPanel
+      className="h-[504px]"
+      eyebrow={`Step ${position} of ${total}`}
+      title={step.title}
+      aside={
+        <StatusChip
+          state={chip}
+          label={
+            step.state === "waiting"
+              ? "Waiting when saved"
+              : STATE_COPY[step.state].label
+          }
+        />
+      }
     >
-      <div className="shrink-0 border-b border-zinc-800 p-4">
-        <p className="text-xs text-zinc-400">
-          Step {position} of {total}
-        </p>
-        <div className="mt-1 flex items-start justify-between gap-3">
-          <h2
-            id="step-title"
-            className="min-w-0 text-sm font-semibold text-zinc-100"
-          >
-            {step.title}
-          </h2>
-          <StatusChip
-            state={chip}
-            label={
-              step.state === "waiting"
-                ? "Waiting when saved"
-                : STATE_COPY[step.state].label
-            }
-          />
-        </div>
-      </div>
-      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
-        {step.state === "failed" && step.failure ? (
-          <>
-            <HelpBlock help={step.failure} tone="red" />
-            <EvidenceBlock
-              evidence={step.failure.evidence}
-              {...(shares ? { shares } : {})}
-            />
-          </>
-        ) : null}
-        {step.state === "completed" && step.evidence ? (
+      {step.state === "failed" && step.failure ? (
+        <>
+          <HelpBlock help={step.failure} tone="red" />
           <EvidenceBlock
-            evidence={step.evidence}
+            evidence={step.failure.evidence}
             {...(shares ? { shares } : {})}
           />
-        ) : null}
-        {!settled && step.pending ? (
-          <HelpBlock
-            help={savedPendingHelp(step.pending, settlingEvent)}
-            tone={PENDING_TONE[step.pending.state]}
-          />
-        ) : null}
-      </div>
-    </section>
+        </>
+      ) : null}
+      {step.state === "completed" && step.evidence ? (
+        <EvidenceBlock
+          evidence={step.evidence}
+          {...(shares ? { shares } : {})}
+        />
+      ) : null}
+      {!settled && step.pending ? (
+        <HelpBlock
+          help={savedPendingHelp(step.pending, settlingEvent)}
+          tone={PENDING_TONE[step.pending.state]}
+        />
+      ) : null}
+    </JourneyPanel>
   );
 }
 
@@ -284,15 +272,15 @@ function GuidedJourney({
   const checked = completedCount(steps);
   const failed = failedStep(steps);
   const waitingIndex = steps.findIndex((step) => step.state === "waiting");
-  /* The words come from the projection: a capture PayPal rejected is a
-     finished journey WITH a failure, and only a step still waiting makes a
-     journey incomplete. The list says it the same way, from the same fields. */
-  const chip =
-    journey.outcome === "complete"
-      ? "Complete"
-      : failed
-        ? `Failed at step ${failed.position} of ${total}`
-        : `Incomplete: ${checked} of ${total}`;
+  /* The outcome chip and its label come from the projection's one source
+     (JourneyModel's outcomeChip), so "Incomplete: 5 of 6" here and on the list
+     read from one object rather than two lookalikes (review finding 1). */
+  const outcome = outcomeChip({
+    outcome: journey.outcome,
+    completedSteps: checked,
+    totalSteps: total,
+    ...(failed ? { failedPosition: failed.position } : {}),
+  });
 
   /* One selection, two views of it: the recorded row and the guide step it
      settled. Holding them in one object is what keeps the trace and the
@@ -305,6 +293,18 @@ function GuidedJourney({
       return { step: step?.id ?? "", event: step?.focusEvent ?? -1 };
     },
   );
+  /* "Saved." is announced from a region that mounts empty and takes its text
+     on the next frame: a live region that arrives already holding its text is
+     not reliably read, which is the case the announcement exists for (review
+     finding on the silent live region). The frame callback is what makes the
+     empty region a committed DOM node before the text lands in it, and it is
+     also why the write is not a synchronous setState in the effect body. */
+  const [savedNotice, setSavedNotice] = useState("");
+  useEffect(() => {
+    if (!arrived) return;
+    const frame = requestAnimationFrame(() => setSavedNotice("Saved."));
+    return () => cancelAnimationFrame(frame);
+  }, [arrived]);
 
   function selectRow(index: number) {
     setSelection((previous) => ({
@@ -373,6 +373,10 @@ function GuidedJourney({
         </div>
       }
     >
+      <p aria-live="polite" role="status" className="sr-only">
+        {savedNotice}
+      </p>
+
       <JourneySessionLine
         facts={[
           <span key="id" className="font-mono">
@@ -392,19 +396,16 @@ function GuidedJourney({
               ]
             : []),
         ]}
-        right={
-          <StatusChip state={OUTCOME_CHIP[journey.outcome]} label={chip} />
-        }
+        right={<StatusChip state={outcome.state} label={outcome.label} />}
       />
 
       {/* The banner slot: the outcome card, which is also the whole of the old
-          save confirmation screen. */}
-      <JourneyBanner
-        tone={OUTCOME_TONE[journey.outcome]}
-        {...(arrived ? { role: "status" as const } : {})}
-      >
+          save confirmation screen. It carries no role now: a card that mounts
+          already holding "Saved." is not reliably announced, so the save is
+          announced from the persistent live region above instead (finding 4). */}
+      <JourneyBanner tone={OUTCOME_TONE[journey.outcome]}>
         {arrived ? "Saved. " : ""}
-        {chip}. {labeling}
+        {outcome.label}. {labeling}
       </JourneyBanner>
 
       <p className="text-xs leading-5 text-zinc-400">
@@ -462,6 +463,8 @@ function GuidedJourney({
           {source.hasBuyerScreen ? (
             <Storefront
               state={journey.events.at(-1)?.experience ?? "checkout"}
+              {...(journey.amount ? { amount: journey.amount } : {})}
+              {...(journey.root ? { orderId: journey.root.id } : {})}
             />
           ) : (
             <p className="rounded-lg border border-zinc-800 bg-zinc-950 p-3 text-xs leading-5 text-zinc-400">
@@ -558,34 +561,17 @@ function InspectedEventPanel({
   };
 
   return (
-    <section
-      aria-labelledby="event-title"
-      className="flex h-[504px] min-w-0 flex-col overflow-hidden rounded-lg border border-zinc-800 bg-zinc-950"
+    <JourneyPanel
+      className="h-[504px]"
+      eyebrow={`Recorded event ${position} of ${total}`}
+      title={event.title}
     >
-      <div className="shrink-0 border-b border-zinc-800 p-4">
-        <p className="text-xs text-zinc-400">
-          Recorded event {position} of {total}
-        </p>
-        <h2
-          id="event-title"
-          className="mt-1 min-w-0 text-sm font-semibold text-zinc-100"
-        >
-          {event.title}
-        </h2>
-      </div>
-      {/* The one scroller in the panel, focusable because a region that
-          scrolls has to be reachable from the keyboard. */}
-      <div
-        tabIndex={0}
-        className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500"
-      >
-        <p className="text-[13px] leading-5 text-zinc-300">{event.summary}</p>
-        <EvidenceBlock
-          evidence={evidence}
-          {...(event.sharesRequestId ? { shares: event.sharesRequestId } : {})}
-        />
-      </div>
-    </section>
+      <p className="text-[13px] leading-5 text-zinc-300">{event.summary}</p>
+      <EvidenceBlock
+        evidence={evidence}
+        {...(event.sharesRequestId ? { shares: event.sharesRequestId } : {})}
+      />
+    </JourneyPanel>
   );
 }
 

@@ -18,7 +18,6 @@ import { SOURCES, type Journey } from "@/lib/journey-model";
 const router = { push: vi.fn(), refresh: vi.fn() };
 vi.mock("next/navigation", () => ({
   useRouter: () => router,
-  useSearchParams: () => new URLSearchParams(),
 }));
 vi.mock("@/app/actions/journey-recording", () => ({
   discardRecordingAction: vi.fn(),
@@ -51,6 +50,7 @@ describe("a recording handed no checkout guide (#356)", () => {
         journey={WITHOUT_GUIDE}
         sources={SOURCES}
         mode="sandbox"
+        initialSource="app"
       />,
     );
 

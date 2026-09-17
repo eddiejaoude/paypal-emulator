@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { render, screen, within } from "@testing-library/react";
-import { EvidenceBlock } from "@/components/dashboard/journey-recording";
+import { EvidenceBlock } from "@/components/dashboard/journey-shell";
 import type { JourneyEvent, StepEvidence } from "@/lib/journey-model";
 
 /**
