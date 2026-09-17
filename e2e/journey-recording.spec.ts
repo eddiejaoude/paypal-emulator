@@ -172,6 +172,15 @@ test.describe("Guided journey recording", () => {
     await expect(page.locator(`a[href="${savedPath}"]`)).toContainText(
       "Checkout for 84.00 USD, captured",
     );
+    await expect(
+      page.getByRole("heading", { name: "Example journeys" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: /^Successful checkout/ }),
+    ).toHaveAttribute(
+      "href",
+      "/dashboard/journeys/examples/successful-checkout",
+    );
   });
 
   test("keeps a second checkout as its own journey, and discards on request", async ({

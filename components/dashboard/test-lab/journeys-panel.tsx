@@ -57,6 +57,7 @@ export function JourneysSection() {
           return (
             <div
               key={journey.id}
+              id={`journey-${journey.id}`}
               data-journey={journey.id}
               className="flex flex-col rounded-lg border border-zinc-800 bg-zinc-900 p-5"
             >

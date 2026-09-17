@@ -2,11 +2,15 @@
 
 A recorded journey is one checkout, from the call your application made to the webhook your handler answered. Studio watches its own [recording proxy](/docs/api-proxy), correlates what it recorded, and checks six steps off that evidence. Every settled step names the recorded call, delivery, or resource state behind it, and a step with no record behind it stays unsettled rather than assumed.
 
-Test Lab's one-click stories used to live at this URL. They moved to [scripted scenarios](/docs/scenarios), and they are a different feature: Studio makes those calls itself and fabricates the history. A recorded journey makes the opposite claim, because everything in it is your own traffic.
+The Journeys index keeps three different learning tools separate:
 
-Three surfaces read the same projection. `/dashboard/journeys` lists every journey you saved, `/dashboard/journeys/record` guides a session while it is open, and a saved journey reads back at its own address. All of them sit in one list, whatever produced them, and every row carries its source badge and the sentence saying what that source proves.
+- **Your recordings** are immutable evidence saved from Studio's proxy. They can come from your application, the bundled example store, or Test Lab, and every row states its source and coverage.
+- **Illustrative examples** are deterministic synthetic references shipped with Studio. They never enter the journey database, never affect recording counts, and never claim to be application, emulator, or PayPal sandbox evidence.
+- **[Test Lab scripted scenarios](/docs/scenarios)** make local emulator calls and create real local evidence to inspect. They do not exercise your checkout UI and do not validate PayPal sandbox behavior.
 
-A fourth way in needs no session at all: [inspect a journey you did not record](#inspect-a-journey-you-did-not-record) builds one on demand from any id Studio already has records for.
+`/dashboard/journeys` lists saved recordings separately from the three illustrative examples. `/dashboard/journeys/record` guides a session while it is open. A saved recording reads back at `/dashboard/journeys/[id]`, while an illustrative reference uses the collision-free `/dashboard/journeys/examples/[id]` namespace.
+
+You can also [inspect a journey you did not record](#inspect-a-journey-you-did-not-record) on demand from any id Studio already has records for.
 
 ## Record one
 
@@ -55,6 +59,18 @@ Four states carry an unsettled step, and they are not synonyms:
 | Test Lab scenario | Test Lab            | Studio and PayPal                | Your application's UI, because Studio made the calls itself and no request came from your code                                                       |
 
 The badge and the coverage sentence travel together everywhere a journey appears: on its row in the list, in the caption above the trace, and on the saved journey. A recording that never touched your checkout code cannot be read as one that did.
+
+## Use the illustrative examples
+
+The three examples show the inspector before you have to complete any setup:
+
+1. **Successful checkout** reaches order creation, buyer approval, capture, signature verification, and a handler response of `200`.
+2. **Capture rejected** stops on a definitive `422`. No money moved, no capture was created, and no capture webhook is due.
+3. **Webhook retry recovered** keeps one event id across a handler response of `500`, a manual resend 7.0 seconds later, and a later response of `200`.
+
+Every list row and detail page carries the **Illustrative example** badge and the sentence: **Synthetic reference. It did not come from your application or PayPal sandbox.** The pages are read-only. Opening them does not start a recording, run a scenario, or write a journey row.
+
+The successful example links to **Record with the example store**. That flow records real evidence from the bundled store against the local emulator, or against PayPal sandbox after you switch Studio's target. The rejected-capture example links to Test Lab's **Declines, retries, and recovery** scenario. Test Lab is local-emulator evidence only and does not exercise your checkout UI. The webhook retry example has no run action because Studio does not yet have a deterministic handler that fails once and then accepts a manual retry.
 
 ## Stopping early saves an honest journey
 

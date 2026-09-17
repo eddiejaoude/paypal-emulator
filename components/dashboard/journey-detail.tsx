@@ -42,23 +42,29 @@ import {
 import { ButtonLink } from "@/components/ui/button";
 import { fmtIsoLondon } from "@/lib/format";
 
+/** Controls and scope copy shown only for a static illustrative reference. */
+export interface IllustrativeJourneyPresentation {
+  /** `null` when no Studio surface can reproduce the reference deterministically. */
+  action: { label: string; href: string } | null;
+  actionDescription: string;
+}
+
 /**
- * One saved journey for issues #444 and #356: the developer's own recorded
- * history, read back from the evidence that was stamped with its recording id.
+ * One read-only journey for issues #444, #356 and #453. A saved journey reads
+ * the developer's recorded history; an illustrative journey reads static
+ * synthetic evidence and never claims a store row.
  *
- * Everything on the page is the projection in lib/journey-model.ts, built by
- * lib/journey-store.ts from the calls, deliveries and resource state the
- * session recorded. The route resolves the id on the server and answers a
- * journey that does not exist with a 404, because a journey is a row in
- * Studio's own database rather than something this browser might happen to
- * remember.
+ * Saved history is projected in lib/journey-model.ts from evidence stamped
+ * with its recording id. Illustrative input uses the same immutable
+ * presentation contract, but arrives from lib/journey-examples.ts and stays
+ * outside persistence.
  *
- * It wears the recording page's shape, because a recorded journey and the
- * session that recorded it are one concept: the header row, the unboxed
- * session line, the outcome card, the stepper, the panel frame and the stage
- * all come from components/dashboard/journey-shell.tsx rather than from a
- * second copy here. What history is allowed to differ in is small and
- * deliberate:
+ * Both wear the recording page's shape, because recorded and illustrative
+ * evidence need the same inspector: the header row, session line, outcome
+ * card, stepper, panel frame and stage all come from
+ * components/dashboard/journey-shell.tsx rather than from a second copy here.
+ *
+ * Saved history is still allowed to differ in three deliberate ways:
  *
  *   IT IS WHERE SAVING LANDS. The record page saves and navigates here with
  *   ?saved=1 rather than showing a confirmation screen of its own, so the
@@ -84,6 +90,7 @@ const SOURCE_NOTE: Record<JourneySourceId, string | null> = {
     "Test Lab drove these calls, so nothing in this journey exercises your own application UI.",
   unknown:
     "Studio was not recording a session when these calls arrived, so this journey says what the records show and nothing about where the traffic came from.",
+  illustrative: null,
 };
 
 /** The panel tone for a step that holds no evidence: one look per state. */
@@ -134,6 +141,73 @@ function BackToJourneys() {
     >
       Back to journeys
     </ButtonLink>
+  );
+}
+
+function IllustrativeBadge() {
+  return (
+    <span className="inline-flex shrink-0 items-center rounded border border-zinc-700 bg-zinc-800/60 px-1.5 py-0.5 text-xs text-zinc-300">
+      Illustrative example
+    </span>
+  );
+}
+
+function DetailControls({
+  illustrative,
+}: {
+  illustrative?: IllustrativeJourneyPresentation;
+}) {
+  return (
+    <div className="flex items-center gap-3">
+      {illustrative ? (
+        illustrative.action ? (
+          <ButtonLink
+            href={illustrative.action.href}
+            variant="default"
+            size="md"
+          >
+            {illustrative.action.label}
+          </ButtonLink>
+        ) : null
+      ) : (
+        <ButtonLink
+          href="/dashboard/journeys/record"
+          variant="primary"
+          size="md"
+        >
+          Record another
+        </ButtonLink>
+      )}
+      <BackToJourneys />
+    </div>
+  );
+}
+
+function ReadOnlyProvenance({
+  journey,
+  actionDescription,
+}: {
+  journey: Journey;
+  actionDescription?: string;
+}) {
+  const source = sourceFor(journey.source);
+  if (journey.status === "illustrative") {
+    return (
+      <div className="space-y-1 text-xs leading-5 text-zinc-400">
+        <p>{source.coverage}</p>
+        {actionDescription ? <p>{actionDescription}</p> : null}
+        <p>
+          Read-only reference: viewing it never records, re-runs or edits it.
+        </p>
+      </div>
+    );
+  }
+  const note = SOURCE_NOTE[journey.source];
+  return (
+    <p className="text-xs leading-5 text-zinc-400">
+      Immutable history: nothing on this page records, re-runs, or edits it.
+      {note ? ` ${note}` : ""}
+    </p>
   );
 }
 
@@ -261,10 +335,12 @@ function SavedStepPanel({
 function GuidedJourney({
   journey,
   arrived,
+  illustrative,
 }: {
   journey: Journey;
   /** True when the record page has just saved this journey and come here. */
   arrived: boolean;
+  illustrative?: IllustrativeJourneyPresentation;
 }) {
   const steps = journey.steps;
   const total = steps.length;
@@ -340,38 +416,23 @@ function GuidedJourney({
           : STATE_COPY[step.state].label,
     },
   }));
-  const note = SOURCE_NOTE[journey.source];
-  /* Why the journey carries the label it carries, said once. The chip says
-     how much was checked; this says what the count means.
-
-     A complete journey is not necessarily a fully CHECKED one: a step
-     nothing was configured to observe, and one nothing made due, are settled
-     without evidence behind them. Saying "all 6 steps were checked" over a
-     not-configured step would be the unearned claim #444 exists to stop. */
   const labeling =
-    journey.outcome === "incomplete" && journey.stoppedAt
-      ? `It is labeled incomplete because step ${journey.stoppedAt.position} of ${total} was still waiting when it was saved: ${journey.stoppedAt.title}.`
-      : failed
-        ? `Every step settled and step ${failed.position} of ${total} failed: ${failed.title}. The failure and its evidence are kept rather than hidden.`
-        : checked === total
-          ? `All ${total} steps were checked from recorded evidence.`
-          : `${checked} of ${total} steps were checked from recorded evidence, and nothing was left waiting: the rest could not be observed in this recording.`;
+    journey.status === "illustrative"
+      ? failed
+        ? `This illustrative sequence fails at step ${failed.position} of ${total}: ${failed.title}. The definitive failure and its consequence stay visible.`
+        : `This illustrative sequence reaches all ${total} steps and ends on the final accepted event.`
+      : journey.outcome === "incomplete" && journey.stoppedAt
+        ? `It is labeled incomplete because step ${journey.stoppedAt.position} of ${total} was still waiting when it was saved: ${journey.stoppedAt.title}.`
+        : failed
+          ? `Every step settled and step ${failed.position} of ${total} failed: ${failed.title}. The failure and its evidence are kept rather than hidden.`
+          : checked === total
+            ? `All ${total} steps were checked from recorded evidence.`
+            : `${checked} of ${total} steps were checked from recorded evidence, and nothing was left waiting: the rest could not be observed in this recording.`;
 
   return (
     <JourneyPage
       title={journey.title}
-      controls={
-        <div className="flex items-center gap-3">
-          <ButtonLink
-            href="/dashboard/journeys/record"
-            variant="primary"
-            size="md"
-          >
-            Record another
-          </ButtonLink>
-          <BackToJourneys />
-        </div>
-      }
+      controls={<DetailControls illustrative={illustrative} />}
     >
       <p aria-live="polite" role="status" className="sr-only">
         {savedNotice}
@@ -382,7 +443,11 @@ function GuidedJourney({
           <span key="id" className="font-mono">
             {journey.id}
           </span>,
-          source.recordedFrom,
+          journey.status === "illustrative" ? (
+            <IllustrativeBadge key="source" />
+          ) : (
+            source.recordedFrom
+          ),
           JOURNEY_MODE_LABEL[journey.mode],
           ...(journey.savedAt
             ? [
@@ -408,17 +473,21 @@ function GuidedJourney({
         {outcome.label}. {labeling}
       </JourneyBanner>
 
-      <p className="text-xs leading-5 text-zinc-400">
-        Immutable history: nothing on this page records, re-runs, or edits it.
-        {note ? ` ${note}` : ""}
-      </p>
+      <ReadOnlyProvenance
+        journey={journey}
+        actionDescription={illustrative?.actionDescription}
+      />
 
       <JourneyStepper
         cells={cells}
         selectedId={selection.step}
         onSelect={selectStep}
         label="Checkout guide"
-        description="Each step was checked from recorded evidence. Nothing here was marked done by hand, and nothing on this page can change it."
+        description={
+          journey.status === "illustrative"
+            ? "Each step is deterministic synthetic reference data. Nothing on this page came from a recording."
+            : "Each step was checked from recorded evidence. Nothing here was marked done by hand, and nothing on this page can change it."
+        }
       />
 
       <p aria-live="polite" role="status" className="sr-only">
@@ -438,6 +507,11 @@ function GuidedJourney({
           selectedKinds={selectedKinds}
           onSelect={selectRow}
           caption={source.traceCaption}
+          eventsLabel={
+            journey.status === "illustrative"
+              ? "Illustrative journey events"
+              : "Recorded journey events"
+          }
           emptyLabel="This journey was saved before any request reached Studio's proxy, so it holds no trace."
           resources={journey.resources}
           onSelectResource={selectRow}
@@ -593,14 +667,19 @@ function InspectedEventPanel({
  * click, a resource chip and the trace table's roving cursor all drive the
  * one panel.
  */
-function InspectedJourney({ journey }: { journey: Journey }) {
+function InspectedJourney({
+  journey,
+  illustrative,
+}: {
+  journey: Journey;
+  illustrative?: IllustrativeJourneyPresentation;
+}) {
   const source = sourceFor(journey.source);
   const [selected, setSelected] = useState(0);
   const selectedEvent = journey.events[selected];
   const selectedKinds = new Set(
     (selectedEvent?.touches ?? []).map((touch) => touch.kind),
   );
-  const note = SOURCE_NOTE[journey.source];
 
   /* A resource chip whose kind no recorded row named points at -1, and
      emptying the evidence panel is not an answer to a click: the selection
@@ -613,18 +692,7 @@ function InspectedJourney({ journey }: { journey: Journey }) {
   return (
     <JourneyPage
       title={journey.title}
-      controls={
-        <div className="flex items-center gap-3">
-          <ButtonLink
-            href="/dashboard/journeys/record"
-            variant="primary"
-            size="md"
-          >
-            Record another
-          </ButtonLink>
-          <BackToJourneys />
-        </div>
-      }
+      controls={<DetailControls illustrative={illustrative} />}
     >
       <JourneySessionLine
         facts={[
@@ -636,7 +704,11 @@ function InspectedJourney({ journey }: { journey: Journey }) {
                 </span>,
               ]
             : []),
-          source.recordedFrom,
+          journey.status === "illustrative" ? (
+            <IllustrativeBadge key="source" />
+          ) : (
+            source.recordedFrom
+          ),
           JOURNEY_MODE_LABEL[journey.mode],
           ...(journey.savedAt
             ? [
@@ -652,12 +724,16 @@ function InspectedJourney({ journey }: { journey: Journey }) {
         ]}
       />
 
-      <JourneyBanner tone="zinc">{INSPECTED_NOTE}</JourneyBanner>
+      <JourneyBanner tone="zinc">
+        {journey.status === "illustrative"
+          ? "Illustrative reference. This page shows its trace, resources and evidence."
+          : INSPECTED_NOTE}
+      </JourneyBanner>
 
-      <p className="text-xs leading-5 text-zinc-400">
-        Immutable history: nothing on this page records, re-runs, or edits it.
-        {note ? ` ${note}` : ""}
-      </p>
+      <ReadOnlyProvenance
+        journey={journey}
+        actionDescription={illustrative?.actionDescription}
+      />
 
       <p aria-live="polite" role="status" className="sr-only">
         {selectedEvent
@@ -672,6 +748,11 @@ function InspectedJourney({ journey }: { journey: Journey }) {
           selectedKinds={selectedKinds}
           onSelect={selectEvent}
           caption={source.traceCaption}
+          eventsLabel={
+            journey.status === "illustrative"
+              ? "Illustrative journey events"
+              : "Recorded journey events"
+          }
           emptyLabel="Studio holds no recorded call, delivery or forwarding attempt that names this id, so this journey has no trace."
           resources={journey.resources}
           onSelectResource={selectEvent}
@@ -689,23 +770,35 @@ function InspectedJourney({ journey }: { journey: Journey }) {
 }
 
 /**
- * One saved journey, in whichever of its two shapes the projection gave it.
+ * One read-only journey, in whichever of its two shapes the model gave it.
  *
  * The switch is `journey.steps`, and it is the model's answer rather than
  * this page's guess: the guide is empty for every root that is not an order
  * (lib/journey-model.ts), so a page that drew a stepper anyway would print
  * six checkout steps over a payout. `arrived` reaches the guided page only,
  * because the only journey a developer arrives at from a save is the
- * checkout a recording followed.
+ * checkout a recording followed. Illustrative references can use either
+ * shape while remaining outside persistence.
  */
 export function JourneyDetail({
   journey,
   arrived,
+  illustrative,
 }: {
   journey: Journey;
   /** True when the record page has just saved this journey and come here. */
   arrived: boolean;
+  /** Static reference controls and provenance; absent for recorded evidence. */
+  illustrative?: IllustrativeJourneyPresentation;
 }) {
-  if (journey.steps.length === 0) return <InspectedJourney journey={journey} />;
-  return <GuidedJourney journey={journey} arrived={arrived} />;
+  if (journey.steps.length === 0) {
+    return <InspectedJourney journey={journey} illustrative={illustrative} />;
+  }
+  return (
+    <GuidedJourney
+      journey={journey}
+      arrived={arrived}
+      illustrative={illustrative}
+    />
+  );
 }

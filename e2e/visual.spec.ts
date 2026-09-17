@@ -841,12 +841,12 @@ test.describe("Visual regression", () => {
     });
   });
 
-  // ── The recorded-journey surface (#444, #448) ─────────────────────────
+  // ── The recorded-journey surface (#444, #448, #453) ────────────────
   //
-  // Two states, and only two: the empty history and the source chooser.
-  // Both are read-only renders of a Studio that has recorded nothing, which
-  // is what a fresh installation opens on, and neither holds a generated id
-  // or a rendered time.
+  // Two stable states: the empty recordings history with its separate
+  // illustrative examples, and the source chooser. Both are read-only renders
+  // of a Studio that has recorded nothing. The example data is static and
+  // never changes the database count guarded below.
   //
   // WHY THE TWO STATES THAT CARRY EVIDENCE — a live recording and a saved
   // journey — ARE NOT HERE. Not because their ids and times could not be
@@ -890,24 +890,35 @@ test.describe("Visual regression", () => {
   // the trace's table equivalent is asserted in
   // tests/component/journey-trace-table.test.tsx.
 
-  test("the empty journeys history", async ({ page }) => {
+  test("the empty recordings and separate example journeys", async ({
+    page,
+  }) => {
     expect(
       await countJourneys(),
       "this server has recorded a journey, so neither this shot nor the " +
         "Overview and payments shots above are of the untouched seed",
     ).toBe(0);
 
+    // The dashboard scrolls its main region inside the viewport, so a 900px
+    // page shot only captures the first example row. This taller fixed
+    // viewport keeps all three examples and the empty recordings panel in one
+    // comparable baseline.
+    await page.setViewportSize({ width: 1280, height: 1400 });
+
     await page.goto("/dashboard/journeys");
     const main = page.getByRole("main");
     await expect(main.getByRole("heading", { level: 1 })).toHaveText(
       "Journeys",
     );
-    // The state, checked before it is photographed. "No journeys" has two
-    // renders — this panel, and the list with an open recording in it — and
-    // only this one tells the developer what to do first.
     await expect(
       main.getByRole("heading", { name: "No journeys recorded yet" }),
     ).toBeVisible();
+    await expect(
+      main.getByRole("heading", { name: "Example journeys" }),
+    ).toBeVisible();
+    await expect(
+      main.getByRole("link").filter({ hasText: "Illustrative example" }),
+    ).toHaveCount(3);
     await settled(page);
 
     await shot("journeys-empty.png", page, { fullPage: true });

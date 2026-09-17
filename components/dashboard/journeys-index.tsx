@@ -1,11 +1,18 @@
 import Link from "next/link";
 import { StatusChip } from "@/components/dashboard/journey-visuals";
 import {
+  completedCount,
+  failedStep,
   JOURNEY_MODE_LABEL,
   outcomeChip,
   sourceFor,
   type Journey,
 } from "@/lib/journey-model";
+import {
+  ILLUSTRATIVE_NOTICE,
+  JOURNEY_EXAMPLES,
+  type JourneyExample,
+} from "@/lib/journey-examples";
 import type { JourneySummary } from "@/lib/journey-store";
 import { ButtonLink } from "@/components/ui/button";
 import { chipStyles } from "@/components/ui/badge";
@@ -14,36 +21,28 @@ import { cn } from "@/lib/cn";
 import { fmtRelativeTime } from "@/lib/format";
 
 /**
- * The Journeys list for issues #444 and #356: the page the sidebar's Journeys
- * item opens, and the way into a recording.
+ * The Journeys list for issues #444, #356 and #453: recorded evidence and
+ * Studio's static learning references, separated so one can never be read as
+ * the other.
  *
- * Every row is a journey the developer recorded: a `journeys` row whose
- * recording id was stamped onto the calls Studio's proxy wrote while it was
- * open. There is no synthetic history and no sample row, because a journey
- * that nobody recorded would be a claim about an integration nobody exercised.
- * A server component on purpose: the rows are links, the open recording is a
- * link, and the page re-renders itself from the dashboard layout's SSE refresh
- * (components/layout/header/index.tsx) without a client bundle or a poll.
+ * Every row under Your recordings is a journey the developer recorded: a
+ * `journeys` row whose recording id was stamped onto the proxy evidence while
+ * it was open. Illustrative examples use the same presentation shape, but live
+ * in `lib/journey-examples.ts`, use a collision-free route namespace and never
+ * enter persistence.
  *
- * Three things the list refuses to blur, because they are the point of #444:
+ * Three distinctions stay explicit:
  *
- *   A SOURCE TRAVELS WITH ITS COVERAGE. Every row carries its source's badge
- *   AND the sentence saying what that source does not prove, so an
- *   example-store or Test Lab recording can never be read as a recording of
- *   the developer's own checkout UI.
+ *   A SOURCE TRAVELS WITH ITS COVERAGE. Every recorded row carries its source
+ *   and the sentence saying what that source does not prove.
  *
  *   INCOMPLETE AND FAILED ARE DIFFERENT WORDS. A journey stopped before its
- *   evidence arrived is incomplete; a journey whose capture PayPal rejected is
- *   a finished journey with a failure in it. The words come from
- *   `journey.outcome`, which lib/journey-model.ts derives from the steps, so
- *   the list, the recording guide and the saved journey cannot disagree.
+ *   evidence arrived is incomplete; a definitive refusal is a finished
+ *   journey with a failure in it.
  *
- *   AN OPEN RECORDING IS NOT HISTORY. It sits above the list, linking back to
- *   the guide, and is not listed as a journey until it is saved.
- *
- * And one thing it says exactly once: what a journey is, and how to record
- * one. Both used to appear twice, in the header and again in the empty state,
- * which is two answers to the same question on one screen.
+ *   ILLUSTRATIVE DATA IS NEVER HISTORY. Its own section, route namespace,
+ *   badge and provenance sentence keep synthetic reference data out of
+ *   recording counts and empty-state semantics.
  */
 
 /** A fact about a row: its source, its mode, what it is. It reuses the shared
@@ -105,6 +104,43 @@ function JourneyRow({ journey }: { journey: JourneySummary }) {
   );
 }
 
+function ExampleJourneyRow({ example }: { example: JourneyExample }) {
+  const steps = example.journey.steps;
+  const failed = failedStep(steps);
+  const outcome = outcomeChip({
+    outcome: example.journey.outcome,
+    completedSteps: completedCount(steps),
+    totalSteps: steps.length,
+    ...(failed ? { failedPosition: failed.position } : {}),
+  });
+
+  return (
+    <li className="rounded-lg border border-zinc-800 bg-zinc-950 p-3">
+      <Link
+        href={`/dashboard/journeys/examples/${example.journey.id}`}
+        className={ROW_LINK}
+      >
+        <span className="flex flex-wrap items-center gap-2">
+          <span className={ROW_TITLE}>{example.journey.title}</span>
+          <StatusChip state={outcome.state} label={outcome.label} />
+          <MetaChip>Illustrative example</MetaChip>
+        </span>
+        <span className="mt-1.5 block max-w-3xl text-[13px] leading-5 text-zinc-300">
+          {example.description}
+        </span>
+        <span className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-zinc-400">
+          <span className="font-mono text-zinc-300">{example.journey.id}</span>
+          <MetaChip>{JOURNEY_MODE_LABEL[example.journey.mode]}</MetaChip>
+          <span>{example.journey.events.length} illustrative events</span>
+        </span>
+        <span className="mt-2 block max-w-3xl text-xs leading-5 text-zinc-400">
+          {ILLUSTRATIVE_NOTICE}
+        </span>
+      </Link>
+    </li>
+  );
+}
+
 /**
  * The empty Journeys page: what a fresh installation opens on.
  *
@@ -120,7 +156,7 @@ function EmptyJourneys() {
     <EmptyPanel
       title="No journeys recorded yet"
       message="Record a journey to see your own checkout end to end. If no application is pointed at Studio yet, record the bundled example store instead and read a journey through before you connect anything."
-      hint="The example store is a bundled application. Its recordings are labeled as examples and are never listed as your own history."
+      hint="The example store is a bundled application. A saved run remains labeled as example-application recording evidence."
       action={
         <>
           <ButtonLink
@@ -230,6 +266,28 @@ export function JourneysIndex({
           </ul>
         </section>
       )}
+
+      <section
+        aria-labelledby="examples-title"
+        className="rounded-lg border border-zinc-800 bg-zinc-900 p-4"
+      >
+        <h2 id="examples-title" className="text-sm font-semibold text-zinc-100">
+          Example journeys
+        </h2>
+        <p className="mt-1 max-w-3xl text-[13px] leading-5 text-zinc-300">
+          Read-only reference traces for common outcomes. They are separate from
+          Your recordings, never counted there and never written to the journey
+          database.
+        </p>
+        <p className="mt-2 max-w-3xl text-xs leading-5 text-zinc-400">
+          {ILLUSTRATIVE_NOTICE}
+        </p>
+        <ul className="mt-4 space-y-2">
+          {JOURNEY_EXAMPLES.map((example) => (
+            <ExampleJourneyRow key={example.journey.id} example={example} />
+          ))}
+        </ul>
+      </section>
     </div>
   );
 }
