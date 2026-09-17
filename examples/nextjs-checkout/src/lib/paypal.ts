@@ -25,6 +25,16 @@ export type CheckoutTarget = (typeof CHECKOUT_TARGETS)[number];
 
 export const DEFAULT_CHECKOUT_TARGET: CheckoutTarget = "studio";
 
+/**
+ * Why a request never produced a response. The address is the host the demo
+ * really dialed, because copy naming a fixed port sends a developer to
+ * inspect a port nothing was ever sent to.
+ */
+export type CheckoutRequestFailure = {
+  address: string;
+  timedOut: boolean;
+};
+
 export type CheckoutTargetCopy = {
   /** The target as a sentence subject: "Studio returned ...". */
   name: string;
@@ -42,8 +52,8 @@ export type CheckoutTargetCopy = {
   rejected: string;
   captured: string;
   approvalHosts: string;
-  unreachable: string;
-  timedOut: string;
+  /** Reachability copy, told the address the request was really sent to. */
+  requestFailed: (failure: CheckoutRequestFailure) => string;
 };
 
 export const CHECKOUT_TARGET_COPY: Record<CheckoutTarget, CheckoutTargetCopy> =
@@ -70,10 +80,10 @@ export const CHECKOUT_TARGET_COPY: Record<CheckoutTarget, CheckoutTargetCopy> =
       captured:
         "The capture completed through Studio. Open Studio to inspect the order request, payment, and forwarded webhook.",
       approvalHosts: "the expected local or sandbox hosts",
-      unreachable:
-        "Studio could not be reached at the address in PAYPAL_API_BASE, which is 127.0.0.1:2999 unless you set it. Start Studio offline, then try again.",
-      timedOut:
-        "Studio took too long to answer. Check that it is running at the address in PAYPAL_API_BASE, then try again.",
+      requestFailed: ({ address, timedOut }) =>
+        timedOut
+          ? `Studio took too long to answer at ${address}. Check that it is running there, then try again.`
+          : `Studio could not be reached at ${address}. Start Studio offline at that address, then try again.`,
     },
     sandbox: {
       name: "PayPal sandbox",
@@ -98,10 +108,10 @@ export const CHECKOUT_TARGET_COPY: Record<CheckoutTarget, CheckoutTargetCopy> =
       captured:
         "The capture completed against PayPal's sandbox. Open the PayPal developer dashboard to inspect the order and payment.",
       approvalHosts: "PayPal's sandbox approval host",
-      unreachable:
-        "PayPal's sandbox API could not be reached. Check this machine's network connection, then try again.",
-      timedOut:
-        "PayPal's sandbox API took too long to answer. Try this payment again with the same checkout reference.",
+      requestFailed: ({ timedOut }) =>
+        timedOut
+          ? "PayPal's sandbox API took too long to answer. Try this payment again with the same checkout reference."
+          : "PayPal's sandbox API could not be reached. Check this machine's network connection, then try again.",
     },
   };
 
@@ -191,8 +201,12 @@ function isLocalHttpUrl(url: URL): boolean {
 export function checkoutApiBase(target: CheckoutTarget): URL {
   if (target === "sandbox") return new URL(SANDBOX_API_BASE);
 
-  const url = new URL(envValue("PAYPAL_API_BASE", DEFAULT_STUDIO_API_BASE));
-  if (!isLocalHttpUrl(url)) {
+  // A value that is not a URL at all gets the same answer as one that is the
+  // wrong URL: `new URL` alone would raise "Invalid URL", which names neither
+  // the variable at fault nor what a valid one looks like.
+  const value = envValue("PAYPAL_API_BASE", DEFAULT_STUDIO_API_BASE);
+  const url = URL.canParse(value) ? new URL(value) : null;
+  if (!url || !isLocalHttpUrl(url)) {
     throw new Error(
       "PAYPAL_API_BASE must use HTTP and point to a loopback Studio server without embedded credentials. The demo reaches PayPal through its sandbox target only, and production PayPal is not supported.",
     );
@@ -332,25 +346,41 @@ async function requestJson(
   init: RequestInit,
 ): Promise<RequestResult> {
   const copy = CHECKOUT_TARGET_COPY[target];
+  // Resolved once, outside the loop: a retry dials the same address, and the
+  // failure copy has to name the address the request really went to. `host`
+  // carries the port and nothing else, so no credential or query string can
+  // reach the sentence a buyer reads.
+  const url = apiUrl(target, path);
 
   for (let attempt = 0; ; attempt += 1) {
     let response: Response;
 
     try {
-      response = await fetch(apiUrl(target, path), {
+      response = await fetch(url, {
         ...init,
         cache: "no-store",
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
     } catch (error: unknown) {
-      const timedOut =
-        error instanceof Error &&
-        (error.name === "TimeoutError" || error.name === "AbortError");
-
-      return {
-        ok: false,
-        message: timedOut ? copy.timedOut : copy.unreachable,
+      const failure: CheckoutRequestFailure = {
+        address: url.host,
+        timedOut:
+          error instanceof Error &&
+          (error.name === "TimeoutError" || error.name === "AbortError"),
       };
+
+      // The returned sentence is the buyer's half. This is the other half:
+      // without it the reason the socket failed leaves no trace anywhere,
+      // and the error keeps its cause because it is logged whole.
+      console.error({
+        event: "paypal_request_failed",
+        target,
+        path,
+        ...failure,
+        error,
+      });
+
+      return { ok: false, message: copy.requestFailed(failure) };
     }
 
     const body = await response.text();
