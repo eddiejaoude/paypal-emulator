@@ -127,11 +127,12 @@ export interface JourneyResource {
 export const JOURNEY_SOURCE_IDS = ["app", "example", "testlab"] as const;
 
 /**
- * `unknown` is not selectable and never reaches a session row: it is what a
- * journey INSPECTED from a record carries, because Studio was not told where
- * that traffic came from and must not claim it came from anywhere (#447).
+ * `unknown` and `illustrative` are not selectable and never reach a session
+ * row. `unknown` is recorded evidence whose source Studio cannot identify.
+ * `illustrative` is deterministic synthetic data shipped with Studio.
  */
-export type JourneySourceId = (typeof JOURNEY_SOURCE_IDS)[number] | "unknown";
+export type JourneySourceId =
+  (typeof JOURNEY_SOURCE_IDS)[number] | "unknown" | "illustrative";
 
 export function isJourneySourceId(
   value: string,
@@ -264,13 +265,29 @@ export const UNKNOWN_SOURCE: Source = {
   firstRequest: "The first recorded call",
 };
 
+/** Static reference data that is deliberately outside recorded history. */
+export const ILLUSTRATIVE_SOURCE: Source = {
+  id: "illustrative",
+  label: "Illustrative example",
+  recordedFrom: "Illustrative example",
+  hasBuyerScreen: true,
+  badge: "Illustrative example",
+  recommendation: "",
+  coverage:
+    "Synthetic reference. It did not come from your application or PayPal sandbox.",
+  coverageTone: "zinc",
+  description:
+    "Deterministic synthetic data shipped with Studio as a read-only reference.",
+  traceCaption:
+    "Synthetic reference. It did not come from your application or PayPal sandbox. Select a row to inspect its evidence.",
+  firstRequest: "The first illustrative request",
+};
+
 export function sourceFor(id: JourneySourceId): Source {
-  /* Falls back to the source that claims nothing, never to "My application":
-     a wrong badge here is a coverage claim nothing supports. */
-  return (
-    SOURCES.find((candidate) => candidate.id === id) ??
-    (id === "unknown" ? UNKNOWN_SOURCE : DEFAULT_SOURCE)
-  );
+  if (id === "unknown") return UNKNOWN_SOURCE;
+  if (id === "illustrative") return ILLUSTRATIVE_SOURCE;
+  /* A malformed stored source must claim nothing, never "My application". */
+  return SOURCES.find((candidate) => candidate.id === id) ?? UNKNOWN_SOURCE;
 }
 
 export interface EvidenceField {
@@ -349,25 +366,27 @@ export interface JourneyStep {
 export type JourneyOutcome = "complete" | "failed" | "incomplete";
 
 /**
- * `inspected` is the one status with no `journeys` row behind it: the journey
- * was built on demand from a resource id a developer opened from the records
- * they were already reading (#447 task 9). It is history either way, and the
- * evidence rules are identical; what differs is that no session was open, so
- * the guide's "Studio is listening" step never applied.
+ * `inspected` is the one recorded-data status with no `journeys` row behind
+ * it: the journey was built on demand from a resource id a developer opened
+ * from the records they were already reading (#447). `illustrative` is also
+ * outside persistence, but unlike `inspected` it contains only the static
+ * synthetic reference data shipped with Studio.
  */
-export type JourneyStatus = "recording" | "saved" | "discarded" | "inspected";
+export type JourneyStatus =
+  "recording" | "saved" | "discarded" | "inspected" | "illustrative";
 
-/** Which target the recording ran against, in Studio's own vocabulary. */
-export type JourneyMode = "offline" | "sandbox";
+/** Which target or data class the journey represents. */
+export type JourneyMode = "offline" | "sandbox" | "synthetic";
 
 /**
  * The mode as a journey says it wherever a developer reads it. Here rather
  * than beside a component, because a Server Component cannot read a data
- * export out of a "use client" module and all three surfaces say this word.
+ * export out of a "use client" module and all journey surfaces say this word.
  */
 export const JOURNEY_MODE_LABEL: Record<JourneyMode, string> = {
   offline: "Emulator",
   sandbox: "Sandbox",
+  synthetic: "Synthetic data",
 };
 
 /**

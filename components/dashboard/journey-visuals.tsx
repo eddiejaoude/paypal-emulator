@@ -1046,10 +1046,12 @@ function TraceTable({
   events,
   selectedIndex,
   onSelect,
+  eventsLabel,
 }: {
   events: readonly JourneyEvent[];
   selectedIndex: number;
   onSelect: (index: number) => void;
+  eventsLabel: string;
 }) {
   /* Parity with the lane rows: a selection made anywhere else on the page
      (a checklist step, a resource chip) reveals its row inside the scroller.
@@ -1064,7 +1066,7 @@ function TraceTable({
   return (
     <table id={TRACE_TABLE_ID} className="w-full">
       <caption className="px-2 py-1.5 text-left text-xs text-zinc-400">
-        Recorded journey events. Select a row to inspect its evidence.
+        {eventsLabel}. Select a row to inspect its evidence.
       </caption>
       <thead>
         <tr>
@@ -1118,6 +1120,7 @@ export function JourneyTrace({
   resources,
   onSelectResource,
   caption = "Matched on explicit request, response, resource, webhook and handler values only.",
+  eventsLabel = "Recorded journey events",
   emptyLabel,
   stageClassName = "h-[412px]",
 }: {
@@ -1129,6 +1132,8 @@ export function JourneyTrace({
   resources: readonly JourneyResource[];
   onSelectResource: (focusEvent: number) => void;
   caption?: string;
+  /** Accessible name and table caption for this collection of events. */
+  eventsLabel?: string;
   /** What a trace with no events yet is waiting for. */
   emptyLabel?: string;
   /** Height of the rows scroller. 412px keeps the whole panel at 504px:
@@ -1224,6 +1229,7 @@ export function JourneyTrace({
             events={events}
             selectedIndex={selectedIndex}
             onSelect={onSelect}
+            eventsLabel={eventsLabel}
           />
         ) : (
           /* min-h-full, so the lane hairlines run the full height of the
@@ -1248,7 +1254,7 @@ export function JourneyTrace({
               </div>
               <div className="border-l border-zinc-800/60" />
             </div>
-            <ol aria-label="Recorded journey events" className="relative">
+            <ol aria-label={eventsLabel} className="relative">
               {events.map((event, index) => {
                 const previous = events[index - 1];
                 return (

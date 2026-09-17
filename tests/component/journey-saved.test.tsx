@@ -426,16 +426,18 @@ const FAILED_ROW: JourneySummary = {
 };
 
 describe("the journeys list", () => {
-  it("offers both ways to record when there is nothing to list", () => {
+  it("keeps three illustrative examples outside an empty recordings state", () => {
     render(<JourneysIndex journeys={[]} recording={null} />);
 
     expect(
       screen.getByRole("heading", { name: "No journeys recorded yet" }),
     ).toBeTruthy();
+    expect(
+      screen.getByRole("heading", { name: "Example journeys" }),
+    ).toBeTruthy();
 
-    // An empty state carries the control that resolves it, and the second path
-    // exists so a developer with nothing pointed at Studio yet can still read
-    // a journey through.
+    // The empty state still offers both recording paths. Static references do
+    // not make history non-empty and use their own collision-free namespace.
     expect(
       screen
         .getByRole("link", { name: "Record your application" })
@@ -446,19 +448,44 @@ describe("the journeys list", () => {
         .getByRole("link", { name: "Try the example store" })
         .getAttribute("href"),
     ).toBe("/dashboard/journeys/record?source=example");
+
+    const exampleLinks = screen
+      .getAllByRole("link")
+      .filter((link) =>
+        link.getAttribute("href")?.startsWith("/dashboard/journeys/examples/"),
+      );
+    expect(exampleLinks).toHaveLength(3);
+    expect(exampleLinks.map((link) => link.getAttribute("href"))).toEqual([
+      "/dashboard/journeys/examples/successful-checkout",
+      "/dashboard/journeys/examples/capture-rejected",
+      "/dashboard/journeys/examples/webhook-retry-recovered",
+    ]);
+    expect(screen.getAllByText("Illustrative example")).toHaveLength(3);
   });
 
-  it("prints the failed step the saved summary recorded", () => {
+  it("keeps one saved recording separate from the three examples", () => {
     render(<JourneysIndex journeys={[FAILED_ROW]} recording={null} />);
 
-    expect(screen.getByText("Failed at step 4 of 6")).toBeTruthy();
-    expect(screen.queryByText("Failed at step 3 of 6")).toBeNull();
+    const recorded = screen.getByRole("link", {
+      name: /^Checkout for 42\.50 EUR, capture rejected/,
+    });
+    expect(within(recorded).getByText("Failed at step 4 of 6")).toBeTruthy();
+    expect(within(recorded).queryByText("Failed at step 3 of 6")).toBeNull();
+    expect(recorded.getAttribute("href")).toBe("/dashboard/journeys/jr_2");
+    expect(
+      screen.getByRole("heading", { name: "Your recordings" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("heading", { name: "Example journeys" }),
+    ).toBeTruthy();
     expect(
       screen
-        .getByRole("link", {
-          name: /^Checkout for 42\.50 EUR, capture rejected/,
-        })
-        .getAttribute("href"),
-    ).toBe("/dashboard/journeys/jr_2");
+        .getAllByRole("link")
+        .filter((link) =>
+          link
+            .getAttribute("href")
+            ?.startsWith("/dashboard/journeys/examples/"),
+        ),
+    ).toHaveLength(3);
   });
 });
