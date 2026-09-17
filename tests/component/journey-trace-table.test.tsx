@@ -280,6 +280,27 @@ describe("the trace's table equivalent (#356)", () => {
     ).toBeNull();
   });
 
+  it("announces one selected pill and calls the others nothing", () => {
+    renderTrace(1);
+
+    expect(
+      screen
+        .getByRole("button", { name: /^Webhook received,/ })
+        .getAttribute("aria-current"),
+    ).toBe("true");
+
+    // The pills are one single-selection group. aria-pressed announced every
+    // unselected row as an independent toggle that is "not pressed", so a
+    // trace of three events said "not pressed" twice to say one thing.
+    for (const name of [/^Create order,/, /^Application handler,/]) {
+      const pill = screen.getByRole("button", { name });
+      expect(pill.getAttribute("aria-current")).toBeNull();
+      expect(pill.getAttribute("aria-pressed")).toBeNull();
+    }
+
+    expect(document.querySelectorAll("[aria-current]")).toHaveLength(1);
+  });
+
   it("offers no table where there is nothing recorded to tabulate", () => {
     render(
       <JourneyTrace

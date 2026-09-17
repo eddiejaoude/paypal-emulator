@@ -238,10 +238,14 @@ function SourceChooser({
                name is the label, the recommendation, the coverage claim and
                the description read together: about fifty words, three times
                over when arrowing through the group. Naming the input from the
-               source label alone and describing it from the description span
-               makes the name "Example store" and moves the rest to the
-               description, while the whole card stays clickable. */
+               source label alone makes the name "Example store", and the
+               description carries the rest. The coverage claim is part of
+               that description rather than part of the name: #444 requires it
+               to travel with the source everywhere the source appears, and a
+               claim that only exists as visible text does not reach a screen
+               reader arrowing the group. */
             const labelId = `${groupId}-${source.id}-label`;
+            const coverageId = `${groupId}-${source.id}-coverage`;
             const descId = `${groupId}-${source.id}-desc`;
             return (
               <label
@@ -262,7 +266,7 @@ function SourceChooser({
                     checked={selected}
                     onChange={() => onSource(source.id)}
                     aria-labelledby={labelId}
-                    aria-describedby={descId}
+                    aria-describedby={`${coverageId} ${descId}`}
                     className="mt-0.5 accent-blue-500"
                   />
                   <span className="min-w-0">
@@ -278,6 +282,7 @@ function SourceChooser({
                   </span>
                 </span>
                 <span
+                  id={coverageId}
                   className={cn(
                     "inline-flex w-fit rounded border px-1.5 py-0.5 text-xs",
                     TONE_CLASSES[source.coverageTone],
