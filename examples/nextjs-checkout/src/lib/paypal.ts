@@ -82,8 +82,8 @@ export const CHECKOUT_TARGET_COPY: Record<CheckoutTarget, CheckoutTargetCopy> =
       approvalHosts: "the expected local or sandbox hosts",
       requestFailed: ({ address, timedOut }) =>
         timedOut
-          ? `Studio took too long to answer at ${address}, the address in PAYPAL_API_BASE. Check that Studio is running there, or point PAYPAL_API_BASE at the Studio you are running, then try again.`
-          : `Studio could not be reached at ${address}, the address in PAYPAL_API_BASE. Start Studio offline there, or point PAYPAL_API_BASE at the Studio you are running, then try again.`,
+          ? `Studio took too long to answer at ${address}, the address PAYPAL_API_BASE resolves to. Check that Studio is running there, or point PAYPAL_API_BASE at the Studio you are running, then try again.`
+          : `Studio could not be reached at ${address}, the address PAYPAL_API_BASE resolves to. Start Studio offline there, or point PAYPAL_API_BASE at the Studio you are running, then try again.`,
     },
     sandbox: {
       name: "PayPal sandbox",

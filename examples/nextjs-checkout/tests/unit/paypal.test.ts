@@ -335,7 +335,7 @@ describe("PayPal client boundaries", () => {
 
   /** The copy a refused Studio connection produces for one address. */
   function studioUnreachable(address: string): string {
-    return `Studio could not be reached at ${address}, the address in PAYPAL_API_BASE. Start Studio offline there, or point PAYPAL_API_BASE at the Studio you are running, then try again.`;
+    return `Studio could not be reached at ${address}, the address PAYPAL_API_BASE resolves to. Start Studio offline there, or point PAYPAL_API_BASE at the Studio you are running, then try again.`;
   }
 
   it.each([
@@ -383,7 +383,7 @@ describe("PayPal client boundaries", () => {
       address: "127.0.0.1:2996",
       timedOut: true,
       message:
-        "Studio took too long to answer at 127.0.0.1:2996, the address in PAYPAL_API_BASE. Check that Studio is running there, or point PAYPAL_API_BASE at the Studio you are running, then try again.",
+        "Studio took too long to answer at 127.0.0.1:2996, the address PAYPAL_API_BASE resolves to. Check that Studio is running there, or point PAYPAL_API_BASE at the Studio you are running, then try again.",
     },
     {
       boundary: "the sandbox, whose address no variable can move",
@@ -405,20 +405,17 @@ describe("PayPal client boundaries", () => {
         .spyOn(console, "error")
         .mockImplementation(() => {});
 
-      await expect(
-        createOrder({
-          amountMinor: 4_800,
-          currency: "USD",
-          requestId: "request-1",
-          target,
-        }),
-      ).resolves.toEqual({ ok: false, message });
+      const result = await createOrder({
+        amountMinor: 4_800,
+        currency: "USD",
+        requestId: "request-1",
+        target,
+      });
 
-      // An empty port would leave a bare colon behind the address, and a
-      // value the derivation never found would print as `undefined`: both are
-      // how a sentence assembled from a URL goes wrong.
-      expect(message).not.toContain("undefined");
-      expect(message).not.toContain(`${address}:`);
+      // Exact, per row: a bare colon from an empty port or a value the
+      // derivation never found fails the row here, which is why there is no
+      // separate substring guard beside it.
+      expect(result).toEqual({ ok: false, message });
 
       // The whole error is logged, so the cause of a failure the caller
       // reports as one sentence is still recoverable.
