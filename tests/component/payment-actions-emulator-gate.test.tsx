@@ -298,3 +298,85 @@ describe("removing an observation", () => {
     main.remove();
   });
 });
+
+/**
+ * The money confirmations (#344). Same flaw as Remove had, and it predates
+ * the Remove control: the press that asks the question unmounts the button
+ * it came from, so focus fell to <body> and the question was on screen with
+ * nobody told about it.
+ *
+ * The two questions do not have the same answer. Void's is Keep, the safe
+ * half, which is where Studio's other confirmations land
+ * (settings-reset.tsx, settings-credentials.tsx). Refund's is the amount
+ * input: it opens pre-filled with the remaining balance, and reading or
+ * changing that number is the whole reason the question carries a field.
+ * The value starts selected so the likely edit replaces it, which jsdom
+ * cannot report for a `type="number"` input (`selectionStart` is null for
+ * one), so only the focus target is asserted here.
+ */
+describe("asking before terminal money moves", () => {
+  it("moves focus to Keep when the void question opens, and describes both answers", async () => {
+    const user = userEvent.setup();
+    renderActions("AUTHORIZED", true, "AUTHORIZE");
+
+    await user.click(screen.getByRole("button", { name: "Void" }));
+
+    const keep = screen.getByRole("button", { name: "Keep" });
+    expect(document.activeElement).toBe(keep);
+    // Never the destructive half, and never <body>: a keyboard user would
+    // be tabbing from the top of the page to reach a prompt nothing
+    // announced.
+    const described = document.getElementById(
+      keep.getAttribute("aria-describedby") ?? "",
+    );
+    expect(described?.textContent).toMatch(/releases the funds/);
+    expect(
+      screen
+        .getByRole("button", { name: "Yes, void" })
+        .getAttribute("aria-describedby"),
+    ).toBe(described?.id);
+  });
+
+  it("hands focus back to Void when the void question is declined, not to the body", async () => {
+    const user = userEvent.setup();
+    renderActions("AUTHORIZED", true, "AUTHORIZE");
+
+    await user.click(screen.getByRole("button", { name: "Void" }));
+    await user.click(screen.getByRole("button", { name: "Keep" }));
+
+    // Keep unmounts itself, so without the way back the developer who
+    // changed their mind is left on <body>.
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Void" }),
+    );
+  });
+
+  it("moves focus to the amount when the refund question opens, and describes it", async () => {
+    const user = userEvent.setup();
+    renderActions("COMPLETED", true);
+
+    await user.click(screen.getByRole("button", { name: "Refund" }));
+
+    const amount = screen.getByLabelText("Refund amount");
+    // Not Keep: this question asks for a number, pre-filled with what is
+    // left to refund, and that field is what the developer came to read.
+    expect(document.activeElement).toBe(amount);
+    expect(amount).toHaveProperty("value", "42.00");
+    const described = document.getElementById(
+      amount.getAttribute("aria-describedby") ?? "",
+    );
+    expect(described?.textContent).toMatch(/no undo/);
+  });
+
+  it("hands focus back to Refund when the refund question is declined, not to the body", async () => {
+    const user = userEvent.setup();
+    renderActions("COMPLETED", true);
+
+    await user.click(screen.getByRole("button", { name: "Refund" }));
+    await user.click(screen.getByRole("button", { name: "Keep" }));
+
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Refund" }),
+    );
+  });
+});
