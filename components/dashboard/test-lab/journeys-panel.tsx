@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import { JOURNEY_CATALOG } from "@/lib/journey-catalog";
 import { runJourneyAction } from "@/app/actions/journey";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonLink } from "@/components/ui/button";
 import { SandboxSection } from "@/components/dashboard/test-lab/section";
 import { useToast } from "@/components/ui/toast";
 import type { JourneyRunResult } from "@/lib/emulator/journeys";
@@ -105,6 +105,23 @@ export function JourneysSection() {
                       Webhooks feed for the story.
                     </p>
                   )}
+                  {/* Every step of a run now goes through the recording proxy,
+                      so the run leaves recorded evidence and its order can be
+                      read as one story: the calls, the deliveries that named
+                      it and each forwarding attempt (#447). Offered per
+                      resource the run reports rather than per journey,
+                      because a run that failed early created fewer. */}
+                  {(result.resources ?? []).map((resource) => (
+                    <ButtonLink
+                      key={`${resource.kind}:${resource.id}`}
+                      href={`/dashboard/journeys/${encodeURIComponent(resource.id)}`}
+                      variant="link"
+                      className="text-[11px] text-blue-400 hover:text-blue-300"
+                      aria-label={`Inspect the journey for ${resource.kind} ${resource.id}`}
+                    >
+                      Inspect the {resource.kind} journey
+                    </ButtonLink>
+                  ))}
                 </div>
               ) : (
                 <ol className="mt-4 space-y-1 border-t border-zinc-800 pt-3">

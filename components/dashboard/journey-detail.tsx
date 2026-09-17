@@ -75,6 +75,8 @@ const SOURCE_NOTE: Record<JourneySourceId, string | null> = {
     "Recorded from the bundled example store, so it is kept as an example rather than as a recording of your own checkout.",
   testlab:
     "Test Lab drove these calls, so nothing in this journey exercises your own application UI.",
+  unknown:
+    "Studio was not recording a session when these calls arrived, so this journey says what the records show and nothing about where the traffic came from.",
 };
 
 /** The panel tone for a step that holds no evidence: one look per state. */

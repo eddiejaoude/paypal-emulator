@@ -6,6 +6,7 @@
 
 import type { WebhookEvent } from "@/types";
 import { Badge } from "@/components/ui/badge";
+import { ButtonLink } from "@/components/ui/button";
 import { fmtTimeWithSeconds } from "@/lib/format";
 import { FORWARD_BLOCK_REASONS } from "@/lib/webhook-policy";
 import {
@@ -63,6 +64,21 @@ export function EventMeta({ event }: { event: WebhookEvent }) {
         <p className="font-mono text-xs text-zinc-400 truncate">
           {event.resourceId}
         </p>
+        {/* The delivery names a resource, and the journey is the rest of that
+            resource's story: the calls that created it, this delivery, its
+            verification verdict and every forwarding attempt (#356, #447).
+            Only offered when the payload actually named one, because the
+            journey is looked up BY that id. */}
+        {event.resourceId ? (
+          <ButtonLink
+            href={`/dashboard/journeys/${encodeURIComponent(event.resourceId)}`}
+            variant="link"
+            className="mt-1 text-xs text-blue-400 hover:text-blue-300"
+            aria-label={`Inspect the journey for ${event.resourceId}`}
+          >
+            Inspect journey
+          </ButtonLink>
+        ) : null}
       </div>
       <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2.5">
         <p className="text-xs text-zinc-400">Retries</p>

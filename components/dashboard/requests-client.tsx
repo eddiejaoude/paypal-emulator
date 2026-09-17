@@ -242,6 +242,17 @@ function Correlation({
                   aria-label={`Show all calls that named ${ref.id}`}
                 >
                   All calls for this id
+                </ButtonLink>{" "}
+                {/* The same evidence as one story: the calls, the deliveries
+                    that named this id and every forwarding attempt, in the
+                    order they happened (#356, #447). */}
+                <ButtonLink
+                  href={`/dashboard/journeys/${encodeURIComponent(ref.id)}`}
+                  variant="link"
+                  className="text-blue-400 hover:text-blue-300"
+                  aria-label={`Inspect the journey for ${ref.id}`}
+                >
+                  Inspect journey
                 </ButtonLink>
               </li>
             ))}

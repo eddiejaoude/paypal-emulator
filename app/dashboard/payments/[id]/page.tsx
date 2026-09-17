@@ -410,7 +410,7 @@ export default async function PaymentDetailPage({ params }: PageProps) {
                 </li>
               ))}
             </ul>
-            <div className="border-t border-zinc-800 px-5 py-3">
+            <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 border-t border-zinc-800 px-5 py-3">
               <ButtonLink
                 href={`/dashboard/requests?resource=${encodeURIComponent(paypalId)}&kind=${paypalKind}`}
                 variant="link"
@@ -419,6 +419,16 @@ export default async function PaymentDetailPage({ params }: PageProps) {
                 {callCount === 1
                   ? "Open the call that named this id"
                   : `Open all ${callCount} calls that named this id`}
+              </ButtonLink>
+              {/* The list says WHICH calls named this id; the journey says
+                  what happened, in order, with the deliveries and handler
+                  attempts that named it too (#356, #447). */}
+              <ButtonLink
+                href={`/dashboard/journeys/${encodeURIComponent(paypalId)}`}
+                variant="link"
+                className="text-xs text-blue-400 hover:text-blue-300"
+              >
+                Inspect the journey
               </ButtonLink>
             </div>
           </div>
