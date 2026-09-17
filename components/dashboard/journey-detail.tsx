@@ -42,28 +42,28 @@ import {
 import { ButtonLink } from "@/components/ui/button";
 import { fmtIsoLondon } from "@/lib/format";
 
+/** Controls and scope copy shown only for a static illustrative reference. */
 export interface IllustrativeJourneyPresentation {
   action: { label: string; href: string } | null;
   actionDescription: string;
 }
 
 /**
- * One saved journey for issues #444 and #356: the developer's own recorded
- * history, read back from the evidence that was stamped with its recording id.
+ * One read-only journey for issues #444, #356 and #453. A saved journey reads
+ * the developer's recorded history; an illustrative journey reads static
+ * synthetic evidence and never claims a store row.
  *
- * Everything on the page is the projection in lib/journey-model.ts, built by
- * lib/journey-store.ts from the calls, deliveries and resource state the
- * session recorded. The route resolves the id on the server and answers a
- * journey that does not exist with a 404, because a journey is a row in
- * Studio's own database rather than something this browser might happen to
- * remember.
+ * Saved history is projected in lib/journey-model.ts from evidence stamped
+ * with its recording id. Illustrative input uses the same immutable
+ * presentation contract, but arrives from lib/journey-examples.ts and stays
+ * outside persistence.
  *
- * It wears the recording page's shape, because a recorded journey and the
- * session that recorded it are one concept: the header row, the unboxed
- * session line, the outcome card, the stepper, the panel frame and the stage
- * all come from components/dashboard/journey-shell.tsx rather than from a
- * second copy here. What history is allowed to differ in is small and
- * deliberate:
+ * Both wear the recording page's shape, because recorded and illustrative
+ * evidence need the same inspector: the header row, session line, outcome
+ * card, stepper, panel frame and stage all come from
+ * components/dashboard/journey-shell.tsx rather than from a second copy here.
+ *
+ * Saved history is still allowed to differ in three deliberate ways:
  *
  *   IT IS WHERE SAVING LANDS. The record page saves and navigates here with
  *   ?saved=1 rather than showing a confirmation screen of its own, so the

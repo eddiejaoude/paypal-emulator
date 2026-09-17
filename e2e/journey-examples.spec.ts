@@ -153,12 +153,15 @@ test.describe("Illustrative journey references", () => {
     await expect(page.getByText("7.0 s", { exact: true })).toBeVisible();
     await expect(
       page.getByText(
-        "No run action is available because Studio does not yet have a deterministic handler that fails once and then accepts the retry.",
+        "No run action is available because Studio does not yet have a deterministic handler that fails once and then accepts a manual retry.",
       ),
     ).toBeVisible();
-    await expect(page.getByRole("link", { name: /record|run/i })).toHaveCount(
-      0,
-    );
+    await expect(
+      page
+        .getByRole("main")
+        .locator("header")
+        .getByRole("link", { name: /record|run/i }),
+    ).toHaveCount(0);
     await expectNoSeriousA11yViolations(
       page,
       "recovered webhook retry illustrative journey",

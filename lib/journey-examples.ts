@@ -30,11 +30,11 @@ function listeningStep(exampleId: string): JourneyStep {
   return {
     id: "listening",
     title: "Studio is listening",
-    why: "A trace begins at Studio's proxy, so the reference starts with an open recording window.",
+    why: "The reference begins at Studio's proxy, where a real journey would first become observable.",
     state: "completed",
     focusEvent: -1,
     evidence: {
-      label: "Illustrative recording window",
+      label: "Illustrative proxy entry",
       fields: [
         { name: "Reference", value: exampleId, mono: true },
         { name: "Proxy base URL", value: PROXY_BASE, mono: true },
@@ -563,10 +563,10 @@ const retryEvents: readonly JourneyEvent[] = [
     request: { method: "POST", path: "/webhooks/paypal" },
     status: "500",
     statusLabel: "HANDLER_ERROR",
-    note: "Retry scheduled in 7.0 s",
+    note: "Sent again manually 7.0 s later",
     outcome: "error",
     summary:
-      "The illustrative handler returned 500 for the first attempt, so Studio scheduled the same event for retry.",
+      "The illustrative handler returned 500 for the first attempt. The same event was sent again manually 7.0 seconds later.",
     evidenceLabel: "Synthetic first forwarding attempt",
     requestEvidence: {
       event_id: RETRY_EVENT_ID,
@@ -576,7 +576,7 @@ const retryEvents: readonly JourneyEvent[] = [
     responseEvidence: {
       status: 500,
       duration_ms: 100,
-      retry_in_ms: 7000,
+      elapsed_before_resend_ms: 7000,
     },
     experience: "processing",
     touches: [
@@ -596,7 +596,7 @@ const retryEvents: readonly JourneyEvent[] = [
     note: "Same event id",
     outcome: "success",
     summary:
-      "Studio retried the same illustrative event after 7.0 seconds, and the handler accepted it.",
+      "The same illustrative event was sent again manually after 7.0 seconds, and the handler accepted it.",
     evidenceLabel: "Synthetic recovered forwarding attempt",
     requestEvidence: {
       event_id: RETRY_EVENT_ID,
@@ -652,14 +652,14 @@ const WEBHOOK_RETRY_RECOVERED: Journey = {
         fields: [
           { name: "Event", value: RETRY_EVENT_ID, mono: true },
           { name: "Attempt 1", value: "500 HANDLER_ERROR", mono: true },
-          { name: "Retry interval", value: "7.0 s" },
+          { name: "Second attempt after", value: "7.0 s" },
           { name: "Attempt 2", value: "200 OK", mono: true },
         ],
         payload: {
           raw: {
             event_id: RETRY_EVENT_ID,
             attempts: [
-              { attempt: 1, status: 500, retry_in_ms: 7000 },
+              { attempt: 1, status: 500 },
               { attempt: 2, status: 200 },
             ],
           },
@@ -696,11 +696,11 @@ export const JOURNEY_EXAMPLES: readonly JourneyExample[] = [
   },
   {
     description:
-      "One event id, a 500 handler response, a 7.0 s retry interval, and a later 200 response.",
+      "One event id, a 500 handler response, a manual resend 7.0 s later, and a later 200 response.",
     journey: WEBHOOK_RETRY_RECOVERED,
     action: null,
     actionDescription:
-      "No run action is available because Studio does not yet have a deterministic handler that fails once and then accepts the retry.",
+      "No run action is available because Studio does not yet have a deterministic handler that fails once and then accepts a manual retry.",
   },
 ];
 
