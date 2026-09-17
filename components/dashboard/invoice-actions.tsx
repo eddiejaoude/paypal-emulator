@@ -26,9 +26,9 @@ interface Props {
  * A press here stops at the cell. The Invoices table renders this inside a
  * row that opens the invoice when it is pressed
  * (app/dashboard/invoices/page.tsx), so a bare button ran its action and then
- * navigated away from the table, two things for one press (#346). Enter on a
- * button dispatches a click, so this one guard covers the keyboard half as
- * well: the row opens itself only for keys it received directly
+ * navigated away from the table, two things for one press (#346). Enter or
+ * Space on a button dispatches a click, so this one guard covers the keyboard
+ * half as well: the row opens itself only for keys it received directly
  * (components/ui/roving-rows.tsx). Same wrapper, for the same reason, as
  * components/dashboard/payment-actions.tsx.
  */

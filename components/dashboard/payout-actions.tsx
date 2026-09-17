@@ -19,10 +19,10 @@ import type { PayoutBatchStatus } from "@/types";
  * A press here stops at the cell. The Payouts table renders this inside a row
  * that opens the batch when it is pressed (app/dashboard/payouts/page.tsx),
  * so a bare button ran its action and then navigated away from the table, two
- * things for one press (#346). Enter on a button dispatches a click, so this
- * one guard covers the keyboard half as well: the row opens itself only for
- * keys it received directly (components/ui/roving-rows.tsx). Same wrapper,
- * for the same reason, as components/dashboard/payment-actions.tsx.
+ * things for one press (#346). Enter or Space on a button dispatches a click,
+ * so this one guard covers the keyboard half as well: the row opens itself
+ * only for keys it received directly (components/ui/roving-rows.tsx). Same
+ * wrapper, for the same reason, as components/dashboard/payment-actions.tsx.
  */
 export function PayoutBatchActions({
   batchId,
