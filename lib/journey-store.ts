@@ -43,16 +43,16 @@ import {
  * in `journeys` saying which recording was open, what the developer said they
  * were about to record, and which checkout it ended up following. The trace,
  * the resource states and the guide steps are projected from the records
- * themselves every time an open recording is read (lib/journey-model.ts),
+ * themselves every time a journey is read (lib/journey-model.ts),
  * which is what makes a saved journey immutable in the only way that matters:
  * it cannot say anything the recorded evidence does not say.
  *
  * A SAVED journey is history, so its projection cannot change: its title,
  * outcome and step counts are computed once at save and stamped onto the
- * same `journeys` row (Decision B, #444 review). The list page reads that
- * summary rather than re-projecting every saved journey on every render;
- * only the open recording is still built live.
- * the recorded evidence does not say.
+ * same `journeys` row (Decision B, #444 review). The LIST page reads that
+ * stamped summary rather than projecting every saved journey on every
+ * render; a saved journey's own page (app/dashboard/journeys/[id]/page.tsx)
+ * and the open recording are both still projected from the records.
  *
  * Correlation, per #356 and #444, is explicit or absent:
  *
@@ -266,15 +266,38 @@ function summaryFromJourney(row: JourneyRow, journey: Journey): JourneySummary {
 }
 
 /**
+ * The same summary as the five column values a writer binds, in the order
+ * both INSERT and UPDATE below list them. One mapping, because a sibling cut
+ * by `cutSibling` and the focused journey saved by `saveRecording` are both
+ * saved journeys and the list cannot tell them apart. `failed_position` is
+ * the 1-based step the chip names, and is NULL for a journey that did not
+ * fail.
+ */
+function summaryColumns(
+  journey: Journey,
+): [string, JourneyOutcome, number, number, number | null] {
+  const failed = failedStep(journey.steps);
+  return [
+    journey.title,
+    journey.outcome,
+    completedCount(journey.steps),
+    journey.steps.length,
+    failed ? failed.position : null,
+  ];
+}
+
+/**
  * The saved list as the page renders it: one summary per saved journey,
  * newest first, WITHOUT projecting the journey (Decision B, #444 review).
  * The summary was stamped at save, so a normal row is served from its own
  * columns and the list is one query rather than fifty full builds.
  *
- * A row saved before this build carries NULL summary columns. There is no
- * backfill migration: that one row is projected live here instead, so the
- * fallback is bounded by how many pre-build journeys a developer kept, and
- * the builds run together rather than as a query per row.
+ * The only row that carries NULL summary columns is one saved before those
+ * columns existed: every writer stamps them, the focused journey in
+ * `saveRecording` and each concurrent checkout in `cutSibling`. There is no
+ * backfill migration, so such a row is projected live here instead. The
+ * fallback is therefore bounded by how many pre-build journeys a developer
+ * kept, and those builds run together rather than as a query per row.
  */
 export async function listJourneySummaries(
   limit: number = JOURNEY_LIST_LIMIT,
@@ -377,19 +400,27 @@ export async function startRecording(
  * saved journey immutable: a delivery that arrives afterwards belongs to
  * whatever the developer records next, not retroactively to this story.
  *
- * One build serves both save-time decisions (#444 review). Decision A: every
- * unresolved concurrent checkout the recording saw is cut into its own
- * journey rather than vanishing when the focused one is saved, so a developer
- * who left the "a second create order arrived" prompt open does not silently
- * lose the second checkout. Decision B: the saved journey is history, so its
- * title, outcome and step counts are stamped onto the row here and the list
- * reads them rather than re-projecting every save on every render.
+ * One build per journey serves both save-time decisions (#444 review).
+ * Decision A: every unresolved concurrent checkout the recording saw is cut
+ * into its own journey rather than vanishing when the focused one is saved,
+ * so a developer who left the "a second create order arrived" prompt open
+ * does not silently lose the second checkout. Decision B: the saved journey
+ * is history, so its title, outcome and step counts are stamped onto the row
+ * here and the list reads them rather than re-projecting every save on every
+ * render. `cutSibling` stamps each sibling the same way, from its own build.
  */
 export async function saveRecording(id: string): Promise<void> {
   const row = await getJourneyRow(id);
   if (!row || row.status !== "recording") return;
 
-  const journey = await buildJourneyFor(row);
+  /* The window closes BEFORE the build, not after it: `at` is this journey's
+     ended_at, and buildJourneyFor filters the evidence on it, so the summary
+     stamped below is by construction the projection the journey's own page
+     will make. Taken the other way round, a call or a delivery landing
+     during the six-query build would be inside the page's projection and
+     outside the stamped outcome and step counts (#444 review round 2). */
+  const at = nowIso();
+  const journey = await buildJourneyFor({ ...row, endedAt: at });
 
   /* Decision A: keep each concurrent checkout separate. otherRoots already
      excludes the focus and the siblings this recording cut earlier, and the
@@ -402,11 +433,8 @@ export async function saveRecording(id: string): Promise<void> {
     alreadyCut.add(other.orderId);
   }
 
-  /* Decision B: stamp the summary the list reads, computed from the one
-     build above. failed_position is the 1-based step the chip names, and is
-     NULL for a journey that did not fail. */
-  const failed = failedStep(journey.steps);
-  const at = nowIso();
+  /* Decision B: stamp the summary the list reads, computed from the build
+     above and mapped by the same summaryColumns the sibling INSERT uses. */
   const db = await getDb();
   await db.execute({
     sql: `UPDATE journeys
@@ -414,16 +442,7 @@ export async function saveRecording(id: string): Promise<void> {
                  title = ?, outcome = ?, completed_steps = ?, total_steps = ?,
                  failed_position = ?
            WHERE id = ? AND status = 'recording'`,
-    args: [
-      at,
-      at,
-      journey.title,
-      journey.outcome,
-      completedCount(journey.steps),
-      journey.steps.length,
-      failed ? failed.position : null,
-      id,
-    ],
+    args: [at, at, ...summaryColumns(journey), id],
   });
 }
 
@@ -471,20 +490,46 @@ export async function noteFocusOrder(
   });
 }
 
-/** A journey cut from a recording that is still open, for a root it left. */
+/**
+ * A journey cut from a recording that is still open, for a root it left.
+ *
+ * The sibling is a saved journey from the moment it is inserted, so it is
+ * stamped with the same summary `saveRecording` writes: a sibling inserted
+ * with those columns NULL would take the pre-build fallback in
+ * `listJourneySummaries` and be projected live on every list render for as
+ * long as it existed, a fallback bounded by concurrent checkouts rather than
+ * by legacy rows (#444 review round 2).
+ *
+ * Its window closes before its build for the reason `saveRecording`'s does:
+ * `at` is the sibling's ended_at, so what is stamped here is what its own
+ * page will project. The build reads the same recorded calls the parent did,
+ * narrowed to the ones naming THIS root, so a sibling with barely any
+ * evidence is stamped too: its title says there is no money yet and its step
+ * counts say nothing settled.
+ */
 async function cutSibling(
   parent: JourneyRow,
   focusOrderId: string,
 ): Promise<void> {
   const at = nowIso();
+  const id = `jr_${randomUUID().replace(/-/g, "").slice(0, 12)}`;
+  const journey = await buildJourneyFor({
+    ...parent,
+    id,
+    status: "saved",
+    endedAt: at,
+    savedAt: at,
+    focusOrderId,
+  });
   const db = await getDb();
   await db.execute({
     sql: `INSERT INTO journeys
             (id, recording_id, source, mode, status, started_at, ended_at,
-             saved_at, focus_order_id)
-          VALUES (?, ?, ?, ?, 'saved', ?, ?, ?, ?)`,
+             saved_at, focus_order_id, title, outcome, completed_steps,
+             total_steps, failed_position)
+          VALUES (?, ?, ?, ?, 'saved', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     args: [
-      `jr_${randomUUID().replace(/-/g, "").slice(0, 12)}`,
+      id,
       parent.recordingId,
       parent.source,
       parent.mode,
@@ -492,6 +537,7 @@ async function cutSibling(
       at,
       at,
       focusOrderId,
+      ...summaryColumns(journey),
     ],
   });
 }

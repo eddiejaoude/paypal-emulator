@@ -11,9 +11,21 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { tempDataDir } from "../support/temp-data-dir";
+import type * as ApiLogStore from "@/lib/api-log-store";
 import type { JourneyRow } from "@/lib/journey-store";
 import type { ResourceKind } from "@/lib/request-correlation";
 import { SAMPLE_SUBSCRIBERS } from "@/lib/sample-ids";
+
+/* The recorded-call read every live journey build starts with, kept genuine
+   and only wrapped in a spy. A stamped row is meant to be served from its
+   own columns, and what that means is that this read never happens for it. */
+vi.mock("@/lib/api-log-store", async (importOriginal) => {
+  const actual = await importOriginal<typeof ApiLogStore>();
+  return {
+    ...actual,
+    getApiLogsForSession: vi.fn(actual.getApiLogsForSession),
+  };
+});
 
 /* The two actions under test call assertLocalRequest and refreshDashboard,
    which need a request context and the cache. A loopback host is what
@@ -49,12 +61,15 @@ const {
   startRecording,
   switchFocus,
 } = await import("@/lib/journey-store");
-const { addApiLog } = await import("@/lib/api-log-store");
+const { addApiLog, getApiLogsForSession } = await import("@/lib/api-log-store");
 const { insertPayment } = await import("@/lib/sync-store");
 const { addEvent } = await import("@/lib/webhook-store");
 const { getDb } = await import("@/lib/db");
 const { switchFocusAction, keepSeparateAction } =
   await import("@/app/actions/journey-recording");
+
+/** Every live build's first read, so a test can count the builds a list did. */
+const logReads = vi.mocked(getApiLogsForSession);
 
 const ORDER_ID = "8XJ4517413602293K";
 
@@ -441,6 +456,12 @@ describe("two checkouts in one recording", () => {
     expect(secondJourney.otherRoots).toEqual([]);
     expect(JSON.stringify(secondJourney.events)).not.toContain(ORDER_ID);
     expect(secondJourney.events).toHaveLength(1);
+
+    // Both rows the save wrote are stamped, the focused one and the sibling,
+    // so the list that renders them next projects neither.
+    logReads.mockClear();
+    expect(await listJourneySummaries(50)).toHaveLength(2);
+    expect(logReads).not.toHaveBeenCalled();
   });
 
   it("ignores a keep-separate once the recording has stopped", async () => {
@@ -860,12 +881,133 @@ describe("the saved list summary (Decision B)", () => {
       createdAt: "2026-09-16T09:00:01.000Z",
     });
 
+    logReads.mockClear();
     const summaries = await listJourneySummaries(50);
+    // The build the missing columns force: this is the only row that gets one.
+    expect(logReads).toHaveBeenCalledTimes(1);
     expect(summaries).toHaveLength(1);
     const summary = summaries[0];
     if (!summary) throw new Error("no summary");
     expect(summary.id).toBe("jr_legacy");
     expect(summary.title).toBeTruthy();
     expect(summary.totalSteps).toBeGreaterThan(0);
+  });
+
+  it("stamps the sibling a keep-separate cuts, so the list never rebuilds it", async () => {
+    // Round 2: the sibling used to be inserted with all five summary columns
+    // NULL, so every row keepSeparate and switchFocus created took the
+    // pre-build fallback above and was projected live on every list render
+    // for as long as it existed.
+    const row = await startRecording("app");
+    await record({
+      id: "log-sibling-create-1",
+      sessionId: row.recordingId,
+      path: "/v2/checkout/orders",
+      responseBody: createBody(ORDER_ID),
+      refs: [{ id: ORDER_ID, kind: "order", source: "response" }],
+    });
+    await record({
+      id: "log-sibling-create-2",
+      sessionId: row.recordingId,
+      path: "/v2/checkout/orders",
+      responseBody: createBody(OTHER_ORDER_ID),
+      refs: [{ id: OTHER_ORDER_ID, kind: "order", source: "response" }],
+    });
+    await noteFocusOrder(row.recordingId, ORDER_ID);
+    await keepSeparate(row.id, OTHER_ORDER_ID);
+
+    const db = await getDb();
+    const stamped = await db.execute({
+      sql: `SELECT id, title, outcome, completed_steps, total_steps,
+                   failed_position
+              FROM journeys WHERE focus_order_id = ?`,
+      args: [OTHER_ORDER_ID],
+    });
+    const raw = stamped.rows[0];
+    if (!raw) throw new Error("sibling missing");
+    expect(raw.title).not.toBeNull();
+    expect(raw.outcome).not.toBeNull();
+    expect(raw.completed_steps).not.toBeNull();
+    expect(raw.total_steps).not.toBeNull();
+
+    // What was stamped is what the sibling's own page projects: the amount is
+    // the second checkout's, not the focused one's, and the window closed
+    // before the build rather than after it.
+    const sibling = (await listJourneyRows(50)).find(
+      (item) => item.focusOrderId === OTHER_ORDER_ID,
+    );
+    if (!sibling) throw new Error("sibling row missing");
+    const projected = await buildJourneyFor(sibling);
+    expect(String(raw.title)).toBe(projected.title);
+    expect(String(raw.outcome)).toBe(projected.outcome);
+    expect(Number(raw.total_steps)).toBe(projected.steps.length);
+
+    // Served from those columns: the list reads no recorded call for it.
+    logReads.mockClear();
+    const summaries = await listJourneySummaries(50);
+    expect(logReads).not.toHaveBeenCalled();
+    expect(summaries.map((item) => item.id)).toEqual([sibling.id]);
+    const summary = summaries[0];
+    if (!summary) throw new Error("no summary");
+    expect(summary.title).toBe(String(raw.title));
+    expect(summary.completedSteps).toBe(Number(raw.completed_steps));
+  });
+
+  it("stamps a sibling whose recorded calls the log cap already dropped", async () => {
+    // The boundary a cut journey can reach: focus_order_id was stamped at
+    // ingest, and the 500-row cap in lib/api-log-store.ts has since dropped
+    // the create that named it, so this sibling is cut with no evidence at
+    // all. It still carries a summary, because a NULL one would put it in
+    // the fallback forever.
+    const row = await startRecording("app");
+    await record({
+      id: "log-capped-create",
+      sessionId: row.recordingId,
+      path: "/v2/checkout/orders",
+      responseBody: createBody(ORDER_ID),
+      refs: [{ id: ORDER_ID, kind: "order", source: "response" }],
+    });
+    await noteFocusOrder(row.recordingId, ORDER_ID);
+    await record({
+      id: "log-capped-create-2",
+      sessionId: row.recordingId,
+      path: "/v2/checkout/orders",
+      responseBody: createBody(OTHER_ORDER_ID),
+      refs: [{ id: OTHER_ORDER_ID, kind: "order", source: "response" }],
+    });
+    const db = await getDb();
+    await db.execute({
+      sql: `DELETE FROM api_log_resources WHERE log_id = ?`,
+      args: ["log-capped-create"],
+    });
+    await db.execute({
+      sql: `DELETE FROM api_logs WHERE id = ?`,
+      args: ["log-capped-create"],
+    });
+
+    // Switching focus cuts the abandoned checkout, evidence or none.
+    await switchFocus(row.id, OTHER_ORDER_ID);
+
+    const stamped = await db.execute({
+      sql: `SELECT id, title, outcome, completed_steps, total_steps
+              FROM journeys WHERE focus_order_id = ?`,
+      args: [ORDER_ID],
+    });
+    const raw = stamped.rows[0];
+    if (!raw) throw new Error("cut sibling missing");
+    // No recorded body named an amount, so the title says so rather than
+    // borrowing the other checkout's money.
+    expect(String(raw.title)).toContain("unknown");
+    expect(raw.outcome).not.toBeNull();
+    expect(Number(raw.total_steps)).toBeGreaterThan(0);
+
+    logReads.mockClear();
+    const summaries = await listJourneySummaries(50);
+    expect(logReads).not.toHaveBeenCalled();
+    expect(summaries).toHaveLength(1);
+    const summary = summaries[0];
+    if (!summary) throw new Error("no summary");
+    expect(summary.title).toBe(String(raw.title));
+    expect(summary.totalSteps).toBe(Number(raw.total_steps));
   });
 });
