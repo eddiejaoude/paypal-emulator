@@ -75,8 +75,7 @@ async function withNoOpenRecording(page: Page): Promise<void> {
   if (await discard.isVisible()) {
     await discard.click();
     await page
-      .getByRole("alert")
-      .filter({ hasText: "Discard this recording?" })
+      .getByRole("alertdialog", { name: "Discard this recording?" })
       .getByRole("button", { name: "Discard recording" })
       .click();
   }
@@ -146,8 +145,7 @@ test.describe("Guided journey recording with a forwarding target", () => {
        itself rather than leaving the next spec inside it. */
     await page.getByRole("button", { name: "Discard recording" }).click();
     await page
-      .getByRole("alert")
-      .filter({ hasText: "Discard this recording?" })
+      .getByRole("alertdialog", { name: "Discard this recording?" })
       .getByRole("button", { name: "Discard recording" })
       .click();
     await expect(

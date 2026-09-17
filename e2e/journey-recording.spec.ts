@@ -68,8 +68,7 @@ async function withNoOpenRecording(page: Page): Promise<void> {
   if (await discard.isVisible()) {
     await discard.click();
     await page
-      .getByRole("alert")
-      .filter({ hasText: "Discard this recording?" })
+      .getByRole("alertdialog", { name: "Discard this recording?" })
       .getByRole("button", { name: "Discard recording" })
       .click();
   }
@@ -144,8 +143,8 @@ test.describe("Guided journey recording", () => {
     const panel = page.getByRole("complementary", { name: "Selected step" });
     await expect(panel.getByText("Capture response")).toBeVisible();
     await expect(
-      page.getByRole("button", { name: /Capture order/, pressed: true }),
-    ).toBeVisible();
+      page.getByRole("button", { name: /Capture order/ }),
+    ).toHaveAttribute("aria-current", "true");
 
     await expectNoSeriousA11yViolations(
       page,
@@ -197,7 +196,7 @@ test.describe("Guided journey recording", () => {
     expect(second.id).not.toBe(first.id);
 
     // Concurrent roots are never merged: the developer is asked.
-    const offer = page.getByRole("alert").filter({
+    const offer = page.getByRole("status").filter({
       hasText: "A second create order request arrived",
     });
     await expect(offer).toBeVisible({ timeout: 15_000 });
@@ -212,8 +211,8 @@ test.describe("Guided journey recording", () => {
 
     // Discarding asks first, and keeps nothing.
     await page.getByRole("button", { name: "Discard recording" }).click();
-    const confirm = page.getByRole("alert").filter({
-      hasText: "Discard this recording?",
+    const confirm = page.getByRole("alertdialog", {
+      name: "Discard this recording?",
     });
     await expect(
       confirm.getByRole("button", { name: "Keep recording" }),
@@ -296,8 +295,12 @@ test.describe("Guided journey recording", () => {
     await expect(
       page.getByText("Incomplete: 2 of 6", { exact: true }),
     ).toBeVisible();
-    const banner = page.getByRole("status").filter({ hasText: "Saved." });
-    await expect(banner).toContainText("Incomplete: 2 of 6");
+    // The save is announced from the persistent live region, and the visible
+    // outcome card carries the sentence that names the step.
+    await expect(
+      page.getByRole("status").filter({ hasText: "Saved." }),
+    ).toBeAttached();
+    const banner = page.getByText(/^Saved\. Incomplete: 2 of 6\./);
     await expect(banner).toContainText(
       "step 3 of 6 was still waiting when it was saved: Buyer approved",
     );

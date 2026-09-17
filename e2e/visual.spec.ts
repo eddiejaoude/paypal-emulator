@@ -1,4 +1,4 @@
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { createClient } from "@libsql/client";
 import { test, expect } from "./support/coverage-fixture";
@@ -30,8 +30,9 @@ import type { Locator, Page } from "@playwright/test";
  * of the render (playwright.config.ts), so a set is answerable to a platform
  * rather than to a platform and whatever timezone the shell that launched it
  * was in. CONTRIBUTING.md has a command per set and says what environment
- * each set is answerable to. On a machine with no baselines for its own
- * platform the guard below refuses to run rather than manufacture them.
+ * each set is answerable to. A shot with no baseline for the platform the run
+ * is on skips itself (every shot goes through `shot` below) rather than
+ * writing an expectation this run just made and then comparing against it.
  *
  * What is deliberately NOT here: anything mid-animation or mid-fetch. Each
  * shot waits for the content it is about, and the toast host is empty on a
@@ -66,39 +67,37 @@ const SNAPSHOT_DIR = join(__dirname, "visual.spec.ts-snapshots");
 const PLATFORM = process.env.STUDIO_E2E_VISUAL_PLATFORM || process.platform;
 
 /**
- * Whether any `*-visual-<platform>.png` baseline is committed. `-visual-` is
- * the project name Playwright puts in the default snapshot path, and this spec
- * only runs under that project.
+ * The baseline `toHaveScreenshot(name)` compares against on this platform.
+ * Playwright injects this spec's project name (`-visual-`) into the snapshot
+ * path, so a shot named "foo.png" answers to foo-visual-<PLATFORM>.png here.
  */
-const HAS_BASELINES =
-  existsSync(SNAPSHOT_DIR) &&
-  readdirSync(SNAPSHOT_DIR).some((f) => f.endsWith(`-visual-${PLATFORM}.png`));
-
-/**
- * On CI with no baselines for the runner's platform every screenshot
- * assertion WRITES its expectation to disk and fails: six failures that read
- * like a visual regression, and one Playwright release away from passing on a
- * retry against the file the first attempt just wrote (#175). The project
- * pins `retries: 0` so a comparison is never re-asked; this skip is the other
- * half, so such a platform reports "skipped, and here is why" rather than
- * either outcome.
- *
- * Locally (no CI) the miss is left to fail loudly: that is a machine where
- * the baselines can actually be generated, and the failure names the command.
- */
-const SKIP_REASON =
-  `visual: no *-visual-${PLATFORM}.png baselines are committed in ` +
-  `e2e/visual.spec.ts-snapshots — skipping the visual project on CI rather ` +
-  `than comparing each screenshot against one this run wrote itself (#175). ` +
-  `Take baselines on ${PLATFORM} (CONTRIBUTING.md) to enable it.`;
-
-if (process.env.CI && !HAS_BASELINES) {
-  // The reason belongs in the run log as well as the report: a skipped project
-  // is invisible in a CI summary that only counts failures.
-  console.log(SKIP_REASON);
+function baselineFor(name: string): string {
+  const base = name.endsWith(".png") ? name.slice(0, -".png".length) : name;
+  return join(SNAPSHOT_DIR, `${base}-visual-${PLATFORM}.png`);
 }
 
-test.skip(!!process.env.CI && !HAS_BASELINES, SKIP_REASON);
+/**
+ * Take a visual shot, skipping this test when the running platform has no
+ * baseline committed for it. Every shot in this file goes through here rather
+ * than calling `toHaveScreenshot` directly, so the guard cannot be forgotten
+ * by the next author: a shot committed for one platform only (the two journey
+ * states are darwin-only) skips on the other instead of writing its own
+ * expectation and failing under `retries: 0`, which is the #175 failure this
+ * guard exists to prevent. `take` runs the assertion against whatever the
+ * shot is of, the page or a locator, so each caller keeps its own typed
+ * `expect`.
+ */
+async function shot(
+  name: string,
+  take: (name: string) => Promise<void>,
+): Promise<void> {
+  test.skip(
+    !existsSync(baselineFor(name)),
+    `visual: no ${name} baseline committed for ${PLATFORM}; take it on ` +
+      `${PLATFORM} (CONTRIBUTING.md) to enable this shot`,
+  );
+  await take(name);
+}
 
 /**
  * Wait for the page to be visually settled: fonts loaded (a fallback face
@@ -464,7 +463,7 @@ test.describe("Visual regression", () => {
     // block, which is the part of the landing page that is supposed to hold
     // still. The diagram's own behaviour is covered functionally by
     // e2e/landing.spec.ts, where an assertion can wait for it.
-    await expect(page).toHaveScreenshot("landing.png");
+    await shot("landing.png", (name) => expect(page).toHaveScreenshot(name));
   });
 
   test("the dashboard overview", async ({ page }) => {
@@ -735,9 +734,9 @@ test.describe("Visual regression", () => {
     // No `maxDiffPixels` and no loosened `threshold` came with any of this:
     // the allowance is still Playwright's default of zero, so the next real
     // two-pixel regression on this card fails exactly the way this one did.
-    await expect(page).toHaveScreenshot("dashboard-overview.png", {
-      fullPage: true,
-    });
+    await shot("dashboard-overview.png", (name) =>
+      expect(page).toHaveScreenshot(name, { fullPage: true }),
+    );
   });
 
   test("the payments table", async ({ page }) => {
@@ -748,7 +747,9 @@ test.describe("Visual regression", () => {
 
     // The table alone, not the whole page: this shot is about the row layout,
     // the status chips and the money column.
-    await expect(table).toHaveScreenshot("payments-table.png");
+    await shot("payments-table.png", (name) =>
+      expect(table).toHaveScreenshot(name),
+    );
   });
 
   test("the webhook payload drawer", async ({ page }) => {
@@ -760,7 +761,9 @@ test.describe("Visual regression", () => {
     await expect(drawer).toContainText(SAMPLE_EVENTS.captureCompleted);
     await settled(page);
 
-    await expect(drawer).toHaveScreenshot("webhook-drawer.png");
+    await shot("webhook-drawer.png", (name) =>
+      expect(drawer).toHaveScreenshot(name),
+    );
   });
 
   test("the docs", async ({ page }) => {
@@ -768,7 +771,9 @@ test.describe("Visual regression", () => {
     await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
     await settled(page);
 
-    await expect(page).toHaveScreenshot("docs.png", { fullPage: true });
+    await shot("docs.png", (name) =>
+      expect(page).toHaveScreenshot(name, { fullPage: true }),
+    );
   });
 
   test("the Test Lab", async ({ page }) => {
@@ -783,10 +788,12 @@ test.describe("Visual regression", () => {
     // another by exactly the digits that differ. Mask that one <code>: it is
     // monospace, so the mask covers the same box whatever the digits are and
     // nothing to its right moves.
-    await expect(page).toHaveScreenshot("test-lab.png", {
-      fullPage: true,
-      mask: [page.locator("code", { hasText: "/api/mock" })],
-    });
+    await shot("test-lab.png", (name) =>
+      expect(page).toHaveScreenshot(name, {
+        fullPage: true,
+        mask: [page.locator("code", { hasText: "/api/mock" })],
+      }),
+    );
   });
 
   // ── The recorded-journey surface (#444, #448) ─────────────────────────
@@ -858,9 +865,9 @@ test.describe("Visual regression", () => {
     ).toBeVisible();
     await settled(page);
 
-    await expect(page).toHaveScreenshot("journeys-empty.png", {
-      fullPage: true,
-    });
+    await shot("journeys-empty.png", (name) =>
+      expect(page).toHaveScreenshot(name, { fullPage: true }),
+    );
   });
 
   test("the journey source chooser", async ({ page }) => {
@@ -893,8 +900,8 @@ test.describe("Visual regression", () => {
     // No mask: the chooser prints no port, no id and no time. The one place
     // this surface shows the proxy base is the snippet on the LIVE guide
     // (components/dashboard/journey-recording.tsx), which is not this state.
-    await expect(page).toHaveScreenshot("journey-chooser.png", {
-      fullPage: true,
-    });
+    await shot("journey-chooser.png", (name) =>
+      expect(page).toHaveScreenshot(name, { fullPage: true }),
+    );
   });
 });

@@ -93,7 +93,7 @@ test.describe("Journeys", () => {
     // — and what a journey run produces is a webhook SEQUENCE, so the link is
     // the feed, not one of its five events.
     const announced = page.getByRole("status", { name: "Action updates" });
-    await expect(announced).toContainText("Journey complete — Purchase");
+    await expect(announced).toContainText("Journey complete: Purchase");
     const feed = announced.getByRole("link", {
       name: "View the webhook feed",
     });
