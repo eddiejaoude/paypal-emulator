@@ -1,0 +1,29 @@
+# Scripted scenarios
+
+A single webhook is easy. A **month of subscriber life** (activation, renewals, a failed payment, a suspension, a recovery) is what actually breaks handlers. Test Lab's scripted scenarios generate that history in one click.
+
+Studio has a second feature with a story in it, and this is not it: a [recorded journey](/docs/journeys) is one real checkout your own application drove, recorded through the proxy and read back step by step. A scenario is the other direction. Studio makes the PayPal calls itself and fires the resulting webhooks at your handler, so it exercises your handler without touching your checkout code.
+
+Open the [**Scenarios** task](/dashboard/sandbox?tab=scenarios) in **Test Lab** while Studio is offline. Each card lists its story beats, runs them against the emulator with consistent resources, fires the matching webhooks at your `STUDIO_FORWARD_URL`, and then shows a ✓-by-✓ log of exactly what happened.
+
+## The six stories
+
+| Scenario                                    | The arc                                                                                                                             | Events fired                                                                                   |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| **A subscriber's first quarter**            | Activate → two renewals → payment fails → suspended → recovers → renews again                                                       | `ACTIVATED`, `SALE.COMPLETED` ×2, `PAYMENT.FAILED`, `SUSPENDED`, `ACTIVATED`, `SALE.COMPLETED` |
+| **Purchase, then a refund**                 | Capture, then revoke                                                                                                                | `CAPTURE.COMPLETED`, `CAPTURE.REFUNDED`                                                        |
+| **Chargeback: buyer wins**                  | Capture → dispute → claim accepted (real `accept-claim` endpoint)                                                                   | `CAPTURE.COMPLETED`, `DISPUTE.CREATED`, `CAPTURE.REFUNDED`, `DISPUTE.RESOLVED`                 |
+| **Dispute: inquiry, evidence, seller wins** | Capture → shipment tracked (seller protection `ELIGIBLE`) → inquiry → message → escalation → evidence → settled your way, no refund | `CAPTURE.COMPLETED`, `DISPUTE.CREATED`, `DISPUTE.UPDATED` ×3, `DISPUTE.RESOLVED`               |
+| **Reserve funds: capture one, release one** | Two AUTHORIZE orders — one captured, one voided                                                                                     | `AUTHORIZATION.CREATED` ×2, `CAPTURE.COMPLETED`, `AUTHORIZATION.VOIDED`                        |
+| **Declines, retries, and recovery**         | An async denial, a hard 422 (deliberately _no_ webhook — a sync error), a 429 with successful retry, a clean capture                | `CAPTURE.DENIED`, `CAPTURE.COMPLETED` ×2                                                       |
+
+## Guarantees worth knowing
+
+- **Strict order.** Every emission is awaited before the next step, so events reach your handler in story order even if it is slow. (The emulator's REST endpoints keep production's fire-and-forget async delivery. A scenario's whole point is its sequence, so it opts out.)
+- **Consistent characters.** Purchases and disputes belong to `journey.buyer@email.com`; subscriptions to `journey.subscriber@email.com`. Run the scenarios repeatedly and the **Customers** page accumulates their readable history.
+- **Real state.** Everything lands in the same tables the dashboard reads: after the chargeback scenario, the dispute is on the Disputes page marked "Buyer won" and the order reads `REFUNDED`.
+- **Offline-only.** A scenario fabricates history, so it refuses to run against real data.
+
+## Using the scenarios as an integration test
+
+Point `STUDIO_FORWARD_URL` at your handler, run all six scenarios, then open the [handler coverage report](/docs/webhooks). If every type they fire reads **Covered**, your handler has accepted the entire lifecycle a PayPal SaaS integration must survive, including the ordering quirks (renewals via `billing_agreement_id`, refunds arriving before dispute resolutions) that unit tests rarely model. The few types only PayPal itself can fire, meaning capture and approval reversals and a subscription expiring, stay **Never seen**, and each row says so.
