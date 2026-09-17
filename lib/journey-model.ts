@@ -145,6 +145,22 @@ export type StepState =
 /** The states a step can hold before, or instead of, evidence arriving. */
 export type PendingState = "waiting" | "not-configured" | "not-expected";
 
+/**
+ * How a settled or pending fact reads as a chip wherever a journey is
+ * summarised. Six states rather than five: `waiting-later` is the one the
+ * review asked for, a step Studio is not yet listening for, so a stepper of
+ * six cells does not show four identical blue clocks. The single home for the
+ * type, because a Server Component cannot read it out of a "use client"
+ * module and every surface that draws a chip needs it.
+ */
+export type ChipState =
+  | "completed"
+  | "failed"
+  | "waiting"
+  | "waiting-later"
+  | "not-configured"
+  | "not-expected";
+
 export interface Source {
   id: JourneySourceId;
   label: string;
@@ -160,9 +176,15 @@ export interface Source {
   coverageTone: Tone;
   description: string;
   traceCaption: string;
+  /** The address a developer opens for this source, when it has one. */
+  url?: string;
 }
 
-export const SOURCES: readonly Source[] = [
+/** The bundled storefront address. The single home for it, so a client
+   component can link the example store without importing server-only env. */
+export const EXAMPLE_STORE_URL = "http://127.0.0.1:2998";
+
+export const SOURCES: readonly [Source, ...Source[]] = [
   {
     id: "app",
     label: "My application",
@@ -179,6 +201,7 @@ export const SOURCES: readonly Source[] = [
   },
   {
     id: "example",
+    url: EXAMPLE_STORE_URL,
     label: "Example store",
     recordedFrom: "Recorded from the example store",
     hasBuyerScreen: true,
@@ -207,7 +230,7 @@ export const SOURCES: readonly Source[] = [
   },
 ];
 
-export const DEFAULT_SOURCE = SOURCES[0]!;
+export const DEFAULT_SOURCE = SOURCES[0];
 
 /**
  * A journey inspected from a record rather than recorded as a session. It
@@ -378,6 +401,11 @@ export interface Journey {
   title: string;
   startedAt: string;
   savedAt?: string;
+  /**
+   * The amount THIS journey's create order named, the same value the title
+   * uses. Absent for a recording with no checkout yet.
+   */
+  amount?: RecordedMoney;
   /** The create-order round trip this recording follows. */
   focusOrderId?: string;
   /**
@@ -698,6 +726,18 @@ export function deliveryResourceId(
   return readString(readObject(parsed, "resource"), "id");
 }
 
+/** The buyer approval link a create-order response carries, if it named one. */
+function approveLinkOf(body: string): string | undefined {
+  const parsed = parseObject(body);
+  for (const raw of readArray(parsed, "links")) {
+    const link = asObject(raw);
+    if (readString(link, "rel") === "approve") {
+      return readString(link, "href");
+    }
+  }
+  return undefined;
+}
+
 /* ------------------------------------------------------------------ */
 /* Copy that is the same on every recording                            */
 /* ------------------------------------------------------------------ */
@@ -726,7 +766,34 @@ const TITLES: Record<JourneyStepId, string> = {
   handler: "Application handler accepted or rejected",
 };
 
-function connectHelp(proxyBase: string): StepHelp {
+function connectHelp(proxyBase: string, source: Source): StepHelp {
+  if (source.id === "example") {
+    return {
+      summary: "Open the example store and complete a checkout.",
+      ...(source.url
+        ? {
+            action: {
+              label: "Open the example store",
+              href: source.url,
+              external: true,
+            },
+          }
+        : {}),
+      steps: [
+        "Create the fixed-price order, approve it on Studio's buyer page, and capture it back in the storefront.",
+        "If the page does not load, start it with `npm run dev` in examples/nextjs-checkout.",
+      ],
+    };
+  }
+  if (source.id === "testlab") {
+    return {
+      summary: "Studio has not received a request from your application yet.",
+      action: { label: "Open Test Lab", href: "/dashboard/sandbox" },
+      steps: [
+        "Run any scenario. Every call it makes goes through the proxy and lands in this recording.",
+      ],
+    };
+  }
   return {
     summary: "Studio has not received a request from your application yet.",
     action: { label: "Open connection help", href: "/dashboard/connect" },
@@ -943,7 +1010,7 @@ export function buildJourney(evidence: JourneyEvidence): Journey {
     captureId,
     approval,
     captureDelivery,
-    hasBuyerScreen: source.hasBuyerScreen,
+    source,
   });
 
   const outcome = journeyOutcome(built.steps);
@@ -957,17 +1024,15 @@ export function buildJourney(evidence: JourneyEvidence): Journey {
   const focusAmount = focusCall
     ? (amountOf(focusCall.responseBody) ?? amountOf(focusCall.requestBody))
     : undefined;
-  const title = journeyTitle(
-    built.steps,
-    focusOrderId,
+  const amount =
     focusAmount ??
-      (evidence.order
-        ? {
-            value: evidence.order.amount.toFixed(2),
-            currency: evidence.order.currency,
-          }
-        : undefined),
-  );
+    (evidence.order
+      ? {
+          value: evidence.order.amount.toFixed(2),
+          currency: evidence.order.currency,
+        }
+      : undefined);
+  const title = journeyTitle(built.steps, focusOrderId, amount);
 
   return {
     id: session.id,
@@ -989,6 +1054,7 @@ export function buildJourney(evidence: JourneyEvidence): Journey {
         }
       : {}),
     proxyBase: evidence.proxyBase,
+    ...(amount ? { amount } : {}),
     events: built.events,
     resources: built.resources,
     steps: built.steps,
@@ -1078,10 +1144,21 @@ function inspectRecords(evidence: JourneyEvidence, root: JourneyRoot): Journey {
     seen[key] = true;
     resources.push({ kind, id, focusEvent });
   };
-  add(root.label, root.id, 0);
-  for (const [index, call] of evidence.calls.entries()) {
+  add(
+    root.label,
+    root.id,
+    events.findIndex((event) => {
+      if (event.id === root.id) return true;
+      const call = evidence.calls.find(
+        (candidate) => candidate.id === event.id,
+      );
+      return call ? call.refs.some((ref) => ref.id === root.id) : false;
+    }),
+  );
+  for (const call of evidence.calls) {
+    const focusEvent = events.findIndex((event) => event.id === call.id);
     for (const ref of call.refs) {
-      add(RESOURCE_KIND_LABELS[ref.kind], ref.id, index);
+      add(RESOURCE_KIND_LABELS[ref.kind], ref.id, focusEvent);
     }
   }
   for (const delivery of evidence.deliveries) {
@@ -1091,6 +1168,16 @@ function inspectRecords(evidence: JourneyEvidence, root: JourneyRoot): Journey {
       events.findIndex((event) => event.id === delivery.id),
     );
   }
+
+  /* The amount the create order named, when one is in this window. Never a
+     value the records do not support. */
+  const createCall = evidence.calls.find(
+    (call) =>
+      callRole(call.path).role === "create-order" && call.method === "POST",
+  );
+  const amount = createCall
+    ? (amountOf(createCall.responseBody) ?? amountOf(createCall.requestBody))
+    : undefined;
 
   return {
     id: session.id,
@@ -1109,6 +1196,7 @@ function inspectRecords(evidence: JourneyEvidence, root: JourneyRoot): Journey {
     steps: [],
     otherRoots: [],
     outcome: "complete",
+    ...(amount ? { amount } : {}),
   };
 }
 
@@ -1168,7 +1256,7 @@ interface ProjectInput {
   captureId: string | undefined;
   approval: Approval | undefined;
   captureDelivery: JourneyDelivery | undefined;
-  hasBuyerScreen: boolean;
+  source: Source;
 }
 
 function project(input: ProjectInput): Built {
@@ -1186,6 +1274,7 @@ function project(input: ProjectInput): Built {
     captureId,
     approval,
     captureDelivery,
+    source,
   } = input;
   const events: JourneyEvent[] = [];
   const steps: JourneyStep[] = [];
@@ -1332,6 +1421,45 @@ function project(input: ProjectInput): Built {
             },
           },
     );
+  } else if (focusOrderId) {
+    /* The create call was pruned from this window (an inspected order, or a
+       seed opened by id), but the order id is known, so the order exists and
+       "not connected" would be false. Settle the step from the recorded order
+       state rather than sending the developer to connection help. */
+    const order = evidence.order;
+    steps.push({
+      id: "order-created",
+      title: TITLES["order-created"],
+      why: WHY["order-created"],
+      state: "completed",
+      focusEvent: -1,
+      evidence: {
+        label: "Order created earlier in this recording",
+        fields: [
+          { name: "Order", value: focusOrderId, mono: true },
+          ...(order
+            ? [
+                { name: "Status", value: order.status, mono: true },
+                {
+                  name: "Amount",
+                  value: formatMoney({
+                    value: order.amount.toFixed(2),
+                    currency: order.currency,
+                  }),
+                },
+              ]
+            : []),
+        ],
+        ...(order
+          ? {
+              record: {
+                label: "Open payment record",
+                href: `/dashboard/payments/${encodeURIComponent(focusOrderId)}`,
+              },
+            }
+          : {}),
+      },
+    });
   } else {
     steps.push({
       id: "order-created",
@@ -1339,7 +1467,7 @@ function project(input: ProjectInput): Built {
       why: WHY["order-created"],
       state: "waiting",
       focusEvent: -1,
-      pending: { state: "waiting", ...connectHelp(evidence.proxyBase) },
+      pending: { state: "waiting", ...connectHelp(evidence.proxyBase, source) },
     });
   }
 
@@ -1349,11 +1477,13 @@ function project(input: ProjectInput): Built {
    * first is a story about to happen, so its later steps are still due, and
    * the second closed the story, so nothing after it is.
    */
-  const orderOutcome: "none" | "refused" | "created" = !focusCall
-    ? "none"
-    : isSuccessStatus(focusCall.status) && focusOrderId !== undefined
+  const orderOutcome: "none" | "refused" | "created" = focusCall
+    ? isSuccessStatus(focusCall.status) && focusOrderId !== undefined
       ? "created"
-      : "refused";
+      : "refused"
+    : focusOrderId !== undefined
+      ? "created"
+      : "none";
   const orderExists = orderOutcome === "created";
 
   /* 3. Buyer approved. */
@@ -1404,6 +1534,14 @@ function project(input: ProjectInput): Built {
       },
     });
   } else {
+    /* The buyer link comes from the recorded create response, and only when
+       this source has a buyer screen: "/approve" with no token renders
+       "Missing token", and a Test Lab recording has no buyer at all. With no
+       recorded link, the step offers no action rather than a dead one. */
+    const approveHref =
+      source.hasBuyerScreen && focusCall
+        ? approveLinkOf(focusCall.responseBody)
+        : undefined;
     steps.push({
       id: "approved",
       title: TITLES.approved,
@@ -1413,7 +1551,9 @@ function project(input: ProjectInput): Built {
       pending: {
         state: "waiting",
         summary: "The order is created and waiting for the buyer.",
-        action: { label: "Open buyer approval", href: "/approve" },
+        ...(approveHref
+          ? { action: { label: "Open buyer approval", href: approveHref } }
+          : {}),
         steps: [
           "Open the approve link from the create order response, or send the buyer to it from your application.",
           "Studio completes this step from an approval event, an explicit PayPal resource state, or a later capture request for this order. Elapsed time is never evidence.",
@@ -2140,7 +2280,7 @@ function webhookStep(
     focusEvent,
     failure: {
       evidence,
-      summary: `Studio stored the delivery and its verdict is ${delivery.verification}, so the event was not forwarded.`,
+      summary: `Studio stored the delivery, and its verdict was "${VERIFICATION_LABELS[delivery.verification]}", so the event was not forwarded.`,
       action: record,
       steps: [
         "Check that the webhook id Studio verifies against is the one that signed the delivery: a payload signed for another endpoint fails here.",
@@ -2421,6 +2561,55 @@ export function completedCount(steps: readonly JourneyStep[]): number {
 }
 
 /**
+ * What a chip needs to read a journey's outcome: the outcome word and the
+ * counts, plus the true failed step when it failed. A row read from the saved
+ * summary columns and a built journey both satisfy it, so StoreSchema and
+ * Shell type against this rather than restating the shape.
+ */
+export interface JourneyOutcomeSummary {
+  outcome: JourneyOutcome;
+  completedSteps: number;
+  totalSteps: number;
+  /** The 1-based failed step, when the outcome is failed. */
+  failedPosition?: number;
+}
+
+/**
+ * The outcome as a chip: the shared state word and the sentence beneath it.
+ * One home for what journey-detail and the journeys list both said, so the
+ * word and its count never drift apart.
+ */
+export function outcomeChip(summary: JourneyOutcomeSummary): {
+  state: ChipState;
+  label: string;
+} {
+  const { outcome, completedSteps, totalSteps, failedPosition } = summary;
+  if (outcome === "failed") {
+    return {
+      state: "failed",
+      label: `Failed at step ${failedPosition ?? completedSteps + 1} of ${totalSteps}`,
+    };
+  }
+  if (outcome === "incomplete") {
+    return {
+      state: "waiting-later",
+      label: `Incomplete: ${completedSteps} of ${totalSteps}`,
+    };
+  }
+  /* Complete, but a not-configured handler was never observed: the chip says
+     what went unseen rather than a bare "Complete" over a step Studio could
+     not check. A complete journey with fewer completed steps than total is
+     exactly that handler. */
+  return {
+    state: "completed",
+    label:
+      completedSteps < totalSteps
+        ? "Complete, handler not configured"
+        : "Complete",
+  };
+}
+
+/**
  * The step that needs attention: the first waiting or failed one, and the
  * last step once nothing is outstanding. Selection follows it so a developer
  * never opens a settled recording reading step 1 with the failure off screen.
@@ -2447,7 +2636,14 @@ export function journeyTitle(
    */
   amount: RecordedMoney | undefined,
 ): string {
-  if (!focusOrderId) return "Recording with no checkout yet";
+  if (!focusOrderId) {
+    /* A refused create mints no order id, but it is not an empty recording:
+       the create failed, so the title says so instead of "no checkout yet". */
+    const created = steps.find((step) => step.id === "order-created");
+    return created?.state === "failed"
+      ? "Create order refused"
+      : "Recording with no checkout yet";
+  }
   const head = `Checkout for ${formatMoney(amount)}`;
   const captured = steps.find((step) => step.id === "captured");
   const webhook = steps.find((step) => step.id === "webhook");

@@ -14,12 +14,15 @@ import {
   attentionStep,
   buildJourney,
   callRole,
+  EXAMPLE_STORE_URL,
   journeyOutcome,
+  outcomeChip,
   settledCount,
   stoppedStep,
   type JourneyCall,
   type JourneyDelivery,
   type JourneyEvidence,
+  type JourneySourceId,
   type JourneyStep,
   type JourneyStepId,
 } from "@/lib/journey-model";
@@ -78,6 +81,16 @@ function createOrder(
             status: "CREATED",
             purchase_units: [
               { amount: { currency_code: "USD", value: "84.00" } },
+            ],
+            links: [
+              {
+                rel: "self",
+                href: `https://api.sandbox.paypal.com/v2/checkout/orders/${orderId}`,
+              },
+              {
+                rel: "approve",
+                href: `https://www.sandbox.paypal.com/checkoutnow?token=${orderId}`,
+              },
             ],
           })
         : JSON.stringify({
@@ -166,13 +179,14 @@ function evidenceFor(
     focusOrderId?: string;
     resolvedRoots?: string[];
     endedAt?: string;
+    source?: JourneySourceId;
   } = {},
 ): JourneyEvidence {
   return {
     session: {
       id: "jr_test",
       recordingId: "rec_test",
-      source: "app",
+      source: opts.source ?? "app",
       mode: "offline",
       status: opts.status ?? "recording",
       startedAt: STARTED_AT,
@@ -311,6 +325,10 @@ describe("a complete emulator checkout", () => {
     expect(journey.title).toBe("Checkout for 84.00 USD, captured");
   });
 
+  it("carries the amount the create order named", () => {
+    expect(journey.amount).toEqual({ value: "84.00", currency: "USD" });
+  });
+
   it("takes approval from the accepted capture when no event carried it", () => {
     const approved = journey.steps[2];
     expect(approved?.evidence?.label).toBe(
@@ -406,8 +424,8 @@ describe("approval evidence precedence", () => {
       },
     });
     expect(stateOf(journey.steps, "approved")).toBe("waiting");
-    expect(journey.steps[2]?.pending?.action?.label).toBe(
-      "Open buyer approval",
+    expect(journey.steps[2]?.pending?.action?.href).toBe(
+      `https://www.sandbox.paypal.com/checkoutnow?token=${ORDER_ID}`,
     );
   });
 });
@@ -477,6 +495,16 @@ describe("a refused create order", () => {
       "not-expected",
     ]);
     expect(journey.outcome).toBe("failed");
+  });
+
+  it("titles a refused create from the refusal, not as an empty recording", () => {
+    // The list row must not read "Recording with no checkout yet" beside a
+    // failure chip: the create was refused, so the title says so, while a
+    // genuinely empty recording keeps the old string.
+    expect(journey.title).toBe("Create order refused");
+    expect(buildJourney(evidenceFor()).title).toBe(
+      "Recording with no checkout yet",
+    );
   });
 });
 
@@ -865,5 +893,180 @@ describe("a root that is not a checkout", () => {
       journey.resources.map((resource) => `${resource.kind}:${resource.id}`),
     ).toContain(`Subscription:${SAMPLE_SUBSCRIBERS.chen}`);
     expect(journey.title).toBe(`Subscription ${SAMPLE_SUBSCRIBERS.chen}`);
+  });
+});
+
+describe("source-specific waiting help", () => {
+  it("points an application recording at connection help with the proxy base", () => {
+    const journey = buildJourney(evidenceFor());
+    expect(journey.steps[1]?.pending?.action).toEqual({
+      label: "Open connection help",
+      href: "/dashboard/connect",
+    });
+    expect(journey.steps[1]?.pending?.snippet?.text).toBe(
+      "http://localhost:2999/api/paypal",
+    );
+  });
+
+  it("points an example-store recording at the storefront in a new tab", () => {
+    const journey = buildJourney(evidenceFor({ source: "example" }));
+    expect(journey.steps[1]?.pending?.action).toEqual({
+      label: "Open the example store",
+      href: EXAMPLE_STORE_URL,
+      external: true,
+    });
+    // The example store is not connection help, so there is no proxy snippet.
+    expect(journey.steps[1]?.pending?.snippet).toBeUndefined();
+  });
+
+  it("points a Test Lab recording at Test Lab", () => {
+    const journey = buildJourney(evidenceFor({ source: "testlab" }));
+    expect(journey.steps[1]?.pending?.action).toEqual({
+      label: "Open Test Lab",
+      href: "/dashboard/sandbox",
+    });
+    expect(journey.steps[1]?.pending?.snippet).toBeUndefined();
+  });
+});
+
+describe("the buyer approval action", () => {
+  it("reads the approve link out of the recorded create response", () => {
+    const journey = buildJourney(evidenceFor({ calls: [createOrder()] }));
+    expect(journey.steps[2]?.pending?.action).toEqual({
+      label: "Open buyer approval",
+      href: `https://www.sandbox.paypal.com/checkoutnow?token=${ORDER_ID}`,
+    });
+  });
+
+  it("offers no action when the create response named no approve link", () => {
+    const journey = buildJourney(
+      evidenceFor({
+        calls: [
+          createOrder({
+            body: JSON.stringify({
+              id: ORDER_ID,
+              status: "CREATED",
+              purchase_units: [
+                { amount: { currency_code: "USD", value: "84.00" } },
+              ],
+            }),
+          }),
+        ],
+      }),
+    );
+    expect(stateOf(journey.steps, "approved")).toBe("waiting");
+    expect(journey.steps[2]?.pending?.action).toBeUndefined();
+  });
+
+  it("offers no buyer link on a source with no buyer screen", () => {
+    const journey = buildJourney(
+      evidenceFor({ source: "testlab", calls: [createOrder()] }),
+    );
+    expect(stateOf(journey.steps, "approved")).toBe("waiting");
+    expect(journey.steps[2]?.pending?.action).toBeUndefined();
+  });
+});
+
+describe("an inspected resource's chips", () => {
+  const OTHER_SUB = "I-OTHERSUB0001";
+  const journey = buildJourney({
+    ...evidenceFor({
+      calls: [
+        call({
+          id: "log-sub-1",
+          path: "/v1/billing/subscriptions",
+          status: 201,
+          createdAt: "2026-09-16T09:00:01.000Z",
+          responseBody: JSON.stringify({
+            id: SAMPLE_SUBSCRIBERS.chen,
+            status: "APPROVAL_PENDING",
+          }),
+          refs: [
+            {
+              id: SAMPLE_SUBSCRIBERS.chen,
+              kind: "subscription",
+              source: "response",
+            },
+          ],
+        }),
+        call({
+          id: "log-sub-2",
+          path: `/v1/billing/subscriptions/${OTHER_SUB}`,
+          status: 200,
+          createdAt: "2026-09-16T09:00:03.000Z",
+          refs: [{ id: OTHER_SUB, kind: "subscription", source: "path" }],
+        }),
+      ],
+      deliveries: [
+        delivery({
+          id: "WH-PRE",
+          type: "BILLING.SUBSCRIPTION.ACTIVATED",
+          resourceId: SAMPLE_SUBSCRIBERS.chen,
+          receivedAt: STARTED_AT,
+          rawBody: JSON.stringify({
+            id: "WH-PRE",
+            event_type: "BILLING.SUBSCRIPTION.ACTIVATED",
+            resource: { id: SAMPLE_SUBSCRIBERS.chen },
+          }),
+        }),
+      ],
+    }),
+    root: {
+      kind: "subscription",
+      id: SAMPLE_SUBSCRIBERS.chen,
+      label: "Subscription",
+    },
+  });
+
+  it("points a call's chip at that call's row in the time-sorted trace", () => {
+    // A delivery arrived before the first call, so a chip indexed into the
+    // call list rather than the sorted events would point at the wrong row.
+    expect(journey.events[2]?.id).toBe("log-sub-2");
+    const chip = journey.resources.find(
+      (resource) => resource.id === OTHER_SUB,
+    );
+    expect(chip?.focusEvent).toBe(2);
+  });
+
+  it("points the root chip at the root's own first event", () => {
+    const root = journey.resources.find(
+      (resource) => resource.id === SAMPLE_SUBSCRIBERS.chen,
+    );
+    expect(root?.focusEvent).toBe(1);
+    expect(journey.events[1]?.id).toBe("log-sub-1");
+  });
+});
+
+describe("outcomeChip", () => {
+  it("reads a complete journey as Complete", () => {
+    expect(
+      outcomeChip({ outcome: "complete", completedSteps: 6, totalSteps: 6 }),
+    ).toEqual({ state: "completed", label: "Complete" });
+  });
+
+  it("names the unobserved handler on a complete journey", () => {
+    expect(
+      outcomeChip({ outcome: "complete", completedSteps: 5, totalSteps: 6 }),
+    ).toEqual({
+      state: "completed",
+      label: "Complete, handler not configured",
+    });
+  });
+
+  it("reads a failed journey at its true failed step", () => {
+    expect(
+      outcomeChip({
+        outcome: "failed",
+        completedSteps: 2,
+        totalSteps: 6,
+        failedPosition: 4,
+      }),
+    ).toEqual({ state: "failed", label: "Failed at step 4 of 6" });
+  });
+
+  it("reads an incomplete journey with the later-waiting chip", () => {
+    expect(
+      outcomeChip({ outcome: "incomplete", completedSteps: 3, totalSteps: 6 }),
+    ).toEqual({ state: "waiting-later", label: "Incomplete: 3 of 6" });
   });
 });
