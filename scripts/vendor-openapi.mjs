@@ -980,7 +980,9 @@ export function sliceOf(doc, slice) {
   // taking on every keyword it deletes: the handler re-states the ones
   // that were right and leaves the rest on the record rather than by
   // omission. Each slice's note above says which keywords its entry
-  // deletes and which handler stands in for them.
+  // deletes and which handler stands in for them, or points at the note
+  // that says it: the Products v1 and Webhooks Management v1 entries defer
+  // to the earlier v1 patch notes rather than repeating them.
   for (const [schemaName, property] of slice.handlerOwned ?? []) {
     const target = declaredProperty(schemas[schemaName], property);
     if (target === undefined || Object.keys(target).length === 0) {

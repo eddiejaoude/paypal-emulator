@@ -197,11 +197,19 @@ describe("POST /v2/invoicing/invoices", () => {
     // `/items/0/quantity INVALID_PARAMETER_SYNTAX` at sandbox and was a 201
     // here.
     //
-    // Three rows are measured, and they say so. Every other row records
-    // what the restored rule does rather than what sandbox answers, and two
-    // of them pass for a mechanical reason rather than because anything
-    // blessed the value: the document's pattern is unanchored at the start,
-    // so `\d+` is free to match digits anywhere up to the end.
+    // Which rule owns which row, because two rules look at this field.
+    // `""` and `"   "` never reach the pattern: `matches` goes through
+    // `conforms`, which returns null for a blank (lib/emulator/validate.ts),
+    // so those two are `required()`'s answer and predate #266. Sandbox does
+    // refuse both, under a prose issue this vocabulary has no name for, so
+    // the refusal is measured and only the name asserted here is Studio's.
+    //
+    // Of the nine rows the restored pattern owns, three are measured and
+    // say so; the other six record what the pattern answers rather than
+    // what sandbox answers, and two of those six pass for a mechanical
+    // reason rather than because anything blessed the value: the document's
+    // pattern is unanchored at the start, so `\d+` is free to match digits
+    // anywhere up to the end.
     const cases: Array<{
       label: string;
       quantity: unknown;
