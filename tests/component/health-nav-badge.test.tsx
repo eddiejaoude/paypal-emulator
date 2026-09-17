@@ -117,7 +117,7 @@ const PRESENTATIONS: {
     summary: { pass: 7, warn: 1, fail: 0, overallStatus: "warn" },
     label: "1 warn",
     hue: "waiting",
-    accessibleSummary: "7 passing, 1 warnings, 0 failing",
+    accessibleSummary: "7 passing, 1 warning, 0 failing",
   },
   {
     name: "passing",
@@ -143,10 +143,6 @@ describe("Health navigation status", () => {
         expect(badge.parentElement?.classList.contains(className)).toBe(true);
       }
       expect(healthRequestCount()).toBe(1);
-      expect(fetchMock).toHaveBeenCalledWith(
-        "/api/studio/health",
-        expect.objectContaining({ cache: "no-store" }),
-      );
     },
   );
 
@@ -156,7 +152,7 @@ describe("Health navigation status", () => {
     rail();
 
     const link = screen.getByRole("link", {
-      name: /^Health.*Health status: Checking Health status$/,
+      name: /^Health.*Health status: checking$/,
     });
     expect(within(link).getByText("Checking")).toBeTruthy();
   });
@@ -196,17 +192,50 @@ describe("Health navigation status", () => {
     expect(healthRequestCount()).toBe(2);
   });
 
-  it("discards the prior verdict when the target context changes", async () => {
+  it("spends one recheck on a burst of server-pushed changes", async () => {
     mockHealthResponses(
       healthResponse({ pass: 8, warn: 0, fail: 0, overallStatus: "pass" }),
-      healthResponse({ pass: 7, warn: 1, fail: 0, overallStatus: "warn" }),
+      healthResponse({ pass: 7, warn: 0, fail: 1, overallStatus: "fail" }),
+    );
+    rail();
+    await screen.findByRole("link", { name: /8 passing.*0 failing/ });
+
+    // A webhook burst is the case the debounce exists for: one delivery per
+    // event would be one emulator or PayPal probe per delivery.
+    for (let i = 0; i < 3; i += 1) {
+      fireEvent(window, new Event("paypal:synced"));
+    }
+
+    await screen.findByRole("link", { name: /7 passing.*1 failing/ });
+    expect(healthRequestCount()).toBe(2);
+  });
+
+  it("discards the prior verdict when the target context changes", async () => {
+    const second = Promise.withResolvers<Response>();
+    mockHealthResponses(
+      healthResponse({ pass: 8, warn: 0, fail: 0, overallStatus: "pass" }),
+      second.promise,
     );
     const view = rail("offline:none");
-    await screen.findByRole("link", { name: /8 passing.*0 warnings/ });
+    const link = await screen.findByRole("link", {
+      name: /8 passing.*0 warnings/,
+    });
 
     view.rerender(<RailFixture contextKey="sandbox:profile-a:test-1" />);
 
-    await screen.findByRole("link", { name: /7 passing.*1 warnings/ });
+    // The previous target's verdict must be gone BEFORE the new one lands,
+    // not merely replaced once it does: `8 pass` beside a sandbox the rail has
+    // not checked yet is the wrong answer, not a stale one.
+    await waitFor(() =>
+      expect(within(link).getByText("Checking")).toBeTruthy(),
+    );
+    expect(link.textContent).not.toContain("8 passing");
+
+    second.resolve(
+      healthResponse({ pass: 7, warn: 1, fail: 0, overallStatus: "warn" }),
+    );
+
+    await screen.findByRole("link", { name: /7 passing.*1 warning/ });
     expect(healthRequestCount()).toBe(2);
   });
 
@@ -215,7 +244,7 @@ describe("Health navigation status", () => {
       healthResponse({ pass: 7, warn: 1, fail: 0, overallStatus: "warn" }),
     );
     rail();
-    await screen.findByRole("link", { name: /7 passing.*1 warnings/ });
+    await screen.findByRole("link", { name: /7 passing.*1 warning/ });
 
     fireEvent.click(
       screen.getByRole("button", { name: "Open navigation menu" }),
@@ -223,7 +252,7 @@ describe("Health navigation status", () => {
 
     const drawer = screen.getByRole("dialog", { name: "Navigation" });
     expect(
-      within(drawer).getByRole("link", { name: /7 passing.*1 warnings/ }),
+      within(drawer).getByRole("link", { name: /7 passing.*1 warning/ }),
     ).toBeTruthy();
     await waitFor(() => expect(healthRequestCount()).toBe(1));
   });

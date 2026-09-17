@@ -596,9 +596,10 @@ test.describe("Dashboard shell & offline mode", () => {
         : summary.warn > 0
           ? `${summary.warn} warn`
           : `${summary.pass} pass`;
+    const warnings = `${summary.warn} warning${summary.warn === 1 ? "" : "s"}`;
     const healthLink = page.locator("aside").getByRole("link", {
       name: new RegExp(
-        `Health.*${summary.pass} passing, ${summary.warn} warnings, ${summary.fail} failing`,
+        `Health.*${summary.pass} passing, ${warnings}, ${summary.fail} failing`,
       ),
     });
     await expect(healthLink).toContainText(visibleBadge);

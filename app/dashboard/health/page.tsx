@@ -138,6 +138,10 @@ function CheckCard({ check }: { check: HealthCheck }) {
 export default async function HealthPage() {
   const checks = await getHealthChecks();
 
+  // `unknown` is unreachable from here and still has to be written: the type
+  // covers the rail, which can have no verdict at all, while this page always
+  // has one. getHealthChecks() pushes the environment check unconditionally in
+  // both modes (lib/paypal.ts), so `checks` is never empty on the server.
   const { pass, warn, fail, overallStatus } = summarizeHealthChecks(checks);
   const overallConfig =
     overallStatus === "unknown" ? undefined : STATUS_CONFIG[overallStatus];

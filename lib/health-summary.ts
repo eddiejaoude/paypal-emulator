@@ -43,10 +43,29 @@ export function summarizeHealthChecks(
   };
 }
 
-/** Complete status sentence for assistive text and the badge tooltip. */
-export function healthSummaryText(summary: HealthSummary): string {
-  if (summary.overallStatus === "unknown") return "Health status unavailable";
-  return `${summary.pass} passing, ${summary.warn} warnings, ${summary.fail} failing`;
+/**
+ * The sentence a reader gets when no verdict exists. It carries its own next
+ * step, because "unavailable" on its own leaves nothing to do about it.
+ */
+export const HEALTH_UNAVAILABLE_SENTENCE =
+  "Health status unavailable. Open Health and reload the page to try again.";
+
+/** The sentence for the moment before the first verdict arrives. */
+export const HEALTH_CHECKING_SENTENCE = "Health status: checking";
+
+/**
+ * Complete status sentence for assistive text and the badge tooltip.
+ *
+ * It NAMES ITSELF rather than leaving that to the caller: the rail used to
+ * append the counts to the words "Health status:", which read correctly for a
+ * verdict and read "Health status: Health status unavailable" for everything
+ * else.
+ */
+export function healthStatusSentence(summary: HealthSummary): string {
+  if (summary.overallStatus === "unknown") return HEALTH_UNAVAILABLE_SENTENCE;
+  // One warning is "1 warning". The rail's feed badges pluralize the same way.
+  const warnings = `${summary.warn} warning${summary.warn === 1 ? "" : "s"}`;
+  return `Health status: ${summary.pass} passing, ${warnings}, ${summary.fail} failing`;
 }
 
 /** Compact visible label that fits beside Health in the 14rem rail. */

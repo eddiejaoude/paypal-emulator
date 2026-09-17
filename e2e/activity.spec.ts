@@ -165,12 +165,15 @@ test.describe("Activity page and the unseen badge", () => {
       if (row.startsWith("Activity") || row.startsWith("Health")) continue;
       expect(row, `${row} must not carry a count`).not.toMatch(/\d/);
     }
+    // Health's own chip, by the text a reader sees: a verdict or one of the
+    // two stateless answers. Located by text rather than by how the chip
+    // hides its label from the accessibility tree.
     await expect(
       page
         .locator("aside nav")
         .getByRole("link", { name: /^Health/ })
-        .locator('span[aria-hidden="true"]'),
-    ).toHaveText(/^(?:Checking|Unknown|\d+ (?:pass|warn|fail))$/);
+        .getByText(/^(?:Checking|Unknown|\d+ (?:pass|warn|fail))$/),
+    ).toBeVisible();
   });
 
   test("the page pages, and its rows link out to the record", async ({

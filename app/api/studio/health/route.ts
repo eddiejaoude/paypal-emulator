@@ -21,11 +21,17 @@ export async function GET(): Promise<NextResponse> {
       await getHealthChecks(),
     );
     return NextResponse.json(summary);
-  } catch {
+  } catch (err) {
+    // The cause travels with it, the way the two sibling handlers in this
+    // directory do it (activity/route.ts, search/route.ts): the rail turns any
+    // 503 into a neutral `Unknown`, so this message is the only place a
+    // developer can tell an unreadable store from a probe that threw.
     return jsonError(
       503,
       "STUDIO_HEALTH_UNAVAILABLE",
-      "Health checks could not run. Open Health and reload the page to try again.",
+      `Health checks could not run: ${
+        err instanceof Error ? err.message : "unknown error"
+      }. Open Health and reload the page to try again.`,
     );
   }
 }

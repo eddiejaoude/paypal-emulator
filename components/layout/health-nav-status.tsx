@@ -4,8 +4,10 @@ import { useEffect, useState } from "react";
 import { chipStyles, type ChipHue } from "@/components/ui/badge";
 import {
   healthBadgeLabel,
-  healthSummaryText,
+  healthStatusSentence,
   isHealthSummary,
+  HEALTH_CHECKING_SENTENCE,
+  HEALTH_UNAVAILABLE_SENTENCE,
   type HealthOverallStatus,
   type HealthSummary,
 } from "@/lib/health-summary";
@@ -15,6 +17,13 @@ export type HealthNavState =
   | { phase: "ready"; summary: HealthSummary }
   | { phase: "unavailable" };
 
+/**
+ * One hue per verdict. The two stateless rows, `Checking` and `Unknown`, stay
+ * on `inert` grey rather than on the chip vocabulary's `unknown` violet:
+ * #452 asked for a NEUTRAL badge when no verdict exists, and violet is the
+ * rail's accent for the active API target (see the "Local emulator" chip), so
+ * a violet Health row would read as a target badge rather than as "no answer".
+ */
 const STATUS_HUE: Record<Exclude<HealthOverallStatus, "unknown">, ChipHue> = {
   pass: "settled",
   warn: "waiting",
@@ -82,16 +91,15 @@ export function useHealthNavStatus(contextKey: string): HealthNavState {
 /** Persistent status chip. Unlike feed counts, healthy zero-attention stays visible. */
 export function HealthNavBadge({ state }: { state: HealthNavState }) {
   let label = "Checking";
-  let title = "Checking Health status";
+  let sentence = HEALTH_CHECKING_SENTENCE;
   let hue: ChipHue = "inert";
 
   if (state.phase === "unavailable") {
     label = "Unknown";
-    title =
-      "Health status unavailable. Open Health and reload the page to try again.";
+    sentence = HEALTH_UNAVAILABLE_SENTENCE;
   } else if (state.phase === "ready") {
     label = healthBadgeLabel(state.summary);
-    title = healthSummaryText(state.summary);
+    sentence = healthStatusSentence(state.summary);
     hue =
       state.summary.overallStatus === "unknown"
         ? "inert"
@@ -101,10 +109,17 @@ export function HealthNavBadge({ state }: { state: HealthNavState }) {
   return (
     <span
       className={`ml-auto rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold ${chipStyles[hue]}`}
-      title={title}
+      title={sentence}
     >
       <span aria-hidden>{label}</span>
-      <span className="sr-only">. Health status: {title}</span>
+      {/*
+       * The whole sentence, once: the visible label is hidden from the
+       * accessibility tree so the link's name is "Health . Health status: 3
+       * passing, 2 warnings, 1 failing" rather than the abbreviation and then
+       * the sentence. The leading full stop is what puts a pause between the
+       * row's name and its status.
+       */}
+      <span className="sr-only">. {sentence}</span>
     </span>
   );
 }

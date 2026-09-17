@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   healthBadgeLabel,
-  healthSummaryText,
+  healthStatusSentence,
   isHealthSummary,
   summarizeHealthChecks,
+  HEALTH_UNAVAILABLE_SENTENCE,
 } from "@/lib/health-summary";
 import type { HealthStatus } from "@/types";
 
@@ -21,14 +22,28 @@ describe("health summary", () => {
       overallStatus: "pass",
     });
     expect(healthBadgeLabel(summary)).toBe("3 pass");
-    expect(healthSummaryText(summary)).toBe("3 passing, 0 warnings, 0 failing");
+    expect(healthStatusSentence(summary)).toBe(
+      "Health status: 3 passing, 0 warnings, 0 failing",
+    );
   });
 
-  it("shows warnings only when no check fails", () => {
+  it("shows warnings only when no check fails, and says warning once", () => {
     const summary = summarizeHealthChecks(checks("pass", "warn", "pass"));
 
     expect(summary.overallStatus).toBe("warn");
     expect(healthBadgeLabel(summary)).toBe("1 warn");
+    expect(healthStatusSentence(summary)).toBe(
+      "Health status: 2 passing, 1 warning, 0 failing",
+    );
+  });
+
+  it("says warnings for none and for more than one", () => {
+    expect(healthStatusSentence(summarizeHealthChecks(checks("pass")))).toBe(
+      "Health status: 1 passing, 0 warnings, 0 failing",
+    );
+    expect(
+      healthStatusSentence(summarizeHealthChecks(checks("warn", "warn"))),
+    ).toBe("Health status: 0 passing, 2 warnings, 0 failing");
   });
 
   it("gives a failure precedence over passing checks and warnings", () => {
@@ -50,7 +65,7 @@ describe("health summary", () => {
 
     expect(summary.overallStatus).toBe("unknown");
     expect(healthBadgeLabel(summary)).toBe("Unknown");
-    expect(healthSummaryText(summary)).toBe("Health status unavailable");
+    expect(healthStatusSentence(summary)).toBe(HEALTH_UNAVAILABLE_SENTENCE);
   });
 });
 
@@ -64,13 +79,38 @@ describe("health summary response validation", () => {
     ).toBe(true);
   });
 
-  it("rejects malformed counts and a verdict that contradicts them", () => {
+  it.each([
+    {
+      boundary: "a verdict that contradicts the counts",
+      value: { pass: 7, warn: 0, fail: 1, overallStatus: "pass" },
+    },
+    {
+      boundary: "no checks at all reported as passing",
+      value: { pass: 0, warn: 0, fail: 0, overallStatus: "pass" },
+    },
+    {
+      boundary: "a negative count",
+      value: { pass: -1, warn: 0, fail: 0, overallStatus: "pass" },
+    },
+    {
+      boundary: "a fractional count",
+      value: { pass: 1.5, warn: 0, fail: 0, overallStatus: "pass" },
+    },
+    {
+      boundary: "a missing count",
+      value: { pass: 7, fail: 0, overallStatus: "pass" },
+    },
+    { boundary: "null", value: null },
+    { boundary: "a JSON string", value: "3 passing" },
+  ])("rejects $boundary", ({ value }) => {
+    expect(isHealthSummary(value)).toBe(false);
+  });
+
+  it("accepts no checks at all only as unknown", () => {
+    // The rule that stops a server answering "nothing ran" from rendering a
+    // green `0 pass` in the rail.
     expect(
-      isHealthSummary({ pass: 7, warn: 0, fail: 1, overallStatus: "pass" }),
-    ).toBe(false);
-    expect(
-      isHealthSummary({ pass: -1, warn: 0, fail: 0, overallStatus: "pass" }),
-    ).toBe(false);
-    expect(isHealthSummary(null)).toBe(false);
+      isHealthSummary({ pass: 0, warn: 0, fail: 0, overallStatus: "unknown" }),
+    ).toBe(true);
   });
 });

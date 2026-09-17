@@ -376,7 +376,7 @@ studio/
 │   │   ├── mcp/                 # MCP server over Streamable HTTP, off by default
 │   │   ├── catalog/[action]/    # What the `npm run catalog:*` CLI talks to (STUDIO_URL)
 │   │   ├── webhooks/paypal/     # Receives tunnel events, verifies, forwards to your app
-│   │   ├── studio/              # sync-status, search, activity (+ seen), and the SSE stream
+│   │   ├── studio/              # sync-status, search, activity (+ seen), health, and the SSE stream
 │   │   └── health/forward-target/ # Is the STUDIO_FORWARD_URL app up?
 │   ├── approve/                 # Buyer approval page — offline's stand-in for paypal.com
 │   ├── setup/                   # Optional credential wizard (offline needs none)
