@@ -106,6 +106,7 @@ function renderSidebar(summary: CredentialProfileSummary | null) {
           environment="sandbox"
           credentialState={profileVerification(summary)}
           activeProfileLabel={summary?.label ?? null}
+          healthContextKey={`sandbox:${summary?.id ?? "none"}:${summary?.lastTestedAt ?? "never"}`}
         />
       </NavDrawerProvider>
     </ToastProvider>,

@@ -1,4 +1,5 @@
 import { getHealthChecks } from "@/lib/paypal";
+import { summarizeHealthChecks } from "@/lib/health-summary";
 import type { HealthCheck, HealthStatus } from "@/types";
 import { IconExternal, IconWarn } from "@/components/ui/icons";
 
@@ -137,14 +138,9 @@ function CheckCard({ check }: { check: HealthCheck }) {
 export default async function HealthPage() {
   const checks = await getHealthChecks();
 
-  const pass = checks.filter((c) => c.status === "pass").length;
-  const warn = checks.filter((c) => c.status === "warn").length;
-  const fail = checks.filter((c) => c.status === "fail").length;
-
-  const overallStatus: HealthStatus =
-    fail > 0 ? "fail" : warn > 0 ? "warn" : "pass";
-
-  const overallConfig = STATUS_CONFIG[overallStatus];
+  const { pass, warn, fail, overallStatus } = summarizeHealthChecks(checks);
+  const overallConfig =
+    overallStatus === "unknown" ? undefined : STATUS_CONFIG[overallStatus];
 
   return (
     <div className="flex flex-col gap-6 p-4 sm:p-6 lg:p-8">
@@ -160,20 +156,28 @@ export default async function HealthPage() {
         {/* Overall status pill */}
         <div
           className={`flex flex-shrink-0 items-center gap-2 self-start rounded-full border px-4 py-2 ${
-            overallStatus === "pass"
-              ? "border-green-800 bg-green-950"
-              : overallStatus === "warn"
-                ? "border-amber-800 bg-amber-950"
-                : "border-red-800 bg-red-950"
+            overallStatus === "unknown"
+              ? "border-zinc-700 bg-zinc-900"
+              : overallStatus === "pass"
+                ? "border-green-800 bg-green-950"
+                : overallStatus === "warn"
+                  ? "border-amber-800 bg-amber-950"
+                  : "border-red-800 bg-red-950"
           }`}
         >
-          <span className={overallConfig.iconColor}>{overallConfig.icon}</span>
-          <span className={`text-sm font-medium ${overallConfig.iconColor}`}>
-            {overallStatus === "pass"
-              ? "All systems healthy"
-              : overallStatus === "warn"
-                ? "Warnings detected"
-                : "Action required"}
+          <span className={overallConfig?.iconColor ?? "text-zinc-400"}>
+            {overallConfig?.icon ?? <IconWarn />}
+          </span>
+          <span
+            className={`text-sm font-medium ${overallConfig?.iconColor ?? "text-zinc-400"}`}
+          >
+            {overallStatus === "unknown"
+              ? "Health unavailable"
+              : overallStatus === "pass"
+                ? "All systems healthy"
+                : overallStatus === "warn"
+                  ? "Warnings detected"
+                  : "Action required"}
           </span>
         </div>
       </div>

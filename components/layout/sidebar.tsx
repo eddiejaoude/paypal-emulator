@@ -14,6 +14,11 @@ import {
 } from "@/components/layout/nav-items";
 import { ActivityFeed, useActivity } from "@/components/layout/activity-feed";
 import {
+  HealthNavBadge,
+  useHealthNavStatus,
+  type HealthNavState,
+} from "@/components/layout/health-nav-status";
+import {
   VERIFICATION_PRESENTATION,
   type ProfileVerification,
 } from "@/components/dashboard/credential-profile-identity";
@@ -83,12 +88,12 @@ const NAV_ICONS: Record<NavKey, ReactNode> = {
 };
 
 /**
- * A count on a nav row, and the words that make it mean something: the
- * tooltip sentence, and the noun a screen reader appends to the link's name.
- * The wording belongs to the row (see FEED_BADGES), not to this component —
- * "3 unseen" on Activity and on API Requests are two different claims.
+ * An unseen count on a feed row, and the words that make it mean something:
+ * the tooltip sentence, and the noun a screen reader appends to the link's
+ * name. Health uses a separate persistent status chip below; it has no
+ * watermark and never turns a zero-attention state into an absent badge.
  */
-interface NavBadge {
+interface FeedNavBadge {
   /** 0 renders nothing at all, never an empty chip. */
   count: number;
   /** Hover text: a whole sentence naming what arrived and since when. */
@@ -102,26 +107,26 @@ interface NavBadge {
  * so the active styling and the drawer's larger touch target can only be
  * defined once.
  *
- * `badge` is passed to exactly TWO rows, Activity and API Requests (see
- * SidebarPanel), and that is the whole rule: both are feeds of things that
- * ARRIVE, from PayPal or from the developer's own app through the proxy, so
- * "how many since you last looked" is a question with an answer. Per-page
- * badges were considered and rejected in #146 and the reasoning still holds
- * for the other fourteen rows: thirteen more watermarks and a write on every
- * page render, mostly to count rows the developer had just created
- * themselves. A badge here means arrivals, and nothing else.
+ * `feedBadge` is passed to exactly TWO rows, Activity and API Requests (see
+ * SidebarPanel). Both are feeds of things that ARRIVE, so their number means
+ * "how many since you last looked", with the per-environment watermarks #146
+ * requires. Health is deliberately `healthStatus` instead: a current verdict,
+ * not a third unseen count or another page watermark (#452).
  */
 function NavRow({
   item,
   pathname,
   touch,
-  badge,
+  feedBadge,
+  healthStatus,
 }: {
   item: NavItem;
   pathname: string;
   touch: boolean;
-  /** Omitted on every row that counts nothing. */
-  badge?: NavBadge;
+  /** Omitted on every row that is not an unseen feed. */
+  feedBadge?: FeedNavBadge;
+  /** Omitted on every row except Health. */
+  healthStatus?: HealthNavState;
 }) {
   const isActive = isNavItemActive(item.href, pathname);
 
@@ -142,19 +147,20 @@ function NavRow({
           {NAV_ICONS[item.key]}
         </span>
         {item.label}
-        {badge !== undefined && badge.count > 0 && (
+        {feedBadge !== undefined && feedBadge.count > 0 && (
           <span
             className="ml-auto rounded border border-blue-900 bg-blue-950 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-blue-300"
-            title={badge.title}
+            title={feedBadge.title}
           >
             {/* Three digits would push the label out of a 14rem rail, and
                 "how many exactly" past a hundred is not the question. */}
-            {badge.count > 99 ? "99+" : badge.count}
+            {feedBadge.count > 99 ? "99+" : feedBadge.count}
             {/* The number alone is not a sentence to a screen reader; this
                 makes the link's accessible name "Activity 3 unseen". */}
-            <span className="sr-only"> {badge.srText}</span>
+            <span className="sr-only"> {feedBadge.srText}</span>
           </span>
         )}
+        {healthStatus !== undefined && <HealthNavBadge state={healthStatus} />}
       </Link>
     </li>
   );
@@ -222,6 +228,11 @@ interface SidebarProps {
   credentialState?: CredentialState;
   /** The active profile's name, for the badge's tooltip. */
   activeProfileLabel?: string | null;
+  /**
+   * Changes whenever the active API target or credential identity changes.
+   * The health hook uses it to discard the prior target's verdict.
+   */
+  healthContextKey: string;
   activityItems?: ActivityItem[];
   /**
    * Items ingested since the developer last opened the Activity page. Drawn
@@ -263,8 +274,9 @@ function SidebarPanel({
   envSwitchable = false,
   envLockReason,
   envTargetNeverSynced = false,
+  healthStatus,
   touch = false,
-}: SidebarProps & { touch?: boolean }) {
+}: SidebarProps & { healthStatus: HealthNavState; touch?: boolean }) {
   const pathname = usePathname();
   // One subscription per panel, feeding both nav badges and the feed further
   // down — the three can never show different data, and one sync costs the
@@ -275,11 +287,11 @@ function SidebarPanel({
     requestsUnseen,
   );
 
-  // The two badged rows and the words each number is owed. Built once and
+  // The two unseen-feed rows and the words each number is owed. Built once and
   // read by both lists below, because API Requests sits in a group and
   // Activity does not: a per-list rule would have to be written twice and
   // would be wrong in one of them within a release.
-  const badges: Partial<Record<NavKey, NavBadge>> = {
+  const badges: Partial<Record<NavKey, FeedNavBadge>> = {
     activity: {
       count: unseen,
       title: `${unseen} item${unseen === 1 ? "" : "s"} since you last opened Activity`,
@@ -327,11 +339,9 @@ function SidebarPanel({
                 item={item}
                 pathname={pathname}
                 touch={touch}
-                // Activity is the badged row in this list. Every other key
-                // is absent from the table above, so it draws nothing: a
-                // number on Payments would be counting rows the developer
-                // had just created themselves.
-                badge={badges[item.key]}
+                // Activity is the unseen-feed row in this list. Health's
+                // persistent status is intentionally a separate prop.
+                feedBadge={badges[item.key]}
               />
             ))}
         </ul>
@@ -349,10 +359,12 @@ function SidebarPanel({
                     item={item}
                     pathname={pathname}
                     touch={touch}
-                    // API Requests is the badged row in this list; every
-                    // other key is absent from the table, so it draws
-                    // nothing.
-                    badge={badges[item.key]}
+                    // API Requests is this list's unseen feed. Health receives
+                    // the status loaded once by the Sidebar wrapper below.
+                    feedBadge={badges[item.key]}
+                    healthStatus={
+                      item.key === "health" ? healthStatus : undefined
+                    }
                   />
                 ))}
             </ul>
@@ -450,13 +462,18 @@ function SidebarPanel({
  * menu button as a drawer (#3).
  */
 export function Sidebar(props: SidebarProps) {
+  // The wrapper renders once while SidebarPanel renders for desktop and the
+  // mobile drawer. Keeping the hook here prevents opening the drawer from
+  // running the emulator or PayPal health probes a second time.
+  const healthStatus = useHealthNavStatus(props.healthContextKey);
+
   return (
     <>
       <aside className="hidden h-full w-56 flex-col border-r border-zinc-800 bg-zinc-950 md:flex">
-        <SidebarPanel {...props} />
+        <SidebarPanel {...props} healthStatus={healthStatus} />
       </aside>
       <NavDrawer>
-        <SidebarPanel {...props} touch />
+        <SidebarPanel {...props} healthStatus={healthStatus} touch />
       </NavDrawer>
     </>
   );
