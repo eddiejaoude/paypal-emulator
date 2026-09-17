@@ -644,18 +644,34 @@ function controlLabels(source: string): Array<{ line: number; text: string }> {
   return labels;
 }
 
+/** A control label a doc quotes, and where it quoted it. */
+type QuotedLabel = { file: string; line: number; text: string };
+
 /**
  * Every control label a set of documents quotes, tagged with where it was
- * quoted, so a caller can decide which of them the app still renders. Taking
- * the sources as an argument rather than reading them is what lets the
- * decision be exercised on seeded prose: a guard whose only input is the
- * working tree can only be checked by editing the working tree.
+ * quoted. Taking the sources as an argument rather than reading them is what
+ * lets the audit be exercised on seeded prose: a guard whose only input is
+ * the working tree can only be checked by editing the working tree.
  */
-function quotedLabels(
-  docs: Array<{ file: string; source: string }>,
-): Array<{ file: string; line: number; text: string }> {
+function quotedLabels(docs: Array<{ file: string; source: string }>) {
   return docs.flatMap(({ file, source }) =>
-    controlLabels(source).map((label) => ({ file, ...label })),
+    controlLabels(source).map((label): QuotedLabel => ({ file, ...label })),
+  );
+}
+
+/**
+ * The decision itself, in ONE place: which quoted labels are drift. A label
+ * drifts when no surface renders it and no allowlist entry excuses it, and
+ * both the live run and the seeded control below ask this function, because a
+ * control that re-implements the rule proves the copy works and says nothing
+ * about the rule the audit actually runs.
+ */
+function driftedLabels(
+  quoted: QuotedLabel[],
+  rendered: Set<string>,
+): QuotedLabel[] {
+  return quoted.filter(
+    (label) => !rendered.has(label.text) && !(label.text in LABEL_ALLOWLIST),
   );
 }
 
@@ -685,33 +701,41 @@ describe("UI labels the docs quote in bold", () => {
     }
   });
 
-  it("names only the label no surface renders, not the matching one beside it", () => {
-    // The control the population widening needed (#261). Until this file
-    // audited `DOC_FILES` whole, a green run meant either "no label has
-    // drifted" or "nobody looked at that file", and the two were
-    // indistinguishable from the outside. So seed both halves of the pair
-    // that escaped — README.md quoted **Load sample data** while the button
-    // read **Load mock data** — and require the decision to separate them:
-    // the label no surface renders comes out with its file and line, the one
-    // a surface renders does not come out at all.
-    const rendered = new Set(["Load sample data"]);
+  it("reports the drifted label, not the rendered one and not the allowlisted one", () => {
+    // The control the population widening needed (#261), seeded in the
+    // direction the escape actually ran: README.md quoted **Load sample
+    // data** while the button read **Load mock data**, so that is what this
+    // fixture's surface renders. Until the audit read `DOC_FILES` whole, a
+    // green run meant either "no label has drifted" or "nobody looked at
+    // that file", and the two were indistinguishable from outside.
+    //
+    // Three documents, because the decision has three answers: a label no
+    // surface renders is reported with its file and line, a label a surface
+    // renders is not, and a label belonging to another application's UI is
+    // excused by `LABEL_ALLOWLIST` rather than by whatever the working tree
+    // happens to say today.
+    const rendered = new Set(["Load mock data"]);
     const quoted = quotedLabels([
       {
         file: "drifted.md",
-        source: "Clicking **Load mock data** in Settings switches…",
+        source: "Clicking **Load sample data** in Settings switches…",
       },
       {
         file: "current.md",
-        source: "Clicking **Load sample data** in Settings switches…",
+        source: "Clicking **Load mock data** in Settings switches…",
+      },
+      {
+        file: "external.md",
+        source: "Click **Apps & Credentials** in the top nav",
       },
     ]);
 
     expect(
       quoted.map((label) => label.text),
       "the seeded prose reached the audit",
-    ).toEqual(["Load mock data", "Load sample data"]);
-    expect(quoted.filter((label) => !rendered.has(label.text))).toEqual([
-      { file: "drifted.md", line: 1, text: "Load mock data" },
+    ).toEqual(["Load sample data", "Load mock data", "Apps & Credentials"]);
+    expect(driftedLabels(quoted, rendered)).toEqual([
+      { file: "drifted.md", line: 1, text: "Load sample data" },
     ]);
   });
 
@@ -739,15 +763,10 @@ describe("UI labels the docs quote in bold", () => {
         "controls in bold",
     ).toContain("README.md");
 
-    const drifted = quoted
-      .filter(
-        (label) =>
-          !rendered.has(label.text) && !(label.text in LABEL_ALLOWLIST),
-      )
-      .map(
-        (label) =>
-          `${label.file}:${label.line}: **${label.text}** is on no surface`,
-      );
+    const drifted = driftedLabels(quoted, rendered).map(
+      (label) =>
+        `${label.file}:${label.line}: **${label.text}** is on no surface`,
+    );
     expect(drifted, drifted.join("\n")).toEqual([]);
   });
 
