@@ -103,21 +103,6 @@ const status = () => screen.getByRole("status");
 /** The label the list's Delete buttons hand focus back to when they go. */
 const cassettesLabel = () => screen.getByText("Cassettes");
 
-/** An action's answer, withheld until a test decides the press has landed. */
-function deferred<T>(): {
-  promise: Promise<T>;
-  resolve: (value: T) => void;
-  reject: (reason: Error) => void;
-} {
-  let resolve!: (value: T) => void;
-  let reject!: (reason: Error) => void;
-  const promise = new Promise<T>((settle, fail) => {
-    resolve = settle;
-    reject = fail;
-  });
-  return { promise, resolve, reject };
-}
-
 /**
  * The step a browser takes and jsdom does not: focus leaves a control at the
  * moment it becomes disabled. #430 IS that step, measured in Chromium at
@@ -129,6 +114,14 @@ function deferred<T>(): {
  * (`isFocusableAreaElement` in jsdom's focusing helpers), whereas a browser
  * has moved focus to `body` by then. React's own value for `disabled` is
  * untouched, so the settling render still turns it off the way it would.
+ *
+ * It models Chromium, which is the browser the issue was measured in, and
+ * Chromium alone: Firefox and Safari leave focus on a control that becomes
+ * disabled, which is the `active !== control` arm of the component's guard.
+ * So these cases cover the restore's decisions and not the browser step they
+ * assume. The step itself is asserted where a real browser executes it, in
+ * `e2e/cassette.spec.ts` (the strict switch, Delete, and the mode group's
+ * ArrowDown).
  */
 async function disableTakesFocus(control: HTMLElement) {
   await waitFor(() => expect(control.matches(":disabled")).toBe(true));
@@ -321,7 +314,7 @@ describe("the cassette panel's one message region", () => {
 
 describe("the cassette panel's focus once an action settles (#430)", () => {
   it("hands the mode radio the developer picked its place back", async () => {
-    const change = deferred<CassetteModeResult>();
+    const change = Promise.withResolvers<CassetteModeResult>();
     updateCassetteMode.mockReturnValueOnce(change.promise);
     const user = userEvent.setup();
     renderPanel();
@@ -347,7 +340,7 @@ describe("the cassette panel's focus once an action settles (#430)", () => {
   });
 
   it("boundary, the mode change fails: hands the radio its place back, where its description is read", async () => {
-    const change = deferred<CassetteModeResult>();
+    const change = Promise.withResolvers<CassetteModeResult>();
     updateCassetteMode.mockReturnValueOnce(change.promise);
     const user = userEvent.setup();
     renderPanel();
@@ -369,7 +362,7 @@ describe("the cassette panel's focus once an action settles (#430)", () => {
   });
 
   it("hands the strict replay switch its place back", async () => {
-    const toggle = deferred<ActionResult>();
+    const toggle = Promise.withResolvers<ActionResult>();
     updateCassetteStrict.mockReturnValueOnce(toggle.promise);
     const user = userEvent.setup();
     renderPanel();
@@ -386,7 +379,7 @@ describe("the cassette panel's focus once an action settles (#430)", () => {
   });
 
   it("boundary, the toggle fails: hands the switch its place back, where its description is read", async () => {
-    const toggle = deferred<ActionResult>();
+    const toggle = Promise.withResolvers<ActionResult>();
     updateCassetteStrict.mockReturnValueOnce(toggle.promise);
     const user = userEvent.setup();
     renderPanel();
@@ -404,7 +397,7 @@ describe("the cassette panel's focus once an action settles (#430)", () => {
   });
 
   it("boundary, the delete takes its own control with it: focus lands on the Cassettes label", async () => {
-    const removal = deferred<ActionResult>();
+    const removal = Promise.withResolvers<ActionResult>();
     removeCassette.mockReturnValueOnce(removal.promise);
     const user = userEvent.setup();
     renderPanel({ cassettes: [cassette(FIRST), cassette(SECOND)] });
@@ -423,7 +416,7 @@ describe("the cassette panel's focus once an action settles (#430)", () => {
   });
 
   it("boundary, the delete fails: hands that row's Delete its place back", async () => {
-    const removal = deferred<ActionResult>();
+    const removal = Promise.withResolvers<ActionResult>();
     removeCassette.mockReturnValueOnce(removal.promise);
     const user = userEvent.setup();
     renderPanel();
@@ -440,7 +433,7 @@ describe("the cassette panel's focus once an action settles (#430)", () => {
   });
 
   it("boundary, the developer moved on while the action ran: leaves the focus they chose alone", async () => {
-    const toggle = deferred<ActionResult>();
+    const toggle = Promise.withResolvers<ActionResult>();
     updateCassetteStrict.mockReturnValueOnce(toggle.promise);
     const user = userEvent.setup();
     renderPanel({

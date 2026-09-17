@@ -87,6 +87,8 @@ type Failure =
 const MODE_ERROR_ID = "cassette-mode-error";
 const STRICT_ERROR_ID = "cassette-strict-error";
 const DELETE_ERROR_ID = "cassette-delete-error";
+/** The list's name, and the node a delete hands focus back to (#430). */
+const CASSETTE_LIST_LABEL_ID = "cassette-list-label";
 
 export function CassetteSettings({
   mode,
@@ -122,11 +124,11 @@ export function CassetteSettings({
    *
    * A failure needs none: it renders through `InlineError role="alert"`
    * below, and a second region repeating it is two announcements of one
-   * event. A success does need one, because all three controls are
-   * optimistic — the radio, the switch and the row all move before the
-   * server has answered — so "it stuck" is the only new information the
-   * settled action carries, and after a delete the row that would have
-   * carried it has gone.
+   * event. A success does need one, and for two different reasons. The
+   * radio and the switch move BEFORE the server has answered, so "it stuck"
+   * is the only new thing the settled action says. A delete does not: its
+   * row leaves in `onSuccess` and stays put on a failure, so its whole
+   * visible receipt is a row vanishing, which announces nothing at all.
    */
   const [settled, setSettled] = useState("");
   const modeChange = useServerAction({ fallbackError: MODE_CHANGE_FAILED });
@@ -166,19 +168,17 @@ export function CassetteSettings({
    * off `isPending` going false rather than off the `onSuccess`/`onError`
    * handlers, because those run INSIDE the transition, while the control is
    * still disabled and `.focus()` on a disabled control does nothing.
+   *
+   * The ref is the whole record of whether a restore is owed: it is written
+   * only in a handler that starts a transition on the next line, so the one
+   * pass with no press behind it is the mount, where it is still null.
    */
   const initiator = useRef<HTMLElement | null>(null);
-  const wasPending = useRef(false);
   /** Where a delete's focus lands, its own control having gone with the row. */
   const listLabel = useRef<HTMLParagraphElement>(null);
 
   useEffect(() => {
-    if (isPending) {
-      wasPending.current = true;
-      return;
-    }
-    if (!wasPending.current) return;
-    wasPending.current = false;
+    if (isPending) return;
     const control = initiator.current;
     initiator.current = null;
     if (!control) return;
@@ -351,6 +351,7 @@ export function CassetteSettings({
       <div className="px-4 py-4">
         <p
           ref={listLabel}
+          id={CASSETTE_LIST_LABEL_ID}
           tabIndex={-1}
           className="text-xs font-medium text-zinc-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500"
         >
@@ -361,7 +362,13 @@ export function CassetteSettings({
             None yet — record a sandbox session to write one.
           </p>
         ) : (
-          <ul className="mt-2 flex flex-col gap-1.5">
+          // Named by the same paragraph a delete hands focus to, so the
+          // landing spot is the name of the thing the next Tab enters rather
+          // than a paragraph in front of an unnamed list.
+          <ul
+            aria-labelledby={CASSETTE_LIST_LABEL_ID}
+            className="mt-2 flex flex-col gap-1.5"
+          >
             {visible.map((cassette) => (
               <li
                 key={cassette.name}
