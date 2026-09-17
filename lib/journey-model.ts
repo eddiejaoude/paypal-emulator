@@ -769,7 +769,7 @@ const TITLES: Record<JourneyStepId, string> = {
 function connectHelp(proxyBase: string, source: Source): StepHelp {
   if (source.id === "example") {
     return {
-      summary: "Open the example store and complete a checkout.",
+      summary: "Studio has not received a request from the example store yet.",
       ...(source.url
         ? {
             action: {
@@ -779,15 +779,23 @@ function connectHelp(proxyBase: string, source: Source): StepHelp {
             },
           }
         : {}),
+      /* The command belongs in a snippet rather than in a bullet: HelpBlock
+         renders steps as plain text, so backticks around it printed on
+         screen (round 2 review), and a snippet is the copyable home this
+         file already gives a command. */
+      snippet: {
+        label: "Start the example store",
+        text: "cd examples/nextjs-checkout && npm run dev",
+      },
       steps: [
         "Create the fixed-price order, approve it on Studio's buyer page, and capture it back in the storefront.",
-        "If the page does not load, start it with `npm run dev` in examples/nextjs-checkout.",
+        "If the page does not load, the storefront is not running yet: start it, then open the store again.",
       ],
     };
   }
   if (source.id === "testlab") {
     return {
-      summary: "Studio has not received a request from your application yet.",
+      summary: "No scenario has made a call yet.",
       action: { label: "Open Test Lab", href: "/dashboard/sandbox" },
       steps: [
         "Run any scenario. Every call it makes goes through the proxy and lands in this recording.",
@@ -834,8 +842,13 @@ function since(startedAt: string, at: string): number {
 
 /**
  * The evidence that the buyer approved, in the precedence the issue fixes:
- * an approval event, then an explicit resource state, then a later accepted
- * capture for the same order. Elapsed time is never in this list.
+ * an approval event, then a later accepted capture for the same order, then
+ * the order's own resource state. Elapsed time is never in this list.
+ *
+ * The accepted capture outranks the resource state because it is the TIMED
+ * record. The state is a snapshot read at render, so a refunded order put
+ * REFUNDED into a row placed at the create's time, above a capture row
+ * reading COMPLETED (round 2 review).
  */
 type Approval =
   | { by: "delivery"; delivery: JourneyDelivery }
@@ -863,12 +876,14 @@ function findApproval(
         delivery.relatedOrderId === orderId),
   );
   if (approvalEvent) return { by: "delivery", delivery: approvalEvent };
+  /* Dated evidence first: the capture request has a recorded instant, and
+     PayPal refuses to capture an unapproved order. */
+  if (captureCall && isSuccessStatus(captureCall.status)) {
+    return { by: "capture", call: captureCall };
+  }
   const order = evidence.order;
   if (order && APPROVED_ORDER_STATUSES.includes(order.status)) {
     return { by: "resource", status: order.status };
-  }
-  if (captureCall && isSuccessStatus(captureCall.status)) {
-    return { by: "capture", call: captureCall };
   }
   return undefined;
 }
@@ -1269,6 +1284,7 @@ function project(input: ProjectInput): Built {
     startedAt,
     focusCall,
     focusOrderId,
+    focusCalls,
     captureCall,
     successfulCapture,
     captureId,
@@ -1305,6 +1321,15 @@ function project(input: ProjectInput): Built {
   }
 
   /* 2. Order created through Studio. */
+  /* With no create call in this window, the order id ALONE is not evidence
+     that Studio recorded a create: it can arrive as a reference another call
+     carried, or as the id a developer opened the inspector on. The order is
+     created where a recorded value says so, the order record Studio holds or
+     another recorded call PayPal answered about that id, and the step waits
+     otherwise rather than checking itself off (round 2 review). */
+  const prunedOrderRecorded =
+    focusOrderId !== undefined &&
+    (evidence.order !== undefined || focusCalls.length > 0);
   let orderEventIndex = -1;
   if (focusCall) {
     const amount =
@@ -1421,11 +1446,12 @@ function project(input: ProjectInput): Built {
             },
           },
     );
-  } else if (focusOrderId) {
+  } else if (focusOrderId && prunedOrderRecorded) {
     /* The create call was pruned from this window (an inspected order, or a
-       seed opened by id), but the order id is known, so the order exists and
-       "not connected" would be false. Settle the step from the recorded order
-       state rather than sending the developer to connection help. */
+       seed opened by id), but recorded evidence names the order, so the order
+       exists and "not connected" would be false. Settle the step from the
+       recorded order state rather than sending the developer to connection
+       help. */
     const order = evidence.order;
     steps.push({
       id: "order-created",
@@ -1460,6 +1486,27 @@ function project(input: ProjectInput): Built {
           : {}),
       },
     });
+  } else if (focusOrderId) {
+    steps.push({
+      id: "order-created",
+      title: TITLES["order-created"],
+      why: WHY["order-created"],
+      state: "waiting",
+      focusEvent: -1,
+      pending: {
+        state: "waiting",
+        summary:
+          "Studio has no record of this order being created: the create call is not in this recording, and no order record names it.",
+        action: {
+          label: "Open recorded requests",
+          href: requestsFor(focusOrderId),
+        },
+        steps: [
+          "The order id came from a recorded value that named it, which is not evidence that a create reached Studio's proxy.",
+          "Record a checkout through the proxy, and this step settles from the create round trip itself.",
+        ],
+      },
+    });
   } else {
     steps.push({
       id: "order-created",
@@ -1481,7 +1528,7 @@ function project(input: ProjectInput): Built {
     ? isSuccessStatus(focusCall.status) && focusOrderId !== undefined
       ? "created"
       : "refused"
-    : focusOrderId !== undefined
+    : prunedOrderRecorded
       ? "created"
       : "none";
   const orderExists = orderOutcome === "created";
@@ -2056,17 +2103,19 @@ function approvalEvent(
       to: "paypal",
       viaStudio: true,
       title: "Buyer approved",
-      detail: `Order state ${approval.status}`,
+      detail: `Order recorded as ${approval.status} now`,
       note: "A resource state, so no arrival time was recorded",
       outcome: "success",
       summary:
-        "PayPal's own state for this order says the buyer approved it, so Studio takes approval from the resource rather than from the clock. The state carries no transition time, so this row is ordered after the call that created the order rather than timed.",
+        "PayPal's own state for this order says the buyer approved it, so Studio takes approval from the resource rather than from the clock. The state is a snapshot read now rather than a transition time, so this row is ordered after the call that created the order rather than timed.",
       evidenceLabel: `order ${orderId ?? "unknown"} recorded as ${approval.status}`,
       requestEvidence: { order_id: orderId ?? null, status: approval.status },
       experience: "processing",
-      touches: [
-        { kind: "Order", to: approval.status, voice: "api", tone: "green" },
-      ],
+      /* APPROVED, not the snapshot: this row sits at the create's time, and
+         a later refund or capture has its own row. Writing the CURRENT state
+         here read "State after: REFUNDED" above a capture row reading
+         COMPLETED (round 2 review). The snapshot is named in the detail. */
+      touches: [{ kind: "Order", to: "APPROVED", voice: "api", tone: "green" }],
     };
   }
   return {

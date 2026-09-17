@@ -409,6 +409,50 @@ describe("approval evidence precedence", () => {
     expect(journey.steps[2]?.evidence?.label).toBe("PayPal resource state");
   });
 
+  it("prefers the accepted capture over the state the order carries now", () => {
+    // The capture is the TIMED record. The resource state is a snapshot read
+    // at render, so taking it here wrote "State after: REFUNDED" into a row
+    // placed at the create's time, above a capture row reading COMPLETED.
+    const journey = buildJourney({
+      ...evidenceFor({ calls: [createOrder(), captureOrder()] }),
+      order: {
+        id: ORDER_ID,
+        status: "REFUNDED",
+        amount: 84,
+        currency: "USD",
+      },
+    });
+    expect(journey.steps[2]?.evidence?.label).toBe(
+      "Later capture request for this order",
+    );
+    expect(
+      journey.events.find((event) => event.title === "Buyer approved")?.touches,
+    ).toEqual([{ kind: "Order", to: "APPROVED", voice: "api", tone: "green" }]);
+  });
+
+  it("states APPROVED and names the snapshot when the resource state is the only evidence", () => {
+    // The boundary: no capture, so the resource IS the evidence, and the row
+    // still must not claim the order was REFUNDED at the create's time. The
+    // current state is named in the detail instead.
+    const journey = buildJourney({
+      ...evidenceFor({ calls: [createOrder()] }),
+      order: {
+        id: ORDER_ID,
+        status: "REFUNDED",
+        amount: 84,
+        currency: "USD",
+      },
+    });
+    expect(journey.steps[2]?.evidence?.label).toBe("PayPal resource state");
+    const row = journey.events.find(
+      (event) => event.title === "Buyer approved",
+    );
+    expect(row?.detail).toBe("Order recorded as REFUNDED now");
+    expect(row?.touches).toEqual([
+      { kind: "Order", to: "APPROVED", voice: "api", tone: "green" },
+    ]);
+  });
+
   it("stays waiting for an order PayPal still calls CREATED, however old", () => {
     // The boundary the issue names: elapsed time is never evidence. The
     // recorded state says CREATED, so approval has not happened.
@@ -504,6 +548,63 @@ describe("a refused create order", () => {
     expect(journey.title).toBe("Create order refused");
     expect(buildJourney(evidenceFor()).title).toBe(
       "Recording with no checkout yet",
+    );
+  });
+});
+
+describe("a recording whose create call is not in the window", () => {
+  it("settles the create step from the order record Studio holds", () => {
+    const journey = buildJourney({
+      ...evidenceFor({ focusOrderId: ORDER_ID }),
+      order: {
+        id: ORDER_ID,
+        status: "APPROVED",
+        amount: 84,
+        currency: "USD",
+      },
+    });
+    const created = journey.steps[1];
+    expect(created?.id).toBe("order-created");
+    expect(created?.state).toBe("completed");
+    expect(created?.evidence?.label).toBe(
+      "Order created earlier in this recording",
+    );
+    expect(created?.evidence?.fields).toEqual(
+      expect.arrayContaining([
+        { name: "Order", value: ORDER_ID, mono: true },
+        { name: "Status", value: "APPROVED", mono: true },
+        { name: "Amount", value: "84.00 USD" },
+      ]),
+    );
+    // The later steps read the order as created: approval comes from the
+    // recorded state, and capture waits on the application rather than on an
+    // order Studio supposedly never saw.
+    expect(stateOf(journey.steps, "approved")).toBe("completed");
+    expect(stateOf(journey.steps, "captured")).toBe("waiting");
+    expect(journey.steps[3]?.pending?.summary).toBe(
+      "The buyer approved, and your application has not captured yet.",
+    );
+  });
+
+  it("waits when the order id is the only evidence, with no order record either", () => {
+    // The boundary: the id can arrive as a reference another call carried, so
+    // on its own it is not evidence that a create reached Studio's proxy. The
+    // step waits rather than checking itself off.
+    const journey = buildJourney(evidenceFor({ focusOrderId: ORDER_ID }));
+    const created = journey.steps[1];
+    expect(created?.id).toBe("order-created");
+    expect(created?.state).toBe("waiting");
+    expect(created?.pending?.summary).toBe(
+      "Studio has no record of this order being created: the create call is not in this recording, and no order record names it.",
+    );
+    expect(created?.pending?.action).toEqual({
+      label: "Open recorded requests",
+      href: `/dashboard/requests?resource=${ORDER_ID}`,
+    });
+    // Nothing below it claims the order exists either.
+    expect(stateOf(journey.steps, "approved")).toBe("waiting");
+    expect(journey.steps[2]?.pending?.summary).toBe(
+      "Studio has not recorded an order yet, so there is nothing for a buyer to approve.",
     );
   });
 });
@@ -899,6 +1000,9 @@ describe("a root that is not a checkout", () => {
 describe("source-specific waiting help", () => {
   it("points an application recording at connection help with the proxy base", () => {
     const journey = buildJourney(evidenceFor());
+    expect(journey.steps[1]?.pending?.summary).toBe(
+      "Studio has not received a request from your application yet.",
+    );
     expect(journey.steps[1]?.pending?.action).toEqual({
       label: "Open connection help",
       href: "/dashboard/connect",
@@ -910,22 +1014,53 @@ describe("source-specific waiting help", () => {
 
   it("points an example-store recording at the storefront in a new tab", () => {
     const journey = buildJourney(evidenceFor({ source: "example" }));
+    expect(journey.steps[1]?.pending?.summary).toBe(
+      "Studio has not received a request from the example store yet.",
+    );
     expect(journey.steps[1]?.pending?.action).toEqual({
       label: "Open the example store",
       href: EXAMPLE_STORE_URL,
       external: true,
     });
-    // The example store is not connection help, so there is no proxy snippet.
-    expect(journey.steps[1]?.pending?.snippet).toBeUndefined();
+    // The example store is not connection help, so the snippet is the command
+    // that starts the storefront rather than the proxy base URL.
+    expect(journey.steps[1]?.pending?.snippet).toEqual({
+      label: "Start the example store",
+      text: "cd examples/nextjs-checkout && npm run dev",
+    });
   });
 
   it("points a Test Lab recording at Test Lab", () => {
     const journey = buildJourney(evidenceFor({ source: "testlab" }));
+    // No application is involved in a Test Lab recording, so the summary
+    // cannot say Studio is waiting on one.
+    expect(journey.steps[1]?.pending?.summary).toBe(
+      "No scenario has made a call yet.",
+    );
     expect(journey.steps[1]?.pending?.action).toEqual({
       label: "Open Test Lab",
       href: "/dashboard/sandbox",
     });
     expect(journey.steps[1]?.pending?.snippet).toBeUndefined();
+  });
+
+  it("keeps every source's help plain, because HelpBlock renders it as text", () => {
+    // The boundary a markup character breaks: HelpBlock in
+    // components/dashboard/journey-shell.tsx prints summary and steps
+    // verbatim, so backticks around a command showed up on screen. A command
+    // goes in snippet instead, and a dash is never the house voice.
+    for (const source of ["app", "example", "testlab"] as const) {
+      const help = buildJourney(evidenceFor({ source })).steps[1]?.pending;
+      const read = [
+        help?.summary ?? "",
+        ...(help?.steps ?? []),
+        help?.snippet?.label ?? "",
+        help?.snippet?.text ?? "",
+      ];
+      for (const line of read) {
+        expect(line).not.toMatch(/[`\u2013\u2014]/);
+      }
+    }
   });
 });
 
