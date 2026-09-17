@@ -61,7 +61,7 @@ export function InvoiceActions({ invoiceId, status }: Props) {
             run("Invoice sent", () => sendInvoiceAction(invoiceId))
           }
           disabled={isPending}
-          title="Send the draft to its recipient — DRAFT becomes SENT"
+          title="Send the draft to its recipient: DRAFT becomes SENT"
           variant="primary"
           size="sm"
         >

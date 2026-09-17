@@ -61,7 +61,7 @@ export function PayoutBatchActions({
             run("Batch processing", () => processPayoutBatchAction(batchId))
           }
           disabled={isPending}
-          title="PayPal starts processing the batch — PENDING becomes PROCESSING (or DENIED, for a .19 amount)"
+          title="PayPal starts processing the batch: PENDING becomes PROCESSING (or DENIED, for a .19 amount)"
           variant="primary"
           size="sm"
         >
@@ -82,7 +82,7 @@ export function PayoutBatchActions({
             run("Batch complete", () => completePayoutBatchAction(batchId))
           }
           disabled={isPending}
-          title="Settle every item and close the batch — each item fires its own event, then PAYMENT.PAYOUTSBATCH.SUCCESS"
+          title="Settle every item and close the batch: each item fires its own event, then PAYMENT.PAYOUTSBATCH.SUCCESS"
           variant="primary"
           size="sm"
         >
