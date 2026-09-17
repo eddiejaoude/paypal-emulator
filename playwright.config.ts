@@ -316,25 +316,27 @@ const PROJECT_RETRIES: Record<string, number> = { visual: 0 };
  *
  * Every entry's `use` carries `satisfies PlaywrightTestProject["use"]`,
  * including the three that are a bare device descriptor today, and on those
- * entries that clause is the ONLY thing type-checking them. This array is a
- * plain const with no contextual type, and by the time the entries reach
- * `projects` below they have been spread in alongside `dedicatedProjects`,
- * to whose shape the element union is subtype-reduced — so a surface `use`
- * is never compared against the project type at all. Excess-property
- * checking is the easy half to blame and it is not the whole story: a wrong
- * VALUE for a known key goes unreported too. Measured on this file at
- * 83e828d1 with no clause on the entry, all three at `tsc --noEmit` exit 0:
- * a `colourScheme` typo hand-written into "a11y", `colorScheme: "purple" as
- * const` hand-written into "mobile", and `colorScheme: "purple"` in the
+ * entries that clause is the only thing that excess-property checks them.
+ * This array is a plain const with no contextual type, and by the time the
+ * entries reach `projects` below they have been spread in alongside
+ * `dedicatedProjects`, to whose shape the element union is subtype-reduced —
+ * so a surface `use` is never compared against the project type at all.
+ * Excess-property checking is the easy half to blame and it is not the whole
+ * story: a wrong VALUE for a known key goes unreported too. Measured on this
+ * file at 83e828d1 with no clause anywhere, all three at `tsc --noEmit` exit
+ * 0: a `colourScheme` typo hand-written into "a11y", `colorScheme: "purple"
+ * as const` hand-written into "mobile", and `colorScheme: "purple"` in the
  * visual literal below with its clause deleted. With the clause each lands
  * on the offending line: TS2561 for the typo, TS2353 when the key has no
  * near-miss to suggest, TS2322 for the value.
  *
- * It has to be on the entry. The `projects` spread below carries the same
- * clause, and measured, it does NOT cover this: the "a11y" typo with only
- * the entry's clause removed is exit 0 again, because the key reaches that
- * literal through a spread and excess-property checking needs a fresh one.
- * A wrong VALUE is caught in both places; an unknown KEY only here (#249).
+ * An unknown KEY needs the clause HERE, on the entry. A wrong VALUE is
+ * caught here and again by the clause on the `projects` spread below, and
+ * both were measured with the entry clause removed and that one kept: the
+ * "a11y" typo is exit 0 again, because the key reaches the spread through
+ * `...p.use` and excess-property checking needs a fresh literal, while
+ * "mobile"'s `colorScheme: "purple"` is still a TS1360 there naming the
+ * property. So the entry clause is what a typo depends on (#249).
  *
  * On the descriptor entries the clause reports nothing today, which is
  * exactly why it goes in before there is a key for it to catch: every
@@ -394,11 +396,13 @@ const surfaceProjects = [
       // e2e/payment-actions.spec.ts already use.
       //
       // `satisfies` is load-bearing, not decoration: it is the only thing
-      // that compares this literal against the project `use` type at all,
-      // for the reason recorded in this array's comment above (#249). With
-      // it, tidying `reducedMotion` up one level is a TS2353 at this line
-      // instead of a silent no-op. It is `PlaywrightTestProject["use"]` and
-      // NOT `Partial<PlaywrightTestOptions>` on purpose: the latter rejects
+      // that excess-property checks this literal, for the reason recorded in
+      // this array's comment above (#249). A wrong value here is caught by
+      // the clause on the `projects` spread as well; an unknown key is
+      // caught only by this one. With it, tidying `reducedMotion` up one
+      // level is a TS2353 at this line instead of a silent no-op. It is
+      // `PlaywrightTestProject["use"]` and NOT
+      // `Partial<PlaywrightTestOptions>` on purpose: the latter rejects
       // worker options that belong here perfectly well — `trace: "on"` is a
       // TS2353 under it (re-measured on 1.62.1) — which would be a guard
       // giving a confidently wrong answer. The runtime assertion in
@@ -492,20 +496,31 @@ export default defineConfig({
   use: {
     trace: "on-first-retry",
   },
-  // Every `use` in this array carries the same `satisfies
-  // PlaywrightTestProject["use"]` clause the surfaceProjects entries do, for
-  // a different reason: these three ARE compared against the project type
-  // already, because `defineConfig` contextually types the array. What that
-  // check does not give is locality, in either sense. It reports as a TS2769
-  // "No overload matches this call" against the whole entry: measured at
-  // 83e828d1, one wrong VALUE seeded in the map below printed the entry's
-  // entire inferred type through nested "not assignable" clauses, twice,
-  // once per spread site, and named no line but the entry's. The clause does
-  // not replace that; it adds the one diagnostic a reader can act on, a
-  // TS2322 or TS2561 on the offending key. And the contextual check belongs
-  // to the ARRAY rather than to the literal: hoist an entry into a const the
-  // way surfaceProjects is hoisted and it leaves with it, silently, which is
-  // exactly how the hole above came to exist (#249).
+  // All three `use` literals below carry the same `satisfies
+  // PlaywrightTestProject["use"]` clause the surfaceProjects entries do, and
+  // what the clause is FOR differs by literal, so do not collapse them.
+  // Measured at 83e828d1, seeding each literal in turn:
+  //
+  //   • "chromium" and the dedicatedProjects map ARE compared against the
+  //     project type without it, because `defineConfig` contextually types
+  //     this array: a `colourScheme` typo in "chromium" and
+  //     `ignoreHTTPSErrors: "yes"` in the map each failed, as a TS2769 "No
+  //     overload matches this call" that printed the entry's whole inferred
+  //     type through nested "not assignable" clauses and named no line but
+  //     the entry's. The clause does not replace that check; it adds the one
+  //     diagnostic a reader can act on, a TS2322 or TS2561 on the key.
+  //   • the surfaceProjects map literal is NOT checked without it. Both
+  //     seeds written directly into `{ ...p.use, baseURL }` were exit 0,
+  //     because that entry is the element the subtype reduction described
+  //     above this array drops, so `defineConfig` never sees its `use`. Here
+  //     the clause is the only check there is, on the same footing as the
+  //     entry clauses above (#249).
+  //
+  // The general lesson is not "hoisting loses the check": the
+  // dedicatedProjects map is hoisted too and still reported its wrong value.
+  // It is that whichever literal survives the union reduction is decided by
+  // the OTHER entries' shapes, several lines away, so no literal here can be
+  // read as checked. The clause is what makes each one answer for itself.
   projects: [
     {
       name: "chromium",
