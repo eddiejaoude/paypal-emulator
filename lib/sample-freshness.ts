@@ -32,15 +32,17 @@ import type { InValue } from "@libsql/client";
  * payments table is empty, so a `.studio/offline.db` created a week ago serves
  * a week-old showcase — every activity item reading "11d ago" (#104).
  *
- * So on an offline boot the whole sample dataset is SHIFTED forward by its own
- * age: `now − (newest sample timestamp)`, applied to every timestamp of every
- * sample row. Two properties make that safe to run against a database a
- * developer has been building in:
+ * So on an offline boot the sample dataset is SHIFTED forward by its own age:
+ * `now − (newest sample timestamp)`, applied to every timestamp of every
+ * sample row the markers below name. Two properties make that safe to run
+ * against a database a developer has been building in:
  *
- *   • Uniform. One offset for every row and column, so the dataset's internal
- *     story is preserved exactly — a capture still lands after its order, a
- *     subscription's next billing date still sits in the future, and
- *     sarah.chen's purchase history still spans months.
+ *   • Uniform. One offset for every row and column it touches, so the
+ *     dataset's internal story is preserved exactly — a capture still lands
+ *     after its order, a subscription's next billing date still sits in the
+ *     future, and sarah.chen's purchase history still spans months. The one
+ *     seeded table left out is the catalog product, for the reason recorded
+ *     beside SAMPLE_ROW_MARKERS.
  *   • Gated on the sample marker. Every statement below is restricted to rows
  *     the seeder wrote (see SAMPLE_ROW_MARKERS), so an emulator-created order,
  *     a real tunnel delivery or a request the developer's own app recorded is
@@ -104,6 +106,15 @@ function idListMarker(ids: string[]): Marker {
  * (lib/payment-key.ts) — so the key a week-old database stored is not the key
  * this process would mint. PayPal's `transaction_id` is fixed in the fixture,
  * so that is what identifies those two rows.
+ *
+ * The seeded catalog product (lib/mock.ts mockProducts) is deliberately NOT
+ * here, and a table added later needs a reason as good to stay out. Its
+ * `createdAt` is absolute and older than every sample plan, so a shift that
+ * moves the plans forward and leaves the product where it is can only widen
+ * the gap: the parent never post-dates the children that bill for it. And
+ * nothing renders that date — the product is read for its id, by the plan
+ * list's product filter and by the catalog page's live state — so a
+ * "created a week ago" product is nobody's stale showcase.
  */
 const SAMPLE_ROW_MARKERS = {
   payments: (): Marker => {

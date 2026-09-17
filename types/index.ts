@@ -303,10 +303,13 @@ export interface BillingPlan {
    * The catalog product this plan bills for — PayPal's `product_id`, which
    * every plan has (its create refuses a body without one).
    *
-   * Optional because a row stored before this field existed does not carry
-   * it: a plan whose product is unknown must read as unknown rather than as
-   * one pointing at some other product. The sample plans do carry it, so the
-   * documented product filter answers offline (lib/mock.ts, issue #390).
+   * Optional for two reasons, neither of them the sample data: a row stored
+   * before this field existed does not carry it, and a synced plan PayPal
+   * reported without a product does not either (lib/paypal-api.ts stores only
+   * what PayPal sent, and replacePlans writes NULL). A plan whose product is
+   * unknown must read as unknown rather than as one pointing at some other
+   * product. The sample plans do carry it, so the documented product filter
+   * answers offline (lib/mock.ts, issue #390).
    */
   productId?: string;
   name: string;

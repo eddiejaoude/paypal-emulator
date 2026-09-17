@@ -20,11 +20,15 @@
  *
  * The second half checks the fence guards something true: it seeds a real
  * SQLite database and reads back what landed, so the constants are the ids the
- * store actually holds rather than a list that agrees only with itself.
+ * store actually holds rather than a list that agrees only with itself. The
+ * third block reads that same seed back through the emulator's router, where
+ * the ids have to agree across two endpoints rather than one table: the plan
+ * list filtered by product, and the product list.
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
+import type { EmulatorRequestOptions } from "@/lib/emulator/handlers";
 import type * as HandlersModule from "@/lib/emulator/handlers";
 import type { EmulatorResponse } from "@/lib/emulator/wire";
 import {
@@ -61,6 +65,16 @@ tempDataDir("sample-ids", {
   environment: "offline",
   credentials: false,
   noForwardUrl: true,
+});
+
+// One seed for the file: both blocks below read the same dataset out of the
+// same temp data dir, one through the store and one through the router.
+// Deferred so tempDataDir() above has set STUDIO_DATA_DIR before the seeder
+// first reads the data dir. Belt and braces since #285: lib/db resolves the
+// dir per use, so a static import would work too.
+beforeAll(async () => {
+  const { seedOfflineData } = await import("@/lib/emulator/seed");
+  await seedOfflineData();
 });
 
 /** Repo root: this file is `<root>/tests/unit/sample-ids.test.ts`. */
@@ -230,16 +244,8 @@ function sorted(values: Iterable<string>): string[] {
 }
 
 describe("the seeder writes exactly these ids", () => {
-  beforeAll(async () => {
-    // Deferred so tempDataDir() above has set STUDIO_DATA_DIR before the
-    // seeder first reads the data dir. Belt and braces since #285: lib/db
-    // resolves the dir per use, so a static import would work too.
-    const { seedOfflineData } = await import("@/lib/emulator/seed");
-    await seedOfflineData();
-  });
-
   it("seeds every sample order, plan, product and subscriber under its constant", async () => {
-    // Deferred for the same reason as the seeder above.
+    // Deferred for the same reason as the seeder at the top of the file.
     const store = await import("@/lib/sync-store");
     const { isOrder } = await import("@/types");
 
@@ -352,12 +358,10 @@ describe("the seeder writes exactly these ids", () => {
  */
 describe("the seeded catalog answers the documented product filter", () => {
   let handlers: typeof HandlersModule;
-  let auth: { headers: Headers };
+  let auth: EmulatorRequestOptions;
 
   beforeAll(async () => {
-    // Deferred for the same reason as the seeder in the describe above.
-    const { seedOfflineData } = await import("@/lib/emulator/seed");
-    await seedOfflineData();
+    // Deferred for the same reason as the seeder above.
     handlers = await import("@/lib/emulator/handlers");
     const { issueToken } = await import("@/lib/emulator/auth");
     auth = {
@@ -384,23 +388,36 @@ describe("the seeded catalog answers the documented product filter", () => {
     return entries.map((entry) => String(entry.id));
   }
 
-  it("serves every seeded plan for the seeded product id", async () => {
+  // The page parameters a subscriptions integration really sends are on the
+  // filtered rows: PayPal documents them on this operation, so the query
+  // under test is the whole query rather than the filter alone.
+  const PAGING = { page_size: "20", page: "1" };
+
+  it.each([
+    {
+      rule: "the seeded product id serves every seeded plan",
+      query: { product_id: SAMPLE_PRODUCTS.studioSaas, ...PAGING },
+      served: Object.values(SAMPLE_PLANS),
+    },
+    {
+      rule: "boundary: another product's id serves an empty list",
+      query: { product_id: "PROD-NOT-THE-SEEDED-ONE", ...PAGING },
+      served: [],
+    },
+    {
+      rule: "boundary: a blank product_id is no filter, so every seeded plan",
+      query: { product_id: "" },
+      served: Object.values(SAMPLE_PLANS),
+    },
+  ])("$rule", async ({ query, served }) => {
     const res = await get(
       ["v1", "billing", "plans"],
-      // The query a subscriptions integration writes, page parameters
-      // included, not the handler called bare.
-      new URLSearchParams({
-        product_id: SAMPLE_PRODUCTS.studioSaas,
-        page_size: "20",
-        page: "1",
-      }),
+      new URLSearchParams(query),
     );
 
     expect(res.status).toBe(200);
-    expect(sorted(ids(res, "plans"))).toEqual(
-      sorted(Object.values(SAMPLE_PLANS)),
-    );
-    expect(body(res).total_items).toBe(Object.keys(SAMPLE_PLANS).length);
+    expect(sorted(ids(res, "plans"))).toEqual(sorted(served));
+    expect(body(res).total_items).toBe(served.length);
   });
 
   it("lists the seeded product, so the filter and the catalog agree", async () => {
@@ -408,25 +425,5 @@ describe("the seeded catalog answers the documented product filter", () => {
 
     expect(res.status).toBe(200);
     expect(ids(res, "products")).toEqual([SAMPLE_PRODUCTS.studioSaas]);
-  });
-
-  it("boundary: another product's id serves an empty list, not the seeded plans", async () => {
-    const res = await get(
-      ["v1", "billing", "plans"],
-      new URLSearchParams({ product_id: "PROD-NOT-THE-SEEDED-ONE" }),
-    );
-
-    expect(res.status).toBe(200);
-    expect(body(res).plans).toEqual([]);
-    expect(body(res).total_items).toBe(0);
-  });
-
-  it("boundary: no product_id still serves every seeded plan", async () => {
-    const res = await get(["v1", "billing", "plans"]);
-
-    expect(res.status).toBe(200);
-    expect(sorted(ids(res, "plans"))).toEqual(
-      sorted(Object.values(SAMPLE_PLANS)),
-    );
   });
 });
