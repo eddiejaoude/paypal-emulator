@@ -4,7 +4,11 @@ import { createClient } from "@libsql/client";
 import { test, expect } from "./support/coverage-fixture";
 import { SAMPLE_EMAILS, SAMPLE_EVENTS, SAMPLE_ORDERS } from "@/lib/sample-ids";
 import { fmtCurrency } from "@/lib/format";
-import type { Locator, Page } from "@playwright/test";
+import type {
+  Locator,
+  Page,
+  PageAssertionsToHaveScreenshotOptions,
+} from "@playwright/test";
 
 /**
  * Visual regression on the surfaces that are supposed to hold still (#73
@@ -78,25 +82,34 @@ function baselineFor(name: string): string {
 
 /**
  * Take a visual shot, skipping this test when the running platform has no
- * baseline committed for it. Every shot in this file goes through here rather
- * than calling `toHaveScreenshot` directly, so the guard cannot be forgotten
- * by the next author: a shot committed for one platform only (the two journey
- * states are darwin-only) skips on the other instead of writing its own
- * expectation and failing under `retries: 0`, which is the #175 failure this
- * guard exists to prevent. `take` runs the assertion against whatever the
- * shot is of, the page or a locator, so each caller keeps its own typed
- * `expect`.
+ * baseline committed for it. This is the file's ONLY `toHaveScreenshot`
+ * call, which is what makes the guard unforgettable rather than merely
+ * conventional: the matcher has one call site to grep for, so a new shot has
+ * nowhere else to be taken from. A shot with no baseline for this platform
+ * skips instead of writing its own expectation and failing under
+ * `retries: 0`, which is the #175 failure this guard exists to prevent. Six
+ * of the eight are darwin-only today: the two journey states, and the four
+ * whose linux pair was deleted as stale rather than compared against (see
+ * CONTRIBUTING.md, Visual baselines).
+ *
+ * `target` is whatever the shot is of, the page or a locator, and `expect`
+ * resolves the matcher off that union (`SpecificMatchers` distributes over
+ * it, playwright/types/test.d.ts) so the call needs no cast. The options are
+ * the PAGE set, the wider of the two: a locator shot cannot use `fullPage`
+ * and no caller here passes it one, while `mask` — the Test Lab's port —
+ * belongs to both.
  */
 async function shot(
   name: string,
-  take: (name: string) => Promise<void>,
+  target: Page | Locator,
+  options?: PageAssertionsToHaveScreenshotOptions,
 ): Promise<void> {
   test.skip(
     !existsSync(baselineFor(name)),
     `visual: no ${name} baseline committed for ${PLATFORM}; take it on ` +
       `${PLATFORM} (CONTRIBUTING.md) to enable this shot`,
   );
-  await take(name);
+  await expect(target).toHaveScreenshot(name, options);
 }
 
 /**
@@ -463,7 +476,7 @@ test.describe("Visual regression", () => {
     // block, which is the part of the landing page that is supposed to hold
     // still. The diagram's own behaviour is covered functionally by
     // e2e/landing.spec.ts, where an assertion can wait for it.
-    await shot("landing.png", (name) => expect(page).toHaveScreenshot(name));
+    await shot("landing.png", page);
   });
 
   test("the dashboard overview", async ({ page }) => {
@@ -734,9 +747,7 @@ test.describe("Visual regression", () => {
     // No `maxDiffPixels` and no loosened `threshold` came with any of this:
     // the allowance is still Playwright's default of zero, so the next real
     // two-pixel regression on this card fails exactly the way this one did.
-    await shot("dashboard-overview.png", (name) =>
-      expect(page).toHaveScreenshot(name, { fullPage: true }),
-    );
+    await shot("dashboard-overview.png", page, { fullPage: true });
   });
 
   test("the payments table", async ({ page }) => {
@@ -747,9 +758,7 @@ test.describe("Visual regression", () => {
 
     // The table alone, not the whole page: this shot is about the row layout,
     // the status chips and the money column.
-    await shot("payments-table.png", (name) =>
-      expect(table).toHaveScreenshot(name),
-    );
+    await shot("payments-table.png", table);
   });
 
   test("the webhook payload drawer", async ({ page }) => {
@@ -761,9 +770,7 @@ test.describe("Visual regression", () => {
     await expect(drawer).toContainText(SAMPLE_EVENTS.captureCompleted);
     await settled(page);
 
-    await shot("webhook-drawer.png", (name) =>
-      expect(drawer).toHaveScreenshot(name),
-    );
+    await shot("webhook-drawer.png", drawer);
   });
 
   test("the docs", async ({ page }) => {
@@ -771,9 +778,7 @@ test.describe("Visual regression", () => {
     await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
     await settled(page);
 
-    await shot("docs.png", (name) =>
-      expect(page).toHaveScreenshot(name, { fullPage: true }),
-    );
+    await shot("docs.png", page, { fullPage: true });
   });
 
   test("the Test Lab", async ({ page }) => {
@@ -788,12 +793,10 @@ test.describe("Visual regression", () => {
     // another by exactly the digits that differ. Mask that one <code>: it is
     // monospace, so the mask covers the same box whatever the digits are and
     // nothing to its right moves.
-    await shot("test-lab.png", (name) =>
-      expect(page).toHaveScreenshot(name, {
-        fullPage: true,
-        mask: [page.locator("code", { hasText: "/api/mock" })],
-      }),
-    );
+    await shot("test-lab.png", page, {
+      fullPage: true,
+      mask: [page.locator("code", { hasText: "/api/mock" })],
+    });
   });
 
   // ── The recorded-journey surface (#444, #448) ─────────────────────────
@@ -865,9 +868,7 @@ test.describe("Visual regression", () => {
     ).toBeVisible();
     await settled(page);
 
-    await shot("journeys-empty.png", (name) =>
-      expect(page).toHaveScreenshot(name, { fullPage: true }),
-    );
+    await shot("journeys-empty.png", page, { fullPage: true });
   });
 
   test("the journey source chooser", async ({ page }) => {
@@ -900,8 +901,6 @@ test.describe("Visual regression", () => {
     // No mask: the chooser prints no port, no id and no time. The one place
     // this surface shows the proxy base is the snippet on the LIVE guide
     // (components/dashboard/journey-recording.tsx), which is not this state.
-    await shot("journey-chooser.png", (name) =>
-      expect(page).toHaveScreenshot(name, { fullPage: true }),
-    );
+    await shot("journey-chooser.png", page, { fullPage: true });
   });
 });

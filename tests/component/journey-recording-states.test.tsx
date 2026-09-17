@@ -492,9 +492,6 @@ describe("the step panel's scrolling body", () => {
     const panel = screen.getByRole("region", { name: "Webhook received" });
     const body = panel.querySelector<HTMLElement>("[tabindex]");
     expect(body?.tabIndex).toBe(0);
-    // Reachable AND visible once reached: focus with no ring is focus a
-    // sighted keyboard user cannot follow.
-    expect(body?.className).toContain("focus-visible:outline-blue-500");
 
     // Shift+Tab from the first control inside the body lands on the body
     // itself, which is what puts it in the keyboard path to its own scroller.

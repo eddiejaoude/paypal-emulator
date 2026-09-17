@@ -656,11 +656,15 @@ Test Lab. Its Studio server runs with a **frozen clock**
 pixels on every run — masking a timestamp cannot do that, because a masked
 cell still resizes its column and everything to its right moves with it.
 
-Two sets are committed, and Playwright picks the file for the platform the run
-is on: **macOS** (`*-darwin.png`), because GitHub Actions is disabled for this
-repository so the suite runs on the maintainer's machine, and **Linux**
-(`*-linux.png`), taken in the Playwright Docker image. Neither set stands in
-for the other, and since #379 they differ along exactly one axis.
+Baselines are committed per platform and Playwright picks the file for the
+platform the run is on: **macOS** (`*-darwin.png`), because GitHub Actions is
+disabled for this repository so the suite runs on the maintainer's machine,
+and **Linux** (`*-linux.png`), taken in the Playwright Docker image. The
+macOS set is complete; the Linux set currently covers the landing page and the
+payments table only, and a shot with no baseline for the running platform
+skips with a message pointing here rather than comparing against a stale
+file, so regenerate the Linux set below to bring the rest back. Neither set
+stands in for the other, and since #379 they differ along exactly one axis.
 
 That axis is the font rasterizer, which is why the guard in
 `e2e/visual.spec.ts` keys on `process.platform`: the payments table is

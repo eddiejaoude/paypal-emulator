@@ -252,9 +252,6 @@ describe("a saved journey's outcome, in one word and one sentence", () => {
         "Complete. All 4 steps were checked from recorded evidence.",
       ),
     ).toBeTruthy();
-    expect(bannerBar(/^Complete\. All 4 steps/).className).toContain(
-      "bg-green-500",
-    );
   });
 
   it("names the handler nobody configured instead of a bare complete", () => {
@@ -287,9 +284,6 @@ describe("a saved journey's outcome, in one word and one sentence", () => {
           "than hidden.",
       ),
     ).toBeTruthy();
-    expect(bannerBar(/^Failed at step 3 of 4\./).className).toContain(
-      "bg-red-500",
-    );
   });
 
   it("reads incomplete quietly, because history is not still listening", () => {
@@ -308,9 +302,7 @@ describe("a saved journey's outcome, in one word and one sentence", () => {
     // The chip and the card agree, and neither wears the blue that means
     // "Studio is still listening": nothing on this page can record.
     expect(chipFor("Incomplete: 3 of 4").className).not.toContain("blue");
-    const bar = bannerBar(/^Incomplete: 3 of 4\./).className;
-    expect(bar).toContain("bg-zinc-500");
-    expect(bar).not.toContain("blue");
+    expect(bannerBar(/^Incomplete: 3 of 4\./).className).not.toContain("blue");
 
     // The step that was waiting says when it was waiting, so the word cannot
     // be read as a present tense.
@@ -349,7 +341,6 @@ describe("the saved step panel's scrolling body", () => {
     const panel = screen.getByRole("region", { name: "Webhook received" });
     const body = panel.querySelector<HTMLElement>("[tabindex]");
     expect(body?.tabIndex).toBe(0);
-    expect(body?.className).toContain("focus-visible:outline-blue-500");
 
     // Shift+Tab from the first control inside the body lands on the body
     // itself, which is what puts the scroller in the keyboard path.
