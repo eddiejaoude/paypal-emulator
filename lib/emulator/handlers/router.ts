@@ -163,9 +163,13 @@ export interface EmulatorRequestOptions {
   wantsHtml?: boolean;
   /**
    * The request's headers, when it arrived over HTTP. That is what the auth
-   * gate reads. Studio's own in-process callers (server actions, the guided
-   * journeys) pass none: they are not API clients holding credentials, they
-   * run inside the emulator's own process.
+   * gate reads. Studio's own in-process callers, which are the server
+   * actions, pass none: they are not API clients holding credentials, they
+   * run inside the emulator's own process. Test Lab's scripted scenarios
+   * used to be in that list and no longer are: they go through the recording
+   * proxy now, so they arrive here over HTTP with a bearer token like any
+   * other client, which is what makes their activity recorded evidence
+   * (#444).
    */
   headers?: Headers;
   /**

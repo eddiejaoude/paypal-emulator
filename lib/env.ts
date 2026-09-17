@@ -81,12 +81,22 @@ function getMockUrlOverride(): string | null {
 }
 
 /**
+ * The address Studio dials itself on, server-side. 127.0.0.1 rather than
+ * localhost avoids IPv6 resolution mismatches on a self-call: a name that
+ * resolves to ::1 first reaches nothing when the server is listening on IPv4
+ * only, and the refusal reads as "Studio is down" rather than as the
+ * resolution mismatch it is.
+ */
+const LOOPBACK_HOST = "127.0.0.1";
+
+/**
  * Base URL the local emulator is served from. Used internally by Studio's own
  * API client so it dogfoods the exact same endpoints the developer's SDK hits.
- * 127.0.0.1 (not localhost) avoids IPv6 resolution mismatches on self-calls.
  */
 export function getMockBaseUrl(): string {
-  return getMockUrlOverride() ?? `http://127.0.0.1:${DEFAULT_PORT}/api/mock`;
+  return (
+    getMockUrlOverride() ?? `http://${LOOPBACK_HOST}:${DEFAULT_PORT}/api/mock`
+  );
 }
 
 /** Human-friendly emulator URL shown in the Connect wizard and docs. */
@@ -114,6 +124,9 @@ function getStudioOrigin(): string {
   return `http://localhost:${DEFAULT_PORT}`;
 }
 
+/** The path Studio's recording proxy answers on, under Studio's own origin. */
+const PROXY_PATH = "/api/paypal";
+
 /**
  * The URL a developer points `PAYPAL_API_BASE` at: Studio's recording proxy
  * (app/api/paypal/[...path]/route.ts).
@@ -128,7 +141,27 @@ function getStudioOrigin(): string {
  * served on (#444).
  */
 export function getProxyBaseUrl(): string {
-  return `${getStudioOrigin()}/api/paypal`;
+  return `${getStudioOrigin()}${PROXY_PATH}`;
+}
+
+/**
+ * The same proxy, as Studio's own server-side callers dial it.
+ *
+ * The guided journeys (lib/emulator/journeys.ts) drive every step of a Test
+ * Lab run through here, so the run is recorded on the API Requests page and
+ * claimed by an open recording session exactly as an application's traffic
+ * is (#444). In process, which is how those steps used to run, nothing
+ * writes `api_logs` at all: the proxy route is the only writer.
+ *
+ * Loopback-hosted for the reason LOOPBACK_HOST gives, and deliberately NOT
+ * the URL a developer is told to configure — that is getProxyBaseUrl above,
+ * which keeps the origin the developer reached Studio on. The path is shared
+ * between the two so a change to it cannot reach one and miss the other.
+ */
+export function getProxyLoopbackUrl(): string {
+  const origin = new URL(getStudioOrigin());
+  origin.hostname = LOOPBACK_HOST;
+  return `${origin.origin}${PROXY_PATH}`;
 }
 
 /**

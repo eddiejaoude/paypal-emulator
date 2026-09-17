@@ -12,8 +12,17 @@
  * magic-amount scenarios firing in exactly one order (.09 accepted-then-
  * declined, .19 hard 422, .29 rate-limited-then-retried), and a journey that
  * silently swallowed one would still report success.
+ *
+ * Since #444 a journey's REST steps travel over HTTP through Studio's
+ * recording proxy instead of calling the emulator in process, so this file
+ * has to supply the one thing a vitest process lacks: a socket. `fetch` is
+ * stubbed to hand each request to the REAL route that would have answered
+ * it — the proxy route for the proxy base, the emulator route for the base
+ * the proxy forwards to. The stub simulates no behavior of its own, so what
+ * runs here is the whole chain a Test Lab run really travels: token
+ * exchange, proxy recording, emulator handler.
  */
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { tempDataDir } from "../support/temp-data-dir";
 import { JOURNEY_CATALOG } from "@/lib/journey-catalog";
 import type * as JourneysModule from "@/lib/emulator/journeys";
@@ -28,12 +37,60 @@ tempDataDir("journeys", {
 let journeys: typeof JourneysModule;
 let store: typeof SyncStoreModule;
 
+/** The handlers one route exports, by the methods a journey sends. */
+type RouteHandlers = Record<string, (req: Request) => Promise<Response>>;
+
 beforeAll(async () => {
   journeys = await import("@/lib/emulator/journeys");
   store = await import("@/lib/sync-store");
   // The sample dataset gives subscriber-lifecycle a real plan to bill.
   const { seedOfflineData } = await import("@/lib/emulator/seed");
   await seedOfflineData();
+
+  // Deferred like the modules above: both routes read the data directory
+  // this file redirected, and the bases have to be the ones the code under
+  // test will really dial.
+  const { getApiBase, getProxyLoopbackUrl } = await import("@/lib/env");
+  const proxy = await import("@/app/api/paypal/[...path]/route");
+  const emulator = await import("@/app/api/mock/[...path]/route");
+  const served: { base: string; handlers: RouteHandlers }[] = [
+    {
+      base: getProxyLoopbackUrl(),
+      handlers: { GET: proxy.GET, POST: proxy.POST },
+    },
+    // Where the proxy forwards offline, which is the emulator's own route.
+    {
+      base: await getApiBase(),
+      handlers: { GET: emulator.GET, POST: emulator.POST },
+    },
+  ];
+
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init: RequestInit = {}) => {
+      const url = input instanceof Request ? input.url : String(input);
+      const method = (init.method ?? "GET").toUpperCase();
+      const handler = served.find((entry) => url.startsWith(`${entry.base}/`))
+        ?.handlers[method];
+      // Loud rather than a canned answer: an unrecognized address means the
+      // code under test moved, and a stub that invented a reply would hide
+      // that behind a passing suite.
+      if (!handler) {
+        throw new Error(`Nothing in this suite answers ${method} ${url}`);
+      }
+      return handler(
+        new Request(url, {
+          method,
+          ...(init.headers ? { headers: init.headers } : {}),
+          ...(init.body ? { body: init.body } : {}),
+        }),
+      );
+    },
+  );
+});
+
+afterAll(() => {
+  vi.unstubAllGlobals();
 });
 
 /** Run a journey and fail loudly with its own error if it did not finish. */
@@ -62,6 +119,36 @@ describe("runJourney — the catalogue", () => {
       steps: [],
       error: "Unknown journey: not-a-journey",
     });
+  });
+});
+
+describe("what a run created", () => {
+  it("names each resource by id, in the order the story made them", async () => {
+    // The ids a Test Lab run links into (#447). Read off the RESULT and
+    // checked against what the steps narrate: a link built by parsing a
+    // step's prose breaks the first time the copy is reworded.
+    const dispute = await run("purchase-dispute");
+    expect(dispute.resources).toEqual([
+      {
+        kind: "order",
+        id: at(String(at(dispute.steps, 0).detail).split(" "), 0),
+      },
+      { kind: "dispute", id: String(at(dispute.steps, 1).detail) },
+    ]);
+
+    const subscription = await run("subscriber-lifecycle");
+    expect(subscription.resources).toEqual([
+      {
+        kind: "subscription",
+        id: at(String(at(subscription.steps, 0).detail).split(" "), 0),
+      },
+    ]);
+  });
+
+  it("omits the field for a journey id that names nothing", async () => {
+    expect(await journeys.runJourney("not-a-journey")).not.toHaveProperty(
+      "resources",
+    );
   });
 });
 
