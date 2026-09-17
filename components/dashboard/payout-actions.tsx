@@ -15,6 +15,14 @@ import type { PayoutBatchStatus } from "@/types";
  * Batch time-travel: the two steps PayPal takes on its own clock. Only the
  * step the batch's current status allows is offered — a SUCCESS or DENIED
  * batch is finished and offers nothing.
+ *
+ * A press here stops at the cell. The Payouts table renders this inside a row
+ * that opens the batch when it is pressed (app/dashboard/payouts/page.tsx),
+ * so a bare button ran its action and then navigated away from the table, two
+ * things for one press (#346). Enter on a button dispatches a click, so this
+ * one guard covers the keyboard half as well: the row opens itself only for
+ * keys it received directly (components/ui/roving-rows.tsx). Same wrapper,
+ * for the same reason, as components/dashboard/payment-actions.tsx.
  */
 export function PayoutBatchActions({
   batchId,
@@ -44,33 +52,43 @@ export function PayoutBatchActions({
 
   if (status === "PENDING") {
     return (
-      <Button
-        onClick={() =>
-          run("Batch processing", () => processPayoutBatchAction(batchId))
-        }
-        disabled={isPending}
-        title="PayPal starts processing the batch — PENDING becomes PROCESSING (or DENIED, for a .19 amount)"
-        variant="primary"
-        size="sm"
+      <span
+        className="inline-flex flex-wrap items-center gap-1.5"
+        onClick={(e) => e.stopPropagation()}
       >
-        Process batch
-      </Button>
+        <Button
+          onClick={() =>
+            run("Batch processing", () => processPayoutBatchAction(batchId))
+          }
+          disabled={isPending}
+          title="PayPal starts processing the batch — PENDING becomes PROCESSING (or DENIED, for a .19 amount)"
+          variant="primary"
+          size="sm"
+        >
+          Process batch
+        </Button>
+      </span>
     );
   }
 
   if (status === "PROCESSING") {
     return (
-      <Button
-        onClick={() =>
-          run("Batch complete", () => completePayoutBatchAction(batchId))
-        }
-        disabled={isPending}
-        title="Settle every item and close the batch — each item fires its own event, then PAYMENT.PAYOUTSBATCH.SUCCESS"
-        variant="primary"
-        size="sm"
+      <span
+        className="inline-flex flex-wrap items-center gap-1.5"
+        onClick={(e) => e.stopPropagation()}
       >
-        Complete batch
-      </Button>
+        <Button
+          onClick={() =>
+            run("Batch complete", () => completePayoutBatchAction(batchId))
+          }
+          disabled={isPending}
+          title="Settle every item and close the batch — each item fires its own event, then PAYMENT.PAYOUTSBATCH.SUCCESS"
+          variant="primary"
+          size="sm"
+        >
+          Complete batch
+        </Button>
+      </span>
     );
   }
 
@@ -81,6 +99,11 @@ export function PayoutBatchActions({
  * The one action a payout ITEM has: cancelling an unclaimed one, which
  * returns the money to the sender. Every other item state is terminal — a
  * succeeded payout is in someone else's account.
+ *
+ * No propagation guard, unlike the batch cell above: the items table is a
+ * plain one whose rows open nothing (app/dashboard/payouts/[id]/page.tsx),
+ * so a press here has no row handler to reach. Give those rows a click and
+ * this cell needs the same wrapper the batch cell has.
  */
 export function PayoutItemActions({
   itemId,
