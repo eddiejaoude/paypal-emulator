@@ -84,12 +84,12 @@ The seed is whatever you were looking at, and what it resolves to comes from the
 
 An id nothing recorded is a 404, not a journey with empty regions. "No API calls recorded for this id" is a claim about a resource Studio has seen, and Studio has not seen this one, so there is nothing honest to draw.
 
-The links are on the surfaces you land on when something looks wrong:
+Every surface offers the same **Inspect journey** control, and its accessible name carries the id it opens so a screen reader tells the links apart. It is on the surfaces you land on when something looks wrong:
 
-- On **API Requests**, expand a call and its Correlation panel offers one **Inspect journey** per id that call named, beside the sentence saying whether the id was in the request path or the response body.
-- On a **payment**, the Recorded API calls panel offers **Inspect the journey** under the list of calls that named the id.
-- In the **webhook payload drawer**, the Resource tile offers **Inspect journey** for the id the payload named, and only when it named one, because the journey is looked up by that id.
-- In **Test Lab**, a finished run offers one **Inspect the … journey** per resource it produced.
+- On **API Requests**, expand a call and its Correlation panel offers it once per id that call named, beside the sentence saying whether the id was in the request path or the response body.
+- On a **payment**, the Recorded API calls panel offers it under the list of calls that named the id.
+- In the **webhook payload drawer**, the Resource tile offers it for the id the payload named, and only when it named one, because the journey is looked up by that id.
+- In **Test Lab**, a finished run offers it once per resource it produced.
 
 An inspected journey claims nothing about where the traffic came from. Its badge reads **Not recorded as a session** and its trace is captioned "Reconstructed from recorded evidence", because Studio was not told which application made these calls and must not imply it was your checkout code. It is not history either: it has no row of its own, so it never appears in the list beside the journeys you saved.
 
