@@ -169,9 +169,14 @@ export function CassetteSettings({
    * handlers, because those run INSIDE the transition, while the control is
    * still disabled and `.focus()` on a disabled control does nothing.
    *
-   * The ref is the whole record of whether a restore is owed: it is written
-   * only in a handler that starts a transition on the next line, so the one
-   * pass with no press behind it is the mount, where it is still null.
+   * The ref is the whole record of whether a restore is owed, and no second
+   * flag is needed to tell a settling render from any other one: it is
+   * written only in a handler that also calls `run` in the same handler,
+   * before it returns, so the write and the transition commit in one batch
+   * with `isPending` already true (`startTransition` is called synchronously,
+   * use-server-action.ts). This effect depends on `isPending` alone, so it
+   * cannot run on a render where that did not change, and the one pass with
+   * no press behind it is the mount, where the ref is still null.
    */
   const initiator = useRef<HTMLElement | null>(null);
   /** Where a delete's focus lands, its own control having gone with the row. */
