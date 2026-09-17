@@ -387,9 +387,19 @@ export function PaymentActions({
         (confirming === "void" ? (
           <>
             <span id={voidQuestionId} className="text-[11px] text-red-400">
-              Void — releases the funds?
+              Void this authorization? It releases the reserved funds.
             </span>
             <Button
+              // Load-bearing, not decoration. Without distinct keys React
+              // reconciles this Button into the Void button that opened the
+              // question, because both sit at the fragment's second child:
+              // the node stays, keeps the focus it already had, and the
+              // effect's focus() fires no focus event, so a screen reader
+              // hears nothing about the question or its new description.
+              // Keyed, the trigger unmounts and Keep mounts, which is what
+              // Remove and Refund already get for free from their own first
+              // child changing element type.
+              key="keep"
               ref={keepRef}
               onClick={() => {
                 returnTo.current = "void";
@@ -431,6 +441,9 @@ export function PaymentActions({
               Capture
             </Button>
             <Button
+              // The other half of the pair keyed above: this key is what
+              // makes Keep a different child rather than this node relabelled.
+              key="void"
               ref={voidRef}
               onClick={() => setConfirming("void")}
               disabled={isPending}
@@ -478,7 +491,7 @@ export function PaymentActions({
         (confirming === "refund" ? (
           <>
             <span id={refundQuestionId} className="text-[11px] text-red-400">
-              Refund — no undo?
+              Refund this capture? It cannot be undone.
             </span>
             <input
               ref={refundAmountRef}
