@@ -966,15 +966,24 @@ function commandsIn(text: string): string[] {
 }
 
 /**
- * A `run:` value whose lines continue below, and how the next line is read.
- * A `plain` with an empty `value` is a `run:` with nothing after the colon,
+ * A value whose lines continue below, and how the next line is read. A
+ * `plain` with an empty `value` is a `run:` with nothing after the colon,
  * which YAML resolves only once the following line is seen — and only under
  * `defaults:` (`underDefaults`) can that resolve to a mapping rather than a
- * scalar folding over two lines.
+ * scalar folding over two lines. `map` is that mapping — `defaults:` /
+ * `run:` / `shell: bash` — whose deeper lines name no command.
+ *
+ * `otherBlock` is the one pending that is not a `run:` at all: a block
+ * scalar opened by some other key, `restore-keys: |` being this repo's own
+ * (#253). Its region is skipped exactly as `map`'s is, and it carries the
+ * key's NAME so that a closer this parser cannot place is reported against
+ * the key that really opened the region instead of against a `run:` value
+ * that does not exist.
  */
 type Pending =
   | { kind: "block"; column: number; content: number }
   | { kind: "map"; column: number }
+  | { kind: "otherBlock"; column: number; key: string }
   | {
       kind: "plain";
       column: number;
@@ -1031,6 +1040,28 @@ type Pending =
  *   is `ci.yml`'s own house style, so this was not a hypothetical shape but
  *   the one the file is written in. Comments are now skipped before that test
  *   (delta review of #241).
+ * - A line encountered while NOTHING is pending must be the job's own
+ *   structure: a mapping key, a sequence item or a comment. Anything else is
+ *   a line js-yaml rejects — `-run:` at the step sequence's own indent, a
+ *   non-key line under `uses:` — and skipping it called a file readable that
+ *   GitHub Actions could not load, with whatever the malformed region held
+ *   invisible to parity. It is a SEPARATE rule from the closer predicate
+ *   above, not a widening of it: one answers "a pending value's region
+ *   ended", the other "nothing is pending and this line is not structure".
+ *   Their key classes differ with their states, and that is what makes the
+ *   shape refusable at all: the closer predicate ALONE accepts `-run:`, as a
+ *   key named `-run`, so a `-run:` that closes a block is passed by `closed()`
+ *   and then refused here, where the first character of a key may be anything
+ *   the closer allows EXCEPT `-`. One rule doing duty for two shapes whose
+ *   columns differ is how #236's keying bug happened (#253).
+ * - A key other than `run:` can open a block scalar too, and the content
+ *   under it is not structure. `restore-keys: |` is `ci.yml`'s own shape, so
+ *   that region is skipped whole, exactly as a `defaults: run:` mapping is: a
+ *   cache key names no command, and a command reached through `uses:` is
+ *   already listed below as invisible here. It is its own `Pending` kind
+ *   (`otherBlock`) rather than the mapping's, so that a closer this parser
+ *   cannot place is reported against `restore-keys` instead of against a
+ *   `run:` value the file does not contain (#253).
  *
  * What it still does not do. Two review rounds each turned up a shape nobody
  * had listed — a `\`-joined block line, then a column-0 comment leaving
@@ -1049,22 +1080,32 @@ type Pending =
  * - A trailing `# npm run x` AFTER a real command on the same line is still
  *   collected, and fails parity loudly rather than quietly. Only full-line
  *   `#` comments are stripped.
- * - It only recognises a step's key spelled bare and in block style, so three
- *   valid, GitHub-loadable shapes are skipped SILENTLY — on the base as well
- *   as here: a flow-mapping step (`- { run: npm run lint }`), a quoted key
- *   (`"run": npm run lint`) and a space before the colon (`run : npm run
- *   lint`), each of which js-yaml reads as `npm run lint` and this reads as
- *   nothing. Nothing in `ci.yml` uses them; refusing them by shape is a
- *   key-spelling change rather than one of #241's block-scalar gaps.
- * - The structural rule the closer predicate applies is applied ONLY at a
- *   value's close. A line that is invalid YAML while nothing is pending —
- *   `-run:` with no space, a non-key line under `uses:` — is simply ignored,
- *   so this parser calls a file readable that js-yaml rejects. Found by the
- *   review of #241 and tracked as #253, rather than widening that PR a fifth
- *   time; recorded here so the list stays true in the meantime.
+ * - It only recognises a step's key spelled bare and in block style, so
+ *   three valid, GitHub-loadable shapes are skipped SILENTLY: a flow-mapping
+ *   step (`- { run: npm run lint }`), a quoted key (`"run": npm run lint`)
+ *   and a space before the colon (`run : npm run lint`), each of which
+ *   js-yaml reads as `npm run lint` and this reads as nothing. Since #253
+ *   that silence has a boundary, and the boundary is the `- `: those two
+ *   key spellings are skipped only where the key is the FIRST thing on a
+ *   sequence-item line, which the idle rule accepts whole. Measured: `-
+ *   "run": npm run lint` and `- run : npm run lint` parse to nothing, while
+ *   the same two lines under `- name: x` now throw. Nothing in `ci.yml` uses
+ *   them; refusing them by shape is a key-spelling change rather than one of
+ *   #241's block-scalar gaps.
+ * - A sequence item is accepted whole, so a step written without its colon
+ *   is read as nothing and does not throw: `- run npm run gate-b` parses to
+ *   [] (measured). It is valid YAML, a plain-scalar sequence item, so it is
+ *   outside "a line YAML cannot place" that the idle rule refuses on, but
+ *   GitHub Actions rejects a step that is not a mapping, so it is the same
+ *   confusing green in a shape the idle rule does not reach (review of #253).
+ * - Until #253 the structural rule was applied ONLY at a value's close, so a
+ *   line that is invalid YAML while nothing was pending was simply ignored.
+ *   That one is closed, by the idle refusal listed above; it is named here
+ *   because the list is a record of what was found, not a claim about what is
+ *   left.
  *
- * And two places where it is deliberately WRONG in the loud direction, which
- * is the trade this repo prefers — but only if written down:
+ * And three places where it is deliberately WRONG in the loud direction,
+ * which is the trade this repo prefers — but only if written down:
  *
  * - The `\` refusal is `/\\\s*$/`, which is broader than a shell line join.
  *   Verified in `sh -e` and `bash -e`: a doubled `npm run x \\`, a backslash
@@ -1081,6 +1122,27 @@ type Pending =
  *   position and the right answer in the other; four, not the three an earlier
  *   draft of this note claimed. Valid YAML called invalid, on shapes no
  *   workflow uses.
+ * - The idle refusal accepts a key whose first character is anything the
+ *   closer class allows except `-`, and the rest of the name from that same
+ *   class, so five shapes js-yaml places happily are refused: a mapping key
+ *   whose name really does begin with `-` (`-run: x` inside a MAPPING is a
+ *   key named `-run`; at a sequence's indent, which is where a workflow puts
+ *   steps, it is the invalid line this exists to catch), a quoted key
+ *   (`"env": x`) or a space before the colon (`env : x`) anywhere but first
+ *   on a `- ` line, a plain scalar folded over two lines under a key other
+ *   than `run:` (`if: a &&` / `b`), a flow collection spread over two lines
+ *   (`needs: [a,` / `b]`), and a key spelled with anything outside the class
+ *   at all: `a/b: x`, `$FOO: x` and `ÜBER: x` under `env:` each throw
+ *   (measured), and YAML reads all three. The closer predicate's class is
+ *   the same one, so its note above has that last shape too. No Actions
+ *   identifier can take it: a job, step, input, output or environment name
+ *   is `[A-Za-z_][A-Za-z0-9_-]*` (review of #253).
+ *   `_FOO: bar` and `.foo: bar` are NOT among the five: an earlier draft of
+ *   the class started at `[A-Za-z0-9]` and refused a leading `_`, which
+ *   `env:` may legitimately carry, so the class now excludes the one
+ *   character the rule is about (review of #253). `ci.yml` uses none of the
+ *   five, and a step's own `run:` folding is refused anyway by the rule
+ *   above.
  * - It is a line scanner, not a YAML parser: quoting, anchors, aliases and
  *   flow style are not resolved. The shapes it does claim were checked against
  *   js-yaml's own parse of the same bytes (recorded in #241's PR; js-yaml is
@@ -1120,17 +1182,25 @@ function workflowCommands(yaml: string): Map<string, string[]> {
     if (
       closing !== null &&
       !/^([A-Za-z0-9_.-]+:(\s|$)|-(\s|$)|#)/.test(closing.trimStart())
-    )
+    ) {
+      // Named for the key that opened the region. Reported as a `run:` value
+      // it would describe something the file does not contain, and a wrong
+      // diagnosis is the defect class #253 exists to remove.
+      if (p.kind === "otherBlock")
+        throw new Error(
+          `${p.key}: block scalar in ${CI_WORKFLOW} closed by ${JSON.stringify(closing.trim())}. That is neither a key, a sequence item nor a comment, so YAML cannot place it either. Indent it past column ${p.column} to keep it inside the block, or write it as a key, a sequence item or a comment.`,
+        );
       throw new Error(
         `run: value in ${CI_WORKFLOW} closed by ${JSON.stringify(closing.trim())}, which is neither a key, a sequence item nor a comment — invalid YAML, and a line this parser cannot read`,
       );
+    }
   };
 
   for (const text of yaml.split("\n")) {
     const indent = text.length - text.trimStart().length;
     if (pending !== null && text.trim() !== "") {
       if (indent > pending.column) {
-        if (pending.kind === "map") continue;
+        if (pending.kind === "map" || pending.kind === "otherBlock") continue;
         if (pending.kind === "block") {
           pending.content += 1;
           // A step commented out inside the block is not a command the runner
@@ -1211,7 +1281,46 @@ function workflowCommands(yaml: string): Map<string, string[]> {
     const parent = lastKey;
     if (bareKey !== undefined) lastKey = { column: indent, name: bareKey };
     const inline = text.match(/^\s*(?:-\s+)?run:\s*(.*)$/)?.[1]?.trim();
-    if (inline === undefined) continue;
+    if (inline === undefined) {
+      if (text.trim() === "") continue;
+      // Nothing is pending, so this line neither continues a value nor
+      // closes one: it is the job's own structure, and the only structure
+      // inside a job is a mapping key or a sequence item (comments were
+      // skipped above). Anything else is a line YAML cannot place, and
+      // walking past it called a workflow readable that GitHub Actions would
+      // refuse to load — the same confusing green that block content at the
+      // `run:` column used to produce, and the whole diagnosis a contributor
+      // gets before a push (#253).
+      //
+      // Deliberately not the closer predicate in `closed()` and not a
+      // widening of it: that rule answers "this pending value's region
+      // ended", this one "nothing is pending and this line is not
+      // structure". The closer predicate ALONE would accept `-run:`, since
+      // its key class allows a leading `-`; the line then falls through to
+      // here, where a key may be anything the closer allows EXCEPT a leading
+      // `-`, and is refused. Two rules, two states, and the second is what
+      // makes the shape refusable at all (#253).
+      const key = text.match(
+        /^(\s*(?:-\s+)?)([A-Za-z0-9_.][A-Za-z0-9_.-]*):(\s.*)?$/,
+      );
+      if (key === null) {
+        // A sequence item whose entry is a plain scalar (`- checks` under
+        // `needs:`) carries no key and is structure all the same.
+        if (/^-(\s|$)/.test(text.trimStart())) continue;
+        throw new Error(
+          `unreadable line in ${CI_WORKFLOW}: ${JSON.stringify(text.trim())}. That is neither a mapping key nor a sequence item, so it is a line YAML cannot place and one this parser must not skip. Put a space after the \`-\` if it is a step, or indent it past the key it belongs to if it is a value.`,
+        );
+      }
+      // A key other than `run:` opening a block scalar: its content is not
+      // structure either, and `restore-keys: |` is this repo's own `ci.yml`.
+      // Skipped as a region, keyed on the key's column like every other
+      // continuation rule here, and carrying the key's name so a closer it
+      // cannot place is reported against the right key.
+      const [, lead = "", name = "", value = ""] = key;
+      if (/^[|>]/.test(value.trim()))
+        pending = { kind: "otherBlock", column: lead.length, key: name };
+      continue;
+    }
     const column = text.indexOf("run:");
     if (inline === "")
       pending = {
@@ -1607,6 +1716,122 @@ describe("ci.yml parity parser: the shapes it reads, and the shapes it refuses",
       "npm run added-later",
     ]);
     expect(indented.get("e2e")).toEqual(["npm run also-added"]);
+  });
+
+  it("throws on `-run:` while nothing is pending, and reads the same line with the space back", () => {
+    // `-run:` is a sequence item with no space after the `-`. At the indent a
+    // workflow puts steps at, js-yaml rejects the file outright, and this
+    // parser used to skip the line and walk on — so a workflow GitHub Actions
+    // could not load read as parseable, and the `npm run` it was meant to add
+    // was invisible to parity (#253). Asserted as a decision, like every
+    // other refusal here: the message quotes the offending line, and the
+    // place that is checked is the seeded-fault transcript on the PR, not a
+    // regex here that a rewording would break.
+    expect(() =>
+      parseChecks(
+        "    steps:",
+        "      - uses: actions/checkout@v7",
+        "      -run: npm run gate-b",
+      ),
+    ).toThrow();
+
+    // Control: one space, and the same three lines are a checkout and a step.
+    expect(
+      parseChecks(
+        "    steps:",
+        "      - uses: actions/checkout@v7",
+        "      - run: npm run gate-b",
+      ),
+    ).toEqual(["npm run gate-b"]);
+  });
+
+  it("throws on a non-key line indented under `uses:`, and reads the step without it", () => {
+    // The other shape #253 measured. Nothing is pending after an inline
+    // `uses:` value, so this line met the idle scanner, which had no rule for
+    // it and dropped it.
+    expect(() =>
+      parseChecks(
+        "    steps:",
+        "      - uses: ./.github/actions/setup",
+        "        npm run gate-a",
+        "      - run: npm run gate-b",
+      ),
+    ).toThrow();
+
+    // Control: drop that one line and the step after it still reads.
+    expect(
+      parseChecks(
+        "    steps:",
+        "      - uses: ./.github/actions/setup",
+        "      - run: npm run gate-b",
+      ),
+    ).toEqual(["npm run gate-b"]);
+  });
+
+  it("accepts the structure a job is made of, including an `_`-led key and a non-`run:` block scalar", () => {
+    // The idle refusal has to let a job's own shapes through: keys, keys
+    // nested under a sequence item, a sequence item whose entry is a plain
+    // scalar, a key led by `_` (a legal environment variable name, and the
+    // shape an earlier draft of the key class refused), and the content of a
+    // block scalar opened by a key that is not `run:`. That last one is not
+    // hypothetical — `restore-keys: |` is in this repo's `ci.yml` — and its
+    // content lines are not structure, so without the region skip the
+    // refusal would reject the real workflow. The real file is not read
+    // here: the parity describe below parses the tracked `ci.yml` at describe
+    // time, so a refusal there takes the whole file down, and pinning that
+    // file's contents twice is how a sibling's edit turns into a red #253.
+    expect(
+      parseChecks(
+        "    needs:",
+        "      - lint",
+        "    env:",
+        "      _FOO: bar",
+        "    steps:",
+        "      - uses: actions/cache@v6",
+        "        with:",
+        "          path: .next/cache",
+        "          restore-keys: |",
+        "            ${{ runner.os }}-next-",
+        "      - run: npm run gate-a",
+      ),
+    ).toEqual(["npm run gate-a"]);
+  });
+
+  it("reads `-run:` inside a pending block as block content, and refuses it at the block's closer", () => {
+    // The two states stay separate (#253's constraint, and #236's keying bug
+    // before it). Indented past the `run:` column this line is a line of
+    // shell, not structure, and it keeps the behavior it has always had.
+    expect(
+      parseChecks(
+        "    steps:",
+        "      - run: |",
+        "          npm run gate-a",
+        "          -run: npm run gate-b",
+      ),
+    ).toEqual(["npm run gate-a", "npm run gate-b"]);
+
+    // Dedented to the block's own column the same line is a closer, and the
+    // two rules meet there: the closer predicate reads it as a key named
+    // `-run` and lets the block end, then the idle rule refuses it. Loud
+    // either way, and this is the boundary between the states.
+    expect(() =>
+      parseChecks(
+        "    steps:",
+        "      - run: |",
+        "          npm run gate-a",
+        "      -run: npm run gate-b",
+      ),
+    ).toThrow();
+
+    // And under a plain `run:` a deeper line is still the fold refusal, which
+    // is a third state again.
+    expect(() =>
+      parseChecks(
+        "    steps:",
+        "      - run: npm run gate-a",
+        "          -run: npm run gate-b",
+      ),
+    ).toThrow();
   });
 });
 
