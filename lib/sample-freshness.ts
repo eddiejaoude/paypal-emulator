@@ -111,10 +111,13 @@ function idListMarker(ids: string[]): Marker {
  * here, and a table added later needs a reason as good to stay out. Its
  * `createdAt` is absolute and older than every sample plan, so a shift that
  * moves the plans forward and leaves the product where it is can only widen
- * the gap: the parent never post-dates the children that bill for it. And
- * nothing renders that date — the product is read for its id, by the plan
- * list's product filter and by the catalog page's live state — so a
- * "created a week ago" product is nobody's stale showcase.
+ * the gap: the parent never post-dates the children that bill for it. The
+ * value is observable, so this is a shape decision rather than a shortcut —
+ * the wire serves it as `create_time` on GET /v1/catalogs/products
+ * (productWire, lib/emulator/handlers/plans.ts), and an old absolute date is
+ * what a parent should carry beside plans dated last week. Studio's own
+ * screens read the product for its id alone (LiveProduct is `{ id, name }`,
+ * lib/catalog/diff.ts), so no page can present it as a stale showcase.
  */
 const SAMPLE_ROW_MARKERS = {
   payments: (): Marker => {
