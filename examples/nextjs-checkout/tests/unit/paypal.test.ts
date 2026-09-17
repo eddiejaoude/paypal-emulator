@@ -333,6 +333,11 @@ describe("PayPal client boundaries", () => {
     return error;
   }
 
+  /** The copy a refused Studio connection produces for one address. */
+  function studioUnreachable(address: string): string {
+    return `Studio could not be reached at ${address}, the address in PAYPAL_API_BASE. Start Studio offline there, or point PAYPAL_API_BASE at the Studio you are running, then try again.`;
+  }
+
   it.each([
     {
       boundary: "a configured non-default port",
@@ -341,8 +346,7 @@ describe("PayPal client boundaries", () => {
       error: connectionRefused("127.0.0.1:2996"),
       address: "127.0.0.1:2996",
       timedOut: false,
-      message:
-        "Studio could not be reached at 127.0.0.1:2996. Start Studio offline at that address, then try again.",
+      message: studioUnreachable("127.0.0.1:2996"),
     },
     {
       boundary: "an unset PAYPAL_API_BASE, which is the default port",
@@ -351,8 +355,25 @@ describe("PayPal client boundaries", () => {
       error: connectionRefused("127.0.0.1:2999"),
       address: "127.0.0.1:2999",
       timedOut: false,
-      message:
-        "Studio could not be reached at 127.0.0.1:2999. Start Studio offline at that address, then try again.",
+      message: studioUnreachable("127.0.0.1:2999"),
+    },
+    {
+      boundary: "a protocol-default port, which URL.host leaves off",
+      base: "http://localhost/api/paypal",
+      target: "studio",
+      error: connectionRefused("localhost"),
+      address: "localhost",
+      timedOut: false,
+      message: studioUnreachable("localhost"),
+    },
+    {
+      boundary: "an IPv6 loopback, which URL.host keeps in brackets",
+      base: "http://[::1]:2999/api/paypal",
+      target: "studio",
+      error: connectionRefused("[::1]:2999"),
+      address: "[::1]:2999",
+      timedOut: false,
+      message: studioUnreachable("[::1]:2999"),
     },
     {
       boundary: "a timeout, which waited on the configured port",
@@ -362,7 +383,7 @@ describe("PayPal client boundaries", () => {
       address: "127.0.0.1:2996",
       timedOut: true,
       message:
-        "Studio took too long to answer at 127.0.0.1:2996. Check that it is running there, then try again.",
+        "Studio took too long to answer at 127.0.0.1:2996, the address in PAYPAL_API_BASE. Check that Studio is running there, or point PAYPAL_API_BASE at the Studio you are running, then try again.",
     },
     {
       boundary: "the sandbox, whose address no variable can move",
@@ -392,6 +413,12 @@ describe("PayPal client boundaries", () => {
           target,
         }),
       ).resolves.toEqual({ ok: false, message });
+
+      // An empty port would leave a bare colon behind the address, and a
+      // value the derivation never found would print as `undefined`: both are
+      // how a sentence assembled from a URL goes wrong.
+      expect(message).not.toContain("undefined");
+      expect(message).not.toContain(`${address}:`);
 
       // The whole error is logged, so the cause of a failure the caller
       // reports as one sentence is still recoverable.

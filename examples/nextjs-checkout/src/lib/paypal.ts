@@ -82,8 +82,8 @@ export const CHECKOUT_TARGET_COPY: Record<CheckoutTarget, CheckoutTargetCopy> =
       approvalHosts: "the expected local or sandbox hosts",
       requestFailed: ({ address, timedOut }) =>
         timedOut
-          ? `Studio took too long to answer at ${address}. Check that it is running there, then try again.`
-          : `Studio could not be reached at ${address}. Start Studio offline at that address, then try again.`,
+          ? `Studio took too long to answer at ${address}, the address in PAYPAL_API_BASE. Check that Studio is running there, or point PAYPAL_API_BASE at the Studio you are running, then try again.`
+          : `Studio could not be reached at ${address}, the address in PAYPAL_API_BASE. Start Studio offline there, or point PAYPAL_API_BASE at the Studio you are running, then try again.`,
     },
     sandbox: {
       name: "PayPal sandbox",
@@ -347,9 +347,9 @@ async function requestJson(
 ): Promise<RequestResult> {
   const copy = CHECKOUT_TARGET_COPY[target];
   // Resolved once, outside the loop: a retry dials the same address, and the
-  // failure copy has to name the address the request really went to. `host`
-  // carries the port and nothing else, so no credential or query string can
-  // reach the sentence a buyer reads.
+  // failure copy has to name the address the request really went to. `host` is
+  // the hostname and port and nothing else, so no credential, path, or query
+  // string can reach the sentence a buyer reads.
   const url = apiUrl(target, path);
 
   for (let attempt = 0; ; attempt += 1) {
