@@ -6,6 +6,8 @@ Test Lab's one-click stories used to live at this URL. They moved to [scripted s
 
 Three surfaces read the same projection. `/dashboard/journeys` lists every journey you saved, `/dashboard/journeys/record` guides a session while it is open, and a saved journey reads back at its own address. All of them sit in one list, whatever produced them, and every row carries its source badge and the sentence saying what that source proves.
 
+A fourth way in needs no session at all: [inspect a journey you did not record](#inspect-a-journey-you-did-not-record) builds one on demand from any id Studio already has records for.
+
 ## Record one
 
 1. Open Journeys in the dashboard sidebar and press **Record a journey**. The chooser asks what Studio should watch: your own application, the bundled example store, or a Test Lab scenario.
@@ -67,6 +69,41 @@ Saving closes the evidence window too. A call or a delivery recorded after the j
 **Discard recording** keeps nothing. The calls stay on the API Requests page, because they are your own traffic and Studio did record them, but no journey claims them.
 
 One journey is built from at most 200 recorded calls and 50 deliveries. That is generous for a single checkout: a session holding more than that is one that was left open. A second checkout arriving while a recording is open is offered to you as its own journey rather than merged into this one, so no journey borrows another's evidence.
+
+## Inspect a journey you did not record
+
+Every id Studio has records for has a story, whether or not a session was open when it happened. You reach it from wherever you already are: press **Inspect journey** beside an id and Studio builds that story on demand out of the rows it already holds, then reads it back through the same projection a recorded journey uses. Nothing is written, so inspecting is a read you can repeat.
+
+The seed is whatever you were looking at, and what it resolves to comes from the records rather than from the shape of the id:
+
+- **An order id** gives the whole checkout: the create that minted it, the capture, the deliveries whose payload named either, and every forwarding attempt those deliveries carried.
+- **A capture, authorization or refund id** gives that same checkout. A capture's own response names its order in `supplementary_data.related_ids`, and that recorded link is what widens the read, so a journey opened from a capture id still shows the create order call that never mentioned the capture.
+- **A subscription, invoice, payout or dispute id** gives its own story: the calls that named it, the deliveries that named it, and the resource map those same calls populate.
+- **A webhook delivery id** gives the order its payload names. Where the payload named something else, the delivery itself is the story, with its signature verdict and every attempt to forward it.
+- **A recorded request id** gives that one call, including the case that linked to nothing at all: a token exchange, or a create the target refused before any resource existed.
+
+An id nothing recorded is a 404, not a journey with empty regions. "No API calls recorded for this id" is a claim about a resource Studio has seen, and Studio has not seen this one, so there is nothing honest to draw.
+
+The links are on the surfaces you land on when something looks wrong:
+
+- On **API Requests**, expand a call and its Correlation panel offers one **Inspect journey** per id that call named, beside the sentence saying whether the id was in the request path or the response body.
+- On a **payment**, the Recorded API calls panel offers **Inspect the journey** under the list of calls that named the id.
+- In the **webhook payload drawer**, the Resource tile offers **Inspect journey** for the id the payload named, and only when it named one, because the journey is looked up by that id.
+- In **Test Lab**, a finished run offers one **Inspect the … journey** per resource it produced.
+
+An inspected journey claims nothing about where the traffic came from. Its badge reads **Not recorded as a session** and its trace is captioned "Reconstructed from recorded evidence", because Studio was not told which application made these calls and must not imply it was your checkout code. It is not history either: it has no row of its own, so it never appears in the list beside the journeys you saved.
+
+A root that is not a checkout carries no checklist, and that is deliberate. The six steps are the checkout guide: "order created through Studio", "buyer approved", "capture completed or failed". Not one of them is a claim about a subscription, an invoice, a payout, a dispute or a single delivery, so drawing them over one would be six steps waiting for evidence that was never due. Such a journey says so in one line and keeps everything that is really there: the trace, the resource map, and the evidence behind each row.
+
+A retried call reads as one operation. Two recorded calls carrying the same `PayPal-Request-Id` are one request and its retry, because that header is an idempotency key, so the trace labels them "Attempt 1 of 2" and "Attempt 2 of 2" of one idempotent request rather than showing two unrelated rows. A call sent without the header is grouped with nothing, which the Correlation panel says outright.
+
+A reported transaction stays a later match. Transaction Search reports a payment hours after it happened, and the reporting row is a different record from the Orders v2 order: it appears on the trace as its own row, noted as a later match, and as its own chip in the resource map, labeled `Reported transaction`. Studio never merges the two, so seeing both is not a duplicate, and an id is matched together with its kind so that a `transaction_id` which happens to equal an order id cannot put one call on two stories.
+
+## What the inspector can read
+
+- The same bounds as a recorded journey: at most 200 recorded calls and 50 deliveries, plus at most 20 reporting rows that named the order. A seed longer than 64 characters is refused without a lookup, because no stored id is longer than that.
+- Only what the log still holds. A recording that is open and a journey you saved keep their calls past the prune (see [retention](#retention)); an id you merely inspect has no such claim, so a checkout old enough to have been pruned reads as the part of itself that survived.
+- Only explicit links, exactly as a recording does. A call is in the story because the recorded path or response body named the id, and a delivery because its payload did. Nothing is matched on an amount, a timestamp, proximity or the shape of an id.
 
 ## What a recording leaves out
 

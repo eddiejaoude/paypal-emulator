@@ -1,0 +1,352 @@
+import type { APIRequestContext } from "@playwright/test";
+import { test, expect } from "./support/coverage-fixture";
+import {
+  PROXY,
+  approveOrder,
+  authed,
+  createOrder,
+  createSubscription,
+  type CreatedResource,
+} from "./support/api";
+import { expectNoSeriousA11yViolations } from "./support/axe";
+import { SAMPLE_PLANS } from "@/lib/sample-ids";
+import type { SearchItem } from "@/app/api/studio/search/route";
+
+/**
+ * The journey inspector, end to end (#356, #447, #448).
+ *
+ * The other half of e2e/journey-recording.spec.ts. That spec proves a
+ * recording session: Studio was listening, and the six-step checkout guide
+ * checks itself off as the evidence arrives. This one proves the read-only
+ * inspector, which is the case #356 exists for: a developer is already
+ * looking at one failing request, one payment or one delivery, presses
+ * Inspect, and gets the whole story of the id that row was showing, built on
+ * demand from records no session ever claimed.
+ *
+ * Every assertion is about evidence Studio recorded through its proxy. The
+ * calls below go through /api/paypal rather than /api/mock deliberately: the
+ * emulator route records nothing (app/docs/api-proxy/page.mdx), so a call
+ * that skips the proxy cannot appear in any journey, and a spec that used the
+ * emulator directly would be asserting over an empty page.
+ *
+ * Two claims here are absences, and they are the ones worth the most:
+ *
+ *   A seed nothing recorded is a 404, not a journey with empty regions. The
+ *   store returns null and the route calls notFound(), because an empty story
+ *   is a claim about a resource Studio has never seen.
+ *
+ *   A non-checkout root carries NO checkout guide. The six steps are #444's
+ *   guide to one checkout, and not one of them is a claim about a
+ *   subscription, an invoice, a payout, a dispute or a single delivery. A
+ *   checklist drawn over one of those would be six waiting steps that were
+ *   never due.
+ *
+ * The surface under test is the page at /dashboard/journeys/[id], which is
+ * not a route handler and so is not tagged below. The two handlers this spec
+ * really drives are.
+ *
+ * @route /api/paypal/[...path]
+ * @route /api/studio/search
+ */
+
+/** Capture an order through the proxy, and the capture id it minted. */
+async function captureThroughProxy(
+  request: APIRequestContext,
+  orderId: string,
+): Promise<string> {
+  const res = await request.post(
+    `${PROXY}/v2/checkout/orders/${orderId}/capture`,
+    { headers: await authed(request) },
+  );
+  expect(res.status()).toBe(201);
+  const body = (await res.json()) as {
+    purchase_units?: { payments?: { captures?: { id: string }[] } }[];
+  };
+  const captureId = body.purchase_units?.[0]?.payments?.captures?.[0]?.id;
+  expect(captureId, "the capture response names its capture id").toBeTruthy();
+  return captureId ?? "";
+}
+
+/** One whole checkout through the proxy: create, buyer approval, capture. */
+async function recordedCheckout(
+  request: APIRequestContext,
+  amount: string,
+): Promise<{ orderId: string; captureId: string }> {
+  const { id } = await createOrder(request, { base: PROXY, amount });
+  await approveOrder(request, id);
+  return { orderId: id, captureId: await captureThroughProxy(request, id) };
+}
+
+/**
+ * The transmission id of the stored delivery whose payload names `resourceId`.
+ *
+ * Read from Studio's own search index, which carries `${resourceId} ·
+ * ${status}` as each event row's sub-label and the `?event=` deep link as its
+ * href. Polled rather than slept on: the emulator signs and delivers its
+ * capture event asynchronously, so the observable condition is the delivery
+ * being stored, never a duration.
+ */
+async function deliveryNaming(
+  request: APIRequestContext,
+  resourceId: string,
+): Promise<string> {
+  let eventId = "";
+  await expect(async () => {
+    const res = await request.get("/api/studio/search");
+    expect(res.status()).toBe(200);
+    const items = (await res.json()) as SearchItem[];
+    const hit = items.find(
+      (item) => item.type === "event" && item.sub.startsWith(resourceId),
+    );
+    expect(hit, `a stored delivery names ${resourceId}`).toBeTruthy();
+    eventId = hit?.id ?? "";
+  }).toPass({ timeout: 20_000 });
+  return eventId;
+}
+
+test.describe("Inspecting a journey from a recorded id", () => {
+  test("a capture id seeds the whole checkout, create order included", async ({
+    page,
+    request,
+  }) => {
+    const { orderId, captureId } = await recordedCheckout(request, "57.00");
+
+    // Seeded by the CAPTURE, which only the capture call and its response
+    // ever named. The create order call names the order and not this id, so
+    // a journey that stopped at the calls naming the seed could not hold it.
+    await page.goto(`/dashboard/journeys/${captureId}`);
+
+    await expect(
+      page.getByRole("heading", {
+        level: 1,
+        name: "Checkout for 57.00 USD, captured",
+      }),
+    ).toBeVisible();
+
+    // The create that minted the order, reached from a seed that named only
+    // the capture: the widening in buildJourneyForResource, observable.
+    await expect(
+      page.getByRole("button", { name: /^Create order, via Studio/ }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: /^Capture order, via Studio/ }),
+    ).toBeVisible();
+    await expect(page.getByText(orderId).first()).toBeVisible();
+
+    // An order root keeps the checkout guide, because every one of its six
+    // steps is a claim about this checkout.
+    await expect(
+      page.getByRole("list", { name: "Checkout guide" }),
+    ).toBeVisible();
+
+    // And it claims no source: no session was open, so nothing here may read
+    // as the developer's own recorded history.
+    await expect(
+      page.getByText("Reconstructed from recorded evidence").first(),
+    ).toBeVisible();
+  });
+
+  test("a subscription root keeps its trace and drops the checkout guide", async ({
+    page,
+    request,
+  }) => {
+    const { id: subscriptionId } = await createSubscription(request, {
+      base: PROXY,
+    });
+
+    await page.goto(`/dashboard/journeys/${subscriptionId}`);
+
+    await expect(
+      page.getByRole("heading", {
+        level: 1,
+        name: `Subscription ${subscriptionId}`,
+      }),
+    ).toBeVisible();
+
+    // The trace holds the recorded call. Named by the facts eventLabel()
+    // prints: what the call was, that it crossed Studio, and its request line.
+    await expect(
+      page.getByRole("button", {
+        name: /^POST subscriptions, via Studio, POST \/v1\/billing\/subscriptions/,
+      }),
+    ).toBeVisible();
+
+    // The resource map names the subscription itself, from the id
+    // api_log_resources recorded against that call.
+    await expect(
+      page.getByRole("button", {
+        name: new RegExp(`Subscription ${subscriptionId}`),
+      }),
+    ).toBeVisible();
+
+    // No checkout guide, no count off it, and no outcome word: none of the
+    // six steps is a claim about a subscription, so the page says what it is
+    // instead of drawing six steps that were never due.
+    await expect(
+      page.getByRole("list", { name: "Checkout guide" }),
+    ).toHaveCount(0);
+    await expect(page.getByText(/of 6 steps/)).toHaveCount(0);
+    await expect(page.getByText("Complete", { exact: true })).toHaveCount(0);
+    await expect(page.getByText(/^Incomplete: /)).toHaveCount(0);
+    await expect(
+      page.getByText(
+        "Inspected from recorded evidence. The checkout guide belongs to a recorded checkout, so this journey shows its trace, its resources and its evidence instead.",
+      ),
+    ).toBeVisible();
+  });
+
+  test("a seed nothing recorded is a 404 rather than an empty story", async ({
+    page,
+  }) => {
+    // Shaped like a subscription id and never sent through anything: no
+    // recorded call, no stored delivery, no recorded request carries it.
+    await page.goto("/dashboard/journeys/I-E2ENEVERRECORDED");
+    await expect(page.getByText(/does not exist|doesn't exist/i)).toBeVisible();
+    // Not the inspector with nothing in it.
+    await expect(page.getByText("Integration trace")).toHaveCount(0);
+  });
+
+  test("Inspect opens the seed's journey from a request row, a payment and a delivery", async ({
+    page,
+    request,
+  }) => {
+    const { orderId, captureId } = await recordedCheckout(request, "58.00");
+    // Asked for before the first navigation, so the delivery is stored by the
+    // time the third entry point is exercised.
+    const eventId = await deliveryNaming(request, captureId);
+
+    /* From an expanded API request row. The filter is the same one the
+       correlation panel's own link sets, so the row this expands is the
+       capture of THIS order rather than whichever capture is newest. */
+    await page.goto(`/dashboard/requests?resource=${orderId}`);
+    const row = page
+      .locator("tbody tr")
+      .filter({ hasText: `/v2/checkout/orders/${orderId}/capture` })
+      .first();
+    await row.getByRole("button", { name: /Expand request POST/ }).click();
+    await page
+      .getByRole("link", { name: `Inspect the journey for ${orderId}` })
+      .click();
+    await expect(page).toHaveURL(new RegExp(`/dashboard/journeys/${orderId}$`));
+    await expect(
+      page.getByRole("heading", {
+        level: 1,
+        name: "Checkout for 58.00 USD, captured",
+      }),
+    ).toBeVisible();
+
+    /* From the payment. The timeline says which calls named this id; the
+       journey says what happened, in order. */
+    await page.goto(`/dashboard/payments/${orderId}`);
+    await page.getByRole("link", { name: "Inspect the journey" }).click();
+    await expect(page).toHaveURL(new RegExp(`/dashboard/journeys/${orderId}$`));
+    await expect(
+      page.getByRole("button", { name: /^Create order, via Studio/ }),
+    ).toBeVisible();
+
+    /* From the webhook payload drawer. The delivery named the capture, so the
+       journey it opens is about the capture, and the capture belongs to this
+       checkout: the same story reached from a third id. */
+    await page.goto(`/dashboard/webhooks?event=${encodeURIComponent(eventId)}`);
+    const drawer = page.getByRole("dialog");
+    await expect(drawer).toBeVisible();
+    await expect(drawer).toContainText(captureId);
+    await drawer
+      .getByRole("link", { name: `Inspect the journey for ${captureId}` })
+      .click();
+    await expect(page).toHaveURL(
+      new RegExp(`/dashboard/journeys/${captureId}$`),
+    );
+    await expect(
+      page.getByRole("heading", {
+        level: 1,
+        name: "Checkout for 58.00 USD, captured",
+      }),
+    ).toBeVisible();
+  });
+
+  test("two calls sharing a PayPal-Request-Id read as one operation, not two", async ({
+    page,
+    request,
+  }) => {
+    /* The pair #283 stored the header for. Sent as a real retry would be:
+       the same idempotency key on the same body, so PayPal (and the emulator
+       behind the proxy) answers the first request's outcome instead of
+       creating a second subscription. Both calls are recorded, and both name
+       the one subscription, which is what puts them on one journey. */
+    const requestId = `e2e-journey-retry-${Date.now()}`;
+    const data = {
+      plan_id: SAMPLE_PLANS.proMonthly,
+      subscriber: { email_address: "e2e-retry@test.example.com" },
+    };
+    const first = await request.post(`${PROXY}/v1/billing/subscriptions`, {
+      headers: { ...(await authed(request)), "PayPal-Request-Id": requestId },
+      data,
+    });
+    expect(first.status()).toBe(201);
+    /* The emulator answers the create in the shape every create answers,
+       which is what CreatedResource describes. */
+    const created = (await first.json()) as CreatedResource;
+    const subscriptionId = created.id;
+
+    const retry = await request.post(`${PROXY}/v1/billing/subscriptions`, {
+      headers: { ...(await authed(request)), "PayPal-Request-Id": requestId },
+      data,
+    });
+    expect(retry.headers()["x-studio-idempotent-replay"]).toBe("1");
+    const replayed = (await retry.json()) as CreatedResource;
+    expect(replayed.id).toBe(subscriptionId);
+
+    await page.goto(`/dashboard/journeys/${subscriptionId}`);
+
+    // Two recorded calls, and the journey says they are one operation and its
+    // retry. Without this the same two rows read as two subscriptions.
+    // Exact, because the drawer's own sentence starts with the same words:
+    // the band on the row is the assertion, not the explanation beside it.
+    await expect(
+      page.getByText("Attempt 1 of 2 of one idempotent request", {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(
+      page.getByText("Attempt 2 of 2 of one idempotent request", {
+        exact: true,
+      }),
+    ).toBeVisible();
+
+    // Grouped by the header the caller actually sent, which the row names, so
+    // the claim is inspectable rather than inferred from two similar calls.
+    await expect(
+      page.getByRole("button", {
+        name: new RegExp(
+          `Attempt 2 of 2 of one idempotent request, PayPal-Request-Id ${requestId}`,
+        ),
+      }),
+    ).toBeVisible();
+  });
+
+  test("the inspected render passes the accessibility audit", async ({
+    page,
+    request,
+  }) => {
+    /* The one render nothing has audited: a journey with a trace, a resource
+       map and evidence, and deliberately no stepper. e2e/a11y.spec.ts covers
+       the routes a signed-in developer can reach by clicking, and this one is
+       only reachable with a recorded id in the path. */
+    const { id: subscriptionId } = await createSubscription(request, {
+      base: PROXY,
+    });
+    await page.goto(`/dashboard/journeys/${subscriptionId}`);
+    await expect(
+      page.getByRole("heading", {
+        level: 1,
+        name: `Subscription ${subscriptionId}`,
+      }),
+    ).toBeVisible();
+
+    await expectNoSeriousA11yViolations(
+      page,
+      "/dashboard/journeys/<subscription id>, inspected from records",
+    );
+  });
+});
