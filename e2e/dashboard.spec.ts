@@ -211,16 +211,20 @@ test.describe("Dashboard shell & offline mode", () => {
       await expect(
         rail.getByRole("list", { name: group }).getByRole("link"),
       ).toHaveText(
-        links.map((label) =>
-          // Health is the one row whose text is more than its label: the
-          // status chip, and the summary sentence a screen reader reads after
-          // it (#452). What those numbers say is asserted in "health page and
-          // navigation report the same offline checks"; here the claim is the
-          // grouping, so the row is pinned to its label plus that shape.
-          label === "Health"
-            ? /^Health.+\. Health status: .+$/
-            : new RegExp(`^${label}$`),
-        ),
+        links.map((label) => {
+          // Three rows can append live status text to their label. Activity
+          // and API Requests append an unseen count when one exists. Health
+          // appends its status chip and screen-reader summary (#452). Those
+          // values have their own behavioral coverage; this assertion is
+          // about the rows remaining in the declared group and order.
+          if (label === "Health") {
+            return /^Health.+\. Health status: .+$/;
+          }
+          if (label === "Activity" || label === "API Requests") {
+            return new RegExp(`^${label}(?:\\d+ unseen)?$`);
+          }
+          return new RegExp(`^${label}$`);
+        }),
       );
     }
 
