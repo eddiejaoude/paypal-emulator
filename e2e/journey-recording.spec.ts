@@ -18,6 +18,10 @@ import { expectNoSeriousA11yViolations } from "./support/axe";
  * router.refresh(), and the server re-correlates: if liveness broke, these
  * expectations would time out rather than pass on a manual reload.
  *
+ * One test reloads on purpose, and it is the opposite claim: a recording is
+ * server state, so the session and the steps it has already checked off have
+ * to survive a page that was thrown away and rendered again.
+ *
  * This project runs offline with STUDIO_FORWARD_URL empty
  * (playwright.config.ts), so the handler step has nothing to forward to and
  * settles as "Not configured" rather than waiting on a target that does not
@@ -226,6 +230,98 @@ test.describe("Guided journey recording", () => {
     await expect(
       page.getByRole("link", { name: /Checkout for 12.00 USD/ }),
     ).toBeHidden();
+  });
+
+  test("restores the open session and its recorded steps after a reload", async ({
+    page,
+    request,
+  }) => {
+    await withNoOpenRecording(page);
+    await page.getByRole("button", { name: "Start recording" }).click();
+    await expect(progress(page)).toContainText("1 of 6 steps checked");
+
+    const { id } = await createOrder(request, { base: PROXY, amount: "71.00" });
+    await expect(progress(page)).toContainText("2 of 6 steps checked", {
+      timeout: 15_000,
+    });
+
+    /* The session id as the page prints it: "rec_" and 12 hex digits
+       (lib/journey-store.ts). Read from the session line BEFORE the reload,
+       because what this asserts afterwards is that the same session is still
+       open rather than that some session is: a reload that lost the old one
+       and opened a new one would also show an id here. */
+    const printedId = page.getByText(/^rec_[0-9a-f]{12}$/).first();
+    const sessionId = (await printedId.textContent()) ?? "";
+    expect(sessionId).toMatch(/^rec_[0-9a-f]{12}$/);
+
+    await page.reload();
+
+    // The same session, and a session rather than the chooser the page would
+    // come back to if the reload had closed it.
+    await expect(page.getByText(sessionId, { exact: true })).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Save journey" }),
+    ).toBeVisible();
+
+    // The same count, off the same recorded evidence: the create order call
+    // is still on the trace and still the thing that checked step 2 off.
+    await expect(progress(page)).toContainText("2 of 6 steps checked");
+    await expect(page.getByText(id, { exact: false }).first()).toBeVisible();
+  });
+
+  test("saves an incomplete journey that names the step it stopped waiting on", async ({
+    page,
+    request,
+  }) => {
+    await withNoOpenRecording(page);
+    await page.getByRole("button", { name: "Start recording" }).click();
+    await expect(progress(page)).toContainText("1 of 6 steps checked");
+
+    // One create order and nothing else. No buyer approves it and nothing
+    // captures it, so the recording is stopped with step 3 still waiting.
+    await createOrder(request, { base: PROXY, amount: "23.00" });
+    await expect(progress(page)).toContainText("2 of 6 steps checked", {
+      timeout: 15_000,
+    });
+
+    await page.getByRole("button", { name: "Save journey" }).click();
+    await expect(page).toHaveURL(
+      /\/dashboard\/journeys\/jr_[a-f0-9]+\?saved=1/,
+    );
+
+    // Labeled incomplete, and the label NAMES the step it stopped on:
+    // "incomplete" on its own sends the developer looking for evidence that
+    // was never due. The chip is asserted exactly, so the banner's longer
+    // sentence cannot stand in for it.
+    await expect(
+      page.getByText("Incomplete: 2 of 6", { exact: true }),
+    ).toBeVisible();
+    const banner = page.getByRole("status").filter({ hasText: "Saved." });
+    await expect(banner).toContainText("Incomplete: 2 of 6");
+    await expect(banner).toContainText(
+      "step 3 of 6 was still waiting when it was saved: Buyer approved",
+    );
+
+    // And the steps that never settled are kept as waits rather than turned
+    // into verdicts: nothing in this journey failed, and a saved journey that
+    // said one did would be making a claim no evidence supports.
+    const guide = page.getByRole("list", { name: "Checkout guide" });
+    await expect(
+      guide.getByRole("button", { name: /Waiting when saved Buyer approved/ }),
+    ).toBeVisible();
+    await expect(guide).not.toContainText("Failed");
+    await expect(
+      page.getByText("Waiting never became a failure", { exact: false }),
+    ).toBeVisible();
+
+    /* The only state in the guide that no other audit reaches: a journey
+       saved with later steps still unsettled is the one render that draws the
+       quiet "waiting-later" chip, and that chip failed WCAG AA here at 4.12:1
+       until it moved to zinc-400 (#444). */
+    await expectNoSeriousA11yViolations(
+      page,
+      "/dashboard/journeys/<id> for a journey saved incomplete",
+    );
   });
 
   test("answers an unknown journey id with the not-found page", async ({

@@ -237,7 +237,11 @@ const dedicatedProjects = [
     // does: "forwarded exactly once" is only provable at the far end. search
     // (the ⌘K palette, #95) rides it too: its fire-event action only "appears
     // in the feed" when a forward target exists to deliver and record it.
-    testMatch: /(webhook-forward-policy|webhook-resend|search)\.spec\.ts/,
+    // journey-handler rides it because the guide's sixth step is the
+    // developer's own handler answering, and a server with no target can only
+    // ever report that step unconfigured (#444).
+    testMatch:
+      /(webhook-forward-policy|webhook-resend|search|journey-handler)\.spec\.ts/,
   },
   {
     name: "forward-bypass",
