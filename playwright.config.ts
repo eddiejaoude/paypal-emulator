@@ -320,13 +320,14 @@ const PROJECT_RETRIES: Record<string, number> = { visual: 0 };
  * This array is a plain const with no contextual type, and by the time the
  * entries reach `projects` below they have been spread in alongside
  * `dedicatedProjects`, to whose shape the element union is subtype-reduced —
- * so a surface `use` is never compared against the project type at all.
+ * so `defineConfig` never compares a surface `use` against the project type.
  * Excess-property checking is the easy half to blame and it is not the whole
  * story: a wrong VALUE for a known key goes unreported too. Measured on this
- * file at 83e828d1 with no clause anywhere, all three at `tsc --noEmit` exit
- * 0: a `colourScheme` typo hand-written into "a11y", `colorScheme: "purple"
- * as const` hand-written into "mobile", and `colorScheme: "purple"` in the
- * visual literal below with its clause deleted. With the clause each lands
+ * file at 83e828d1, where no clause sat on the seeded entry or on the
+ * `projects` spread, all three at `tsc --noEmit` exit 0: a `colourScheme`
+ * typo hand-written into "a11y", `colorScheme: "purple" as const`
+ * hand-written into "mobile", and `colorScheme: "purple"` in the visual
+ * literal below with its own clause deleted. With the clause each lands
  * on the offending line: TS2561 for the typo, TS2353 when the key has no
  * near-miss to suggest, TS2322 for the value.
  *
