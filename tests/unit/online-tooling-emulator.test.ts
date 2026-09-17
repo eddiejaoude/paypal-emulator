@@ -161,12 +161,15 @@ describe("PATCH /v1/notifications/webhooks/{id}", () => {
   /**
    * A registered endpoint, reduced to the one field every case below reads:
    * its id. `Pick` rather than the whole `WebhookEndpoint`, because the
-   * create 201 is not one — `buildWebhookEndpoint` (lib/emulator/wire.ts)
-   * puts `event_types` on the wire and withholds `events` and `createdAt`
-   * deliberately, so a helper typed `WebhookEndpoint` would let a case read
-   * two fields that are never there. The id is the field both shapes share,
-   * and it is the id the store wrote, which is what lets a case find the row
-   * again through `getSyncedWebhookEndpoints()`.
+   * create 201 is not one. `buildWebhookEndpoint` (lib/emulator/wire.ts)
+   * renames `events` to PayPal's own `event_types` and reshapes it from
+   * `string[]` into `{ name, description? }` objects, and it puts no
+   * `createdAt` on the wire at all: the `create_time` note above that
+   * function says why withholding that one is deliberate. So a helper typed
+   * `WebhookEndpoint` would let a case read an `events` array and a
+   * `createdAt` the body does not carry. The id is the field both shapes
+   * share, and it is the id the store wrote, which is what lets a case find
+   * the row again through `getSyncedWebhookEndpoints()`.
    */
   async function endpoint(): Promise<Pick<WebhookEndpoint, "id">> {
     const created = await call("POST", ["v1", "notifications", "webhooks"], {
@@ -176,6 +179,10 @@ describe("PATCH /v1/notifications/webhooks/{id}", () => {
         { name: "CHECKOUT.ORDER.APPROVED" },
       ],
     });
+    // Status before body, as this file's reads already do: a refused fixture
+    // would otherwise leave `id` undefined and fail every case on the PATCH
+    // with a 404, rather than here at the create.
+    expect(created.status).toBe(201);
     return created.body as Pick<WebhookEndpoint, "id">;
   }
 
