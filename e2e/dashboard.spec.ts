@@ -189,15 +189,15 @@ test.describe("Dashboard shell & offline mode", () => {
     await page.goto("/dashboard");
     const rail = page.locator("aside");
 
-    // #96: three labelled sections, each holding its pages in nav order, with
-    // Overview the only row above them. The labels come from the list's
+    // #445: three labelled sections, each holding its pages in nav order, with
+    // Overview and Journeys above them. The labels come from the list's
     // accessible name, so the grouping is real for a screen reader too.
     //
     // DERIVED from the shared nav list rather than repeated as a literal:
     // this test is about the rail RENDERING what nav-items.ts declares, and a
     // second hand-written copy only breaks every time a page is added (it
     // already went stale twice). The list's own invariants — the grouping
-    // #96 asked for, one group per item, unique keys — are asserted against
+    // #445 asked for, one group per item, unique keys — are asserted against
     // literals in tests/unit/nav-items.test.ts, which is where a claim about
     // the data belongs.
     const groups: Array<[string, string[]]> = navGroups.map((group) => [
@@ -211,16 +211,23 @@ test.describe("Dashboard shell & offline mode", () => {
       await expect(
         rail.getByRole("list", { name: group }).getByRole("link"),
       ).toHaveText(
-        links.map((label) =>
-          // Health is the one row whose text is more than its label: the
-          // status chip, and the summary sentence a screen reader reads after
-          // it (#452). What those numbers say is asserted in "health page and
-          // navigation report the same offline checks"; here the claim is the
-          // grouping, so the row is pinned to its label plus that shape.
-          label === "Health"
-            ? /^Health.+\. Health status: .+$/
-            : new RegExp(`^${label}$`),
-        ),
+        links.map((label) => {
+          // Three rows can append live status text to their label. Activity
+          // appends an unseen count, API Requests appends a new count, and
+          // Health appends its status chip and screen-reader summary (#452).
+          // Those values have their own behavioral coverage; this assertion
+          // is about the rows remaining in the declared group and order.
+          if (label === "Health") {
+            return /^Health.+\. Health status: .+$/;
+          }
+          if (label === "Activity") {
+            return /^Activity(?:\d+\+? unseen)?$/;
+          }
+          if (label === "API Requests") {
+            return /^API Requests(?:\d+\+? new)?$/;
+          }
+          return new RegExp(`^${label}$`);
+        }),
       );
     }
 
@@ -245,7 +252,7 @@ test.describe("Dashboard shell & offline mode", () => {
       await expect(page).toHaveTitle(`${title} · PayPal Studio`);
     }
 
-    // Accounts keeps one home — the page the System group points at.
+    // Accounts keeps one home: the page Build & test points at.
     await rail.getByRole("link", { name: "Accounts", exact: true }).click();
     await expect(
       page.getByRole("main").getByRole("heading", { level: 1 }),
