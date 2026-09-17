@@ -358,10 +358,16 @@ test.describe("Strict replay", () => {
     request,
   }) => {
     await page.goto(`${REPLAY_URL}${settingsUrl("testing")}`);
-    await page.getByRole("checkbox", { name: /Strict replay/ }).check();
-    await expect(
-      page.getByRole("checkbox", { name: /Strict replay/ }),
-    ).toBeChecked();
+    const strictSwitch = page.getByRole("checkbox", { name: /Strict replay/ });
+    await strictSwitch.check();
+    await expect(strictSwitch).toBeChecked();
+    // #430, in the browser that drops the focus: the switch disables itself
+    // for the round trip, so enabled again is the settled action and focused
+    // is the place the panel handed back. Chromium is where the loss was
+    // measured, and the component spec can only simulate it (jsdom leaves
+    // focus on a disabled control).
+    await expect(strictSwitch).toBeEnabled();
+    await expect(strictSwitch).toBeFocused();
 
     const refused = await answer(
       request,
@@ -404,6 +410,9 @@ test.describe("Strict replay", () => {
     await page.goto(`${REPLAY_URL}${settingsUrl("testing")}`);
     await page.getByRole("button", { name: "Delete" }).click();
     await expect(page.getByText("None yet")).toBeVisible();
+    // #430: the only press whose control leaves with its row, so focus lands
+    // on the list's label rather than on <body>.
+    await expect(page.getByText("Cassettes", { exact: true })).toBeFocused();
 
     const gone = await answer(
       request,
@@ -528,6 +537,7 @@ test.describe("Ordered replay", () => {
     // module instance, which is not the proxy route's, so this fails unless
     // the cursors are shared across instances.
     await page.goto(`${REPLAY_URL}${settingsUrl("testing")}`);
+    const offRadio = page.getByRole("radio", { name: /^Off/ });
     const replayRadio = page.getByRole("radio", { name: /^Replay/ });
     await chooseMode(page, "Off");
     // The group disables itself for the whole updateCassetteMode round trip
@@ -537,9 +547,15 @@ test.describe("Ordered replay", () => {
     // enabled again is what proves the mode landed, and it is what keeps the
     // next pick off a disabled input.
     await expect(replayRadio).toBeEnabled();
-    await chooseMode(page, "Replay");
+    // #430: the pick above left focus on Off, the disable took it away, and
+    // the panel gave it back, so the second mode change is made from the
+    // keyboard rather than after hunting for the group with Tab. ArrowDown
+    // skips Record, which is disabled offline.
+    await expect(offRadio).toBeFocused();
+    await offRadio.press("ArrowDown");
     await expect(replayRadio).toBeChecked();
     await expect(replayRadio).toBeEnabled();
+    await expect(replayRadio).toBeFocused();
 
     expect(await voidOnce()).toBe("replay 204");
   });

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   removeCassette,
   updateCassetteMode,
@@ -87,6 +87,8 @@ type Failure =
 const MODE_ERROR_ID = "cassette-mode-error";
 const STRICT_ERROR_ID = "cassette-strict-error";
 const DELETE_ERROR_ID = "cassette-delete-error";
+/** The list's name, and the node a delete hands focus back to (#430). */
+const CASSETTE_LIST_LABEL_ID = "cassette-list-label";
 
 export function CassetteSettings({
   mode,
@@ -117,6 +119,18 @@ export function CassetteSettings({
    * neither what happened nor what to do.
    */
   const [failure, setFailure] = useState<Failure | null>(null);
+  /**
+   * The panel's one receipt for an action that LANDED, announced politely.
+   *
+   * A failure needs none: it renders through `InlineError role="alert"`
+   * below, and a second region repeating it is two announcements of one
+   * event. A success does need one, and for two different reasons. The
+   * radio and the switch move BEFORE the server has answered, so "it stuck"
+   * is the only new thing the settled action says. A delete does not: its
+   * row leaves in `onSuccess` and stays put on a failure, so its whole
+   * visible receipt is a row vanishing, which announces nothing at all.
+   */
+  const [settled, setSettled] = useState("");
   const modeChange = useServerAction({ fallbackError: MODE_CHANGE_FAILED });
   const strictChange = useServerAction({ fallbackError: STRICT_CHANGE_FAILED });
   const removal = useServerAction({ fallbackError: DELETE_FAILED });
@@ -135,6 +149,61 @@ export function CassetteSettings({
   // delete needing it.
   const isPending =
     modeChange.isPending || strictChange.isPending || removal.isPending;
+
+  /**
+   * The control whose press is in flight, and where its focus goes back.
+   *
+   * Every control here carries `disabled={isPending}`, and a browser takes
+   * focus off a control the moment it is disabled: measured at
+   * /dashboard/settings?tab=testing, ArrowDown on the mode group left
+   * `document.activeElement` as `body` for the length of the Server Action
+   * and never handed it back, so the follow-up ArrowUp went nowhere and the
+   * #425 message was never read as the control's description, because a
+   * description is only read out when something focuses what it describes
+   * (#430).
+   *
+   * One ref for all three controls rather than one each: they share
+   * `isPending` (see above), so exactly one action is ever in flight and
+   * exactly one control ever has a place to get back. And the restore keys
+   * off `isPending` going false rather than off the `onSuccess`/`onError`
+   * handlers, because those run INSIDE the transition, while the control is
+   * still disabled and `.focus()` on a disabled control does nothing.
+   *
+   * The ref is the whole record of whether a restore is owed, and no second
+   * flag is needed to tell a settling render from any other one: it is
+   * written only in a handler that also calls `run` in the same handler,
+   * before it returns, so the write and the transition commit in one batch
+   * with `isPending` already true (`startTransition` is called synchronously,
+   * use-server-action.ts). This effect depends on `isPending` alone, so it
+   * cannot run on a render where that did not change, and the one pass with
+   * no press behind it is the mount, where the ref is still null.
+   */
+  const initiator = useRef<HTMLElement | null>(null);
+  /** Where a delete's focus lands, its own control having gone with the row. */
+  const listLabel = useRef<HTMLParagraphElement>(null);
+
+  useEffect(() => {
+    if (isPending) return;
+    const control = initiator.current;
+    initiator.current = null;
+    if (!control) return;
+    // Only take back the focus the disable DROPPED. The developer had the
+    // whole length of the action to Tab away from a panel where everything
+    // was disabled, and pulling them back from wherever they got to is the
+    // same bug pointing the other way (the rule sandbox-switcher.tsx keeps
+    // for a switch that resolves after its menu closed).
+    const active = document.activeElement;
+    if (active !== null && active !== document.body && active !== control) {
+      return;
+    }
+    // A delete that worked removed the row its button was in, so the
+    // initiating control is no longer in the document. The list's label is
+    // the node that survives every delete, sits directly above the list, and
+    // is where the next Tab carries on from: the developer stays in the
+    // panel they were operating rather than starting again from the top of
+    // the page, which is the complaint #430 is about.
+    (control.isConnected ? control : listLabel.current)?.focus();
+  }, [isPending]);
 
   // Every one of these three is a server setting the radio group and switch
   // only mirror: a reset, or a mode change made on another tab, revalidates
@@ -189,13 +258,19 @@ export function CassetteSettings({
                   aria-describedby={
                     failure?.control === "mode" ? MODE_ERROR_ID : undefined
                   }
-                  onChange={() => {
+                  onChange={(event) => {
                     const previous = current;
+                    initiator.current = event.currentTarget;
                     setCurrent(candidate);
                     setFailure(null);
+                    setSettled("");
                     modeChange.run(() => updateCassetteMode(candidate), {
-                      onSuccess: (result) =>
-                        setOpenSession(result.session ?? null),
+                      onSuccess: (result) => {
+                        setOpenSession(result.session ?? null);
+                        setSettled(
+                          `Cassette mode is ${MODE_COPY[candidate].label}.`,
+                        );
+                      },
                       onError: (message) => {
                         setCurrent(previous);
                         setFailure({ control: "mode", message });
@@ -254,9 +329,13 @@ export function CassetteSettings({
             }
             onChange={(event) => {
               const next = event.target.checked;
+              initiator.current = event.currentTarget;
               setStrictOn(next);
               setFailure(null);
+              setSettled("");
               strictChange.run(() => updateCassetteStrict(next), {
+                onSuccess: () =>
+                  setSettled(`Strict replay is ${next ? "on" : "off"}.`),
                 onError: (message) => {
                   setStrictOn(!next);
                   setFailure({ control: "strict", message });
@@ -275,13 +354,26 @@ export function CassetteSettings({
 
       {/* Cassettes on disk */}
       <div className="px-4 py-4">
-        <p className="text-xs font-medium text-zinc-300">Cassettes</p>
+        <p
+          ref={listLabel}
+          id={CASSETTE_LIST_LABEL_ID}
+          tabIndex={-1}
+          className="text-xs font-medium text-zinc-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500"
+        >
+          Cassettes
+        </p>
         {visible.length === 0 ? (
           <p className="mt-0.5 text-xs text-zinc-400">
             None yet — record a sandbox session to write one.
           </p>
         ) : (
-          <ul className="mt-2 flex flex-col gap-1.5">
+          // Named by the same paragraph a delete hands focus to, so the
+          // landing spot is the name of the thing the next Tab enters rather
+          // than a paragraph in front of an unnamed list.
+          <ul
+            aria-labelledby={CASSETTE_LIST_LABEL_ID}
+            className="mt-2 flex flex-col gap-1.5"
+          >
             {visible.map((cassette) => (
               <li
                 key={cassette.name}
@@ -308,11 +400,15 @@ export function CassetteSettings({
                       ? DELETE_ERROR_ID
                       : undefined
                   }
-                  onClick={() => {
+                  onClick={(event) => {
+                    initiator.current = event.currentTarget;
                     setFailure(null);
+                    setSettled("");
                     removal.run(() => removeCassette(cassette.name), {
-                      onSuccess: () =>
-                        setDeleted((names) => [...names, cassette.name]),
+                      onSuccess: () => {
+                        setDeleted((names) => [...names, cassette.name]);
+                        setSettled(`Deleted cassette ${cassette.name}.`);
+                      },
                       onError: (message) =>
                         setFailure({
                           control: "delete",
@@ -334,6 +430,16 @@ export function CassetteSettings({
           </InlineError>
         )}
       </div>
+      {/* Mounted outside the three sections, so it is the same DOM node
+          whatever the list is doing: a live region that arrives already
+          holding its text is not reliably announced, and a delete's receipt
+          has to outlive the row whose button asked for it (the finding on
+          the journey recorder's silent region). Last child rather than
+          first, so the panel's `divide-y` does not draw a rule above the
+          mode fieldset. */}
+      <p aria-live="polite" role="status" className="sr-only">
+        {settled}
+      </p>
     </div>
   );
 }

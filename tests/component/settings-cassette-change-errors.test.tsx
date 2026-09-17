@@ -14,6 +14,14 @@
  * it (`role="alert"` plus the `aria-describedby` on the control that failed),
  * and that one failure REPLACES the message before it rather than stacking a
  * second one under the panel.
+ *
+ * The last two suites are #430, which is the other half of the same press:
+ * where focus and the announcement END UP once the action settles. Every
+ * control here carries `disabled={isPending}`, and a browser takes focus off a
+ * control the moment it is disabled, so the developer who just operated one
+ * was left on `body` whichever way the action went. That cost the #425 message
+ * too, because a description is only read out when something focuses the
+ * control it belongs to.
  */
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -23,10 +31,13 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
 import { CassetteSettings } from "@/components/dashboard/settings-cassette";
 import type { CassetteModeResult } from "@/app/actions/cassette";
 import type { ActionResult } from "@/app/actions/result";
 import type { CassetteSummary } from "@/lib/cassette-store";
+import { at } from "@/tests/support/at";
 
 const updateCassetteMode = vi.fn<() => Promise<CassetteModeResult>>();
 const updateCassetteStrict = vi.fn<() => Promise<ActionResult>>();
@@ -56,16 +67,24 @@ const SECOND = "2026-09-15T10-00-00.json";
  * disabled radio cannot be the subject of a failure).
  */
 function renderPanel(
-  over: { strict?: boolean; cassettes?: CassetteSummary[] } = {},
+  over: {
+    strict?: boolean;
+    cassettes?: CassetteSummary[];
+    /** A focusable node outside the panel, for the tests that leave it. */
+    alongside?: ReactNode;
+  } = {},
 ) {
   return render(
-    <CassetteSettings
-      mode="off"
-      strict={over.strict ?? false}
-      session={null}
-      cassettes={over.cassettes ?? [cassette(FIRST)]}
-      offline
-    />,
+    <>
+      {over.alongside}
+      <CassetteSettings
+        mode="off"
+        strict={over.strict ?? false}
+        session={null}
+        cassettes={over.cassettes ?? [cassette(FIRST)]}
+        offline
+      />
+    </>,
   );
 }
 
@@ -78,6 +97,40 @@ const message = () => screen.getByRole("alert");
 /** The node a control points its `aria-describedby` at. */
 const describedBy = (control: HTMLElement) =>
   document.getElementById(control.getAttribute("aria-describedby") ?? "");
+
+const status = () => screen.getByRole("status");
+
+/** The label the list's Delete buttons hand focus back to when they go. */
+const cassettesLabel = () => screen.getByText("Cassettes");
+
+/**
+ * The step a browser takes and jsdom does not: focus leaves a control at the
+ * moment it becomes disabled. #430 IS that step, measured in Chromium at
+ * /dashboard/settings?tab=testing, so a test that skipped it would sit on the
+ * focus jsdom never moved and pass against the bug.
+ *
+ * The attribute is lifted for the length of the `blur()` because that call is
+ * a no-op on a control jsdom already considers disabled
+ * (`isFocusableAreaElement` in jsdom's focusing helpers), whereas a browser
+ * has moved focus to `body` by then. React's own value for `disabled` is
+ * untouched, so the settling render still turns it off the way it would.
+ *
+ * It models Chromium, which is the browser the issue was measured in, and
+ * Chromium alone: Firefox and Safari leave focus on a control that becomes
+ * disabled, which is the `active !== control` arm of the component's guard.
+ * So these cases cover the restore's decisions and not the browser step they
+ * assume. The step itself is asserted where a real browser executes it, in
+ * `e2e/cassette.spec.ts` (the strict switch, Delete, and the mode group's
+ * ArrowDown).
+ */
+async function disableTakesFocus(control: HTMLElement) {
+  await waitFor(() => expect(control.matches(":disabled")).toBe(true));
+  expect(document.activeElement).toBe(control);
+  control.removeAttribute("disabled");
+  control.blur();
+  control.setAttribute("disabled", "");
+  expect(document.activeElement).toBe(document.body);
+}
 
 const MODE_FAILED =
   "Studio could not change the cassette mode. Reload the page to see " +
@@ -256,5 +309,204 @@ describe("the cassette panel's one message region", () => {
     await waitFor(() => expect(messages()).toHaveLength(1));
     expect(describedBy(deleteIn(SECOND))).toBe(message());
     expect(deleteIn(FIRST).getAttribute("aria-describedby")).toBeNull();
+  });
+});
+
+describe("the cassette panel's focus once an action settles (#430)", () => {
+  it("hands the mode radio the developer picked its place back", async () => {
+    const change = Promise.withResolvers<CassetteModeResult>();
+    updateCassetteMode.mockReturnValueOnce(change.promise);
+    const user = userEvent.setup();
+    renderPanel();
+
+    radio(/^Off/).focus();
+    // ArrowDown skips Record, which is disabled offline, and lands on Replay:
+    // the keyboard press the issue was measured with.
+    await user.keyboard("{ArrowDown}");
+    const replay = radio(/^Replay/);
+    await disableTakesFocus(replay);
+
+    change.resolve({ success: true, session: null });
+
+    await waitFor(() => expect(document.activeElement).toBe(replay));
+    // The place being back is the point: the next arrow press moves the
+    // selection again instead of going nowhere, which is the reproduction
+    // step 3 on the issue.
+    updateCassetteMode.mockResolvedValueOnce({ success: true, session: null });
+    await user.keyboard("{ArrowUp}");
+    await waitFor(() =>
+      expect((radio(/^Off/) as HTMLInputElement).checked).toBe(true),
+    );
+  });
+
+  it("boundary, the mode change fails: hands the radio its place back, where its description is read", async () => {
+    const change = Promise.withResolvers<CassetteModeResult>();
+    updateCassetteMode.mockReturnValueOnce(change.promise);
+    const user = userEvent.setup();
+    renderPanel();
+
+    radio(/^Off/).focus();
+    await user.keyboard("{ArrowDown}");
+    const replay = radio(/^Replay/);
+    await disableTakesFocus(replay);
+
+    change.reject(new Error("Failed to fetch"));
+
+    await waitFor(() => expect(document.activeElement).toBe(replay));
+    // Reverted, announced, and the focused control is the one the message
+    // describes: without the focus the #425 sentence is never read as a
+    // description at all.
+    expect((radio(/^Off/) as HTMLInputElement).checked).toBe(true);
+    expect(message().textContent).toBe(MODE_FAILED);
+    expect(describedBy(replay)).toBe(message());
+  });
+
+  it("hands the strict replay switch its place back", async () => {
+    const toggle = Promise.withResolvers<ActionResult>();
+    updateCassetteStrict.mockReturnValueOnce(toggle.promise);
+    const user = userEvent.setup();
+    renderPanel();
+
+    const strict = strictSwitch();
+    strict.focus();
+    await user.keyboard(" ");
+    await disableTakesFocus(strict);
+
+    toggle.resolve({ success: true });
+
+    await waitFor(() => expect(document.activeElement).toBe(strict));
+    expect((strict as HTMLInputElement).checked).toBe(true);
+  });
+
+  it("boundary, the toggle fails: hands the switch its place back, where its description is read", async () => {
+    const toggle = Promise.withResolvers<ActionResult>();
+    updateCassetteStrict.mockReturnValueOnce(toggle.promise);
+    const user = userEvent.setup();
+    renderPanel();
+
+    const strict = strictSwitch();
+    strict.focus();
+    await user.keyboard(" ");
+    await disableTakesFocus(strict);
+
+    toggle.reject(new Error("assertLocalRequest refused a non-loopback Host"));
+
+    await waitFor(() => expect(document.activeElement).toBe(strict));
+    expect((strict as HTMLInputElement).checked).toBe(false);
+    expect(describedBy(strict)).toBe(message());
+  });
+
+  it("boundary, the delete takes its own control with it: focus lands on the Cassettes label", async () => {
+    const removal = Promise.withResolvers<ActionResult>();
+    removeCassette.mockReturnValueOnce(removal.promise);
+    const user = userEvent.setup();
+    renderPanel({ cassettes: [cassette(FIRST), cassette(SECOND)] });
+
+    const remove = at(screen.getAllByRole("button", { name: "Delete" }), 0);
+    remove.focus();
+    await user.keyboard("{Enter}");
+    await disableTakesFocus(remove);
+
+    removal.resolve({ success: true });
+
+    // The button that started it has left the DOM with its row, so the
+    // destination is the label above the list rather than <body>.
+    await waitFor(() => expect(document.activeElement).toBe(cassettesLabel()));
+    expect(remove.isConnected).toBe(false);
+  });
+
+  it("boundary, the delete fails: hands that row's Delete its place back", async () => {
+    const removal = Promise.withResolvers<ActionResult>();
+    removeCassette.mockReturnValueOnce(removal.promise);
+    const user = userEvent.setup();
+    renderPanel();
+
+    const remove = screen.getByRole("button", { name: "Delete" });
+    remove.focus();
+    await user.keyboard("{Enter}");
+    await disableTakesFocus(remove);
+
+    removal.reject(new Error("EACCES"));
+
+    await waitFor(() => expect(document.activeElement).toBe(remove));
+    expect(describedBy(remove)).toBe(message());
+  });
+
+  it("boundary, the developer moved on while the action ran: leaves the focus they chose alone", async () => {
+    const toggle = Promise.withResolvers<ActionResult>();
+    updateCassetteStrict.mockReturnValueOnce(toggle.promise);
+    const user = userEvent.setup();
+    renderPanel({
+      alongside: <button type="button">Elsewhere</button>,
+    });
+
+    const strict = strictSwitch();
+    strict.focus();
+    await user.keyboard(" ");
+    await disableTakesFocus(strict);
+    // Every control in the panel is disabled while the action runs, so the
+    // next Tab leaves it. Reclaiming focus from there would be the same bug
+    // pointing the other way (the sandbox switcher's rule, #274).
+    const elsewhere = screen.getByRole("button", { name: "Elsewhere" });
+    elsewhere.focus();
+
+    toggle.resolve({ success: true });
+
+    // The re-enabled control is the settled transition: the checkbox was
+    // already on optimistically, so waiting on that would end the test
+    // before the restore could have run at all.
+    await waitFor(() => expect(strict.matches(":disabled")).toBe(false));
+    expect(document.activeElement).toBe(elsewhere);
+    expect((strict as HTMLInputElement).checked).toBe(true);
+  });
+});
+
+describe("the cassette panel's action status region", () => {
+  it("names the change that landed, and replaces it when the next one does", async () => {
+    updateCassetteMode.mockResolvedValueOnce({ success: true, session: null });
+    updateCassetteStrict.mockResolvedValueOnce({ success: true });
+    renderPanel();
+
+    fireEvent.click(radio(/^Replay/));
+    await waitFor(() =>
+      expect(status().textContent).toBe("Cassette mode is Replay."),
+    );
+
+    fireEvent.click(strictSwitch());
+
+    await waitFor(() =>
+      expect(status().textContent).toBe("Strict replay is on."),
+    );
+  });
+
+  it("boundary, the delete succeeded: names it, after the row that carried it has gone", async () => {
+    removeCassette.mockResolvedValueOnce({ success: true });
+    renderPanel();
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+
+    await waitFor(() =>
+      expect(status().textContent).toBe(`Deleted cassette ${FIRST}.`),
+    );
+    expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
+  });
+
+  it("boundary, the action failed: leaves it to the alert rather than saying it twice", async () => {
+    updateCassetteMode.mockResolvedValueOnce({ success: true, session: null });
+    updateCassetteStrict.mockRejectedValueOnce(new Error("Failed to fetch"));
+    renderPanel();
+
+    fireEvent.click(radio(/^Replay/));
+    await waitFor(() =>
+      expect(status().textContent).toBe("Cassette mode is Replay."),
+    );
+
+    fireEvent.click(strictSwitch());
+
+    await waitFor(() => expect(message().textContent).toBe(STRICT_FAILED));
+    // The polite region is emptied rather than filled: a failure already
+    // announces itself assertively, and two regions saying it is worse than
+    // one saying it once.
+    expect(status().textContent).toBe("");
   });
 });
