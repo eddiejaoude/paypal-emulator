@@ -24,9 +24,12 @@ import {
 } from "@/app/actions/result";
 import { isJourneySourceId } from "@/lib/journey-model";
 import {
+  buildJourneyFor,
   discardRecording,
   getJourneyRow,
+  type JourneyRow,
   keepSeparate,
+  MAX_SEED_ID_LENGTH,
   saveRecording,
   startRecording,
   switchFocus,
@@ -34,10 +37,15 @@ import {
 
 const SURFACE = "journey recorder";
 
-/** A journey id that is not an open recording cannot be stopped or refocused. */
+/**
+ * A journey id that is not an open recording cannot be stopped or refocused.
+ * Returns the row it fetched, so a caller that must derive from the recording
+ * on the server (switchFocus, keepSeparate) reuses it rather than trusting an
+ * id from the client.
+ */
 async function openRecording(
   id: string,
-): Promise<{ ok: true } | { ok: false; error: string }> {
+): Promise<{ ok: true; row: JourneyRow } | { ok: false; error: string }> {
   const row = await getJourneyRow(id);
   if (!row) {
     return {
@@ -55,7 +63,7 @@ async function openRecording(
           : "That recording was discarded. Start a new one from the Journeys page.",
     };
   }
-  return { ok: true };
+  return { ok: true, row };
 }
 
 /**
@@ -119,10 +127,25 @@ export async function switchFocusAction(
   await assertLocalRequest(SURFACE);
   const open = await openRecording(id);
   if (!open.ok) return fail(open.error);
-  if (!orderId.trim()) {
+  const trimmed = orderId.trim();
+  if (!trimmed) {
     return fail("That checkout has no recorded order id to follow.");
   }
-  await switchFocus(id, orderId);
+  if (trimmed.length > MAX_SEED_ID_LENGTH) {
+    return fail("That checkout is not one this recording saw.");
+  }
+  /* The id came from the client, so it is not trusted: the recording is
+     built on the server and the id has to be one it actually captured.
+     Otherwise a forged id would pull an unrelated checkout's payment and
+     deliveries into this journey (house rule: never trust a client id). */
+  const journey = await buildJourneyFor(open.row);
+  const saw =
+    journey.focusOrderId === trimmed ||
+    journey.otherRoots.some((root) => root.orderId === trimmed);
+  if (!saw) {
+    return fail("That checkout is not one this recording saw.");
+  }
+  await switchFocus(id, trimmed);
   refreshDashboard();
   return { success: true };
 }
@@ -135,10 +158,24 @@ export async function keepSeparateAction(
   await assertLocalRequest(SURFACE);
   const open = await openRecording(id);
   if (!open.ok) return fail(open.error);
-  if (!orderId.trim()) {
+  const trimmed = orderId.trim();
+  if (!trimmed) {
     return fail("That checkout has no recorded order id to preserve.");
   }
-  await keepSeparate(id, orderId);
+  if (trimmed.length > MAX_SEED_ID_LENGTH) {
+    return fail("That checkout is not one this recording saw.");
+  }
+  /* Same server-side derivation as switchFocus: only an order this recording
+     saw can be preserved as its own journey, so a client id cannot conjure a
+     sibling out of another checkout's evidence. */
+  const journey = await buildJourneyFor(open.row);
+  const saw =
+    journey.focusOrderId === trimmed ||
+    journey.otherRoots.some((root) => root.orderId === trimmed);
+  if (!saw) {
+    return fail("That checkout is not one this recording saw.");
+  }
+  await keepSeparate(id, trimmed);
   refreshDashboard();
   return { success: true };
 }

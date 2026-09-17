@@ -8,12 +8,20 @@
  * at the moment it stopped, and two concurrent checkouts that never borrow
  * each other's calls.
  */
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { tempDataDir } from "../support/temp-data-dir";
 import type { JourneyRow } from "@/lib/journey-store";
 import type { ResourceKind } from "@/lib/request-correlation";
 import { SAMPLE_SUBSCRIBERS } from "@/lib/sample-ids";
+
+/* The two actions under test call assertLocalRequest and refreshDashboard,
+   which need a request context and the cache. A loopback host is what
+   assertLocalRequest accepts; the store work behind the actions is real. */
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers({ host: "127.0.0.1:2999" }),
+}));
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
 tempDataDir("journey-store", {
   environment: "offline",
@@ -34,6 +42,9 @@ const {
   getRecordingJourney,
   keepSeparate,
   listJourneyRows,
+  listJourneySummaries,
+  MAX_SEED_ID_LENGTH,
+  noteFocusOrder,
   saveRecording,
   startRecording,
   switchFocus,
@@ -42,6 +53,8 @@ const { addApiLog } = await import("@/lib/api-log-store");
 const { insertPayment } = await import("@/lib/sync-store");
 const { addEvent } = await import("@/lib/webhook-store");
 const { getDb } = await import("@/lib/db");
+const { switchFocusAction, keepSeparateAction } =
+  await import("@/app/actions/journey-recording");
 
 const ORDER_ID = "8XJ4517413602293K";
 
@@ -143,6 +156,23 @@ describe("the recording session", () => {
     expect(second.source).toBe("app");
   });
 
+  it("opens exactly one recording when two starts race", async () => {
+    // Two tabs, or a double submit: both read no open recording and both try
+    // to insert. The partial unique index refuses the loser, and the loser
+    // returns the row the winner opened rather than a second one nothing can
+    // reach (#444 review).
+    const [first, second] = await Promise.all([
+      startRecording("app"),
+      startRecording("app"),
+    ]);
+    expect(first.id).toBe(second.id);
+    const db = await getDb();
+    const open = await db.execute(
+      `SELECT id FROM journeys WHERE status = 'recording'`,
+    );
+    expect(open.rows).toHaveLength(1);
+  });
+
   it("stops stamping once the recording is saved, and lists it as history", async () => {
     const row = await startRecording("app");
     await saveRecording(row.id);
@@ -203,7 +233,7 @@ describe("building a journey from stamped calls", () => {
     expect(journey.otherRoots).toEqual([]);
   });
 
-  it("persists the focus so a later read cannot pick a different root", async () => {
+  it("derives the focus in memory but writes nothing: the read path is read-only", async () => {
     const row = await startRecording("app");
     await record({
       id: "log-create",
@@ -212,8 +242,13 @@ describe("building a journey from stamped calls", () => {
       responseBody: createBody(ORDER_ID),
       refs: [{ id: ORDER_ID, kind: "order", source: "response" }],
     });
-    await buildJourneyFor(row);
-    expect((await getJourneyRow(row.id))?.focusOrderId).toBe(ORDER_ID);
+    const journey = await buildJourneyFor(row);
+    // The projection names the focus from the evidence in memory.
+    expect(journey.focusOrderId).toBe(ORDER_ID);
+    // But the build does not persist it. The proxy stamps the focus at
+    // ingest (noteFocusOrder), so a render never writes (#444 review): the
+    // row's focus_order_id is still NULL because no ingest ran in this test.
+    expect((await getJourneyRow(row.id))?.focusOrderId).toBeUndefined();
   });
 
   it("correlates a delivery that names the capture, and ignores one that does not", async () => {
@@ -331,6 +366,10 @@ describe("two checkouts in one recording", () => {
       responseBody: createBody(OTHER_ORDER_ID),
       refs: [{ id: OTHER_ORDER_ID, kind: "order", source: "response" }],
     });
+    /* The proxy stamps the first create's order as the focus at ingest, so
+       every read after that sees a persisted focus. buildJourneyFor no longer
+       writes, so the fixture stamps it the way ingest would. */
+    await noteFocusOrder(row.recordingId, ORDER_ID);
     return row;
   }
 
@@ -369,7 +408,6 @@ describe("two checkouts in one recording", () => {
 
   it("keeps the abandoned checkout when the developer switches focus", async () => {
     const row = await twoRoots();
-    await buildJourneyFor(row);
     await switchFocus(row.id, OTHER_ORDER_ID);
 
     const open = await getJourneyRow(row.id);
@@ -382,11 +420,38 @@ describe("two checkouts in one recording", () => {
     expect(journey.otherRoots).toEqual([]);
   });
 
-  it("ignores a keep-separate for a recording that already stopped", async () => {
+  it("keeps every unanswered concurrent checkout as its own journey on save", async () => {
+    // Decision A: saving the focused checkout must not silently drop a second
+    // one the developer left unanswered. Both survive, each its own journey.
     const row = await twoRoots();
     await saveRecording(row.id);
+
+    const saved = await listJourneyRows(50);
+    expect(saved).toHaveLength(2);
+    expect(saved.map((item) => item.focusOrderId).sort()).toEqual(
+      [ORDER_ID, OTHER_ORDER_ID].sort(),
+    );
+
+    // The second journey is built from its own evidence only: it names its
+    // own order and never borrows the focused checkout's.
+    const second = saved.find((item) => item.focusOrderId === OTHER_ORDER_ID);
+    if (!second) throw new Error("second journey missing");
+    const secondJourney = await buildJourneyFor(second);
+    expect(secondJourney.focusOrderId).toBe(OTHER_ORDER_ID);
+    expect(secondJourney.otherRoots).toEqual([]);
+    expect(JSON.stringify(secondJourney.events)).not.toContain(ORDER_ID);
+    expect(secondJourney.events).toHaveLength(1);
+  });
+
+  it("ignores a keep-separate once the recording has stopped", async () => {
+    const row = await twoRoots();
+    await saveRecording(row.id);
+    // Save already preserved the second checkout (Decision A), so two exist.
+    expect(await listJourneyRows(50)).toHaveLength(2);
+    // A keep-separate after the stop changes nothing: the recording is now
+    // history, and cutSibling only ever runs on an open one.
     await keepSeparate(row.id, OTHER_ORDER_ID);
-    expect(await listJourneyRows(50)).toHaveLength(1);
+    expect(await listJourneyRows(50)).toHaveLength(2);
   });
 });
 
@@ -589,6 +654,67 @@ describe("seeds that are not an order", () => {
     expect(journey.steps).not.toEqual([]);
   });
 
+  it("does not recurse on a delivery that names its own transmission id", async () => {
+    // related_order_id equal to the delivery's own id would recurse without
+    // bound. The guard follows the delivery-alone story instead (#444 review).
+    await addEvent({
+      id: "WH-SELF",
+      type: "PAYMENT.CAPTURE.COMPLETED",
+      receivedAt: "2026-09-16T12:20:00.000Z",
+      headers: {},
+      rawBody: JSON.stringify({
+        event_type: "PAYMENT.CAPTURE.COMPLETED",
+        resource: { id: "WH-SELF" },
+      }),
+      forwarded: false,
+      attempts: [],
+      verification: "studio-signed",
+      origin: "local",
+      resourceId: "WH-SELF",
+      relatedOrderId: "WH-SELF",
+    });
+
+    const journey = await buildJourneyForResource("WH-SELF");
+    if (!journey)
+      throw new Error("no journey: a self-naming delivery must not 404");
+    expect(journey.root).toEqual({
+      kind: "webhook",
+      id: "WH-SELF",
+      label: "Webhook event",
+    });
+    expect(journey.steps).toEqual([]);
+  });
+
+  it("keeps a delivery whose named order has no evidence, rather than 404-ing it", async () => {
+    // The delivery names an order Studio holds nothing for. The recursive
+    // build returns null, and the read falls through to the delivery itself
+    // rather than turning a delivery Studio does hold into a 404 (#444 review).
+    await addEvent({
+      id: "WH-GHOST-ORDER",
+      type: "PAYMENT.CAPTURE.COMPLETED",
+      receivedAt: "2026-09-16T12:25:00.000Z",
+      headers: {},
+      rawBody: JSON.stringify({
+        event_type: "PAYMENT.CAPTURE.COMPLETED",
+        resource: {
+          id: CAPTURE_ID,
+          supplementary_data: { related_ids: { order_id: "ORD-NO-EVIDENCE" } },
+        },
+      }),
+      forwarded: false,
+      attempts: [],
+      verification: "studio-signed",
+      origin: "local",
+      resourceId: CAPTURE_ID,
+      relatedOrderId: "ORD-NO-EVIDENCE",
+    });
+
+    const journey = await buildJourneyForResource("WH-GHOST-ORDER");
+    if (!journey) throw new Error("no journey: a held delivery must not 404");
+    expect(journey.root?.kind).toBe("webhook");
+    expect(journey.steps).toEqual([]);
+  });
+
   it("inspects one recorded call that linked to no resource at all", async () => {
     await record({
       id: "log-token-exchange",
@@ -606,5 +732,140 @@ describe("seeds that are not an order", () => {
     });
     expect(journey.events).toHaveLength(1);
     expect(journey.steps).toEqual([]);
+  });
+});
+
+describe("refocusing only to a checkout the recording saw", () => {
+  async function twoRootRecording(): Promise<JourneyRow> {
+    const row = await startRecording("app");
+    // The proxy stamps the first create's order as the focus at ingest.
+    await record({
+      id: "log-refocus-1",
+      sessionId: row.recordingId,
+      path: "/v2/checkout/orders",
+      responseBody: createBody(ORDER_ID),
+      refs: [{ id: ORDER_ID, kind: "order", source: "response" }],
+    });
+    await record({
+      id: "log-refocus-2",
+      sessionId: row.recordingId,
+      path: "/v2/checkout/orders",
+      responseBody: createBody(OTHER_ORDER_ID),
+      refs: [{ id: OTHER_ORDER_ID, kind: "order", source: "response" }],
+    });
+    await noteFocusOrder(row.recordingId, ORDER_ID);
+    return row;
+  }
+
+  it("refuses a forged order id, so no foreign checkout's evidence is pulled in", async () => {
+    const row = await twoRootRecording();
+    // A real order this recording never captured exists in the store.
+    await insertPayment(
+      {
+        kind: "order",
+        id: "ORD-FOREIGN00000001",
+        status: "COMPLETED",
+        amount: 10,
+        currency: "USD",
+        customer: "",
+        createdAt: "2026-09-16T09:00:00.000Z",
+        intent: "CAPTURE",
+      },
+      "proxy",
+    );
+
+    const switched = await switchFocusAction(row.id, "ORD-FOREIGN00000001");
+    expect(switched.success).toBe(false);
+    const kept = await keepSeparateAction(row.id, "ORD-FOREIGN00000001");
+    expect(kept.success).toBe(false);
+
+    // The focus is untouched and no sibling was cut, so the foreign order's
+    // payment is not adopted: the journey gains no payment and no deliveries
+    // from an id the recording never saw.
+    const open = await getJourneyRow(row.id);
+    expect(open?.focusOrderId).toBe(ORDER_ID);
+    expect(await listJourneyRows(50)).toHaveLength(0);
+    const journey = await buildJourneyFor(open ?? row);
+    expect(journey.focusOrderId).toBe(ORDER_ID);
+    expect(JSON.stringify(journey)).not.toContain("ORD-FOREIGN00000001");
+  });
+
+  it("refuses an over-length id before it reaches the build", async () => {
+    const row = await twoRootRecording();
+    const result = await switchFocusAction(
+      row.id,
+      "x".repeat(MAX_SEED_ID_LENGTH + 1),
+    );
+    expect(result.success).toBe(false);
+    expect((await getJourneyRow(row.id))?.focusOrderId).toBe(ORDER_ID);
+  });
+
+  it("accepts the other checkout the recording actually saw", async () => {
+    const row = await twoRootRecording();
+    const result = await switchFocusAction(row.id, OTHER_ORDER_ID);
+    expect(result.success).toBe(true);
+    expect((await getJourneyRow(row.id))?.focusOrderId).toBe(OTHER_ORDER_ID);
+  });
+});
+
+describe("the saved list summary (Decision B)", () => {
+  it("serves a saved journey from the columns stamped at save, without projecting it", async () => {
+    const row = await startRecording("app");
+    await record({
+      id: "log-summary-create",
+      sessionId: row.recordingId,
+      path: "/v2/checkout/orders",
+      responseBody: createBody(ORDER_ID),
+      refs: [{ id: ORDER_ID, kind: "order", source: "response" }],
+    });
+    await noteFocusOrder(row.recordingId, ORDER_ID);
+    await saveRecording(row.id);
+
+    const summaries = await listJourneySummaries(50);
+    expect(summaries).toHaveLength(1);
+    const summary = summaries[0];
+    if (!summary) throw new Error("no summary");
+    expect(summary.id).toBe(row.id);
+    expect(summary.title).toBeTruthy();
+    expect(summary.source).toBe("app");
+    expect(summary.totalSteps).toBeGreaterThan(0);
+    expect(summary.completedSteps).toBeLessThanOrEqual(summary.totalSteps);
+    expect(["complete", "failed", "incomplete"]).toContain(summary.outcome);
+  });
+
+  it("falls back to a live build for a row saved before the summary columns existed", async () => {
+    // A saved journey as an older build left it: no title, outcome or step
+    // counts, only the session columns. The list builds it live rather than
+    // needing a backfill migration.
+    const db = await getDb();
+    await db.execute({
+      sql: `INSERT INTO journeys
+              (id, recording_id, source, mode, status, started_at, ended_at,
+               saved_at, focus_order_id)
+            VALUES ('jr_legacy', 'rec_legacy', 'app', 'offline', 'saved',
+                    ?, ?, ?, ?)`,
+      args: [
+        "2026-09-16T09:00:00.000Z",
+        "2026-09-16T09:05:00.000Z",
+        "2026-09-16T09:05:00.000Z",
+        ORDER_ID,
+      ],
+    });
+    await record({
+      id: "log-legacy-create",
+      sessionId: "rec_legacy",
+      path: "/v2/checkout/orders",
+      responseBody: createBody(ORDER_ID),
+      refs: [{ id: ORDER_ID, kind: "order", source: "response" }],
+      createdAt: "2026-09-16T09:00:01.000Z",
+    });
+
+    const summaries = await listJourneySummaries(50);
+    expect(summaries).toHaveLength(1);
+    const summary = summaries[0];
+    if (!summary) throw new Error("no summary");
+    expect(summary.id).toBe("jr_legacy");
+    expect(summary.title).toBeTruthy();
+    expect(summary.totalSteps).toBeGreaterThan(0);
   });
 });

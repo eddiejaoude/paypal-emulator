@@ -1022,16 +1022,29 @@ export async function ensureSchema(db: Client): Promise<void> {
       // `focus_order_id` is which order a journey is ABOUT when its session
       // saw more than one, and NULL until that question is asked: a
       // single-order recording never needs an answer.
+      //
+      // The four summary columns are Decision B (#444 review): a saved
+      // journey is immutable, so its title, outcome and step counts are
+      // stamped ONCE at save (saveRecording in lib/journey-store.ts) and the
+      // list page reads them straight from this row rather than projecting
+      // fifty journeys on every render. Nullable, and never backfilled: a
+      // row saved before this build has them NULL and the list falls back to
+      // building that one journey live (lib/journey-store.ts).
       `CREATE TABLE IF NOT EXISTS journeys (
-        id             TEXT PRIMARY KEY,
-        recording_id   TEXT NOT NULL,
-        source         TEXT NOT NULL,
-        mode           TEXT NOT NULL,
-        status         TEXT NOT NULL,
-        started_at     TEXT NOT NULL,
-        ended_at       TEXT,
-        saved_at       TEXT,
-        focus_order_id TEXT
+        id              TEXT PRIMARY KEY,
+        recording_id    TEXT NOT NULL,
+        source          TEXT NOT NULL,
+        mode            TEXT NOT NULL,
+        status          TEXT NOT NULL,
+        started_at      TEXT NOT NULL,
+        ended_at        TEXT,
+        saved_at        TEXT,
+        focus_order_id  TEXT,
+        title           TEXT,
+        outcome         TEXT,
+        completed_steps INTEGER,
+        total_steps     INTEGER,
+        failed_position INTEGER
       )`,
       // "Is a recording open", and the saved list newest-first: a status
       // plus its sort, which is the pair every journey read asks for.
@@ -1299,6 +1312,18 @@ export async function ensureSchema(db: Client): Promise<void> {
   // older one.
   await addColumn(`ALTER TABLE api_logs ADD COLUMN session_id TEXT`);
 
+  // The journey summary columns (Decision B, #444 review). Nullable and
+  // never backfilled: a journey saved before this build has them NULL, and
+  // the list read falls back to building that one journey live rather than
+  // re-projecting all fifty (listJourneySummaries in lib/journey-store.ts).
+  // Same shape as session_id above: already in the CREATE TABLE on a file
+  // this build made, appended last by ALTER on an older one.
+  await addColumn(`ALTER TABLE journeys ADD COLUMN title TEXT`);
+  await addColumn(`ALTER TABLE journeys ADD COLUMN outcome TEXT`);
+  await addColumn(`ALTER TABLE journeys ADD COLUMN completed_steps INTEGER`);
+  await addColumn(`ALTER TABLE journeys ADD COLUMN total_steps INTEGER`);
+  await addColumn(`ALTER TABLE journeys ADD COLUMN failed_position INTEGER`);
+
   // Ingest time for the three tables the activity feed reads. Backfilled
   // from each table's business-time column, and only when the ALTER just
   // succeeded: a row that was already stored arrived at some unrecorded
@@ -1373,6 +1398,18 @@ export async function ensureSchema(db: Client): Promise<void> {
     `CREATE INDEX IF NOT EXISTS idx_st_txn_id ON synced_transactions (transaction_id)`,
   );
 
+  // "Which reporting rows name this order as their reference" — the journey
+  // inspector's later-match read (getReportedTransactionsForOrder in
+  // lib/sync-store.ts), run on every journey render with a focus order.
+  // (paypal_reference_id, paypal_reference_id_type) answers both equality
+  // predicates in one lookup rather than the sequential scan the unindexed
+  // pair was. Created out here after migratePaymentsTable for the same
+  // reason as idx_st_txn_id: a legacy file has neither column until then.
+  await db.execute(
+    `CREATE INDEX IF NOT EXISTS idx_st_reference
+       ON synced_transactions (paypal_reference_id, paypal_reference_id_type)`,
+  );
+
   // The dedupe gate for received deliveries: one stored row per PayPal event
   // id, enforced by the database rather than by a read-then-write check that
   // two concurrent redeliveries can both pass. Created after the ALTER above
@@ -1420,6 +1457,32 @@ export async function ensureSchema(db: Client): Promise<void> {
   // which is the honest answer rather than a placeholder session.
   await db.execute(
     `CREATE INDEX IF NOT EXISTS idx_al_session ON api_logs (session_id, created_at)`,
+  );
+
+  // At most one open recording, enforced by the database rather than by the
+  // check-then-insert in startRecording that two concurrent starts (two
+  // tabs, a double submit) can both pass (#444 review). A second row left
+  // 'recording' is unreachable from every surface and its stamped calls are
+  // exempt from the prune forever, so make it unrepresentable.
+  //
+  // An existing file may already hold two such rows from before this index.
+  // Reconcile them FIRST or the CREATE below fails the open: keep the newest
+  // by started_at (its id breaks a tie) and discard the rest, which is the
+  // same "newest wins" getRecordingJourney already applied at read time.
+  // Created out here rather than in the batch above for exactly this reason.
+  await db.execute(
+    `UPDATE journeys SET status = 'discarded'
+      WHERE status = 'recording'
+        AND id NOT IN (
+          SELECT id FROM journeys
+           WHERE status = 'recording'
+           ORDER BY started_at DESC, id
+           LIMIT 1
+        )`,
+  );
+  await db.execute(
+    `CREATE UNIQUE INDEX IF NOT EXISTS idx_j_one_recording
+       ON journeys (status) WHERE status = 'recording'`,
   );
 }
 
@@ -1552,7 +1615,18 @@ async function migratePaymentsTable(db: Client): Promise<void> {
   const intentIsNotNull = Number(columns.get("intent")?.notnull ?? 0) === 1;
   const hasKind = columns.has("kind");
   const hasRowKey = columns.has("row_key");
-  if (hasKind && hasRowKey && !intentIsNotNull) return; // Already current.
+  /* The reference pair is part of "current" too. It is only ever written by
+     a CREATE TABLE or by this rebuild (there is no ALTER that adds it), so a
+     file that reached kind + row_key by some other route can still be
+     missing it, and then every read of it fails: getReportedTransactionsForOrder
+     in lib/sync-store.ts, and the CREATE INDEX for idx_st_reference in
+     ensureSchema, which takes the whole open down with it. The rebuild below
+     already recovers the pair from paypal_order_id, so letting such a file
+     through this gate was the bug. */
+  const hasReferencePair =
+    columns.has("paypal_reference_id") &&
+    columns.has("paypal_reference_id_type");
+  if (hasKind && hasRowKey && hasReferencePair && !intentIsNotNull) return;
 
   // Whatever the file calls its primary key today becomes row_key.
   const keyCol = hasRowKey ? "row_key" : "id";
@@ -1634,6 +1708,7 @@ async function migratePaymentsTable(db: Client): Promise<void> {
       `CREATE INDEX IF NOT EXISTS idx_st_created_at ON synced_transactions (created_at DESC)`,
       `CREATE INDEX IF NOT EXISTS idx_st_customer   ON synced_transactions (customer)`,
       `CREATE INDEX IF NOT EXISTS idx_st_txn_id     ON synced_transactions (transaction_id)`,
+      `CREATE INDEX IF NOT EXISTS idx_st_reference  ON synced_transactions (paypal_reference_id, paypal_reference_id_type)`,
     ],
     "write",
   );

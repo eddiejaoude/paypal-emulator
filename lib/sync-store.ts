@@ -1021,7 +1021,10 @@ export async function getOrderById(id: string): Promise<Order | null> {
  * query rather than part of any order lookup: reporting reconciles hours
  * after the fact, the row is a different object with its own id, and code
  * that fetched both together would be one refactor away from merging them.
- * Bounded, and ordered oldest first like every other journey read.
+ * Bounded, and ordered oldest first like every other journey read. The
+ * order-reference lookup is idx_st_reference (paypal_reference_id,
+ * paypal_reference_id_type) in lib/db.ts, so the two equality predicates
+ * are one index lookup rather than a scan of every synced transaction.
  */
 export async function getReportedTransactionsForOrder(
   orderId: string,
@@ -2121,8 +2124,8 @@ export async function getSyncRunTotals(): Promise<{
  * Reset the CURRENT environment's data — one transaction wiping every table its
  * database file owns, returning it to first-boot state: synced data,
  * subscribers, sync timestamps, received webhook events, sync history,
- * disputes, shipment trackers, saved payment methods, and recorded API
- * requests. Backs the Settings "Reset all data" button.
+ * disputes, shipment trackers, saved payment methods, recorded API requests,
+ * and recorded journeys. Backs the Settings "Reset all data" button.
  *
  * Scoped to one environment by design (getDb resolves the active file), so
  * resetting offline never touches sandbox subscribers and vice versa. Shared
@@ -2161,6 +2164,7 @@ export async function resetAllStudioData(): Promise<void> {
       `DELETE FROM vault_tokens`,
       `DELETE FROM api_logs`,
       `DELETE FROM api_log_resources`,
+      `DELETE FROM journeys`,
     ],
     "write",
   );

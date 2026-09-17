@@ -4,7 +4,7 @@ import { navLabel } from "@/components/layout/nav-items";
 import {
   buildJourneyFor,
   getRecordingJourney,
-  listJourneyRows,
+  listJourneySummaries,
 } from "@/lib/journey-store";
 
 export const metadata: Metadata = { title: navLabel("journeys") };
@@ -19,11 +19,14 @@ const JOURNEYS_SHOWN = 50;
 /**
  * The Journeys list for issues #444 and #356.
  *
- * Every row is one `journeys` row projected through lib/journey-model.ts from
- * the calls, deliveries and resource state its recording id was stamped onto
- * (lib/journey-store.ts). `listJourneyRows` returns saved journeys only, so a
- * discarded recording is not history and the open session appears once, above
- * the list, as the session it still is.
+ * Every row is one saved `journeys` row read from its own stamped summary
+ * (title, outcome, step counts), not a projection: a saved journey is
+ * immutable, so it is built once at save and read back here rather than
+ * re-projected on every render (Decision B, #444 review). That turns the
+ * list from roughly three hundred queries into one. `listJourneySummaries`
+ * returns saved journeys only, so a discarded recording is not history; the
+ * open session is still built live and appears once, above the list, as the
+ * session it still is.
  *
  * A server component with no subscription of its own: the proxy emits
  * REFRESH_UI after each recorded call, the header's single EventSource turns
@@ -31,15 +34,12 @@ const JOURNEYS_SHOWN = 50;
  * the open recording's row updates itself without polling.
  */
 export default async function JourneysPage() {
-  const [rows, open] = await Promise.all([
-    listJourneyRows(JOURNEYS_SHOWN),
+  const [journeys, open] = await Promise.all([
+    listJourneySummaries(JOURNEYS_SHOWN),
     getRecordingJourney(),
   ]);
-  /* One round of builds rather than a waterfall: each journey reads its own
-     evidence, and none of them depends on another's. */
-  const [journeys, recording] = await Promise.all([
-    Promise.all(rows.map((row) => buildJourneyFor(row))),
-    open ? buildJourneyFor(open) : null,
-  ]);
+  /* Only the open recording is projected live now; the saved rows above are
+     served from their stamped summaries. */
+  const recording = open ? await buildJourneyFor(open) : null;
   return <JourneysIndex journeys={journeys} recording={recording} />;
 }

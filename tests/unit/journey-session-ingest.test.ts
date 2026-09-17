@@ -364,3 +364,77 @@ describe("a data directory written before this build", () => {
     expect(at(open.rows, 0).recording_id).toBe("rec-migrated");
   });
 });
+
+describe("the focus a create order stamps on its recording", () => {
+  // The recording proxy calls noteFocusOrder at INGEST the first time a
+  // create order answers (app/api/paypal/[...path]/route.ts), so the read
+  // path stays read-only. The stamp is keyed on the recording id the call
+  // carried and gated on the still-open recording; these cases pin that.
+  it("stamps the open recording, keyed on the recording id it was captured with", async () => {
+    const { noteFocusOrder } = await import("@/lib/journey-store");
+    const { getDb } = await import("@/lib/db");
+    await journey({
+      id: "J-OPEN",
+      recordingId: "rec-focus",
+      status: "recording",
+    });
+
+    await noteFocusOrder("rec-focus", "ORD-STAMP-0001");
+
+    const db = await getDb();
+    const row = await db.execute({
+      sql: `SELECT focus_order_id FROM journeys WHERE id = ?`,
+      args: ["J-OPEN"],
+    });
+    expect(at(row.rows, 0).focus_order_id).toBe("ORD-STAMP-0001");
+  });
+
+  it("does not touch a saved sibling that shares the recording id", async () => {
+    const { noteFocusOrder } = await import("@/lib/journey-store");
+    const { getDb } = await import("@/lib/db");
+    // A sibling saved earlier and the recording still open share one id.
+    await journey({ id: "J-SIB", recordingId: "rec-shared", status: "saved" });
+    await journey({
+      id: "J-LIVE",
+      recordingId: "rec-shared",
+      status: "recording",
+    });
+
+    await noteFocusOrder("rec-shared", "ORD-STAMP-0002");
+
+    const db = await getDb();
+    const rows = await db.execute({
+      sql: `SELECT id, focus_order_id FROM journeys WHERE recording_id = ?
+             ORDER BY id`,
+      args: ["rec-shared"],
+    });
+    const byId = new Map(
+      rows.rows.map((row) => [String(row.id), row.focus_order_id]),
+    );
+    // Only the open recording is stamped; the saved sibling is left alone.
+    expect(byId.get("J-LIVE")).toBe("ORD-STAMP-0002");
+    expect(byId.get("J-SIB")).toBeNull();
+  });
+
+  it("keeps the first create's order and ignores a later one", async () => {
+    const { noteFocusOrder } = await import("@/lib/journey-store");
+    const { getDb } = await import("@/lib/db");
+    await journey({
+      id: "J-FIRST",
+      recordingId: "rec-first",
+      status: "recording",
+    });
+
+    await noteFocusOrder("rec-first", "ORD-FIRST-0001");
+    // A second create in the same recording does not move the focus: the
+    // first supported root is the one the recording follows.
+    await noteFocusOrder("rec-first", "ORD-SECOND-0002");
+
+    const db = await getDb();
+    const row = await db.execute({
+      sql: `SELECT focus_order_id FROM journeys WHERE id = ?`,
+      args: ["J-FIRST"],
+    });
+    expect(at(row.rows, 0).focus_order_id).toBe("ORD-FIRST-0001");
+  });
+});

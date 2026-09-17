@@ -11,6 +11,7 @@ import {
   resourceKindsForId,
   type ApiLogEntry,
 } from "./api-log-store";
+import type { ResourceRef } from "./request-correlation";
 import { getEvent, getEventsForResources } from "./webhook-store";
 import { getPaymentById, getReportedTransactionsForOrder } from "./sync-store";
 import { getApiBase, getForwardUrl, getProxyBaseUrl, isOffline } from "./env";
@@ -18,6 +19,8 @@ import { nowIso } from "./now";
 import {
   buildJourney,
   callRole,
+  completedCount,
+  failedStep,
   isJourneySourceId,
   rootLabel,
   isSuccessStatus,
@@ -25,6 +28,8 @@ import {
   type JourneyCall,
   type JourneyDelivery,
   type JourneyEvidence,
+  type JourneyOutcome,
+  type JourneyOutcomeSummary,
   type JourneyRoot,
   type JourneySession,
   type JourneyMode,
@@ -34,13 +39,19 @@ import {
 
 /**
  * Journey store — the recorded evidence one journey is built from.
+ * A journey's EVIDENCE is never stored. What is stored is the SESSION: a row
+ * in `journeys` saying which recording was open, what the developer said they
+ * were about to record, and which checkout it ended up following. The trace,
+ * the resource states and the guide steps are projected from the records
+ * themselves every time an open recording is read (lib/journey-model.ts),
+ * which is what makes a saved journey immutable in the only way that matters:
+ * it cannot say anything the recorded evidence does not say.
  *
- * A journey is not stored. What is stored is the SESSION: a row in `journeys`
- * saying which recording was open, what the developer said they were about to
- * record, and which checkout it ended up following. The trace, the resource
- * states and the six guide steps are projected from the records themselves
- * every time the journey is read (lib/journey-model.ts), which is what makes a
- * saved journey immutable in the only way that matters: it cannot say anything
+ * A SAVED journey is history, so its projection cannot change: its title,
+ * outcome and step counts are computed once at save and stamped onto the
+ * same `journeys` row (Decision B, #444 review). The list page reads that
+ * summary rather than re-projecting every saved journey on every render;
+ * only the open recording is still built live.
  * the recorded evidence does not say.
  *
  * Correlation, per #356 and #444, is explicit or absent:
@@ -90,7 +101,7 @@ const MAX_REPORTED_ROWS = 20;
  * lib/request-correlation.ts puts on a stored resource id, because a longer
  * one cannot be in the table this reads.
  */
-const MAX_SEED_ID_LENGTH = 64;
+export const MAX_SEED_ID_LENGTH = 64;
 
 /** How many saved journeys the list page reads. */
 export const JOURNEY_LIST_LIMIT = 50;
@@ -128,6 +139,18 @@ function rowToJourney(row: Row): JourneyRow | null {
 
 const JOURNEY_COLUMNS =
   "id, recording_id, source, mode, status, started_at, ended_at, saved_at, focus_order_id";
+
+/**
+ * The summary a saved journey carries in its own row (Decision B, #444
+ * review), read alongside JOURNEY_COLUMNS so the list needs no projection.
+ */
+const SUMMARY_COLUMNS = `${JOURNEY_COLUMNS}, title, outcome, completed_steps, total_steps, failed_position`;
+
+const OUTCOMES: readonly JourneyOutcome[] = [
+  "complete",
+  "failed",
+  "incomplete",
+];
 
 /**
  * The open recording, or null.
@@ -190,6 +213,93 @@ export async function listJourneyRows(
     .filter((row): row is JourneyRow => row !== null);
 }
 
+/**
+ * A saved journey as the list renders it, WITHOUT its evidence (Decision B,
+ * #444 review). The outcome half is JourneyModel's shared shape so the row's
+ * chip is the one object every surface reads (outcomeChip in
+ * lib/journey-model.ts); the rest is what the row shows beside it.
+ */
+export interface JourneySummary extends JourneyOutcomeSummary {
+  id: string;
+  title: string;
+  source: JourneySourceId;
+  mode: JourneyMode;
+  savedAt?: string;
+}
+
+/** The stamped summary, or null when a row predates the summary columns. */
+function summaryFromRow(row: JourneyRow, raw: Row): JourneySummary | null {
+  const { title, outcome, completed_steps, total_steps, failed_position } = raw;
+  if (title == null || outcome == null || completed_steps == null) return null;
+  if (total_steps == null) return null;
+  const outcomeText = String(outcome);
+  if (!OUTCOMES.includes(outcomeText as JourneyOutcome)) return null;
+  return {
+    id: row.id,
+    title: String(title),
+    source: row.source,
+    mode: row.mode,
+    outcome: outcomeText as JourneyOutcome,
+    completedSteps: Number(completed_steps),
+    totalSteps: Number(total_steps),
+    ...(failed_position == null
+      ? {}
+      : { failedPosition: Number(failed_position) }),
+    ...(row.savedAt ? { savedAt: row.savedAt } : {}),
+  };
+}
+
+/** The same summary, projected live for a row saved before this build. */
+function summaryFromJourney(row: JourneyRow, journey: Journey): JourneySummary {
+  const failed = failedStep(journey.steps);
+  return {
+    id: row.id,
+    title: journey.title,
+    source: row.source,
+    mode: row.mode,
+    outcome: journey.outcome,
+    completedSteps: completedCount(journey.steps),
+    totalSteps: journey.steps.length,
+    ...(failed ? { failedPosition: failed.position } : {}),
+    ...(row.savedAt ? { savedAt: row.savedAt } : {}),
+  };
+}
+
+/**
+ * The saved list as the page renders it: one summary per saved journey,
+ * newest first, WITHOUT projecting the journey (Decision B, #444 review).
+ * The summary was stamped at save, so a normal row is served from its own
+ * columns and the list is one query rather than fifty full builds.
+ *
+ * A row saved before this build carries NULL summary columns. There is no
+ * backfill migration: that one row is projected live here instead, so the
+ * fallback is bounded by how many pre-build journeys a developer kept, and
+ * the builds run together rather than as a query per row.
+ */
+export async function listJourneySummaries(
+  limit: number = JOURNEY_LIST_LIMIT,
+): Promise<JourneySummary[]> {
+  const db = await getDb();
+  const result = await db.execute({
+    sql: `SELECT ${SUMMARY_COLUMNS} FROM journeys
+           WHERE status = 'saved'
+           ORDER BY started_at DESC, id
+           LIMIT ?`,
+    args: [Math.max(1, Math.min(limit, JOURNEY_LIST_LIMIT))],
+  });
+  const rows = result.rows.flatMap((raw) => {
+    const row = rowToJourney(raw);
+    return row ? [{ row, raw }] : [];
+  });
+  return Promise.all(
+    rows.map(
+      async ({ row, raw }) =>
+        summaryFromRow(row, raw) ??
+        summaryFromJourney(row, await buildJourneyFor(row)),
+    ),
+  );
+}
+
 /** The focus order of every journey already cut from this recording. */
 async function siblingFocusIds(
   recordingId: string,
@@ -213,6 +323,12 @@ async function siblingFocusIds(
  * the open session instead of opening a rival one, because the proxy can only
  * stamp one id and a developer with two half-recordings has no way to tell
  * which of them holds their checkout.
+ *
+ * The read-then-insert above is not enough on its own: two starts that both
+ * see no open row would both insert. The partial unique index
+ * idx_j_one_recording (lib/db.ts) makes that unrepresentable, refusing the
+ * loser with a constraint error, so here that error is turned back into the
+ * same "join the open one" answer rather than surfaced to the developer.
  */
 export async function startRecording(
   source: JourneySourceId,
@@ -228,19 +344,29 @@ export async function startRecording(
     startedAt: nowIso(),
   };
   const db = await getDb();
-  await db.execute({
-    sql: `INSERT INTO journeys
-            (id, recording_id, source, mode, status, started_at)
-          VALUES (?, ?, ?, ?, ?, ?)`,
-    args: [
-      row.id,
-      row.recordingId,
-      row.source,
-      row.mode,
-      row.status,
-      row.startedAt,
-    ],
-  });
+  try {
+    await db.execute({
+      sql: `INSERT INTO journeys
+              (id, recording_id, source, mode, status, started_at)
+            VALUES (?, ?, ?, ?, ?, ?)`,
+      args: [
+        row.id,
+        row.recordingId,
+        row.source,
+        row.mode,
+        row.status,
+        row.startedAt,
+      ],
+    });
+  } catch (error) {
+    /* The unique index refused a second open recording: another start won
+       the race between the read above and this insert. Return the row it
+       opened, which is the recording this developer's proxy is now stamping.
+       Any other failure is a real one and is rethrown with its cause. */
+    const winner = await getRecordingJourney();
+    if (winner) return winner;
+    throw new Error("Could not open a recording session.", { cause: error });
+  }
   return row;
 }
 
@@ -250,15 +376,54 @@ export async function startRecording(
  * `ended_at` is the evidence window's upper bound, which is what makes the
  * saved journey immutable: a delivery that arrives afterwards belongs to
  * whatever the developer records next, not retroactively to this story.
+ *
+ * One build serves both save-time decisions (#444 review). Decision A: every
+ * unresolved concurrent checkout the recording saw is cut into its own
+ * journey rather than vanishing when the focused one is saved, so a developer
+ * who left the "a second create order arrived" prompt open does not silently
+ * lose the second checkout. Decision B: the saved journey is history, so its
+ * title, outcome and step counts are stamped onto the row here and the list
+ * reads them rather than re-projecting every save on every render.
  */
 export async function saveRecording(id: string): Promise<void> {
+  const row = await getJourneyRow(id);
+  if (!row || row.status !== "recording") return;
+
+  const journey = await buildJourneyFor(row);
+
+  /* Decision A: keep each concurrent checkout separate. otherRoots already
+     excludes the focus and the siblings this recording cut earlier, and the
+     siblingFocusIds re-read guards against a root cut since the build. */
+  const alreadyCut = new Set(await siblingFocusIds(row.recordingId, row.id));
+  for (const other of journey.otherRoots) {
+    if (!other.orderId || other.orderId === journey.focusOrderId) continue;
+    if (alreadyCut.has(other.orderId)) continue;
+    await cutSibling(row, other.orderId);
+    alreadyCut.add(other.orderId);
+  }
+
+  /* Decision B: stamp the summary the list reads, computed from the one
+     build above. failed_position is the 1-based step the chip names, and is
+     NULL for a journey that did not fail. */
+  const failed = failedStep(journey.steps);
   const at = nowIso();
   const db = await getDb();
   await db.execute({
     sql: `UPDATE journeys
-             SET status = 'saved', ended_at = ?, saved_at = ?
+             SET status = 'saved', ended_at = ?, saved_at = ?,
+                 title = ?, outcome = ?, completed_steps = ?, total_steps = ?,
+                 failed_position = ?
            WHERE id = ? AND status = 'recording'`,
-    args: [at, at, id],
+    args: [
+      at,
+      at,
+      journey.title,
+      journey.outcome,
+      completedCount(journey.steps),
+      journey.steps.length,
+      failed ? failed.position : null,
+      id,
+    ],
   });
 }
 
@@ -281,21 +446,28 @@ export async function discardRecording(id: string): Promise<void> {
 }
 
 /**
- * Remember which checkout a recording follows.
+ * Remember which checkout the OPEN recording follows, stamped at INGEST the
+ * first time a create order call answers on the proxy (app/api/paypal). A
+ * recorded decision rather than a function of whatever a later render finds
+ * newest, which is what lets buildJourneyFor stay read-only.
  *
- * Written the first time a create order call answers, so a reload cannot pick
- * a different root: the focus is a recorded decision rather than a function of
- * whatever happens to be newest.
+ * Keyed on the recording id the proxy stamped the call with, and gated on the
+ * still-open recording, so the stamp cannot land on a saved sibling that
+ * shares the recording id. Only the first create wins: focus_order_id is
+ * written once here and never overwritten, so a reload cannot pick a
+ * different root and a second checkout that arrives later does not move it.
  */
 export async function noteFocusOrder(
-  id: string,
+  recordingId: string,
   orderId: string,
 ): Promise<void> {
+  if (!recordingId || !orderId) return;
   const db = await getDb();
   await db.execute({
     sql: `UPDATE journeys SET focus_order_id = ?
-           WHERE id = ? AND focus_order_id IS NULL`,
-    args: [orderId, id],
+           WHERE recording_id = ? AND status = 'recording'
+             AND focus_order_id IS NULL`,
+    args: [orderId, recordingId],
   });
 }
 
@@ -355,7 +527,11 @@ export async function keepSeparate(id: string, orderId: string): Promise<void> {
 }
 
 /**
- * Everything one journey is built from, read in parallel.
+ * Everything one journey is built from, read in parallel. Read-only: the
+ * focus a recording follows is stamped at ingest by the proxy (noteFocusOrder
+ * from app/api/paypal), so a render never writes. When no ingest stamped one
+ * yet, the focus is still derived in memory here (firstCreatedOrderId in
+ * assemble); it simply is not persisted from the read path (#444 review).
  *
  * The two sequential steps are unavoidable and no more: the deliveries can
  * only be asked for once the ids they must name are known, and the payment
@@ -375,7 +551,7 @@ export async function buildJourneyFor(row: JourneyRow): Promise<Journey> {
     ? logs.filter((log) => log.createdAt <= endedAt)
     : logs;
 
-  const journey = await assemble({
+  return assemble({
     session: {
       id: row.id,
       recordingId: row.recordingId,
@@ -390,15 +566,6 @@ export async function buildJourneyFor(row: JourneyRow): Promise<Journey> {
     logs: inWindow,
     resolvedRoots,
   });
-
-  /* Persist the focus the moment the evidence names one, so the first
-     supported root request stays this recording's root even after a reload
-     and even if a second checkout arrives while the page is open. */
-  if (row.status === "recording" && !row.focusOrderId && journey.focusOrderId) {
-    await noteFocusOrder(row.id, journey.focusOrderId);
-  }
-
-  return journey;
 }
 
 /**
@@ -424,6 +591,12 @@ export async function buildJourneyFor(row: JourneyRow): Promise<Journey> {
  */
 export async function buildJourneyForResource(
   resourceId: string,
+  /* Order ids already followed from a delivery on the way here. A delivery
+     names an order, and that order is the better story; but a delivery that
+     names its own transmission id, or two deliveries that name each other,
+     would otherwise recurse without bound. This is the visited path that
+     stops that, checked before every hop (#444 review). */
+  followedOrders: readonly string[] = [],
 ): Promise<Journey | null> {
   const trimmed = resourceId.trim();
   if (!trimmed || trimmed.length > MAX_SEED_ID_LENGTH) return null;
@@ -440,10 +613,24 @@ export async function buildJourneyForResource(
 
   /* A delivery, seeded by its transmission id. When its payload named an
      order, the order is the better story and the delivery is part of it;
-     when it named something else, the delivery IS the story. */
+     when it named something else, the delivery IS the story. Follow the
+     order once only: not to itself, and not back to an order already
+     followed, so the hop cannot loop. A hop that leads nowhere (the order
+     has no evidence of its own, or is itself a delivery) falls through to
+     the delivery alone rather than 404-ing a delivery Studio does hold. */
   if (seedPage.logs.length === 0 && delivery) {
     const orderFromDelivery = delivery.relatedOrderId?.trim();
-    if (orderFromDelivery) return buildJourneyForResource(orderFromDelivery);
+    if (
+      orderFromDelivery &&
+      orderFromDelivery !== trimmed &&
+      !followedOrders.includes(orderFromDelivery)
+    ) {
+      const fromOrder = await buildJourneyForResource(orderFromDelivery, [
+        ...followedOrders,
+        trimmed,
+      ]);
+      if (fromOrder) return fromOrder;
+    }
     return inspected({
       root: { kind: "webhook", id: trimmed, label: rootLabel("webhook") },
       logs: [],
@@ -512,9 +699,25 @@ export async function buildJourneyForResource(
   for (const log of [...seedPage.logs, ...orderPage.logs]) {
     byId.set(log.id, log);
   }
-  const logs = byCreatedAt([...byId.values()]);
+  /* seedPage and orderPage are each read at MAX_JOURNEY_CALLS, so the merge
+     can hold up to twice that. Slice back to the one bound the header
+     documents, keeping the OLDEST calls: a journey reads forward from the
+     create it opens on, so the tail is what a 400-row merge can afford to
+     drop (#444 review). */
+  const logs = byCreatedAt([...byId.values()]).slice(0, MAX_JOURNEY_CALLS);
   const first = logs[0];
   if (!first) return null;
+
+  /* The refs assemble needs are already in hand: seedRefs, and the order
+     page's own. Combined here so assemble does not re-read the seed ids it
+     already looked up, which was a superset lookup on every inspector open
+     (#444 review). */
+  const refs = orderPage.logs.length
+    ? {
+        ...seedRefs,
+        ...(await getResourceRefsForLogs(orderPage.logs.map((log) => log.id))),
+      }
+    : seedRefs;
 
   return assemble({
     session: {
@@ -534,6 +737,7 @@ export async function buildJourneyForResource(
     },
     logs,
     resolvedRoots: [],
+    refs,
   });
 }
 
@@ -591,10 +795,14 @@ async function assemble(input: {
   logs: readonly ApiLogEntry[];
   resolvedRoots: readonly string[];
   root?: JourneyRoot;
+  /* The resource links for these logs, when the caller already read them.
+     Absent, assemble reads them itself, which is what the recording build
+     does (buildJourneyFor has no refs in hand). */
+  refs?: Record<string, ResourceRef[]>;
 }): Promise<Journey> {
   const { session, logs: inWindow, resolvedRoots, root } = input;
   const [refs, proxyBase, offline, apiBase] = await Promise.all([
-    getResourceRefsForLogs(inWindow.map((log) => log.id)),
+    input.refs ?? getResourceRefsForLogs(inWindow.map((log) => log.id)),
     Promise.resolve(getProxyBaseUrl()),
     isOffline(),
     getApiBase(),
