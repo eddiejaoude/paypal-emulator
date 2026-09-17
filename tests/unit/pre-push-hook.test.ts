@@ -1123,20 +1123,26 @@ type Pending =
  *   draft of this note claimed. Valid YAML called invalid, on shapes no
  *   workflow uses.
  * - The idle refusal accepts a key whose first character is anything the
- *   closer class allows except `-`, so four shapes js-yaml places happily
- *   are refused: a mapping key whose name really does begin with `-`
- *   (`-run: x` inside a MAPPING is a key named `-run`; at a sequence's
- *   indent, which is where a workflow puts steps, it is the invalid line
- *   this exists to catch), a quoted key (`"env": x`) or a space before the
- *   colon (`env : x`) anywhere but first on a `- ` line, a plain scalar
- *   folded over two lines under a key other than `run:` (`if: a &&` / `b`),
- *   and a flow collection spread over two lines (`needs: [a,` / `b]`). Each
- *   measured against this parser. `_FOO: bar` and `.foo: bar` are NOT among
- *   them: an earlier draft of the class started at `[A-Za-z0-9]` and refused
- *   a leading `_`, which `env:` may legitimately carry, so the class now
- *   excludes the one character the rule is about (review of #253). `ci.yml`
- *   uses none of the four, and a step's own `run:` folding is refused anyway
- *   by the rule above.
+ *   closer class allows except `-`, and the rest of the name from that same
+ *   class, so five shapes js-yaml places happily are refused: a mapping key
+ *   whose name really does begin with `-` (`-run: x` inside a MAPPING is a
+ *   key named `-run`; at a sequence's indent, which is where a workflow puts
+ *   steps, it is the invalid line this exists to catch), a quoted key
+ *   (`"env": x`) or a space before the colon (`env : x`) anywhere but first
+ *   on a `- ` line, a plain scalar folded over two lines under a key other
+ *   than `run:` (`if: a &&` / `b`), a flow collection spread over two lines
+ *   (`needs: [a,` / `b]`), and a key spelled with anything outside the class
+ *   at all: `a/b: x`, `$FOO: x` and `ÜBER: x` under `env:` each throw
+ *   (measured), and YAML reads all three. The closer predicate's class is
+ *   the same one, so its note above has that last shape too. No Actions
+ *   identifier can take it: a job, step, input, output or environment name
+ *   is `[A-Za-z_][A-Za-z0-9_-]*` (review of #253).
+ *   `_FOO: bar` and `.foo: bar` are NOT among the five: an earlier draft of
+ *   the class started at `[A-Za-z0-9]` and refused a leading `_`, which
+ *   `env:` may legitimately carry, so the class now excludes the one
+ *   character the rule is about (review of #253). `ci.yml` uses none of the
+ *   five, and a step's own `run:` folding is refused anyway by the rule
+ *   above.
  * - It is a line scanner, not a YAML parser: quoting, anchors, aliases and
  *   flow style are not resolved. The shapes it does claim were checked against
  *   js-yaml's own parse of the same bytes (recorded in #241's PR; js-yaml is
@@ -1182,7 +1188,7 @@ function workflowCommands(yaml: string): Map<string, string[]> {
       // diagnosis is the defect class #253 exists to remove.
       if (p.kind === "otherBlock")
         throw new Error(
-          `${p.key}: block scalar in ${CI_WORKFLOW} closed by ${JSON.stringify(closing.trim())}. That is neither a key, a sequence item nor a comment, so YAML cannot place it either.`,
+          `${p.key}: block scalar in ${CI_WORKFLOW} closed by ${JSON.stringify(closing.trim())}. That is neither a key, a sequence item nor a comment, so YAML cannot place it either. Indent it past column ${p.column} to keep it inside the block, or write it as a key, a sequence item or a comment.`,
         );
       throw new Error(
         `run: value in ${CI_WORKFLOW} closed by ${JSON.stringify(closing.trim())}, which is neither a key, a sequence item nor a comment — invalid YAML, and a line this parser cannot read`,
@@ -1302,7 +1308,7 @@ function workflowCommands(yaml: string): Map<string, string[]> {
         // `needs:`) carries no key and is structure all the same.
         if (/^-(\s|$)/.test(text.trimStart())) continue;
         throw new Error(
-          `unreadable line in ${CI_WORKFLOW}: ${JSON.stringify(text.trim())}. That is neither a mapping key nor a sequence item, so it is a line YAML cannot place and one this parser must not skip.`,
+          `unreadable line in ${CI_WORKFLOW}: ${JSON.stringify(text.trim())}. That is neither a mapping key nor a sequence item, so it is a line YAML cannot place and one this parser must not skip. Put a space after the \`-\` if it is a step, or indent it past the key it belongs to if it is a value.`,
         );
       }
       // A key other than `run:` opening a block scalar: its content is not
