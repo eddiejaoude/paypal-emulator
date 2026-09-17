@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type {
   ExperienceState,
   JourneyEvent,
@@ -11,6 +11,7 @@ import type {
   Tone,
 } from "@/lib/journey-model";
 import { Button } from "@/components/ui/button";
+import { RovingRow, RovingRowsProvider } from "@/components/ui/roving-rows";
 import { cn } from "@/lib/cn";
 
 /**
@@ -48,12 +49,21 @@ import { cn } from "@/lib/cn";
  *   Every pill override therefore starts `flex flex-col items-start`, and
  *   tailwind-merge drops the base's conflicting utilities (see lib/cn.ts).
  */
-export const LANES: ReadonlyArray<{ id: LaneId; label: string }> = [
-  { id: "customer", label: "Customer" },
-  { id: "app", label: "Your app" },
-  { id: "studio", label: "Studio" },
-  { id: "paypal", label: "PayPal" },
-];
+/**
+ * The word for each lane. One map, because the lane header paints it and the
+ * table equivalent below has to print the same word for the same actor.
+ */
+const LANE_LABELS: Record<LaneId, string> = {
+  customer: "Customer",
+  app: "Your app",
+  studio: "Studio",
+  paypal: "PayPal",
+};
+
+const LANE_ORDER: readonly LaneId[] = ["customer", "app", "studio", "paypal"];
+
+export const LANES: ReadonlyArray<{ id: LaneId; label: string }> =
+  LANE_ORDER.map((id) => ({ id, label: LANE_LABELS[id] }));
 
 const LANE_INDEX: Record<LaneId, number> = {
   customer: 0,
@@ -170,6 +180,30 @@ function eventTone(event: JourneyEvent): Tone {
 export function formatElapsed(ms: number): string {
   if (ms < 1000) return `${ms} ms`;
   return `${(ms / 1000).toFixed(1)} s`;
+}
+
+/**
+ * A row's accessible name: the recorded facts in the order the row draws
+ * them. The pill paints a summary rather than the facts (a truncated path, a
+ * "via Studio" suffix it drops when a status label needs the room), so the
+ * name has always carried the whole of each one.
+ *
+ * One function rather than one per presentation: the lane row and the table
+ * row below name the same recorded call, and two names for one call is two
+ * things to keep in agreement (#356).
+ */
+function eventLabel(event: JourneyEvent): string {
+  return [
+    event.title,
+    event.viaStudio ? "via Studio" : "",
+    event.request
+      ? `${event.request.method} ${event.request.path}`
+      : event.detail,
+    event.status ? `status ${event.status} ${event.statusLabel ?? ""}` : "",
+    `at ${formatElapsed(event.at)}`,
+  ]
+    .filter(Boolean)
+    .join(", ");
 }
 
 /**
@@ -301,7 +335,13 @@ const CHIP_CLASSES: Record<ChipState, string> = {
   /* Transparent rather than absent: the border still holds the chip on the
      same baseline as its neighbours, which is what lets a stepper row of six
      cells line up. */
-  "waiting-later": "border-transparent text-zinc-500",
+  /* zinc-400, not the zinc-500 this started on: zinc-500 on the zinc-950
+     panel measures 4.12:1 at 12px, which axe rates a serious contrast
+     failure, and it is reachable on any journey saved with later steps still
+     unsettled (#444). zinc-400 measures 7.59:1 there and 6.75:1 on the
+     zinc-900 stepper band, and it is still quieter than the zinc-300 a
+     settled chip gets. */
+  "waiting-later": "border-transparent text-zinc-400",
   "not-configured": "border-dashed border-amber-800/70 text-amber-300",
   "not-expected": "border-dashed border-zinc-700 text-zinc-400",
 };
@@ -518,6 +558,27 @@ export function Storefront({ state }: { state: ExperienceState }) {
 }
 
 /**
+ * Scroll the trace's own scroller so `row` sits inside it, and move nothing
+ * else: `scrollIntoView` would also move whichever page container the trace
+ * happens to sit in, which is a jump the developer did not ask for.
+ *
+ * Both presentations need it. Selecting a step on the recording page focuses
+ * the row that settled it, and that row can be outside the scroller whether
+ * the rows are drawn as lanes or as the table equivalent.
+ */
+function revealInStage(row: HTMLElement): void {
+  const stage = row.closest<HTMLElement>("[data-trace-stage]");
+  if (!stage) return;
+  const rowBox = row.getBoundingClientRect();
+  const stageBox = stage.getBoundingClientRect();
+  if (rowBox.top < stageBox.top) {
+    stage.scrollTop += rowBox.top - stageBox.top;
+  } else if (rowBox.bottom > stageBox.bottom) {
+    stage.scrollTop += rowBox.bottom - stageBox.bottom;
+  }
+}
+
+/**
  * One 52px row per event: the label pill anchored at the source lane, the line
  * and arrowhead across the lanes it crossed, the status unboxed past the
  * arrowhead, and the states it left behind in the right-hand gutter.
@@ -578,24 +639,10 @@ function EventRow({
     marginLeft: forward ? `${left}%` : "auto",
     marginRight: forward ? undefined : `calc(100% - ${right}%)`,
   };
-  /* Selecting a step on the recording page focuses the row that settled it,
-     and that row can be outside the trace's own scroller. Scroll the scroller
-     and nothing else: scrollIntoView would also move whichever page container
-     the trace happens to sit in, which is a jump the developer did not ask
-     for. */
   const rowRef = useRef<HTMLLIElement | null>(null);
   useEffect(() => {
     const row = rowRef.current;
-    if (!selected || !row) return;
-    const stage = row.closest<HTMLElement>("[data-trace-stage]");
-    if (!stage) return;
-    const rowBox = row.getBoundingClientRect();
-    const stageBox = stage.getBoundingClientRect();
-    if (rowBox.top < stageBox.top) {
-      stage.scrollTop += rowBox.top - stageBox.top;
-    } else if (rowBox.bottom > stageBox.bottom) {
-      stage.scrollTop += rowBox.bottom - stageBox.bottom;
-    }
+    if (selected && row) revealInStage(row);
   }, [selected]);
 
   return (
@@ -663,19 +710,7 @@ function EventRow({
               size="none"
               onClick={onSelect}
               aria-pressed={selected}
-              aria-label={[
-                event.title,
-                event.viaStudio ? "via Studio" : "",
-                event.request
-                  ? `${event.request.method} ${event.request.path}`
-                  : event.detail,
-                event.status
-                  ? `status ${event.status} ${event.statusLabel ?? ""}`
-                  : "",
-                `at ${formatElapsed(event.at)}`,
-              ]
-                .filter(Boolean)
-                .join(", ")}
+              aria-label={eventLabel(event)}
               className={cn(
                 "flex h-10 min-w-0 max-w-72 flex-1 flex-col items-start justify-center gap-0 rounded-md border bg-zinc-950 px-2 py-1 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500",
                 absent ? "border-dashed" : "",
@@ -797,6 +832,218 @@ function EventRow({
 }
 
 /**
+ * The id the disclosure's `aria-controls` names, fixed like the "trace-title"
+ * beside it: one trace to a page.
+ */
+const TRACE_TABLE_ID = "trace-table";
+
+/** The columns, in the order a lane row carries the same facts. */
+const TRACE_TABLE_COLUMNS = [
+  "Event",
+  "From",
+  "To",
+  "Time",
+  "Detail",
+  "Status",
+  "State after",
+] as const;
+
+/**
+ * What a cell says where the row recorded nothing. The lane row leaves that
+ * space empty, which a table cannot: an empty cell is announced as "blank",
+ * and a dash is worse than blank because it reads as nothing at all.
+ */
+const NOTHING_RECORDED = "None recorded";
+
+const TRACE_CELL =
+  "border-b border-zinc-900 px-2 py-1.5 align-top text-xs text-zinc-300";
+
+/**
+ * One row of the table equivalent, carrying the same recorded facts the lane
+ * row paints: the time gutter, the lanes the line crosses, the pill's second
+ * line, the status past the arrowhead and the state gutter.
+ *
+ * The path is the WHOLE path here. That is not a fact the table invents: the
+ * pill shortens it to "/.../capture" because 330px of mono does not fit a
+ * 290px two-lane span, and its accessible name has always said all of it.
+ */
+function TraceTableRow({
+  event,
+  index,
+  selected,
+  onSelect,
+  waitMs,
+}: {
+  event: JourneyEvent;
+  index: number;
+  selected: boolean;
+  onSelect: (index: number) => void;
+  waitMs: number;
+}) {
+  const detail = event.request
+    ? `${event.request.method} ${event.request.path}`
+    : (event.detail ?? event.note ?? NOTHING_RECORDED);
+  const status = event.status
+    ? [
+        event.status,
+        event.statusLabel ?? "",
+        event.durationMs ? formatElapsed(event.durationMs) : "",
+      ]
+        .filter(Boolean)
+        .join(" ")
+    : NOTHING_RECORDED;
+  /* The waiting band belongs to the event that waited, so it reads in that
+     event's own time cell rather than as a row of its own. */
+  const time =
+    waitMs >= WAIT_ROW_THRESHOLD_MS
+      ? `${formatElapsed(event.at)}, after waiting ${formatElapsed(waitMs)}`
+      : formatElapsed(event.at);
+
+  return (
+    <RovingRow
+      index={index}
+      onOpen={() => onSelect(index)}
+      /* The name the lane row already has, plus the state the lane row keeps
+         in aria-pressed: a <tr> has nowhere to put that, and a word in the
+         name is what the footer's resource chips do for the same reason. */
+      label={selected ? `${eventLabel(event)}, selected` : eventLabel(event)}
+      className={selected ? "bg-zinc-900" : "hover:bg-zinc-900/60"}
+    >
+      <th
+        scope="row"
+        className={cn(
+          TRACE_CELL,
+          "relative text-left font-semibold text-zinc-100",
+        )}
+      >
+        {/* The same marker the lane row draws in its time gutter. */}
+        {selected ? (
+          <span
+            aria-hidden
+            className="absolute inset-y-0 left-0 w-0.5 bg-blue-500"
+          />
+        ) : null}
+        {event.title}
+      </th>
+      <td className={TRACE_CELL}>{LANE_LABELS[event.from]}</td>
+      <td className={TRACE_CELL}>
+        {event.viaStudio
+          ? `${LANE_LABELS[event.to]}, via Studio`
+          : LANE_LABELS[event.to]}
+      </td>
+      <td className={cn(TRACE_CELL, "whitespace-nowrap tabular-nums")}>
+        {time}
+      </td>
+      <td
+        className={cn(TRACE_CELL, event.request ? "break-all font-mono" : "")}
+      >
+        {detail}
+      </td>
+      <td className={cn(TRACE_CELL, event.status ? "font-mono" : "")}>
+        {status}
+      </td>
+      <td className={TRACE_CELL}>
+        {event.touches?.length
+          ? event.touches.map((touch) => (
+              <ResourceStateLine
+                key={`${touch.kind}:${touch.to}`}
+                touch={touch}
+                className="justify-start"
+              />
+            ))
+          : NOTHING_RECORDED}
+      </td>
+    </RovingRow>
+  );
+}
+
+/**
+ * The trace's rows as a real table: the "semantic list or table equivalent
+ * for assistive technology" #356 asks for, and #448 measured the gap in.
+ *
+ * The lanes carry the actor, the elapsed time and the state a call left
+ * behind as POSITION - a pill anchored at its source lane, a gutter left of
+ * it, a gutter right of it. A screen reader hears a row's name and none of
+ * those relationships, so the same recorded facts are laid out here as cells
+ * under real `<th scope>` headers. Real table semantics rather than `role=`
+ * on divs, because the lane grid cannot BE the table: its rows are
+ * percentage-spanned flex boxes inside a CSS grid, and a `display` that laid
+ * them out as a table would drop the role in every browser that maps the
+ * role from `display`.
+ *
+ * No second source of truth: every cell is read from the same `JourneyEvent`
+ * the lane row is drawn from, and nothing is tabulated that the trace does
+ * not show.
+ *
+ * Keyboard: the rows use the house's roving cursor
+ * (components/ui/roving-rows.tsx), the same one the Payments, Requests and
+ * webhook-event tables use - one tab stop for the table, arrows or j/k to
+ * move, Enter or Space to select, and the focus ring that component owns.
+ * Selecting a row calls the same `onSelect(index)` the pill's click calls.
+ */
+function TraceTable({
+  events,
+  selectedIndex,
+  onSelect,
+}: {
+  events: readonly JourneyEvent[];
+  selectedIndex: number;
+  onSelect: (index: number) => void;
+}) {
+  /* Parity with the lane rows: a selection made anywhere else on the page
+     (a checklist step, a resource chip) reveals its row inside the scroller.
+     Read off the rendered rows rather than a ref per row, because a
+     RovingRow owns the only ref its <tr> can carry. */
+  const body = useRef<HTMLTableSectionElement | null>(null);
+  useEffect(() => {
+    const row = body.current?.rows[selectedIndex];
+    if (row) revealInStage(row);
+  }, [selectedIndex]);
+
+  return (
+    <table id={TRACE_TABLE_ID} className="w-full">
+      <caption className="px-2 py-1.5 text-left text-xs text-zinc-400">
+        Recorded journey events. Select a row to inspect its evidence.
+      </caption>
+      <thead>
+        <tr>
+          {TRACE_TABLE_COLUMNS.map((column) => (
+            <th
+              key={column}
+              scope="col"
+              className="border-b border-zinc-800 bg-zinc-900/30 px-2 py-1.5 text-left text-xs font-medium text-zinc-400"
+            >
+              {column}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody ref={body}>
+        <RovingRowsProvider count={events.length}>
+          {events.map((event, index) => {
+            const previous = events[index - 1];
+            return (
+              <TraceTableRow
+                key={event.id}
+                event={event}
+                index={index}
+                selected={selectedIndex === index}
+                onSelect={onSelect}
+                waitMs={
+                  previous
+                    ? event.at - (previous.at + (previous.durationMs ?? 0))
+                    : 0
+                }
+              />
+            );
+          })}
+        </RovingRowsProvider>
+      </tbody>
+    </table>
+  );
+}
+
+/**
  * The trace, and the only region on the page allowed to look lifted: 1px
  * zinc-700 where every other panel keeps zinc-800, and a zinc-900 header band.
  * Nine identically boxed regions were what made the page read as a grid of
@@ -827,6 +1074,21 @@ export function JourneyTrace({
       32 header + 24 lane header + 412 rows + 36 footer. */
   stageClassName?: string;
 }) {
+  /* The equivalent is a disclosure, not a second always-present copy of the
+     rows, and the reasons are in that order of weight. A visually hidden
+     table would put a SECOND control with the same accessible name and the
+     same aria-pressed beside every row: one extra tab stop per event for a
+     sighted keyboard user, and an ambiguous "Capture order" for anything
+     matching by role and name, e2e/journey-recording.spec.ts included. And a
+     control a keyboard user can reach but never see has no visible focus
+     style to offer, which is half of what this equivalent exists to satisfy.
+     So the two presentations swap: whichever is on screen is the only one in
+     the tab order, and the one in the tab order is the one that can show
+     focus. */
+  const [showTable, setShowTable] = useState(false);
+  /* Nothing to tabulate before the first call is recorded, and an empty
+     trace keeps its own empty label. */
+  const tableOpen = showTable && events.length > 0;
   return (
     <section
       aria-labelledby="trace-title"
@@ -842,6 +1104,32 @@ export function JourneyTrace({
         <p className="min-w-0 flex-1 truncate text-xs text-zinc-400">
           {caption}
         </p>
+        {/* Hidden until focused, like a skip link: the header band is a
+            measured 816px grid (see TRACE_COLUMNS) and this control is not
+            part of it. Tab reaches it first inside the panel, which is where
+            a control that changes how the rows are presented belongs. The
+            wrapper carries sr-only rather than the button, so the button
+            keeps its own padding and border once it is revealed. */}
+        {events.length > 0 ? (
+          <span
+            className={cn(
+              "shrink-0",
+              tableOpen ? "" : "sr-only focus-within:not-sr-only",
+            )}
+          >
+            <Button
+              size="sm"
+              onClick={() => setShowTable((open) => !open)}
+              aria-expanded={tableOpen}
+              /* Named only while the region exists: aria-controls pointing at
+                 an id that is not in the DOM is an axe aria-valid-attr-value
+                 failure. */
+              {...(tableOpen ? { "aria-controls": TRACE_TABLE_ID } : {})}
+            >
+              Show the trace as a table
+            </Button>
+          </span>
+        ) : null}
       </div>
       {/* The legend for where the dots and arrowheads land. */}
       <div
@@ -870,52 +1158,60 @@ export function JourneyTrace({
         data-trace-stage
         className={cn("relative min-w-0 overflow-y-auto", stageClassName)}
       >
-        {/* min-h-full, so the lane hairlines run the full height of the stage
-            whether the rows are shorter than it or scrolled inside it. Per-row
-            borders left the lanes as 52px dashes of ink. */}
-        <div className="relative min-h-full">
-          <div
-            aria-hidden
-            className={cn(
-              "pointer-events-none absolute inset-0 grid",
-              TRACE_COLUMNS,
-            )}
-          >
-            <div />
-            <div className="grid grid-cols-4">
-              {LANES.map((lane) => (
-                <div
-                  key={lane.id}
-                  className="border-l border-zinc-800/60 first:border-l-0"
-                />
-              ))}
+        {tableOpen ? (
+          <TraceTable
+            events={events}
+            selectedIndex={selectedIndex}
+            onSelect={onSelect}
+          />
+        ) : (
+          /* min-h-full, so the lane hairlines run the full height of the
+             stage whether the rows are shorter than it or scrolled inside
+             it. Per-row borders left the lanes as 52px dashes of ink. */
+          <div className="relative min-h-full">
+            <div
+              aria-hidden
+              className={cn(
+                "pointer-events-none absolute inset-0 grid",
+                TRACE_COLUMNS,
+              )}
+            >
+              <div />
+              <div className="grid grid-cols-4">
+                {LANES.map((lane) => (
+                  <div
+                    key={lane.id}
+                    className="border-l border-zinc-800/60 first:border-l-0"
+                  />
+                ))}
+              </div>
+              <div className="border-l border-zinc-800/60" />
             </div>
-            <div className="border-l border-zinc-800/60" />
+            <ol aria-label="Recorded journey events" className="relative">
+              {events.map((event, index) => {
+                const previous = events[index - 1];
+                return (
+                  <EventRow
+                    key={event.id}
+                    event={event}
+                    selected={selectedIndex === index}
+                    onSelect={() => onSelect(index)}
+                    waitMs={
+                      previous
+                        ? event.at - (previous.at + (previous.durationMs ?? 0))
+                        : 0
+                    }
+                  />
+                );
+              })}
+            </ol>
+            {events.length === 0 && emptyLabel ? (
+              <p className="absolute inset-x-0 top-1/3 mx-auto max-w-md px-6 text-center text-[13px] leading-5 text-zinc-400">
+                {emptyLabel}
+              </p>
+            ) : null}
           </div>
-          <ol aria-label="Recorded journey events" className="relative">
-            {events.map((event, index) => {
-              const previous = events[index - 1];
-              return (
-                <EventRow
-                  key={event.id}
-                  event={event}
-                  selected={selectedIndex === index}
-                  onSelect={() => onSelect(index)}
-                  waitMs={
-                    previous
-                      ? event.at - (previous.at + (previous.durationMs ?? 0))
-                      : 0
-                  }
-                />
-              );
-            })}
-          </ol>
-          {events.length === 0 && emptyLabel ? (
-            <p className="absolute inset-x-0 top-1/3 mx-auto max-w-md px-6 text-center text-[13px] leading-5 text-zinc-400">
-              {emptyLabel}
-            </p>
-          ) : null}
-        </div>
+        )}
       </div>
       {/* "State now": the resource map as one line of chips. Three stacked
           cards said the same thing in 309px of column. */}

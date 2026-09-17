@@ -9,7 +9,10 @@ import type { Locator, Page } from "@playwright/test";
 /**
  * Visual regression on the surfaces that are supposed to hold still (#73
  * Part 3): the landing page, the dashboard overview, the payments table, the
- * webhook payload drawer, the docs, and the Test Lab.
+ * webhook payload drawer, the docs, the Test Lab, and the two states of the
+ * recorded-journey surface that hold still (#448 — the block above those two
+ * tests has the measurement for why the states carrying recorded evidence
+ * cannot).
  *
  * Determinism comes from the server, not from tolerances. This project runs
  * against its own Studio (port BASE-12) with a FROZEN clock, so the seeded
@@ -247,6 +250,25 @@ async function readStoreFigures(): Promise<StoreFigures> {
         createdAt: String(row.created_at),
       },
     };
+  } finally {
+    db.close();
+  }
+}
+
+/**
+ * How many journeys this server has recorded.
+ *
+ * Zero is the state the two journey shots below are of, and the guard that
+ * keeps them honest. It guards the Overview and payments shots too: opening a
+ * recording writes a `journeys` row (lib/journey-store.ts) and recording
+ * through it writes payment rows, so a non-zero count means this data dir is
+ * no longer the untouched seed every shot in this file assumes.
+ */
+async function countJourneys(): Promise<number> {
+  const db = createClient({ url: `file:${VISUAL_DATA_DIR}/offline.db` });
+  try {
+    const counted = await db.execute(`SELECT COUNT(*) AS n FROM journeys`);
+    return Number(counted.rows[0]?.n ?? 0);
   } finally {
     db.close();
   }
@@ -764,6 +786,115 @@ test.describe("Visual regression", () => {
     await expect(page).toHaveScreenshot("test-lab.png", {
       fullPage: true,
       mask: [page.locator("code", { hasText: "/api/mock" })],
+    });
+  });
+
+  // ── The recorded-journey surface (#444, #448) ─────────────────────────
+  //
+  // Two states, and only two: the empty history and the source chooser.
+  // Both are read-only renders of a Studio that has recorded nothing, which
+  // is what a fresh installation opens on, and neither holds a generated id
+  // or a rendered time.
+  //
+  // WHY THE TWO STATES THAT CARRY EVIDENCE — a live recording and a saved
+  // journey — ARE NOT HERE. Not because their ids and times could not be
+  // held still. Measured, both could:
+  //
+  //   IDS ARE FIXED WIDTH. The emulator mints `ORD-${randomId(6)}`
+  //   (lib/emulator/handlers/orders.ts:480) and derives CAP-/AUTH-/REF- from
+  //   that same suffix, and every place a journey prints one is `font-mono`
+  //   (the trace's resource chips and the step panel's evidence table), so a
+  //   mask covers the same box whatever the six characters are. The Test Lab
+  //   shot above already leans on exactly that for its port.
+  //
+  //   TIMES ARE FROZEN, not merely maskable. Every instant a journey renders
+  //   comes from `Date.now()` inside this server, and this is the one server
+  //   with a frozen clock (STUDIO_FROZEN_NOW, e2e/support/frozen-clock.cjs),
+  //   so a whole recording happens at one instant: every trace row's `at` is
+  //   "0 ms", every duration is absent, and no gap reaches the 1500 ms that
+  //   draws a waiting band (WAIT_ROW_THRESHOLD_MS).
+  //
+  // What rules them out is the DATA DIR. A recording is only evidence if a
+  // real create, approve and capture went through the proxy, and the
+  // emulator writes a payment row for each (`insertPayment(order,
+  // "emulator")`, lib/emulator/handlers/orders.ts:491) into
+  // .studio-visual/offline.db — the seed the Overview and payments shots
+  // above are OF. Measured against that file:
+  //
+  //   synced_transactions   21 rows, every one source = emulator
+  //   USD COMPLETED          8 rows, 1028.98 gross
+  //   payments page size    50 (app/dashboard/payments/page.tsx:16)
+  //
+  // So one recorded checkout takes the payments table from 21 rows to 22 on
+  // its only page, which fails as a screenshot SIZE mismatch rather than as
+  // a pixel diff, and takes the Overview's Completed Payments from 8 to 9
+  // and its USD gross from 1028.98 to 1112.98 for an 84.00 capture. Two
+  // committed baselines move, so an evidence-bearing journey cannot be
+  // photographed on this server at all.
+  //
+  // The gate on those two states is therefore not a screenshot: axe runs on
+  // the live recording and on a saved journey in
+  // e2e/journey-recording.spec.ts, whose server is allowed to record, and
+  // the trace's table equivalent is asserted in
+  // tests/component/journey-trace-table.test.tsx.
+
+  test("the empty journeys history", async ({ page }) => {
+    expect(
+      await countJourneys(),
+      "this server has recorded a journey, so neither this shot nor the " +
+        "Overview and payments shots above are of the untouched seed",
+    ).toBe(0);
+
+    await page.goto("/dashboard/journeys");
+    const main = page.getByRole("main");
+    await expect(main.getByRole("heading", { level: 1 })).toHaveText(
+      "Journeys",
+    );
+    // The state, checked before it is photographed. "No journeys" has two
+    // renders — this panel, and the list with an open recording in it — and
+    // only this one tells the developer what to do first.
+    await expect(
+      main.getByRole("heading", { name: "No journeys recorded yet" }),
+    ).toBeVisible();
+    await settled(page);
+
+    await expect(page).toHaveScreenshot("journeys-empty.png", {
+      fullPage: true,
+    });
+  });
+
+  test("the journey source chooser", async ({ page }) => {
+    expect(
+      await countJourneys(),
+      "this server has an open or saved recording, so the record page " +
+        "renders the guide rather than the chooser",
+    ).toBe(0);
+
+    await page.goto("/dashboard/journeys/record");
+    const main = page.getByRole("main");
+    await expect(main.getByRole("heading", { level: 1 })).toHaveText(
+      "Record a journey",
+    );
+    // Both states of this route answer to that one h1, so the control is
+    // what says which of them is on screen.
+    await expect(
+      page.getByRole("button", { name: "Start recording" }),
+    ).toBeVisible();
+    // And the target sentence, which this shot is as much about as the three
+    // source cards: it names what a session opened now would record against,
+    // read on the server as the page rendered, and this server is offline.
+    await expect(
+      page.getByText("Studio will record against the local emulator", {
+        exact: false,
+      }),
+    ).toBeVisible();
+    await settled(page);
+
+    // No mask: the chooser prints no port, no id and no time. The one place
+    // this surface shows the proxy base is the snippet on the LIVE guide
+    // (components/dashboard/journey-recording.tsx), which is not this state.
+    await expect(page).toHaveScreenshot("journey-chooser.png", {
+      fullPage: true,
     });
   });
 });
