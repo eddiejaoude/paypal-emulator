@@ -3,10 +3,11 @@
 import { useState, useTransition } from "react";
 import { JOURNEY_CATALOG } from "@/lib/journey-catalog";
 import { runJourneyAction } from "@/app/actions/journey";
-import { Button, ButtonLink } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { SandboxSection } from "@/components/dashboard/test-lab/section";
 import { useToast } from "@/components/ui/toast";
 import type { JourneyRunResult } from "@/lib/emulator/journeys";
+import { InspectJourneyLink } from "@/components/dashboard/inspect-journey-link";
 
 /**
  * Journey cards: one-click multi-step stories. Each run generates a coherent
@@ -34,11 +35,11 @@ export function JourneysSection() {
       const name =
         JOURNEY_CATALOG.find((j) => j.id === journeyId)?.name ?? journeyId;
       if (result.success) {
-        toast.success(`Journey complete — ${name}`, {
+        toast.success(`Journey complete: ${name}`, {
           link: { href: "/dashboard/webhooks", label: "View the webhook feed" },
         });
       } else {
-        toast.error(result.error ?? `Journey failed — ${name}`);
+        toast.error(result.error ?? `Journey failed: ${name}`);
       }
     });
   }
@@ -47,7 +48,7 @@ export function JourneysSection() {
     <SandboxSection
       id="scenarios"
       title="Scripted scenarios"
-      description={`${JOURNEY_CATALOG.length} one-click stories. Each run fires ordered webhooks at your forward target.`}
+      description={`${JOURNEY_CATALOG.length} one-click stories. Each run fires ordered webhooks, forwarded to your target when STUDIO_FORWARD_URL is set. With no target set, Studio still stores and shows every event.`}
     >
       <div className="grid gap-4 lg:grid-cols-2">
         {JOURNEY_CATALOG.map((journey) => {
@@ -112,15 +113,11 @@ export function JourneysSection() {
                       resource the run reports rather than per journey,
                       because a run that failed early created fewer. */}
                   {(result.resources ?? []).map((resource) => (
-                    <ButtonLink
+                    <InspectJourneyLink
                       key={`${resource.kind}:${resource.id}`}
-                      href={`/dashboard/journeys/${encodeURIComponent(resource.id)}`}
-                      variant="link"
-                      className="text-[11px] text-blue-400 hover:text-blue-300"
-                      aria-label={`Inspect the journey for ${resource.kind} ${resource.id}`}
-                    >
-                      Inspect the {resource.kind} journey
-                    </ButtonLink>
+                      id={resource.id}
+                      className="text-[11px]"
+                    />
                   ))}
                 </div>
               ) : (

@@ -18,6 +18,7 @@ import { buildHar, exportFileName } from "@/lib/har";
 import { buildPostmanCollection } from "@/lib/postman";
 import { explainPayPalError } from "@/lib/paypal-errors";
 import { fmtTimeWithSeconds, httpStatusClass } from "@/lib/format";
+import { InspectJourneyLink } from "@/components/dashboard/inspect-journey-link";
 import {
   formatHeaderLines,
   isTokenExchange,
@@ -282,14 +283,7 @@ function Correlation({
                   {/* The same evidence as one story: the calls, the deliveries
                       that named this id and every forwarding attempt, in the
                       order they happened (#356, #447). */}
-                  <ButtonLink
-                    href={`/dashboard/journeys/${encodeURIComponent(ref.id)}`}
-                    variant="link"
-                    className="text-blue-400 hover:text-blue-300"
-                    aria-label={`Inspect the journey for ${ref.id}`}
-                  >
-                    Inspect journey
-                  </ButtonLink>
+                  <InspectJourneyLink id={ref.id} />
                 </li>
               );
             })}

@@ -2,14 +2,17 @@
 
 import { useEffect, useRef, useState } from "react";
 import type {
+  ChipState,
   ExperienceState,
   JourneyEvent,
   JourneyResource,
   LaneId,
   Outcome,
+  RecordedMoney,
   ResourceTouch,
   Tone,
 } from "@/lib/journey-model";
+import { formatMoney } from "@/lib/journey-model";
 import { Button } from "@/components/ui/button";
 import { RovingRow, RovingRowsProvider } from "@/components/ui/roving-rows";
 import { cn } from "@/lib/cn";
@@ -334,14 +337,6 @@ export function AbsentIcon() {
  * green appears only as a small icon. The icon and the word always travel
  * together, so no meaning rides on colour alone.
  */
-export type ChipState =
-  | "completed"
-  | "failed"
-  | "waiting"
-  | "waiting-later"
-  | "not-configured"
-  | "not-expected";
-
 const CHIP_LABELS: Record<ChipState, string> = {
   completed: "Completed",
   failed: "Failed",
@@ -461,12 +456,27 @@ export function ResourceStateLine({
  * browser frame stretched to the trace's height: 985px of column for 348px of
  * content at 1440x900, measured. It is cut from the live recording page and
  * kept on the saved page, where it is the only way to see the buyer's screen.
+ *
+ * Every figure it shows is a recorded one: the amount is the one this
+ * journey's own create order named, and `formatMoney` prints "unknown" where
+ * no recorded body did rather than a fabricated price. The address bar carries
+ * the order id instead of an invented storefront, so the panel names its
+ * record like every other surface on the page.
  */
-export function Storefront({ state }: { state: ExperienceState }) {
+export function Storefront({
+  state,
+  amount,
+  orderId,
+}: {
+  state: ExperienceState;
+  amount?: RecordedMoney;
+  orderId?: string;
+}) {
   const isFailure = state === "error";
   const isSuccess = state === "success";
   const isApproval = state === "approval";
   const isBusy = state === "connecting" || state === "processing";
+  const total = formatMoney(amount);
 
   return (
     <section
@@ -477,12 +487,15 @@ export function Storefront({ state }: { state: ExperienceState }) {
         Customer experience
       </h2>
       <p className="mt-0.5 text-xs text-zinc-400">
-        The buyer&apos;s screen at this event
+        What the buyer sees at this stage
       </p>
       <div className="mx-auto mt-3 w-full max-w-52 rounded-[1.6rem] border-2 border-zinc-800 bg-zinc-900 p-1.5 shadow-xl shadow-black/30">
         <div className="flex items-center justify-center rounded-t-[1.2rem] bg-zinc-950 px-3 pt-2">
-          <span className="truncate rounded bg-zinc-800 px-2 py-0.5 text-xs text-zinc-400">
-            northstar.example
+          {/* The order id, not a storefront hostname: the panel shows the
+              record it is about, and where no order id is known it names the
+              surface plainly rather than inventing a domain. */}
+          <span className="truncate rounded bg-zinc-800 px-2 py-0.5 font-mono text-xs text-zinc-400">
+            {orderId ?? "Checkout"}
           </span>
         </div>
         <div
@@ -495,7 +508,7 @@ export function Storefront({ state }: { state: ExperienceState }) {
                 P
               </div>
               <p className="mt-2 text-xs font-semibold text-zinc-100">
-                Approve $84.00 USD
+                Approve {total}
               </p>
               <p className="mt-1 text-xs leading-4 text-zinc-400">
                 PayPal is asking the buyer to approve this order.
@@ -519,7 +532,7 @@ export function Storefront({ state }: { state: ExperienceState }) {
                 The receipt is on its way.
               </p>
               <p className="mt-3 text-base font-semibold text-zinc-100">
-                $84.00
+                {total}
               </p>
             </div>
           ) : isFailure ? (
@@ -539,23 +552,12 @@ export function Storefront({ state }: { state: ExperienceState }) {
             </div>
           ) : (
             <>
-              <div className="flex gap-2.5">
-                <div className="h-14 w-11 flex-shrink-0 rounded-lg border border-violet-800/40 bg-gradient-to-br from-violet-900/70 to-blue-950" />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-xs font-medium text-zinc-100">
-                    Trail shell jacket
-                  </p>
-                  <p className="mt-0.5 text-xs text-zinc-400">
-                    Midnight · Medium
-                  </p>
-                  <p className="mt-1 text-xs font-semibold text-zinc-200">
-                    $84.00
-                  </p>
-                </div>
-              </div>
-              <div className="mt-3 flex justify-between border-t border-zinc-800 pt-3 text-xs">
-                <span className="font-medium text-zinc-400">Total</span>
-                <span className="font-semibold text-zinc-100">$84.00</span>
+              {/* One line, the recorded order total: the product image, name
+                  and price that used to sit here were invented, and this
+                  surface's whole claim is that it names its record. */}
+              <div className="flex items-baseline justify-between text-xs">
+                <span className="font-medium text-zinc-400">Order total</span>
+                <span className="font-semibold text-zinc-100">{total}</span>
               </div>
               <div
                 className={cn(
@@ -755,7 +757,12 @@ function EventRow({
               variant="ghost"
               size="none"
               onClick={onSelect}
-              aria-pressed={selected}
+              /* aria-current, not aria-pressed: the pills are a single-
+                 selection group, and aria-pressed announced every unselected
+                 row as an independent toggle that is "not pressed". Named only
+                 on the selected pill, like the resource chips and the table
+                 row's ", selected". */
+              {...(selected ? { "aria-current": "true" } : {})}
               aria-label={eventLabel(event)}
               className={cn(
                 "flex h-10 min-w-0 max-w-72 flex-1 flex-col items-start justify-center gap-0 rounded-md border bg-zinc-950 px-2 py-1 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500",
