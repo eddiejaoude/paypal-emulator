@@ -7,10 +7,11 @@ import {
   getApiLogPage,
   getApiLogsForSession,
   getResourceRefsForLogs,
+  getApiLogById,
   resourceKindsForId,
   type ApiLogEntry,
 } from "./api-log-store";
-import { getEventsForResources } from "./webhook-store";
+import { getEvent, getEventsForResources } from "./webhook-store";
 import { getPaymentById, getReportedTransactionsForOrder } from "./sync-store";
 import { getApiBase, getForwardUrl, getProxyBaseUrl, isOffline } from "./env";
 import { nowIso } from "./now";
@@ -18,11 +19,13 @@ import {
   buildJourney,
   callRole,
   isJourneySourceId,
+  rootLabel,
   isSuccessStatus,
   type Journey,
   type JourneyCall,
   type JourneyDelivery,
   type JourneyEvidence,
+  type JourneyRoot,
   type JourneySession,
   type JourneyMode,
   type JourneySourceId,
@@ -403,9 +406,18 @@ export async function buildJourneyFor(row: JourneyRow): Promise<Journey> {
  *
  * The way into a journey from the records a developer is already reading: an
  * API request row, a payment, a webhook delivery (#447 task 9). It claims
- * nothing a session would claim, so its source is `unknown` and its guide is
+ * nothing a session would claim, so its source is `unknown`, and its guide is
  * five steps rather than six: Studio was not listening, and a step cannot be
  * checked off from something that did not happen.
+ *
+ * A seed is whatever a developer was looking at when they pressed Inspect,
+ * resolved in this order, each from an explicit record:
+ *
+ *   an order         the checkout it names, whole
+ *   any other kind   its own calls and deliveries, with NO checkout guide
+ *                    over them (#356: the inspector is read-only history)
+ *   a delivery id    the order its payload names, else the delivery alone
+ *   a call id        that one call, even if it linked to no resource
  *
  * Returns null when nothing was recorded for that id, which is the honest
  * answer the route turns into a 404 rather than an empty story.
@@ -416,13 +428,42 @@ export async function buildJourneyForResource(
   const trimmed = resourceId.trim();
   if (!trimmed || trimmed.length > MAX_SEED_ID_LENGTH) return null;
 
-  const [kinds, seedPage] = await Promise.all([
+  const [kinds, seedPage, delivery, call] = await Promise.all([
     resourceKindsForId(trimmed),
     getApiLogPage(
       { by: "resource", value: trimmed },
       { limit: MAX_JOURNEY_CALLS, offset: 0 },
     ),
+    getEvent(trimmed),
+    getApiLogById(trimmed),
   ]);
+
+  /* A delivery, seeded by its transmission id. When its payload named an
+     order, the order is the better story and the delivery is part of it;
+     when it named something else, the delivery IS the story. */
+  if (seedPage.logs.length === 0 && delivery) {
+    const orderFromDelivery = delivery.relatedOrderId?.trim();
+    if (orderFromDelivery) return buildJourneyForResource(orderFromDelivery);
+    return inspected({
+      root: { kind: "webhook", id: trimmed, label: rootLabel("webhook") },
+      logs: [],
+      startedAt: delivery.receivedAt,
+      mode: "offline",
+    });
+  }
+
+  /* One recorded call, seeded by its own id. Reached only when the id is not
+     a resource and not a delivery, which is the case that linked to nothing:
+     a token exchange, or a create the target refused before minting an id. */
+  if (seedPage.logs.length === 0 && call) {
+    return inspected({
+      root: { kind: "request", id: trimmed, label: rootLabel("request") },
+      logs: [call],
+      startedAt: call.createdAt,
+      mode: call.target === "emulator" ? "offline" : "sandbox",
+    });
+  }
+
   if (seedPage.logs.length === 0) return null;
 
   /* Which order this resource belongs to, from an explicit link only: the id
@@ -437,6 +478,24 @@ export async function buildJourneyForResource(
     : Object.values(seedRefs)
         .flat()
         .find((ref) => ref.kind === "order")?.id;
+
+  /* A resource that belongs to no order is its own story, and the checkout
+     guide is not one of the things it can be told with: a subscription, an
+     invoice, a payout or a dispute settles none of six steps about a
+     checkout. It keeps the trace, the resource map and the evidence. */
+  const ownKind = kinds[0];
+  if (!orderId && ownKind) {
+    const ordered = byCreatedAt(seedPage.logs);
+    const earliest = ordered[0];
+    return inspected({
+      root: { kind: ownKind, id: trimmed, label: rootLabel(ownKind) },
+      logs: ordered,
+      startedAt: earliest?.createdAt ?? nowIso(),
+      mode: ordered.every((log) => log.target === "emulator")
+        ? "offline"
+        : "sandbox",
+    });
+  }
 
   /* With the order known, read the whole checkout rather than only the calls
      that named the seed: a journey opened from a capture should still show
@@ -453,11 +512,7 @@ export async function buildJourneyForResource(
   for (const log of [...seedPage.logs, ...orderPage.logs]) {
     byId.set(log.id, log);
   }
-  const logs = [...byId.values()].sort((left, right) =>
-    left.createdAt === right.createdAt
-      ? left.id.localeCompare(right.id)
-      : left.createdAt.localeCompare(right.createdAt),
-  );
+  const logs = byCreatedAt([...byId.values()]);
   const first = logs[0];
   if (!first) return null;
 
@@ -482,6 +537,47 @@ export async function buildJourneyForResource(
   });
 }
 
+/** Recorded calls oldest first, with a stable tie-break on the id. */
+function byCreatedAt(logs: readonly ApiLogEntry[]): ApiLogEntry[] {
+  return [...logs].sort((left, right) =>
+    left.createdAt === right.createdAt
+      ? left.id.localeCompare(right.id)
+      : left.createdAt.localeCompare(right.createdAt),
+  );
+}
+
+/**
+ * A journey about something that is not a checkout.
+ *
+ * Its deliveries are the ones whose payload names the root explicitly, which
+ * is the same rule a checkout's webhook step uses, and its calls are the ones
+ * api_log_resources says named it. The model returns it with no steps, so
+ * nothing here has to decide what a checkout guide would mean for a payout.
+ */
+async function inspected(input: {
+  root: JourneyRoot;
+  logs: readonly ApiLogEntry[];
+  startedAt: string;
+  mode: JourneyMode;
+}): Promise<Journey> {
+  const { root, logs, startedAt, mode } = input;
+  return assemble({
+    session: {
+      id: root.id,
+      /* No recording stamped these calls. The empty string is not a session
+         id and never matches one, which is the point. */
+      recordingId: "",
+      source: "unknown",
+      mode,
+      status: "inspected",
+      startedAt,
+    },
+    logs,
+    resolvedRoots: [],
+    root,
+  });
+}
+
 /**
  * Everything a journey is built from, read in parallel once its calls are
  * known.
@@ -494,8 +590,9 @@ async function assemble(input: {
   session: JourneySession;
   logs: readonly ApiLogEntry[];
   resolvedRoots: readonly string[];
+  root?: JourneyRoot;
 }): Promise<Journey> {
-  const { session, logs: inWindow, resolvedRoots } = input;
+  const { session, logs: inWindow, resolvedRoots, root } = input;
   const [refs, proxyBase, offline, apiBase] = await Promise.all([
     getResourceRefsForLogs(inWindow.map((log) => log.id)),
     Promise.resolve(getProxyBaseUrl()),
@@ -578,6 +675,7 @@ async function assemble(input: {
     calls,
     deliveries,
     resolvedRoots,
+    ...(root ? { root } : {}),
     ...(reported.length > 0 ? { reportedTransactions: reported } : {}),
     ...(payment
       ? {

@@ -12,6 +12,8 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { tempDataDir } from "../support/temp-data-dir";
 import type { JourneyRow } from "@/lib/journey-store";
+import type { ResourceKind } from "@/lib/request-correlation";
+import { SAMPLE_SUBSCRIBERS } from "@/lib/sample-ids";
 
 tempDataDir("journey-store", {
   environment: "offline",
@@ -47,6 +49,8 @@ const OTHER_ORDER_ID = "9CV12345AB678901C";
 
 const CAPTURE_ID = "3C679366HH908993F";
 
+const SUBSCRIPTION_ID = SAMPLE_SUBSCRIBERS.chen;
+
 let clock = 0;
 
 /** One recorded proxy call, stamped with the recording that captured it. */
@@ -58,7 +62,7 @@ async function record(opts: {
   responseBody: string;
   refs: readonly {
     id: string;
-    kind: "order" | "capture";
+    kind: ResourceKind;
     source: "path" | "response";
   }[];
   createdAt?: string;
@@ -500,5 +504,107 @@ describe("Transaction Search reconciliation", () => {
         "Reported transaction:8XV12345TR678901K",
       ]),
     );
+  });
+});
+
+describe("seeds that are not an order", () => {
+  it("inspects a subscription as its own story, with no checkout guide", async () => {
+    await record({
+      id: "log-subscription",
+      path: "/v1/billing/subscriptions",
+      responseBody: JSON.stringify({
+        id: SUBSCRIPTION_ID,
+        status: "APPROVAL_PENDING",
+      }),
+      refs: [{ id: SUBSCRIPTION_ID, kind: "subscription", source: "response" }],
+    });
+
+    const journey = await buildJourneyForResource(SUBSCRIPTION_ID);
+    if (!journey) throw new Error("no journey");
+    expect(journey.root?.kind).toBe("subscription");
+    expect(journey.steps).toEqual([]);
+    expect(journey.title).toBe(`Subscription ${SUBSCRIPTION_ID}`);
+    expect(journey.source).toBe("unknown");
+  });
+
+  it("inspects a delivery by its transmission id when its payload names no order", async () => {
+    await addEvent({
+      id: "WH-STANDALONE",
+      type: "BILLING.SUBSCRIPTION.ACTIVATED",
+      receivedAt: "2026-09-16T12:00:00.000Z",
+      headers: {},
+      rawBody: JSON.stringify({
+        event_type: "BILLING.SUBSCRIPTION.ACTIVATED",
+        resource: { id: SUBSCRIPTION_ID },
+      }),
+      forwarded: false,
+      attempts: [],
+      verification: "studio-signed",
+      origin: "local",
+      resourceId: SUBSCRIPTION_ID,
+    });
+
+    const journey = await buildJourneyForResource("WH-STANDALONE");
+    if (!journey) throw new Error("no journey");
+    expect(journey.root).toEqual({
+      kind: "webhook",
+      id: "WH-STANDALONE",
+      label: "Webhook event",
+    });
+    expect(journey.steps).toEqual([]);
+  });
+
+  it("follows a delivery to the order its payload named", async () => {
+    await record({
+      id: "log-order-for-delivery",
+      path: "/v2/checkout/orders",
+      responseBody: createBody(ORDER_ID),
+      refs: [{ id: ORDER_ID, kind: "order", source: "response" }],
+    });
+    await addEvent({
+      id: "WH-RELATED-ORDER",
+      type: "PAYMENT.CAPTURE.COMPLETED",
+      receivedAt: "2026-09-16T12:05:00.000Z",
+      headers: {},
+      rawBody: JSON.stringify({
+        event_type: "PAYMENT.CAPTURE.COMPLETED",
+        resource: {
+          id: CAPTURE_ID,
+          supplementary_data: { related_ids: { order_id: ORDER_ID } },
+        },
+      }),
+      forwarded: false,
+      attempts: [],
+      verification: "studio-signed",
+      origin: "local",
+      resourceId: CAPTURE_ID,
+      relatedOrderId: ORDER_ID,
+    });
+
+    const journey = await buildJourneyForResource("WH-RELATED-ORDER");
+    if (!journey) throw new Error("no journey");
+    // The order is the better story, and the delivery is part of it.
+    expect(journey.root?.kind).toBe("order");
+    expect(journey.focusOrderId).toBe(ORDER_ID);
+    expect(journey.steps).not.toEqual([]);
+  });
+
+  it("inspects one recorded call that linked to no resource at all", async () => {
+    await record({
+      id: "log-token-exchange",
+      path: "/v1/oauth2/token",
+      responseBody: JSON.stringify({ token_type: "Bearer", expires_in: 32400 }),
+      refs: [],
+    });
+
+    const journey = await buildJourneyForResource("log-token-exchange");
+    if (!journey) throw new Error("no journey");
+    expect(journey.root).toEqual({
+      kind: "request",
+      id: "log-token-exchange",
+      label: "API request",
+    });
+    expect(journey.events).toHaveLength(1);
+    expect(journey.steps).toEqual([]);
   });
 });

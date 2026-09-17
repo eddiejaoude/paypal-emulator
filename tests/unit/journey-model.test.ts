@@ -23,6 +23,7 @@ import {
   type JourneyStep,
   type JourneyStepId,
 } from "@/lib/journey-model";
+import { SAMPLE_SUBSCRIBERS } from "@/lib/sample-ids";
 
 const ORDER_ID = "8XJ4517413602293K";
 
@@ -757,5 +758,112 @@ describe("a saved journey", () => {
       title: "Webhook received and verified",
     });
     expect(journey.title).toBe("Checkout for 84.00 USD, waiting on a webhook");
+  });
+});
+
+describe("a retried call reads as one operation", () => {
+  const requestId = "idem-8f3k2p";
+  const journey = buildJourney(
+    evidenceFor({
+      calls: [
+        { ...createOrder({ id: "log-attempt-1", status: 429 }), requestId },
+        { ...createOrder({ id: "log-attempt-2" }), requestId },
+        captureOrder(),
+      ],
+    }),
+  );
+
+  it("pairs the calls that shared a PayPal-Request-Id", () => {
+    const paired = journey.events
+      .map((event) => event.sharesRequestId)
+      .filter((share) => share !== undefined);
+    expect(paired).toEqual([{ requestId, attempt: 2, of: 2 }]);
+  });
+
+  it("says nothing about a call whose request id nothing else carried", () => {
+    const solo = buildJourney(
+      evidenceFor({
+        calls: [{ ...createOrder(), requestId: "idem-alone" }],
+      }),
+    );
+    // "Attempt 1 of 1" is not a fact about a retry, and printing it on every
+    // call would bury the one row that is.
+    expect(solo.events[0]?.sharesRequestId).toBeUndefined();
+  });
+});
+
+describe("the evidence drawer's parts", () => {
+  it("keeps the request and the response apart", () => {
+    const journey = buildJourney(
+      evidenceFor({ calls: [createOrder(), captureOrder()] }),
+    );
+    const payload = journey.steps[1]?.evidence?.payload;
+    expect(payload?.request).toMatchObject({ intent: "CAPTURE" });
+    expect(payload?.response).toMatchObject({ id: ORDER_ID });
+    expect(payload?.raw).toBeUndefined();
+  });
+
+  it("puts a webhook body under raw, where it is neither", () => {
+    const journey = buildJourney(
+      evidenceFor({
+        calls: [createOrder(), captureOrder()],
+        deliveries: [delivery({ id: "WH-PAYLOAD" })],
+      }),
+    );
+    const payload = journey.steps[4]?.evidence?.payload;
+    expect(payload?.raw).toMatchObject({
+      event_type: "PAYMENT.CAPTURE.COMPLETED",
+    });
+    expect(payload?.request).toBeUndefined();
+  });
+});
+
+describe("a root that is not a checkout", () => {
+  const journey = buildJourney({
+    ...evidenceFor({
+      calls: [
+        call({
+          id: "log-subscription",
+          path: "/v1/billing/subscriptions",
+          status: 201,
+          responseBody: JSON.stringify({
+            id: SAMPLE_SUBSCRIBERS.chen,
+            status: "APPROVAL_PENDING",
+          }),
+          refs: [
+            {
+              id: SAMPLE_SUBSCRIBERS.chen,
+              kind: "subscription",
+              source: "response",
+            },
+          ],
+        }),
+      ],
+    }),
+    root: {
+      kind: "subscription",
+      id: SAMPLE_SUBSCRIBERS.chen,
+      label: "Subscription",
+    },
+  });
+
+  it("carries no checkout guide at all", () => {
+    // Six claims about a checkout settle nothing about a subscription, so the
+    // guide is absent rather than waiting.
+    expect(journey.steps).toEqual([]);
+    expect(journey.root).toEqual({
+      kind: "subscription",
+      id: SAMPLE_SUBSCRIBERS.chen,
+      label: "Subscription",
+    });
+  });
+
+  it("still holds its recorded call, its resource and its title", () => {
+    expect(journey.events).toHaveLength(1);
+    expect(journey.events[0]?.request?.path).toBe("/v1/billing/subscriptions");
+    expect(
+      journey.resources.map((resource) => `${resource.kind}:${resource.id}`),
+    ).toContain(`Subscription:${SAMPLE_SUBSCRIBERS.chen}`);
+    expect(journey.title).toBe(`Subscription ${SAMPLE_SUBSCRIBERS.chen}`);
   });
 });

@@ -100,6 +100,15 @@ export interface JourneyEvent {
   responseEvidence?: Record<string, unknown>;
   experience: ExperienceState;
   touches?: ResourceTouch[];
+  /**
+   * Set when another recorded call carried the same `PayPal-Request-Id`.
+   *
+   * That header is an idempotency key, so two calls sharing one are ONE
+   * operation and its retry rather than two operations. #283 stored the
+   * header for exactly this pair, and until now the journey carried it and
+   * said nothing with it, which let a retry read as a second charge.
+   */
+  sharesRequestId?: { requestId: string; attempt: number; of: number };
 }
 
 export interface JourneyResource {
@@ -237,12 +246,25 @@ export interface EvidenceField {
   mono?: boolean;
 }
 
+/**
+ * The evidence drawer's order, which #356 specifies: summary, important
+ * fields and status, request, response, raw payload. Three optional parts
+ * rather than one blob, because an absent response is a fact ("PayPal never
+ * answered") and a combined block cannot say it.
+ */
+export interface EvidencePayload {
+  request?: Record<string, unknown>;
+  response?: Record<string, unknown>;
+  /** Neither of the two: a webhook body, a stored verification result. */
+  raw?: Record<string, unknown>;
+}
+
 export interface StepEvidence {
   label: string;
   fields: readonly EvidenceField[];
   /** The full redacted record behind the claim. */
   record?: { label: string; href: string };
-  payload?: Record<string, unknown>;
+  payload?: EvidencePayload;
 }
 
 /** A line the developer can copy: a proxy base URL, a forwarding target. */
@@ -314,6 +336,36 @@ export const JOURNEY_MODE_LABEL: Record<JourneyMode, string> = {
   sandbox: "Sandbox",
 };
 
+/**
+ * What a journey is ABOUT.
+ *
+ * A checkout journey's root is its order, and that is the only root the
+ * six-step guide describes: #444's guide is a checkout guide, and it would
+ * claim nothing true about a subscription, an invoice, a payout, a dispute or
+ * one delivery. Those roots get the same trace, the same resource map and the
+ * same evidence with no checklist over them, which is exactly what #356 asks
+ * an inspector for.
+ */
+export type JourneyRootKind = ResourceKind | "webhook" | "request";
+
+export interface JourneyRoot {
+  kind: JourneyRootKind;
+  id: string;
+  /** How the kind reads in the UI. */
+  label: string;
+}
+
+/** The label for a root, including the one kind that is not a resource. */
+export function rootLabel(kind: JourneyRootKind): string {
+  if (kind === "webhook") return "Webhook event";
+  /* A call that named no resource at all is still a recorded thing that
+     happened: a token exchange, or a create PayPal refused before it minted
+     an id. Opening one is what the Inspect action on an API request row
+     does, and it must not claim the call was about a resource. */
+  if (kind === "request") return "API request";
+  return RESOURCE_KIND_LABELS[kind];
+}
+
 export interface Journey {
   /** The journey id, which is what /dashboard/journeys/<id> resolves. */
   id: string;
@@ -328,6 +380,11 @@ export interface Journey {
   savedAt?: string;
   /** The create-order round trip this recording follows. */
   focusOrderId?: string;
+  /**
+   * What this journey is about. Absent only for a recording that has seen
+   * nothing yet, which is the one journey with nothing to be about.
+   */
+  root?: JourneyRoot;
   proxyBase: string;
   events: readonly JourneyEvent[];
   resources: readonly JourneyResource[];
@@ -439,6 +496,13 @@ export interface JourneyEvidence {
    * become this journey's focus.
    */
   resolvedRoots: readonly string[];
+  /**
+   * What the journey is about, when the caller knows: a seeded journey was
+   * opened BY a resource id, so its root is that resource rather than
+   * whatever its calls happen to name. Absent for a recording, whose root is
+   * the checkout it followed.
+   */
+  root?: JourneyRoot;
   /**
    * Transaction Search rows that REFERENCE this order, through PayPal's own
    * `paypal_reference_id` with type `ODR`. Shown as a later match and never
@@ -860,6 +924,14 @@ export function buildJourney(evidence: JourneyEvidence): Journey {
     ) ??
     deliveries.find((delivery) => delivery.type !== "CHECKOUT.ORDER.APPROVED");
 
+  /* A root that is not an order gets the records and nothing else: the
+     six-step guide is a CHECKOUT guide, and a checklist over a subscription,
+     an invoice, a payout, a dispute or one delivery would be six claims
+     nothing in this journey can settle (#356). */
+  if (evidence.root && evidence.root.kind !== "order") {
+    return inspectRecords(evidence, evidence.root);
+  }
+
   const built = project({
     evidence,
     startedAt,
@@ -907,6 +979,15 @@ export function buildJourney(evidence: JourneyEvidence): Journey {
     startedAt,
     ...(session.savedAt ? { savedAt: session.savedAt } : {}),
     ...(focusOrderId ? { focusOrderId } : {}),
+    ...(focusOrderId
+      ? {
+          root: {
+            kind: "order" as const,
+            id: focusOrderId,
+            label: rootLabel("order"),
+          },
+        }
+      : {}),
     proxyBase: evidence.proxyBase,
     events: built.events,
     resources: built.resources,
@@ -915,6 +996,165 @@ export function buildJourney(evidence: JourneyEvidence): Journey {
     outcome,
     ...(stopped ? { stoppedAt: stopped } : {}),
   };
+}
+
+/**
+ * One recorded resource, as a story with no checklist over it.
+ *
+ * This is #356's inspector in its own right: the calls that named the
+ * resource, the deliveries whose payload named it, and every forwarding
+ * attempt those deliveries carried, in the order they happened, with the
+ * resource map the same calls populate. No steps, because the six-step guide
+ * is #444's checkout guide and none of its six claims is about a
+ * subscription, an invoice, a payout, a dispute or a single delivery. The
+ * surface that renders a steps-less journey says so in one line rather than
+ * apologising for a checklist it deliberately does not have.
+ *
+ * Every rule the checkout projection keeps, this keeps: a call appears
+ * because api_log_resources says it named the id, a delivery appears because
+ * its payload did, and nothing is matched by amount, timestamp, proximity or
+ * the shape of an id.
+ */
+function inspectRecords(evidence: JourneyEvidence, root: JourneyRoot): Journey {
+  const { session } = evidence;
+  const startedAt = session.startedAt;
+  const events: JourneyEvent[] = [];
+  const attempts = requestIdGroups(evidence.calls);
+
+  for (const call of evidence.calls) {
+    const failed = !isSuccessStatus(call.status);
+    const error = failed ? errorOf(call.responseBody) : null;
+    events.push({
+      id: call.id,
+      at: since(startedAt, call.createdAt),
+      durationMs: call.durationMs,
+      from: "app",
+      to: "paypal",
+      viaStudio: true,
+      title: callTitle(call, failed),
+      request: {
+        method: call.method,
+        path: normalizedRequestPath(call.path),
+      },
+      status: String(call.status),
+      ...(error?.name ? { statusLabel: error.name } : {}),
+      ...(error?.issue ? { note: error.issue } : {}),
+      outcome: failed ? "error" : "success",
+      summary: failed
+        ? "Studio recorded this call and the target refused it. The recorded response says why."
+        : "Studio recorded this call on its proxy, and the target answered it.",
+      evidenceLabel: `recorded on Studio's proxy, ids read from the request path and the response body`,
+      requestEvidence: evidenceBody(call.requestBody),
+      responseEvidence: evidenceBody(call.responseBody),
+      experience: failed ? "error" : "success",
+      ...(attempts[call.id] ? { sharesRequestId: attempts[call.id] } : {}),
+    });
+  }
+
+  for (const delivery of evidence.deliveries) {
+    events.push(deliveryEvent(delivery, startedAt, undefined));
+    for (const [index, attempt] of delivery.attempts.entries()) {
+      events.push(
+        attemptEvent(
+          delivery,
+          attempt,
+          index,
+          delivery.attempts.length,
+          startedAt,
+        ),
+      );
+    }
+  }
+
+  events.sort((left, right) => left.at - right.at);
+
+  /* One chip per (kind, id) the recorded calls explicitly named, with the
+     root's own chip first so the journey's subject reads first. */
+  const resources: JourneyResource[] = [];
+  const seen: Record<string, true> = {};
+  const add = (kind: string, id: string, focusEvent: number): void => {
+    const key = `${kind}:${id}`;
+    if (seen[key]) return;
+    seen[key] = true;
+    resources.push({ kind, id, focusEvent });
+  };
+  add(root.label, root.id, 0);
+  for (const [index, call] of evidence.calls.entries()) {
+    for (const ref of call.refs) {
+      add(RESOURCE_KIND_LABELS[ref.kind], ref.id, index);
+    }
+  }
+  for (const delivery of evidence.deliveries) {
+    add(
+      rootLabel("webhook"),
+      delivery.id,
+      events.findIndex((event) => event.id === delivery.id),
+    );
+  }
+
+  return {
+    id: session.id,
+    recordingId: session.recordingId,
+    source: session.source,
+    mode: session.mode,
+    status: session.status,
+    title: `${root.label} ${root.id}`,
+    startedAt,
+    ...(session.savedAt ? { savedAt: session.savedAt } : {}),
+    root,
+    proxyBase: evidence.proxyBase,
+    events,
+    resources,
+    /* Deliberately empty. See the header. */
+    steps: [],
+    otherRoots: [],
+    outcome: "complete",
+  };
+}
+
+/** What a recorded call is called when no step vocabulary covers it. */
+function callTitle(call: JourneyCall, failed: boolean): string {
+  const role = callRole(call.path);
+  if (role.role === "create-order")
+    return failed ? "Create order refused" : "Create order";
+  if (role.role === "capture-order")
+    return failed ? "Capture refused" : "Capture order";
+  if (role.role === "authorize-order")
+    return failed ? "Authorize refused" : "Authorize order";
+  const segments = normalizePath(call.path).split("/").filter(Boolean);
+  const last = segments.at(-1) ?? "call";
+  return `${call.method} ${last}`;
+}
+
+/**
+ * Which recorded calls shared a `PayPal-Request-Id`, keyed by call id.
+ *
+ * That header is an idempotency key, so calls carrying the same one are one
+ * operation and its retries. A group of one is not a retry and gets nothing:
+ * every call would otherwise be labelled "attempt 1 of 1", which says
+ * nothing and buries the case that matters.
+ */
+function requestIdGroups(
+  calls: readonly JourneyCall[],
+): Record<string, { requestId: string; attempt: number; of: number }> {
+  const byRequestId: Record<string, string[]> = {};
+  for (const call of calls) {
+    if (!call.requestId) continue;
+    const group = byRequestId[call.requestId] ?? [];
+    group.push(call.id);
+    byRequestId[call.requestId] = group;
+  }
+  const out: Record<
+    string,
+    { requestId: string; attempt: number; of: number }
+  > = {};
+  for (const [requestId, ids] of Object.entries(byRequestId)) {
+    if (ids.length < 2) continue;
+    for (const [index, id] of ids.entries()) {
+      out[id] = { requestId, attempt: index + 1, of: ids.length };
+    }
+  }
+  return out;
 }
 
 interface ProjectInput {
@@ -932,6 +1172,10 @@ interface ProjectInput {
 }
 
 function project(input: ProjectInput): Built {
+  /* Which recorded calls shared a PayPal-Request-Id, so a retried create or
+     capture reads as one operation with two attempts rather than as two
+     operations (#283 stored the header for exactly this pair). */
+  const retries = requestIdGroups(input.evidence.calls);
   const {
     evidence,
     startedAt,
@@ -1006,6 +1250,9 @@ function project(input: ProjectInput): Built {
         : `request recorded on Studio's proxy, and the order id read from the response body`,
       requestEvidence: evidenceBody(focusCall.requestBody),
       responseEvidence: evidenceBody(focusCall.responseBody),
+      ...(retries[focusCall.id]
+        ? { sharesRequestId: retries[focusCall.id] }
+        : {}),
       experience: failed ? "error" : "connecting",
       ...(orderStatus
         ? {
@@ -1037,7 +1284,7 @@ function project(input: ProjectInput): Built {
                   label: "Open recorded response",
                   href: REQUESTS_HREF,
                 },
-                payload: evidenceBody(focusCall.responseBody),
+                payload: { response: evidenceBody(focusCall.responseBody) },
               },
               summary:
                 "The call reached Studio, so the connection works. PayPal refused to create the order, and the recorded response says why.",
@@ -1210,6 +1457,9 @@ function project(input: ProjectInput): Built {
         : "order id in the request path, capture id in the response body",
       requestEvidence: evidenceBody(captureCall.requestBody),
       responseEvidence: evidenceBody(captureCall.responseBody),
+      ...(retries[captureCall.id]
+        ? { sharesRequestId: retries[captureCall.id] }
+        : {}),
       experience: failed ? "error" : "success",
       touches: failed
         ? [
@@ -1270,7 +1520,10 @@ function project(input: ProjectInput): Built {
                   label: "Open recorded response",
                   href: requestsFor(focusOrderId),
                 },
-                payload: evidenceBody(captureCall.responseBody),
+                payload: {
+                  request: evidenceBody(captureCall.requestBody),
+                  response: evidenceBody(captureCall.responseBody),
+                },
               },
               summary:
                 error?.description ??
@@ -1310,7 +1563,10 @@ function project(input: ProjectInput): Built {
                     href: `/dashboard/payments/${encodeURIComponent(focusOrderId)}`,
                   }
                 : { label: "Open recorded request", href: REQUESTS_HREF },
-              payload: evidenceBody(captureCall.responseBody),
+              payload: {
+                request: evidenceBody(captureCall.requestBody),
+                response: evidenceBody(captureCall.responseBody),
+              },
             },
           },
     );
@@ -1708,7 +1964,7 @@ function approvalEvidence(
         label: "Open webhook event",
         href: `/dashboard/webhooks?event=${encodeURIComponent(approval.delivery.id)}`,
       },
-      payload: evidenceBody(approval.delivery.rawBody),
+      payload: { raw: evidenceBody(approval.delivery.rawBody) },
     };
   }
   if (approval.by === "resource") {
@@ -1844,7 +2100,7 @@ function webhookStep(
     label: "Webhook payload and its verification",
     fields,
     record,
-    payload: evidenceBody(delivery.rawBody),
+    payload: { raw: evidenceBody(delivery.rawBody) },
   };
 
   if (VERIFIED.includes(delivery.verification)) {
@@ -1910,49 +2166,9 @@ function handlerStep(input: {
       last.status !== null && last.status >= 200 && last.status < 300;
     const focusEvent = events.length;
     for (const [index, attempt] of attempts.entries()) {
-      const ok =
-        attempt.status !== null &&
-        attempt.status >= 200 &&
-        attempt.status < 300;
-      events.push({
-        id: `${delivery.id}-attempt-${index + 1}`,
-        at: since(startedAt, attempt.timestamp),
-        durationMs: attempt.latencyMs,
-        from: "studio",
-        to: "app",
-        title: ok ? "Handler accepted" : "Handler rejected",
-        request: { method: "POST", path: pathOf(attempt.targetUrl) },
-        status: attempt.status === null ? "no answer" : String(attempt.status),
-        ...(attempt.error ? { statusLabel: attempt.error } : {}),
-        note: `Attempt ${index + 1} of ${attempts.length}`,
-        outcome: ok ? "success" : "error",
-        summary: ok
-          ? "Studio forwarded the verified event to your handler, and your handler accepted it."
-          : attempt.status === null
-            ? "Studio forwarded the verified event and your handler did not answer."
-            : "Studio forwarded the verified event and your handler rejected it.",
-        evidenceLabel: "forwarding attempt recorded against this webhook id",
-        requestEvidence: {
-          target: attempt.targetUrl,
-          attempt: index + 1,
-        },
-        responseEvidence: {
-          status: attempt.status,
-          duration_ms: attempt.latencyMs,
-          ...(attempt.error ? { error: attempt.error } : {}),
-        },
-        experience: ok ? "success" : "error",
-        touches: [
-          {
-            kind: "Webhook",
-            from: "Received",
-            to: ok ? "Forwarded" : "Not accepted",
-            voice: "studio",
-            tone: ok ? "green" : "red",
-            ...(ok ? {} : { absent: true }),
-          },
-        ],
-      });
+      events.push(
+        attemptEvent(delivery, attempt, index, attempts.length, startedAt),
+      );
     }
     const evidence: StepEvidence = {
       label: "Forwarding attempt",
@@ -1972,12 +2188,14 @@ function handlerStep(input: {
         href: `/dashboard/webhooks?event=${encodeURIComponent(delivery.id)}`,
       },
       payload: {
-        attempts: attempts.map((attempt, index) => ({
-          attempt: index + 1,
-          status: attempt.status,
-          duration_ms: attempt.latencyMs,
-          ...(attempt.error ? { error: attempt.error } : {}),
-        })),
+        raw: {
+          attempts: attempts.map((attempt, index) => ({
+            attempt: index + 1,
+            status: attempt.status,
+            duration_ms: attempt.latencyMs,
+            ...(attempt.error ? { error: attempt.error } : {}),
+          })),
+        },
       },
     };
     if (accepted) {
@@ -2087,6 +2305,60 @@ function handlerStep(input: {
         `A verified event is forwarded to ${forwardUrl} as soon as it arrives, so this step waits on the two steps above it.`,
       ],
     },
+  };
+}
+
+/**
+ * One forwarding attempt as a trace row.
+ *
+ * Extracted because two projections draw it: the checkout guide's handler
+ * step, and an inspected journey that has no steps at all. The attempt is
+ * the developer's own code answering, so it reads the same either way.
+ */
+function attemptEvent(
+  delivery: JourneyDelivery,
+  attempt: ForwardAttempt,
+  index: number,
+  total: number,
+  startedAt: string,
+): JourneyEvent {
+  const ok =
+    attempt.status !== null && attempt.status >= 200 && attempt.status < 300;
+  return {
+    id: `${delivery.id}-attempt-${index + 1}`,
+    at: since(startedAt, attempt.timestamp),
+    durationMs: attempt.latencyMs,
+    from: "studio",
+    to: "app",
+    title: ok ? "Handler accepted" : "Handler rejected",
+    request: { method: "POST", path: pathOf(attempt.targetUrl) },
+    status: attempt.status === null ? "no answer" : String(attempt.status),
+    ...(attempt.error ? { statusLabel: attempt.error } : {}),
+    note: `Attempt ${index + 1} of ${total}`,
+    outcome: ok ? "success" : "error",
+    summary: ok
+      ? "Studio forwarded the verified event to your handler, and your handler accepted it."
+      : attempt.status === null
+        ? "Studio forwarded the verified event and your handler did not answer."
+        : "Studio forwarded the verified event and your handler rejected it.",
+    evidenceLabel: "forwarding attempt recorded against this webhook id",
+    requestEvidence: { target: attempt.targetUrl, attempt: index + 1 },
+    responseEvidence: {
+      status: attempt.status,
+      duration_ms: attempt.latencyMs,
+      ...(attempt.error ? { error: attempt.error } : {}),
+    },
+    experience: ok ? "success" : "error",
+    touches: [
+      {
+        kind: "Webhook",
+        from: "Received",
+        to: ok ? "Forwarded" : "Not accepted",
+        voice: "studio",
+        tone: ok ? "green" : "red",
+        ...(ok ? {} : { absent: true }),
+      },
+    ],
   };
 }
 

@@ -258,6 +258,27 @@ export async function addApiLogs(entries: ApiLogEntry[]): Promise<void> {
   await pruneApiLogs(db);
 }
 
+/**
+ * One recorded call by its own id.
+ *
+ * The journey inspector's seed lookup (#356): a developer opening a journey
+ * from an API request row names the call, not a resource, and a call that
+ * linked to no resource at all (a token exchange) can still be read as the
+ * one thing that happened.
+ */
+export async function getApiLogById(
+  id: string,
+): Promise<ApiLogEntry | undefined> {
+  if (!id) return undefined;
+  const db = await getDb();
+  const result = await db.execute({
+    sql: `SELECT * FROM api_logs WHERE id = ? LIMIT 1`,
+    args: [id],
+  });
+  const row = result.rows[0];
+  return row ? rowToEntry(row) : undefined;
+}
+
 /** Most recent requests, newest first. */
 export async function getApiLogs(limit = 100): Promise<ApiLogEntry[]> {
   const db = await getDb();
