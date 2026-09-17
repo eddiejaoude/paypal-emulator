@@ -3,9 +3,15 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import type { Row } from "@libsql/client";
 import { getDb } from "./db";
-import { getApiLogsForSession, getResourceRefsForLogs } from "./api-log-store";
+import {
+  getApiLogPage,
+  getApiLogsForSession,
+  getResourceRefsForLogs,
+  resourceKindsForId,
+  type ApiLogEntry,
+} from "./api-log-store";
 import { getEventsForResources } from "./webhook-store";
-import { getPaymentById } from "./sync-store";
+import { getPaymentById, getReportedTransactionsForOrder } from "./sync-store";
 import { getApiBase, getForwardUrl, getProxyBaseUrl, isOffline } from "./env";
 import { nowIso } from "./now";
 import {
@@ -17,6 +23,7 @@ import {
   type JourneyCall,
   type JourneyDelivery,
   type JourneyEvidence,
+  type JourneySession,
   type JourneyMode,
   type JourneySourceId,
   type JourneyStatus,
@@ -71,6 +78,16 @@ export interface JourneyRow {
 const MAX_JOURNEY_CALLS = 200;
 
 const MAX_JOURNEY_DELIVERIES = 50;
+
+/** Reporting rows that reference one order. A handful in practice. */
+const MAX_REPORTED_ROWS = 20;
+
+/**
+ * The longest id a seeded journey will look up. The same ceiling
+ * lib/request-correlation.ts puts on a stored resource id, because a longer
+ * one cannot be in the table this reads.
+ */
+const MAX_SEED_ID_LENGTH = 64;
 
 /** How many saved journeys the list page reads. */
 export const JOURNEY_LIST_LIMIT = 50;
@@ -342,22 +359,149 @@ export async function keepSeparate(id: string, orderId: string): Promise<void> {
  * record can only be asked for once the order id is.
  */
 export async function buildJourneyFor(row: JourneyRow): Promise<Journey> {
-  const [logs, proxyBase, offline, apiBase, resolvedRoots] = await Promise.all([
+  const [logs, resolvedRoots] = await Promise.all([
     getApiLogsForSession(row.recordingId, { limit: MAX_JOURNEY_CALLS }),
-    Promise.resolve(getProxyBaseUrl()),
-    isOffline(),
-    getApiBase(),
     siblingFocusIds(row.recordingId, row.id),
   ]);
 
   /* A saved journey is history: evidence recorded after it stopped belongs to
      whatever was recorded next. Filtered here rather than in SQL because the
      read is already bounded and one predicate in two places drifts. */
-  const inWindow = row.endedAt
-    ? logs.filter((log) => log.createdAt <= row.endedAt!)
+  const endedAt = row.endedAt;
+  const inWindow = endedAt
+    ? logs.filter((log) => log.createdAt <= endedAt)
     : logs;
 
-  const refs = await getResourceRefsForLogs(inWindow.map((log) => log.id));
+  const journey = await assemble({
+    session: {
+      id: row.id,
+      recordingId: row.recordingId,
+      source: row.source,
+      mode: row.mode,
+      status: row.status,
+      startedAt: row.startedAt,
+      ...(row.endedAt ? { endedAt: row.endedAt } : {}),
+      ...(row.savedAt ? { savedAt: row.savedAt } : {}),
+      ...(row.focusOrderId ? { focusOrderId: row.focusOrderId } : {}),
+    },
+    logs: inWindow,
+    resolvedRoots,
+  });
+
+  /* Persist the focus the moment the evidence names one, so the first
+     supported root request stays this recording's root even after a reload
+     and even if a second checkout arrives while the page is open. */
+  if (row.status === "recording" && !row.focusOrderId && journey.focusOrderId) {
+    await noteFocusOrder(row.id, journey.focusOrderId);
+  }
+
+  return journey;
+}
+
+/**
+ * A journey built from one recorded resource id, with no session behind it.
+ *
+ * The way into a journey from the records a developer is already reading: an
+ * API request row, a payment, a webhook delivery (#447 task 9). It claims
+ * nothing a session would claim, so its source is `unknown` and its guide is
+ * five steps rather than six: Studio was not listening, and a step cannot be
+ * checked off from something that did not happen.
+ *
+ * Returns null when nothing was recorded for that id, which is the honest
+ * answer the route turns into a 404 rather than an empty story.
+ */
+export async function buildJourneyForResource(
+  resourceId: string,
+): Promise<Journey | null> {
+  const trimmed = resourceId.trim();
+  if (!trimmed || trimmed.length > MAX_SEED_ID_LENGTH) return null;
+
+  const [kinds, seedPage] = await Promise.all([
+    resourceKindsForId(trimmed),
+    getApiLogPage(
+      { by: "resource", value: trimmed },
+      { limit: MAX_JOURNEY_CALLS, offset: 0 },
+    ),
+  ]);
+  if (seedPage.logs.length === 0) return null;
+
+  /* Which order this resource belongs to, from an explicit link only: the id
+     itself when it IS an order, else an order id one of those same calls
+     named. A capture's response carries its order in
+     supplementary_data.related_ids, which is where this comes from. */
+  const seedRefs = await getResourceRefsForLogs(
+    seedPage.logs.map((log) => log.id),
+  );
+  const orderId = kinds.includes("order")
+    ? trimmed
+    : Object.values(seedRefs)
+        .flat()
+        .find((ref) => ref.kind === "order")?.id;
+
+  /* With the order known, read the whole checkout rather than only the calls
+     that named the seed: a journey opened from a capture should still show
+     the create that minted its order. */
+  const orderPage =
+    orderId && orderId !== trimmed
+      ? await getApiLogPage(
+          { by: "resource", value: orderId },
+          { limit: MAX_JOURNEY_CALLS, offset: 0 },
+        )
+      : { logs: [], total: 0 };
+
+  const byId = new Map<string, ApiLogEntry>();
+  for (const log of [...seedPage.logs, ...orderPage.logs]) {
+    byId.set(log.id, log);
+  }
+  const logs = [...byId.values()].sort((left, right) =>
+    left.createdAt === right.createdAt
+      ? left.id.localeCompare(right.id)
+      : left.createdAt.localeCompare(right.createdAt),
+  );
+  const first = logs[0];
+  if (!first) return null;
+
+  return assemble({
+    session: {
+      id: trimmed,
+      /* No recording stamped these calls. The empty string is not a session
+         id and never matches one, which is the point. */
+      recordingId: "",
+      source: "unknown",
+      /* Read from the calls themselves: the proxy recorded which target
+         answered, so the mode is evidence rather than today's setting. */
+      mode: logs.every((log) => log.target === "emulator")
+        ? "offline"
+        : "sandbox",
+      status: "inspected",
+      startedAt: first.createdAt,
+      ...(orderId ? { focusOrderId: orderId } : {}),
+    },
+    logs,
+    resolvedRoots: [],
+  });
+}
+
+/**
+ * Everything a journey is built from, read in parallel once its calls are
+ * known.
+ *
+ * The sequential steps are unavoidable and no more: deliveries can only be
+ * asked for once the ids they must name are known, and the payment record and
+ * the reporting rows only once the order id is.
+ */
+async function assemble(input: {
+  session: JourneySession;
+  logs: readonly ApiLogEntry[];
+  resolvedRoots: readonly string[];
+}): Promise<Journey> {
+  const { session, logs: inWindow, resolvedRoots } = input;
+  const [refs, proxyBase, offline, apiBase] = await Promise.all([
+    getResourceRefsForLogs(inWindow.map((log) => log.id)),
+    Promise.resolve(getProxyBaseUrl()),
+    isOffline(),
+    getApiBase(),
+  ]);
   const proxyHost = hostOf(proxyBase);
   const calls: JourneyCall[] = inWindow.map((log) => ({
     id: log.id,
@@ -381,7 +525,7 @@ export async function buildJourneyFor(row: JourneyRow): Promise<Journey> {
   /* The ids a delivery is allowed to name. Read from the recorded calls, so a
      payload naming something this recording never saw cannot settle a step. */
   const focusOrderId =
-    row.focusOrderId ?? firstCreatedOrderId(calls, resolvedRoots);
+    session.focusOrderId ?? firstCreatedOrderId(calls, resolvedRoots);
   const namedIds = new Set<string>();
   if (focusOrderId) {
     namedIds.add(focusOrderId);
@@ -397,15 +541,18 @@ export async function buildJourneyFor(row: JourneyRow): Promise<Journey> {
     }
   }
 
-  const [deliveryRows, payment] = await Promise.all([
+  const [deliveryRows, payment, reported] = await Promise.all([
     namedIds.size > 0
       ? getEventsForResources([...namedIds], MAX_JOURNEY_DELIVERIES)
       : Promise.resolve([]),
     focusOrderId ? getPaymentById(focusOrderId) : Promise.resolve(null),
+    focusOrderId
+      ? getReportedTransactionsForOrder(focusOrderId, MAX_REPORTED_ROWS)
+      : Promise.resolve([]),
   ]);
 
   const deliveries: JourneyDelivery[] = deliveryRows
-    .filter((event) => !row.endedAt || event.receivedAt <= row.endedAt)
+    .filter((event) => !session.endedAt || event.receivedAt <= session.endedAt)
     .map((event) => ({
       id: event.id,
       type: event.type,
@@ -424,23 +571,14 @@ export async function buildJourneyFor(row: JourneyRow): Promise<Journey> {
 
   const forwardUrl = getForwardUrl();
   const evidence: JourneyEvidence = {
-    session: {
-      id: row.id,
-      recordingId: row.recordingId,
-      source: row.source,
-      mode: row.mode,
-      status: row.status,
-      startedAt: row.startedAt,
-      ...(row.endedAt ? { endedAt: row.endedAt } : {}),
-      ...(row.savedAt ? { savedAt: row.savedAt } : {}),
-      ...(row.focusOrderId ? { focusOrderId: row.focusOrderId } : {}),
-    },
+    session,
     proxyBase,
     targetLabel: offline ? "Local emulator" : (hostOf(apiBase) ?? apiBase),
     forwardUrl: forwardUrl === "" ? null : forwardUrl,
     calls,
     deliveries,
     resolvedRoots,
+    ...(reported.length > 0 ? { reportedTransactions: reported } : {}),
     ...(payment
       ? {
           order: {
@@ -456,16 +594,7 @@ export async function buildJourneyFor(row: JourneyRow): Promise<Journey> {
       : {}),
   };
 
-  const journey = buildJourney(evidence);
-
-  /* Persist the focus the moment the evidence names one, so the first
-     supported root request stays this recording's root even after a reload
-     and even if a second checkout arrives while the page is open. */
-  if (row.status === "recording" && !row.focusOrderId && journey.focusOrderId) {
-    await noteFocusOrder(row.id, journey.focusOrderId);
-  }
-
-  return journey;
+  return buildJourney(evidence);
 }
 
 /** The order id of the first create order call this recording answered. */

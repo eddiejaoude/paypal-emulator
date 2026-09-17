@@ -26,6 +26,7 @@ tempDataDir("journey-store", {
 const {
   activeRecordingId,
   buildJourneyFor,
+  buildJourneyForResource,
   discardRecording,
   getJourneyRow,
   getRecordingJourney,
@@ -36,6 +37,7 @@ const {
   switchFocus,
 } = await import("@/lib/journey-store");
 const { addApiLog } = await import("@/lib/api-log-store");
+const { insertPayment } = await import("@/lib/sync-store");
 const { addEvent } = await import("@/lib/webhook-store");
 const { getDb } = await import("@/lib/db");
 
@@ -381,5 +383,122 @@ describe("two checkouts in one recording", () => {
     await saveRecording(row.id);
     await keepSeparate(row.id, OTHER_ORDER_ID);
     expect(await listJourneyRows(50)).toHaveLength(1);
+  });
+});
+
+describe("a journey inspected from a record", () => {
+  it("builds one from an order id with no session behind it", async () => {
+    await record({
+      id: "log-inspect-create",
+      path: "/v2/checkout/orders",
+      responseBody: createBody(ORDER_ID),
+      refs: [{ id: ORDER_ID, kind: "order", source: "response" }],
+    });
+    await record({
+      id: "log-inspect-capture",
+      path: `/v2/checkout/orders/${ORDER_ID}/capture`,
+      responseBody: CAPTURE_BODY,
+      refs: [
+        { id: ORDER_ID, kind: "order", source: "path" },
+        { id: CAPTURE_ID, kind: "capture", source: "response" },
+      ],
+    });
+
+    const journey = await buildJourneyForResource(ORDER_ID);
+    if (!journey) throw new Error("no journey");
+    expect(journey.status).toBe("inspected");
+    expect(journey.source).toBe("unknown");
+    expect(journey.focusOrderId).toBe(ORDER_ID);
+    // Five steps, not six: no session was open, so "Studio is listening"
+    // was never part of this story.
+    expect(journey.steps.map((step) => step.id)).toEqual([
+      "order-created",
+      "approved",
+      "captured",
+      "webhook",
+      "handler",
+    ]);
+    // Create, the approval the accepted capture proves, the capture, and the
+    // webhook that has not arrived, drawn as an absence rather than omitted.
+    expect(journey.events.map((event) => event.title)).toEqual([
+      "Create order",
+      "Buyer approved",
+      "Capture order",
+      "No webhook received yet",
+    ]);
+  });
+
+  it("reaches the whole checkout from a capture id", async () => {
+    await record({
+      id: "log-seed-create",
+      path: "/v2/checkout/orders",
+      responseBody: createBody(ORDER_ID),
+      refs: [{ id: ORDER_ID, kind: "order", source: "response" }],
+    });
+    await record({
+      id: "log-seed-capture",
+      path: `/v2/checkout/orders/${ORDER_ID}/capture`,
+      responseBody: CAPTURE_BODY,
+      refs: [
+        { id: ORDER_ID, kind: "order", source: "path" },
+        { id: CAPTURE_ID, kind: "capture", source: "response" },
+      ],
+    });
+
+    // Opened from the capture, which only ONE of the two calls named.
+    const journey = await buildJourneyForResource(CAPTURE_ID);
+    if (!journey) throw new Error("no journey");
+    expect(journey.focusOrderId).toBe(ORDER_ID);
+    expect(
+      journey.steps.find((step) => step.id === "order-created")?.state,
+    ).toBe("completed");
+  });
+
+  it("answers nothing for an id, an empty string or an absurd id with no records", async () => {
+    expect(await buildJourneyForResource("ORD-NEVER-SEEN")).toBeNull();
+    expect(await buildJourneyForResource("")).toBeNull();
+    expect(await buildJourneyForResource("x".repeat(65))).toBeNull();
+  });
+});
+
+describe("Transaction Search reconciliation", () => {
+  it("shows a reporting row that references the order as a later match, not as the order", async () => {
+    await record({
+      id: "log-reported-create",
+      path: "/v2/checkout/orders",
+      responseBody: createBody(ORDER_ID),
+      refs: [{ id: ORDER_ID, kind: "order", source: "response" }],
+    });
+    await insertPayment(
+      {
+        kind: "transaction",
+        id: "txn-row-key",
+        transactionId: "8XV12345TR678901K",
+        status: "COMPLETED",
+        amount: 84,
+        currency: "USD",
+        customer: "journey.buyer@email.com",
+        createdAt: "2026-09-16T11:00:00.000Z",
+        paypalReferenceId: ORDER_ID,
+        paypalReferenceType: "ODR",
+      },
+      "reporting",
+    );
+
+    const journey = await buildJourneyForResource(ORDER_ID);
+    if (!journey) throw new Error("no journey");
+    const reported = journey.events.find(
+      (event) => event.title === "Reported as a transaction",
+    );
+    expect(reported?.note).toBe("A later match, not merged with the order");
+    // The two records keep their own ids and their own chips.
+    expect(
+      journey.resources.map((resource) => `${resource.kind}:${resource.id}`),
+    ).toEqual(
+      expect.arrayContaining([
+        `Order:${ORDER_ID}`,
+        "Reported transaction:8XV12345TR678901K",
+      ]),
+    );
   });
 });

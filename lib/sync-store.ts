@@ -929,6 +929,55 @@ export async function getOrderById(id: string): Promise<Order | null> {
 }
 
 /**
+ * The Transaction Search rows that NAME an order as their reference, through
+ * PayPal's own `paypal_reference_id` with type `ODR`.
+ *
+ * The journey inspector's later-match read (#356). Deliberately a separate
+ * query rather than part of any order lookup: reporting reconciles hours
+ * after the fact, the row is a different object with its own id, and code
+ * that fetched both together would be one refactor away from merging them.
+ * Bounded, and ordered oldest first like every other journey read.
+ */
+export async function getReportedTransactionsForOrder(
+  orderId: string,
+  limit: number,
+): Promise<
+  Array<{
+    transactionId: string;
+    status: string;
+    amount: number;
+    currency: string;
+    createdAt: string;
+  }>
+> {
+  if (!orderId) return [];
+  const db = await getDb();
+  const result = await db.execute({
+    sql: `SELECT transaction_id, status, amount, currency, created_at
+            FROM synced_transactions
+           WHERE kind = 'transaction'
+             AND paypal_reference_id = ?
+             AND paypal_reference_id_type = 'ODR'
+           ORDER BY created_at, row_key
+           LIMIT ?`,
+    args: [orderId, limit],
+  });
+  return result.rows.flatMap((row) => {
+    const transactionId = row.transaction_id ? String(row.transaction_id) : "";
+    if (!transactionId) return [];
+    return [
+      {
+        transactionId,
+        status: String(row.status ?? ""),
+        amount: Number(row.amount ?? 0),
+        currency: String(row.currency ?? ""),
+        createdAt: String(row.created_at ?? ""),
+      },
+    ];
+  });
+}
+
+/**
  * Update the status of a stored payment (e.g. PENDING → COMPLETED), keyed by
  * Studio's row key. Only orders reach here, and an order's row key is its
  * Orders v2 id.

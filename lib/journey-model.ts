@@ -5,7 +5,11 @@ import type {
   ForwardBlockReason,
 } from "./webhook-policy";
 import type { PaymentStatus } from "@/types";
-import type { ResourceKind, ResourceRefSource } from "./request-correlation";
+import {
+  RESOURCE_KIND_LABELS,
+  type ResourceKind,
+  type ResourceRefSource,
+} from "./request-correlation";
 
 /**
  * The journey model — recorded evidence projected into one story.
@@ -110,11 +114,19 @@ export interface JourneyResource {
 /* Guide vocabulary                                                    */
 /* ------------------------------------------------------------------ */
 
+/** The sources a developer can choose when opening a recording session. */
 export const JOURNEY_SOURCE_IDS = ["app", "example", "testlab"] as const;
 
-export type JourneySourceId = (typeof JOURNEY_SOURCE_IDS)[number];
+/**
+ * `unknown` is not selectable and never reaches a session row: it is what a
+ * journey INSPECTED from a record carries, because Studio was not told where
+ * that traffic came from and must not claim it came from anywhere (#447).
+ */
+export type JourneySourceId = (typeof JOURNEY_SOURCE_IDS)[number] | "unknown";
 
-export function isJourneySourceId(value: string): value is JourneySourceId {
+export function isJourneySourceId(
+  value: string,
+): value is (typeof JOURNEY_SOURCE_IDS)[number] {
   return (JOURNEY_SOURCE_IDS as readonly string[]).includes(value);
 }
 
@@ -188,8 +200,34 @@ export const SOURCES: readonly Source[] = [
 
 export const DEFAULT_SOURCE = SOURCES[0]!;
 
+/**
+ * A journey inspected from a record rather than recorded as a session. It
+ * claims nothing: Studio has the calls and can say what they show, and it has
+ * no idea which application made them, so no coverage sentence is earned.
+ */
+export const UNKNOWN_SOURCE: Source = {
+  id: "unknown",
+  label: "Inspected from records",
+  recordedFrom: "Reconstructed from recorded evidence",
+  hasBuyerScreen: false,
+  badge: "Not recorded as a session",
+  recommendation: "",
+  coverage:
+    "Studio did not record this as a session, so it proves nothing about your UI.",
+  coverageTone: "zinc",
+  description:
+    "Built from the calls, deliveries and attempts Studio already held for this resource. Record a journey to watch the same story arrive.",
+  traceCaption:
+    "Reconstructed from recorded evidence. Matched on explicit recorded values only.",
+};
+
 export function sourceFor(id: JourneySourceId): Source {
-  return SOURCES.find((candidate) => candidate.id === id) ?? DEFAULT_SOURCE;
+  /* Falls back to the source that claims nothing, never to "My application":
+     a wrong badge here is a coverage claim nothing supports. */
+  return (
+    SOURCES.find((candidate) => candidate.id === id) ??
+    (id === "unknown" ? UNKNOWN_SOURCE : DEFAULT_SOURCE)
+  );
 }
 
 export interface EvidenceField {
@@ -254,7 +292,14 @@ export interface JourneyStep {
  */
 export type JourneyOutcome = "complete" | "failed" | "incomplete";
 
-export type JourneyStatus = "recording" | "saved" | "discarded";
+/**
+ * `inspected` is the one status with no `journeys` row behind it: the journey
+ * was built on demand from a resource id a developer opened from the records
+ * they were already reading (#447 task 9). It is history either way, and the
+ * evidence rules are identical; what differs is that no session was open, so
+ * the guide's "Studio is listening" step never applied.
+ */
+export type JourneyStatus = "recording" | "saved" | "discarded" | "inspected";
 
 /** Which target the recording ran against, in Studio's own vocabulary. */
 export type JourneyMode = "offline" | "sandbox";
@@ -394,7 +439,26 @@ export interface JourneyEvidence {
    * become this journey's focus.
    */
   resolvedRoots: readonly string[];
+  /**
+   * Transaction Search rows that REFERENCE this order, through PayPal's own
+   * `paypal_reference_id` with type `ODR`. Shown as a later match and never
+   * merged into the order: reporting reconciles asynchronously, the two are
+   * different objects with different ids, and merging them would claim
+   * PayPal reported a transaction Studio observed as an order (#356).
+   */
+  reportedTransactions?: readonly JourneyReportedTransaction[];
   order?: JourneyOrderState;
+}
+
+/** One reporting row that names this journey's order as its reference. */
+export interface JourneyReportedTransaction {
+  /** PayPal's `transaction_id`, which is NOT a row key. */
+  transactionId: string;
+  status: string;
+  amount: number;
+  currency: string;
+  /** `transaction_initiation_date`, PayPal's clock. */
+  createdAt: string;
 }
 
 /* ------------------------------------------------------------------ */
@@ -743,7 +807,17 @@ export function buildJourney(evidence: JourneyEvidence): Journey {
   const focusCalls = calls.filter((call) => {
     if (focusCall && call.id === focusCall.id) return true;
     if (!focusOrderId) return false;
-    if (call.refs.some((ref) => ref.id === focusOrderId)) return true;
+    /* Id AND kind. An id string is only unique within a kind: a reporting
+       row's transaction_id can equal an order id, and matching on the id
+       alone is what put one call on two timelines before #283's index was
+       corrected. A reporting call therefore never joins a checkout's story
+       here, which is the Orders v2 versus Transaction Search separation both
+       issues require. */
+    if (
+      call.refs.some((ref) => ref.id === focusOrderId && ref.kind === "order")
+    ) {
+      return true;
+    }
     const role = callRole(call.path);
     return "orderId" in role && role.orderId === focusOrderId;
   });
@@ -875,21 +949,27 @@ function project(input: ProjectInput): Built {
 
   /* 1. Studio is listening. The session itself settles it, and the evidence
         is the session: an open recording and the base URL it watches. */
-  steps.push({
-    id: "listening",
-    title: TITLES.listening,
-    why: WHY.listening,
-    state: "completed",
-    focusEvent: -1,
-    evidence: {
-      label: "Recording session",
-      fields: [
-        { name: "Session", value: evidence.session.recordingId, mono: true },
-        { name: "Proxy base URL", value: evidence.proxyBase, mono: true },
-        { name: "Target", value: targetLabel },
-      ],
-    },
-  });
+  /* An INSPECTED journey never had a session, so this step is not part of its
+     story rather than being checked off from something that did not happen.
+     Its guide is five steps, and every count on every surface is derived from
+     steps.length, so nothing else has to be told about it. */
+  if (evidence.session.status !== "inspected") {
+    steps.push({
+      id: "listening",
+      title: TITLES.listening,
+      why: WHY.listening,
+      state: "completed",
+      focusEvent: -1,
+      evidence: {
+        label: "Recording session",
+        fields: [
+          { name: "Session", value: evidence.session.recordingId, mono: true },
+          { name: "Proxy base URL", value: evidence.proxyBase, mono: true },
+          { name: "Target", value: targetLabel },
+        ],
+      },
+    });
+  }
 
   /* 2. Order created through Studio. */
   let orderEventIndex = -1;
@@ -1435,6 +1515,12 @@ function project(input: ProjectInput): Built {
     }),
   );
 
+  /* The three a checkout always has something to say about, whether or not
+     it got one, then every OTHER kind the recorded calls explicitly named:
+     an authorization from an AUTHORIZE intent, a refund of the capture, a
+     subscription, a reported transaction. Read from api_log_resources rather
+     than from a list of kinds this file knows about, so a journey seeded
+     from any of them shows what the records hold (#448). */
   const resources: JourneyResource[] = [
     {
       kind: "Order",
@@ -1453,6 +1539,53 @@ function project(input: ProjectInput): Built {
       focusEvent: webhookEventIndex,
     },
   ];
+  /* Reporting reconciles later and separately: a row that names this order
+     through paypal_reference_id is drawn as its own arrival, after the
+     handler, and the order keeps its own identity. Never a merge, and never
+     the same chip as the capture. */
+  for (const reported of evidence.reportedTransactions ?? []) {
+    const index = events.length;
+    events.push({
+      id: `reported-${reported.transactionId}`,
+      at: since(startedAt, reported.createdAt),
+      from: "paypal",
+      to: "studio",
+      title: "Reported as a transaction",
+      detail: `Transaction Search ${reported.status}`,
+      note: "A later match, not merged with the order",
+      outcome: "success",
+      summary:
+        "PayPal's reporting API later returned a transaction that names this order as its reference. It is a separate record with its own id, and Studio keeps the two apart.",
+      evidenceLabel:
+        "order id in the reporting row's paypal_reference_id, with type ODR",
+      requestEvidence: {
+        transaction_id: reported.transactionId,
+        paypal_reference_id: focusOrderId ?? null,
+        paypal_reference_id_type: "ODR",
+        status: reported.status,
+      },
+      experience: "success",
+    });
+    resources.push({
+      kind: RESOURCE_KIND_LABELS.transaction,
+      id: reported.transactionId,
+      focusEvent: index,
+    });
+  }
+
+  const namedKinds: Record<string, true> = { order: true, capture: true };
+  for (const call of input.focusCalls) {
+    for (const ref of call.refs) {
+      if (namedKinds[ref.kind]) continue;
+      namedKinds[ref.kind] = true;
+      const eventIndex = events.findIndex((event) => event.id === call.id);
+      resources.push({
+        kind: RESOURCE_KIND_LABELS[ref.kind],
+        id: ref.id,
+        focusEvent: eventIndex === -1 ? orderEventIndex : eventIndex,
+      });
+    }
+  }
 
   return { events, resources, steps };
 }
