@@ -7,6 +7,7 @@ import {
   type PayoutActionResult,
 } from "@/app/actions/payout";
 import { Button } from "@/components/ui/button";
+import { NoActions } from "@/components/ui/empty-state";
 import { actionLink, actionMessage, useToast } from "@/components/ui/toast";
 import { useServerAction } from "@/components/ui/use-server-action";
 import type { PayoutBatchStatus } from "@/types";
@@ -92,7 +93,7 @@ export function PayoutBatchActions({
     );
   }
 
-  return <span className="text-[11px] text-zinc-400">—</span>;
+  return <NoActions />;
 }
 
 /**
@@ -120,7 +121,7 @@ export function PayoutItemActions({
   });
 
   if (status !== "UNCLAIMED") {
-    return <span className="text-[11px] text-zinc-400">—</span>;
+    return <NoActions />;
   }
 
   return (
@@ -135,7 +136,7 @@ export function PayoutItemActions({
         })
       }
       disabled={isPending}
-      title="Cancel the unclaimed payout — the item becomes RETURNED and the money comes back to you"
+      title="Cancel the unclaimed payout: the item becomes RETURNED and the money comes back to you"
       variant="default"
       size="sm"
     >

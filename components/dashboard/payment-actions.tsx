@@ -13,6 +13,7 @@ import {
 } from "@/app/actions/order";
 import { removeObservedPayment } from "@/app/actions/reset";
 import { Button } from "@/components/ui/button";
+import { NoActions } from "@/components/ui/empty-state";
 import { actionLink, actionMessage, useToast } from "@/components/ui/toast";
 import { useServerAction } from "@/components/ui/use-server-action";
 import { OBSERVED_PAYMENT_SOURCES } from "@/types";
@@ -326,9 +327,9 @@ export function PaymentActions({
 
   // PayPal's sandbox is the target: nothing below can run, so the row says
   // what it is instead of offering a refusal. A terminal row falls through
-  // deliberately, to the same dash it shows offline: it has no actions in
-  // either mode, and naming the emulator would imply switching target gives
-  // it some.
+  // deliberately, to the same "no actions" cell it shows offline: it has no
+  // actions in either mode, and naming the emulator would imply switching
+  // target gives it some.
   if (!offline && !terminal) {
     return <NoActionsNote status={status} intent={intent} />;
   }
@@ -363,7 +364,7 @@ export function PaymentActions({
               run("Funds reserved", () => authorizeOrderAction(paymentId))
             }
             disabled={isPending}
-            title="Reserve the funds — fires PAYMENT.AUTHORIZATION.CREATED"
+            title="Reserve the funds: fires PAYMENT.AUTHORIZATION.CREATED"
             variant="default"
             size="sm"
           >
@@ -375,7 +376,7 @@ export function PaymentActions({
               run("Payment captured", () => captureOrderAction(paymentId))
             }
             disabled={isPending}
-            title="Capture the payment — fires PAYMENT.CAPTURE.COMPLETED"
+            title="Capture the payment: fires PAYMENT.CAPTURE.COMPLETED"
             variant="default"
             size="sm"
           >
@@ -439,7 +440,7 @@ export function PaymentActions({
                 )
               }
               disabled={isPending}
-              title="Move the reserved funds — fires PAYMENT.CAPTURE.COMPLETED"
+              title="Move the reserved funds: fires PAYMENT.CAPTURE.COMPLETED"
               variant="default"
               size="sm"
             >
@@ -452,7 +453,7 @@ export function PaymentActions({
               ref={voidRef}
               onClick={() => setConfirming("void")}
               disabled={isPending}
-              title="Release the reserved funds — terminal"
+              title="Release the reserved funds: terminal"
               variant="danger"
               size="sm"
             >
@@ -470,7 +471,7 @@ export function PaymentActions({
               )
             }
             disabled={isPending}
-            title="Simulate the eCheck clearing — fires PAYMENT.CAPTURE.COMPLETED"
+            title="Simulate the eCheck clearing: fires PAYMENT.CAPTURE.COMPLETED"
             variant="default"
             size="sm"
           >
@@ -483,7 +484,7 @@ export function PaymentActions({
               )
             }
             disabled={isPending}
-            title="Simulate the eCheck bouncing — fires PAYMENT.CAPTURE.DENIED"
+            title="Simulate the eCheck bouncing: fires PAYMENT.CAPTURE.DENIED"
             variant="danger"
             size="sm"
           >
@@ -555,7 +556,7 @@ export function PaymentActions({
               setConfirming("refund");
             }}
             disabled={isPending}
-            title="Refund the capture, fully or partially — fires PAYMENT.CAPTURE.REFUNDED with the refund amount"
+            title="Refund the capture, fully or partially: fires PAYMENT.CAPTURE.REFUNDED with the refund amount"
             variant="danger"
             size="sm"
           >
@@ -563,7 +564,7 @@ export function PaymentActions({
           </Button>
         ))}
 
-      {terminal && <span className="text-[11px] text-zinc-400">—</span>}
+      {terminal && <NoActions />}
     </span>
   );
 }
