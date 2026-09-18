@@ -373,14 +373,16 @@ describe("a dangling symlink in the cassette directory", () => {
   });
 
   afterEach(async () => {
+    // `rmSync` above already removed LINK, so the loop only ever has the
+    // EXTRA links a multi-entry test seeded to clear. Deleting them through
+    // the store rather than the filesystem is deliberate: it also drops the
+    // cached index, so a later describe rebuilds against the clean directory.
     rmSync(LINK, { force: true });
-    // The store cached an index built with the symlink in its signature;
-    // clear it so a later describe rebuilds against the clean directory.
     for (const name of readdirSync(CASSETTES)) {
-      if (name.startsWith("2026-01-01T") || name === "dangling.json") {
-        await store.deleteCassette(name);
-      }
+      if (name.startsWith("2026-01-01T")) await store.deleteCassette(name);
     }
+    // LINK went by filesystem, so the index still holds it in its signature.
+    await store.setCassetteMode("off");
   });
 
   it("answers 200 and still replays the recorded body, and names the bad entry", async () => {

@@ -534,7 +534,13 @@ describe("the cassette panel's unreadable row (#254)", () => {
         /Unreadable: it points at a file that is not there/,
       ),
     ).toBeTruthy();
-    expect(within(row).queryByText("-")).toBeNull();
+    // The rule names the em and en dash, not just hyphen-minus, and it bans a
+    // dash as a VALUE. `queryByText("-")` only ever matched hyphen-minus, so
+    // it could not fail the way it claimed (#254 review round 2). Assert on
+    // the row's own text instead: none of the three dash characters stands in
+    // for the count and size a healthy cassette shows.
+    expect(row.textContent ?? "").not.toMatch(/[-\u2013\u2014]\s*$/);
+    expect(row.textContent ?? "").not.toMatch(/[\u2013\u2014]/);
     // The same control a healthy cassette has, so the developer can delete the
     // file that broke replay from the one surface that used to hide it.
     expect(within(row).getByRole("button", { name: "Delete" })).toBeTruthy();

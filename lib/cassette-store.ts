@@ -464,10 +464,15 @@ function cursors(): Map<string, number> {
  * answered 500. The fix does NOT drop the unreadable entry from the
  * signature: its NAME still goes in, and only its size and mtime, which
  * cannot be read, are left out, replaced by the literal `unreadable`. That is
- * the decision #254 asked to be stated. The signature exists to detect
- * CHANGE, so an entry that cannot be read must stay named in it, or a symlink
- * appearing beside an already-loaded index, or one that later gets fixed,
- * would not invalidate the index and replay would keep serving a stale view.
+ * the decision #254 asked to be stated, and the reason is the principle the
+ * issue gave rather than a mechanical effect: the signature exists to detect
+ * CHANGE, and an entry that cannot be read should not silently drop out of
+ * it. One effect IS measured and tested, a link appearing beside an
+ * already-loaded index (see the test of that name): under a dropped-name
+ * signature nothing would change, so the stale index would never notice it.
+ * No wider claim is made here; a fixed link, for instance, reloads under
+ * either design, because the newly readable name enters the signature on its
+ * own.
  * What the entry does NOT do is decide whether the readable recordings load:
  * it contributes no takes, so the others replay regardless. The name is
  * surfaced where a developer meets it: `unreadableCassettes` feeds the
@@ -485,8 +490,11 @@ function directorySignature(entries: CassetteEntryStat[]): string {
 }
 
 /**
- * The log half of naming an unreadable entry. `warn`, because replay is
- * degraded and handled rather than broken.
+ * The log half of naming an unreadable entry. Level depends on the cause: a
+ * recognized errno, or a stat that succeeded but was not a regular file,
+ * `console.warn` because replay is degraded and handled; an errno this module
+ * does not recognize goes to `console.error`, since an unknown filesystem
+ * fault is not a benign "delete this file" case.
  *
  * Once per index LOAD, not once per request: the signature only changes when
  * the directory does, so a dangling symlink left in place says this once

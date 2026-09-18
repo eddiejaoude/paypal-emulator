@@ -1137,9 +1137,11 @@ describe("ordered replay", () => {
 
 /**
  * #254: an entry the store cannot read must not fail replay, and must be
- * surfaced so Settings can delete it. The signature skips it (replay's job is
- * the recordings that ARE readable), but its NAME stays visible: dropping it
- * silently was half the bug.
+ * surfaced so Settings can delete it. The signature keeps the entry's NAME
+ * and leaves out only the size and mtime it cannot read, replacing them with
+ * the literal `unreadable`; what the entry does not do is contribute takes,
+ * so the readable cassettes replay regardless. Dropping the name silently was
+ * half the bug.
  *
  * Boundaries, per the house rule and the issue's own list: zero entries, one
  * unreadable entry alone, one beside a real cassette, several unreadable, and
@@ -1284,5 +1286,58 @@ describe("unreadable entries in the cassette directory", () => {
     // The readable cassette still replays (the index reloaded, it did not break).
     expect(store.findRecording(key)).not.toBe(null);
     expect(store.unreadableCassettes()).toEqual([linkName]);
+  });
+
+  /**
+   * The log level the remediation added, tested on BOTH sides: a recognized
+   * errno names a file the developer can delete, so it is `warn`; one this
+   * module does not recognize is not that, so it is `error` for a human to
+   * look at. Neither fails the request, which is what #254 is about.
+   */
+  it("logs a recognized errno (ENOENT) at warn, carrying the cause", () => {
+    const linkName = "2026-09-18T10-00-00-000Z.json";
+    danglingSymlink(linkName);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      // Forces the index load that reports.
+      expect(store.findRecording("GET /v1/anything")).toBe(null);
+      expect(error).not.toHaveBeenCalled();
+      expect(warn).toHaveBeenCalledTimes(1);
+      const call = at(warn.mock.calls, 0);
+      expect(String(call[0])).toContain(linkName);
+      expect((call[1] as { code?: string } | undefined)?.code).toBe("ENOENT");
+    } finally {
+      warn.mockRestore();
+      error.mockRestore();
+    }
+  });
+
+  it("boundary: logs an UNrecognized errno (EIO) at error, not warn", () => {
+    // A real file, so readdirSync still lists a name; statSync is what fails,
+    // with an errno outside KNOWN_UNREADABLE_CODES.
+    writeRealCassette("2026-09-18T09-00-00-000Z.json", "GET /v1/eio");
+    const boom = Object.assign(new Error("EIO: i/o error, stat"), {
+      code: "EIO",
+    });
+    const statSpy = vi.spyOn(fs, "statSync").mockImplementation(() => {
+      throw boom;
+    });
+    syncBuiltinESMExports();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(store.findRecording("GET /v1/eio")).toBe(null);
+      expect(warn).not.toHaveBeenCalled();
+      expect(error).toHaveBeenCalledTimes(1);
+      const call = at(error.mock.calls, 0);
+      expect(String(call[0])).toContain("2026-09-18T09-00-00-000Z.json");
+      expect(call[1]).toBe(boom);
+    } finally {
+      warn.mockRestore();
+      error.mockRestore();
+      statSpy.mockRestore();
+      syncBuiltinESMExports();
+    }
   });
 });
