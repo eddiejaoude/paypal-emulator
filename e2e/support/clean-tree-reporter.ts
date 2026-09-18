@@ -30,11 +30,13 @@ import { gitSandboxEnv } from "@/tests/support/git-sandbox";
  * which the 12 servers are actually stopped and everything they were ever
  * going to write is written; and the constructor runs at config load, before
  * a single server boots, which is the last moment the tree is still only the
- * developer's. It is listed FIRST in playwright.config.ts's reporter arrays
- * because the multiplexer calls `onEnd` in array order and each reporter sees
- * what the previous ones left in the shared result: last, it would fail a run
- * `json` had already serialised as passed and `list` had already printed
- * green.
+ * developer's. It is listed in playwright.config.ts's reporter arrays ahead of
+ * `list`, `html` and `json` because the multiplexer calls `onEnd` in array
+ * order and each reporter sees what the previous ones left in the shared
+ * result: last, it would fail a run `json` had already serialised as passed
+ * and `list` had already printed green. The one entry ahead of it is
+ * orphan-reaper, whose constructor clears the ports a previous run left held
+ * before this one records the tree (#450).
  *
  * BEFORE-and-AFTER, not "porcelain is empty": a developer with uncommitted
  * work is entitled to run the suite. The pre-push gate refuses to push a dirty
