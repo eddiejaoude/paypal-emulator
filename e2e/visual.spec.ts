@@ -174,11 +174,19 @@ function prefersReducedMotion(page: Page): Promise<boolean> {
  * The play state of every `dashdraw` animation the page is running, as the
  * page itself reports it. `dashdraw` is the keyframe React Flow marches its
  * animated edges with (@xyflow/react dist/style.css), so this is the marching
- * dashes and nothing else. A `CSSAnimation` (not a bare `Animation`) with a
- * stylesheet origin is what a CSS `animation` produces; filtering to it keeps
- * the query honest about what it is measuring (#252).
+ * dashes and nothing else.
+ *
+ * `instanceof CSSAnimation` narrows to animations declared by a CSS
+ * `animation` property, which excludes scripted `element.animate()` ones. It
+ * does NOT say where the declaration came from: an inline `style` attribute
+ * yields a `CSSAnimation` too. Ruling the inline-style hypothesis out for
+ * #252 needed the separate `document.styleSheets` walk recorded on the issue,
+ * not this filter.
+ *
+ * Returns the play states alone, so the reduce and no-preference halves of
+ * the test below compare the same shape of value.
  */
-function dashdrawAnimations(page: Page): Promise<Array<{ state: string }>> {
+function dashdrawAnimations(page: Page): Promise<string[]> {
   return page.evaluate(() =>
     document
       .getAnimations()
@@ -187,7 +195,7 @@ function dashdrawAnimations(page: Page): Promise<Array<{ state: string }>> {
           animation instanceof CSSAnimation &&
           animation.animationName === "dashdraw",
       )
-      .map((animation) => ({ state: animation.playState })),
+      .map((animation) => animation.playState),
   );
 }
 
@@ -1102,8 +1110,10 @@ test.describe("Visual regression", () => {
     // asks for no reduced motion must run all four, or "zero under reduce" is
     // indistinguishable from a query that names nothing. `reducedMotion` is
     // passed EXPLICITLY because a context that omits it inherits this
-    // project's `reduce` (measured in #216), and `baseURL` because a
-    // hand-made context does not inherit the project's.
+    // project's `reduce` (measured in #216). `baseURL` IS inherited by a
+    // hand-made context (playwright/lib/index.js:127-131 and :332-333, the
+    // same route `reducedMotion` takes); it is passed anyway so the context's
+    // target is readable at the call site rather than two files away.
     const control = await browser.newContext({
       reducedMotion: "no-preference",
       baseURL,
@@ -1116,17 +1126,17 @@ test.describe("Visual regression", () => {
         .click();
       expect(await prefersReducedMotion(other)).toBe(false);
       await expect(other.locator(activePaths)).toHaveCount(4);
-      // Poll: the CSS animation registers a tick after the edge paints, so a
-      // single read can race it. Under reduce there is nothing to wait for.
+      // Belt and braces: `getAnimations()` applies pending style before it
+      // answers (Web Animations Level 1), so a single read should already see
+      // a just-painted edge's animation. The poll costs nothing and removes
+      // the question; no race was ever measured here. Under reduce there is
+      // nothing to wait for, so that half reads once.
       await expect
-        .poll(
-          async () => (await dashdrawAnimations(other)).map((a) => a.state),
-          {
-            message:
-              "no reduced-motion preference, so all four edges should be " +
-              "marching",
-          },
-        )
+        .poll(() => dashdrawAnimations(other), {
+          message:
+            "no reduced-motion preference, so all four edges should be " +
+            "marching",
+        })
         .toEqual(["running", "running", "running", "running"]);
     } finally {
       await control.close();
