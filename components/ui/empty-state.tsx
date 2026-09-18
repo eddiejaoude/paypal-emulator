@@ -36,9 +36,10 @@ export function EmptyRow({
  * cancelled invoice, a finished payout batch, a claimed payout item, a
  * refunded or voided payment.
  *
- * One home for one word, because four cells render this state
- * (components/dashboard/invoice-actions.tsx, payout-actions.tsx twice, and
- * payment-actions.tsx) and each of them used to render a bare em dash. A
+ * One home for one word, because five cells render this state
+ * (components/dashboard/invoice-actions.tsx, payout-actions.tsx twice,
+ * payment-actions.tsx and dispute-actions.tsx) and each of them used to
+ * render a bare em dash. A
  * dash is never a value: in an "Actions" column it announces as nothing at
  * all, so a screen reader user heard the column header and then silence,
  * with no way to tell an inert row from a row whose buttons failed to

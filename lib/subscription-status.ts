@@ -169,7 +169,7 @@ export const SUBSCRIPTION_STATUS_PRESENTATION: Record<
     note: "The term ran out; an expired subscription cannot be resumed",
   },
   UNKNOWN: {
-    label: "Subscription in an unrecognised status",
+    label: "Subscription in an unrecognized status",
     color: "orange",
     note: "PayPal reported a status this build does not know: check the server log for the raw value",
   },
@@ -179,11 +179,18 @@ export const SUBSCRIPTION_STATUS_PRESENTATION: Record<
  * What a producer writes into `Subscriber.nextBillingDate` when PayPal
  * reported no next billing time at all.
  *
- * Empty rather than an omitted field: `updateSubscriberStatus`
- * (lib/sync-store.ts) treats an omitted date as "leave the stored one
- * alone", which is the opposite of what a producer means here. "Known to be
- * absent" and "do not update this column" have to be different values, or a
- * cancelled subscription keeps advertising the date it used to bill on.
+ * Empty because the field is a required `string` (see Subscriber in
+ * types/index) that has to hold SOMETHING, and `""` is the one value that is
+ * both falsy and unparseable: every existing reader either tests it for
+ * truthiness or runs it through `Date.parse`, so all of them treat it as
+ * absence without being changed.
+ *
+ * It does NOT signal "absent" to `updateSubscriberStatus`: that function
+ * guards with `if (nextBillingDate)` (lib/sync-store.ts), so `""` takes the
+ * same leave-the-column-alone branch an omitted argument does. Absence is
+ * expressed by WRITING this value in a full row upsert, never by passing it
+ * to that updater. An earlier version of this comment claimed the two were
+ * distinguishable there; they are not.
  *
  * Empty rather than a dash: a dash is never a value, and this string reaches
  * a date column on the Subscriptions page and on a customer's profile. Rows
@@ -238,6 +245,14 @@ export function nextBillingLabel(
   stored: string,
   status: SubscriptionStatus,
 ): string {
+  // A terminal status wins over whatever date is stored, deliberately.
+  // `updateSubscriberStatus` moves a subscription to CANCELLED or EXPIRED
+  // without clearing next_billing_date, so the row keeps the date it used to
+  // bill on. Formatting it would advertise a charge that cannot happen, which
+  // is a worse lie than the dash this function replaced.
+  if (NEXT_BILLING_ABSENCE[status] === "No next charge") {
+    return NEXT_BILLING_ABSENCE[status];
+  }
   return Number.isNaN(Date.parse(stored))
     ? NEXT_BILLING_ABSENCE[status]
     : fmtDate(stored);

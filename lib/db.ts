@@ -832,7 +832,12 @@ export async function ensureSchema(db: Client): Promise<void> {
         plan_name         TEXT NOT NULL DEFAULT '',
         email             TEXT NOT NULL DEFAULT '',
         status            TEXT NOT NULL DEFAULT 'ACTIVE',
-        next_billing_date TEXT NOT NULL DEFAULT '—',
+        -- NEXT_BILLING_UNSET (lib/subscription-status.ts), not a dash: this
+        -- default mints the value for every row inserted without one, so a
+        -- dash here would reintroduce the sentinel the producers retired.
+        -- nextBillingLabel treats any unparseable value as absence, so rows
+        -- an earlier build defaulted to '—' still render the right word.
+        next_billing_date TEXT NOT NULL DEFAULT '',
         amount            REAL NOT NULL DEFAULT 0,
         currency          TEXT NOT NULL DEFAULT 'USD',
         trial_ends_at     TEXT,

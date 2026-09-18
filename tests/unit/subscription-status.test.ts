@@ -21,6 +21,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   canSubscriptionAction,
   isDocumentedSubscriptionStatus,
+  NEXT_BILLING_ABSENCE,
   NEXT_BILLING_UNSET,
   nextBillingLabel,
   parseSubscriptionStatus,
@@ -29,6 +30,7 @@ import {
   type SubscriptionAction,
 } from "@/lib/subscription-status";
 import { SUBSCRIPTION_STATUSES } from "@/types";
+import { fmtDate } from "@/lib/format";
 import type * as DbModule from "@/lib/db";
 import type * as SyncStoreModule from "@/lib/sync-store";
 import type { Subscriber, SubscriptionStatus } from "@/types";
@@ -254,10 +256,25 @@ describe("storage round-trip", () => {
  * the status, at render, for the reason the helper's comment gives.
  */
 describe("nextBillingLabel", () => {
-  it("formats a stored date and ignores the status entirely", () => {
+  it("formats a stored date for every status that can still bill", () => {
     for (const status of SUBSCRIPTION_STATUSES) {
+      if (NEXT_BILLING_ABSENCE[status] === "No next charge") continue;
+      // fmtDate, not a literal: DATE_WITH_YEAR sets no timeZone and the
+      // suite pins no TZ, so a literal would pass only in some zones.
       expect(nextBillingLabel("2026-10-01T00:00:00Z", status), status).toBe(
-        "Oct 1, 2026",
+        fmtDate("2026-10-01T00:00:00Z"),
+      );
+    }
+  });
+
+  it("refuses to advertise a stored date once the status is terminal", () => {
+    // updateSubscriberStatus moves a subscription to CANCELLED or EXPIRED
+    // without clearing next_billing_date, so a real date survives the
+    // transition. Formatting it would promise a charge that cannot happen,
+    // which is a worse lie than the dash this replaced. The status wins.
+    for (const status of ["CANCELLED", "EXPIRED"] as const) {
+      expect(nextBillingLabel("2026-10-01T00:00:00Z", status), status).toBe(
+        "No next charge",
       );
     }
   });
