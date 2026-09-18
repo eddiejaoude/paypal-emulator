@@ -453,6 +453,11 @@ function stopPids(
 /**
  * Clear the suite's leftovers, or refuse the run and say what is in the way.
  *
+ * It says so either way, including when it found nothing: silence cannot be
+ * told apart from a preflight that did not run at all, which is why
+ * clean-tree-reporter prints "working tree unchanged by the run" on its happy
+ * path rather than only on its unhappy one.
+ *
  * Returns the reaped holders, so a caller (and a test) can see what it did
  * rather than parse what it printed.
  */
@@ -461,8 +466,12 @@ export function reapOrphanedSuiteServers(
   graceMs = 5_000,
 ): readonly Attributed[] {
   const ports = suitePorts();
+  const window = `${ports[0]} to ${ports[ports.length - 1]}`;
   const holders = io.listHolders(ports);
-  if (holders.length === 0) return [];
+  if (holders.length === 0) {
+    io.log(`[e2e preflight] no leftover suite servers on ports ${window}`);
+    return [];
+  }
 
   const { attributed, foreign } = classifyHolders(
     holders,
@@ -473,7 +482,10 @@ export function reapOrphanedSuiteServers(
 
   if (foreign.length > 0)
     throw new Error(refusalMessage(foreign, PORT_MAP.BASE_PORT));
-  if (attributed.length === 0) return [];
+  if (attributed.length === 0) {
+    io.log(`[e2e preflight] no leftover suite servers on ports ${window}`);
+    return [];
+  }
 
   const pids = [...new Set(attributed.flatMap((one) => one.pids))];
   stopPids(io, pids, graceMs);

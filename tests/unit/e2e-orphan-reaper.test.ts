@@ -313,11 +313,16 @@ describe("what the reaper may kill", () => {
 });
 
 describe("what the reaper does about it", () => {
-  it("signals nothing and says nothing when no port is held", () => {
+  it("signals nothing when no port is held, and still says the sweep ran", () => {
+    // A silent preflight cannot be told apart from one that did not run, and
+    // "reaped nothing on a clean window" is the answer a reader needs.
     const io = fakeIo([], []);
     expect(reapOrphanedSuiteServers(io)).toEqual([]);
     expect(io.signals).toEqual([]);
-    expect(io.lines).toEqual([]);
+    const ports = suitePorts();
+    expect(io.lines).toEqual([
+      `[e2e preflight] no leftover suite servers on ports ${ports[0]} to ${ports[ports.length - 1]}`,
+    ]);
   });
 
   it("stops one orphan with SIGTERM and names what it reaped", () => {
