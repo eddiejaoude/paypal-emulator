@@ -62,7 +62,7 @@ vi.mock("next/headers", () => ({
 }));
 
 // `fetch` is the seam for every case below; `paypalRequest` is spied for the
-// ONE it cannot reach. That client normalises every transport failure into a
+// ONE it cannot reach. That client normalizes every transport failure into a
 // `PayPalApiError` carrying a sentence, so the messageless throw the
 // exchange's own fallback answers can only be injected above it. Spread, so
 // every other export stays genuine.

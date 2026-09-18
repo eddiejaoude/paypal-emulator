@@ -7,7 +7,7 @@
  *      PayPal, and matching walks the places PayPal puts IDENTIFIERS:
  *      `details[].issue` (the specific business error), the top-level `name`,
  *      and OAuth's `error`. It falls back to an HTTP-status explanation when
- *      the body carries nothing recognisable, so a failed request always gets
+ *      the body carries nothing recognizable, so a failed request always gets
  *      SOME explanation.
  *   2. `errorBodyMessage` — the one sentence an action, a tool or a panel
  *      quotes when the call was ANSWERED and the answer said no. Same body,

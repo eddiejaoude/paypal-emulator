@@ -826,7 +826,7 @@ export interface JourneyRunOptions {
  * What the Test Lab reads when a scenario stopped and the throw carried no
  * words of its own: a non-Error value, or an `Error` with an empty message.
  * "Journey failed" named what failed and gave no next step, and it used the
- * codebase's word rather than the reader's: the panel, the catalogue and the
+ * codebase's word rather than the reader's: the panel, the catalog and the
  * MCP tool all call these scenarios (#431).
  *
  * Written here rather than taken from `thrownMessage` (app/actions/result.ts)

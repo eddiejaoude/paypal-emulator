@@ -51,7 +51,7 @@ vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
 // `fetch` stays the seam for every row below; this one export is spied so the
 // ONE case it cannot reach is testable: the token mint throwing a value with
-// no message. `paypalRequest` normalises every transport failure into a
+// no message. `paypalRequest` normalizes every transport failure into a
 // `PayPalApiError` that carries a sentence, so a messageless throw can only
 // be injected above it. Spread, so every other export stays genuine.
 vi.mock("@/lib/paypal-api", async (importOriginal) => {
