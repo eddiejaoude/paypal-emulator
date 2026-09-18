@@ -27,7 +27,10 @@ import {
   classifyHolders,
   cloudflaredPublishedPorts,
   installInterruptCleanup,
+  isSupportScript,
+  ownedRunMessage,
   ownWebServerGroups,
+  parseLsofHolders,
   reapOrphanedSuiteServers,
   refusalMessage,
   suitePorts,
@@ -62,11 +65,22 @@ function row(
   return { pid, ppid, pgid, command };
 }
 
+/** The error `process.kill` really raises, which the reaper branches on. */
+function systemError(code: string): Error {
+  return Object.assign(new Error(code.toLowerCase()), { code });
+}
+
 /** An `io` that records every signal instead of sending it. */
 function fakeIo(
   holders: readonly PortHolder[],
   processes: readonly ProcessRow[],
-  options: { readonly immortal?: readonly number[] } = {},
+  options: {
+    readonly immortal?: readonly number[];
+    /** Pids that answer EPERM: alive, and owned by somebody else. */
+    readonly forbidden?: readonly number[];
+    /** Rows `listProcesses` returns after the first call, for pid reuse. */
+    readonly rowsAfterGrace?: readonly ProcessRow[];
+  } = {},
 ): ReaperIo & {
   readonly signals: [number, NodeJS.Signals | 0][];
   readonly lines: string[];
@@ -76,16 +90,23 @@ function fakeIo(
   const lines: string[] = [];
   const sleeps: number[] = [];
   const dead = new Set<number>();
+  let reads = 0;
   return {
     signals,
     lines,
     sleeps,
     listHolders: () => holders,
-    listProcesses: () => processes,
+    listProcesses: () => {
+      reads += 1;
+      return reads > 1 && options.rowsAfterGrace !== undefined
+        ? options.rowsAfterGrace
+        : processes;
+    },
     signal: (pid, signal) => {
       signals.push([pid, signal]);
+      if (options.forbidden?.includes(pid)) throw systemError("EPERM");
       if (signal === 0) {
-        if (dead.has(pid)) throw new Error("ESRCH");
+        if (dead.has(pid)) throw systemError("ESRCH");
         return;
       }
       if (signal === "SIGTERM" && !options.immortal?.includes(pid))
@@ -240,7 +261,7 @@ describe("what the reaper may kill", () => {
       ports,
       process.pid,
     );
-    expect(sweep).toEqual({ attributed: [], foreign: [] });
+    expect(sweep).toEqual({ attributed: [], foreign: [], owned: [] });
   });
 
   it("ignores a port whose holder has already gone", () => {
@@ -253,7 +274,7 @@ describe("what the reaper may kill", () => {
       ports,
       999999,
     );
-    expect(sweep).toEqual({ attributed: [], foreign: [] });
+    expect(sweep).toEqual({ attributed: [], foreign: [], owned: [] });
   });
 
   it("counts one server holding one port once, however many addresses lsof lists", () => {
@@ -278,12 +299,14 @@ describe("what the reaper may kill", () => {
       ports,
       999999,
     );
-    expect(sweep).toEqual({ attributed: [], foreign: [] });
+    expect(sweep).toEqual({ attributed: [], foreign: [], owned: [] });
   });
 
-  it("stops walking ancestors before it reaches the shell that started the run", () => {
-    // Four deep covers listener, `npm exec`, the `sh -c` Playwright wraps it
-    // in. Anything further up is the terminal, the editor or the agent.
+  it("accepts only the next start tie above the holder", () => {
+    // The walk exists because the listener's title says nothing and its
+    // parent names the port. Every other tie describes the process that is
+    // executing, so an unrelated chain with a suite command four rows up is
+    // not the suite's.
     const sweep = classifyHolders(
       [{ pid: 100, port: 3699 }],
       [
@@ -298,6 +321,95 @@ describe("what the reaper may kill", () => {
     );
     expect(sweep.attributed).toEqual([]);
     expect(sweep.foreign.map((one) => one.pid)).toEqual([100]);
+  });
+
+  it("never kills a live run's servers, and names the run that owns them", () => {
+    // Measured on this machine with six workers on one board: a second
+    // runner's server ties at the `npm exec` row exactly as an orphan does,
+    // and nothing below the owner tells them apart. Killing it would fail
+    // somebody else's gate and read as a regression in their branch, which
+    // is the whole failure this issue is about, one machine over.
+    const sweep = classifyHolders(
+      [{ pid: 34069, port: 3699 }],
+      [
+        row(34069, 34033, "next-server (v16.3.4)"),
+        row(34033, 34030, "npm exec next start -p 3699"),
+        row(34030, 33998, "/bin/sh -c npx next start -p 3699"),
+        row(33998, 500, "node node_modules/.bin/playwright test"),
+        row(500, 1, "zsh"),
+      ],
+      ports,
+      999999,
+    );
+    expect(sweep.attributed).toEqual([]);
+    expect(sweep.foreign).toEqual([]);
+    expect(sweep.owned).toEqual([
+      {
+        port: 3699,
+        pid: 34069,
+        command: "next-server (v16.3.4)",
+        ownerPid: 33998,
+        ownerCommand: "node node_modules/.bin/playwright test",
+      },
+    ]);
+  });
+
+  it("reaps a leftover whose owner is gone, and one whose parent left no row", () => {
+    const orphaned = classifyHolders(
+      [{ pid: 200, port: 3699 }],
+      [
+        row(200, 201, "next-server (v16.3.4)"),
+        row(201, 1, "npm exec next start -p 3699"),
+      ],
+      ports,
+      999999,
+    );
+    expect(orphaned.owned).toEqual([]);
+    expect(orphaned.attributed.map((one) => one.pids)).toEqual([[200, 201]]);
+
+    // The wrapper's parent died between the two snapshots: nothing owns it.
+    const reparenting = classifyHolders(
+      [{ pid: 210, port: 3699 }],
+      [
+        row(210, 211, "next-server (v16.3.4)"),
+        row(211, 9999, "npm exec next start -p 3699"),
+      ],
+      ports,
+      999999,
+    );
+    expect(reparenting.attributed.map((one) => one.pids)).toEqual([[210, 211]]);
+  });
+
+  it("never attributes a holder to an editor that merely has a support file open", () => {
+    // `nvim e2e/support/orphan-reaper.ts` with a terminal under it used to
+    // tie at depth 3 and put the editor in the kill list.
+    const sweep = classifyHolders(
+      [{ pid: 300, port: 3699 }],
+      [
+        row(300, 301, "python3 -m http.server 3699"),
+        row(301, 302, "/bin/zsh -i"),
+        row(302, 1, "nvim e2e/support/orphan-reaper.ts"),
+      ],
+      ports,
+      999999,
+    );
+    expect(sweep.attributed).toEqual([]);
+    expect(sweep.owned).toEqual([]);
+    expect(sweep.foreign).toEqual([
+      { port: 3699, pid: 300, command: "python3 -m http.server 3699" },
+    ]);
+  });
+
+  it("matches a support script only when it is the executing process", () => {
+    expect(isSupportScript("node e2e/support/fake-paypal.mjs")).toBe(true);
+    expect(
+      isSupportScript("/usr/bin/node --enable-source-maps e2e/support/x.mjs"),
+    ).toBe(true);
+    expect(isSupportScript("nvim e2e/support/orphan-reaper.ts")).toBe(false);
+    expect(isSupportScript("code -g e2e/support/ports.ts:12")).toBe(false);
+    expect(isSupportScript("tail -f logs/e2e/support/fake-paypal.mjs")).toBe(
+      false,
+    );
   });
 
   it("attributes every port when a whole previous run is still up", () => {
@@ -367,7 +479,7 @@ describe("what the reaper does about it", () => {
       ...io,
       signal: (pid, signal) => {
         io.signals.push([pid, signal]);
-        if (gone.has(pid)) throw new Error("ESRCH");
+        if (gone.has(pid)) throw systemError("ESRCH");
       },
     };
     expect(() => reapOrphanedSuiteServers(io2, 200)).not.toThrow();
@@ -375,7 +487,39 @@ describe("what the reaper does about it", () => {
     expect(io.lines.join("\n")).toContain("pid 400");
   });
 
-  it("refuses the run before signalling anything when one holder is foreign", () => {
+  it("never reports a reap for a process it was refused permission to signal", () => {
+    // EPERM means alive and owned by another user. Read as dead, the reaper
+    // would print that it cleared a port that is still held, with
+    // Playwright's "is already used" on the next line.
+    const port = suitePorts()[3] ?? 0;
+    const io = fakeIo(
+      [{ pid: 600, port }],
+      [row(600, 1, "node e2e/support/fake-paypal.mjs")],
+      { forbidden: [600] },
+    );
+    expect(() => reapOrphanedSuiteServers(io, 200)).toThrow(/could not stop/);
+    expect(io.lines.join("\n")).not.toContain("reaped");
+  });
+
+  it("does not SIGKILL a pid the system reissued during the grace", () => {
+    // Alive after the grace, but no longer the process that was attributed:
+    // SIGKILL is the one signal a target cannot catch, so it never goes to a
+    // command nothing tied to the suite.
+    const port = suitePorts()[4] ?? 0;
+    const io = fakeIo(
+      [{ pid: 700, port }],
+      [row(700, 1, "node e2e/support/fake-paypal.mjs")],
+      {
+        immortal: [700],
+        rowsAfterGrace: [row(700, 1, "vim notes.md")],
+      },
+    );
+    reapOrphanedSuiteServers(io, 200);
+    expect(io.signals.at(0)).toEqual([700, "SIGTERM"]);
+    expect(io.signals.filter(([, signal]) => signal === "SIGKILL")).toEqual([]);
+  });
+
+  it("refuses the run before signaling anything when one holder is foreign", () => {
     const [first, second] = suitePorts();
     const io = fakeIo(
       [
@@ -390,6 +534,21 @@ describe("what the reaper does about it", () => {
     expect(() => reapOrphanedSuiteServers(io)).toThrow(/did not start/);
     // The attributable orphan is not killed either: one unknown holder means
     // the developer decides, not the reaper.
+    expect(io.signals).toEqual([]);
+  });
+
+  it("refuses without signaling when a live run owns the port", () => {
+    const port = suitePorts()[5] ?? 0;
+    const io = fakeIo(
+      [{ pid: 800, port }],
+      [
+        row(800, 801, "next-server (v16.3.4)"),
+        row(801, 802, `npm exec next start -p ${port}`),
+        row(802, 803, "node node_modules/.bin/playwright test"),
+        row(803, 1, "zsh"),
+      ],
+    );
+    expect(() => reapOrphanedSuiteServers(io)).toThrow(/still going/);
     expect(io.signals).toEqual([]);
   });
 });
@@ -417,6 +576,74 @@ describe("the refusal a developer reads", () => {
 
   it("carries no dash as punctuation, per the house voice rule", () => {
     expect(message).not.toMatch(/[\u2013\u2014]/);
+  });
+});
+
+describe("the other refusal, when a run still owns the port", () => {
+  const message = ownedRunMessage(
+    [
+      {
+        port: 3999,
+        pid: 34069,
+        command: "next-server (v16.3.4)",
+        ownerPid: 33998,
+        ownerCommand: "node node_modules/.bin/playwright test",
+      },
+    ],
+    3999,
+  );
+
+  it("names the port, the holder and the run that owns it", () => {
+    expect(message).toContain("port 3999");
+    expect(message).toContain("pid 34069");
+    expect(message).toContain("owned by pid 33998");
+    expect(message).toContain("node node_modules/.bin/playwright test");
+  });
+
+  it("offers waiting or a window of its own, and never a kill", () => {
+    expect(message).toContain("wait for that run to finish");
+    expect(message).toContain("E2E_PORT=3899");
+    expect(message).not.toContain("kill ");
+  });
+
+  it("carries no dash as punctuation, per the house voice rule", () => {
+    expect(message).not.toMatch(/[\u2013\u2014]/);
+  });
+});
+
+describe("reading lsof's machine format", () => {
+  it("takes a pid and a port from each address shape lsof writes", () => {
+    // Measured on this suite: a dual-stack `next start` writes `*:3999`, a
+    // loopback fake writes `127.0.0.1:3995`, an IPv6-only bind writes
+    // `[::1]:3999`, and lsof puts an `f<fd>` row between `p` and `n` even
+    // when only those two fields were asked for.
+    expect(
+      parseLsofHolders(
+        [
+          "p34069",
+          "f12",
+          "n*:3999",
+          "p34083",
+          "f12",
+          "n127.0.0.1:3995",
+          "p34090",
+          "f13",
+          "n[::1]:3999",
+          "",
+        ].join("\n"),
+      ),
+    ).toEqual([
+      { pid: 34069, port: 3999 },
+      { pid: 34083, port: 3995 },
+      { pid: 34090, port: 3999 },
+    ]);
+  });
+
+  it("reads nothing out of empty output or a row it does not know", () => {
+    expect(parseLsofHolders("")).toEqual([]);
+    expect(parseLsofHolders("cUNKNOWN\nf12\n")).toEqual([]);
+    // An `n` row with no `p` row before it belongs to no process.
+    expect(parseLsofHolders("n*:3999\n")).toEqual([]);
   });
 });
 

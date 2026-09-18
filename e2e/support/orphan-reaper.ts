@@ -106,9 +106,23 @@ export type Foreign = {
   readonly command: string;
 };
 
+/**
+ * A holder that IS one of the suite's servers and is not an orphan: a run
+ * that is still going owns it. Named, never killed, because a sibling's
+ * servers are nobody's leftovers.
+ */
+export type Owned = {
+  readonly port: number;
+  readonly pid: number;
+  readonly command: string;
+  readonly ownerPid: number;
+  readonly ownerCommand: string;
+};
+
 export type Sweep = {
   readonly attributed: readonly Attributed[];
   readonly foreign: readonly Foreign[];
+  readonly owned: readonly Owned[];
 };
 
 /**
@@ -138,9 +152,17 @@ export function studioStartPort(command: string): number | undefined {
   return port === undefined ? undefined : Number(port);
 }
 
-/** A command line that runs a file under `e2e/support/`: the suite's fakes. */
+/**
+ * A command line that is EXECUTING a file under `e2e/support/`: the suite's
+ * fakes, and nothing that merely mentions the path.
+ *
+ * The interpreter and the script argument, because "mentions the path" is
+ * satisfied by `nvim e2e/support/orphan-reaper.ts`, and an editor with a
+ * terminal under it is then an ancestor of whatever that terminal is
+ * running.
+ */
 export function isSupportScript(command: string): boolean {
-  return /(?:^|[\s"'/])e2e\/support\/[\w.-]+\.(?:mjs|cjs|js|ts)\b/.test(
+  return /^(?:\S*\/)?(?:node|nodejs|bun)(?:\s+-{1,2}[\w=./-]+)*\s+(?:\S*\/)?e2e\/support\/[\w.-]+\.(?:mjs|cjs|js|ts)(?:\s|$)/.test(
     command,
   );
 }
@@ -161,14 +183,15 @@ export function cloudflaredPublishedPorts(command: string): number[] {
 }
 
 /**
- * The holder and its nearest ancestors, children first, stopping at pid 1.
+ * The holder and every ancestor of it, children first, stopping at pid 1.
  *
- * Four deep, because that is the measured distance from the process that
- * holds the port to the command that named it: `next-server (v16.3.4)` is the
- * listener, its parent is `npm exec next start -p <port>`, and Playwright
- * wraps that in one `sh -c`. Walking further would start reading the shell,
- * the editor or the agent that happened to launch the run, and none of those
- * is the suite. Cycle-guarded: a `ps` snapshot is not a tree anyone promised.
+ * Uncapped and cycle-guarded. It used to stop at four, the measured distance
+ * from the listener to the `sh -c` Playwright wraps it in, and that cap was
+ * the bug: the row ABOVE the suite's own wrappers is what says whether a
+ * process is a leftover or a live run's server, and in `--ui` mode this
+ * run's own process sits further up still. A `ps` snapshot is not a tree
+ * anyone promised, so the walk guards against a cycle rather than against
+ * depth.
  */
 function lineage(
   pid: number,
@@ -177,12 +200,7 @@ function lineage(
   const chain: ProcessRow[] = [];
   const seen = new Set<number>();
   let current = byPid.get(pid);
-  while (
-    current !== undefined &&
-    current.pid > 1 &&
-    !seen.has(current.pid) &&
-    chain.length < 4
-  ) {
+  while (current !== undefined && current.pid > 1 && !seen.has(current.pid)) {
     seen.add(current.pid);
     chain.push(current);
     current = byPid.get(current.ppid);
@@ -191,11 +209,29 @@ function lineage(
 }
 
 /**
- * Split the processes holding suite ports into the ones the suite may kill and
- * the ones it must only name.
+ * Split the processes holding suite ports three ways: the leftovers the suite
+ * may kill, the processes it cannot answer for, and its own servers that a
+ * run which is still going owns.
+ *
+ * The third bucket is the one that makes "scoped by construction" true. A
+ * holder that is a descendant of THIS process is skipped, but that guard
+ * only covers this run: a sibling run on the same base has servers that are
+ * the suite's by every tie and are not leftovers by any measure. Measured on
+ * this machine with six workers: a second runner's `next-server` under
+ * `npm exec next start -p 3999` under `/bin/sh -c` under a live
+ * `playwright test` ties at the `npm exec` row, and nothing below the owner
+ * distinguishes it from an orphan. So the walk continues past the tie to the
+ * parent of the outermost tied wrapper, and that row decides:
+ *
+ *   this process            ours, and reuseExistingServer is Playwright's
+ *                           decision to make, so leave it alone
+ *   pid 1, or no `ps` row   nothing owns it: a leftover, reap it
+ *   any other live process  a run that is still going owns it: name it,
+ *                           never kill it
  *
  * A holder with no `ps` row was already exiting when the two snapshots were
- * taken: it holds nothing by the time anyone acts on it, so it is neither.
+ * taken: it holds nothing by the time anyone acts on it, so it is in no
+ * bucket at all.
  */
 export function classifyHolders(
   holders: readonly PortHolder[],
@@ -207,6 +243,7 @@ export function classifyHolders(
   const byPid = new Map(processes.map((row) => [row.pid, row]));
   const attributed: Attributed[] = [];
   const foreign: Foreign[] = [];
+  const owned: Owned[] = [];
   // One server can hold one port twice: a `localhost` bind answers on both
   // 127.0.0.1 and ::1, and lsof reports a row per address. Reporting it
   // twice would say two processes were reaped when one was.
@@ -219,20 +256,30 @@ export function classifyHolders(
     const chain = lineage(holder.pid, byPid);
     const holderRow = chain[0];
     if (holderRow === undefined) continue;
-    // This run's own server. Playwright's reuseExistingServer decides here.
+    // This run's own server, however far up this process sits.
     if (chain.some((row) => row.pid === selfPid)) continue;
 
-    // The tie can sit on the holder or on an ancestor, because the process
-    // that holds the port is `next-server (v16.3.4)`: Next rewrites the
-    // title, so only its parent still says which port was asked for. The
-    // kill list stops at the row that matched, so nothing above the suite's
-    // own command is ever signalled.
-    const pids: number[] = [];
-    let tie: string | undefined;
-    for (const row of chain) {
-      pids.push(row.pid);
-      tie = tieToSuite(row.command, holder.port, suite);
-      if (tie !== undefined) break;
+    // The holder is tied by any of the three rules. Above it, only the
+    // `next start` tie counts, and that is what the walk was ever for: the
+    // process holding the port is `next-server (v16.3.4)` because Next
+    // rewrites the title, so only its parent still names the port. The
+    // support-script and cloudflared ties describe the process that is
+    // EXECUTING, so accepting either on an ancestor would attribute anything
+    // under an editor with such a file open to the suite.
+    //
+    // The run of tied ancestors is contiguous and it is the suite's own
+    // wrappers: `npm exec next start -p <port>` and the one `sh -c` around
+    // it, both of which name the port. The first row that does not tie is
+    // the OWNER, and it is what tells a leftover from a live run.
+    const tied: ProcessRow[] = [holderRow];
+    let tie = tieToSuite(holderRow.command, holder.port, suite);
+    let depth = 1;
+    for (; depth < chain.length; depth++) {
+      const row = chain[depth];
+      if (row === undefined) break;
+      if (studioStartPort(row.command) !== holder.port) break;
+      tied.push(row);
+      tie ??= `next start -p ${holder.port}`;
     }
 
     if (tie === undefined) {
@@ -243,16 +290,32 @@ export function classifyHolders(
       });
       continue;
     }
+
+    // Nothing above the wrappers means nothing owns them: `lineage` stops at
+    // pid 1 and at a parent with no `ps` row, which are the two shapes a
+    // leftover has.
+    const ownerRow = chain[depth];
+    if (ownerRow !== undefined) {
+      owned.push({
+        port: holder.port,
+        pid: holderRow.pid,
+        command: holderRow.command,
+        ownerPid: ownerRow.pid,
+        ownerCommand: ownerRow.command,
+      });
+      continue;
+    }
+
     attributed.push({
       port: holder.port,
       pid: holderRow.pid,
       command: holderRow.command,
       tie,
-      pids,
+      pids: tied.map((row) => row.pid),
     });
   }
 
-  return { attributed, foreign };
+  return { attributed, foreign, owned };
 }
 
 /**
@@ -300,6 +363,30 @@ export function refusalMessage(
   return lines.join("\n");
 }
 
+/**
+ * The other refusal: the port belongs to a run that has not finished.
+ *
+ * Separate copy, because the next step is different. There is nothing wrong
+ * to fix here and nothing to kill: either that run finishes, or this one
+ * moves off its ports.
+ */
+export function ownedRunMessage(owned: readonly Owned[], base: number): string {
+  const lines = [
+    `The e2e suite did not start: ${owned.length === 1 ? "a port" : "ports"} it needs ${owned.length === 1 ? "is" : "are"} held by a run that is still going.`,
+    "",
+    ...owned.map(
+      (one) =>
+        `  port ${one.port}, pid ${one.pid}: ${one.command}\n` +
+        `    owned by pid ${one.ownerPid}: ${one.ownerCommand}`,
+    ),
+    "",
+    "Nothing was killed. Those are this suite's own servers and they are not leftovers: something still owns them, so stopping them would fail somebody else's run and report it as a regression in their branch.",
+    "",
+    `Next step: wait for that run to finish, or start this one on its own ports with \`E2E_PORT=${base - 100} npm test\`. E2E_PORT shifts every port the suite uses down from the base you give it (e2e/support/ports.ts).`,
+  ];
+  return lines.join("\n");
+}
+
 /** Everything the reaper does to the machine, in one place, so it is fakeable. */
 export type ReaperIo = {
   listHolders(ports: readonly number[]): readonly PortHolder[];
@@ -311,9 +398,36 @@ export type ReaperIo = {
 };
 
 /**
+ * `lsof -Fpn` output, as pid and port pairs.
+ *
+ * The machine-readable format emits a process set (`p<pid>`) followed by one
+ * file set per open file, and lsof always writes an `f<fd>` row between the
+ * two even when only `p` and `n` were asked for, so the current pid carries
+ * down to the next `n` line. Addresses come in three shapes, all measured on
+ * this suite: `*:3999` from a dual-stack `next start`, `127.0.0.1:3995` from
+ * a loopback fake, and `[::1]:3999` from an IPv6-only bind. Parsed here
+ * rather than inline because it is the one piece of real IO the fakes cannot
+ * stand in for, and a change to the field set would otherwise turn the whole
+ * sweep silently empty.
+ */
+export function parseLsofHolders(output: string): PortHolder[] {
+  const holders: PortHolder[] = [];
+  let pid: number | undefined;
+  for (const line of output.split("\n")) {
+    if (line.startsWith("p")) {
+      pid = Number(line.slice(1));
+      continue;
+    }
+    if (!line.startsWith("n") || pid === undefined) continue;
+    const port = Number(line.slice(line.lastIndexOf(":") + 1));
+    if (Number.isInteger(port)) holders.push({ pid, port });
+  }
+  return holders;
+}
+
+/**
  * `lsof` in machine-readable mode, which is the only way to learn which pid
- * holds a port. `-F pn` prints `p<pid>` then `n<address>` per file, so the
- * current pid carries down to the next `n` line.
+ * holds a port.
  */
 function listHoldersWithLsof(ports: readonly number[]): readonly PortHolder[] {
   if (ports.length === 0) return [];
@@ -325,7 +439,8 @@ function listHoldersWithLsof(ports: readonly number[]): readonly PortHolder[] {
       { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
     );
   } catch (error) {
-    // Exit 1 is lsof's "nothing matched", which is the good day.
+    // Exit 1 is lsof's "nothing matched", which is the good day. A partial
+    // match is exit 0 with output, measured with one port of two held.
     if (
       typeof error === "object" &&
       error !== null &&
@@ -342,26 +457,26 @@ function listHoldersWithLsof(ports: readonly number[]): readonly PortHolder[] {
     );
   }
 
-  const holders: PortHolder[] = [];
-  let pid: number | undefined;
-  for (const line of output.split("\n")) {
-    if (line.startsWith("p")) {
-      pid = Number(line.slice(1));
-      continue;
-    }
-    if (!line.startsWith("n") || pid === undefined) continue;
-    const port = Number(line.slice(line.lastIndexOf(":") + 1));
-    if (Number.isInteger(port)) holders.push({ pid, port });
-  }
-  return holders;
+  return parseLsofHolders(output);
 }
 
 /** `ps` over every process: pid, parent, process group, full command line. */
 function listProcessesWithPs(): readonly ProcessRow[] {
-  const output = execFileSync("ps", ["-Awwo", "pid=,ppid=,pgid=,command="], {
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "ignore"],
-  });
+  let output: string;
+  try {
+    output = execFileSync("ps", ["-Awwo", "pid=,ppid=,pgid=,command="], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+  } catch (error) {
+    throw new Error(
+      "The e2e preflight could not read the process table, so it cannot " +
+        "tell a previous run's leftovers from a run that is still going. " +
+        "`ps -Awwo pid=,ppid=,pgid=,command=` is what it needs. Stop any " +
+        "leftover server yourself before the run.",
+      { cause: error },
+    );
+  }
   const rows: ProcessRow[] = [];
   for (const line of output.split("\n")) {
     const match = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(.*)$/.exec(line);
@@ -405,13 +520,37 @@ const realIo: ReaperIo = {
   },
 };
 
+/**
+ * Whether a pid is still there, by the signal that sends nothing.
+ *
+ * EPERM means alive and owned by somebody else, which is the answer that
+ * matters: read as dead it would make the reaper skip the SIGKILL and then
+ * print that it reaped a server that is still listening, with Playwright's
+ * "is already used" one line underneath. Anything other than ESRCH or EPERM
+ * is unexpected and is rethrown with its cause rather than swallowed.
+ */
 function isAlive(io: ReaperIo, pid: number): boolean {
   try {
     io.signal(pid, 0);
     return true;
-  } catch {
-    return false;
+  } catch (error) {
+    const code = errorCode(error);
+    if (code === "ESRCH") return false;
+    if (code === "EPERM") return true;
+    throw new Error(
+      `The e2e preflight could not tell whether pid ${pid} is still running.`,
+      { cause: error },
+    );
   }
+}
+
+/** The `code` of a node system error, for the two the signals really raise. */
+function errorCode(error: unknown): string | undefined {
+  if (typeof error === "object" && error !== null && "code" in error) {
+    const { code } = error as { code?: unknown };
+    if (typeof code === "string") return code;
+  }
+  return undefined;
 }
 
 /**
@@ -420,19 +559,33 @@ function isAlive(io: ReaperIo, pid: number): boolean {
  * SIGTERM for the same reason `playwright.config.ts` asks for it on shutdown:
  * `next start` flushes its V8 coverage dump on SIGTERM, and a leftover server
  * from an interrupted COVERAGE=1 run is exactly the one that still has a dump
- * to write. A pid that disappears between the two signals is the normal case,
- * not an error.
+ * to write. A pid that disappears between the two signals is the normal case
+ * and is ESRCH; anything else is rethrown with its cause, because a SIGTERM
+ * that was refused must not be reported as a reap.
+ *
+ * `expected` maps a pid to the command line it was attributed by. Up to
+ * `graceMs` passes before the SIGKILL, and a pid that died and was reissued
+ * inside that window would receive the one signal its target cannot catch
+ * with no attribution behind it, so the row is re-read and skipped when the
+ * command no longer matches. Omitted for a process GROUP, which has no one
+ * command line to check and is this run's own child by construction.
  */
 function stopPids(
   io: ReaperIo,
   pids: readonly number[],
   graceMs: number,
+  expected?: ReadonlyMap<number, string>,
 ): void {
   for (const pid of pids) {
     try {
       io.signal(pid, "SIGTERM");
-    } catch {
-      // Already gone between discovery and the kill.
+    } catch (error) {
+      if (errorCode(error) === "ESRCH") continue;
+      throw new Error(
+        `The e2e preflight could not stop pid ${pid}, so the port it holds ` +
+          `is still held. Stop it yourself, or move the suite with E2E_PORT.`,
+        { cause: error },
+      );
     }
   }
   let waited = 0;
@@ -440,12 +593,29 @@ function stopPids(
     io.sleep(100);
     waited += 100;
   }
-  for (const pid of pids) {
-    if (!isAlive(io, pid)) continue;
+  const survivors = pids.filter((pid) => isAlive(io, pid));
+  if (survivors.length === 0) return;
+  const now =
+    expected === undefined
+      ? undefined
+      : new Map(io.listProcesses().map((row) => [row.pid, row.command]));
+  for (const pid of survivors) {
+    // Pid reuse: alive, but no longer the process that was attributed.
+    if (
+      expected !== undefined &&
+      now !== undefined &&
+      now.get(pid) !== expected.get(pid)
+    )
+      continue;
     try {
       io.signal(pid, "SIGKILL");
-    } catch {
-      // Same race, one signal later.
+    } catch (error) {
+      if (errorCode(error) === "ESRCH") continue;
+      throw new Error(
+        `The e2e preflight could not stop pid ${pid}, so the port it holds ` +
+          `is still held. Stop it yourself, or move the suite with E2E_PORT.`,
+        { cause: error },
+      );
     }
   }
 }
@@ -473,7 +643,7 @@ export function reapOrphanedSuiteServers(
     return [];
   }
 
-  const { attributed, foreign } = classifyHolders(
+  const { attributed, foreign, owned } = classifyHolders(
     holders,
     io.listProcesses(),
     ports,
@@ -482,13 +652,17 @@ export function reapOrphanedSuiteServers(
 
   if (foreign.length > 0)
     throw new Error(refusalMessage(foreign, PORT_MAP.BASE_PORT));
+  if (owned.length > 0)
+    throw new Error(ownedRunMessage(owned, PORT_MAP.BASE_PORT));
   if (attributed.length === 0) {
     io.log(`[e2e preflight] no leftover suite servers on ports ${window}`);
     return [];
   }
 
+  const expected = new Map<number, string>();
+  for (const one of attributed) expected.set(one.pid, one.command);
   const pids = [...new Set(attributed.flatMap((one) => one.pids))];
-  stopPids(io, pids, graceMs);
+  stopPids(io, pids, graceMs, expected);
 
   io.log(
     `[e2e preflight] reaped ${attributed.length} orphaned suite ` +
@@ -569,6 +743,18 @@ export function installInterruptCleanup(): void {
             10_000,
           );
         }
+      } catch (error) {
+        // Exiting either way, so this is the only place the failure can be
+        // said: without it the run exits 143 with nothing to explain the
+        // servers it left behind, which is the state the next preflight then
+        // has to account for.
+        console.error(
+          `[e2e preflight] ${signal}: could not stop this run's web servers.`,
+          error,
+          error instanceof Error && error.cause !== undefined
+            ? error.cause
+            : "",
+        );
       } finally {
         process.exit(code);
       }
