@@ -497,21 +497,35 @@ export default defineConfig({
   // PROJECT_RETRIES (#175).
   retries: process.env.CI ? 2 : 0,
   // The JSON reporter feeds the CI "retried-but-passed" flake report; keep list
-  // and html as before. clean-tree runs everywhere, CI or not: it is the
-  // assertion that the run left the working tree alone, and it fails the run
-  // when it did not (e2e/support/clean-tree-reporter.ts, #229). FIRST in both
-  // lists: the multiplexer calls `onEnd` in array order and each reporter sees
-  // what the previous ones left in the shared result, so listed last it would
-  // fail a run `json` had already serialised as passed and `list` had already
-  // printed green.
+  // and html as before.
+  //
+  // orphan-reaper is FIRST, and it is the only entry here that does its work
+  // in its constructor: reporters are constructed before the webServer
+  // plugins start, which is the last moment a port a previous run left held
+  // can still be cleared (e2e/support/orphan-reaper.ts, #450). Before
+  // clean-tree as well as before the servers, so that a server it stops has
+  // finished writing by the time the tree is recorded.
+  //
+  // clean-tree runs everywhere, CI or not: it is the assertion that the run
+  // left the working tree alone, and it fails the run when it did not
+  // (e2e/support/clean-tree-reporter.ts, #229). It comes before `list`,
+  // `html` and `json` because the multiplexer calls `onEnd` in array order
+  // and each reporter sees what the previous ones left in the shared result,
+  // so listed last it would fail a run `json` had already serialised as
+  // passed and `list` had already printed green.
   reporter: process.env.CI
     ? [
+        ["./e2e/support/orphan-reaper.ts"],
         ["./e2e/support/clean-tree-reporter.ts"],
         ["list"],
         ["html"],
         ["json", { outputFile: "playwright-report/results.json" }],
       ]
-    : [["./e2e/support/clean-tree-reporter.ts"], ["list"]],
+    : [
+        ["./e2e/support/orphan-reaper.ts"],
+        ["./e2e/support/clean-tree-reporter.ts"],
+        ["list"],
+      ],
   use: {
     trace: "on-first-retry",
   },
