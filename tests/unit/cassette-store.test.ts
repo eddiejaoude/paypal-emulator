@@ -1183,17 +1183,37 @@ describe("unreadable entries in the cassette directory", () => {
     mkdirSync(CASSETTES, { recursive: true });
     /**
      * A FRESH module instance per test, which is what makes these tests
-     * order-independent (#254 review round 3).
+     * order-independent (#254 review rounds 3 and 4).
      *
      * `index` is a module-level `let` holding the last signature. A NEIGHBOUR
      * that left a cached index whose signature EQUALS the one a test here
      * builds means `loadIndex` returns early and never calls
-     * `reportUnreadable`, so the two log tests below would assert on a load
-     * that did not happen and pass with `console.warn` called zero times.
-     * That collision is real: "one unreadable entry alone" seeds exactly the
-     * single link the ENOENT test seeds, so the two have identical
-     * signatures. Resetting the module makes `index` null again, so every
-     * test here loads for itself and the pair cannot pass by position.
+     * `reportUnreadable`, so the log spy is never touched and each test FAILS
+     * on the call count it asserts. Both measured, each behind a neighbour
+     * leaving that test's OWN signature:
+     *   ENOENT test: `expected "warn" to be called 1 times, but got 0 times`
+     *   EIO test:    `expected "error" to be called 1 times, but got 0 times`
+     *
+     * The order dependence is therefore that the pair PASSED ONLY BECAUSE no
+     * colliding neighbour happened to run first. Reachable, not theoretical:
+     * "one unreadable entry alone" seeds exactly the single link the ENOENT
+     * test seeds, so those two have identical signatures. The EIO test
+     * collides with a different neighbour, one leaving that name UNREADABLE,
+     * since its own `statSync` spy makes the signature `name:unreadable`.
+     * Resetting the module makes `index` null again, so every test here loads
+     * for itself and neither can pass or fail by position.
+     *
+     * The first draft of this comment said the collision would make the tests
+     * "pass with console.warn called zero times", which is the opposite of
+     * the measurement above, and it is worth naming why rather than just
+     * correcting it. Two different facts here both deserve the word "pass":
+     * the SUITE-level one, that the pair passed in natural order because no
+     * collision occurred, which IS the order dependence; and the
+     * MECHANISM-level one, that when a collision does occur the assertion
+     * fails. The suite-level word got written onto the mechanism-level
+     * sentence. The rule that prevents it: a comment about a failure mode
+     * must name WHICH assertion goes WHICH way, never merely that something
+     * "passes".
      *
      * Same seam as "rewinds the cursors the OTHER module instance reads"
      * above; this describe is the last in the file, so rebinding the shared
