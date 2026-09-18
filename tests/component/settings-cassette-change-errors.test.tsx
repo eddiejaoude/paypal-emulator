@@ -529,18 +529,18 @@ describe("the cassette panel's unreadable row (#254)", () => {
     if (!row) throw new Error("expected a row for the unreadable entry");
     // The word carries the meaning; the detail line is not a dash standing in
     // for a value the entry does not have.
-    expect(
-      within(row).getByText(
-        /Unreadable: it points at a file that is not there/,
-      ),
-    ).toBeTruthy();
-    // The rule names the em and en dash, not just hyphen-minus, and it bans a
-    // dash as a VALUE. `queryByText("-")` only ever matched hyphen-minus, so
-    // it could not fail the way it claimed (#254 review round 2). Assert on
-    // the row's own text instead: none of the three dash characters stands in
-    // for the count and size a healthy cassette shows.
-    expect(row.textContent ?? "").not.toMatch(/[-\u2013\u2014]\s*$/);
-    expect(row.textContent ?? "").not.toMatch(/[\u2013\u2014]/);
+    const note = within(row).getByText(/^Unreadable:/);
+    expect(note.textContent).toContain(
+      "Unreadable: it points at a file that is not there",
+    );
+    // Scoped to the NOTE, and banning all three dash characters ANYWHERE in
+    // it (#254 review round 3). The two earlier versions of this assertion
+    // could not fail: `queryByText("-")` matched hyphen-minus only, and the
+    // `$`-anchored form was measured against `row.textContent`, which always
+    // ends in "Delete", so no dash could ever sit at the end of it. The note
+    // is the string that stands where a healthy cassette prints its exchange
+    // count and size, so it is the string that must not fall back to a dash.
+    expect(note.textContent ?? "").not.toMatch(/[-\u2013\u2014]/);
     // The same control a healthy cassette has, so the developer can delete the
     // file that broke replay from the one surface that used to hide it.
     expect(within(row).getByRole("button", { name: "Delete" })).toBeTruthy();

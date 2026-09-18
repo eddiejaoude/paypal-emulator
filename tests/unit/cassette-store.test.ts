@@ -1178,9 +1178,33 @@ describe("unreadable entries in the cassette directory", () => {
     symlinkSync(join(CASSETTES, `missing-${name}`), join(CASSETTES, name));
   }
 
-  beforeEach(() => {
+  beforeEach(async () => {
     rmSync(CASSETTES, { recursive: true, force: true });
     mkdirSync(CASSETTES, { recursive: true });
+    /**
+     * A FRESH module instance per test, which is what makes these tests
+     * order-independent (#254 review round 3).
+     *
+     * `index` is a module-level `let` holding the last signature. A NEIGHBOUR
+     * that left a cached index whose signature EQUALS the one a test here
+     * builds means `loadIndex` returns early and never calls
+     * `reportUnreadable`, so the two log tests below would assert on a load
+     * that did not happen and pass with `console.warn` called zero times.
+     * That collision is real: "one unreadable entry alone" seeds exactly the
+     * single link the ENOENT test seeds, so the two have identical
+     * signatures. Resetting the module makes `index` null again, so every
+     * test here loads for itself and the pair cannot pass by position.
+     *
+     * Same seam as "rewinds the cursors the OTHER module instance reads"
+     * above; this describe is the last in the file, so rebinding the shared
+     * `store` affects nothing after it.
+     *
+     * A static import cannot express this: the whole point is a NEW module
+     * instance obtained AFTER `vi.resetModules()`, which is the documented
+     * test exception for a dynamic import.
+     */
+    vi.resetModules();
+    store = await import("@/lib/cassette-store");
   });
 
   afterEach(() => {

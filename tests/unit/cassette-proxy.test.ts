@@ -373,16 +373,20 @@ describe("a dangling symlink in the cassette directory", () => {
   });
 
   afterEach(async () => {
-    // `rmSync` above already removed LINK, so the loop only ever has the
-    // EXTRA links a multi-entry test seeded to clear. Deleting them through
-    // the store rather than the filesystem is deliberate: it also drops the
-    // cached index, so a later describe rebuilds against the clean directory.
-    rmSync(LINK, { force: true });
+    // Delete every seeded entry THROUGH THE STORE, including LINK.
+    // `deleteCassette` is what drops the cached index (it sets `index = null`),
+    // so a later describe rebuilds against the clean directory.
+    // `setCassetteMode("off")` does NOT do that: it clears the CURSORS only
+    // (lib/cassette-store.ts, setCassetteMode), so crediting it with the
+    // invalidation was wrong (#254 review round 3). `deleteCassette` removes a
+    // dangling link, since it is an `rmSync` with force on the entry itself.
     for (const name of readdirSync(CASSETTES)) {
-      if (name.startsWith("2026-01-01T")) await store.deleteCassette(name);
+      if (name === "dangling.json" || name.startsWith("2026-01-01T")) {
+        await store.deleteCassette(name);
+      }
     }
-    // LINK went by filesystem, so the index still holds it in its signature.
-    await store.setCassetteMode("off");
+    // Belt and braces if a name ever stops matching the two shapes above.
+    rmSync(LINK, { force: true });
   });
 
   it("answers 200 and still replays the recorded body, and names the bad entry", async () => {
