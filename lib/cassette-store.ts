@@ -151,12 +151,42 @@ export async function currentSession(): Promise<string | null> {
 
 /** What the Settings list shows for one cassette on disk. */
 export interface CassetteSummary {
+  /** Discriminates a cassette Studio can read from an entry it cannot. */
+  status: "readable";
   name: string;
   entries: number;
   bytes: number;
   createdAt: string;
   environment: string;
 }
+
+/**
+ * An entry in the cassette directory `statSync` refuses, or that is present
+ * but is not a regular file: a copied-in cassette whose source has moved, a
+ * symlink into a checkout that was deleted, a directory someone named
+ * `*.json`.
+ *
+ * It replays nothing, and before #254 it was invisible in Settings AND took
+ * every replay-mode request to a 500 — so the one surface that could delete
+ * the file which broke replay was the surface that hid it. Listed here so the
+ * panel can name it and offer the same Delete control a healthy cassette has.
+ */
+export interface UnreadableCassette {
+  status: "unreadable";
+  name: string;
+  /**
+   * What the filesystem said, as the fragment the panel reads out after "this
+   * entry": no errno, because the reader is looking at a file name and
+   * `ENOENT` is not what tells them to delete it. The code goes to the log.
+   */
+  reason: string;
+}
+
+/**
+ * One row of the cassette list. A union rather than a summary carrying
+ * optional fields, so `entries` cannot be read off an entry that has none.
+ */
+export type CassetteListing = CassetteSummary | UnreadableCassette;
 
 /**
  * Cassette file names, oldest first: the name STARTS with the recording
@@ -188,21 +218,101 @@ function readCassette(name: string): CassetteFile | null {
   }
 }
 
-export async function listCassettes(): Promise<CassetteSummary[]> {
+/**
+ * Why an entry could not be read, in the words the Settings panel prints.
+ *
+ * Prose rather than the errno: the developer's next step is deleting a named
+ * file, and `ENOENT` is not what says so. The code still reaches the log,
+ * where the detail belongs.
+ */
+function unreadableReason(error: unknown): string {
+  const code =
+    error instanceof Error && "code" in error && typeof error.code === "string"
+      ? error.code
+      : "";
+  switch (code) {
+    case "ENOENT":
+      return "it points at a file that is not there";
+    case "ELOOP":
+      return "its links point in a circle";
+    case "EACCES":
+    case "EPERM":
+      return "its permissions do not allow a read";
+    default:
+      return "the filesystem refused the read";
+  }
+}
+
+/**
+ * How the filesystem answers for each cassette name: a regular file with the
+ * size and mtime the index signature is built from, or an entry this module
+ * cannot read.
+ *
+ * One pass, shared by the Settings list AND the index signature, because the
+ * two have to agree about what counts as a cassette. Before #254 they did
+ * not: the entry the signature threw on was the entry the list dropped.
+ */
+type CassetteEntryStat =
+  | { readable: true; name: string; size: number; mtimeMs: number }
+  | { readable: false; name: string; reason: string; cause: unknown };
+
+function statCassettes(): CassetteEntryStat[] {
   const dir = cassetteDir();
-  const summaries: CassetteSummary[] = [];
-  for (const name of cassetteNames()) {
-    const file = readCassette(name);
+  return cassetteNames().map((name) => {
+    try {
+      const stat = statSync(join(dir, name));
+      if (!stat.isFile()) {
+        return {
+          readable: false,
+          name,
+          reason: stat.isDirectory()
+            ? "it is a directory, not a file"
+            : "it is not a regular file",
+          cause: null,
+        };
+      }
+      return { readable: true, name, size: stat.size, mtimeMs: stat.mtimeMs };
+    } catch (error) {
+      // Handled rather than swallowed: this name and reason become a row in
+      // Settings, the header the proxy answers with, and a warn line
+      // carrying the error itself (reportUnreadable).
+      return {
+        readable: false,
+        name,
+        reason: unreadableReason(error),
+        cause: error,
+      };
+    }
+  });
+}
+
+export async function listCassettes(): Promise<CassetteListing[]> {
+  const listings: CassetteListing[] = [];
+  for (const entry of statCassettes()) {
+    if (!entry.readable) {
+      listings.push({
+        status: "unreadable",
+        name: entry.name,
+        reason: entry.reason,
+      });
+      continue;
+    }
+    const file = readCassette(entry.name);
+    // Stats as a file but does not parse: half-written or hand-edited, which
+    // `readCassette` already answers for. Still skipped, because unlike an
+    // unreadable entry it is only invisible and not also harmful, and the
+    // combination is what #254 removes.
     if (!file) continue;
-    summaries.push({
-      name,
+    listings.push({
+      status: "readable",
+      name: entry.name,
       entries: file.entries.length,
-      bytes: statSync(join(dir, name)).size,
+      bytes: entry.size,
       createdAt: file.createdAt,
       environment: file.environment,
     });
   }
-  return summaries.reverse();
+  return listings.reverse();
 }
 
 /**
@@ -286,6 +396,8 @@ export function keyFor(exchange: Exchange): string {
 let index: {
   signature: string;
   entries: Map<string, CassetteTakes>;
+  /** Names `statCassettes` could not read, for the header and the log. */
+  unreadable: string[];
 } | null = null;
 
 const globalForCursors = globalThis as unknown as {
@@ -320,26 +432,85 @@ function cursors(): Map<string, number> {
   return (globalForCursors.__studioCassetteCursors ??= new Map());
 }
 
-function directorySignature(): string {
-  const dir = cassetteDir();
-  return cassetteNames()
-    .map((name) => {
-      const stat = statSync(join(dir, name));
-      return `${name}:${stat.size}:${stat.mtimeMs}`;
-    })
+/**
+ * name + size + mtime of every readable cassette, and the name alone of every
+ * entry that could not be read.
+ *
+ * #254: this used to `statSync` each entry with no catch, so one dangling
+ * symlink in the directory threw ENOENT out of `findRecording` and every
+ * replay-mode request answered 500. The unreadable entry is SKIPPED for the
+ * signature rather than allowed to fail the request: replay's job is to serve
+ * the recordings that ARE readable, and an entry holding nothing must not
+ * decide whether the others load. It does not drop out silently, though — the
+ * signature exists to detect CHANGE, so the name stays in it (a symlink that
+ * gets fixed, or a second one appearing, still invalidates the index), and
+ * the entry is named where a developer will meet it: `unreadableCassettes`
+ * feeds the proxy's `x-studio-cassette-unreadable` header, and
+ * `reportUnreadable` logs it with the path to delete. Long version on the
+ * issue.
+ */
+function directorySignature(entries: CassetteEntryStat[]): string {
+  return entries
+    .map((entry) =>
+      entry.readable
+        ? `${entry.name}:${entry.size}:${entry.mtimeMs}`
+        : `${entry.name}:unreadable`,
+    )
     .join("|");
 }
 
+/**
+ * The log half of naming an unreadable entry. `warn`, because replay is
+ * degraded and handled rather than broken.
+ *
+ * Once per index LOAD, not once per request: the signature only changes when
+ * the directory does, so a dangling symlink left in place says this once
+ * rather than on every proxied call.
+ */
+function reportUnreadable(entries: CassetteEntryStat[]): void {
+  for (const entry of entries) {
+    if (entry.readable) continue;
+    const message =
+      `[studio] cassette entry ${entry.name} could not be read: ` +
+      `${entry.reason}. Replay is skipping it, so the recorded answers still ` +
+      `serve. Delete it on Settings > Testing, or remove ` +
+      `${join(cassetteDir(), entry.name)}.`;
+    if (entry.cause === null) console.warn(message);
+    else console.warn(message, entry.cause);
+  }
+}
+
+/**
+ * The cassette-directory entries the loaded index could not read.
+ *
+ * Read off the index rather than by stat-ing the directory again, so the
+ * proxy can name them on a response without a second pass per request. Empty
+ * until an index has been loaded, which in replay mode happens before any
+ * answer is built.
+ */
+export function unreadableCassettes(): string[] {
+  return index?.unreadable ?? [];
+}
+
 function loadIndex(): Map<string, CassetteTakes> {
-  const signature = directorySignature();
+  const stats = statCassettes();
+  const signature = directorySignature(stats);
   if (index?.signature === signature) return index.entries;
   const files: CassetteFile[] = [];
-  for (const name of cassetteNames()) {
-    const file = readCassette(name);
+  for (const entry of stats) {
+    if (!entry.readable) continue;
+    const file = readCassette(entry.name);
     if (file) files.push(file);
   }
+  reportUnreadable(stats);
   const entries = indexEntries(files);
-  index = { signature, entries };
+  index = {
+    signature,
+    entries,
+    unreadable: stats
+      .filter((entry) => !entry.readable)
+      .map((entry) => entry.name),
+  };
   // The takes these cursors counted are gone: rewind with the index.
   cursors().clear();
   return entries;
@@ -508,7 +679,7 @@ export async function cassetteSettings(): Promise<{
   mode: CassetteMode;
   strict: boolean;
   session: string | null;
-  cassettes: CassetteSummary[];
+  cassettes: CassetteListing[];
 }> {
   const [mode, strict, session, cassettes] = await Promise.all([
     getCassetteMode(),

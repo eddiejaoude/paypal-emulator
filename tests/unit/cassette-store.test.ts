@@ -4,6 +4,8 @@ import {
   readFileSync,
   readdirSync,
   rmSync,
+  symlinkSync,
+  unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
@@ -29,6 +31,20 @@ import type * as StateStore from "@/lib/state-store";
 import { tempDataDir } from "../support/temp-data-dir";
 import { clearStoredProfiles } from "../support/credential-profiles";
 import { at } from "../support/at";
+
+/**
+ * Narrows a listing to the readable summary an assertion is about, failing
+ * with the store's own reason when the entry turned out to be unreadable
+ * (#254). A type guard, so the `.entries`/`.bytes` reads below stay typed.
+ */
+function readable(
+  listing: CassetteStore.CassetteListing,
+): CassetteStore.CassetteSummary {
+  if (listing.status !== "readable") {
+    throw new Error(`Expected a readable cassette, got: ${listing.reason}`);
+  }
+  return listing;
+}
 
 /**
  * Writing and reading cassettes on disk (lib/cassette-store).
@@ -195,7 +211,7 @@ describe("session names within one millisecond", () => {
     // Newest first, and one entry each: neither session appended to the other.
     const summaries = await store.listCassettes();
     expect(summaries.map((s) => s.name)).toEqual([second, first]);
-    expect(summaries.map((s) => s.entries)).toEqual([1, 1]);
+    expect(summaries.map((s) => readable(s).entries)).toEqual([1, 1]);
     expect([first, second].map(isCassetteFileName)).toEqual([true, true]);
   });
 
@@ -225,7 +241,7 @@ describe("session names within one millisecond", () => {
     ]);
     const summaries = await store.listCassettes();
     expect(summaries.map((s) => s.name)).toEqual([...names].reverse());
-    expect(summaries.map((s) => s.entries)).toEqual([1, 1, 1, 1]);
+    expect(summaries.map((s) => readable(s).entries)).toEqual([1, 1, 1, 1]);
   });
 
   it("opens a fresh cassette when the session config was cleared by hand", async () => {
@@ -254,7 +270,7 @@ describe("session names within one millisecond", () => {
     // session's file.
     const summaries = await store.listCassettes();
     expect(summaries.map((s) => s.name)).toEqual([`${STAMP}_001.json`, first]);
-    expect(summaries.map((s) => s.entries)).toEqual([1, 1]);
+    expect(summaries.map((s) => readable(s).entries)).toEqual([1, 1]);
   });
 
   it("refuses a session name it would never write", async () => {
@@ -497,7 +513,7 @@ describe("recording", () => {
         environment: "sandbox",
       });
     }
-    const summary = at(await store.listCassettes(), 0);
+    const summary = readable(at(await store.listCassettes(), 0));
     expect(summary.entries).toBe(2);
     expect(store.findRecording(key)?.body).toContain("first");
     expect(store.findRecording(key)?.body).toContain("second");
@@ -554,9 +570,10 @@ describe("recording", () => {
     const summaries = await store.listCassettes();
     expect(summaries).toHaveLength(2);
     expect(at(summaries, 0).name > at(summaries, 1).name).toBe(true);
-    expect(at(summaries, 0).entries).toBe(1);
-    expect(at(summaries, 0).environment).toBe("sandbox");
-    expect(at(summaries, 0).bytes).toBeGreaterThan(0);
+    const newest = readable(at(summaries, 0));
+    expect(newest.entries).toBe(1);
+    expect(newest.environment).toBe("sandbox");
+    expect(newest.bytes).toBeGreaterThan(0);
   });
 });
 
@@ -777,7 +794,7 @@ describe("atomic writes", () => {
     // back (a broken file would not be listed).
     const summaries = await store.listCassettes();
     expect(summaries).toHaveLength(1);
-    expect(at(summaries, 0).entries).toBe(2);
+    expect(readable(at(summaries, 0)).entries).toBe(2);
   });
 
   it("boundary: an interrupted write keeps the previous file intact and surfaces the error", async () => {
@@ -798,7 +815,7 @@ describe("atomic writes", () => {
       responseContentType: "application/json",
       environment: "sandbox",
     });
-    expect(at(await store.listCassettes(), 0).entries).toBe(1);
+    expect(readable(at(await store.listCassettes(), 0)).entries).toBe(1);
 
     // The rename fails, exactly as a crash between write and rename would: the
     // tmp is written, then the swap never completes.
@@ -838,7 +855,7 @@ describe("atomic writes", () => {
     // it still holds exactly its earlier entry.
     const summaries = await store.listCassettes();
     expect(summaries).toHaveLength(1);
-    expect(at(summaries, 0).entries).toBe(1);
+    expect(readable(at(summaries, 0)).entries).toBe(1);
     expect(store.findRecording(firstKey)).not.toBe(null);
     // The failed write's fragment was cleaned up, not orphaned.
     expect(tmpFragments()).toEqual([]);
@@ -1087,7 +1104,7 @@ describe("ordered replay", () => {
       });
     await Promise.all([record("queued-first"), record("queued-second")]);
 
-    expect(at(await store.listCassettes(), 0).entries).toBe(2);
+    expect(readable(at(await store.listCassettes(), 0)).entries).toBe(2);
     expect(replays(key, 2)).toEqual([
       '200 {"id":"queued-first"}',
       '200 {"id":"queued-second"}',
@@ -1116,5 +1133,153 @@ describe("ordered replay", () => {
 
     await settingsInstance.setCassetteMode("off");
     expect(replays(key, 1)).toEqual(['200 {"status":"PENDING"}']);
+  });
+});
+
+/**
+ * #254: an entry the store cannot read must not fail replay, and must be
+ * surfaced so Settings can delete it. The signature skips it (replay's job is
+ * the recordings that ARE readable), but its NAME stays visible: dropping it
+ * silently was half the bug.
+ *
+ * Boundaries, per the house rule and the issue's own list: zero entries, one
+ * unreadable entry alone, one beside a real cassette, several unreadable, and
+ * a symlink pointing at a directory rather than a file. The happy path (a
+ * readable cassette summarised) lives in "recording" above.
+ */
+describe("unreadable entries in the cassette directory", () => {
+  const CASSETTES = join(DATA_DIR, "cassettes");
+
+  /** A real, readable cassette written straight to disk under a known key. */
+  function writeRealCassette(name: string, key: string): void {
+    const file = {
+      version: 1,
+      createdAt: "2026-09-18T09:00:00.000Z",
+      environment: "sandbox",
+      entries: [
+        {
+          key,
+          method: "GET",
+          path: key.slice(key.indexOf(" ") + 1),
+          status: 200,
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ id: "real" }),
+          encoding: "utf8",
+          recordedAt: "2026-09-18T09:00:01.000Z",
+        },
+      ],
+    };
+    writeFileSync(join(CASSETTES, name), JSON.stringify(file));
+  }
+
+  /** A symlink whose target was never created: `statSync` throws ENOENT. */
+  function danglingSymlink(name: string): void {
+    symlinkSync(join(CASSETTES, `missing-${name}`), join(CASSETTES, name));
+  }
+
+  beforeEach(() => {
+    rmSync(CASSETTES, { recursive: true, force: true });
+    mkdirSync(CASSETTES, { recursive: true });
+  });
+
+  afterEach(() => {
+    rmSync(CASSETTES, { recursive: true, force: true });
+  });
+
+  it("boundary: zero entries lists nothing and finds nothing", async () => {
+    expect(await store.listCassettes()).toEqual([]);
+    expect(store.findRecording("GET /v1/anything")).toBe(null);
+  });
+
+  it("boundary: one unreadable entry alone is listed, and replay survives it", async () => {
+    danglingSymlink("2026-09-18T10-00-00-000Z.json");
+    // The bug was that this threw ENOENT rather than returning null.
+    expect(store.findRecording("GET /v1/anything")).toBe(null);
+    const listing = await store.listCassettes();
+    expect(listing).toEqual([
+      {
+        status: "unreadable",
+        name: "2026-09-18T10-00-00-000Z.json",
+        reason: "it points at a file that is not there",
+      },
+    ]);
+  });
+
+  it("one unreadable entry beside a real cassette lists both and still replays the real one", async () => {
+    const key = "GET /v2/checkout/orders/ORD-REAL";
+    writeRealCassette("2026-09-18T09-00-00-000Z.json", key);
+    danglingSymlink("2026-09-18T10-00-00-000Z.json");
+
+    // The control: the readable cassette still resolves, so the unreadable
+    // one did not stop the directory being read.
+    expect(store.findRecording(key)?.body).toBe(JSON.stringify({ id: "real" }));
+
+    const listing = await store.listCassettes();
+    expect(listing.map((entry) => [entry.name, entry.status])).toEqual([
+      ["2026-09-18T10-00-00-000Z.json", "unreadable"],
+      ["2026-09-18T09-00-00-000Z.json", "readable"],
+    ]);
+    // The name reaches the proxy header helper, not only the list.
+    expect(store.unreadableCassettes()).toEqual([
+      "2026-09-18T10-00-00-000Z.json",
+    ]);
+  });
+
+  it("boundary: several unreadable entries are all listed", async () => {
+    danglingSymlink("2026-09-18T10-00-00-000Z.json");
+    danglingSymlink("2026-09-18T10-00-00-001Z.json");
+    danglingSymlink("2026-09-18T10-00-00-002Z.json");
+    const listing = await store.listCassettes();
+    expect(listing.map((entry) => entry.status)).toEqual([
+      "unreadable",
+      "unreadable",
+      "unreadable",
+    ]);
+    expect(store.findRecording("GET /v1/anything")).toBe(null);
+  });
+
+  it("boundary: a symlink pointing at a directory is listed as unreadable, not read as a file", async () => {
+    const target = join(DATA_DIR, "some-directory");
+    mkdirSync(target, { recursive: true });
+    symlinkSync(target, join(CASSETTES, "2026-09-18T10-00-00-000Z.json"));
+    const listing = await store.listCassettes();
+    expect(listing).toEqual([
+      {
+        status: "unreadable",
+        name: "2026-09-18T10-00-00-000Z.json",
+        reason: "it is a directory, not a file",
+      },
+    ]);
+    expect(store.findRecording("GET /v1/anything")).toBe(null);
+  });
+
+  it("deletes a dangling symlink through the store, and the list drops it", async () => {
+    danglingSymlink("2026-09-18T10-00-00-000Z.json");
+    expect(await store.deleteCassette("2026-09-18T10-00-00-000Z.json")).toBe(
+      true,
+    );
+    expect(existsSync(join(CASSETTES, "2026-09-18T10-00-00-000Z.json"))).toBe(
+      false,
+    );
+    expect(await store.listCassettes()).toEqual([]);
+  });
+
+  it("keeps the unreadable name in the signature, so fixing it reloads the index", async () => {
+    const key = "GET /v2/checkout/orders/ORD-REAL";
+    writeRealCassette("2026-09-18T09-00-00-000Z.json", key);
+    const linkName = "2026-09-18T10-00-00-000Z.json";
+    danglingSymlink(linkName);
+    expect(store.findRecording(key)).not.toBe(null);
+    expect(store.unreadableCassettes()).toEqual([linkName]);
+
+    // Replace the dangling link with a real target: the signature changes
+    // because the entry's name was in it, so the index rebuilds and the entry
+    // is no longer unreadable.
+    unlinkSync(join(CASSETTES, linkName));
+    writeRealCassette(linkName, "GET /v2/checkout/orders/ORD-SECOND");
+    expect(store.findRecording("GET /v2/checkout/orders/ORD-SECOND")).not.toBe(
+      null,
+    );
+    expect(store.unreadableCassettes()).toEqual([]);
   });
 });

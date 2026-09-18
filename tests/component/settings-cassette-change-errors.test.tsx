@@ -51,6 +51,7 @@ vi.mock("@/app/actions/cassette", () => ({
 
 /** One cassette on disk, named the way a recording session names its file. */
 const cassette = (name: string): CassetteSummary => ({
+  status: "readable",
   name,
   entries: 2,
   bytes: 2048,
