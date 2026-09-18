@@ -71,7 +71,7 @@ export default async function SubscriptionsPage() {
         {plans.length === 0 && (
           <EmptyPanel
             message="No billing plans yet."
-            hint="Create plans in the PayPal dashboard and sync — or load sample data to explore."
+            hint="Create plans in the PayPal dashboard and sync, or load sample data to explore."
           />
         )}
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
@@ -210,7 +210,7 @@ export default async function SubscriptionsPage() {
                       {sub.trialEndsAt && sub.status === "ACTIVE" && (
                         <span
                           className="ml-2 rounded border border-violet-900/60 bg-violet-950/40 px-1.5 py-0.5 text-[10px] font-medium text-violet-400"
-                          title={`Free trial — first charge on ${sub.trialEndsAt}`}
+                          title={`Free trial: first charge on ${sub.trialEndsAt}`}
                         >
                           TRIAL until {sub.trialEndsAt}
                         </span>
@@ -229,7 +229,7 @@ export default async function SubscriptionsPage() {
                       {!!sub.outstandingBalance && (
                         <p
                           className="mt-1 text-[11px] font-medium text-amber-400"
-                          title="Unpaid balance a failed cycle left behind — POST /v1/billing/subscriptions/{id}/capture collects it"
+                          title="Unpaid balance a failed cycle left behind: POST /v1/billing/subscriptions/{id}/capture collects it"
                         >
                           {fmtCurrency(sub.outstandingBalance, sub.currency)}{" "}
                           outstanding
@@ -267,7 +267,7 @@ export default async function SubscriptionsPage() {
             </p>
             <p className="text-xs text-zinc-400">
               {offline
-                ? "Renew / fail-payment are offline simulations — suspend, reactivate and cancel fire the same webhooks real PayPal sends"
+                ? "Renew / fail-payment are offline simulations. Suspend, reactivate and cancel fire the same webhooks real PayPal sends"
                 : "Suspend, reactivate and cancel call the real Subscriptions API"}
             </p>
           </div>

@@ -232,7 +232,7 @@ export default async function CustomerDetailPage({ params }: PageProps) {
           value={
             avgPayment > 0 && primarySpend
               ? fmtCurrency(avgPayment, primarySpend.currency)
-              : "—"
+              : "None"
           }
           sub={
             customer.spend.length > 1
@@ -251,7 +251,7 @@ export default async function CustomerDetailPage({ params }: PageProps) {
         />
         <StatCard
           label="Last active"
-          value={lastActive ? fmtDate(lastActive) : "—"}
+          value={lastActive ? fmtDate(lastActive) : "Never"}
           sub={`first seen ${fmtDate(customer.firstSeen)}`}
         />
       </div>
@@ -411,8 +411,8 @@ export default async function CustomerDetailPage({ params }: PageProps) {
                         className="rounded border border-zinc-700 bg-zinc-800 px-1.5 py-0.5 font-mono text-xs text-zinc-400"
                         title={
                           isOrder(payment)
-                            ? "An Orders v2 order — intent is a real field of the order"
-                            : "A Transaction Search reporting row — PayPal reports no intent"
+                            ? "An Orders v2 order: intent is a real field of the order"
+                            : "A Transaction Search reporting row: PayPal reports no intent"
                         }
                       >
                         {isOrder(payment)
@@ -544,7 +544,7 @@ export default async function CustomerDetailPage({ params }: PageProps) {
               <code className="font-mono text-[10px] text-zinc-400">
                 payment_source.card.vault_id
               </code>{" "}
-              — see <Link href="/docs/vault">the vault docs</Link>
+              · see <Link href="/docs/vault">the vault docs</Link>
             </p>
           </div>
         </div>

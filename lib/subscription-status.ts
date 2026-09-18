@@ -52,7 +52,7 @@ export function parseSubscriptionStatus(value: unknown): SubscriptionStatus {
   if (!reportedUnknown.has(raw)) {
     reportedUnknown.add(raw);
     console.warn(
-      `[subscription-status] unknown subscription status ${JSON.stringify(raw)} — ` +
+      `[subscription-status] unknown subscription status ${JSON.stringify(raw)}: ` +
         `stored and shown as UNKNOWN. Documented statuses: ${SUBSCRIPTION_STATUSES.join(", ")}.`,
     );
   }
