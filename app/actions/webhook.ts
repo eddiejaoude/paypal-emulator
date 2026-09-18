@@ -7,7 +7,12 @@
  * local SQLite cache. Protects the currently-active tunnel endpoint by ID.
  */
 
-import { type ActionResult, refreshDashboard } from "@/app/actions/result";
+import {
+  type ActionResult,
+  fail,
+  failThrown,
+  refreshDashboard,
+} from "@/app/actions/result";
 import {
   getPayPalToken,
   deletePayPalWebhookEndpoint,
@@ -43,7 +48,7 @@ export async function createWebhookEndpoint(
       throw new Error("bad protocol");
     }
   } catch {
-    return { success: false, error: "Enter a valid http(s) URL." };
+    return fail("Enter a valid http(s) URL.");
   }
 
   try {
@@ -55,10 +60,7 @@ export async function createWebhookEndpoint(
     refreshDashboard({ paths: ["/dashboard/webhooks"] });
     return { success: true, endpointId: endpoint.id };
   } catch (err) {
-    return {
-      success: false,
-      error: err instanceof Error ? err.message : "Create failed",
-    };
+    return failThrown("register that webhook endpoint", err);
   }
 }
 
@@ -79,10 +81,7 @@ export async function updateWebhookEndpointEvents(
   events: string[],
 ): Promise<CreateWebhookResult> {
   if (events.length === 0) {
-    return {
-      success: false,
-      error: "Select at least one event type to subscribe to.",
-    };
+    return fail("Select at least one event type to subscribe to.");
   }
 
   try {
@@ -92,10 +91,7 @@ export async function updateWebhookEndpointEvents(
     refreshDashboard({ paths: ["/dashboard/webhooks"] });
     return { success: true, endpointId: endpoint.id };
   } catch (err) {
-    return {
-      success: false,
-      error: err instanceof Error ? err.message : "Update failed",
-    };
+    return failThrown("update that endpoint's event types", err);
   }
 }
 
@@ -127,10 +123,9 @@ export async function deleteWebhookEndpoint(
   // Safety check — never allow deleting the active tunnel endpoint
   const tunnelState = getTunnelState();
   if (tunnelState.webhookId === id) {
-    return {
-      success: false,
-      error: "Cannot delete the active tunnel endpoint. Stop the tunnel first.",
-    };
+    return fail(
+      "Cannot delete the active tunnel endpoint. Stop the tunnel first.",
+    );
   }
 
   try {
@@ -140,9 +135,6 @@ export async function deleteWebhookEndpoint(
     refreshDashboard({ paths: ["/dashboard/webhooks"] });
     return { success: true };
   } catch (err) {
-    return {
-      success: false,
-      error: err instanceof Error ? err.message : "Delete failed",
-    };
+    return failThrown("delete that webhook endpoint", err);
   }
 }

@@ -30,6 +30,7 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { MockInstance } from "vitest";
 import { tempDataDir } from "../support/temp-data-dir";
+import type * as ApprovalActions from "@/app/actions/approval";
 import type * as DisputeActions from "@/app/actions/dispute";
 import type * as EmulatorEvents from "@/lib/emulator/events";
 import type * as EmulatorSales from "@/lib/emulator/sales";
@@ -41,9 +42,11 @@ import type * as PayoutActions from "@/app/actions/payout";
 import type * as PayoutHandlers from "@/lib/emulator/handlers/payouts";
 import type * as PayoutStore from "@/lib/payout-store";
 import type * as PayPalApi from "@/lib/paypal-api";
+import type * as SandboxActions from "@/app/actions/sandbox";
 import type * as SubscriptionActions from "@/app/actions/subscription";
 import type * as SyncStore from "@/lib/sync-store";
 import type * as VaultActions from "@/app/actions/vault";
+import type * as WebhookActions from "@/app/actions/webhook";
 
 // revalidatePath needs a Next request context; every path here fails before
 // the refresh, or is stubbed out of reaching it.
@@ -101,6 +104,16 @@ vi.mock("@/lib/paypal-api", () => ({
   authorizePayPalOrder: vi.fn(async () => ({})),
   captureAuthorizationById: vi.fn(async () => ({})),
   voidAuthorizationById: vi.fn(async () => ({})),
+  // The webhook-management and API Explorer actions mint the same token
+  // first, so the calls below never run in these rows: they exist because a
+  // replaced module has to carry every export its importers name.
+  createPayPalWebhookEndpoint: vi.fn(async () => ({})),
+  updatePayPalWebhookEndpoint: vi.fn(async () => ({})),
+  deletePayPalWebhookEndpoint: vi.fn(async () => undefined),
+  createPayPalOrder: vi.fn(async () => ({})),
+  createPayPalSubscription: vi.fn(async () => ({})),
+  simulatePayPalWebhook: vi.fn(async () => ({})),
+  simulateEventBody: vi.fn(() => ({})),
 }));
 
 tempDataDir("failure-copy", {
@@ -122,6 +135,9 @@ let order: typeof OrderActions;
 let payout: typeof PayoutActions;
 let subscription: typeof SubscriptionActions;
 let vault: typeof VaultActions;
+let approval: typeof ApprovalActions;
+let sandbox: typeof SandboxActions;
+let webhook: typeof WebhookActions;
 let store: typeof SyncStore;
 let logged: MockInstance<typeof console.error>;
 
@@ -172,6 +188,9 @@ beforeAll(async () => {
   payout = await import("@/app/actions/payout");
   subscription = await import("@/app/actions/subscription");
   vault = await import("@/app/actions/vault");
+  approval = await import("@/app/actions/approval");
+  sandbox = await import("@/app/actions/sandbox");
+  webhook = await import("@/app/actions/webhook");
   store = await import("@/lib/sync-store");
 
   // Every action reads its row before reaching its seam, so each row here
@@ -429,6 +448,27 @@ const CALL_SITES: readonly (readonly [
         "MERCHANDISE_OR_SERVICE_NOT_RECEIVED",
       ),
   ],
+  [
+    "webhook endpoint create",
+    "register that webhook endpoint",
+    (thrown) => throwOnce(vi.mocked(paypalApi.getPayPalToken))(thrown),
+    () => webhook.createWebhookEndpoint("https://example.test/hooks"),
+  ],
+  [
+    "webhook endpoint event edit",
+    "update that endpoint's event types",
+    (thrown) => throwOnce(vi.mocked(paypalApi.getPayPalToken))(thrown),
+    () =>
+      webhook.updateWebhookEndpointEvents("WH-COPY0001", [
+        "PAYMENT.CAPTURE.COMPLETED",
+      ]),
+  ],
+  [
+    "webhook endpoint delete",
+    "delete that webhook endpoint",
+    (thrown) => throwOnce(vi.mocked(paypalApi.getPayPalToken))(thrown),
+    () => webhook.deleteWebhookEndpoint("WH-COPY0001"),
+  ],
 ];
 
 /**
@@ -515,6 +555,92 @@ describe("a throw with no message in it names the surface that failed", () => {
 });
 
 /**
+ * The call sites whose container is NOT an `ActionResult`. The API Explorer's
+ * response console shows the endpoint and the request body beside the error,
+ * so these take the SENTENCE from `thrownMessage` and keep their own fields
+ * rather than returning `fail()` (#431).
+ *
+ * Each row asserts both halves. Reading the sentence alone would pass on a
+ * migration that dropped `endpoint`, which is what the console renders the
+ * failure under: without it the panel has a message and nothing to attach it
+ * to.
+ */
+const CONSOLE_SITES: readonly (readonly [
+  string,
+  string,
+  BreakSeam,
+  () => Promise<SandboxActions.SandboxResult>,
+])[] = [
+  [
+    "Explorer order create",
+    "create that order",
+    (thrown) => throwOnce(vi.mocked(paypalApi.getPayPalToken))(thrown),
+    () => sandbox.sandboxCreateOrder("10.00", "USD", "CAPTURE"),
+  ],
+  [
+    // The one shared by capture, authorize, capture-authorization and void:
+    // the phrase is the argument, which is why each of those four passes its
+    // own rather than having the endpoint path stand in for it.
+    "Explorer order capture",
+    "capture that order",
+    (thrown) => throwOnce(vi.mocked(paypalApi.getPayPalToken))(thrown),
+    () => sandbox.sandboxCaptureOrder("ORD-COPY0004"),
+  ],
+  [
+    "Explorer subscription create",
+    "create that subscription",
+    (thrown) => throwOnce(vi.mocked(paypalApi.getPayPalToken))(thrown),
+    () =>
+      sandbox.sandboxCreateSubscription(
+        "P-5ML4271244454362WXNWU5NQ",
+        "buyer@example.com",
+        "Ada",
+        "Lovelace",
+      ),
+  ],
+  [
+    "Explorer event simulation",
+    "ask PayPal to simulate that event",
+    (thrown) => throwOnce(vi.mocked(paypalApi.getPayPalToken))(thrown),
+    () =>
+      sandbox.sandboxSimulateWebhook(
+        "WH-COPY0001",
+        "PAYMENT.CAPTURE.COMPLETED",
+      ),
+  ],
+];
+
+describe("a throw with no message in it keeps the console's own fields", () => {
+  it.each(CONSOLE_SITES)(
+    "%s: boundary, a non-Error throw answers with a whole sentence",
+    async (_site, surface, breakSeam, act) => {
+      breakSeam("the token mint exploded");
+
+      const result = await act();
+
+      expect(result.success).toBe(false);
+      expect(result.error).toBe(sentenceFor(surface));
+      expect(result.error).not.toMatch(/[—–]/);
+      // The half a `fail()` cannot carry, and the reason these call sites
+      // take the sentence rather than the result.
+      expect(result.endpoint).toBeTruthy();
+      expect(result.method).toBe("POST");
+    },
+  );
+
+  it("boundary: the recovered HTTP status stays absent for Studio's own sentence", async () => {
+    // `statusFromError` reads "(422)" out of the API client's own wording so
+    // the console can tell a business refusal apart. Studio's sentence has no
+    // status in it, and inventing one would badge the failure as PayPal's.
+    throwOnce(vi.mocked(paypalApi.getPayPalToken))("the token mint exploded");
+
+    const result = await sandbox.sandboxCaptureOrder("ORD-COPY0004");
+
+    expect(result.statusCode).toBeUndefined();
+  });
+});
+
+/**
  * The other shape: the emulator answered, and the answer said no without
  * saying why. Worded as a refusal rather than as a failed attempt, because
  * the call was made and it was answered.
@@ -525,15 +651,38 @@ const EXPLAINERS: readonly (readonly [
   (body: unknown) => void,
   () => Promise<Failure>,
   /**
-   * A body PayPal itself phrased, and the message it must produce. Per row,
-   * because the read is five separate copies rather than one helper, and
-   * `vault.ts` reads only `message` where the other four read `details`
-   * first. One shared case would prove one copy (#431 finding 3 is the
-   * duplication itself).
+   * A body PayPal itself phrased, and the message it must produce.
+   *
+   * The read itself is now ONE helper (`errorBodyMessage`,
+   * lib/paypal-errors.ts) and its narrowing branches are covered once, in
+   * tests/unit/paypal-errors.test.ts. What stays per row is the pair a call
+   * site owns: the refusal sentence it hands over, and that PayPal's own
+   * wording still wins over it. A call site handing its neighbour's sentence
+   * is the bug this table catches, and one shared case could not see it
+   * (#431 finding 3 was the duplication of the read).
    */
   unknown,
   string,
 ])[] = [
+  [
+    "buyer approval",
+    "Studio's emulator refused that approval and gave no reason. Reload " +
+      "the page to see whether the order was already approved, then try " +
+      "again.",
+    (body) => {
+      vi.mocked(handlers.handleEmulatorRequest).mockImplementationOnce(
+        async () => ({ status: 500, body }),
+      );
+    },
+    () => approval.approveOrderAction("EC-COPY0001"),
+    // This copy read `message` only before #431: a `details` row would have
+    // asserted a field it never looked at, and now proves the migration.
+    {
+      message: "The requested action could not be performed.",
+      details: [{ description: "ORDER_ALREADY_APPROVED: already approved" }],
+    },
+    "ORDER_ALREADY_APPROVED: already approved",
+  ],
   [
     "dispute actions",
     "Studio's emulator refused that dispute action and gave no reason. " +

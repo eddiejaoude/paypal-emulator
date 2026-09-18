@@ -39,6 +39,7 @@ import {
 } from "../support/credential-profiles";
 import { json, recordFetch } from "../support/fetch-recorder";
 import type { SyncDataType, SyncRun } from "@/lib/sync-store";
+import type * as PayPalApi from "@/lib/paypal-api";
 
 tempDataDir("sync-actions", {
   environment: null,
@@ -47,6 +48,16 @@ tempDataDir("sync-actions", {
 });
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+
+// `fetch` stays the seam for every row below; this one export is spied so the
+// ONE case it cannot reach is testable: the token mint throwing a value with
+// no message. `paypalRequest` normalises every transport failure into a
+// `PayPalApiError` that carries a sentence, so a messageless throw can only
+// be injected above it. Spread, so every other export stays genuine.
+vi.mock("@/lib/paypal-api", async (importOriginal) => {
+  const actual = await importOriginal<typeof PayPalApi>();
+  return { ...actual, getPayPalToken: vi.fn(actual.getPayPalToken) };
+});
 
 // Deferred so tempDataDir() has set STUDIO_DATA_DIR before these modules
 // first read it.
@@ -80,6 +91,7 @@ const { NO_SANDBOX_CREDENTIALS_MESSAGE } =
   await import("@/lib/credential-profiles");
 const { OFFLINE_PIN_HINT } = await import("@/lib/mode-copy");
 const { nowIso } = await import("@/lib/now");
+const { getPayPalToken } = await import("@/lib/paypal-api");
 
 /** One reporting record, as Transaction Search reports it. */
 const TRANSACTION_PAGE = {
@@ -387,6 +399,27 @@ describe("syncAll", () => {
     // Nothing to revert to: a sync that started in sandbox mode stays there.
     expect(await getDataSource()).toBe("real");
   });
+
+  it("boundary: a token mint that threw nothing quotable names the credentials", async () => {
+    // The whole-run failure a bare "Sync failed" used to answer (#431). The
+    // sentence is asserted through the HISTORY row as well as the result:
+    // the row is what a developer reads days later on Sync History, and
+    // "reload the page" would be the wrong next step there, which is why
+    // this call site passes its own.
+    await setDataSource("real");
+    stubPayPal();
+    vi.mocked(getPayPalToken).mockImplementationOnce(() => {
+      throw "the mint vanished";
+    });
+
+    const result = await syncAll();
+
+    const expected =
+      "Studio could not get an access token for the sync. Check the " +
+      "selected sandbox app's credentials in Settings, then sync again.";
+    expect(result).toEqual({ success: false, error: expected });
+    expect((await lastSandboxRun())?.error).toBe(expected);
+  });
 });
 
 describe("syncDataType", () => {
@@ -420,6 +453,27 @@ describe("syncDataType", () => {
     expect(result.error).toContain("Unknown sync type: subscribers");
     expect(await getDataSource()).toBe("mock");
     expect((await lastSandboxRun())?.success).toBe(false);
+  });
+
+  it("boundary: a per-type throw with nothing quotable names the type", async () => {
+    // The per-type sentence names the type the button asked for, so a call
+    // site that passed the wrong phrase says "plans" for a transactions
+    // refresh (#431).
+    await setDataSource("mock");
+    stubPayPal();
+    vi.mocked(getPayPalToken).mockImplementationOnce(() => {
+      throw "the mint vanished";
+    });
+
+    const result = await syncDataType("plans");
+
+    expect(result).toEqual({
+      success: false,
+      error:
+        "Studio could not sync plans. Check the selected sandbox app's " +
+        "credentials in Settings, then sync again.",
+    });
+    expect(await getDataSource()).toBe("mock");
   });
 
   it("reseeds under the env pin, and reports the type asked for", async () => {

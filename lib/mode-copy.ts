@@ -93,6 +93,29 @@ export const VERIFIED_MEANING =
 export const DEV_SERVER_NEXT_STEP =
   "Check that the dev server is still running and send again.";
 
+// ─── Sync failures ────────────────────────────────────────────────────────────
+
+/**
+ * The next step after a sync that failed. The credentials are the one thing
+ * the developer controls here: a sync reaches PayPal with the selected
+ * profile's pair, and a rejected or missing pair is how most runs stop.
+ *
+ * One string because three surfaces say it: the header's sync indicator, the
+ * Sync History row a run writes (app/actions/sync.ts, through
+ * `thrownMessage`), and the notice below.
+ */
+export const SYNC_NEXT_STEP =
+  "Check the selected sandbox app's credentials in Settings, then sync again.";
+
+/**
+ * The sentence a failed run gets when it arrived without one of its own.
+ * Rare, because every refusal and every PayPal error carries a message, and
+ * the bare "Sync failed" this replaces was the half-message #431 closed: it
+ * named what failed and gave no next step, and two callers took it by
+ * default (components/layout/header/tunnel-toggle.tsx).
+ */
+const SYNC_FAILED = `Studio could not finish the sync. ${SYNC_NEXT_STEP}`;
+
 // ─── Partial syncs ────────────────────────────────────────────────────────────
 
 /** The types, listed: "transactions and plans". */
@@ -186,8 +209,8 @@ export function describeSyncCoverage(
  * One reading of a sync result, shared by the surfaces that only need a
  * string: a partial run is neither silent nor a failure, and every surface
  * that treated `success: true` as "say nothing" would drop the report of the
- * type that broke. `fallback` is the caller's own wording for the failure
- * that somehow arrived without a message.
+ * type that broke. `fallback` defaults to {@link SYNC_FAILED} and is only
+ * passed by a caller whose surface needs different words.
  */
 export function syncFailureNotice(
   result: {
@@ -195,9 +218,11 @@ export function syncFailureNotice(
     error?: string;
     failures?: readonly SyncTypeFailure[];
   },
-  fallback = "Sync failed",
+  fallback = SYNC_FAILED,
 ): string | null {
-  if (!result.success) return result.error ?? fallback;
+  // `||`, not `??`: a failure carrying `error: ""` is a failure that said
+  // nothing, and passing it on renders a notice with nothing in it (#431).
+  if (!result.success) return result.error || fallback;
   return result.failures && result.failures.length > 0
     ? describeSyncPartial(result.failures)
     : null;
