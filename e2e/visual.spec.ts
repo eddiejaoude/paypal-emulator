@@ -357,7 +357,73 @@ function statValue(scope: Locator, label: string): Locator {
     .locator("xpath=../following-sibling::p[1]");
 }
 
+/**
+ * How far AHEAD of the seed's newest row the browser clock is pinned, and why
+ * that is a different instant from the SERVER clock beside it in
+ * playwright.config.ts. This is the whole of #481, so do not unify the two.
+ *
+ * The server clock is frozen BEFORE the seed on purpose: STUDIO_FROZEN_NOW is
+ * 2026-03-17, the seed's newest row is 2026-06-14, and that ordering is what
+ * stops refreshSampleTimestamps re-basing the sample dates so the payments
+ * table keeps its fixed "Jun 14, 2026" strings (see "the project renders UTC"
+ * below). Right for every ABSOLUTE date on screen.
+ *
+ * It is the wrong "now" for the one RELATIVE-time surface. The sidebar
+ * activity feed renders "Xd ago" from the browser's Date.now() after
+ * hydration, by design: components/layout/activity-feed.tsx reads the client
+ * clock because #24 requires it to avoid a hydration mismatch, so the fix
+ * belongs in this harness, not the component. Left unpinned that clock is the
+ * real wall time and drifts a day-glyph every real day (#481); pinned to the
+ * SERVER clock it would date the June rows in the future and render
+ * "-128333m ago". So the browser clock is pinned AFTER the seed.
+ *
+ * A day ahead of the seed's newest row: every row is then a positive whole-day
+ * age, and a day of margin also covers any webhook or subscriber the feed
+ * shows that is newer than the newest payment. The labels are stable because
+ * BOTH ends are fixed (the seed instant and this pin), not because the offset
+ * is large, so widening it would only move six labels for nothing. One source,
+ * one derivation: the instant is the seed's own newest row read from the store
+ * (visualBrowserNow), never a literal that could drift from the data the way a
+ * hand-copied "2026-06-14" would.
+ */
+const ACTIVITY_CLOCK_AHEAD_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * The instant the visual project pins the BROWSER clock to: the seed's newest
+ * transaction plus ACTIVITY_CLOCK_AHEAD_MS. Read from the same store
+ * readStoreFigures reads, so the pin tracks the seed rather than a copy of it.
+ */
+async function visualBrowserNow(): Promise<number> {
+  const db = createClient({ url: `file:${VISUAL_DATA_DIR}/offline.db` });
+  try {
+    const newest = await db.execute(
+      `SELECT MAX(created_at) AS newest FROM synced_transactions`,
+    );
+    const iso = newest.rows[0]?.newest;
+    if (iso == null) {
+      throw new Error(
+        `${VISUAL_DATA_DIR}/offline.db holds no payments, so the seed's ` +
+          `newest instant cannot anchor the browser clock`,
+      );
+    }
+    return new Date(String(iso)).getTime() + ACTIVITY_CLOCK_AHEAD_MS;
+  } finally {
+    db.close();
+  }
+}
+
 test.describe("Visual regression", () => {
+  // Pin the browser clock for every shot in this project (the mechanism, not
+  // one screenshot). setFixedTime freezes Date.now() and new Date() while
+  // KEEPING TIMERS RUNNING (playwright-core types.d.ts:20204), so the activity
+  // feed's useActivity poll still fires; `install` (types.d.ts:20126) fakes
+  // the timers too and would freeze that poll over a green shot. Set before
+  // any test navigates, so the first hydrated render already sees the fixed
+  // clock rather than the real one it would otherwise read (#481).
+  test.beforeEach(async ({ page }) => {
+    await page.clock.setFixedTime(await visualBrowserNow());
+  });
+
   // The one project option no screenshot can vouch for: whether the context
   // actually asked for reduced motion. It is a browser CONTEXT option, so in
   // @playwright/test 1.62 it lives under `use.contextOptions`. Spelled
@@ -496,6 +562,33 @@ test.describe("Visual regression", () => {
         `${figures.leadPayment.createdAt}, so its timezone is not the ` +
         `browser's UTC`,
     ).toBe(true);
+  });
+
+  // The third pin no screenshot can vouch for, beside reduced motion and the
+  // timezone: whether the browser CLOCK the beforeEach set is the one the page
+  // actually believes. Asserted on what the PAGE reports, not on what the
+  // config passed, so a future chat deleting the beforeEach fails HERE rather
+  // than drifting the journeys-empty baseline a day later (#481, #379's
+  // lesson). It also proves the pin lands AFTER the seed, which is the whole
+  // decision: the server clock is deliberately BEFORE it (see the UTC test
+  // above), so a single shared pin would date the feed in the future.
+  test("the project pins the browser clock ahead of the seed", async ({
+    page,
+  }) => {
+    const pinned = await visualBrowserNow();
+    await page.goto("/dashboard");
+    expect(
+      await page.evaluate(() => Date.now()),
+      "the browser clock the beforeEach set was not delivered to the page, " +
+        "so the activity feed reads the real wall clock and drifts (#481)",
+    ).toBe(pinned);
+
+    const seedNewest = await readStoreFigures();
+    expect(
+      pinned,
+      "the browser clock is not after the seed's newest row, so the activity " +
+        "feed's relative times would be future-dated and negative",
+    ).toBeGreaterThan(new Date(seedNewest.leadPayment.createdAt).getTime());
   });
 
   test("the landing page", async ({ page }) => {

@@ -117,9 +117,27 @@ const WAIT_FOR_BUILD = `node -e "(function w(){fs.existsSync('.next/BUILD_ID')?p
 const COVERAGE = process.env.COVERAGE === "1";
 
 /**
- * The instant the "visual" server believes it is. Any fixed ISO string would
+ * The instant the "visual" SERVER believes it is. Any fixed ISO string would
  * do; this one is a Tuesday afternoon, so the seeded dataset reads as a
  * normal working day rather than a suspiciously round number.
+ *
+ * Deliberately BEFORE the seed's newest row (2026-06-14): that ordering is
+ * what stops refreshSampleTimestamps re-basing the sample dates, so the
+ * payments table keeps its fixed "Jun 14, 2026" strings (lib/sample-freshness
+ * only shifts a dataset forward once it is stale, and a clock earlier than the
+ * data never makes it stale). Right for every ABSOLUTE date on screen.
+ *
+ * Which is exactly why the BROWSER clock is a SEPARATE, later instant, not
+ * this one shared across both halves. The sidebar activity feed renders
+ * "Xd ago" from the browser's Date.now() after hydration (by design, #24), and
+ * a browser pinned to this server instant would date the June rows in the
+ * future and render "-128333m ago". So the visual project pins the browser
+ * clock a day AFTER the seed's newest row instead (e2e/visual.spec.ts,
+ * visualBrowserNow + the beforeEach), so ages are positive and stable. This is
+ * the clock's version of the two-pins-per-thing pattern the timezone comment
+ * on this server's env records for #379: one pin per side, both asserted, and
+ * here the two sides deliberately hold DIFFERENT instants because the seed
+ * sits between them (#481).
  */
 const FROZEN_NOW = "2026-03-17T14:23:45.000Z";
 
@@ -775,6 +793,12 @@ export default defineConfig({
         // the width of a changed date — which masking cannot fix, because a
         // masked table cell still resizes its column (e2e/support/frozen-clock.cjs).
         NODE_OPTIONS: "--require ./e2e/support/frozen-clock.cjs",
+        // This freezes the SERVER clock only. Its BROWSER half is not a
+        // context option here (no `use.clock` in @playwright/test 1.62,
+        // checked against the installed types): the visual spec pins it per
+        // page with page.clock.setFixedTime, and to a DIFFERENT, later
+        // instant, because the seed sits after this one. The FROZEN_NOW
+        // comment above has the reasoning (#481).
         STUDIO_FROZEN_NOW: FROZEN_NOW,
         // A pinned timezone beside that clock, because the clock fixes the
         // instant and the process still decides the string (#379). This is
