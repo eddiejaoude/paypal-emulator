@@ -402,10 +402,16 @@ const surfaceProjects = [
       //
       // The option's other two consumers: components/ui/toast.tsx:338, which
       // behaves as intended, and the `animate-ping`/`pulse`/`spin` half of
-      // app/globals.css:38-48. The ReactFlow half of that same block does
-      // NOT work — four `dashdraw` animations are still `running` with
-      // matchMedia true (measured, #252) — so do not cite that block as
-      // proof the preference is honoured everywhere.
+      // the reduced-motion block in app/globals.css. Its ReactFlow half USED
+      // to be a no-op: four `dashdraw` animations still `running` with
+      // matchMedia true (measured, #252), because that override and React
+      // Flow's own rule are the same selector at the same specificity, both
+      // unlayered, and React Flow's stylesheet loads later, so source order
+      // won it the cascade. Fixed by scoping the override under `.react-flow`
+      // (raising its specificity); e2e/visual.spec.ts now asserts zero
+      // `dashdraw` under reduce and four running under no-preference. So this
+      // block IS honoured now, but for a reason that took three tries to get
+      // right, which is why the assertion, not the CSS reading, is the proof.
       //
       // The two keys sit at different depths because Playwright puts them
       // there. `colorScheme` is a test option in its own right;

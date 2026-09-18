@@ -171,6 +171,39 @@ function prefersReducedMotion(page: Page): Promise<boolean> {
 }
 
 /**
+ * The play state of every `dashdraw` animation the page is running, as the
+ * page itself reports it. `dashdraw` is the keyframe React Flow marches its
+ * animated edges with (@xyflow/react dist/style.css), so this is the marching
+ * dashes and nothing else.
+ *
+ * `instanceof CSSAnimation` narrows to animations declared by a CSS
+ * `animation` property, which excludes scripted `element.animate()` ones. It
+ * does NOT say where the declaration came from: an inline `style` attribute
+ * yields a `CSSAnimation` too. What ruled the inline-style hypothesis out for
+ * #252 was reading the ELEMENT: the animated path's `style` attribute carries
+ * only `stroke`, `stroke-width`, `opacity` and `transition`, with no
+ * `animation` in it, while `getComputedStyle(path).animationName` was
+ * `dashdraw`. A `document.styleSheets` walk could not have answered it, because
+ * a stylesheet walk cannot see an inline attribute at all; that walk settled a
+ * different question, which rule won the cascade.
+ *
+ * Returns the play states alone, so the reduce and no-preference halves of
+ * the test below compare the same shape of value.
+ */
+function dashdrawAnimations(page: Page): Promise<string[]> {
+  return page.evaluate(() =>
+    document
+      .getAnimations()
+      .filter(
+        (animation): animation is CSSAnimation =>
+          animation instanceof CSSAnimation &&
+          animation.animationName === "dashdraw",
+      )
+      .map((animation) => animation.playState),
+  );
+}
+
+/**
  * "Jun 14, 2026, 02:23 PM" for an instant, in UTC whatever this process's
  * timezone is: the oracle the server half of the timezone test compares the
  * served HTML against (#379). Two skeletons rather than one combined
@@ -1035,5 +1068,82 @@ test.describe("Visual regression", () => {
     // this surface shows the proxy base is the snippet on the LIVE guide
     // (components/dashboard/journey-recording.tsx), which is not this state.
     await shot("journey-chooser.png", page, { fullPage: true });
+  });
+
+  // The one reduced-motion affordance no screenshot can vouch for, for the
+  // reason the file header gives: toHaveScreenshot disables animations before
+  // it captures, so a still is identical whether the marching-dash edges are
+  // suppressed or not. The witness is document.getAnimations(), asserted on
+  // the DECISION (React Flow's `dashdraw`, count zero) rather than on any
+  // pixel or message. This began running under prefers-reduced-motion only
+  // once #216 fixed the project's `reducedMotion` key; with it live, the
+  // globals.css override was found to be losing the cascade to React Flow's
+  // own rule and four edges animated anyway (#252).
+  test("reduced motion stops the diagram's marching-dash edges, no-preference runs them", async ({
+    page,
+    browser,
+    baseURL,
+  }) => {
+    // The four active edges the diagram draws in its initial offline mode.
+    // They are in the DOM under BOTH preferences; only whether `dashdraw`
+    // runs on them differs. Asserting they are PRESENT first is what makes
+    // "zero animations" mean "suppressed" rather than "not mounted yet".
+    const activePaths = ".react-flow__edge.animated path.react-flow__edge-path";
+
+    // The project pins reduce (playwright.config.ts). Pin the MODE too, by
+    // selecting Offline: it both stops the autoplay cycle and fixes the
+    // active-edge set at the deterministic four the issue measured, rather
+    // than whatever mode the cycle last advanced to.
+    await page.goto("/");
+    await page
+      .getByRole("button", { name: "Offline · no credentials" })
+      .click();
+    expect(
+      await prefersReducedMotion(page),
+      "the visual project did not deliver reduced motion, so a zero count " +
+        "below would prove nothing",
+    ).toBe(true);
+    await expect(page.locator(activePaths)).toHaveCount(4);
+    expect(
+      await dashdrawAnimations(page),
+      "reduced motion is set and the four edges are mounted, but React " +
+        "Flow's marching-dash animation is still running on them",
+    ).toEqual([]);
+
+    // The control, and it is not optional: the SAME diagram in a context that
+    // asks for no reduced motion must run all four, or "zero under reduce" is
+    // indistinguishable from a query that names nothing. `reducedMotion` is
+    // passed EXPLICITLY because a context that omits it inherits this
+    // project's `reduce` (measured in #216). `baseURL` IS inherited by a
+    // hand-made context (playwright/lib/index.js:127-131 and :332-333, the
+    // same route `reducedMotion` takes); it is passed anyway so the context's
+    // target is readable at the call site rather than two files away.
+    const control = await browser.newContext({
+      reducedMotion: "no-preference",
+      baseURL,
+    });
+    try {
+      const other = await control.newPage();
+      await other.goto("/");
+      await other
+        .getByRole("button", { name: "Offline · no credentials" })
+        .click();
+      expect(await prefersReducedMotion(other)).toBe(false);
+      await expect(other.locator(activePaths)).toHaveCount(4);
+      // Belt and braces: `getAnimations()` applies pending style before it
+      // answers (Web Animations Level 1), so a single read should already see
+      // a just-painted edge's animation. The poll costs nothing and removes
+      // the question; no race was ever measured here. Under reduce there is
+      // nothing to wait for, so that half reads once.
+      await expect
+        .poll(() => dashdrawAnimations(other), {
+          message:
+            "no reduced-motion preference, so all four edges should be " +
+            "marching",
+        })
+        .toEqual(["running", "running", "running", "running"]);
+    } finally {
+      await control.close();
+    }
   });
 });

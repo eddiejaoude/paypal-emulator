@@ -57,7 +57,23 @@
    indefinitely while a relay, the MCP endpoint, or a sync is live. Respect
    the OS-level preference for all of them. */
 @media (prefers-reduced-motion: reduce) {
-  .react-flow__edge.animated path {
+  /* The leading `.react-flow` is load-bearing, not tidiness. React Flow's own
+     rule is ".react-flow__edge.animated path { animation: dashdraw ... }"
+     (@xyflow/react 12.11.6, dist/style.css line 162): the SAME selector at the
+     SAME specificity as this override (two classes, one type), and both rules
+     are unlayered, so the cascade falls through to source order. Its
+     stylesheet is imported by the diagram component
+     (components/landing/flow-diagram-inner.tsx line 14) and Next emits it in a
+     chunk that loads AFTER this file, so at equal specificity source order
+     handed the win to dashdraw and four animations kept running under reduce
+     (#252). Proven by document.getAnimations() in e2e/visual.spec.ts, not by a
+     screenshot: toHaveScreenshot disables animations before it captures, so no
+     baseline can see this either way. Prefixing ".react-flow" (React Flow's
+     own container-scoping convention, e.g. dist/style.css line 148) raises
+     this to three classes against its two, so the override wins whatever the
+     load order. NOT !important: this is a stylesheet rule, not an inline
+     style, so a one-class specificity bump is the smaller fix. */
+  .react-flow .react-flow__edge.animated path {
     animation: none;
   }
 
