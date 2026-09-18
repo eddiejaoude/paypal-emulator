@@ -256,6 +256,21 @@ describe("what the reaper may kill", () => {
     expect(sweep).toEqual({ attributed: [], foreign: [] });
   });
 
+  it("counts one server holding one port once, however many addresses lsof lists", () => {
+    // A `localhost` bind answers on 127.0.0.1 and ::1, and lsof prints a row
+    // per address. Two rows must not read as two processes reaped.
+    const sweep = classifyHolders(
+      [
+        { pid: 85, port: 3695 },
+        { pid: 85, port: 3695 },
+      ],
+      [row(85, 1, "node e2e/support/forward-sink.mjs")],
+      ports,
+      999999,
+    );
+    expect(sweep.attributed).toHaveLength(1);
+  });
+
   it("ignores a port outside the derived map", () => {
     const sweep = classifyHolders(
       [{ pid: 90, port: 3799 }],

@@ -207,9 +207,15 @@ export function classifyHolders(
   const byPid = new Map(processes.map((row) => [row.pid, row]));
   const attributed: Attributed[] = [];
   const foreign: Foreign[] = [];
+  // One server can hold one port twice: a `localhost` bind answers on both
+  // 127.0.0.1 and ::1, and lsof reports a row per address. Reporting it
+  // twice would say two processes were reaped when one was.
+  const seen = new Set<string>();
 
   for (const holder of holders) {
     if (!suite.has(holder.port)) continue;
+    if (seen.has(`${holder.pid}:${holder.port}`)) continue;
+    seen.add(`${holder.pid}:${holder.port}`);
     const chain = lineage(holder.pid, byPid);
     const holderRow = chain[0];
     if (holderRow === undefined) continue;
