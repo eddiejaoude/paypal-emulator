@@ -12,6 +12,7 @@ import {
   type DisputeActionResult,
 } from "@/app/actions/dispute";
 import { Button } from "@/components/ui/button";
+import { NoActions } from "@/components/ui/empty-state";
 import { actionLink, actionMessage, useToast } from "@/components/ui/toast";
 import { useServerAction } from "@/components/ui/use-server-action";
 
@@ -76,7 +77,7 @@ export function DisputeActions({
   }
 
   if (resolved) {
-    return <span className="text-[11px] text-zinc-400">—</span>;
+    return <NoActions />;
   }
 
   if (open === "accept") {

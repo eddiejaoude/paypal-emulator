@@ -25,6 +25,7 @@ import { rememberPendingRevise } from "@/lib/emulator/revise-context";
 import { getMockPublicUrl } from "@/lib/env";
 import {
   canPatchSubscription,
+  NEXT_BILLING_UNSET,
   SUBSCRIPTION_ACTION_ALLOWED_FROM,
 } from "@/lib/subscription-status";
 import {
@@ -97,8 +98,9 @@ function subscriptionWire(
   sub: Subscriber,
   options: { read?: boolean } = {},
 ): Record<string, unknown> {
-  // The row keeps a date ("2026-04-01") or Studio's "—" for "not scheduled";
-  // PayPal's next_billing_time is a timestamp, and absent when there is none.
+  // The row keeps a date ("2026-04-01") or NEXT_BILLING_UNSET for "not
+  // scheduled"; PayPal's next_billing_time is a timestamp, and absent when
+  // there is none.
   const nextBilling = Date.parse(sub.nextBillingDate);
   const scheduled = Number.isFinite(nextBilling)
     ? new Date(nextBilling).toISOString()
@@ -155,7 +157,7 @@ export async function handleCreateSubscription(
   const id = `I-${randomId(12)}`;
   // A start_time in the future is the first billing date; anything else
   // (absent, unparseable, or already past) means billing starts on approval,
-  // which is the "—" the row carries until then.
+  // which is the unset date the row carries until then.
   const startTime =
     typeof body.start_time === "string" ? Date.parse(body.start_time) : NaN;
   const futureStart =
@@ -169,7 +171,7 @@ export async function handleCreateSubscription(
     planName: plan?.name ?? "Mock Plan",
     email,
     status: "APPROVAL_PENDING",
-    nextBillingDate: futureStart ?? "—",
+    nextBillingDate: futureStart ?? NEXT_BILLING_UNSET,
     amount: plan?.price ?? 0,
     currency: plan?.currency ?? "USD",
     createdAt: nowIso(),

@@ -271,9 +271,13 @@ test.describe("Payments page actions", () => {
     await row.getByRole("button", { name: "Yes, void" }).click();
     await expect(row.getByText("VOIDED", { exact: true })).toBeVisible();
 
-    // Terminal: no money buttons remain on the row
+    // Terminal: no money buttons remain on the row, and the cell SAYS so
+    // rather than rendering a dash a screen reader announces as nothing
+    // (#337). Absent buttons alone cannot tell an inert row from a broken
+    // one.
     await expect(row.getByRole("button", { name: "Capture" })).toHaveCount(0);
     await expect(row.getByRole("button", { name: "Refund" })).toHaveCount(0);
+    await expect(row.getByText("no actions")).toBeVisible();
   });
 
   test("an order's detail page offers the actions its row offers", async ({

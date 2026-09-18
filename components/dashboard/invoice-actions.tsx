@@ -7,6 +7,7 @@ import {
   type InvoiceActionResult,
 } from "@/app/actions/invoice";
 import { Button } from "@/components/ui/button";
+import { NoActions } from "@/components/ui/empty-state";
 import { actionLink, actionMessage, useToast } from "@/components/ui/toast";
 import { useServerAction } from "@/components/ui/use-server-action";
 import type { InvoiceStatus } from "@/types";
@@ -82,7 +83,7 @@ export function InvoiceActions({ invoiceId, status }: Props) {
             run("Payment recorded", () => recordInvoicePaymentAction(invoiceId))
           }
           disabled={isPending}
-          title="Record the whole remaining balance as paid — fires INVOICING.INVOICE.PAID"
+          title="Record the whole remaining balance as paid: fires INVOICING.INVOICE.PAID"
           variant="primary"
           size="sm"
         >
@@ -93,7 +94,7 @@ export function InvoiceActions({ invoiceId, status }: Props) {
             run("Invoice cancelled", () => cancelInvoiceAction(invoiceId))
           }
           disabled={isPending}
-          title="Withdraw the invoice — fires INVOICING.INVOICE.CANCELLED"
+          title="Withdraw the invoice: fires INVOICING.INVOICE.CANCELLED"
           variant="default"
           size="sm"
         >
@@ -103,5 +104,5 @@ export function InvoiceActions({ invoiceId, status }: Props) {
     );
   }
 
-  return <span className="text-[11px] text-zinc-400">—</span>;
+  return <NoActions />;
 }

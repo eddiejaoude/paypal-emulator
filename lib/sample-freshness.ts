@@ -152,8 +152,9 @@ const SAMPLE_ROW_MARKERS = {
  * SQLite's own date arithmetic, so the shift is one UPDATE per table rather
  * than a read-modify-write of every row. The output format is the one every
  * writer here stores (`toISOString()`), and the COALESCE covers the columns
- * that are not always timestamps — `subscribers.next_billing_date` is "—" for
- * a cancelled subscriber, and strftime answers NULL for that.
+ * that are not always timestamps: `subscribers.next_billing_date` is unset
+ * for a cancelled subscriber (NEXT_BILLING_UNSET, and "—" in rows earlier
+ * builds wrote), and strftime answers NULL for both.
  */
 function shifted(column: string): string {
   return `COALESCE(strftime('%Y-%m-%dT%H:%M:%fZ', ${column}, ?), ${column})`;

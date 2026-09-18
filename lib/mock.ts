@@ -10,6 +10,7 @@ import type {
 } from "@/types";
 import { sampleWebhookEvents } from "@/lib/sample-events";
 import { withRowKey } from "@/lib/payment-key";
+import { NEXT_BILLING_UNSET } from "@/lib/subscription-status";
 import {
   SAMPLE_EMAILS,
   SAMPLE_NAMES,
@@ -461,7 +462,7 @@ export const mockSubscribers: Subscriber[] = [
     planName: SAMPLE_PLAN_NAMES.starterMonthly,
     email: SAMPLE_EMAILS.sharma,
     status: "CANCELLED",
-    nextBillingDate: "—",
+    nextBillingDate: NEXT_BILLING_UNSET,
     amount: 9.0,
     currency: "USD",
     createdAt: "2026-03-10T16:00:00Z",

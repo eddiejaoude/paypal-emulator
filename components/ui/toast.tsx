@@ -146,7 +146,7 @@ const LINK_LABEL = "View";
 export interface ActionDetail {
   /** The webhook the action fired — the reason the button exists. */
   firedEvent?: string;
-  /** New next-billing date (ISO or the "—" sentinel), for subscriptions. */
+  /** New next-billing date: ISO, empty, or a legacy "—" row. */
   nextBillingDate?: string;
   /**
    * Where what the action just did now lives: the payment row it captured,
@@ -173,7 +173,10 @@ export function actionMessage(
 ): string {
   const parts: string[] = [];
   if (detail.firedEvent) parts.push(`${detail.firedEvent} sent`);
-  // "—" is the store's sentinel for "no billing date yet"; never format it.
+  // Absence, however it is spelled, must never reach fmtDate: it throws a
+  // RangeError on an invalid date. "" is the value producers write now
+  // (NEXT_BILLING_UNSET) and is caught by the truthiness test; "—" is what
+  // rows written before #337 still hold and is caught explicitly.
   if (detail.nextBillingDate && detail.nextBillingDate !== "—") {
     parts.push(`next billing ${fmtDate(detail.nextBillingDate)}`);
   }
