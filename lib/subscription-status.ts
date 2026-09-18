@@ -139,12 +139,12 @@ export const SUBSCRIPTION_STATUS_PRESENTATION: Record<
   }
 > = {
   APPROVAL_PENDING: {
-    label: "Subscription created — awaiting buyer approval",
+    label: "Subscription created: awaiting buyer approval",
     color: "amber",
-    note: "Created, not yet approved by the buyer — no billing until it is",
+    note: "Created, not yet approved by the buyer: no billing until it is",
   },
   APPROVED: {
-    label: "Subscription approved — billing not started",
+    label: "Subscription approved: billing not started",
     color: "amber",
     note: "The buyer approved it; PayPal starts billing at the subscription's start_time",
   },
@@ -156,7 +156,7 @@ export const SUBSCRIPTION_STATUS_PRESENTATION: Record<
   SUSPENDED: {
     label: "Subscription suspended",
     color: "amber",
-    note: "Billing paused — reactivate to resume it",
+    note: "Billing paused: reactivate to resume it",
   },
   CANCELLED: {
     label: "Subscription cancelled",
@@ -164,14 +164,14 @@ export const SUBSCRIPTION_STATUS_PRESENTATION: Record<
     note: "Cancellation is terminal",
   },
   EXPIRED: {
-    label: "Subscription expired — term ran out",
+    label: "Subscription expired: term ran out",
     color: "zinc",
     note: "The term ran out; an expired subscription cannot be resumed",
   },
   UNKNOWN: {
     label: "Subscription in an unrecognised status",
     color: "orange",
-    note: "PayPal reported a status this build does not know — check the server log for the raw value",
+    note: "PayPal reported a status this build does not know: check the server log for the raw value",
   },
 };
 
