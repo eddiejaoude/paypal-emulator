@@ -56,6 +56,34 @@ async function runCommand(page: Page, query: string) {
   await page.keyboard.press("Enter");
 }
 
+/**
+ * A waiter for the Server Action POST an Action result fires, to be
+ * registered BEFORE the keystroke that fires it.
+ *
+ * The palette's toast is written when that POST's answer reaches the client,
+ * so a test that waits on the card instead of on the answer cannot tell "the
+ * tunnel did not refuse" from "the answer never arrived" — one assertion, one
+ * 30-second timeout, two very different bugs (#398). The POST is identified
+ * by `next-action` the way payment-actions.spec identifies it, and pinned to
+ * the page's own path because a Server Action posts to the current URL.
+ *
+ * 15s, short of the test's 30s budget deliberately: a waiter that dies with
+ * the test reports `Test timeout of 30000ms exceeded` and names nothing.
+ */
+function paletteAction(page: Page) {
+  return page.waitForResponse(
+    (response) => {
+      const request = response.request();
+      return (
+        new URL(response.url()).pathname === "/dashboard" &&
+        request.method() === "POST" &&
+        request.headers()["next-action"] !== undefined
+      );
+    },
+    { timeout: 15_000 },
+  );
+}
+
 test.describe("Command palette", () => {
   test("a page result navigates", async ({ page }) => {
     await page.goto("/dashboard");
@@ -155,25 +183,55 @@ test.describe("Command palette", () => {
     test.afterEach(async ({ page }) => {
       await page.goto("/dashboard");
       await openPalette(page);
+      const stopped = paletteAction(page);
       await runCommand(page, "stop webhook tunnel");
+      expect((await stopped).status()).toBe(200);
+      // Proven, not assumed — and not through the "Webhook tunnel stopped."
+      // toast this used to wait on. THAT card is a success, so it really does
+      // carry the dismiss timer #398 guessed at (SUCCESS_DISMISS_MS, armed in
+      // components/ui/toast.tsx), and a slow answer left nothing to match.
+      // An empty tunnel state is what the next spec on this server needs, and
+      // the header's idle split control is that state, server-rendered — the
+      // same proof tunnel-actions.spec uses between its own cases.
+      await page.goto("/dashboard");
       await expect(
-        page
-          .getByRole("status", { name: "Action updates" })
-          .getByText("Webhook tunnel stopped."),
-      ).toBeVisible({ timeout: 15_000 });
+        page.getByRole("button", { name: "Enable tunnel" }),
+      ).toBeVisible();
     });
 
     test("reports the tunnel is unavailable", async ({ page }) => {
       await page.goto("/dashboard");
       await openPalette(page);
+
+      // Wait for the action's own RESPONSE, registered before the keystroke
+      // that fires it (dashboard.spec's rule: a waiter set up afterwards is a
+      // coin toss). This test used to wait only on the error toast, which is
+      // what made it flaky (#398): that card is the CLIENT's copy of the
+      // answer, written in the `.then` of the palette's runAction. Break only
+      // the answer's trip back and the palette's `.catch` toasts "Minified
+      // React error #412" while the server has already refused — measured,
+      // and the old nested getByText reported that as "element(s) not found"
+      // after 30s, naming neither. It answers in 12-30ms when nothing is wrong.
+      const refusal = paletteAction(page);
       await runCommand(page, "tunnel");
+      expect((await refusal).status()).toBe(200);
+
       // Offline with no cloudflared binary, startTunnel refuses and names the
-      // opt-in install — a real refusal, not a fake "connecting".
+      // opt-in install — a real refusal, not a fake "connecting". Read from
+      // the state the refusal LEAVES rather than from the toast that
+      // announces it: lib/tunnel.ts records the error, app/dashboard/layout
+      // hands `getTunnelState()` to the header on every render, and the chip
+      // keeps saying so for as long as the state holds it. So this survives
+      // the reload, which is the whole difference from a card that exists
+      // only while one client promise's result is still in hand.
+      await page.goto("/dashboard");
+      const errorChip = page.getByRole("button", { name: /Tunnel error/ });
+      await expect(errorChip).toBeVisible();
+      await errorChip.click();
       await expect(
-        page
-          .getByRole("alert", { name: "Action errors" })
-          .getByText(/cloudflared/),
-      ).toBeVisible({ timeout: 30_000 });
+        page.getByText(/cloudflared binary not installed/),
+      ).toBeVisible();
+      await expect(page.getByText(/npm run tunnel:install/)).toBeVisible();
     });
   });
 });
