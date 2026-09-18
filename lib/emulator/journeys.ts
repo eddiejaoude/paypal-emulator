@@ -822,6 +822,23 @@ export interface JourneyRunOptions {
   proxyBase: string;
 }
 
+/**
+ * What the Test Lab reads when a scenario stopped and the throw carried no
+ * words of its own: a non-Error value, or an `Error` with an empty message.
+ * "Journey failed" named what failed and gave no next step, and it used the
+ * codebase's word rather than the reader's: the panel, the catalogue and the
+ * MCP tool all call these scenarios (#431).
+ *
+ * Written here rather than taken from `thrownMessage` (app/actions/result.ts)
+ * for the reason recorded at lib/mode-copy.ts:86-91: a lib module importing
+ * `@/app/actions/result` reverses the direction every other lib module keeps
+ * and drags `next/headers` into the emulator (#451 review). The step list is
+ * also this surface's own next step, which no action shares.
+ */
+const SCENARIO_STOPPED =
+  "Studio could not finish that scenario. Run it again, and check the step " +
+  "list on the card for how far it got.";
+
 export async function runJourney(
   journeyId: string,
   options: JourneyRunOptions,
@@ -867,7 +884,10 @@ export async function runJourney(
       journeyId,
       success: false,
       steps,
-      error: err instanceof Error ? err.message : "Journey failed",
+      error:
+        err instanceof Error && err.message !== ""
+          ? err.message
+          : SCENARIO_STOPPED,
       ...(resources.length > 0 ? { resources } : {}),
     };
   }

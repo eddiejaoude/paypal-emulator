@@ -179,21 +179,21 @@ export function unwrap<T extends { success: boolean; error?: string }>(
 }
 
 /**
- * Tunnel actions report a hard failure in `state.error`, and a half-failure —
- * tunnel up but PayPal webhook registration failed — in `state.webhookError`.
- * Both must surface: a "success" with registration failed leaves the agent
- * waiting for webhook deliveries that can never arrive.
+ * Tunnel actions report a hard failure in `state.error`, and a half-failure
+ * (tunnel up but no PayPal webhook) in `state.webhookError`. Both must
+ * surface: a "success" with no registration leaves the agent waiting for
+ * webhook deliveries that can never arrive.
+ *
+ * Both are raised verbatim. `webhookError` carries
+ * `webhookRegistrationFailure`'s whole sentence (lib/tunnel.ts), which
+ * already says that nothing will be delivered until a webhook is registered;
+ * this used to append a second copy of that clause (#431).
  */
 export function tunnelOrThrow<
   T extends { error: string | null; webhookError?: string | null },
 >(state: T): T {
   if (state.error) throw new Error(state.error);
-  if (state.webhookError) {
-    throw new Error(
-      `Tunnel started, but ${state.webhookError} — webhook deliveries will ` +
-        "not arrive until registration succeeds.",
-    );
-  }
+  if (state.webhookError) throw new Error(state.webhookError);
   return state;
 }
 

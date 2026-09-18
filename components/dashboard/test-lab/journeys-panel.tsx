@@ -39,7 +39,15 @@ export function JourneysSection() {
           link: { href: "/dashboard/webhooks", label: "View the webhook feed" },
         });
       } else {
-        toast.error(result.error ?? `Journey failed: ${name}`);
+        // The action always sends a sentence now (lib/emulator/journeys.ts),
+        // and `??` guards only the optional field. "Journey failed: <name>"
+        // named the scenario and no next step, and the step log is right
+        // here on the card (#431).
+        toast.error(
+          result.error ??
+            `Studio could not finish ${name}. Run it again, and check the ` +
+              "step list on the card for how far it got.",
+        );
       }
     });
   }
