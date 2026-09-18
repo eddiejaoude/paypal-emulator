@@ -35,10 +35,16 @@ import type { ActivityItem } from "@/types";
  * `Date.now()`, so the server and the browser answer differently the moment a
  * minute ticks between the two renders, and that is a hydration mismatch on
  * every dashboard page (#24).
+ *
+ * A timestamp ahead of the reader's clock — ordinary client skew, or a
+ * provider stamp a few minutes out — clamps to "Just now", the boundary
+ * `fmtRelativeTime` (lib/format.ts) already holds, rather than printing a
+ * negative age (#487).
  */
 function timeAgo(iso: string): string {
   const diffMs = Date.now() - new Date(iso).getTime();
   const diffMins = Math.floor(diffMs / 60000);
+  if (diffMins < 1) return "Just now";
   if (diffMins < 60) return `${diffMins}m ago`;
   const diffHrs = Math.floor(diffMins / 60);
   if (diffHrs < 24) return `${diffHrs}h ago`;

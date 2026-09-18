@@ -257,7 +257,7 @@ describe("how long ago each row was", () => {
     const view = render(
       <Rail items={[item({ timestamp: stamp })]} unseen={0} />,
     );
-    const text = screen.getByText(/ago$/).textContent ?? "";
+    const text = view.container.querySelector("time")?.textContent ?? "";
     view.unmount();
     return text;
   }
@@ -269,12 +269,23 @@ describe("how long ago each row was", () => {
     // Each pair is one side of a limit, and the frozen clock is what lets the
     // millisecond either side of it be asserted at all: the naive `<=` and
     // the wrong divisor both show up here and nowhere else.
-    expect(ago(0)).toBe("0m ago");
+    expect(ago(0)).toBe("Just now");
+    expect(ago(minute - 1)).toBe("Just now");
+    expect(ago(minute)).toBe("1m ago");
     expect(ago(59 * minute + 59_999)).toBe("59m ago");
     expect(ago(60 * minute)).toBe("1h ago");
     expect(ago(24 * hour - 1)).toBe("23h ago");
     expect(ago(24 * hour)).toBe("1d ago");
     expect(ago(9 * 24 * hour)).toBe("9d ago");
+  });
+
+  it("shows a future-dated row as Just now, never a negative age", () => {
+    // The reader's clock behind the row's timestamp — client skew, or a
+    // provider stamp a few minutes out — used to render "-Nm ago" (#487).
+    // The clamp is fmtRelativeTime's own boundary: a non-positive age is
+    // "Just now", and no string the row can print carries a minus sign.
+    expect(ago(-60_000)).toBe("Just now");
+    expect(ago(-9 * 24 * 60 * 60_000)).toBe("Just now");
   });
 
   it("carries the machine-readable instant alongside the words", () => {
