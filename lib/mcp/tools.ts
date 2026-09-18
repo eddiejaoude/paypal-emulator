@@ -95,12 +95,12 @@ function idTool(
 /**
  * What an agent is told when the emulator refused and its body carried no
  * reason. The refusal it normally carries is PayPal's own
- * (PAYOUT_ITEM_NOT_CANCELLABLE, ORDER_ALREADY_CAPTURED), which
+ * (INVOICE_NOT_SENDABLE, or a 422 on the amount), which
  * `errorBodyMessage` raises ahead of this.
  */
 const EMULATOR_REFUSED =
-  "Studio's emulator refused that call and gave no reason. Read the " +
-  "resource's current status before retrying.";
+  "Studio's emulator refused to create that invoice and gave no reason. " +
+  "Check the amount and the recipient, then call again.";
 
 /**
  * The body of an emulator response, or its error as a thrown Error.
@@ -110,7 +110,7 @@ const EMULATOR_REFUSED =
  * must not read a 422 refusal as a success, so the refusal is raised with
  * PayPal's own wording.
  *
- * The read was this file's own copy of the same four-line chain five other
+ * The read was this file's own copy of the same four-line chain six other
  * call sites had, and it was the last one still on `??`, which passed an
  * empty `description` through and raised an Error with nothing in it (#431).
  */

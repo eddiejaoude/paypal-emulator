@@ -22,7 +22,7 @@
  * `@/app/actions/result` — that reverses the direction every other lib module
  * keeps and drags `next/headers` into modules that have no request (#451
  * review, recorded at lib/mode-copy.ts:86-91) — so an app-layer home would
- * have walled the tool bridge out of the extraction and left copy five
+ * have walled the tool bridge out of the extraction and left copy seven
  * standing.
  *
  * Client-safe and dependency-free: the only import is a TYPE, erased at

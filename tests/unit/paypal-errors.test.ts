@@ -131,7 +131,7 @@ describe("explainPayPalError", () => {
  * The rows below are the narrowing branches, not the wording: every caller's
  * own refusal sentence is asserted through the real action in
  * tests/unit/action-failure-copy.test.ts, because the plausible bug there is
- * a call site handing over its neighbour's sentence.
+ * a call site handing over its neighbor's sentence.
  */
 describe("errorBodyMessage", () => {
   const REFUSAL =

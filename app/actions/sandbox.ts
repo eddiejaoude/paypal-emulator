@@ -499,15 +499,19 @@ export async function sandboxFireMockWebhook(
       method: "POST",
       requestBody,
       // `status === null` is no response at all, so the next step is the
-      // target rather than Studio. lib/forward.ts normally phrases the
-      // transport's own reason (a timeout, a refused connection); this is
-      // reached when it carried none, and `||` rather than `??` because an
-      // `Error` with an empty message reaches here as `""` and renders a
-      // failure card with nothing in it (#431).
+      // target rather than Studio, and Studio's sentence LEADS rather than
+      // standing behind a `||`. lib/forward.ts does not phrase this failure
+      // usefully: it hands undici's "fetch failed" through
+      // (lib/paypal-http.ts is where that surfaces for the API client) or
+      // "Network error" for a non-Error value (lib/forward.ts:104), and
+      // either of those would have won a `||` and buried the only actionable
+      // half (#495 review, 4046468042). The transport's own words are kept
+      // AFTER it rather than dropped, because one of them is worth reading:
+      // "Request timed out after 10s".
       error:
-        failed.error ||
         "Your app did not answer that delivery. Check that it is running " +
-          "at STUDIO_FORWARD_URL, then send again.",
+        "at STUDIO_FORWARD_URL, then send again." +
+        (failed.error ? ` The transport reported: ${failed.error}.` : ""),
     };
   }
 

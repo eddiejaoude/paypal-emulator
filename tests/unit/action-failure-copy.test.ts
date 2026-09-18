@@ -16,7 +16,7 @@
  *
  * ONE ROW PER CALL SITE, not per file and not per string. The phrase is the
  * only thing that differs between call sites, and the plausible bug is a call
- * site pointed at the wrong one: a per-file row would pass on a neighbour's
+ * site pointed at the wrong one: a per-file row would pass on a neighbor's
  * copy, and a test that called `failThrown` directly would prove nothing
  * about any call site at all. Each row therefore drives the real action, with
  * the one dependency its `try` block reaches first made to throw.
@@ -657,7 +657,7 @@ const EXPLAINERS: readonly (readonly [
    * lib/paypal-errors.ts) and its narrowing branches are covered once, in
    * tests/unit/paypal-errors.test.ts. What stays per row is the pair a call
    * site owns: the refusal sentence it hands over, and that PayPal's own
-   * wording still wins over it. A call site handing its neighbour's sentence
+   * wording still wins over it. A call site handing its neighbor's sentence
    * is the bug this table catches, and one shared case could not see it
    * (#431 finding 3 was the duplication of the read).
    */
@@ -667,8 +667,7 @@ const EXPLAINERS: readonly (readonly [
   [
     "buyer approval",
     "Studio's emulator refused that approval and gave no reason. Reload " +
-      "the page to see whether the order was already approved, then try " +
-      "again.",
+      "the page to see whether it was already approved, then try again.",
     (body) => {
       vi.mocked(handlers.handleEmulatorRequest).mockImplementationOnce(
         async () => ({ status: 500, body }),

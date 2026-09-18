@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { JOURNEY_CATALOG } from "@/lib/journey-catalog";
+import { SCENARIO_STOPPED } from "@/lib/mode-copy";
 import { runJourneyAction } from "@/app/actions/journey";
 import { Button } from "@/components/ui/button";
 import { SandboxSection } from "@/components/dashboard/test-lab/section";
@@ -40,14 +41,10 @@ export function JourneysSection() {
         });
       } else {
         // The action always sends a sentence now (lib/emulator/journeys.ts),
-        // and `??` guards only the optional field. "Journey failed: <name>"
-        // named the scenario and no next step, and the step log is right
-        // here on the card (#431).
-        toast.error(
-          result.error ??
-            `Studio could not finish ${name}. Run it again, and check the ` +
-              "step list on the card for how far it got.",
-        );
+        // and `??` guards only the optional field. The sentence is the shared
+        // one rather than a second copy of it: this file's copy had already
+        // drifted from the runner's by a clause (#495 review, 4046468054).
+        toast.error(result.error ?? SCENARIO_STOPPED);
       }
     });
   }

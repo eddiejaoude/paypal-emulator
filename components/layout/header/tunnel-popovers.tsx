@@ -75,7 +75,7 @@ export function TunnelDetails({
             // Verbatim: the sentence lib/tunnel.ts writes already says what
             // it affected and what to do next, and this used to append its
             // own half of that (#431).
-            <p className="mt-0.5 text-xs text-red-400 break-words">
+            <p role="alert" className="mt-0.5 text-xs text-red-400 break-words">
               {webhookError}
             </p>
           ) : (

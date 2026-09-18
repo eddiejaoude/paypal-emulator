@@ -30,7 +30,7 @@ function withQuery(url: string, params: Record<string, string>): string {
  */
 const APPROVAL_REFUSED =
   "Studio's emulator refused that approval and gave no reason. Reload the " +
-  "page to see whether the order was already approved, then try again.";
+  "page to see whether it was already approved, then try again.";
 
 export async function approveOrderAction(
   token: string,

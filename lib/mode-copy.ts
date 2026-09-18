@@ -93,6 +93,30 @@ export const VERIFIED_MEANING =
 export const DEV_SERVER_NEXT_STEP =
   "Check that the dev server is still running and send again.";
 
+// ─── Test Lab scenarios ───────────────────────────────────────────────────────
+
+/**
+ * What the Test Lab reads when a scenario stopped and the throw carried no
+ * words of its own: a non-Error value, or an `Error` with an empty message.
+ * "Journey failed" named what failed and gave no next step, and it used the
+ * codebase's word rather than the reader's: the panel, the catalog and the
+ * MCP tool all call these scenarios (#431).
+ *
+ * Here rather than beside the runner because TWO surfaces print it and they
+ * are in different layers: `lib/emulator/journeys.ts` writes it into the run
+ * result, and `components/dashboard/test-lab/journeys-panel.tsx` needs the
+ * same sentence for the optional-field fallback its toast still guards. A
+ * second copy there had already drifted from this one by a clause (#495
+ * review, 4046468054), which is the whole argument for this file.
+ *
+ * It cannot come from `thrownMessage` (app/actions/result.ts) for the reason
+ * recorded above `DEV_SERVER_NEXT_STEP`: a lib module importing
+ * `@/app/actions/result` reverses the direction every other lib module keeps.
+ */
+export const SCENARIO_STOPPED =
+  "Studio could not finish that scenario. Run it again, and check the step " +
+  "list on the card for how far it got.";
+
 // ─── Sync failures ────────────────────────────────────────────────────────────
 
 /**
