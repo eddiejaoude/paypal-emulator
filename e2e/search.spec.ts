@@ -170,13 +170,17 @@ test.describe("Command palette", () => {
     const before = await rows.count();
 
     await openPalette(page);
-    // Same waiter as the tunnel verb below, for the same reason and against
-    // the same timer: `Fired …` is a SUCCESS card, so it is armed with
-    // SUCCESS_DISMISS_MS (components/ui/toast.tsx:103, armed at :224) and an
-    // answer that takes longer than four seconds to arrive leaves nothing to
-    // match. Ordering the announcement after the answer is what makes a
-    // failure here attributable to the client half. The row-count assertion
-    // below has a second problem of its own, that it measures what the feed
+    // Same waiter as the tunnel verb below, for the same reason, which is
+    // NOT the dismiss timer: `Fired …` is a success card and success cards
+    // are armed with SUCCESS_DISMISS_MS (components/ui/toast.tsx:103, armed
+    // at :224), but that timer starts when the card is PUSHED, and the
+    // assertion this replaced was already polling before the answer could
+    // land, so it would see the card the moment it appeared however late the
+    // answer was. The timer could not have been the cause here. The real
+    // reason is attribution: with the 200 proven first, a failure on the
+    // line below is the client half and nothing else, and the file then has
+    // one convention for this wait instead of two. The row-count assertion
+    // further down has a problem of its own, that it measures what the feed
     // page renders rather than what was delivered, and that is #486.
     const fired = paletteAction(page);
     await runCommand(page, "capture completed");
@@ -207,13 +211,15 @@ test.describe("Command palette", () => {
       const stopped = paletteAction(page);
       await runCommand(page, "stop webhook tunnel");
       expect((await stopped).status()).toBe(200);
-      // Proven, not assumed — and not through the "Webhook tunnel stopped."
-      // toast this used to wait on. THAT card is a success, so it really does
-      // carry the dismiss timer #398 guessed at (SUCCESS_DISMISS_MS, armed in
-      // components/ui/toast.tsx), and a slow answer left nothing to match.
-      // An empty tunnel state is what the next spec on this server needs, and
-      // the header's idle split control is that state, server-rendered — the
-      // same proof tunnel-actions.spec uses between its own cases.
+      // Proven, not assumed, and not through the "Webhook tunnel stopped."
+      // toast this used to wait on. Not because that card expires: it is a
+      // success, so it does carry SUCCESS_DISMISS_MS, but the timer runs
+      // from the push and the old assertion was polling before then, so it
+      // could not have missed the card. The reason is what the next spec on
+      // this server actually needs, which is an empty tunnel state rather
+      // than a sentence about one. The header's idle split control is that
+      // state, server-rendered, and it is the same proof
+      // tunnel-actions.spec uses between its own cases.
       await page.goto("/dashboard");
       await expect(
         page.getByRole("button", { name: "Enable tunnel" }),
