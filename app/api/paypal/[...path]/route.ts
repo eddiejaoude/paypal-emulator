@@ -19,6 +19,7 @@ import {
   isStrictReplay,
   keyFor,
   recordExchange,
+  unreadableCassettes,
 } from "@/lib/cassette-store";
 import { nowIso } from "@/lib/now";
 import { isUnexpectedRedirect } from "@/lib/paypal-http";
@@ -106,6 +107,23 @@ const CREATE_ORDER_PATH = /^v2\/checkout\/orders$/;
 
 function truncate(text: string, max: number): string {
   return text.length > max ? `${text.slice(0, max)}… [truncated]` : text;
+}
+
+/**
+ * Names the cassette-directory entries replay could not read, on the answer
+ * that request got.
+ *
+ * #254: a dangling symlink beside the cassettes used to throw ENOENT out of
+ * the index build, and every replay-mode request answered 500. It is skipped
+ * now, which keeps replay serving — but skipping alone would leave the
+ * developer holding a file nothing mentions. lib/cassette-store.ts warns once
+ * per index load; this header repeats it per answer, so `curl -i` names the
+ * file to delete without anyone reading the server's terminal.
+ */
+function noteUnreadableCassettes(headers: Record<string, string>): void {
+  const unreadable = unreadableCassettes();
+  if (unreadable.length === 0) return;
+  headers["x-studio-cassette-unreadable"] = unreadable.join(", ");
 }
 
 /** The interesting request headers, with credential values redacted. */
@@ -479,7 +497,8 @@ async function handle(req: Request): Promise<Response> {
     contentType: req.headers.get("content-type"),
   };
   const cassetteKey = cassetteMode === "off" ? "" : keyFor(exchange);
-  if (cassetteMode === "replay" && target === "emulator") {
+  const replaying = cassetteMode === "replay" && target === "emulator";
+  if (replaying) {
     const hit = findRecording(cassetteKey);
     if (hit) {
       const bytes =
@@ -496,7 +515,11 @@ async function handle(req: Request): Promise<Response> {
         // Requests page must say so.
         target: "cassette",
       });
-      const headers = { ...hit.headers, "x-studio-cassette": "replay" };
+      const headers: Record<string, string> = {
+        ...hit.headers,
+        "x-studio-cassette": "replay",
+      };
+      noteUnreadableCassettes(headers);
       if (hit.status === 204 || bytes.byteLength === 0) {
         return new NextResponse(null, { status: hit.status, headers });
       }
@@ -516,12 +539,14 @@ async function handle(req: Request): Promise<Response> {
         responseBody,
         target: "cassette",
       });
+      const headers: Record<string, string> = {
+        "content-type": "application/json",
+        "x-studio-cassette": "miss",
+      };
+      noteUnreadableCassettes(headers);
       return new NextResponse(responseBody, {
         status: CASSETTE_MISS_STATUS,
-        headers: {
-          "content-type": "application/json",
-          "x-studio-cassette": "miss",
-        },
+        headers,
       });
     }
   }
@@ -603,6 +628,11 @@ async function handle(req: Request): Promise<Response> {
     const value = res.headers.get(name);
     if (value) responseHeaders[name] = value;
   }
+
+  // A miss that fell through to the emulator is still an answer built in
+  // replay mode, so it names the unreadable entries too: the request that
+  // exposes the bad file is as likely to be a miss as a hit.
+  if (replaying) noteUnreadableCassettes(responseHeaders);
 
   // Recording is only meaningful against a real account: what makes a cassette
   // worth having is that it holds PayPal's own answers, not the emulator's.

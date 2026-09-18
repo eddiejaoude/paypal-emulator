@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { useServerAction } from "@/components/ui/use-server-action";
 import { CASSETTE_MODES, type CassetteMode } from "@/lib/cassette";
 import { MODE_CONTROL_LABEL, MODE_LABEL } from "@/lib/mode-copy";
-import type { CassetteSummary } from "@/lib/cassette-store";
+import type { CassetteListing } from "@/lib/cassette-store";
 import { InlineError } from "@/components/ui/inline-error";
 
 /**
@@ -33,7 +33,7 @@ interface Props {
   strict: boolean;
   /** The cassette the open recording session appends to, if any. */
   session: string | null;
-  cassettes: CassetteSummary[];
+  cassettes: CassetteListing[];
   /** Studio's current mode — record needs sandbox, replay needs offline. */
   offline: boolean;
 }
@@ -383,12 +383,30 @@ export function CassetteSettings({
                   <span className="block truncate font-mono text-[11px] text-zinc-300">
                     {cassette.name}
                   </span>
-                  <span className="mt-0.5 block text-[11px] text-zinc-400">
-                    {cassette.entries}{" "}
-                    {cassette.entries === 1 ? "exchange" : "exchanges"} ·{" "}
-                    {Math.max(1, Math.round(cassette.bytes / 1024))} KB ·{" "}
-                    {cassette.environment}
-                  </span>
+                  {cassette.status === "readable" ? (
+                    <span className="mt-0.5 block text-[11px] text-zinc-400">
+                      {cassette.entries}{" "}
+                      {cassette.entries === 1 ? "exchange" : "exchanges"} ·{" "}
+                      {Math.max(1, Math.round(cassette.bytes / 1024))} KB ·{" "}
+                      {cassette.environment}
+                    </span>
+                  ) : (
+                    // An entry Studio could not read, where a healthy
+                    // cassette shows its size (#254). The word carries the
+                    // meaning rather than the color, and no field is filled
+                    // with a dash: a dangling symlink has no exchange count
+                    // and no size, so it says so in words. The sentence is
+                    // what happened, what it cost, and the one thing that
+                    // fixes it, because the next step here is deleting this
+                    // named file. The Delete control below is the same one a
+                    // readable cassette carries: naming the entry without it
+                    // would be pointing at a problem the panel still could
+                    // not solve.
+                    <span className="mt-0.5 block text-[11px] text-amber-300">
+                      Unreadable: {cassette.reason}. Replay skips it, so delete
+                      it to clear the list.
+                    </span>
+                  )}
                 </span>
                 <Button
                   variant="danger"
@@ -407,7 +425,11 @@ export function CassetteSettings({
                     removal.run(() => removeCassette(cassette.name), {
                       onSuccess: () => {
                         setDeleted((names) => [...names, cassette.name]);
-                        setSettled(`Deleted cassette ${cassette.name}.`);
+                        setSettled(
+                          cassette.status === "readable"
+                            ? `Deleted cassette ${cassette.name}.`
+                            : `Deleted unreadable entry ${cassette.name}.`,
+                        );
                       },
                       onError: (message) =>
                         setFailure({

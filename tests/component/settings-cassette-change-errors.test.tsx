@@ -36,7 +36,7 @@ import type { ReactNode } from "react";
 import { CassetteSettings } from "@/components/dashboard/settings-cassette";
 import type { CassetteModeResult } from "@/app/actions/cassette";
 import type { ActionResult } from "@/app/actions/result";
-import type { CassetteSummary } from "@/lib/cassette-store";
+import type { CassetteListing, CassetteSummary } from "@/lib/cassette-store";
 import { at } from "@/tests/support/at";
 
 const updateCassetteMode = vi.fn<() => Promise<CassetteModeResult>>();
@@ -51,11 +51,19 @@ vi.mock("@/app/actions/cassette", () => ({
 
 /** One cassette on disk, named the way a recording session names its file. */
 const cassette = (name: string): CassetteSummary => ({
+  status: "readable",
   name,
   entries: 2,
   bytes: 2048,
   createdAt: "2026-09-15T09:00:00.000Z",
   environment: "sandbox",
+});
+
+/** An entry the store could not read, as listCassettes reports it (#254). */
+const unreadable = (name: string): CassetteListing => ({
+  status: "unreadable",
+  name,
+  reason: "it points at a file that is not there",
 });
 
 const FIRST = "2026-09-15T09-00-00.json";
@@ -69,7 +77,7 @@ const SECOND = "2026-09-15T10-00-00.json";
 function renderPanel(
   over: {
     strict?: boolean;
-    cassettes?: CassetteSummary[];
+    cassettes?: CassetteListing[];
     /** A focusable node outside the panel, for the tests that leave it. */
     alongside?: ReactNode;
   } = {},
@@ -508,5 +516,45 @@ describe("the cassette panel's action status region", () => {
     // announces itself assertively, and two regions saying it is worse than
     // one saying it once.
     expect(status().textContent).toBe("");
+  });
+});
+
+describe("the cassette panel's unreadable row (#254)", () => {
+  const BROKEN = "2026-09-15T11-00-00.json";
+
+  it("names the entry with the word and a next step, never a dash, and offers Delete", () => {
+    renderPanel({ cassettes: [unreadable(BROKEN)] });
+
+    const row = screen.getByText(BROKEN).closest("li");
+    if (!row) throw new Error("expected a row for the unreadable entry");
+    // The word carries the meaning; the detail line is not a dash standing in
+    // for a value the entry does not have.
+    const note = within(row).getByText(/^Unreadable:/);
+    expect(note.textContent).toContain(
+      "Unreadable: it points at a file that is not there",
+    );
+    // Scoped to the NOTE, and banning all three dash characters ANYWHERE in
+    // it (#254 review round 3). The two earlier versions of this assertion
+    // could not fail: `queryByText("-")` matched hyphen-minus only, and the
+    // `$`-anchored form was measured against `row.textContent`, which always
+    // ends in "Delete", so no dash could ever sit at the end of it. The note
+    // is the string that stands where a healthy cassette prints its exchange
+    // count and size, so it is the string that must not fall back to a dash.
+    expect(note.textContent ?? "").not.toMatch(/[-\u2013\u2014]/);
+    // The same control a healthy cassette has, so the developer can delete the
+    // file that broke replay from the one surface that used to hide it.
+    expect(within(row).getByRole("button", { name: "Delete" })).toBeTruthy();
+  });
+
+  it("deletes it and announces the removal in the unreadable-entry words", async () => {
+    removeCassette.mockResolvedValueOnce({ success: true });
+    renderPanel({ cassettes: [unreadable(BROKEN)] });
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+
+    await waitFor(() =>
+      expect(status().textContent).toBe(`Deleted unreadable entry ${BROKEN}.`),
+    );
+    expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
   });
 });
