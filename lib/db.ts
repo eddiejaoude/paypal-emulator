@@ -832,11 +832,15 @@ export async function ensureSchema(db: Client): Promise<void> {
         plan_name         TEXT NOT NULL DEFAULT '',
         email             TEXT NOT NULL DEFAULT '',
         status            TEXT NOT NULL DEFAULT 'ACTIVE',
-        -- NEXT_BILLING_UNSET (lib/subscription-status.ts), not a dash: this
-        -- default mints the value for every row inserted without one, so a
-        -- dash here would reintroduce the sentinel the producers retired.
-        -- nextBillingLabel treats any unparseable value as absence, so rows
-        -- an earlier build defaulted to '—' still render the right word.
+        -- NEXT_BILLING_UNSET (lib/subscription-status.ts), not a dash, so a
+        -- fresh database cannot mint the sentinel the producers retired.
+        -- Dormant in practice on both counts, and worth saying so rather than
+        -- overstating it: subscriberUpsert always lists this column, so the
+        -- default never fires there, and CREATE TABLE IF NOT EXISTS does not
+        -- alter an existing table, so a database created before #337 keeps
+        -- DEFAULT '—' until the table is rebuilt. Neither matters, because
+        -- nextBillingLabel treats any unparseable value as absence and the
+        -- legacy '—' is covered by its own boundary test.
         next_billing_date TEXT NOT NULL DEFAULT '',
         amount            REAL NOT NULL DEFAULT 0,
         currency          TEXT NOT NULL DEFAULT 'USD',

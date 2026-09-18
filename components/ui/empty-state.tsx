@@ -34,7 +34,7 @@ export function EmptyRow({
 /**
  * The Actions cell of a row that has nothing left to act on: a paid or
  * cancelled invoice, a finished payout batch, a claimed payout item, a
- * refunded or voided payment.
+ * refunded or voided payment, or a resolved dispute.
  *
  * One home for one word, because five cells render this state
  * (components/dashboard/invoice-actions.tsx, payout-actions.tsx twice,
