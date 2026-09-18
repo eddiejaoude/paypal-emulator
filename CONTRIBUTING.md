@@ -114,6 +114,36 @@ agent with the usual 300-second command timeout kills the push mid-gate and
 buys you another five minutes on the retry, so raise the timeout above the
 run rather than discovering it at the last step.
 
+**An interrupted run cleans up after itself, and the next one clears what it
+could not.** A wrapper that kills the push mid-gate is how this machine ended
+up with eighteen `next start` processes and five support fakes still holding
+suite ports, all reparented to init: Playwright spawns every `webServer` in
+its own process group, and the only hooks that stop those groups are SIGINT
+and a normal exit, so a SIGTERM, a closed terminal or a timed-out wrapper
+leaves them all running. The next run then failed on whichever port they held,
+with a Playwright refusal that reads exactly like a regression in the branch
+under test, and that was misread as one on three separate handoffs (#450).
+Two things now happen instead:
+
+- The suite installs its own SIGTERM and SIGHUP handlers, so an interrupted
+  run stops the servers it started. Measured: SIGTERM mid-boot with eleven
+  servers up, and nothing left listening in the window afterwards.
+- Every run starts with a preflight sweep of the ports `e2e/support/ports.ts`
+  derives, and says what it reaped:
+  `[e2e preflight] reaped 3 orphaned suite processes from an earlier run:`,
+  one line per process with its port, PID and command line. It stops only a
+  `next start` on one of those ports, a file under `e2e/support/`, or a
+  cloudflared publishing one of them. Anything else listening on a suite port
+  is named with its PID and its command line and the run stops instead,
+  because a process the suite cannot attribute to itself is not the suite's to
+  kill. `E2E_PORT` moves the whole map when you want to run the suite beside
+  something that is staying where it is.
+
+Both halves live in `e2e/support/orphan-reaper.ts`, which the config lists
+first in its reporter arrays: a reporter's constructor is the last hook that
+runs before the first server boots, and `globalSetup` is already too late by
+eleven servers.
+
 **Push over SSH with keepalives, or the hook turns you away at second zero.**
 git dials the remote BEFORE it runs the hook and holds that connection open
 for the whole gate, so over SSH those five minutes are five minutes of an idle
