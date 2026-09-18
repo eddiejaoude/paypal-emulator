@@ -179,9 +179,13 @@ function prefersReducedMotion(page: Page): Promise<boolean> {
  * `instanceof CSSAnimation` narrows to animations declared by a CSS
  * `animation` property, which excludes scripted `element.animate()` ones. It
  * does NOT say where the declaration came from: an inline `style` attribute
- * yields a `CSSAnimation` too. Ruling the inline-style hypothesis out for
- * #252 needed the separate `document.styleSheets` walk recorded on the issue,
- * not this filter.
+ * yields a `CSSAnimation` too. What ruled the inline-style hypothesis out for
+ * #252 was reading the ELEMENT: the animated path's `style` attribute carries
+ * only `stroke`, `stroke-width`, `opacity` and `transition`, with no
+ * `animation` in it, while `getComputedStyle(path).animationName` was
+ * `dashdraw`. A `document.styleSheets` walk could not have answered it, because
+ * a stylesheet walk cannot see an inline attribute at all; that walk settled a
+ * different question, which rule won the cascade.
  *
  * Returns the play states alone, so the reduce and no-preference halves of
  * the test below compare the same shape of value.
