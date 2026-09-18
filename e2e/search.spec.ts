@@ -56,6 +56,47 @@ async function runCommand(page: Page, query: string) {
   await page.keyboard.press("Enter");
 }
 
+/**
+ * A waiter for the Server Action POST an Action result fires, to be
+ * registered BEFORE the keystroke that fires it.
+ *
+ * The palette's toast is written when that POST's answer reaches the client,
+ * so a test that waits on the card instead of on the answer cannot tell "the
+ * tunnel did not refuse" from "the answer never arrived" — one assertion, one
+ * 30-second timeout, two very different bugs (#398). The POST is identified
+ * by `next-action` the way payment-actions.spec identifies it, and pinned to
+ * the path the page is on when the waiter is registered, because a Server
+ * Action posts to the current URL.
+ *
+ * The precondition, since the predicate would accept any action POST on that
+ * path: no other Server Action may be in flight on the page while the waiter
+ * is live. The relay chip is the one thing on the dashboard that fires some
+ * unprompted — `getTunnelStatus` and `getPollingStatus` every 3s while the
+ * tunnel is active or reconnecting OR poll mode is running
+ * (components/layout/header/tunnel-toggle.tsx:79-94). None of those states is
+ * reachable on this spec's server, which is offline with no cloudflared, and
+ * the poll verbs are online-only (lib/command-actions.ts), so the chip's
+ * interval never arms here. A caller on a server where it can must wait on
+ * something narrower than "an action answered".
+ *
+ * 15s, short of the test's 30s budget deliberately: a waiter that dies with
+ * the test reports `Test timeout of 30000ms exceeded` and names nothing.
+ */
+function paletteAction(page: Page) {
+  const { pathname } = new URL(page.url());
+  return page.waitForResponse(
+    (response) => {
+      const request = response.request();
+      return (
+        new URL(response.url()).pathname === pathname &&
+        request.method() === "POST" &&
+        request.headers()["next-action"] !== undefined
+      );
+    },
+    { timeout: 15_000 },
+  );
+}
+
 test.describe("Command palette", () => {
   test("a page result navigates", async ({ page }) => {
     await page.goto("/dashboard");
@@ -129,13 +170,25 @@ test.describe("Command palette", () => {
     const before = await rows.count();
 
     await openPalette(page);
+    // Same waiter as the tunnel verb below, for the same reason, which is
+    // NOT the dismiss timer: `Fired …` is a success card and success cards
+    // are armed with SUCCESS_DISMISS_MS (components/ui/toast.tsx:103, armed
+    // at :224), but that timer starts when the card is PUSHED, and the
+    // assertion this replaced was already polling before the answer could
+    // land, so it would see the card the moment it appeared however late the
+    // answer was. The timer could not have been the cause here. The real
+    // reason is attribution: with the 200 proven first, a failure on the
+    // line below is the client half and nothing else, and the file then has
+    // one convention for this wait instead of two. The row-count assertion
+    // further down has a problem of its own, that it measures what the feed
+    // page renders rather than what was delivered, and that is #486.
+    const fired = paletteAction(page);
     await runCommand(page, "capture completed");
+    expect((await fired).status()).toBe(200);
 
     await expect(
-      page
-        .getByRole("status", { name: "Action updates" })
-        .getByText(`Fired ${EVENT}.`),
-    ).toBeVisible({ timeout: 15_000 });
+      page.getByRole("status", { name: "Action updates" }),
+    ).toContainText(`Fired ${EVENT}.`);
 
     // The header's SSE refresh re-renders the feed; the new delivery shows.
     await page.goto("/dashboard/webhooks");
@@ -155,25 +208,75 @@ test.describe("Command palette", () => {
     test.afterEach(async ({ page }) => {
       await page.goto("/dashboard");
       await openPalette(page);
+      const stopped = paletteAction(page);
       await runCommand(page, "stop webhook tunnel");
+      expect((await stopped).status()).toBe(200);
+      // Proven, not assumed, and not through the "Webhook tunnel stopped."
+      // toast this used to wait on. Not because that card expires: it is a
+      // success, so it does carry SUCCESS_DISMISS_MS, but the timer runs
+      // from the push and the old assertion was polling before then, so it
+      // could not have missed the card. The reason is what the next spec on
+      // this server actually needs, which is an empty tunnel state rather
+      // than a sentence about one. The header's idle split control is that
+      // state, server-rendered, and it is the same proof
+      // tunnel-actions.spec uses between its own cases.
+      await page.goto("/dashboard");
       await expect(
-        page
-          .getByRole("status", { name: "Action updates" })
-          .getByText("Webhook tunnel stopped."),
-      ).toBeVisible({ timeout: 15_000 });
+        page.getByRole("button", { name: "Enable tunnel" }),
+      ).toBeVisible();
     });
 
     test("reports the tunnel is unavailable", async ({ page }) => {
       await page.goto("/dashboard");
       await openPalette(page);
+
+      // Wait for the action's own RESPONSE, registered before the keystroke
+      // that fires it (dashboard.spec's rule: a waiter set up afterwards is a
+      // coin toss). This test used to wait only on the error toast, which is
+      // what made it flaky (#398): that card is the CLIENT's copy of the
+      // answer, written in the `.then` of the palette's runAction. Break only
+      // the answer's trip back and the palette's `.catch` toasts "Minified
+      // React error #412" — React's "Connection closed.", the flight stream
+      // ending before the action's row arrived (the production message is
+      // `formatProdErrorMessage(412)` in Next's bundled
+      // react-server-dom-webpack client, spelled out in its development
+      // build) — while the server has already refused. Measured, and the old
+      // nested getByText reported all of that as "element(s) not found" after
+      // 30s, naming neither half. It answers in 12-30ms when nothing is wrong.
+      const refusal = paletteAction(page);
       await runCommand(page, "tunnel");
+      expect((await refusal).status()).toBe(200);
+
       // Offline with no cloudflared binary, startTunnel refuses and names the
-      // opt-in install — a real refusal, not a fake "connecting".
+      // opt-in install — a real refusal, not a fake "connecting". BOTH halves
+      // are asserted, because they are different claims and the old test only
+      // looked like it covered the second one.
+      //
+      // What the palette ANNOUNCES. Ordered after the response above, so this
+      // is no longer a race: the server half is already proven, which makes a
+      // failure here the client half and nothing else. toContainText, the
+      // form payment-actions.spec uses, so a failure prints what the region
+      // really said instead of the nested getByText's "0 elements" — under
+      // the seeded fault above that is the difference between reading
+      // "Connection closed." and reading nothing at all.
       await expect(
-        page
-          .getByRole("alert", { name: "Action errors" })
-          .getByText(/cloudflared/),
-      ).toBeVisible({ timeout: 30_000 });
+        page.getByRole("alert", { name: "Action errors" }),
+      ).toContainText("cloudflared binary not installed");
+
+      // And what the refusal LEAVES, which a toast can never prove:
+      // lib/tunnel.ts records the error, app/dashboard/layout hands
+      // `getTunnelState()` to the header on every render, and the chip keeps
+      // saying so for as long as the state holds it. So it survives this
+      // reload, which is the whole difference from a card that exists only
+      // while one client promise's result is still in hand.
+      await page.goto("/dashboard");
+      const errorChip = page.getByRole("button", { name: /Tunnel error/ });
+      await expect(errorChip).toBeVisible();
+      await errorChip.click();
+      await expect(
+        page.getByText(/cloudflared binary not installed/),
+      ).toBeVisible();
+      await expect(page.getByText(/npm run tunnel:install/)).toBeVisible();
     });
   });
 });
