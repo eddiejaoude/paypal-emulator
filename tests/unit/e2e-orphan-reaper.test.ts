@@ -519,6 +519,28 @@ describe("what the reaper does about it", () => {
     expect(io.signals.filter(([, signal]) => signal === "SIGKILL")).toEqual([]);
   });
 
+  it("escalates a tied wrapper that ignores SIGTERM, not only the holder", () => {
+    // The kill list is the holder AND the wrappers that named the port, so
+    // the reuse guard has to know every one of their command lines. Carrying
+    // only the holder's would skip each wrapper unconditionally, which reads
+    // as "re-checked" and behaves as "never escalated".
+    const port = suitePorts()[6] ?? 0;
+    const io = fakeIo(
+      [{ pid: 900, port }],
+      [
+        row(900, 901, "next-server (v16.3.4)"),
+        row(901, 1, `npm exec next start -p ${port}`),
+      ],
+      { immortal: [900, 901] },
+    );
+    reapOrphanedSuiteServers(io, 200);
+    expect(
+      io.signals
+        .filter(([, signal]) => signal === "SIGKILL")
+        .map(([pid]) => pid),
+    ).toEqual([900, 901]);
+  });
+
   it("refuses the run before signaling anything when one holder is foreign", () => {
     const [first, second] = suitePorts();
     const io = fakeIo(

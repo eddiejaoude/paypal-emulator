@@ -129,15 +129,28 @@ Two things now happen instead:
   run stops the servers it started. Measured: SIGTERM mid-boot with eleven
   servers up, and nothing left listening in the window afterwards.
 - Every run starts with a preflight sweep of the ports `e2e/support/ports.ts`
-  derives, and says what it reaped:
+  derives, and says what it found either way:
   `[e2e preflight] reaped 3 orphaned suite processes from an earlier run:`,
-  one line per process with its port, PID and command line. It stops only a
-  `next start` on one of those ports, a file under `e2e/support/`, or a
-  cloudflared publishing one of them. Anything else listening on a suite port
-  is named with its PID and its command line and the run stops instead,
-  because a process the suite cannot attribute to itself is not the suite's to
-  kill. `E2E_PORT` moves the whole map when you want to run the suite beside
-  something that is staying where it is.
+  one line per process with its port, PID and command line, or
+  `[e2e preflight] no leftover suite servers on ports 3982 to 3999` when the
+  window is clear. A silent preflight would be indistinguishable from one
+  that did not run.
+- It kills only a LEFTOVER: the holder has to be a `next start` on the port
+  it is holding, a file under `e2e/support/`, or a cloudflared publishing one
+  of those ports, AND nothing may own it. Ownership is what the row above the
+  suite's own wrappers says, and there are three answers. This run owns it,
+  in which case Playwright's `reuseExistingServer` decides rather than the
+  reaper. Nothing owns it, which is a leftover and is reaped. Or another live
+  process owns it, which means a run is still going: its servers are named
+  with the runner that owns them and never signalled, and the message says to
+  wait for that run or to take a window of your own. So two runs on one
+  machine cannot kill each other, and the second one to start is the one that
+  stops.
+- Anything else listening on a suite port is named with its PID and its
+  command line and the run stops, because a process the suite cannot
+  attribute to itself is not the suite's to kill.
+- `E2E_PORT` moves the whole map, which is how you run the suite beside
+  something that is staying where it is, including another run of the suite.
 
 Both halves live in `e2e/support/orphan-reaper.ts`, which the config lists
 first in its reporter arrays: a reporter's constructor is the last hook that

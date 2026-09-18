@@ -46,13 +46,30 @@ import * as PORT_MAP from "./ports";
  *     the moment it exists and no second list can drift from it.
  *   • Only a process the suite can tie to itself: `next start` on the exact
  *     port being held, a file under `e2e/support/`, or a cloudflared
- *     publishing a port in the map. The tie is checked on the holder AND on
- *     its ancestors, because the process that actually holds the port is
+ *     publishing a port in the map. All three are tested on the holder;
+ *     above it only the `next start` tie counts, because that is what the
+ *     walk is for: the process that actually holds the port is
  *     `next-server (v16.3.4)` — Next rewrites the title — whose parent is the
- *     `npm exec next start -p <port>` the config asked for.
- *   • Never a process this run started: a holder that is a descendant of the
- *     current process is this run's own server, and reuseExistingServer is
- *     Playwright's decision to make, not ours.
+ *     `npm exec next start -p <port>` the config asked for. The other two
+ *     describe the process that is EXECUTING, so an editor with a support
+ *     file open is not a tie to anything under it.
+ *   • Only a LEFTOVER. Past the tied wrappers, the first row that does not
+ *     tie is the owner, and it decides: this process means the server is
+ *     ours and reuseExistingServer is Playwright's decision rather than the
+ *     reaper's; pid 1 or no `ps` row at all means nothing owns it, so it is
+ *     a leftover; any other live process means a run is still going, and its
+ *     servers are named with the runner that owns them and never signalled.
+ *     That third answer is what makes "scoped by construction" true on a
+ *     machine with more than one run on it: a sibling's servers tie exactly
+ *     as a leftover does, and killing them would fail somebody else's gate
+ *     and read as a regression in their branch.
+ *   • "Nothing owns it" is read as pid 1 or a missing row, which is macOS:
+ *     launchd reparents every orphan. A Linux session has a subreaper
+ *     (`systemd --user`, PR_SET_CHILD_SUBREAPER), so a leftover there
+ *     arrives with a live row above its wrappers and would be refused as
+ *     owned rather than reaped. Unmeasured, because this suite has no Linux
+ *     run today; the shape to add when it does is to read a session
+ *     subreaper as no owner rather than as a run.
  *   • cloudflared is named in #450's acceptance criteria, and its rule is the
  *     narrow one on purpose: the suite cannot spawn one at all (every server
  *     is pointed at a missing binary, e2e/support/cloudflared.ts) and a
@@ -369,6 +386,13 @@ export function refusalMessage(
  * Separate copy, because the next step is different. There is nothing wrong
  * to fix here and nothing to kill: either that run finishes, or this one
  * moves off its ports.
+ *
+ * The last paragraph is for the reader this could be wrong for. "Owned" is
+ * decided by the row above the suite's wrappers, and on macOS an orphan has
+ * launchd there, so it reads as a leftover. A Linux session has a subreaper
+ * that adopts orphans instead, which would make every leftover read as a
+ * live run, so the message says what it concluded and how to override it
+ * rather than leaving a developer to argue with it.
  */
 export function ownedRunMessage(owned: readonly Owned[], base: number): string {
   const lines = [
@@ -383,6 +407,8 @@ export function ownedRunMessage(owned: readonly Owned[], base: number): string {
     "Nothing was killed. Those are this suite's own servers and they are not leftovers: something still owns them, so stopping them would fail somebody else's run and report it as a regression in their branch.",
     "",
     `Next step: wait for that run to finish, or start this one on its own ports with \`E2E_PORT=${base - 100} npm test\`. E2E_PORT shifts every port the suite uses down from the base you give it (e2e/support/ports.ts).`,
+    "",
+    "If nothing is actually running, read the owner named above. A leftover reaches this check with launchd or nothing above it, which is how macOS reparents an orphan, while a Linux session has a subreaper (`systemd --user`) that adopts orphans itself, so a real leftover there is reported as owned by it. That case is unmeasured in this repository, which runs the suite on macOS today: if the owner above is a session manager rather than a test runner, this refusal is wrong and e2e/support/orphan-reaper.ts is where the owner rule lives.",
   ];
   return lines.join("\n");
 }
@@ -643,9 +669,10 @@ export function reapOrphanedSuiteServers(
     return [];
   }
 
+  const processes = io.listProcesses();
   const { attributed, foreign, owned } = classifyHolders(
     holders,
-    io.listProcesses(),
+    processes,
     ports,
     process.pid,
   );
@@ -659,9 +686,17 @@ export function reapOrphanedSuiteServers(
     return [];
   }
 
-  const expected = new Map<number, string>();
-  for (const one of attributed) expected.set(one.pid, one.command);
   const pids = [...new Set(attributed.flatMap((one) => one.pids))];
+  // Every pid in the kill list, not only the holders: the tied wrappers are
+  // in it too, and a pid with no entry here would be skipped by the reuse
+  // guard rather than re-checked, which is the opposite of what that guard
+  // is for.
+  const commandByPid = new Map(processes.map((row) => [row.pid, row.command]));
+  const expected = new Map<number, string>();
+  for (const pid of pids) {
+    const command = commandByPid.get(pid);
+    if (command !== undefined) expected.set(pid, command);
+  }
   stopPids(io, pids, graceMs, expected);
 
   io.log(
