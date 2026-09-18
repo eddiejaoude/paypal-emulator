@@ -73,7 +73,7 @@ function fileUnderTest(variable: string, tracked: string): string {
   if (override === undefined) return join(ROOT, tracked);
   if (process.env.npm_lifecycle_event === "test:unit")
     throw new Error(
-      `${variable} is set (${override}) while running under npm run test:unit — the gate must test the tracked ${tracked}`,
+      `${variable} is set (${override}) while running under npm run test:unit. The gate must test the tracked ${tracked}`,
     );
   console.warn(`[pre-push spec] ${variable} honoured: ${override}`);
   return override;
@@ -1167,7 +1167,7 @@ function workflowCommands(yaml: string): Map<string, string[]> {
   const closed = (p: Pending, closing: string | null): void => {
     if (p.kind === "block" && p.content === 0)
       throw new Error(
-        `empty run: block scalar in ${CI_WORKFLOW} — content must be indented past column ${p.column}, where \`run:\` starts`,
+        `empty run: block scalar in ${CI_WORKFLOW}. Content must be indented past column ${p.column}, where \`run:\` starts`,
       );
     if (p.kind === "plain" && p.value === "")
       throw new Error(
@@ -1191,7 +1191,7 @@ function workflowCommands(yaml: string): Map<string, string[]> {
           `${p.key}: block scalar in ${CI_WORKFLOW} closed by ${JSON.stringify(closing.trim())}. That is neither a key, a sequence item nor a comment, so YAML cannot place it either. Indent it past column ${p.column} to keep it inside the block, or write it as a key, a sequence item or a comment.`,
         );
       throw new Error(
-        `run: value in ${CI_WORKFLOW} closed by ${JSON.stringify(closing.trim())}, which is neither a key, a sequence item nor a comment — invalid YAML, and a line this parser cannot read`,
+        `run: value in ${CI_WORKFLOW} closed by ${JSON.stringify(closing.trim())}, which is neither a key, a sequence item nor a comment. It is invalid YAML, and a line this parser cannot read`,
       );
     }
   };
@@ -1218,7 +1218,7 @@ function workflowCommands(yaml: string): Map<string, string[]> {
           // reason (review of #241).
           if (/\\\s*$/.test(text))
             throw new Error(
-              `line continuation (trailing \\) in a run: block in ${CI_WORKFLOW}: ${JSON.stringify(text.trim())} — the shell joins it with the next line, so no line-wise scan can read the command`,
+              `line continuation (trailing \\) in a run: block in ${CI_WORKFLOW}: ${JSON.stringify(text.trim())}. The shell joins it with the next line, so no line-wise scan can read the command`,
             );
           job?.push(...commandsIn(text));
           continue;
@@ -1243,7 +1243,7 @@ function workflowCommands(yaml: string): Map<string, string[]> {
           continue;
         }
         throw new Error(
-          `folded run: value in ${CI_WORKFLOW} (${JSON.stringify(pending.value)} continued by ${JSON.stringify(text.trim())}) — use a literal block scalar (\`|\`), whose lines are commands one by one`,
+          `folded run: value in ${CI_WORKFLOW} (${JSON.stringify(pending.value)} continued by ${JSON.stringify(text.trim())}). Use a literal block scalar (\`|\`), whose lines are commands one by one`,
         );
       }
       closed(pending, text);
@@ -1341,7 +1341,7 @@ function workflowCommands(yaml: string): Map<string, string[]> {
       // exact reversion the folded-`>` seed below watches for (#241).
       if (!/^\|[-+]?\d*[-+]?(\s*#.*)?$/.test(inline))
         throw new Error(
-          `unrecognised run: block header in ${CI_WORKFLOW}: ${JSON.stringify(inline)} — use \`|\`, whose lines are commands one by one`,
+          `unrecognised run: block header in ${CI_WORKFLOW}: ${JSON.stringify(inline)}. Use \`|\`, whose lines are commands one by one`,
         );
       pending = { kind: "block", column, content: 0 };
     } else {
