@@ -72,9 +72,11 @@ export function TunnelDetails({
               </p>
             </>
           ) : webhookError ? (
-            <p className="mt-0.5 text-xs text-red-400 break-words">
-              {webhookError} — PayPal events will not reach this tunnel until
-              registration succeeds.
+            // Verbatim: the sentence lib/tunnel.ts writes already says what
+            // it affected and what to do next, and this used to append its
+            // own half of that (#431).
+            <p role="alert" className="mt-0.5 text-xs text-red-400 break-words">
+              {webhookError}
             </p>
           ) : (
             <p className="mt-0.5 text-xs text-zinc-400">

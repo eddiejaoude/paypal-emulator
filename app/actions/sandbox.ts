@@ -1,7 +1,11 @@
 "use server";
 
 import { getForwardUrl, getApprovalReturnUrls } from "@/lib/env";
-import { type ActionResult, refreshDashboard } from "@/app/actions/result";
+import {
+  type ActionResult,
+  refreshDashboard,
+  thrownMessage,
+} from "@/app/actions/result";
 import {
   getPayPalToken,
   createPayPalOrder,
@@ -134,7 +138,7 @@ export async function sandboxCreateOrder(
       endpoint,
       method: "POST",
       requestBody,
-      error: err instanceof Error ? err.message : "Unknown error",
+      error: thrownMessage("create that order", err),
     };
   }
 }
@@ -147,15 +151,21 @@ function statusFromError(message: string): number | undefined {
 
 /**
  * The four order / authorization mutations differ only in endpoint, success
- * status, and which API-client call they make (authorize also returns an id).
- * Offline each one mutates the stored order and fires its webhook, so a
- * success refreshes the dashboard; a failure recovers the HTTP status from the
- * error string ("Capture failed (422): …") so the UI can tell a
- * business-validation 422 apart from other failures.
+ * status, the surface phrase a failure names, and which API-client call they
+ * make (authorize also returns an id). Offline each one mutates the stored
+ * order and fires its webhook, so a success refreshes the dashboard; a
+ * failure recovers the HTTP status from the error string ("Capture failed
+ * (422): …") so the UI can tell a business-validation 422 apart from other
+ * failures.
+ *
+ * `surface` is passed rather than derived from `endpoint`: the sentence a
+ * messageless throw produces is read by a developer, and "/v2/checkout/
+ * orders/{id}/capture" is not what they pressed (#431).
  */
 async function sandboxOrderMutation(
   endpoint: string,
   statusCode: number,
+  surface: string,
   call: (
     token: string,
   ) => Promise<{ raw: unknown; authorizationId?: string | null }>,
@@ -174,7 +184,7 @@ async function sandboxOrderMutation(
       ...(authorizationId ? { meta: { authorizationId } } : {}),
     };
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Unknown error";
+    const message = thrownMessage(surface, err);
     return {
       success: false,
       endpoint,
@@ -194,6 +204,7 @@ export async function sandboxCaptureOrder(
   return sandboxOrderMutation(
     `/v2/checkout/orders/${orderId}/capture`,
     201,
+    "capture that order",
     (token) => capturePayPalOrder(token, orderId),
   );
 }
@@ -211,6 +222,7 @@ export async function sandboxAuthorizeOrder(
   return sandboxOrderMutation(
     `/v2/checkout/orders/${orderId}/authorize`,
     201,
+    "authorize that order",
     (token) => authorizePayPalOrder(token, orderId),
   );
 }
@@ -225,6 +237,7 @@ export async function sandboxCaptureAuthorization(
   return sandboxOrderMutation(
     `/v2/payments/authorizations/${authorizationId}/capture`,
     201,
+    "capture that authorization",
     (token) => captureAuthorizationById(token, authorizationId),
   );
 }
@@ -239,6 +252,7 @@ export async function sandboxVoidAuthorization(
   return sandboxOrderMutation(
     `/v2/payments/authorizations/${authorizationId}/void`,
     204,
+    "void that authorization",
     (token) => voidAuthorizationById(token, authorizationId),
   );
 }
@@ -309,7 +323,7 @@ export async function sandboxCreateSubscription(
       endpoint,
       method: "POST",
       requestBody,
-      error: err instanceof Error ? err.message : "Unknown error",
+      error: thrownMessage("create that subscription", err),
     };
   }
 }
@@ -350,7 +364,7 @@ export async function sandboxSimulateWebhook(
       endpoint,
       method: "POST",
       requestBody,
-      error: err instanceof Error ? err.message : "Unknown error",
+      error: thrownMessage("ask PayPal to simulate that event", err),
     };
   }
 }
@@ -484,7 +498,25 @@ export async function sandboxFireMockWebhook(
       endpoint: forwardUrl,
       method: "POST",
       requestBody,
-      error: failed.error ?? "Delivery failed",
+      // `status === null` is no response at all, so the next step is the
+      // target rather than Studio, and Studio's sentence LEADS rather than
+      // standing behind a `||`. lib/forward.ts does not phrase this failure
+      // usefully: it hands undici's "fetch failed" through
+      // (lib/paypal-http.ts is where that surfaces for the API client) or
+      // "Network error" for a non-Error value (lib/forward.ts:104), and
+      // either of those would have won a `||` and buried the only actionable
+      // half (#495 review, 4046468042). The transport's own words are kept
+      // AFTER it rather than dropped, because one of them is worth reading:
+      // the timeout, which lib/forward.ts:106 writes as
+      // `Request timed out after ${FORWARD_TIMEOUT_MS / 1000}s`. Named as the
+      // interpolation and not as a number, because a comment that quotes the
+      // value drifts the moment FORWARD_TIMEOUT_MS changes, and one that
+      // quoted the wrong value was this branch's round 2 finding
+      // (#495 review, 4046799906).
+      error:
+        "Your app did not answer that delivery. Check that it is running " +
+        "at STUDIO_FORWARD_URL, then send again." +
+        (failed.error ? ` The transport reported: ${failed.error}.` : ""),
     };
   }
 

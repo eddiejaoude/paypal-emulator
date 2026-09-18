@@ -16,7 +16,7 @@
  *
  * ONE ROW PER CALL SITE, not per file and not per string. The phrase is the
  * only thing that differs between call sites, and the plausible bug is a call
- * site pointed at the wrong one: a per-file row would pass on a neighbour's
+ * site pointed at the wrong one: a per-file row would pass on a neighbor's
  * copy, and a test that called `failThrown` directly would prove nothing
  * about any call site at all. Each row therefore drives the real action, with
  * the one dependency its `try` block reaches first made to throw.
@@ -27,12 +27,22 @@
  * test each, through a real call site, because nineteen more rows would
  * re-prove one `if`.
  */
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import type { MockInstance } from "vitest";
 import { tempDataDir } from "../support/temp-data-dir";
+import type * as ApprovalActions from "@/app/actions/approval";
 import type * as DisputeActions from "@/app/actions/dispute";
 import type * as EmulatorEvents from "@/lib/emulator/events";
 import type * as EmulatorSales from "@/lib/emulator/sales";
+import type * as Forward from "@/lib/forward";
 import type * as HandlersModule from "@/lib/emulator/handlers";
 import type * as InvoiceActions from "@/app/actions/invoice";
 import type * as InvoicingHandlers from "@/lib/emulator/handlers/invoicing";
@@ -41,9 +51,11 @@ import type * as PayoutActions from "@/app/actions/payout";
 import type * as PayoutHandlers from "@/lib/emulator/handlers/payouts";
 import type * as PayoutStore from "@/lib/payout-store";
 import type * as PayPalApi from "@/lib/paypal-api";
+import type * as SandboxActions from "@/app/actions/sandbox";
 import type * as SubscriptionActions from "@/app/actions/subscription";
 import type * as SyncStore from "@/lib/sync-store";
 import type * as VaultActions from "@/app/actions/vault";
+import type * as WebhookActions from "@/app/actions/webhook";
 
 // revalidatePath needs a Next request context; every path here fails before
 // the refresh, or is stubbed out of reaching it.
@@ -62,7 +74,11 @@ vi.mock("@/lib/emulator/handlers", async (importOriginal) => {
 });
 vi.mock("@/lib/emulator/handlers/invoicing", async (importOriginal) => {
   const actual = await importOriginal<typeof InvoicingHandlers>();
-  return { ...actual, handleSendInvoice: vi.fn(actual.handleSendInvoice) };
+  return {
+    ...actual,
+    handleSendInvoice: vi.fn(actual.handleSendInvoice),
+    handleCreateInvoice: vi.fn(actual.handleCreateInvoice),
+  };
 });
 vi.mock("@/lib/emulator/handlers/payouts", async (importOriginal) => {
   const actual = await importOriginal<typeof PayoutHandlers>();
@@ -83,9 +99,18 @@ vi.mock("@/lib/sync-store", async (importOriginal) => {
     updateSubscriberStatus: vi.fn(actual.updateSubscriberStatus),
   };
 });
+// `deliverWebhookBatch` is the one seam in this file that is not a throw: it
+// RESOLVES with an outcome whose `status` is null, which is what "the
+// developer's app did not answer" looks like to a Server Action. It lives
+// here rather than in `@/lib/forward`, which only owns the single-delivery
+// client and the timeout (#495 review, 4046799921).
 vi.mock("@/lib/emulator/events", async (importOriginal) => {
   const actual = await importOriginal<typeof EmulatorEvents>();
-  return { ...actual, emitWebhook: vi.fn(actual.emitWebhook) };
+  return {
+    ...actual,
+    emitWebhook: vi.fn(actual.emitWebhook),
+    deliverWebhookBatch: vi.fn(actual.deliverWebhookBatch),
+  };
 });
 vi.mock("@/lib/emulator/sales", async (importOriginal) => {
   const actual = await importOriginal<typeof EmulatorSales>();
@@ -101,6 +126,16 @@ vi.mock("@/lib/paypal-api", () => ({
   authorizePayPalOrder: vi.fn(async () => ({})),
   captureAuthorizationById: vi.fn(async () => ({})),
   voidAuthorizationById: vi.fn(async () => ({})),
+  // The webhook-management and API Explorer actions mint the same token
+  // first, so the calls below never run in these rows: they exist because a
+  // replaced module has to carry every export its importers name.
+  createPayPalWebhookEndpoint: vi.fn(async () => ({})),
+  updatePayPalWebhookEndpoint: vi.fn(async () => ({})),
+  deletePayPalWebhookEndpoint: vi.fn(async () => undefined),
+  createPayPalOrder: vi.fn(async () => ({})),
+  createPayPalSubscription: vi.fn(async () => ({})),
+  simulatePayPalWebhook: vi.fn(async () => ({})),
+  simulateEventBody: vi.fn(() => ({})),
 }));
 
 tempDataDir("failure-copy", {
@@ -116,12 +151,16 @@ let payoutHandlers: typeof PayoutHandlers;
 let payoutStore: typeof PayoutStore;
 let paypalApi: typeof PayPalApi;
 let sales: typeof EmulatorSales;
+let forward: typeof Forward;
 let dispute: typeof DisputeActions;
 let invoice: typeof InvoiceActions;
 let order: typeof OrderActions;
 let payout: typeof PayoutActions;
 let subscription: typeof SubscriptionActions;
 let vault: typeof VaultActions;
+let approval: typeof ApprovalActions;
+let sandbox: typeof SandboxActions;
+let webhook: typeof WebhookActions;
 let store: typeof SyncStore;
 let logged: MockInstance<typeof console.error>;
 
@@ -166,12 +205,16 @@ beforeAll(async () => {
   payoutStore = await import("@/lib/payout-store");
   paypalApi = await import("@/lib/paypal-api");
   sales = await import("@/lib/emulator/sales");
+  forward = await import("@/lib/forward");
   dispute = await import("@/app/actions/dispute");
   invoice = await import("@/app/actions/invoice");
   order = await import("@/app/actions/order");
   payout = await import("@/app/actions/payout");
   subscription = await import("@/app/actions/subscription");
   vault = await import("@/app/actions/vault");
+  approval = await import("@/app/actions/approval");
+  sandbox = await import("@/app/actions/sandbox");
+  webhook = await import("@/app/actions/webhook");
   store = await import("@/lib/sync-store");
 
   // Every action reads its row before reaching its seam, so each row here
@@ -429,6 +472,27 @@ const CALL_SITES: readonly (readonly [
         "MERCHANDISE_OR_SERVICE_NOT_RECEIVED",
       ),
   ],
+  [
+    "webhook endpoint create",
+    "register that webhook endpoint",
+    (thrown) => throwOnce(vi.mocked(paypalApi.getPayPalToken))(thrown),
+    () => webhook.createWebhookEndpoint("https://example.test/hooks"),
+  ],
+  [
+    "webhook endpoint event edit",
+    "update that endpoint's event types",
+    (thrown) => throwOnce(vi.mocked(paypalApi.getPayPalToken))(thrown),
+    () =>
+      webhook.updateWebhookEndpointEvents("WH-COPY0001", [
+        "PAYMENT.CAPTURE.COMPLETED",
+      ]),
+  ],
+  [
+    "webhook endpoint delete",
+    "delete that webhook endpoint",
+    (thrown) => throwOnce(vi.mocked(paypalApi.getPayPalToken))(thrown),
+    () => webhook.deleteWebhookEndpoint("WH-COPY0001"),
+  ],
 ];
 
 /**
@@ -515,6 +579,175 @@ describe("a throw with no message in it names the surface that failed", () => {
 });
 
 /**
+ * The call sites whose container is NOT an `ActionResult`. The API Explorer's
+ * response console shows the endpoint and the request body beside the error,
+ * so these take the SENTENCE from `thrownMessage` and keep their own fields
+ * rather than returning `fail()` (#431).
+ *
+ * Each row asserts both halves. Reading the sentence alone would pass on a
+ * migration that dropped `endpoint`, which is what the console renders the
+ * failure under: without it the panel has a message and nothing to attach it
+ * to.
+ */
+const CONSOLE_SITES: readonly (readonly [
+  string,
+  string,
+  BreakSeam,
+  () => Promise<SandboxActions.SandboxResult>,
+])[] = [
+  [
+    "Explorer order create",
+    "create that order",
+    (thrown) => throwOnce(vi.mocked(paypalApi.getPayPalToken))(thrown),
+    () => sandbox.sandboxCreateOrder("10.00", "USD", "CAPTURE"),
+  ],
+  [
+    // The one shared by capture, authorize, capture-authorization and void:
+    // the phrase is the argument, which is why each of those four passes its
+    // own rather than having the endpoint path stand in for it.
+    "Explorer order capture",
+    "capture that order",
+    (thrown) => throwOnce(vi.mocked(paypalApi.getPayPalToken))(thrown),
+    () => sandbox.sandboxCaptureOrder("ORD-COPY0004"),
+  ],
+  [
+    "Explorer subscription create",
+    "create that subscription",
+    (thrown) => throwOnce(vi.mocked(paypalApi.getPayPalToken))(thrown),
+    () =>
+      sandbox.sandboxCreateSubscription(
+        "P-5ML4271244454362WXNWU5NQ",
+        "buyer@example.com",
+        "Ada",
+        "Lovelace",
+      ),
+  ],
+  [
+    "Explorer event simulation",
+    "ask PayPal to simulate that event",
+    (thrown) => throwOnce(vi.mocked(paypalApi.getPayPalToken))(thrown),
+    () =>
+      sandbox.sandboxSimulateWebhook(
+        "WH-COPY0001",
+        "PAYMENT.CAPTURE.COMPLETED",
+      ),
+  ],
+];
+
+describe("a throw with no message in it keeps the console's own fields", () => {
+  it.each(CONSOLE_SITES)(
+    "%s: boundary, a non-Error throw answers with a whole sentence",
+    async (_site, surface, breakSeam, act) => {
+      breakSeam("the token mint exploded");
+
+      const result = await act();
+
+      expect(result.success).toBe(false);
+      expect(result.error).toBe(sentenceFor(surface));
+      expect(result.error).not.toMatch(/[—–]/);
+      // The half a `fail()` cannot carry, and the reason these call sites
+      // take the sentence rather than the result.
+      expect(result.endpoint).toBeTruthy();
+      expect(result.method).toBe("POST");
+    },
+  );
+
+  it("boundary: the recovered HTTP status stays absent for Studio's own sentence", async () => {
+    // `statusFromError` reads "(422)" out of the API client's own wording so
+    // the console can tell a business refusal apart. Studio's sentence has no
+    // status in it, and inventing one would badge the failure as PayPal's.
+    throwOnce(vi.mocked(paypalApi.getPayPalToken))("the token mint exploded");
+
+    const result = await sandbox.sandboxCaptureOrder("ORD-COPY0004");
+
+    expect(result.statusCode).toBeUndefined();
+  });
+});
+
+/**
+ * The third shape, and the only one in this branch that is not a throw at
+ * all: `deliverWebhookBatch` resolved, and the outcome says the developer's
+ * app never answered (`status: null`).
+ *
+ * Its own describe rather than a `CONSOLE_SITES` row, because those rows
+ * break a seam by throwing and this seam RESOLVES. It is also the one string
+ * whose SHAPE the #495 round 1 remediation changed rather than its wording:
+ * Studio's sentence used to stand behind a `||` that `lib/forward.ts` always
+ * won, so it was unreachable in the case it was written for. Both halves are
+ * asserted here, because "leads" and "keeps the transport's words" are two
+ * claims and a single case could only ever prove one (#495 review,
+ * 4046799921).
+ */
+describe("a delivery the developer's app never answered", () => {
+  const FORWARD_URL = "http://127.0.0.1:65535/hook";
+  const STUDIO_SENTENCE =
+    "Your app did not answer that delivery. Check that it is running at " +
+    "STUDIO_FORWARD_URL, then send again.";
+  /** The fields a `DeliveryOutcome` carries whatever happened. */
+  const ATTEMPT = {
+    latencyMs: 5_000,
+    eventId: "WH-COPY-DELIVERY",
+    targetUrl: FORWARD_URL,
+  };
+
+  beforeEach(() => {
+    // `getForwardUrl` reads `process.env` per call (lib/env.ts:232), and this
+    // file's harness deletes the variable on purpose, so the one test that
+    // needs a target sets it and puts it back.
+    process.env.STUDIO_FORWARD_URL = FORWARD_URL;
+  });
+
+  afterEach(() => {
+    delete process.env.STUDIO_FORWARD_URL;
+  });
+
+  it("leads with Studio's sentence and keeps the transport's own words", async () => {
+    // The real timeout string, built the way lib/forward.ts:106 builds it, so
+    // this case cannot pin a number the constant no longer produces.
+    const transport = `Request timed out after ${forward.FORWARD_TIMEOUT_MS / 1000}s`;
+    // `mockResolvedValue`, not `...Once`: with a forward target configured,
+    // the lifecycle transition's own `emitWebhook` delivers too, so a
+    // one-shot stub is consumed before the action's own call reaches it and
+    // the real fetch answers "fetch failed" instead.
+    vi.mocked(events.deliverWebhookBatch).mockResolvedValue([
+      { ...ATTEMPT, ok: false, status: null, error: transport },
+    ]);
+
+    const result = await sandbox.sandboxFireMockWebhook(
+      "PAYMENT.CAPTURE.COMPLETED",
+    );
+
+    expect(result.success).toBe(false);
+    expect(result.error).toBe(
+      `${STUDIO_SENTENCE} The transport reported: ${transport}.`,
+    );
+    // The half that was unreachable: Studio's sentence is FIRST, so a reader
+    // who stops at the first full stop still has the next step.
+    expect(result.error?.startsWith(STUDIO_SENTENCE)).toBe(true);
+    expect(result.error).not.toMatch(/[—–]/);
+    // What a `fail()` could not have carried, and what the console renders
+    // the failure under.
+    expect(result.endpoint).toBe(FORWARD_URL);
+    expect(result.method).toBe("POST");
+  });
+
+  it("boundary: an outcome with no error at all is still a whole sentence", async () => {
+    // No dangling "The transport reported: ." clause, which is what a
+    // half-applied append looks like on screen.
+    vi.mocked(events.deliverWebhookBatch).mockResolvedValue([
+      { ...ATTEMPT, ok: false, status: null },
+    ]);
+
+    const result = await sandbox.sandboxFireMockWebhook(
+      "PAYMENT.CAPTURE.COMPLETED",
+    );
+
+    expect(result.success).toBe(false);
+    expect(result.error).toBe(STUDIO_SENTENCE);
+  });
+});
+
+/**
  * The other shape: the emulator answered, and the answer said no without
  * saying why. Worded as a refusal rather than as a failed attempt, because
  * the call was made and it was answered.
@@ -525,15 +758,37 @@ const EXPLAINERS: readonly (readonly [
   (body: unknown) => void,
   () => Promise<Failure>,
   /**
-   * A body PayPal itself phrased, and the message it must produce. Per row,
-   * because the read is five separate copies rather than one helper, and
-   * `vault.ts` reads only `message` where the other four read `details`
-   * first. One shared case would prove one copy (#431 finding 3 is the
-   * duplication itself).
+   * A body PayPal itself phrased, and the message it must produce.
+   *
+   * The read itself is now ONE helper (`errorBodyMessage`,
+   * lib/paypal-errors.ts) and its narrowing branches are covered once, in
+   * tests/unit/paypal-errors.test.ts. What stays per row is the pair a call
+   * site owns: the refusal sentence it hands over, and that PayPal's own
+   * wording still wins over it. A call site handing its neighbor's sentence
+   * is the bug this table catches, and one shared case could not see it
+   * (#431 finding 3 was the duplication of the read).
    */
   unknown,
   string,
 ])[] = [
+  [
+    "buyer approval",
+    "Studio's emulator refused that approval and gave no reason. Reload " +
+      "the page to see whether it was already approved, then try again.",
+    (body) => {
+      vi.mocked(handlers.handleEmulatorRequest).mockImplementationOnce(
+        async () => ({ status: 500, body }),
+      );
+    },
+    () => approval.approveOrderAction("EC-COPY0001"),
+    // This copy read `message` only before #431: a `details` row would have
+    // asserted a field it never looked at, and now proves the migration.
+    {
+      message: "The requested action could not be performed.",
+      details: [{ description: "ORDER_ALREADY_APPROVED: already approved" }],
+    },
+    "ORDER_ALREADY_APPROVED: already approved",
+  ],
   [
     "dispute actions",
     "Studio's emulator refused that dispute action and gave no reason. " +
@@ -652,4 +907,43 @@ describe("an emulator refusal with no reason in it names the surface", () => {
       expect(result.error).not.toBe(sentence);
     },
   );
+});
+
+/**
+ * The seventh call site of `errorBodyMessage`, and the only one whose reader
+ * is an agent rather than a person: `create_invoice` in the MCP tool
+ * registry.
+ *
+ * Two things are under test and neither is the wording alone. The registry
+ * has to load with no database and no Next server, which is why
+ * `eslint.config.mjs` bans static `@/` imports in lib/mcp/tools.ts and why
+ * `emulatorResult` became `async` and resolves the explainer with
+ * `await import` on the refusal path only. So this case proves the lazy
+ * import RESOLVES where it actually runs, as well as proving the sentence
+ * (#495 review, 4046799948).
+ */
+describe("the MCP tool bridge's refusal", () => {
+  it("boundary: a 422 with nothing in its body still names a next step", async () => {
+    const { TOOLS } = await import("@/lib/mcp/tools");
+    const tool = TOOLS.find((candidate) => candidate.name === "create_invoice");
+    expect(tool).toBeDefined();
+
+    vi.mocked(invoicing.handleCreateInvoice).mockResolvedValueOnce({
+      status: 422,
+      body: {},
+    });
+
+    // An agent must not read a refusal as a success, so this REJECTS rather
+    // than returning a result, and the sentence is the Error's message.
+    await expect(
+      tool?.handler({
+        recipientEmail: "buyer@example.com",
+        itemName: "Consulting",
+        amount: "480.00",
+      }),
+    ).rejects.toThrow(
+      "Studio's emulator refused to create that invoice and gave no reason. " +
+        "Check the amount and the recipient, then call again.",
+    );
+  });
 });

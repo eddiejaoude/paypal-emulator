@@ -31,6 +31,7 @@ import { isPayPalId, parseMoney } from "@/lib/action-input";
 import { WEBHOOK_EVENTS } from "@/types";
 import type { Invoice } from "@/types";
 import type { EmulatorResponse, Json } from "@/lib/emulator/wire";
+import { errorBodyMessage } from "@/lib/paypal-errors";
 
 export type InvoiceActionResult = ActionResult<{
   /** The webhook this action fired, so the toast can name it. */
@@ -57,26 +58,14 @@ function invoiceLink(id: string): { href: string; hrefLabel: string } {
 }
 
 /**
- * What the emulator said, or the sentence for when it said nothing at all.
- *
- * Every refusal these actions can meet is normally one the handler already
- * phrased (422 INVOICE_NOT_SENDABLE, 404 RESOURCE_NOT_FOUND, a 400 detail),
- * so the toast shows PayPal's own wording rather than a second, vaguer
- * sentence. `fallback` is only reached by an error body carrying neither, and
- * it is worded as a refusal rather than as a failed attempt because the call
- * was answered (#426).
- *
- * `||`, not `??`: an empty `description` or `message` is a body that said
- * nothing, and passing it on renders a failure card with nothing in it.
+ * What the reader is told when the emulator answered and said no without
+ * saying why: an error body carrying neither `details[0].description` nor
+ * `message`. The refusal a developer actually meets is normally one the
+ * handler already phrased (422 INVOICE_NOT_SENDABLE, 404
+ * RESOURCE_NOT_FOUND, a 400 detail), which `errorBodyMessage` quotes ahead
+ * of this. Worded as a refusal rather than as a failed attempt because the
+ * call was answered (#426).
  */
-function errorMessage(response: EmulatorResponse, fallback: string): string {
-  const body = (response.body ?? {}) as {
-    message?: string;
-    details?: Array<{ description?: string }>;
-  };
-  return body.details?.[0]?.description || body.message || fallback;
-}
-
 const EMULATOR_REFUSED =
   "Studio's emulator refused that invoice action and gave no reason. " +
   "Reload the page to see the invoice's status, then try again.";
@@ -103,7 +92,7 @@ async function run(
   try {
     const response = await call();
     if (response.status >= 400) {
-      return fail(errorMessage(response, EMULATOR_REFUSED));
+      return fail(errorBodyMessage(response.body, EMULATOR_REFUSED));
     }
     refreshDashboard();
     return {

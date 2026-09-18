@@ -544,4 +544,32 @@ describe("what a developer reads when a run stops", () => {
         "then run the scenario again.",
     );
   });
+
+  it("boundary: a throw with nothing to quote still names a next step", async () => {
+    // A non-Error value is the one shape no step can phrase, which is why
+    // "Journey failed" was almost never seen (#431). The seam is a STORE
+    // write rather than `intercept`: every transport failure above already
+    // arrives as an Error `transportFailure` worded, so the messageless path
+    // is only reachable through one of the in-process steps.
+    const broken = vi
+      .spyOn(store, "upsertSubscriber")
+      .mockImplementationOnce(() => {
+        throw "the store vanished";
+      });
+
+    const result = await journeys.runJourney("subscriber-lifecycle", {
+      proxyBase: PROXY_BASE,
+    });
+
+    expect(broken).toHaveBeenCalled();
+    expect(result.success).toBe(false);
+    // The step list is what the sentence sends them to, and it can legally
+    // be EMPTY: this seam is the first write of the story, so the wording has
+    // to survive "nothing completed" too.
+    expect(result.steps).toEqual([]);
+    expect(result.error).toBe(
+      "Studio could not finish that scenario. Run it again, and check the " +
+        "step list on the card for how far it got.",
+    );
+  });
 });

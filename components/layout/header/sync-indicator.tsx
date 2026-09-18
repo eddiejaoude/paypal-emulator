@@ -31,14 +31,6 @@ import type { SyncDataType } from "@/lib/sync-store";
 const STALE_MS = 60 * 60 * 1000; // 1 hour
 const RED_MS = 24 * 60 * 60 * 1000; // 24 hours
 
-/**
- * The failure that arrived without a message. Rare (every refusal and every
- * PayPal error carries one), but a bare "Sync failed" with no next step is
- * the half-message this replaces.
- */
-const SYNC_FAILED_HINT =
-  "Sync failed. Check the selected sandbox app's credentials in Settings.";
-
 function entryStatus(lastSynced: string | null): "never" | "stale" | "recent" {
   if (!lastSynced) return "never";
   const age = Date.now() - new Date(lastSynced).getTime();
@@ -171,7 +163,7 @@ export function SyncIndicator({
     // Success and failure are not the only two answers any more: a run that
     // lost one type wrote the other three, and staying quiet about it would
     // leave one stale data type on screen under a green chip.
-    const notice = syncFailureNotice(result, SYNC_FAILED_HINT);
+    const notice = syncFailureNotice(result);
     if (notice) {
       setBanner({ tone: result.success ? "warn" : "error", text: notice });
     }
@@ -183,8 +175,9 @@ export function SyncIndicator({
     setBanner(null);
     const result = await syncDataType(type);
     setSyncing(null);
-    if (!result.success) {
-      setBanner({ tone: "error", text: result.error ?? SYNC_FAILED_HINT });
+    const notice = syncFailureNotice(result);
+    if (notice) {
+      setBanner({ tone: result.success ? "warn" : "error", text: notice });
     }
     await fetchStatus();
   }

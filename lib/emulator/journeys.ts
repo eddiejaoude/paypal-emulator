@@ -45,7 +45,7 @@ import {
   updateSubscriberStatus,
   getSyncedPlans,
 } from "@/lib/sync-store";
-import { DEV_SERVER_NEXT_STEP } from "@/lib/mode-copy";
+import { DEV_SERVER_NEXT_STEP, SCENARIO_STOPPED } from "@/lib/mode-copy";
 import { emitWebhook } from "@/lib/emulator/events";
 import {
   asObject,
@@ -867,7 +867,10 @@ export async function runJourney(
       journeyId,
       success: false,
       steps,
-      error: err instanceof Error ? err.message : "Journey failed",
+      error:
+        err instanceof Error && err.message !== ""
+          ? err.message
+          : SCENARIO_STOPPED,
       ...(resources.length > 0 ? { resources } : {}),
     };
   }

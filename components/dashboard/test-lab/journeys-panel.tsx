@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { JOURNEY_CATALOG } from "@/lib/journey-catalog";
+import { SCENARIO_STOPPED } from "@/lib/mode-copy";
 import { runJourneyAction } from "@/app/actions/journey";
 import { Button } from "@/components/ui/button";
 import { SandboxSection } from "@/components/dashboard/test-lab/section";
@@ -39,7 +40,11 @@ export function JourneysSection() {
           link: { href: "/dashboard/webhooks", label: "View the webhook feed" },
         });
       } else {
-        toast.error(result.error ?? `Journey failed: ${name}`);
+        // The action always sends a sentence now (lib/emulator/journeys.ts),
+        // and `??` guards only the optional field. The sentence is the shared
+        // one rather than a second copy of it: this file's copy had already
+        // drifted from the runner's by a clause (#495 review, 4046468054).
+        toast.error(result.error ?? SCENARIO_STOPPED);
       }
     });
   }

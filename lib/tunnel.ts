@@ -259,10 +259,10 @@ async function releaseTunnelWebhook(): Promise<{
       released = false;
       setTunnelWebhookError(
         `PayPal webhook ${webhookId} could not be removed from the ` +
-          `previous sandbox app: ${
-            err instanceof Error ? err.message : String(err)
-          }. It is still live, so Studio keeps routing its deliveries to that ` +
-          "profile and did not register a second endpoint for this tunnel.",
+          `previous sandbox app${refusalReason(err)}. It is still live, so ` +
+          "Studio keeps routing its deliveries to that profile and did not " +
+          "register a second endpoint for this tunnel. Stop and start the " +
+          "tunnel to try the handover again.",
       );
     }
   }
@@ -280,11 +280,7 @@ async function claimTunnelWebhook(url: string): Promise<void> {
     const registered = await registerTunnelWebhook(url);
     if (registered) setTunnelWebhookId(registered.id, registered.profileId);
   } catch (err) {
-    setTunnelWebhookError(
-      err instanceof Error
-        ? `PayPal webhook registration failed: ${err.message}`
-        : "PayPal webhook registration failed",
-    );
+    setTunnelWebhookError(webhookRegistrationFailure(err));
   }
 }
 
@@ -295,6 +291,42 @@ async function claimTunnelWebhook(url: string): Promise<void> {
  */
 export function setTunnelWebhookError(message: string): void {
   getGlobal().state.webhookError = message;
+}
+
+/**
+ * Why a refusal happened, as the clause a tunnel-state sentence appends, or
+ * nothing at all when the throw carried no words of its own. Three call sites
+ * share it, and the alternative each of them had was `String(err)`: a
+ * non-Error value rendered as "[object Object]" in front of a reader, which
+ * is an internal in copy and tells them nothing (#431).
+ */
+function refusalReason(cause: unknown): string {
+  return cause instanceof Error && cause.message !== ""
+    ? `: ${cause.message}`
+    : "";
+}
+
+/**
+ * Why this tunnel has no PayPal webhook, as every surface that reads
+ * `webhookError` prints it: the tunnel popover, the command palette
+ * (lib/command-actions.ts) and the MCP tunnel tools (`tunnelOrThrow`,
+ * lib/mcp/validate.ts).
+ *
+ * ONE sentence, and a COMPLETE one. Three call sites built the fragment
+ * "PayPal webhook registration failed" (twice here, once in
+ * app/actions/tunnel.ts) and then two readers each appended their own tail
+ * about events not arriving, so the half that mattered was written three
+ * times and the next step nowhere (#431). The next step belongs here because
+ * the state is the same whichever call site reached it: the tunnel is up, no
+ * webhook is registered, and nothing will be delivered until one is.
+ */
+export function webhookRegistrationFailure(cause: unknown): string {
+  return (
+    `PayPal would not register this tunnel's webhook${refusalReason(cause)}. ` +
+    "No events will reach Studio until one is registered: stop and start " +
+    "the tunnel to try again, and delete an unused endpoint on the Webhooks " +
+    "page first if PayPal named the endpoint limit."
+  );
 }
 
 function cancelReconnect(g: TunnelGlobal): void {
@@ -443,11 +475,7 @@ async function attemptReconnect(
     if (registered) setTunnelWebhookId(registered.id, registered.profileId);
   } catch (err) {
     if (generation !== g.generation) return;
-    setTunnelWebhookError(
-      err instanceof Error
-        ? `PayPal webhook re-registration failed: ${err.message}`
-        : "PayPal webhook re-registration failed",
-    );
+    setTunnelWebhookError(webhookRegistrationFailure(err));
   }
 }
 

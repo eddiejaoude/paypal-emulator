@@ -34,12 +34,20 @@ export function fail(error: string): { success: false; error: string } {
 }
 
 /**
- * The answer an action gives when the work inside its `try` threw and the
- * throw carries no sentence of its own: a non-Error value, or an `Error` with
- * an empty message. The catch blocks across the invoice, vault, payout,
- * order, subscription and dispute actions had each inlined the same
- * `err instanceof Error ? err.message : <two words>` expression, and those
- * two words named neither what failed nor what to do next (#426).
+ * The next step for a surface whose failure may have changed stored data:
+ * the developer cannot tell from the refusal whether the click landed, and
+ * the page is where the answer is. Named because it is now a default rather
+ * than one inlined sentence.
+ */
+const RELOAD_AND_RETRY = "Reload the page to see what changed, then try again.";
+
+/**
+ * The sentence a failure gets when the throw carries none of its own: a
+ * non-Error value, or an `Error` with an empty message. The catch blocks
+ * across the invoice, vault, payout, order, subscription and dispute actions
+ * had each inlined the same `err instanceof Error ? err.message : <two
+ * words>` expression, and those two words named neither what failed nor what
+ * to do next (#426).
  *
  * `surface` is the verb phrase for what the developer pressed, so the one
  * sentence lands as that surface's own ("process that payout batch" ->
@@ -48,28 +56,48 @@ export function fail(error: string): { success: false; error: string } {
  * differs only in its phrase, which is what stops the sentences drifting
  * apart again as more of them arrive (#431).
  *
+ * `nextStep` defaults to the reload sentence and is overridden by the few
+ * surfaces where reloading is not the answer: a sync failure is recorded in
+ * Sync History, where a reader days later needs the credentials it names, and
+ * a refused credential test has a pair to check rather than a page to
+ * re-read (#431). The stem, the precedence and the log stay shared, which is
+ * the half that was drifting.
+ *
  * A real `Error.message` still wins: every refusal these actions can meet is
  * one the emulator or PayPal already phrased, and this sentence must not
  * replace it. Only the messageless throw reaches it, which is also why the
  * cause is logged: it is dropped from the returned result (an
  * `ActionResult` carries a string, not a stack), and the terminal is then the
  * only record of what was actually thrown.
+ *
+ * Returns the SENTENCE rather than a result, for the call sites whose
+ * container is not an `ActionResult`: the API Explorer's response console
+ * carries the endpoint and the request beside the error, and a sync writes
+ * the same string into its history row. `failThrown` is the `fail()` shape of
+ * the same answer.
  */
-export function failThrown(
+export function thrownMessage(
   surface: string,
   cause: unknown,
-): { success: false; error: string } {
-  if (cause instanceof Error && cause.message !== "")
-    return fail(cause.message);
+  nextStep: string = RELOAD_AND_RETRY,
+): string {
+  if (cause instanceof Error && cause.message !== "") return cause.message;
   // Two audiences: the reader gets one sentence and a next step, the log
   // gets the value that was thrown.
   console.error(
     `[studio] could not ${surface}: the failure carried no message.`,
     cause,
   );
-  return fail(
-    `Studio could not ${surface}. Reload the page to see what changed, then try again.`,
-  );
+  return `Studio could not ${surface}. ${nextStep}`;
+}
+
+/** {@link thrownMessage}, in the shape every action's failure path returns. */
+export function failThrown(
+  surface: string,
+  cause: unknown,
+  nextStep?: string,
+): { success: false; error: string } {
+  return fail(thrownMessage(surface, cause, nextStep));
 }
 
 /**

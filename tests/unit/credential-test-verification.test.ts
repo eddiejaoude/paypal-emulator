@@ -41,6 +41,7 @@ import {
   TEST_PROFILE_ID,
   TEST_PROFILE_LABEL,
 } from "../support/temp-data-dir";
+import type * as PayPalHttp from "@/lib/paypal-http";
 
 // A stored profile carrying no verdict: `credentials: true` writes the pair
 // straight into state.json with no token exchange behind it, so
@@ -60,12 +61,23 @@ vi.mock("next/headers", () => ({
   headers: async () => new Headers({ host: "127.0.0.1:2999" }),
 }));
 
+// `fetch` is the seam for every case below; `paypalRequest` is spied for the
+// ONE it cannot reach. That client normalizes every transport failure into a
+// `PayPalApiError` carrying a sentence, so the messageless throw the
+// exchange's own fallback answers can only be injected above it. Spread, so
+// every other export stays genuine.
+vi.mock("@/lib/paypal-http", async (importOriginal) => {
+  const actual = await importOriginal<typeof PayPalHttp>();
+  return { ...actual, paypalRequest: vi.fn(actual.paypalRequest) };
+});
+
 // Deferred so the tempDataDir() call above runs first. Belt and braces since
 // #285: lib/state-store resolves its file path per use.
 const { CREDENTIAL_PROFILES_KEY, readCredentialProfiles, setConfig } =
   await import("@/lib/state-store");
 const { listProfileSummaries } = await import("@/lib/credential-profiles");
 const { testCredentials } = await import("@/app/actions/credentials");
+const { paypalRequest } = await import("@/lib/paypal-http");
 
 /** The active profile as the UI receives it. */
 async function activeSummary() {
@@ -198,5 +210,31 @@ describe("testCredentials records the outcome on the profile", () => {
     expect(after?.lastTestOk).toBe(true);
     expect(after?.lastTestedAt).toBe(verified?.lastTestedAt);
     expect(after?.appId).toBe("APP-80W284485P519543T");
+  });
+
+  it("boundary: a throw with nothing to quote names the pair as the next step", async () => {
+    // Green first, so there is a verdict this must not overwrite.
+    vi.stubGlobal("fetch", respond(200, TOKEN_OK));
+    await testCredentials();
+
+    vi.mocked(paypalRequest).mockImplementationOnce(() => {
+      throw "the client vanished";
+    });
+
+    const result = await testCredentials();
+
+    // "The token exchange failed." named what failed and gave nothing to do
+    // about it (#431). The pair is what the reader controls here, so
+    // "reload the page" is not this surface's next step.
+    expect(result).toMatchObject({
+      success: false,
+      status: 0,
+      error:
+        "Studio could not complete the token exchange. Check the client id " +
+        "and secret, then test the app again.",
+    });
+    // Still no verdict recorded: a throw that never reached PayPal is no
+    // evidence about the credentials, exactly as for the network case above.
+    expect((await activeSummary())?.lastTestOk).toBe(true);
   });
 });
