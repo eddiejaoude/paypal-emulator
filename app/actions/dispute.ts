@@ -30,6 +30,7 @@ import {
   openDisputeForOrder,
 } from "@/lib/emulator/handlers";
 import { WEBHOOK_EVENTS } from "@/types";
+import { errorBodyMessage } from "@/lib/paypal-errors";
 
 export type DisputeActionResult = ActionResult<{
   /**
@@ -131,29 +132,15 @@ export async function simulateDispute(
 }
 
 /**
- * Pull a human-readable error out of an emulator response body.
- *
- * The last fallback is the emulator answering with a non-success status and a
- * body carrying neither `details[0].description` nor `message`, so there is
- * nothing of PayPal's own to quote (#426). It is worded as a refusal rather
- * than as a throw because that is what happened: the call was answered, and
- * the answer said no.
+ * What the reader is told when the emulator answered and said no without
+ * saying why: an error body carrying neither `details[0].description` nor
+ * `message`, so there is nothing of PayPal's own for `errorBodyMessage` to
+ * quote (#426). Worded as a refusal rather than as a throw because that is
+ * what happened: the call was answered, and the answer said no.
  */
-function emulatorError(body: unknown): string {
-  const b = body as {
-    message?: string;
-    details?: Array<{ description?: string }>;
-  } | null;
-  // `||`, not `??`: an empty `description` or `message` is a body that said
-  // nothing, and passing it on renders a failure card with nothing in it,
-  // which is the same hole `failThrown` closes for a messageless throw.
-  return (
-    b?.details?.[0]?.description ||
-    b?.message ||
-    "Studio's emulator refused that dispute action and gave no reason. " +
-      "Reload the page to see whether the dispute moved, then try again."
-  );
-}
+const EMULATOR_REFUSED =
+  "Studio's emulator refused that dispute action and gave no reason. " +
+  "Reload the page to see whether the dispute moved, then try again.";
 
 /** Accept liability — resolves in the buyer's favour and refunds. */
 export async function acceptClaim(
@@ -168,7 +155,7 @@ export async function acceptClaim(
     {},
   );
   if (res.status !== 200) {
-    return fail(emulatorError(res.body));
+    return fail(errorBodyMessage(res.body, EMULATOR_REFUSED));
   }
   refreshDashboard();
   return {
@@ -200,7 +187,7 @@ export async function adjudicateDispute(
   // the Customer Disputes v1 reference documents for adjudicate, and what
   // the emulator now answers.
   if (res.status !== 200) {
-    return fail(emulatorError(res.body));
+    return fail(errorBodyMessage(res.body, EMULATOR_REFUSED));
   }
   refreshDashboard();
   return {
@@ -232,7 +219,8 @@ async function disputeAction(
     ["v1", "customer", "disputes", disputeId, action],
     payload,
   );
-  if (res.status !== 200) return fail(emulatorError(res.body));
+  if (res.status !== 200)
+    return fail(errorBodyMessage(res.body, EMULATOR_REFUSED));
   refreshDashboard();
   return {
     success: true,

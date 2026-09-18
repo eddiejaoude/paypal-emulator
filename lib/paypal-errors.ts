@@ -1,16 +1,35 @@
 /**
- * Inline error explainer — plain-language explanations for PayPal API
- * errors, shown in the API Requests inspector under any failed request.
+ * What a PayPal error body says, in two registers.
  *
- * The catalog covers every error the emulator emits plus the identifiers
- * developers hit most against real PayPal. Matching walks the places PayPal
- * puts identifiers — `details[].issue` (the specific business error), the
- * top-level `name`, and OAuth's `error` — and falls back to an HTTP-status
- * explanation when the body carries nothing recognisable, so a failed
- * request always gets SOME explanation.
+ *   1. `explainPayPalError` — the inline explainer shown in the API Requests
+ *      inspector under any failed request. The catalog covers every error the
+ *      emulator emits plus the identifiers developers hit most against real
+ *      PayPal, and matching walks the places PayPal puts IDENTIFIERS:
+ *      `details[].issue` (the specific business error), the top-level `name`,
+ *      and OAuth's `error`. It falls back to an HTTP-status explanation when
+ *      the body carries nothing recognisable, so a failed request always gets
+ *      SOME explanation.
+ *   2. `errorBodyMessage` — the one sentence an action, a tool or a panel
+ *      quotes when the call was ANSWERED and the answer said no. Same body,
+ *      but it walks the places PayPal puts PROSE: `details[0].description`
+ *      and the top-level `message`.
  *
- * Client-safe and dependency-free (renders in a client component).
+ * Both live here because both answer "what does this error body say", and a
+ * reader looking for either arrives at the same file. `errorBodyMessage` is
+ * here rather than beside its first caller because its callers are no longer
+ * one layer: six Server Actions, the MCP tool bridge (lib/mcp/tools.ts), and
+ * anything that later renders a refusal. A lib module may not import
+ * `@/app/actions/result` — that reverses the direction every other lib module
+ * keeps and drags `next/headers` into modules that have no request (#451
+ * review, recorded at lib/mode-copy.ts:86-91) — so an app-layer home would
+ * have walled the tool bridge out of the extraction and left copy five
+ * standing.
+ *
+ * Client-safe and dependency-free: the only import is a TYPE, erased at
+ * compile time, and this module renders in a client component.
  */
+
+import type { UnprocessableDetail } from "@/lib/emulator/wire";
 
 export interface ErrorExplanation {
   /** The identifier that matched (issue, name, or HTTP status). */
@@ -405,4 +424,57 @@ export function explainPayPalError(
   }
 
   return explanations;
+}
+
+/**
+ * `description` is the field name the emulator's own builder writes
+ * (`UnprocessableDetail`, lib/emulator/wire.ts). `satisfies` keeps the
+ * literal type while checking it against that producer, so a rename there
+ * fails to compile here instead of silently never matching again. The
+ * envelope's `message` has no such type to derive from: every builder in that
+ * file writes it as a literal.
+ */
+const DESCRIPTION = "description" satisfies keyof UnprocessableDetail;
+
+/**
+ * The sentence a PayPal-shaped error body carries, or `refusal` when it
+ * carries none.
+ *
+ * `details[0].description` first, then the envelope `message`: the detail is
+ * the specific business rule that refused ("PAYOUT_ITEM_NOT_CANCELLABLE: not
+ * unclaimed") where the envelope carries PayPal's generic sentence for the
+ * whole class of refusal, and quoting the generic one over the specific one
+ * tells a developer nothing they did not already see.
+ *
+ * An EMPTY `description` or `message` falls through to the next candidate,
+ * which is what `||` buys over `??`: a body that said nothing renders a
+ * failure card with nothing in it (#437, Fable's `consider` 4019008461). A
+ * body that is absent, is not an object, or whose `details` is not an array
+ * of objects reaches `refusal` the same way. Every field is read from
+ * `unknown` and checked where it is used, because the body comes from a third
+ * party: real PayPal's, the emulator's, or a proxy in between.
+ *
+ * `refusal` is the caller's own: it names the surface the reader pressed and
+ * what to do next, and it is a PARAMETER because that sentence differs per
+ * surface while this read never does. Seven copies of this read existed
+ * before #431 and they had already drifted: two read `message` only, one
+ * still used `??`, and one had no next step in its fallback at all.
+ */
+export function errorBodyMessage(body: unknown, refusal: string): string {
+  if (typeof body !== "object" || body === null) return refusal;
+
+  const details: unknown = "details" in body ? body.details : undefined;
+  const first: unknown = Array.isArray(details) ? details[0] : undefined;
+  if (typeof first === "object" && first !== null && DESCRIPTION in first) {
+    const description = first[DESCRIPTION];
+    if (typeof description === "string" && description !== "")
+      return description;
+  }
+
+  if ("message" in body) {
+    const message = body.message;
+    if (typeof message === "string" && message !== "") return message;
+  }
+
+  return refusal;
 }

@@ -41,6 +41,7 @@ import { lastRecordedSale, nextSaleSequence } from "@/lib/emulator/sales";
 import { SUBSCRIPTION_STATUSES, WEBHOOK_EVENTS } from "@/types";
 import type { Subscriber, SubscriptionStatus } from "@/types";
 import { nowIso } from "@/lib/now";
+import { errorBodyMessage } from "@/lib/paypal-errors";
 
 export type SubscriberActionResult = ActionResult<{
   /**
@@ -76,29 +77,16 @@ const FEED_LINK = {
 } as const;
 
 /**
- * Pull a human-readable error out of an emulator response body.
- *
- * The last fallback is the emulator answering a lifecycle call with a
- * non-success status and a body carrying neither `details[0].description` nor
- * `message`, so there is nothing of PayPal's own to quote (#426). It is
- * worded as a refusal rather than as a throw because that is what happened:
- * the call was answered, and the answer said no.
+ * What the reader is told when the emulator answered a lifecycle call and
+ * said no without saying why: an error body carrying neither
+ * `details[0].description` nor `message`, so there is nothing of PayPal's own
+ * for `errorBodyMessage` to quote (#426). Worded as a refusal rather than as
+ * a throw because that is what happened: the call was answered, and the
+ * answer said no.
  */
-function emulatorError(body: unknown): string {
-  const b = body as {
-    message?: string;
-    details?: Array<{ description?: string }>;
-  } | null;
-  // `||`, not `??`: an empty `description` or `message` is a body that said
-  // nothing, and passing it on renders a failure card with nothing in it,
-  // which is the same hole `failThrown` closes for a messageless throw.
-  return (
-    b?.details?.[0]?.description ||
-    b?.message ||
-    "Studio's emulator refused that subscription action and gave no reason. " +
-      "Reload the page to see the subscription's status, then try again."
-  );
-}
+const EMULATOR_REFUSED =
+  "Studio's emulator refused that subscription action and gave no reason. " +
+  "Reload the page to see the subscription's status, then try again.";
 
 /**
  * What each lifecycle action means downstream: the status the subscriber
@@ -142,7 +130,7 @@ async function lifecycleAction(
         { reason: LIFECYCLE[action].reason },
       );
       if (res.status !== 204) {
-        return fail(emulatorError(res.body));
+        return fail(errorBodyMessage(res.body, EMULATOR_REFUSED));
       }
     } else {
       const token = await getPayPalToken();
@@ -182,7 +170,7 @@ export async function reviseSubscriber(
         { plan_id: planId },
       );
       if (res.status !== 200) {
-        return fail(emulatorError(res.body));
+        return fail(errorBodyMessage(res.body, EMULATOR_REFUSED));
       }
       refreshDashboard();
       return {
@@ -226,7 +214,7 @@ export async function approveSubscriber(
       new URLSearchParams({ token: subscriptionId }),
     );
     if (res.status !== 200) {
-      return fail(emulatorError(res.body));
+      return fail(errorBodyMessage(res.body, EMULATOR_REFUSED));
     }
     refreshDashboard();
     return {

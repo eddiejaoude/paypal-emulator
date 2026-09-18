@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { explainPayPalError } from "@/lib/paypal-errors";
+import { errorBodyMessage, explainPayPalError } from "@/lib/paypal-errors";
 import { at } from "../support/at";
 
 const body = (obj: unknown) => JSON.stringify(obj);
@@ -119,5 +119,95 @@ describe("explainPayPalError", () => {
       );
       expect(at(out, 0).code, name).toBe(name);
     }
+  });
+});
+
+/**
+ * The other register: the ONE sentence a surface quotes when the call was
+ * answered and the answer said no (#431).
+ *
+ * Seven call sites had their own copy of this read before it was extracted,
+ * and they had drifted: two looked at `message` only, one was still on `??`.
+ * The rows below are the narrowing branches, not the wording: every caller's
+ * own refusal sentence is asserted through the real action in
+ * tests/unit/action-failure-copy.test.ts, because the plausible bug there is
+ * a call site handing over its neighbour's sentence.
+ */
+describe("errorBodyMessage", () => {
+  const REFUSAL =
+    "Studio's emulator refused that action and gave no reason. Reload the " +
+    "page, then try again.";
+
+  it("happy path: the detail's description wins over the envelope message", () => {
+    // PayPal's envelope `message` is its generic sentence for the whole class
+    // of refusal; `details[0].description` is the rule that actually refused,
+    // and quoting the generic one tells a developer nothing new.
+    expect(
+      errorBodyMessage(
+        {
+          name: "UNPROCESSABLE_ENTITY",
+          message: "The requested action could not be performed.",
+          details: [
+            {
+              issue: "PAYOUT_ITEM_NOT_CANCELLABLE",
+              description: "not unclaimed",
+            },
+          ],
+        },
+        REFUSAL,
+      ),
+    ).toBe("not unclaimed");
+  });
+
+  it("happy path: the envelope message is quoted when there is no detail", () => {
+    // The legacy v1 envelope: `details` present and EMPTY, the code in
+    // `name` (lib/emulator/wire.ts `legacyRefusal`).
+    expect(
+      errorBodyMessage(
+        {
+          name: "INVALID_RESOURCE_ID",
+          message: "Resource id is invalid",
+          details: [],
+        },
+        REFUSAL,
+      ),
+    ).toBe("Resource id is invalid");
+  });
+
+  it.each([
+    [
+      "an empty description falls through to the message, where `??` passed it on",
+      { message: "Resource id is invalid", details: [{ description: "" }] },
+      "Resource id is invalid",
+    ],
+    [
+      "an empty description AND an empty message reach the refusal",
+      { message: "", details: [{ description: "" }] },
+      REFUSAL,
+    ],
+    ["an empty message alone reaches the refusal", { message: "" }, REFUSAL],
+    [
+      "an empty details array falls through to the message",
+      { message: "m", details: [] },
+      "m",
+    ],
+    ["no body at all", undefined, REFUSAL],
+    ["a null body", null, REFUSAL],
+    ["a body that is not an object", "502 Bad Gateway", REFUSAL],
+    ["a body that is an array", [{ description: "d" }], REFUSAL],
+    [
+      "a `details` that is not an array",
+      { message: "m", details: { description: "d" } },
+      "m",
+    ],
+    ["a detail that is not an object", { message: "m", details: ["d"] }, "m"],
+    [
+      "a description that is not a string",
+      { message: "m", details: [{ description: 7 }] },
+      "m",
+    ],
+    ["a message that is not a string", { message: 7 }, REFUSAL],
+  ])("boundary: %s", (_label, body, expected) => {
+    expect(errorBodyMessage(body, REFUSAL)).toBe(expected);
   });
 });
