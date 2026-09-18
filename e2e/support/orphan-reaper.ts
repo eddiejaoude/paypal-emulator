@@ -508,9 +508,18 @@ let handlersInstalled = false;
 /**
  * Stop this run's web servers on the signals Playwright does not handle.
  *
- * SIGTERM and SIGHUP only. SIGINT is already covered by `SigIntWatcher`
- * around the whole task list, and a second handler there would suppress
- * node's default action and fight the graceful stop that flushes coverage.
+ * SIGTERM and SIGHUP only, which is measured rather than reasoned. A run
+ * interrupted mid-boot with eleven servers up, this handler removed:
+ *
+ *   SIGINT   exit 130, nothing left listening. `SigIntWatcher` covers the
+ *            whole task list, so Ctrl-C already runs the plugin teardowns,
+ *            and a second handler here would suppress node's default action
+ *            and fight the graceful stop that flushes coverage.
+ *   SIGTERM  nine servers and their shells left alive at PPID 1.
+ *   SIGKILL  unhandleable from inside, which is what the preflight is for.
+ *
+ * With it: SIGTERM exits 143 and SIGHUP exits 129, both leaving nothing
+ * listening in the window.
  *
  * The group, not the pid: each server is the leader of its own group
  * (`detached: true`), so `kill(-pgid)` is what reaches the `npm exec` shell,
