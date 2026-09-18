@@ -75,7 +75,7 @@ export async function replayRecordedRequest(
   const path = normaliseReplayPath(input.path);
   if (!path) {
     return fail(
-      "Enter a path under the proxy, such as /v2/checkout/orders — not a full URL.",
+      "Enter a path under the proxy, such as /v2/checkout/orders, not a full URL.",
     );
   }
   if (isTokenExchange(path)) {

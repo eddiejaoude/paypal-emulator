@@ -196,7 +196,7 @@ describe("revenueSubtitle", () => {
       breakdown({ currency: "EUR", gross: 40, net: 40 }),
       breakdown({ currency: "GBP", gross: 10, net: 10 }),
     ]);
-    expect(sub).toBe("+ €40.00 + £10.00 — currencies kept separate");
+    expect(sub).toBe("+ €40.00 + £10.00, currencies kept separate");
     // 235 + 40 + 10 = 285 must appear nowhere.
     expect(sub).not.toContain("285");
   });

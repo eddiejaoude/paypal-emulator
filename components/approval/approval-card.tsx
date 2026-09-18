@@ -46,7 +46,7 @@ export async function ApprovalCard({ token }: { token?: string }) {
   if (!token) {
     return (
       <p className="text-sm text-zinc-300">
-        Missing token — open this page via an order&apos;s{" "}
+        Missing token. Open this page via an order&apos;s{" "}
         <code className="font-mono text-zinc-400">approve</code> link.
       </p>
     );
@@ -60,7 +60,7 @@ export async function ApprovalCard({ token }: { token?: string }) {
       return (
         <p className="text-sm text-zinc-300">
           Subscription <span className="font-mono text-zinc-400">{token}</span>{" "}
-          was not found — it may have been removed by a data reset.
+          was not found. It may have been removed by a data reset.
         </p>
       );
     }
@@ -127,7 +127,7 @@ export async function ApprovalCard({ token }: { token?: string }) {
         </p>
         {trialDays != null && (
           <p className="mt-1 text-xs text-violet-400">
-            {trialDays}-day free trial — first charge after the trial ends
+            {trialDays}-day free trial: first charge after the trial ends
           </p>
         )}
         <div className="mt-4 space-y-1.5 border-t border-zinc-800 pt-4 text-xs">
@@ -157,8 +157,8 @@ export async function ApprovalCard({ token }: { token?: string }) {
             <div className="rounded-md border border-zinc-700 bg-zinc-800/60 px-4 py-3">
               <p className="text-sm text-zinc-300">
                 {sub.status === "ACTIVE"
-                  ? "Already approved — this subscription is active."
-                  : `Nothing to approve — this subscription is ${sub.status}.`}
+                  ? "Already approved: this subscription is active."
+                  : `Nothing to approve: this subscription is ${sub.status}.`}
               </p>
             </div>
           )}
@@ -172,7 +172,7 @@ export async function ApprovalCard({ token }: { token?: string }) {
     return (
       <p className="text-sm text-zinc-300">
         Order <span className="font-mono text-zinc-400">{token}</span> was not
-        found — it may have been removed by a data reset.
+        found. It may have been removed by a data reset.
       </p>
     );
   }
@@ -201,8 +201,8 @@ export async function ApprovalCard({ token }: { token?: string }) {
           <span className="text-zinc-400">Intent</span>
           <span className="font-mono text-zinc-300">
             {order.intent === "AUTHORIZE"
-              ? "AUTHORIZE — funds reserved on approval"
-              : "CAPTURE — charged after approval"}
+              ? "AUTHORIZE: funds reserved on approval"
+              : "CAPTURE: charged after approval"}
           </span>
         </div>
       </div>
@@ -218,8 +218,8 @@ export async function ApprovalCard({ token }: { token?: string }) {
           <div className="rounded-md border border-zinc-700 bg-zinc-800/60 px-4 py-3">
             <p className="text-sm text-zinc-300">
               {order.status === "APPROVED"
-                ? "Already approved — your server can capture (or authorize) it now."
-                : `Nothing to approve — this order is ${order.status}.`}
+                ? "Already approved: your server can capture (or authorize) it now."
+                : `Nothing to approve: this order is ${order.status}.`}
             </p>
           </div>
         )}

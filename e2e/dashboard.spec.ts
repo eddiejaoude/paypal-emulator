@@ -793,7 +793,7 @@ test.describe("Dashboard shell & offline mode", () => {
         0,
       );
       await expect(
-        page.getByText(/— currencies kept separate|Captured, including any/),
+        page.getByText(/, currencies kept separate|Captured, including any/),
       ).toBeVisible();
       await expect(page.getByText("All plans · all time")).toBeVisible();
 
