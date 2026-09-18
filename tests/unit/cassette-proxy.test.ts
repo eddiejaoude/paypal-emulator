@@ -12,13 +12,7 @@ import type * as DbModule from "@/lib/db";
 import type * as EnvModule from "@/lib/env";
 import type * as CassetteStore from "@/lib/cassette-store";
 import type * as ProxyRoute from "@/app/api/paypal/[...path]/route";
-import {
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  symlinkSync,
-  unlinkSync,
-} from "node:fs";
+import { mkdirSync, readdirSync, rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { tempDataDir } from "../support/temp-data-dir";
 import { at } from "../support/at";
@@ -371,16 +365,21 @@ describe("a dangling symlink in the cassette directory", () => {
     // The seeded fault: a symlink into a file that does not exist, which is
     // exactly what `statSync` throws ENOENT on.
     mkdirSync(CASSETTES, { recursive: true });
-    if (existsSync(LINK)) unlinkSync(LINK);
+    // `rmSync` with force clears the link whether it is present, absent, or
+    // dangling; `existsSync` follows the link and is false for a dangling one,
+    // so a guard built on it would never fire (#254 review).
+    rmSync(LINK, { force: true });
     symlinkSync(join(CASSETTES, "no-such-target.json"), LINK);
   });
 
   afterEach(async () => {
-    if (existsSync(LINK)) unlinkSync(LINK);
+    rmSync(LINK, { force: true });
     // The store cached an index built with the symlink in its signature;
     // clear it so a later describe rebuilds against the clean directory.
     for (const name of readdirSync(CASSETTES)) {
-      if (name === "dangling.json") await store.deleteCassette(name);
+      if (name.startsWith("2026-01-01T") || name === "dangling.json") {
+        await store.deleteCassette(name);
+      }
     }
   });
 
@@ -407,6 +406,30 @@ describe("a dangling symlink in the cassette directory", () => {
     expect(res.headers.get("x-studio-cassette")).toBe("miss");
     expect(res.headers.get("x-studio-cassette-unreadable")).toBe(
       "dangling.json",
+    );
+  });
+
+  it("names several unreadable entries in the header, in directory order", async () => {
+    // The single-entry tests above prove the header exists; this pins its
+    // VALUE and ORDER when more than one entry is unreadable, which is the
+    // shape a real broken directory takes (#254 review). `cassetteNames`
+    // sorts, so the header follows that order.
+    // Valid cassette names (isCassetteFileName rejects a second dot), sorting
+    // before dangling.json, so the expected order is unambiguous.
+    for (const name of [
+      "2026-01-01T00-00-00-001Z.json",
+      "2026-01-01T00-00-00-002Z.json",
+    ]) {
+      rmSync(join(CASSETTES, name), { force: true });
+      symlinkSync(join(CASSETTES, `no-such-${name}`), join(CASSETTES, name));
+    }
+    const res = await route.POST(
+      proxyRequest("v2/checkout/orders", ORDER_BODY),
+    );
+    expect(res.status).toBe(201);
+    expect(res.headers.get("x-studio-cassette-unreadable")).toBe(
+      "2026-01-01T00-00-00-001Z.json, " +
+        "2026-01-01T00-00-00-002Z.json, dangling.json",
     );
   });
 });

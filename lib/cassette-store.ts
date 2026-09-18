@@ -161,15 +161,17 @@ export interface CassetteSummary {
 }
 
 /**
- * An entry in the cassette directory `statSync` refuses, or that is present
- * but is not a regular file: a copied-in cassette whose source has moved, a
- * symlink into a checkout that was deleted, a directory someone named
- * `*.json`.
+ * An entry the store cannot turn into a cassette: one `statSync` cannot read
+ * at all (a copied-in cassette whose source has moved, a symlink into a
+ * deleted checkout), or one that reads back but is not a regular file (a
+ * directory someone named `*.json`).
  *
- * It replays nothing, and before #254 it was invisible in Settings AND took
- * every replay-mode request to a 500 — so the one surface that could delete
- * the file which broke replay was the surface that hid it. Listed here so the
- * panel can name it and offer the same Delete control a healthy cassette has.
+ * The first kind is what #254 is about: before the fix it threw out of the
+ * signature and took every replay-mode request to a 500, and it was invisible
+ * in Settings, so the one surface that could delete it was the surface that
+ * hid it. The second kind never 500'd (a directory does not throw on `stat`),
+ * but it was equally invisible. Both are listed here so the panel can name
+ * them and offer the same Delete control a healthy cassette has.
  */
 export interface UnreadableCassette {
   status: "unreadable";
@@ -218,18 +220,23 @@ function readCassette(name: string): CassetteFile | null {
   }
 }
 
+/** Errnos the cassette directory throws that name a deletable entry, not a bug. */
+const KNOWN_UNREADABLE_CODES: Record<string, true> = {
+  ENOENT: true,
+  ELOOP: true,
+  EACCES: true,
+  EPERM: true,
+};
+
 /**
  * Why an entry could not be read, in the words the Settings panel prints.
  *
  * Prose rather than the errno: the developer's next step is deleting a named
  * file, and `ENOENT` is not what says so. The code still reaches the log,
- * where the detail belongs.
+ * where the detail belongs. An errno outside the set above lands on `default`,
+ * and `reportUnreadable` logs that case at error rather than warn.
  */
-function unreadableReason(error: unknown): string {
-  const code =
-    error instanceof Error && "code" in error && typeof error.code === "string"
-      ? error.code
-      : "";
+function unreadableReason(code: string | null): string {
   switch (code) {
     case "ENOENT":
       return "it points at a file that is not there";
@@ -239,7 +246,7 @@ function unreadableReason(error: unknown): string {
     case "EPERM":
       return "its permissions do not allow a read";
     default:
-      return "the filesystem refused the read";
+      return "Studio could not read it";
   }
 }
 
@@ -254,7 +261,14 @@ function unreadableReason(error: unknown): string {
  */
 type CassetteEntryStat =
   | { readable: true; name: string; size: number; mtimeMs: number }
-  | { readable: false; name: string; reason: string; cause: unknown };
+  | {
+      readable: false;
+      name: string;
+      reason: string;
+      /** The errno, when the entry threw; null when it stat'd as a non-file. */
+      code: string | null;
+      cause: unknown;
+    };
 
 function statCassettes(): CassetteEntryStat[] {
   const dir = cassetteDir();
@@ -268,18 +282,27 @@ function statCassettes(): CassetteEntryStat[] {
           reason: stat.isDirectory()
             ? "it is a directory, not a file"
             : "it is not a regular file",
+          code: null,
           cause: null,
         };
       }
       return { readable: true, name, size: stat.size, mtimeMs: stat.mtimeMs };
     } catch (error) {
       // Handled rather than swallowed: this name and reason become a row in
-      // Settings, the header the proxy answers with, and a warn line
-      // carrying the error itself (reportUnreadable).
+      // Settings and the header the proxy answers with, and the error itself
+      // reaches the log (reportUnreadable) at warn for a recognized errno and
+      // at error for one we do not (#254 review).
+      const code =
+        error instanceof Error &&
+        "code" in error &&
+        typeof error.code === "string"
+          ? error.code
+          : null;
       return {
         readable: false,
         name,
-        reason: unreadableReason(error),
+        reason: unreadableReason(code),
+        code,
         cause: error,
       };
     }
@@ -433,21 +456,23 @@ function cursors(): Map<string, number> {
 }
 
 /**
- * name + size + mtime of every readable cassette, and the name alone of every
- * entry that could not be read.
+ * name + size + mtime of every readable cassette, and the name plus an
+ * `unreadable` marker for every entry that could not be read.
  *
  * #254: this used to `statSync` each entry with no catch, so one dangling
- * symlink in the directory threw ENOENT out of `findRecording` and every
- * replay-mode request answered 500. The unreadable entry is SKIPPED for the
- * signature rather than allowed to fail the request: replay's job is to serve
- * the recordings that ARE readable, and an entry holding nothing must not
- * decide whether the others load. It does not drop out silently, though — the
- * signature exists to detect CHANGE, so the name stays in it (a symlink that
- * gets fixed, or a second one appearing, still invalidates the index), and
- * the entry is named where a developer will meet it: `unreadableCassettes`
- * feeds the proxy's `x-studio-cassette-unreadable` header, and
- * `reportUnreadable` logs it with the path to delete. Long version on the
- * issue.
+ * symlink threw ENOENT out of `findRecording` and every replay-mode request
+ * answered 500. The fix does NOT drop the unreadable entry from the
+ * signature: its NAME still goes in, and only its size and mtime, which
+ * cannot be read, are left out, replaced by the literal `unreadable`. That is
+ * the decision #254 asked to be stated. The signature exists to detect
+ * CHANGE, so an entry that cannot be read must stay named in it, or a symlink
+ * appearing beside an already-loaded index, or one that later gets fixed,
+ * would not invalidate the index and replay would keep serving a stale view.
+ * What the entry does NOT do is decide whether the readable recordings load:
+ * it contributes no takes, so the others replay regardless. The name is
+ * surfaced where a developer meets it: `unreadableCassettes` feeds the
+ * proxy's `x-studio-cassette-unreadable` header and `reportUnreadable` logs
+ * the path to delete. Full decision record on issue #254.
  */
 function directorySignature(entries: CassetteEntryStat[]): string {
   return entries
@@ -475,8 +500,17 @@ function reportUnreadable(entries: CassetteEntryStat[]): void {
       `${entry.reason}. Replay is skipping it, so the recorded answers still ` +
       `serve. Delete it on Settings > Testing, or remove ` +
       `${join(cassetteDir(), entry.name)}.`;
-    if (entry.cause === null) console.warn(message);
-    else console.warn(message, entry.cause);
+    // A stat that SUCCEEDED but was not a regular file (cause null), or one
+    // that threw a recognized errno, names a deletable entry: warn. An errno
+    // we do not recognize is not that, so it goes to error for a human to
+    // look at, still without failing the request (#254 review).
+    if (entry.cause === null) {
+      console.warn(message);
+    } else if (entry.code !== null && KNOWN_UNREADABLE_CODES[entry.code]) {
+      console.warn(message, entry.cause);
+    } else {
+      console.error(message, entry.cause);
+    }
   }
 }
 

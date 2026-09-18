@@ -5,7 +5,6 @@ import {
   readdirSync,
   rmSync,
   symlinkSync,
-  unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
@@ -1258,28 +1257,32 @@ describe("unreadable entries in the cassette directory", () => {
     expect(await store.deleteCassette("2026-09-18T10-00-00-000Z.json")).toBe(
       true,
     );
-    expect(existsSync(join(CASSETTES, "2026-09-18T10-00-00-000Z.json"))).toBe(
-      false,
-    );
+    // `existsSync` follows the link and is false for a dangling one whether or
+    // not it was deleted, so it cannot tell removal from the fault. `readdirSync`
+    // lists the link by name regardless of its target, so an empty directory is
+    // the assertion that the entry itself is gone.
+    expect(readdirSync(CASSETTES)).toEqual([]);
     expect(await store.listCassettes()).toEqual([]);
   });
 
-  it("keeps the unreadable name in the signature, so fixing it reloads the index", async () => {
+  it("adds an unreadable link that appears beside an ALREADY LOADED index to the signature", async () => {
+    // The scenario that separates a retained name from a dropped one. Load the
+    // index off a real cassette first; nothing is unreadable yet.
     const key = "GET /v2/checkout/orders/ORD-REAL";
     writeRealCassette("2026-09-18T09-00-00-000Z.json", key);
+    expect(store.findRecording(key)).not.toBe(null);
+    expect(store.unreadableCassettes()).toEqual([]);
+
+    // Now a dangling symlink appears beside that loaded index. Because the
+    // name goes INTO the signature, the signature changes, the index reloads,
+    // and the new entry is surfaced. A design that DROPPED the name would
+    // leave the signature unchanged, so the stale index would never see the
+    // link and `unreadableCassettes()` would stay empty: that is the exact
+    // divergence this test pins.
     const linkName = "2026-09-18T10-00-00-000Z.json";
     danglingSymlink(linkName);
+    // The readable cassette still replays (the index reloaded, it did not break).
     expect(store.findRecording(key)).not.toBe(null);
     expect(store.unreadableCassettes()).toEqual([linkName]);
-
-    // Replace the dangling link with a real target: the signature changes
-    // because the entry's name was in it, so the index rebuilds and the entry
-    // is no longer unreadable.
-    unlinkSync(join(CASSETTES, linkName));
-    writeRealCassette(linkName, "GET /v2/checkout/orders/ORD-SECOND");
-    expect(store.findRecording("GET /v2/checkout/orders/ORD-SECOND")).not.toBe(
-      null,
-    );
-    expect(store.unreadableCassettes()).toEqual([]);
   });
 });
