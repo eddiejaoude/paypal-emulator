@@ -22,6 +22,7 @@ import {
   SAMPLE_ORDERS,
 } from "@/lib/sample-ids";
 import { tempDataDir } from "../support/temp-data-dir";
+import { NEXT_BILLING_UNSET } from "@/lib/subscription-status";
 import type { Client } from "@libsql/client";
 import { at, key } from "../support/at";
 
@@ -428,11 +429,13 @@ describe("offline boot — re-basing a stale sample dataset", () => {
 
   it("leaves a non-timestamp column alone", async () => {
     // A cancelled subscriber has no next billing date at all; the shift must
-    // not turn "—" into a date (or a NULL).
+    // not turn the unset value into a date (or a NULL). Rows earlier builds
+    // wrote hold "—" here rather than "", and strftime answers NULL for
+    // both, so the same COALESCE covers them.
     const cancelled = await one(
       `SELECT next_billing_date FROM subscribers WHERE status = 'CANCELLED'`,
     );
-    expect(cancelled.next_billing_date).toBe("—");
+    expect(cancelled.next_billing_date).toBe(NEXT_BILLING_UNSET);
   });
 
   it("re-dates a seeded delivery's whole envelope, header included", async () => {

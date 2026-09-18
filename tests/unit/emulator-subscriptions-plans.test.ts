@@ -22,6 +22,7 @@ import type * as DbModule from "@/lib/db";
 import type * as WireModule from "@/lib/emulator/wire";
 import type { EmulatorResponse } from "@/lib/emulator/wire";
 import { WEBHOOK_EVENTS } from "@/types";
+import { NEXT_BILLING_UNSET } from "@/lib/subscription-status";
 import { at } from "../support/at";
 
 tempDataDir("subs", {
@@ -194,7 +195,7 @@ describe("POST /v1/billing/subscriptions", () => {
       email: "new@example.com",
       amount: 19,
       currency: "USD",
-      nextBillingDate: "—",
+      nextBillingDate: NEXT_BILLING_UNSET,
     });
   });
 

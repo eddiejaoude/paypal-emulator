@@ -7,21 +7,16 @@ import {
 import { isOffline } from "@/lib/env";
 import { SubscriberActions } from "@/components/dashboard/subscriber-actions";
 import { Badge } from "@/components/ui/badge";
-import { fmtCurrency, fmtDate } from "@/lib/format";
+import { fmtCurrency } from "@/lib/format";
 import { EmptyRow, EmptyPanel } from "@/components/ui/empty-state";
 
 import type { Metadata } from "next";
 import { navLabel } from "@/components/layout/nav-items";
 import { SectionLabel } from "@/components/ui/section-label";
 import { MoneyCell } from "@/components/ui/money-cell";
+import { nextBillingLabel } from "@/lib/subscription-status";
 
 export const metadata: Metadata = { title: navLabel("subscriptions") };
-
-// '—' is the sentinel for "no billing date yet" — guard before parsing
-function fmtNextBillingDate(iso: string): string {
-  if (iso === "—") return "—";
-  return fmtDate(iso);
-}
 
 function intervalLabel(interval: string, count: number) {
   if (count === 1) return `/ ${interval.toLowerCase()}`;
@@ -242,7 +237,7 @@ export default async function SubscriptionsPage() {
                       )}
                     </td>
                     <td className="px-5 py-4 text-xs text-zinc-400">
-                      {fmtNextBillingDate(sub.nextBillingDate)}
+                      {nextBillingLabel(sub.nextBillingDate, sub.status)}
                     </td>
                     <td className="px-5 py-4">
                       <SubscriberActions

@@ -21,6 +21,7 @@ import { getVaultTokensForEmail } from "@/lib/vault-store";
 import { DeleteSavedMethod } from "@/components/dashboard/saved-methods";
 import { SectionLabel } from "@/components/ui/section-label";
 import { MoneyCell } from "@/components/ui/money-cell";
+import { nextBillingLabel } from "@/lib/subscription-status";
 
 interface PageProps {
   params: Promise<{ slug: string }>;
@@ -620,9 +621,7 @@ export default async function CustomerDetailPage({ params }: PageProps) {
                       {fmtDate(sub.createdAt)}
                     </td>
                     <td className="px-5 py-4 text-xs text-zinc-400">
-                      {sub.nextBillingDate === "—"
-                        ? "—"
-                        : fmtDate(sub.nextBillingDate)}
+                      {nextBillingLabel(sub.nextBillingDate, sub.status)}
                     </td>
                   </tr>
                 ))}

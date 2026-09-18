@@ -21,6 +21,8 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   canSubscriptionAction,
   isDocumentedSubscriptionStatus,
+  NEXT_BILLING_UNSET,
+  nextBillingLabel,
   parseSubscriptionStatus,
   SUBSCRIPTION_ACTION_ALLOWED_FROM,
   SUBSCRIPTION_STATUS_PRESENTATION,
@@ -242,5 +244,67 @@ describe("storage round-trip", () => {
       args: ["I-RT-FUTURE"],
     });
     expect(String(at(row.rows, 0).status)).toBe("PAUSED_BY_PAYPAL_2027");
+  });
+});
+
+/**
+ * The "Next billing" cell (#337). A dash used to be the stored value AND the
+ * rendered one, which announces as nothing at all in a date column: the
+ * reader heard the column header and then silence. The word now comes from
+ * the status, at render, for the reason the helper's comment gives.
+ */
+describe("nextBillingLabel", () => {
+  it("formats a stored date and ignores the status entirely", () => {
+    for (const status of SUBSCRIPTION_STATUSES) {
+      expect(nextBillingLabel("2026-10-01T00:00:00Z", status), status).toBe(
+        "Oct 1, 2026",
+      );
+    }
+  });
+
+  it("says which kind of absence every status means", () => {
+    expect(nextBillingLabel(NEXT_BILLING_UNSET, "APPROVAL_PENDING")).toBe(
+      "Unknown",
+    );
+    expect(nextBillingLabel(NEXT_BILLING_UNSET, "APPROVED")).toBe("Unknown");
+    expect(nextBillingLabel(NEXT_BILLING_UNSET, "ACTIVE")).toBe("Unknown");
+    expect(nextBillingLabel(NEXT_BILLING_UNSET, "SUSPENDED")).toBe("Unknown");
+    expect(nextBillingLabel(NEXT_BILLING_UNSET, "UNKNOWN")).toBe("Unknown");
+    // Terminal: there is no next charge to learn, so "Unknown" would be a
+    // lie that sends the reader looking for a date that cannot arrive.
+    expect(nextBillingLabel(NEXT_BILLING_UNSET, "CANCELLED")).toBe(
+      "No next charge",
+    );
+    expect(nextBillingLabel(NEXT_BILLING_UNSET, "EXPIRED")).toBe(
+      "No next charge",
+    );
+  });
+
+  it("still reads a row an earlier build wrote as an em dash", () => {
+    // Databases in .studio/ predate the change and hold "—" in this column.
+    // The helper tests for an unparseable value rather than for one
+    // sentinel, so those rows render the word instead of the dash.
+    expect(nextBillingLabel("—", "ACTIVE")).toBe("Unknown");
+    expect(nextBillingLabel("—", "CANCELLED")).toBe("No next charge");
+  });
+
+  it("treats whitespace and junk as absence rather than Invalid Date", () => {
+    // fmtDate would throw a RangeError on any of these: Intl refuses to
+    // format an invalid Date, so the guard is what keeps the page rendering.
+    for (const stored of [" ", "   ", "not a date", "—", "unknown"]) {
+      expect(nextBillingLabel(stored, "ACTIVE"), stored).toBe("Unknown");
+    }
+  });
+
+  it("calls a status from a future PayPal build Unknown, not over", () => {
+    // The honest route a bogus status takes: every boundary narrows through
+    // parseSubscriptionStatus, so the helper only ever sees UNKNOWN. A
+    // status this build cannot read is no evidence that billing has ended.
+    expect(
+      nextBillingLabel(
+        NEXT_BILLING_UNSET,
+        parseSubscriptionStatus("PAUSED_BY_PAYPAL_2027"),
+      ),
+    ).toBe("Unknown");
   });
 });
