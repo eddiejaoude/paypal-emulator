@@ -507,7 +507,12 @@ export async function sandboxFireMockWebhook(
       // either of those would have won a `||` and buried the only actionable
       // half (#495 review, 4046468042). The transport's own words are kept
       // AFTER it rather than dropped, because one of them is worth reading:
-      // "Request timed out after 10s".
+      // the timeout, which lib/forward.ts:106 writes as
+      // `Request timed out after ${FORWARD_TIMEOUT_MS / 1000}s`. Named as the
+      // interpolation and not as a number, because a comment that quotes the
+      // value drifts the moment FORWARD_TIMEOUT_MS changes, and one that
+      // quoted the wrong value was this branch's round 2 finding
+      // (#495 review, 4046799906).
       error:
         "Your app did not answer that delivery. Check that it is running " +
         "at STUDIO_FORWARD_URL, then send again." +

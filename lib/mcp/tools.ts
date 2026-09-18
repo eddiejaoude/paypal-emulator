@@ -94,9 +94,21 @@ function idTool(
 
 /**
  * What an agent is told when the emulator refused and its body carried no
- * reason. The refusal it normally carries is PayPal's own
- * (INVOICE_NOT_SENDABLE, or a 422 on the amount), which
- * `errorBodyMessage` raises ahead of this.
+ * reason.
+ *
+ * The refusal it normally carries is PayPal's own, and the only path that
+ * reaches this is `create_invoice`, so the refusal is whatever
+ * `handleCreateInvoice` can raise: `validate(invoiceBodyDetails(body))` at
+ * lib/emulator/handlers/invoicing.ts:294, which answers 422 with a detail on
+ * `/detail/currency_code`, `/items`, `/primary_recipients` or
+ * `/primary_recipients/0/billing_info/email_address` (:209-241).
+ * `errorBodyMessage` quotes that detail ahead of this sentence, and this
+ * sentence is only what is left when the body carried none.
+ *
+ * Round 1 (4046468046) reworded the sentence for the create path and left
+ * this comment citing INVOICE_NOT_SENDABLE, which is `handleSendInvoice`'s
+ * (invoicing.ts:474-478) and reaches an agent through `unwrap`, never here
+ * (#495 review, 4046799932).
  */
 const EMULATOR_REFUSED =
   "Studio's emulator refused to create that invoice and gave no reason. " +
