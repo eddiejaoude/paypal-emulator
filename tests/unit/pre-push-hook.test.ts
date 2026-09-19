@@ -75,7 +75,7 @@ function fileUnderTest(variable: string, tracked: string): string {
     throw new Error(
       `${variable} is set (${override}) while running under npm run test:unit. The gate must test the tracked ${tracked}`,
     );
-  console.warn(`[pre-push spec] ${variable} honoured: ${override}`);
+  console.warn(`[pre-push spec] ${variable} honored: ${override}`);
   return override;
 }
 
@@ -1341,7 +1341,7 @@ function workflowCommands(yaml: string): Map<string, string[]> {
       // exact reversion the folded-`>` seed below watches for (#241).
       if (!/^\|[-+]?\d*[-+]?(\s*#.*)?$/.test(inline))
         throw new Error(
-          `unrecognised run: block header in ${CI_WORKFLOW}: ${JSON.stringify(inline)}. Use \`|\`, whose lines are commands one by one`,
+          `unrecognized run: block header in ${CI_WORKFLOW}: ${JSON.stringify(inline)}. Use \`|\`, whose lines are commands one by one`,
         );
       pending = { kind: "block", column, content: 0 };
     } else {
@@ -1575,7 +1575,7 @@ describe("ci.yml parity parser: the shapes it reads, and the shapes it refuses",
     ).toThrow();
   });
 
-  it("refuses a block header it does not recognise, and reads the chomping forms", () => {
+  it("refuses a block header it does not recognize, and reads the chomping forms", () => {
     expect(() =>
       parseChecks("    steps:", "      - run: |x", "          npm run lint"),
     ).toThrow();
