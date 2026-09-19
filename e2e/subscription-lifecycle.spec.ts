@@ -481,7 +481,7 @@ test.describe("Subscriptions page actions", () => {
     await row
       .getByRole("button", { name: "Cancel subscription", exact: true })
       .click();
-    await expect(row.getByText("Cancel — no undo?")).toBeVisible();
+    await expect(row.getByText("Cancel: no undo?")).toBeVisible();
     await row.getByRole("button", { name: "Keep" }).click();
     await expect(row.getByText("ACTIVE", { exact: true })).toBeVisible();
 
