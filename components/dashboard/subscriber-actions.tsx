@@ -392,7 +392,7 @@ export function SubscriberActions({
   simulations.push({
     label: "Refund last payment",
     title:
-      "Refund the most recent renewal: fires PAYMENT.SALE.REFUNDED, whose resource names the sale in sale_id. The transaction list then shows that cycle REFUNDED",
+      "Refund the most recent renewal: fires PAYMENT.SALE.REFUNDED, whose resource names the sale in sale_id. The transaction list then shows that cycle REFUNDED.",
     onSelect: () =>
       run("Last payment refunded", () => refundLastPayment(subscriptionId)),
   });
@@ -420,7 +420,7 @@ export function SubscriberActions({
           href={approveLink}
           variant="primary"
           size="sm"
-          title="The plan does not change until the buyer approves. Open the approval page"
+          title="The plan does not change until the buyer approves. Open the approval page."
         >
           Approve change →
         </ButtonLink>
@@ -446,7 +446,7 @@ export function SubscriberActions({
             run("Billing started", () => startBillingNow(subscriptionId))
           }
           disabled={isPending}
-          title="Reach the subscription's start_time: PayPal activates it on its own clock and fires BILLING.SUBSCRIPTION.ACTIVATED. There is no API call that starts it early"
+          title="Reach the subscription's start_time: PayPal activates it on its own clock and fires BILLING.SUBSCRIPTION.ACTIVATED. There is no API call that starts it early."
           variant="default"
           size="sm"
         >
