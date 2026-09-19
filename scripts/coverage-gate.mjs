@@ -38,6 +38,7 @@ import {
   GATED_METRICS,
   SOURCE_DIRS,
 } from "./coverage-common.mjs";
+import { scrubGitEnv } from "./git-env.mjs";
 
 const LCOV = "coverage/merged/lcov.info";
 const FLOORS = "coverage-floors.json";
@@ -101,7 +102,22 @@ if (unresolved.length) {
   process.exit(1);
 }
 
-const sh = (cmd) => execSync(cmd, { encoding: "utf8" }).trim();
+// Every git subprocess runs on an environment with the GIT_* variables
+// stripped: .husky/pre-push runs this script, and in a linked worktree git
+// exports an absolute GIT_DIR into a hook's environment, which would point
+// these calls at the worktree's gitdir rather than the checkout's.
+//
+// The three calls that go through here (rev-parse --verify, diff
+// --name-only, diff -U0) are all commit-range queries that never consult
+// the index — measured under a partial GIT_INDEX_FILE, the diff still
+// reported the same files (#243) — so today a leaked variable fails loudly
+// rather than silently. That is a property of the current argv, not of the
+// calls: the first index-consulting invocation added below (a `git diff`
+// with no revision, `git status`, `git ls-files`) reads whichever index and
+// repository the inherited variables name. Scrubbing the environment is
+// what keeps the argv the whole story.
+const sh = (cmd) =>
+  execSync(cmd, { encoding: "utf8", env: scrubGitEnv() }).trim();
 
 // ---------------------------------------------------------------- project gate
 // One row per measured source dir beside `total`, because `total` averages them

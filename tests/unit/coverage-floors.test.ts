@@ -268,6 +268,13 @@ type GateOptions = {
    * every run takes the skipped-note branch.
    */
   git?: boolean;
+  /**
+   * Extra environment merged over CHILD_ENV for the gate subprocess. The one
+   * use is seeding the hook leak #243 closes: a `GIT_DIR` naming a
+   * repository that is not the sandbox's, exactly what git exports into a
+   * linked worktree's hook environment.
+   */
+  env?: Record<string, string>;
 };
 
 /** `lib/**` branches a full point clear of its floor: every row passes, `ok`. */
@@ -329,7 +336,7 @@ function runGate(options: GateOptions = {}): GateRun {
 
   const run = spawnSync("node", [join(ROOT, "scripts", "coverage-gate.mjs")], {
     cwd: dir,
-    env: CHILD_ENV,
+    env: { ...CHILD_ENV, ...options.env },
     encoding: "utf8",
   });
   return {
@@ -558,4 +565,51 @@ describe("the gate's printed copy", () => {
       expect(printed.split("\n").filter((line) => DASH.test(line))).toEqual([]);
     });
   }
+});
+
+describe("the gate's git environment (#243)", () => {
+  it("ignores an inherited GIT_DIR, and answers the same as the control without one", () => {
+    // The fault, seeded the way a linked worktree's hook leaks it: GIT_DIR
+    // naming a repository that is not the sandbox's. The foreign gitdir is
+    // built so `main` resolves but HEAD does not, so any call redirected to
+    // it dies on the ambiguous-argument fatal rather than quietly reading a
+    // different repository.
+    const foreign = mkdtempSync(join(sandbox, "foreign-"));
+    initSandboxRepo(foreign, CHILD_ENV);
+    for (const args of [
+      ["commit", "--quiet", "--allow-empty", "-m", "foreign"],
+      ["symbolic-ref", "HEAD", "refs/heads/defunct"],
+    ]) {
+      const done = spawnSync("git", args, {
+        cwd: foreign,
+        env: CHILD_ENV,
+        encoding: "utf8",
+      });
+      if (done.status !== 0)
+        throw new Error(`git ${args.join(" ")} failed: ${done.stderr}`);
+    }
+    const leaked = { GIT_DIR: join(foreign, ".git") };
+
+    // The poison is real, proven on the gate's own argv before the gate
+    // runs: without this probe a green run could mean the variable never
+    // reached git rather than that it was ignored.
+    const probe = spawnSync("git", ["diff", "--name-only", "main...HEAD"], {
+      cwd: sandbox,
+      env: { ...CHILD_ENV, ...leaked },
+      encoding: "utf8",
+    });
+    expect(probe.status).not.toBe(0);
+    expect(probe.stderr).toContain("ambiguous argument");
+
+    // The seeded run and the normal-environment control: the scrubbed gate
+    // resolves `main` in the sandbox repository either way, so both reach
+    // the patch gate and print the nothing-changed note.
+    const run = runGate({ git: true, env: leaked });
+    const control = runGate({ git: true });
+
+    expect(run.status, run.stderr).toBe(0);
+    expect(run.stdout).toContain("No covered new lines");
+    expect(control.status, control.stderr).toBe(0);
+    expect(control.stdout).toContain("No covered new lines");
+  });
 });
