@@ -172,6 +172,36 @@ test.describe("Accessibility", () => {
     );
   });
 
+  test("the refund amount uses a real label and remains keyboard operable", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/payments");
+    const refund = page
+      .getByRole("button", { name: "Refund", exact: true })
+      .first();
+    await refund.focus();
+    await page.keyboard.press("Enter");
+
+    const amount = page.getByRole("spinbutton", { name: "Refund amount" });
+    await expect(amount).toBeFocused();
+    const id = await amount.getAttribute("id");
+    expect(id).toBeTruthy();
+    await expect(amount).not.toHaveAttribute("aria-label");
+    const label = page.locator(`label[for="${id}"]`);
+    await expect(label).toHaveText("Refund amount");
+
+    await page.getByRole("button", { name: "Keep" }).focus();
+    await label.evaluate((element: HTMLLabelElement) => element.click());
+    await expect(amount).toBeFocused();
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.type("12.34");
+    await expect(amount).toHaveValue("12.34");
+    await expectNoSeriousA11yViolations(
+      page,
+      "/dashboard/payments with the refund question open",
+    );
+  });
+
   test("the payment and customer detail routes have no serious violations", async ({
     page,
   }) => {

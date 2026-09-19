@@ -386,7 +386,7 @@ describe("asking before terminal money moves", () => {
     expect(document.activeElement).toBe(voidButton);
   });
 
-  it("moves focus to the amount when the refund question opens, and describes it", async () => {
+  it("moves focus to the labeled amount when the refund question opens, and describes it", async () => {
     const user = userEvent.setup();
     renderActions("COMPLETED", true);
 
@@ -394,11 +394,18 @@ describe("asking before terminal money moves", () => {
     const moves = await focusMoves(() => user.keyboard("{Enter}"));
 
     const amount = screen.getByLabelText("Refund amount");
+    const label = screen.getByText("Refund amount");
     // Not Keep: this question asks for a number, pre-filled with what is
     // left to refund, and that field is what the developer came to read.
     expect(moves).toEqual([amount]);
     expect(document.activeElement).toBe(amount);
     expect(amount).toHaveProperty("value", "42.00");
+    expect(amount.getAttribute("aria-label")).toBeNull();
+    expect(label.tagName).toBe("LABEL");
+    expect(label.getAttribute("for")).toBe(amount.id);
+    screen.getByRole("button", { name: "Keep" }).focus();
+    await user.click(label);
+    expect(document.activeElement).toBe(amount);
     const described = document.getElementById(
       amount.getAttribute("aria-describedby") ?? "",
     );
