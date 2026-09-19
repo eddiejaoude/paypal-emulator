@@ -313,7 +313,10 @@ test.describe("Dashboard shell & offline mode", () => {
     });
     await page.goto("/dashboard");
     const times = page.locator("aside time");
-    await expect(times.first()).toHaveText(/(\d+[mhd] ago)/);
+    // The newest seed row is often under a minute old, and since #487 that
+    // reads "Just now" rather than "0m ago" — either string proves the
+    // post-hydration swap from the rendered instant to a relative age.
+    await expect(times.first()).toHaveText(/(Just now|\d+[mhd] ago)/);
     expect(
       consoleErrors.filter((t) => /hydrat|#41[89]|#42[35]/i.test(t)),
     ).toEqual([]);
