@@ -115,7 +115,9 @@ if (unresolved.length) {
 // calls: the first index-consulting invocation added below (a `git diff`
 // with no revision, `git status`, `git ls-files`) reads whichever index and
 // repository the inherited variables name. Scrubbing the environment is
-// what keeps the argv the whole story.
+// what keeps the argv the whole story. Parent config pins such as
+// GIT_CONFIG_GLOBAL and GIT_CONFIG_SYSTEM do not reach these children; the
+// current argv have no global-config setting that changes their output.
 const sh = (cmd) =>
   execSync(cmd, { encoding: "utf8", env: scrubGitEnv() }).trim();
 

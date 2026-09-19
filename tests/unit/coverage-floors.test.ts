@@ -43,6 +43,7 @@ import {
   branchesPct,
   parseLcov,
 } from "../../scripts/coverage-common.mjs";
+import { scrubGitEnv } from "../../scripts/git-env.mjs";
 import { gitSandboxEnv, initSandboxRepo } from "../support/git-sandbox";
 import floors from "../../coverage-floors.json" with { type: "json" };
 
@@ -198,14 +199,14 @@ const LIB_LINES: Fraction = { hit: 193, of: 200 };
 
 /**
  * Git's variables are scrubbed because `.husky/pre-push` runs this suite and
- * git exports an absolute `GIT_DIR` to a hook in a linked worktree: inherited,
- * the gate would resolve `main` from the real repository and run its patch
- * half over whatever is checked out there. The four GitHub variables go for
- * the same reason on the other side: they decide whether the gate appends to
- * a step summary, which base ref it resolves, and whether it reaches for `gh`
- * to upsert a PR comment, and a unit run must do none of that. `undefined`
- * unsets a key rather than emptying it, which is how node builds a child's
- * environment.
+ * git exports an absolute `GIT_DIR` to a hook in a linked worktree. The gate
+ * now protects its own git children, while this environment protects the
+ * sandbox setup calls and the direct poison probe below. The four GitHub
+ * variables go for the same reason on the other side: they decide whether the
+ * gate appends to a step summary, which base ref it resolves, and whether it
+ * reaches for `gh` to upsert a PR comment, and a unit run must do none of that.
+ * `undefined` unsets a key rather than emptying it, which is how node builds a
+ * child's environment.
  */
 const CHILD_ENV: NodeJS.ProcessEnv = {
   ...gitSandboxEnv(),
@@ -568,6 +569,29 @@ describe("the gate's printed copy", () => {
 });
 
 describe("the gate's git environment (#243)", () => {
+  it.each<[string, NodeJS.ProcessEnv, NodeJS.ProcessEnv]>([
+    [
+      "keeps a neighboring GITHUB_* variable",
+      { NODE_ENV: "test", GITHUB_TOKEN: "keep" },
+      { NODE_ENV: "test", GITHUB_TOKEN: "keep" },
+    ],
+    [
+      "removes the bare GIT_ boundary",
+      { NODE_ENV: "test", GIT_: "remove" },
+      { NODE_ENV: "test" },
+    ],
+    [
+      "does not mutate its input",
+      { NODE_ENV: "test", GIT_DIR: "remove", PATH: "keep" },
+      { NODE_ENV: "test", PATH: "keep" },
+    ],
+  ])("scrubGitEnv %s", (_boundary, input, expected) => {
+    const original = { ...input };
+
+    expect(scrubGitEnv(input)).toEqual(expected);
+    expect(input).toEqual(original);
+  });
+
   it("ignores an inherited GIT_DIR, and answers the same as the control without one", () => {
     // The fault, seeded the way a linked worktree's hook leaks it: GIT_DIR
     // naming a repository that is not the sandbox's. The foreign gitdir is
@@ -611,5 +635,6 @@ describe("the gate's git environment (#243)", () => {
     expect(run.stdout).toContain("No covered new lines");
     expect(control.status, control.stderr).toBe(0);
     expect(control.stdout).toContain("No covered new lines");
+    expect(run.stdout).toBe(control.stdout);
   });
 });
