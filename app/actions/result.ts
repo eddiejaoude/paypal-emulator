@@ -3,8 +3,10 @@ import "server-only";
 import { headers } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { eventBus, REFRESH_UI } from "@/lib/event-bus";
-import { isOffline } from "@/lib/env";
+import { getApiBase, isOffline } from "@/lib/env";
+import { PayPalApiError } from "@/lib/paypal-http";
 import { isLocalHostHeader, isLocalOrigin } from "@/lib/request-origin";
+import { DEV_SERVER_NEXT_STEP } from "@/lib/mode-copy";
 
 /**
  * The shape every Server Action returns: a success flag, an optional error
@@ -29,6 +31,146 @@ export type ActionResult<T = unknown> = {
  */
 export function fail(error: string): { success: false; error: string } {
   return { success: false, error };
+}
+
+/**
+ * The next step for a surface whose failure may have changed stored data:
+ * the developer cannot tell from the refusal whether the click landed, and
+ * the page is where the answer is. Named because it is now a default rather
+ * than one inlined sentence.
+ */
+const RELOAD_AND_RETRY = "Reload the page to see what changed, then try again.";
+
+/**
+ * The sentence a failure gets when the throw carries none of its own: a
+ * non-Error value, or an `Error` with an empty message. The catch blocks
+ * across the invoice, vault, payout, order, subscription and dispute actions
+ * had each inlined the same `err instanceof Error ? err.message : <two
+ * words>` expression, and those two words named neither what failed nor what
+ * to do next (#426).
+ *
+ * `surface` is the verb phrase for what the developer pressed, so the one
+ * sentence lands as that surface's own ("process that payout batch" ->
+ * "Studio could not process that payout batch."). It is the argument rather
+ * than a per-file copy of the helper: every call site shares this wording and
+ * differs only in its phrase, which is what stops the sentences drifting
+ * apart again as more of them arrive (#431).
+ *
+ * `nextStep` defaults to the reload sentence and is overridden by the few
+ * surfaces where reloading is not the answer: a sync failure is recorded in
+ * Sync History, where a reader days later needs the credentials it names, and
+ * a refused credential test has a pair to check rather than a page to
+ * re-read (#431). The stem, the precedence and the log stay shared, which is
+ * the half that was drifting.
+ *
+ * A real `Error.message` still wins: every refusal these actions can meet is
+ * one the emulator or PayPal already phrased, and this sentence must not
+ * replace it. Only the messageless throw reaches it, which is also why the
+ * cause is logged: it is dropped from the returned result (an
+ * `ActionResult` carries a string, not a stack), and the terminal is then the
+ * only record of what was actually thrown.
+ *
+ * Returns the SENTENCE rather than a result, for the call sites whose
+ * container is not an `ActionResult`: the API Explorer's response console
+ * carries the endpoint and the request beside the error, and a sync writes
+ * the same string into its history row. `failThrown` is the `fail()` shape of
+ * the same answer.
+ */
+export function thrownMessage(
+  surface: string,
+  cause: unknown,
+  nextStep: string = RELOAD_AND_RETRY,
+): string {
+  if (cause instanceof Error && cause.message !== "") return cause.message;
+  // Two audiences: the reader gets one sentence and a next step, the log
+  // gets the value that was thrown.
+  console.error(
+    `[studio] could not ${surface}: the failure carried no message.`,
+    cause,
+  );
+  return `Studio could not ${surface}. ${nextStep}`;
+}
+
+/** {@link thrownMessage}, in the shape every action's failure path returns. */
+export function failThrown(
+  surface: string,
+  cause: unknown,
+  nextStep?: string,
+): { success: false; error: string } {
+  return fail(thrownMessage(surface, cause, nextStep));
+}
+
+/**
+ * The answer a replay or Explorer send gives when it cannot reach Studio's
+ * own recording proxy on loopback (#414). Synchronous: it only quotes the
+ * cause, because that throw is undici's own and `fetch failed` is at least
+ * the true reason. The dev server going away IS this case, so the host it
+ * tried and the one thing the developer can do about it is the whole answer.
+ */
+export function failProxyUnreachable(
+  host: string | null,
+  cause: unknown,
+): { success: false; error: string } {
+  return fail(
+    `Studio could not reach its own proxy on ${host}: ` +
+      `${cause instanceof Error ? cause.message : "the request could not be sent"}. ` +
+      DEV_SERVER_NEXT_STEP,
+  );
+}
+
+/**
+ * The answer a replay or Explorer send gives when minting the bearer token
+ * failed (#414). The mint is the FIRST hop, and offline it dials the emulator
+ * this same dev server serves (lib/env.ts:88-90), so a stopped server fails
+ * here before the proxy hop is ever reached.
+ *
+ * Only a genuinely unreachable origin earns the "start the dev server" / "check
+ * the connection" answer, and `status === null` alone does not mean that: it
+ * also covers the redirect fence #274 made loud, whose one-line diagnosis
+ * ("something other than PayPal is answering for the configured base") must
+ * not be reburied as a flaky network. So the branch is taken only for the two
+ * no-response reasons the transport tells apart (`network`, `timeout`); a
+ * `redirect`, a status-bearing refusal, or a non-transport throw such as
+ * `NO_SANDBOX_CREDENTIALS_MESSAGE` keeps its own message. The dropped cause
+ * is logged either way, so the terminal still says which of the two it was
+ * (house rule: the reader gets the sentence, the log gets the detail).
+ */
+export async function failMint(
+  surface: string,
+  cause: unknown,
+): Promise<{ success: false; error: string }> {
+  const unreachable =
+    cause instanceof PayPalApiError &&
+    (cause.reason === "network" || cause.reason === "timeout");
+
+  if (!unreachable) {
+    return fail(
+      cause instanceof Error
+        ? `Could not mint a token for ${surface}: ${cause.message}`
+        : `Could not mint a token for ${surface}.`,
+    );
+  }
+
+  // Two audiences: the reader gets one sentence and a next step, the log gets
+  // the transport's own words so a timeout and a DNS failure stay apart.
+  console.error(
+    `[studio] the token mint for ${surface} got no response.`,
+    cause,
+  );
+
+  // Which origin went away is the mode, not the network: offline it is
+  // Studio's own loopback, against sandbox it is PayPal, and each has a
+  // different next step. Both reads are of the mode, so they run together.
+  const [offline, base] = await Promise.all([isOffline(), getApiBase()]);
+  const host = new URL(base).host;
+  return fail(
+    offline
+      ? `Studio could not mint a token for ${surface}: its own emulator ` +
+          `on ${host} did not answer. ${DEV_SERVER_NEXT_STEP}`
+      : `Studio could not mint a token for ${surface}: PayPal did not ` +
+          `answer on ${host}. Check this machine's connection to PayPal, ` +
+          "then send again.",
+  );
 }
 
 /**

@@ -22,6 +22,7 @@ import {
 import { WEBHOOK_EVENTS } from "@/types";
 import {
   isDocumentedSubscriptionStatus,
+  NEXT_BILLING_UNSET,
   parseSubscriptionStatus,
 } from "@/lib/subscription-status";
 import type { Subscriber } from "@/types";
@@ -59,7 +60,9 @@ export async function processWebhookEvent(
     // Extract next billing date
     const billingInfo = resource.billing_info as
       Record<string, unknown> | undefined;
-    const nextBillingDate = String(billingInfo?.next_billing_time ?? "—");
+    const nextBillingDate = String(
+      billingInfo?.next_billing_time ?? NEXT_BILLING_UNSET,
+    );
 
     // Extract plan details from the plan link or id
     const planId = String(resource.plan_id ?? "");

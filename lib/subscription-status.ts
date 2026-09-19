@@ -19,6 +19,7 @@
 
 import { SUBSCRIPTION_STATUSES } from "@/types";
 import type { DocumentedSubscriptionStatus, SubscriptionStatus } from "@/types";
+import { fmtDate } from "@/lib/format";
 
 /** True when `value` is a status PayPal documents today. */
 export function isDocumentedSubscriptionStatus(
@@ -51,7 +52,7 @@ export function parseSubscriptionStatus(value: unknown): SubscriptionStatus {
   if (!reportedUnknown.has(raw)) {
     reportedUnknown.add(raw);
     console.warn(
-      `[subscription-status] unknown subscription status ${JSON.stringify(raw)} — ` +
+      `[subscription-status] unknown subscription status ${JSON.stringify(raw)}: ` +
         `stored and shown as UNKNOWN. Documented statuses: ${SUBSCRIPTION_STATUSES.join(", ")}.`,
     );
   }
@@ -138,12 +139,12 @@ export const SUBSCRIPTION_STATUS_PRESENTATION: Record<
   }
 > = {
   APPROVAL_PENDING: {
-    label: "Subscription created — awaiting buyer approval",
+    label: "Subscription created: awaiting buyer approval",
     color: "amber",
-    note: "Created, not yet approved by the buyer — no billing until it is",
+    note: "Created, not yet approved by the buyer: no billing until it is",
   },
   APPROVED: {
-    label: "Subscription approved — billing not started",
+    label: "Subscription approved: billing not started",
     color: "amber",
     note: "The buyer approved it; PayPal starts billing at the subscription's start_time",
   },
@@ -155,7 +156,7 @@ export const SUBSCRIPTION_STATUS_PRESENTATION: Record<
   SUSPENDED: {
     label: "Subscription suspended",
     color: "amber",
-    note: "Billing paused — reactivate to resume it",
+    note: "Billing paused: reactivate to resume it",
   },
   CANCELLED: {
     label: "Subscription cancelled",
@@ -163,13 +164,96 @@ export const SUBSCRIPTION_STATUS_PRESENTATION: Record<
     note: "Cancellation is terminal",
   },
   EXPIRED: {
-    label: "Subscription expired — term ran out",
+    label: "Subscription expired: term ran out",
     color: "zinc",
     note: "The term ran out; an expired subscription cannot be resumed",
   },
   UNKNOWN: {
-    label: "Subscription in an unrecognised status",
+    label: "Subscription in an unrecognized status",
     color: "orange",
-    note: "PayPal reported a status this build does not know — check the server log for the raw value",
+    note: "PayPal reported a status this build does not know: check the server log for the raw value",
   },
 };
+
+/**
+ * What a producer writes into `Subscriber.nextBillingDate` when PayPal
+ * reported no next billing time at all.
+ *
+ * Empty because the field is a required `string` (see Subscriber in
+ * types/index) that has to hold SOMETHING, and `""` is the one value that is
+ * both falsy and unparseable: every existing reader either tests it for
+ * truthiness or runs it through `Date.parse`, so all of them treat it as
+ * absence without being changed.
+ *
+ * It does NOT signal "absent" to `updateSubscriberStatus`: that function
+ * guards with `if (nextBillingDate)` (lib/sync-store.ts), so `""` takes the
+ * same leave-the-column-alone branch an omitted argument does. Absence is
+ * expressed by WRITING this value in a full row upsert, never by passing it
+ * to that updater. An earlier version of this comment claimed the two were
+ * distinguishable there; they are not.
+ *
+ * Empty rather than a dash: a dash is never a value, and this string reaches
+ * a date column on the Subscriptions page and on a customer's profile. Rows
+ * written by earlier builds still hold the old "—", so `nextBillingLabel`
+ * treats ANY unparseable value as absence rather than testing one sentinel.
+ */
+export const NEXT_BILLING_UNSET = "";
+
+/** The two things an absent next billing date can mean, and nothing else. */
+type NextBillingAbsence = "Unknown" | "No next charge";
+
+/**
+ * Which of those two an absent date means, per status.
+ *
+ * Derived from the CURRENT status rather than stored alongside the date,
+ * because `updateSubscriberStatus` moves a subscription's status without
+ * touching its `next_billing_date`: a row written while APPROVAL_PENDING and
+ * cancelled later would otherwise keep whichever word was true when it was
+ * written. The word is a function of where the subscription is now.
+ *
+ * "Unknown" wherever billing can still happen and Studio has not learned
+ * when: the buyer has not approved yet, PayPal has not reached the
+ * subscription's start_time, or a suspended subscription is waiting to
+ * resume. "No next charge" only where there can never be another one.
+ * UNKNOWN takes "Unknown" for the same reason it is actionless everywhere
+ * else: a status this build cannot read is no evidence that billing is over.
+ *
+ * Exhaustive by construction, like SUBSCRIPTION_STATUS_PRESENTATION above: a
+ * seventh status cannot compile without deciding which of the two it is.
+ */
+export const NEXT_BILLING_ABSENCE: Record<
+  SubscriptionStatus,
+  NextBillingAbsence
+> = {
+  APPROVAL_PENDING: "Unknown",
+  APPROVED: "Unknown",
+  ACTIVE: "Unknown",
+  SUSPENDED: "Unknown",
+  CANCELLED: "No next charge",
+  EXPIRED: "No next charge",
+  UNKNOWN: "Unknown",
+};
+
+/**
+ * The "Next billing" cell, for every surface that renders one: the stored
+ * date formatted, or the word its status makes true.
+ *
+ * One home for the wording so the Subscriptions page and a customer's
+ * profile cannot drift into disagreeing about what an absent date says.
+ */
+export function nextBillingLabel(
+  stored: string,
+  status: SubscriptionStatus,
+): string {
+  // A terminal status wins over whatever date is stored, deliberately.
+  // `updateSubscriberStatus` moves a subscription to CANCELLED or EXPIRED
+  // without clearing next_billing_date, so the row keeps the date it used to
+  // bill on. Formatting it would advertise a charge that cannot happen, which
+  // is a worse lie than the dash this function replaced.
+  if (NEXT_BILLING_ABSENCE[status] === "No next charge") {
+    return NEXT_BILLING_ABSENCE[status];
+  }
+  return Number.isNaN(Date.parse(stored))
+    ? NEXT_BILLING_ABSENCE[status]
+    : fmtDate(stored);
+}

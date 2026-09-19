@@ -25,6 +25,7 @@ import { rememberPendingRevise } from "@/lib/emulator/revise-context";
 import { getMockPublicUrl } from "@/lib/env";
 import {
   canPatchSubscription,
+  NEXT_BILLING_UNSET,
   SUBSCRIPTION_ACTION_ALLOWED_FROM,
 } from "@/lib/subscription-status";
 import {
@@ -34,6 +35,7 @@ import {
   moneyValue,
   required,
   SUBSCRIPTIONS_V1_ISSUES,
+  unsupportedPatchOperation,
   validate,
 } from "@/lib/emulator/validate";
 import {
@@ -96,8 +98,9 @@ function subscriptionWire(
   sub: Subscriber,
   options: { read?: boolean } = {},
 ): Record<string, unknown> {
-  // The row keeps a date ("2026-04-01") or Studio's "—" for "not scheduled";
-  // PayPal's next_billing_time is a timestamp, and absent when there is none.
+  // The row keeps a date ("2026-04-01") or NEXT_BILLING_UNSET for "not
+  // scheduled"; PayPal's next_billing_time is a timestamp, and absent when
+  // there is none.
   const nextBilling = Date.parse(sub.nextBillingDate);
   const scheduled = Number.isFinite(nextBilling)
     ? new Date(nextBilling).toISOString()
@@ -154,7 +157,7 @@ export async function handleCreateSubscription(
   const id = `I-${randomId(12)}`;
   // A start_time in the future is the first billing date; anything else
   // (absent, unparseable, or already past) means billing starts on approval,
-  // which is the "—" the row carries until then.
+  // which is the unset date the row carries until then.
   const startTime =
     typeof body.start_time === "string" ? Date.parse(body.start_time) : NaN;
   const futureStart =
@@ -168,7 +171,7 @@ export async function handleCreateSubscription(
     planName: plan?.name ?? "Mock Plan",
     email,
     status: "APPROVAL_PENDING",
-    nextBillingDate: futureStart ?? "—",
+    nextBillingDate: futureStart ?? NEXT_BILLING_UNSET,
     amount: plan?.price ?? 0,
     currency: plan?.currency ?? "USD",
     createdAt: nowIso(),
@@ -588,18 +591,35 @@ export async function handlePatchSubscription(
   id: string,
   body: Json,
 ): Promise<EmulatorResponse> {
-  // The patch body is a JSON ARRAY, not an object — readBody hands arrays
-  // through unchanged (see the plan patch, which does the same).
+  // The patch body is a JSON ARRAY. Since #257 the vendored slice carries
+  // this route's `patch_request`, so the gate has already refused a non-array
+  // body and a member whose `op` is missing or outside PayPal's six. What
+  // arrives here is an array, or undefined when the request carried no body
+  // at all — which is what the coercion is for.
+  //
+  // Nothing else moved to the gate: the document publishes no `minItems`,
+  // says nothing about WHICH op each path takes, and types a patch `value`
+  // as any JSON value, so every rule below is this emulator's own.
   const operations: unknown[] = Array.isArray(body) ? body : [];
-  if (operations.length === 0) {
-    return unprocessable(
-      "INVALID_PARAMETER_VALUE",
-      "A subscription patch is a non-empty array of JSON-patch operations.",
-    );
-  }
 
   const sub = await getSubscriberById(id);
   if (!sub) return notFound(`Subscription ${id} not found`);
+
+  // A no-op patch is 204, and it is answered BEFORE the status question.
+  // Both halves are measured (#418, credentialed): sandbox answers `[]` with
+  // `204 No Content` on the subscription this probe created, and that
+  // subscription was APPROVAL_PENDING — a well-formed patch of one answers
+  // 404 INVALID_RESOURCE_ID at sandbox (#257). So the no-op is decided in
+  // front of whatever refuses a patch the subscription's state cannot take,
+  // and the order here says so. The lookup stays first because no probe
+  // reached it: the resource existed in every round.
+  if (operations.length === 0) return { status: 204, body: null };
+
+  // `move` and `copy`, with PayPal's name and a pointer at the member. Also
+  // in front of the status check, for the reason above: it is a judgement
+  // about the patch document rather than about the subscription.
+  const unsupported = unsupportedPatchOperation(operations);
+  if (unsupported) return unsupported;
 
   if (!canPatchSubscription(sub.status)) {
     return unprocessable(

@@ -81,7 +81,11 @@
             }
           }
         ],
-        "requestBody": null
+        "requestBody": {
+          "schema": {
+            "$ref": "#/components/schemas/patch_request"
+          }
+        }
       }
     },
     "/v1/billing/plans/{id}/activate": {
@@ -175,7 +179,11 @@
             }
           }
         ],
-        "requestBody": null
+        "requestBody": {
+          "schema": {
+            "$ref": "#/components/schemas/patch_request"
+          }
+        }
       }
     },
     "/v1/billing/subscriptions/{id}/revise": {
@@ -576,6 +584,27 @@
           }
         },
         "required": ["currency_code", "value"]
+      },
+      "patch": {
+        "type": "object",
+        "properties": {
+          "op": {
+            "type": "string",
+            "enum": ["add", "remove", "replace", "move", "copy", "test"]
+          },
+          "path": {
+            "type": "string"
+          },
+          "value": {},
+          "from": {}
+        },
+        "required": ["op"]
+      },
+      "patch_request": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/patch"
+        }
       },
       "payee_payment_method_preference": {
         "type": "string",

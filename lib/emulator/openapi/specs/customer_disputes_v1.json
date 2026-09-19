@@ -91,7 +91,9 @@
             }
           }
         ],
-        "requestBody": null
+        "requestBody": {
+          "mediaTypes": ["multipart/form-data"]
+        }
       }
     },
     "/v1/customer/disputes/{id}/adjudicate": {

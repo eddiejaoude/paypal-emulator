@@ -1,9 +1,13 @@
 import type { Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
+import { at } from "@/tests/support/at";
 
 /**
  * Journeys — one-click stories. Each run must produce the step log AND the
- * matching state across Orders, Subscriptions, Disputes, and the feed.
+ * matching state across Orders, Subscriptions, Disputes, and the feed — and,
+ * since #444, the recorded calls on API Requests: a journey drives its steps
+ * through Studio's own recording proxy, so a Test Lab run is evidence in the
+ * same place an application's traffic is.
  *
  * @action runJourneyAction
  */
@@ -89,7 +93,7 @@ test.describe("Journeys", () => {
     // — and what a journey run produces is a webhook SEQUENCE, so the link is
     // the feed, not one of its five events.
     const announced = page.getByRole("status", { name: "Action updates" });
-    await expect(announced).toContainText("Journey complete — Purchase");
+    await expect(announced).toContainText("Journey complete: Purchase");
     const feed = announced.getByRole("link", {
       name: "View the webhook feed",
     });
@@ -115,6 +119,42 @@ test.describe("Journeys", () => {
       .filter({ hasText: "journey.buyer@email.com" })
       .first();
     await expect(row.getByText("Buyer won")).toBeVisible();
+  });
+
+  test("a run is recorded on API Requests: its steps cross the proxy boundary", async ({
+    page,
+  }) => {
+    await gotoScenarios(page);
+    await runJourney(page, "purchase-refund");
+
+    // The id this run narrates. Attribution is the whole point: "some order
+    // was created at some time" is what the page showed before a journey
+    // went over HTTP, and it proves nothing about this run.
+    const card = page.locator('[data-journey="purchase-refund"]');
+    const created = card.locator("p", {
+      hasText: "Order created and approved",
+    });
+    await expect(created).toBeVisible();
+    const narrated = /ORD-[\w-]+/.exec(await created.innerText());
+    expect(narrated).not.toBeNull();
+    const orderId = at(narrated ?? [], 0);
+
+    // The create is filed against the order its answer named, went to the
+    // emulator behind the proxy, and is the 201 the step log claims.
+    await page.goto(`/dashboard/requests?resource=${orderId}`);
+    const createRow = page
+      .locator("tbody tr")
+      .filter({ hasText: "/v2/checkout/orders" })
+      .first();
+    await expect(createRow.getByText("201")).toBeVisible();
+    await expect(createRow.getByText("emulator")).toBeVisible();
+
+    // …and the buyer-approval leg, which carries the id in its own path, so
+    // this row can only have come from this run.
+    await page.goto("/dashboard/requests");
+    await expect(
+      page.locator("tbody tr").filter({ hasText: `/approve?token=${orderId}` }),
+    ).toHaveCount(1);
   });
 
   test("the failure gauntlet ends in a clean capture", async ({ page }) => {

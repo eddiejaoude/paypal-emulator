@@ -19,15 +19,27 @@ import { handleEmulatorRequest } from "@/lib/emulator/handlers";
 import {
   type ActionResult,
   fail,
+  failThrown,
   refreshDashboard,
   requireOffline,
 } from "@/app/actions/result";
+import { errorBodyMessage } from "@/lib/paypal-errors";
 
 export type VaultActionResult = ActionResult<{ firedEvent?: string }>;
 
 const OFFLINE_ONLY =
   "Deleting a saved payment method is offline-only — Studio's vault holds " +
   "emulator tokens, and a real customer's instrument is theirs to remove.";
+
+/**
+ * What the reader is told when the emulator refused the delete and gave no
+ * reason: an error body carrying neither `details[0].description` nor
+ * `message`. No token id in it: an id is not something to tell a reader who
+ * is looking at the row it names (#426).
+ */
+const EMULATOR_REFUSED =
+  "Studio's emulator refused to forget that payment method and gave no " +
+  "reason. Reload the page to see whether it went, then try again.";
 
 /** Delete one payment token; fires VAULT.PAYMENT-TOKEN.DELETED. */
 export async function deletePaymentTokenAction(
@@ -42,8 +54,10 @@ export async function deletePaymentTokenAction(
       {},
     );
     if (response.status !== 204) {
-      const body = (response.body ?? {}) as { message?: string };
-      return fail(body.message ?? `Could not delete ${tokenId}`);
+      // `details[0].description` ahead of `message` now, where this copy read
+      // `message` only: the emulator's vault refusals carry both, and the
+      // detail is the specific rule that refused (#431).
+      return fail(errorBodyMessage(response.body, EMULATOR_REFUSED));
     }
     refreshDashboard();
     return {
@@ -51,6 +65,6 @@ export async function deletePaymentTokenAction(
       firedEvent: "VAULT.PAYMENT-TOKEN.DELETED",
     };
   } catch (err) {
-    return fail(err instanceof Error ? err.message : "Action failed");
+    return failThrown("forget that payment method", err);
   }
 }

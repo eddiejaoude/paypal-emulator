@@ -10,11 +10,18 @@
  * The rule builders each return one detail or null, so a handler lists its
  * whole contract in one call and the caller gets every problem at once,
  * exactly like production.
+ *
+ * One rule here is not a 400: `unsupportedPatchOperation` at the foot of the
+ * file. It lives beside the others because it is the JSON-patch vocabulary's
+ * rule and three handlers share it, and it answers 422 because that is the
+ * status PayPal was measured answering it with (#418).
  */
 
 import {
+  asObject,
   debugId,
   informationLink,
+  unprocessable,
   type EmulatorResponse,
   type LinkDecoration,
 } from "@/lib/emulator/wire";
@@ -29,9 +36,11 @@ import {
  * refuses outright. `INVALID_CAPTURE_TYPE` is the one name that belongs to a
  * single request TYPE rather than to a shape; TYPE_ISSUES in
  * lib/emulator/openapi/schema.ts says why it is not a handler's. The last
- * three belong to `PATCH /v2/checkout/orders/{id}`, whose request IS a
- * document edit, so "you cannot patch that field" and "that operation cannot
- * be honored" are schema failures there rather than business ones.
+ * four name a JSON-PATCH failure. Three of them belong to
+ * `PATCH /v2/checkout/orders/{id}`, whose request IS a document edit, so
+ * "you cannot patch that field" and "that operation cannot be honored" are
+ * schema failures there rather than business ones; `INVALID_PATCH_PATH` is
+ * the v1 patch families' (see below).
  *
  * Sources: the 400 examples in PayPal's own specs (`create_400_bad_request`
  * in openapi/checkout_orders_v2.json, `capture_refund_400_invalid_request` in
@@ -48,6 +57,17 @@ import {
  * `INVALID_STRING_LENGTH` and `INVALID_PARAMETER_VALUE` the published shapes
  * imply. A measurement of the runtime outranks an example in a document,
  * because the runtime is what an integration meets.
+ *
+ * `INVALID_PATCH_PATH` is measured too, on the four v1 patch routes (issue
+ * #418, credentialed, three probe rounds): a patch `path` that is not a
+ * string answers `400 /0/path INVALID_PATCH_PATH` on plans, subscriptions,
+ * products and webhook endpoints, where the walker's own shape name would
+ * say `INVALID_PARAMETER_SYNTAX`. It is the family's name and not the
+ * walker's, so it travels in `IssueVocabulary` below rather than in a table
+ * keyed by the vendored type: the same `patch` schema shape is vendored into
+ * four documents, and Orders v2 answers that mistake in another vocabulary
+ * entirely (422 `path` INVALID_JSON_POINTER_FORMAT, from
+ * lib/emulator/handlers/orders.ts).
  */
 export type ValidationIssue =
   | "MISSING_REQUIRED_PARAMETER"
@@ -61,6 +81,7 @@ export type ValidationIssue =
   | "INVALID_CAPTURE_TYPE"
   | "FIELD_NOT_PATCHABLE"
   | "INVALID_PATCH_OPERATION"
+  | "INVALID_PATCH_PATH"
   | "MALFORMED_REQUEST_JSON";
 
 export interface ValidationDetail {
@@ -213,22 +234,56 @@ export interface IssueVocabulary {
   readonly domain: ValidationIssue | null;
   /** What this family calls a string past its documented maximum. */
   readonly tooLong: ValidationIssue;
+  /**
+   * What this family calls a JSON-patch `path` that is not a string — or null
+   * where the walker's own shape name stands, which is every family that
+   * publishes no `patch` schema and Orders v2, whose handler owns the field.
+   */
+  readonly patchPath: ValidationIssue | null;
 }
 
-/** Subscriptions v1, measured end to end on the capture endpoint (#228). */
+/**
+ * Subscriptions v1, measured end to end on the capture endpoint (#228). The
+ * document carries the plan and subscription PATCH routes too, and both were
+ * probed on the patch-path axis in #418.
+ */
 export const SUBSCRIPTIONS_V1_ISSUES: IssueVocabulary = {
   domain: "INVALID_PARAMETER_VALUE",
   tooLong: "INVALID_STRING_MAX_LENGTH",
+  patchPath: "INVALID_PATCH_PATH",
+};
+
+/**
+ * Catalog Products v1 and Webhooks Management v1: shape names for everything
+ * #228 measured on Subscriptions v1, because neither was probed on that axis,
+ * plus the patch-path name #418 measured on both of them.
+ *
+ * Two families share one constant because the measurement is the same and a
+ * second copy of it would be a second thing to keep true; they are named
+ * separately in FAMILY_ISSUES (lib/emulator/openapi/index.ts), which is where
+ * a later probe would split them.
+ */
+export const V1_PATCH_ISSUES: IssueVocabulary = {
+  domain: null,
+  tooLong: "INVALID_STRING_LENGTH",
+  patchPath: "INVALID_PATCH_PATH",
 };
 
 /**
  * Every other family: the rule that caught the value names the refusal.
  * Measured for Orders v2 (above); unmeasured for the rest, which keep the
  * names they have always answered rather than borrowing another family's.
+ *
+ * `patchPath: null` is Orders v2's measured answer rather than an absence:
+ * sandbox refuses a non-string patch `path` there with
+ * `422 path INVALID_JSON_POINTER_FORMAT` (#418), a status this gate cannot
+ * send, so the field is `handlerOwned` in the slice and
+ * lib/emulator/handlers/orders.ts answers it.
  */
 export const SHAPE_NAMED_ISSUES: IssueVocabulary = {
   domain: null,
   tooLong: "INVALID_STRING_LENGTH",
+  patchPath: null,
 };
 
 /**
@@ -377,6 +432,54 @@ function invalidRequest(
  */
 export function validationFailure(detail: ValidationDetail): EmulatorResponse {
   return invalidRequest([detail], "method");
+}
+
+/**
+ * The two JSON-patch operations PayPal never honors on its v1 patch routes,
+ * and the 422 it refuses them with — the one rule in this file that is not a
+ * 400, because this is where PayPal answers it.
+ *
+ * Measured credentialed on `PATCH /v1/billing/plans/{id}` (#257 and #418,
+ * three probe rounds): `[{"op":"move","path":"/description","from":"/name"}]`
+ * answers `422 UNPROCESSABLE_ENTITY`, field `/0/op`, issue
+ * `UNSUPPORTED_PATCH_OPERATION`, and `copy` answers the same whatever `from`
+ * holds, including when it is absent. That is what makes `patch.from`
+ * unreadable at PayPal on this vocabulary, which is why the slices hand the
+ * field to the handlers (`handlerOwned` in scripts/vendor-openapi.mjs).
+ *
+ * The pointer carries the member's INDEX, so a caller sending four
+ * operations knows which one it was. The first offending member ends the
+ * request: a JSON Patch is atomic, so there is nothing to report about the
+ * rest of a document that will not be applied.
+ *
+ * Shared by the plan, subscription and product handlers because the name is
+ * the FAMILY's and those three publish the same `patch` schema in two
+ * documents. Only the plan route was probed; the other two are that
+ * measurement applied to the vocabulary it belongs to, which is the same
+ * reasoning `handlerOwned` already rests on, and the contract suite is what
+ * will measure them (tests/contract/support/scenarios.ts).
+ *
+ * Webhooks v1 is deliberately not a caller: it publishes the same `patch`
+ * schema but answers its own business refusals in the legacy gateway
+ * envelope (`WEBHOOK_PATCH_REQUEST_NO_CHANGE`, measured in #418), and no
+ * probe has sent it a `move`. Its handler keeps the refusal it has always
+ * answered rather than borrowing a name from a route it was not measured on.
+ */
+export function unsupportedPatchOperation(
+  operations: readonly unknown[],
+): EmulatorResponse | null {
+  const index = operations.findIndex((raw) => {
+    const op = asObject(raw).op;
+    return op === "move" || op === "copy";
+  });
+  if (index === -1) return null;
+  const op = asObject(operations[index]).op;
+  return unprocessable(
+    "UNSUPPORTED_PATCH_OPERATION",
+    `The operation cannot be honored: PayPal does not support "${String(op)}" ` +
+      "on this resource. Send the change as a replace, add or remove.",
+    { field: `/${index}/op`, location: "body" },
+  );
 }
 
 /**

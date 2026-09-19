@@ -1,4 +1,11 @@
-import { copyFileSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
+import {
+  copyFileSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+} from "node:fs";
 import { join } from "node:path";
 import type { APIRequestContext, Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
@@ -358,10 +365,16 @@ test.describe("Strict replay", () => {
     request,
   }) => {
     await page.goto(`${REPLAY_URL}${settingsUrl("testing")}`);
-    await page.getByRole("checkbox", { name: /Strict replay/ }).check();
-    await expect(
-      page.getByRole("checkbox", { name: /Strict replay/ }),
-    ).toBeChecked();
+    const strictSwitch = page.getByRole("checkbox", { name: /Strict replay/ });
+    await strictSwitch.check();
+    await expect(strictSwitch).toBeChecked();
+    // #430, in the browser that drops the focus: the switch disables itself
+    // for the round trip, so enabled again is the settled action and focused
+    // is the place the panel handed back. Chromium is where the loss was
+    // measured, and the component spec can only simulate it (jsdom leaves
+    // focus on a disabled control).
+    await expect(strictSwitch).toBeEnabled();
+    await expect(strictSwitch).toBeFocused();
 
     const refused = await answer(
       request,
@@ -397,6 +410,48 @@ test.describe("Strict replay", () => {
     expect(hit.cassette).toBe("replay");
   });
 
+  test("an unreadable entry is listed with its reason and deletable, and replay survives", async ({
+    page,
+    request,
+  }) => {
+    // #254: a dangling symlink beside the cassettes used to 500 every replay
+    // request AND stay hidden in Settings. Seed one and prove both halves on a
+    // real browser: the panel names it with the reason and a working Delete,
+    // and a recorded call still replays rather than 500ing.
+    const brokenName = "2020-01-01T00-00-00-000Z.json";
+    const broken = join(REPLAY_DIR, "cassettes", brokenName);
+    rmSync(broken, { force: true });
+    symlinkSync(join(process.cwd(), "no-such-cassette-254.json"), broken);
+
+    await page.goto(`${REPLAY_URL}${settingsUrl("testing")}`);
+    const brokenRow = page
+      .getByRole("listitem")
+      .filter({ hasText: brokenName });
+    await expect(
+      brokenRow.getByText(/Unreadable: it points at a file that is not there/),
+    ).toBeVisible();
+
+    // Replay survives the bad entry: a recorded call answers rather than 500ing.
+    const stillReplays = await answer(
+      request,
+      "POST",
+      `${REPLAY_URL}/api/paypal/v1/oauth2/token`,
+      {
+        data: "grant_type=client_credentials",
+        contentType: "application/x-www-form-urlencoded",
+      },
+    );
+    expect(stillReplays.status).toBe(200);
+
+    // The bad row's own Delete removes it; the real cassette is left for the
+    // next test, which is this describe's serial precondition.
+    await brokenRow.getByRole("button", { name: "Delete" }).click();
+    // The row goes; asserting on its name text would match the polite status
+    // region, which announces "Deleted unreadable entry <name>".
+    await expect(brokenRow).toHaveCount(0);
+    expect(cassetteFiles(REPLAY_DIR)).toEqual([cassetteName]);
+  });
+
   test("deleting the cassette makes every call a strict miss", async ({
     page,
     request,
@@ -404,6 +459,9 @@ test.describe("Strict replay", () => {
     await page.goto(`${REPLAY_URL}${settingsUrl("testing")}`);
     await page.getByRole("button", { name: "Delete" }).click();
     await expect(page.getByText("None yet")).toBeVisible();
+    // #430: the only press whose control leaves with its row, so focus lands
+    // on the list's label rather than on <body>.
+    await expect(page.getByText("Cassettes", { exact: true })).toBeFocused();
 
     const gone = await answer(
       request,
@@ -528,6 +586,7 @@ test.describe("Ordered replay", () => {
     // module instance, which is not the proxy route's, so this fails unless
     // the cursors are shared across instances.
     await page.goto(`${REPLAY_URL}${settingsUrl("testing")}`);
+    const offRadio = page.getByRole("radio", { name: /^Off/ });
     const replayRadio = page.getByRole("radio", { name: /^Replay/ });
     await chooseMode(page, "Off");
     // The group disables itself for the whole updateCassetteMode round trip
@@ -537,9 +596,15 @@ test.describe("Ordered replay", () => {
     // enabled again is what proves the mode landed, and it is what keeps the
     // next pick off a disabled input.
     await expect(replayRadio).toBeEnabled();
-    await chooseMode(page, "Replay");
+    // #430: the pick above left focus on Off, the disable took it away, and
+    // the panel gave it back, so the second mode change is made from the
+    // keyboard rather than after hunting for the group with Tab. ArrowDown
+    // skips Record, which is disabled offline.
+    await expect(offRadio).toBeFocused();
+    await offRadio.press("ArrowDown");
     await expect(replayRadio).toBeChecked();
     await expect(replayRadio).toBeEnabled();
+    await expect(replayRadio).toBeFocused();
 
     expect(await voidOnce()).toBe("replay 204");
   });

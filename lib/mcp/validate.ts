@@ -156,32 +156,44 @@ export function rejectUnknownArgs(
  * Studio's Server Actions report failure by RESOLVING with `{success:false,
  * error}` rather than throwing. Left alone, `tools/call` would wrap that as a
  * success. Rethrow so the failure surfaces as an `isError` tool result.
+ *
+ * A failure with no `error` (or an empty one) still has to say something the
+ * agent can act on: the bare two-word fallback this replaced named neither
+ * the surface nor a next step (#426). There is no cause to keep here, because
+ * nothing was thrown: the action returned this result, and the string is all
+ * it returned.
  */
 export function unwrap<T extends { success: boolean; error?: string }>(
   result: T,
 ): T {
   if (result && result.success === false) {
-    throw new Error(result.error ?? "Action failed");
+    throw new Error(
+      result.error !== undefined && result.error !== ""
+        ? result.error
+        : "The Studio action failed and reported no reason. Check the " +
+            "resource in the Studio dashboard for its current state, then " +
+            "call this tool again.",
+    );
   }
   return result;
 }
 
 /**
- * Tunnel actions report a hard failure in `state.error`, and a half-failure —
- * tunnel up but PayPal webhook registration failed — in `state.webhookError`.
- * Both must surface: a "success" with registration failed leaves the agent
- * waiting for webhook deliveries that can never arrive.
+ * Tunnel actions report a hard failure in `state.error`, and a half-failure
+ * (tunnel up but no PayPal webhook) in `state.webhookError`. Both must
+ * surface: a "success" with no registration leaves the agent waiting for
+ * webhook deliveries that can never arrive.
+ *
+ * Both are raised verbatim. `webhookError` carries
+ * `webhookRegistrationFailure`'s whole sentence (lib/tunnel.ts), which
+ * already says that nothing will be delivered until a webhook is registered;
+ * this used to append a second copy of that clause (#431).
  */
 export function tunnelOrThrow<
   T extends { error: string | null; webhookError?: string | null },
 >(state: T): T {
   if (state.error) throw new Error(state.error);
-  if (state.webhookError) {
-    throw new Error(
-      `Tunnel started, but ${state.webhookError} — webhook deliveries will ` +
-        "not arrive until registration succeeds.",
-    );
-  }
+  if (state.webhookError) throw new Error(state.webhookError);
   return state;
 }
 

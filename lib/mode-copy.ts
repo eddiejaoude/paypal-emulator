@@ -2,7 +2,9 @@
  * The words Studio uses for its two API targets, and for the controls that
  * move between them. ONE definition each, because the sidebar, the header
  * chips, the data-source strip, the Server Actions that refuse a switch and
- * the docs all render the same sentences.
+ * the docs all render the same sentences. A sentence that more than one
+ * surface prints and that belongs to no single one of them lives here too:
+ * see DEV_SERVER_NEXT_STEP.
  *
  * Client-safe on purpose — no `server-only` fence, nothing from
  * `process.env` — so a Client Component and a Server Action share them.
@@ -71,6 +73,72 @@ export const PROFILE_IDLE_HINT =
 export const VERIFIED_MEANING =
   "PayPal accepted these credentials when they were last tested. It is a " +
   "record of that test, not a live connection.";
+
+// ─── Studio's own origin ──────────────────────────────────────────────────────
+
+/**
+ * The only next step there is when Studio's OWN origin does not answer: the
+ * developer reading it is the person who can start their dev server again.
+ * One string because three different hops have the same answer, and a second
+ * copy of it is how the sentences drift apart (#414, #444): a replay and an
+ * Explorer send (app/actions/result.ts), and a Test Lab scenario's own steps,
+ * which dial the recording proxy from the server (lib/emulator/journeys.ts).
+ *
+ * It lives HERE rather than beside those callers because
+ * lib/emulator/journeys.ts is not an app module: importing the sentence from
+ * `@/app/actions/result` reversed the direction every other lib module keeps
+ * and dragged `next/headers` into the emulator (#451 review). This file is
+ * already the shared home for a sentence more than one surface prints.
+ */
+export const DEV_SERVER_NEXT_STEP =
+  "Check that the dev server is still running and send again.";
+
+// ─── Test Lab scenarios ───────────────────────────────────────────────────────
+
+/**
+ * What the Test Lab reads when a scenario stopped and the throw carried no
+ * words of its own: a non-Error value, or an `Error` with an empty message.
+ * "Journey failed" named what failed and gave no next step, and it used the
+ * codebase's word rather than the reader's: the panel, the catalog and the
+ * MCP tool all call these scenarios (#431).
+ *
+ * Here rather than beside the runner because TWO surfaces print it and they
+ * are in different layers: `lib/emulator/journeys.ts` writes it into the run
+ * result, and `components/dashboard/test-lab/journeys-panel.tsx` needs the
+ * same sentence for the optional-field fallback its toast still guards. A
+ * second copy there had already drifted from this one by a clause (#495
+ * review, 4046468054), which is the whole argument for this file.
+ *
+ * It cannot come from `thrownMessage` (app/actions/result.ts) for the reason
+ * recorded above `DEV_SERVER_NEXT_STEP`: a lib module importing
+ * `@/app/actions/result` reverses the direction every other lib module keeps.
+ */
+export const SCENARIO_STOPPED =
+  "Studio could not finish that scenario. Run it again, and check the step " +
+  "list on the card for how far it got.";
+
+// ─── Sync failures ────────────────────────────────────────────────────────────
+
+/**
+ * The next step after a sync that failed. The credentials are the one thing
+ * the developer controls here: a sync reaches PayPal with the selected
+ * profile's pair, and a rejected or missing pair is how most runs stop.
+ *
+ * One string because three surfaces say it: the header's sync indicator, the
+ * Sync History row a run writes (app/actions/sync.ts, through
+ * `thrownMessage`), and the notice below.
+ */
+export const SYNC_NEXT_STEP =
+  "Check the selected sandbox app's credentials in Settings, then sync again.";
+
+/**
+ * The sentence a failed run gets when it arrived without one of its own.
+ * Rare, because every refusal and every PayPal error carries a message, and
+ * the bare "Sync failed" this replaces was the half-message #431 closed: it
+ * named what failed and gave no next step, and two callers took it by
+ * default (components/layout/header/tunnel-toggle.tsx).
+ */
+const SYNC_FAILED = `Studio could not finish the sync. ${SYNC_NEXT_STEP}`;
 
 // ─── Partial syncs ────────────────────────────────────────────────────────────
 
@@ -165,8 +233,8 @@ export function describeSyncCoverage(
  * One reading of a sync result, shared by the surfaces that only need a
  * string: a partial run is neither silent nor a failure, and every surface
  * that treated `success: true` as "say nothing" would drop the report of the
- * type that broke. `fallback` is the caller's own wording for the failure
- * that somehow arrived without a message.
+ * type that broke. `fallback` defaults to {@link SYNC_FAILED} and is only
+ * passed by a caller whose surface needs different words.
  */
 export function syncFailureNotice(
   result: {
@@ -174,9 +242,11 @@ export function syncFailureNotice(
     error?: string;
     failures?: readonly SyncTypeFailure[];
   },
-  fallback = "Sync failed",
+  fallback = SYNC_FAILED,
 ): string | null {
-  if (!result.success) return result.error ?? fallback;
+  // `||`, not `??`: a failure carrying `error: ""` is a failure that said
+  // nothing, and passing it on renders a notice with nothing in it (#431).
+  if (!result.success) return result.error || fallback;
   return result.failures && result.failures.length > 0
     ? describeSyncPartial(result.failures)
     : null;

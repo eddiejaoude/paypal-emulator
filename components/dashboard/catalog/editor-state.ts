@@ -24,7 +24,11 @@ export function useCatalogEditor(catalog: CatalogInput) {
     isPending,
     error: saveErr,
     setError: setSaveErr,
-  } = useServerAction({ fallbackError: "Save failed" });
+  } = useServerAction({
+    fallbackError:
+      "Studio could not save paypal.catalog.ts. Your edits are still on " +
+      "screen: try saving again.",
+  });
   const [saveMsg, setSaveMsg] = useState<string | null>(null);
   const [state, setState] = useState<CatalogInput>(
     () => JSON.parse(JSON.stringify(catalog)) as CatalogInput,

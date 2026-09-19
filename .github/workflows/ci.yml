@@ -27,6 +27,13 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v7
+        with:
+          # Full history so the commit guard in
+          # tests/unit/emulator-compatibility-matrix.test.ts can resolve the
+          # sandbox runs the compatibility matrix cites. It refuses a shallow
+          # clone by name rather than passing vacuously in one, and
+          # `npm run test:unit` below runs it.
+          fetch-depth: 0
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc

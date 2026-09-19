@@ -10,6 +10,7 @@
 import { type ActionResult, fail, requireOffline } from "@/app/actions/result";
 import { handleEmulatorRequest } from "@/lib/emulator/handlers";
 import { getApprovalContext } from "@/lib/emulator/approval-context";
+import { errorBodyMessage } from "@/lib/paypal-errors";
 
 export type ApproveOrderResult = ActionResult<{
   /** Where to send the buyer after approval (return_url flow), if anywhere. */
@@ -20,6 +21,16 @@ function withQuery(url: string, params: Record<string, string>): string {
   const joined = new URLSearchParams(params).toString();
   return `${url}${url.includes("?") ? "&" : "?"}${joined}`;
 }
+
+/**
+ * What the emulator said, or the sentence for when it said nothing at all.
+ * The refusal a developer actually meets here is the emulator's own ("Order
+ * already approved", an expired token), so this is only reached by an error
+ * body carrying neither `details[0].description` nor `message` (#431).
+ */
+const APPROVAL_REFUSED =
+  "Studio's emulator refused that approval and gave no reason. Reload the " +
+  "page to see whether it was already approved, then try again.";
 
 export async function approveOrderAction(
   token: string,
@@ -36,8 +47,7 @@ export async function approveOrderAction(
     new URLSearchParams({ token }),
   );
   if (res.status !== 200) {
-    const body = res.body as { message?: string } | null;
-    return fail(body?.message ?? "Approval failed");
+    return fail(errorBodyMessage(res.body, APPROVAL_REFUSED));
   }
 
   // Deliberately NO revalidatePath: it would re-render this page server-side

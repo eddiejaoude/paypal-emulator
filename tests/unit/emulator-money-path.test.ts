@@ -1275,14 +1275,19 @@ describe("POST /v2/checkout/orders — amount breakdown and items", () => {
 /** The unit's own address in every patch path and error field. */
 const AT = "/purchase_units/@reference_id=='default'";
 
-function patch(
-  id: string,
-  operations: Array<Record<string, unknown>>,
-): Promise<EmulatorResponse> {
+/**
+ * A patch request. `operations` is `unknown` because half the cases here
+ * send a body the type would refuse on purpose (a member that is not an
+ * object, a `path` that is not a string), and the router's parameter is the
+ * parsed JSON body, so the narrowing belongs at this one boundary rather
+ * than at every call site. Same shape as the three patch helpers in
+ * tests/unit/emulator-subscriptions-plans.test.ts.
+ */
+function patch(id: string, operations: unknown): Promise<EmulatorResponse> {
   return handlers.handleEmulatorRequest(
     "PATCH",
     ["v2", "checkout", "orders", id],
-    operations as unknown as Record<string, unknown>,
+    operations as Record<string, unknown>,
     new URLSearchParams(),
     { headers: new Headers({ authorization: `Bearer ${token}` }) },
   );
@@ -1539,6 +1544,87 @@ describe("PATCH /v2/checkout/orders/{id}", () => {
     }
   });
 
+  it("boundary, accepts an empty patch with the 204 sandbox answers", async () => {
+    // Sandbox answers `[]` with 204 on this route (#418, credentialed), and
+    // the published document agrees: `patch_request` carries
+    // `minItems: 0`, unlike the v1 patch families' copy, which carries no
+    // bound at all. Nothing is written.
+    const id = await createOrder("25.00");
+    const res = await patch(id, []);
+    expect(res.status).toBe(204);
+    expect(res.body).toBeNull();
+    expect(await readUnit(id)).toMatchObject({
+      amount: { currency_code: "USD", value: "25.00" },
+    });
+  });
+
+  it("boundary, applies a patch carrying a `from` the document types as a string", async () => {
+    // Measured credentialed (#418, three probe rounds): sandbox answers this
+    // patch 204, where the vendored `string` type made the gate answer
+    // `400 /0/from INVALID_PARAMETER_SYNTAX` — a refusal PayPal does not
+    // make. #257 relaxed the three v1 families and left this one alone on
+    // purpose; `patch.from` is now `handlerOwned` in the checkout_orders_v2
+    // slice too, so vendor the type back and this case goes red.
+    const id = await createOrder("25.00");
+    const res = await patch(id, [
+      { op: "replace", path: `${AT}/amount`, value: usd("26.00"), from: 42 },
+    ]);
+    expect(res.status).toBe(204);
+    expect(await readUnit(id)).toMatchObject({
+      amount: { currency_code: "USD", value: "26.00" },
+    });
+  });
+
+  it("boundary, refuses a `path` that is not a string with this family's own 422, one type measured and three inferred", async () => {
+    // The row that separates this family from the v1 ones: sandbox answers
+    // `path: 42` here `422 UNPROCESSABLE_ENTITY`, field `path`, issue
+    // `INVALID_JSON_POINTER_FORMAT` (#418, credentialed), where plans,
+    // subscriptions, products and webhooks answer
+    // `400 /0/path INVALID_PATCH_PATH` from the gate. Both readings are in
+    // the tree and neither is copied onto the other: `patch.path` is
+    // `handlerOwned` in this slice, so the handler answers it.
+    //
+    // `42` is the MEASURED type. The object, the array and `null` are this
+    // handler's extension of it and nobody has sent them to sandbox, so a
+    // probe reading this file knows which three rows are still open. `null`
+    // is the one worth sending: a deserializer that treats it as absent
+    // would answer `PATCH_PATH_REQUIRED` instead, which is what the
+    // walker's own `null` handling does on the gate side
+    // (lib/emulator/openapi/schema.ts, the `object` case's property loop
+    // skips null), and the handler is what makes the answer the same for
+    // all four here.
+    const id = await createOrder("25.00");
+    for (const path of [42, { pointer: `${AT}/amount` }, [AT], null]) {
+      const res = await patch(id, [
+        { op: "replace", path, value: usd("27.00") },
+      ]);
+      expect(res.status, JSON.stringify(path)).toBe(422);
+      expect(body(res).name, JSON.stringify(path)).toBe("UNPROCESSABLE_ENTITY");
+      expect(at(details(res), 0), JSON.stringify(path)).toMatchObject({
+        field: "path",
+        issue: "INVALID_JSON_POINTER_FORMAT",
+      });
+    }
+    // None of them was applied.
+    expect(await readUnit(id)).toMatchObject({
+      amount: { currency_code: "USD", value: "25.00" },
+    });
+  });
+
+  it("boundary, refuses a member that is not an object at the gate", async () => {
+    // `400 /0 MALFORMED_REQUEST_JSON`, the answer sandbox gives on all five
+    // patch routes the #418 probe sent it to: one name across both patch
+    // vocabularies, where the walker's own name for a non-object was
+    // INVALID_PARAMETER_SYNTAX.
+    const id = await createOrder("25.00");
+    const res = await patch(id, ["not an object"]);
+    expect(res.status).toBe(400);
+    expect(at(details(res), 0)).toMatchObject({
+      field: "/0",
+      issue: "MALFORMED_REQUEST_JSON",
+    });
+  });
+
   it("accepts the index form of the unit selector, and refuses a reference_id that names nothing", async () => {
     const id = await createOrder("25.00");
     expect(
@@ -1570,7 +1656,9 @@ describe("PATCH /v2/checkout/orders/{id}", () => {
     // `op` is the vendored `patch` schema's since #227, so the field is the
     // JSON pointer into the request — the array index included — where the
     // handler said `op` and put the operation's number in the description.
-    // Every bad operation is reported, not just the first.
+    // Every bad operation is reported, not just the first. Sandbox names
+    // `/op` rather than `/0/op` on this route, a difference the contract
+    // suite records rather than this file (#418).
     const noOp = await patch(id, [{ path: `${AT}/description`, value: "x" }]);
     expect(noOp.status).toBe(400);
     expect(details(noOp)[0]).toMatchObject({
@@ -1588,6 +1676,10 @@ describe("PATCH /v2/checkout/orders/{id}", () => {
       ["/1/op", "INVALID_PARAMETER_VALUE"],
     ]);
 
+    // An ABSENT `path` is the HANDLER's refusal and always was: `patch`
+    // requires `op` alone, so nothing at the gate ever looked for one, and
+    // making `patch.path` handlerOwned in #418 could not move this row. It
+    // is asserted here so that claim is checked rather than argued.
     const noPath = await patch(id, [{ op: "replace", value: "x" }]);
     expect(noPath.status).toBe(422);
     expect(issue(noPath)).toBe("PATCH_PATH_REQUIRED");

@@ -13,7 +13,11 @@
  * synced must never produce a sentence that says nothing is.
  */
 import { describe, expect, it } from "vitest";
-import { describeSyncCoverage } from "@/lib/mode-copy";
+import {
+  describeSyncCoverage,
+  SYNC_NEXT_STEP,
+  syncFailureNotice,
+} from "@/lib/mode-copy";
 import { SYNC_DATA_TYPES } from "@/lib/sync-data-types";
 
 describe("describeSyncCoverage", () => {
@@ -68,5 +72,80 @@ describe("describeSyncCoverage", () => {
     const sentence = describeSyncCoverage(["plans"], ["transactions"]);
 
     expect(sentence).toContain("Payments, Customers and Activity");
+  });
+});
+
+/**
+ * `syncFailureNotice` — the one reading of a finished sync that every surface
+ * needing only a string shares: the header's relay toggle
+ * (components/layout/header/tunnel-toggle.tsx) and the sync indicator.
+ *
+ * Two decisions here have each already been a bug, and neither was covered
+ * until #495's round 2 review asked for it (4046799957):
+ *
+ *   1. The default was the bare "Sync failed", which named what failed and
+ *      no next step, and TWO callers took it by omission. It is a whole
+ *      sentence now, so the boundary worth pinning is that a caller passing
+ *      nothing still gets one.
+ *   2. `||`, not `??`. A run that failed carrying `error: ""` is a run that
+ *      said nothing, and `??` passed the empty string on, which renders a
+ *      notice with nothing in it.
+ */
+describe("syncFailureNotice", () => {
+  const DEFAULT = `Studio could not finish the sync. ${SYNC_NEXT_STEP}`;
+
+  it("says nothing when everything landed", () => {
+    expect(syncFailureNotice({ success: true })).toBeNull();
+    expect(syncFailureNotice({ success: true, failures: [] })).toBeNull();
+  });
+
+  it("quotes the run's own reason when it had one", () => {
+    const notice = syncFailureNotice({
+      success: false,
+      error: "PayPal refused the token exchange.",
+    });
+
+    expect(notice).toBe("PayPal refused the token exchange.");
+  });
+
+  it("boundary: a failure carrying an empty error still names a next step", () => {
+    // The `||` over `??`. With `??` this returned "" and the header rendered
+    // a notice with nothing in it.
+    const notice = syncFailureNotice({ success: false, error: "" });
+
+    expect(notice).toBe(DEFAULT);
+    expect(notice).toContain("sync again");
+  });
+
+  it("boundary: a failure with no error field at all takes the default", () => {
+    // The two callers that pass no fallback, by omission
+    // (components/layout/header/tunnel-toggle.tsx).
+    expect(syncFailureNotice({ success: false })).toBe(DEFAULT);
+  });
+
+  it("lets a caller whose surface needs different words override it", () => {
+    // The next step is wrong per surface: "sync again" is useless in a
+    // stored Sync History row, which is why the fallback is a parameter.
+    const notice = syncFailureNotice(
+      { success: false, error: "" },
+      "Check the client id and secret, then test the app again.",
+    );
+
+    expect(notice).toBe(
+      "Check the client id and secret, then test the app again.",
+    );
+  });
+
+  it("reports a partial run rather than treating success as silence", () => {
+    // A run that landed three types and lost one is neither silent nor a
+    // failure, and every surface that read `success: true` as "say nothing"
+    // dropped the report of the type that broke.
+    const notice = syncFailureNotice({
+      success: true,
+      failures: [{ type: "transactions", error: "Transaction Search 403" }],
+    });
+
+    expect(notice).not.toBeNull();
+    expect(notice).toContain("transactions");
   });
 });

@@ -37,6 +37,7 @@
 import {
   SHAPE_NAMED_ISSUES,
   SUBSCRIPTIONS_V1_ISSUES,
+  V1_PATCH_ISSUES,
   validationError,
   type IssueVocabulary,
   type ValidationDetail,
@@ -65,9 +66,26 @@ interface VendoredParameter {
   schema: Schema;
 }
 
+/**
+ * The body an operation publishes: the JSON schema this gate validates
+ * against, or the media types PayPal publishes instead when none of them is
+ * `application/json` — Disputes v1's accept-claim is `multipart/form-data`,
+ * and it is the only one of the vendored operations.
+ *
+ * `null` is reserved for an operation that publishes NO body. It used to mean
+ * that or "the vendoring script could not read the body", which is how two
+ * gated PATCH routes reached their handlers with this gate holding nothing
+ * (#257). A slice that names media types instead of a schema is only ever an
+ * ungated one: scripts/vendor-openapi.mjs fails the refresh rather than let a
+ * gated family publish a body this module would skip.
+ */
+type VendoredBody =
+  | { required?: boolean; schema: Schema }
+  | { required?: boolean; mediaTypes: string[] };
+
 interface VendoredOperation {
   parameters: VendoredParameter[];
-  requestBody: { required?: boolean; schema: Schema } | null;
+  requestBody: VendoredBody | null;
 }
 
 export interface VendoredSpec {
@@ -106,7 +124,7 @@ export interface Operation {
   /** The path template, split — `"{id}"` marks a parameter. */
   template: string[];
   parameters: VendoredParameter[];
-  requestBody: { required?: boolean; schema: Schema } | null;
+  requestBody: VendoredBody | null;
   /** The `$ref` table of the slice this operation came from. */
   schemas: Schemas;
   /** The `details[].issue` names this operation's API family answers. */
@@ -118,14 +136,23 @@ export interface Operation {
  * `source` — the upstream path, which is the one field that names the family
  * and cannot drift out of step with the file.
  *
- * Only Subscriptions v1 has been measured on this axis (#228, the capture
- * endpoint). Orders v2 has been measured the OTHER way, by this repo's own
- * contract suite: `create an order with a two-letter currency code` compares
- * the `field`+`issue` set exactly, carries no `knownDrift`, and passed 31/31
- * on PR #219's credentialed runs while the emulator answered
- * INVALID_STRING_LENGTH. So a family absent from this table is not merely
- * unprobed — for Orders v2 it is probed and disagrees, and for the rest the
- * shape names are what they have always answered.
+ * Two axes have been measured. On the DOMAIN axis only Subscriptions v1
+ * (#228, the capture endpoint): Orders v2 has been measured the OTHER way, by
+ * this repo's own contract suite — `create an order with a two-letter
+ * currency code` compares the `field`+`issue` set exactly, carries no
+ * `knownDrift`, and passed 31/31 on PR #219's credentialed runs while the
+ * emulator answered INVALID_STRING_LENGTH. So a family absent from this table
+ * is not merely unprobed — for Orders v2 it is probed and disagrees, and for
+ * the rest the shape names are what they have always answered.
+ *
+ * On the PATCH-PATH axis, the three slices that publish a `patch` schema and
+ * answer `400 /0/path INVALID_PATCH_PATH` (#418, credentialed): the two
+ * Billing v1 patch routes live in billing_subscriptions_v1.json and are
+ * carried by the row that was already here, and Catalog Products v1 and
+ * Webhooks Management v1 need rows of their own, which is what they have.
+ * Orders v2 publishes the fourth `patch` schema and is absent for the same
+ * reason as above: it is probed and answers something this gate cannot send
+ * (422 `path` INVALID_JSON_POINTER_FORMAT), so its handler owns the field.
  *
  * Invoicing v2 arrived here gated (#227) and is absent for that second
  * reason: nobody has probed it on the issue-name axis, and the shape names
@@ -138,6 +165,8 @@ export interface Operation {
  */
 export const FAMILY_ISSUES: Record<string, IssueVocabulary> = {
   "openapi/billing_subscriptions_v1.json": SUBSCRIPTIONS_V1_ISSUES,
+  "openapi/catalogs_products_v1.json": V1_PATCH_ISSUES,
+  "openapi/notifications_webhooks_v1.json": V1_PATCH_ISSUES,
 };
 
 /**
@@ -226,7 +255,10 @@ export function specViolations(
 
   const details: ValidationDetail[] = [];
 
-  if (operation.requestBody) {
+  // A body published in some other media type carries no schema to walk. Only
+  // an ungated slice can hold one, so this branch is not a silent skip: see
+  // VendoredBody.
+  if (operation.requestBody && "schema" in operation.requestBody) {
     details.push(
       ...bodyViolations(
         operation.requestBody.schema,

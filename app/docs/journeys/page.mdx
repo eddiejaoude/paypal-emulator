@@ -1,27 +1,135 @@
-# Journeys
+# Recorded journeys
 
-A single webhook is easy. A **month of subscriber life** — activation, renewals, a failed payment, a suspension, a recovery — is what actually breaks handlers. Journeys generate that history in one click.
+A recorded journey is one checkout, from the call your application made to the webhook your handler answered. Studio watches its own [recording proxy](/docs/api-proxy), correlates what it recorded, and checks six steps off that evidence. Every settled step names the recorded call, delivery, or resource state behind it, and a step with no record behind it stays unsettled rather than assumed.
 
-Open the [**Scenarios** task](/dashboard/sandbox?tab=scenarios) in **Test Lab** while Studio is offline. Each card lists its story beats, runs them against the emulator with consistent resources, fires the matching webhooks at your `STUDIO_FORWARD_URL`, and then shows a ✓-by-✓ log of exactly what happened.
+The Journeys index keeps three different learning tools separate:
 
-## The six stories
+- **Your recordings** are immutable evidence saved from Studio's proxy. They can come from your application, the bundled example store, or Test Lab, and every row states its source and coverage.
+- **Illustrative examples** are deterministic synthetic references shipped with Studio. They never enter the journey database, never affect recording counts, and never claim to be application, emulator, or PayPal sandbox evidence.
+- **[Test Lab scripted scenarios](/docs/scenarios)** make local emulator calls and create real local evidence to inspect. They do not exercise your checkout UI and do not validate PayPal sandbox behavior.
 
-| Journey                                     | The arc                                                                                                                             | Events fired                                                                                   |
-| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| **A subscriber's first quarter**            | Activate → two renewals → payment fails → suspended → recovers → renews again                                                       | `ACTIVATED`, `SALE.COMPLETED` ×2, `PAYMENT.FAILED`, `SUSPENDED`, `ACTIVATED`, `SALE.COMPLETED` |
-| **Purchase, then a refund**                 | Capture, then revoke                                                                                                                | `CAPTURE.COMPLETED`, `CAPTURE.REFUNDED`                                                        |
-| **Chargeback: buyer wins**                  | Capture → dispute → claim accepted (real `accept-claim` endpoint)                                                                   | `CAPTURE.COMPLETED`, `DISPUTE.CREATED`, `CAPTURE.REFUNDED`, `DISPUTE.RESOLVED`                 |
-| **Dispute: inquiry, evidence, seller wins** | Capture → shipment tracked (seller protection `ELIGIBLE`) → inquiry → message → escalation → evidence → settled your way, no refund | `CAPTURE.COMPLETED`, `DISPUTE.CREATED`, `DISPUTE.UPDATED` ×3, `DISPUTE.RESOLVED`               |
-| **Reserve funds: capture one, release one** | Two AUTHORIZE orders — one captured, one voided                                                                                     | `AUTHORIZATION.CREATED` ×2, `CAPTURE.COMPLETED`, `AUTHORIZATION.VOIDED`                        |
-| **Declines, retries, and recovery**         | An async denial, a hard 422 (deliberately _no_ webhook — a sync error), a 429 with successful retry, a clean capture                | `CAPTURE.DENIED`, `CAPTURE.COMPLETED` ×2                                                       |
+`/dashboard/journeys` lists saved recordings separately from the three illustrative examples. `/dashboard/journeys/record` guides a session while it is open. A saved recording reads back at `/dashboard/journeys/[id]`, while an illustrative reference uses the collision-free `/dashboard/journeys/examples/[id]` namespace.
 
-## Guarantees worth knowing
+You can also [inspect a journey you did not record](#inspect-a-journey-you-did-not-record) on demand from any id Studio already has records for.
 
-- **Strict order.** Every journey emission is awaited before the next step, so events reach your handler in story order even if it's slow. (The emulator's REST endpoints keep production's fire-and-forget async delivery — a journey's whole point is its sequence, so it opts out.)
-- **Consistent characters.** Purchases and disputes belong to `journey.buyer@email.com`; subscriptions to `journey.subscriber@email.com`. Run journeys repeatedly and the **Customers** page accumulates their readable history.
-- **Real state.** Everything lands in the same tables the dashboard reads — after the chargeback journey, the dispute is on the Disputes page marked "Buyer won" and the order reads `REFUNDED`.
-- **Offline-only.** Journeys fabricate history; they refuse to run against real data.
+## Record one
 
-## Using journeys as an integration test
+1. Open Journeys in the dashboard sidebar and press **Record a journey**. The chooser asks what Studio should watch: your own application, the bundled example store, or a Test Lab scenario.
+2. Press **Start recording**. Studio opens one session and stamps its id on every call the proxy records from that moment. A second start from another tab joins the open session instead of opening a rival one, because the proxy can stamp only one id and two half-recordings tell you nothing.
+3. Point your application at Studio's proxy, then restart it:
 
-Point `STUDIO_FORWARD_URL` at your handler, run all six journeys, then open the [handler coverage report](/docs/webhooks). If every type the journeys fire reads **Covered**, your handler has accepted the entire lifecycle a PayPal SaaS integration must survive — including the ordering quirks (renewals via `billing_agreement_id`, refunds arriving before dispute resolutions) that unit tests rarely model. The few types only PayPal itself can fire — capture and approval reversals, a subscription expiring — stay **Never seen**; each row says so.
+   ```bash
+   # .env.local in YOUR application
+   PAYPAL_API_BASE=http://localhost:2999/api/paypal
+   ```
+
+   Next.js reads `.env.local` at boot, so a server that is already running keeps the old base URL. A call that reaches `api-m.sandbox.paypal.com` directly never touches Studio, and no journey can hold it.
+
+4. Check out. A step flips when its evidence arrives: the proxy says it recorded a call, the page re-reads from the server, and nothing in the browser decides a step.
+5. Press **Save journey** to keep the journey, or **Discard recording** to keep nothing.
+
+## What each step needs before it can check itself
+
+| Step                                        | What settles it                                                                                                                                                                                                                               |
+| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1. Studio is listening                      | The session itself. Its evidence is the recording id, the proxy base URL, and the target the proxy forwards to.                                                                                                                               |
+| 2. Order created through Studio             | A create order request recorded on the proxy, with the order id read from the response body. One round trip proves the call came through Studio, that it was a real Orders v2 create, and which order id every later step is matched against. |
+| 3. Buyer approved                           | A `CHECKOUT.ORDER.APPROVED` delivery naming the order, or PayPal's own status for that order, or a later capture request for it that PayPal accepted. In that order of precedence, and never from how long the order has been sitting there.  |
+| 4. Capture completed or failed              | The capture request carrying that order id, with the capture id and status from the response. A capture PayPal refused settles the step as a failure carrying the issue name, the debug id, and the fact that no money moved.                 |
+| 5. Webhook received and verified            | A stored delivery whose payload names the order or the capture, together with its signature verdict. Delivery and verdict are one step because an event Studio could not authenticate is never forwarded.                                     |
+| 6. Application handler accepted or rejected | The forwarding attempts recorded against that delivery: the target, the status, how long it took, and every attempt. This is your code's own verdict, so a 500 in your handler does not read as a PayPal problem.                             |
+
+Correlation is explicit or absent. A call belongs to a journey because the proxy stamped the session id on it and because the call names this journey's order in its request path or its response body; a delivery belongs because its payload names that order or its capture. Nothing is matched on an amount, a timestamp, proximity, or the shape of an id, so a step that looks settled always has a record you can open.
+
+## Why a wait never becomes a failure
+
+Four states carry an unsettled step, and they are not synonyms:
+
+- **Waiting** means the evidence is still due. Webhook delivery is asynchronous and can take minutes, so a long wait is still a wait: that it has been a while is not evidence. No timer on the page can change a step, and Studio offers to save the journey rather than invent a verdict.
+- **Failed** means the evidence arrived and says the step did not pass. That is a finished step with a reason in it, and it carries the recorded response that says so.
+- **Not configured** means Studio cannot observe the step yet. Today that is the handler step with no `STUDIO_FORWARD_URL` set. Every event is still stored and shown, so nothing is lost while it is unset.
+- **Not expected** means nothing is due at all. A capture PayPal refused mints no capture webhook, so the webhook step is not waiting for one, and a delivery that failed verification is never forwarded, so the handler step is not waiting either.
+
+## What each source proves, and what it does not
+
+| Source            | Badge               | What it proves                   | What it leaves untested                                                                                                                              |
+| ----------------- | ------------------- | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| My application    | Your application    | Your own checkout UI, end to end | Nothing: the recording is your integration rather than a simulation of it                                                                            |
+| Example store     | Example application | Studio and PayPal                | Your application's UI. The bundled storefront on port 2998 already points at the proxy, which is why it is the fastest way to read a journey through |
+| Test Lab scenario | Test Lab            | Studio and PayPal                | Your application's UI, because Studio made the calls itself and no request came from your code                                                       |
+
+The badge and the coverage sentence travel together everywhere a journey appears: on its row in the list, in the caption above the trace, and on the saved journey. A recording that never touched your checkout code cannot be read as one that did.
+
+## Use the illustrative examples
+
+The three examples show the inspector before you have to complete any setup:
+
+1. **Successful checkout** reaches order creation, buyer approval, capture, signature verification, and a handler response of `200`.
+2. **Capture rejected** stops on a definitive `422`. No money moved, no capture was created, and no capture webhook is due.
+3. **Webhook retry recovered** keeps one event id across a handler response of `500`, a manual resend 7.0 seconds later, and a later response of `200`.
+
+Every list row and detail page carries the **Illustrative example** badge and the sentence: **Synthetic reference. It did not come from your application or PayPal sandbox.** The pages are read-only. Opening them does not start a recording, run a scenario, or write a journey row.
+
+The successful example links to **Record with the example store**. That flow records real evidence from the bundled store against the local emulator, or against PayPal sandbox after you switch Studio's target. The rejected-capture example links to Test Lab's **Declines, retries, and recovery** scenario. Test Lab is local-emulator evidence only and does not exercise your checkout UI. The webhook retry example has no run action because Studio does not yet have a deterministic handler that fails once and then accepts a manual retry.
+
+## Stopping early saves an honest journey
+
+**Save journey** keeps the journey however far it got, and the evidence decides what it is called:
+
+- **Complete** when every step settled from a record.
+- **Failed** when a step's evidence says it did not pass. A capture PayPal refused is a finished story, not a missing one, so it is never called incomplete: the steps after it were never due.
+- **Incomplete** when a step was still waiting, and the label names the step it stopped waiting on.
+
+Saving closes the evidence window too. A call or a delivery recorded after the journey stopped belongs to whatever you record next, never backwards to this story. Nothing is copied when you save: the steps, the trace, and the resource states are projected from the recorded rows every time the journey is read, so a saved journey cannot say anything the records do not say.
+
+**Discard recording** keeps nothing. The calls stay on the API Requests page, because they are your own traffic and Studio did record them, but no journey claims them.
+
+One journey is built from at most 200 recorded calls and 50 deliveries. That is generous for a single checkout: a session holding more than that is one that was left open. A second checkout arriving while a recording is open is offered to you as its own journey rather than merged into this one, so no journey borrows another's evidence.
+
+## Inspect a journey you did not record
+
+Every id Studio has records for has a story, whether or not a session was open when it happened. You reach it from wherever you already are: press **Inspect journey** beside an id and Studio builds that story on demand out of the rows it already holds, then reads it back through the same projection a recorded journey uses. Nothing is written, so inspecting is a read you can repeat.
+
+The seed is whatever you were looking at, and what it resolves to comes from the records rather than from the shape of the id:
+
+- **An order id** gives the whole checkout: the create that minted it, the capture, the deliveries whose payload named either, and every forwarding attempt those deliveries carried.
+- **A capture, authorization or refund id** gives that same checkout. A capture's own response names its order in `supplementary_data.related_ids`, and that recorded link is what widens the read, so a journey opened from a capture id still shows the create order call that never mentioned the capture.
+- **A subscription, invoice, payout or dispute id** gives its own story: the calls that named it, the deliveries that named it, and the resource map those same calls populate.
+- **A webhook delivery id** gives the order its payload names. Where the payload named something else, the delivery itself is the story, with its signature verdict and every attempt to forward it.
+- **A recorded request id** gives that one call, including the case that linked to nothing at all: a token exchange, or a create the target refused before any resource existed.
+
+An id nothing recorded is a 404, not a journey with empty regions. "No API calls recorded for this id" is a claim about a resource Studio has seen, and Studio has not seen this one, so there is nothing honest to draw.
+
+Every surface offers the same **Inspect journey** control, and its accessible name carries the id it opens so a screen reader tells the links apart. It is on the surfaces you land on when something looks wrong:
+
+- On **API Requests**, expand a call and its Correlation panel offers it once per id that call named, beside the sentence saying whether the id was in the request path or the response body.
+- On a **payment**, the Recorded API calls panel offers it under the list of calls that named the id.
+- In the **webhook payload drawer**, the Resource tile offers it for the id the payload named, and only when it named one, because the journey is looked up by that id.
+- In **Test Lab**, a finished run offers it once per resource it produced.
+
+An inspected journey claims nothing about where the traffic came from. Its badge reads **Not recorded as a session** and its trace is captioned "Reconstructed from recorded evidence", because Studio was not told which application made these calls and must not imply it was your checkout code. It is not history either: it has no row of its own, so it never appears in the list beside the journeys you saved.
+
+A root that is not a checkout carries no checklist, and that is deliberate. The six steps are the checkout guide: "order created through Studio", "buyer approved", "capture completed or failed". Not one of them is a claim about a subscription, an invoice, a payout, a dispute or a single delivery, so drawing them over one would be six steps waiting for evidence that was never due. Such a journey says so in one line and keeps everything that is really there: the trace, the resource map, and the evidence behind each row.
+
+A retried call reads as one operation. Two recorded calls carrying the same `PayPal-Request-Id` are one request and its retry, because that header is an idempotency key, so the trace labels them "Attempt 1 of 2" and "Attempt 2 of 2" of one idempotent request rather than showing two unrelated rows. A call sent without the header is grouped with nothing, which the Correlation panel says outright.
+
+A reported transaction stays a later match. Transaction Search reports a payment hours after it happened, and the reporting row is a different record from the Orders v2 order: it appears on the trace as its own row, noted as a later match, and as its own chip in the resource map, labeled `Reported transaction`. Studio never merges the two, so seeing both is not a duplicate, and an id is matched together with its kind so that a `transaction_id` which happens to equal an order id cannot put one call on two stories.
+
+## What the inspector can read
+
+- The same bounds as a recorded journey: at most 200 recorded calls and 50 deliveries, plus at most 20 reporting rows that named the order. A seed longer than 64 characters is refused without a lookup, because no stored id is longer than that.
+- Only what the log still holds. A recording that is open and a journey you saved keep their calls past the prune (see [retention](#retention)); an id you merely inspect has no such claim, so a checkout old enough to have been pruned reads as the part of itself that survived.
+- Only explicit links, exactly as a recording does. A call is in the story because the recorded path or response body named the id, and a delivery because its payload did. Nothing is matched on an amount, a timestamp, proximity or the shape of an id.
+
+## What a recording leaves out
+
+- Studio sees what its proxy answered and what was delivered to it. Work done in PayPal's own dashboard, and anything your server settles without calling PayPal, leaves no evidence here.
+- The session id is Studio's own. The proxy route is the only thing that writes it, and it is never forwarded to PayPal: nothing tells PayPal which local recording you happen to be making.
+- On PayPal's sandbox a webhook only reaches Studio through the Cloudflare tunnel or poll mode ([tunnel, forwarding and verification](/docs/webhooks)). With neither running, steps 5 and 6 wait for a delivery that has nowhere to arrive.
+- Also on the sandbox, an approval event settles step 3 only if your webhook subscription includes `CHECKOUT.ORDER.APPROVED`. Otherwise that step settles from the order's own status or from the capture that followed, which is the precedence above doing its job rather than a gap.
+- While PayPal has not answered a signature check, Studio holds the delivery instead of guessing: step 5 waits, and an unauthenticated event is never forwarded to your handler.
+- Offline the emulator signs and delivers locally, so all six steps can settle with no tunnel, no subscription, and no PayPal account. What such a recording cannot prove is anything about PayPal itself ([modes](/docs/modes)).
+
+## Retention
+
+Studio keeps the newest 500 recorded API calls and prunes the rest, checked once every fifty writes, so the log sits at that number or a little over it. A journey's calls are exempt: a recording that is still open, and a journey you chose to save, keep every call their session captured however far down the log it has fallen, because a journey whose evidence was swept is a journey that lies about what happened. A discarded recording claims nothing, so its calls are pruned like any other.

@@ -105,9 +105,7 @@
               "object"
             ]
           },
-          "from": {
-            "type": "string"
-          }
+          "from": {}
         },
         "required": ["op"]
       },

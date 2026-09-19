@@ -4,7 +4,7 @@
  * It lives here rather than inside `sidebar.tsx` so the surfaces that are not
  * the rail — the command palette, keyboard "go to" shortcuts, the header — can
  * read ONE definition of the pages and their grouping without importing a
- * client component (and its thirteen inline icons) to get at it.
+ * client component (and its eighteen inline icons) to get at it.
  *
  * Deliberately icon-free: an icon is a rendering decision, so `sidebar.tsx`
  * keeps the `NavKey → icon` map and the type below makes a missing entry a
@@ -12,7 +12,7 @@
  */
 
 /** The rail's section headings, in the order they are rendered. */
-export type NavGroup = "Build" | "Inspect" | "System";
+export type NavGroup = "Build & test" | "Resources" | "Observe";
 
 /**
  * Stable per-item id. Not the href: a route can move (`/dashboard/logs` is
@@ -22,6 +22,7 @@ export type NavGroup = "Build" | "Inspect" | "System";
 export type NavKey =
   | "overview"
   | "activity"
+  | "journeys"
   | "connect"
   | "sandbox"
   | "explorer"
@@ -52,22 +53,27 @@ export interface NavItem {
    * `g g` would be a chord that opens its own prefix. Taken from the label
    * where that letter is free, otherwise from another letter of the word:
    * Catalog is `a`, Customers is `u`, Subscriptions is `b` (billing),
-   * Payouts is `y`.
+   * Payouts is `y`, Activity is `t`, and Accounts is `n`.
    * `tests/unit/nav-items.test.ts` holds the rules.
    */
   shortcut: string;
 }
 
-/** Section order, top to bottom. Overview and Activity sit above all three. */
-export const navGroups: readonly NavGroup[] = ["Build", "Inspect", "System"];
+/** Section order, top to bottom. Overview and Journeys sit above all three. */
+export const navGroups: readonly NavGroup[] = [
+  "Build & test",
+  "Resources",
+  "Observe",
+];
 
 /**
  * Every dashboard page in the rail, in render order.
  *
- * The grouping is the point (#96): "Build" is where you make things happen,
- * "Inspect" is the read-only views over what happened, "System" is Studio's
- * own plumbing. Thirteen items in one flat list buried the Test Lab — the
- * primary do-things page — second from the bottom.
+ * The static grouping keeps all eighteen destinations visible (#445).
+ * Overview and Journeys are cross-product views. Build & test holds the
+ * surfaces that configure or exercise an integration, Resources holds PayPal
+ * object collections, and Observe holds the chronological and diagnostic
+ * evidence produced by those actions.
  */
 export const navItems: readonly NavItem[] = [
   {
@@ -78,139 +84,133 @@ export const navItems: readonly NavItem[] = [
     shortcut: "o",
   },
   {
-    key: "activity",
-    label: "Activity",
-    href: "/dashboard/activity",
-    // Ungrouped, beside Overview: the feed spans all three sections — a
-    // payment, its webhook and a new subscriber are Inspect, Inspect and
-    // Inspect only by accident — and it is the rail's own panel written
-    // large, which sits above the groups too. It is also the one row that
-    // carries a count, and a badge inside a group's list would read as a
-    // count for that group.
+    key: "journeys",
+    label: "Journeys",
+    href: "/dashboard/journeys",
     group: null,
-    // `a` is Catalog, `c` is Connect, `i` is Invoices, `y` is Payouts: the
-    // `t` of acTivity is what is left, and it is the letter of the word.
-    shortcut: "t",
+    shortcut: "j",
   },
 
   {
     key: "connect",
     label: "Connect",
     href: "/dashboard/connect",
-    group: "Build",
+    group: "Build & test",
     shortcut: "c",
   },
   {
     key: "sandbox",
     // "Test Lab" (#6): the page targets the emulator OR the sandbox, so the
-    // label cannot claim one of them. The ROUTE stays /dashboard/sandbox —
-    // every ?simulate= deep link and spec depends on it.
+    // label cannot claim one of them. The route stays /dashboard/sandbox
+    // because every ?simulate= deep link and spec depends on it.
     label: "Test Lab",
     href: "/dashboard/sandbox",
-    group: "Build",
+    group: "Build & test",
     shortcut: "s",
   },
   {
     key: "explorer",
-    // Beside the Test Lab rather than under Inspect (#357): both pages make
-    // calls, and the difference is only which ones — the Test Lab drives the
-    // handful of flows Studio has forms for, the Explorer drives anything in
-    // PayPal's published catalog. API Requests, one group down, is the
-    // read-only log of what either one sent.
+    // Test Lab drives the flows Studio has forms for; API Explorer drives
+    // anything in PayPal's published catalog. Both make calls.
     label: "API Explorer",
     href: "/dashboard/explorer",
-    group: "Build",
-    // The first letter of the label's second word, and free: `r` is API
-    // Requests, `o` is Overview, `p` is Payments and `l` is Sync History, so
-    // `e` is the one letter of "Explorer" a reader would reach for anyway.
+    group: "Build & test",
     shortcut: "e",
   },
   {
     key: "catalog",
     label: "Catalog",
     href: "/dashboard/catalog",
-    group: "Build",
+    group: "Build & test",
     shortcut: "a",
+  },
+  {
+    key: "accounts",
+    label: "Accounts",
+    href: "/dashboard/accounts",
+    // Sandbox account credentials and test card data support Test Lab and
+    // application testing, so this belongs beside the tools that use them.
+    group: "Build & test",
+    shortcut: "n",
   },
 
   {
     key: "payments",
     label: "Payments",
     href: "/dashboard/payments",
-    group: "Inspect",
+    group: "Resources",
     shortcut: "p",
   },
   {
     key: "subscriptions",
     label: "Subscriptions",
     href: "/dashboard/subscriptions",
-    group: "Inspect",
+    group: "Resources",
     shortcut: "b",
   },
   {
     key: "customers",
     label: "Customers",
     href: "/dashboard/customers",
-    group: "Inspect",
+    group: "Resources",
     shortcut: "u",
   },
   {
     key: "disputes",
     label: "Disputes",
     href: "/dashboard/disputes",
-    group: "Inspect",
+    group: "Resources",
     shortcut: "d",
   },
   {
     key: "invoices",
     label: "Invoices",
     href: "/dashboard/invoices",
-    group: "Inspect",
+    group: "Resources",
     shortcut: "i",
   },
   {
     key: "payouts",
     label: "Payouts",
     href: "/dashboard/payouts",
-    group: "Inspect",
-    // `p` is Payments and `o` is Overview, so Payouts takes the `y`.
+    group: "Resources",
     shortcut: "y",
+  },
+
+  {
+    key: "activity",
+    label: "Activity",
+    href: "/dashboard/activity",
+    group: "Observe",
+    shortcut: "t",
   },
   {
     key: "webhooks",
     label: "Webhooks",
     href: "/dashboard/webhooks",
-    group: "Inspect",
+    group: "Observe",
     shortcut: "w",
   },
   {
     key: "requests",
     label: "API Requests",
     href: "/dashboard/requests",
-    group: "Inspect",
+    group: "Observe",
     shortcut: "r",
   },
-
   {
     key: "health",
     label: "Health",
     href: "/dashboard/health",
-    group: "System",
+    group: "Observe",
     shortcut: "h",
   },
   {
     key: "logs",
     label: "Sync History",
     href: "/dashboard/logs",
-    group: "System",
+    group: "Observe",
     shortcut: "l",
-  },
-  {
-    key: "accounts",
-    label: "Accounts",
-    href: "/dashboard/accounts",
-    group: "System",
-    shortcut: "n",
   },
 ];
 
@@ -243,7 +243,7 @@ export function navLabel(key: NavKey): string {
 /**
  * The page `g` + `letter` goes to, or `undefined` for a letter nothing claims.
  *
- * A linear scan over thirteen items on one keystroke: a prebuilt map would be
+ * A linear scan over eighteen items on one keystroke: a prebuilt map would be
  * a second copy of the same data for no measurable win, and this way a letter
  * added to `navItems` is live with no other edit.
  */

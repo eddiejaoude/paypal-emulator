@@ -298,3 +298,147 @@ describe("removing an observation", () => {
     main.remove();
   });
 });
+
+/**
+ * Every element focus moved TO while `act` ran, in order. Asserted as events
+ * rather than as `document.activeElement` because an event is what assistive
+ * technology acts on: React reconciles one of these buttons into the other
+ * when their keys do not differ, and a relabelled node that was already
+ * focused leaves `activeElement` looking correct while nothing is announced.
+ */
+async function focusMoves(act: () => Promise<void>): Promise<Element[]> {
+  const moves: Element[] = [];
+  const record = (event: Event) => moves.push(event.target as Element);
+  document.addEventListener("focusin", record);
+  try {
+    await act();
+  } finally {
+    document.removeEventListener("focusin", record);
+  }
+  return moves;
+}
+
+/**
+ * The money confirmations (#344). Same flaw as Remove had, and it predates
+ * the Remove control: the press that asks the question unmounts the button
+ * it came from, so focus fell to <body>, the question was on screen with
+ * nobody told about it, and the answer took several tabs to reach.
+ *
+ * Void reached that state by a longer road, which is why its two buttons
+ * carry keys. Unkeyed, React reconciled the Void button into Keep, since
+ * both states of that slot are fragments whose second child is a Button:
+ * the node survived with new text, so focus never moved and no focus event
+ * fired. Keyed, the trigger unmounts and the effect's focus is a real one.
+ * The other two questions get the remount from their own shapes rather than
+ * from keys: refund's slot is a fragment while the question is open and a
+ * bare Button while it is not, and Remove's two fragments differ at their
+ * first child, a span against a Button.
+ *
+ * The two questions do not have the same answer. Void's is Keep, the safe
+ * half, which is where Studio's other confirmations land
+ * (settings-reset.tsx, settings-credentials.tsx). Refund's is the amount
+ * input: it opens pre-filled with the remaining balance, and reading or
+ * changing that number is the whole reason the question carries a field.
+ * The value starts selected so the likely edit replaces it, which jsdom
+ * cannot report for a `type="number"` input (`selectionStart` is null for
+ * one), so only the focus target is asserted here.
+ */
+describe("asking before terminal money moves", () => {
+  it("moves focus to Keep when the void question opens, and describes both answers", async () => {
+    const user = userEvent.setup();
+    renderActions("AUTHORIZED", true, "AUTHORIZE");
+
+    screen.getByRole("button", { name: "Void" }).focus();
+    const moves = await focusMoves(() => user.keyboard("{Enter}"));
+
+    const keep = screen.getByRole("button", { name: "Keep" });
+    // One move, to the safe answer. Never the destructive half, never
+    // <body>, and never a silent nothing: a keyboard user would otherwise be
+    // tabbing from the top of the page to reach a prompt nobody announced.
+    expect(moves).toEqual([keep]);
+    expect(document.activeElement).toBe(keep);
+    const described = document.getElementById(
+      keep.getAttribute("aria-describedby") ?? "",
+    );
+    expect(described?.textContent).toMatch(/releases the reserved funds/);
+    expect(
+      screen
+        .getByRole("button", { name: "Yes, void" })
+        .getAttribute("aria-describedby"),
+    ).toBe(described?.id);
+  });
+
+  it("hands focus back to Void when the void question is declined, not to the body", async () => {
+    const user = userEvent.setup();
+    renderActions("AUTHORIZED", true, "AUTHORIZE");
+
+    screen.getByRole("button", { name: "Void" }).focus();
+    await user.keyboard("{Enter}");
+    // Keep unmounts itself, so without the way back the developer who
+    // changed their mind is left on <body>, one control further from where
+    // they started than when they pressed Void.
+    const moves = await focusMoves(() =>
+      user.click(screen.getByRole("button", { name: "Keep" })),
+    );
+
+    const voidButton = screen.getByRole("button", { name: "Void" });
+    expect(moves.at(-1)).toBe(voidButton);
+    expect(document.activeElement).toBe(voidButton);
+  });
+
+  it("moves focus to the amount when the refund question opens, and describes it", async () => {
+    const user = userEvent.setup();
+    renderActions("COMPLETED", true);
+
+    screen.getByRole("button", { name: "Refund" }).focus();
+    const moves = await focusMoves(() => user.keyboard("{Enter}"));
+
+    const amount = screen.getByLabelText("Refund amount");
+    // Not Keep: this question asks for a number, pre-filled with what is
+    // left to refund, and that field is what the developer came to read.
+    expect(moves).toEqual([amount]);
+    expect(document.activeElement).toBe(amount);
+    expect(amount).toHaveProperty("value", "42.00");
+    const described = document.getElementById(
+      amount.getAttribute("aria-describedby") ?? "",
+    );
+    expect(described?.textContent).toMatch(/cannot be undone/);
+  });
+
+  it("hands focus back to Refund when the refund question is declined, not to the body", async () => {
+    const user = userEvent.setup();
+    renderActions("COMPLETED", true);
+
+    screen.getByRole("button", { name: "Refund" }).focus();
+    await user.keyboard("{Enter}");
+    const moves = await focusMoves(() =>
+      user.click(screen.getByRole("button", { name: "Keep" })),
+    );
+
+    const refund = screen.getByRole("button", { name: "Refund" });
+    expect(moves.at(-1)).toBe(refund);
+    expect(document.activeElement).toBe(refund);
+  });
+
+  it("keeps a partly typed refund amount while the question stays open", async () => {
+    // The keys above make a question remount when it opens or closes. The
+    // value must not ride on that: `refundValue` is state in the component,
+    // above the branch, so an amount the developer has already typed
+    // survives every re-render the open question goes through.
+    const user = userEvent.setup();
+    renderActions("COMPLETED", true);
+
+    await user.click(screen.getByRole("button", { name: "Refund" }));
+    const amount = screen.getByLabelText("Refund amount");
+    await user.clear(amount);
+    // Four keystrokes, so four renders of the open question after the one
+    // the keys made it mount with.
+    await user.type(amount, "7.25");
+
+    expect(screen.getByLabelText("Refund amount")).toHaveProperty(
+      "value",
+      "7.25",
+    );
+    expect(document.activeElement).toBe(amount);
+  });
+});

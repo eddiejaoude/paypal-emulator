@@ -22,6 +22,7 @@ import {
   assertLocalRequest,
   fail,
   refreshDashboard,
+  thrownMessage,
 } from "@/app/actions/result";
 import { addApiLog } from "@/lib/api-log-store";
 import { redactForStorage } from "@/lib/redact";
@@ -179,8 +180,14 @@ async function exchangeCredentials(args: {
     const apiError = err instanceof PayPalApiError ? err : null;
     outcome.status = apiError?.status ?? 0;
     outcome.rawBody = apiError?.rawBody() ?? "";
-    outcome.error =
-      err instanceof Error ? err.message : "The token exchange failed.";
+    // The pair is the one thing the developer controls here, and a refused
+    // exchange normally carries PayPal's own sentence
+    // (`invalid_client`), which `thrownMessage` keeps ahead of this (#431).
+    outcome.error = thrownMessage(
+      "complete the token exchange",
+      err,
+      "Check the client id and secret, then test the app again.",
+    );
   }
 
   const redacted = redactForStorage({

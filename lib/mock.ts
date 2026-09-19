@@ -5,16 +5,19 @@ import type {
   DashboardStats,
   PaymentRecord,
   PaymentWithTimeline,
+  Product,
   StoredPayment,
 } from "@/types";
 import { sampleWebhookEvents } from "@/lib/sample-events";
 import { withRowKey } from "@/lib/payment-key";
+import { NEXT_BILLING_UNSET } from "@/lib/subscription-status";
 import {
   SAMPLE_EMAILS,
   SAMPLE_NAMES,
   SAMPLE_ORDERS,
   SAMPLE_PLANS,
   SAMPLE_PLAN_NAMES,
+  SAMPLE_PRODUCTS,
   SAMPLE_SUBSCRIBERS,
   SAMPLE_TRANSACTIONS,
   SAMPLE_WEBHOOK_ENDPOINTS,
@@ -312,9 +315,35 @@ export const mockPayments: StoredPayment[] = samplePayments.map((payment) => ({
   source: "emulator",
 }));
 
+/**
+ * The catalog product the sample plans bill for.
+ *
+ * One product for the whole sample catalog, because the query a
+ * subscriptions integration writes first is `GET /v1/billing/plans` filtered
+ * by product, and it has to answer every seeded plan rather than a slice of
+ * them (#390). The emulator's plan create refuses a body with no product_id,
+ * so a seed whose plans named none was a seed no create could have produced.
+ *
+ * `createdAt` is absolute, and earlier than every plan below: a parent must
+ * not post-date its children, and nothing re-dates this row on a stale boot
+ * (lib/sample-freshness.ts moves the plans, whose showcase dates are what a
+ * dashboard shows).
+ */
+export const mockProducts: Product[] = [
+  {
+    id: SAMPLE_PRODUCTS.studioSaas,
+    name: "Studio SaaS",
+    description: "The subscription product every sample plan bills for",
+    type: "SERVICE",
+    category: "SOFTWARE",
+    createdAt: "2025-05-01T09:00:00Z",
+  },
+];
+
 export const mockPlans: BillingPlan[] = [
   {
     id: SAMPLE_PLANS.proMonthlyTrial,
+    productId: SAMPLE_PRODUCTS.studioSaas,
     name: SAMPLE_PLAN_NAMES.proMonthlyTrial,
     description: "Free for 14 days, then full access billed monthly",
     price: 29.0,
@@ -328,6 +357,7 @@ export const mockPlans: BillingPlan[] = [
   },
   {
     id: SAMPLE_PLANS.proMonthly,
+    productId: SAMPLE_PRODUCTS.studioSaas,
     name: SAMPLE_PLAN_NAMES.proMonthly,
     description: "Full access to all features, billed monthly",
     price: 29.0,
@@ -340,6 +370,7 @@ export const mockPlans: BillingPlan[] = [
   },
   {
     id: SAMPLE_PLANS.starterMonthly,
+    productId: SAMPLE_PRODUCTS.studioSaas,
     name: SAMPLE_PLAN_NAMES.starterMonthly,
     description: "Core features for individuals and small teams",
     price: 9.0,
@@ -352,6 +383,7 @@ export const mockPlans: BillingPlan[] = [
   },
   {
     id: SAMPLE_PLANS.enterpriseAnnual,
+    productId: SAMPLE_PRODUCTS.studioSaas,
     name: SAMPLE_PLAN_NAMES.enterpriseAnnual,
     description: "Unlimited seats, priority support, SLA",
     price: 499.0,
@@ -364,6 +396,7 @@ export const mockPlans: BillingPlan[] = [
   },
   {
     id: SAMPLE_PLANS.legacyBasic,
+    productId: SAMPLE_PRODUCTS.studioSaas,
     name: SAMPLE_PLAN_NAMES.legacyBasic,
     description: "Deprecated starter plan — no new signups",
     price: 5.0,
@@ -376,6 +409,7 @@ export const mockPlans: BillingPlan[] = [
   },
   {
     id: SAMPLE_PLANS.snackBoxWeekly,
+    productId: SAMPLE_PRODUCTS.studioSaas,
     name: SAMPLE_PLAN_NAMES.snackBoxWeekly,
     description: "Weekly billing — renewal time-travel advances by 7 days",
     price: 12.0,
@@ -428,7 +462,7 @@ export const mockSubscribers: Subscriber[] = [
     planName: SAMPLE_PLAN_NAMES.starterMonthly,
     email: SAMPLE_EMAILS.sharma,
     status: "CANCELLED",
-    nextBillingDate: "—",
+    nextBillingDate: NEXT_BILLING_UNSET,
     amount: 9.0,
     currency: "USD",
     createdAt: "2026-03-10T16:00:00Z",

@@ -17,6 +17,7 @@ import {
   getApiLogSummariesForResource,
 } from "@/lib/api-log-store";
 import { NO_CALLS_FOR_ID, type ResourceKind } from "@/lib/request-correlation";
+import { InspectJourneyLink } from "@/components/dashboard/inspect-journey-link";
 import { paymentTimelineKey, withKeys } from "@/lib/list-keys";
 import { Badge } from "@/components/ui/badge";
 import { StatCard } from "@/components/ui/stat-card";
@@ -410,7 +411,7 @@ export default async function PaymentDetailPage({ params }: PageProps) {
                 </li>
               ))}
             </ul>
-            <div className="border-t border-zinc-800 px-5 py-3">
+            <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 border-t border-zinc-800 px-5 py-3">
               <ButtonLink
                 href={`/dashboard/requests?resource=${encodeURIComponent(paypalId)}&kind=${paypalKind}`}
                 variant="link"
@@ -420,6 +421,10 @@ export default async function PaymentDetailPage({ params }: PageProps) {
                   ? "Open the call that named this id"
                   : `Open all ${callCount} calls that named this id`}
               </ButtonLink>
+              {/* The list says WHICH calls named this id; the journey says
+                  what happened, in order, with the deliveries and handler
+                  attempts that named it too (#356, #447). */}
+              <InspectJourneyLink id={paypalId} className="text-xs" />
             </div>
           </div>
         )}

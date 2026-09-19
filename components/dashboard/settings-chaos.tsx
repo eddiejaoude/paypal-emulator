@@ -71,7 +71,11 @@ function Knob({
 export function ChaosSettingsForm({ initial }: { initial: ChaosSettings }) {
   const [settings, setSettings] = useState(initial);
   const [saved, setSaved] = useState<ChaosSettings>(initial);
-  const { run, isPending, error } = useServerAction();
+  const { run, isPending, error } = useServerAction({
+    fallbackError:
+      "Studio could not save the chaos settings. Reload the page to see " +
+      "what the emulator is using, then apply again.",
+  });
 
   // `initial` is the stored chaos config. A reset zeroes it server-side and
   // revalidates this page, so both the editable values and the saved baseline

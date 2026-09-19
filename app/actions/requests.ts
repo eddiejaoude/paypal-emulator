@@ -27,9 +27,12 @@ import { redactForStorage } from "@/lib/redact";
 import {
   assertLocalRequest,
   fail,
+  failMint,
+  failProxyUnreachable,
   refreshDashboard,
   type ActionResult,
 } from "@/app/actions/result";
+import { headerProblem } from "@/lib/explorer/request";
 import {
   isReplayableMethod,
   isTokenExchange,
@@ -72,7 +75,7 @@ export async function replayRecordedRequest(
   const path = normaliseReplayPath(input.path);
   if (!path) {
     return fail(
-      "Enter a path under the proxy, such as /v2/checkout/orders — not a full URL.",
+      "Enter a path under the proxy, such as /v2/checkout/orders, not a full URL.",
     );
   }
   if (isTokenExchange(path)) {
@@ -83,15 +86,26 @@ export async function replayRecordedRequest(
     );
   }
 
+  // Refused before the token is minted and before the fetch, because undici
+  // answers `Headers.append: "..." is an invalid header value` (or, for the
+  // rest of the control characters, `invalid <name> header` at dispatch) and
+  // the developer would read an internal instead of which line is wrong.
+  const replayHeaders = parseHeaderLines(input.headerLines);
+  for (const [name, value] of Object.entries(replayHeaders)) {
+    const problem = headerProblem(name, value);
+    if (problem) {
+      return fail(
+        `${problem} The replay was not sent: correct that header line and ` +
+          "send again.",
+      );
+    }
+  }
+
   let token: string;
   try {
     token = await getPayPalToken();
   } catch (err) {
-    return fail(
-      err instanceof Error
-        ? `Could not mint a token for the replay: ${err.message}`
-        : "Could not mint a token for the replay.",
-    );
+    return await failMint("the replay", err);
   }
 
   // Loopback, and validated as such by assertLocalRequest above — so the
@@ -107,7 +121,7 @@ export async function replayRecordedRequest(
     res = await fetch(`http://${host}/api/paypal${path}`, {
       method,
       headers: {
-        ...parseHeaderLines(input.headerLines),
+        ...replayHeaders,
         authorization: `Bearer ${token}`,
       },
       ...(sendBody ? { body: input.body } : {}),
@@ -115,9 +129,11 @@ export async function replayRecordedRequest(
     });
     text = await res.text();
   } catch (err) {
-    return fail(
-      err instanceof Error ? err.message : "The replay could not be sent.",
-    );
+    // undici says `fetch failed` and nothing else, which names neither what
+    // broke nor what to do about it. The replay never left the machine: this
+    // hop is loopback to Studio's own proxy, so the dev server going away IS
+    // the case, and the developer is the person who can start it again.
+    return failProxyUnreachable(host, err);
   }
 
   // The proxy recorded the replay, so the page has a new row to show.

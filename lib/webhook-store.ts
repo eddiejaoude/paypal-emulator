@@ -659,6 +659,38 @@ export async function getEvent(id: string): Promise<ReceivedEvent | undefined> {
 }
 
 /**
+ * The deliveries whose payload explicitly names one of these resources,
+ * oldest first — the journey inspector's one correlation read (#356, #444).
+ *
+ * Two predicates, both of them an id a payload carried: `resource_id` is what
+ * the delivery is about, and `related_order_id` is the order a Payments v2
+ * resource names in `supplementary_data.related_ids`. Nothing here matches on
+ * an amount, a time or an id's shape, so a delivery that names none of the
+ * ids a recording observed cannot settle one of its steps.
+ *
+ * `SELECT *` because a journey shows the payload as its evidence, which is
+ * the same reason the drawer reads it that way. Bounded by `limit`, and the
+ * caller passes the ids it read from recorded calls rather than a pattern.
+ */
+export async function getEventsForResources(
+  resourceIds: readonly string[],
+  limit: number,
+): Promise<ReceivedEvent[]> {
+  if (resourceIds.length === 0) return [];
+  const placeholders = resourceIds.map(() => "?").join(", ");
+  const db = await getDb();
+  const result = await db.execute({
+    sql: `SELECT * FROM webhook_events
+           WHERE resource_id IN (${placeholders})
+              OR related_order_id IN (${placeholders})
+           ORDER BY received_at, id
+           LIMIT ?`,
+    args: [...resourceIds, ...resourceIds, limit],
+  });
+  return result.rows.map(rowToEvent);
+}
+
+/**
  * The raw bodies of specific stored deliveries, keyed by id.
  *
  * The one bulk read of `raw_body`, and deliberately opt-in: the MCP

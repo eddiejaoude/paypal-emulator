@@ -478,7 +478,11 @@
           }
         }
       ],
-      "requestBody": null,
+      "requestBody": {
+        "kind": "unsupported",
+        "required": false,
+        "mediaTypes": ["multipart/form-data"]
+      },
       "responses": [
         {
           "status": "200",
@@ -713,7 +717,11 @@
           }
         }
       ],
-      "requestBody": null,
+      "requestBody": {
+        "kind": "unsupported",
+        "required": false,
+        "mediaTypes": ["multipart/form-data"]
+      },
       "responses": [
         {
           "status": "200",

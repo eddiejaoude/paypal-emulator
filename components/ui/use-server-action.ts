@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import type { Dispatch, SetStateAction } from "react";
 
 /**
  * The transition + result-dispatch every Server-Action button repeats.
@@ -14,11 +15,53 @@ import { useState, useTransition } from "react";
  * the toast buttons (a different action + headline per press) and the
  * inline-error forms (one action, its message shown in place):
  *
- *   const { run, isPending, error } = useServerAction();
+ *   const { run, isPending, error } = useServerAction({
+ *     fallbackError: "Studio could not delete that endpoint. Reload the " +
+ *       "page to see whether it went, then try again.",
+ *   });
  *   run(() => deleteWebhookEndpoint(id), { onSuccess: () => setGone(true) });
  *
  * With no `onError`, a failure lands in `error` (cleared on the next run) so a
- * form can render it inline; pass `onError` to route it to a toast instead.
+ * form can render it inline; pass `onError` to route it somewhere else, to a
+ * toast or to a surface of the caller's own. Passing one TAKES OVER the
+ * message: `error` is then never filled, so an `onError` that does not put
+ * `message` on screen has swallowed it. That is #425, where two handlers
+ * reverted their control and showed nothing, and it looks like working code
+ * in review.
+ * A THROWN action settles the same transition, but reports `fallbackError`
+ * rather than the thrown text (#397). `run` used to await the action bare,
+ * so an action that rejected reached neither branch and the transition never
+ * settled: `isPending` stayed true for ever and the button sat disabled
+ * saying nothing, in all twelve-plus components at once. Rejection is not
+ * hypothetical: `assertLocalRequest` throws on a non-loopback Host or
+ * Origin, `exchangeToken` throws PayPal's 401 as a sentence, and Next's
+ * error boundaries cover neither, because the rejection belongs to a promise
+ * this client awaited rather than to a render. The catch lives here rather
+ * than at each call site for the reason the hook exists: twelve hand-rolled
+ * copies of one rule is how the rule ends up applied eleven times.
+ *
+ * The thrown text is never shown, because by the time it reaches this client
+ * it is not the action's sentence. A production build strips the message on
+ * the server (the flight server emits `{ digest }` alone,
+ * react-server-dom-webpack-server.node.production.js:1925-1927) and the
+ * client rebuilds the rejection as `Error("Minified React error #441; visit
+ * https://react.dev/errors/441 ...")` with the digest attached and the stack
+ * replaced (…client.browser.production.js:13-27, 1598-1601, 1734-1743).
+ * A development build does keep the real message, so honoring it would mean
+ * a developer testing locally never sees the string a user gets. The other
+ * rejections that arrive here are the same kind of thing: "Failed to fetch"
+ * from a dropped connection, and Next's "Server Action was not found on the
+ * server". So the reader always gets `fallbackError`, and the console gets
+ * the error object with its digest for whoever has to match it to a server
+ * log.
+ *
+ * Which is why the option is REQUIRED rather than defaulted (#415). It used
+ * to fall back to "Action failed", which named neither what failed nor what
+ * to do about it, and thirteen call sites took it: "Cancel" on a payout and
+ * "Save" on a webhook endpoint read identically. A default that can never
+ * be good copy, because it does not know which action it stands in for, is
+ * better expressed as a type error at the one moment somebody could still
+ * write the sentence. The long version of that decision is on #415.
  *
  * It deliberately does NOT call `router.refresh()` (#24). Every action it
  * fires revalidates through `refreshDashboard()`, and Next's docs are explicit
@@ -32,37 +75,98 @@ import { useState, useTransition } from "react";
  * marks the path for the next visit). Those call `router.refresh()` directly.
  */
 
+/**
+ * Call the thunk and hand back its promise, with a synchronous throw turned
+ * into a rejection.
+ *
+ * A thunk written without `async` can throw before it ever returns a promise,
+ * and that throw would otherwise escape the rejection handler below and leave
+ * the transition unsettled again. The call happens here, and not from inside
+ * the promise chain, so that it lands in the same tick as the `run` that
+ * asked for it. Routing it through `Promise.resolve().then(action)` costs a
+ * microtask and breaks that: tests/component/explorer-client.test.tsx:981-983
+ * clicks Send twice and asserts `toHaveBeenCalledTimes(1)` with no await in
+ * between, which fails at 0 when the first click has only queued the call.
+ * What stops the second click is separate and unaffected, the
+ * `sending.isPending` guard at components/dashboard/explorer/index.tsx:348,
+ * since `useTransition` raises that flag synchronously.
+ */
+function start<R>(action: () => Promise<R>): Promise<R> {
+  try {
+    return action();
+  } catch (cause) {
+    return Promise.reject(cause);
+  }
+}
+
 interface RunHandlers<R> {
   onSuccess?: (result: R) => void;
   onError?: (message: string) => void;
 }
 
-interface Options {
-  /** Message used when a failed action returns no `error` string. */
-  fallbackError?: string;
+/** Options for {@link useServerAction}. */
+export interface ServerActionOptions {
+  /**
+   * Message shown when a failed action returns no `error` string, and for
+   * every throw. Required: see the note above the hook. It says what failed,
+   * what it affected, and what to do next, per the house voice rules.
+   */
+  fallbackError: string;
 }
 
-export function useServerAction(options: Options = {}) {
+/** The runner and its state, as {@link useServerAction} hands them back. */
+export interface ServerActionRunner {
+  run: <R extends { success: boolean; error?: string }>(
+    action: () => Promise<R>,
+    handlers?: RunHandlers<R>,
+  ) => void;
+  isPending: boolean;
+  error: string | null;
+  setError: Dispatch<SetStateAction<string | null>>;
+}
+
+export function useServerAction(
+  options: ServerActionOptions,
+): ServerActionRunner {
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
-  const { fallbackError = "Action failed" } = options;
+  const { fallbackError } = options;
 
-  function run<R extends { success: boolean; error?: string }>(
-    action: () => Promise<R>,
-    handlers: RunHandlers<R> = {},
-  ) {
+  const run: ServerActionRunner["run"] = (action, handlers = {}) => {
     setError(null);
     startTransition(async () => {
-      const result = await action();
-      if (result.success) {
-        handlers.onSuccess?.(result);
-      } else {
-        const message = result.error ?? fallbackError;
-        if (handlers.onError) handlers.onError(message);
-        else setError(message);
-      }
+      // The pair of `then` arguments, rather than a try block around
+      // everything, is what keeps the guard on the action alone: a throw
+      // from `onSuccess` is the caller's own bug and must not reach the
+      // reader as a failure of an action that succeeded.
+      await start(action).then(
+        (result) => {
+          if (result.success) handlers.onSuccess?.(result);
+          else report(result.error ?? fallbackError);
+        },
+        (cause: unknown) => {
+          // Two audiences. The log gets the error object, which in
+          // production carries the digest that matches a line in the
+          // server's output (the stack is overwritten there, so the digest
+          // is the thing to search for). The reader gets the caller's
+          // sentence, because the thrown text is React's placeholder by
+          // then: see the note above the hook.
+          console.error(
+            "[studio] useServerAction: the Server Action threw instead of " +
+              "returning a result.",
+            cause,
+          );
+          report(fallbackError);
+        },
+      );
     });
-  }
+
+    /** The one place a failure message is routed, thrown or returned. */
+    function report(message: string) {
+      if (handlers.onError) handlers.onError(message);
+      else setError(message);
+    }
+  };
 
   return { run, isPending, error, setError };
 }

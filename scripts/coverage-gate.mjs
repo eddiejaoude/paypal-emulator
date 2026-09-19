@@ -6,9 +6,13 @@
 //      measured source dir (lib/**, app/**, components/**) must not drop below
 //      the committed floors in coverage-floors.json, for LINES and for
 //      BRANCHES. Floors only ratchet up; the script prints "bump the floor"
-//      when a metric is >1 point above its floor. Branches are gated because
-//      lines alone said 93% while decisions were at 74%, and a file can reach
-//      100% lines with under half its branches taken (#309).
+//      when a metric is >1 point above its floor, and "no headroom" when it
+//      is within 0.25 of it, because a floor equal to the figure that set it
+//      gates whoever merges next rather than the branch that raised it
+//      (#428). Both notes are advisory: neither can change the exit code.
+//      Branches are gated because lines alone said 93% while decisions were
+//      at 74%, and a file can reach 100% lines with under half its branches
+//      taken (#309).
 //   2. Patch gate — the lines this branch ADDS to lib/app/components (from
 //      `git diff -U0 <base>...HEAD`), intersected with the merged lcov DA lines,
 //      must be >=80% covered. Files with no lcov record are skipped and named.
@@ -88,10 +92,10 @@ if (unresolved.length) {
       `again at 0%. Two causes:\n` +
       `    • a source path normalizeTurbopackSourcePath ` +
       `(scripts/coverage-common.mjs) did not bring back to a repo-relative ` +
-      `path — fix the normalizer;\n` +
+      `path: fix the normalizer;\n` +
       `    • a report merged against a stale build: a measured file was ` +
-      `renamed or deleted and its old path is still in the raw data — re-run ` +
-      `\`npm run test:e2e:coverage\` (which rebuilds) and ` +
+      `renamed or deleted and its old path is still in the raw data, so ` +
+      `re-run \`npm run test:e2e:coverage\` (which rebuilds) and ` +
       `\`npm run coverage:merge\`.`,
   );
   process.exit(1);
@@ -129,7 +133,7 @@ const floorFor = (scope, metric) => {
   if (typeof floor !== "number") {
     console.error(
       `\u2717 ${FLOORS} has no \`${scope}\`.${metric} floor. Every dir in ` +
-        `SOURCE_DIRS needs one per metric — measure it from the merged ` +
+        `SOURCE_DIRS needs one per metric: measure it from the merged ` +
         `report and add it.`,
     );
     process.exit(1);
@@ -155,15 +159,53 @@ const projectChecks = METRICS.flatMap(({ key, label: metric, measure }) =>
 );
 
 let projectFailed = false;
+
+// The passing half of the range is three states, not one. `ok` used to cover
+// everything from "0.00 points clear" to "1.00 points clear", and a floor
+// equal to the figure that just set it does not gate its own branch: the
+// patch's own lines join the merged population on merge, so the deficit lands
+// on whoever pushes next. That is #427, where `lib/**` branches passed at
+// 77.00 against a floor of 77 in #423 and the same code measured 76.98 once
+// merged, with `.husky/pre-push` refusing every developer's push.
+//
+// Advisory by construction (#428): `pass` is the only input to
+// `projectFailed`, and no threshold below is an input to `pass`.
+const HEADROOM_POINTS = 0.25;
+const BUMP_POINTS = 1;
+
+/**
+ * Percentage points as whole hundredths, which is what both comparisons below
+ * are made in. Not a fix for a bug either threshold has today: both are
+ * dyadic, a percentage arrives rounded to two decimals from
+ * `linesPct`/`branchesPct`, and every `x.25` and `x.00` subtracts exactly
+ * (`77.25 - 77` answers 0.25, `78 - 77` answers 1), so the raw subtraction
+ * would decide 0.25 and 1 correctly. It is what keeps that true of a
+ * threshold that is NOT dyadic: `77.1 - 77` answers 0.09999999999999432, so
+ * a 0.1 or 0.3 band compared by subtraction would sit on the wrong side of
+ * its own boundary, and the next person to pick a threshold should not have
+ * to know which fractions are safe.
+ */
+const hundredths = (points) => Math.round(points * 100);
+
+/**
+ * The note for one row. Every state names its own boundary rather than
+ * inheriting whatever is left over from the state before it, so the three
+ * cannot silently collapse into two. `pass` is passed in rather than
+ * recomputed, so the note can never disagree with the tick or the exit code.
+ */
+const noteFor = (pct, floor, pass) => {
+  const headroom = hundredths(pct) - hundredths(floor);
+  if (!pass) return "below floor, add tests";
+  if (headroom < hundredths(HEADROOM_POINTS))
+    return "no headroom for the next merge, add tests";
+  if (headroom > hundredths(BUMP_POINTS)) return "bump the floor";
+  return "ok";
+};
+
 const projectRows = projectChecks.map(({ label, metric, pct, floor }) => {
   const pass = pct >= floor;
   if (!pass) projectFailed = true;
-  const note = !pass
-    ? "below floor \u2014 add tests"
-    : pct > floor + 1
-      ? "bump the floor"
-      : "ok";
-  return { label, metric, pct, floor, pass, note };
+  return { label, metric, pct, floor, pass, note: noteFor(pct, floor, pass) };
 });
 
 // ------------------------------------------------------------------ patch gate
@@ -208,7 +250,7 @@ let patchNote = "";
 
 if (!base) {
   patchNote =
-    "base ref unavailable \u2014 patch gate skipped (fetch the base branch in CI).";
+    "Base ref unavailable, so the patch gate was skipped: fetch the base branch in CI.";
 } else {
   const changed = sh(`git diff --name-only ${base}...HEAD`)
     .split("\n")
@@ -255,7 +297,7 @@ if (!base) {
     patchFailed = patchPct < PATCH_TARGET;
   } else {
     patchNote =
-      "no covered new lines in lib/app/components \u2014 nothing to gate.";
+      "No covered new lines in lib/app/components, so there is nothing to gate.";
   }
 }
 

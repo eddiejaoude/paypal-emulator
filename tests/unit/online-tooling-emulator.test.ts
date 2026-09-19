@@ -44,15 +44,28 @@ beforeAll(async () => {
   token = auth.issueToken().accessToken;
 });
 
+/**
+ * `payload` takes an ARRAY as well as an object because the webhook PATCH
+ * route's body is a JSON-patch array, and the router's parameter is the
+ * parsed JSON body whatever shape it came in. One narrowing here rather than
+ * a cast at every array call site, the same shape
+ * tests/unit/emulator-tracking.test.ts uses for the same router. `readonly`
+ * so an `as const` table of cases can be passed straight in: nothing
+ * downstream writes to the body.
+ */
 function call(
   method: string,
   segments: string[],
-  payload: Record<string, unknown> = {},
+  payload: Record<string, unknown> | readonly unknown[] = {},
   query = new URLSearchParams(),
 ): Promise<EmulatorResponse> {
-  return handlers.handleEmulatorRequest(method, segments, payload, query, {
-    headers: new Headers({ authorization: `Bearer ${token}` }),
-  });
+  return handlers.handleEmulatorRequest(
+    method,
+    segments,
+    payload as Record<string, unknown>,
+    query,
+    { headers: new Headers({ authorization: `Bearer ${token}` }) },
+  );
 }
 
 let txnSeq = 0;
@@ -145,7 +158,20 @@ describe("GET /v1/reporting/balances", () => {
 });
 
 describe("PATCH /v1/notifications/webhooks/{id}", () => {
-  async function endpoint(): Promise<WebhookEndpoint> {
+  /**
+   * A registered endpoint, reduced to the one field every case below reads:
+   * its id. `Pick` rather than the whole `WebhookEndpoint`, because the
+   * create 201 is not one. `buildWebhookEndpoint` (lib/emulator/wire.ts)
+   * renames `events` to PayPal's own `event_types` and reshapes it from
+   * `string[]` into `{ name, description? }` objects, and it puts no
+   * `createdAt` on the wire at all: the `create_time` note above that
+   * function says why withholding that one is deliberate. So a helper typed
+   * `WebhookEndpoint` would let a case read an `events` array and a
+   * `createdAt` the body does not carry. The id is the field both shapes
+   * share, and it is the id the store wrote, which is what lets a case find
+   * the row again through `getSyncedWebhookEndpoints()`.
+   */
+  async function endpoint(): Promise<Pick<WebhookEndpoint, "id">> {
     const created = await call("POST", ["v1", "notifications", "webhooks"], {
       url: "https://patch-me.example.com/hooks",
       event_types: [
@@ -153,14 +179,17 @@ describe("PATCH /v1/notifications/webhooks/{id}", () => {
         { name: "CHECKOUT.ORDER.APPROVED" },
       ],
     });
-    return created.body as unknown as WebhookEndpoint & {
-      id: string;
-      event_types: Array<{ name: string }>;
-    };
+    // Status before body, as the per-currency balances case does at line 107.
+    // It is that one case, not a rule this file keeps: the balance reads
+    // below it narrow `.body` with no status check at all. A refused fixture
+    // would otherwise leave `id` undefined and fail every case on the PATCH
+    // with a 404, rather than here at the create.
+    expect(created.status).toBe(201);
+    return created.body as Pick<WebhookEndpoint, "id">;
   }
 
   it("replaces the event types in place, keeping the id", async () => {
-    const created = (await endpoint()) as unknown as { id: string };
+    const created = await endpoint();
 
     const patched = await call(
       "PATCH",
@@ -171,7 +200,7 @@ describe("PATCH /v1/notifications/webhooks/{id}", () => {
           path: "/event_types",
           value: [{ name: "CHECKOUT.ORDER.APPROVED" }],
         },
-      ] as unknown as Record<string, unknown>,
+      ],
     );
     expect(patched.status).toBe(200);
     const b = patched.body as {
@@ -193,13 +222,11 @@ describe("PATCH /v1/notifications/webhooks/{id}", () => {
   });
 
   it("replaces the url", async () => {
-    const created = (await endpoint()) as unknown as { id: string };
+    const created = await endpoint();
     const patched = await call(
       "PATCH",
       ["v1", "notifications", "webhooks", created.id],
-      [
-        { op: "replace", path: "/url", value: "https://moved.example.com/x" },
-      ] as unknown as Record<string, unknown>,
+      [{ op: "replace", path: "/url", value: "https://moved.example.com/x" }],
     );
     expect((patched.body as { url: string }).url).toBe(
       "https://moved.example.com/x",
@@ -207,15 +234,12 @@ describe("PATCH /v1/notifications/webhooks/{id}", () => {
   });
 
   it("refuses a non-replace op, an unpatchable field, and a bad url", async () => {
-    const created = (await endpoint()) as unknown as { id: string };
+    const created = await endpoint();
 
     const wrongOp = await call(
       "PATCH",
       ["v1", "notifications", "webhooks", created.id],
-      [{ op: "add", path: "/event_types", value: [] }] as unknown as Record<
-        string,
-        unknown
-      >,
+      [{ op: "add", path: "/event_types", value: [] }],
     );
     expect(wrongOp.status).toBe(400);
     expect(
@@ -226,10 +250,7 @@ describe("PATCH /v1/notifications/webhooks/{id}", () => {
     const wrongField = await call(
       "PATCH",
       ["v1", "notifications", "webhooks", created.id],
-      [{ op: "replace", path: "/id", value: "WH-X" }] as unknown as Record<
-        string,
-        unknown
-      >,
+      [{ op: "replace", path: "/id", value: "WH-X" }],
     );
     expect(wrongField.status).toBe(400);
     expect(
@@ -240,40 +261,90 @@ describe("PATCH /v1/notifications/webhooks/{id}", () => {
     const badUrl = await call(
       "PATCH",
       ["v1", "notifications", "webhooks", created.id],
-      [
-        { op: "replace", path: "/url", value: "javascript:alert(1)" },
-      ] as unknown as Record<string, unknown>,
+      [{ op: "replace", path: "/url", value: "javascript:alert(1)" }],
     );
     expect(badUrl.status).toBe(400);
   });
 
-  it("empties are refused, and an unknown id is a 404", async () => {
-    const created = (await endpoint()) as unknown as { id: string };
+  it("boundary, refuses an empty patch with PayPal's own name, and 404s an unknown id", async () => {
+    const created = await endpoint();
+    // The one patch route in the emulator that refuses a no-op, and the
+    // reason the three that accept one (plans, subscriptions, products) did
+    // not take this rule with them.
+    //
+    // MEASURED (#418, credentialed, three probe rounds): the STATUS and the
+    // CODE. Sandbox answers `[]` here `400 WEBHOOK_PATCH_REQUEST_NO_CHANGE`
+    // and answers the other three `204 No Content`.
+    //
+    // INFERRED, and asserted below because the emulator has to answer
+    // something: that the code sits in the envelope's `name` with an empty
+    // `details[]`. The probe recorded the code, not the envelope. The
+    // reasoning is this family's own 404, which does exactly that (#218 B.2,
+    // observed), so a handler branches on `name` here and on
+    // `details[].issue` elsewhere. The contract step for this route asserts
+    // `name`, so the first credentialed run judges the inference.
     const empty = await call(
       "PATCH",
       ["v1", "notifications", "webhooks", created.id],
-      [] as unknown as Record<string, unknown>,
+      [],
     );
     expect(empty.status).toBe(400);
+    expect(empty.body).toMatchObject({
+      name: "WEBHOOK_PATCH_REQUEST_NO_CHANGE",
+      details: [],
+    });
+    // The endpoint is untouched.
+    const stored = await store.getSyncedWebhookEndpoints();
+    expect(stored.find((e) => e.id === created.id)?.url).toBe(
+      "https://patch-me.example.com/hooks",
+    );
 
     const emptyEvents = await call(
       "PATCH",
       ["v1", "notifications", "webhooks", created.id],
-      [{ op: "replace", path: "/event_types", value: [] }] as unknown as Record<
-        string,
-        unknown
-      >,
+      [{ op: "replace", path: "/event_types", value: [] }],
     );
     expect(emptyEvents.status).toBe(400);
 
     const missing = await call(
       "PATCH",
       ["v1", "notifications", "webhooks", "WH-NOT-A-THING"],
-      [
-        { op: "replace", path: "/url", value: "https://x.example.com" },
-      ] as unknown as Record<string, unknown>,
+      [{ op: "replace", path: "/url", value: "https://x.example.com" }],
     );
     expect(missing.status).toBe(404);
+  });
+
+  it("boundary, names a wrong-typed path and a non-object member as this family does", async () => {
+    // The fourth v1 patch family's side of #418's item 4, which nothing on
+    // this route asserted (review of PR #436): `FAMILY_ISSUES` gives
+    // Webhooks Management v1 the same `patchPath` name as the Billing and
+    // Catalog slices, and `MISMATCH_ISSUES` names the `patch` type for every
+    // slice, so both answers changed here and only the wiring was held.
+    // Both were INVALID_PARAMETER_SYNTAX before.
+    const created = await endpoint();
+    for (const [operations, expected] of [
+      [
+        [{ op: "replace", path: 42, value: "x" }],
+        { field: "/0/path", issue: "INVALID_PATCH_PATH" },
+      ],
+      [["not an object"], { field: "/0", issue: "MALFORMED_REQUEST_JSON" }],
+    ] as const) {
+      const res = await call(
+        "PATCH",
+        ["v1", "notifications", "webhooks", created.id],
+        operations,
+      );
+      expect(res.status, JSON.stringify(operations)).toBe(400);
+      expect(
+        at((res.body as { details: Array<Record<string, string>> }).details, 0),
+        JSON.stringify(operations),
+      ).toMatchObject(expected);
+    }
+    // Neither was applied.
+    const stored = await store.getSyncedWebhookEndpoints();
+    expect(stored.find((e) => e.id === created.id)?.url).toBe(
+      "https://patch-me.example.com/hooks",
+    );
   });
 });
 

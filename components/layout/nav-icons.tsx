@@ -70,6 +70,25 @@ export function IconActivity() {
     </svg>
   );
 }
+/**
+ * Journeys: connected checkpoints in one recorded integration story.
+ */
+export function IconJourneys() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden>
+      <circle cx="3" cy="3" r="1.5" stroke="currentColor" strokeWidth="1.5" />
+      <circle cx="13" cy="8" r="1.5" stroke="currentColor" strokeWidth="1.5" />
+      <circle cx="3" cy="13" r="1.5" stroke="currentColor" strokeWidth="1.5" />
+      <path
+        d="M4.5 3.7 11.5 7.3M4.5 12.3l7-3.6"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
 export function IconCatalog() {
   return (
     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden>

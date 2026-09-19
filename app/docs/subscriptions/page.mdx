@@ -51,7 +51,7 @@ Plans can carry a TRIAL billing cycle — one seeded plan has a 14-day free tria
 
 ## The renewal quirk every handler gets wrong
 
-Successful subscription billing does **not** arrive as a `BILLING.SUBSCRIPTION.*` event. It arrives as `PAYMENT.SALE.COMPLETED` — a v1 _sale_ resource — with the subscription id in `billing_agreement_id`. The sale has its own id; your handler must look up the subscription through `billing_agreement_id`, exactly as in production. Studio's emulator, seeds, and journeys all reproduce this faithfully.
+Successful subscription billing does **not** arrive as a `BILLING.SUBSCRIPTION.*` event. It arrives as `PAYMENT.SALE.COMPLETED` — a v1 _sale_ resource — with the subscription id in `billing_agreement_id`. The sale has its own id; your handler must look up the subscription through `billing_agreement_id`, exactly as in production. Studio's emulator, seeds, and scripted scenarios all reproduce this faithfully.
 
 ## Dunning: the outstanding balance
 
@@ -90,4 +90,4 @@ Real subscriptions live on real time; offline, every `ACTIVE` subscriber carries
 
 **Suspend**, **Reactivate**, **Change plan** and **Cancel subscription** buttons appear per row, and only where the status allows them: suspend needs `ACTIVE`, reactivate needs `SUSPENDED`, change plan (revise) needs `ACTIVE`, and cancel accepts anything not already over. A `CANCELLED`, `EXPIRED` or `UNKNOWN` row shows its status in words and no buttons at all, because every call would come back `422 SUBSCRIPTION_STATUS_INVALID`. Cancel takes a two-step confirm — on real PayPal it cannot be undone. Offline they drive the emulator's endpoints (same guards, same webhooks); with real credentials they call the real Subscriptions API and mirror the new status locally.
 
-> Want the whole arc in one click — activation, renewals, failure, suspension, recovery? Run the **"A subscriber's first quarter"** [journey](/docs/journeys).
+> Want the whole arc in one click — activation, renewals, failure, suspension, recovery? Run the **"A subscriber's first quarter"** [scenario](/docs/scenarios).

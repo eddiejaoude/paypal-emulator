@@ -182,6 +182,13 @@ export interface CreateSubscriptionOptions {
   email?: string;
   /** ISO start time; a future one lands APPROVED instead of ACTIVE. */
   startTime?: string;
+  /**
+   * Base path to create through: the emulator (default) or `PROXY`. The
+   * emulator route records nothing by design, so a spec that needs the
+   * create on the API Requests log, and therefore inside a journey, has to
+   * send it through the proxy (e2e/journey-inspect.spec.ts).
+   */
+  base?: string;
 }
 
 /** Create a subscription (APPROVAL_PENDING until the buyer approves). */
@@ -193,8 +200,9 @@ export async function createSubscription(
     planId = SAMPLE_PLANS.proMonthly,
     email = "e2e-subscriber@test.example.com",
     startTime,
+    base = MOCK,
   } = options;
-  const res = await request.post(`${MOCK}/v1/billing/subscriptions`, {
+  const res = await request.post(`${base}/v1/billing/subscriptions`, {
     headers: await authed(request),
     data: {
       plan_id: planId,

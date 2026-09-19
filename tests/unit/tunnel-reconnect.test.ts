@@ -221,6 +221,32 @@ describe("auto-recovery", () => {
     expect(state.active).toBe(true);
     expect(state.webhookId).toBeNull();
     expect(state.webhookError).toMatch(/WEBHOOK_NUMBER_LIMIT_EXCEEDED/);
+    // The sentence is the whole answer now: the tunnel popover and the MCP
+    // tunnel tools print `webhookError` verbatim, where each used to append
+    // its own clause about deliveries not arriving (#431).
+    expect(state.webhookError).toMatch(/No events will reach Studio/);
+    expect(state.webhookError).toMatch(/stop and start the tunnel/);
+  });
+
+  it("boundary: a refusal with nothing to quote still names a next step", async () => {
+    // A non-Error rejection is the one shape there is no reason to quote, and
+    // the sentence used to stop at "PayPal webhook re-registration failed".
+    // Asserted whole, because a dangling "webhook: ." is exactly what a
+    // half-applied cause clause looks like on screen.
+    hoisted.registerTunnelWebhook.mockRejectedValueOnce("the socket vanished");
+    const tunnel = await startActive();
+    tunnel.emit("exit");
+
+    await vi.advanceTimersByTimeAsync(1_000);
+    at(hoisted.spawned, 1).emit("url", "https://two.trycloudflare.com");
+    await flush();
+
+    expect(getTunnelState().webhookError).toBe(
+      "PayPal would not register this tunnel's webhook. No events will " +
+        "reach Studio until one is registered: stop and start the tunnel to " +
+        "try again, and delete an unused endpoint on the Webhooks page " +
+        "first if PayPal named the endpoint limit.",
+    );
   });
 
   it("a spawn that dies during startup schedules exactly one longer retry", async () => {

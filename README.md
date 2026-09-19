@@ -86,9 +86,13 @@ Recording is not all it does. Against PayPal's sandbox, an Orders v2 answer that
 
 Settings → Testing has a three-state **Cassette** control: **Off**, **Record** (sandbox only) and **Replay** (offline only). Recording writes one file per session to `<data dir>/cassettes/<timestamp>.json` through the proxy's own masking, so a token, `client_secret` or card number never reaches disk; replaying serves the recorded status, headers and body back byte-for-byte, matched on method + path + normalised body (object key and query order normalised, the clock fields normalised, ids and amounts kept). A cassette miss falls through to the emulator, or — with **Strict replay** on, which is what CI wants — is refused with `599 STUDIO_CASSETTE_MISS`. Replayed calls carry `x-studio-cassette: replay` and show a `cassette` chip on the API Requests page. See [docs/cassettes](app/docs/cassettes/page.mdx).
 
-### Journeys — one-click stories
+### Scripted scenarios: one-click stories
 
-The Test Lab's **Journeys** cards generate coherent multi-step histories with correctly-ordered webhooks fired at your handler: a subscriber's first quarter (activation → renewals → failed payment → suspension → recovery), purchase-then-refund, a chargeback the buyer wins, both authorization outcomes, and a decline/retry/recovery gauntlet. One click turns your handler's happy-path test into an integration test against a realistic month of payment life. Offline-only, and every run shows a step-by-step log of what was fired.
+Test Lab's **Scenarios** cards generate coherent multi-step histories with correctly ordered webhooks fired at your handler: a subscriber's first quarter (activation, renewals, a failed payment, a suspension, a recovery), purchase then refund, a chargeback the buyer wins, both authorization outcomes, and a decline, retry and recovery gauntlet. One click turns your handler's happy-path test into an integration test against a month of payment life. Offline only, and every run shows a step-by-step log of what was fired. See [docs/scenarios](app/docs/scenarios/page.mdx).
+
+### Recorded journeys
+
+A recorded journey is the opposite claim: one checkout your own application drove, from the call it made to the webhook your handler answered. Choose a source on the Journeys page, press **Start recording**, and check out. Studio stamps the session id on every call its proxy records, then checks off six steps (listening, order created, buyer approved, capture, webhook verified and handler answered) from the evidence it holds. Every settled step names the recorded call, delivery or resource state behind it; a step with nothing behind it says which of four states it holds (waiting, failed, not configured, not expected) rather than guessing; and a wait never ages into a failure, because time is not evidence. Saving keeps the journey however far it got, labeled complete, failed or incomplete, and its calls are exempt from the 500-row request log cap so its evidence cannot be swept. See [docs/journeys](app/docs/journeys/page.mdx).
 
 ### Idempotency — `PayPal-Request-Id`
 
@@ -270,7 +274,7 @@ The **Webhooks** page can change which events a registered endpoint receives, in
 This is where Studio shines. The full flow:
 
 1. Set `STUDIO_FORWARD_URL` in `.env.local` to your app's webhook handler (e.g. `http://localhost:3000/api/webhooks/paypal`)
-2. Click **Tunnel** in the header — Studio spins up a Cloudflare Quick Tunnel and registers it as a webhook endpoint with your PayPal app automatically
+2. Click **Enable tunnel** in the header: Studio spins up a Cloudflare Quick Tunnel and registers it as a webhook endpoint with your PayPal app automatically
 3. Trigger a payment or subscription event in your integration
 4. PayPal sends the webhook to the tunnel → Studio verifies the signature with PayPal → Studio forwards it to your local handler
 5. Watch the event appear in real time on the **Webhooks** page, including the payload, delivery status, and any forwarding errors
@@ -339,8 +343,8 @@ By area:
 
 - **The offline emulator**: Orders v2 end-to-end with production's guards, authorize → capture → void, partial refunds, buyer approval page, OAuth token exchange, `PayPal-Request-Id` idempotency, failure simulation via magic amounts, pending eCheck captures, disputes, and a seeded dataset that demonstrates all of it. Most requests are validated against **PayPal's own published OpenAPI documents** (vendored at a pinned commit in `lib/emulator/openapi/specs`) before they are served, so a request that would 400 in sandbox 400s here first, with PayPal's `INVALID_REQUEST` envelope and its documented `details[].issue` names. Which operations those are, which are validated by their handler instead, and which are validated by nothing is answered per operation by the [compatibility evidence matrix](http://localhost:2999/docs/compatibility), alongside the deliberate differences, the contract coverage and the last sandbox comparison each one has. Missing evidence there reads `not verified` rather than as a blank.
 - **Subscriptions & billing**: the Subscriptions v1 lifecycle, time-travel (renewals, failed payments, trials), plan changes, the plan/subscriber list, and catalog-as-code
-- **Webhooks**: Cloudflare tunnel with auto-registration, poll mode, fail-closed forwarding, real signature verification offline, handler coverage, the event feed and payload tools, resend, endpoint management, and journeys
-- **Your integration, observed**: the overview dashboard, payments with timelines, orders and reporting transactions kept distinct, customers, the recording API proxy and its request inspector, `Cmd+K` search, and pagination
+- **Webhooks**: Cloudflare tunnel with auto-registration, poll mode, fail-closed forwarding, real signature verification offline, handler coverage, the event feed and payload tools, resend, endpoint management, and the scripted scenarios
+- **Your integration, observed**: the overview dashboard, payments with timelines, orders and reporting transactions kept distinct, customers, the recording API proxy and its request inspector, recorded journeys, `Cmd+K` search, and pagination
 - **Tooling & automation**: the MCP server, the Connect wizard, the mode-aware Test Lab, the API Explorer over PayPal's published operation catalog, test cards and sandbox accounts, and these docs served locally
 - **Environments & operations**: environment switching, a local database per environment, sync and sync history, per-mode health checks, the redacted diagnostic bundle, and reset
 
@@ -369,18 +373,18 @@ studio/
 │   ├── page.tsx                 # Landing page
 │   ├── error.tsx                # Route error boundary
 │   ├── global-error.tsx         # The root boundary — a crash in the layout itself
-│   ├── actions/                 # 23 Server Action modules + the shared result helper
+│   ├── actions/                 # 24 Server Action modules + the shared result helper
 │   ├── api/
 │   │   ├── paypal/[...path]/    # Recording proxy — the one base URL your app points at
 │   │   ├── mock/[...path]/      # PayPal API emulator (what the proxy forwards to offline)
 │   │   ├── mcp/                 # MCP server over Streamable HTTP, off by default
 │   │   ├── catalog/[action]/    # What the `npm run catalog:*` CLI talks to (STUDIO_URL)
 │   │   ├── webhooks/paypal/     # Receives tunnel events, verifies, forwards to your app
-│   │   ├── studio/              # sync-status, search, activity (+ seen), and the SSE stream
+│   │   ├── studio/              # sync-status, search, activity (+ seen), health, and the SSE stream
 │   │   └── health/forward-target/ # Is the STUDIO_FORWARD_URL app up?
 │   ├── approve/                 # Buyer approval page — offline's stand-in for paypal.com
 │   ├── setup/                   # Optional credential wizard (offline needs none)
-│   ├── docs/                    # The MDX docs served at /docs — an index plus 20 pages
+│   ├── docs/                    # The MDX docs served at /docs — an index plus 21 pages
 │   ├── studio-throw/            # Throws on render, to prove the boundary; see STUDIO_E2E
 │   └── dashboard/
 │       ├── page.tsx             # Overview stats
@@ -395,6 +399,7 @@ studio/
 │       ├── payouts/             # Payout batches and their items (+ per-batch pages)
 │       ├── webhooks/            # Event feed, payload inspector, endpoint manager
 │       ├── requests/            # Recording proxy log + error explainer
+│       ├── journeys/            # Recorded journeys: the list, the guided recording, one saved journey
 │       ├── sandbox/             # Test Lab: API tester + webhook simulator
 │       ├── explorer/            # API Explorer: any published PayPal operation, as a form
 │       ├── catalog/             # Catalog-as-code browser, editor and apply
@@ -452,7 +457,8 @@ studio/
 │   ├── coverage-common.mjs      # Shared configuration for the three coverage scripts
 │   ├── flaky-report.mjs         # Names the specs that failed and then passed on retry
 │   ├── catalog.mjs              # npm run catalog:status | plan | apply
-│   ├── vendor-openapi.mjs       # Refreshes the pinned PayPal OpenAPI documents
+│   ├── vendor-openapi.mjs       # npm run paypal:vendor | paypal:check, the pinned PayPal documents
+│   ├── openapi-drift.mjs        # npm run paypal:drift, is the pin still what upstream main serves?
 │   ├── set-repo-url.mjs         # npm run set-repo-url — stamps a fork's own URL
 │   └── postinstall.cjs          # Opt-in cloudflared download (npm run tunnel:install)
 ├── tests/
@@ -471,7 +477,7 @@ studio/
 
 ## Documentation
 
-Studio ships its own docs at [localhost:2999/docs](http://localhost:2999/docs) — MDX pages covering every feature: the emulator's API surface, magic amounts, idempotency, the webhook pipeline and signing contract, subscriptions, disputes, journeys, the recording proxy, cassette record & replay, and the MCP server. The Docs link lives in the dashboard sidebar footer.
+Studio ships its own docs at [localhost:2999/docs](http://localhost:2999/docs). MDX pages cover every feature: the emulator's API surface, magic amounts, idempotency, the webhook pipeline and signing contract, subscriptions, disputes, the scripted scenarios, recorded journeys, the recording proxy, cassette record & replay, and the MCP server. The Docs link lives in the dashboard sidebar footer.
 
 ---
 

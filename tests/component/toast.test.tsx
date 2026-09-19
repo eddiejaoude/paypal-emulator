@@ -24,6 +24,7 @@ import {
   useToast,
   type ToastExtras,
 } from "@/components/ui/toast";
+import { NEXT_BILLING_UNSET } from "@/lib/subscription-status";
 import { key } from "../support/at";
 
 /** A push the test can fire on demand, from inside the provider. */
@@ -341,10 +342,16 @@ describe("actionMessage", () => {
     );
   });
 
-  it("never formats the store's no-date sentinel", () => {
+  it("never formats an absent billing date, old sentinel or new", () => {
+    // The store writes NEXT_BILLING_UNSET now (#337) and rows earlier builds
+    // wrote still hold "—". Neither may reach fmtDate, which throws a
+    // RangeError rather than printing "Invalid Date".
     expect(actionMessage("Plan changed", { nextBillingDate: "—" })).toBe(
       "Plan changed",
     );
+    expect(
+      actionMessage("Plan changed", { nextBillingDate: NEXT_BILLING_UNSET }),
+    ).toBe("Plan changed");
   });
 });
 

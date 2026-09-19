@@ -192,7 +192,17 @@ describe("unwrap", () => {
   });
   it("rethrows a failed action's error so it surfaces as isError", () => {
     expect(() => unwrap({ success: false, error: "nope" })).toThrow("nope");
-    expect(() => unwrap({ success: false })).toThrow("Action failed");
+  });
+  // Boundary: the failure the agent can read nothing out of. Both shapes
+  // used to reach a bare two-word message (#426), and the empty string got
+  // through the `??` altogether.
+  it.each([
+    ["no error field at all", { success: false }],
+    ["an empty error string", { success: false, error: "" }],
+  ])("names a next step when a failure carries %s", (_label, result) => {
+    expect(() => unwrap(result)).toThrow(
+      /The Studio action failed and reported no reason\. .*call this tool again\./,
+    );
   });
 });
 
@@ -203,10 +213,19 @@ describe("tunnelOrThrow / pollerOrThrow", () => {
       tunnelOrThrow({ error: null, webhookError: null, active: true }),
     ).toEqual({ error: null, webhookError: null, active: true });
   });
-  it("throws the half-failure: tunnel up but webhook registration failed", () => {
-    expect(() =>
-      tunnelOrThrow({ error: null, webhookError: "registration failed: 401" }),
-    ).toThrow(/registration failed: 401[^]*deliveries will not arrive/);
+  it("raises the half-failure verbatim rather than appending its own tail", () => {
+    // `webhookRegistrationFailure` (lib/tunnel.ts) already says what the
+    // failure affected and what to do next, so an exact match is the
+    // contract: this used to append a second "deliveries will not arrive"
+    // clause of its own, which is the duplication #431 removed.
+    const webhookError =
+      "PayPal would not register this tunnel's webhook: 401. No events " +
+      "will reach Studio until one is registered: stop and start the tunnel " +
+      "to try again.";
+
+    expect(() => tunnelOrThrow({ error: null, webhookError })).toThrow(
+      new Error(webhookError),
+    );
   });
   it("throws a poll start refusal but passes a healthy state", () => {
     expect(() =>

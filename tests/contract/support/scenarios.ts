@@ -339,6 +339,175 @@ const orderSteps: ScenarioStep[] = [
       expect(text(exchange, "intent")).toBe("CAPTURE");
     },
   },
+  // ── The patch routes' body layer (#418) ──────────────────────────────────
+  //
+  // Four rows a credentialed probe measured on this route, and the reason
+  // they are steps rather than a paragraph: two of them changed what the
+  // emulator ACCEPTS, and an acceptance is only worth anything if something
+  // sends the request. Orders v2's refusal shapes are its OWN, not the v1
+  // families' with a different path: it points at `/op` where they point at
+  // `/0/op`, and it answers a wrong-typed `path` 422 where they answer 400.
+  // The billing steps below pin the v1 readings, deliberately in the same
+  // run, so neither can be read as the other.
+  {
+    name: "patch an order with an empty patch array, the no-op boundary",
+    request: (context) => ({
+      method: "PATCH",
+      path: `/v2/checkout/orders/${context.get("captureOrderId")}`,
+      json: [],
+      requestId: context.requestId("order-patch-empty"),
+    }),
+    expect: (exchange) => {
+      // Measured at sandbox (#418): `[]` is 204 here, as it is on the three
+      // v1 patch families. The emulator's own answer was not measured in
+      // that probe and is the published document's: `patch_request` carries
+      // `minItems: 0` on this route, where the v1 copy carries no bound, so
+      // the document and the measurement agree and this step is what keeps
+      // them agreeing.
+      expect(exchange.status).toBe(204);
+      expect(exchange.body).toBeNull();
+    },
+  },
+  {
+    name: "patch an order with a `from` the document types as a string",
+    request: (context) => ({
+      method: "PATCH",
+      path: `/v2/checkout/orders/${context.get("captureOrderId")}`,
+      json: [
+        {
+          op: "replace",
+          path: "/purchase_units/@reference_id=='default'/amount",
+          value: { currency_code: "USD", value: "11.00" },
+          from: 42,
+        },
+      ],
+      requestId: context.requestId("order-patch-wrong-typed-from"),
+    }),
+    expect: (exchange) => {
+      // Sandbox applies it and answers 204 (#418, credentialed), which is
+      // also the successful-patch step this route never had. The emulator
+      // agrees because `patch.from` is `handlerOwned` in the
+      // checkout_orders_v2 slice, the relaxation #257 made on the three v1
+      // families and left this one out of: vendor the type back and this
+      // goes red.
+      expect(exchange.status).toBe(204);
+      expect(exchange.body).toBeNull();
+    },
+  },
+  {
+    name: "patch an order with a `path` that is not a string, the pointer-type boundary",
+    request: (context) => ({
+      method: "PATCH",
+      path: `/v2/checkout/orders/${context.get("captureOrderId")}`,
+      json: [{ op: "replace", path: 42, value: "STUDIO" }],
+      requestId: context.requestId("order-patch-wrong-typed-path"),
+    }),
+    expect: (exchange) => {
+      // This family's own reading, measured (#418): 422 and the FIELD named
+      // without its index, where the v1 families answer
+      // `400 /0/path INVALID_PATCH_PATH`. The emulator answers it from
+      // lib/emulator/handlers/orders.ts, which had this refusal written all
+      // along and could not reach it while the vendored `patch.path` type
+      // made the gate answer a 400 first.
+      expect(exchange.status).toBe(422);
+      expect(text(exchange, "name")).toBe("UNPROCESSABLE_ENTITY");
+      expect(issues(exchange)).toContainEqual({
+        field: "path",
+        issue: "INVALID_JSON_POINTER_FORMAT",
+      });
+      expectDebugId(exchange);
+    },
+  },
+  {
+    name: "patch an order with an op the document does not publish",
+    request: (context) => ({
+      method: "PATCH",
+      path: `/v2/checkout/orders/${context.get("captureOrderId")}`,
+      json: [{ op: "banana", path: "/intent", value: "CAPTURE" }],
+      requestId: context.requestId("order-patch-unpublished-op"),
+    }),
+    expect: (exchange) => {
+      // The envelope and the NAME both surfaces send, measured (#418):
+      // `400 INVALID_REQUEST` with `INVALID_PARAMETER_VALUE`. Where they
+      // differ is the pointer, which is the entry below — so the pointer is
+      // not asserted here.
+      expect(exchange.status).toBe(400);
+      expect(text(exchange, "name")).toBe("INVALID_REQUEST");
+      expect(issues(exchange).map((one) => one.issue)).toContain(
+        "INVALID_PARAMETER_VALUE",
+      );
+      expectDebugId(exchange);
+    },
+    knownDrift: [
+      {
+        field: "error.details",
+        note:
+          "Sandbox points at `/op` and the emulator at `/0/op` for an `op` " +
+          "outside the document's six, under the same 400 INVALID_REQUEST " +
+          "envelope and the same INVALID_PARAMETER_VALUE name (#418, " +
+          "measured). The NAME is why this route is not the plan route's " +
+          "twin: there sandbox says MALFORMED_REQUEST_JSON at `/0/op`, so " +
+          "the two families disagree about the name AND the pointer, in " +
+          "opposite directions. Not closed because the pointer comes from " +
+          "the walker in lib/emulator/openapi/schema.ts, which addresses " +
+          "every array member by index across every slice, and dropping the " +
+          "index for this one type would need a per-type pointer rule " +
+          "measured on more than one array. What would close it: that " +
+          "measurement, which is the shape #318 is for.",
+      },
+    ],
+  },
+  {
+    name: "patch an order with a member that is not an object",
+    request: (context) => ({
+      method: "PATCH",
+      path: `/v2/checkout/orders/${context.get("captureOrderId")}`,
+      json: ["not an object"],
+      requestId: context.requestId("order-patch-non-object-member"),
+    }),
+    expect: (exchange) => {
+      // One name across both patch vocabularies, measured on all five patch
+      // routes the #418 probe sent it to: `400 /0 MALFORMED_REQUEST_JSON`.
+      // The emulator said INVALID_PARAMETER_SYNTAX until #418 named the
+      // `patch` type in MISMATCH_ISSUES.
+      expect(exchange.status).toBe(400);
+      expect(issues(exchange)).toContainEqual({
+        field: "/0",
+        issue: "MALFORMED_REQUEST_JSON",
+      });
+      expectDebugId(exchange);
+    },
+    knownDrift: [
+      {
+        field: "links",
+        note:
+          "PREDICTED, not measured: the #418 probe recorded the status, the " +
+          "field and the issue on this row and not the links. Sandbox omits " +
+          "links exactly when the request body failed DESERIALISATION, " +
+          "measured on the plan route's identical body and on the " +
+          "subscription capture's wrong-typed `amount`, and the emulator " +
+          "attaches its `information_link` in every case. This entry is the " +
+          "prediction written down where the first credentialed run of this " +
+          "step will judge it: if sandbox sends a link here the run fails " +
+          "on an entry that matched nothing, which is the outcome that " +
+          "teaches something. Closing it means threading the failure CLASS " +
+          "from the object and array cases in " +
+          "lib/emulator/openapi/schema.ts through to the link decoration, " +
+          "which closes it on every route at once (#264).",
+      },
+      {
+        field: "keyPaths",
+        note:
+          "The `links` difference one level down (`links[].href`, " +
+          "`links[].method`, `links[].rel`), plus `details[].value`: the " +
+          "emulator echoes the offending member and a deserialisation " +
+          "answer carries no `value`. Recorded separately because the " +
+          "projection compares key paths in their own comparison, so " +
+          "recording the cause alone leaves the run red on its consequence " +
+          "(#264). Predicted on the same evidence as the entry above.",
+      },
+    ],
+  },
   {
     name: "capture an order the buyer has not approved",
     request: (context) => ({
@@ -637,6 +806,289 @@ const billingSteps: ScenarioStep[] = [
       elementById(body, "plans", context.get("planId")),
   },
   {
+    // Half of the reconciliation #257 asked for, and the half that says the
+    // document is STRICTER than the API: `patch.from` is typed `string`, this
+    // sends a number, and both surfaces apply the patch. The emulator agrees
+    // because the slice hands `patch.from` to its handler
+    // (scripts/vendor-openapi.mjs, `handlerOwned`), which is a relaxation
+    // resting on this step — vendor the type back and this goes red.
+    name: "patch a plan with a `from` the document types as a string",
+    request: (context) => ({
+      method: "PATCH",
+      path: `/v1/billing/plans/${context.get("planId")}`,
+      json: [
+        {
+          op: "replace",
+          path: "/description",
+          value: "studio-contract wrong-typed from",
+          from: 42,
+        },
+      ],
+      requestId: context.requestId("plan-patch-wrong-typed-from"),
+    }),
+    expect: (exchange) => {
+      // 204 and no body: PayPal's answer to every plan patch it accepts.
+      expect(exchange.status).toBe(204);
+      expect(exchange.body).toBeNull();
+    },
+  },
+  {
+    // The other half: an `op` outside the document's enum of six. This is a
+    // refusal that MOVED with #257 — before the body was vendored the
+    // emulator answered it from lib/emulator/handlers/plans.ts with a 422,
+    // and sandbox answers 400 with a pointer at the member, which is what
+    // the gate now sends.
+    name: "patch a plan with an op the document does not publish",
+    request: (context) => ({
+      method: "PATCH",
+      path: `/v1/billing/plans/${context.get("planId")}`,
+      json: [{ op: "banana", path: "/description", value: "studio-contract" }],
+      requestId: context.requestId("plan-patch-unpublished-op"),
+    }),
+    expect: (exchange) => {
+      expect(exchange.status).toBe(400);
+      // The pointer both surfaces send. The NAME is the recorded difference
+      // below, so it is not asserted here.
+      expect(issues(exchange).map((one) => one.field)).toContain("/0/op");
+      expectDebugId(exchange);
+    },
+    knownDrift: [
+      {
+        field: "error.details",
+        note:
+          "Sandbox calls an `op` outside the enum MALFORMED_REQUEST_JSON and " +
+          "the emulator calls it INVALID_PARAMETER_VALUE, both at `/0/op` " +
+          "with the same 400 INVALID_REQUEST envelope (#257, measured). Not " +
+          "closed here because the emulator answers INVALID_PARAMETER_VALUE " +
+          "to EVERY enum violation on every family, and Orders v2 is measured " +
+          "answering exactly that for the same mistake on its own patch " +
+          "route (`/op INVALID_PARAMETER_VALUE`, same run): this is one " +
+          "family's vocabulary, not a wrong answer, and renaming it globally " +
+          "would break the family that is already right. What would close " +
+          "it: a per-family name for an enum violation, measured on more " +
+          "than one enum per family, which is the shape #318 is for.",
+      },
+      {
+        field: "links",
+        note:
+          "Sandbox sends `links: []` here and the emulator attaches its " +
+          "`information_link` (#257, measured). This is the discriminator " +
+          "the subscription-capture entry below already names, corroborated " +
+          "on a route it was not measured on: sandbox omits links exactly " +
+          "when the request body failed DESERIALISATION, and its own answer " +
+          "here is MALFORMED_REQUEST_JSON, which is that layer saying so. " +
+          "Not closed for the same reason as there, that the emulator drops " +
+          "the class before the envelope, and closing it in one place would " +
+          "close it in both.",
+      },
+      {
+        field: "keyPaths",
+        note:
+          "The `links` difference one level down (`links[].href`, " +
+          "`links[].method`, `links[].rel`), plus `details[].value`: the " +
+          "emulator echoes the offending `banana` and sandbox's " +
+          "deserialisation answer carries no `value` at all. Recorded " +
+          "separately because the projection compares key paths in their own " +
+          "comparison, so recording the cause alone leaves the run red on " +
+          "its consequence (#264).",
+      },
+    ],
+  },
+  {
+    // The third refusal #257 moved to the gate, and the one whose
+    // measurement lived only in the pull request body until review of PR
+    // #421 put it here: a patch member that is not an object. Both surfaces
+    // answer `400 /0 MALFORMED_REQUEST_JSON` since #418 gave the `patch`
+    // type that name in lib/emulator/openapi/schema.ts, so what was the
+    // `error.details` entry on this step is now asserted instead. Before
+    // the body was vendored both surfaces' answers were unreachable from
+    // here: the handler refused this body with a 422 and no pointer.
+    name: "patch a plan with a member that is not an object",
+    request: (context) => ({
+      method: "PATCH",
+      path: `/v1/billing/plans/${context.get("planId")}`,
+      json: ["not an object"],
+      requestId: context.requestId("plan-patch-non-object-member"),
+    }),
+    expect: (exchange) => {
+      expect(exchange.status).toBe(400);
+      // The pointer AND the name, at the member rather than at the document
+      // (#257 for the pointer, #418 for the name, both credentialed).
+      expect(issues(exchange)).toContainEqual({
+        field: "/0",
+        issue: "MALFORMED_REQUEST_JSON",
+      });
+      expectDebugId(exchange);
+    },
+    knownDrift: [
+      {
+        field: "links",
+        note:
+          "Sandbox sends `links: []` here and the emulator attaches its " +
+          "`information_link`, the same discriminator as the enum entry " +
+          "above and on the same route: sandbox omits links exactly when " +
+          "the request body failed DESERIALISATION, and its own answer here " +
+          "is MALFORMED_REQUEST_JSON, which is that layer saying so. " +
+          "Closing it in one place closes it in both.",
+      },
+      {
+        field: "keyPaths",
+        note:
+          "The `links` difference one level down (`links[].href`, " +
+          "`links[].method`, `links[].rel`), plus `details[].value`: the " +
+          "emulator echoes the offending member and sandbox's " +
+          "deserialisation answer carries no `value` at all. Recorded " +
+          "separately because the projection compares key paths in their " +
+          "own comparison, so recording the cause alone leaves the run red " +
+          "on its consequence (#264).",
+      },
+    ],
+  },
+  {
+    name: "patch a plan with an empty patch array, the no-op boundary",
+    request: (context) => ({
+      method: "PATCH",
+      path: `/v1/billing/plans/${context.get("planId")}`,
+      json: [],
+      requestId: context.requestId("plan-patch-empty"),
+    }),
+    expect: (exchange) => {
+      // Measured credentialed (#418, three probe rounds): sandbox answers a
+      // no-op patch 204 on this route, on the subscription and on the
+      // product. The emulator refused it 422 INVALID_PARAMETER_VALUE with
+      // prose about a non-empty array, a rule `patch_request` does not make
+      // (no `minItems`) and PayPal does not enforce. This step is the one
+      // that proves the acceptance, which is why item 1 of #418 could not be
+      // closed by a rename.
+      expect(exchange.status).toBe(204);
+      expect(exchange.body).toBeNull();
+    },
+  },
+  {
+    name: "patch a plan with move, refused by name and by pointer",
+    request: (context) => ({
+      method: "PATCH",
+      path: `/v1/billing/plans/${context.get("planId")}`,
+      json: [{ op: "move", path: "/description", from: "/name" }],
+      requestId: context.requestId("plan-patch-move"),
+    }),
+    expect: (exchange) => {
+      // The row exactly as the probe recorded it (#257 and #418,
+      // credentialed): 422, PayPal's own name for the refusal, and the
+      // pointer with the member's index. The emulator answered
+      // INVALID_PARAMETER_VALUE with no field at all, so a caller sending
+      // four operations could not tell which one PayPal would not honor.
+      expect(exchange.status).toBe(422);
+      expect(text(exchange, "name")).toBe("UNPROCESSABLE_ENTITY");
+      expect(issues(exchange)).toContainEqual({
+        field: "/0/op",
+        issue: "UNSUPPORTED_PATCH_OPERATION",
+      });
+      expectDebugId(exchange);
+    },
+  },
+  {
+    name: "patch a plan with copy, refused the same way as move",
+    request: (context) => ({
+      method: "PATCH",
+      path: `/v1/billing/plans/${context.get("planId")}`,
+      json: [{ op: "copy", path: "/description", from: "/name" }],
+      requestId: context.requestId("plan-patch-copy"),
+    }),
+    expect: (exchange) => {
+      // The second of the two ops PayPal refuses outright on this
+      // vocabulary. Both are sent because `from` is unreadable at PayPal
+      // precisely BECAUSE these two never run, which is the argument
+      // `handlerOwned: [["patch", "from"]]` rests on: one op measured would
+      // leave the other half of it unchecked.
+      expect(exchange.status).toBe(422);
+      expect(issues(exchange)).toContainEqual({
+        field: "/0/op",
+        issue: "UNSUPPORTED_PATCH_OPERATION",
+      });
+    },
+  },
+  {
+    name: "patch a plan with a `path` that is not a string",
+    request: (context) => ({
+      method: "PATCH",
+      path: `/v1/billing/plans/${context.get("planId")}`,
+      json: [{ op: "replace", path: 42, value: "studio-contract" }],
+      requestId: context.requestId("plan-patch-wrong-typed-path"),
+    }),
+    expect: (exchange) => {
+      // The v1 families' reading, measured (#418): 400, the member's own
+      // pointer, and PayPal's name for it. Orders v2 answers the same
+      // mistake 422 at `path`, which the orders scenario pins in the same
+      // run so the two cannot be confused for one rule.
+      expect(exchange.status).toBe(400);
+      expect(issues(exchange)).toContainEqual({
+        field: "/0/path",
+        issue: "INVALID_PATCH_PATH",
+      });
+      expectDebugId(exchange);
+    },
+  },
+  {
+    name: "patch the product's description",
+    request: (context) => ({
+      method: "PATCH",
+      path: `/v1/catalogs/products/${context.get("productId")}`,
+      json: [
+        {
+          op: "replace",
+          path: "/description",
+          value: "PayPal Studio contract suite, patched",
+        },
+      ],
+      requestId: context.requestId("product-patch-description"),
+    }),
+    expect: (exchange) => {
+      // The successful patch this route never had a step for, and the reason
+      // it needs one now: #418 changed what this handler ACCEPTS, so the
+      // path that still has to work is worth a request rather than an
+      // assumption. 204 and no body, as PayPal documents.
+      expect(exchange.status).toBe(204);
+      expect(exchange.body).toBeNull();
+    },
+  },
+  {
+    name: "patch a product with an empty patch array, the no-op boundary",
+    request: (context) => ({
+      method: "PATCH",
+      path: `/v1/catalogs/products/${context.get("productId")}`,
+      json: [],
+      requestId: context.requestId("product-patch-empty"),
+    }),
+    expect: (exchange) => {
+      // Measured on this route too (#418): 204, where the handler answered
+      // `400 / INVALID_PARAMETER_VALUE`.
+      expect(exchange.status).toBe(204);
+      expect(exchange.body).toBeNull();
+    },
+  },
+  {
+    name: "patch a product with move, refused by name and by pointer",
+    request: (context) => ({
+      method: "PATCH",
+      path: `/v1/catalogs/products/${context.get("productId")}`,
+      json: [{ op: "move", path: "/description", from: "/name" }],
+      requestId: context.requestId("product-patch-move"),
+    }),
+    expect: (exchange) => {
+      // The plan route's measurement applied to the other document that
+      // vendors the same `patch` schema, and this step is what MEASURES it
+      // here: the probe sent `move` to the plan alone. If sandbox answers a
+      // product differently, the diff says so and the name becomes per
+      // route rather than per vocabulary.
+      expect(exchange.status).toBe(422);
+      expect(issues(exchange)).toContainEqual({
+        field: "/0/op",
+        issue: "UNSUPPORTED_PATCH_OPERATION",
+      });
+    },
+  },
+  {
     name: "create a subscription",
     request: (context) => ({
       method: "POST",
@@ -698,6 +1150,60 @@ const billingSteps: ScenarioStep[] = [
       expect(text(exchange, "status")).toBe("APPROVAL_PENDING");
       // Same `edit PATCH` as the create above — see #220.
       expect(linkRels(exchange)).toContain("edit");
+    },
+  },
+  {
+    // The subscriptions half of #257, and the one refusal the two surfaces
+    // spell identically: a patch member with no `op`. It has to be a BODY
+    // refusal, because a well-formed patch of an APPROVAL_PENDING
+    // subscription answers 404 INVALID_RESOURCE_ID at sandbox and 422
+    // SUBSCRIPTION_STATUS_INVALID at the emulator (measured, #257) — body
+    // validation runs before that lookup on both, which is the same property
+    // the capture steps below rest on.
+    //
+    // Before the body was vendored this came from
+    // lib/emulator/handlers/subscriptions.ts as a 422 with no pointer, so
+    // this step is where "the refusal moved, and it moved to what PayPal
+    // sends" is checked rather than argued.
+    name: "patch a subscription with a member that has no op",
+    request: (context) => ({
+      method: "PATCH",
+      path: `/v1/billing/subscriptions/${context.get("subscriptionId")}`,
+      json: [{ path: "/custom_id", value: "STUDIO" }],
+      requestId: context.requestId("subscription-patch-no-op"),
+    }),
+    expect: (exchange) => {
+      expect(exchange.status).toBe(400);
+      expect(issues(exchange)).toContainEqual({
+        field: "/0/op",
+        issue: "MISSING_REQUIRED_PARAMETER",
+      });
+    },
+  },
+  {
+    name: "patch a subscription with an empty patch array, the no-op boundary",
+    request: (context) => ({
+      method: "PATCH",
+      path: `/v1/billing/subscriptions/${context.get("subscriptionId")}`,
+      json: [],
+      requestId: context.requestId("subscription-patch-empty"),
+    }),
+    expect: (exchange) => {
+      // Measured credentialed (#418): 204, and measured on a subscription in
+      // exactly the state this suite can reach. That is what makes this row
+      // say more than "the no-op is accepted": a WELL-FORMED patch of an
+      // APPROVAL_PENDING subscription answers 404 INVALID_RESOURCE_ID at
+      // sandbox (#257), so the 204 is decided in front of whatever refuses
+      // a patch this subscription's state cannot take, and the emulator's
+      // handler now answers it in that order too.
+      //
+      // `move` and `copy` are NOT sent to this route, for the reason the
+      // `from` row is not: only the body layer is comparable here, and this
+      // step is at that layer while a handler refusal would be compared
+      // against sandbox's resource lookup. The emulator's own answer is
+      // pinned offline in tests/unit/emulator-subscriptions-plans.test.ts.
+      expect(exchange.status).toBe(204);
+      expect(exchange.body).toBeNull();
     },
   },
   {
@@ -1029,6 +1535,52 @@ const webhookSteps: ScenarioStep[] = [
       // The id must survive a patch: every stored delivery and every
       // verify-webhook-signature call names it.
       expect(text(exchange, "id")).toBe(context.get("webhookId"));
+    },
+  },
+  {
+    name: "patch the endpoint with an empty patch array, which this route refuses",
+    request: (context) => ({
+      method: "PATCH",
+      path: `/v1/notifications/webhooks/${context.get("webhookId")}`,
+      json: [],
+    }),
+    expect: (exchange) => {
+      // The one patch route of the five that refuses a no-op, measured
+      // credentialed (#418, three probe rounds): `400
+      // WEBHOOK_PATCH_REQUEST_NO_CHANGE`, where the plan, subscription and
+      // product patches answer 204. This step exists because #418 made
+      // those three accept one, and a shared rule would have flattened this
+      // route with them: it is the boundary that keeps the change honest.
+      //
+      // MEASURED here: the status and the code. INFERRED: that the code
+      // sits in the envelope's `name` with an empty `details[]`, which is
+      // why the assertion reads `name` rather than `issues()`. The
+      // reasoning is this family's own 404, observed doing exactly that
+      // (#218 B.2); this step is what judges it.
+      expect(exchange.status).toBe(400);
+      expect(text(exchange, "name")).toBe("WEBHOOK_PATCH_REQUEST_NO_CHANGE");
+      expectDebugId(exchange);
+    },
+  },
+  {
+    name: "patch the endpoint with a `path` that is not a string",
+    request: (context) => ({
+      method: "PATCH",
+      path: `/v1/notifications/webhooks/${context.get("webhookId")}`,
+      json: [{ op: "replace", path: 42, value: "https://example.com/x" }],
+    }),
+    expect: (exchange) => {
+      // The fourth v1 patch family on #418's item 4. The probe measured
+      // `400 /0/path INVALID_PATCH_PATH` on the v1 families and the suite
+      // was pinning three of them, so this step is what turns the webhook
+      // route from a probe recollection into a comparison (review of PR
+      // #436).
+      expect(exchange.status).toBe(400);
+      expect(issues(exchange)).toContainEqual({
+        field: "/0/path",
+        issue: "INVALID_PATCH_PATH",
+      });
+      expectDebugId(exchange);
     },
   },
   {

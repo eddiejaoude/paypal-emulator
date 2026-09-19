@@ -7,21 +7,16 @@ import {
 import { isOffline } from "@/lib/env";
 import { SubscriberActions } from "@/components/dashboard/subscriber-actions";
 import { Badge } from "@/components/ui/badge";
-import { fmtCurrency, fmtDate } from "@/lib/format";
+import { fmtCurrency } from "@/lib/format";
 import { EmptyRow, EmptyPanel } from "@/components/ui/empty-state";
 
 import type { Metadata } from "next";
 import { navLabel } from "@/components/layout/nav-items";
 import { SectionLabel } from "@/components/ui/section-label";
 import { MoneyCell } from "@/components/ui/money-cell";
+import { nextBillingLabel } from "@/lib/subscription-status";
 
 export const metadata: Metadata = { title: navLabel("subscriptions") };
-
-// '—' is the sentinel for "no billing date yet" — guard before parsing
-function fmtNextBillingDate(iso: string): string {
-  if (iso === "—") return "—";
-  return fmtDate(iso);
-}
 
 function intervalLabel(interval: string, count: number) {
   if (count === 1) return `/ ${interval.toLowerCase()}`;
@@ -76,7 +71,7 @@ export default async function SubscriptionsPage() {
         {plans.length === 0 && (
           <EmptyPanel
             message="No billing plans yet."
-            hint="Create plans in the PayPal dashboard and sync — or load sample data to explore."
+            hint="Create plans in the PayPal dashboard and sync, or load sample data to explore."
           />
         )}
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
@@ -215,7 +210,7 @@ export default async function SubscriptionsPage() {
                       {sub.trialEndsAt && sub.status === "ACTIVE" && (
                         <span
                           className="ml-2 rounded border border-violet-900/60 bg-violet-950/40 px-1.5 py-0.5 text-[10px] font-medium text-violet-400"
-                          title={`Free trial — first charge on ${sub.trialEndsAt}`}
+                          title={`Free trial: first charge on ${sub.trialEndsAt}`}
                         >
                           TRIAL until {sub.trialEndsAt}
                         </span>
@@ -234,7 +229,7 @@ export default async function SubscriptionsPage() {
                       {!!sub.outstandingBalance && (
                         <p
                           className="mt-1 text-[11px] font-medium text-amber-400"
-                          title="Unpaid balance a failed cycle left behind — POST /v1/billing/subscriptions/{id}/capture collects it"
+                          title="Unpaid balance a failed cycle left behind: POST /v1/billing/subscriptions/{id}/capture collects it"
                         >
                           {fmtCurrency(sub.outstandingBalance, sub.currency)}{" "}
                           outstanding
@@ -242,7 +237,7 @@ export default async function SubscriptionsPage() {
                       )}
                     </td>
                     <td className="px-5 py-4 text-xs text-zinc-400">
-                      {fmtNextBillingDate(sub.nextBillingDate)}
+                      {nextBillingLabel(sub.nextBillingDate, sub.status)}
                     </td>
                     <td className="px-5 py-4">
                       <SubscriberActions
@@ -272,7 +267,7 @@ export default async function SubscriptionsPage() {
             </p>
             <p className="text-xs text-zinc-400">
               {offline
-                ? "Renew / fail-payment are offline simulations — suspend, reactivate and cancel fire the same webhooks real PayPal sends"
+                ? "Renew / fail-payment are offline simulations. Suspend, reactivate and cancel fire the same webhooks real PayPal sends"
                 : "Suspend, reactivate and cancel call the real Subscriptions API"}
             </p>
           </div>

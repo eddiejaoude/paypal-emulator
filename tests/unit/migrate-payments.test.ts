@@ -290,3 +290,71 @@ describe("synced_transactions migration — Order / PaymentTransaction split", (
     ]);
   });
 });
+
+/**
+ * The other side of the same gate: a file that reached `kind` + `row_key`
+ * WITHOUT the reference pair. No ALTER ever adds that pair, so such a file
+ * exists, and every read of it failed until the gate stopped calling it
+ * current: getReportedTransactionsForOrder in lib/sync-store.ts, and the
+ * CREATE INDEX for idx_st_reference in ensureSchema, which takes the whole
+ * open down with it.
+ */
+describe("a table with kind and row_key but no reference pair", () => {
+  it("is rebuilt, so the pair and its index exist afterwards", async () => {
+    const { ensureSchema } = await import("@/lib/db");
+    const db = createClient({ url: `file:${join(dir, "no-pair.db")}` });
+    await db.batch(
+      [
+        `CREATE TABLE synced_transactions (
+          row_key         TEXT PRIMARY KEY,
+          transaction_id  TEXT,
+          kind            TEXT NOT NULL DEFAULT 'transaction',
+          status          TEXT NOT NULL,
+          amount          REAL NOT NULL,
+          currency        TEXT NOT NULL,
+          paypal_order_id TEXT,
+          customer        TEXT NOT NULL DEFAULT '',
+          created_at      TEXT NOT NULL,
+          intent          TEXT,
+          raw             TEXT NOT NULL DEFAULT '{}'
+        )`,
+        `INSERT INTO synced_transactions
+           (row_key, transaction_id, kind, status, amount, currency,
+            paypal_order_id, customer, created_at)
+         VALUES ('5TY05013RG002845M', '5TY05013RG002845M', 'transaction',
+                 'COMPLETED', 149.99, 'USD',
+                 '${SAMPLE_TRANSACTIONS.referencedOrder}',
+                 '${SAMPLE_EMAILS.chen}', '2026-06-14T14:23:01Z')`,
+      ],
+      "write",
+    );
+
+    await ensureSchema(db);
+
+    const row = await db.execute(
+      `SELECT kind, amount, customer, paypal_reference_id,
+              paypal_reference_id_type
+         FROM synced_transactions WHERE row_key = '5TY05013RG002845M'`,
+    );
+    // The rebuild recovers the pair from paypal_order_id and loses nothing.
+    expect(at(row.rows, 0)).toMatchObject({
+      kind: "transaction",
+      amount: 149.99,
+      customer: SAMPLE_EMAILS.chen,
+      paypal_reference_id: SAMPLE_TRANSACTIONS.referencedOrder,
+      paypal_reference_id_type: "ODR",
+    });
+
+    // The index the journey's reporting lookup names, which could not be
+    // created while the columns were missing.
+    const indexes = await db.execute(
+      `SELECT name FROM sqlite_master
+        WHERE type = 'index' AND tbl_name = 'synced_transactions'`,
+    );
+    expect(indexes.rows.map((r) => String(r.name))).toContain(
+      "idx_st_reference",
+    );
+
+    db.close();
+  });
+});

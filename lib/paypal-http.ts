@@ -24,6 +24,23 @@ import { sleep } from "@/lib/sleep";
 
 export type PayPalHttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
+/**
+ * Why a call failed with no HTTP status. `status` being null says only "no
+ * response"; the three ways that happens want three different answers from a
+ * caller, and they are already told apart at the throw site
+ * (paypalRequest's catch), so the distinction is recorded here rather than
+ * left to be re-derived by matching the message:
+ *
+ *   • "network"  — the fetch itself failed (DNS, connection refused, reset).
+ *   • "timeout"  — the per-attempt deadline fired (AbortError).
+ *   • "redirect" — the redirect fence #274 made loud: something other than
+ *                  PayPal is answering for the configured base. NOT a blip,
+ *                  and never to be reported as an unreachable origin.
+ *
+ * `null` for a status-bearing error, where the status is the answer.
+ */
+export type PayPalErrorReason = "network" | "timeout" | "redirect" | null;
+
 /** Normalized error for any failed PayPal API call. */
 export class PayPalApiError extends Error {
   /** HTTP status, or null for network/timeout failures. */
@@ -41,16 +58,32 @@ export class PayPalApiError extends Error {
    * rate limit has to be respected one level up.
    */
   readonly retryAfterMs: number | null;
+  /**
+   * Why a null-status call failed, told apart at the throw site. `null` for a
+   * status-bearing error. Lets a caller distinguish an unreachable origin
+   * (network, timeout) from the redirect fence, which must never be reported
+   * as one. See {@link PayPalErrorReason}.
+   */
+  readonly reason: PayPalErrorReason;
 
-  constructor(args: {
-    method: PayPalHttpMethod;
-    path: string;
-    status: number | null;
-    body: unknown;
-    debugId: string | null;
-    retryAfterMs?: number | null;
-    detail?: string;
-  }) {
+  constructor(
+    args: {
+      method: PayPalHttpMethod;
+      path: string;
+      body: unknown;
+      debugId: string | null;
+      retryAfterMs?: number | null;
+      detail?: string;
+    } &
+      // The domain modelled so the wrong state cannot be typed: a null-status
+      // failure MUST name why (network | timeout | redirect), and a
+      // status-bearing one cannot carry a reason at all. The next null-status
+      // throw cannot forget it, and none can land as `reason: null` by mistake.
+      (
+        | { status: number; reason?: never }
+        | { status: null; reason: Exclude<PayPalErrorReason, null> }
+      ),
+  ) {
     const summary =
       args.detail ??
       (typeof args.body === "string"
@@ -70,6 +103,7 @@ export class PayPalApiError extends Error {
     this.path = args.path;
     this.debugId = args.debugId;
     this.retryAfterMs = args.retryAfterMs ?? null;
+    this.reason = args.reason ?? null;
   }
 
   /** The error body as a display string (raw text or serialized JSON). */
@@ -363,17 +397,19 @@ export async function paypalRequest<T = unknown>(
       // exists to be unmistakable. The stand-in would answer the same 3xx to
       // every attempt anyway, so it is named and thrown on the first one.
       const refusedRedirect = isUnexpectedRedirect(err);
+      const timedOut = err instanceof Error && err.name === "AbortError";
       lastError = new PayPalApiError({
         method,
         path,
         status: null,
         body: null,
         debugId: null,
+        reason: refusedRedirect ? "redirect" : timedOut ? "timeout" : "network",
         detail: refusedRedirect
           ? `refused to follow a redirect away from the configured PayPal ` +
             `API base (${base}): something other than PayPal is answering ` +
             `for it`
-          : err instanceof Error && err.name === "AbortError"
+          : timedOut
             ? `no response within ${timeoutMs}ms`
             : err instanceof Error
               ? err.message

@@ -20,6 +20,8 @@ import "server-only";
 import { cache } from "react";
 
 import { SUBSCRIPTION_STATUS_PRESENTATION } from "@/lib/subscription-status";
+import { resourceRefKey } from "@/lib/request-correlation";
+import type { PaymentRecordRef } from "@/lib/request-correlation";
 import { isOrder, isPaymentTransaction, paypalIdFor } from "@/types";
 import type {
   PaymentRecord,
@@ -54,6 +56,7 @@ import {
   getSyncedPayments,
   getPaymentById,
   countPaymentsByTransactionId,
+  resolvePaymentRowKeys,
   getPaymentsPage,
   countPayments,
   type PaymentFilters,
@@ -265,6 +268,52 @@ export async function countPaymentsForTransactionId(
     ).length;
   }
   return countPaymentsByTransactionId(transactionId);
+}
+
+/**
+ * The row key each timeline link on the API Requests page must carry, keyed
+ * by resourceRefKey(). A pair that resolves to no single record is absent,
+ * and the surface says so instead of offering a link (issue #384).
+ *
+ * Through the same fallback every payment read here goes through, so a link
+ * is offered exactly when the page it points at can resolve the row: before
+ * a transactions sync the samples ARE the dataset, and a recorded call
+ * naming a real PayPal id has no sample to open.
+ */
+export async function resolveTimelineRowKeys(
+  refs: readonly PaymentRecordRef[],
+): Promise<Record<string, string>> {
+  // Before the fallback decision, not after it: a `?requestId=` view and an
+  // unfiltered page with no payment ids on it would otherwise pay a
+  // sync_meta read for an answer that is empty by construction, which is
+  // how getResourceRefsForLogs orders the same guard (review of #384).
+  if (refs.length === 0) return {};
+  if (await samplesStandIn(hasSyncedTransactions)) {
+    const resolved: Record<string, string> = {};
+    for (const ref of refs) {
+      const match = findMockPaymentOfKind(ref);
+      if (match) resolved[resourceRefKey(ref.kind, ref.id)] = match.id;
+    }
+    return resolved;
+  }
+  return resolvePaymentRowKeys(refs);
+}
+
+/**
+ * The one sample payment an id addresses AS a kind, mirroring the store's
+ * resolution: an order by its own row key, a reporting row by PayPal's
+ * transaction_id where exactly one sample carries it.
+ */
+function findMockPaymentOfKind(
+  ref: PaymentRecordRef,
+): StoredPayment | undefined {
+  if (ref.kind === "order") {
+    return mockPayments.find((p) => isOrder(p) && p.id === ref.id);
+  }
+  const reported = mockPayments.filter(
+    (p) => isPaymentTransaction(p) && p.transactionId === ref.id,
+  );
+  return reported.length === 1 ? reported[0] : undefined;
 }
 
 export async function getPaymentWithTimeline(

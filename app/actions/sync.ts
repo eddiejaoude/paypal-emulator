@@ -15,6 +15,7 @@ import {
   type ActionResult,
   fail,
   refreshDashboard,
+  thrownMessage,
 } from "@/app/actions/result";
 import {
   getPayPalToken,
@@ -47,6 +48,7 @@ import {
   MODE_CONTROL_LABEL,
   MODE_LABEL,
   OFFLINE_PIN_HINT,
+  SYNC_NEXT_STEP,
 } from "@/lib/mode-copy";
 import { isOffline } from "@/lib/env";
 import {
@@ -283,7 +285,11 @@ async function runFullSync(
   try {
     token = await getPayPalToken();
   } catch (err) {
-    const error = err instanceof Error ? err.message : "Sync failed";
+    const error = thrownMessage(
+      "get an access token for the sync",
+      err,
+      SYNC_NEXT_STEP,
+    );
     return abandonRun(runId, startedAt, prevSource, error);
   }
 
@@ -392,7 +398,7 @@ async function runTypeSync(
     refreshDashboard({ paths: REFRESH_PATHS[type], broadcast: true });
     return { success: true, counts };
   } catch (err) {
-    const error = err instanceof Error ? err.message : "Sync failed";
+    const error = thrownMessage(`sync ${type}`, err, SYNC_NEXT_STEP);
     // Record first (into the attempted environment's history), then revert.
     await addSyncRun({
       id: runId,

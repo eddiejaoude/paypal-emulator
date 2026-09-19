@@ -870,7 +870,18 @@ function resolveTarget(
  * — `""` and `"   "` with them — INVALID_PARAMETER_VALUE, at `/0/op` rather
  * than at `op` with the operation's number in prose. It reports every bad
  * operation in one 400 where this loop stopped at the first, and the pointer
- * says which one, which is what the prose was for.
+ * says which one, which is what the prose was for. Sandbox points at `/op`
+ * for the same mistake on this route, which is a recorded difference rather
+ * than this file's to fix (#418, and the contract step that carries it).
+ *
+ * `path` IS checked here, and since #418 it reaches this function: the type
+ * check the gate used to answer said `400 /0/path INVALID_PARAMETER_SYNTAX`
+ * where sandbox answers `422 path INVALID_JSON_POINTER_FORMAT` (credentialed,
+ * three probe rounds), a status no pre-dispatch 400 can carry. So
+ * `patch.path` is `handlerOwned` in the checkout_orders_v2 slice, beside
+ * `patch.from`, and the refusal below is the measured one. The v1 patch
+ * families answer that mistake `400 /0/path INVALID_PATCH_PATH` from the
+ * gate: two vocabularies, two answers, neither copied onto the other.
  */
 function applyOperation(
   draft: PatchDraft,
@@ -891,7 +902,11 @@ function applyOperation(
     );
   }
   if (typeof operation.path !== "string") {
+    // `path`, not `/0/path`: sandbox names the FIELD here and not its
+    // position in the document (#418, measured), which is the same shape its
+    // other patch refusals wear on this route.
     return unprocessable("INVALID_JSON_POINTER_FORMAT", POINTER_FORMAT, {
+      field: "path",
       location: "body",
     });
   }

@@ -21,6 +21,7 @@ import { describe, expect, it } from "vitest";
 import {
   EXPLORER_HEADERS,
   buildExplorerRequest,
+  headerProblem,
   isMutating,
   newRequestId,
   pathParameterNames,
@@ -137,6 +138,75 @@ describe("pathParameterProblem", () => {
     expect(built.ok).toBe(false);
     if (built.ok) return;
     expect(built.error).toMatch(/only dots/);
+  });
+});
+
+// Both halves of a header are rejectable by undici, and the developer must
+// read which field is wrong rather than `Headers.append: "..." is an invalid
+// header value`. Measured against Node's own fetch (v26.8.2): a value
+// carrying NUL, CR or LF fails `Headers.append`, a value carrying any other
+// C0 character or DEL reaches dispatch and fails there with
+// `invalid <name> header`, a value carrying an interior tab is SENT, and a
+// name outside RFC 9110's token set fails `Headers.append` as an invalid
+// header name. The guard follows those measurements, so the tab is allowed
+// and everything else in the class is refused.
+describe("headerProblem", () => {
+  it("accepts a header PayPal publishes and a draft can send", () => {
+    expect(headerProblem("PayPal-Request-Id", "studio-1")).toBeNull();
+    expect(headerProblem("prefer", "return=representation")).toBeNull();
+    // A URL value keeps its colons and slashes: only the name is a token.
+    expect(
+      headerProblem("PayPal-Mock-Response", '{"mock_application_codes":"x"}'),
+    ).toBeNull();
+    // Whitespace around a pasted value is noise and is trimmed, exactly as
+    // `pathParameterProblem` treats a pasted id.
+    expect(headerProblem("prefer", " return=minimal\n")).toBeNull();
+    // An interior tab is the one member of the control class undici really
+    // sends, and RFC 9110 allows it in a field value, so a recorded value
+    // carrying one replays unedited instead of being refused.
+    expect(headerProblem("prefer", "return=minimal\tx")).toBeNull();
+  });
+
+  it("refuses a value carrying a control character, and names the header", () => {
+    expect(
+      headerProblem("PayPal-Request-Id", "studio-1\r\nPrefer: return=minimal"),
+    ).toMatch(/PayPal-Request-Id contains a control character/);
+    expect(headerProblem("prefer", "a\u0000b")).toMatch(/control character/);
+    expect(headerProblem("prefer", "a\u0001b")).toMatch(/control character/);
+    expect(headerProblem("prefer", "a\u007fb")).toMatch(/control character/);
+  });
+
+  it("refuses a name outside HTTP's token set, and names it", () => {
+    expect(headerProblem("x test", "v")).toMatch(/x test is not a header name/);
+    expect(headerProblem("x:test", "v")).toMatch(/is not a header name/);
+  });
+
+  // A bad name is echoed back so the field can be found, which says nothing
+  // when the offending character is one the developer cannot see: they read
+  // "xtest is not a header name" and see letters only. The code point is what
+  // makes it findable, and it is true of a visible non-ASCII character too.
+  it("names the code point when a bad name holds a character outside ASCII", () => {
+    expect(headerProblem("x\u200btest", "v")).toMatch(
+      /cannot have \(U\+200B\)/,
+    );
+    expect(headerProblem("x\u00a0test", "v")).toMatch(
+      /cannot have \(U\+00A0\)/,
+    );
+    expect(headerProblem("x\u0001test", "v")).toMatch(
+      /cannot have \(U\+0001\)/,
+    );
+    // A character above U+FFFF is two UTF-16 code units, so a class without
+    // the `u` flag names the surrogate half `U+D83D` here, for a character
+    // the developer can plainly see.
+    expect(headerProblem("x\u{1f600}test", "v")).toMatch(
+      /cannot have \(U\+1F600\)/,
+    );
+  });
+
+  it("says what is missing when a header has no name at all", () => {
+    expect(headerProblem("", "v")).toBe(
+      "A header needs a name before its value.",
+    );
   });
 });
 

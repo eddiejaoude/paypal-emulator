@@ -93,22 +93,49 @@ function idTool(
 }
 
 /**
+ * What an agent is told when the emulator refused and its body carried no
+ * reason.
+ *
+ * The refusal it normally carries is PayPal's own, and the only path that
+ * reaches this is `create_invoice`, so the refusal is whatever
+ * `handleCreateInvoice` can raise: `validate(invoiceBodyDetails(body))` at
+ * lib/emulator/handlers/invoicing.ts:294, which answers 422 with a detail on
+ * `/detail/currency_code`, `/items`, `/primary_recipients` or
+ * `/primary_recipients/0/billing_info/email_address` (:209-241).
+ * `errorBodyMessage` quotes that detail ahead of this sentence, and this
+ * sentence is only what is left when the body carried none.
+ *
+ * Round 1 (4046468046) reworded the sentence for the create path and left
+ * this comment citing INVOICE_NOT_SENDABLE, which is `handleSendInvoice`'s
+ * (invoicing.ts:474-478) and reaches an agent through `unwrap`, never here
+ * (#495 review, 4046799932).
+ */
+const EMULATOR_REFUSED =
+  "Studio's emulator refused to create that invoice and gave no reason. " +
+  "Check the amount and the recipient, then call again.";
+
+/**
  * The body of an emulator response, or its error as a thrown Error.
  *
  * A tool that drives an emulator handler directly (rather than a Server
- * Action) gets a PayPal-shaped response, not an ActionResult — and an agent
+ * Action) gets a PayPal-shaped response, not an ActionResult, and an agent
  * must not read a 422 refusal as a success, so the refusal is raised with
  * PayPal's own wording.
+ *
+ * The read was this file's own copy of the same four-line chain six other
+ * call sites had, and it was the last one still on `??`, which passed an
+ * empty `description` through and raised an Error with nothing in it (#431).
  */
-function emulatorResult(response: { status: number; body: unknown }): unknown {
+async function emulatorResult(response: {
+  status: number;
+  body: unknown;
+}): Promise<unknown> {
   if (response.status < 400) return response.body;
-  const body = (response.body ?? {}) as {
-    message?: string;
-    details?: Array<{ description?: string }>;
-  };
-  throw new Error(
-    body.details?.[0]?.description ?? body.message ?? "Emulator refused",
-  );
+  // Lazy, like every other dependency in this file: the tool registry has to
+  // load without a database or a Next server (the allowlist in
+  // eslint.config.mjs), and a refusal is the only path that reads this.
+  const { errorBodyMessage } = await import("@/lib/paypal-errors");
+  throw new Error(errorBodyMessage(response.body, EMULATOR_REFUSED));
 }
 
 // ─── Registry ──────────────────────────────────────────────────────────────────
