@@ -43,6 +43,7 @@ import {
   branchesPct,
   parseLcov,
 } from "../../scripts/coverage-common.mjs";
+import { scrubGitEnv } from "../../scripts/git-env.mjs";
 import { gitSandboxEnv, initSandboxRepo } from "../support/git-sandbox";
 import floors from "../../coverage-floors.json" with { type: "json" };
 
@@ -198,14 +199,14 @@ const LIB_LINES: Fraction = { hit: 193, of: 200 };
 
 /**
  * Git's variables are scrubbed because `.husky/pre-push` runs this suite and
- * git exports an absolute `GIT_DIR` to a hook in a linked worktree: inherited,
- * the gate would resolve `main` from the real repository and run its patch
- * half over whatever is checked out there. The four GitHub variables go for
- * the same reason on the other side: they decide whether the gate appends to
- * a step summary, which base ref it resolves, and whether it reaches for `gh`
- * to upsert a PR comment, and a unit run must do none of that. `undefined`
- * unsets a key rather than emptying it, which is how node builds a child's
- * environment.
+ * git exports an absolute `GIT_DIR` to a hook in a linked worktree. The gate
+ * now protects its own git children, while this environment protects the
+ * sandbox setup calls and the direct poison probe below. The four GitHub
+ * variables go for the same reason on the other side: they decide whether the
+ * gate appends to a step summary, which base ref it resolves, and whether it
+ * reaches for `gh` to upsert a PR comment, and a unit run must do none of that.
+ * `undefined` unsets a key rather than emptying it, which is how node builds a
+ * child's environment.
  */
 const CHILD_ENV: NodeJS.ProcessEnv = {
   ...gitSandboxEnv(),
@@ -268,6 +269,12 @@ type GateOptions = {
    * every run takes the skipped-note branch.
    */
   git?: boolean;
+  /** Extra environment merged over CHILD_ENV for the gate subprocess. */
+  env?: Record<string, string>;
+  /** Contents of the global config git finds through a synthetic HOME. */
+  globalGitConfig?: string;
+  /** A tracked file rewritten after the base commit. */
+  patch?: { path: string; contents: string };
 };
 
 /** `lib/**` branches a full point clear of its floor: every row passes, `ok`. */
@@ -313,10 +320,7 @@ function runGate(options: GateOptions = {}): GateRun {
     // Through the support helper, never a bare `git init`: it probes first, so
     // a sandbox can never re-initialise the worktree running the suite (#233).
     initSandboxRepo(dir, CHILD_ENV);
-    for (const args of [
-      ["add", "--all"],
-      ["commit", "--quiet", "-m", "base"],
-    ]) {
+    const git = (...args: string[]) => {
       const done = spawnSync("git", args, {
         cwd: dir,
         env: CHILD_ENV,
@@ -324,12 +328,26 @@ function runGate(options: GateOptions = {}): GateRun {
       });
       if (done.status !== 0)
         throw new Error(`git ${args.join(" ")} failed: ${done.stderr}`);
+    };
+    git("add", "--all");
+    git("commit", "--quiet", "-m", "base");
+    if (options.patch) {
+      git("switch", "--quiet", "-c", "topic");
+      writeFileSync(join(dir, options.patch.path), options.patch.contents);
+      git("add", "--all");
+      git("commit", "--quiet", "-m", "patch");
     }
   }
 
+  const env: NodeJS.ProcessEnv = { ...CHILD_ENV, ...options.env };
+  if (options.globalGitConfig !== undefined) {
+    const home = mkdtempSync(join(sandbox, "home-"));
+    writeFileSync(join(home, ".gitconfig"), options.globalGitConfig);
+    env.HOME = home;
+  }
   const run = spawnSync("node", [join(ROOT, "scripts", "coverage-gate.mjs")], {
     cwd: dir,
-    env: CHILD_ENV,
+    env,
     encoding: "utf8",
   });
   return {
@@ -558,4 +576,98 @@ describe("the gate's printed copy", () => {
       expect(printed.split("\n").filter((line) => DASH.test(line))).toEqual([]);
     });
   }
+});
+
+describe("the gate's git environment (#243)", () => {
+  it.each<[string, NodeJS.ProcessEnv, NodeJS.ProcessEnv]>([
+    [
+      "keeps a neighboring GITHUB_* variable",
+      { NODE_ENV: "test", GITHUB_TOKEN: "keep" },
+      { NODE_ENV: "test", GITHUB_TOKEN: "keep" },
+    ],
+    [
+      "removes the bare GIT_ boundary",
+      { NODE_ENV: "test", GIT_: "remove" },
+      { NODE_ENV: "test" },
+    ],
+    [
+      "does not mutate its input",
+      { NODE_ENV: "test", GIT_DIR: "remove", PATH: "keep" },
+      { NODE_ENV: "test", PATH: "keep" },
+    ],
+  ])("scrubGitEnv %s", (_boundary, input, expected) => {
+    const original = { ...input };
+
+    expect(scrubGitEnv(input)).toEqual(expected);
+    expect(input).toEqual(original);
+  });
+
+  it.each([
+    ["color.diff=always", "[color]\n\tdiff = always\n"],
+    ["diff.external", "[diff]\n\texternal = /usr/bin/true\n"],
+  ])("counts added lines when global config sets %s", (_setting, config) => {
+    const run = runGate({
+      git: true,
+      globalGitConfig: config,
+      patch: {
+        path: "lib/a.ts",
+        contents:
+          "export const measured = true;\n" +
+          "export const one = 1;\n" +
+          "export const two = 2;\n" +
+          "export const three = 3;\n" +
+          "export const four = 4;\n",
+      },
+    });
+
+    expect(run.status, run.stderr).toBe(0);
+    expect(run.stdout).toContain("| `lib/a.ts` | 4 / 4 | 100.00% |");
+    expect(run.stdout).not.toContain("No covered new lines");
+  });
+
+  it("ignores an inherited GIT_DIR, and answers the same as the control without one", () => {
+    // The fault, seeded the way a linked worktree's hook leaks it: GIT_DIR
+    // naming a repository that is not the sandbox's. The foreign gitdir is
+    // built so `main` resolves but HEAD does not, so any call redirected to
+    // it dies on the ambiguous-argument fatal rather than quietly reading a
+    // different repository.
+    const foreign = mkdtempSync(join(sandbox, "foreign-"));
+    initSandboxRepo(foreign, CHILD_ENV);
+    for (const args of [
+      ["commit", "--quiet", "--allow-empty", "-m", "foreign"],
+      ["symbolic-ref", "HEAD", "refs/heads/defunct"],
+    ]) {
+      const done = spawnSync("git", args, {
+        cwd: foreign,
+        env: CHILD_ENV,
+        encoding: "utf8",
+      });
+      if (done.status !== 0)
+        throw new Error(`git ${args.join(" ")} failed: ${done.stderr}`);
+    }
+    const leaked = { GIT_DIR: join(foreign, ".git") };
+
+    // The poison is real, proven on the gate's own argv before the gate
+    // runs: without this probe a green run could mean the variable never
+    // reached git rather than that it was ignored.
+    const probe = spawnSync("git", ["diff", "--name-only", "main...HEAD"], {
+      cwd: sandbox,
+      env: { ...CHILD_ENV, ...leaked },
+      encoding: "utf8",
+    });
+    expect(probe.status).not.toBe(0);
+    expect(probe.stderr).toContain("ambiguous argument");
+
+    // The seeded run and the normal-environment control: the scrubbed gate
+    // resolves `main` in the sandbox repository either way, so both reach
+    // the patch gate and print the nothing-changed note.
+    const run = runGate({ git: true, env: leaked });
+    const control = runGate({ git: true });
+
+    expect(run.status, run.stderr).toBe(0);
+    expect(run.stdout).toContain("No covered new lines");
+    expect(control.status, control.stderr).toBe(0);
+    expect(control.stdout).toContain("No covered new lines");
+    expect(run.stdout).toBe(control.stdout);
+  });
 });

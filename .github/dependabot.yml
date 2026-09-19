@@ -33,9 +33,24 @@ updates:
       # Everything the product does not ship: one PR a week.
       dev-dependencies:
         dependency-type: development
+        exclude-patterns:
+          - eslint-config-next
       # And one for the rest of the runtime dependencies.
       production-dependencies:
         dependency-type: production
+    ignore:
+      - dependency-name: "@vitest/coverage-v8"
+        update-types:
+          - version-update:semver-major
+      - dependency-name: eslint
+        update-types:
+          - version-update:semver-major
+      - dependency-name: typescript
+        update-types:
+          - version-update:semver-major
+      - dependency-name: vitest
+        update-types:
+          - version-update:semver-major
 
   - package-ecosystem: github-actions
     directory: "/"
