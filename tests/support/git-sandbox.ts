@@ -57,6 +57,7 @@
 import { spawnSync } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
+import { scrubGitEnv } from "../../scripts/git-env.mjs";
 
 /**
  * The only `GIT_*` variables a sandbox child is allowed to see. An allowlist
@@ -95,9 +96,7 @@ export function gitSandboxEnv(
     throw new Error(
       `git sandbox env refuses GIT_* overrides: ${smuggled.join(", ")}`,
     );
-  const env: NodeJS.ProcessEnv = { ...process.env };
-  for (const key of Object.keys(env))
-    if (key.startsWith("GIT_")) delete env[key];
+  const env: NodeJS.ProcessEnv = scrubGitEnv();
   Object.assign(env, extra, SANDBOX_GIT_ENV, {
     PATH: `${extra.PATH ?? process.env.PATH ?? ""}:/usr/bin:/bin`,
   });

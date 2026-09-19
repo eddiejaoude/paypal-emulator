@@ -38,6 +38,7 @@ import {
   GATED_METRICS,
   SOURCE_DIRS,
 } from "./coverage-common.mjs";
+import { scrubGitEnv } from "./git-env.mjs";
 
 const LCOV = "coverage/merged/lcov.info";
 const FLOORS = "coverage-floors.json";
@@ -101,7 +102,25 @@ if (unresolved.length) {
   process.exit(1);
 }
 
-const sh = (cmd) => execSync(cmd, { encoding: "utf8" }).trim();
+// Every git subprocess runs on an environment with the GIT_* variables
+// stripped: .husky/pre-push runs this script, and in a linked worktree git
+// exports an absolute GIT_DIR into a hook's environment, which would point
+// these calls at the worktree's gitdir rather than the checkout's.
+//
+// The three calls that go through here (rev-parse --verify, diff
+// --name-only, diff -U0) are all commit-range queries that never consult
+// the index — measured under a partial GIT_INDEX_FILE, the diff still
+// reported the same files (#243) — so today a leaked variable fails loudly
+// rather than silently. That is a property of the current argv, not of the
+// calls: the first index-consulting invocation added below (a `git diff`
+// with no revision, `git status`, `git ls-files`) reads whichever index and
+// repository the inherited variables name. Parent config pins such as
+// GIT_CONFIG_GLOBAL and GIT_CONFIG_SYSTEM do not reach these children, so git
+// reads the real global config as the pre-push path always has. Other global
+// settings can still affect git, so the machine-parsed diffs below disable
+// color and external diff helpers: either can hide every added line.
+const sh = (cmd) =>
+  execSync(cmd, { encoding: "utf8", env: scrubGitEnv() }).trim();
 
 // ---------------------------------------------------------------- project gate
 // One row per measured source dir beside `total`, because `total` averages them
@@ -222,7 +241,9 @@ const resolveBase = () => {
 };
 
 const addedLines = (base, file) => {
-  const diff = sh(`git diff -U0 ${base}...HEAD -- "${file}"`);
+  const diff = sh(
+    `git diff --no-color --no-ext-diff -U0 ${base}...HEAD -- "${file}"`,
+  );
   const lines = new Set();
   let next = 0;
   for (const line of diff.split("\n")) {
@@ -252,7 +273,9 @@ if (!base) {
   patchNote =
     "Base ref unavailable, so the patch gate was skipped: fetch the base branch in CI.";
 } else {
-  const changed = sh(`git diff --name-only ${base}...HEAD`)
+  const changed = sh(
+    `git diff --no-color --no-ext-diff --name-only ${base}...HEAD`,
+  )
     .split("\n")
     .map((p) => p.trim())
     .filter(Boolean)
