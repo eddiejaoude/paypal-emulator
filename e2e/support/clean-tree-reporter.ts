@@ -286,8 +286,19 @@ function isBaseline(entry: string): boolean {
  * hiding `*.tmp` would hide a run that wrote `*.tmp` into the tree, and the
  * repository never agreed to that ignore — but it means this reporter can name
  * a path the developer's own `git status` does not show. Look for the bug in
- * the run, not in the reporter.
+ * the run, not in the reporter. The exception is `safe.directory`: the pin
+ * rejects Git's global fix for a differently owned checkout by construction,
+ * so restore ownership with `chown` instead.
  */
+export function gitFailureRemedy(
+  error: unknown,
+): "restore-ownership" | "run-from-checkout" {
+  const detail = error instanceof Error ? error.message : String(error);
+  return detail.includes("detected dubious ownership")
+    ? "restore-ownership"
+    : "run-from-checkout";
+}
+
 function git(args: string[]): string {
   try {
     return execFileSync("git", args, {
@@ -297,11 +308,18 @@ function git(args: string[]): string {
       maxBuffer: 32 * 1024 * 1024,
     });
   } catch (err) {
+    const remedy =
+      gitFailureRemedy(err) === "restore-ownership"
+        ? `This reporter deliberately ignores global Git config, so Git's ` +
+          `suggested \`safe.directory\` fix will not apply; restore the ` +
+          `checkout's ownership with \`chown\` instead.`
+        : `Run the e2e suite from a git checkout.`;
     throw new Error(
       `[clean-tree] cannot run \`git ${args.join(" ")}\`, so the suite's ` +
-        `"leaves no trace" guarantee cannot be checked (#229). Run the e2e ` +
-        `suite from a git checkout. Underlying error: ` +
+        `"leaves no trace" guarantee cannot be checked (#229). ${remedy} ` +
+        `Underlying error: ` +
         `${err instanceof Error ? err.message : String(err)}`,
+      { cause: err },
     );
   }
 }

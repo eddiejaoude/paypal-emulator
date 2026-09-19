@@ -29,6 +29,7 @@ import {
   copyFileSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
   writeFileSync,
@@ -38,6 +39,7 @@ import { join, resolve } from "node:path";
 import type { FullResult } from "@playwright/test/reporter";
 import { gitSandboxEnv, initSandboxRepo } from "../support/git-sandbox";
 import CleanTreeReporter, {
+  gitFailureRemedy,
   parseStatus,
 } from "../../e2e/support/clean-tree-reporter";
 
@@ -286,6 +288,50 @@ describe("parseStatus: record shapes that are not a clean pair", () => {
     // A file named " " is legal. It must stay an entry: dropping it would be
     // the guard quietly ignoring a path a run had created.
     expect(parseStatus("??  \0")).toEqual([{ line: "??  ", path: " " }]);
+  });
+});
+
+describe("git(): failure remedy (#251)", () => {
+  const captureFailure = (cwd: string, env: NodeJS.ProcessEnv): unknown => {
+    try {
+      execFileSync("git", ["rev-parse", "--show-toplevel"], {
+        cwd,
+        env,
+        encoding: "utf8",
+        stdio: ["pipe", "pipe", "pipe"],
+      });
+    } catch (error) {
+      return error;
+    }
+    throw new Error(`git unexpectedly accepted ${cwd}`);
+  };
+
+  it("chooses ownership repair when the config pin exposes dubious ownership", () => {
+    const repo = seededRepo("dubious-ownership");
+    const globalConfig = join(repo.dir, "global.gitconfig");
+    writeFileSync(globalConfig, "[safe]\n\tdirectory = *\n");
+    const differentOwnerEnv = {
+      ...CHILD_ENV,
+      GIT_TEST_ASSUME_DIFFERENT_OWNER: "1",
+    };
+
+    expect(
+      execFileSync("git", ["rev-parse", "--show-toplevel"], {
+        cwd: repo.dir,
+        env: { ...differentOwnerEnv, GIT_CONFIG_GLOBAL: globalConfig },
+        encoding: "utf8",
+      }).trim(),
+    ).toBe(realpathSync(repo.dir));
+
+    const failure = captureFailure(repo.dir, differentOwnerEnv);
+    expect(gitFailureRemedy(failure)).toBe("restore-ownership");
+  });
+
+  it("keeps the checkout remedy for an ordinary git failure", () => {
+    const notARepo = mkdtempSync(join(sandbox, "not-a-repo-"));
+    const failure = captureFailure(notARepo, CHILD_ENV);
+
+    expect(gitFailureRemedy(failure)).toBe("run-from-checkout");
   });
 });
 
