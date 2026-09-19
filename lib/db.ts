@@ -452,8 +452,18 @@ function openDb(env: DbEnv): Promise<Client> {
 async function bootstrapDb(path: string): Promise<Client> {
   await migrateLegacyDb();
   mkdirSync(dirname(path), { recursive: true });
-  const client = createClient({ url: `file:${path}` });
+  const client = createClient({
+    url: `file:${path}`,
+    concurrency: 1,
+    timeout: 5000,
+  });
 
+  // @libsql/client 0.18 pools local file connections by default. Pin this
+  // client to one connection because busy_timeout and synchronous are
+  // connection-scoped; otherwise bootstrap configures only the first pool
+  // member. timeout also gives every connection the same lock wait if the
+  // pool is widened later.
+  //
   // Connection pragmas, set before the first query touches the file:
   //   journal_mode=WAL — readers don't block the writer and vice versa. Studio
   //     renders several server components against one file at once while the
