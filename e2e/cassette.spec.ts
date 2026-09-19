@@ -252,6 +252,13 @@ test.describe("Replaying it offline", () => {
     await expect(page.getByText("4 exchanges")).toBeVisible();
     await chooseMode(page, "Replay");
     await expect(page.getByRole("radio", { name: /^Replay/ })).toBeChecked();
+    // Checked proves nothing on its own: the group checks the pick
+    // optimistically and disables itself for the updateCassetteMode round
+    // trip, so enabled again is what proves the mode landed — the same wait
+    // the Ordered replay pick at the bottom of this file relies on. Without
+    // it the serial tests below fire a proxied call at a Studio that may not
+    // be in replay mode yet (#477).
+    await expect(page.getByRole("radio", { name: /^Replay/ })).toBeEnabled();
   });
 
   test("replays the recorded session byte-for-byte", async ({ request }) => {
