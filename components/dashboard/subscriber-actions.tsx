@@ -2,6 +2,7 @@
 
 import {
   useEffect,
+  useId,
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -51,6 +52,9 @@ interface Props {
   /** Offline mode enables the time-travel simulations. */
   offline: boolean;
 }
+
+type Confirmation = "cancel" | "plan";
+type SuccessDestination = "approval" | "main" | "terminal";
 
 // ─── Simulate menu ────────────────────────────────────────────────────────────
 
@@ -223,8 +227,19 @@ export function SubscriberActions({
   const [confirmingCancel, setConfirmingCancel] = useState(false);
   const [changingPlan, setChangingPlan] = useState(false);
   const [selectedPlan, setSelectedPlan] = useState("");
+  const [successDestination, setSuccessDestination] =
+    useState<SuccessDestination | null>(null);
   /** Set after a successful revise — the buyer-consent step. */
   const [approveLink, setApproveLink] = useState<string | null>(null);
+  const cancelQuestionId = useId();
+  const planQuestionId = useId();
+  const keepRef = useRef<HTMLButtonElement>(null);
+  const planSelectRef = useRef<HTMLSelectElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  const changePlanRef = useRef<HTMLButtonElement>(null);
+  const approveRef = useRef<HTMLAnchorElement>(null);
+  const terminalRef = useRef<HTMLSpanElement>(null);
+  const returnTo = useRef<Confirmation | null>(null);
   // A new planId from the server means the revise landed (the buyer approved
   // in the overlay and the page refreshed) — the consent link is consumed.
   // Client state survives router.refresh(), so reconcile it here.
@@ -235,11 +250,57 @@ export function SubscriberActions({
   }
   const planOptions = plans.filter((p) => p.id !== planId);
 
+  useEffect(() => {
+    if (confirmingCancel) {
+      keepRef.current?.focus();
+      return;
+    }
+    if (changingPlan) {
+      planSelectRef.current?.focus();
+      return;
+    }
+    if (successDestination) {
+      const target =
+        successDestination === "approval"
+          ? approveRef.current
+          : successDestination === "terminal"
+            ? terminalRef.current
+            : document.getElementById("main");
+      if (target) {
+        target.focus();
+        setSuccessDestination(null);
+      }
+      return;
+    }
+    const trigger = returnTo.current;
+    if (!trigger) return;
+    returnTo.current = null;
+    const triggers = { cancel: cancelRef, plan: changePlanRef };
+    triggers[trigger].current?.focus();
+  }, [approveLink, confirmingCancel, changingPlan, status, successDestination]);
+
+  function dismissConfirmation(confirmation: Confirmation) {
+    returnTo.current = confirmation;
+    if (confirmation === "cancel") setConfirmingCancel(false);
+    else setChangingPlan(false);
+  }
+
+  function onConfirmationKeyDown(
+    event: ReactKeyboardEvent<HTMLSpanElement>,
+    confirmation: Confirmation,
+  ) {
+    if (event.key !== "Escape") return;
+    event.preventDefault();
+    dismissConfirmation(confirmation);
+  }
+
   function requestPlanChange() {
-    setChangingPlan(false);
     runAction(() => reviseSubscriber(subscriptionId, selectedPlan), {
       onSuccess: (result) => {
-        setApproveLink(result.approveUrl ?? null);
+        const nextApproveLink = result.approveUrl ?? null;
+        setApproveLink(nextApproveLink);
+        setChangingPlan(false);
+        setSuccessDestination(nextApproveLink ? "approval" : "main");
         // Deliberately no event name: nothing has changed yet. Revise only
         // produces BILLING.SUBSCRIPTION.UPDATED once the buyer approves.
         toast.success(
@@ -260,13 +321,18 @@ export function SubscriberActions({
   function run(
     headline: string,
     action: () => Promise<SubscriberActionResult>,
+    destination?: SuccessDestination,
   ) {
-    setConfirmingCancel(false);
     runAction(action, {
-      onSuccess: (result) =>
+      onSuccess: (result) => {
+        if (destination) {
+          setConfirmingCancel(false);
+          setSuccessDestination(destination);
+        }
         toast.success(actionMessage(headline, result), {
           link: actionLink(result),
-        }),
+        });
+      },
       onError: (message) => toast.error(message),
     });
   }
@@ -281,7 +347,12 @@ export function SubscriberActions({
   if (!canSuspend && !canCancel && !canActivate) {
     const { note } = SUBSCRIPTION_STATUS_PRESENTATION[status];
     return (
-      <span className="text-[11px] text-zinc-400" title={note}>
+      <span
+        ref={terminalRef}
+        tabIndex={-1}
+        className="rounded text-[11px] text-zinc-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500"
+        title={note}
+      >
         {status.toLowerCase()}
       </span>
     );
@@ -289,24 +360,36 @@ export function SubscriberActions({
 
   if (confirmingCancel) {
     return (
-      <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-        <span className="text-[11px] text-red-400">Cancel: no undo?</span>
+      <span
+        className="inline-flex items-center gap-1.5 whitespace-nowrap"
+        onKeyDown={(event) => onConfirmationKeyDown(event, "cancel")}
+      >
+        <span id={cancelQuestionId} className="text-[11px] text-red-400">
+          Cancel: no undo?
+        </span>
         <Button
-          onClick={() => setConfirmingCancel(false)}
+          key="cancel-keep"
+          ref={keepRef}
+          onClick={() => dismissConfirmation("cancel")}
           variant="default"
           size="sm"
+          aria-describedby={cancelQuestionId}
         >
           Keep
         </Button>
         <Button
+          key="cancel-confirm"
           onClick={() =>
-            run("Subscription cancelled", () =>
-              cancelSubscriber(subscriptionId),
+            run(
+              "Subscription cancelled",
+              () => cancelSubscriber(subscriptionId),
+              "terminal",
             )
           }
           disabled={isPending}
           variant="danger"
           size="sm"
+          aria-describedby={cancelQuestionId}
         >
           Yes, cancel
         </Button>
@@ -316,12 +399,20 @@ export function SubscriberActions({
 
   if (changingPlan) {
     return (
-      <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+      <span
+        className="inline-flex items-center gap-1.5 whitespace-nowrap"
+        onKeyDown={(event) => onConfirmationKeyDown(event, "plan")}
+      >
+        <span id={planQuestionId} className="text-[11px] text-zinc-400">
+          Choose a new plan.
+        </span>
         <select
+          ref={planSelectRef}
           value={selectedPlan}
           onChange={(e) => setSelectedPlan(e.target.value)}
           aria-label="New plan"
-          className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-1 text-[11px] text-zinc-200 focus:outline-none"
+          aria-describedby={planQuestionId}
+          className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-1 text-[11px] text-zinc-200 focus:outline-none focus:ring-1 focus:ring-blue-500"
         >
           {planOptions.map((p) => (
             <option key={p.id} value={p.id}>
@@ -330,17 +421,22 @@ export function SubscriberActions({
           ))}
         </select>
         <Button
-          onClick={() => setChangingPlan(false)}
+          key="plan-keep"
+          ref={keepRef}
+          onClick={() => dismissConfirmation("plan")}
           variant="default"
           size="sm"
+          aria-describedby={planQuestionId}
         >
           Keep
         </Button>
         <Button
+          key="plan-confirm"
           onClick={requestPlanChange}
           disabled={isPending || !selectedPlan}
           variant="default"
           size="sm"
+          aria-describedby={planQuestionId}
         >
           Request change
         </Button>
@@ -417,6 +513,8 @@ export function SubscriberActions({
     <span className="inline-flex flex-wrap items-center gap-1.5">
       {approveLink && (
         <ButtonLink
+          key="approve-change"
+          ref={approveRef}
           href={approveLink}
           variant="primary"
           size="sm"
@@ -470,6 +568,8 @@ export function SubscriberActions({
       )}
       {status === "ACTIVE" && planOptions.length > 0 && !approveLink && (
         <Button
+          key="change-plan"
+          ref={changePlanRef}
           onClick={() => {
             // Rendered only when there is a plan to switch to.
             const [firstPlan] = planOptions;
@@ -505,6 +605,8 @@ export function SubscriberActions({
       )}
       {canCancel && (
         <Button
+          key="cancel-subscription"
+          ref={cancelRef}
           onClick={() => setConfirmingCancel(true)}
           disabled={isPending}
           title="Cancel the subscription: terminal, cannot be undone"

@@ -360,6 +360,40 @@ test.describe("Subscriptions page actions", () => {
     ).toBeVisible();
   });
 
+  test("plan change announces its question and returns focus on Escape and Keep", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/subscriptions");
+    const row = page.locator(SARAH_ROW);
+    const changePlan = row.getByRole("button", { name: "Change plan" });
+
+    await changePlan.focus();
+    await page.keyboard.press("Enter");
+
+    const select = row.getByRole("combobox", { name: "New plan" });
+    await expect(select).toBeFocused();
+    const questionId = await select.getAttribute("aria-describedby");
+    expect(questionId).toBeTruthy();
+    await expect(row.locator(`[id="${questionId}"]`)).toHaveText(
+      "Choose a new plan.",
+    );
+    await expect(row.getByRole("button", { name: "Keep" })).toHaveAttribute(
+      "aria-describedby",
+      questionId ?? "",
+    );
+    await expect(
+      row.getByRole("button", { name: "Request change" }),
+    ).toHaveAttribute("aria-describedby", questionId ?? "");
+
+    await page.keyboard.press("Escape");
+    await expect(changePlan).toBeFocused();
+
+    await page.keyboard.press("Enter");
+    await expect(select).toBeFocused();
+    await row.getByRole("button", { name: "Keep" }).click();
+    await expect(changePlan).toBeFocused();
+  });
+
   test("time-travel: renew advances the billing date, fail-payment suspends", async ({
     page,
   }) => {
@@ -473,25 +507,46 @@ test.describe("Subscriptions page actions", () => {
     await expect(row.getByText("ACTIVE", { exact: true })).toBeVisible();
   });
 
-  test("cancel requires confirmation and is terminal", async ({ page }) => {
+  test("cancel announces its question, restores focus, and ends on the result", async ({
+    page,
+  }) => {
     await page.goto("/dashboard/subscriptions");
     const row = page.locator(SARAH_ROW);
+    const cancel = row.getByRole("button", {
+      name: "Cancel subscription",
+      exact: true,
+    });
 
     // First attempt backs out
-    await row
-      .getByRole("button", { name: "Cancel subscription", exact: true })
-      .click();
-    await expect(row.getByText("Cancel: no undo?")).toBeVisible();
-    await row.getByRole("button", { name: "Keep" }).click();
+    await cancel.focus();
+    await page.keyboard.press("Enter");
+
+    const keep = row.getByRole("button", { name: "Keep" });
+    await expect(keep).toBeFocused();
+    const questionId = await keep.getAttribute("aria-describedby");
+    expect(questionId).toBeTruthy();
+    await expect(row.locator(`[id="${questionId}"]`)).toHaveText(
+      "Cancel: no undo?",
+    );
+    await expect(
+      row.getByRole("button", { name: "Yes, cancel" }),
+    ).toHaveAttribute("aria-describedby", questionId ?? "");
+
+    await page.keyboard.press("Escape");
+    await expect(cancel).toBeFocused();
+
+    await page.keyboard.press("Enter");
+    await keep.click();
+    await expect(cancel).toBeFocused();
     await expect(row.getByText("ACTIVE", { exact: true })).toBeVisible();
 
     // Confirmed cancel goes through and the row turns terminal
-    await row
-      .getByRole("button", { name: "Cancel subscription", exact: true })
-      .click();
+    await page.keyboard.press("Enter");
     await row.getByRole("button", { name: "Yes, cancel" }).click();
     await expect(row.getByText("CANCELLED", { exact: true })).toBeVisible();
-    await expect(row.getByText("cancelled", { exact: true })).toBeVisible();
+    const result = row.getByText("cancelled", { exact: true });
+    await expect(result).toBeVisible();
+    await expect(result).toBeFocused();
   });
 
   test("an APPROVAL_PENDING subscriber can be approved from the row", async ({

@@ -268,6 +268,7 @@ test.describe("Subscription revise (plan change)", () => {
     // The plan hasn't changed — the buyer must approve first
     const approve = row.getByRole("link", { name: "Approve change →" });
     await expect(approve).toBeVisible();
+    await expect(approve).toBeFocused();
     await approve.click();
 
     await expect(
