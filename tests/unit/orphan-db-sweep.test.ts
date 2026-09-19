@@ -187,6 +187,11 @@ describe("a profile list with ONE entry Studio cannot read", () => {
     // And the entry that DID parse keeps its file too, of course.
     expect(existsSync(join(dir, sandboxDbFile(TEST_PROFILE_ID)))).toBe(true);
     expect(await rowsIn(FIRST)).toEqual([payment("FIRST-1").id]);
+    // The parse says which entry, because "one of your profiles is missing"
+    // is not something the reset message can work out.
+    expect(console.error).toHaveBeenCalledWith(
+      expect.stringContaining("could not be read"),
+    );
   });
 
   it("refuses the sandbox half and names the entry it could not read", async () => {
@@ -205,11 +210,6 @@ describe("a profile list with ONE entry Studio cannot read", () => {
 
     expect(console.warn).toHaveBeenCalledWith(
       UNSWEPT_SANDBOX_DBS_MESSAGE["unreadable-list"],
-    );
-    // The parse says which entry, because "one of your profiles is missing"
-    // is not something the reset message can work out.
-    expect(console.error).toHaveBeenCalledWith(
-      expect.stringContaining("could not be read"),
     );
   });
 });
