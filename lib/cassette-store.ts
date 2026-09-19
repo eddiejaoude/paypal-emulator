@@ -190,25 +190,48 @@ export interface UnreadableCassette {
  */
 export type CassetteListing = CassetteSummary | UnreadableCassette;
 
+function filesystemErrorCode(error: unknown): string | null {
+  return error instanceof Error &&
+    "code" in error &&
+    typeof error.code === "string"
+    ? error.code
+    : null;
+}
+
 /**
  * Cassette file names, oldest first: the name STARTS with the recording
  * instant, and a second session in that same instant carries a `_NNN` suffix
  * that sorts after the unsuffixed name — so a plain sort is still chronological.
  */
 function cassetteNames(): string[] {
+  const dir = cassetteDir();
   try {
-    return readdirSync(cassetteDir()).filter(isCassetteFileName).sort();
-  } catch {
-    // No directory yet: nothing has ever been recorded.
-    return [];
+    return readdirSync(dir).filter(isCassetteFileName).sort();
+  } catch (error) {
+    if (filesystemErrorCode(error) === "ENOENT") {
+      // No directory yet: nothing has ever been recorded.
+      return [];
+    }
+    throw new Error(`Studio could not read cassette directory ${dir}.`, {
+      cause: error,
+    });
   }
 }
 
 function readCassette(name: string): CassetteFile | null {
+  const path = join(cassetteDir(), name);
+  let raw: string;
   try {
-    const parsed = JSON.parse(
-      readFileSync(join(cassetteDir(), name), "utf8"),
-    ) as CassetteFile;
+    raw = readFileSync(path, "utf8");
+  } catch (error) {
+    if (filesystemErrorCode(error) === "ENOENT") return null;
+    throw new Error(`Studio could not read cassette ${path}.`, {
+      cause: error,
+    });
+  }
+
+  try {
+    const parsed = JSON.parse(raw) as CassetteFile;
     if (parsed.version !== CASSETTE_VERSION || !Array.isArray(parsed.entries)) {
       return null;
     }
@@ -292,12 +315,7 @@ function statCassettes(): CassetteEntryStat[] {
       // Settings and the header the proxy answers with, and the error itself
       // reaches the log (reportUnreadable) at warn for a recognized errno and
       // at error for one we do not (#254 review).
-      const code =
-        error instanceof Error &&
-        "code" in error &&
-        typeof error.code === "string"
-          ? error.code
-          : null;
+      const code = filesystemErrorCode(error);
       return {
         readable: false,
         name,

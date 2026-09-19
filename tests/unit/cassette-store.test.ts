@@ -1135,6 +1135,90 @@ describe("ordered replay", () => {
   });
 });
 
+describe("cassette filesystem read errors", () => {
+  const CASSETTES = join(DATA_DIR, "cassettes");
+  const NAME = "2026-09-18T09-00-00-000Z.json";
+
+  function failure(
+    code: "EACCES" | "EIO" | "ENOENT",
+    syscall: "open" | "scandir",
+    path: string,
+  ): NodeJS.ErrnoException {
+    const error: NodeJS.ErrnoException = new Error(
+      `${code}: ${syscall} failed, ${path}`,
+    );
+    error.code = code;
+    error.syscall = syscall;
+    error.path = path;
+    return error;
+  }
+
+  beforeEach(async () => {
+    rmSync(CASSETTES, { recursive: true, force: true });
+    vi.resetModules();
+    store = await import("@/lib/cassette-store");
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    syncBuiltinESMExports();
+    rmSync(CASSETTES, { recursive: true, force: true });
+  });
+
+  it("boundary: a missing cassette directory returns an empty list", async () => {
+    expect(await store.listCassettes()).toEqual([]);
+  });
+
+  it("propagates a cassette directory permission failure with its cause", async () => {
+    const boom = failure("EACCES", "scandir", CASSETTES);
+    vi.spyOn(fs, "readdirSync").mockImplementation(() => {
+      throw boom;
+    });
+    syncBuiltinESMExports();
+
+    await expect(store.listCassettes()).rejects.toMatchObject({
+      message: `Studio could not read cassette directory ${CASSETTES}.`,
+      cause: boom,
+    });
+  });
+
+  it("boundary: ignores a cassette that vanishes before it is read", async () => {
+    mkdirSync(CASSETTES, { recursive: true });
+    const path = join(CASSETTES, NAME);
+    writeFileSync(path, "{}");
+    const boom = failure("ENOENT", "open", path);
+    vi.spyOn(fs, "readFileSync").mockImplementation(() => {
+      throw boom;
+    });
+    syncBuiltinESMExports();
+
+    expect(await store.listCassettes()).toEqual([]);
+  });
+
+  it("keeps an unparseable cassette out of the list", async () => {
+    mkdirSync(CASSETTES, { recursive: true });
+    writeFileSync(join(CASSETTES, NAME), "{");
+
+    expect(await store.listCassettes()).toEqual([]);
+  });
+
+  it("propagates a cassette file I/O failure with its cause", async () => {
+    mkdirSync(CASSETTES, { recursive: true });
+    const path = join(CASSETTES, NAME);
+    writeFileSync(path, "{}");
+    const boom = failure("EIO", "open", path);
+    vi.spyOn(fs, "readFileSync").mockImplementation(() => {
+      throw boom;
+    });
+    syncBuiltinESMExports();
+
+    await expect(store.listCassettes()).rejects.toMatchObject({
+      message: `Studio could not read cassette ${path}.`,
+      cause: boom,
+    });
+  });
+});
+
 /**
  * #254: an entry the store cannot read must not fail replay, and must be
  * surfaced so Settings can delete it. The signature keeps the entry's NAME
