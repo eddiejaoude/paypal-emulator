@@ -91,7 +91,13 @@ export function CredentialProfileForm({
   const [accountEmail, setAccountEmail] = useState("");
   const [showSecret, setShowSecret] = useState(false);
   const { run, isPending, error, setError } = useServerAction({
-    fallbackError: "Saving the sandbox failed.",
+    // The form keeps every field on failure (cleared only in onSuccess), so
+    // "reload" would cost the reader the secret they just pasted. Say what is
+    // kept and check the stored list, which is on the same surface, before a
+    // retry (#415 review).
+    fallbackError:
+      "Studio could not save that sandbox. Your entries are still here: " +
+      "check the list of sandboxes for it before saving again.",
   });
 
   // One id prefix per instance: the header sheet and the Settings card can be

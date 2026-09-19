@@ -44,12 +44,14 @@ import {
   captureAuthorizationById,
   capturePayPalOrder,
   createPayPalOrder,
+  createPayPalProduct,
   createPayPalSubscription,
   createPayPalWebhookEndpoint,
   deletePayPalWebhookEndpoint,
   refundCaptureById,
   revisePayPalSubscription,
   suspendPayPalSubscription,
+  updatePayPalWebhookEndpoint,
   voidAuthorizationById,
 } from "@/lib/paypal-api";
 import { PayPalApiError } from "@/lib/paypal-http";
@@ -132,6 +134,62 @@ describe("the bearer and idempotency headers every mutation carries", () => {
     expect(at(calls, 0).headers["PayPal-Request-Id"]).toBe(
       at(calls, 1).headers["PayPal-Request-Id"],
     );
+  });
+});
+
+// ─── Catalog ─────────────────────────────────────────────────────────────────
+
+describe("createPayPalProduct", () => {
+  it("omits an optional string the developer left empty, which PayPal 400s on", async () => {
+    // description and category are minLength: 1 in PayPal's schema, so ""
+    // is INVALID_STRING_LENGTH rather than "no description".
+    replyWith({ id: "PROD-1" }, 201);
+
+    await createPayPalProduct("TOKEN-A", {
+      id: "PROD-1",
+      name: "Pro",
+      description: "",
+      type: "SERVICE",
+      category: "",
+    });
+
+    expect(sentJson()).toEqual({ id: "PROD-1", name: "Pro", type: "SERVICE" });
+  });
+
+  it("replays the caller's derived idempotency key instead of a fresh one", async () => {
+    // Catalog apply derives `catalog:product:<id>`, so a create whose answer
+    // was lost returns the original product on retry rather than a second.
+    // The transport's own replay across retries is above; this is the same
+    // guarantee across two separate calls.
+    replyWith({ id: "PROD-1" }, 201);
+
+    await createPayPalProduct(
+      "TOKEN-A",
+      {
+        id: "PROD-1",
+        name: "Pro",
+        description: "Pro tier",
+        type: "SERVICE",
+        category: "SOFTWARE",
+      },
+      "catalog:product:PROD-1",
+    );
+
+    expect(only().headers["PayPal-Request-Id"]).toBe("catalog:product:PROD-1");
+  });
+
+  it("refuses an answer with no product id rather than returning undefined", async () => {
+    replyWith({ status: "CREATED" }, 201);
+
+    await expect(
+      createPayPalProduct("TOKEN-A", {
+        id: "PROD-1",
+        name: "Pro",
+        description: "Pro tier",
+        type: "SERVICE",
+        category: "SOFTWARE",
+      }),
+    ).rejects.toThrow("missing id");
   });
 });
 
@@ -517,6 +575,144 @@ describe("createPayPalWebhookEndpoint", () => {
         "*",
       ]),
     ).rejects.toThrow(PayPalApiError);
+  });
+});
+
+describe("updatePayPalWebhookEndpoint", () => {
+  const RESTATED = {
+    id: "WH-1",
+    url: "https://app.example.com/hook",
+    event_types: [{ name: "PAYMENT.CAPTURE.COMPLETED" }],
+    create_time: "2026-01-01T00:00:00Z",
+  };
+
+  it.each([
+    {
+      boundary: "a url change is one replace op on /url",
+      changes: { url: "https://app.example.com/new" },
+      patch: [
+        {
+          op: "replace",
+          path: "/url",
+          value: "https://app.example.com/new",
+        },
+      ],
+    },
+    {
+      // A flat string array is not what the API takes here either.
+      boundary: "an events change replaces /event_types in PayPal's shape",
+      changes: { events: ["PAYMENT.CAPTURE.REFUNDED"] },
+      patch: [
+        {
+          op: "replace",
+          path: "/event_types",
+          value: [{ name: "PAYMENT.CAPTURE.REFUNDED" }],
+        },
+      ],
+    },
+    {
+      boundary: "changing both sends both ops",
+      changes: {
+        url: "https://app.example.com/new",
+        events: ["PAYMENT.CAPTURE.REFUNDED"],
+      },
+      patch: [
+        {
+          op: "replace",
+          path: "/url",
+          value: "https://app.example.com/new",
+        },
+        {
+          op: "replace",
+          path: "/event_types",
+          value: [{ name: "PAYMENT.CAPTURE.REFUNDED" }],
+        },
+      ],
+    },
+    {
+      // The boundary that separates "no change" from "clear it": an empty
+      // list is a real instruction, and dropping it would leave the endpoint
+      // subscribed to everything it was subscribed to before.
+      boundary: "an empty events list is a change, not an absence",
+      changes: { events: [] },
+      patch: [{ op: "replace", path: "/event_types", value: [] }],
+    },
+  ])("$boundary", async ({ changes, patch }) => {
+    replyWith(RESTATED);
+
+    await updatePayPalWebhookEndpoint("TOKEN-A", "WH-1", changes);
+
+    expect(only().method).toBe("PATCH");
+    expect(only().path).toBe("/v1/notifications/webhooks/WH-1");
+    // Order-insensitive: JSON Patch applies two replaces on different paths
+    // independently, so what is defended is that neither is dropped.
+    const ops: unknown = sentJson();
+    expect(ops).toHaveLength(patch.length);
+    expect(ops).toEqual(expect.arrayContaining(patch));
+  });
+
+  it("refuses an empty change locally instead of sending an empty patch", async () => {
+    // PayPal answers an empty patch array with a validation error about the
+    // body, which reads as "Studio sent something wrong" rather than as
+    // "you changed nothing".
+    replyWith(RESTATED);
+
+    await expect(
+      updatePayPalWebhookEndpoint("TOKEN-A", "WH-1", {}),
+    ).rejects.toThrow("Nothing to update");
+    expect(calls).toHaveLength(0);
+  });
+
+  it("returns what PayPal restated, not what was asked for", async () => {
+    // The account is the record. An endpoint stored as requested would drift
+    // from the one every delivery and signature check refers to.
+    replyWith({
+      ...RESTATED,
+      url: "https://app.example.com/normalized",
+      event_types: [{ name: "PAYMENT.CAPTURE.COMPLETED" }],
+    });
+
+    const endpoint = await updatePayPalWebhookEndpoint("TOKEN-A", "WH-1", {
+      url: "https://app.example.com/new",
+      events: ["PAYMENT.CAPTURE.REFUNDED"],
+    });
+
+    expect(endpoint).toEqual({
+      id: "WH-1",
+      url: "https://app.example.com/normalized",
+      events: ["PAYMENT.CAPTURE.COMPLETED"],
+      createdAt: "2026-01-01T00:00:00Z",
+    });
+  });
+
+  it("reads an endpoint PayPal restated with no event types as subscribed to none", async () => {
+    replyWith({ id: "WH-1", url: "https://app.example.com/hook" });
+
+    const endpoint = await updatePayPalWebhookEndpoint("TOKEN-A", "WH-1", {
+      url: "https://app.example.com/hook",
+    });
+
+    expect(endpoint.events).toEqual([]);
+  });
+
+  it("refuses an answer with no endpoint id rather than storing undefined", async () => {
+    replyWith({ url: "https://app.example.com/hook" });
+
+    await expect(
+      updatePayPalWebhookEndpoint("TOKEN-A", "WH-1", {
+        url: "https://app.example.com/hook",
+      }),
+    ).rejects.toThrow(PayPalApiError);
+  });
+
+  it("escapes the webhook id", async () => {
+    replyWith(RESTATED);
+
+    await updatePayPalWebhookEndpoint("TOKEN-A", "WH/../secret", {
+      url: "https://app.example.com/hook",
+    });
+
+    expect(only().path).toBe("/v1/notifications/webhooks/WH%2F..%2Fsecret");
   });
 });
 

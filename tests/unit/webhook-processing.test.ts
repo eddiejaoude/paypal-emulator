@@ -17,6 +17,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { tempDataDir } from "../support/temp-data-dir";
 
 import { WEBHOOK_EVENTS } from "@/types";
+import { NEXT_BILLING_UNSET } from "@/lib/subscription-status";
 import type { Subscriber } from "@/types";
 
 tempDataDir("webhook-processing", {
@@ -144,7 +145,7 @@ describe("BILLING.SUBSCRIPTION.ACTIVATED", () => {
       // No plan.name → the id stands in.
       planName: "P-BARE",
       email: "",
-      nextBillingDate: "—",
+      nextBillingDate: NEXT_BILLING_UNSET,
       amount: 0,
       currency: "USD",
     });
@@ -448,7 +449,7 @@ describe("malformed deliveries neither throw nor mutate", () => {
       planId: "7",
       planName: "7",
       email: "",
-      nextBillingDate: "—",
+      nextBillingDate: NEXT_BILLING_UNSET,
       amount: 0,
       currency: "USD",
       createdAt: "false",

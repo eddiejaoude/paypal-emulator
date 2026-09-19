@@ -96,7 +96,7 @@ export function paymentScopeDetail(scope: PaymentDataScope): string {
   if (scope.kind === "sync") {
     return (
       `Covers PayPal Transaction Search rows from the ${phrase}. Every sync ` +
-      `replaces the table, so rows outside the window are dropped — this is ` +
+      `replaces the table, so rows outside the window are dropped: this is ` +
       `not an all-time total. Change the window in Settings → Sync window.`
     );
   }
@@ -213,7 +213,7 @@ export function revenueSubtitle(revenue: readonly CurrencyBreakdown[]): string {
     const others = rest
       .map((r) => fmtCurrency(r.gross, r.currency))
       .join(" + ");
-    return `+ ${others} — currencies kept separate`;
+    return `+ ${others}, currencies kept separate`;
   }
   return only.refunded > 0
     ? `${fmtCurrency(only.refunded, only.currency)} refunded · net ${fmtCurrency(only.net, only.currency)}`

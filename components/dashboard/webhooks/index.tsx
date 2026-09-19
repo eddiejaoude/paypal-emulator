@@ -32,7 +32,11 @@ import { useServerAction } from "@/components/ui/use-server-action";
  */
 function FixtureLibraryButton() {
   const [saved, setSaved] = useState<number | null>(null);
-  const { run, isPending, error } = useServerAction();
+  const { run, isPending, error } = useServerAction({
+    fallbackError:
+      "Studio could not build the fixture library. Nothing was downloaded: " +
+      "try the export again.",
+  });
 
   function save() {
     setSaved(null);

@@ -61,6 +61,13 @@ next-env.d.ts
 # PayPal Studio local data — persists across restarts, never commit
 .studio/
 
+# The local record of the last successful upstream OpenAPI freshness check
+# (scripts/openapi-drift.mjs). It describes THIS machine's last look at
+# PayPal's repository rather than the commit, and `.husky/pre-push` refuses a
+# push while a tracked file is dirty — so a stamp written inside the gate
+# would refuse the NEXT push (#338).
+/.cache/
+
 # e2e artifacts — every Playwright project gets its own throwaway data dir
 # (playwright.config.ts, `dataDir`). Matched by shape rather than listed one
 # by one: the list only stayed complete while somebody remembered to edit it,

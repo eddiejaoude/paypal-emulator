@@ -18,6 +18,7 @@ import { isOffline } from "@/lib/env";
 import {
   type ActionResult,
   fail,
+  failThrown,
   refreshDashboard,
 } from "@/app/actions/result";
 import {
@@ -28,7 +29,9 @@ import {
 import { getInvoiceById } from "@/lib/invoice-store";
 import { isPayPalId, parseMoney } from "@/lib/action-input";
 import { WEBHOOK_EVENTS } from "@/types";
-import type { EmulatorResponse } from "@/lib/emulator/wire";
+import type { Invoice } from "@/types";
+import type { EmulatorResponse, Json } from "@/lib/emulator/wire";
+import { errorBodyMessage } from "@/lib/paypal-errors";
 
 export type InvoiceActionResult = ActionResult<{
   /** The webhook this action fired, so the toast can name it. */
@@ -55,18 +58,17 @@ function invoiceLink(id: string): { href: string; hrefLabel: string } {
 }
 
 /**
- * The message inside a PayPal-shaped error body, or a fallback. Every refusal
- * these actions can meet is one the handler already phrased (422
- * INVOICE_NOT_SENDABLE, 404 RESOURCE_NOT_FOUND, a 400 detail), so the toast
- * shows PayPal's own wording rather than a second, vaguer sentence.
+ * What the reader is told when the emulator answered and said no without
+ * saying why: an error body carrying neither `details[0].description` nor
+ * `message`. The refusal a developer actually meets is normally one the
+ * handler already phrased (422 INVOICE_NOT_SENDABLE, 404
+ * RESOURCE_NOT_FOUND, a 400 detail), which `errorBodyMessage` quotes ahead
+ * of this. Worded as a refusal rather than as a failed attempt because the
+ * call was answered (#426).
  */
-function errorMessage(response: EmulatorResponse, fallback: string): string {
-  const body = (response.body ?? {}) as {
-    message?: string;
-    details?: Array<{ description?: string }>;
-  };
-  return body.details?.[0]?.description ?? body.message ?? fallback;
-}
+const EMULATOR_REFUSED =
+  "Studio's emulator refused that invoice action and gave no reason. " +
+  "Reload the page to see the invoice's status, then try again.";
 
 async function run(
   id: string,
@@ -90,7 +92,7 @@ async function run(
   try {
     const response = await call();
     if (response.status >= 400) {
-      return fail(errorMessage(response, "Invoice action failed"));
+      return fail(errorBodyMessage(response.body, EMULATOR_REFUSED));
     }
     refreshDashboard();
     return {
@@ -99,7 +101,10 @@ async function run(
       ...invoiceLink(id),
     };
   } catch (err) {
-    return fail(err instanceof Error ? err.message : "Action failed");
+    // One phrase for all three actions on purpose: they are the Invoices
+    // page's buttons, and that page's own client fallback names the same
+    // subject (components/dashboard/invoice-actions.tsx).
+    return failThrown("update that invoice", err);
   }
 }
 
@@ -111,6 +116,47 @@ export async function sendInvoiceAction(
   id: string,
 ): Promise<InvoiceActionResult> {
   return run(id, undefined, () => handleSendInvoice(id));
+}
+
+/**
+ * A read of the invoice an action is acting on, answered once however many of
+ * that action's decisions ask for it.
+ */
+type InvoiceReader = () => Promise<Invoice | null>;
+
+function invoiceOnce(id: string): InvoiceReader {
+  let pending: Promise<Invoice | null> | null = null;
+  return () => (pending ??= getInvoiceById(id));
+}
+
+/**
+ * The `payment_detail` body for a payment of `value`, or for the whole
+ * remaining balance when there is no `value`.
+ *
+ * An amount travels with the invoice's own currency. PayPal's `money`
+ * requires `currency_code` beside `value`: the vendored slice says so
+ * (lib/emulator/openapi/specs/invoicing_v2.json, `money.required`), and
+ * sandbox refuses the same money object on Orders v2, which shares that
+ * component (#258). The invoicing endpoint itself is unmeasured — the
+ * contract app's token carries no invoicing scope, so every Invoicing v2
+ * call answers 403 before schema validation, which is #416. The row being
+ * paid is the only truthful source for a currency, so a literal would be
+ * wrong the first time a developer opens an invoice that is not in dollars.
+ *
+ * No invoice to read a currency from means no amount is sent: the handler
+ * answers a missing invoice with PayPal's own 404, which is what that call
+ * earns either way.
+ */
+async function paymentDetail(
+  readInvoice: InvoiceReader,
+  value: string | undefined,
+): Promise<Json> {
+  const detail: Json = { type: "EXTERNAL", method: "BANK_TRANSFER" };
+  if (value === undefined) return detail;
+  const invoice = await readInvoice();
+  return invoice
+    ? { ...detail, amount: { currency_code: invoice.currency, value } }
+    : detail;
 }
 
 /**
@@ -131,16 +177,17 @@ export async function recordInvoicePaymentAction(
       "Enter a payment amount greater than zero with at most two decimal places.",
     );
   }
+  // An amount needs the invoice twice over — its currency for the money
+  // object, its balance for the refusal below — and reading it twice would
+  // let the two halves of one decision disagree. Nothing reads it when no
+  // amount was named.
+  const readInvoice = invoiceOnce(id);
   return run(
     id,
     WEBHOOK_EVENTS.INVOICE_PAID,
-    () =>
-      handleRecordInvoicePayment(id, {
-        type: "EXTERNAL",
-        method: "BANK_TRANSFER",
-        ...(value === undefined ? {} : { amount: { value } }),
-      }),
-    value === undefined ? undefined : () => overDue(id, value),
+    async () =>
+      handleRecordInvoicePayment(id, await paymentDetail(readInvoice, value)),
+    value === undefined ? undefined : () => overDue(readInvoice, id, value),
   );
 }
 
@@ -151,8 +198,12 @@ export async function recordInvoicePaymentAction(
  * answers that with PayPal's own 404, and duplicating it here would decide
  * the same thing twice in two wordings.
  */
-async function overDue(id: string, value: string): Promise<string | null> {
-  const invoice = await getInvoiceById(id);
+async function overDue(
+  readInvoice: InvoiceReader,
+  id: string,
+  value: string,
+): Promise<string | null> {
+  const invoice = await readInvoice();
   if (!invoice) return null;
   const due = Math.round((invoice.amount - invoice.paidAmount) * 100) / 100;
   return Number(value) > due

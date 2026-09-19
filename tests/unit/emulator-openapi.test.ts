@@ -766,6 +766,27 @@ describe("Subscriptions v1", () => {
         .map((operation) => operation.id.split(" ")[1]?.split("/")[2])
         .every((family) => family === "billing"),
     ).toBe(true);
+    // The same, one axis along: the patch-path name belongs to the three v1
+    // slices #418 measured, so exactly the operations of those slices carry
+    // it. Orders v2 publishes a `patch` too and must NOT, because its
+    // measured answer is its handler's 422 (`INVALID_JSON_POINTER_FORMAT`)
+    // and a gate name here would be the v1 answer wearing this family's
+    // badge.
+    expect(
+      [
+        ...new Set(
+          ALL_OPERATIONS.filter(
+            (operation) => operation.issues.patchPath !== null,
+          ).map((operation) =>
+            (operation.id.split(" ")[1] ?? "").split("/").slice(1, 3).join("/"),
+          ),
+        ),
+      ].sort(),
+    ).toEqual(["v1/billing", "v1/catalogs", "v1/notifications"]);
+    expect(
+      findOperation("PATCH", ["v2", "checkout", "orders", "ORD-1"])?.issues
+        .patchPath,
+    ).toBeNull();
   });
 
   it("gates the transaction list without taking over its window rules", () => {

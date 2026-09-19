@@ -363,10 +363,10 @@ export const FEATURES: Feature[] = [
     area: "Webhooks",
   },
   {
-    title: "Journeys",
+    title: "Scripted scenarios",
     summary:
       "One click generates a coherent multi-step history — a subscriber's first quarter, a chargeback, a decline-retry gauntlet — with correctly ordered webhooks fired at your handler.",
-    href: "/docs/journeys",
+    href: "/docs/scenarios",
     area: "Webhooks",
     landing: {
       order: 7,
@@ -415,6 +415,13 @@ export const FEATURES: Feature[] = [
       title: "Recording API proxy",
       desc: "One base URL that forwards to the emulator offline and to real PayPal with credentials — while logging every call: status, latency, bodies, debug_id.",
     },
+  },
+  {
+    title: "Recorded journeys",
+    summary:
+      "One checkout your own application drove, recorded through the proxy and read back as six steps (listening, order created, buyer approved, capture, webhook verified, handler answered), where every settled step names the recorded call, delivery or resource state behind it and an unsettled one says which of four states it holds.",
+    href: "/docs/journeys",
+    area: "Your integration, observed",
   },
   {
     title: "Cassette record & replay",

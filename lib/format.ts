@@ -11,6 +11,7 @@
  *   fmtDateTimeMedium   — "Jan 5, 2025, 2:30 PM"      (year, no seconds)
  *   fmtTimeWithSeconds  — "Jan 5, 2:30:00 PM"         (no year, with seconds)
  *   fmtDateTimeFull     — "Jan 5, 2025, 2:30:00 PM"   (year + seconds)
+ *   fmtIsoLondon        — "2026-09-16 17:40"          (ISO, Europe/London)
  *   fmtCurrency         — "$1,234.56"
  *   fmtDuration         — "1.2s" | "850ms"
  *   fmtRelativeTime     — "Just now" | "5m ago" | "2h ago" | "3d ago"
@@ -53,6 +54,18 @@ const TIME_WITH_SECONDS = new Intl.DateTimeFormat("en-US", {
   hour: "2-digit",
   minute: "2-digit",
   second: "2-digit",
+});
+const ISO_DATE_LONDON = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Europe/London",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+const ISO_TIME_LONDON = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Europe/London",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
 });
 
 /**
@@ -103,6 +116,22 @@ export function fmtTimeWithSeconds(iso: string): string {
 /** "Jan 5, 2025, 2:30:00 PM" — full timestamp with year and seconds. Used in sync history. */
 export function fmtDateTimeFull(iso: string): string {
   return dateAndTime(DATE_WITH_YEAR, TIME_WITH_SECONDS, iso);
+}
+
+/**
+ * "2026-09-16 17:40" — ISO date, Europe/London, minutes precision.
+ *
+ * The house rule for a recorded timestamp a developer has to compare against
+ * a log line: an ISO date rather than "Sep 16, 2026", and one fixed zone
+ * rather than the reader's. Built from two skeletons and joined here for the
+ * reason `dateAndTime` documents, with `en-CA` for the YYYY-MM-DD order and
+ * `h23` so midnight reads 00:00 rather than 24:00.
+ */
+export function fmtIsoLondon(iso: string): string {
+  const at = new Date(iso);
+  return normalizeSpaces(
+    `${ISO_DATE_LONDON.format(at)} ${ISO_TIME_LONDON.format(at)}`,
+  );
 }
 
 /** "$1,234.56" — localized currency. */

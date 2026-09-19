@@ -426,4 +426,72 @@ describe("PATCH /v2/checkout/orders/{id}/trackers/{tracker_id}", () => {
     );
     expect(unknown.status).toBe(404);
   });
+
+  it("boundary, the three answers that moved with the Orders v2 handlerOwned entry", async () => {
+    // NOT a measurement. These three are this branch's CONSEQUENCE on a
+    // route #418 never probed, and they are pinned so the consequence cannot
+    // drift in silence (review of PR #436).
+    //
+    // `handlerOwned: [["patch", "from"], ["patch", "path"]]` in
+    // scripts/vendor-openapi.mjs strips keywords from the `patch` COMPONENT,
+    // and both operations in checkout_orders_v2.json that vendor
+    // `patch_request` reach that one component: the order patch, which #418
+    // measured, and this one, which nobody has. `MISMATCH_ISSUES.patch` in
+    // lib/emulator/openapi/schema.ts reaches it the same way. What sandbox
+    // answers this route is the open question on #433, which carries these
+    // three rows so the next probe sends them.
+    //
+    // What changed, from a capture of this file at the base commit and at
+    // the branch head:
+    //   from: 42         400 /0/from INVALID_PARAMETER_SYNTAX  ->  204
+    //   path: 42         400 /0/path INVALID_PARAMETER_SYNTAX  ->  400
+    //                    /0/path INVALID_PARAMETER_VALUE (the handler's own
+    //                    patchable-path rule, which now sees the value)
+    //   ["not an object"]  /0 INVALID_PARAMETER_SYNTAX  ->  /0
+    //                    MALFORMED_REQUEST_JSON
+    const order = await capturedOrder("ORD-TRK009");
+    await call("POST", ["v2", "checkout", "orders", order.id, "track"], {
+      capture_id: "CAP-TRK009",
+      tracking_number: "999",
+      carrier: "USPS",
+    });
+    const trackerPath = [
+      "v2",
+      "checkout",
+      "orders",
+      order.id,
+      "trackers",
+      "CAP-TRK009-999",
+    ];
+
+    // A `from` the gate used to refuse: applied, because no handler on this
+    // route reads the field, which is the whole argument for the strip. The
+    // patch targets `/items` rather than `/notify_payer` so the read-back
+    // can see it: the tracker wire shape carries the items and not the
+    // notify flag, so "applied" is checkable there and only there.
+    const wrongTypedFrom = await call("PATCH", trackerPath, [
+      { op: "replace", path: "/items", value: [{ name: "Patched" }], from: 42 },
+    ]);
+    expect(wrongTypedFrom.status).toBe(204);
+    const after = await call("GET", ["v2", "checkout", "orders", order.id]);
+    expect(at(trackers(after), 0).items).toEqual([{ name: "Patched" }]);
+
+    // A wrong-typed `path` now reaches the handler, which refuses it with
+    // its own patchable-path rule rather than with the gate's type name.
+    const wrongTypedPath = await call("PATCH", trackerPath, [
+      { op: "replace", path: 42, value: true },
+    ]);
+    expect(wrongTypedPath.status).toBe(400);
+    expect(body(wrongTypedPath).details).toMatchObject([
+      { field: "/0/path", issue: "INVALID_PARAMETER_VALUE" },
+    ]);
+
+    // And the type-keyed name, which is measured on five routes and not on
+    // this one.
+    const nonObject = await call("PATCH", trackerPath, ["not an object"]);
+    expect(nonObject.status).toBe(400);
+    expect(body(nonObject).details).toMatchObject([
+      { field: "/0", issue: "MALFORMED_REQUEST_JSON" },
+    ]);
+  });
 });

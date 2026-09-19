@@ -27,7 +27,10 @@ import {
   getSyncedPlans,
 } from "@/lib/sync-store";
 import { orderFromDetail } from "@/lib/order-mapping";
-import { parseSubscriptionStatus } from "@/lib/subscription-status";
+import {
+  NEXT_BILLING_UNSET,
+  parseSubscriptionStatus,
+} from "@/lib/subscription-status";
 import type { Order, Subscriber } from "@/types";
 import { nowIso } from "@/lib/now";
 
@@ -51,7 +54,8 @@ async function subscriberFromDetail(
     planName: detail.plan?.name ?? plan?.name ?? planId,
     email: detail.subscriber?.email_address ?? "",
     status: parseSubscriptionStatus(detail.status),
-    nextBillingDate: detail.billing_info?.next_billing_time ?? "—",
+    nextBillingDate:
+      detail.billing_info?.next_billing_time ?? NEXT_BILLING_UNSET,
     amount: lastPayment
       ? parseFloat(lastPayment.value ?? "0") || 0
       : (plan?.price ?? 0),

@@ -16,6 +16,8 @@ import { getDb, removeOrphanedEnvDbs } from "./db";
 import { parseEnum, parseJson } from "./row-parse";
 import { LIKE_ESCAPE, likeContains } from "./sql-like";
 import { orderRowKey } from "./payment-key";
+import { resourceRefKey } from "./request-correlation";
+import type { PaymentRecordRef } from "./request-correlation";
 import { parseSubscriptionStatus } from "./subscription-status";
 import { parseTransactionFilters } from "./transaction-filters";
 import type { TransactionSearchFilters } from "./transaction-filters";
@@ -919,6 +921,89 @@ export async function countPaymentsByTransactionId(
 }
 
 /**
+ * The row key each (id, kind) pair addresses, keyed by resourceRefKey(). A
+ * pair the store cannot resolve to exactly ONE row of that kind is absent
+ * from the answer rather than present with a guess.
+ *
+ * This is what a timeline link has to carry. `/dashboard/payments/<id>`
+ * resolves through {@link getPaymentById}, which answers on `row_key` first,
+ * so an id string that is BOTH an Orders v2 id and a reporting row's
+ * transaction_id opened the ORDER from a link the transaction view emitted
+ * (issue #384). PayPal promises no such thing as "an order id can never
+ * equal a transaction id", and Studio keeps the two records apart
+ * everywhere else, so the link resolves the kind it came from:
+ *
+ *   - `order` — the `row_key` row, and only when that row really is an
+ *     order. An order's row key IS its Orders v2 id (lib/payment-key.ts).
+ *   - `transaction` — the reporting row PayPal published under this
+ *     transaction_id, and only when exactly one row answers to it. Two
+ *     rows sharing one is documented and ordinary, and picking either is
+ *     how the wrong row reaches the developer.
+ *
+ * One round trip per kind for the whole page, because the Correlation panel
+ * asks about every id every listed call named: a lookup per ref would be an
+ * N+1 over a page of up to 100 rows. Bounded by the rows a page shows
+ * (RECENT_LIMIT unfiltered, FILTERED_PAGE_SIZE otherwise, both in
+ * app/dashboard/requests/page.tsx) times MAX_RESOURCE_REFS
+ * (lib/request-correlation.ts), so 2,000 distinct ids at the very most.
+ *
+ * Reads: orders by primary key, reporting rows through idx_st_txn_id.
+ */
+export async function resolvePaymentRowKeys(
+  refs: readonly PaymentRecordRef[],
+): Promise<Record<string, string>> {
+  const orderIds = [
+    ...new Set(refs.flatMap((ref) => (ref.kind === "order" ? ref.id : []))),
+  ];
+  const transactionIds = [
+    ...new Set(
+      refs.flatMap((ref) => (ref.kind === "transaction" ? ref.id : [])),
+    ),
+  ];
+  if (orderIds.length === 0 && transactionIds.length === 0) return {};
+
+  const db = await getDb();
+  const [orders, transactions] = await Promise.all([
+    orderIds.length === 0
+      ? undefined
+      : db.execute({
+          sql: `SELECT row_key FROM synced_transactions
+                 WHERE kind = 'order'
+                   AND row_key IN (${orderIds.map(() => "?").join(", ")})`,
+          args: orderIds,
+        }),
+    transactionIds.length === 0
+      ? undefined
+      : db.execute({
+          // HAVING COUNT(*) = 1 drops a transaction_id covering several
+          // rows, so each surviving group is one row and MIN(row_key) is
+          // that row's key. Grouping in SQL also caps the answer at one row
+          // per id asked about, however many rows share one.
+          sql: `SELECT transaction_id, MIN(row_key) AS row_key
+                  FROM synced_transactions
+                 WHERE kind = 'transaction'
+                   AND transaction_id IN (${transactionIds
+                     .map(() => "?")
+                     .join(", ")})
+                 GROUP BY transaction_id
+                HAVING COUNT(*) = 1`,
+          args: transactionIds,
+        }),
+  ]);
+
+  const resolved: Record<string, string> = {};
+  for (const row of orders?.rows ?? []) {
+    const rowKey = String(row.row_key);
+    resolved[resourceRefKey("order", rowKey)] = rowKey;
+  }
+  for (const row of transactions?.rows ?? []) {
+    resolved[resourceRefKey("transaction", String(row.transaction_id))] =
+      String(row.row_key);
+  }
+  return resolved;
+}
+
+/**
  * Look up an Orders v2 order by id. Returns null when the id belongs to a
  * reporting transaction — the Orders v2 endpoints must not act on one, since
  * it has no order lifecycle to advance.
@@ -926,6 +1011,58 @@ export async function countPaymentsByTransactionId(
 export async function getOrderById(id: string): Promise<Order | null> {
   const payment = await getPaymentById(id);
   return payment && isOrder(payment) ? payment : null;
+}
+
+/**
+ * The Transaction Search rows that NAME an order as their reference, through
+ * PayPal's own `paypal_reference_id` with type `ODR`.
+ *
+ * The journey inspector's later-match read (#356). Deliberately a separate
+ * query rather than part of any order lookup: reporting reconciles hours
+ * after the fact, the row is a different object with its own id, and code
+ * that fetched both together would be one refactor away from merging them.
+ * Bounded, and ordered oldest first like every other journey read. The
+ * order-reference lookup is idx_st_reference (paypal_reference_id,
+ * paypal_reference_id_type) in lib/db.ts, so the two equality predicates
+ * are one index lookup rather than a scan of every synced transaction.
+ */
+export async function getReportedTransactionsForOrder(
+  orderId: string,
+  limit: number,
+): Promise<
+  Array<{
+    transactionId: string;
+    status: string;
+    amount: number;
+    currency: string;
+    createdAt: string;
+  }>
+> {
+  if (!orderId) return [];
+  const db = await getDb();
+  const result = await db.execute({
+    sql: `SELECT transaction_id, status, amount, currency, created_at
+            FROM synced_transactions
+           WHERE kind = 'transaction'
+             AND paypal_reference_id = ?
+             AND paypal_reference_id_type = 'ODR'
+           ORDER BY created_at, row_key
+           LIMIT ?`,
+    args: [orderId, limit],
+  });
+  return result.rows.flatMap((row) => {
+    const transactionId = row.transaction_id ? String(row.transaction_id) : "";
+    if (!transactionId) return [];
+    return [
+      {
+        transactionId,
+        status: String(row.status ?? ""),
+        amount: Number(row.amount ?? 0),
+        currency: String(row.currency ?? ""),
+        createdAt: String(row.created_at ?? ""),
+      },
+    ];
+  });
 }
 
 /**
@@ -1262,6 +1399,37 @@ export async function insertProduct(product: Product): Promise<void> {
       JSON.stringify(product),
     ],
   });
+}
+
+/**
+ * Swap the whole product table for the set handed in — the sample seeder,
+ * which owns the offline catalog the same way it owns the plans that bill for
+ * it (lib/emulator/seed.ts). Atomic, like replacePlans: a reader between the
+ * delete and the insert would see a plan whose product had vanished, and the
+ * plan create validates against exactly that table.
+ */
+export async function replaceProducts(products: Product[]): Promise<void> {
+  const db = await getDb();
+  await db.batch(
+    [
+      `DELETE FROM synced_products`,
+      ...products.map((product) => ({
+        sql: `INSERT INTO synced_products
+                (id, name, description, type, category, created_at, raw)
+              VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        args: [
+          product.id,
+          product.name,
+          product.description,
+          product.type,
+          product.category,
+          product.createdAt,
+          JSON.stringify(product),
+        ],
+      })),
+    ],
+    "write",
+  );
 }
 
 // ─── Webhook endpoints ────────────────────────────────────────────────────────
@@ -1987,8 +2155,8 @@ export async function getSyncRunTotals(): Promise<{
  * Reset the CURRENT environment's data — one transaction wiping every table its
  * database file owns, returning it to first-boot state: synced data,
  * subscribers, sync timestamps, received webhook events, sync history,
- * disputes, shipment trackers, saved payment methods, and recorded API
- * requests. Backs the Settings "Reset all data" button.
+ * disputes, shipment trackers, saved payment methods, recorded API requests,
+ * and recorded journeys. Backs the Settings "Reset all data" button.
  *
  * Scoped to one environment by design (getDb resolves the active file), so
  * resetting offline never touches sandbox subscribers and vice versa. Shared
@@ -2027,6 +2195,7 @@ export async function resetAllStudioData(): Promise<void> {
       `DELETE FROM vault_tokens`,
       `DELETE FROM api_logs`,
       `DELETE FROM api_log_resources`,
+      `DELETE FROM journeys`,
     ],
     "write",
   );

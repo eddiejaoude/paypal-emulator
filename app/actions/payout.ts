@@ -24,6 +24,7 @@ import { isOffline } from "@/lib/env";
 import {
   type ActionResult,
   fail,
+  failThrown,
   refreshDashboard,
 } from "@/app/actions/result";
 import {
@@ -47,6 +48,7 @@ import { randomId } from "@/lib/emulator/wire";
 import { WEBHOOK_EVENTS } from "@/types";
 import type { PayoutBatch, PayoutItemStatus } from "@/types";
 import { nowIso } from "@/lib/now";
+import { errorBodyMessage } from "@/lib/paypal-errors";
 
 export type PayoutActionResult = ActionResult<{
   /** The last webhook this action fired — the one that closed the batch. */
@@ -59,6 +61,18 @@ const OFFLINE_ONLY =
   "Payout actions are offline-only — they advance Studio's emulator, whose " +
   "payout batches exist only in the offline database. Real payouts are " +
   "processed by PayPal on its own clock.";
+
+/**
+ * What the reader is told when the emulator refused the cancel and gave no
+ * reason: an error body carrying neither `details[0].description` nor
+ * `message` (the reason it normally carries is
+ * PAYOUT_ITEM_NOT_CANCELLABLE). No item id in it, for the same reason the
+ * vault refusal dropped its token id: the reader is looking at the row it
+ * would name (#431).
+ */
+const ITEM_CANCEL_REFUSED =
+  "Studio's emulator refused to cancel that payout item and gave no reason. " +
+  "Reload the page to see the item's status, then try again.";
 
 function batchLink(id: string): { href: string; hrefLabel: string } {
   return {
@@ -76,10 +90,20 @@ async function requireBatch(
 > {
   if (!(await isOffline())) return { error: OFFLINE_ONLY };
   const batch = await getPayoutBatchById(id);
-  if (!batch) return { error: `Payout batch ${id} not found` };
+  // No batch id in either sentence: the reader pressed a button on the row it
+  // would name, and an id is not something to put in front of them (#431,
+  // following the vault refusal).
+  if (!batch)
+    return {
+      error:
+        "That payout batch is not in Studio's offline database. Open it " +
+        "from the Payouts table and try again.",
+    };
   if (batch.status !== from) {
     return {
-      error: `Payout batch ${id} is ${batch.status}, not ${from} — nothing to do.`,
+      error:
+        `This batch is ${batch.status}, not ${from}, so there is nothing ` +
+        "to advance. Reload the page to see where it got to.",
     };
   }
   return { batch };
@@ -133,7 +157,7 @@ export async function processPayoutBatchAction(
     refreshDashboard();
     return { success: true, firedEvent, ...batchLink(id) };
   } catch (err) {
-    return fail(err instanceof Error ? err.message : "Action failed");
+    return failThrown("process that payout batch", err);
   }
 }
 
@@ -196,7 +220,7 @@ export async function completePayoutBatchAction(
     refreshDashboard();
     return { success: true, firedEvent, ...batchLink(id) };
   } catch (err) {
-    return fail(err instanceof Error ? err.message : "Action failed");
+    return failThrown("complete that payout batch", err);
   }
 }
 
@@ -211,18 +235,14 @@ export async function cancelPayoutItemAction(
   if (!(await isOffline())) return fail(OFFLINE_ONLY);
   try {
     const item = await getPayoutItemById(itemId);
-    if (!item) return fail(`Payout item ${itemId} not found`);
+    if (!item)
+      return fail(
+        "That payout item is not in Studio's offline database. Open it " +
+          "from the batch's item list and try again.",
+      );
     const response = await handleCancelPayoutItem(itemId);
     if (response.status >= 400) {
-      const body = (response.body ?? {}) as {
-        message?: string;
-        details?: Array<{ description?: string }>;
-      };
-      return fail(
-        body.details?.[0]?.description ??
-          body.message ??
-          "Payout item could not be cancelled",
-      );
+      return fail(errorBodyMessage(response.body, ITEM_CANCEL_REFUSED));
     }
     refreshDashboard();
     return {
@@ -231,6 +251,6 @@ export async function cancelPayoutItemAction(
       ...batchLink(item.batchId),
     };
   } catch (err) {
-    return fail(err instanceof Error ? err.message : "Action failed");
+    return failThrown("cancel that payout item", err);
   }
 }

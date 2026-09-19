@@ -156,7 +156,9 @@ export function SandboxSwitcher({
   }, []);
 
   const { run, isPending, error, setError } = useServerAction({
-    fallbackError: "Switching sandbox failed.",
+    fallbackError:
+      "Studio could not switch sandbox. Reload the page to see which one " +
+      "is active, then try again.",
   });
 
   const active = profiles.find((profile) => profile.active) ?? null;

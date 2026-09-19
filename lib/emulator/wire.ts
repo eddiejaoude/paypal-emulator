@@ -202,13 +202,44 @@ export function notFound(
  * be inventing a shape.
  */
 export function legacyNotFound(): EmulatorResponse {
+  return legacyRefusal(404, "INVALID_RESOURCE_ID", "Resource id is invalid");
+}
+
+/**
+ * The same LEGACY v1 envelope at another status, for a Webhooks v1 business
+ * refusal that carries its own name.
+ *
+ * MEASURED on sandbox (#418, credentialed, three probe rounds): the STATUS
+ * and the CODE. `PATCH /v1/notifications/webhooks/{webhook_id}` with an
+ * empty patch array answers `400 WEBHOOK_PATCH_REQUEST_NO_CHANGE`, where
+ * the same body is a `204 No Content` on the plan, subscription and product
+ * patches. That is the whole of what the probe recorded here, and #418 and
+ * PR #421 both quote it as a status and a code.
+ *
+ * INFERRED, so that this function had something to answer: that the code
+ * sits in the envelope's `name` with an empty `details[]` rather than as a
+ * `details[].issue` under `INVALID_REQUEST`. The reasoning is this family's
+ * own 404, which was OBSERVED doing exactly that (#218 B.2) and is the
+ * reason `legacyNotFound` exists apart from `validationFailure`. It is an
+ * inference from another status on the same family, not a second
+ * measurement, and the webhook contract scenario's no-op step asserts
+ * `name`, so the first credentialed run judges it (review of PR #436).
+ *
+ * The MESSAGE is Studio's, and says what to do next rather than only what
+ * happened: the probe recorded the code, not the sentence.
+ */
+export function legacyRefusal(
+  status: number,
+  name: string,
+  message: string,
+): EmulatorResponse {
   return {
-    status: 404,
+    status,
     body: {
-      name: "INVALID_RESOURCE_ID",
-      message: "Resource id is invalid",
+      name,
+      message,
       debug_id: debugId(),
-      information_link: informationLink("INVALID_RESOURCE_ID").href,
+      information_link: informationLink(name).href,
       details: [],
       links: [],
     },

@@ -12,6 +12,7 @@ import {
   type DisputeActionResult,
 } from "@/app/actions/dispute";
 import { Button } from "@/components/ui/button";
+import { NoActions } from "@/components/ui/empty-state";
 import { actionLink, actionMessage, useToast } from "@/components/ui/toast";
 import { useServerAction } from "@/components/ui/use-server-action";
 
@@ -50,7 +51,11 @@ export function DisputeActions({
   amount,
 }: Props) {
   const toast = useToast();
-  const { run: runAction, isPending } = useServerAction();
+  const { run: runAction, isPending } = useServerAction({
+    fallbackError:
+      "Studio could not run that dispute action. Reload the page to see " +
+      "whether the dispute moved, then try again.",
+  });
   const [open, setOpen] = useState<OpenForm | null>(null);
   const [text, setText] = useState("");
   const [offerAmount, setOfferAmount] = useState("");
@@ -72,7 +77,7 @@ export function DisputeActions({
   }
 
   if (resolved) {
-    return <span className="text-[11px] text-zinc-400">—</span>;
+    return <NoActions />;
   }
 
   if (open === "accept") {

@@ -22,6 +22,7 @@ import type * as DbModule from "@/lib/db";
 import type * as WireModule from "@/lib/emulator/wire";
 import type { EmulatorResponse } from "@/lib/emulator/wire";
 import { WEBHOOK_EVENTS } from "@/types";
+import { NEXT_BILLING_UNSET } from "@/lib/subscription-status";
 import { at } from "../support/at";
 
 tempDataDir("subs", {
@@ -194,7 +195,7 @@ describe("POST /v1/billing/subscriptions", () => {
       email: "new@example.com",
       amount: 19,
       currency: "USD",
-      nextBillingDate: "—",
+      nextBillingDate: NEXT_BILLING_UNSET,
     });
   });
 
@@ -1003,10 +1004,68 @@ describe("PATCH /v1/billing/subscriptions/{id}", () => {
     expect(again.custom_id).toBe("TEAM-42");
   });
 
-  it("refuses an empty patch, an unpatchable path and a disallowed op", async () => {
+  it("boundary, accepts an empty patch with the 204 PayPal answers", async () => {
+    // Measured credentialed (#418, three probe rounds): `[]` earns
+    // `204 No Content` on this route, where this handler used to answer 422
+    // INVALID_PARAMETER_VALUE for a `minItems` the document does not
+    // publish. Nothing is written, which is what makes it a no-op rather
+    // than an accepted patch.
     const id = await activeSubscription();
-    expect((await patch(id, [])).status).toBe(422);
+    const res = await patch(id, []);
+    expect(res.status).toBe(204);
+    expect(res.body).toBeNull();
+    expect((await store.getSubscriberById(id))?.overrides).toBeUndefined();
+  });
 
+  it("boundary, answers an empty patch before the status question", async () => {
+    // The ORDER of the two rules, which the measurement decides: sandbox
+    // answered `[]` with a 204 on the subscription its probe had just
+    // created, and that subscription was APPROVAL_PENDING — a state whose
+    // well-formed patch sandbox answers 404 INVALID_RESOURCE_ID (#257) and
+    // this emulator answers 422 SUBSCRIPTION_STATUS_INVALID. So a no-op is
+    // decided in front of the state, and the pair below is what says so.
+    const id = await createSubscription(await createPlan({}, "29.00"));
+    expect((await patch(id, [])).status).toBe(204);
+    const wellFormed = await patch(id, [
+      { op: "replace", path: "/quantity", value: "2" },
+    ]);
+    expect(wellFormed.status).toBe(422);
+    expect(issue(wellFormed)).toBe("SUBSCRIPTION_STATUS_INVALID");
+  });
+
+  it("boundary, refuses move and copy with PayPal's name and the member's pointer", async () => {
+    // Measured on the plan route of this same vocabulary (#257 and #418,
+    // credentialed): `move` and `copy` answer `422 UNPROCESSABLE_ENTITY`
+    // `/0/op UNSUPPORTED_PATCH_OPERATION` whatever else the member carries.
+    // The second case puts the offending member SECOND, because a pointer
+    // that always said `/0` would pass a one-member case and tell a caller
+    // sending four operations nothing.
+    const id = await activeSubscription();
+    for (const [operations, field] of [
+      [[{ op: "move", path: "/custom_id", from: "/quantity" }], "/0/op"],
+      [
+        [
+          { op: "replace", path: "/quantity", value: "2" },
+          { op: "copy", path: "/custom_id", from: "/quantity" },
+        ],
+        "/1/op",
+      ],
+    ] as const) {
+      const res = await patch(id, operations);
+      expect(res.status, field).toBe(422);
+      expect(body(res).name, field).toBe("UNPROCESSABLE_ENTITY");
+      expect(at(details(res), 0), field).toMatchObject({
+        field,
+        issue: "UNSUPPORTED_PATCH_OPERATION",
+      });
+    }
+    // Neither document was applied, including the `replace` that preceded
+    // the `copy`: a JSON Patch is atomic.
+    expect((await store.getSubscriberById(id))?.overrides).toBeUndefined();
+  });
+
+  it("refuses an unpatchable path and a disallowed op", async () => {
+    const id = await activeSubscription();
     const badPath = await patch(id, [
       { op: "replace", path: "/plan_id", value: "P-OTHER" },
     ]);
@@ -1020,6 +1079,94 @@ describe("PATCH /v1/billing/subscriptions/{id}", () => {
     ]);
     expect(badOp.status).toBe(422);
     expect(issue(badOp)).toBe("INVALID_PARAMETER_VALUE");
+  });
+
+  it("boundary, refuses at the gate what the document types: op, a blank op, a wrong-typed path, a non-object member and a non-array body", async () => {
+    const id = await activeSubscription();
+    for (const [payload, expected] of [
+      [
+        [{ op: "banana", path: "/quantity", value: "3" }],
+        { field: "/0/op", issue: "INVALID_PARAMETER_VALUE" },
+      ],
+      // Blank and whitespace-only `op`. The enum walk in
+      // lib/emulator/openapi/schema.ts does not skip blanks, so both are
+      // enum violations at the gate and not the handler's refusal. `op` is
+      // the one rule that changed hands with #257 (handler 422, now the
+      // gate's 400), so a walker taught to skip blanks would drop these two
+      // back to the handler with a different status and nothing else here
+      // would notice.
+      [
+        [{ op: "", path: "/quantity", value: "3" }],
+        { field: "/0/op", issue: "INVALID_PARAMETER_VALUE" },
+      ],
+      [
+        [{ op: "   ", path: "/quantity", value: "3" }],
+        { field: "/0/op", issue: "INVALID_PARAMETER_VALUE" },
+      ],
+      [
+        [{ path: "/quantity", value: "3" }],
+        { field: "/0/op", issue: "MISSING_REQUIRED_PARAMETER" },
+      ],
+      // A `path` that is not a string, and a member that is not an object:
+      // the two names measured in #418. Both are the FAMILY's rather than
+      // the walker's, and both were INVALID_PARAMETER_SYNTAX here before.
+      [
+        [{ op: "replace", path: 42, value: "3" }],
+        { field: "/0/path", issue: "INVALID_PATCH_PATH" },
+      ],
+      [["not an object"], { field: "/0", issue: "MALFORMED_REQUEST_JSON" }],
+      [
+        { op: "replace", path: "/quantity", value: "3" },
+        { field: "/", issue: "MALFORMED_REQUEST_JSON" },
+      ],
+    ] as const) {
+      const res = await patch(id, payload);
+      expect(res.status, JSON.stringify(payload)).toBe(400);
+      expect(at(details(res), 0), JSON.stringify(payload)).toMatchObject(
+        expected,
+      );
+    }
+    // None of them was applied.
+    expect((await store.getSubscriberById(id))?.overrides).toBeUndefined();
+  });
+
+  it("boundary, applies a patch carrying a `from` the document types as a string", async () => {
+    // The document types `from` as a string, and no handler on either
+    // surface reads it. The measurement is the PLAN route's: sandbox answers
+    // 204 to a `replace` carrying `from: 42` there, and refuses the only two
+    // ops that would use one (`move`, `copy`) with
+    // `422 /0/op UNSUPPORTED_PATCH_OPERATION` whatever it holds (#257,
+    // credentialed). This route is relaxed by inheritance, not by its own
+    // probe: `handlerOwned` is per slice and both PATCH operations in
+    // billing_subscriptions_v1.json point at the one `patch` component. It
+    // was not probed here because it is not reachable from the contract
+    // suite: the subscription that suite can reach is APPROVAL_PENDING, and
+    // sandbox answers any well-formed patch of one 404 INVALID_RESOURCE_ID
+    // (measured, #257), so only the body layer of this route is comparable.
+    // What the case still holds is the emulator's half: vendor the type back
+    // and this goes red, because a refusal PayPal does not make is the
+    // divergence the gate exists to prevent.
+    const id = await activeSubscription();
+    const res = await patch(id, [
+      { op: "replace", path: "/quantity", value: "3", from: 42 },
+    ]);
+    expect(res.status).toBe(204);
+    expect((await store.getSubscriberById(id))?.overrides?.quantity).toBe("3");
+  });
+
+  it("refuses a blank path at the handler, which the document permits", async () => {
+    // The document types `path` as a string and says nothing about a blank
+    // one, so the gate passes `""` and `"   "` through and the handler's
+    // patchable-path table is still what refuses them. Probed both ways
+    // because a rule that reads as enforced and is not is the defect
+    // vendoring a body was meant to close.
+    const id = await activeSubscription();
+    for (const path of ["", "   "]) {
+      const res = await patch(id, [{ op: "replace", path, value: "3" }]);
+      expect(res.status, JSON.stringify(path)).toBe(422);
+      expect(issue(res), JSON.stringify(path)).toBe("INVALID_PATCH_PATH");
+    }
+    expect((await store.getSubscriberById(id))?.overrides).toBeUndefined();
   });
 
   it("validates each patched value", async () => {
@@ -2476,12 +2623,123 @@ describe("PATCH /v1/billing/plans/{id}", () => {
     );
   }
 
-  it("refuses an empty or non-array patch body", async () => {
+  it("boundary, accepts an empty patch and refuses a non-array one at the gate", async () => {
     const planId = await createPlan();
-    expect((await patch(planId, [])).status).toBe(422);
+    // Measured credentialed on THIS route (#418, three probe rounds): `[]`
+    // earns `204 No Content`. The handler used to refuse it 422
+    // INVALID_PARAMETER_VALUE, a rule the document does not make (there is
+    // no `minItems` on `patch_request`) and PayPal does not enforce. An
+    // absent body arrives here the same way, which is what the handler's
+    // array coercion is for.
+    const empty = await patch(planId, []);
+    expect(empty.status).toBe(204);
+    expect(empty.body).toBeNull();
+    expect(
+      (await store.getSyncedPlans()).find((p) => p.id === planId)?.name,
+    ).toBe("Test Plan");
+
+    // A non-array body is the document's own type error, so the refusal moved
+    // in front of the handler once the body was vendored (#257): the 400 and
+    // the `"/"` pointer sandbox answers, instead of the handler's 422.
     const notAnArray = await patch(planId, { op: "replace" });
-    expect(notAnArray.status).toBe(422);
-    expect(at(details(notAnArray), 0).description).toContain("non-empty array");
+    expect(notAnArray.status).toBe(400);
+    expect(at(details(notAnArray), 0)).toMatchObject({
+      field: "/",
+      issue: "MALFORMED_REQUEST_JSON",
+    });
+  });
+
+  it("boundary, refuses move and copy with PayPal's name and the member's pointer", async () => {
+    // The measured row, on the route it was measured on (#257 and #418,
+    // credentialed): sandbox answers
+    // `[{"op":"move","path":"/description","from":"/name"}]` with
+    // `422 UNPROCESSABLE_ENTITY`, field `/0/op`, issue
+    // `UNSUPPORTED_PATCH_OPERATION`, and `copy` the same whatever `from`
+    // holds, including when it is absent. This emulator answered 422
+    // INVALID_PARAMETER_VALUE with no field at all.
+    const planId = await createPlan();
+    for (const operations of [
+      [{ op: "move", path: "/description", from: "/name" }],
+      [{ op: "copy", path: "/description", from: "/name" }],
+      // No `from` at all, which sandbox refuses the same way: the op is
+      // what is unsupported, not the document around it.
+      [{ op: "move", path: "/description" }],
+    ]) {
+      const res = await patch(planId, operations);
+      expect(res.status, JSON.stringify(operations)).toBe(422);
+      expect(body(res).name, JSON.stringify(operations)).toBe(
+        "UNPROCESSABLE_ENTITY",
+      );
+      expect(at(details(res), 0), JSON.stringify(operations)).toMatchObject({
+        field: "/0/op",
+        issue: "UNSUPPORTED_PATCH_OPERATION",
+      });
+    }
+    // Nothing moved: the plan reads as it was created.
+    expect(
+      (await store.getSyncedPlans()).find((p) => p.id === planId),
+    ).toMatchObject({ name: "Test Plan", description: "" });
+  });
+
+  it("boundary, refuses at the gate what the document types: op, a blank op, a wrong-typed path and a member that is not an object", async () => {
+    const planId = await createPlan();
+    for (const [operations, expected] of [
+      [
+        [{ op: "banana", path: "/name", value: "x" }],
+        { field: "/0/op", issue: "INVALID_PARAMETER_VALUE" },
+      ],
+      // The blank pair, for the reason the subscription twin above gives:
+      // the enum walk does not skip blanks, and `op` is the rule that
+      // changed hands.
+      [
+        [{ op: "", path: "/name", value: "x" }],
+        { field: "/0/op", issue: "INVALID_PARAMETER_VALUE" },
+      ],
+      [
+        [{ op: "   ", path: "/name", value: "x" }],
+        { field: "/0/op", issue: "INVALID_PARAMETER_VALUE" },
+      ],
+      [
+        [{ path: "/name", value: "x" }],
+        { field: "/0/op", issue: "MISSING_REQUIRED_PARAMETER" },
+      ],
+      // The two names #418 measured: a `path` that is not a string is the
+      // family's INVALID_PATCH_PATH and a member that is not an object is
+      // MALFORMED_REQUEST_JSON, where the walker's own shape name for both
+      // was INVALID_PARAMETER_SYNTAX.
+      [
+        [{ op: "replace", path: 42, value: "x" }],
+        { field: "/0/path", issue: "INVALID_PATCH_PATH" },
+      ],
+      [["not an object"], { field: "/0", issue: "MALFORMED_REQUEST_JSON" }],
+    ] as const) {
+      const res = await patch(planId, operations);
+      expect(res.status, JSON.stringify(operations)).toBe(400);
+      expect(at(details(res), 0), JSON.stringify(operations)).toMatchObject(
+        expected,
+      );
+    }
+    // None of them was applied.
+    expect(
+      (await store.getSyncedPlans()).find((p) => p.id === planId)?.name,
+    ).toBe("Test Plan");
+  });
+
+  it("boundary, applies a patch carrying a `from` the document types as a string", async () => {
+    // Sandbox answers 204 to this patch, and refuses `move` and `copy` — the
+    // only two ops that read a `from` — with `422 /0/op
+    // UNSUPPORTED_PATCH_OPERATION` whatever it holds (#257, credentialed).
+    // The field is therefore unreachable at PayPal, so `patch.from` is
+    // `handlerOwned` in the slice and this case fails if the type is vendored
+    // back.
+    const planId = await createPlan();
+    const res = await patch(planId, [
+      { op: "replace", path: "/name", value: "Renamed", from: 42 },
+    ]);
+    expect(res.status).toBe(204);
+    expect(
+      (await store.getSyncedPlans()).find((p) => p.id === planId)?.name,
+    ).toBe("Renamed");
   });
 
   it("refuses an op other than replace, and a non-string value", async () => {
@@ -2503,13 +2761,25 @@ describe("PATCH /v1/billing/plans/{id}", () => {
     );
   });
 
-  it("refuses a blank name and any path PayPal would reject", async () => {
+  it("refuses a blank name, a blank path and any path PayPal would reject", async () => {
     const planId = await createPlan();
     const blank = await patch(planId, [
       { op: "replace", path: "/name", value: "   " },
     ]);
     expect(blank.status).toBe(422);
-    expect(at(details(blank), 0).description).toContain("empty value");
+    expect(issue(blank)).toBe("INVALID_PARAMETER_VALUE");
+
+    // A blank PATH is a legal string by the document, so the gate passes it
+    // and the handler is still the one that refuses it. Both blanks are
+    // probed because a rule that reads as enforced and is not is the defect
+    // vendoring a body was meant to close, not to open somewhere else.
+    for (const path of ["", "   "]) {
+      const blankPath = await patch(planId, [
+        { op: "replace", path, value: "x" },
+      ]);
+      expect(blankPath.status, JSON.stringify(path)).toBe(422);
+      expect(issue(blankPath), JSON.stringify(path)).toBe("INVALID_PATCH_PATH");
+    }
 
     const badPath = await patch(planId, [
       { op: "replace", path: "/price", value: "1.00" },
@@ -2643,6 +2913,104 @@ describe("catalog products", () => {
     });
     expect(long.status).toBe(400);
     expect(issue(long)).toBe("INVALID_STRING_LENGTH");
+  });
+});
+
+describe("PATCH /v1/catalogs/products/{id}", () => {
+  async function product(): Promise<string> {
+    const created = await call("POST", ["v1", "catalogs", "products"], {
+      type: "SERVICE",
+      name: "Patchable service",
+      description: "Before the patch",
+      category: "SOFTWARE",
+    });
+    expect(created.status).toBe(201);
+    return String(body(created).id);
+  }
+
+  function patch(id: string, operations: unknown): Promise<EmulatorResponse> {
+    return call(
+      "PATCH",
+      ["v1", "catalogs", "products", id],
+      operations as Record<string, unknown>,
+    );
+  }
+
+  it("replaces the description and the category, keeping the id and the name", async () => {
+    const id = await product();
+    const res = await patch(id, [
+      { op: "replace", path: "/description", value: "After the patch" },
+      { op: "replace", path: "/category", value: "DIGITAL_GOODS" },
+    ]);
+    // 204 No Content, as PayPal answers.
+    expect(res.status).toBe(204);
+    expect(res.body).toBeNull();
+
+    const read = await call("GET", ["v1", "catalogs", "products", id]);
+    expect(body(read)).toMatchObject({
+      id,
+      name: "Patchable service",
+      description: "After the patch",
+      category: "DIGITAL_GOODS",
+    });
+  });
+
+  it("boundary, accepts an empty patch with the 204 PayPal answers", async () => {
+    // Measured credentialed on this route (#418, three probe rounds), the
+    // same answer the plan and subscription patches give. This handler used
+    // to refuse it 400 INVALID_PARAMETER_VALUE at `/`.
+    const id = await product();
+    const res = await patch(id, []);
+    expect(res.status).toBe(204);
+    expect(
+      body(await call("GET", ["v1", "catalogs", "products", id])),
+    ).toMatchObject({ description: "Before the patch" });
+  });
+
+  it("boundary, refuses move and copy with PayPal's name and the member's pointer", async () => {
+    const id = await product();
+    for (const op of ["move", "copy"]) {
+      const res = await patch(id, [
+        { op, path: "/description", from: "/name" },
+      ]);
+      expect(res.status, op).toBe(422);
+      expect(body(res).name, op).toBe("UNPROCESSABLE_ENTITY");
+      expect(at(details(res), 0), op).toMatchObject({
+        field: "/0/op",
+        issue: "UNSUPPORTED_PATCH_OPERATION",
+      });
+    }
+  });
+
+  it("boundary, refuses at the gate a wrong-typed path and a member that is not an object", async () => {
+    const id = await product();
+    for (const [operations, expected] of [
+      [
+        [{ op: "replace", path: 42, value: "x" }],
+        { field: "/0/path", issue: "INVALID_PATCH_PATH" },
+      ],
+      [["not an object"], { field: "/0", issue: "MALFORMED_REQUEST_JSON" }],
+    ] as const) {
+      const res = await patch(id, operations);
+      expect(res.status, JSON.stringify(operations)).toBe(400);
+      expect(at(details(res), 0), JSON.stringify(operations)).toMatchObject(
+        expected,
+      );
+    }
+  });
+
+  it("refuses a path PayPal does not patch, and 404s an unknown product", async () => {
+    const id = await product();
+    const name = await patch(id, [
+      { op: "replace", path: "/name", value: "Renamed" },
+    ]);
+    expect(name.status).toBe(400);
+    expect(issue(name)).toBe("FIELD_NOT_PATCHABLE");
+
+    const ghost = await patch("PROD-GHOST", [
+      { op: "replace", path: "/description", value: "x" },
+    ]);
+    expect(ghost.status).toBe(404);
   });
 });
 

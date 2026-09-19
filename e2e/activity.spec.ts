@@ -4,15 +4,16 @@ import { navItems } from "@/components/layout/nav-items";
 import type { Page } from "@playwright/test";
 
 /**
- * The Activity page and the rail's one badge (#146).
+ * The Activity page and the rail's unseen badge (#146).
  *
  * Three claims, none of which a unit test can make: the page and the sidebar
- * panel show the SAME feed (they are one builder, and this is what proves the
- * two renders agree), the badge counts what Studio ingests and clears when
- * the page is looked at, and no other nav row ever grows a number.
+ * panel show the SAME feed, the badge counts what Studio ingests and clears
+ * when the page is looked at, and no resource page grows an unseen count.
+ * Health's persistent pass/warn/fail status (#452) is deliberately not an
+ * unseen badge and is excluded from that last claim.
  */
 
-/** The Activity nav row — the only row in the rail that carries a count. */
+/** The Activity nav row: the only row in the rail with an unseen count. */
 const activityRow = (page: Page) =>
   page.locator("aside nav").getByRole("link", { name: /^Activity/ });
 
@@ -144,9 +145,10 @@ test.describe("Activity page and the unseen badge", () => {
     await expect(activityRow(page)).toHaveText("Activity");
   });
 
-  test("no other nav row ever shows a number", async ({ page }) => {
-    // Fresh activity in the feed, so this runs in the state where a badge
-    // exists at all.
+  test("no other nav row grows an unseen count", async ({ page }) => {
+    // Fresh activity in the feed, so this runs in the state where its unseen
+    // badge exists. Health may also contain a number, but its label names a
+    // pass/warn/fail verdict rather than pretending a third feed arrived.
     await page.goto("/dashboard");
 
     const rows = await page
@@ -160,9 +162,18 @@ test.describe("Activity page and the unseen badge", () => {
     expect(rows.length).toBe(navItems.length);
 
     for (const row of rows) {
-      if (row.startsWith("Activity")) continue;
+      if (row.startsWith("Activity") || row.startsWith("Health")) continue;
       expect(row, `${row} must not carry a count`).not.toMatch(/\d/);
     }
+    // Health's own chip, by the text a reader sees: a verdict or one of the
+    // two stateless answers. Located by text rather than by how the chip
+    // hides its label from the accessibility tree.
+    await expect(
+      page
+        .locator("aside nav")
+        .getByRole("link", { name: /^Health/ })
+        .getByText(/^(?:Checking|Unknown|\d+ (?:pass|warn|fail))$/),
+    ).toBeVisible();
   });
 
   test("the page pages, and its rows link out to the record", async ({

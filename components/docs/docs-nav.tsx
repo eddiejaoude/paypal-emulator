@@ -33,7 +33,7 @@ const SECTIONS: Array<{ title: string; items: Array<[string, string]> }> = [
     title: "Webhooks",
     items: [
       ["/docs/webhooks", "Tunnel, forwarding & verification"],
-      ["/docs/journeys", "Journeys"],
+      ["/docs/scenarios", "Scripted scenarios"],
     ],
   },
   {
@@ -43,6 +43,7 @@ const SECTIONS: Array<{ title: string; items: Array<[string, string]> }> = [
       ["/docs/api-explorer", "API Explorer"],
       ["/docs/catalog", "Catalog-as-code"],
       ["/docs/api-proxy", "Recording API proxy"],
+      ["/docs/journeys", "Recorded journeys"],
       ["/docs/cassettes", "Cassettes: record & replay"],
       ["/docs/mcp", "MCP server"],
     ],

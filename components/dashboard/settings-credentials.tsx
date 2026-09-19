@@ -190,23 +190,33 @@ function TokenInspector({ exchanges }: { exchanges: TokenExchange[] }) {
 
 function TestCredentialsPanel({ mode }: { mode: string }) {
   const [result, setResult] = useState<TestCredentialsResult | null>(null);
-  const { run, isPending } = useServerAction();
+  const { run, isPending } = useServerAction({
+    fallbackError:
+      "Studio could not test those credentials. Nothing about the sandbox " +
+      "changed: try the test again.",
+  });
 
   function handleTest() {
     setResult(null);
     // The result is taken from the thunk rather than from the hook's
-    // handlers, because BOTH outcomes are the same rich payload: a refusal
-    // carries the status and the error explainer — the wrong-environment
-    // sentence a 401 needs — and `onError` is handed the message alone,
-    // which would throw the explanation away. `onError` is still passed so
-    // the hook does not ALSO render that bare message under the card.
+    // handlers, because a RETURNED refusal carries the status and the
+    // explainer (the wrong-environment sentence a 401 needs) that `onError`,
+    // handed the message alone, would throw away. But a THROWN testCredentials
+    // (the #397 class: a non-loopback Host, a dropped connection, a stale
+    // action id) never reaches `setResult`, so onError routes its sentence
+    // into the same failure card (#415 review). The hook reports a RETURNED
+    // failure through onError too, so the functional updater only fills the
+    // card when the thunk set nothing: the rich returned payload is kept.
     run(
       async () => {
         const outcome = await testCredentials();
         setResult(outcome);
         return outcome;
       },
-      { onError: () => undefined },
+      {
+        onError: (message) =>
+          setResult((current) => current ?? { success: false, error: message }),
+      },
     );
   }
 
@@ -347,7 +357,11 @@ function ProfileSwitcher({
  */
 function ProfileRow({ profile }: { profile: CredentialProfileSummary }) {
   const { run, isPending, error } = useServerAction({
-    fallbackError: "Switching profile failed.",
+    // One hook for both of this row's actions, so the sentence covers the
+    // switch and the delete rather than naming one of them.
+    fallbackError:
+      "Studio could not change that sandbox. Reload the page to see the " +
+      "stored sandboxes, then try again.",
   });
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deleteData, setDeleteData] = useState(false);
@@ -486,7 +500,9 @@ function CredentialReveal({ profile }: { profile: CredentialProfileSummary }) {
     secret: string;
   } | null>(null);
   const { run, isPending, error } = useServerAction({
-    fallbackError: "Could not read those credentials.",
+    fallbackError:
+      "Studio could not read those credentials. Nothing was revealed: try " +
+      "showing them again.",
   });
 
   useEffect(() => {

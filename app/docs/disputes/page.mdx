@@ -6,7 +6,7 @@ Buyers dispute payments; your integration has to notice, respond, and cope with 
 
 - **The `.79` magic amount** — a capture that succeeds and then immediately disputes itself, firing `CUSTOMER.DISPUTE.CREATED` at your handler.
 - **The "Simulate a dispute" form** on the Disputes page — pick any captured payment and one of PayPal's real reason codes (`MERCHANDISE_OR_SERVICE_NOT_RECEIVED`, `UNAUTHORISED`, `DUPLICATE_TRANSACTION`, …).
-- **The dispute [journeys](/docs/journeys)** — "Chargeback: buyer wins" accepts the claim and refunds; "Dispute: inquiry, evidence, seller wins" tracks the shipment first and wins the case with proof of fulfilment.
+- **The dispute [scenarios](/docs/scenarios)** — "Chargeback: buyer wins" accepts the claim and refunds; "Dispute: inquiry, evidence, seller wins" tracks the shipment first and wins the case with proof of fulfilment.
 
 ## The lifecycle
 

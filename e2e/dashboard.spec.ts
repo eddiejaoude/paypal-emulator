@@ -3,10 +3,17 @@ import { settingsUrl } from "./support/settings";
 import { navGroups, navItems } from "@/components/layout/nav-items";
 import { SAMPLE_EMAILS, SAMPLE_TRANSACTIONS } from "@/lib/sample-ids";
 import { MODE_LABEL, OFFLINE_PIN_HINT } from "@/lib/mode-copy";
+import type { HealthSummary } from "@/lib/health-summary";
 
 /**
  * First-run experience: the zero-config offline promise — seeded data on
  * every page, offline mode clearly badged, sidebar navigation working.
+ *
+ * The navigation's health summary is driven from here rather than from
+ * studio-routes.spec.ts: what it has to agree with is the Health PAGE's own
+ * render of the same checks, and that page is part of this shell.
+ *
+ * @route /api/studio/health
  */
 
 test.describe("Dashboard shell & offline mode", () => {
@@ -182,15 +189,15 @@ test.describe("Dashboard shell & offline mode", () => {
     await page.goto("/dashboard");
     const rail = page.locator("aside");
 
-    // #96: three labelled sections, each holding its pages in nav order, with
-    // Overview the only row above them. The labels come from the list's
+    // #445: three labelled sections, each holding its pages in nav order, with
+    // Overview and Journeys above them. The labels come from the list's
     // accessible name, so the grouping is real for a screen reader too.
     //
     // DERIVED from the shared nav list rather than repeated as a literal:
     // this test is about the rail RENDERING what nav-items.ts declares, and a
     // second hand-written copy only breaks every time a page is added (it
     // already went stale twice). The list's own invariants — the grouping
-    // #96 asked for, one group per item, unique keys — are asserted against
+    // #445 asked for, one group per item, unique keys — are asserted against
     // literals in tests/unit/nav-items.test.ts, which is where a claim about
     // the data belongs.
     const groups: Array<[string, string[]]> = navGroups.map((group) => [
@@ -203,7 +210,25 @@ test.describe("Dashboard shell & offline mode", () => {
       await expect(rail.getByText(group, { exact: true })).toBeVisible();
       await expect(
         rail.getByRole("list", { name: group }).getByRole("link"),
-      ).toHaveText(links);
+      ).toHaveText(
+        links.map((label) => {
+          // Three rows can append live status text to their label. Activity
+          // appends an unseen count, API Requests appends a new count, and
+          // Health appends its status chip and screen-reader summary (#452).
+          // Those values have their own behavioral coverage; this assertion
+          // is about the rows remaining in the declared group and order.
+          if (label === "Health") {
+            return /^Health.+\. Health status: .+$/;
+          }
+          if (label === "Activity") {
+            return /^Activity(?:\d+\+? unseen)?$/;
+          }
+          if (label === "API Requests") {
+            return /^API Requests(?:\d+\+? new)?$/;
+          }
+          return new RegExp(`^${label}$`);
+        }),
+      );
     }
 
     const pages: Array<[string, string]> = [
@@ -227,7 +252,7 @@ test.describe("Dashboard shell & offline mode", () => {
       await expect(page).toHaveTitle(`${title} · PayPal Studio`);
     }
 
-    // Accounts keeps one home — the page the System group points at.
+    // Accounts keeps one home: the page Build & test points at.
     await rail.getByRole("link", { name: "Accounts", exact: true }).click();
     await expect(
       page.getByRole("main").getByRole("heading", { level: 1 }),
@@ -528,7 +553,10 @@ test.describe("Dashboard shell & offline mode", () => {
     await expect(skeleton).toHaveCount(0);
   });
 
-  test("health page reports honest offline checks", async ({ page }) => {
+  test("health page and navigation report the same offline checks", async ({
+    page,
+    request,
+  }) => {
     await page.goto("/dashboard/health");
     await expect(page.getByText(`${MODE_LABEL.offline} active`)).toBeVisible();
     await expect(page.getByText("PayPal API emulator")).toBeVisible();
@@ -547,6 +575,41 @@ test.describe("Dashboard shell & offline mode", () => {
       /No real deliveries yet|No forward attempts in the last \d+ real deliveries/,
     );
     await expect(deliveries).not.toContainText("rejected by your handler");
+
+    const response = await request.get("/api/studio/health");
+    expect(response.status()).toBe(200);
+    const summary = (await response.json()) as HealthSummary;
+
+    // The endpoint is a second reader of the same checks, so the three
+    // numbers it serves have to be the three numbers this page rendered
+    // server-side. Read off the page rather than off the response, or the
+    // assertion only proves the response equals itself.
+    for (const [label, count] of [
+      ["Passing", summary.pass],
+      ["Warnings", summary.warn],
+      ["Failing", summary.fail],
+    ] as const) {
+      const card = page
+        .getByRole("main")
+        .locator("div")
+        .filter({ hasText: new RegExp(`^${label}\\d+$`) })
+        .first();
+      await expect(card).toHaveText(`${label}${count}`);
+    }
+
+    const visibleBadge =
+      summary.fail > 0
+        ? `${summary.fail} fail`
+        : summary.warn > 0
+          ? `${summary.warn} warn`
+          : `${summary.pass} pass`;
+    const warnings = `${summary.warn} warning${summary.warn === 1 ? "" : "s"}`;
+    const healthLink = page.locator("aside").getByRole("link", {
+      name: new RegExp(
+        `Health.*${summary.pass} passing, ${warnings}, ${summary.fail} failing`,
+      ),
+    });
+    await expect(healthLink).toContainText(visibleBadge);
   });
 
   test("sync history records the sample-data seed", async ({ page }) => {
@@ -730,7 +793,7 @@ test.describe("Dashboard shell & offline mode", () => {
         0,
       );
       await expect(
-        page.getByText(/— currencies kept separate|Captured, including any/),
+        page.getByText(/, currencies kept separate|Captured, including any/),
       ).toBeVisible();
       await expect(page.getByText("All plans · all time")).toBeVisible();
 

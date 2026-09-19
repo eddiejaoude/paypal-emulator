@@ -78,6 +78,12 @@ for the gates to speak for. The hook adds no bypass of its own: no `SKIP=`,
 no per-step opt-out. Git's `--no-verify` is the only one there is, and it is
 for a WIP branch nobody will merge.
 
+Before the eleven gates, the hook runs one online check that is a note rather
+than a gate: whether PayPal has changed any of the OpenAPI documents the
+emulator is pinned to. It cannot abort a push, and it cannot report an
+unreachable upstream as current. See
+[Refreshing the pinned PayPal documents](#refreshing-the-pinned-paypal-documents).
+
 **How the hook reaches you, including in a linked worktree.**
 `core.hooksPath` is `.husky`, a tracked directory, and both hooks are
 committed mode 100755, so the hook exists wherever the repository does. `npm
@@ -107,6 +113,49 @@ anything that runs one on a deadline: a wrapper, an editor integration or an
 agent with the usual 300-second command timeout kills the push mid-gate and
 buys you another five minutes on the retry, so raise the timeout above the
 run rather than discovering it at the last step.
+
+**An interrupted run cleans up after itself, and the next one clears what it
+could not.** A wrapper that kills the push mid-gate is how this machine ended
+up with eighteen `next start` processes and five support fakes still holding
+suite ports, all reparented to init: Playwright spawns every `webServer` in
+its own process group, and the only hooks that stop those groups are SIGINT
+and a normal exit, so a SIGTERM, a closed terminal or a timed-out wrapper
+leaves them all running. The next run then failed on whichever port they held,
+with a Playwright refusal that reads exactly like a regression in the branch
+under test, and that was misread as one on three separate handoffs (#450).
+Two things now happen instead:
+
+- The suite installs its own SIGTERM and SIGHUP handlers, so an interrupted
+  run stops the servers it started. Measured: SIGTERM mid-boot with eleven
+  servers up, and nothing left listening in the window afterwards.
+- Every run starts with a preflight sweep of the ports `e2e/support/ports.ts`
+  derives, and says what it found either way:
+  `[e2e preflight] reaped 3 orphaned suite processes from an earlier run:`,
+  one line per process with its port, PID and command line, or
+  `[e2e preflight] no leftover suite servers on ports 3982 to 3999` when the
+  window is clear. A silent preflight would be indistinguishable from one
+  that did not run.
+- It kills only a LEFTOVER: the holder has to be a `next start` on the port
+  it is holding, a file under `e2e/support/`, or a cloudflared publishing one
+  of those ports, AND nothing may own it. Ownership is what the row above the
+  suite's own wrappers says, and there are three answers. This run owns it,
+  in which case Playwright's `reuseExistingServer` decides rather than the
+  reaper. Nothing owns it, which is a leftover and is reaped. Or another live
+  process owns it, which means a run is still going: its servers are named
+  with the runner that owns them and never signalled, and the message says to
+  wait for that run or to take a window of your own. So two runs on one
+  machine cannot kill each other, and the second one to start is the one that
+  stops.
+- Anything else listening on a suite port is named with its PID and its
+  command line and the run stops, because a process the suite cannot
+  attribute to itself is not the suite's to kill.
+- `E2E_PORT` moves the whole map, which is how you run the suite beside
+  something that is staying where it is, including another run of the suite.
+
+Both halves live in `e2e/support/orphan-reaper.ts`, which the config lists
+first in its reporter arrays: a reporter's constructor is the last hook that
+runs before the first server boots, and `globalSetup` is already too late by
+eleven servers.
 
 **Push over SSH with keepalives, or the hook turns you away at second zero.**
 git dials the remote BEFORE it runs the hook and holds that connection open
@@ -186,6 +235,61 @@ couple of seconds. Whole-tree `format:check` and `lint` were taken back out
 of it: they cost seconds on every commit and reported files the commit never
 touched. The expensive run belongs where the code leaves your machine, which
 is the push.
+
+## Refreshing the pinned PayPal documents
+
+The emulator validates requests against slices of PayPal's published OpenAPI
+documents, pinned to one commit in `scripts/vendor-openapi.mjs` (`SPEC_COMMIT`)
+and vendored under `lib/emulator/openapi/specs/`. Two different claims are made
+about that pin, by two different checks, and keeping them apart is the point:
+
+- **The slices match the pin.** `npm run paypal:check` is
+  offline, byte-exact, and runs nowhere near a network. It proves the committed
+  slices, the Explorer catalog and `upstream.json` are what the pinned commit
+  generates.
+- **The pin matches upstream.** `npm run paypal:drift` resolves
+  PayPal's `main` to an immutable SHA and compares the git blob id of the ten
+  documents Studio consumes against `lib/emulator/openapi/specs/upstream.json`.
+  It reads, it names what moved, and it never writes a tracked file: its only
+  write is the untracked cache below. Exit 0 is current, 1 is
+  drift with every changed document named, and 2 is "upstream could not be
+  read", which is deliberately not the same answer as 0.
+
+`.husky/pre-push` runs the freshness check on every push, as a **note rather
+than a gate**: two GitHub API reads, about 7.4 kB, roughly half a second. It
+prints every step it took, one line per document, and closes on the score:
+`✓ 10/10 pinned documents are what main serves, 3 ignored`, or a red `✗` with
+how many changed and how many are gone. A run that checked all ten is not
+indistinguishable from one that skipped some. It cannot
+refuse the push, because upstream drift is not a property of the commit you are
+pushing and the remedy is a reviewed refresh, not a fix in your branch. A gate
+whose only escape is `--no-verify` would take the eleven real gates down with
+it. The last successful answer is cached in `.cache/openapi-drift.json`
+(untracked), so an offline push reports how old that answer is instead of going
+quiet.
+
+`.github/workflows/openapi-drift.yml` is the same check on a weekly schedule,
+where failing hurts nobody's work, and it is **disabled**: the job runs on
+manual dispatch, and on schedule only once the repository variable
+`OPENAPI_DRIFT_SCHEDULE` is set to `enabled`. Turn it on when the allowance is
+back:
+
+```bash
+gh variable set OPENAPI_DRIFT_SCHEDULE --body enabled -R eddiejaoude/paypal-dev-studio
+gh workflow run openapi-drift.yml -R eddiejaoude/paypal-dev-studio   # or run it now
+```
+
+When drift is real, the refresh is a reviewed change, because a newly
+`required` field becomes a 400 for every user of the emulator:
+
+1. Bump `SPEC_COMMIT` in `scripts/vendor-openapi.mjs` to the SHA the check
+   named.
+2. `npm run paypal:vendor`, then read the diff: the slices, the
+   catalog, and `upstream.json`.
+3. Run the offline gates (`.husky/pre-push` covers them).
+4. Run `npm run test:contract` when the document and sandbox disagree about a
+   rule. That suite needs credentials and creates sandbox resources, so it
+   stays a deliberate, separate step: see PayPal sandbox contract suite below.
 
 ## Indexed reads (`noUncheckedIndexedAccess`)
 
@@ -588,18 +692,23 @@ unmeasured claim this suite exists to remove.
 
 ### Visual baselines
 
-`e2e/visual.spec.ts` (project `visual`) screenshots the landing page, the
-dashboard overview, the payments table, the webhook drawer, the docs and the
-Test Lab. Its Studio server runs with a **frozen clock**
+`e2e/visual.spec.ts` (project `visual`) screenshots the surfaces that are
+supposed to hold still: the landing page, the dashboard overview, the payments
+table, the webhook drawer, the docs, the Test Lab, the empty journeys history
+and the journey source chooser. Its Studio server runs with a **frozen clock**
 (`e2e/support/frozen-clock.cjs`), so the seeded dataset renders identical
 pixels on every run — masking a timestamp cannot do that, because a masked
 cell still resizes its column and everything to its right moves with it.
 
-Two sets are committed, and Playwright picks the file for the platform the run
-is on: **macOS** (`*-darwin.png`), because GitHub Actions is disabled for this
-repository so the suite runs on the maintainer's machine, and **Linux**
-(`*-linux.png`), taken in the Playwright Docker image. Neither set stands in
-for the other, and since #379 they differ along exactly one axis.
+Baselines are committed per platform and Playwright picks the file for the
+platform the run is on: **macOS** (`*-darwin.png`), because GitHub Actions is
+disabled for this repository so the suite runs on the maintainer's machine,
+and **Linux** (`*-linux.png`), taken in the Playwright Docker image. The
+macOS set is complete; the Linux set currently covers the landing page and the
+payments table only, and a shot with no baseline for the running platform
+skips with a message pointing here rather than comparing against a stale
+file, so regenerate the Linux set below to bring the rest back. Neither set
+stands in for the other, and since #379 they differ along exactly one axis.
 
 That axis is the font rasterizer, which is why the guard in
 `e2e/visual.spec.ts` keys on `process.platform`: the payments table is
@@ -635,8 +744,9 @@ the served HTML against the UTC render of the newest instant in
 and the HTML are the same bytes before hydration, so comparing them to each
 other can pass on a read that is simply early, while the store cannot agree
 with both timezones at once. The darwin set was regenerated under the pins,
-so on macOS `TZ=UTC`, `TZ=Australia/Sydney` and an unset `TZ` all pass
-(8 tests each).
+so on macOS `TZ=UTC`, `TZ=Australia/Sydney` and an unset `TZ` all pass, every
+test in the project each time. The count is deliberately not written here: it
+has been wrong twice, once per shot added since.
 
 Be exact about what the Linux set is. It is bytes that reproduce in
 `mcr.microsoft.com/playwright`: five fresh containers from the recipe below
@@ -858,13 +968,38 @@ metric per scope is three more numbers to maintain without a failure named that
 it would have caught; branches are where the untested decisions were. Revisit
 with a case, not with a preference.
 
-**Floors only ever ratchet up.** A PR that improves coverage past `floor + 1`
-prints "bump the floor" and may raise the number; a PR may never lower a floor.
+**Floors only ever ratchet up, and only as far as still leaves headroom.** A
+PR that improves coverage past `floor + 1` prints "bump the floor" and may
+raise the number: to the integer below measured when that leaves at least 0.25
+points clear, and otherwise to the integer below that. Never to the figure it
+just measured, and a PR may never lower a floor.
+
+The 0.25 qualification is the gate's own headroom band (see the paragraph
+below), and it is there because an integer floor leaves exactly the fractional
+part of the measured figure as headroom. Without it the rule tells a developer
+to set a floor the very next run names as a defect: on the merged report this
+paragraph was written against, all three rows the gate invited a bump on would
+have landed inside the band, `app/**` lines 92.05 leaving 0.05, `total`
+branches 76.21 leaving 0.21 and `components/**` branches 76.23 leaving 0.23.
+A ratchet that the next push is refused for is #427 one step earlier.
+
 The hint stays advisory rather than becoming a failure, decided in #309: every
 line margin in this repository is under one point (`app/**` had 0.40), so a
 gate that failed on a floor left below measured would charge the next unrelated
 PR for headroom it did not create. Every `coverage.exclude`/source-filter
 exemption carries a one-line justification (see `scripts/coverage-common.mjs`).
+
+**A floor with no headroom is named, not refused** (#428). A row within 0.25
+points of its floor prints "no headroom for the next merge, add tests" rather
+than "ok", because a floor equal to the figure that set it does not gate the
+branch that raised it: merging adds that branch's own lines to the population,
+so the deficit lands on whoever pushes next. That is #427, where `lib/**`
+branches passed at 77.00 against a floor of 77 and the same code measured
+76.98 once merged, with `.husky/pre-push` then refusing everybody. The note
+names the action that is available whoever reads it: adding tests is, and
+lowering the floor never is. It is advisory like "bump the floor", so it
+cannot change an exit code and can never refuse a floor somebody raised
+correctly.
 
 The gate's table names the metric per row and says which file it read, because
 `coverage:merge` prints monocart's own percentages in the same step and the two

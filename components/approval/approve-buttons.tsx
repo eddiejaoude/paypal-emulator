@@ -40,11 +40,37 @@ export function ApproveButtons({
   const [error, setError] = useState("");
   const [isPending, startTransition] = useTransition();
 
+  /**
+   * What the reader pressed approve on, as the sentence names it.
+   *
+   * The action's own refusal has no noun on purpose: `approveOrderAction`
+   * is reached from the interstitial with a token, and a token does not say
+   * what it approves. This component is the layer where that objection does
+   * not hold. It is handed `kind` and already branches on it for the
+   * approved state below, and `components/approval/approval-card.tsx:110`
+   * and `:152` mount it with `subscription` and `plan-change`, so a
+   * hard-coded "that order" was wrong on two of the three surfaces
+   * (#495 review, 4046799964).
+   */
+  const subject =
+    kind === "plan-change"
+      ? "that plan change"
+      : kind === "subscription"
+        ? "that subscription"
+        : "that order";
+
   function handleApprove() {
     startTransition(async () => {
       const result: ApproveOrderResult = await approveOrderAction(token);
       if (!result.success) {
-        setError(result.error ?? "Approval failed");
+        // `??` guards the optional field only: the action always sends a
+        // sentence now (app/actions/approval.ts). "Approval failed" named
+        // what failed and gave no next step (#495 review, 4046468057).
+        setError(
+          result.error ??
+            `Studio could not approve ${subject}. Reload the page to see ` +
+              "whether it already went through, then try again.",
+        );
         setState("error");
         return;
       }
@@ -114,7 +140,13 @@ export function ApproveButtons({
 
   if (state === "error") {
     return (
-      <div className="rounded-md border border-red-900/50 bg-red-950/30 px-4 py-3">
+      // `role="alert"` rather than a silent swap: this replaces the buttons
+      // after a failed submit, so a reader who is not looking at this corner
+      // of the page is told nothing otherwise (#495 review, 4046468057).
+      <div
+        role="alert"
+        className="rounded-md border border-red-900/50 bg-red-950/30 px-4 py-3"
+      >
         <p className="text-sm font-medium text-red-400">Approval failed</p>
         <p className="mt-1 text-xs text-zinc-400">{error}</p>
       </div>

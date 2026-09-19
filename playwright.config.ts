@@ -117,9 +117,27 @@ const WAIT_FOR_BUILD = `node -e "(function w(){fs.existsSync('.next/BUILD_ID')?p
 const COVERAGE = process.env.COVERAGE === "1";
 
 /**
- * The instant the "visual" server believes it is. Any fixed ISO string would
+ * The instant the "visual" SERVER believes it is. Any fixed ISO string would
  * do; this one is a Tuesday afternoon, so the seeded dataset reads as a
  * normal working day rather than a suspiciously round number.
+ *
+ * Deliberately BEFORE the seed's newest row (2026-06-14): that ordering is
+ * what stops refreshSampleTimestamps re-basing the sample dates, so the
+ * payments table keeps its fixed "Jun 14, 2026" strings (lib/sample-freshness
+ * only shifts a dataset forward once it is stale, and a clock earlier than the
+ * data never makes it stale). Right for every ABSOLUTE date on screen.
+ *
+ * Which is exactly why the BROWSER clock is a SEPARATE, later instant, not
+ * this one shared across both halves. The sidebar activity feed renders
+ * "Xd ago" from the browser's Date.now() after hydration (by design, #24), and
+ * a browser pinned to this server instant would date the June rows in the
+ * future and render "-128333m ago". So the visual project pins the browser
+ * clock a day AFTER the seed's newest row instead (e2e/visual.spec.ts,
+ * visualBrowserNow + the beforeEach), so ages are positive and stable. This is
+ * the clock's version of the two-pins-per-thing pattern the timezone comment
+ * on this server's env records for #379: one pin per side, both asserted, and
+ * here the two sides deliberately hold DIFFERENT instants because the seed
+ * sits between them (#481).
  */
 const FROZEN_NOW = "2026-03-17T14:23:45.000Z";
 
@@ -237,7 +255,11 @@ const dedicatedProjects = [
     // does: "forwarded exactly once" is only provable at the far end. search
     // (the ⌘K palette, #95) rides it too: its fire-event action only "appears
     // in the feed" when a forward target exists to deliver and record it.
-    testMatch: /(webhook-forward-policy|webhook-resend|search)\.spec\.ts/,
+    // journey-handler rides it because the guide's sixth step is the
+    // developer's own handler answering, and a server with no target can only
+    // ever report that step unconfigured (#444).
+    testMatch:
+      /(webhook-forward-policy|webhook-resend|search|journey-handler)\.spec\.ts/,
   },
   {
     name: "forward-bypass",
@@ -309,6 +331,39 @@ const PROJECT_RETRIES: Record<string, number> = { visual: 0 };
  * Each one brings its own `use`, which is the point: a Pixel 7 is a device
  * (412×839 at DSR 2.625, touch, mobile UA), not a narrow window, and WebKit
  * is a different engine rather than a different viewport.
+ *
+ * Every entry's `use` carries `satisfies PlaywrightTestProject["use"]`,
+ * including the three that are a bare device descriptor today, and on those
+ * entries that clause is the only thing that excess-property checks them.
+ * This array is a plain const with no contextual type, and by the time the
+ * entries reach `projects` below they have been spread in alongside
+ * `dedicatedProjects`, to whose shape the element union is subtype-reduced —
+ * so `defineConfig` never compares a surface `use` against the project type.
+ * Excess-property checking is the easy half to blame and it is not the whole
+ * story: a wrong VALUE for a known key goes unreported too. Measured on this
+ * file at 83e828d1, where no clause sat on the seeded entry or on the
+ * `projects` spread, all three at `tsc --noEmit` exit 0: a `colourScheme`
+ * typo hand-written into "a11y", `colorScheme: "purple" as const`
+ * hand-written into "mobile", and `colorScheme: "purple"` in the visual
+ * literal below with its own clause deleted. With the clause each lands
+ * on the offending line: TS2561 for the typo, TS2353 when the key has no
+ * near-miss to suggest, TS2322 for the value.
+ *
+ * An unknown KEY needs the clause HERE, on the entry. A wrong VALUE is
+ * caught here and again by the clause on the `projects` spread below, and
+ * both were measured with the entry clause removed and that one kept: the
+ * "a11y" typo is exit 0 again, because the key reaches the spread through
+ * `...p.use` and excess-property checking needs a fresh literal, while
+ * "mobile"'s `colorScheme: "purple"` is still a TS1360 there naming the
+ * property. So the entry clause is what a typo depends on (#249).
+ *
+ * On the descriptor entries the clause reports nothing today, which is
+ * exactly why it goes in before there is a key for it to catch: every
+ * property a device descriptor carries is a genuine `use` option, so it
+ * costs nothing now and is already there the day someone tidies a key into
+ * one of them. Why the type is `PlaywrightTestProject["use"]` rather than
+ * `Partial<PlaywrightTestOptions>` is argued in the visual entry below,
+ * where the clause was first needed.
  */
 const surfaceProjects = [
   {
@@ -347,10 +402,16 @@ const surfaceProjects = [
       //
       // The option's other two consumers: components/ui/toast.tsx:338, which
       // behaves as intended, and the `animate-ping`/`pulse`/`spin` half of
-      // app/globals.css:38-48. The ReactFlow half of that same block does
-      // NOT work — four `dashdraw` animations are still `running` with
-      // matchMedia true (measured, #252) — so do not cite that block as
-      // proof the preference is honoured everywhere.
+      // the reduced-motion block in app/globals.css. Its ReactFlow half USED
+      // to be a no-op: four `dashdraw` animations still `running` with
+      // matchMedia true (measured, #252), because that override and React
+      // Flow's own rule are the same selector at the same specificity, both
+      // unlayered, and React Flow's stylesheet loads later, so source order
+      // won it the cascade. Fixed by scoping the override under `.react-flow`
+      // (raising its specificity); e2e/visual.spec.ts now asserts zero
+      // `dashdraw` under reduce and four running under no-preference. So this
+      // block IS honoured now, but for a reason that took three tries to get
+      // right, which is why the assertion, not the CSS reading, is the proof.
       //
       // The two keys sit at different depths because Playwright puts them
       // there. `colorScheme` is a test option in its own right;
@@ -359,20 +420,20 @@ const surfaceProjects = [
       // `contextOptions.reducedMotion` — the form e2e/mcp.spec.ts and
       // e2e/payment-actions.spec.ts already use.
       //
-      // `satisfies` is load-bearing, not decoration. Without it this literal
-      // is never compared against the project `use` type at all: the
-      // `projects` array below spreads these entries in alongside
-      // `dedicatedProjects`, and the element union is subtype-reduced to the
-      // dedicated shape, so even `colorScheme: "purple"` type-checks clean
-      // (measured). With it, tidying `reducedMotion` up one level is a
-      // TS2353 at this line instead of a silent no-op. It is
-      // `PlaywrightTestProject["use"]` and NOT `Partial<
-      // PlaywrightTestOptions>` on purpose: the latter rejects worker
-      // options that belong here perfectly well — `trace: "on"` is a TS2353
-      // under it (measured) — which would be a guard giving a confidently
-      // wrong answer. The runtime assertion in e2e/visual.spec.ts stays
-      // either way, because no type can tell you whether Playwright
-      // actually DELIVERED the option to the context (#216).
+      // `satisfies` is load-bearing, not decoration: it is the only thing
+      // that excess-property checks this literal, for the reason recorded in
+      // this array's comment above (#249). A wrong value here is caught by
+      // the clause on the `projects` spread as well; an unknown key is
+      // caught only by this one. With it, tidying `reducedMotion` up one
+      // level is a TS2353 at this line instead of a silent no-op. It is
+      // `PlaywrightTestProject["use"]` and NOT
+      // `Partial<PlaywrightTestOptions>` on purpose: the latter rejects
+      // worker options that belong here perfectly well — `trace: "on"` is a
+      // TS2353 under it (re-measured on 1.62.1) — which would be a guard
+      // giving a confidently wrong answer. The runtime assertion in
+      // e2e/visual.spec.ts stays either way, because no type can tell you
+      // whether Playwright actually DELIVERED the option to the context
+      // (#216).
       colorScheme: "dark" as const,
 
       // `timezoneId` is the third render pin, and the only one of the three
@@ -410,19 +471,19 @@ const surfaceProjects = [
     name: "a11y",
     port: SURFACES_PORT,
     testMatch: /a11y\.spec\.ts/,
-    use: devices["Desktop Chrome"],
+    use: devices["Desktop Chrome"] satisfies PlaywrightTestProject["use"],
   },
   {
     name: "mobile",
     port: SURFACES_PORT,
     testMatch: /mobile-shell\.spec\.ts/,
-    use: devices["Pixel 7"],
+    use: devices["Pixel 7"] satisfies PlaywrightTestProject["use"],
   },
   {
     name: "webkit",
     port: SURFACES_PORT,
     testMatch: /webkit-readonly\.spec\.ts/,
-    use: devices["Desktop Safari"],
+    use: devices["Desktop Safari"] satisfies PlaywrightTestProject["use"],
   },
 ];
 
@@ -442,31 +503,70 @@ export default defineConfig({
   // PROJECT_RETRIES (#175).
   retries: process.env.CI ? 2 : 0,
   // The JSON reporter feeds the CI "retried-but-passed" flake report; keep list
-  // and html as before. clean-tree runs everywhere, CI or not: it is the
-  // assertion that the run left the working tree alone, and it fails the run
-  // when it did not (e2e/support/clean-tree-reporter.ts, #229). FIRST in both
-  // lists: the multiplexer calls `onEnd` in array order and each reporter sees
-  // what the previous ones left in the shared result, so listed last it would
-  // fail a run `json` had already serialised as passed and `list` had already
-  // printed green.
+  // and html as before.
+  //
+  // orphan-reaper is FIRST, and it is the only entry here that does its work
+  // in its constructor: reporters are constructed before the webServer
+  // plugins start, which is the last moment a port a previous run left held
+  // can still be cleared (e2e/support/orphan-reaper.ts, #450). Before
+  // clean-tree as well as before the servers, so that a server it stops has
+  // finished writing by the time the tree is recorded.
+  //
+  // clean-tree runs everywhere, CI or not: it is the assertion that the run
+  // left the working tree alone, and it fails the run when it did not
+  // (e2e/support/clean-tree-reporter.ts, #229). It comes before `list`,
+  // `html` and `json` because the multiplexer calls `onEnd` in array order
+  // and each reporter sees what the previous ones left in the shared result,
+  // so listed last it would fail a run `json` had already serialised as
+  // passed and `list` had already printed green.
   reporter: process.env.CI
     ? [
+        ["./e2e/support/orphan-reaper.ts"],
         ["./e2e/support/clean-tree-reporter.ts"],
         ["list"],
         ["html"],
         ["json", { outputFile: "playwright-report/results.json" }],
       ]
-    : [["./e2e/support/clean-tree-reporter.ts"], ["list"]],
+    : [
+        ["./e2e/support/orphan-reaper.ts"],
+        ["./e2e/support/clean-tree-reporter.ts"],
+        ["list"],
+      ],
   use: {
     trace: "on-first-retry",
   },
+  // All three `use` literals below carry the same `satisfies
+  // PlaywrightTestProject["use"]` clause the surfaceProjects entries do, and
+  // what the clause is FOR differs by literal, so do not collapse them.
+  // Measured at 83e828d1, seeding each literal in turn:
+  //
+  //   • "chromium" and the dedicatedProjects map ARE compared against the
+  //     project type without it, because `defineConfig` contextually types
+  //     this array: a `colourScheme` typo in "chromium" and
+  //     `ignoreHTTPSErrors: "yes"` in the map each failed, as a TS2769 "No
+  //     overload matches this call" that printed the entry's whole inferred
+  //     type through nested "not assignable" clauses and named no line but
+  //     the entry's. The clause does not replace that check; it adds the one
+  //     diagnostic a reader can act on, a TS2322 or TS2561 on the key.
+  //   • the surfaceProjects map literal is NOT checked without it. Both
+  //     seeds written directly into `{ ...p.use, baseURL }` were exit 0,
+  //     because that entry is the element the subtype reduction described
+  //     above this array drops, so `defineConfig` never sees its `use`. Here
+  //     the clause is the only check there is, on the same footing as the
+  //     entry clauses above (#249).
+  //
+  // The general lesson is not "hoisting loses the check": the
+  // dedicatedProjects map is hoisted too and still reported its wrong value.
+  // It is that whichever literal survives the union reduction is decided by
+  // the OTHER entries' shapes, several lines away, so no literal here can be
+  // read as checked. The clause is what makes each one answer for itself.
   projects: [
     {
       name: "chromium",
       use: {
         ...devices["Desktop Chrome"],
         baseURL: `http://localhost:${PORT}`,
-      },
+      } satisfies PlaywrightTestProject["use"],
       // These need their own servers (credentials / a forward target), so they
       // run under the dedicated projects below.
       testIgnore: chromiumTestIgnore,
@@ -476,12 +576,15 @@ export default defineConfig({
       use: {
         ...devices["Desktop Chrome"],
         baseURL: `http://localhost:${p.port}`,
-      },
+      } satisfies PlaywrightTestProject["use"],
       testMatch: p.testMatch,
     })),
     ...surfaceProjects.map((p) => ({
       name: p.name,
-      use: { ...p.use, baseURL: `http://localhost:${p.port}` },
+      use: {
+        ...p.use,
+        baseURL: `http://localhost:${p.port}`,
+      } satisfies PlaywrightTestProject["use"],
       testMatch: p.testMatch,
       // `undefined` for a project with no override, which Playwright reads as
       // "inherit the top-level retries".
@@ -710,6 +813,12 @@ export default defineConfig({
         // the width of a changed date — which masking cannot fix, because a
         // masked table cell still resizes its column (e2e/support/frozen-clock.cjs).
         NODE_OPTIONS: "--require ./e2e/support/frozen-clock.cjs",
+        // This freezes the SERVER clock only. Its BROWSER half is not a
+        // context option here (no `use.clock` in @playwright/test 1.62,
+        // checked against the installed types): the visual spec pins it per
+        // page with page.clock.setFixedTime, and to a DIFFERENT, later
+        // instant, because the seed sits after this one. The FROZEN_NOW
+        // comment above has the reasoning (#481).
         STUDIO_FROZEN_NOW: FROZEN_NOW,
         // A pinned timezone beside that clock, because the clock fixes the
         // instant and the process still decides the string (#379). This is

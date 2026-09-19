@@ -73,9 +73,12 @@ function backfills(sql: string[]): { resourceId: number; firstSeen: number } {
  * in ensureSchema genuinely succeed and the backfills genuinely run.
  *
  * `synced_transactions` is deliberately given row_key + kind + a nullable
- * intent so migratePaymentsTable finds it current and leaves it alone: this
- * case is about the ALTER backfill, not the table rebuild (which has its own
- * fallback for first_seen_at and would mask it).
+ * intent AND the paypal_reference_id pair so migratePaymentsTable finds it
+ * current and leaves it alone: this case is about the ALTER backfill, not the
+ * table rebuild (which has its own fallback for first_seen_at and would mask
+ * it). The pair is part of "current" since that gate was widened, so without
+ * it here the rebuild ran and this file's first_seen_at assertion passed by
+ * accident.
  */
 async function preMigrationDb(): Promise<Client> {
   const client = freshDb();
@@ -100,6 +103,8 @@ async function preMigrationDb(): Promise<Client> {
         customer        TEXT NOT NULL DEFAULT '',
         created_at      TEXT NOT NULL,
         intent          TEXT,
+        paypal_reference_id      TEXT,
+        paypal_reference_id_type TEXT,
         raw             TEXT NOT NULL DEFAULT '{}'
       )`,
       `CREATE TABLE subscribers (
@@ -266,6 +271,15 @@ describe("ensureSchema — one-shot backfills on a pre-migration database", () =
     );
     expect(String(at(payments.rows, 0).first_seen_at)).toBe(
       "2026-06-14T14:23:01Z",
+    );
+    // The value above is the ALTER's backfill, not the rebuild's fallback:
+    // migratePaymentsTable left this table alone, so it still carries the
+    // fixture's columns and none of the ones only a rebuild adds.
+    const paymentColumns = await client.execute(
+      `PRAGMA table_info(synced_transactions)`,
+    );
+    expect(paymentColumns.rows.map((row) => String(row.name))).not.toContain(
+      "event_code",
     );
     const subs = await client.execute(`SELECT first_seen_at FROM subscribers`);
     expect(String(at(subs.rows, 0).first_seen_at)).toBe("2026-05-01T10:00:00Z");

@@ -406,6 +406,15 @@ export default async function DashboardLayout({
   // is decided, so there is no length check here either.
   const activeProfile = profiles.find((p) => p.active) ?? null;
   const credentialState: CredentialState = profileVerification(activeProfile);
+  // A health result belongs to one API target and one credential identity.
+  // The sidebar fetches it after the shell paints, then uses this key to throw
+  // that result away when a switch or credential test changes the context.
+  const healthContextKey = JSON.stringify([
+    offline ? "offline" : "sandbox",
+    activeProfile?.id ?? null,
+    activeProfile?.lastTestedAt ?? null,
+    activeProfile?.lastTestOk ?? null,
+  ]);
 
   // The strip's subject is the TRANSACTIONS type, not "no type has ever
   // synced": Payments, Customers and the Activity feed are all fed by that
@@ -461,6 +470,7 @@ export default async function DashboardLayout({
             environment={offline ? "offline" : "sandbox"}
             credentialState={credentialState}
             activeProfileLabel={activeProfile?.label ?? null}
+            healthContextKey={healthContextKey}
             activityItems={activityItems}
             activityUnseen={activityUnseen}
             requestsUnseen={requestsUnseen}

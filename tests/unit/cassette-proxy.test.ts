@@ -1,9 +1,19 @@
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import type { Mock } from "vitest";
 import type * as DbModule from "@/lib/db";
 import type * as EnvModule from "@/lib/env";
 import type * as CassetteStore from "@/lib/cassette-store";
 import type * as ProxyRoute from "@/app/api/paypal/[...path]/route";
+import { mkdirSync, readdirSync, rmSync, symlinkSync } from "node:fs";
+import { join } from "node:path";
 import { tempDataDir } from "../support/temp-data-dir";
 import { at } from "../support/at";
 
@@ -18,7 +28,7 @@ import { at } from "../support/at";
  * is what puts the chip on the Requests page).
  */
 
-tempDataDir("cassette-proxy", {
+const DATA_DIR = tempDataDir("cassette-proxy", {
   environment: "offline",
   credentials: false,
   noForwardUrl: true,
@@ -124,6 +134,8 @@ describe("recording", () => {
     expect(lastLoggedTarget()).toBe("sandbox");
 
     const summary = at(await store.listCassettes(), 0);
+    if (summary.status !== "readable")
+      throw new Error("expected a readable cassette");
     expect(summary.entries).toBe(1);
   });
 
@@ -143,6 +155,8 @@ describe("recording", () => {
     );
     expect(res.headers.get("x-studio-cassette")).toBe(null);
     const summary = at(await store.listCassettes(), 0);
+    if (summary.status !== "readable")
+      throw new Error("expected a readable cassette");
     expect(summary.entries).toBe(1);
   });
 });
@@ -311,5 +325,117 @@ describe("ordered replay", () => {
     // target, however many takes it walks.
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(lastLoggedTarget()).toBe("cassette");
+  });
+});
+
+/**
+ * #254 (seeded fault, with the control the issue demands): a dangling symlink
+ * in the cassette directory used to throw ENOENT out of the index build, so
+ * `directorySignature` had no catch and EVERY replay-mode request answered
+ * 500. Reproduced here against the real route: the fault is a symlink whose
+ * target was never created, dropped beside a genuinely recorded cassette.
+ *
+ * The control is the second assertion, not a second test: a real cassette in
+ * the same directory must still replay its recorded body, so "no 500"
+ * (measured on STATUS, per the issue) is distinguishable from "replay stopped
+ * reading the directory". Both are asserted after the same seeded fault.
+ */
+describe("a dangling symlink in the cassette directory", () => {
+  const CASSETTES = join(DATA_DIR, "cassettes");
+  const LINK = join(CASSETTES, "dangling.json");
+
+  beforeEach(async () => {
+    hoisted.offline = false;
+    await store.setCassetteMode("off");
+    await store.setCassetteMode("record");
+    await store.setStrictReplay(false);
+    // A genuinely recorded exchange: the answer the control must still get.
+    fetchMock.mockResolvedValue(
+      new Response(RECORDED_ANSWER, {
+        status: 201,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+    await route.POST(proxyRequest("v2/checkout/orders", ORDER_BODY));
+    // Forget the recording call: the test measures the REPLAY request alone.
+    fetchMock.mockClear();
+
+    hoisted.offline = true;
+    await store.setCassetteMode("replay");
+    // The seeded fault: a symlink into a file that does not exist, which is
+    // exactly what `statSync` throws ENOENT on.
+    mkdirSync(CASSETTES, { recursive: true });
+    // `rmSync` with force clears the link whether it is present, absent, or
+    // dangling; `existsSync` follows the link and is false for a dangling one,
+    // so a guard built on it would never fire (#254 review).
+    rmSync(LINK, { force: true });
+    symlinkSync(join(CASSETTES, "no-such-target.json"), LINK);
+  });
+
+  afterEach(async () => {
+    // Delete every seeded entry THROUGH THE STORE, including LINK.
+    // `deleteCassette` is what drops the cached index (it sets `index = null`),
+    // so a later describe rebuilds against the clean directory.
+    // `setCassetteMode("off")` does NOT do that: it clears the CURSORS only
+    // (lib/cassette-store.ts, setCassetteMode), so crediting it with the
+    // invalidation was wrong (#254 review round 3). `deleteCassette` removes a
+    // dangling link, since it is an `rmSync` with force on the entry itself.
+    for (const name of readdirSync(CASSETTES)) {
+      if (name === "dangling.json" || name.startsWith("2026-01-01T")) {
+        await store.deleteCassette(name);
+      }
+    }
+    // Belt and braces if a name ever stops matching the two shapes above.
+    rmSync(LINK, { force: true });
+  });
+
+  it("answers 200 and still replays the recorded body, and names the bad entry", async () => {
+    const res = await route.POST(
+      proxyRequest("v2/checkout/orders", ORDER_BODY),
+    );
+    // The fix: no 500. Asserted on the status, not the message.
+    expect(res.status).toBe(201);
+    expect(fetchMock).not.toHaveBeenCalled();
+    // The control: the real cassette in the same directory still replayed.
+    expect(res.headers.get("x-studio-cassette")).toBe("replay");
+    expect(await res.text()).toBe(RECORDED_ANSWER);
+    // The unreadable entry is named rather than silently dropped.
+    expect(res.headers.get("x-studio-cassette-unreadable")).toBe(
+      "dangling.json",
+    );
+  });
+
+  it("names the bad entry on a strict miss that answers 599", async () => {
+    await store.setStrictReplay(true);
+    const res = await route.GET(proxyRequest("v2/checkout/orders/ORD-NOPE"));
+    expect(res.status).toBe(599);
+    expect(res.headers.get("x-studio-cassette")).toBe("miss");
+    expect(res.headers.get("x-studio-cassette-unreadable")).toBe(
+      "dangling.json",
+    );
+  });
+
+  it("names several unreadable entries in the header, in directory order", async () => {
+    // The single-entry tests above prove the header exists; this pins its
+    // VALUE and ORDER when more than one entry is unreadable, which is the
+    // shape a real broken directory takes (#254 review). `cassetteNames`
+    // sorts, so the header follows that order.
+    // Valid cassette names (isCassetteFileName rejects a second dot), sorting
+    // before dangling.json, so the expected order is unambiguous.
+    for (const name of [
+      "2026-01-01T00-00-00-001Z.json",
+      "2026-01-01T00-00-00-002Z.json",
+    ]) {
+      rmSync(join(CASSETTES, name), { force: true });
+      symlinkSync(join(CASSETTES, `no-such-${name}`), join(CASSETTES, name));
+    }
+    const res = await route.POST(
+      proxyRequest("v2/checkout/orders", ORDER_BODY),
+    );
+    expect(res.status).toBe(201);
+    expect(res.headers.get("x-studio-cassette-unreadable")).toBe(
+      "2026-01-01T00-00-00-001Z.json, " +
+        "2026-01-01T00-00-00-002Z.json, dangling.json",
+    );
   });
 });

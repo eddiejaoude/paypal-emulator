@@ -603,6 +603,21 @@ const CONTROL_CUE =
 const CONTROL_NOUN = /^\s+(?:button|toggle|chip)\b/;
 const LOOKS_LIKE_LABEL = /^[A-Z][A-Za-z0-9&/'’→…\s-]{0,23}$/;
 
+/**
+ * Labels a doc introduces like a control that belong to SOMEONE ELSE'S
+ * application, so no surface here can render them and no rename here can fix
+ * them. Keyed by label and valued by the reason, as `PATH_ALLOWLIST` is, and
+ * audited for staleness the same way: an excuse the docs have stopped needing
+ * is the thing the next excuse gets added beside.
+ *
+ * Kept deliberately small. A Studio label that does not resolve is drift, and
+ * the fix for that is to say what the button says.
+ */
+const LABEL_ALLOWLIST: Record<string, string> = {
+  "Apps & Credentials":
+    "the top nav of developer.paypal.com, which this repo does not render",
+};
+
 function controlLabels(source: string): Array<{ line: number; text: string }> {
   const labels: Array<{ line: number; text: string }> = [];
   let fenced = false;
@@ -627,6 +642,37 @@ function controlLabels(source: string): Array<{ line: number; text: string }> {
   });
 
   return labels;
+}
+
+/** A control label a doc quotes, and where it quoted it. */
+type QuotedLabel = { file: string; line: number; text: string };
+
+/**
+ * Every control label a set of documents quotes, tagged with where it was
+ * quoted. Taking the sources as an argument rather than reading them is what
+ * lets the audit be exercised on seeded prose: a guard whose only input is
+ * the working tree can only be checked by editing the working tree.
+ */
+function quotedLabels(docs: Array<{ file: string; source: string }>) {
+  return docs.flatMap(({ file, source }) =>
+    controlLabels(source).map((label): QuotedLabel => ({ file, ...label })),
+  );
+}
+
+/**
+ * The decision itself, in ONE place: which quoted labels are drift. A label
+ * drifts when no surface renders it and no allowlist entry excuses it, and
+ * both the live run and the seeded control below ask this function, because a
+ * control that re-implements the rule proves the copy works and says nothing
+ * about the rule the audit actually runs.
+ */
+function driftedLabels(
+  quoted: QuotedLabel[],
+  rendered: Set<string>,
+): QuotedLabel[] {
+  return quoted.filter(
+    (label) => !rendered.has(label.text) && !(label.text in LABEL_ALLOWLIST),
+  );
 }
 
 describe("UI labels the docs quote in bold", () => {
@@ -655,12 +701,53 @@ describe("UI labels the docs quote in bold", () => {
     }
   });
 
-  it("every label a docs page quotes is text the app renders", () => {
+  it("reports the drifted label, not the rendered one and not the allowlisted one", () => {
+    // The control the population widening needed (#261), seeded in the
+    // direction the escape actually ran: README.md quoted **Load sample
+    // data** while the button read **Load mock data**, so that is what this
+    // fixture's surface renders. Until the audit read `DOC_FILES` whole, a
+    // green run meant either "no label has drifted" or "nobody looked at
+    // that file", and the two were indistinguishable from outside.
+    //
+    // Three documents, because the decision has three answers: a label no
+    // surface renders is reported with its file and line, a label a surface
+    // renders is not, and a label belonging to another application's UI is
+    // excused by `LABEL_ALLOWLIST` rather than by whatever the working tree
+    // happens to say today.
+    const rendered = new Set(["Load mock data"]);
+    const quoted = quotedLabels([
+      {
+        file: "drifted.md",
+        source: "Clicking **Load sample data** in Settings switches…",
+      },
+      {
+        file: "current.md",
+        source: "Clicking **Load mock data** in Settings switches…",
+      },
+      {
+        file: "external.md",
+        source: "Click **Apps & Credentials** in the top nav",
+      },
+    ]);
+
+    expect(
+      quoted.map((label) => label.text),
+      "the seeded prose reached the audit",
+    ).toEqual(["Load sample data", "Load mock data", "Apps & Credentials"]);
+    expect(driftedLabels(quoted, rendered)).toEqual([
+      { file: "drifted.md", line: 1, text: "Load sample data" },
+    ]);
+  });
+
+  it("every label a doc quotes is text the app renders", () => {
     const rendered = renderedText();
-    const quoted = DOC_FILES.filter((file) =>
-      file.startsWith("app/docs/"),
-    ).flatMap((file) =>
-      controlLabels(read(file)).map((label) => ({ file, ...label })),
+    // The population is the one `DOC_FILES` declares, repo docs included.
+    // This read `app/docs/**` alone until #261, so the file most
+    // contributors open first was the one file never checked, and
+    // README.md:92 quoted a button that did not exist through three issues
+    // that each went green.
+    const quoted = quotedLabels(
+      DOC_FILES.map((file) => ({ file, source: read(file) })),
     );
 
     // A matcher that finds nothing passes vacuously, so hold both inputs.
@@ -669,14 +756,37 @@ describe("UI labels the docs quote in bold", () => {
       "no bold label found in the docs at all",
     ).toBeGreaterThan(8);
     expect(rendered.size, "no rendered text collected").toBeGreaterThan(200);
+    expect(
+      quoted.map((label) => label.file),
+      "README.md contributes no audited label: either the population " +
+        "narrowed back to app/docs (#261) or the README stopped naming " +
+        "controls in bold",
+    ).toContain("README.md");
 
-    const drifted = quoted
-      .filter((label) => !rendered.has(label.text))
-      .map(
-        (label) =>
-          `${label.file}:${label.line}: **${label.text}** is on no surface`,
-      );
+    const drifted = driftedLabels(quoted, rendered).map(
+      (label) =>
+        `${label.file}:${label.line}: **${label.text}** is on no surface`,
+    );
     expect(drifted, drifted.join("\n")).toEqual([]);
+  });
+
+  it("carries no allowlist entry the docs have stopped quoting", () => {
+    // Same reasoning as the path allowlist: an entry the docs no longer name
+    // excuses nothing, and it is what the next entry gets added beside.
+    const quoted = new Set(
+      quotedLabels(DOC_FILES.map((file) => ({ file, source: read(file) }))).map(
+        (label) => label.text,
+      ),
+    );
+
+    const stale = Object.keys(LABEL_ALLOWLIST).filter(
+      (label) => !quoted.has(label),
+    );
+
+    expect(
+      stale,
+      `allowlisted but no longer quoted by any doc: ${stale.join(", ")}`,
+    ).toEqual([]);
   });
 });
 

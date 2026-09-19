@@ -24,6 +24,7 @@ import {
   syncApprovedOrder,
   syncApprovedSubscription,
 } from "@/lib/approval-sync";
+import { NEXT_BILLING_UNSET } from "@/lib/subscription-status";
 import { tempDataDir } from "../support/temp-data-dir";
 import { at } from "../support/at";
 
@@ -416,13 +417,16 @@ describe("syncApprovedSubscription", () => {
     expect(warn).toHaveBeenCalledOnce();
   });
 
-  it("marks the next billing date as absent rather than empty", async () => {
-    // An em dash is what the table renders; "" would look like a missing cell.
+  it("stores the next billing date as unset when PayPal reports none", async () => {
+    // The row carries no word at all: which word an absent date deserves
+    // depends on the subscription's CURRENT status, and a status can move
+    // without this column moving (updateSubscriberStatus in lib/sync-store),
+    // so nextBillingLabel picks it at render instead. #337.
     const row = await syncSubscription({
       id: "I-1",
       status: "APPROVAL_PENDING",
     });
-    expect(row.nextBillingDate).toBe("—");
+    expect(row.nextBillingDate).toBe(NEXT_BILLING_UNSET);
     expect(row.email).toBe("");
   });
 

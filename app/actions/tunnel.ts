@@ -31,6 +31,7 @@ import {
   getTunnelState,
   setTunnelWebhookId,
   setTunnelWebhookError,
+  webhookRegistrationFailure,
 } from "@/lib/tunnel";
 
 export async function getTunnelStatus(): Promise<TunnelState> {
@@ -55,13 +56,11 @@ export async function startTunnel(): Promise<TunnelState> {
         const registered = await registerTunnelWebhook(url);
         if (registered) setTunnelWebhookId(registered.id, registered.profileId);
       } catch (err) {
-        // Surface the failure — silently swallowing it leaves the developer
-        // waiting for events that will never arrive.
-        setTunnelWebhookError(
-          err instanceof Error
-            ? `PayPal webhook registration failed: ${err.message}`
-            : "PayPal webhook registration failed",
-        );
+        // Surface the failure: silently swallowing it leaves the developer
+        // waiting for events that will never arrive. The sentence is
+        // lib/tunnel.ts's, shared with the auto-recovery path, which reaches
+        // the identical state from a respawned tunnel (#431).
+        setTunnelWebhookError(webhookRegistrationFailure(err));
       }
     }
   } catch {
