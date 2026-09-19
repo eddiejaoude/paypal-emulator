@@ -2,7 +2,7 @@ import { test, expect } from "./support/coverage-fixture";
 import { expectNoSeriousA11yViolations } from "./support/axe";
 import { SETTINGS_TABS, settingsUrl } from "./support/settings";
 import { createOrder } from "./support/api";
-import { SAMPLE_EVENTS } from "@/lib/sample-ids";
+import { SAMPLE_EVENTS, SAMPLE_ORDERS } from "@/lib/sample-ids";
 import { appPageRoutes } from "./support/routes";
 import { TEST_LAB_TABS } from "@/lib/test-lab";
 
@@ -22,13 +22,16 @@ import { TEST_LAB_TABS } from "@/lib/test-lab";
  * and a critical unlabelled input sat there behind that pass. A page added
  * under app/ is now audited whether or not anything links to it.
  * Interactive state gets its own audits. axe sees only what is on screen, so
- * a dialog that is closed is a dialog that was not audited. The webhook
- * payload drawer, keyboard-shortcut overlay, and command palette are each
- * opened and audited in place. Settings mounts one selected panel and Test
- * Lab hides its inactive panels, so both tab strips are audited one task at a
- * time too. The catalog page has a state a route cannot reach either: its
- * code panel is a listing until a field changes and a diff afterwards, so it
- * is edited and audited dirty (#413).
+ * a dialog that is closed is a dialog that was not audited. Query-parameter
+ * states belong in a focused audit below, with an assertion that the requested
+ * state is visible before axe runs; navigation alone does not prove the page
+ * honored the query. The webhook payload drawer, keyboard-shortcut overlay,
+ * command palette, Test Lab simulator selection, and filtered payments are
+ * covered this way. Settings mounts one selected panel and Test Lab hides its
+ * inactive panels, so both tab strips are audited one task at a time too. The
+ * catalog page has a state a route cannot reach either: its code panel is a
+ * listing until a field changes and a diff afterwards, so it is edited and
+ * audited dirty (#413).
  */
 
 /** Every static page route in app/, whether or not a nav links to it. */
@@ -132,6 +135,45 @@ test.describe("Accessibility", () => {
       ).toBeVisible();
       await expectNoSeriousA11yViolations(page, url);
     }
+  });
+
+  test("the Test Lab simulator with a preselected event has no serious violations", async ({
+    page,
+  }) => {
+    const eventType = "PAYMENT.CAPTURE.COMPLETED";
+    const url = `/dashboard/sandbox?simulate=${encodeURIComponent(eventType)}`;
+    await page.goto(url);
+
+    await expect(
+      page.getByRole("tab", { name: "Webhooks", selected: true }),
+    ).toBeVisible();
+    await expect(page.getByLabel("Event type")).toHaveValue(eventType);
+    await expectNoSeriousA11yViolations(
+      page,
+      "Test Lab with a simulator event preselected",
+    );
+  });
+
+  test("filtered payments have no serious violations", async ({ page }) => {
+    const url = `/dashboard/payments?from=2020-01-01&to=2099-12-31&q=${encodeURIComponent(SAMPLE_ORDERS.chenCaptured)}`;
+    await page.goto(url);
+
+    await expect(page.getByLabel("Search", { exact: true })).toHaveValue(
+      SAMPLE_ORDERS.chenCaptured,
+    );
+    await expect(page.getByLabel("From", { exact: true })).toHaveValue(
+      "2020-01-01",
+    );
+    await expect(page.getByLabel("To", { exact: true })).toHaveValue(
+      "2099-12-31",
+    );
+    await expect(
+      page.getByRole("link", {
+        name: SAMPLE_ORDERS.chenCaptured,
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expectNoSeriousA11yViolations(page, "Payments with filters applied");
   });
 
   test("the catalog page's unsaved-edits diff has no serious violations, and says which lines Save would remove", async ({
