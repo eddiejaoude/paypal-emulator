@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { ActivityIcon } from "@/components/layout/activity-icon";
 import { SEEN_SURFACES } from "@/components/dashboard/seen-marker";
 import { SectionLabel } from "@/components/ui/section-label";
-import { fmtDateTimeShort } from "@/lib/format";
+import { fmtDateTimeShort, fmtRelativeTime } from "@/lib/format";
 import { useHydrated } from "@/lib/use-hydrated";
 import type { ActivityItem } from "@/types";
 
@@ -17,7 +17,7 @@ import type { ActivityItem } from "@/types";
  * Lifted out of sidebar.tsx (#189), which was drawing navigation, an
  * environment toggle, a credential chip AND this. It moves as one piece
  * because the three parts are one concern: `useActivity` owns the data,
- * `ActivityFeed` draws it, and `timeAgo` is only ever called from the feed.
+ * `ActivityFeed` draws it, and `fmtRelativeTime` formats each row.
  *
  * There is no EventSource here, and there never was: the header owns the SSE
  * connection and re-broadcasts it as a `paypal:synced` window event, which
@@ -27,29 +27,6 @@ import type { ActivityItem } from "@/types";
  */
 
 // ─── The feed's data ────────────────────────────────────────────────────────────
-
-/**
- * "3m ago" — how long ago, from the reader's clock.
- *
- * Only ever rendered AFTER hydration (see `ActivityFeed`): it closes over
- * `Date.now()`, so the server and the browser answer differently the moment a
- * minute ticks between the two renders, and that is a hydration mismatch on
- * every dashboard page (#24).
- *
- * A timestamp ahead of the reader's clock — ordinary client skew, or a
- * provider stamp a few minutes out — clamps to "Just now", the boundary
- * `fmtRelativeTime` (lib/format.ts) already holds, rather than printing a
- * negative age (#487).
- */
-function timeAgo(iso: string): string {
-  const diffMs = Date.now() - new Date(iso).getTime();
-  const diffMins = Math.floor(diffMs / 60000);
-  if (diffMins < 1) return "Just now";
-  if (diffMins < 60) return `${diffMins}m ago`;
-  const diffHrs = Math.floor(diffMins / 60);
-  if (diffHrs < 24) return `${diffHrs}h ago`;
-  return `${Math.floor(diffHrs / 24)}d ago`;
-}
 
 /**
  * The live feed: the items to show, and how many things each of the rail's
@@ -160,10 +137,10 @@ export function ActivityFeed({
   /** Larger rows for the drawer — see SidebarPanel. */
   touch?: boolean;
 }) {
-  // Relative time needs the reader's clock, which the server does not have —
-  // so the server renders the instant itself and the swap to "3m ago" happens
-  // in the render after hydration. `useHydrated` is what keeps the FIRST
-  // client render identical to the server's HTML.
+  // `fmtRelativeTime` reads the reader's clock, which the server does not have.
+  // Calling it before hydration could make the server and browser disagree as
+  // a minute ticks between renders (#24), so the server renders the instant
+  // and `useHydrated` keeps the first client render identical to that HTML.
   const hydrated = useHydrated();
 
   return (
@@ -206,7 +183,7 @@ export function ActivityFeed({
                   className="flex-shrink-0 text-xs text-zinc-400"
                 >
                   {hydrated
-                    ? timeAgo(item.timestamp)
+                    ? fmtRelativeTime(item.timestamp)
                     : fmtDateTimeShort(item.timestamp)}
                 </time>
               </Link>

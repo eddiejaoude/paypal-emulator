@@ -15,9 +15,9 @@
  * `paypal:synced` and `paypal:activity-seen` and to nothing else, and it
  * fetches nothing on mount because the layout already rendered these rows.
  *
- * `timeAgo` is asserted through the rendered `<time>` rather than directly:
- * it is module-private on purpose (it closes over `Date.now()`, so only the
- * post-hydration render may call it) and the element is what a reader sees.
+ * `fmtRelativeTime` is asserted through the rendered `<time>` rather than
+ * directly: its default clock read only belongs in the post-hydration render,
+ * and the element is what a reader sees.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -236,8 +236,8 @@ describe("the live refresh", () => {
 });
 
 describe("how long ago each row was", () => {
-  // A frozen clock, because `timeAgo` reads `Date.now()` at render while the
-  // fixture below computes its timestamp from another read of it: on the live
+  // A frozen clock, because `fmtRelativeTime` reads `Date.now()` at render while
+  // the fixture below computes its timestamp from another read of it: on the live
   // clock every row is really "N plus a few milliseconds", and the case that
   // says it turns over AT each limit never lands on the limit. Only Date is
   // faked, so React's scheduling is untouched.
