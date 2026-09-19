@@ -141,6 +141,24 @@ describe("getDb — memoized bootstrap", () => {
     const busy = await db.execute(`PRAGMA busy_timeout`);
     expect(Number(at(busy.rows, 0).timeout)).toBe(5000);
   });
+
+  it("keeps connection-scoped pragmas on the one local connection", async () => {
+    const { getDb } = await import("@/lib/db");
+    const db = await getDb();
+    const transaction = await db.transaction("read");
+
+    try {
+      const busy = await transaction.execute(`PRAGMA busy_timeout`);
+      expect(Number(at(busy.rows, 0).timeout)).toBe(5000);
+      const synchronous = await transaction.execute(`PRAGMA synchronous`);
+      expect(Number(at(synchronous.rows, 0).synchronous)).toBe(1);
+      await expect(db.execute(`SELECT 1`)).rejects.toMatchObject({
+        code: "TRANSACTION_ACTIVE",
+      });
+    } finally {
+      await transaction.rollback();
+    }
+  });
 });
 
 /**
