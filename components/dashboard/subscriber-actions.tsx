@@ -159,7 +159,7 @@ function SimulateMenu({
         disabled={disabled}
         aria-haspopup="menu"
         aria-expanded={open}
-        title="Time-travel this subscription: fabricate a renewal, a failed payment or the end of the trial. Offline only — none of it is something a real PayPal account does."
+        title="Time-travel this subscription: fabricate a renewal, a failed payment or the end of the trial. Offline only. None of it is something a real PayPal account does."
         variant="default"
         size="sm"
       >
@@ -243,7 +243,7 @@ export function SubscriberActions({
         // Deliberately no event name: nothing has changed yet. Revise only
         // produces BILLING.SUBSCRIPTION.UPDATED once the buyer approves.
         toast.success(
-          "Plan change requested — the buyer must approve it before BILLING.SUBSCRIPTION.UPDATED fires",
+          "Plan change requested: the buyer must approve it before BILLING.SUBSCRIPTION.UPDATED fires",
         );
       },
       onError: (message) => toast.error(message),
@@ -290,7 +290,7 @@ export function SubscriberActions({
   if (confirmingCancel) {
     return (
       <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-        <span className="text-[11px] text-red-400">Cancel — no undo?</span>
+        <span className="text-[11px] text-red-400">Cancel: no undo?</span>
         <Button
           onClick={() => setConfirmingCancel(false)}
           variant="default"
@@ -392,7 +392,7 @@ export function SubscriberActions({
   simulations.push({
     label: "Refund last payment",
     title:
-      "Refund the most recent renewal: fires PAYMENT.SALE.REFUNDED, whose resource names the sale in sale_id — the transaction list then shows that cycle REFUNDED",
+      "Refund the most recent renewal: fires PAYMENT.SALE.REFUNDED, whose resource names the sale in sale_id. The transaction list then shows that cycle REFUNDED",
     onSelect: () =>
       run("Last payment refunded", () => refundLastPayment(subscriptionId)),
   });
@@ -408,7 +408,7 @@ export function SubscriberActions({
   simulations.push({
     label: "Expire term",
     title:
-      "Run the term out: the last billing cycle completes, so the subscription EXPIRES and BILLING.SUBSCRIPTION.EXPIRED fires. Terminal — an expired subscription cannot be reactivated.",
+      "Run the term out: the last billing cycle completes, so the subscription EXPIRES and BILLING.SUBSCRIPTION.EXPIRED fires. Terminal: an expired subscription cannot be reactivated.",
     onSelect: () =>
       run("Term expired", () => expireSubscription(subscriptionId)),
   });
@@ -420,7 +420,7 @@ export function SubscriberActions({
           href={approveLink}
           variant="primary"
           size="sm"
-          title="The plan does not change until the buyer approves — open the approval page"
+          title="The plan does not change until the buyer approves. Open the approval page"
         >
           Approve change →
         </ButtonLink>
@@ -446,7 +446,7 @@ export function SubscriberActions({
             run("Billing started", () => startBillingNow(subscriptionId))
           }
           disabled={isPending}
-          title="Reach the subscription's start_time: PayPal activates it on its own clock and fires BILLING.SUBSCRIPTION.ACTIVATED — there is no API call that starts it early"
+          title="Reach the subscription's start_time: PayPal activates it on its own clock and fires BILLING.SUBSCRIPTION.ACTIVATED. There is no API call that starts it early"
           variant="default"
           size="sm"
         >
@@ -461,7 +461,7 @@ export function SubscriberActions({
             )
           }
           disabled={isPending}
-          title="Suspend billing — fires BILLING.SUBSCRIPTION.SUSPENDED. Reversible."
+          title="Suspend billing: fires BILLING.SUBSCRIPTION.SUSPENDED. Reversible."
           variant="default"
           size="sm"
         >
@@ -478,7 +478,7 @@ export function SubscriberActions({
             setChangingPlan(true);
           }}
           disabled={isPending}
-          title="Upgrade or downgrade — POST /revise, then buyer approval, then BILLING.SUBSCRIPTION.UPDATED"
+          title="Upgrade or downgrade: POST /revise, then buyer approval, then BILLING.SUBSCRIPTION.UPDATED"
           variant="default"
           size="sm"
         >
@@ -493,7 +493,7 @@ export function SubscriberActions({
             )
           }
           disabled={isPending}
-          title="Reactivate billing — fires BILLING.SUBSCRIPTION.ACTIVATED"
+          title="Reactivate billing: fires BILLING.SUBSCRIPTION.ACTIVATED"
           variant="default"
           size="sm"
         >
@@ -507,7 +507,7 @@ export function SubscriberActions({
         <Button
           onClick={() => setConfirmingCancel(true)}
           disabled={isPending}
-          title="Cancel the subscription — terminal, cannot be undone"
+          title="Cancel the subscription: terminal, cannot be undone"
           variant="danger"
           size="sm"
         >
