@@ -269,13 +269,12 @@ type GateOptions = {
    * every run takes the skipped-note branch.
    */
   git?: boolean;
-  /**
-   * Extra environment merged over CHILD_ENV for the gate subprocess. The one
-   * use is seeding the hook leak #243 closes: a `GIT_DIR` naming a
-   * repository that is not the sandbox's, exactly what git exports into a
-   * linked worktree's hook environment.
-   */
+  /** Extra environment merged over CHILD_ENV for the gate subprocess. */
   env?: Record<string, string>;
+  /** Contents of the global config git finds through a synthetic HOME. */
+  globalGitConfig?: string;
+  /** A tracked file rewritten after the base commit. */
+  patch?: { path: string; contents: string };
 };
 
 /** `lib/**` branches a full point clear of its floor: every row passes, `ok`. */
@@ -321,10 +320,7 @@ function runGate(options: GateOptions = {}): GateRun {
     // Through the support helper, never a bare `git init`: it probes first, so
     // a sandbox can never re-initialise the worktree running the suite (#233).
     initSandboxRepo(dir, CHILD_ENV);
-    for (const args of [
-      ["add", "--all"],
-      ["commit", "--quiet", "-m", "base"],
-    ]) {
+    const git = (...args: string[]) => {
       const done = spawnSync("git", args, {
         cwd: dir,
         env: CHILD_ENV,
@@ -332,12 +328,26 @@ function runGate(options: GateOptions = {}): GateRun {
       });
       if (done.status !== 0)
         throw new Error(`git ${args.join(" ")} failed: ${done.stderr}`);
+    };
+    git("add", "--all");
+    git("commit", "--quiet", "-m", "base");
+    if (options.patch) {
+      git("switch", "--quiet", "-c", "topic");
+      writeFileSync(join(dir, options.patch.path), options.patch.contents);
+      git("add", "--all");
+      git("commit", "--quiet", "-m", "patch");
     }
   }
 
+  const env: NodeJS.ProcessEnv = { ...CHILD_ENV, ...options.env };
+  if (options.globalGitConfig !== undefined) {
+    const home = mkdtempSync(join(sandbox, "home-"));
+    writeFileSync(join(home, ".gitconfig"), options.globalGitConfig);
+    env.HOME = home;
+  }
   const run = spawnSync("node", [join(ROOT, "scripts", "coverage-gate.mjs")], {
     cwd: dir,
-    env: { ...CHILD_ENV, ...options.env },
+    env,
     encoding: "utf8",
   });
   return {
@@ -590,6 +600,29 @@ describe("the gate's git environment (#243)", () => {
 
     expect(scrubGitEnv(input)).toEqual(expected);
     expect(input).toEqual(original);
+  });
+
+  it.each([
+    ["color.diff=always", "[color]\n\tdiff = always\n"],
+    ["diff.external", "[diff]\n\texternal = /usr/bin/true\n"],
+  ])("counts added lines when global config sets %s", (_setting, config) => {
+    const run = runGate({
+      git: true,
+      globalGitConfig: config,
+      patch: {
+        path: "lib/a.ts",
+        contents:
+          "export const measured = true;\n" +
+          "export const one = 1;\n" +
+          "export const two = 2;\n" +
+          "export const three = 3;\n" +
+          "export const four = 4;\n",
+      },
+    });
+
+    expect(run.status, run.stderr).toBe(0);
+    expect(run.stdout).toContain("| `lib/a.ts` | 4 / 4 | 100.00% |");
+    expect(run.stdout).not.toContain("No covered new lines");
   });
 
   it("ignores an inherited GIT_DIR, and answers the same as the control without one", () => {

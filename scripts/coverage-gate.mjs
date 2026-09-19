@@ -114,10 +114,11 @@ if (unresolved.length) {
 // rather than silently. That is a property of the current argv, not of the
 // calls: the first index-consulting invocation added below (a `git diff`
 // with no revision, `git status`, `git ls-files`) reads whichever index and
-// repository the inherited variables name. Scrubbing the environment is
-// what keeps the argv the whole story. Parent config pins such as
-// GIT_CONFIG_GLOBAL and GIT_CONFIG_SYSTEM do not reach these children; the
-// current argv have no global-config setting that changes their output.
+// repository the inherited variables name. Parent config pins such as
+// GIT_CONFIG_GLOBAL and GIT_CONFIG_SYSTEM do not reach these children, so git
+// reads the real global config as the pre-push path always has. Other global
+// settings can still affect git, so the machine-parsed diffs below disable
+// color and external diff helpers: either can hide every added line.
 const sh = (cmd) =>
   execSync(cmd, { encoding: "utf8", env: scrubGitEnv() }).trim();
 
@@ -240,7 +241,9 @@ const resolveBase = () => {
 };
 
 const addedLines = (base, file) => {
-  const diff = sh(`git diff -U0 ${base}...HEAD -- "${file}"`);
+  const diff = sh(
+    `git diff --no-color --no-ext-diff -U0 ${base}...HEAD -- "${file}"`,
+  );
   const lines = new Set();
   let next = 0;
   for (const line of diff.split("\n")) {
@@ -270,7 +273,9 @@ if (!base) {
   patchNote =
     "Base ref unavailable, so the patch gate was skipped: fetch the base branch in CI.";
 } else {
-  const changed = sh(`git diff --name-only ${base}...HEAD`)
+  const changed = sh(
+    `git diff --no-color --no-ext-diff --name-only ${base}...HEAD`,
+  )
     .split("\n")
     .map((p) => p.trim())
     .filter(Boolean)
