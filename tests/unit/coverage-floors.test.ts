@@ -66,8 +66,9 @@ describe("coverage-floors.json", () => {
       for (const [metric, floor] of Object.entries(entry ?? {})) {
         // Floors are compared against a two-decimal percentage and are always
         // rounded DOWN to the integer, so the gate's "bump the floor" note
-        // fires exactly once a scope gains a full point (see CONTRIBUTING,
-        // "Floors and the ratchet rule").
+        // can fire after a scope gains a full point only when that integer
+        // leaves enough headroom (see CONTRIBUTING, "Floors and the ratchet
+        // rule").
         expect(
           Number.isInteger(floor),
           `${scope}.${metric} floor is not whole`,
@@ -430,7 +431,7 @@ const CASES: readonly Case[] = [
     status: 0,
   },
   {
-    boundary: "floor + 1.00, the last row before the ratchet note",
+    boundary: "floor + 1.00, with no higher safe integer floor to take",
     branches: { hit: 7800, of: 10000 },
     printed: "78.00%",
     note: "ok",
@@ -438,9 +439,36 @@ const CASES: readonly Case[] = [
     status: 0,
   },
   {
-    boundary: "floor + 1.01, one hundredth past it",
+    boundary: "floor + 1.01, one hundredth past it but an unsafe integer bump",
     branches: { hit: 7801, of: 10000 },
     printed: "78.01%",
+    note: "ok",
+    refused: [],
+    status: 0,
+  },
+  {
+    boundary:
+      "floor + 1.24, the last row whose next integer is inside the headroom threshold",
+    branches: { hit: 7824, of: 10000 },
+    printed: "78.24%",
+    note: "ok",
+    refused: [],
+    status: 0,
+  },
+  {
+    boundary:
+      "floor + 1.25, the first row whose next integer clears the headroom threshold",
+    branches: { hit: 7825, of: 10000 },
+    printed: "78.25%",
+    note: "bump the floor",
+    refused: [],
+    status: 0,
+  },
+  {
+    boundary:
+      "floor + 2.10, whose next integer is unsafe but prior integer is safe",
+    branches: { hit: 7910, of: 10000 },
+    printed: "79.10%",
     note: "bump the floor",
     refused: [],
     status: 0,

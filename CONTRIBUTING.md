@@ -968,10 +968,11 @@ metric per scope is three more numbers to maintain without a failure named that
 it would have caught; branches are where the untested decisions were. Revisit
 with a case, not with a preference.
 
-**Floors only ever ratchet up, and only as far as still leaves headroom.** A
-PR that improves coverage past `floor + 1` prints "bump the floor" and may
-raise the number: to the integer below measured when that leaves at least 0.25
-points clear, and otherwise to the integer below that. Never to the figure it
+**Floors only ever ratchet up, and only as far as still leaves headroom.** When
+a measured figure can support an integer floor above the current one while
+leaving at least 0.25 points clear, the PR prints "bump the floor". Raise the
+floor to the greatest such integer: the measured figure's integer part when its
+fractional part is at least 0.25, and one less otherwise. Never to the figure it
 just measured, and a PR may never lower a floor.
 
 The 0.25 qualification is the gate's own headroom band (see the paragraph
