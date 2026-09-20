@@ -2,7 +2,11 @@ import { test, expect } from "./support/coverage-fixture";
 import { expectNoSeriousA11yViolations } from "./support/axe";
 import { SETTINGS_TABS, settingsUrl } from "./support/settings";
 import { createOrder } from "./support/api";
-import { SAMPLE_EVENTS, SAMPLE_ORDERS } from "@/lib/sample-ids";
+import {
+  SAMPLE_EVENTS,
+  SAMPLE_ORDERS,
+  SAMPLE_SUBSCRIBERS,
+} from "@/lib/sample-ids";
 import { appPageRoutes } from "./support/routes";
 import { TEST_LAB_TABS } from "@/lib/test-lab";
 
@@ -104,6 +108,32 @@ test.describe("Accessibility", () => {
       }
       await expectNoSeriousA11yViolations(page, route);
     }
+  });
+
+  test("subscriber cancel and plan-change confirmations have no serious violations", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/subscriptions");
+    const row = page.locator(`tr[id="${SAMPLE_SUBSCRIBERS.chen}"]`);
+
+    await row
+      .getByRole("button", { name: "Cancel subscription", exact: true })
+      .click();
+    await expect(row.getByRole("button", { name: "Keep" })).toBeFocused();
+    await expectNoSeriousA11yViolations(
+      page,
+      "the subscriber cancel confirmation",
+    );
+
+    await page.keyboard.press("Escape");
+    await row.getByRole("button", { name: "Change plan" }).click();
+    await expect(
+      row.getByRole("combobox", { name: "Choose a new plan." }),
+    ).toBeFocused();
+    await expectNoSeriousA11yViolations(
+      page,
+      "the subscriber plan-change confirmation",
+    );
   });
 
   test("every Settings tab has no serious violations", async ({ page }) => {
