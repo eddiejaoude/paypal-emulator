@@ -467,10 +467,13 @@ export function Storefront({
   state,
   amount,
   orderId,
+  stageLabel,
 }: {
   state: ExperienceState;
   amount?: RecordedMoney;
   orderId?: string;
+  /** Which selected guide step this projection belongs to. */
+  stageLabel?: string;
 }) {
   const isFailure = state === "error";
   const isSuccess = state === "success";
@@ -487,7 +490,7 @@ export function Storefront({
         Customer experience
       </h2>
       <p className="mt-0.5 text-xs text-zinc-400">
-        What the buyer sees at this stage
+        {stageLabel ?? "What the buyer sees at this stage"}
       </p>
       <div className="mx-auto mt-3 w-full max-w-52 rounded-[1.6rem] border-2 border-zinc-800 bg-zinc-900 p-1.5 shadow-xl shadow-black/30">
         <div className="flex items-center justify-center rounded-t-[1.2rem] bg-zinc-950 px-3 pt-2">
@@ -1118,11 +1121,11 @@ export function JourneyTrace({
   selectedKinds,
   onSelect,
   resources,
-  onSelectResource,
   caption = "Matched on explicit request, response, resource, webhook and handler values only.",
+  onSelectResource,
+  stageClassName = "h-[618px]",
   eventsLabel = "Recorded journey events",
   emptyLabel,
-  stageClassName = "h-[412px]",
 }: {
   events: readonly JourneyEvent[];
   selectedIndex: number;
@@ -1136,8 +1139,8 @@ export function JourneyTrace({
   eventsLabel?: string;
   /** What a trace with no events yet is waiting for. */
   emptyLabel?: string;
-  /** Height of the rows scroller. 412px keeps the whole panel at 504px:
-      32 header + 24 lane header + 412 rows + 36 footer. */
+  /** Height of the rows scroller. 618px is exactly 50% taller than the former
+      412px stage, exposing roughly four more 52px trace rows before scrolling. */
   stageClassName?: string;
 }) {
   /* The equivalent is a disclosure, not a second always-present copy of the

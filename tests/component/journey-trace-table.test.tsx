@@ -111,6 +111,22 @@ function renderTrace(selectedIndex = 0) {
   return { onSelect };
 }
 
+it("shows fifty percent more trace height before vertical scrolling", () => {
+  const { container } = render(
+    <JourneyTrace
+      events={EVENTS}
+      selectedIndex={0}
+      selectedKinds={new Set<string>()}
+      onSelect={() => {}}
+      resources={RESOURCES}
+      onSelectResource={() => {}}
+    />,
+  );
+  expect(container.querySelector("[data-trace-stage]")?.className).toContain(
+    "h-[618px]",
+  );
+});
+
 function toggle() {
   return screen.getByRole("button", { name: "Show the trace as a table" });
 }
