@@ -777,13 +777,13 @@ test.describe("Sandbox mode", () => {
     await emulatorOnly.focus();
     await expect(emulatorOnly).toBeFocused();
     await expect(tooltip).toBeVisible();
-    // The full Payments page audit remains in e2e/a11y.spec.ts. This scenario
-    // audits the open panel itself because the payer-less observed order also
-    // exposes the pre-existing empty customer link tracked separately in #552.
+    // This is a whole-page audit except for the payer-less customer link,
+    // whose empty accessible name predates this change and is tracked in #552.
+    // The tooltip trigger and its focused state remain inside the scan.
     await expectNoSeriousA11yViolations(
       page,
       "sandbox payment emulator-only tooltip",
-      '[data-testid="emulator-only-tooltip"]',
+      'a[title=""]',
     );
     // …and the figures did not move. An observation carries no PayPal fee
     // and is not the account's ledger, so counting it here would count the
