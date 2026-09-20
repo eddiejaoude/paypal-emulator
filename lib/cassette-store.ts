@@ -190,33 +190,68 @@ export interface UnreadableCassette {
  */
 export type CassetteListing = CassetteSummary | UnreadableCassette;
 
+function filesystemErrorCode(error: unknown): string | null {
+  return error instanceof Error &&
+    "code" in error &&
+    typeof error.code === "string"
+    ? error.code
+    : null;
+}
+
 /**
  * Cassette file names, oldest first: the name STARTS with the recording
  * instant, and a second session in that same instant carries a `_NNN` suffix
  * that sorts after the unsuffixed name — so a plain sort is still chronological.
+ * ENOENT means nothing has been recorded yet. Every other failure intentionally
+ * reaches the replay route unhandled and rejects Settings because no entry
+ * exists to skip or delete, and an empty list would hide a directory-wide outage.
  */
 function cassetteNames(): string[] {
+  const dir = cassetteDir();
   try {
-    return readdirSync(cassetteDir()).filter(isCassetteFileName).sort();
-  } catch {
-    // No directory yet: nothing has ever been recorded.
-    return [];
+    return readdirSync(dir).filter(isCassetteFileName).sort();
+  } catch (error) {
+    if (filesystemErrorCode(error) === "ENOENT") {
+      // No directory yet: nothing has ever been recorded.
+      return [];
+    }
+    throw new Error(`Studio could not read cassette directory ${dir}.`, {
+      cause: error,
+    });
   }
 }
 
-function readCassette(name: string): CassetteFile | null {
+type CassetteReadResult =
+  | { kind: "file"; file: CassetteFile }
+  | { kind: "absent" | "malformed" }
+  | { kind: "unreadable"; code: string | null; cause: unknown };
+
+/**
+ * Reads one cassette as a file, an expected absence race, malformed content,
+ * or an unreadable filesystem entry whose errno and cause callers can surface.
+ */
+function readCassette(name: string): CassetteReadResult {
+  const path = join(cassetteDir(), name);
+  let raw: string;
   try {
-    const parsed = JSON.parse(
-      readFileSync(join(cassetteDir(), name), "utf8"),
-    ) as CassetteFile;
+    raw = readFileSync(path, "utf8");
+  } catch (error) {
+    const code = filesystemErrorCode(error);
+    return code === "ENOENT"
+      ? { kind: "absent" }
+      : { kind: "unreadable", code, cause: error };
+  }
+
+  try {
+    const parsed = JSON.parse(raw) as CassetteFile;
     if (parsed.version !== CASSETTE_VERSION || !Array.isArray(parsed.entries)) {
-      return null;
+      return { kind: "malformed" };
     }
-    return parsed;
+    return { kind: "file", file: parsed };
   } catch {
     // Half-written or hand-edited — a broken cassette must not take the
     // dashboard down with it.
-    return null;
+    return { kind: "malformed" };
   }
 }
 
@@ -252,15 +287,21 @@ function unreadableReason(code: string | null): string {
 
 /**
  * How the filesystem answers for each cassette name: a regular file with the
- * size and mtime the index signature is built from, or an entry this module
- * cannot read.
+ * size, mtime and ctime the index signature is built from, or an entry this
+ * module cannot read.
  *
  * One pass, shared by the Settings list AND the index signature, because the
  * two have to agree about what counts as a cassette. Before #254 they did
  * not: the entry the signature threw on was the entry the list dropped.
  */
 type CassetteEntryStat =
-  | { readable: true; name: string; size: number; mtimeMs: number }
+  | {
+      readable: true;
+      name: string;
+      size: number;
+      mtimeMs: number;
+      ctimeMs: number;
+    }
   | {
       readable: false;
       name: string;
@@ -269,6 +310,25 @@ type CassetteEntryStat =
       code: string | null;
       cause: unknown;
     };
+
+type UnreadableCassetteEntry = Extract<CassetteEntryStat, { readable: false }>;
+type UnreadableCassetteRead = Extract<
+  CassetteReadResult,
+  { kind: "unreadable" }
+>;
+
+function unreadableReadEntry(
+  name: string,
+  read: UnreadableCassetteRead,
+): UnreadableCassetteEntry {
+  return {
+    readable: false,
+    name,
+    reason: unreadableReason(read.code),
+    code: read.code,
+    cause: read.cause,
+  };
+}
 
 function statCassettes(): CassetteEntryStat[] {
   const dir = cassetteDir();
@@ -286,18 +346,19 @@ function statCassettes(): CassetteEntryStat[] {
           cause: null,
         };
       }
-      return { readable: true, name, size: stat.size, mtimeMs: stat.mtimeMs };
+      return {
+        readable: true,
+        name,
+        size: stat.size,
+        mtimeMs: stat.mtimeMs,
+        ctimeMs: stat.ctimeMs,
+      };
     } catch (error) {
       // Handled rather than swallowed: this name and reason become a row in
       // Settings and the header the proxy answers with, and the error itself
       // reaches the log (reportUnreadable) at warn for a recognized errno and
       // at error for one we do not (#254 review).
-      const code =
-        error instanceof Error &&
-        "code" in error &&
-        typeof error.code === "string"
-          ? error.code
-          : null;
+      const code = filesystemErrorCode(error);
       return {
         readable: false,
         name,
@@ -320,19 +381,25 @@ export async function listCassettes(): Promise<CassetteListing[]> {
       });
       continue;
     }
-    const file = readCassette(entry.name);
-    // Stats as a file but does not parse: half-written or hand-edited, which
-    // `readCassette` already answers for. Still skipped, because unlike an
-    // unreadable entry it is only invisible and not also harmful, and the
-    // combination is what #254 removes.
-    if (!file) continue;
+    const read = readCassette(entry.name);
+    if (read.kind === "unreadable") {
+      listings.push({
+        status: "unreadable",
+        name: entry.name,
+        reason: unreadableReason(read.code),
+      });
+      continue;
+    }
+    // A deletion race or malformed content has no readable row. Unlike a
+    // filesystem fault, neither one needs a Delete control surfaced by #254.
+    if (read.kind !== "file") continue;
     listings.push({
       status: "readable",
       name: entry.name,
-      entries: file.entries.length,
+      entries: read.file.entries.length,
       bytes: entry.size,
-      createdAt: file.createdAt,
-      environment: file.environment,
+      createdAt: read.file.createdAt,
+      environment: read.file.environment,
     });
   }
   return listings.reverse();
@@ -410,8 +477,8 @@ export function keyFor(exchange: Exchange): string {
  * The loaded index, and the directory state it was built from. Replay runs on
  * every proxied request, and re-reading and re-parsing every cassette each time
  * would put the whole session's JSON through the parser per call. The signature
- * is name + size + mtime of every file, so an edit, an added recording or a
- * delete all invalidate it.
+ * is name + size + mtime + ctime of every file, so an edit, permissions change,
+ * added recording or delete all invalidate it.
  *
  * Each key holds the TAKES recorded under it, and `cursors` says how many of
  * each key's takes replay has already served (#283 item 3).
@@ -456,13 +523,14 @@ function cursors(): Map<string, number> {
 }
 
 /**
- * name + size + mtime of every readable cassette, and the name plus an
- * `unreadable` marker for every entry that could not be read.
+ * name + size + mtime + ctime of every readable cassette, and the name plus an
+ * `unreadable` marker for every entry that could not be read. ctime catches a
+ * permissions repair, which changes neither the file's size nor its mtime.
  *
  * #254: this used to `statSync` each entry with no catch, so one dangling
  * symlink threw ENOENT out of `findRecording` and every replay-mode request
  * answered 500. The fix does NOT drop the unreadable entry from the
- * signature: its NAME still goes in, and only its size and mtime, which
+ * signature: its NAME still goes in, and only its size, mtime and ctime, which
  * cannot be read, are left out, replaced by the literal `unreadable`. That is
  * the decision #254 asked to be stated, and the reason is the principle the
  * issue gave rather than a mechanical effect: the signature exists to detect
@@ -483,7 +551,7 @@ function directorySignature(entries: CassetteEntryStat[]): string {
   return entries
     .map((entry) =>
       entry.readable
-        ? `${entry.name}:${entry.size}:${entry.mtimeMs}`
+        ? `${entry.name}:${entry.size}:${entry.mtimeMs}:${entry.ctimeMs}`
         : `${entry.name}:unreadable`,
     )
     .join("|");
@@ -539,19 +607,24 @@ function loadIndex(): Map<string, CassetteTakes> {
   const signature = directorySignature(stats);
   if (index?.signature === signature) return index.entries;
   const files: CassetteFile[] = [];
+  const unreadable = stats.filter(
+    (entry): entry is UnreadableCassetteEntry => !entry.readable,
+  );
   for (const entry of stats) {
     if (!entry.readable) continue;
-    const file = readCassette(entry.name);
-    if (file) files.push(file);
+    const read = readCassette(entry.name);
+    if (read.kind === "file") {
+      files.push(read.file);
+    } else if (read.kind === "unreadable") {
+      unreadable.push(unreadableReadEntry(entry.name, read));
+    }
   }
-  reportUnreadable(stats);
+  reportUnreadable(unreadable);
   const entries = indexEntries(files);
   index = {
     signature,
     entries,
-    unreadable: stats
-      .filter((entry) => !entry.readable)
-      .map((entry) => entry.name),
+    unreadable: unreadable.map((entry) => entry.name),
   };
   // The takes these cursors counted are gone: rewind with the index.
   cursors().clear();
@@ -615,7 +688,13 @@ function appendEntry(
 ) {
   const dir = cassetteDir();
   mkdirSync(dir, { recursive: true });
-  const existing = readCassette(name);
+  const read = readCassette(name);
+  if (read.kind === "unreadable") {
+    throw new Error(`Studio could not read cassette ${join(dir, name)}.`, {
+      cause: read.cause,
+    });
+  }
+  const existing = read.kind === "file" ? read.file : null;
   const file: CassetteFile = existing ?? {
     version: CASSETTE_VERSION,
     createdAt: nowIso(),
