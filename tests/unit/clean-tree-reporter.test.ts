@@ -39,6 +39,7 @@ import { join, resolve } from "node:path";
 import type { FullResult } from "@playwright/test/reporter";
 import { gitSandboxEnv, initSandboxRepo } from "../support/git-sandbox";
 import CleanTreeReporter, {
+  gitExecutionOptions,
   gitFailureRemedy,
   parseStatus,
 } from "../../e2e/support/clean-tree-reporter";
@@ -291,14 +292,26 @@ describe("parseStatus: record shapes that are not a clean pair", () => {
   });
 });
 
+/**
+ * `gitSandboxEnv()` drops and refuses `GIT_TEST_ASSUME_DIFFERENT_OWNER`, so a
+ * test cannot drive the reporter itself into this fault. These real git calls
+ * add that test-only variable after taking every production spawn option from
+ * `gitExecutionOptions()`, including the piped stderr and pinned message locale
+ * that `gitFailureRemedy()` depends on.
+ */
 describe("git(): failure remedy (#251)", () => {
-  const captureFailure = (cwd: string, env: NodeJS.ProcessEnv): unknown => {
+  const captureFailure = (
+    cwd: string,
+    envOverrides: Record<string, string> = {},
+  ): unknown => {
+    const options = gitExecutionOptions();
+    const env = options.env;
+    if (!env) throw new Error("reporter git options have no environment");
     try {
       execFileSync("git", ["rev-parse", "--show-toplevel"], {
+        ...options,
         cwd,
-        env,
-        encoding: "utf8",
-        stdio: ["pipe", "pipe", "pipe"],
+        env: { ...env, ...envOverrides },
       });
     } catch (error) {
       return error;
@@ -306,20 +319,27 @@ describe("git(): failure remedy (#251)", () => {
     throw new Error(`git unexpectedly accepted ${cwd}`);
   };
 
-  it("chooses ownership repair when the config pin exposes dubious ownership", () => {
+  it("chooses ownership repair under a non-English LANG when the config pin exposes dubious ownership", () => {
     const repo = seededRepo("dubious-ownership");
     const globalConfig = join(repo.dir, "global.gitconfig");
     writeFileSync(globalConfig, "[safe]\n\tdirectory = *\n");
+    const options = gitExecutionOptions();
+    const env = options.env;
+    if (!env) throw new Error("reporter git options have no environment");
     const differentOwnerEnv = {
-      ...CHILD_ENV,
+      LANG: "de_DE.UTF-8",
       GIT_TEST_ASSUME_DIFFERENT_OWNER: "1",
     };
 
     expect(
       execFileSync("git", ["rev-parse", "--show-toplevel"], {
+        ...options,
         cwd: repo.dir,
-        env: { ...differentOwnerEnv, GIT_CONFIG_GLOBAL: globalConfig },
-        encoding: "utf8",
+        env: {
+          ...env,
+          ...differentOwnerEnv,
+          GIT_CONFIG_GLOBAL: globalConfig,
+        },
       }).trim(),
     ).toBe(realpathSync(repo.dir));
 
@@ -329,7 +349,7 @@ describe("git(): failure remedy (#251)", () => {
 
   it("keeps the checkout remedy for an ordinary git failure", () => {
     const notARepo = mkdtempSync(join(sandbox, "not-a-repo-"));
-    const failure = captureFailure(notARepo, CHILD_ENV);
+    const failure = captureFailure(notARepo);
 
     expect(gitFailureRemedy(failure)).toBe("run-from-checkout");
   });
