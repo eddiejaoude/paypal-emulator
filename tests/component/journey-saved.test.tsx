@@ -367,14 +367,49 @@ describe("the buyer's screen", () => {
     expect(screen.queryByText(/\$84\.00/)).toBeNull();
   });
 
-  it("asks the buyer to approve the amount the records name", () => {
+  it("follows the guide step the developer selects", async () => {
+    const user = userEvent.setup();
+    render(<JourneyDetail journey={COMPLETE} arrived={false} />);
+
+    const experience = screen.getByRole("region", {
+      name: "Customer experience",
+    });
+    expect(within(experience).getByText("Payment confirmed")).toBeTruthy();
+    expect(
+      within(experience).getByText("Step 4: Webhook received"),
+    ).toBeTruthy();
+
+    await user.click(screen.getByRole("button", { name: /Order created/ }));
+    expect(within(experience).getByText("Pay with PayPal")).toBeTruthy();
+    expect(within(experience).getByText("Step 2: Order created")).toBeTruthy();
+
+    await user.click(screen.getByRole("button", { name: /Payment captured/ }));
+    expect(within(experience).getByText("Payment confirmed")).toBeTruthy();
+    expect(
+      within(experience).getByText("Step 3: Payment captured"),
+    ).toBeTruthy();
+  });
+
+  it("asks for approval when the buyer-approved step is selected", async () => {
+    const user = userEvent.setup();
+    const approved: JourneyStep = {
+      id: "approved",
+      title: "Buyer approved",
+      why: "Approval lets capture proceed.",
+      state: "completed",
+      focusEvent: 0,
+      evidence: {
+        label: "Approval",
+        fields: [{ name: "Order", value: ORDER_ID, mono: true }],
+      },
+    };
     render(
       <JourneyDetail
         journey={saved(
           "incomplete",
-          [LISTENING, ORDER_CREATED, CAPTURED, WEBHOOK_WAITING],
+          [LISTENING, ORDER_CREATED, approved, CAPTURED, WEBHOOK_WAITING],
           {
-            stoppedAt: { position: 4, title: "Webhook received" },
+            stoppedAt: { position: 5, title: "Webhook received" },
             events: [{ ...CREATE_ORDER, experience: "approval" }],
           },
         )}
@@ -382,9 +417,12 @@ describe("the buyer's screen", () => {
       />,
     );
 
-    // The amount is in the sentence here rather than on a line of its own,
-    // which is the other place a fabricated price used to be printed.
-    expect(screen.getByText("Approve 42.50 EUR")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: /Buyer approved/ }));
+    const experience = screen.getByRole("region", {
+      name: "Customer experience",
+    });
+    expect(within(experience).getByText("Approve 42.50 EUR")).toBeTruthy();
+    expect(within(experience).getByText("Step 3: Buyer approved")).toBeTruthy();
   });
 
   it("says the amount is unknown rather than printing a currency with no figure", () => {

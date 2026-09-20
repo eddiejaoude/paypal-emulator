@@ -9,6 +9,7 @@ import {
 } from "@/lib/paypal";
 import { StatCard } from "@/components/ui/stat-card";
 import { Badge } from "@/components/ui/badge";
+import { FreshRow, FreshRowsProvider } from "@/components/dashboard/fresh-rows";
 import { PaymentProvenanceChip } from "@/components/dashboard/payment-provenance";
 import { ActivityIcon } from "@/components/layout/activity-icon";
 import { ACTIVITY_LIMIT, getActivityItems } from "@/lib/activity";
@@ -395,44 +396,46 @@ export default async function OverviewPage() {
               View all →
             </Link>
           </div>
-          <ul className="divide-y divide-zinc-800">
-            {recentPayments.length === 0 && (
-              <li className="px-5 py-10 text-center">
-                <p className="text-sm text-zinc-400">No payments yet.</p>
-              </li>
-            )}
-            {recentPayments.map((payment) => (
-              <li key={payment.id}>
-                <Link
-                  href={`/dashboard/payments/${encodeURIComponent(payment.id)}`}
-                  className="flex items-center justify-between gap-3 px-5 py-3.5 transition-colors hover:bg-zinc-800/40"
-                  title={`Studio row ${payment.id}`}
-                >
-                  <div className="min-w-0">
-                    {/* PayPal's id — an order id, or a reporting row's
-                        transaction_id. The row key is in the href. */}
-                    <p className="truncate font-mono text-xs font-medium text-zinc-300">
-                      {paypalIdFor(payment)}
-                    </p>
-                    <p className="mt-0.5 truncate text-xs text-zinc-400">
-                      {payment.customer}
-                    </p>
-                  </div>
-                  <div className="flex flex-shrink-0 items-center gap-4">
-                    <span className="font-mono text-sm font-medium text-zinc-200">
-                      {fmtCurrency(payment.amount, payment.currency)}
-                    </span>
-                    {/* The same mark the Payments table and the customer
-                        profile carry. Without it this panel is the one
-                        place an observation reads as settled money, and it
-                        sits directly under the figures that exclude it. */}
-                    <PaymentProvenanceChip source={payment.source} />
-                    <Badge status={payment.status} />
-                  </div>
-                </Link>
-              </li>
-            ))}
-          </ul>
+          <FreshRowsProvider>
+            <ul className="divide-y divide-zinc-800">
+              {recentPayments.length === 0 && (
+                <li className="px-5 py-10 text-center">
+                  <p className="text-sm text-zinc-400">No payments yet.</p>
+                </li>
+              )}
+              {recentPayments.map((payment) => (
+                <FreshRow key={payment.id} id={payment.id}>
+                  <Link
+                    href={`/dashboard/payments/${encodeURIComponent(payment.id)}`}
+                    className="flex items-center justify-between gap-3 px-5 py-3.5 transition-colors duration-150 hover:bg-zinc-800/40 focus-visible:bg-zinc-800/40 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-500 motion-reduce:transition-none"
+                    title={`Studio row ${payment.id}`}
+                  >
+                    <div className="min-w-0">
+                      {/* PayPal's id — an order id, or a reporting row's
+                          transaction_id. The row key is in the href. */}
+                      <p className="truncate font-mono text-xs font-medium text-zinc-300">
+                        {paypalIdFor(payment)}
+                      </p>
+                      <p className="mt-0.5 truncate text-xs text-zinc-400">
+                        {payment.customer}
+                      </p>
+                    </div>
+                    <div className="flex flex-shrink-0 items-center gap-4">
+                      <span className="font-mono text-sm font-medium text-zinc-200">
+                        {fmtCurrency(payment.amount, payment.currency)}
+                      </span>
+                      {/* The same mark the Payments table and the customer
+                          profile carry. Without it this panel is the one
+                          place an observation reads as settled money, and it
+                          sits directly under the figures that exclude it. */}
+                      <PaymentProvenanceChip source={payment.source} />
+                      <Badge status={payment.status} />
+                    </div>
+                  </Link>
+                </FreshRow>
+              ))}
+            </ul>
+          </FreshRowsProvider>
         </div>
 
         {/* Recent Webhook Events */}
@@ -450,37 +453,41 @@ export default async function OverviewPage() {
               View all →
             </Link>
           </div>
-          <ul className="divide-y divide-zinc-800">
-            {recentEvents.length === 0 && (
-              <li className="px-5 py-10 text-center">
-                <p className="text-sm text-zinc-400">No events received yet.</p>
-              </li>
-            )}
-            {recentEvents.map((event) => (
-              <li key={event.id}>
-                {/* Deep-link straight into this event's payload drawer */}
-                <Link
-                  href={`/dashboard/webhooks?event=${encodeURIComponent(event.id)}`}
-                  className="flex items-center justify-between gap-3 px-5 py-3.5 transition-colors hover:bg-zinc-800/40"
-                >
-                  <div className="min-w-0">
-                    <p className="truncate font-mono text-xs font-medium text-zinc-300">
-                      {event.type}
-                    </p>
-                    <p className="mt-0.5 truncate font-mono text-xs text-zinc-400">
-                      {event.resourceId}
-                    </p>
-                  </div>
-                  <div className="flex flex-shrink-0 items-center gap-4">
-                    <span className="text-xs text-zinc-400">
-                      {fmtDateTimeShort(event.timestamp)}
-                    </span>
-                    <Badge status={event.status} />
-                  </div>
-                </Link>
-              </li>
-            ))}
-          </ul>
+          <FreshRowsProvider>
+            <ul className="divide-y divide-zinc-800">
+              {recentEvents.length === 0 && (
+                <li className="px-5 py-10 text-center">
+                  <p className="text-sm text-zinc-400">
+                    No events received yet.
+                  </p>
+                </li>
+              )}
+              {recentEvents.map((event) => (
+                <FreshRow key={event.id} id={event.id}>
+                  {/* Deep-link straight into this event's payload drawer */}
+                  <Link
+                    href={`/dashboard/webhooks?event=${encodeURIComponent(event.id)}`}
+                    className="flex items-center justify-between gap-3 px-5 py-3.5 transition-colors duration-150 hover:bg-zinc-800/40 focus-visible:bg-zinc-800/40 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-500 motion-reduce:transition-none"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate font-mono text-xs font-medium text-zinc-300">
+                        {event.type}
+                      </p>
+                      <p className="mt-0.5 truncate font-mono text-xs text-zinc-400">
+                        {event.resourceId}
+                      </p>
+                    </div>
+                    <div className="flex flex-shrink-0 items-center gap-4">
+                      <span className="text-xs text-zinc-400">
+                        {fmtDateTimeShort(event.timestamp)}
+                      </span>
+                      <Badge status={event.status} />
+                    </div>
+                  </Link>
+                </FreshRow>
+              ))}
+            </ul>
+          </FreshRowsProvider>
         </div>
 
         {/* Latest activity */}
@@ -498,53 +505,55 @@ export default async function OverviewPage() {
               View all →
             </Link>
           </div>
-          <ul className="divide-y divide-zinc-800">
-            {activity.length === 0 && (
-              <li className="px-5 py-10 text-center">
-                <p className="text-sm text-zinc-400">No activity yet.</p>
-                {/* The same first step the Activity page names, from the one
-                    constant both read: the panel used to name the gap and
-                    leave the reader to guess the way out of it, and two
-                    surfaces rendering one empty state must not describe it
-                    differently. */}
-                <p className="mt-1 text-xs text-zinc-400">
-                  {ACTIVITY_EMPTY_HINT}
-                </p>
-              </li>
-            )}
-            {activity.map((item) => (
-              <li key={item.id}>
-                <Link
-                  href={item.href}
-                  className="flex items-center justify-between gap-3 px-5 py-3.5 transition-colors hover:bg-zinc-800/40"
-                  title={item.title}
-                >
-                  <div className="flex min-w-0 items-center gap-2.5">
-                    <ActivityIcon kind={item.kind} status={item.status} />
-                    <div className="min-w-0">
-                      <p className="truncate font-mono text-xs font-medium text-zinc-300">
-                        {item.label}
-                      </p>
-                      <p className="mt-0.5 truncate text-xs text-zinc-400">
-                        {item.sub}
-                      </p>
-                    </div>
-                  </div>
-                  {/* The instant, never "3m ago": this panel is server
-                      rendered, and reading the clock here is a hydration
-                      mismatch on every dashboard load (#24). The rail's
-                      feed can say "3m ago" because it renders after
-                      hydration. */}
-                  <time
-                    dateTime={item.timestamp}
-                    className="flex-shrink-0 text-xs text-zinc-400"
+          <FreshRowsProvider>
+            <ul className="divide-y divide-zinc-800">
+              {activity.length === 0 && (
+                <li className="px-5 py-10 text-center">
+                  <p className="text-sm text-zinc-400">No activity yet.</p>
+                  {/* The same first step the Activity page names, from the one
+                      constant both read: the panel used to name the gap and
+                      leave the reader to guess the way out of it, and two
+                      surfaces rendering one empty state must not describe it
+                      differently. */}
+                  <p className="mt-1 text-xs text-zinc-400">
+                    {ACTIVITY_EMPTY_HINT}
+                  </p>
+                </li>
+              )}
+              {activity.map((item) => (
+                <FreshRow key={item.id} id={item.id}>
+                  <Link
+                    href={item.href}
+                    className="flex items-center justify-between gap-3 px-5 py-3.5 transition-colors duration-150 hover:bg-zinc-800/40 focus-visible:bg-zinc-800/40 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-500 motion-reduce:transition-none"
+                    title={item.title}
                   >
-                    {fmtDateTimeShort(item.timestamp)}
-                  </time>
-                </Link>
-              </li>
-            ))}
-          </ul>
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <ActivityIcon kind={item.kind} status={item.status} />
+                      <div className="min-w-0">
+                        <p className="truncate font-mono text-xs font-medium text-zinc-300">
+                          {item.label}
+                        </p>
+                        <p className="mt-0.5 truncate text-xs text-zinc-400">
+                          {item.sub}
+                        </p>
+                      </div>
+                    </div>
+                    {/* The instant, never "3m ago": this panel is server
+                        rendered, and reading the clock here is a hydration
+                        mismatch on every dashboard load (#24). The rail's
+                        feed can say "3m ago" because it renders after
+                        hydration. */}
+                    <time
+                      dateTime={item.timestamp}
+                      className="flex-shrink-0 text-xs text-zinc-400"
+                    >
+                      {fmtDateTimeShort(item.timestamp)}
+                    </time>
+                  </Link>
+                </FreshRow>
+              ))}
+            </ul>
+          </FreshRowsProvider>
         </div>
       </div>
     </div>

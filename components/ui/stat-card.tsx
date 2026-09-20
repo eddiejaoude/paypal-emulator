@@ -2,7 +2,15 @@
 
 import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
+import { cn } from "@/lib/cn";
 import { useOutsideClick } from "@/lib/use-outside-click";
+import { useTimeout } from "@/lib/use-timeout";
+import { ARRIVAL_FEEDBACK_MS } from "@/lib/motion";
+
+/**
+ * A changed figure holds its tint for the shared 1200ms arrival window.
+ * Reduced motion keeps the same state change without a colour transition.
+ */
 
 interface StatCardProps {
   label: string;
@@ -146,6 +154,23 @@ export function StatCard({
   href,
   definition,
 }: StatCardProps) {
+  // Changed-value feedback (#523): a `router.refresh()` re-renders the page's
+  // figures in place, so this mounted card sees the new `value` as a prop
+  // change. The figure flashes a tint — it does NOT count up from zero,
+  // because a number tween says the figure travelled from 0 when it moved
+  // from one real figure to another. The opening render never flashes:
+  // the ref holds the first value, so only a later difference registers.
+  const [changed, setChanged] = useState(false);
+  const previousValue = useRef(value);
+  const schedule = useTimeout();
+
+  useEffect(() => {
+    if (previousValue.current === value) return;
+    previousValue.current = value;
+    setChanged(true);
+    schedule(() => setChanged(false), ARRIVAL_FEEDBACK_MS);
+  }, [value, schedule]);
+
   return (
     <div
       // The hooks a suite needs to read one card's figure without walking the
@@ -157,11 +182,15 @@ export function StatCard({
       // brackets.
       data-testid="stat-card"
       data-label={label}
-      className={`relative rounded-lg border border-zinc-800 bg-zinc-900 p-5${
-        href
-          ? " transition-colors hover:border-zinc-700 hover:bg-zinc-800/60 motion-reduce:transition-none"
-          : ""
-      }`}
+      // `focus-within` mirrors `hover` so keyboard focus on the overlay link
+      // (or the definition trigger) raises the same card treatment a pointer
+      // does — one choreography, both inputs, at the contract's 120-200ms
+      // direct-interaction duration.
+      className={cn(
+        "relative rounded-lg border border-zinc-800 bg-zinc-900 p-5",
+        href &&
+          "transition-colors duration-150 hover:border-zinc-700 hover:bg-zinc-800/60 focus-within:border-zinc-700 focus-within:bg-zinc-800/60 motion-reduce:transition-none",
+      )}
     >
       {/* The link COVERS the card rather than wrapping its contents: the
           definition button is interactive, and an interactive element inside
@@ -189,7 +218,17 @@ export function StatCard({
       </div>
       <p
         data-testid="stat-card-value"
-        className="mt-3 font-mono text-2xl font-semibold tracking-tight text-zinc-50"
+        data-changed={changed ? "" : undefined}
+        // `aria-live`: a refresh can move this figure while the page sits
+        // open, and the tint alone carries nothing to a screen reader.
+        // A changed figure gets an unmistakable local highlight without
+        // animating from zero or moving the card's geometry.
+        aria-live="polite"
+        className={cn(
+          "mt-3 -mx-2 w-fit rounded-md border border-transparent px-2 font-mono text-2xl font-semibold tracking-tight text-zinc-50 transition-[background-color,border-color,box-shadow] duration-[1200ms] motion-reduce:transition-none",
+          changed &&
+            "border-sky-300/70 bg-sky-500/30 shadow-[0_0_0_3px_rgb(14_165_233_/_0.15),0_0_18px_rgb(14_165_233_/_0.2)]",
+        )}
       >
         {value}
       </p>

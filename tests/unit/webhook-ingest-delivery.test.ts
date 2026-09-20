@@ -41,6 +41,7 @@ import {
 import { at } from "../support/at";
 import type { DeliveryOrigin, EventVerification } from "@/lib/webhook-policy";
 import type { ReceivedEvent } from "@/lib/webhook-store";
+import { eventBus, STUDIO_TRANSFER } from "@/lib/event-bus";
 
 tempDataDir("ingest-delivery", { environment: "sandbox", credentials: true });
 process.env.STUDIO_FORWARD_URL = FORWARD_URL;
@@ -142,42 +143,52 @@ async function row(id: string): Promise<ReceivedEvent> {
 }
 
 describe("handleDelivery — a delivery off the tunnel", () => {
-  it("stores, forwards and processes one PayPal confirmed", async () => {
+  it("stores, forwards, processes, and emits one inbound transfer", async () => {
     const { eventId, transmissionId } = ids("verified");
     const rawBody = eventBody({ id: eventId });
     router.on(VERIFY_PATH, { json: { verification_status: "SUCCESS" } });
     router.on(FORWARD_URL, { status: 202, json: { ok: true } });
+    const transfers: unknown[] = [];
+    const onTransfer = (event: unknown) => transfers.push(event);
+    eventBus.on(STUDIO_TRANSFER, onTransfer);
 
-    const { res, body } = await deliver({ rawBody, transmissionId });
+    try {
+      const { res, body } = await deliver({ rawBody, transmissionId });
 
-    // A tunnel caller gets a bare acknowledgement — Studio owes an
-    // unauthenticated sender nothing beyond "your bytes arrived".
-    expect(res.status).toBe(200);
-    expect(body).toEqual({ received: true });
+      // A tunnel caller gets a bare acknowledgement. Studio owes an
+      // unauthenticated sender nothing beyond "your bytes arrived".
+      expect(res.status).toBe(200);
+      expect(body).toEqual({ received: true });
 
-    const stored = await row(transmissionId);
-    expect(stored.verification).toBe("verified");
-    expect(stored.forwardBlockReason).toBe(null);
-    expect(stored.verificationWebhookId).toBe(TUNNEL_WEBHOOK_ID);
+      const stored = await row(transmissionId);
+      expect(stored.verification).toBe("verified");
+      expect(stored.forwardBlockReason).toBe(null);
+      expect(stored.verificationWebhookId).toBe(TUNNEL_WEBHOOK_ID);
 
-    const sent = at(router.to(FORWARD_URL), 0);
-    expect(sent.body).toBe(rawBody);
-    expect(sent.headers["x-studio-signature-verification"]).toBe("verified");
-    // A real PayPal delivery states no endpoint id of its own, so a receiver
-    // that verifies for itself can only learn it from Studio (#343).
-    expect(sent.headers["x-studio-webhook-id"]).toBe(TUNNEL_WEBHOOK_ID);
-    expect(
-      await until("the forward attempt", async () => {
-        const now = await row(transmissionId);
-        return now.attempts.length ? now : undefined;
-      }),
-    ).toBeTruthy();
-    expect(
-      await until("the event to be applied", async () => {
-        const now = await row(transmissionId);
-        return now.processed === true ? now.processed : undefined;
-      }),
-    ).toBe(true);
+      const sent = at(router.to(FORWARD_URL), 0);
+      expect(sent.body).toBe(rawBody);
+      expect(sent.headers["x-studio-signature-verification"]).toBe("verified");
+      expect(sent.headers["x-studio-webhook-id"]).toBe(TUNNEL_WEBHOOK_ID);
+      expect(
+        await until("the forward attempt", async () => {
+          const now = await row(transmissionId);
+          return now.attempts.length ? now : undefined;
+        }),
+      ).toBeTruthy();
+      expect(
+        await until("the event to be applied", async () => {
+          const now = await row(transmissionId);
+          return now.processed === true ? now.processed : undefined;
+        }),
+      ).toBe(true);
+      expect(transfers).toContainEqual({
+        kind: "webhook",
+        direction: "inbound",
+        outcome: "ok",
+      });
+    } finally {
+      eventBus.off(STUDIO_TRANSFER, onTransfer);
+    }
   });
 
   it("stores a forgery, refuses to relay it, and still answers 200", async () => {

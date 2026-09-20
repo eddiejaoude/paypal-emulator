@@ -44,7 +44,7 @@
  *   title block  28px (`h1 text-xl`) + 4px (`mt-1`) + 20px (`p text-sm`)
  *                = the 52px every dashboard page header measures
  *   stat card    the same wrapper classes as `components/ui/stat-card`
- *                over its three line boxes = 126px, as on the Overview
+ *                over its three line boxes = 128px, as on the Overview
  *   table head   49px, row 59px, pagination footer 41px — measured on
  *                /dashboard/payments at 1440×900
  *
@@ -85,10 +85,10 @@ export default function DashboardLoading() {
       {/* Page header — the two line boxes of `h1` + `p mt-1 text-sm` */}
       <div data-testid="dashboard-loading-title">
         <div className="flex h-7 items-center">
-          <div className="h-5 w-40 animate-pulse rounded bg-zinc-800" />
+          <div className="h-5 w-40 skeleton rounded bg-zinc-800" />
         </div>
         <div className="mt-1 flex h-5 items-center">
-          <div className="h-3.5 w-72 animate-pulse rounded bg-zinc-800/60" />
+          <div className="h-3.5 w-72 skeleton rounded bg-zinc-800/60" />
         </div>
       </div>
 
@@ -98,16 +98,16 @@ export default function DashboardLoading() {
           <div
             key={i}
             data-testid="dashboard-loading-card"
-            className="rounded-lg border border-zinc-800 bg-zinc-900 p-5"
+            className="h-[128px] rounded-lg border border-zinc-800 bg-zinc-900 p-5"
           >
             <div className="flex h-5 items-center">
-              <div className="h-3.5 w-24 animate-pulse rounded bg-zinc-800" />
+              <div className="h-3.5 w-24 skeleton rounded bg-zinc-800" />
             </div>
             <div className="mt-3 flex h-8 items-center">
-              <div className="h-6 w-28 animate-pulse rounded bg-zinc-800" />
+              <div className="h-6 w-28 skeleton rounded bg-zinc-800" />
             </div>
             <div className="mt-1 flex h-4 items-center">
-              <div className="h-3 w-32 animate-pulse rounded bg-zinc-800/60" />
+              <div className="h-3 w-32 skeleton rounded bg-zinc-800/60" />
             </div>
           </div>
         ))}
@@ -124,7 +124,7 @@ export default function DashboardLoading() {
           {HEAD_CELLS.map((w, i) => (
             <div
               key={i}
-              className={`h-3.5 ${w} animate-pulse rounded bg-zinc-800`}
+              className={`h-3.5 ${w} skeleton rounded bg-zinc-800`}
             />
           ))}
         </div>
@@ -138,15 +138,15 @@ export default function DashboardLoading() {
               {cells.map((w, i) => (
                 <div
                   key={i}
-                  className={`h-4 ${w} animate-pulse rounded bg-zinc-800/60`}
+                  className={`h-4 ${w} skeleton rounded bg-zinc-800/60`}
                 />
               ))}
             </div>
           ))}
         </div>
         <div className="flex h-[41px] items-center justify-between border-t border-zinc-800 px-5">
-          <div className="h-3.5 w-40 animate-pulse rounded bg-zinc-800/60" />
-          <div className="h-3.5 w-24 animate-pulse rounded bg-zinc-800/60" />
+          <div className="h-3.5 w-40 skeleton rounded bg-zinc-800/60" />
+          <div className="h-3.5 w-24 skeleton rounded bg-zinc-800/60" />
         </div>
       </div>
     </div>

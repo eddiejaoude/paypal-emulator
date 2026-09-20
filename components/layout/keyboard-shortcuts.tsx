@@ -172,7 +172,7 @@ function ShortcutHelpDialog({ onClose }: { onClose: () => void }) {
       <div
         aria-hidden
         onClick={onClose}
-        className="fixed inset-0 z-40 bg-zinc-950/70 backdrop-blur-[2px]"
+        className="overlay-fade fixed inset-0 z-40 bg-zinc-950/70 backdrop-blur-[2px]"
       />
       <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto p-4 pt-[10vh]">
         <div
@@ -180,7 +180,7 @@ function ShortcutHelpDialog({ onClose }: { onClose: () => void }) {
           role="dialog"
           aria-modal="true"
           aria-labelledby={TITLE_ID}
-          className="w-full max-w-2xl rounded-xl border border-zinc-700 bg-zinc-900 shadow-2xl"
+          className="modal-enter w-full max-w-2xl rounded-xl border border-zinc-700 bg-zinc-900 shadow-2xl"
         >
           <div className="flex items-center justify-between border-b border-zinc-800 px-5 py-3">
             <h2 id={TITLE_ID} className="text-sm font-semibold text-zinc-100">

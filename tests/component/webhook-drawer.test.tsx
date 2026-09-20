@@ -1,0 +1,374 @@
+/**
+ * The webhook drawer's motion contract (#523): a directed pipeline for the
+ * four independent delivery states, evidence links for the ids the payload
+ * carries, an optimistic row while a retry is in flight, and retry feedback
+ * whose geometry cannot move.
+ *
+ * jsdom cannot see a media query or play a transition, so what is asserted
+ * here is the mechanism, not the pixels: the `starting:` entry styles and
+ * the `motion-reduce:` guards that make every animation a no-op under
+ * prefers-reduced-motion, and the fixed-width slots that keep the footer's
+ * feedback from changing the button's shape.
+ *
+ * The seams are `getWebhookEventDetail` (the drawer's fetch-on-mount) and
+ * `fetch` (the PUT the retry button sends), both mocked at the module edge.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import type { WebhookDeliveryAttempt, WebhookEvent } from "@/types";
+import { EventMeta } from "@/components/dashboard/webhooks/event-meta";
+import { AttemptTimeline } from "@/components/dashboard/webhooks/attempt-timeline";
+import { EventDrawer } from "@/components/dashboard/webhooks/payload-drawer";
+
+const routing = vi.hoisted(() => ({ refresh: vi.fn() }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: routing.refresh }),
+}));
+
+const actions = vi.hoisted(() => ({ detail: vi.fn() }));
+vi.mock("@/app/actions/webhook", () => ({
+  getWebhookEventDetail: actions.detail,
+}));
+
+function attempt(
+  over: Partial<WebhookDeliveryAttempt> = {},
+): WebhookDeliveryAttempt {
+  return {
+    timestamp: "2026-09-01T12:00:00.000Z",
+    httpStatus: 200,
+    latencyMs: 42,
+    url: "https://yourapp.com/api/webhooks/paypal",
+    ...over,
+  };
+}
+
+function event(over: Partial<WebhookEvent> = {}): WebhookEvent {
+  return {
+    id: "WH-TEST-1",
+    type: "PAYMENT.CAPTURE.COMPLETED",
+    status: "DELIVERED",
+    resourceId: "CAP-TEST-1",
+    resourceType: "capture",
+    verification: "verified",
+    processed: true,
+    timestamp: "2026-09-01T12:00:00.000Z",
+    retries: 0,
+    payload: { id: "WH-TEST-1", event_type: "PAYMENT.CAPTURE.COMPLETED" },
+    attempts: [attempt()],
+    ...over,
+  };
+}
+
+const fetchMock = vi.fn();
+const originalClipboard = Object.getOwnPropertyDescriptor(
+  window.navigator,
+  "clipboard",
+);
+
+beforeEach(() => {
+  fetchMock.mockReset();
+  vi.stubGlobal("fetch", fetchMock);
+  actions.detail.mockReset();
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  if (originalClipboard) {
+    Object.defineProperty(window.navigator, "clipboard", originalClipboard);
+  }
+});
+
+/** Mount the drawer for `evt` and wait for the fetch-on-mount to land. */
+async function openDrawer(evt: WebhookEvent, overrideActive = false) {
+  actions.detail.mockResolvedValue(evt);
+  render(
+    <EventDrawer
+      eventId={evt.id}
+      onClose={() => {}}
+      overrideActive={overrideActive}
+    />,
+  );
+  // The attempts section only exists once the fetched event has — and the
+  // heading's text is unique, unlike the event type which also appears in
+  // the payload JSON below it.
+  await waitFor(() =>
+    expect(screen.getByText(/Delivery attempts \(/)).toBeTruthy(),
+  );
+}
+
+describe("the delivery pipeline", () => {
+  it("lays the four independent states out in transfer order, with the legs named", () => {
+    render(<EventMeta event={event()} />);
+
+    const pipeline = screen.getByRole("list", { name: "Delivery pipeline" });
+    const stages = pipeline.querySelectorAll("li");
+    // Numbering makes the transfer order explicit even when the responsive
+    // grid wraps from four columns to two.
+    const names = [...stages].map((li) => li.querySelector("p")?.textContent);
+    expect(names).toEqual([
+      "1. Received",
+      "2. Verified",
+      "3. Forwarded",
+      "4. Processed",
+    ]);
+    // Direction is on the strip: inbound for the delivery, outbound for the
+    // forward, nothing claimed for the two Studio-internal steps.
+    expect(pipeline.textContent).toContain("PayPal → Studio");
+    expect(pipeline.textContent).toContain("Studio → your app");
+    expect(pipeline.textContent).not.toContain("your app → Studio");
+    for (const stage of stages) {
+      expect(stage.querySelector("div")?.className).toContain("min-h-28");
+    }
+    expect(screen.getByText("Applied")).toBeTruthy();
+  });
+
+  it("keeps each stage's verdict its own on a refused delivery", () => {
+    // A forged delivery Studio stored, judged and never forwarded: the strip
+    // must say all four answers at once without implying one caused another.
+    render(
+      <EventMeta
+        event={event({
+          status: "BLOCKED",
+          verification: "failed",
+          processed: false,
+          blockReason: "signature-failed",
+        })}
+      />,
+    );
+
+    expect(screen.getByText("FAILED")).toBeTruthy();
+    expect(screen.getByText("BLOCKED")).toBeTruthy();
+    expect(screen.getAllByText("Not applied").length).toBeGreaterThan(0);
+    expect(screen.getByTestId("forward-rejection").textContent).toContain(
+      "Not forwarded to your app",
+    );
+  });
+
+  it("marks a stage waiting on PayPal as pending, and its pulse is still under reduced motion", () => {
+    const { container } = render(
+      <EventMeta event={event({ verification: "verification-pending" })} />,
+    );
+
+    expect(screen.getByText("Verification pending")).toBeTruthy();
+    const pulse = container.querySelector(".animate-pulse");
+    expect(pulse).toBeTruthy();
+    expect(pulse?.className).toContain("motion-reduce:animate-none");
+  });
+
+  it("plays the arrival transition only on the verdict element that changed", () => {
+    const view = render(<EventMeta event={event()} />);
+    expect(screen.getByText("Verified by PayPal")).toBeTruthy();
+
+    view.rerender(
+      <EventMeta event={event({ verification: "verification-pending" })} />,
+    );
+
+    const verdict = screen.getByText("Verification pending");
+    // The changed verdict is a NEW element (keyed by its text), carrying the
+    // entry transition; the unchanged stages' verdicts keep their nodes.
+    expect(verdict.className).toContain("starting:translate-y-1");
+    expect(verdict.className).toContain("duration-[1200ms]");
+    expect(verdict.className).toContain("motion-reduce:transition-none");
+  });
+});
+
+describe("evidence in the meta grid", () => {
+  it("links the related ids the payload carried into their own journeys", () => {
+    render(
+      <EventMeta
+        event={event({
+          relatedOrderId: "ORD-RELATED-1",
+          relatedSubscriptionId: "SUB-RELATED-1",
+        })}
+      />,
+    );
+
+    expect(
+      screen
+        .getByRole("link", {
+          name: "Inspect the journey for ORD-RELATED-1",
+        })
+        .getAttribute("href"),
+    ).toBe("/dashboard/journeys/ORD-RELATED-1");
+    expect(
+      screen
+        .getByRole("link", {
+          name: "Inspect the journey for SUB-RELATED-1",
+        })
+        .getAttribute("href"),
+    ).toBe("/dashboard/journeys/SUB-RELATED-1");
+    // And the delivery's own resource keeps its link too.
+    expect(
+      screen.getByRole("link", {
+        name: "Inspect the journey for CAP-TEST-1",
+      }),
+    ).toBeTruthy();
+  });
+
+  it("offers a copy control for the resource id", () => {
+    render(<EventMeta event={event()} />);
+
+    expect(
+      screen.getByRole("button", { name: "Copy resource ID" }),
+    ).toBeTruthy();
+  });
+});
+
+describe("the attempt timeline", () => {
+  it("shows an optimistic in-flight row while a retry is unrecorded", () => {
+    render(<AttemptTimeline attempts={[attempt()]} pending />);
+
+    const row = screen.getByTestId("attempt-in-flight");
+    expect(row.textContent).toContain("Attempt in flight");
+    expect(row.querySelector(".animate-pulse")).toBeTruthy();
+    // The recorded attempt is still there, below it.
+    expect(screen.getByText("HTTP 200")).toBeTruthy();
+  });
+
+  it("shows no optimistic row when nothing is in flight", () => {
+    render(<AttemptTimeline attempts={[attempt()]} />);
+
+    expect(screen.queryByTestId("attempt-in-flight")).toBeNull();
+  });
+
+  it("mounts every recorded row with the arrival transition and its reduced-motion guard", () => {
+    const { container } = render(
+      <AttemptTimeline
+        attempts={[
+          attempt({ timestamp: "2026-09-01T12:01:00.000Z" }),
+          attempt({ timestamp: "2026-09-01T12:00:00.000Z", httpStatus: 500 }),
+        ]}
+      />,
+    );
+
+    const rows = container.querySelectorAll("[class*='starting:']");
+    expect(rows.length).toBe(2);
+    for (const row of rows) {
+      expect(row.className).toContain("motion-reduce:transition-none");
+    }
+  });
+});
+
+describe("the drawer's copy affordances", () => {
+  it("copies the two ids a handler names in code", async () => {
+    Object.defineProperty(window.navigator, "clipboard", {
+      value: { writeText: vi.fn(() => Promise.resolve()) },
+      configurable: true,
+      writable: true,
+    });
+    await openDrawer(event());
+
+    const copyType = screen.getByRole("button", { name: "Copy event type" });
+    const copyId = screen.getByRole("button", { name: "Copy event ID" });
+    expect(copyType).toBeTruthy();
+    expect(copyId).toBeTruthy();
+
+    await act(async () => {
+      fireEvent.click(copyId);
+    });
+    expect(copyId.textContent).toContain("Copied");
+  });
+
+  it("uses the wide desktop drawer needed by the four-stage pipeline", async () => {
+    await openDrawer(event());
+    const drawer = screen.getByRole("dialog");
+    expect(drawer.className).toContain("max-w-[760px]");
+  });
+
+  it("reports payload copy success", async () => {
+    Object.defineProperty(window.navigator, "clipboard", {
+      value: { writeText: vi.fn(() => Promise.resolve()) },
+      configurable: true,
+      writable: true,
+    });
+    await openDrawer(event());
+
+    const copyJson = screen.getByRole("button", { name: "Copy JSON" });
+    await act(async () => fireEvent.click(copyJson));
+    expect(copyJson.textContent).toContain("Copied");
+  });
+});
+
+describe("the retry button's fixed feedback", () => {
+  it("shows the in-flight attempt while forwarding, then the recorded one", async () => {
+    let resolveForward: (res: Response) => void = () => {};
+    fetchMock.mockImplementation(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolveForward = resolve;
+        }),
+    );
+    await openDrawer(event());
+
+    fireEvent.click(screen.getByRole("button", { name: /Retry forward/ }));
+
+    // While the PUT is unanswered the button says so and the timeline shows
+    // the optimistic row — the list speaks before the attempt is recorded.
+    expect(screen.getByText("Forwarding…")).toBeTruthy();
+    expect(screen.getByTestId("attempt-in-flight")).toBeTruthy();
+
+    await act(async () => {
+      resolveForward(
+        new Response(JSON.stringify({ ok: true }), { status: 200 }),
+      );
+    });
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Forwarded!" })).toBeTruthy(),
+    );
+    expect(screen.queryByTestId("attempt-in-flight")).toBeNull();
+    // The drawer's own event is re-fetched so the recorded attempt lands.
+    expect(actions.detail).toHaveBeenCalledTimes(2);
+    expect(routing.refresh).toHaveBeenCalled();
+  });
+
+  it("puts the error detail on the reserved status line, not inside the button", async () => {
+    fetchMock.mockResolvedValue(
+      new Response(JSON.stringify({ message: "Endpoint rejected the event" }), {
+        status: 500,
+      }),
+    );
+    await openDrawer(event());
+
+    fireEvent.click(screen.getByRole("button", { name: /Retry forward/ }));
+
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /Retry failed/ })).toBeTruthy(),
+    );
+    const status = screen.getByRole("status");
+    expect(status.textContent).toContain("Endpoint rejected the event");
+    // The button's accessible name is the fixed label alone — the sentence
+    // that used to wrap it taller now lives outside it.
+    expect(screen.getByRole("button", { name: "Retry failed" })).toBeTruthy();
+  });
+
+  it("keeps retry disabled and says why on a refused delivery", async () => {
+    await openDrawer(
+      event({
+        status: "BLOCKED",
+        verification: "failed",
+        blockReason: "signature-failed",
+      }),
+    );
+
+    expect(
+      screen
+        .getByRole("button", { name: /Retry forward/ })
+        .getAttribute("disabled"),
+    ).not.toBeNull();
+    expect(screen.getByText(/Retry is disabled/)).toBeTruthy();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("offers re-verify, not retry, on a held delivery", async () => {
+    await openDrawer(event({ verification: "verification-pending" }));
+
+    expect(screen.getByTestId("reverify-button")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Retry forward/ })).toBeNull();
+  });
+});

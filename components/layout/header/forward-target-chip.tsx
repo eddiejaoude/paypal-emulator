@@ -1,8 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import {
+  STUDIO_TRANSFER_EVENT,
+  type StudioTransferEvent,
+} from "@/lib/studio-stream";
 import type { ForwardTargetHealth } from "@/lib/forward-target";
+import { ARRIVAL_FEEDBACK_MS } from "@/lib/motion";
 
 // ─── App indicator ────────────────────────────────────────────────────────────
 
@@ -28,6 +33,35 @@ import type { ForwardTargetHealth } from "@/lib/forward-target";
 export function AppIndicator({ initial }: { initial: ForwardTargetHealth }) {
   const [health, setHealth] = useState<ForwardTargetHealth>(initial);
   const needsProbe = initial.configured && !initial.unverifiedBypass;
+  const [transfer, setTransfer] = useState<StudioTransferEvent | null>(null);
+  const transferTimer = useRef<number | null>(null);
+
+  useEffect(() => {
+    function onTransfer(event: Event) {
+      const detail = (event as CustomEvent<StudioTransferEvent>).detail;
+      if (!detail) return;
+      setTransfer(detail);
+      clearTimeout(transferTimer.current ?? undefined);
+      transferTimer.current = window.setTimeout(
+        () => setTransfer(null),
+        ARRIVAL_FEEDBACK_MS,
+      );
+    }
+    window.addEventListener(STUDIO_TRANSFER_EVENT, onTransfer);
+    return () => {
+      window.removeEventListener(STUDIO_TRANSFER_EVENT, onTransfer);
+      clearTimeout(transferTimer.current ?? undefined);
+    };
+  }, []);
+
+  const transferAttrs = transfer
+    ? {
+        "data-transfer-pulse": "",
+        "data-transfer-kind": transfer.kind,
+        "data-transfer-outcome": transfer.outcome,
+        "data-transfer-direction": transfer.direction,
+      }
+    : {};
 
   const check = useCallback(async () => {
     try {
@@ -82,8 +116,9 @@ export function AppIndicator({ initial }: { initial: ForwardTargetHealth }) {
       // STUDIO_FORWARD_URL is on that one.
       <Link
         href="/dashboard/settings?tab=webhooks"
+        {...transferAttrs}
         title="Webhook forwarding is off. Set STUDIO_FORWARD_URL to deliver incoming PayPal webhook events to your app's handler. Click to configure."
-        className="flex items-center gap-1.5 rounded-full border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-400 transition-colors hover:border-zinc-700 hover:text-zinc-300"
+        className="toolbar-chip flex items-center gap-1.5 rounded-full border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-400 hover:border-zinc-700 hover:text-zinc-300"
       >
         {glyph}
         Webhooks: off
@@ -97,9 +132,10 @@ export function AppIndicator({ initial }: { initial: ForwardTargetHealth }) {
   if (health.unverifiedBypass) {
     return (
       <Link
+        {...transferAttrs}
         href="/dashboard/webhooks"
         title={`STUDIO_FORWARD_UNVERIFIED=true — deliveries that FAIL signature verification are being forwarded to ${health.url ?? "your app"}. Development only; unset it to restore the fail-closed default.`}
-        className="flex items-center gap-1.5 rounded-full border border-red-800 bg-red-950/40 px-3 py-1.5 text-xs text-red-400 transition-colors hover:bg-red-950/60"
+        className="toolbar-chip flex items-center gap-1.5 rounded-full border border-red-800 bg-red-950/40 px-3 py-1.5 text-xs text-red-400 hover:bg-red-950/60"
       >
         {glyph}
         Forwarding unverified
@@ -113,8 +149,9 @@ export function AppIndicator({ initial }: { initial: ForwardTargetHealth }) {
   if (health.reachable === null) {
     return (
       <div
+        {...transferAttrs}
         title={`Forwarding incoming PayPal webhook events to ${health.url} — checking whether your dev server is responding.`}
-        className="flex items-center gap-1.5 rounded-full border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-400"
+        className="flex items-center gap-1.5 rounded-full border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-400 transition-colors"
       >
         {glyph}
         <span className="text-zinc-500">Webhooks →</span> {health.host}
@@ -125,8 +162,9 @@ export function AppIndicator({ initial }: { initial: ForwardTargetHealth }) {
   if (health.reachable) {
     return (
       <div
+        {...transferAttrs}
         title={`Forwarding incoming PayPal webhook events to ${health.url}. Your dev server is responding. Deliveries that fail signature verification are never forwarded.`}
-        className="flex items-center gap-1.5 rounded-full border border-green-800 bg-green-950/40 px-3 py-1.5 text-xs text-green-400"
+        className="flex items-center gap-1.5 rounded-full border border-green-800 bg-green-950/40 px-3 py-1.5 text-xs text-green-400 transition-colors"
       >
         {glyph}
         <span className="text-green-500/90">Webhooks →</span> {health.host}
@@ -137,9 +175,10 @@ export function AppIndicator({ initial }: { initial: ForwardTargetHealth }) {
   // Configured but not reachable — link to settings so they can check/fix it
   return (
     <Link
+      {...transferAttrs}
       href="/dashboard/settings?tab=webhooks"
       title={`Studio can't reach ${health.url}, so webhook events can't be delivered. Is your dev server running? Click to review settings.`}
-      className="flex items-center gap-1.5 rounded-full border border-red-900/50 bg-red-950/20 px-3 py-1.5 text-xs text-red-400 transition-colors hover:bg-red-950/30"
+      className="toolbar-chip flex items-center gap-1.5 rounded-full border border-red-900/50 bg-red-950/20 px-3 py-1.5 text-xs text-red-400 hover:bg-red-950/30"
     >
       {glyph}
       {health.host} · unreachable

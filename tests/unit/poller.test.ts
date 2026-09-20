@@ -136,6 +136,9 @@ vi.mock("@/lib/webhook-processing", () => ({
   processWebhookEvent: hoisted.processWebhookEvent,
 }));
 vi.mock("@/lib/event-bus", () => ({
+  emitTransfer: vi.fn((event: unknown) =>
+    hoisted.emit("studio-transfer", event),
+  ),
   eventBus: { emit: hoisted.emit },
   WEBHOOK_RECEIVED: "webhook-received",
 }));
@@ -299,7 +302,13 @@ describe("relaying", () => {
       headers["paypal-transmission-sig"],
     );
     expect(hoisted.processWebhookEvent).toHaveBeenCalledTimes(2);
-    expect(hoisted.emit).toHaveBeenCalledTimes(2);
+    expect(hoisted.emit).toHaveBeenCalledTimes(4);
+    expect(
+      hoisted.emit.mock.calls.filter(([name]) => name === "webhook-received"),
+    ).toHaveLength(2);
+    expect(
+      hoisted.emit.mock.calls.filter(([name]) => name === "studio-transfer"),
+    ).toHaveLength(2);
 
     const state = getPollerState();
     expect(state).toMatchObject({
@@ -374,6 +383,11 @@ describe("relaying", () => {
       eventsForwarded: 0,
     });
     expect(hoisted.addAttempt).toHaveBeenCalledTimes(1);
+    expect(hoisted.emit).toHaveBeenCalledWith("studio-transfer", {
+      kind: "webhook",
+      direction: "inbound",
+      outcome: "ok",
+    });
   });
 
   it("still stores and processes when no forward URL is configured", async () => {

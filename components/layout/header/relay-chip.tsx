@@ -83,7 +83,7 @@ export function RelayChip({
         variant="ghost"
         size="none"
         onClick={onStart}
-        className="gap-2 rounded-l-full border border-zinc-700 bg-zinc-900 py-1.5 pl-3 pr-2 text-xs font-medium hover:border-zinc-600"
+        className="toolbar-chip gap-2 rounded-l-full border border-zinc-700 bg-zinc-900 py-1.5 pl-3 pr-2 text-xs font-medium hover:border-zinc-600"
       >
         <span className="text-zinc-500">
           <IconTunnel />
@@ -98,7 +98,7 @@ export function RelayChip({
         aria-label="Choose webhook relay mode"
         aria-haspopup="menu"
         aria-expanded={showMenu}
-        className="rounded-r-full border border-l-0 border-zinc-700 bg-zinc-900 px-1.5"
+        className="toolbar-chip rounded-r-full border border-l-0 border-zinc-700 bg-zinc-900 px-1.5"
       >
         <svg width="10" height="10" viewBox="0 0 16 16" fill="none" aria-hidden>
           <path
@@ -134,7 +134,7 @@ export function RelayChip({
       pill
       onClick={onToggleDetails}
       disabled={isPending}
-      className="gap-2 font-medium"
+      className="toolbar-chip toolbar-enter gap-2 font-medium"
     >
       {isPending ? (
         <>

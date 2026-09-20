@@ -17,6 +17,7 @@ import {
   type ChipState,
   type EvidenceField,
   type EvidencePayload,
+  type ExperienceState,
   type Journey,
   type JourneyEvent,
   type JourneyOutcome,
@@ -109,6 +110,21 @@ const OUTCOME_TONE: Record<JourneyOutcome, Tone> = {
   failed: "red",
   incomplete: "zinc",
 };
+
+/** The buyer-visible state at the selected guide step, never the journey's
+ * final state. A step with evidence uses that event's recorded experience;
+ * steps without an event use the state their meaning requires. */
+function experienceAtStep(
+  step: JourneyStep,
+  event: JourneyEvent | undefined,
+): ExperienceState {
+  if (step.id === "listening") return "checkout";
+  if (step.id === "approved") return "approval";
+  if (event) return event.experience;
+  if (step.state === "failed") return "error";
+  if (step.id === "order-created") return "connecting";
+  return "processing";
+}
 
 /**
  * The page frame: the 32px header row with the h1 and the controls, then the
@@ -402,6 +418,10 @@ function GuidedJourney({
   const selectedKinds = new Set(
     (journey.events[selection.event]?.touches ?? []).map((touch) => touch.kind),
   );
+  const selectedEvent = journey.events[selection.event];
+  const selectedExperience = selectedStep
+    ? experienceAtStep(selectedStep, selectedEvent)
+    : "checkout";
   const cells: StepperCell[] = steps.map((step, index) => ({
     id: step.id,
     title: step.title,
@@ -534,9 +554,10 @@ function GuidedJourney({
               }
             />
           ) : null}
-          {source.hasBuyerScreen ? (
+          {source.hasBuyerScreen && selectedStep ? (
             <Storefront
-              state={journey.events.at(-1)?.experience ?? "checkout"}
+              state={selectedExperience}
+              stageLabel={`Step ${selectedPosition}: ${selectedStep.title}`}
               {...(journey.amount ? { amount: journey.amount } : {})}
               {...(journey.root ? { orderId: journey.root.id } : {})}
             />

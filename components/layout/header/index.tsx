@@ -29,6 +29,12 @@ import { ChaosChip } from "@/components/layout/header/chaos-chip";
 import type { ChaosSettings } from "@/lib/chaos";
 import { SandboxSwitcher } from "@/components/layout/header/sandbox-switcher";
 import type { CredentialProfileSummary } from "@/lib/credential-profiles";
+import { RecordingChip } from "@/components/layout/header/recording-chip";
+import {
+  parseTransferData,
+  STUDIO_TRANSFER_EVENT,
+  STUDIO_TRANSFER_SSE,
+} from "@/lib/studio-stream";
 
 // ─── Header ───────────────────────────────────────────────────────────────────
 
@@ -39,6 +45,7 @@ export function Header({
   initialSyncStatus,
   initialForwardTarget,
   initialChaos,
+  recording,
   profiles,
   offline,
   offlinePinned,
@@ -67,6 +74,12 @@ export function Header({
    * down this same path rather than polling for itself (#40).
    */
   initialChaos: ChaosSettings;
+  /**
+   * The open journey recording, server-read like the rest (#523). The chip
+   * renders nothing without one, so the toolbar says "recording is on" only
+   * while it actually is.
+   */
+  recording: { id: string; startedAt: string } | null;
   /**
    * Every stored sandbox profile, in the order they were added — the switcher
    * beside the search box. Summaries, so the whole list can cross to the
@@ -111,6 +124,18 @@ export function Header({
         window.dispatchEvent(new Event("paypal:synced"));
       }, 300);
     };
+    // The typed half of the same stream (#523): named "transfer" frames carry
+    // a StudioTransferEvent the motion layer listens for as "studio:transfer".
+    // Kept off onmessage entirely — the refresh contract above is unchanged,
+    // and a generic frame never becomes a transfer by inference.
+    es.addEventListener(STUDIO_TRANSFER_SSE, (event) => {
+      const detail = parseTransferData((event as MessageEvent).data);
+      if (detail) {
+        window.dispatchEvent(
+          new CustomEvent(STUDIO_TRANSFER_EVENT, { detail }),
+        );
+      }
+    });
     es.onerror = () => {}; // browser reconnects automatically after ~3 s
     return () => {
       if (timer) clearTimeout(timer);
@@ -148,7 +173,7 @@ export function Header({
             size="none"
             data-hydrated={shortcutLive ? "true" : "false"}
             onClick={openSearch}
-            className="h-11 gap-2 rounded-md border border-zinc-800 bg-zinc-900 px-3 text-xs hover:border-zinc-700 md:h-auto md:py-1.5"
+            className="toolbar-chip h-11 gap-2 rounded-md border border-zinc-800 bg-zinc-900 px-3 text-xs hover:border-zinc-700 md:h-auto md:py-1.5"
           >
             <IconSearch />
             <span>Search…</span>
@@ -174,6 +199,10 @@ export function Header({
 
           {/* Chaos warning — renders nothing at all unless chaos is on */}
           <ChaosChip chaos={initialChaos} />
+
+          {/* Journey recording — likewise absent unless a recording is open,
+              but while one is it must not leave the toolbar (#523) */}
+          <RecordingChip recording={recording} />
 
           {/* Sync status indicator */}
           <SyncIndicator initialStatus={initialSyncStatus} />

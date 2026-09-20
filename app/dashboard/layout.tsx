@@ -38,6 +38,8 @@ import { ensureOfflineSeed } from "@/lib/emulator/seed";
 import { getActivityItems, getUnseenActivityCount } from "@/lib/activity";
 import { getUnseenRequestCount } from "@/lib/api-log-store";
 import { getChaosSettings } from "@/lib/emulator/chaos";
+import { getRecordingJourneyForRender } from "@/lib/journey-store";
+import { PageTransition } from "@/components/layout/page-transition";
 
 // ─── Data source alert ────────────────────────────────────────────────────────
 
@@ -369,6 +371,7 @@ export default async function DashboardLayout({
     sandboxNeverSynced,
     chaos,
     profiles,
+    recording,
   ] = await Promise.all([
     buildSyncStatus(),
     getActivityItems(),
@@ -387,6 +390,11 @@ export default async function DashboardLayout({
     // carries a masked client id and no secret at all, which is why the
     // switcher can be a Client Component.
     listProfileSummaries(),
+    // The open journey recording, for the header's persistent chip (#523).
+    // Read here with the rest of the toolbar's state: the chip must say
+    // "recording" from the first paint, not after a mount fetch, and each
+    // recorded call's SSE burst re-renders this layout anyway.
+    getRecordingJourneyForRender(),
   ]);
 
   // What the rail's credential badge says. A fraction of two environment
@@ -498,6 +506,11 @@ export default async function DashboardLayout({
               initialSyncStatus={syncStatus}
               initialForwardTarget={forwardTargetConfig()}
               initialChaos={chaos}
+              recording={
+                recording
+                  ? { id: recording.id, startedAt: recording.startedAt }
+                  : null
+              }
               profiles={profiles}
               offline={offline}
               offlinePinned={forcedOfflineEnv}
@@ -527,7 +540,9 @@ export default async function DashboardLayout({
               tabIndex={0}
               className="flex flex-1 flex-col overflow-auto focus-visible:outline-none"
             >
-              {children}
+              {/* Scoped page transition (#523): a route swap fades the page
+                  inside here; a refresh, the rail and the toolbar do not. */}
+              <PageTransition>{children}</PageTransition>
             </main>
           </div>
           {modal}

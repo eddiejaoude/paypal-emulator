@@ -52,6 +52,301 @@
   }
 }
 
+/* ─── Motion grammar (#523) ──────────────────────────────────────────────
+   One vocabulary for every state-driven movement Studio makes. Two bands:
+
+     direct   120–200ms  a press, an overlay arriving at its anchor, the
+                         nav marker sliding to the row it names
+     arrival  900–1400ms  a transfer's tint, a new row, or a changed metric;
+                          bright enough to identify the exact surface that moved
+
+   Transform and opacity stay on the compositor. State feedback deliberately
+   uses color, border and shadow too: visibility matters more than making a
+   real transfer look like ambient decoration. */
+
+:root {
+  --motion-fast: 160ms;
+  --motion-direct: 200ms;
+  --motion-arrival: 1200ms;
+  --motion-ease: cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+
+/* An overlay anchored below-right of its trigger: it grows out of that
+   corner, so it drops the 4px rather than rising. */
+@keyframes overlay-in {
+  from {
+    transform: translateY(-4px);
+  }
+  to {
+    transform: none;
+  }
+}
+
+/* A bare fade — backdrops, and the reduced-motion shape of every other
+   overlay entry below. */
+@keyframes overlay-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+/* A centered surface (command palette, add-sandbox sheet): rises a little
+   and settles, rather than dropping from an anchor it does not have. */
+@keyframes modal-in {
+  from {
+    transform: translateY(6px) scale(0.98);
+  }
+  to {
+    transform: none;
+  }
+}
+
+/* The mobile nav drawer slides in from the rail edge it sits on. */
+@keyframes drawer-in {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+/* The webhook details panel is right-anchored, so it enters from that edge. */
+@keyframes webhook-drawer-in {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+/* A toolbar chip that appears because its state became true (chaos on,
+   recording open) enters like an overlay: down the 2px it was off by. */
+@keyframes chip-in {
+  from {
+    transform: translateY(-2px);
+  }
+  to {
+    transform: none;
+  }
+}
+
+/* Copy confirmation: the shared button and custom payload controls use the
+   same decisive green flash and check draw. */
+@keyframes check-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes copy-confirm {
+  0% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgb(74 222 128 / 0.55);
+  }
+  35% {
+    transform: scale(1.06);
+    box-shadow: 0 0 0 4px rgb(74 222 128 / 0.22);
+  }
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgb(74 222 128 / 0);
+  }
+}
+
+/* The delayed skeleton sweep. The 500ms delay is the point: Next already
+   throttles a fallback reveal to ~310ms, so an undelayed shimmer spends
+   its only cycle painting a stripe over a skeleton that vanishes anyway —
+   a fast load should show a still skeleton, a slow one earns the sweep.
+   background-position moves the gradient, never the layout. */
+@keyframes skeleton-shimmer {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+
+/* The recording chip's arrival tint while a transfer passes through:
+   colour only — the dot and label never move. */
+@keyframes recording-flash {
+  from {
+    background-color: rgb(220 38 38 / 0.72);
+    border-color: rgb(252 165 165 / 0.95);
+    box-shadow: 0 0 0 4px rgb(248 113 113 / 0.2);
+  }
+}
+
+/* Arrival feedback changes the surface, border and ring together. A single
+   background fade was easy to miss on an already-dark toolbar. */
+@keyframes transfer-tint {
+  from {
+    background-color: var(--transfer-tint, rgb(59 130 246 / 0.42));
+    border-color: var(--transfer-border, rgb(147 197 253 / 0.95));
+    box-shadow:
+      0 0 0 3px var(--transfer-ring, rgb(96 165 250 / 0.24)),
+      0 0 18px var(--transfer-glow, rgb(96 165 250 / 0.28));
+  }
+}
+
+/* Scoped page transition (components/layout/page-transition.tsx): the old
+   page leaves quickly, the new one arrives on a slight rise. */
+@keyframes vt-page-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes vt-page-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+@layer components {
+  /* A hairline highlight on the top edge of every zinc-900 surface — the
+     "one surface up" cue a drop shadow gives a light theme, at 4% so it
+     reads as light rather than as a border. Elements with their own
+     shadow-* utility keep it (utilities layer wins over this). */
+  .bg-zinc-900 {
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.04);
+  }
+
+  .overlay-enter {
+    transform-origin: top right;
+    animation: overlay-in var(--motion-fast) var(--motion-ease) both;
+  }
+
+  .overlay-fade {
+    animation: overlay-fade var(--motion-fast) ease-out both;
+  }
+
+  .modal-enter {
+    animation: modal-in 180ms var(--motion-ease) both;
+  }
+
+  @media (width >= 40rem) {
+    .webhook-drawer-enter {
+      animation: webhook-drawer-in var(--motion-direct) var(--motion-ease) both;
+    }
+  }
+
+  .toolbar-enter {
+    animation: chip-in var(--motion-fast) var(--motion-ease) both;
+  }
+
+  /* One obvious toolbar grammar, including MCP: lift on hover/focus, then a
+     compact press. The shadow makes the response readable on dark surfaces. */
+  .toolbar-chip {
+    transition:
+      transform 160ms var(--motion-ease),
+      box-shadow 160ms ease,
+      color 160ms ease,
+      background-color 160ms ease,
+      border-color 160ms ease;
+  }
+  .toolbar-chip:hover,
+  .toolbar-chip:focus-visible {
+    transform: translateY(-2px);
+    box-shadow: 0 5px 14px rgb(0 0 0 / 0.38);
+  }
+  .toolbar-chip:active {
+    transform: translateY(0) scale(0.94);
+    box-shadow: 0 1px 3px rgb(0 0 0 / 0.35);
+  }
+
+  .copy-check {
+    stroke-dasharray: 24;
+    stroke-dashoffset: 24;
+    animation: check-draw 220ms ease-out 40ms forwards;
+  }
+
+  .copy-confirm {
+    animation: copy-confirm 520ms var(--motion-ease) both;
+  }
+
+  /* A skeleton bar: solid zinc until the 500ms mark, a quiet sweep after.
+     Needs its own background-colour (the sweep is a gradient layered over
+     it), so it pairs with bg-zinc-800 / bg-zinc-800\/60 — never applied to
+     a container, or one giant stripe would cross the whole panel. */
+  .skeleton {
+    background-image: linear-gradient(
+      90deg,
+      transparent 25%,
+      rgb(255 255 255 / 0.05) 50%,
+      transparent 75%
+    );
+    background-size: 200% 100%;
+    background-position: 200% 0;
+    animation: skeleton-shimmer 1600ms ease-in-out 500ms infinite;
+  }
+
+  /* The rail's position marker: a 2px bar at the active row's edge that
+     slides rather than jumps when the route changes. Positioned by
+     transform from JS (sidebar.tsx measures the row), so the slide is one
+     compositor move and initial mount costs no motion at all. */
+  .nav-marker {
+    position: absolute;
+    top: 0;
+    left: 4px;
+    width: 2px;
+    border-radius: 2px;
+    background: var(--color-zinc-200, #e4e4e7);
+    transition:
+      transform var(--motion-direct) var(--motion-ease),
+      height var(--motion-direct) var(--motion-ease),
+      opacity var(--motion-fast) ease;
+    pointer-events: none;
+  }
+
+  .recording-flash {
+    animation: recording-flash var(--motion-arrival) ease-out both;
+  }
+
+  [data-transfer-pulse] {
+    animation: transfer-tint var(--motion-arrival) ease-out both;
+  }
+  [data-transfer-kind="api-request"] {
+    --transfer-tint: rgb(37 99 235 / 0.48);
+    --transfer-border: rgb(147 197 253 / 0.95);
+    --transfer-ring: rgb(96 165 250 / 0.3);
+    --transfer-glow: rgb(59 130 246 / 0.35);
+  }
+  [data-transfer-kind="webhook"] {
+    --transfer-tint: rgb(124 58 237 / 0.5);
+    --transfer-border: rgb(196 181 253 / 0.95);
+    --transfer-ring: rgb(167 139 250 / 0.3);
+    --transfer-glow: rgb(139 92 246 / 0.35);
+  }
+  [data-transfer-kind="sync"] {
+    --transfer-tint: rgb(5 150 105 / 0.5);
+    --transfer-border: rgb(110 231 183 / 0.95);
+    --transfer-ring: rgb(52 211 153 / 0.3);
+    --transfer-glow: rgb(16 185 129 / 0.35);
+  }
+  [data-transfer-outcome="failed"] {
+    --transfer-tint: rgb(185 28 28 / 0.55);
+    --transfer-border: rgb(252 165 165 / 0.95);
+    --transfer-ring: rgb(248 113 113 / 0.3);
+    --transfer-glow: rgb(239 68 68 / 0.35);
+  }
+}
+
+/* The scoped page transition's snapshots. Clicks must pass through the
+   overlay the view-transition tree paints, so the whole tree ignores the
+   pointer. */
+::view-transition {
+  pointer-events: none;
+}
+::view-transition-old(.vt-page-out) {
+  animation: vt-page-out 140ms ease-out both;
+}
+::view-transition-new(.vt-page-in) {
+  animation: vt-page-in 180ms var(--motion-ease) 60ms both;
+}
+
 /* Reduced motion: the landing-page ReactFlow diagram animates its active
    edges (marching dashes), and the toolbar chips ping/pulse/spin
    indefinitely while a relay, the MCP endpoint, or a sync is live. Respect
@@ -81,6 +376,64 @@
   .animate-pulse,
   .animate-spin {
     animation: none;
+  }
+
+  /* #523 grammar under reduce: every entry that translates, slides, draws
+     or sweeps becomes instant. Opacity is not used on text-bearing surfaces:
+     axe measures their actual in-flight color, so even a brief fade can turn
+     accessible text into a serious contrast failure. */
+  .overlay-enter,
+  .modal-enter,
+  .drawer-enter,
+  .webhook-drawer-enter,
+  .toolbar-enter {
+    animation: none;
+  }
+
+  /* A press still settles colour — it just never squashes. */
+  .toolbar-chip {
+    transition-property: color, background-color, border-color;
+  }
+  .toolbar-chip:hover,
+  .toolbar-chip:focus-visible {
+    transform: none;
+  }
+  .toolbar-chip:active {
+    transform: none;
+  }
+
+  /* The check still appears — pre-drawn, in the same instant. */
+  .copy-check {
+    animation: none;
+    stroke-dashoffset: 0;
+  }
+
+  .copy-confirm {
+    animation: none;
+  }
+
+  /* A still skeleton, which is also what a fast load already shows. */
+  .skeleton {
+    animation: none;
+    background-image: none;
+  }
+
+  /* The marker's job is position, not travel: it is still where the active
+     row is, it just does not slide there. */
+  .nav-marker {
+    transition: none;
+  }
+
+  /* recording-flash and transfer-tint are deliberately NOT listed: a
+     colour fade is the tint feedback reduced motion keeps. */
+
+  /* The scoped page transition swaps instantly — Next's own guidance for
+     reduce is a zero-duration snapshot, so the navigation still happens. */
+  ::view-transition-old(*),
+  ::view-transition-new(*),
+  ::view-transition-group(*) {
+    animation-duration: 0s !important;
+    animation-delay: 0s !important;
   }
 }
 

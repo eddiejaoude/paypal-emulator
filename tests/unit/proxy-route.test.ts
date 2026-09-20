@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Mock } from "vitest";
+import type * as EventBusModule from "@/lib/event-bus";
 import type * as DbModule from "@/lib/db";
 import { tempDataDir } from "../support/temp-data-dir";
 
@@ -41,6 +42,15 @@ const SANDBOX_BASE = "https://api-m.sandbox.paypal.com";
 const hoisted = vi.hoisted(() => ({
   /** Statements addApiLog handed the (fake) database. */
   executed: [] as { sql: string; args: unknown[] }[],
+}));
+
+const transferHoisted = vi.hoisted(() => ({
+  emitTransfer: vi.fn(),
+}));
+
+vi.mock("@/lib/event-bus", async (importOriginal) => ({
+  ...(await importOriginal<typeof EventBusModule>()),
+  emitTransfer: transferHoisted.emitTransfer,
 }));
 
 type FakeStatement = string | { sql: string; args: unknown[] };
@@ -113,6 +123,7 @@ let fetchMock: Mock;
 
 beforeEach(() => {
   hoisted.executed.length = 0;
+  transferHoisted.emitTransfer.mockClear();
   fetchMock = vi.fn();
   vi.stubGlobal("fetch", fetchMock);
 });
@@ -376,6 +387,28 @@ describe("limits", () => {
     const signal = (fetchMock.mock.calls[0]?.[1] as { signal: AbortSignal })
       .signal;
     expect(signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it("marks an upstream timeout as a failed transfer", async () => {
+    fetchMock.mockRejectedValue(
+      new DOMException(
+        "The operation was aborted due to timeout",
+        "TimeoutError",
+      ),
+    );
+
+    await post(
+      proxyRequest("v2/checkout/orders", {
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ intent: "CAPTURE" }),
+      }),
+    );
+
+    expect(transferHoisted.emitTransfer).toHaveBeenLastCalledWith({
+      kind: "api-request",
+      direction: "outbound",
+      outcome: "failed",
+    });
   });
 });
 

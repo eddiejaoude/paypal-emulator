@@ -2,6 +2,7 @@ import "server-only";
 
 import { randomUUID } from "node:crypto";
 import type { Row } from "@libsql/client";
+import { cache } from "react";
 import { getDb } from "./db";
 import {
   getApiLogPage,
@@ -170,6 +171,13 @@ export async function getRecordingJourney(): Promise<JourneyRow | null> {
   const row = result.rows[0];
   return row ? rowToJourney(row) : null;
 }
+
+/**
+ * Request-scoped read for Server Components that render the layout and page
+ * together. Mutation paths keep using getRecordingJourney directly so a
+ * read after a write cannot inherit a stale render result.
+ */
+export const getRecordingJourneyForRender = cache(getRecordingJourney);
 
 /**
  * The id the recording proxy stamps onto every call it records.

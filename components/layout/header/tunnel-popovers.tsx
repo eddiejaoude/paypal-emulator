@@ -31,7 +31,7 @@ export function TunnelDetails({
   onStop: () => void;
 }) {
   return (
-    <div className="absolute right-0 top-full z-50 mt-2 w-80 rounded-lg border border-zinc-700 bg-zinc-900 p-4 shadow-xl">
+    <div className="overlay-enter absolute right-0 top-full z-50 mt-2 w-80 rounded-lg border border-zinc-700 bg-zinc-900 p-4 shadow-xl">
       <div className="flex items-start justify-between">
         <p className="text-xs font-semibold text-zinc-300">
           Cloudflare tunnel active
@@ -125,7 +125,7 @@ export function TunnelReconnecting({
   onStop: () => void;
 }) {
   return (
-    <div className="absolute right-0 top-full z-50 mt-2 w-80 rounded-lg border border-amber-800/50 bg-zinc-900 p-4 shadow-xl">
+    <div className="overlay-enter absolute right-0 top-full z-50 mt-2 w-80 rounded-lg border border-amber-800/50 bg-zinc-900 p-4 shadow-xl">
       <div className="flex items-start justify-between">
         <p className="text-xs font-semibold text-amber-400">
           Tunnel reconnecting
@@ -167,7 +167,7 @@ export function TunnelError({
   onDismiss: () => void;
 }) {
   return (
-    <div className="absolute right-0 top-full z-50 mt-2 w-72 rounded-lg border border-red-800/50 bg-zinc-900 p-4 shadow-xl">
+    <div className="overlay-enter absolute right-0 top-full z-50 mt-2 w-72 rounded-lg border border-red-800/50 bg-zinc-900 p-4 shadow-xl">
       <div className="flex items-start justify-between">
         <p className="text-xs font-semibold text-red-400">Tunnel error</p>
         <Button

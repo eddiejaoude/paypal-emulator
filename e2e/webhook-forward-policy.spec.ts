@@ -549,10 +549,18 @@ test.describe("Fail-closed webhook forwarding", () => {
     await expect(dialog).toBeVisible();
 
     // Four independent states, all shown.
-    await expect(dialog.getByText("Received", { exact: true })).toBeVisible();
-    await expect(dialog.getByText("Verified", { exact: true })).toBeVisible();
-    await expect(dialog.getByText("Forwarded", { exact: true })).toBeVisible();
-    await expect(dialog.getByText("Processed", { exact: true })).toBeVisible();
+    await expect(
+      dialog.getByText("1. Received", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      dialog.getByText("2. Verified", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      dialog.getByText("3. Forwarded", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      dialog.getByText("4. Processed", { exact: true }),
+    ).toBeVisible();
 
     // ...saying what actually happened, with the reason.
     await expect(dialog.getByText("BLOCKED")).toBeVisible();
@@ -757,9 +765,7 @@ test.describe("Fail-closed webhook forwarding", () => {
     await page.goto(`/dashboard/webhooks?event=${encodeURIComponent(id)}`);
     const dialog = page.getByRole("dialog");
     await expect(dialog).toBeVisible();
-    await expect(
-      dialog.getByText("Processing history unavailable"),
-    ).toBeVisible();
+    await expect(dialog.getByText("History unavailable")).toBeVisible();
     await page.keyboard.press("Escape");
   });
 

@@ -80,6 +80,8 @@ Prefer the postback path? The emulator's `POST /v1/notifications/verify-webhook-
 
 Point your app at `PAYPAL_API_BASE=http://localhost:2999/api/paypal` and Studio becomes a recording proxy: one base URL that follows Studio's own API target, forwarding to the emulator while that is the target and to PayPal's sandbox once you switch — so switching never touches the base URL, though the credentials your app sends are still its own (the proxy relays your `Authorization` header verbatim and never substitutes the selected sandbox app's) — while the **API Requests** page records every call: method, path, status, latency, request/response bodies, and PayPal's `debug_id` when things fail. Credentials are forwarded but never stored: Authorization header values are masked, and so is anything credential-bearing in a body — a minted `access_token`, a `client_secret`, a raw card number. Bodies cross as bytes, so a binary payload (a QR code PNG, dispute evidence) reaches PayPal intact and is recorded as a placeholder rather than mangled.
 
+The dashboard treats those records as live evidence rather than decorative motion. Typed transfer pulses distinguish outbound API calls, inbound webhooks, and sync results; newly arrived rows receive one restrained highlight, while the first render stays still. Expanding an API Request reveals its request, target, response, and correlations as one trace. The same feedback becomes a static tint when the operating system requests reduced motion.
+
 Recording is not all it does. Against PayPal's sandbox, an Orders v2 answer that carries the amount also puts that order on the Payments page immediately, marked as one Studio observed rather than one PayPal has reported: the row is listed there hours before Transaction Search publishes it, and it stays out of the Overview figures until it does. Every successful capture and authorize carries the amount. A create carries it only when your app asked PayPal for the full representation, because the minimal create answer is an id, a status and links with no money in it, and Studio will not invent a currency: that order is listed when you capture or authorize it.
 
 ### Cassettes — record a sandbox session, replay it offline
@@ -93,6 +95,8 @@ Test Lab's **Scenarios** cards generate coherent multi-step histories with corre
 ### Recorded journeys
 
 A recorded journey is the opposite claim: one checkout your own application drove, from the call it made to the webhook your handler answered. Choose a source on the Journeys page, press **Start recording**, and check out. Studio stamps the session id on every call its proxy records, then checks off six steps (listening, order created, buyer approved, capture, webhook verified and handler answered) from the evidence it holds. Every settled step names the recorded call, delivery or resource state behind it; a step with nothing behind it says which of four states it holds (waiting, failed, not configured, not expected) rather than guessing; and a wait never ages into a failure, because time is not evidence. Saving keeps the journey however far it got, labeled complete, failed or incomplete, and its calls are exempt from the 500-row request log cap so its evidence cannot be swept. See [docs/journeys](app/docs/journeys/page.mdx).
+
+While a recording is open, a persistent header chip shows its elapsed time on every dashboard page and flashes only when a proxied call or webhook adds evidence. Open the chip to return to the recorder.
 
 ### Idempotency — `PayPal-Request-Id`
 

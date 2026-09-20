@@ -22,7 +22,7 @@ test.describe("Webhook payload tools", () => {
     const dialog = page.getByRole("dialog");
     await expect(dialog).toBeVisible();
 
-    await dialog.getByRole("button", { name: "Copy TS type" }).click();
+    await dialog.getByRole("button", { name: "Copy TypeScript type" }).click();
     await expect(dialog.getByText("Copied", { exact: true })).toBeVisible();
 
     const clip = await page.evaluate(() => navigator.clipboard.readText());

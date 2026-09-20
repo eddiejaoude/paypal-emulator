@@ -3,7 +3,7 @@ import { JourneysIndex } from "@/components/dashboard/journeys-index";
 import { navLabel } from "@/components/layout/nav-items";
 import {
   buildJourneyFor,
-  getRecordingJourney,
+  getRecordingJourneyForRender,
   listJourneySummaries,
 } from "@/lib/journey-store";
 
@@ -36,7 +36,7 @@ const JOURNEYS_SHOWN = 50;
 export default async function JourneysPage() {
   const [journeys, open] = await Promise.all([
     listJourneySummaries(JOURNEYS_SHOWN),
-    getRecordingJourney(),
+    getRecordingJourneyForRender(),
   ]);
   /* Only the open recording is projected live now; the saved rows above are
      served from their stamped summaries. */

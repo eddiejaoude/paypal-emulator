@@ -342,7 +342,7 @@ export function SandboxSwitcher({
           // header of green chips would say less than one red one does: the
           // glyph alone was a 12px difference between an app that can
           // authenticate and one that cannot.
-          className={`h-11 gap-2 rounded-l-md border pl-3 pr-2 text-xs font-medium md:h-auto md:py-1.5 ${presentation.chipClass}`}
+          className={`toolbar-chip h-11 gap-2 rounded-l-md border pl-3 pr-2 text-xs font-medium md:h-auto md:py-1.5 ${presentation.chipClass}`}
         >
           <span className="text-zinc-500">
             <IconKey />
@@ -428,7 +428,7 @@ export function SandboxSwitcher({
               ? `Add a ${SANDBOX_APP_LABEL.toLowerCase()}. It is selected for ${MODE_LABEL.sandbox} mode; Studio stays on the ${MODE_LABEL.offline.toLowerCase()}.`
               : `Add a ${SANDBOX_APP_LABEL.toLowerCase()}`
           }
-          className="h-11 w-11 rounded-r-md border border-l-0 border-zinc-800 bg-zinc-900 font-mono text-sm text-zinc-400 hover:border-zinc-700 hover:text-zinc-200 md:h-auto md:w-auto md:px-2.5"
+          className="toolbar-chip h-11 w-11 rounded-r-md border border-l-0 border-zinc-800 bg-zinc-900 font-mono text-sm text-zinc-400 hover:border-zinc-700 hover:text-zinc-200 md:h-auto md:w-auto md:px-2.5"
         >
           <span aria-hidden>+</span>
         </Button>

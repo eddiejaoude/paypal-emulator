@@ -160,6 +160,18 @@ describe("CopyButton", () => {
     expect(button().textContent).toContain("Copy ID");
   });
 
+  it("reports success with the shared copied state", async () => {
+    const user = userEvent.setup();
+    clipboardThat("accepts");
+    render(<CopyButton text="PAY-123" label="Copy ID" />);
+
+    await user.click(button());
+
+    expect(button().textContent).toContain("Copied");
+    expect(button().getAttribute("aria-live")).toBe("polite");
+    expect(button().className).toContain("text-green-300");
+  });
+
   it("restarts the reset window on a second press instead of inheriting the first", async () => {
     clipboardThat("accepts");
     vi.useFakeTimers();

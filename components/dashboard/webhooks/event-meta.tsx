@@ -1,92 +1,294 @@
 /**
- * The drawer's meta grid. Received, verified, forwarded and processed are four
- * INDEPENDENT states — none of them implies another — so each gets its own
- * tile rather than being folded into one status word.
+ * The drawer's meta. Received, verified, forwarded and processed are four
+ * INDEPENDENT states — none of them implies another — so they are drawn as a
+ * directed pipeline whose connectors carry DIRECTION (PayPal → Studio →
+ * your app), never a propagated status: a delivery Studio refused to forward
+ * can still be signed, stored and applied, and the strip must not read as a
+ * single flow that failed or succeeded together.
  */
 
-import type { WebhookEvent } from "@/types";
-import { Badge } from "@/components/ui/badge";
+import type { WebhookEvent, WebhookDeliveryStatus } from "@/types";
 import { InspectJourneyLink } from "@/components/dashboard/inspect-journey-link";
-import { fmtTimeWithSeconds } from "@/lib/format";
+import { CopyButton } from "@/components/ui/copy-button";
+import { fmtDateTimeShort } from "@/lib/format";
 import { FORWARD_BLOCK_REASONS } from "@/lib/webhook-policy";
 import {
   verificationChip,
   verificationDetail,
 } from "@/components/dashboard/webhooks/verification";
 
+// ─── Directed independent-state pipeline ─────────────────────────────────────
+
+/**
+ * A stage's verdict hue. The states are independent, so the hues are read
+ * per stage — the `→` between them is always zinc and never borrows one.
+ *
+ *   ok       settled and good (delivered, verified, applied)
+ *   failed   the stage itself judged badly (signature failed, handler errored)
+ *   blocked  Studio refused — a policy decision, not a handler failure
+ *   pending  waiting on an answer that has not arrived
+ *   none     over, or never ran, with nothing to grade
+ */
+type StageOutcome = "ok" | "failed" | "blocked" | "pending" | "none";
+
+interface PipelineStage {
+  name: "Received" | "Verified" | "Forwarded" | "Processed";
+  /**
+   * Which leg of the transfer this stage sits on, in the vocabulary the
+   * transfer union uses (`direction: inbound | outbound`). `null` for the
+   * two Studio-internal steps, which move no payload.
+   */
+  direction: "inbound" | "outbound" | null;
+  /** The leg in words — who hands the payload to whom. */
+  route: string;
+  /** The stage's own answer: a timestamp, a verdict, a status word. */
+  verdict: string;
+  outcome: StageOutcome;
+  /** The longer explanation, where the verdict word is not enough. */
+  hint?: string;
+}
+
+const OUTCOME_DOT: Record<StageOutcome, string> = {
+  ok: "bg-green-400",
+  failed: "bg-red-400",
+  blocked: "bg-orange-400",
+  pending: "bg-amber-400",
+  none: "bg-zinc-500",
+};
+
+const OUTCOME_TEXT: Record<StageOutcome, string> = {
+  ok: "text-green-400",
+  failed: "text-red-400",
+  blocked: "text-orange-400",
+  pending: "text-amber-400",
+  none: "text-zinc-400",
+};
+
+function verificationOutcome(event: WebhookEvent): StageOutcome {
+  switch (event.verification) {
+    case "verified":
+    case "studio-signed":
+      return "ok";
+    case "failed":
+      return "failed";
+    case "verification-pending":
+      return "pending";
+    default:
+      // Polled and unchecked deliveries carry no signature verdict to grade.
+      return "none";
+  }
+}
+
+function forwardOutcome(status: WebhookDeliveryStatus): StageOutcome {
+  switch (status) {
+    case "DELIVERED":
+      return "ok";
+    case "FAILED":
+      return "failed";
+    case "BLOCKED":
+      return "blocked";
+    default:
+      return "none";
+  }
+}
+
+function stagesFor(event: WebhookEvent): PipelineStage[] {
+  const chip = verificationChip(event);
+  return [
+    {
+      name: "Received",
+      direction: "inbound",
+      route: "PayPal → Studio",
+      verdict: fmtDateTimeShort(event.timestamp),
+      outcome: "ok",
+    },
+    {
+      name: "Verified",
+      direction: null,
+      route: "Studio check",
+      verdict: chip.label,
+      outcome: verificationOutcome(event),
+    },
+    {
+      name: "Forwarded",
+      direction: "outbound",
+      route: "Studio → your app",
+      verdict: event.status,
+      outcome: forwardOutcome(event.status),
+      hint:
+        event.status === "BLOCKED"
+          ? "Studio refused to forward this delivery: it did not pass signature verification."
+          : undefined,
+    },
+    {
+      name: "Processed",
+      direction: null,
+      route: "Studio data",
+      verdict:
+        event.processed === true
+          ? "Applied"
+          : event.processed === false
+            ? "Not applied"
+            : "History unavailable",
+      outcome: event.processed === true ? "ok" : "none",
+      hint:
+        event.processed === true
+          ? "Studio applied this event to its own tables."
+          : event.processed === false
+            ? "Studio did not apply this event to its own tables — it only acts on events PayPal confirmed, or that it fetched itself."
+            : "This event predates Studio tracking whether it applied events, and the code that stored it swallowed processing errors — so neither answer can be claimed.",
+    },
+  ];
+}
+
+/**
+ * The four states as one directed strip. A stage's verdict element is keyed
+ * BY the verdict: when a re-verify or retry changes the answer, React mounts
+ * a fresh node and the `starting:` styles play the arrival transition for
+ * exactly the stage that changed. Under prefers-reduced-motion there is no
+ * transition to play, so the new verdict is simply there — same change, no
+ * travel.
+ */
+function DeliveryPipeline({ event }: { event: WebhookEvent }) {
+  return (
+    <ol
+      aria-label="Delivery pipeline"
+      className="col-span-2 grid gap-2 sm:grid-cols-2 xl:grid-cols-4"
+    >
+      {stagesFor(event).map((stage, i) => (
+        <li key={stage.name} className="relative min-w-0">
+          {i > 0 && (
+            <span
+              aria-hidden
+              className="absolute -left-3 top-1/2 z-10 hidden -translate-y-1/2 rounded-full bg-zinc-950 px-1 text-zinc-500 xl:block"
+            >
+              →
+            </span>
+          )}
+          <div
+            className="h-full min-h-28 rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-3"
+            title={stage.hint}
+          >
+            <p className="flex items-center gap-2 text-sm font-medium text-zinc-200">
+              <span
+                className={`h-2 w-2 shrink-0 rounded-full ${OUTCOME_DOT[stage.outcome]} ${
+                  stage.outcome === "pending"
+                    ? "animate-pulse motion-reduce:animate-none"
+                    : ""
+                }`}
+              />
+              <span>
+                {i + 1}. {stage.name}
+              </span>
+            </p>
+            <p className="mt-2 text-xs text-zinc-400">{stage.route}</p>
+            <p
+              key={stage.verdict}
+              className={`mt-2 break-words font-mono text-sm font-medium leading-5 transition-[background-color,border-color,box-shadow,transform] duration-[1200ms] ease-out starting:translate-y-1 motion-reduce:transition-none ${OUTCOME_TEXT[stage.outcome]}`}
+            >
+              {stage.verdict}
+            </p>
+          </div>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+// ─── Meta grid ────────────────────────────────────────────────────────────────
+
 export function EventMeta({ event }: { event: WebhookEvent }) {
   return (
     <div className="grid grid-cols-2 gap-3">
-      <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2.5">
-        <p className="text-xs text-zinc-400">Received</p>
-        <p className="mt-1 text-xs text-zinc-300">
-          {fmtTimeWithSeconds(event.timestamp)}
-        </p>
-      </div>
-      <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2.5">
-        <p className="text-xs text-zinc-400">Verified</p>
-        <p className={`mt-1 text-xs ${verificationChip(event).className}`}>
-          {verificationChip(event).label}
-        </p>
-      </div>
-      <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2.5">
-        <p className="text-xs text-zinc-400">Forwarded</p>
-        <div className="mt-1">
-          <Badge status={event.status} />
+      <DeliveryPipeline event={event} />
+
+      <div className="col-span-2 grid gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(10rem,1fr)]">
+        <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2.5">
+          <p className="text-xs text-zinc-400">Resources</p>
+          <div className="mt-2 grid gap-2 sm:grid-cols-2">
+            {event.resourceId ? (
+              <div className="rounded border border-zinc-800 bg-zinc-950/60 p-2">
+                <p className="text-[10px] uppercase tracking-wide text-zinc-500">
+                  {event.resourceType || "Resource"}
+                </p>
+                <div className="mt-1 flex min-w-0 items-center gap-2">
+                  <p className="min-w-0 truncate font-mono text-xs text-zinc-300">
+                    {event.resourceId}
+                  </p>
+                  <CopyButton
+                    text={event.resourceId}
+                    label="Copy resource ID"
+                  />
+                </div>
+                <InspectJourneyLink
+                  id={event.resourceId}
+                  className="mt-1.5 text-xs"
+                />
+              </div>
+            ) : null}
+            {event.relatedOrderId && (
+              <div className="rounded border border-zinc-800 bg-zinc-950/60 p-2">
+                <p className="text-[10px] uppercase tracking-wide text-zinc-500">
+                  Order
+                </p>
+                <div className="mt-1 flex min-w-0 items-center gap-2">
+                  <p className="min-w-0 truncate font-mono text-xs text-zinc-300">
+                    {event.relatedOrderId}
+                  </p>
+                  <CopyButton
+                    text={event.relatedOrderId}
+                    label="Copy order ID"
+                  />
+                </div>
+                <InspectJourneyLink
+                  id={event.relatedOrderId}
+                  className="mt-1.5 text-xs"
+                />
+              </div>
+            )}
+            {event.relatedSubscriptionId && (
+              <div className="rounded border border-zinc-800 bg-zinc-950/60 p-2">
+                <p className="text-[10px] uppercase tracking-wide text-zinc-500">
+                  Subscription
+                </p>
+                <div className="mt-1 flex min-w-0 items-center gap-2">
+                  <p className="min-w-0 truncate font-mono text-xs text-zinc-300">
+                    {event.relatedSubscriptionId}
+                  </p>
+                  <CopyButton
+                    text={event.relatedSubscriptionId}
+                    label="Copy subscription ID"
+                  />
+                </div>
+                <InspectJourneyLink
+                  id={event.relatedSubscriptionId}
+                  className="mt-1.5 text-xs"
+                />
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2.5">
+          <p className="text-xs text-zinc-400">Retries</p>
+          <p
+            className={`mt-2 font-mono text-lg font-medium ${event.retries > 0 ? "text-amber-400" : "text-zinc-300"}`}
+          >
+            {event.retries}
+          </p>
+          <p className="mt-1 text-xs text-zinc-500">
+            {event.retries === 1 ? "retry recorded" : "retries recorded"}
+          </p>
         </div>
       </div>
-      <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2.5">
-        <p className="text-xs text-zinc-400">Processed</p>
-        <p
-          className={`mt-1 text-xs ${
-            event.processed === true ? "text-zinc-300" : "text-zinc-400"
-          }`}
-          title={
-            event.processed === true
-              ? "Studio applied this event to its own tables."
-              : event.processed === false
-                ? "Studio did not apply this event to its own tables — it only acts on events PayPal confirmed, or that it fetched itself."
-                : "This event predates Studio tracking whether it applied events, and the code that stored it swallowed processing errors — so neither answer can be claimed."
-          }
-        >
-          {event.processed === true
-            ? "Applied to Studio's data"
-            : event.processed === false
-              ? "Not applied"
-              : "Processing history unavailable"}
-        </p>
-      </div>
-      <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2.5">
-        <p className="text-xs text-zinc-400">Resource</p>
-        <p className="mt-1 font-mono text-xs text-zinc-300">
-          {event.resourceType}
-        </p>
-        <p className="font-mono text-xs text-zinc-400 truncate">
-          {event.resourceId}
-        </p>
-        {/* The delivery names a resource, and the journey is the rest of that
-            resource's story: the calls that created it, this delivery, its
-            verification verdict and every forwarding attempt (#356, #447).
-            Only offered when the payload actually named one, because the
-            journey is looked up BY that id. */}
-        {event.resourceId ? (
-          <InspectJourneyLink id={event.resourceId} className="mt-1 text-xs" />
-        ) : null}
-      </div>
-      <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2.5">
-        <p className="text-xs text-zinc-400">Retries</p>
-        <p
-          className={`mt-1 font-mono text-xs ${event.retries > 0 ? "text-amber-400" : "text-zinc-400"}`}
-        >
-          {event.retries} {event.retries === 1 ? "retry" : "retries"}
-        </p>
-      </div>
+
       <div className="col-span-2 rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2.5">
         <p className="text-xs text-zinc-400">Signature</p>
         <p className={`mt-1 text-xs ${verificationChip(event).className}`}>
           {verificationDetail(event)}
         </p>
       </div>
+
       {event.blockReason && (
         <div
           className={`col-span-2 rounded-lg border px-3 py-2.5 ${

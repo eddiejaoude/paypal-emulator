@@ -10,11 +10,11 @@
 
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useRouter } from "next/navigation";
-import { copyLabel, useCopied } from "@/components/ui/copy-button";
+import { CopyButton } from "@/components/ui/copy-button";
 import type { WebhookEvent } from "@/types";
 import { getWebhookEventDetail } from "@/app/actions/webhook";
 import { eventPayloadTypes, fixtureFileName } from "@/lib/payload-types";
-import { IconCopy, IconX } from "@/components/ui/icons";
+import { IconX } from "@/components/ui/icons";
 import { Button } from "@/components/ui/button";
 import { JsonBlock } from "@/components/ui/json-view";
 import { IconRefresh, IconShield } from "@/components/dashboard/webhooks/icons";
@@ -65,8 +65,6 @@ export function EventDrawer({
     () => (event ? eventPayloadTypes(event.type, event.payload) : ""),
     [event],
   );
-  const payloadCopy = useCopied(payloadJson);
-  const typesCopy = useCopied(payloadTypes);
 
   // The list ships payload-free summaries; the drawer owns fetching the full
   // event (payload included) so only the inspected event's body ever crosses
@@ -236,7 +234,7 @@ export function EventDrawer({
           role="dialog"
           aria-modal="true"
           aria-label="Webhook event details"
-          className="fixed right-0 top-0 z-50 flex h-full w-full max-w-[480px] flex-col border-l border-zinc-800 bg-zinc-950 shadow-2xl"
+          className="webhook-drawer-enter fixed right-0 top-0 z-50 flex h-full w-full max-w-[760px] flex-col border-l border-zinc-800 bg-zinc-950 shadow-2xl"
         >
           <div className="flex items-center justify-between border-b border-zinc-800 px-5 py-4">
             <p className="font-mono text-sm text-zinc-400">{eventId}</p>
@@ -246,7 +244,7 @@ export function EventDrawer({
               size="none"
               onClick={onClose}
               aria-label="Close event details"
-              className="h-11 w-11 rounded-md hover:bg-zinc-800 sm:h-auto sm:w-auto sm:p-1.5"
+              className="h-11 w-11 shrink-0 rounded-md hover:bg-zinc-800"
             >
               <IconX />
             </Button>
@@ -273,7 +271,7 @@ export function EventDrawer({
           role="dialog"
           aria-modal="true"
           aria-label="Webhook event details"
-          className="fixed right-0 top-0 z-50 flex h-full w-full max-w-[480px] flex-col border-l border-zinc-800 bg-zinc-950 shadow-2xl"
+          className="webhook-drawer-enter fixed right-0 top-0 z-50 flex h-full w-full max-w-[760px] flex-col border-l border-zinc-800 bg-zinc-950 shadow-2xl"
         >
           <div className="flex items-center justify-between border-b border-zinc-800 px-5 py-4">
             <p className="font-mono text-sm text-zinc-400">Loading event…</p>
@@ -283,7 +281,7 @@ export function EventDrawer({
               size="none"
               onClick={onClose}
               aria-label="Close event details"
-              className="h-11 w-11 rounded-md hover:bg-zinc-800 sm:h-auto sm:w-auto sm:p-1.5"
+              className="h-11 w-11 shrink-0 rounded-md hover:bg-zinc-800"
             >
               <IconX />
             </Button>
@@ -308,15 +306,26 @@ export function EventDrawer({
         role="dialog"
         aria-modal="true"
         aria-label={`Webhook event ${event.type}`}
-        className="fixed right-0 top-0 z-50 flex h-full w-full max-w-[480px] flex-col border-l border-zinc-800 bg-zinc-950 shadow-2xl"
+        className="webhook-drawer-enter fixed right-0 top-0 z-50 flex h-full w-full max-w-[760px] flex-col border-l border-zinc-800 bg-zinc-950 shadow-2xl"
       >
         {/* Header */}
         <div className="flex items-center justify-between border-b border-zinc-800 px-5 py-4">
-          <div>
-            <p className="font-mono text-sm font-medium text-zinc-200">
-              {event.type}
-            </p>
-            <p className="mt-0.5 font-mono text-xs text-zinc-400">{event.id}</p>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <p className="truncate font-mono text-sm font-medium text-zinc-200">
+                {event.type}
+              </p>
+              {/* The two ids a handler actually names in code — the event
+                  type its switch matches on and the delivery id PayPal
+                  support asks for. */}
+              <CopyButton text={event.type} label="Copy event type" />
+            </div>
+            <div className="mt-0.5 flex items-center gap-2">
+              <p className="truncate font-mono text-xs text-zinc-400">
+                {event.id}
+              </p>
+              <CopyButton text={event.id} label="Copy event ID" />
+            </div>
           </div>
           <Button
             ref={closeButtonRef}
@@ -324,14 +333,14 @@ export function EventDrawer({
             size="none"
             onClick={onClose}
             aria-label="Close event details"
-            className="h-11 w-11 rounded-md hover:bg-zinc-800 sm:h-auto sm:w-auto sm:p-1.5"
+            className="h-11 w-11 shrink-0 rounded-md hover:bg-zinc-800"
           >
             <IconX />
           </Button>
         </div>
 
         {/* Scrollable body */}
-        <div className="flex-1 overflow-y-auto p-5 space-y-6">
+        <div className="flex-1 space-y-6 overflow-y-auto p-5 sm:p-6">
           <EventMeta event={event} />
 
           {/* Delivery timeline */}
@@ -339,7 +348,10 @@ export function EventDrawer({
             <SectionLabel as="h3" className="mb-3">
               Delivery attempts ({event.attempts.length})
             </SectionLabel>
-            <AttemptTimeline attempts={event.attempts} />
+            <AttemptTimeline
+              attempts={event.attempts}
+              pending={resendState === "pending"}
+            />
           </section>
 
           {/* Payload */}
@@ -347,16 +359,11 @@ export function EventDrawer({
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <SectionLabel as="h3">Payload</SectionLabel>
               <div className="flex items-center gap-1.5">
-                <Button
-                  variant={typesCopy.state === "failed" ? "warn" : "default"}
-                  size="sm"
-                  onClick={typesCopy.copy}
-                  title="Generate TypeScript interfaces for this delivery and copy them — paste into your webhook handler"
-                  aria-live="polite"
-                >
-                  <IconCopy />
-                  {copyLabel(typesCopy.state, "Copy TS type")}
-                </Button>
+                <CopyButton
+                  text={payloadTypes}
+                  label="Copy TS type"
+                  ariaLabel="Copy TypeScript type"
+                />
                 <Button
                   size="sm"
                   onClick={downloadFixture}
@@ -379,15 +386,7 @@ export function EventDrawer({
                   </svg>
                   Download fixture
                 </Button>
-                <Button
-                  variant={payloadCopy.state === "failed" ? "warn" : "default"}
-                  size="sm"
-                  onClick={payloadCopy.copy}
-                  aria-live="polite"
-                >
-                  <IconCopy />
-                  {copyLabel(payloadCopy.state, "Copy JSON")}
-                </Button>
+                <CopyButton text={payloadJson} label="Copy JSON" />
               </div>
             </div>
             {/* The payload is wider than the drawer, so this block scrolls —
@@ -423,9 +422,14 @@ export function EventDrawer({
                 className="w-full gap-2 rounded-md font-medium"
               >
                 <IconShield />
-                {reverifyState === "pending"
-                  ? "Asking PayPal…"
-                  : "Re-verify signature"}
+                {/* Fixed-width label slot: the state word swaps in place, so
+                    the button's geometry and the shield beside it never
+                    move when the answer comes back. */}
+                <span className="inline-block w-36 text-center">
+                  {reverifyState === "pending"
+                    ? "Asking PayPal…"
+                    : "Re-verify signature"}
+                </span>
               </Button>
               <p className="mt-2 text-center text-xs text-zinc-400">
                 {reverifyMessage ||
@@ -453,15 +457,38 @@ export function EventDrawer({
                 className="w-full gap-2 rounded-md font-medium"
               >
                 <IconRefresh />
-                {resendState === "success"
-                  ? "Forwarded!"
-                  : resendState === "error"
-                    ? resendError
-                    : resendState === "pending"
-                      ? "Forwarding…"
-                      : "Retry forward"}
+                {/* Fixed-width label slot: "Retry forward" → "Forwarding…" →
+                    "Forwarded!" / "Retry failed" all occupy the same span,
+                    so the button's geometry and the icon beside it never
+                    move between states. The DETAIL lives on the status line
+                    below — an error sentence in the button used to wrap the
+                    whole control taller. */}
+                <span className="inline-block w-28 text-center">
+                  {resendState === "success"
+                    ? "Forwarded!"
+                    : resendState === "error"
+                      ? "Retry failed"
+                      : resendState === "pending"
+                        ? "Forwarding…"
+                        : "Retry forward"}
+                </span>
               </Button>
-              <p className="mt-2 text-center text-xs text-zinc-400">
+              {/* The outcome, on a line whose height is reserved whether or
+                  not it has anything to say — the footer never jumps when an
+                  error lands or clears. role=status announces it. */}
+              <p
+                role="status"
+                className={`mt-2 min-h-4 text-center font-mono text-[11px] ${
+                  resendState === "error" ? "text-red-400" : "text-green-400"
+                }`}
+              >
+                {resendState === "error"
+                  ? resendError
+                  : resendState === "success"
+                    ? "Recorded. The newest attempt is at the top of the timeline."
+                    : ""}
+              </p>
+              <p className="mt-1 text-center text-xs text-zinc-400">
                 {retryRefused
                   ? "Retry is disabled: this delivery failed signature verification, so Studio will not send it to your app."
                   : "Re-sends the raw payload to your configured forward target (STUDIO_FORWARD_URL)."}

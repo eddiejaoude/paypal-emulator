@@ -8,7 +8,7 @@ import {
   verifyWebhookDelivery,
   POLL_TRANSMISSION_PREFIX,
 } from "@/lib/emulator/signature";
-import { eventBus, REFRESH_UI } from "@/lib/event-bus";
+import { eventBus, emitTransfer, REFRESH_UI } from "@/lib/event-bus";
 import { forbiddenOrigin } from "@/lib/request-origin";
 import { FORWARD_REQUEST_HEADERS } from "@/lib/proxy-headers";
 import { CASSETTE_MISS_STATUS, cassetteMissBody } from "@/lib/cassette";
@@ -396,6 +396,16 @@ async function handle(req: Request): Promise<Response> {
     }
 
     eventBus.emit(REFRESH_UI);
+
+    // The typed half of the same nudge (#523): the generic frame above
+    // still drives the refresh; this one says WHAT moved — a call from the
+    // developer's app out through the proxy — so listeners can paint the
+    // transfer rather than re-reading to find it.
+    emitTransfer({
+      kind: "api-request",
+      direction: "outbound",
+      outcome: outcome.status >= 200 && outcome.status < 400 ? "ok" : "failed",
+    });
   };
 
   // Forward the request as-is (selected headers only, no hop-by-hop noise).

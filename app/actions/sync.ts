@@ -57,6 +57,7 @@ import {
   resolveDbEnv,
 } from "@/lib/state-store";
 import { withDbEnv } from "@/lib/db";
+import { emitTransfer } from "@/lib/event-bus";
 import { NO_SANDBOX_CREDENTIALS_MESSAGE } from "@/lib/credential-profiles";
 import { DEFAULT_SYNC_DAYS, parseSyncDays } from "@/lib/dashboard-metrics";
 import { seedOfflineData, ensureOfflineSeed } from "@/lib/emulator/seed";
@@ -207,6 +208,9 @@ export async function syncAll(): Promise<SyncResult> {
   if (pinnedOfflineByEnv()) {
     await seedOfflineData();
     refreshDashboard({ broadcast: true });
+    // The typed nudge (#523): a reseed IS data moving into the stores, so
+    // the pulse reports it as the inbound sync it visibly is.
+    emitTransfer({ kind: "sync", direction: "inbound", outcome: "ok" });
     return { success: true, counts: {} };
   }
 
@@ -268,6 +272,11 @@ async function abandonRun(
   // Nothing was reached — if we came from mock mode, stay offline, so a
   // transient error doesn't strand the developer out of their samples.
   if (prevSource === "mock") await setDataSource("mock");
+
+  // A failed transfer is still a transfer attempt worth painting (#523):
+  // nothing refreshed (no broadcast fired), so this typed frame is the only
+  // signal open tabs get that the pull died.
+  emitTransfer({ kind: "sync", direction: "inbound", outcome: "failed" });
 
   return { success: false, error };
 }
@@ -332,6 +341,14 @@ async function runFullSync(
   // Re-render all dashboard pages so they pick up the synced data
   refreshDashboard({ broadcast: true });
 
+  // The typed verdict matches the recorded one (#523): a partial run is
+  // failed in history, so it is failed in the pulse too.
+  emitTransfer({
+    kind: "sync",
+    direction: "inbound",
+    outcome: failures.length === 0 ? "ok" : "failed",
+  });
+
   // The data source is NOT reverted here, even though something failed:
   // PayPal was reached and rows were written, so going back to the emulator
   // would hide the data this run just landed behind the sample set.
@@ -354,6 +371,7 @@ export async function syncDataType(type: SyncDataType): Promise<SyncResult> {
   if (pinnedOfflineByEnv()) {
     await seedOfflineData();
     refreshDashboard({ broadcast: true });
+    emitTransfer({ kind: "sync", direction: "inbound", outcome: "ok" });
     return { success: true, counts: { [type]: 0 } as SyncResult["counts"] };
   }
   if (!hasStoredCredentials()) return fail(NO_SANDBOX_CREDENTIALS_MESSAGE);
@@ -396,6 +414,7 @@ async function runTypeSync(
       kind: "sync",
     });
     refreshDashboard({ paths: REFRESH_PATHS[type], broadcast: true });
+    emitTransfer({ kind: "sync", direction: "inbound", outcome: "ok" });
     return { success: true, counts };
   } catch (err) {
     const error = thrownMessage(`sync ${type}`, err, SYNC_NEXT_STEP);
@@ -410,6 +429,7 @@ async function runTypeSync(
       kind: "sync",
     }).catch(() => undefined);
     if (prevSource === "mock") await setDataSource("mock");
+    emitTransfer({ kind: "sync", direction: "inbound", outcome: "failed" });
     return { success: false, error };
   }
 }
@@ -444,6 +464,7 @@ export async function reloadSamples(): Promise<ActionResult> {
   }
   await seedOfflineData();
   refreshDashboard({ broadcast: true });
+  emitTransfer({ kind: "sync", direction: "inbound", outcome: "ok" });
   return { success: true };
 }
 

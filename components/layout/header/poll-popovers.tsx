@@ -26,7 +26,7 @@ export function PollingDetails({
   onStop: () => void;
 }) {
   return (
-    <div className="absolute right-0 top-full z-50 mt-2 w-80 rounded-lg border border-orange-800/50 bg-zinc-900 p-4 shadow-xl">
+    <div className="overlay-enter absolute right-0 top-full z-50 mt-2 w-80 rounded-lg border border-orange-800/50 bg-zinc-900 p-4 shadow-xl">
       <div className="flex items-start justify-between">
         <p className="text-xs font-semibold text-orange-400">
           Polling PayPal for webhooks
@@ -113,7 +113,7 @@ export function PollingUnavailable({
   onDismiss: () => void;
 }) {
   return (
-    <div className="absolute right-0 top-full z-50 mt-2 w-80 rounded-lg border border-red-800/50 bg-zinc-900 p-4 shadow-xl">
+    <div className="overlay-enter absolute right-0 top-full z-50 mt-2 w-80 rounded-lg border border-red-800/50 bg-zinc-900 p-4 shadow-xl">
       <div className="flex items-start justify-between">
         <p className="text-xs font-semibold text-red-400">
           Poll mode unavailable

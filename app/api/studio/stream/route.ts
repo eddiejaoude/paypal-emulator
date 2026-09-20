@@ -1,4 +1,10 @@
-import { eventBus, WEBHOOK_RECEIVED, REFRESH_UI } from "@/lib/event-bus";
+import {
+  eventBus,
+  WEBHOOK_RECEIVED,
+  REFRESH_UI,
+  STUDIO_TRANSFER,
+} from "@/lib/event-bus";
+import { transferFrame, type StudioTransferEvent } from "@/lib/studio-stream";
 
 /**
  * GET /api/studio/stream
@@ -11,16 +17,24 @@ import { eventBus, WEBHOOK_RECEIVED, REFRESH_UI } from "@/lib/event-bus";
  *
  * Lines starting with ":" are SSE comments — used as keep-alive pings so
  * proxies and load balancers don't close idle connections.
+ *
+ * Two frame shapes coexist on purpose (#523). The generic "data: webhook"
+ * frame is the old refresh contract. Every client behaviour hangs off it, so
+ * WEBHOOK_RECEIVED still sends it unchanged. Beside it, named
+ * "event: transfer" frames carry a typed StudioTransferEvent emitted by the
+ * producer that knows what moved, in which direction, and whether it worked.
+ * Direction is never inferred from a generic frame: REFRESH_UI and
+ * WEBHOOK_RECEIVED map to refresh frames and nothing else.
  */
 export async function GET(): Promise<Response> {
   const encoder = new TextEncoder();
-  let onEvent: (() => void) | undefined;
+  const subscriptions: Array<[string, (...args: unknown[]) => void]> = [];
   let heartbeat: ReturnType<typeof setInterval> | undefined;
 
   /**
    * Release everything this connection holds. Idempotent, and called from
    * every path that ends the stream — cancel() when the tab goes away, and
-   * both enqueue failures, which fire when the client is already gone but
+   * the enqueue failures, which fire when the client is already gone but
    * cancel() has not (or will never) run. Without it those two paths leaked
    * a bus listener per connection: nothing caps them (`setMaxListeners(50)`
    * in lib/event-bus.ts only raises the threshold Node warns at), so the
@@ -28,24 +42,47 @@ export async function GET(): Promise<Response> {
    */
   const close = (): void => {
     clearInterval(heartbeat);
-    if (!onEvent) return;
-    eventBus.off(WEBHOOK_RECEIVED, onEvent);
-    eventBus.off(REFRESH_UI, onEvent);
-    onEvent = undefined;
+    for (const [event, listener] of subscriptions.splice(0)) {
+      eventBus.off(event, listener);
+    }
   };
 
   const stream = new ReadableStream({
     start(controller) {
       controller.enqueue(encoder.encode(": connected\n\n"));
 
-      onEvent = () => {
+      const send = (frame: string): void => {
         try {
-          controller.enqueue(encoder.encode("data: webhook\n\n"));
+          controller.enqueue(encoder.encode(frame));
         } catch {
           /* client already disconnected */
           close();
         }
       };
+
+      const subscribe = <T extends unknown[]>(
+        event: string,
+        listener: (...args: T) => void,
+      ): void => {
+        // The payload type is this connection's business; the registry only
+        // needs the function back for off().
+        const stored = listener as (...args: unknown[]) => void;
+        eventBus.on(event, stored);
+        subscriptions.push([event, stored]);
+      };
+
+      // The old contract: any webhook feed change still refreshes the UI.
+      // It cannot type the movement: producers also use this event for
+      // outbound deliveries and verification-only row changes.
+      subscribe(WEBHOOK_RECEIVED, () => {
+        send("data: webhook\n\n");
+      });
+      // Generic refresh — no kind or direction is implied by it, ever.
+      subscribe(REFRESH_UI, () => send("data: webhook\n\n"));
+      // The typed channel: producers emit the union verbatim.
+      subscribe(STUDIO_TRANSFER, (transfer: StudioTransferEvent) => {
+        send(transferFrame(transfer));
+      });
 
       // 15-second ping prevents proxy/nginx from closing idle SSE connections
       heartbeat = setInterval(() => {
@@ -55,9 +92,6 @@ export async function GET(): Promise<Response> {
           close();
         }
       }, 15_000);
-
-      eventBus.on(WEBHOOK_RECEIVED, onEvent);
-      eventBus.on(REFRESH_UI, onEvent);
     },
     cancel: close,
   });

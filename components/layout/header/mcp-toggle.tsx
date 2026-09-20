@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState, useTransition } from "react";
+import { cn } from "@/lib/cn";
 import { toggleMcp } from "@/app/actions/mcp";
 import { useOutsideClick } from "@/lib/use-outside-click";
 import { CopyButton } from "@/components/ui/copy-button";
@@ -72,23 +73,37 @@ export function McpToggle({ initialEnabled }: { initialEnabled: boolean }) {
             ? "MCP endpoint is enabled — click for the connect command"
             : "Expose Studio's tools to an AI agent over MCP"
         }
-        className="font-medium disabled:opacity-70"
-      >
-        {enabled ? (
-          <span className="relative flex h-1.5 w-1.5">
-            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-green-400 opacity-75" />
-            <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-green-400" />
-          </span>
-        ) : (
-          <span className="text-zinc-500">
-            <IconPlug />
-          </span>
+        className={cn(
+          "toolbar-chip font-medium disabled:opacity-70",
+          isPending &&
+            "border-blue-500 bg-blue-950/60 text-blue-200 shadow-[0_0_0_3px_rgb(59_130_246_/_0.2),0_0_16px_rgb(59_130_246_/_0.24)]",
         )}
-        {enabled ? "MCP on" : "MCP off"}
+      >
+        {isPending ? (
+          <>
+            <span className="h-3 w-3 animate-spin rounded-full border-2 border-blue-300/40 border-t-blue-200 motion-reduce:animate-none" />
+            Updating MCP…
+          </>
+        ) : enabled ? (
+          <>
+            <span className="relative flex h-1.5 w-1.5">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-green-400 opacity-75" />
+              <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-green-400" />
+            </span>
+            MCP on
+          </>
+        ) : (
+          <>
+            <span className="text-zinc-500">
+              <IconPlug />
+            </span>
+            MCP off
+          </>
+        )}
       </Button>
 
       {enabled && open && (
-        <div className="absolute right-0 top-full z-50 mt-2 w-80 rounded-lg border border-zinc-700 bg-zinc-900 p-4 shadow-xl">
+        <div className="overlay-enter absolute right-0 top-full z-50 mt-2 w-80 rounded-lg border border-zinc-700 bg-zinc-900 p-4 shadow-xl">
           <div className="flex items-start justify-between">
             <p className="text-xs font-semibold text-green-400">
               MCP endpoint enabled

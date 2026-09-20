@@ -196,7 +196,7 @@ export function SandboxMenu({
       // Capped against the viewport rather than sized for a desktop: at 412px
       // a fixed 20rem panel anchored right still fits, but the padding either
       // side of it does not.
-      className="absolute right-0 top-full z-50 mt-2 w-80 max-w-[calc(100vw-1.5rem)] rounded-lg border border-zinc-700 bg-zinc-900 p-1.5 shadow-xl"
+      className="overlay-enter absolute right-0 top-full z-50 mt-2 w-80 max-w-[calc(100vw-1.5rem)] rounded-lg border border-zinc-700 bg-zinc-900 p-1.5 shadow-xl"
     >
       <p className="px-2 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-zinc-400">
         Sandbox apps

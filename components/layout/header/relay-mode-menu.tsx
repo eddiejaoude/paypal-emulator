@@ -19,7 +19,7 @@ export function RelayModeMenu({
     <div
       role="menu"
       aria-label="Webhook relay mode"
-      className="absolute right-0 top-full z-50 mt-2 w-80 rounded-lg border border-zinc-700 bg-zinc-900 p-1.5 shadow-xl"
+      className="overlay-enter absolute right-0 top-full z-50 mt-2 w-80 rounded-lg border border-zinc-700 bg-zinc-900 p-1.5 shadow-xl"
     >
       <Button
         variant="ghost"
