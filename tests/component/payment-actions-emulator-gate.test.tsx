@@ -145,11 +145,15 @@ describe("an order row while PayPal's sandbox is the target", () => {
     // advances an approved order: the only thing that does is the Orders v2
     // call the developer's own server makes, which is the call that put this
     // row on the page. The intent picks the verb, as the offline buttons do.
-    const capture = renderActions("APPROVED", false).container;
-    expect(capture.textContent).toMatch(/Capture it from your server/);
+    renderActions("APPROVED", false);
+    expect(screen.getByRole("tooltip").textContent).toMatch(
+      /Capture it from your server/,
+    );
 
-    const authorize = renderActions("APPROVED", false, "AUTHORIZE").container;
-    expect(authorize.textContent).toMatch(/Authorize it from your server/);
+    renderActions("APPROVED", false, "AUTHORIZE");
+    expect(screen.getAllByRole("tooltip")[1]?.textContent).toMatch(
+      /Authorize it from your server/,
+    );
   });
 
   it("still says a pending order is waiting for its buyer", () => {

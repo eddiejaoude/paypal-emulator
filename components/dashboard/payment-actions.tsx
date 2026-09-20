@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { usePathname, useRouter } from "next/navigation";
 import {
   captureOrderAction,
@@ -83,6 +84,44 @@ function NoActionsNote({
   intent: Order["intent"];
 }) {
   const tooltipId = useId();
+  const triggerRef = useRef<HTMLSpanElement>(null);
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const [tooltipPosition, setTooltipPosition] = useState<{
+    left: number;
+    top?: number;
+    bottom?: number;
+  } | null>(null);
+  const tooltipVisible = hovered || focused;
+
+  const placeTooltip = useCallback(() => {
+    const trigger = triggerRef.current;
+    if (!trigger) return;
+
+    const rect = trigger.getBoundingClientRect();
+    const gutter = 12;
+    const width = Math.min(288, window.innerWidth - gutter * 2);
+    const left = Math.min(
+      Math.max(rect.left + rect.width / 2, gutter + width / 2),
+      window.innerWidth - gutter - width / 2,
+    );
+
+    setTooltipPosition(
+      rect.top >= 120
+        ? { left, bottom: window.innerHeight - rect.top + 8 }
+        : { left, top: rect.bottom + 8 },
+    );
+  }, []);
+
+  useEffect(() => {
+    if (!tooltipVisible) return;
+    window.addEventListener("resize", placeTooltip);
+    window.addEventListener("scroll", placeTooltip, true);
+    return () => {
+      window.removeEventListener("resize", placeTooltip);
+      window.removeEventListener("scroll", placeTooltip, true);
+    };
+  }, [placeTooltip, tooltipVisible]);
   // A sandbox order waits for its buyer at PayPal, where Studio's own
   // approval page cannot stand in for the wallet.
   if (status === "PENDING") {
@@ -105,22 +144,46 @@ function NoActionsNote({
   return (
     <span
       data-testid="emulator-only-note"
-      className="group relative inline-block text-[11px] text-zinc-400"
+      className="inline-block text-[11px] text-zinc-400"
     >
       <span
+        ref={triggerRef}
         tabIndex={0}
         aria-describedby={tooltipId}
+        onMouseEnter={() => {
+          placeTooltip();
+          setHovered(true);
+        }}
+        onMouseLeave={() => setHovered(false)}
+        onFocus={() => {
+          placeTooltip();
+          setFocused(true);
+        }}
+        onBlur={() => setFocused(false)}
         className="inline-block rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
       >
         emulator only
       </span>
-      <span
-        id={tooltipId}
-        role="tooltip"
-        className="pointer-events-none absolute bottom-full left-1/2 z-20 mb-2 w-max max-w-72 -translate-x-1/2 rounded border border-zinc-700 bg-zinc-800 px-2.5 py-1.5 text-left text-xs font-normal leading-snug text-zinc-300 opacity-0 shadow-lg transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100"
-      >
-        {why}
-      </span>
+      {typeof document !== "undefined" &&
+        createPortal(
+          <span
+            id={tooltipId}
+            role="tooltip"
+            style={{
+              left: tooltipPosition?.left ?? -9999,
+              top: tooltipPosition?.top,
+              bottom: tooltipPosition?.bottom,
+            }}
+            className={`pointer-events-none fixed z-50 w-72 max-w-[calc(100vw-1.5rem)] -translate-x-1/2 rounded border border-zinc-700 bg-zinc-800 px-2.5 py-1.5 text-left text-xs font-normal leading-snug text-zinc-300 shadow-lg transition-opacity duration-150 ${
+              tooltipVisible && tooltipPosition
+                ? "visible opacity-100"
+                : "invisible opacity-0"
+            }`}
+          >
+            {why}
+          </span>,
+          document.body,
+        )}
     </span>
   );
 }

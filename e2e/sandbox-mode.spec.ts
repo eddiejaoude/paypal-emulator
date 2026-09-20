@@ -754,17 +754,23 @@ test.describe("Sandbox mode", () => {
     // is real. Its full explanation is reachable by hover and keyboard, and
     // the open tooltip remains valid for an automated accessibility scan.
     const emulatorOnly = row.getByText("emulator only", { exact: true });
-    const tooltip = row.getByRole("tooltip");
+    const tooltip = page.getByRole("tooltip");
     await emulatorOnly.hover();
     await expect(tooltip).toBeVisible();
     await expect(tooltip).toContainText("real in PayPal's sandbox");
+    const tooltipBox = await tooltip.boundingBox();
+    expect(tooltipBox).not.toBeNull();
+    expect(tooltipBox!.y).toBeGreaterThanOrEqual(0);
+    expect(tooltipBox!.y + tooltipBox!.height).toBeLessThanOrEqual(
+      page.viewportSize()!.height,
+    );
     await emulatorOnly.focus();
     await expect(emulatorOnly).toBeFocused();
     await expect(tooltip).toBeVisible();
     await expectNoSeriousA11yViolations(
       page,
       "sandbox payment emulator-only tooltip",
-      '[data-testid="emulator-only-note"]',
+      '[role="tooltip"]',
     );
     // …and the figures did not move. An observation carries no PayPal fee
     // and is not the account's ledger, so counting it here would count the
