@@ -44,7 +44,7 @@
  *   title block  28px (`h1 text-xl`) + 4px (`mt-1`) + 20px (`p text-sm`)
  *                = the 52px every dashboard page header measures
  *   stat card    the same wrapper classes as `components/ui/stat-card`
- *                over its three line boxes = 126px, as on the Overview
+ *                over its three line boxes = 128px, as on the Overview
  *   table head   49px, row 59px, pagination footer 41px — measured on
  *                /dashboard/payments at 1440×900
  *
@@ -98,7 +98,7 @@ export default function DashboardLoading() {
           <div
             key={i}
             data-testid="dashboard-loading-card"
-            className="rounded-lg border border-zinc-800 bg-zinc-900 p-5"
+            className="h-[128px] rounded-lg border border-zinc-800 bg-zinc-900 p-5"
           >
             <div className="flex h-5 items-center">
               <div className="h-3.5 w-24 skeleton rounded bg-zinc-800" />

@@ -576,7 +576,7 @@ test.describe("What the Webhooks page shows", () => {
     let dialog = page.getByRole("dialog");
     await expect(dialog.getByText("Verified by PayPal")).toBeVisible();
     await expect(dialog.getByText("DELIVERED").first()).toBeVisible();
-    await expect(dialog.getByText("Applied to Studio's data")).toBeVisible();
+    await expect(dialog.getByText("Applied", { exact: true })).toBeVisible();
     await page.keyboard.press("Escape");
 
     // Failed delivery: stored with its reason, not forwarded, not applied.

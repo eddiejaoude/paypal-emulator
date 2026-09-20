@@ -304,6 +304,7 @@ test.describe("Guided journey recording", () => {
     await expect(
       page.getByText("Incomplete: 2 of 6", { exact: true }),
     ).toBeVisible();
+    await expect(page).toHaveTitle("Journey · PayPal Studio");
     // The save is announced from the persistent live region, and the visible
     // outcome card carries the sentence that names the step.
     await expect(
