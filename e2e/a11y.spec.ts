@@ -25,13 +25,11 @@ import { TEST_LAB_TABS } from "@/lib/test-lab";
  * a dialog that is closed is a dialog that was not audited. Query-parameter
  * states belong in a focused audit below, with an assertion that the requested
  * state is visible before axe runs; navigation alone does not prove the page
- * honored the query. The webhook payload drawer, keyboard-shortcut overlay,
- * command palette, Test Lab simulator selection, and filtered payments are
- * covered this way. Settings mounts one selected panel and Test Lab hides its
- * inactive panels, so both tab strips are audited one task at a time too. The
- * catalog page has a state a route cannot reach either: its code panel is a
- * listing until a field changes and a diff afterwards, so it is edited and
- * audited dirty (#413).
+ * honored the query. Current query audits cover `?event=`, `?simulate=`,
+ * composed `?q=&from=&to=`, `?op=`, and the Settings and Test Lab `?tab=`
+ * strips. Interaction states are opened before their audits: the keyboard
+ * shortcut overlay, command palette, sandbox switcher and sheet, Explorer
+ * lists and dialogs, and the catalog's dirty diff (#413).
  */
 
 /** Every static page route in app/, whether or not a nav links to it. */
@@ -140,18 +138,23 @@ test.describe("Accessibility", () => {
   test("the Test Lab simulator with a preselected event has no serious violations", async ({
     page,
   }) => {
-    const eventType = "PAYMENT.CAPTURE.COMPLETED";
+    // Unlike the default capture event, this renders the subscription picker.
+    const eventType = "BILLING.SUBSCRIPTION.ACTIVATED";
+    const webhooksTab = TEST_LAB_TABS.find((tab) => tab.id === "webhooks");
+    if (!webhooksTab) throw new Error("The Test Lab Webhooks tab is missing");
     const url = `/dashboard/sandbox?simulate=${encodeURIComponent(eventType)}`;
     await page.goto(url);
 
     await expect(
-      page.getByRole("tab", { name: "Webhooks", selected: true }),
+      page.getByRole("tab", { name: webhooksTab.label, selected: true }),
     ).toBeVisible();
     await expect(page.getByLabel("Event type")).toHaveValue(eventType);
-    await expectNoSeriousA11yViolations(
-      page,
-      "Test Lab with a simulator event preselected",
-    );
+    await expect(
+      page
+        .getByRole("tabpanel", { name: webhooksTab.label })
+        .getByLabel(/^Subscription/),
+    ).toBeVisible();
+    await expectNoSeriousA11yViolations(page, url);
   });
 
   test("filtered payments have no serious violations", async ({ page }) => {
@@ -173,7 +176,7 @@ test.describe("Accessibility", () => {
         exact: true,
       }),
     ).toBeVisible();
-    await expectNoSeriousA11yViolations(page, "Payments with filters applied");
+    await expectNoSeriousA11yViolations(page, url);
   });
 
   test("the catalog page's unsaved-edits diff has no serious violations, and says which lines Save would remove", async ({
