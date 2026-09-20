@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import type { ApiLogEntry, ApiLogFilter } from "@/lib/api-log-store";
 import {
   isPaymentRecordKind,
@@ -25,6 +25,7 @@ import {
   REPLAY_METHODS,
 } from "@/lib/replay";
 import { replayRecordedRequest } from "@/app/actions/requests";
+import { useTimeout } from "@/lib/use-timeout";
 import { IconChevron } from "@/components/ui/icons";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { CopyButton } from "@/components/ui/copy-button";
@@ -91,6 +92,17 @@ const TARGET_STYLES: Record<string, string> = {
   // happened against PayPal.
   cassette: "border-teal-900/50 bg-teal-950/40 text-teal-300",
 };
+
+/**
+ * How long a row that arrived through a prop update keeps its arrival tint
+ * (#523: arrivals sit inside the contract's 500-800ms window). The tint IS
+ * the feedback, so reduced motion keeps it for the same window — it simply
+ * appears and lifts without a fade.
+ */
+const NEW_ROW_MS = 700;
+
+/** `freshIds` at rest: one shared empty Set, so clearing it never re-renders. */
+const NO_FRESH: ReadonlySet<string> = new Set();
 
 function pretty(text: string): string {
   try {
@@ -197,6 +209,13 @@ function Correlation({
               Sent with{" "}
               <span className="font-mono text-zinc-300">
                 PayPal-Request-Id: {log.requestId}
+              </span>{" "}
+              <span className="inline-flex align-middle">
+                <CopyButton
+                  text={log.requestId}
+                  label="Copy request id"
+                  ariaLabel={`Copy request id ${log.requestId}`}
+                />
               </span>{" "}
               <ButtonLink
                 href={`/dashboard/requests?requestId=${encodeURIComponent(log.requestId)}`}
@@ -408,7 +427,14 @@ function ReplayEditor({ log }: { log: ApiLogEntry }) {
               {answer.status}
             </span>
             {answer.debugId && (
-              <span className="ml-2 text-zinc-400">{answer.debugId}</span>
+              <span className="ml-2 inline-flex items-center gap-1.5 text-zinc-400">
+                {answer.debugId}
+                <CopyButton
+                  text={answer.debugId}
+                  label="Copy debug id"
+                  ariaLabel={`Copy debug id ${answer.debugId}`}
+                />
+              </span>
             )}
           </span>
         )}
@@ -549,6 +575,9 @@ export function RequestsClient({
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [replayingId, setReplayingId] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [freshIds, setFreshIds] = useState<ReadonlySet<string>>(NO_FRESH);
+  const seenIds = useRef<Set<string> | null>(null);
+  const scheduleFade = useTimeout();
 
   function toggleSelected(id: string) {
     setSelected((prev) => {
@@ -559,6 +588,30 @@ export function RequestsClient({
   }
 
   const allSelected = logs.length > 0 && selected.size === logs.length;
+
+  // Which rows arrived while the table was on screen. The dashboard layout's
+  // SSE listener re-renders this page through router.refresh(), so an id this
+  // update introduced IS a call that landed while the developer was looking:
+  // it keeps a blue tint for NEW_ROW_MS and then settles back. The first
+  // render is the baseline — its rows arrived before the page did, so none
+  // of them is "new".
+  useEffect(() => {
+    const ids = new Set(logs.map((l) => l.id));
+    const known = seenIds.current;
+    seenIds.current = ids;
+    if (known === null) return;
+    const arrived = [...ids].filter((id) => !known.has(id));
+    if (arrived.length === 0) return;
+    setFreshIds((prev) => {
+      const next = new Set(prev);
+      for (const id of arrived) next.add(id);
+      return next;
+    });
+    // One timer, superseded by each later arrival: when it fires, every id
+    // in the set is at least NEW_ROW_MS old, so clearing them all is the
+    // same as expiring each at its own deadline.
+    scheduleFade(() => setFreshIds(NO_FRESH), NEW_ROW_MS);
+  }, [logs, scheduleFade]);
 
   // Which "nothing here" a filtered list is showing. A `?page=` past the end
   // is a fault in the REQUEST and must not read as "this id matched nothing",
@@ -666,16 +719,27 @@ export function RequestsClient({
             <RovingRowsProvider count={logs.length}>
               {logs.map((log, i) => {
                 const isOpen = expandedId === log.id;
+                const isFresh = freshIds.has(log.id);
                 const toggle = () =>
                   setExpandedId((prev) => (prev === log.id ? null : log.id));
                 return (
                   <Fragment key={log.id}>
+                    {/* Row choreography: hover and the keyboard cursor get the
+                        same zinc tint, an arrival gets the blue one for its
+                        window (it wins while it lasts), and `group` lets the
+                        row's copy chips stay quiet until hover or focus lands
+                        inside. Reduced motion keeps every tint but drops the
+                        fades. */}
                     <RovingRow
                       index={i}
                       onOpen={toggle}
                       label={`${log.method} ${log.path}`}
-                      className={`transition-colors ${
-                        isOpen ? "bg-zinc-800/60" : "hover:bg-zinc-800/40"
+                      className={`group transition-colors motion-reduce:transition-none ${
+                        isFresh
+                          ? "bg-blue-900/40"
+                          : isOpen
+                            ? "bg-zinc-800/60"
+                            : "hover:bg-zinc-800/40 focus-visible:bg-zinc-800/40"
                       }`}
                     >
                       <td className="px-3 py-3.5">
@@ -733,7 +797,28 @@ export function RequestsClient({
                         </span>
                       </td>
                       <td className="px-4 py-3.5 font-mono text-[11px] text-zinc-400">
-                        {log.debugId ?? "—"}
+                        {log.debugId ? (
+                          <span className="flex items-center gap-1.5">
+                            {log.debugId}
+                            {/* Revealed by row hover or by focus landing
+                                anywhere inside the row, so the chip is quiet
+                                on a dense table and still one Tab stop away.
+                                stopPropagation keeps copying from toggling
+                                the row open. */}
+                            <span
+                              onClick={(e) => e.stopPropagation()}
+                              className="opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 motion-reduce:transition-none"
+                            >
+                              <CopyButton
+                                text={log.debugId}
+                                label="Copy debug id"
+                                ariaLabel={`Copy debug id ${log.debugId}`}
+                              />
+                            </span>
+                          </span>
+                        ) : (
+                          "not reported"
+                        )}
                       </td>
                       <td className="px-4 py-3.5 text-xs text-zinc-400">
                         {fmtTimeWithSeconds(log.createdAt)}
@@ -742,7 +827,14 @@ export function RequestsClient({
                     {isOpen && (
                       <tr className="bg-zinc-900/80">
                         <td colSpan={8} className="p-0">
-                          <div className="sticky left-0 w-[100cqw] space-y-4 px-5 pb-5 pt-3">
+                          {/* Trace expansion enters over 200ms: fading in and
+                              settling down from a 4px rise. `starting:` is
+                              the insertion style, so the transition runs only
+                              when the panel mounts — there is nothing to
+                              unmount or time. Every part sits behind
+                              motion-safe, so reduced motion renders the same
+                              panel with no travel at all. */}
+                          <div className="sticky left-0 w-[100cqw] space-y-4 px-5 pb-5 pt-3 motion-safe:transition-[opacity,translate] motion-safe:duration-200 motion-safe:ease-out motion-safe:starting:opacity-0 motion-safe:starting:-translate-y-1">
                             <section>
                               <div className="mb-1.5 flex items-center justify-between">
                                 <SectionLabel as="p">

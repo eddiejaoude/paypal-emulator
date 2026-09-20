@@ -105,7 +105,7 @@ export function SandboxSheet({
       <div
         aria-hidden
         onClick={onClose}
-        className="fixed inset-0 bg-zinc-950/70 backdrop-blur-[2px]"
+        className="overlay-fade fixed inset-0 bg-zinc-950/70 backdrop-blur-[2px]"
       />
       <div
         ref={panelRef}
@@ -113,7 +113,7 @@ export function SandboxSheet({
         aria-modal="true"
         aria-labelledby={titleId}
         data-testid="sandbox-sheet"
-        className="relative w-full max-w-md rounded-xl border border-zinc-700 bg-zinc-900 shadow-2xl"
+        className="modal-enter relative w-full max-w-md rounded-xl border border-zinc-700 bg-zinc-900 shadow-2xl"
       >
         <div className="flex items-start justify-between gap-4 border-b border-zinc-800 px-5 py-4">
           <div>

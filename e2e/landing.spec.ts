@@ -141,6 +141,46 @@ test.describe("Landing page", () => {
     await expect(flow.getByText("webhook deliveries")).toBeHidden();
   });
 
+  test("the diagram traces a packet along the selected mode's route", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    const flow = page.locator(".react-flow");
+
+    // Pin the mode first — the cycle advances every 9s and would otherwise
+    // move the route out from under the count. This project runs with no
+    // reduced-motion preference, so packets are mounted.
+    await page
+      .getByRole("button", { name: "Offline · no credentials" })
+      .click();
+
+    const packets = flow.getByTestId(/^rf__packet-/);
+    // The offline route: app → proxy → emulator → relay → app.
+    await expect(packets).toHaveCount(4);
+    // Route emphasis is a static hook on the endpoints, independent of the
+    // dot: the emulator is on the offline route, the tunnel is not.
+    await expect(
+      flow.locator('[data-testid="rf__node-emulator"] [data-on-route="true"]'),
+    ).toBeVisible();
+    await expect(
+      flow.locator('[data-testid="rf__node-tunnel"] [data-on-route]'),
+    ).toHaveCount(0);
+
+    // Tunnel mode adds the PayPal → tunnel → relay leg, so five packets.
+    await page.getByRole("button", { name: "Sandbox · tunnel" }).click();
+    await expect(packets).toHaveCount(5);
+    await expect(
+      flow.locator('[data-testid="rf__node-tunnel"] [data-on-route="true"]'),
+    ).toBeVisible();
+    await expect(
+      flow.locator('[data-testid="rf__node-emulator"] [data-on-route]'),
+    ).toHaveCount(0);
+
+    // Poll mode drops the tunnel leg again: PayPal → relay direct.
+    await page.getByRole("button", { name: "Sandbox · poll mode" }).click();
+    await expect(packets).toHaveCount(4);
+  });
+
   test("the diagram is a labelled figure described by its caption", async ({
     page,
   }) => {
@@ -205,6 +245,53 @@ test.describe("Landing page", () => {
     await expect(
       page.getByText("Not affiliated with PayPal.", { exact: false }),
     ).toBeVisible();
+  });
+});
+
+/**
+ * The reduced-motion half of the diagram's #523 behaviour. SMIL packet
+ * travel answers to no media query, so the only enforceable gate is that the
+ * packet element is never mounted — asserted directly, not through a pixel
+ * or a computed style. The autoplay offer goes with it: a control whose only
+ * output is motion the visitor already declined is not shown. What stays is
+ * the static reading of the route — lit wires, endpoint emphasis, and a mode
+ * toggle that still works, because selection is the authority, not motion.
+ */
+test.describe("Landing page diagram under reduced motion", () => {
+  test.use({ contextOptions: { reducedMotion: "reduce" } });
+
+  test("nothing travels, and the route still reads statically", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    const flow = page.locator(".react-flow");
+    await expect(flow.getByText("Your app")).toBeVisible();
+
+    await expect(flow.getByTestId(/^rf__packet-/)).toHaveCount(0);
+    await expect(page.locator(".animate-tab-progress")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Auto-cycle" })).toHaveCount(
+      0,
+    );
+
+    // The offline route still reads: its four wires keep the animated-class
+    // dashes (suppressed to a static pattern under reduce, proven in
+    // e2e/visual.spec.ts), and the endpoints keep their emphasis hook.
+    await expect(flow.locator(".react-flow__edge.animated")).toHaveCount(4);
+    await expect(
+      flow.locator('[data-testid="rf__node-emulator"] [data-on-route="true"]'),
+    ).toBeVisible();
+    await expect(
+      flow.locator('[data-testid="rf__node-paypal"] [data-on-route]'),
+    ).toHaveCount(0);
+
+    // Picking a mode still re-lights the story — selection, not animation,
+    // is the authority.
+    await page.getByRole("button", { name: "Sandbox · poll mode" }).click();
+    await expect(
+      flow.getByText("polled every few seconds — no tunnel"),
+    ).toBeVisible();
+    await expect(flow.locator(".react-flow__edge.animated")).toHaveCount(4);
+    await expect(flow.getByTestId(/^rf__packet-/)).toHaveCount(0);
   });
 });
 

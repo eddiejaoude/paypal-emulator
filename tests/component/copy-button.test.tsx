@@ -160,6 +160,19 @@ describe("CopyButton", () => {
     expect(button().textContent).toContain("Copy ID");
   });
 
+  it("draws the check on success — copy-check marks the glyph, the tint marks the chip (#523)", async () => {
+    const user = userEvent.setup();
+    clipboardThat("accepts");
+    render(<CopyButton text="PAY-123" label="Copy ID" />);
+
+    await user.click(button());
+
+    // The class is the contract globals.css animates; reduced-motion draws
+    // the same glyph instantly instead.
+    expect(button().querySelector(".copy-check")).not.toBeNull();
+    expect(button().className).toContain("text-green-400");
+  });
+
   it("restarts the reset window on a second press instead of inheriting the first", async () => {
     clipboardThat("accepts");
     vi.useFakeTimers();

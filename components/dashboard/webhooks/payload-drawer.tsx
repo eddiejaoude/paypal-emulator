@@ -10,7 +10,7 @@
 
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useRouter } from "next/navigation";
-import { copyLabel, useCopied } from "@/components/ui/copy-button";
+import { CopyButton, copyLabel, useCopied } from "@/components/ui/copy-button";
 import type { WebhookEvent } from "@/types";
 import { getWebhookEventDetail } from "@/app/actions/webhook";
 import { eventPayloadTypes, fixtureFileName } from "@/lib/payload-types";
@@ -312,11 +312,22 @@ export function EventDrawer({
       >
         {/* Header */}
         <div className="flex items-center justify-between border-b border-zinc-800 px-5 py-4">
-          <div>
-            <p className="font-mono text-sm font-medium text-zinc-200">
-              {event.type}
-            </p>
-            <p className="mt-0.5 font-mono text-xs text-zinc-400">{event.id}</p>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <p className="truncate font-mono text-sm font-medium text-zinc-200">
+                {event.type}
+              </p>
+              {/* The two ids a handler actually names in code — the event
+                  type its switch matches on and the delivery id PayPal
+                  support asks for. */}
+              <CopyButton text={event.type} label="Copy event type" />
+            </div>
+            <div className="mt-0.5 flex items-center gap-2">
+              <p className="truncate font-mono text-xs text-zinc-400">
+                {event.id}
+              </p>
+              <CopyButton text={event.id} label="Copy event ID" />
+            </div>
           </div>
           <Button
             ref={closeButtonRef}
@@ -339,7 +350,10 @@ export function EventDrawer({
             <SectionLabel as="h3" className="mb-3">
               Delivery attempts ({event.attempts.length})
             </SectionLabel>
-            <AttemptTimeline attempts={event.attempts} />
+            <AttemptTimeline
+              attempts={event.attempts}
+              pending={resendState === "pending"}
+            />
           </section>
 
           {/* Payload */}
@@ -423,9 +437,14 @@ export function EventDrawer({
                 className="w-full gap-2 rounded-md font-medium"
               >
                 <IconShield />
-                {reverifyState === "pending"
-                  ? "Asking PayPal…"
-                  : "Re-verify signature"}
+                {/* Fixed-width label slot: the state word swaps in place, so
+                    the button's geometry and the shield beside it never
+                    move when the answer comes back. */}
+                <span className="inline-block w-36 text-center">
+                  {reverifyState === "pending"
+                    ? "Asking PayPal…"
+                    : "Re-verify signature"}
+                </span>
               </Button>
               <p className="mt-2 text-center text-xs text-zinc-400">
                 {reverifyMessage ||
@@ -453,15 +472,38 @@ export function EventDrawer({
                 className="w-full gap-2 rounded-md font-medium"
               >
                 <IconRefresh />
-                {resendState === "success"
-                  ? "Forwarded!"
-                  : resendState === "error"
-                    ? resendError
-                    : resendState === "pending"
-                      ? "Forwarding…"
-                      : "Retry forward"}
+                {/* Fixed-width label slot: "Retry forward" → "Forwarding…" →
+                    "Forwarded!" / "Retry failed" all occupy the same span,
+                    so the button's geometry and the icon beside it never
+                    move between states. The DETAIL lives on the status line
+                    below — an error sentence in the button used to wrap the
+                    whole control taller. */}
+                <span className="inline-block w-28 text-center">
+                  {resendState === "success"
+                    ? "Forwarded!"
+                    : resendState === "error"
+                      ? "Retry failed"
+                      : resendState === "pending"
+                        ? "Forwarding…"
+                        : "Retry forward"}
+                </span>
               </Button>
-              <p className="mt-2 text-center text-xs text-zinc-400">
+              {/* The outcome, on a line whose height is reserved whether or
+                  not it has anything to say — the footer never jumps when an
+                  error lands or clears. role=status announces it. */}
+              <p
+                role="status"
+                className={`mt-2 min-h-4 text-center font-mono text-[11px] ${
+                  resendState === "error" ? "text-red-400" : "text-green-400"
+                }`}
+              >
+                {resendState === "error"
+                  ? resendError
+                  : resendState === "success"
+                    ? "Recorded — newest attempt at the top of the timeline."
+                    : ""}
+              </p>
+              <p className="mt-1 text-center text-xs text-zinc-400">
                 {retryRefused
                   ? "Retry is disabled: this delivery failed signature verification, so Studio will not send it to your app."
                   : "Re-sends the raw payload to your configured forward target (STUDIO_FORWARD_URL)."}

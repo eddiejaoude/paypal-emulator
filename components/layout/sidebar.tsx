@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import type { ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { EnvToggle } from "@/components/layout/env-toggle";
 import { NavDrawer } from "@/components/layout/nav-drawer";
 import {
@@ -138,6 +138,9 @@ function NavRow({
       <Link
         href={item.href}
         title={`Go to ${item.label} — press g then ${item.shortcut}`}
+        // The marker below slides to whichever row carries this flag, so
+        // the position the rail claims is the position it draws (#523).
+        data-nav-active={isActive}
         className={`flex items-center gap-2.5 rounded-md px-3 text-sm transition-colors ${
           touch ? "py-3" : "py-1"
         } ${
@@ -281,6 +284,33 @@ function SidebarPanel({
   touch = false,
 }: SidebarProps & { healthStatus: HealthNavState; touch?: boolean }) {
   const pathname = usePathname();
+  const navRef = useRef<HTMLElement | null>(null);
+  // Where the active row sits inside the nav, for the marker that slides to
+  // it. Measured rather than derived from the item index: the section
+  // labels between groups take vertical room no index knows about.
+  const [marker, setMarker] = useState<{
+    top: number;
+    height: number;
+  } | null>(null);
+
+  useEffect(() => {
+    const nav = navRef.current;
+    if (!nav) return;
+    const active = nav.querySelector<HTMLElement>('a[data-nav-active="true"]');
+    if (!active) {
+      setMarker(null);
+      return;
+    }
+    const navRect = nav.getBoundingClientRect();
+    const rowRect = active.getBoundingClientRect();
+    setMarker({
+      top: rowRect.top - navRect.top + 4,
+      height: Math.max(0, rowRect.height - 8),
+    });
+    // touch re-measures because the drawer's rows are taller than the
+    // rail's; pathname because it moves the active row.
+  }, [pathname, touch]);
+
   // One subscription per panel, feeding both nav badges and the feed further
   // down — the three can never show different data, and one sync costs the
   // rail one request.
@@ -331,7 +361,21 @@ function SidebarPanel({
           Journeys rows plus the three labelled sections (#445). Groups are
           announced by name through each list's aria-label rather than an id
           the panel would duplicate when it renders again inside the drawer. */}
-      <nav className="px-2 py-2">
+      <nav ref={navRef} className="relative px-2 py-2">
+        {/* The sliding position marker (#523): a 2px bar at the active row's
+            edge that travels with the route rather than appearing under it.
+            transform-positioned, so the slide is one compositor move, and
+            absent when nothing is active (a non-nav page like /docs). */}
+        {marker && (
+          <span
+            aria-hidden
+            className="nav-marker"
+            style={{
+              transform: `translateY(${marker.top}px)`,
+              height: `${marker.height}px`,
+            }}
+          />
+        )}
         <ul className="space-y-0.5">
           {navItems
             .filter((item) => item.group === null)

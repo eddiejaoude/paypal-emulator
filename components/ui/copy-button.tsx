@@ -166,7 +166,11 @@ export function CopyButton({
       className={`flex items-center gap-1.5 rounded border text-xs whitespace-nowrap transition-colors ${PADDING[size]} ${
         state === "failed"
           ? "border-amber-900/60 bg-amber-950/30 text-amber-300 hover:border-amber-800/80"
-          : "border-zinc-700 bg-zinc-800 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200"
+          : // Green tint on a success (#523): the outcome IS the colour here,
+            // so reduced-motion keeps it — only the check's draw-on is motion.
+            state === "copied"
+            ? "border-green-800/60 bg-green-950/30 text-green-400"
+            : "border-zinc-700 bg-zinc-800 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200"
       }`}
     >
       {state === "copied" ? (
@@ -186,6 +190,9 @@ function GlyphCheck() {
     <svg width="11" height="11" viewBox="0 0 16 16" fill="none" aria-hidden>
       <path
         d="M3 8l4 4 6-7"
+        // copy-check draws the stroke on over ~220ms (#523). Dasharray 24
+        // covers the path's ~15-unit length with room to spare.
+        className="copy-check"
         stroke="currentColor"
         strokeWidth="1.8"
         strokeLinecap="round"

@@ -1,0 +1,324 @@
+/**
+ * `components/dashboard/requests-client` — the #523 motion contract as it
+ * lands on the API Requests table.
+ *
+ * Four behaviours are asserted off the DOM rather than off a spec sheet:
+ *
+ *   - a row introduced by a prop update (the SSE-driven router.refresh())
+ *     carries the arrival tint for its window, and rows already on screen —
+ *     including the whole first render — never do;
+ *   - expanding a row mounts the trace panel with its enter transition, and
+ *     collapsing removes it again;
+ *   - hover and the roving keyboard cursor share one row tint, with the
+ *     row's copy chip quiet until hover or focus lands inside;
+ *   - the request id in the correlation panel and the debug id in the row
+ *     each carry a CopyButton that writes that id to the clipboard.
+ *
+ * jsdom does not animate, so the reduced-motion half of the contract is
+ * asserted structurally: every moving part is gated `motion-safe:` or
+ * `motion-reduce:transition-none`, which is what makes the same render
+ * static when the OS asks for it.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import type { ApiLogEntry } from "@/lib/api-log-store";
+import { RequestsClient } from "@/components/dashboard/requests-client";
+import { replayRecordedRequest } from "@/app/actions/requests";
+
+// The replay editor imports the Server Action module eagerly; it pulls in
+// next/headers, which does not exist in jsdom. Only the replay test below
+// stubs an answer; the rest never reach it.
+vi.mock("@/app/actions/requests", () => ({
+  replayRecordedRequest: vi.fn(),
+}));
+
+/** A recorded call, with the fields the table reads filled in. */
+function log(id: string, over: Partial<ApiLogEntry> = {}): ApiLogEntry {
+  return {
+    id,
+    method: "GET",
+    path: `/v2/checkout/orders/${id}`,
+    status: 201,
+    durationMs: 42,
+    target: "emulator",
+    requestHeaders: { "Content-Type": "application/json" },
+    requestBody: "{}",
+    responseBody: "{}",
+    createdAt: "2026-09-20T10:00:00.000Z",
+    ...over,
+  };
+}
+
+/** The table as the page renders it, unfiltered. */
+function table(logs: ApiLogEntry[]) {
+  return render(
+    <RequestsClient
+      logs={logs}
+      version="0.0.0-test"
+      resourceRefs={{}}
+      timelineRowKeys={{}}
+      filter={null}
+      page={1}
+      pageSize={20}
+      total={logs.length}
+    />,
+  );
+}
+
+/** The tint class a fresh row wears for its window. */
+const ARRIVAL = "bg-blue-900/40";
+
+/** The clickable row for one recorded call. */
+function rowFor(id: string): HTMLElement {
+  return screen.getByRole("row", {
+    name: `GET /v2/checkout/orders/${id}`,
+  });
+}
+
+describe("arrival highlight", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("marks nothing on the first render, however many rows it has", () => {
+    table([log("a"), log("b")]);
+
+    for (const row of screen.getAllByRole("row")) {
+      expect(row.className).not.toContain(ARRIVAL);
+    }
+  });
+
+  it("tints the row a prop update introduces, and only that row", () => {
+    const view = table([log("a"), log("b")]);
+    view.rerender(
+      <RequestsClient
+        logs={[log("new"), log("a"), log("b")]}
+        version="0.0.0-test"
+        resourceRefs={{}}
+        timelineRowKeys={{}}
+        filter={null}
+        page={1}
+        pageSize={20}
+        total={3}
+      />,
+    );
+
+    expect(rowFor("new").className).toContain(ARRIVAL);
+    expect(rowFor("a").className).not.toContain(ARRIVAL);
+    expect(rowFor("b").className).not.toContain(ARRIVAL);
+  });
+
+  it("lets the tint settle inside the arrival window", () => {
+    const view = table([log("a")]);
+    view.rerender(
+      <RequestsClient
+        logs={[log("new"), log("a")]}
+        version="0.0.0-test"
+        resourceRefs={{}}
+        timelineRowKeys={{}}
+        filter={null}
+        page={1}
+        pageSize={20}
+        total={2}
+      />,
+    );
+    expect(rowFor("new").className).toContain(ARRIVAL);
+
+    act(() => void vi.advanceTimersByTime(800));
+
+    expect(rowFor("new").className).not.toContain(ARRIVAL);
+  });
+
+  it("tints a call that lands on a table that was empty", () => {
+    // The boundary case: the first render's baseline is the EMPTY set, not
+    // an unset one — a call arriving while the developer stares at "No
+    // requests recorded yet" is still an arrival.
+    const view = table([]);
+    view.rerender(
+      <RequestsClient
+        logs={[log("first")]}
+        version="0.0.0-test"
+        resourceRefs={{}}
+        timelineRowKeys={{}}
+        filter={null}
+        page={1}
+        pageSize={20}
+        total={1}
+      />,
+    );
+
+    expect(rowFor("first").className).toContain(ARRIVAL);
+  });
+
+  it("tints nothing when an update carries no new ids", () => {
+    const view = table([log("a"), log("b")]);
+    // A refresh that only re-reads the same rows — the common case — must
+    // not flash the table.
+    view.rerender(
+      <RequestsClient
+        logs={[log("a"), log("b")]}
+        version="0.0.0-test"
+        resourceRefs={{}}
+        timelineRowKeys={{}}
+        filter={null}
+        page={1}
+        pageSize={20}
+        total={2}
+      />,
+    );
+
+    expect(rowFor("a").className).not.toContain(ARRIVAL);
+    expect(rowFor("b").className).not.toContain(ARRIVAL);
+  });
+});
+
+describe("trace expansion", () => {
+  it("opens the detail with its enter transition, all of it motion-gated", () => {
+    const { container } = table([log("a")]);
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Expand request GET /v2/checkout/orders/a",
+      }),
+    );
+
+    expect(screen.getByText("Request headers")).toBeTruthy();
+    // The animated wrapper: fades in and settles from a 4px rise over 200ms,
+    // every declaration behind motion-safe so the same panel is static when
+    // the OS asks for reduced motion.
+    const panel = container.querySelector(
+      ".motion-safe\\:starting\\:opacity-0",
+    );
+    expect(panel).not.toBeNull();
+    // `translate`, not `transform`: Tailwind 4's translate utilities set the
+    // standalone CSS property, so that is the one the transition lists.
+    expect(panel!.className).toContain(
+      "motion-safe:transition-[opacity,translate]",
+    );
+    expect(panel!.className).toContain("motion-safe:duration-200");
+    expect(panel!.className).toContain("motion-safe:starting:-translate-y-1");
+  });
+
+  it("collapses on a second press", () => {
+    table([log("a")]);
+    const toggle = screen.getByRole("button", {
+      name: "Expand request GET /v2/checkout/orders/a",
+    });
+
+    fireEvent.click(toggle);
+    expect(screen.getByText("Request headers")).toBeTruthy();
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Collapse request GET /v2/checkout/orders/a",
+      }),
+    );
+    expect(screen.queryByText("Request headers")).toBeNull();
+  });
+});
+
+describe("row choreography", () => {
+  it("gives hover and the keyboard cursor the same tint, gated for reduced motion", () => {
+    table([log("a")]);
+
+    const row = rowFor("a");
+    expect(row.className).toContain("group");
+    expect(row.className).toContain("hover:bg-zinc-800/40");
+    expect(row.className).toContain("focus-visible:bg-zinc-800/40");
+    expect(row.className).toContain("motion-reduce:transition-none");
+  });
+
+  it("keeps the copy chip quiet until hover or focus reaches the row", () => {
+    table([log("a", { debugId: "dbg-1" })]);
+
+    const chip = screen.getByRole("button", {
+      name: "Copy debug id dbg-1",
+    });
+    const wrapper = chip.parentElement!;
+    expect(wrapper.className).toContain("opacity-0");
+    expect(wrapper.className).toContain("group-hover:opacity-100");
+    expect(wrapper.className).toContain("group-focus-within:opacity-100");
+    expect(wrapper.className).toContain("motion-reduce:transition-none");
+  });
+});
+
+describe("copy affordances", () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+
+  beforeEach(() => {
+    writeText.mockClear();
+    Object.defineProperty(window.navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+  });
+
+  it("copies the debug id from the row without opening it", async () => {
+    table([log("a", { debugId: "dbg-42" })]);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Copy debug id dbg-42" }),
+    );
+
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith("dbg-42"));
+    // stopPropagation: copying an id is not a request to open the trace.
+    expect(screen.queryByText("Request headers")).toBeNull();
+  });
+
+  it("says 'not reported' where PayPal sent no debug id, and offers no chip", () => {
+    table([log("a")]);
+
+    expect(screen.getByText("not reported")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Copy debug id/ })).toBeNull();
+  });
+
+  it("copies the request id from the correlation panel", async () => {
+    table([log("a", { requestId: "req-9" })]);
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Expand request GET /v2/checkout/orders/a",
+      }),
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Copy request id req-9" }),
+    );
+
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith("req-9"));
+    expect(screen.getByText("Copied")).toBeTruthy();
+  });
+
+  it("copies the debug id a replay answer carries", async () => {
+    vi.mocked(replayRecordedRequest).mockResolvedValue({
+      success: true,
+      status: 202,
+      responseBody: "{}",
+      debugId: "dbg-replay-1",
+    });
+    table([log("a")]);
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Expand request GET /v2/checkout/orders/a",
+      }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Replay" }));
+    fireEvent.click(screen.getByRole("button", { name: "Send replay" }));
+
+    const chip = await screen.findByRole("button", {
+      name: "Copy debug id dbg-replay-1",
+    });
+    fireEvent.click(chip);
+
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith("dbg-replay-1"));
+  });
+});

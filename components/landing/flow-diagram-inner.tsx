@@ -4,10 +4,13 @@ import { useCallback, useId, useMemo, useState } from "react";
 import {
   Background,
   BackgroundVariant,
+  BaseEdge,
   Handle,
   Position,
   ReactFlow,
+  getBezierPath,
   type Edge,
+  type EdgeProps,
   type Node,
   type NodeProps,
 } from "@xyflow/react";
@@ -25,6 +28,13 @@ import { Button } from "@/components/ui/button";
  * `animationend` — not a timer — advances the mode, so bar and switch can
  * never drift apart. Clicking any chip stops the cycle for good: once someone
  * has chosen a mode, moving it out from under them is hostile.
+ *
+ * The selected mode is the only authority for the picture: active wires keep
+ * their marching dashes and additionally carry a single packet dot riding the
+ * edge path (SMIL, so no rAF loop and nothing to throttle), and the nodes on
+ * the route get a brighter border. Under prefers-reduced-motion nothing
+ * travels — no packets, no auto-cycle — and the route still reads through the
+ * static dashes, edge tint, and node borders.
  */
 
 // Tunnel and poll mode are the product's two mutually-exclusive webhook relay
@@ -44,7 +54,14 @@ const DOT: Record<Tone, string> = {
   zinc: "bg-zinc-400",
 };
 
-type CardData = { title: string; sub: string; tone: Tone; dimmed?: boolean };
+type CardData = {
+  title: string;
+  sub: string;
+  tone: Tone;
+  dimmed?: boolean;
+  /** Sits on the selected mode's route — carries the brighter border. */
+  onRoute?: boolean;
+};
 type CardNodeType = Node<CardData, "card">;
 type GroupData = { label: string; sub: string };
 type GroupNodeType = Node<GroupData, "studio">;
@@ -111,12 +128,13 @@ function WirePoints() {
   );
 }
 
-function CardNode({ data }: NodeProps<CardNodeType>) {
+export function CardNode({ data }: NodeProps<CardNodeType>) {
   return (
     <div
-      className={`w-[236px] rounded-lg border border-zinc-700 bg-zinc-900 px-3.5 py-3 shadow-lg transition-opacity duration-300 ${
-        data.dimmed ? "opacity-25" : ""
-      }`}
+      data-on-route={data.onRoute || undefined}
+      className={`w-[236px] rounded-lg border bg-zinc-900 px-3.5 py-3 shadow-lg transition-[opacity,border-color] duration-500 ${
+        data.dimmed ? "opacity-25 " : ""
+      }${data.onRoute ? "border-zinc-400" : "border-zinc-700"}`}
     >
       <div className="flex items-center gap-2">
         <span
@@ -148,9 +166,24 @@ const NODE_TYPES = { card: CardNode, studio: StudioGroupNode };
 
 // ─── Layout ───────────────────────────────────────────────────────────────────
 
-/** Static positions; `dimmed` is filled in per mode at render time. */
-function buildNodes(mode: Mode): LandingNode[] {
-  return [
+/** The card ids sitting on the selected mode's route — endpoints of its
+ *  active wires. The group frame is a container, never an endpoint. */
+function routeNodes(mode: Mode): Set<string> {
+  const onRoute = new Set<string>();
+  for (const w of WIRES) {
+    if (w.modes.includes(mode)) {
+      onRoute.add(w.source);
+      onRoute.add(w.target);
+    }
+  }
+  return onRoute;
+}
+
+/** Static positions; `dimmed` and `onRoute` are filled in per mode at render
+ *  time. */
+export function buildNodes(mode: Mode): LandingNode[] {
+  const onRoute = routeNodes(mode);
+  const nodes: LandingNode[] = [
     // Parents must precede children in the array.
     {
       id: "studio",
@@ -237,6 +270,10 @@ function buildNodes(mode: Mode): LandingNode[] {
       },
     },
   ];
+  for (const node of nodes) {
+    if (node.type === "card") node.data.onRoute = onRoute.has(node.id);
+  }
+  return nodes;
 }
 
 // ─── Wiring ───────────────────────────────────────────────────────────────────
@@ -249,6 +286,11 @@ type Wire = {
   targetHandle: string;
   label: string;
   modes: Mode[];
+  /** Packet timing in seconds: `dur` tracks the wire's length so dots move
+   *  at one speed, and `begin` staggers them so the first frame after a mode
+   *  switch reads as flow propagating down the route, not a synchronized
+   *  departure. */
+  packet: { dur: number; begin: number };
 };
 
 const WIRES: Wire[] = [
@@ -260,6 +302,7 @@ const WIRES: Wire[] = [
     targetHandle: "tl",
     label: "create · capture · subscribe",
     modes: ["offline", "tunnel", "poll"],
+    packet: { dur: 1.6, begin: 0 },
   },
   {
     id: "proxy-emulator",
@@ -269,6 +312,7 @@ const WIRES: Wire[] = [
     targetHandle: "tt",
     label: "no credentials → emulator",
     modes: ["offline"],
+    packet: { dur: 0.8, begin: 1.2 },
   },
   {
     id: "emulator-relay",
@@ -278,6 +322,7 @@ const WIRES: Wire[] = [
     targetHandle: "tt",
     label: "fires real webhook events",
     modes: ["offline"],
+    packet: { dur: 0.8, begin: 2.0 },
   },
   {
     id: "proxy-paypal",
@@ -287,6 +332,7 @@ const WIRES: Wire[] = [
     targetHandle: "tl",
     label: "credentials set → real API",
     modes: ["tunnel", "poll"],
+    packet: { dur: 1.6, begin: 1.2 },
   },
   {
     id: "paypal-tunnel",
@@ -296,6 +342,7 @@ const WIRES: Wire[] = [
     targetHandle: "tt",
     label: "webhook deliveries",
     modes: ["tunnel"],
+    packet: { dur: 1.4, begin: 2.6 },
   },
   {
     id: "tunnel-relay",
@@ -305,6 +352,7 @@ const WIRES: Wire[] = [
     targetHandle: "tr",
     label: "",
     modes: ["tunnel"],
+    packet: { dur: 1.6, begin: 0.8 },
   },
   {
     id: "paypal-relay",
@@ -314,6 +362,7 @@ const WIRES: Wire[] = [
     targetHandle: "tr",
     label: "polled every few seconds — no tunnel",
     modes: ["poll"],
+    packet: { dur: 2.2, begin: 0.8 },
   },
   {
     id: "relay-app",
@@ -323,19 +372,31 @@ const WIRES: Wire[] = [
     targetHandle: "tb",
     label: "forwarded to your handler",
     modes: ["offline", "tunnel", "poll"],
+    packet: { dur: 2.0, begin: 0.4 },
   },
 ];
 
-function buildEdges(mode: Mode): Edge[] {
+type WireEdgeData = { packet?: { dur: number; begin: number } };
+
+export function buildEdges(mode: Mode, reducedMotion: boolean): Edge[] {
   return WIRES.map((w) => {
     const active = w.modes.includes(mode);
     return {
       id: w.id,
+      type: "wire",
       source: w.source,
       sourceHandle: w.sourceHandle,
       target: w.target,
       targetHandle: w.targetHandle,
       animated: active,
+      // The packet exists only while its wire is on the route AND motion is
+      // welcome: SMIL answers to no media query, so the gate is whether the
+      // element is rendered at all. Under reduce the wire's static dashes,
+      // tint, and label still carry the route.
+      data:
+        active && !reducedMotion
+          ? ({ packet: w.packet } satisfies WireEdgeData)
+          : undefined,
       label: active && w.label ? w.label : undefined,
       interactionWidth: 0,
       style: {
@@ -355,6 +416,76 @@ function buildEdges(mode: Mode): Edge[] {
     };
   });
 }
+
+/** The diagram's one edge type: the default bezier wire plus a single packet
+ *  dot riding the path. The dot is SMIL `<animateMotion>` over the SAME path
+ *  string the wire draws, so it cannot drift off the line it depicts, and it
+ *  is mounted only for active wires under no-preference — `buildEdges` strips
+ *  `data.packet` under reduced motion, so nothing here travels then. */
+export function WireEdge({
+  id,
+  sourceX,
+  sourceY,
+  targetX,
+  targetY,
+  sourcePosition,
+  targetPosition,
+  label,
+  labelStyle,
+  labelShowBg,
+  labelBgStyle,
+  labelBgPadding,
+  labelBgBorderRadius,
+  style,
+  interactionWidth,
+  data,
+}: EdgeProps) {
+  const [path, labelX, labelY] = getBezierPath({
+    sourceX,
+    sourceY,
+    sourcePosition,
+    targetX,
+    targetY,
+    targetPosition,
+  });
+  const packet = (data as WireEdgeData | undefined)?.packet;
+  return (
+    <>
+      <BaseEdge
+        id={id}
+        path={path}
+        labelX={labelX}
+        labelY={labelY}
+        label={label}
+        labelStyle={labelStyle}
+        labelShowBg={labelShowBg}
+        labelBgStyle={labelBgStyle}
+        labelBgPadding={labelBgPadding}
+        labelBgBorderRadius={labelBgBorderRadius}
+        style={style}
+        interactionWidth={interactionWidth}
+      />
+      {packet && (
+        <circle
+          data-testid={`rf__packet-${id}`}
+          r={2.5}
+          fill="#e4e4e7"
+          opacity={0.9}
+        >
+          <animateMotion
+            dur={`${packet.dur}s`}
+            begin={`${packet.begin}s`}
+            repeatCount="indefinite"
+            path={path}
+          />
+        </circle>
+      )}
+    </>
+  );
+}
+
+// edgeTypes, like nodeTypes, must be referentially stable across renders.
+const EDGE_TYPES = { wire: WireEdge };
 
 // ─── Component ────────────────────────────────────────────────────────────────
 
@@ -387,7 +518,7 @@ const MODES: Array<{ id: Mode; label: string; activeChip: string }> = [
 const IDLE_CHIP =
   "border-zinc-800 bg-zinc-900 text-zinc-400 hover:border-zinc-700 hover:text-zinc-300";
 
-const NEXT_MODE: Record<Mode, Mode> = {
+export const NEXT_MODE: Record<Mode, Mode> = {
   offline: "tunnel",
   tunnel: "poll",
   poll: "offline",
@@ -398,11 +529,15 @@ export default function FlowDiagramInner() {
   // Autoplay is motion the visitor did not ask for, so honour the OS setting.
   // Safe to read during init: this component is loaded with `ssr: false`, so
   // there is no server render to mismatch.
-  const [cycling, setCycling] = useState(
-    () => !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+  const [reducedMotion] = useState(
+    () => window.matchMedia("(prefers-reduced-motion: reduce)").matches,
   );
+  const [cycling, setCycling] = useState(!reducedMotion);
   const nodes = useMemo(() => buildNodes(mode), [mode]);
-  const edges = useMemo(() => buildEdges(mode), [mode]);
+  const edges = useMemo(
+    () => buildEdges(mode, reducedMotion),
+    [mode, reducedMotion],
+  );
   // The caption's id, so `aria-describedby` can point at it without a
   // hand-picked global id.
   const captionId = useId();
@@ -445,7 +580,10 @@ export default function FlowDiagramInner() {
             </button>
           );
         })}
-        {!cycling && (
+        {/* Reduced motion gets no autoplay affordance: offering a control
+            whose only output is motion the visitor already declined is worse
+            than not offering it. */}
+        {!cycling && !reducedMotion && (
           <Button variant="ghost" pill onClick={() => setCycling(true)}>
             Auto-cycle
           </Button>
@@ -474,6 +612,7 @@ export default function FlowDiagramInner() {
             nodes={nodes}
             edges={edges}
             nodeTypes={NODE_TYPES}
+            edgeTypes={EDGE_TYPES}
             colorMode="dark"
             fitView
             fitViewOptions={{ padding: 0.06 }}

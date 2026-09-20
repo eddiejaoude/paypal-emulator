@@ -109,7 +109,7 @@ export function NavDrawerTrigger() {
       aria-label="Open navigation menu"
       aria-expanded={open}
       aria-controls={DRAWER_ID}
-      className="-ml-1.5 h-11 w-11 flex-shrink-0 rounded-md hover:bg-zinc-900 md:hidden"
+      className="toolbar-chip -ml-1.5 h-11 w-11 flex-shrink-0 rounded-md hover:bg-zinc-900 md:hidden"
     >
       <IconMenu />
     </Button>
@@ -177,7 +177,7 @@ export function NavDrawer({ children }: { children: React.ReactNode }) {
       <div
         aria-hidden
         onClick={close}
-        className="fixed inset-0 z-40 bg-zinc-950/70 backdrop-blur-[2px]"
+        className="overlay-fade fixed inset-0 z-40 bg-zinc-950/70 backdrop-blur-[2px]"
       />
       <div
         ref={panelRef}
@@ -190,7 +190,7 @@ export function NavDrawer({ children }: { children: React.ReactNode }) {
         onClick={(e) => {
           if ((e.target as HTMLElement).closest("a[href]")) close();
         }}
-        className="fixed left-0 top-0 z-50 flex h-full w-72 max-w-[85vw] flex-col overflow-y-auto border-r border-zinc-800 bg-zinc-950 shadow-2xl"
+        className="drawer-enter fixed left-0 top-0 z-50 flex h-full w-72 max-w-[85vw] flex-col overflow-y-auto border-r border-zinc-800 bg-zinc-950 shadow-2xl"
       >
         <Button
           ref={closeButtonRef}

@@ -26,7 +26,7 @@ export function ChaosChip({ chaos }: { chaos: ChaosSettings }) {
       href="/dashboard/settings?tab=testing#chaos"
       data-testid="chaos-chip"
       title={`Chaos is on: ${chaosSummary(chaos)}. Click to change it in Settings.`}
-      className="flex h-11 items-center gap-1.5 rounded-md border border-amber-900/50 bg-amber-950/30 px-2.5 text-xs font-medium text-amber-300 transition-colors hover:border-amber-700 hover:bg-amber-950/60 md:h-auto md:py-1.5"
+      className="toolbar-chip toolbar-enter flex h-11 items-center gap-1.5 rounded-md border border-amber-900/50 bg-amber-950/30 px-2.5 text-xs font-medium text-amber-300 hover:border-amber-700 hover:bg-amber-950/60 md:h-auto md:py-1.5"
     >
       <IconWarn size={11} />
       <span>Chaos</span>

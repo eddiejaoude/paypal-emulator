@@ -261,7 +261,7 @@ export function SyncIndicator({
                 ? "Some sandbox data types not synced or stale — click to manage"
                 : "All sandbox data synced recently · click to manage"
         }
-        className="font-medium disabled:opacity-70"
+        className="toolbar-chip font-medium disabled:opacity-70"
       >
         <IconRefresh
           className={syncing === "all" ? "animate-spin" : undefined}
@@ -271,7 +271,7 @@ export function SyncIndicator({
 
       {/* ── Dropdown panel ───────────────────────────────────────────────── */}
       {open && (
-        <div className="absolute right-0 top-full z-50 mt-2 w-[340px] rounded-lg border border-zinc-700 bg-zinc-900 shadow-2xl">
+        <div className="overlay-enter absolute right-0 top-full z-50 mt-2 w-[340px] rounded-lg border border-zinc-700 bg-zinc-900 shadow-2xl">
           {/* Header */}
           <div className="flex items-center justify-between border-b border-zinc-800 px-4 py-3">
             {/* The panel answers both questions — where the data comes from,
