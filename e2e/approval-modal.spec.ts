@@ -97,7 +97,7 @@ test.describe("Approval overlay", () => {
     const row = page.locator(`tr[id="${id}"]`);
     await row.getByRole("button", { name: "Change plan" }).click();
     await row
-      .getByRole("combobox", { name: "New plan" })
+      .getByRole("combobox", { name: "Choose a new plan." })
       .selectOption({ label: SAMPLE_PLAN_NAMES.enterpriseAnnual });
     await row.getByRole("button", { name: "Request change" }).click();
     await row.getByRole("link", { name: "Approve change →" }).click();

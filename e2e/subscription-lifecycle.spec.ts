@@ -370,13 +370,14 @@ test.describe("Subscriptions page actions", () => {
     await changePlan.focus();
     await page.keyboard.press("Enter");
 
-    const select = row.getByRole("combobox", { name: "New plan" });
+    const select = row.getByRole("combobox", { name: "Choose a new plan." });
     await expect(select).toBeFocused();
-    const questionId = await select.getAttribute("aria-describedby");
+    const question = row.getByText("Choose a new plan.", { exact: true });
+    const questionId = await question.getAttribute("id");
+    const selectId = await select.getAttribute("id");
     expect(questionId).toBeTruthy();
-    await expect(row.locator(`[id="${questionId}"]`)).toHaveText(
-      "Choose a new plan.",
-    );
+    expect(selectId).toBeTruthy();
+    await expect(question).toHaveAttribute("for", selectId ?? "");
     await expect(row.getByRole("button", { name: "Keep" })).toHaveAttribute(
       "aria-describedby",
       questionId ?? "",
@@ -490,9 +491,9 @@ test.describe("Subscriptions page actions", () => {
     // client-state interaction first, then click it exactly once.
     await expect(async () => {
       await row.getByRole("button", { name: "Change plan" }).click();
-      await expect(row.getByRole("combobox", { name: "New plan" })).toBeVisible(
-        { timeout: 1_000 },
-      );
+      await expect(
+        row.getByRole("combobox", { name: "Choose a new plan." }),
+      ).toBeVisible({ timeout: 1_000 });
     }).toPass({ timeout: 10_000 });
     await row.getByRole("button", { name: "Keep" }).click();
 

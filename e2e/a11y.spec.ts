@@ -122,7 +122,9 @@ test.describe("Accessibility", () => {
 
     await page.keyboard.press("Escape");
     await row.getByRole("button", { name: "Change plan" }).click();
-    await expect(row.getByRole("combobox", { name: "New plan" })).toBeFocused();
+    await expect(
+      row.getByRole("combobox", { name: "Choose a new plan." }),
+    ).toBeFocused();
     await expectNoSeriousA11yViolations(
       page,
       "the subscriber plan-change confirmation",

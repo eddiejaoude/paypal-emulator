@@ -233,6 +233,7 @@ export function SubscriberActions({
   const [approveLink, setApproveLink] = useState<string | null>(null);
   const cancelQuestionId = useId();
   const planQuestionId = useId();
+  const planSelectId = useId();
   const keepRef = useRef<HTMLButtonElement>(null);
   const planSelectRef = useRef<HTMLSelectElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
@@ -403,15 +404,18 @@ export function SubscriberActions({
         className="inline-flex items-center gap-1.5 whitespace-nowrap"
         onKeyDown={(event) => onConfirmationKeyDown(event, "plan")}
       >
-        <span id={planQuestionId} className="text-[11px] text-zinc-400">
+        <label
+          id={planQuestionId}
+          htmlFor={planSelectId}
+          className="text-[11px] text-zinc-400"
+        >
           Choose a new plan.
-        </span>
+        </label>
         <select
+          id={planSelectId}
           ref={planSelectRef}
           value={selectedPlan}
           onChange={(e) => setSelectedPlan(e.target.value)}
-          aria-label="New plan"
-          aria-describedby={planQuestionId}
           className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-1 text-[11px] text-zinc-200 focus:outline-none focus:ring-1 focus:ring-blue-500"
         >
           {planOptions.map((p) => (
@@ -574,6 +578,7 @@ export function SubscriberActions({
             // Rendered only when there is a plan to switch to.
             const [firstPlan] = planOptions;
             if (!firstPlan) return;
+            setSuccessDestination(null);
             setSelectedPlan(firstPlan.id);
             setChangingPlan(true);
           }}
@@ -607,7 +612,10 @@ export function SubscriberActions({
         <Button
           key="cancel-subscription"
           ref={cancelRef}
-          onClick={() => setConfirmingCancel(true)}
+          onClick={() => {
+            setSuccessDestination(null);
+            setConfirmingCancel(true);
+          }}
           disabled={isPending}
           title="Cancel the subscription: terminal, cannot be undone"
           variant="danger"
