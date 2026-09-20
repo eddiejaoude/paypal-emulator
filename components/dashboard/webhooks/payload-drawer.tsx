@@ -234,7 +234,7 @@ export function EventDrawer({
           role="dialog"
           aria-modal="true"
           aria-label="Webhook event details"
-          className="fixed right-0 top-0 z-50 flex h-full w-full max-w-[760px] flex-col border-l border-zinc-800 bg-zinc-950 shadow-2xl sm:drawer-enter"
+          className="webhook-drawer-enter fixed right-0 top-0 z-50 flex h-full w-full max-w-[760px] flex-col border-l border-zinc-800 bg-zinc-950 shadow-2xl"
         >
           <div className="flex items-center justify-between border-b border-zinc-800 px-5 py-4">
             <p className="font-mono text-sm text-zinc-400">{eventId}</p>
@@ -271,7 +271,7 @@ export function EventDrawer({
           role="dialog"
           aria-modal="true"
           aria-label="Webhook event details"
-          className="fixed right-0 top-0 z-50 flex h-full w-full max-w-[760px] flex-col border-l border-zinc-800 bg-zinc-950 shadow-2xl sm:drawer-enter"
+          className="webhook-drawer-enter fixed right-0 top-0 z-50 flex h-full w-full max-w-[760px] flex-col border-l border-zinc-800 bg-zinc-950 shadow-2xl"
         >
           <div className="flex items-center justify-between border-b border-zinc-800 px-5 py-4">
             <p className="font-mono text-sm text-zinc-400">Loading event…</p>
@@ -306,7 +306,7 @@ export function EventDrawer({
         role="dialog"
         aria-modal="true"
         aria-label={`Webhook event ${event.type}`}
-        className="fixed right-0 top-0 z-50 flex h-full w-full max-w-[760px] flex-col border-l border-zinc-800 bg-zinc-950 shadow-2xl sm:drawer-enter"
+        className="webhook-drawer-enter fixed right-0 top-0 z-50 flex h-full w-full max-w-[760px] flex-col border-l border-zinc-800 bg-zinc-950 shadow-2xl"
       >
         {/* Header */}
         <div className="flex items-center justify-between border-b border-zinc-800 px-5 py-4">
@@ -485,7 +485,7 @@ export function EventDrawer({
                 {resendState === "error"
                   ? resendError
                   : resendState === "success"
-                    ? "Recorded — newest attempt at the top of the timeline."
+                    ? "Recorded. The newest attempt is at the top of the timeline."
                     : ""}
               </p>
               <p className="mt-1 text-center text-xs text-zinc-400">

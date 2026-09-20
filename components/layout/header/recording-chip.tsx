@@ -25,6 +25,7 @@ import {
   STUDIO_TRANSFER_EVENT,
   type StudioTransferEvent,
 } from "@/lib/studio-stream";
+import { ARRIVAL_FEEDBACK_MS } from "@/lib/motion";
 
 /** The transfer kinds a recording actually captures. */
 const RECORDED_KINDS: ReadonlySet<StudioTransferEvent["kind"]> = new Set([
@@ -71,7 +72,7 @@ export function RecordingChip({
       if (!detail || !RECORDED_KINDS.has(detail.kind)) return;
       setFlash(true);
       clearTimeout(timer);
-      timer = setTimeout(() => setFlash(false), 700);
+      timer = setTimeout(() => setFlash(false), ARRIVAL_FEEDBACK_MS);
     }
     window.addEventListener(STUDIO_TRANSFER_EVENT, onTransfer);
     return () => {
@@ -86,7 +87,8 @@ export function RecordingChip({
     <Link
       href="/dashboard/journeys/record"
       data-testid="recording-chip"
-      title="A journey recording is open — every proxied call and webhook is being captured. Open the recorder."
+      title="A journey recording is open: every proxied call and webhook is being captured. Open the recorder."
+      data-flashing={flash ? "" : undefined}
       className={`toolbar-chip toolbar-enter flex h-11 items-center gap-1.5 rounded-full border px-3 text-xs font-medium md:h-auto md:py-1.5 ${
         flash ? "recording-flash" : ""
       } border-red-900/60 bg-red-950/30 text-red-300 hover:border-red-800 hover:text-red-200`}

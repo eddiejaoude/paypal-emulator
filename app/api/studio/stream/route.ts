@@ -19,13 +19,12 @@ import { transferFrame, type StudioTransferEvent } from "@/lib/studio-stream";
  * proxies and load balancers don't close idle connections.
  *
  * Two frame shapes coexist on purpose (#523). The generic "data: webhook"
- * frame is the old refresh contract — every client behaviour hangs off it,
- * so it is sent unchanged. Beside it, named "event: transfer" frames carry a
- * typed StudioTransferEvent for the motion layer: WEBHOOK_RECEIVED produces
- * one (a received webhook is definitionally an inbound webhook), and
- * producers emit STUDIO_TRANSFER directly when the generic channel cannot
- * carry the kind — API requests and syncs. Direction is never inferred from
- * a generic frame: REFRESH_UI maps to the refresh frame and nothing else.
+ * frame is the old refresh contract. Every client behaviour hangs off it, so
+ * WEBHOOK_RECEIVED still sends it unchanged. Beside it, named
+ * "event: transfer" frames carry a typed StudioTransferEvent emitted by the
+ * producer that knows what moved, in which direction, and whether it worked.
+ * Direction is never inferred from a generic frame: REFRESH_UI and
+ * WEBHOOK_RECEIVED map to refresh frames and nothing else.
  */
 export async function GET(): Promise<Response> {
   const encoder = new TextEncoder();
@@ -72,12 +71,11 @@ export async function GET(): Promise<Response> {
         subscriptions.push([event, stored]);
       };
 
-      // The old contract: a received webhook still refreshes the UI, and
-      // since it is a typed bus event (not a generic refresh) it can also
-      // honestly claim "an inbound webhook just arrived" in a typed frame.
+      // The old contract: any webhook feed change still refreshes the UI.
+      // It cannot type the movement: producers also use this event for
+      // outbound deliveries and verification-only row changes.
       subscribe(WEBHOOK_RECEIVED, () => {
         send("data: webhook\n\n");
-        send(transferFrame({ kind: "webhook", direction: "inbound" }));
       });
       // Generic refresh — no kind or direction is implied by it, ever.
       subscribe(REFRESH_UI, () => send("data: webhook\n\n"));

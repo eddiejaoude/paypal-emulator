@@ -118,7 +118,7 @@ describe("arrival highlight", () => {
     expect(rowFor("b").className).not.toContain(ARRIVAL);
   });
 
-  it("lets the tint settle inside the arrival window", () => {
+  it("holds the tint for the complete arrival window", () => {
     const view = table([log("a")]);
     view.rerender(
       <RequestsClient
@@ -134,8 +134,9 @@ describe("arrival highlight", () => {
     );
     expect(rowFor("new").className).toContain(ARRIVAL);
 
-    act(() => void vi.advanceTimersByTime(800));
-
+    act(() => void vi.advanceTimersByTime(1_199));
+    expect(rowFor("new").className).toContain(ARRIVAL);
+    act(() => void vi.advanceTimersByTime(1));
     expect(rowFor("new").className).not.toContain(ARRIVAL);
   });
 

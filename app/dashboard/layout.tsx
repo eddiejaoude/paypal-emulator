@@ -38,7 +38,7 @@ import { ensureOfflineSeed } from "@/lib/emulator/seed";
 import { getActivityItems, getUnseenActivityCount } from "@/lib/activity";
 import { getUnseenRequestCount } from "@/lib/api-log-store";
 import { getChaosSettings } from "@/lib/emulator/chaos";
-import { getRecordingJourney } from "@/lib/journey-store";
+import { getRecordingJourneyForRender } from "@/lib/journey-store";
 import { PageTransition } from "@/components/layout/page-transition";
 
 // ─── Data source alert ────────────────────────────────────────────────────────
@@ -394,7 +394,7 @@ export default async function DashboardLayout({
     // Read here with the rest of the toolbar's state: the chip must say
     // "recording" from the first paint, not after a mount fetch, and each
     // recorded call's SSE burst re-renders this layout anyway.
-    getRecordingJourney(),
+    getRecordingJourneyForRender(),
   ]);
 
   // What the rail's credential badge says. A fraction of two environment

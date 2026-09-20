@@ -404,7 +404,7 @@ async function handle(req: Request): Promise<Response> {
     emitTransfer({
       kind: "api-request",
       direction: "outbound",
-      outcome: outcome.status < 400 ? "ok" : "failed",
+      outcome: outcome.status >= 200 && outcome.status < 400 ? "ok" : "failed",
     });
   };
 

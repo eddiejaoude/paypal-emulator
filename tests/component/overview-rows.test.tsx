@@ -11,8 +11,8 @@
  *   • the opening cohort and rows a refresh re-renders unchanged stay
  *     static — first paint is the baseline, not an arrival;
  *   • a row whose id the list has not seen gets the tint, faded in a frame
- *     after mount, held briefly, then released inside the contract's
- *     500-800ms arrival window;
+ *     after mount, held briefly, then released after the shared 1200ms
+ *     arrival window;
  *   • under `prefers-reduced-motion` the tint is a static colour change —
  *     `motion-reduce:transition-none` on the row, no JS media query.
  *

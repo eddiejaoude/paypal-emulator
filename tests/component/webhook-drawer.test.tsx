@@ -279,11 +279,9 @@ describe("the drawer's copy affordances", () => {
     await openDrawer(event());
     const drawer = screen.getByRole("dialog");
     expect(drawer.className).toContain("max-w-[760px]");
-    expect(drawer.className).toContain("sm:drawer-enter");
-    expect(drawer.className).not.toMatch(/(?:^|\s)drawer-enter(?:\s|$)/);
   });
 
-  it("uses the shared confirmation flash for payload copy actions", async () => {
+  it("reports payload copy success", async () => {
     Object.defineProperty(window.navigator, "clipboard", {
       value: { writeText: vi.fn(() => Promise.resolve()) },
       configurable: true,
@@ -293,7 +291,7 @@ describe("the drawer's copy affordances", () => {
 
     const copyJson = screen.getByRole("button", { name: "Copy JSON" });
     await act(async () => fireEvent.click(copyJson));
-    expect(copyJson.className).toContain("copy-confirm");
+    expect(copyJson.textContent).toContain("Copied");
   });
 });
 

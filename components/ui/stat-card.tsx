@@ -5,15 +5,12 @@ import { useEffect, useId, useRef, useState } from "react";
 import { cn } from "@/lib/cn";
 import { useOutsideClick } from "@/lib/use-outside-click";
 import { useTimeout } from "@/lib/use-timeout";
+import { ARRIVAL_FEEDBACK_MS } from "@/lib/motion";
 
 /**
- * How long a changed figure keeps its tint before it is released (#523). The
- * motion contract's arrival window is 500-800ms, and the figure's own
- * `duration-700` is the fade out — under `prefers-reduced-motion` the same
- * tint appears and clears with no transition (`motion-reduce:transition-none`),
- * which is the static colour change the contract preserves feedback through.
+ * A changed figure holds its tint for the shared 1200ms arrival window.
+ * Reduced motion keeps the same state change without a colour transition.
  */
-const CHANGED_HIGHLIGHT_MS = 1200;
 
 interface StatCardProps {
   label: string;
@@ -171,7 +168,7 @@ export function StatCard({
     if (previousValue.current === value) return;
     previousValue.current = value;
     setChanged(true);
-    schedule(() => setChanged(false), CHANGED_HIGHLIGHT_MS);
+    schedule(() => setChanged(false), ARRIVAL_FEEDBACK_MS);
   }, [value, schedule]);
 
   return (

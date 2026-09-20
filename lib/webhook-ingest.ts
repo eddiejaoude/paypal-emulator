@@ -25,7 +25,12 @@ import {
   type ForwardBlockReason,
   type ForwardDecision,
 } from "@/lib/webhook-policy";
-import { eventBus, REFRESH_UI, WEBHOOK_RECEIVED } from "@/lib/event-bus";
+import {
+  emitTransfer,
+  eventBus,
+  REFRESH_UI,
+  WEBHOOK_RECEIVED,
+} from "@/lib/event-bus";
 import {
   getPayPalToken,
   getPayPalTokenForProfile,
@@ -436,6 +441,7 @@ export async function redelivery(opts: {
       });
       processStored(existing.id, eventType, rawBody);
       eventBus.emit(WEBHOOK_RECEIVED);
+      emitTransfer({ kind: "webhook", direction: "inbound", outcome: "ok" });
       console.warn(
         `[studio] Verification recovered for ${eventType} (${existing.id}): ` +
           `PayPal confirmed the signature on redelivery; forwarded once.`,
@@ -633,6 +639,7 @@ export async function handleDelivery(
 
   // Notify all connected SSE clients so the UI updates without polling
   eventBus.emit(WEBHOOK_RECEIVED);
+  emitTransfer({ kind: "webhook", direction: "inbound", outcome: "ok" });
 
   // Act on the event only when PayPal confirmed the signature — a forged,
   // held, or unverifiable delivery must not mutate Studio's tables. (The

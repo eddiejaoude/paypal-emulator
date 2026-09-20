@@ -7,6 +7,7 @@ import {
   type StudioTransferEvent,
 } from "@/lib/studio-stream";
 import type { ForwardTargetHealth } from "@/lib/forward-target";
+import { ARRIVAL_FEEDBACK_MS } from "@/lib/motion";
 
 // ─── App indicator ────────────────────────────────────────────────────────────
 
@@ -41,7 +42,10 @@ export function AppIndicator({ initial }: { initial: ForwardTargetHealth }) {
       if (!detail) return;
       setTransfer(detail);
       clearTimeout(transferTimer.current ?? undefined);
-      transferTimer.current = window.setTimeout(() => setTransfer(null), 700);
+      transferTimer.current = window.setTimeout(
+        () => setTransfer(null),
+        ARRIVAL_FEEDBACK_MS,
+      );
     }
     window.addEventListener(STUDIO_TRANSFER_EVENT, onTransfer);
     return () => {

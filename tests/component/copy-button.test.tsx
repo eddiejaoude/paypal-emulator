@@ -160,15 +160,15 @@ describe("CopyButton", () => {
     expect(button().textContent).toContain("Copy ID");
   });
 
-  it("draws the check and flashes every shared copy button on success", async () => {
+  it("reports success with the shared copied state", async () => {
     const user = userEvent.setup();
     clipboardThat("accepts");
     render(<CopyButton text="PAY-123" label="Copy ID" />);
 
     await user.click(button());
 
-    expect(button().querySelector(".copy-check")).not.toBeNull();
-    expect(button().className).toContain("copy-confirm");
+    expect(button().textContent).toContain("Copied");
+    expect(button().getAttribute("aria-live")).toBe("polite");
     expect(button().className).toContain("text-green-300");
   });
 

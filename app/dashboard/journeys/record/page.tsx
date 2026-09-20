@@ -2,7 +2,10 @@ import type { Metadata } from "next";
 import { JourneyRecording } from "@/components/dashboard/journey-recording";
 import { DEFAULT_SOURCE, SOURCES } from "@/lib/journey-model";
 import { isOffline } from "@/lib/env";
-import { buildJourneyFor, getRecordingJourney } from "@/lib/journey-store";
+import {
+  buildJourneyFor,
+  getRecordingJourneyForRender,
+} from "@/lib/journey-store";
 
 export const metadata: Metadata = { title: "Record a journey" };
 
@@ -32,7 +35,7 @@ interface PageProps {
  */
 export default async function RecordJourneyPage({ searchParams }: PageProps) {
   const [open, offline, query] = await Promise.all([
-    getRecordingJourney(),
+    getRecordingJourneyForRender(),
     isOffline(),
     searchParams,
   ]);

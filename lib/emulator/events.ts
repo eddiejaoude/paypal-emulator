@@ -18,7 +18,7 @@ import {
   MOCK_DELIVERY_ID_PREFIX,
   type ReceivedEvent,
 } from "@/lib/webhook-store";
-import { eventBus, WEBHOOK_RECEIVED } from "@/lib/event-bus";
+import { emitTransfer, eventBus, WEBHOOK_RECEIVED } from "@/lib/event-bus";
 import {
   getOrderById,
   getSyncedWebhookEndpoints,
@@ -832,6 +832,11 @@ async function deliverOnce(
     await addEvent(studioEvent).catch(() => undefined);
   }
   eventBus.emit(WEBHOOK_RECEIVED);
+  emitTransfer({
+    kind: "webhook",
+    direction: "outbound",
+    outcome: result.ok ? "ok" : "failed",
+  });
 
   return {
     ok: result.ok,
@@ -908,6 +913,11 @@ export async function resendWebhookDelivery(
   );
   await addAttempt(eventId, result.attempt).catch(() => undefined);
   eventBus.emit(WEBHOOK_RECEIVED);
+  emitTransfer({
+    kind: "webhook",
+    direction: "outbound",
+    outcome: result.ok ? "ok" : "failed",
+  });
 
   return {
     ok: result.ok,
@@ -952,6 +962,7 @@ export async function emitWebhook(
   };
   await addEvent(studioEvent).catch(() => undefined);
   eventBus.emit(WEBHOOK_RECEIVED);
+  emitTransfer({ kind: "webhook", direction: "inbound", outcome: "ok" });
   return null;
 }
 

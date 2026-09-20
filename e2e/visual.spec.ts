@@ -928,6 +928,47 @@ test.describe("Visual regression", () => {
     await shot("webhook-drawer.png", drawer);
   });
 
+  test("reduced motion keeps drawer and toolbar feedback static", async ({
+    page,
+  }) => {
+    await page.goto(
+      `/dashboard/webhooks?event=${SAMPLE_EVENTS.captureCompleted}`,
+    );
+    expect(await prefersReducedMotion(page)).toBe(true);
+
+    const drawer = page.getByRole("dialog", { name: /Webhook event/ });
+    const toolbarChip = page.locator(".toolbar-chip:visible").first();
+    await expect(drawer).toBeVisible();
+    await expect(toolbarChip).toBeVisible();
+
+    const drawerAnimations = await drawer.evaluate(
+      (panel) => panel.getAnimations().length,
+    );
+    await page.keyboard.press("Escape");
+    await expect(drawer).toBeHidden();
+    await toolbarChip.hover();
+
+    const toolbarMotion = await toolbarChip.evaluate((chip) => {
+      const transformTransitions = chip
+        .getAnimations()
+        .filter(
+          (animation) =>
+            animation instanceof CSSTransition &&
+            animation.transitionProperty === "transform",
+        );
+      return {
+        transform: getComputedStyle(chip).transform,
+        transformTransitions: transformTransitions.length,
+      };
+    });
+
+    expect(drawerAnimations).toBe(0);
+    expect(toolbarMotion).toEqual({
+      transform: "none",
+      transformTransitions: 0,
+    });
+  });
+
   test("the docs", async ({ page }) => {
     await page.goto("/docs");
     await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();

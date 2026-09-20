@@ -4,15 +4,15 @@
  *
  * Three rules worth a wire each:
  *
- *   WEBHOOK_RECEIVED  → "data: webhook" AND "event: transfer" — a received
- *                       webhook is definitionally an inbound webhook, so the
- *                       route may type it
- *   REFRESH_UI        → "data: webhook" ONLY — the generic frame carries no
- *                       kind or direction and the route must not invent one
- *   STUDIO_TRANSFER   → "event: transfer" ONLY — a typed emit is a motion
- *                       signal, not a refresh
+ *   WEBHOOK_RECEIVED  → "data: webhook" ONLY. Its producers include inbound
+ *                       receipts, outbound deliveries, and verification-only
+ *                       row changes, so the route cannot infer direction.
+ *   REFRESH_UI        → "data: webhook" ONLY. The generic frame carries no
+ *                       kind or direction.
+ *   STUDIO_TRANSFER   → "event: transfer" ONLY. The producer supplies the
+ *                       complete, truthful movement and outcome.
  *
- * …plus the same listener-leak property for the third subscription.
+ * Plus the same listener-leak property for the third subscription.
  */
 import { describe, expect, it } from "vitest";
 
@@ -35,14 +35,20 @@ async function connect() {
 }
 
 describe("typed transfer frames", () => {
-  it("sends the generic frame AND a typed webhook frame on WEBHOOK_RECEIVED", async () => {
+  it("sends only the generic frame on WEBHOOK_RECEIVED", async () => {
     const { frame, close } = await connect();
     await frame(); // ": connected"
 
     eventBus.emit(WEBHOOK_RECEIVED);
     expect(await frame()).toBe("data: webhook\n\n");
+
+    eventBus.emit(STUDIO_TRANSFER, {
+      kind: "webhook",
+      direction: "outbound",
+      outcome: "failed",
+    });
     expect(await frame()).toBe(
-      'event: transfer\ndata: {"kind":"webhook","direction":"inbound"}\n\n',
+      'event: transfer\ndata: {"kind":"webhook","direction":"outbound","outcome":"failed"}\n\n',
     );
 
     await close();

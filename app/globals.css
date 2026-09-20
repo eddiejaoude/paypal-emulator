@@ -111,6 +111,16 @@
   }
 }
 
+/* The webhook details panel is right-anchored, so it enters from that edge. */
+@keyframes webhook-drawer-in {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
 /* A toolbar chip that appears because its state became true (chaos on,
    recording open) enters like an overlay: down the 2px it was off by. */
 @keyframes chip-in {
@@ -217,8 +227,10 @@
     animation: modal-in 180ms var(--motion-ease) both;
   }
 
-  .drawer-enter {
-    animation: drawer-in var(--motion-direct) var(--motion-ease) both;
+  @media (width >= 40rem) {
+    .webhook-drawer-enter {
+      animation: webhook-drawer-in var(--motion-direct) var(--motion-ease) both;
+    }
   }
 
   .toolbar-enter {
@@ -373,6 +385,7 @@
   .overlay-enter,
   .modal-enter,
   .drawer-enter,
+  .webhook-drawer-enter,
   .toolbar-enter {
     animation: none;
   }
@@ -380,6 +393,10 @@
   /* A press still settles colour — it just never squashes. */
   .toolbar-chip {
     transition-property: color, background-color, border-color;
+  }
+  .toolbar-chip:hover,
+  .toolbar-chip:focus-visible {
+    transform: none;
   }
   .toolbar-chip:active {
     transform: none;

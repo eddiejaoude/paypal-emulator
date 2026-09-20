@@ -10,7 +10,7 @@
 import type { WebhookEvent, WebhookDeliveryStatus } from "@/types";
 import { InspectJourneyLink } from "@/components/dashboard/inspect-journey-link";
 import { CopyButton } from "@/components/ui/copy-button";
-import { fmtTimeWithSeconds } from "@/lib/format";
+import { fmtDateTimeShort } from "@/lib/format";
 import { FORWARD_BLOCK_REASONS } from "@/lib/webhook-policy";
 import {
   verificationChip,
@@ -99,7 +99,7 @@ function stagesFor(event: WebhookEvent): PipelineStage[] {
       name: "Received",
       direction: "inbound",
       route: "PayPal → Studio",
-      verdict: fmtTimeWithSeconds(event.timestamp).replace(/:\d{2}\s/, " "),
+      verdict: fmtDateTimeShort(event.timestamp),
       outcome: "ok",
     },
     {
@@ -117,7 +117,7 @@ function stagesFor(event: WebhookEvent): PipelineStage[] {
       outcome: forwardOutcome(event.status),
       hint:
         event.status === "BLOCKED"
-          ? "Studio refused to forward this delivery — it did not pass signature verification."
+          ? "Studio refused to forward this delivery: it did not pass signature verification."
           : undefined,
     },
     {

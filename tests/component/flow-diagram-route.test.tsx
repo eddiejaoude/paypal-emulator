@@ -39,6 +39,40 @@ beforeAll(() => {
 
 type Mode = Parameters<typeof buildEdges>[0];
 
+type CardNodeProps = Parameters<typeof CardNode>[0];
+
+function edgeProps(overrides: Partial<EdgeProps> = {}): EdgeProps {
+  return {
+    id: "test-edge",
+    source: "source",
+    target: "target",
+    sourceX: 0,
+    sourceY: 0,
+    targetX: 120,
+    targetY: 40,
+    sourcePosition: Position.Right,
+    targetPosition: Position.Left,
+    ...overrides,
+  };
+}
+
+function cardNodeProps(data: CardNodeProps["data"]): CardNodeProps {
+  return {
+    id: "test-card",
+    data,
+    type: "card",
+    dragging: false,
+    zIndex: 0,
+    selectable: false,
+    deletable: false,
+    selected: false,
+    draggable: false,
+    isConnectable: false,
+    positionAbsoluteX: 0,
+    positionAbsoluteY: 0,
+  } satisfies CardNodeProps;
+}
+
 /** Edge ids `buildEdges` marks active for each mode — the route itself. */
 function activeIds(mode: Mode, reducedMotion = false): string[] {
   return buildEdges(mode, reducedMotion)
@@ -124,18 +158,12 @@ describe("packets ride the active route, and only when motion is welcome", () =>
     const { container } = render(
       <svg>
         <WireEdge
-          {...({
+          {...edgeProps({
             id: "app-proxy",
             source: "app",
             target: "proxy",
-            sourceX: 0,
-            sourceY: 0,
-            targetX: 120,
-            targetY: 40,
-            sourcePosition: Position.Right,
-            targetPosition: Position.Left,
             data: { packet: { dur: 1.6, begin: 0.4 } },
-          } as unknown as EdgeProps)}
+          })}
         />
       </svg>,
     );
@@ -156,17 +184,11 @@ describe("packets ride the active route, and only when motion is welcome", () =>
     const { container } = render(
       <svg>
         <WireEdge
-          {...({
+          {...edgeProps({
             id: "proxy-paypal",
             source: "proxy",
             target: "paypal",
-            sourceX: 0,
-            sourceY: 0,
-            targetX: 120,
-            targetY: 40,
-            sourcePosition: Position.Right,
-            targetPosition: Position.Left,
-          } as unknown as EdgeProps)}
+          })}
         />
       </svg>,
     );
@@ -236,14 +258,12 @@ describe("nodes on the route are emphasised", () => {
     const { container } = render(
       <ReactFlowProvider>
         <CardNode
-          {...({
-            data: {
-              title: "Webhook relay",
-              sub: "signed deliveries",
-              tone: "green",
-              onRoute: true,
-            },
-          } as unknown as Parameters<typeof CardNode>[0])}
+          {...cardNodeProps({
+            title: "Webhook relay",
+            sub: "signed deliveries",
+            tone: "green",
+            onRoute: true,
+          })}
         />
       </ReactFlowProvider>,
     );
@@ -257,14 +277,12 @@ describe("nodes on the route are emphasised", () => {
     const { container } = render(
       <ReactFlowProvider>
         <CardNode
-          {...({
-            data: {
-              title: "Dashboard · SQLite",
-              sub: "payments, subscribers",
-              tone: "zinc",
-              dimmed: true,
-            },
-          } as unknown as Parameters<typeof CardNode>[0])}
+          {...cardNodeProps({
+            title: "Dashboard · SQLite",
+            sub: "payments, subscribers",
+            tone: "zinc",
+            dimmed: true,
+          })}
         />
       </ReactFlowProvider>,
     );

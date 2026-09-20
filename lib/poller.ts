@@ -72,7 +72,7 @@ import {
   signWebhookDelivery,
   POLL_TRANSMISSION_PREFIX,
 } from "@/lib/emulator/signature";
-import { eventBus, WEBHOOK_RECEIVED } from "@/lib/event-bus";
+import { emitTransfer, eventBus, WEBHOOK_RECEIVED } from "@/lib/event-bus";
 import { nowIso } from "@/lib/now";
 
 export interface PollerState {
@@ -463,6 +463,7 @@ async function pollTick(
         // Bookkeeping only — never let it interrupt the relay loop.
       }
       eventBus.emit(WEBHOOK_RECEIVED);
+      emitTransfer({ kind: "webhook", direction: "inbound", outcome: "ok" });
     }
 
     // Everything below belongs to the CURRENT profile's relay: the watermark

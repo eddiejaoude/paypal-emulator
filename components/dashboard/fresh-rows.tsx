@@ -10,9 +10,7 @@ import {
 } from "react";
 import { cn } from "@/lib/cn";
 import { useTimeout } from "@/lib/use-timeout";
-
-/** Hold an obvious arrival highlight long enough to locate the changed row. */
-const ARRIVAL_HIGHLIGHT_MS = 1200;
+import { ARRIVAL_FEEDBACK_MS } from "@/lib/motion";
 
 interface FreshRowsValue {
   /**
@@ -99,7 +97,7 @@ export function FreshRow({
     // reasoning the toast card mounts with.
     const frame = requestAnimationFrame(() => {
       setFresh(true);
-      schedule(() => setFresh(false), ARRIVAL_HIGHLIGHT_MS);
+      schedule(() => setFresh(false), ARRIVAL_FEEDBACK_MS);
     });
     return () => cancelAnimationFrame(frame);
   }, [id, ctx, schedule]);

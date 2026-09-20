@@ -26,6 +26,7 @@ import {
 } from "@/lib/replay";
 import { replayRecordedRequest } from "@/app/actions/requests";
 import { useTimeout } from "@/lib/use-timeout";
+import { ARRIVAL_FEEDBACK_MS } from "@/lib/motion";
 import { IconChevron } from "@/components/ui/icons";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { CopyButton } from "@/components/ui/copy-button";
@@ -94,12 +95,9 @@ const TARGET_STYLES: Record<string, string> = {
 };
 
 /**
- * How long a row that arrived through a prop update keeps its arrival tint
- * (#523: arrivals sit inside the contract's 500-800ms window). The tint IS
- * the feedback, so reduced motion keeps it for the same window — it simply
- * appears and lifts without a fade.
+ * How long a row introduced by a prop update keeps its arrival tint. Reduced
+ * motion keeps the same state change without transitioning between colours.
  */
-const NEW_ROW_MS = 700;
 
 /** `freshIds` at rest: one shared empty Set, so clearing it never re-renders. */
 const NO_FRESH: ReadonlySet<string> = new Set();
@@ -592,9 +590,9 @@ export function RequestsClient({
   // Which rows arrived while the table was on screen. The dashboard layout's
   // SSE listener re-renders this page through router.refresh(), so an id this
   // update introduced IS a call that landed while the developer was looking:
-  // it keeps a blue tint for NEW_ROW_MS and then settles back. The first
-  // render is the baseline — its rows arrived before the page did, so none
-  // of them is "new".
+  // it keeps a blue tint for the shared arrival window and then settles back.
+  // The first render is the baseline: its rows arrived before the page did, so
+  // none of them is "new".
   useEffect(() => {
     const ids = new Set(logs.map((l) => l.id));
     const known = seenIds.current;
@@ -608,9 +606,9 @@ export function RequestsClient({
       return next;
     });
     // One timer, superseded by each later arrival: when it fires, every id
-    // in the set is at least NEW_ROW_MS old, so clearing them all is the
-    // same as expiring each at its own deadline.
-    scheduleFade(() => setFreshIds(NO_FRESH), NEW_ROW_MS);
+    // in the set is at least ARRIVAL_FEEDBACK_MS old, so clearing them all is
+    // the same as expiring each at its own deadline.
+    scheduleFade(() => setFreshIds(NO_FRESH), ARRIVAL_FEEDBACK_MS);
   }, [logs, scheduleFade]);
 
   // Which "nothing here" a filtered list is showing. A `?page=` past the end

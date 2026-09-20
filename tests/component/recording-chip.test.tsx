@@ -50,24 +50,24 @@ describe("RecordingChip", () => {
     expect(chip.textContent).toContain("1:23");
   });
 
-  it("flashes when a recorded kind passes through — api-request and webhook", () => {
+  it("marks the chip as flashing for recorded transfer kinds", () => {
     render(<RecordingChip recording={OPEN} />);
     const chip = screen.getByTestId("recording-chip");
-    expect(chip.className).not.toContain("recording-flash");
+    expect(chip.hasAttribute("data-flashing")).toBe(false);
 
     transfer({ kind: "api-request", direction: "outbound", outcome: "ok" });
-    expect(chip.className).toContain("recording-flash");
+    expect(chip.hasAttribute("data-flashing")).toBe(true);
 
-    transfer({ kind: "webhook", direction: "inbound" });
-    expect(chip.className).toContain("recording-flash");
+    transfer({ kind: "webhook", direction: "inbound", outcome: "ok" });
+    expect(chip.hasAttribute("data-flashing")).toBe(true);
   });
 
-  it("does not flash for a sync — nothing about it is recorded", () => {
+  it("does not flash for a sync because it is not recorded", () => {
     render(<RecordingChip recording={OPEN} />);
     const chip = screen.getByTestId("recording-chip");
 
     transfer({ kind: "sync", direction: "inbound", outcome: "ok" });
-    expect(chip.className).not.toContain("recording-flash");
+    expect(chip.hasAttribute("data-flashing")).toBe(false);
   });
 
   it("ignores a studio:transfer with no usable detail", () => {
@@ -80,22 +80,22 @@ describe("RecordingChip", () => {
         new CustomEvent(STUDIO_TRANSFER_EVENT, { detail: "webhook" }),
       );
     });
-    expect(chip.className).not.toContain("recording-flash");
+    expect(chip.hasAttribute("data-flashing")).toBe(false);
   });
 
-  it("settles the flash again once the burst is over", () => {
+  it("holds the flash for the complete arrival window", () => {
     vi.useFakeTimers();
     try {
       render(<RecordingChip recording={OPEN} />);
       const chip = screen.getByTestId("recording-chip");
 
-      transfer({ kind: "webhook", direction: "inbound" });
-      expect(chip.className).toContain("recording-flash");
+      transfer({ kind: "webhook", direction: "inbound", outcome: "ok" });
+      expect(chip.hasAttribute("data-flashing")).toBe(true);
 
-      act(() => {
-        vi.advanceTimersByTime(800);
-      });
-      expect(chip.className).not.toContain("recording-flash");
+      act(() => vi.advanceTimersByTime(1_199));
+      expect(chip.hasAttribute("data-flashing")).toBe(true);
+      act(() => vi.advanceTimersByTime(1));
+      expect(chip.hasAttribute("data-flashing")).toBe(false);
     } finally {
       vi.useRealTimers();
     }
