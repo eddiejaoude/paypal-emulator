@@ -1,4 +1,7 @@
-import { execFileSync } from "node:child_process";
+import {
+  execFileSync,
+  type ExecFileSyncOptionsWithStringEncoding,
+} from "node:child_process";
 import { statSync } from "node:fs";
 import { resolve } from "node:path";
 import type {
@@ -236,6 +239,32 @@ function isBaseline(entry: string): boolean {
 }
 
 /**
+ * Reporter git spawn options. The C locale keeps ownership diagnosis stable;
+ * exported for the unit spec so its seeded failures use the production options.
+ */
+export function gitExecutionOptions(): ExecFileSyncOptionsWithStringEncoding {
+  return {
+    encoding: "utf8",
+    env: gitSandboxEnv({ LC_ALL: "C" }),
+    stdio: ["pipe", "pipe", "pipe"],
+    maxBuffer: 32 * 1024 * 1024,
+  };
+}
+
+/**
+ * Classify a failed reporter git invocation by the recovery the developer needs.
+ * Exported for the unit spec.
+ */
+export function gitFailureRemedy(
+  error: unknown,
+): "restore-ownership" | "run-from-checkout" {
+  const detail = error instanceof Error ? error.message : String(error);
+  return detail.includes("detected dubious ownership")
+    ? "restore-ownership"
+    : "run-from-checkout";
+}
+
+/**
  * Every git call runs under a SCRUBBED environment, because `git status` is
  * only an answer about THIS tree if nothing redirected it, and the answer is
  * this reporter's whole output. Measured on git 2.55, in throwaway
@@ -273,12 +302,16 @@ function isBaseline(entry: string): boolean {
  * `cd e2e && playwright test` still find the repository, and every path is
  * resolved against `rev-parse --show-toplevel` anyway (see treeState).
  *
- * Called PER CALL, not captured once at module scope. One object spread next
- * to spawning git costs nothing, and a load-time constant is a shape a test
+ * Called PER CALL, not captured once at module scope. One fresh options object
+ * next to spawning git costs nothing, and a load-time constant is a shape a test
  * cannot tell from an unscrubbed copy of the environment: a spec that sets
- * `GIT_DIR` after importing this module passes either way, so the obvious
- * "simplification" of the line below — `env: { ...process.env }` — would have
- * reintroduced the false negative with the suite green (found in review).
+ * `GIT_DIR` after importing this module passes either way, so replacing the
+ * helper below with `env: { ...process.env }` would have reintroduced the false
+ * negative with the suite green (found in review).
+ *
+ * `LC_ALL=C` pins fatal diagnostics because `gitFailureRemedy()` matches git's
+ * English `detected dubious ownership` line. Porcelain and hash-object output
+ * are machine formats and do not change with the message locale.
  *
  * "Adds back only its own" includes `GIT_CONFIG_GLOBAL=/dev/null` and
  * `GIT_CONFIG_SYSTEM=/dev/null`, so this `git status` does not consult the
@@ -286,22 +319,26 @@ function isBaseline(entry: string): boolean {
  * hiding `*.tmp` would hide a run that wrote `*.tmp` into the tree, and the
  * repository never agreed to that ignore — but it means this reporter can name
  * a path the developer's own `git status` does not show. Look for the bug in
- * the run, not in the reporter.
+ * the run, not in the reporter. The exception is `safe.directory`: the pin
+ * rejects Git's global fix for a differently owned checkout by construction,
+ * so restore ownership with `chown` instead.
  */
 function git(args: string[]): string {
   try {
-    return execFileSync("git", args, {
-      encoding: "utf8",
-      env: gitSandboxEnv(),
-      stdio: ["pipe", "pipe", "pipe"],
-      maxBuffer: 32 * 1024 * 1024,
-    });
+    return execFileSync("git", args, gitExecutionOptions());
   } catch (err) {
+    const remedy =
+      gitFailureRemedy(err) === "restore-ownership"
+        ? `This reporter deliberately ignores global Git config, so Git's ` +
+          `suggested \`safe.directory\` fix will not apply; restore the ` +
+          `checkout's ownership with \`chown\` instead.`
+        : `Run the e2e suite from a git checkout.`;
     throw new Error(
       `[clean-tree] cannot run \`git ${args.join(" ")}\`, so the suite's ` +
-        `"leaves no trace" guarantee cannot be checked (#229). Run the e2e ` +
-        `suite from a git checkout. Underlying error: ` +
+        `"leaves no trace" guarantee cannot be checked (#229). ${remedy} ` +
+        `Underlying error: ` +
         `${err instanceof Error ? err.message : String(err)}`,
+      { cause: err },
     );
   }
 }
