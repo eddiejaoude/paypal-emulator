@@ -130,8 +130,13 @@ describe("an order row while PayPal's sandbox is the target", () => {
     let label: Element | null = null;
     for (let i = 0; i < 10 && label === null; i += 1) {
       await user.tab();
-      if (document.activeElement?.textContent?.startsWith("emulator only")) {
-        label = document.activeElement;
+      const active = document.activeElement;
+      if (
+        active &&
+        active !== document.body &&
+        active.textContent?.startsWith("emulator only")
+      ) {
+        label = active;
       }
     }
 
@@ -139,10 +144,16 @@ describe("an order row while PayPal's sandbox is the target", () => {
     expect(label?.textContent).toMatch(/real in PayPal's sandbox/);
     expect(label?.textContent).toMatch(/lifecycle actions/);
     expect(label?.textContent).toMatch(/PayPal account/);
+    // A completed payment has no next step in the developer's server. Its
+    // remaining management happens in the PayPal account, so the approved
+    // row's server instruction must not leak into this status.
     expect(label?.textContent).not.toMatch(/from your server/);
   });
 
   it("points an approved order at the intent's own next step", () => {
+    // The recording proxy stores an approved order before PayPal's reporting
+    // API publishes it (#326). That observed order advances only when the
+    // developer's server makes the Orders v2 call, and intent chooses the verb.
     const capture = renderActions("APPROVED", false);
     expect(screen.getByText("emulator only").textContent).toMatch(
       /Capture it from your server/,

@@ -202,7 +202,6 @@ function NoActionsNote({
         <span className="sr-only">. {why}</span>
       </span>
       {tooltipVisible &&
-        typeof document !== "undefined" &&
         createPortal(
           <span
             ref={attachTooltip}
@@ -218,7 +217,7 @@ function NoActionsNote({
               top: tooltipPosition?.top,
               bottom: tooltipPosition?.bottom,
             }}
-            className={`fixed z-50 w-72 max-w-[calc(100vw-1.5rem)] -translate-x-1/2 rounded border border-zinc-700 bg-zinc-800 px-2.5 py-1.5 text-left text-xs font-normal leading-snug text-zinc-300 shadow-lg transition-opacity duration-150 ${
+            className={`fixed z-50 w-72 max-w-[calc(100vw-1.5rem)] -translate-x-1/2 rounded border border-zinc-700 bg-zinc-800 px-2.5 py-1.5 text-left text-xs font-normal leading-snug text-zinc-300 shadow-lg ${
               tooltipPosition
                 ? "visible pointer-events-auto opacity-100"
                 : "invisible pointer-events-none opacity-0"
