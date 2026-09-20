@@ -343,6 +343,14 @@ describe("git(): failure remedy (#251)", () => {
       }).trim(),
     ).toBe(realpathSync(repo.dir));
 
+    const localizedFailure = captureFailure(repo.dir, {
+      ...differentOwnerEnv,
+      LC_ALL: "de_DE.UTF-8",
+    });
+    expect(String(localizedFailure)).not.toContain(
+      "detected dubious ownership",
+    );
+
     const failure = captureFailure(repo.dir, differentOwnerEnv);
     expect(gitFailureRemedy(failure)).toBe("restore-ownership");
   });
