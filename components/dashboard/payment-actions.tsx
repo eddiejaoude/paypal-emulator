@@ -55,9 +55,9 @@ type Confirming = "refund" | "void" | "remove" | null;
  * refuses all six actions outside offline mode, for exactly this reason.
  */
 const EMULATOR_ONLY =
-  "These actions run against Studio's local emulator, whose capture and " +
-  "authorization ids are derived from the order id and mean nothing to " +
-  "PayPal.";
+  "This order is real in PayPal's sandbox. Only Studio's lifecycle actions " +
+  "are emulator only because their capture and authorization ids do not " +
+  "identify resources at PayPal.";
 
 /**
  * What Remove does, inside the control that does it. A developer reading
@@ -82,6 +82,7 @@ function NoActionsNote({
   status: PaymentStatus;
   intent: Order["intent"];
 }) {
+  const tooltipId = useId();
   // A sandbox order waits for its buyer at PayPal, where Studio's own
   // approval page cannot stand in for the wallet.
   if (status === "PENDING") {
@@ -102,12 +103,24 @@ function NoActionsNote({
         : "Manage this payment in your PayPal account.";
   const why = `${EMULATOR_ONLY} ${nextStep}`;
   return (
-    <span className="text-[11px] text-zinc-400" title={why}>
-      emulator only
-      {/* The short answer is on screen; the whole sentence is read out,
-          because a `title` alone reaches a hovering mouse and nobody
-          else. */}
-      <span className="sr-only">. {why}</span>
+    <span
+      data-testid="emulator-only-note"
+      className="group relative inline-block text-[11px] text-zinc-400"
+    >
+      <span
+        tabIndex={0}
+        aria-describedby={tooltipId}
+        className="inline-block rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
+      >
+        emulator only
+      </span>
+      <span
+        id={tooltipId}
+        role="tooltip"
+        className="pointer-events-none absolute bottom-full left-1/2 z-20 mb-2 w-max max-w-72 -translate-x-1/2 rounded border border-zinc-700 bg-zinc-800 px-2.5 py-1.5 text-left text-xs font-normal leading-snug text-zinc-300 opacity-0 shadow-lg transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100"
+      >
+        {why}
+      </span>
     </span>
   );
 }

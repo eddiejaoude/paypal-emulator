@@ -123,19 +123,20 @@ describe("an order row while PayPal's sandbox is the target", () => {
     },
   );
 
-  it("says why, in a sentence a screen reader reaches too", () => {
+  it("explains that the order is real and only Studio's actions are emulator only", () => {
     renderActions("COMPLETED", false);
 
-    // The visible words are the short answer; the sentence behind them names
-    // the reason and where the refund actually happens. Both live in the
-    // rendered text, so neither is hover-only.
-    const cell = screen.getByText("emulator only").closest("span");
-    expect(cell?.textContent).toMatch(/local emulator/);
-    expect(cell?.textContent).toMatch(/PayPal account/);
+    const label = screen.getByText("emulator only");
+    expect(label.getAttribute("tabindex")).toBe("0");
+    const tooltip = screen.getByRole("tooltip");
+    expect(label.getAttribute("aria-describedby")).toBe(tooltip.id);
+    expect(tooltip.textContent).toMatch(/real in PayPal's sandbox/);
+    expect(tooltip.textContent).toMatch(/lifecycle actions/);
+    expect(tooltip.textContent).toMatch(/PayPal account/);
     // Captured money is PayPal's to manage, so this row gets no server-side
     // next step. Asserted as an absence because "PayPal account" alone is
     // in both answers now, and would pass for the approved row's too.
-    expect(cell?.textContent).not.toMatch(/from your server/);
+    expect(tooltip.textContent).not.toMatch(/from your server/);
   });
 
   it("points an approved order at the capture only its own server can make", () => {

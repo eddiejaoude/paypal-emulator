@@ -3,6 +3,7 @@ import { type APIRequestContext, type Page } from "@playwright/test";
 import { MODE_LABEL, SYNC_SANDBOX_ACTION } from "@/lib/mode-copy";
 import { test, expect } from "./support/coverage-fixture";
 import { SANDBOX_FAKE_PAYPAL_URL } from "./support/ports";
+import { expectNoSeriousA11yViolations } from "./support/axe";
 import { settingsUrl } from "./support/settings";
 import { at } from "@/tests/support/at";
 
@@ -749,6 +750,22 @@ test.describe("Sandbox mode", () => {
     ).toHaveCount(0);
     await expect(row).toContainText("emulator only");
 
+    // The label describes Studio's controls, not whether the sandbox order
+    // is real. Its full explanation is reachable by hover and keyboard, and
+    // the open tooltip remains valid for an automated accessibility scan.
+    const emulatorOnly = row.getByText("emulator only", { exact: true });
+    const tooltip = row.getByRole("tooltip");
+    await emulatorOnly.hover();
+    await expect(tooltip).toBeVisible();
+    await expect(tooltip).toContainText("real in PayPal's sandbox");
+    await emulatorOnly.focus();
+    await expect(emulatorOnly).toBeFocused();
+    await expect(tooltip).toBeVisible();
+    await expectNoSeriousA11yViolations(
+      page,
+      "sandbox payment emulator-only tooltip",
+      '[data-testid="emulator-only-note"]',
+    );
     // …and the figures did not move. An observation carries no PayPal fee
     // and is not the account's ledger, so counting it here would count the
     // same payment twice once PayPal publishes it.
