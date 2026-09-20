@@ -6,11 +6,11 @@
 //      measured source dir (lib/**, app/**, components/**) must not drop below
 //      the committed floors in coverage-floors.json, for LINES and for
 //      BRANCHES. Floors only ratchet up; the script prints "bump the floor"
-//      when the next integer floor leaves at least 0.25 points clear, and "no
-//      headroom" when a metric is within 0.25 of its current floor, because a
-//      floor equal to the figure that set it gates whoever merges next rather
-//      than the branch that raised it (#428). Both notes are advisory: neither
-//      can change the exit code.
+//      when the highest integer floor that leaves at least 0.25 points clear is
+//      above the current floor, and "no headroom" when a metric is within 0.25
+//      of its current floor, because a floor equal to the figure that set it
+//      gates whoever merges next rather than the branch that raised it (#428).
+//      Both notes are advisory: neither can change the exit code.
 //      Branches are gated because lines alone said 93% while decisions were
 //      at 74%, and a file can reach 100% lines with under half its branches
 //      taken (#309).
@@ -218,8 +218,9 @@ const noteFor = (pct, floor, pass) => {
     return "no headroom for the next merge, add tests";
   const nextFloor = Math.floor(pct);
   const nextHeadroom = hundredths(pct) - hundredths(nextFloor);
-  if (nextFloor > floor && nextHeadroom >= hundredths(HEADROOM_POINTS))
-    return "bump the floor";
+  const safeFloor =
+    nextHeadroom >= hundredths(HEADROOM_POINTS) ? nextFloor : nextFloor - 1;
+  if (safeFloor > floor) return "bump the floor";
   return "ok";
 };
 

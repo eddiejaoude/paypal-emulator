@@ -431,7 +431,7 @@ const CASES: readonly Case[] = [
     status: 0,
   },
   {
-    boundary: "floor + 1.00, the last row before the ratchet note",
+    boundary: "floor + 1.00, with no higher safe integer floor to take",
     branches: { hit: 7800, of: 10000 },
     printed: "78.00%",
     note: "ok",
@@ -460,6 +460,15 @@ const CASES: readonly Case[] = [
       "floor + 1.25, the first row whose next integer clears the headroom threshold",
     branches: { hit: 7825, of: 10000 },
     printed: "78.25%",
+    note: "bump the floor",
+    refused: [],
+    status: 0,
+  },
+  {
+    boundary:
+      "floor + 2.10, whose next integer is unsafe but prior integer is safe",
+    branches: { hit: 7910, of: 10000 },
+    printed: "79.10%",
     note: "bump the floor",
     refused: [],
     status: 0,
