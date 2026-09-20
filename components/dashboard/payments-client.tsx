@@ -381,18 +381,14 @@ export function PaymentsClient({
                             )}
                         </td>
                         <td className="px-5 py-4">
-                          {payment.customer ? (
-                            <Link
-                              href={`/dashboard/customers/${encodeURIComponent(payment.customer)}`}
-                              onClick={(e) => e.stopPropagation()}
-                              className="text-zinc-400 hover:text-blue-400 transition-colors"
-                              title={payment.customer}
-                            >
-                              {payment.customerName ?? payment.customer}
-                            </Link>
-                          ) : (
-                            <span className="text-zinc-400">unknown</span>
-                          )}
+                          <Link
+                            href={`/dashboard/customers/${encodeURIComponent(payment.customer)}`}
+                            onClick={(e) => e.stopPropagation()}
+                            className="text-zinc-400 hover:text-blue-400 transition-colors"
+                            title={payment.customer}
+                          >
+                            {payment.customerName ?? payment.customer}
+                          </Link>
                         </td>
                         <td className="px-5 py-4">
                           {isOrder(payment) ? (
