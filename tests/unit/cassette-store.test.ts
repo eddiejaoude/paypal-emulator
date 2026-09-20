@@ -1135,13 +1135,178 @@ describe("ordered replay", () => {
   });
 });
 
+describe("cassette filesystem read errors", () => {
+  const CASSETTES = join(DATA_DIR, "cassettes");
+  const NAME = "2026-09-18T09-00-00-000Z.json";
+
+  function failure(
+    code: "EACCES" | "EIO" | "ENOENT",
+    syscall: "open" | "scandir",
+    path: string,
+  ): NodeJS.ErrnoException {
+    const error: NodeJS.ErrnoException = new Error(
+      `${code}: ${syscall} failed, ${path}`,
+    );
+    error.code = code;
+    error.syscall = syscall;
+    error.path = path;
+    return error;
+  }
+
+  function cassette(key: string): string {
+    return JSON.stringify({
+      version: 1,
+      createdAt: "2026-09-18T09:00:00.000Z",
+      environment: "sandbox",
+      entries: [
+        {
+          key,
+          method: "GET",
+          path: key.slice(key.indexOf(" ") + 1),
+          status: 200,
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ id: "recovered" }),
+          encoding: "utf8",
+          recordedAt: "2026-09-18T09:00:01.000Z",
+        },
+      ],
+    });
+  }
+
+  beforeEach(async () => {
+    rmSync(CASSETTES, { recursive: true, force: true });
+    // findRecording caches the directory signature, so every injected read
+    // starts with a fresh index and cannot inherit a neighbour's result.
+    vi.resetModules();
+    store = await import("@/lib/cassette-store");
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    syncBuiltinESMExports();
+    rmSync(CASSETTES, { recursive: true, force: true });
+  });
+
+  it("boundary: a missing cassette directory returns an empty list", async () => {
+    expect(await store.listCassettes()).toEqual([]);
+  });
+
+  it("propagates a cassette directory permission failure with its cause", async () => {
+    const boom = failure("EACCES", "scandir", CASSETTES);
+    vi.spyOn(fs, "readdirSync").mockImplementation(() => {
+      throw boom;
+    });
+    syncBuiltinESMExports();
+
+    await expect(store.listCassettes()).rejects.toMatchObject({
+      message: `Studio could not read cassette directory ${CASSETTES}.`,
+      cause: boom,
+    });
+  });
+
+  it("boundary: ignores a cassette that vanishes before it is read", async () => {
+    mkdirSync(CASSETTES, { recursive: true });
+    const path = join(CASSETTES, NAME);
+    writeFileSync(path, "{}");
+    const boom = failure("ENOENT", "open", path);
+    vi.spyOn(fs, "readFileSync").mockImplementation(() => {
+      throw boom;
+    });
+    syncBuiltinESMExports();
+
+    expect(await store.listCassettes()).toEqual([]);
+  });
+
+  it("keeps an unparseable cassette out of the list", async () => {
+    mkdirSync(CASSETTES, { recursive: true });
+    writeFileSync(join(CASSETTES, NAME), "{");
+
+    expect(await store.listCassettes()).toEqual([]);
+  });
+
+  it("surfaces a cassette file I/O failure as an unreadable listing", async () => {
+    mkdirSync(CASSETTES, { recursive: true });
+    const path = join(CASSETTES, NAME);
+    writeFileSync(path, "{}");
+    const boom = failure("EIO", "open", path);
+    vi.spyOn(fs, "readFileSync").mockImplementation(() => {
+      throw boom;
+    });
+    syncBuiltinESMExports();
+
+    expect(await store.listCassettes()).toEqual([
+      {
+        status: "unreadable",
+        name: NAME,
+        reason: "Studio could not read it",
+      },
+    ]);
+  });
+
+  it("surfaces a cassette file permission failure to replay with its cause", () => {
+    mkdirSync(CASSETTES, { recursive: true });
+    const path = join(CASSETTES, NAME);
+    writeFileSync(path, "{}");
+    const boom = failure("EACCES", "open", path);
+    vi.spyOn(fs, "readFileSync").mockImplementation(() => {
+      throw boom;
+    });
+    syncBuiltinESMExports();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    expect(store.findRecording("GET /v1/anything")).toBe(null);
+    expect(store.unreadableCassettes()).toEqual([NAME]);
+    expect(error).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledTimes(1);
+    const call = at(warn.mock.calls, 0);
+    expect(String(call[0])).toContain(NAME);
+    expect(call[1]).toBe(boom);
+    expect(store.findRecording("GET /v1/anything")).toBe(null);
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it("boundary: a permissions change reloads a cached unreadable cassette", () => {
+    mkdirSync(CASSETTES, { recursive: true });
+    const path = join(CASSETTES, NAME);
+    const key = "GET /v1/recovered";
+    writeFileSync(path, cassette(key));
+    const boom = failure("EACCES", "open", path);
+    const read = vi.spyOn(fs, "readFileSync").mockImplementation(() => {
+      throw boom;
+    });
+    syncBuiltinESMExports();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    expect(store.findRecording(key)).toBe(null);
+    expect(store.unreadableCassettes()).toEqual([NAME]);
+    expect(warn).toHaveBeenCalledTimes(1);
+    const before = fs.statSync(path);
+
+    read.mockRestore();
+    syncBuiltinESMExports();
+    const permissions = before.mode & 0o777;
+    fs.chmodSync(path, permissions === 0o600 ? 0o644 : 0o600);
+    const after = fs.statSync(path);
+    expect(after.size).toBe(before.size);
+    expect(after.mtimeMs).toBe(before.mtimeMs);
+    expect(after.ctimeMs).not.toBe(before.ctimeMs);
+
+    expect(store.findRecording(key)?.body).toBe(
+      JSON.stringify({ id: "recovered" }),
+    );
+    expect(store.unreadableCassettes()).toEqual([]);
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+});
+
 /**
  * #254: an entry the store cannot read must not fail replay, and must be
  * surfaced so Settings can delete it. The signature keeps the entry's NAME
- * and leaves out only the size and mtime it cannot read, replacing them with
- * the literal `unreadable`; what the entry does not do is contribute takes,
- * so the readable cassettes replay regardless. Dropping the name silently was
- * half the bug.
+ * and leaves out only the size, mtime and ctime it cannot read, replacing them
+ * with the literal `unreadable`; what the entry does not do is contribute
+ * takes, so the readable cassettes replay regardless. Dropping the name
+ * silently was half the bug.
  *
  * Boundaries, per the house rule and the issue's own list: zero entries, one
  * unreadable entry alone, one beside a real cassette, several unreadable, and

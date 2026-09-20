@@ -228,7 +228,10 @@ test.describe("Recording a sandbox session", () => {
 
   test("switching to Off closes the session", async ({ page }) => {
     await page.goto(settingsUrl("testing"));
+    const offRadio = page.getByRole("radio", { name: /^Off/ });
     await chooseMode(page, "Off");
+    await expect(offRadio).toBeEnabled();
+    await expect(offRadio).toBeChecked();
     await expect(page.getByText(/Recording to/)).toHaveCount(0);
     await expect(page.getByText(cassetteName)).toBeVisible();
   });
@@ -561,7 +564,10 @@ test.describe("Ordered replay", () => {
     expect(new Set(voids.map((entry) => entry.key)).size).toBe(1);
 
     await page.goto(settingsUrl("testing"));
+    const offRadio = page.getByRole("radio", { name: /^Off/ });
     await chooseMode(page, "Off");
+    await expect(offRadio).toBeEnabled();
+    await expect(offRadio).toBeChecked();
   });
 
   test("replays the void and the refusal in the order they happened", async ({
