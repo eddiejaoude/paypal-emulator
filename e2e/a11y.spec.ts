@@ -191,6 +191,7 @@ test.describe("Accessibility", () => {
     await expect(label).toHaveText("Refund amount");
 
     await page.getByRole("button", { name: "Keep" }).focus();
+    // The clipped sr-only label needs activation without pointer hit testing.
     await label.evaluate((element: HTMLLabelElement) => element.click());
     await expect(amount).toBeFocused();
     await page.keyboard.press("ControlOrMeta+a");
