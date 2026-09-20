@@ -123,32 +123,47 @@ describe("an order row while PayPal's sandbox is the target", () => {
     },
   );
 
-  it("says why, in a sentence a screen reader reaches too", () => {
+  it("is keyboard reachable and carries its explanation in the focused label", async () => {
+    const user = userEvent.setup();
     renderActions("COMPLETED", false);
 
-    // The visible words are the short answer; the sentence behind them names
-    // the reason and where the refund actually happens. Both live in the
-    // rendered text, so neither is hover-only.
-    const cell = screen.getByText("emulator only").closest("span");
-    expect(cell?.textContent).toMatch(/local emulator/);
-    expect(cell?.textContent).toMatch(/PayPal account/);
-    // Captured money is PayPal's to manage, so this row gets no server-side
-    // next step. Asserted as an absence because "PayPal account" alone is
-    // in both answers now, and would pass for the approved row's too.
-    expect(cell?.textContent).not.toMatch(/from your server/);
+    let label: Element | null = null;
+    for (let i = 0; i < 10 && label === null; i += 1) {
+      await user.tab();
+      const active = document.activeElement;
+      if (
+        active &&
+        active !== document.body &&
+        active.textContent?.startsWith("emulator only")
+      ) {
+        label = active;
+      }
+    }
+
+    expect(label).not.toBeNull();
+    expect(label?.textContent).toMatch(/real in PayPal's sandbox/);
+    expect(label?.textContent).toMatch(/lifecycle actions/);
+    expect(label?.textContent).toMatch(/PayPal account/);
+    // A completed payment has no next step in the developer's server. Its
+    // remaining management happens in the PayPal account, so the approved
+    // row's server instruction must not leak into this status.
+    expect(label?.textContent).not.toMatch(/from your server/);
   });
 
-  it("points an approved order at the capture only its own server can make", () => {
-    // The state the recording proxy stores an observed order in before the
-    // developer's app captures it (#326). Nothing in the PayPal account
-    // advances an approved order: the only thing that does is the Orders v2
-    // call the developer's own server makes, which is the call that put this
-    // row on the page. The intent picks the verb, as the offline buttons do.
-    const capture = renderActions("APPROVED", false).container;
-    expect(capture.textContent).toMatch(/Capture it from your server/);
+  it("points an approved order at the intent's own next step", () => {
+    // The recording proxy stores an approved order before PayPal's reporting
+    // API publishes it (#326). That observed order advances only when the
+    // developer's server makes the Orders v2 call, and intent chooses the verb.
+    const capture = renderActions("APPROVED", false);
+    expect(screen.getByText("emulator only").textContent).toMatch(
+      /Capture it from your server/,
+    );
+    capture.unmount();
 
-    const authorize = renderActions("APPROVED", false, "AUTHORIZE").container;
-    expect(authorize.textContent).toMatch(/Authorize it from your server/);
+    renderActions("APPROVED", false, "AUTHORIZE");
+    expect(screen.getByText("emulator only").textContent).toMatch(
+      /Authorize it from your server/,
+    );
   });
 
   it("still says a pending order is waiting for its buyer", () => {

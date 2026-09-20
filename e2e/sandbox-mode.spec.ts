@@ -3,6 +3,7 @@ import { type APIRequestContext, type Page } from "@playwright/test";
 import { MODE_LABEL, SYNC_SANDBOX_ACTION } from "@/lib/mode-copy";
 import { test, expect } from "./support/coverage-fixture";
 import { SANDBOX_FAKE_PAYPAL_URL } from "./support/ports";
+import { expectNoSeriousA11yViolations } from "./support/axe";
 import { settingsUrl } from "./support/settings";
 import { at } from "@/tests/support/at";
 
@@ -749,6 +750,41 @@ test.describe("Sandbox mode", () => {
     ).toHaveCount(0);
     await expect(row).toContainText("emulator only");
 
+    // The label describes Studio's controls, not whether the sandbox order
+    // is real. Its full explanation is reachable by hover and keyboard, and
+    // the open tooltip remains valid for an automated accessibility scan.
+    const emulatorOnly = row
+      .getByTestId("emulator-only-note")
+      .locator('[tabindex="0"]');
+    const tooltip = page.getByTestId("emulator-only-tooltip");
+    await emulatorOnly.hover();
+    await expect(tooltip).toBeVisible();
+    await expect(tooltip).toContainText("real in PayPal's sandbox");
+    const tooltipBox = await tooltip.boundingBox();
+    expect(tooltipBox).not.toBeNull();
+    expect(tooltipBox!.y).toBeGreaterThanOrEqual(0);
+    expect(tooltipBox!.y + tooltipBox!.height).toBeLessThanOrEqual(
+      page.viewportSize()!.height,
+    );
+    await page.mouse.move(0, 0);
+    await expect(tooltip).toBeHidden();
+    await emulatorOnly.focus();
+    await expect(emulatorOnly).toBeFocused();
+    await expect(tooltip).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(tooltip).toBeHidden();
+    await row.getByRole("button", { name: "Remove" }).focus();
+    await emulatorOnly.focus();
+    await expect(emulatorOnly).toBeFocused();
+    await expect(tooltip).toBeVisible();
+    // This is a whole-page audit except for the payer-less customer link,
+    // whose empty accessible name predates this change and is tracked in #552.
+    // The tooltip trigger and its focused state remain inside the scan.
+    await expectNoSeriousA11yViolations(
+      page,
+      "sandbox payment emulator-only tooltip",
+      'a[title=""]',
+    );
     // …and the figures did not move. An observation carries no PayPal fee
     // and is not the account's ledger, so counting it here would count the
     // same payment twice once PayPal publishes it.

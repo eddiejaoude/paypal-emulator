@@ -55,15 +55,18 @@ function report(violations: Violation[]): string {
 /**
  * Audit the page as it currently stands; fail on serious/critical findings.
  *
- * `label` is what the failure message calls the surface — a route, or a route
- * plus the state it was put in ("/dashboard/webhooks with the drawer open"),
- * since axe sees only what is on screen when it runs.
+ * `label` is what the failure message calls the surface: a route, or a route
+ * plus the state it was put in, since axe sees only what is on screen when it
+ * runs. `exclude` carves out only a known, separately tracked violation.
  */
 export async function expectNoSeriousA11yViolations(
   page: Page,
   label: string,
+  exclude?: string,
 ): Promise<void> {
-  const { violations } = await auditOf(page).analyze();
+  const audit = auditOf(page);
+  if (exclude) audit.exclude(exclude);
+  const { violations } = await audit.analyze();
   const failing = violations.filter(
     (violation) => violation.impact && FAILING_IMPACTS.has(violation.impact),
   );

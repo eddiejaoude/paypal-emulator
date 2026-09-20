@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { usePathname, useRouter } from "next/navigation";
 import {
   captureOrderAction,
@@ -55,9 +56,9 @@ type Confirming = "refund" | "void" | "remove" | null;
  * refuses all six actions outside offline mode, for exactly this reason.
  */
 const EMULATOR_ONLY =
-  "These actions run against Studio's local emulator, whose capture and " +
-  "authorization ids are derived from the order id and mean nothing to " +
-  "PayPal.";
+  "This order is real in PayPal's sandbox. Only Studio's lifecycle actions " +
+  "are emulator only because their capture and authorization ids do not " +
+  "identify resources at PayPal.";
 
 /**
  * What Remove does, inside the control that does it. A developer reading
@@ -82,6 +83,81 @@ function NoActionsNote({
   status: PaymentStatus;
   intent: Order["intent"];
 }) {
+  const triggerRef = useRef<HTMLSpanElement>(null);
+  const tooltipRef = useRef<HTMLSpanElement>(null);
+  const closeTimer = useRef<number | null>(null);
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const [tooltipPosition, setTooltipPosition] = useState<{
+    left: number;
+    top?: number;
+    bottom?: number;
+  } | null>(null);
+  const tooltipVisible = hovered || focused;
+
+  const cancelClose = useCallback(() => {
+    if (closeTimer.current !== null) {
+      window.clearTimeout(closeTimer.current);
+      closeTimer.current = null;
+    }
+  }, []);
+
+  const scheduleClose = useCallback(() => {
+    cancelClose();
+    closeTimer.current = window.setTimeout(() => setHovered(false), 100);
+  }, [cancelClose]);
+
+  const placeTooltip = useCallback(() => {
+    const trigger = triggerRef.current;
+    const tooltip = tooltipRef.current;
+    if (!trigger || !tooltip) return;
+
+    const rect = trigger.getBoundingClientRect();
+    const gap = 8;
+    const gutter = 12;
+    const width = Math.min(288, window.innerWidth - gutter * 2);
+    const left = Math.min(
+      Math.max(rect.left + rect.width / 2, gutter + width / 2),
+      window.innerWidth - gutter - width / 2,
+    );
+    const tooltipHeight = tooltip.offsetHeight;
+
+    setTooltipPosition(
+      rect.top >= tooltipHeight + gap + gutter
+        ? { left, bottom: window.innerHeight - rect.top + gap }
+        : { left, top: rect.bottom + gap },
+    );
+  }, []);
+
+  const attachTooltip = useCallback(
+    (node: HTMLSpanElement | null) => {
+      tooltipRef.current = node;
+      if (node) placeTooltip();
+    },
+    [placeTooltip],
+  );
+
+  useEffect(() => cancelClose, [cancelClose]);
+
+  useEffect(() => {
+    if (!tooltipVisible) return;
+    // The portal ref places it when it mounts; these listeners keep it with
+    // the trigger while either viewport or table scroller moves.
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key !== "Escape") return;
+      cancelClose();
+      setHovered(false);
+      setFocused(false);
+    }
+    window.addEventListener("resize", placeTooltip);
+    window.addEventListener("scroll", placeTooltip, true);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("resize", placeTooltip);
+      window.removeEventListener("scroll", placeTooltip, true);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [cancelClose, placeTooltip, tooltipVisible]);
   // A sandbox order waits for its buyer at PayPal, where Studio's own
   // approval page cannot stand in for the wallet.
   if (status === "PENDING") {
@@ -102,12 +178,55 @@ function NoActionsNote({
         : "Manage this payment in your PayPal account.";
   const why = `${EMULATOR_ONLY} ${nextStep}`;
   return (
-    <span className="text-[11px] text-zinc-400" title={why}>
-      emulator only
-      {/* The short answer is on screen; the whole sentence is read out,
-          because a `title` alone reaches a hovering mouse and nobody
-          else. */}
-      <span className="sr-only">. {why}</span>
+    <span
+      data-testid="emulator-only-note"
+      className="inline-block text-[11px] text-zinc-400"
+    >
+      <span
+        ref={triggerRef}
+        tabIndex={0}
+        onMouseEnter={() => {
+          cancelClose();
+          placeTooltip();
+          setHovered(true);
+        }}
+        onMouseLeave={scheduleClose}
+        onFocus={() => {
+          placeTooltip();
+          setFocused(true);
+        }}
+        onBlur={() => setFocused(false)}
+        className="inline-block rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
+      >
+        emulator only
+        <span className="sr-only">. {why}</span>
+      </span>
+      {tooltipVisible &&
+        createPortal(
+          <span
+            ref={attachTooltip}
+            data-testid="emulator-only-tooltip"
+            aria-hidden="true"
+            onMouseEnter={() => {
+              cancelClose();
+              setHovered(true);
+            }}
+            onMouseLeave={scheduleClose}
+            style={{
+              left: tooltipPosition?.left ?? -9999,
+              top: tooltipPosition?.top,
+              bottom: tooltipPosition?.bottom,
+            }}
+            className={`fixed z-50 w-72 max-w-[calc(100vw-1.5rem)] -translate-x-1/2 rounded border border-zinc-700 bg-zinc-800 px-2.5 py-1.5 text-left text-xs font-normal leading-snug text-zinc-300 shadow-lg ${
+              tooltipPosition
+                ? "visible pointer-events-auto opacity-100"
+                : "invisible pointer-events-none opacity-0"
+            }`}
+          >
+            {why}
+          </span>,
+          document.body,
+        )}
     </span>
   );
 }
