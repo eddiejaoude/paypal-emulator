@@ -1155,6 +1155,8 @@ describe("cassette filesystem read errors", () => {
 
   beforeEach(async () => {
     rmSync(CASSETTES, { recursive: true, force: true });
+    // findRecording caches the directory signature, so every injected read
+    // starts with a fresh index and cannot inherit a neighbour's result.
     vi.resetModules();
     store = await import("@/lib/cassette-store");
   });
@@ -1202,7 +1204,7 @@ describe("cassette filesystem read errors", () => {
     expect(await store.listCassettes()).toEqual([]);
   });
 
-  it("propagates a cassette file I/O failure with its cause", async () => {
+  it("surfaces a cassette file I/O failure as an unreadable listing", async () => {
     mkdirSync(CASSETTES, { recursive: true });
     const path = join(CASSETTES, NAME);
     writeFileSync(path, "{}");
@@ -1212,10 +1214,36 @@ describe("cassette filesystem read errors", () => {
     });
     syncBuiltinESMExports();
 
-    await expect(store.listCassettes()).rejects.toMatchObject({
-      message: `Studio could not read cassette ${path}.`,
-      cause: boom,
+    expect(await store.listCassettes()).toEqual([
+      {
+        status: "unreadable",
+        name: NAME,
+        reason: "Studio could not read it",
+      },
+    ]);
+  });
+
+  it("surfaces a cassette file permission failure to replay with its cause", () => {
+    mkdirSync(CASSETTES, { recursive: true });
+    const path = join(CASSETTES, NAME);
+    writeFileSync(path, "{}");
+    const boom = failure("EACCES", "open", path);
+    vi.spyOn(fs, "readFileSync").mockImplementation(() => {
+      throw boom;
     });
+    syncBuiltinESMExports();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    expect(store.findRecording("GET /v1/anything")).toBe(null);
+    expect(store.unreadableCassettes()).toEqual([NAME]);
+    expect(error).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledTimes(1);
+    const call = at(warn.mock.calls, 0);
+    expect(String(call[0])).toContain(NAME);
+    expect(call[1]).toBe(boom);
+    expect(store.findRecording("GET /v1/anything")).toBe(null);
+    expect(warn).toHaveBeenCalledTimes(1);
   });
 });
 
