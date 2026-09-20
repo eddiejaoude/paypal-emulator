@@ -83,8 +83,9 @@ function NoActionsNote({
   status: PaymentStatus;
   intent: Order["intent"];
 }) {
-  const tooltipId = useId();
   const triggerRef = useRef<HTMLSpanElement>(null);
+  const tooltipRef = useRef<HTMLSpanElement>(null);
+  const closeTimer = useRef<number | null>(null);
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
   const [tooltipPosition, setTooltipPosition] = useState<{
@@ -94,34 +95,69 @@ function NoActionsNote({
   } | null>(null);
   const tooltipVisible = hovered || focused;
 
+  const cancelClose = useCallback(() => {
+    if (closeTimer.current !== null) {
+      window.clearTimeout(closeTimer.current);
+      closeTimer.current = null;
+    }
+  }, []);
+
+  const scheduleClose = useCallback(() => {
+    cancelClose();
+    closeTimer.current = window.setTimeout(() => setHovered(false), 100);
+  }, [cancelClose]);
+
   const placeTooltip = useCallback(() => {
     const trigger = triggerRef.current;
-    if (!trigger) return;
+    const tooltip = tooltipRef.current;
+    if (!trigger || !tooltip) return;
 
     const rect = trigger.getBoundingClientRect();
+    const gap = 8;
     const gutter = 12;
     const width = Math.min(288, window.innerWidth - gutter * 2);
     const left = Math.min(
       Math.max(rect.left + rect.width / 2, gutter + width / 2),
       window.innerWidth - gutter - width / 2,
     );
+    const tooltipHeight = tooltip.offsetHeight;
 
     setTooltipPosition(
-      rect.top >= 120
-        ? { left, bottom: window.innerHeight - rect.top + 8 }
-        : { left, top: rect.bottom + 8 },
+      rect.top >= tooltipHeight + gap + gutter
+        ? { left, bottom: window.innerHeight - rect.top + gap }
+        : { left, top: rect.bottom + gap },
     );
   }, []);
 
+  const attachTooltip = useCallback(
+    (node: HTMLSpanElement | null) => {
+      tooltipRef.current = node;
+      if (node) placeTooltip();
+    },
+    [placeTooltip],
+  );
+
+  useEffect(() => cancelClose, [cancelClose]);
+
   useEffect(() => {
     if (!tooltipVisible) return;
+    // The portal ref places it when it mounts; these listeners keep it with
+    // the trigger while either viewport or table scroller moves.
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key !== "Escape") return;
+      cancelClose();
+      setHovered(false);
+      setFocused(false);
+    }
     window.addEventListener("resize", placeTooltip);
     window.addEventListener("scroll", placeTooltip, true);
+    document.addEventListener("keydown", onKeyDown);
     return () => {
       window.removeEventListener("resize", placeTooltip);
       window.removeEventListener("scroll", placeTooltip, true);
+      document.removeEventListener("keydown", onKeyDown);
     };
-  }, [placeTooltip, tooltipVisible]);
+  }, [cancelClose, placeTooltip, tooltipVisible]);
   // A sandbox order waits for its buyer at PayPal, where Studio's own
   // approval page cannot stand in for the wallet.
   if (status === "PENDING") {
@@ -149,12 +185,12 @@ function NoActionsNote({
       <span
         ref={triggerRef}
         tabIndex={0}
-        aria-describedby={tooltipId}
         onMouseEnter={() => {
+          cancelClose();
           placeTooltip();
           setHovered(true);
         }}
-        onMouseLeave={() => setHovered(false)}
+        onMouseLeave={scheduleClose}
         onFocus={() => {
           placeTooltip();
           setFocused(true);
@@ -163,21 +199,29 @@ function NoActionsNote({
         className="inline-block rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
       >
         emulator only
+        <span className="sr-only">. {why}</span>
       </span>
-      {typeof document !== "undefined" &&
+      {tooltipVisible &&
+        typeof document !== "undefined" &&
         createPortal(
           <span
-            id={tooltipId}
-            role="tooltip"
+            ref={attachTooltip}
+            data-testid="emulator-only-tooltip"
+            aria-hidden="true"
+            onMouseEnter={() => {
+              cancelClose();
+              setHovered(true);
+            }}
+            onMouseLeave={scheduleClose}
             style={{
               left: tooltipPosition?.left ?? -9999,
               top: tooltipPosition?.top,
               bottom: tooltipPosition?.bottom,
             }}
-            className={`pointer-events-none fixed z-50 w-72 max-w-[calc(100vw-1.5rem)] -translate-x-1/2 rounded border border-zinc-700 bg-zinc-800 px-2.5 py-1.5 text-left text-xs font-normal leading-snug text-zinc-300 shadow-lg transition-opacity duration-150 ${
-              tooltipVisible && tooltipPosition
-                ? "visible opacity-100"
-                : "invisible opacity-0"
+            className={`fixed z-50 w-72 max-w-[calc(100vw-1.5rem)] -translate-x-1/2 rounded border border-zinc-700 bg-zinc-800 px-2.5 py-1.5 text-left text-xs font-normal leading-snug text-zinc-300 shadow-lg transition-opacity duration-150 ${
+              tooltipPosition
+                ? "visible pointer-events-auto opacity-100"
+                : "invisible pointer-events-none opacity-0"
             }`}
           >
             {why}

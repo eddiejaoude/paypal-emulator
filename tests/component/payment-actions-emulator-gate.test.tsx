@@ -123,35 +123,34 @@ describe("an order row while PayPal's sandbox is the target", () => {
     },
   );
 
-  it("explains that the order is real and only Studio's actions are emulator only", () => {
+  it("is keyboard reachable and carries its explanation in the focused label", async () => {
+    const user = userEvent.setup();
     renderActions("COMPLETED", false);
 
-    const label = screen.getByText("emulator only");
-    expect(label.getAttribute("tabindex")).toBe("0");
-    const tooltip = screen.getByRole("tooltip");
-    expect(label.getAttribute("aria-describedby")).toBe(tooltip.id);
-    expect(tooltip.textContent).toMatch(/real in PayPal's sandbox/);
-    expect(tooltip.textContent).toMatch(/lifecycle actions/);
-    expect(tooltip.textContent).toMatch(/PayPal account/);
-    // Captured money is PayPal's to manage, so this row gets no server-side
-    // next step. Asserted as an absence because "PayPal account" alone is
-    // in both answers now, and would pass for the approved row's too.
-    expect(tooltip.textContent).not.toMatch(/from your server/);
+    let label: Element | null = null;
+    for (let i = 0; i < 10 && label === null; i += 1) {
+      await user.tab();
+      if (document.activeElement?.textContent?.startsWith("emulator only")) {
+        label = document.activeElement;
+      }
+    }
+
+    expect(label).not.toBeNull();
+    expect(label?.textContent).toMatch(/real in PayPal's sandbox/);
+    expect(label?.textContent).toMatch(/lifecycle actions/);
+    expect(label?.textContent).toMatch(/PayPal account/);
+    expect(label?.textContent).not.toMatch(/from your server/);
   });
 
-  it("points an approved order at the capture only its own server can make", () => {
-    // The state the recording proxy stores an observed order in before the
-    // developer's app captures it (#326). Nothing in the PayPal account
-    // advances an approved order: the only thing that does is the Orders v2
-    // call the developer's own server makes, which is the call that put this
-    // row on the page. The intent picks the verb, as the offline buttons do.
-    renderActions("APPROVED", false);
-    expect(screen.getByRole("tooltip").textContent).toMatch(
+  it("points an approved order at the intent's own next step", () => {
+    const capture = renderActions("APPROVED", false);
+    expect(screen.getByText("emulator only").textContent).toMatch(
       /Capture it from your server/,
     );
+    capture.unmount();
 
     renderActions("APPROVED", false, "AUTHORIZE");
-    expect(screen.getAllByRole("tooltip")[1]?.textContent).toMatch(
+    expect(screen.getByText("emulator only").textContent).toMatch(
       /Authorize it from your server/,
     );
   });

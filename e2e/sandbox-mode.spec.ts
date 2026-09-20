@@ -753,8 +753,10 @@ test.describe("Sandbox mode", () => {
     // The label describes Studio's controls, not whether the sandbox order
     // is real. Its full explanation is reachable by hover and keyboard, and
     // the open tooltip remains valid for an automated accessibility scan.
-    const emulatorOnly = row.getByText("emulator only", { exact: true });
-    const tooltip = page.getByRole("tooltip");
+    const emulatorOnly = row
+      .getByTestId("emulator-only-note")
+      .locator('[tabindex="0"]');
+    const tooltip = page.getByTestId("emulator-only-tooltip");
     await emulatorOnly.hover();
     await expect(tooltip).toBeVisible();
     await expect(tooltip).toContainText("real in PayPal's sandbox");
@@ -764,13 +766,20 @@ test.describe("Sandbox mode", () => {
     expect(tooltipBox!.y + tooltipBox!.height).toBeLessThanOrEqual(
       page.viewportSize()!.height,
     );
+    await page.mouse.move(0, 0);
+    await expect(tooltip).toBeHidden();
+    await emulatorOnly.focus();
+    await expect(emulatorOnly).toBeFocused();
+    await expect(tooltip).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(tooltip).toBeHidden();
+    await row.getByRole("button", { name: "Remove" }).focus();
     await emulatorOnly.focus();
     await expect(emulatorOnly).toBeFocused();
     await expect(tooltip).toBeVisible();
     await expectNoSeriousA11yViolations(
       page,
       "sandbox payment emulator-only tooltip",
-      '[role="tooltip"]',
     );
     // …and the figures did not move. An observation carries no PayPal fee
     // and is not the account's ledger, so counting it here would count the

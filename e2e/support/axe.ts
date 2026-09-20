@@ -62,11 +62,8 @@ function report(violations: Violation[]): string {
 export async function expectNoSeriousA11yViolations(
   page: Page,
   label: string,
-  include?: string,
 ): Promise<void> {
-  const audit = auditOf(page);
-  if (include) audit.include(include);
-  const { violations } = await audit.analyze();
+  const { violations } = await auditOf(page).analyze();
   const failing = violations.filter(
     (violation) => violation.impact && FAILING_IMPACTS.has(violation.impact),
   );
