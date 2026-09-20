@@ -287,15 +287,21 @@ function unreadableReason(code: string | null): string {
 
 /**
  * How the filesystem answers for each cassette name: a regular file with the
- * size and mtime the index signature is built from, or an entry this module
- * cannot read.
+ * size, mtime and ctime the index signature is built from, or an entry this
+ * module cannot read.
  *
  * One pass, shared by the Settings list AND the index signature, because the
  * two have to agree about what counts as a cassette. Before #254 they did
  * not: the entry the signature threw on was the entry the list dropped.
  */
 type CassetteEntryStat =
-  | { readable: true; name: string; size: number; mtimeMs: number }
+  | {
+      readable: true;
+      name: string;
+      size: number;
+      mtimeMs: number;
+      ctimeMs: number;
+    }
   | {
       readable: false;
       name: string;
@@ -340,7 +346,13 @@ function statCassettes(): CassetteEntryStat[] {
           cause: null,
         };
       }
-      return { readable: true, name, size: stat.size, mtimeMs: stat.mtimeMs };
+      return {
+        readable: true,
+        name,
+        size: stat.size,
+        mtimeMs: stat.mtimeMs,
+        ctimeMs: stat.ctimeMs,
+      };
     } catch (error) {
       // Handled rather than swallowed: this name and reason become a row in
       // Settings and the header the proxy answers with, and the error itself
@@ -465,8 +477,8 @@ export function keyFor(exchange: Exchange): string {
  * The loaded index, and the directory state it was built from. Replay runs on
  * every proxied request, and re-reading and re-parsing every cassette each time
  * would put the whole session's JSON through the parser per call. The signature
- * is name + size + mtime of every file, so an edit, an added recording or a
- * delete all invalidate it.
+ * is name + size + mtime + ctime of every file, so an edit, permissions change,
+ * added recording or delete all invalidate it.
  *
  * Each key holds the TAKES recorded under it, and `cursors` says how many of
  * each key's takes replay has already served (#283 item 3).
@@ -511,13 +523,14 @@ function cursors(): Map<string, number> {
 }
 
 /**
- * name + size + mtime of every readable cassette, and the name plus an
- * `unreadable` marker for every entry that could not be read.
+ * name + size + mtime + ctime of every readable cassette, and the name plus an
+ * `unreadable` marker for every entry that could not be read. ctime catches a
+ * permissions repair, which changes neither the file's size nor its mtime.
  *
  * #254: this used to `statSync` each entry with no catch, so one dangling
  * symlink threw ENOENT out of `findRecording` and every replay-mode request
  * answered 500. The fix does NOT drop the unreadable entry from the
- * signature: its NAME still goes in, and only its size and mtime, which
+ * signature: its NAME still goes in, and only its size, mtime and ctime, which
  * cannot be read, are left out, replaced by the literal `unreadable`. That is
  * the decision #254 asked to be stated, and the reason is the principle the
  * issue gave rather than a mechanical effect: the signature exists to detect
@@ -538,7 +551,7 @@ function directorySignature(entries: CassetteEntryStat[]): string {
   return entries
     .map((entry) =>
       entry.readable
-        ? `${entry.name}:${entry.size}:${entry.mtimeMs}`
+        ? `${entry.name}:${entry.size}:${entry.mtimeMs}:${entry.ctimeMs}`
         : `${entry.name}:unreadable`,
     )
     .join("|");

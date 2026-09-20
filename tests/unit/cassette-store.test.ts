@@ -1153,6 +1153,26 @@ describe("cassette filesystem read errors", () => {
     return error;
   }
 
+  function cassette(key: string): string {
+    return JSON.stringify({
+      version: 1,
+      createdAt: "2026-09-18T09:00:00.000Z",
+      environment: "sandbox",
+      entries: [
+        {
+          key,
+          method: "GET",
+          path: key.slice(key.indexOf(" ") + 1),
+          status: 200,
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ id: "recovered" }),
+          encoding: "utf8",
+          recordedAt: "2026-09-18T09:00:01.000Z",
+        },
+      ],
+    });
+  }
+
   beforeEach(async () => {
     rmSync(CASSETTES, { recursive: true, force: true });
     // findRecording caches the directory signature, so every injected read
@@ -1245,15 +1265,48 @@ describe("cassette filesystem read errors", () => {
     expect(store.findRecording("GET /v1/anything")).toBe(null);
     expect(warn).toHaveBeenCalledTimes(1);
   });
+
+  it("boundary: a permissions change reloads a cached unreadable cassette", () => {
+    mkdirSync(CASSETTES, { recursive: true });
+    const path = join(CASSETTES, NAME);
+    const key = "GET /v1/recovered";
+    writeFileSync(path, cassette(key));
+    const boom = failure("EACCES", "open", path);
+    const read = vi.spyOn(fs, "readFileSync").mockImplementation(() => {
+      throw boom;
+    });
+    syncBuiltinESMExports();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    expect(store.findRecording(key)).toBe(null);
+    expect(store.unreadableCassettes()).toEqual([NAME]);
+    expect(warn).toHaveBeenCalledTimes(1);
+    const before = fs.statSync(path);
+
+    read.mockRestore();
+    syncBuiltinESMExports();
+    const permissions = before.mode & 0o777;
+    fs.chmodSync(path, permissions === 0o600 ? 0o644 : 0o600);
+    const after = fs.statSync(path);
+    expect(after.size).toBe(before.size);
+    expect(after.mtimeMs).toBe(before.mtimeMs);
+    expect(after.ctimeMs).not.toBe(before.ctimeMs);
+
+    expect(store.findRecording(key)?.body).toBe(
+      JSON.stringify({ id: "recovered" }),
+    );
+    expect(store.unreadableCassettes()).toEqual([]);
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
 });
 
 /**
  * #254: an entry the store cannot read must not fail replay, and must be
  * surfaced so Settings can delete it. The signature keeps the entry's NAME
- * and leaves out only the size and mtime it cannot read, replacing them with
- * the literal `unreadable`; what the entry does not do is contribute takes,
- * so the readable cassettes replay regardless. Dropping the name silently was
- * half the bug.
+ * and leaves out only the size, mtime and ctime it cannot read, replacing them
+ * with the literal `unreadable`; what the entry does not do is contribute
+ * takes, so the readable cassettes replay regardless. Dropping the name
+ * silently was half the bug.
  *
  * Boundaries, per the house rule and the issue's own list: zero entries, one
  * unreadable entry alone, one beside a real cassette, several unreadable, and
