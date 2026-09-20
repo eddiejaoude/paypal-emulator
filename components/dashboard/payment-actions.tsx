@@ -151,6 +151,7 @@ export function PaymentActions({
   const removalQuestionId = useId();
   const voidQuestionId = useId();
   const refundQuestionId = useId();
+  const refundAmountId = useId();
   // The safe answer of whichever question is open. One ref for all three:
   // an observation returns early with only Remove, void needs AUTHORIZED
   // and refund needs a capture, so a row never renders two Keeps at once.
@@ -499,15 +500,18 @@ export function PaymentActions({
             <span id={refundQuestionId} className="text-[11px] text-red-400">
               Refund this capture? It cannot be undone.
             </span>
+            <label className="sr-only" htmlFor={refundAmountId}>
+              Refund amount
+            </label>
             <input
               ref={refundAmountRef}
+              id={refundAmountId}
               type="number"
               min="0.01"
               step="0.01"
               max={remaining}
               value={refundValue}
               onChange={(e) => setRefundValue(e.target.value)}
-              aria-label="Refund amount"
               aria-describedby={refundQuestionId}
               className="w-20 rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 font-mono text-[11px] text-zinc-200 focus:outline-none focus:ring-1 focus:ring-red-800"
             />

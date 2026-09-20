@@ -2,7 +2,11 @@ import { test, expect } from "./support/coverage-fixture";
 import { expectNoSeriousA11yViolations } from "./support/axe";
 import { SETTINGS_TABS, settingsUrl } from "./support/settings";
 import { createOrder } from "./support/api";
-import { SAMPLE_EVENTS, SAMPLE_SUBSCRIBERS } from "@/lib/sample-ids";
+import {
+  SAMPLE_EVENTS,
+  SAMPLE_ORDERS,
+  SAMPLE_SUBSCRIBERS,
+} from "@/lib/sample-ids";
 import { appPageRoutes } from "./support/routes";
 import { TEST_LAB_TABS } from "@/lib/test-lab";
 
@@ -22,13 +26,14 @@ import { TEST_LAB_TABS } from "@/lib/test-lab";
  * and a critical unlabelled input sat there behind that pass. A page added
  * under app/ is now audited whether or not anything links to it.
  * Interactive state gets its own audits. axe sees only what is on screen, so
- * a dialog that is closed is a dialog that was not audited. The webhook
- * payload drawer, keyboard-shortcut overlay, and command palette are each
- * opened and audited in place. Settings mounts one selected panel and Test
- * Lab hides its inactive panels, so both tab strips are audited one task at a
- * time too. The catalog page has a state a route cannot reach either: its
- * code panel is a listing until a field changes and a diff afterwards, so it
- * is edited and audited dirty (#413).
+ * a dialog that is closed is a dialog that was not audited. Query-parameter
+ * states belong in a focused audit below, with an assertion that the requested
+ * state is visible before axe runs; navigation alone does not prove the page
+ * honored the query. Current query audits cover `?event=`, `?simulate=`,
+ * composed `?q=&from=&to=`, `?op=`, and the Settings and Test Lab `?tab=`
+ * strips. Interaction states are opened before their audits: the keyboard
+ * shortcut overlay, command palette, sandbox switcher and sheet, Explorer
+ * lists and dialogs, and the catalog's dirty diff (#413).
  */
 
 /** Every static page route in app/, whether or not a nav links to it. */
@@ -160,6 +165,50 @@ test.describe("Accessibility", () => {
     }
   });
 
+  test("the Test Lab simulator with a preselected event has no serious violations", async ({
+    page,
+  }) => {
+    // Unlike the default capture event, this renders the subscription picker.
+    const eventType = "BILLING.SUBSCRIPTION.ACTIVATED";
+    const webhooksTab = TEST_LAB_TABS.find((tab) => tab.id === "webhooks");
+    if (!webhooksTab) throw new Error("The Test Lab Webhooks tab is missing");
+    const url = `/dashboard/sandbox?simulate=${encodeURIComponent(eventType)}`;
+    await page.goto(url);
+
+    await expect(
+      page.getByRole("tab", { name: webhooksTab.label, selected: true }),
+    ).toBeVisible();
+    await expect(page.getByLabel("Event type")).toHaveValue(eventType);
+    await expect(
+      page
+        .getByRole("tabpanel", { name: webhooksTab.label })
+        .getByLabel(/^Subscription/),
+    ).toBeVisible();
+    await expectNoSeriousA11yViolations(page, url);
+  });
+
+  test("filtered payments have no serious violations", async ({ page }) => {
+    const url = `/dashboard/payments?from=2020-01-01&to=2099-12-31&q=${encodeURIComponent(SAMPLE_ORDERS.chenCaptured)}`;
+    await page.goto(url);
+
+    await expect(page.getByLabel("Search", { exact: true })).toHaveValue(
+      SAMPLE_ORDERS.chenCaptured,
+    );
+    await expect(page.getByLabel("From", { exact: true })).toHaveValue(
+      "2020-01-01",
+    );
+    await expect(page.getByLabel("To", { exact: true })).toHaveValue(
+      "2099-12-31",
+    );
+    await expect(
+      page.getByRole("link", {
+        name: SAMPLE_ORDERS.chenCaptured,
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expectNoSeriousA11yViolations(page, url);
+  });
+
   test("the catalog page's unsaved-edits diff has no serious violations, and says which lines Save would remove", async ({
     page,
   }) => {
@@ -195,6 +244,37 @@ test.describe("Accessibility", () => {
     await expectNoSeriousA11yViolations(
       page,
       "/dashboard/catalog with unsaved edits",
+    );
+  });
+
+  test("the refund amount uses a real label and remains keyboard operable", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/payments");
+    const refund = page
+      .getByRole("button", { name: "Refund", exact: true })
+      .first();
+    await refund.focus();
+    await page.keyboard.press("Enter");
+
+    const amount = page.getByRole("spinbutton", { name: "Refund amount" });
+    await expect(amount).toBeFocused();
+    const id = await amount.getAttribute("id");
+    expect(id).toBeTruthy();
+    await expect(amount).not.toHaveAttribute("aria-label");
+    const label = page.locator(`label[for="${id}"]`);
+    await expect(label).toHaveText("Refund amount");
+
+    await page.getByRole("button", { name: "Keep" }).focus();
+    // The clipped sr-only label needs activation without pointer hit testing.
+    await label.evaluate((element: HTMLLabelElement) => element.click());
+    await expect(amount).toBeFocused();
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.type("12.34");
+    await expect(amount).toHaveValue("12.34");
+    await expectNoSeriousA11yViolations(
+      page,
+      "/dashboard/payments with the refund question open",
     );
   });
 
