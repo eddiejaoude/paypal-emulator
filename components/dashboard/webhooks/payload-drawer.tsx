@@ -246,7 +246,7 @@ export function EventDrawer({
               size="none"
               onClick={onClose}
               aria-label="Close event details"
-              className="h-11 w-11 rounded-md hover:bg-zinc-800 sm:h-auto sm:w-auto sm:p-1.5"
+              className="h-11 w-11 shrink-0 rounded-md hover:bg-zinc-800"
             >
               <IconX />
             </Button>
@@ -283,7 +283,7 @@ export function EventDrawer({
               size="none"
               onClick={onClose}
               aria-label="Close event details"
-              className="h-11 w-11 rounded-md hover:bg-zinc-800 sm:h-auto sm:w-auto sm:p-1.5"
+              className="h-11 w-11 shrink-0 rounded-md hover:bg-zinc-800"
             >
               <IconX />
             </Button>
@@ -335,7 +335,7 @@ export function EventDrawer({
             size="none"
             onClick={onClose}
             aria-label="Close event details"
-            className="h-11 w-11 rounded-md hover:bg-zinc-800 sm:h-auto sm:w-auto sm:p-1.5"
+            className="h-11 w-11 shrink-0 rounded-md hover:bg-zinc-800"
           >
             <IconX />
           </Button>
