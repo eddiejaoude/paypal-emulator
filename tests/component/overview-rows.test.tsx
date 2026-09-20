@@ -69,7 +69,7 @@ describe("FreshRowsProvider / FreshRow", () => {
 
     for (const li of rows(container)) {
       expect(isFresh(li)).toBe(false);
-      expect(li.className).not.toContain("bg-sky-400/10");
+      expect(li.className).not.toContain("bg-sky-500/25");
     }
   });
 
@@ -90,7 +90,7 @@ describe("FreshRowsProvider / FreshRow", () => {
     expect(isFresh(first)).toBe(false);
     expect(isFresh(second)).toBe(false);
     expect(isFresh(third)).toBe(true);
-    expect(third.className).toContain("bg-sky-400/10");
+    expect(third.className).toContain("bg-sky-500/25");
   });
 
   it("releases the tint after the arrival window", () => {
@@ -102,11 +102,11 @@ describe("FreshRowsProvider / FreshRow", () => {
     expect(isFresh(rowAt(container, 1))).toBe(true);
 
     act(() => {
-      vi.advanceTimersByTime(700);
+      vi.advanceTimersByTime(1200);
     });
     const li = rowAt(container, 1);
     expect(isFresh(li)).toBe(false);
-    expect(li.className).not.toContain("bg-sky-400/10");
+    expect(li.className).not.toContain("bg-sky-500/25");
   });
 
   it("does not re-announce a row that left the list and came back", () => {
@@ -130,8 +130,10 @@ describe("FreshRowsProvider / FreshRow", () => {
     const li = rowAt(container, 0);
     // The fade is a colour transition; under reduce the same tint snaps on
     // and off instead, which is the static feedback the contract keeps.
-    expect(li.className).toContain("transition-colors");
-    expect(li.className).toContain("duration-700");
+    expect(li.className).toContain(
+      "transition-[background-color,border-color,box-shadow]",
+    );
+    expect(li.className).toContain("duration-[1200ms]");
     expect(li.className).toContain("motion-reduce:transition-none");
   });
 

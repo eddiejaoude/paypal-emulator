@@ -161,15 +161,13 @@ export function CopyButton({
       // announce it so screen-reader users get the same result sighted users do.
       aria-live="polite"
       aria-label={ariaLabel ? copyLabel(state, ariaLabel) : undefined}
-      // whitespace-nowrap: the chip is a label, and a two-word one broke
-      // across two lines the first time it sat in a narrow flex row.
+      // Every standard copy control shares one unmistakable success effect:
+      // green state, drawn check and a short scale/ring flash.
       className={`flex items-center gap-1.5 rounded border text-xs whitespace-nowrap transition-colors ${PADDING[size]} ${
         state === "failed"
           ? "border-amber-900/60 bg-amber-950/30 text-amber-300 hover:border-amber-800/80"
-          : // Green tint on a success (#523): the outcome IS the colour here,
-            // so reduced-motion keeps it — only the check's draw-on is motion.
-            state === "copied"
-            ? "border-green-800/60 bg-green-950/30 text-green-400"
+          : state === "copied"
+            ? "copy-confirm border-green-600 bg-green-950/70 text-green-300 shadow-[0_0_0_3px_rgb(74_222_128_/_0.18)]"
             : "border-zinc-700 bg-zinc-800 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200"
       }`}
     >

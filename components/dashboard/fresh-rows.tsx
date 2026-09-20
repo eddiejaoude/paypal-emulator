@@ -11,15 +11,8 @@ import {
 import { cn } from "@/lib/cn";
 import { useTimeout } from "@/lib/use-timeout";
 
-/**
- * How long a row's arrival tint is held once it has faded in (#523). The
- * motion contract's arrival window is 500-800ms: the tint fades in over the
- * li's `duration-700`, is held for this, then fades out over the same
- * duration — and under `prefers-reduced-motion` the same tint appears and
- * clears with no transition at all (`motion-reduce:transition-none`), which
- * is the static colour change the contract preserves feedback through.
- */
-const ARRIVAL_HIGHLIGHT_MS = 700;
+/** Hold an obvious arrival highlight long enough to locate the changed row. */
+const ARRIVAL_HIGHLIGHT_MS = 1200;
 
 interface FreshRowsValue {
   /**
@@ -76,12 +69,9 @@ export function FreshRowsProvider({ children }: { children: React.ReactNode }) {
  * already keys the list by, so an id that leaves the top five and returns
  * later is recognised rather than re-announced.
  *
- * The feedback is a background tint on the row, faded in, held briefly, then
- * released: `transition-colors` runs both fades inside the contract's
- * arrival window under full motion, and `motion-reduce:transition-none`
- * makes the same tint a static colour change under reduced motion. The row's
- * own hover and focus treatment lives on the link inside it — a different
- * element and a faster duration, so the two never argue over one background.
+ * The feedback uses a visible blue fill, inset edge and left marker, then
+ * releases over the shared arrival window. Reduced motion keeps the same
+ * color change but removes its transition.
  *
  * Outside a provider the row simply renders: never fresh, never crashing.
  */
@@ -118,8 +108,9 @@ export function FreshRow({
     <li
       data-fresh={fresh ? "" : undefined}
       className={cn(
-        "transition-colors duration-700 motion-reduce:transition-none",
-        fresh && "bg-sky-400/10",
+        "border-l-2 border-l-transparent transition-[background-color,border-color,box-shadow] duration-[1200ms] motion-reduce:transition-none",
+        fresh &&
+          "border-l-sky-300 bg-sky-500/25 shadow-[inset_0_0_0_1px_rgb(125_211_252_/_0.38),0_0_16px_rgb(14_165_233_/_0.16)]",
       )}
     >
       {children}

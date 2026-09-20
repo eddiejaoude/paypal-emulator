@@ -13,7 +13,7 @@ import { useTimeout } from "@/lib/use-timeout";
  * tint appears and clears with no transition (`motion-reduce:transition-none`),
  * which is the static colour change the contract preserves feedback through.
  */
-const CHANGED_HIGHLIGHT_MS = 700;
+const CHANGED_HIGHLIGHT_MS = 1200;
 
 interface StatCardProps {
   label: string;
@@ -224,12 +224,13 @@ export function StatCard({
         data-changed={changed ? "" : undefined}
         // `aria-live`: a refresh can move this figure while the page sits
         // open, and the tint alone carries nothing to a screen reader.
-        // `w-fit` + the matched px/-mx pair hugs the tint to the figure
-        // without moving its left edge.
+        // A changed figure gets an unmistakable local highlight without
+        // animating from zero or moving the card's geometry.
         aria-live="polite"
         className={cn(
-          "mt-3 -mx-1.5 w-fit rounded-md px-1.5 font-mono text-2xl font-semibold tracking-tight text-zinc-50 transition-colors duration-700 motion-reduce:transition-none",
-          changed && "bg-sky-400/15",
+          "mt-3 -mx-2 w-fit rounded-md border border-transparent px-2 font-mono text-2xl font-semibold tracking-tight text-zinc-50 transition-[background-color,border-color,box-shadow] duration-[1200ms] motion-reduce:transition-none",
+          changed &&
+            "border-sky-300/70 bg-sky-500/30 shadow-[0_0_0_3px_rgb(14_165_233_/_0.15),0_0_18px_rgb(14_165_233_/_0.2)]",
         )}
       >
         {value}

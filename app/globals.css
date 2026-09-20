@@ -57,17 +57,17 @@
 
      direct   120–200ms  a press, an overlay arriving at its anchor, the
                          nav marker sliding to the row it names
-     arrival  500–800ms  a transfer's tint, a skeleton's first sweep —
-                         answers "what just moved" without feeling busy
+     arrival  900–1400ms  a transfer's tint, a new row, or a changed metric;
+                          bright enough to identify the exact surface that moved
 
-   transform and opacity only, so the work stays on the compositor; the one
-   colour animation is a tint fade, which is the preserved feedback under
-   prefers-reduced-motion rather than the motion it removes. */
+   Transform and opacity stay on the compositor. State feedback deliberately
+   uses color, border and shadow too: visibility matters more than making a
+   real transfer look like ambient decoration. */
 
 :root {
   --motion-fast: 160ms;
   --motion-direct: 200ms;
-  --motion-arrival: 640ms;
+  --motion-arrival: 1200ms;
   --motion-ease: cubic-bezier(0.2, 0.8, 0.3, 1);
 }
 
@@ -122,11 +122,26 @@
   }
 }
 
-/* The copy button's tick draws itself — 24 is the path length of the
-   check stroke, so the dash trick starts fully hidden and writes on. */
+/* Copy confirmation: the shared button and custom payload controls use the
+   same decisive green flash and check draw. */
 @keyframes check-draw {
   to {
     stroke-dashoffset: 0;
+  }
+}
+
+@keyframes copy-confirm {
+  0% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgb(74 222 128 / 0.55);
+  }
+  35% {
+    transform: scale(1.06);
+    box-shadow: 0 0 0 4px rgb(74 222 128 / 0.22);
+  }
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgb(74 222 128 / 0);
   }
 }
 
@@ -148,18 +163,21 @@
    colour only — the dot and label never move. */
 @keyframes recording-flash {
   from {
-    background-color: rgb(153 27 27 / 0.6);
-    border-color: rgb(248 113 113 / 0.8);
+    background-color: rgb(220 38 38 / 0.72);
+    border-color: rgb(252 165 165 / 0.95);
+    box-shadow: 0 0 0 4px rgb(248 113 113 / 0.2);
   }
 }
 
-/* The generic arrival tint every pulse surface shares. The element opts in
-   with data-transfer-pulse and names what moved with data-transfer-kind /
-   data-transfer-outcome, so one keyframe serves rows, chips and cards.
-   Colour only: under reduced-motion this is the feedback that survives. */
+/* Arrival feedback changes the surface, border and ring together. A single
+   background fade was easy to miss on an already-dark toolbar. */
 @keyframes transfer-tint {
   from {
-    background-color: var(--transfer-tint, rgb(96 165 250 / 0.18));
+    background-color: var(--transfer-tint, rgb(59 130 246 / 0.42));
+    border-color: var(--transfer-border, rgb(147 197 253 / 0.95));
+    box-shadow:
+      0 0 0 3px var(--transfer-ring, rgb(96 165 250 / 0.24)),
+      0 0 18px var(--transfer-glow, rgb(96 165 250 / 0.28));
   }
 }
 
@@ -207,24 +225,34 @@
     animation: chip-in var(--motion-fast) var(--motion-ease) both;
   }
 
-  /* The toolbar's one grammar: colour settles in 140ms on hover/focus and
-     a press gives the same small squash every control in the strip gives.
-     transform only — nothing re-layouts a neighbour. */
+  /* One obvious toolbar grammar, including MCP: lift on hover/focus, then a
+     compact press. The shadow makes the response readable on dark surfaces. */
   .toolbar-chip {
     transition:
-      transform 140ms var(--motion-ease),
-      color 140ms ease,
-      background-color 140ms ease,
-      border-color 140ms ease;
+      transform 160ms var(--motion-ease),
+      box-shadow 160ms ease,
+      color 160ms ease,
+      background-color 160ms ease,
+      border-color 160ms ease;
+  }
+  .toolbar-chip:hover,
+  .toolbar-chip:focus-visible {
+    transform: translateY(-2px);
+    box-shadow: 0 5px 14px rgb(0 0 0 / 0.38);
   }
   .toolbar-chip:active {
-    transform: scale(0.96);
+    transform: translateY(0) scale(0.94);
+    box-shadow: 0 1px 3px rgb(0 0 0 / 0.35);
   }
 
   .copy-check {
     stroke-dasharray: 24;
     stroke-dashoffset: 24;
     animation: check-draw 220ms ease-out 40ms forwards;
+  }
+
+  .copy-confirm {
+    animation: copy-confirm 520ms var(--motion-ease) both;
   }
 
   /* A skeleton bar: solid zinc until the 500ms mark, a quiet sweep after.
@@ -269,16 +297,28 @@
     animation: transfer-tint var(--motion-arrival) ease-out both;
   }
   [data-transfer-kind="api-request"] {
-    --transfer-tint: rgb(96 165 250 / 0.18);
+    --transfer-tint: rgb(37 99 235 / 0.48);
+    --transfer-border: rgb(147 197 253 / 0.95);
+    --transfer-ring: rgb(96 165 250 / 0.3);
+    --transfer-glow: rgb(59 130 246 / 0.35);
   }
   [data-transfer-kind="webhook"] {
-    --transfer-tint: rgb(167 139 250 / 0.18);
+    --transfer-tint: rgb(124 58 237 / 0.5);
+    --transfer-border: rgb(196 181 253 / 0.95);
+    --transfer-ring: rgb(167 139 250 / 0.3);
+    --transfer-glow: rgb(139 92 246 / 0.35);
   }
   [data-transfer-kind="sync"] {
-    --transfer-tint: rgb(52 211 153 / 0.18);
+    --transfer-tint: rgb(5 150 105 / 0.5);
+    --transfer-border: rgb(110 231 183 / 0.95);
+    --transfer-ring: rgb(52 211 153 / 0.3);
+    --transfer-glow: rgb(16 185 129 / 0.35);
   }
   [data-transfer-outcome="failed"] {
-    --transfer-tint: rgb(248 113 113 / 0.2);
+    --transfer-tint: rgb(185 28 28 / 0.55);
+    --transfer-border: rgb(252 165 165 / 0.95);
+    --transfer-ring: rgb(248 113 113 / 0.3);
+    --transfer-glow: rgb(239 68 68 / 0.35);
   }
 }
 
@@ -349,6 +389,10 @@
   .copy-check {
     animation: none;
     stroke-dashoffset: 0;
+  }
+
+  .copy-confirm {
+    animation: none;
   }
 
   /* A still skeleton, which is also what a fast load already shows. */

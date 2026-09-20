@@ -108,14 +108,24 @@ describe("the delivery pipeline", () => {
 
     const pipeline = screen.getByRole("list", { name: "Delivery pipeline" });
     const stages = pipeline.querySelectorAll("li");
-    // The stage names in order — the same four states the e2e reads by text.
+    // Numbering makes the transfer order explicit even when the responsive
+    // grid wraps from four columns to two.
     const names = [...stages].map((li) => li.querySelector("p")?.textContent);
-    expect(names).toEqual(["Received", "Verified", "Forwarded", "Processed"]);
+    expect(names).toEqual([
+      "1. Received",
+      "2. Verified",
+      "3. Forwarded",
+      "4. Processed",
+    ]);
     // Direction is on the strip: inbound for the delivery, outbound for the
     // forward, nothing claimed for the two Studio-internal steps.
     expect(pipeline.textContent).toContain("PayPal → Studio");
     expect(pipeline.textContent).toContain("Studio → your app");
     expect(pipeline.textContent).not.toContain("your app → Studio");
+    for (const stage of stages) {
+      expect(stage.querySelector("div")?.className).toContain("min-h-28");
+    }
+    expect(screen.getByText("Applied")).toBeTruthy();
   });
 
   it("keeps each stage's verdict its own on a refused delivery", () => {
@@ -134,7 +144,7 @@ describe("the delivery pipeline", () => {
 
     expect(screen.getByText("FAILED")).toBeTruthy();
     expect(screen.getByText("BLOCKED")).toBeTruthy();
-    expect(screen.getByText("Not applied")).toBeTruthy();
+    expect(screen.getAllByText("Not applied").length).toBeGreaterThan(0);
     expect(screen.getByTestId("forward-rejection").textContent).toContain(
       "Not forwarded to your app",
     );
@@ -162,8 +172,8 @@ describe("the delivery pipeline", () => {
     const verdict = screen.getByText("Verification pending");
     // The changed verdict is a NEW element (keyed by its text), carrying the
     // entry transition; the unchanged stages' verdicts keep their nodes.
-    expect(verdict.className).toContain("starting:opacity-0");
-    expect(verdict.className).toContain("duration-700");
+    expect(verdict.className).toContain("starting:translate-y-1");
+    expect(verdict.className).toContain("duration-[1200ms]");
     expect(verdict.className).toContain("motion-reduce:transition-none");
   });
 });
@@ -263,6 +273,27 @@ describe("the drawer's copy affordances", () => {
       fireEvent.click(copyId);
     });
     expect(copyId.textContent).toContain("Copied");
+  });
+
+  it("uses the wide desktop drawer needed by the four-stage pipeline", async () => {
+    await openDrawer(event());
+    const drawer = screen.getByRole("dialog");
+    expect(drawer.className).toContain("max-w-[760px]");
+    expect(drawer.className).toContain("sm:drawer-enter");
+    expect(drawer.className).not.toMatch(/(?:^|\s)drawer-enter(?:\s|$)/);
+  });
+
+  it("uses the shared confirmation flash for payload copy actions", async () => {
+    Object.defineProperty(window.navigator, "clipboard", {
+      value: { writeText: vi.fn(() => Promise.resolve()) },
+      configurable: true,
+      writable: true,
+    });
+    await openDrawer(event());
+
+    const copyJson = screen.getByRole("button", { name: "Copy JSON" });
+    await act(async () => fireEvent.click(copyJson));
+    expect(copyJson.className).toContain("copy-confirm");
   });
 });
 

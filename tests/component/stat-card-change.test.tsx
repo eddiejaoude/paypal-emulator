@@ -38,7 +38,7 @@ describe("StatCard, changed-value feedback", () => {
     // First paint is the baseline: highlighting it would announce a change
     // that never happened.
     expect(cardValue().hasAttribute("data-changed")).toBe(false);
-    expect(cardValue().className).not.toContain("bg-sky-400/15");
+    expect(cardValue().className).not.toContain("bg-sky-500/30");
   });
 
   it("tints the figure when the value prop changes, then releases it", () => {
@@ -49,15 +49,15 @@ describe("StatCard, changed-value feedback", () => {
 
     const figure = cardValue();
     expect(figure.hasAttribute("data-changed")).toBe(true);
-    expect(figure.className).toContain("bg-sky-400/15");
+    expect(figure.className).toContain("bg-sky-500/30");
     expect(figure.textContent).toBe("10");
 
     // The tint is a flash, not a state: after the arrival window it clears.
     act(() => {
-      vi.advanceTimersByTime(700);
+      vi.advanceTimersByTime(1200);
     });
     expect(cardValue().hasAttribute("data-changed")).toBe(false);
-    expect(cardValue().className).not.toContain("bg-sky-400/15");
+    expect(cardValue().className).not.toContain("bg-sky-500/30");
   });
 
   it("stays static when a refresh brings the same figure", () => {

@@ -50,8 +50,11 @@ describe("motion removed under prefers-reduced-motion", () => {
     expect(reduced).toContain(`.${cls}`);
   });
 
-  it("stops the toolbar's press squash while keeping its colour settle", () => {
-    expect(reduced).toContain(".toolbar-chip:active");
+  it("stops every toolbar transform under reduced motion", () => {
+    expect(reduced).toContain(".toolbar-chip");
+    expect(reduced).toContain(
+      "transition-property: color, background-color, border-color",
+    );
     expect(reduced).toMatch(/\.toolbar-chip:active\s*\{\s*transform:\s*none/);
   });
 
@@ -72,12 +75,10 @@ describe("feedback preserved under prefers-reduced-motion", () => {
 });
 
 describe("the grammar itself", () => {
-  it("pins the two timing bands as tokens", () => {
-    // Direct band 120–200ms, arrival band 500–800ms — the contract the
-    // grammar comment promises.
+  it("pins the direct and stronger arrival timing bands", () => {
     expect(css).toContain("--motion-fast: 160ms");
     expect(css).toContain("--motion-direct: 200ms");
-    expect(css).toContain("--motion-arrival: 640ms");
+    expect(css).toContain("--motion-arrival: 1200ms");
   });
 
   it("delays the skeleton sweep so a fast load stays still", () => {
@@ -91,5 +92,28 @@ describe("the grammar itself", () => {
       expect(css).toContain(`[data-transfer-kind="${kind}"]`);
     }
     expect(css).toContain('[data-transfer-outcome="failed"]');
+  });
+
+  it("gives toolbar controls an obvious hover and press response", () => {
+    expect(css).toContain(".toolbar-chip:hover");
+    expect(css).toContain("translateY(-2px)");
+    expect(css).toContain("scale(0.94)");
+  });
+
+  it("shares one copy confirmation flash", () => {
+    expect(css).toContain(".copy-confirm");
+    expect(css).toContain("@keyframes copy-confirm");
+  });
+});
+
+describe("toolbar consumers", () => {
+  it("keeps the MCP toggle in the shared interaction grammar", () => {
+    const mcp = readFileSync(
+      resolve(__dirname, "../../components/layout/header/mcp-toggle.tsx"),
+      "utf8",
+    );
+    expect(mcp).toContain('"toolbar-chip font-medium disabled:opacity-70"');
+    expect(mcp).toContain("Updating MCP…");
+    expect(mcp).toContain("animate-spin");
   });
 });

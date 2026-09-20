@@ -10,11 +10,11 @@
 
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useRouter } from "next/navigation";
-import { CopyButton, copyLabel, useCopied } from "@/components/ui/copy-button";
+import { CopyButton } from "@/components/ui/copy-button";
 import type { WebhookEvent } from "@/types";
 import { getWebhookEventDetail } from "@/app/actions/webhook";
 import { eventPayloadTypes, fixtureFileName } from "@/lib/payload-types";
-import { IconCopy, IconX } from "@/components/ui/icons";
+import { IconX } from "@/components/ui/icons";
 import { Button } from "@/components/ui/button";
 import { JsonBlock } from "@/components/ui/json-view";
 import { IconRefresh, IconShield } from "@/components/dashboard/webhooks/icons";
@@ -65,8 +65,6 @@ export function EventDrawer({
     () => (event ? eventPayloadTypes(event.type, event.payload) : ""),
     [event],
   );
-  const payloadCopy = useCopied(payloadJson);
-  const typesCopy = useCopied(payloadTypes);
 
   // The list ships payload-free summaries; the drawer owns fetching the full
   // event (payload included) so only the inspected event's body ever crosses
@@ -236,7 +234,7 @@ export function EventDrawer({
           role="dialog"
           aria-modal="true"
           aria-label="Webhook event details"
-          className="fixed right-0 top-0 z-50 flex h-full w-full max-w-[480px] flex-col border-l border-zinc-800 bg-zinc-950 shadow-2xl"
+          className="fixed right-0 top-0 z-50 flex h-full w-full max-w-[760px] flex-col border-l border-zinc-800 bg-zinc-950 shadow-2xl sm:drawer-enter"
         >
           <div className="flex items-center justify-between border-b border-zinc-800 px-5 py-4">
             <p className="font-mono text-sm text-zinc-400">{eventId}</p>
@@ -273,7 +271,7 @@ export function EventDrawer({
           role="dialog"
           aria-modal="true"
           aria-label="Webhook event details"
-          className="fixed right-0 top-0 z-50 flex h-full w-full max-w-[480px] flex-col border-l border-zinc-800 bg-zinc-950 shadow-2xl"
+          className="fixed right-0 top-0 z-50 flex h-full w-full max-w-[760px] flex-col border-l border-zinc-800 bg-zinc-950 shadow-2xl sm:drawer-enter"
         >
           <div className="flex items-center justify-between border-b border-zinc-800 px-5 py-4">
             <p className="font-mono text-sm text-zinc-400">Loading event…</p>
@@ -308,7 +306,7 @@ export function EventDrawer({
         role="dialog"
         aria-modal="true"
         aria-label={`Webhook event ${event.type}`}
-        className="fixed right-0 top-0 z-50 flex h-full w-full max-w-[480px] flex-col border-l border-zinc-800 bg-zinc-950 shadow-2xl"
+        className="fixed right-0 top-0 z-50 flex h-full w-full max-w-[760px] flex-col border-l border-zinc-800 bg-zinc-950 shadow-2xl sm:drawer-enter"
       >
         {/* Header */}
         <div className="flex items-center justify-between border-b border-zinc-800 px-5 py-4">
@@ -342,7 +340,7 @@ export function EventDrawer({
         </div>
 
         {/* Scrollable body */}
-        <div className="flex-1 overflow-y-auto p-5 space-y-6">
+        <div className="flex-1 space-y-6 overflow-y-auto p-5 sm:p-6">
           <EventMeta event={event} />
 
           {/* Delivery timeline */}
@@ -361,16 +359,11 @@ export function EventDrawer({
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <SectionLabel as="h3">Payload</SectionLabel>
               <div className="flex items-center gap-1.5">
-                <Button
-                  variant={typesCopy.state === "failed" ? "warn" : "default"}
-                  size="sm"
-                  onClick={typesCopy.copy}
-                  title="Generate TypeScript interfaces for this delivery and copy them — paste into your webhook handler"
-                  aria-live="polite"
-                >
-                  <IconCopy />
-                  {copyLabel(typesCopy.state, "Copy TS type")}
-                </Button>
+                <CopyButton
+                  text={payloadTypes}
+                  label="Copy TS type"
+                  ariaLabel="Copy TypeScript type"
+                />
                 <Button
                   size="sm"
                   onClick={downloadFixture}
@@ -393,15 +386,7 @@ export function EventDrawer({
                   </svg>
                   Download fixture
                 </Button>
-                <Button
-                  variant={payloadCopy.state === "failed" ? "warn" : "default"}
-                  size="sm"
-                  onClick={payloadCopy.copy}
-                  aria-live="polite"
-                >
-                  <IconCopy />
-                  {copyLabel(payloadCopy.state, "Copy JSON")}
-                </Button>
+                <CopyButton text={payloadJson} label="Copy JSON" />
               </div>
             </div>
             {/* The payload is wider than the drawer, so this block scrolls —

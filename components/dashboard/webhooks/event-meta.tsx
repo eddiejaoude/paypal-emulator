@@ -99,7 +99,7 @@ function stagesFor(event: WebhookEvent): PipelineStage[] {
       name: "Received",
       direction: "inbound",
       route: "PayPal → Studio",
-      verdict: fmtTimeWithSeconds(event.timestamp),
+      verdict: fmtTimeWithSeconds(event.timestamp).replace(/:\d{2}\s/, " "),
       outcome: "ok",
     },
     {
@@ -108,7 +108,6 @@ function stagesFor(event: WebhookEvent): PipelineStage[] {
       route: "Studio check",
       verdict: chip.label,
       outcome: verificationOutcome(event),
-      hint: verificationDetail(event),
     },
     {
       name: "Forwarded",
@@ -127,10 +126,10 @@ function stagesFor(event: WebhookEvent): PipelineStage[] {
       route: "Studio data",
       verdict:
         event.processed === true
-          ? "Applied to Studio's data"
+          ? "Applied"
           : event.processed === false
             ? "Not applied"
-            : "Processing history unavailable",
+            : "History unavailable",
       outcome: event.processed === true ? "ok" : "none",
       hint:
         event.processed === true
@@ -154,38 +153,38 @@ function DeliveryPipeline({ event }: { event: WebhookEvent }) {
   return (
     <ol
       aria-label="Delivery pipeline"
-      className="col-span-2 flex items-stretch gap-1.5"
+      className="col-span-2 grid gap-2 sm:grid-cols-2 xl:grid-cols-4"
     >
       {stagesFor(event).map((stage, i) => (
-        <li
-          key={stage.name}
-          className="flex min-w-0 flex-1 items-center gap-1.5"
-        >
-          {/* Direction, not implication: the arrow is always zinc whatever
-              verdicts sit either side of it. */}
+        <li key={stage.name} className="relative min-w-0">
           {i > 0 && (
-            <span aria-hidden className="shrink-0 text-zinc-600">
+            <span
+              aria-hidden
+              className="absolute -left-3 top-1/2 z-10 hidden -translate-y-1/2 rounded-full bg-zinc-950 px-1 text-zinc-500 xl:block"
+            >
               →
             </span>
           )}
           <div
-            className="min-w-0 flex-1 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-2"
+            className="h-full min-h-28 rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-3"
             title={stage.hint}
           >
-            <p className="flex items-center gap-1.5 text-xs text-zinc-400">
+            <p className="flex items-center gap-2 text-sm font-medium text-zinc-200">
               <span
-                className={`h-1.5 w-1.5 shrink-0 rounded-full ${OUTCOME_DOT[stage.outcome]} ${
+                className={`h-2 w-2 shrink-0 rounded-full ${OUTCOME_DOT[stage.outcome]} ${
                   stage.outcome === "pending"
                     ? "animate-pulse motion-reduce:animate-none"
                     : ""
                 }`}
               />
-              {stage.name}
+              <span>
+                {i + 1}. {stage.name}
+              </span>
             </p>
-            <p className="mt-0.5 text-[10px] text-zinc-500">{stage.route}</p>
+            <p className="mt-2 text-xs text-zinc-400">{stage.route}</p>
             <p
               key={stage.verdict}
-              className={`mt-0.5 font-mono text-xs transition-[opacity,transform] duration-700 ease-out starting:translate-y-1 starting:opacity-0 motion-reduce:transition-none ${OUTCOME_TEXT[stage.outcome]}`}
+              className={`mt-2 break-words font-mono text-sm font-medium leading-5 transition-[background-color,border-color,box-shadow,transform] duration-[1200ms] ease-out starting:translate-y-1 motion-reduce:transition-none ${OUTCOME_TEXT[stage.outcome]}`}
             >
               {stage.verdict}
             </p>
@@ -203,53 +202,84 @@ export function EventMeta({ event }: { event: WebhookEvent }) {
     <div className="grid grid-cols-2 gap-3">
       <DeliveryPipeline event={event} />
 
-      <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2.5">
-        <p className="text-xs text-zinc-400">Resource</p>
-        <p className="mt-1 font-mono text-xs text-zinc-300">
-          {event.resourceType}
-        </p>
-        {event.resourceId ? (
-          <div className="mt-0.5 flex items-center gap-2">
-            <p className="min-w-0 truncate font-mono text-xs text-zinc-400">
-              {event.resourceId}
-            </p>
-            <CopyButton text={event.resourceId} label="Copy resource ID" />
+      <div className="col-span-2 grid gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(10rem,1fr)]">
+        <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2.5">
+          <p className="text-xs text-zinc-400">Resources</p>
+          <div className="mt-2 grid gap-2 sm:grid-cols-2">
+            {event.resourceId ? (
+              <div className="rounded border border-zinc-800 bg-zinc-950/60 p-2">
+                <p className="text-[10px] uppercase tracking-wide text-zinc-500">
+                  {event.resourceType || "Resource"}
+                </p>
+                <div className="mt-1 flex min-w-0 items-center gap-2">
+                  <p className="min-w-0 truncate font-mono text-xs text-zinc-300">
+                    {event.resourceId}
+                  </p>
+                  <CopyButton
+                    text={event.resourceId}
+                    label="Copy resource ID"
+                  />
+                </div>
+                <InspectJourneyLink
+                  id={event.resourceId}
+                  className="mt-1.5 text-xs"
+                />
+              </div>
+            ) : null}
+            {event.relatedOrderId && (
+              <div className="rounded border border-zinc-800 bg-zinc-950/60 p-2">
+                <p className="text-[10px] uppercase tracking-wide text-zinc-500">
+                  Order
+                </p>
+                <div className="mt-1 flex min-w-0 items-center gap-2">
+                  <p className="min-w-0 truncate font-mono text-xs text-zinc-300">
+                    {event.relatedOrderId}
+                  </p>
+                  <CopyButton
+                    text={event.relatedOrderId}
+                    label="Copy order ID"
+                  />
+                </div>
+                <InspectJourneyLink
+                  id={event.relatedOrderId}
+                  className="mt-1.5 text-xs"
+                />
+              </div>
+            )}
+            {event.relatedSubscriptionId && (
+              <div className="rounded border border-zinc-800 bg-zinc-950/60 p-2">
+                <p className="text-[10px] uppercase tracking-wide text-zinc-500">
+                  Subscription
+                </p>
+                <div className="mt-1 flex min-w-0 items-center gap-2">
+                  <p className="min-w-0 truncate font-mono text-xs text-zinc-300">
+                    {event.relatedSubscriptionId}
+                  </p>
+                  <CopyButton
+                    text={event.relatedSubscriptionId}
+                    label="Copy subscription ID"
+                  />
+                </div>
+                <InspectJourneyLink
+                  id={event.relatedSubscriptionId}
+                  className="mt-1.5 text-xs"
+                />
+              </div>
+            )}
           </div>
-        ) : null}
-        {/* The delivery names a resource, and the journey is the rest of that
-            resource's story: the calls that created it, this delivery, its
-            verification verdict and every forwarding attempt (#356, #447).
-            Only offered when the payload actually named one, because the
-            journey is looked up BY that id. */}
-        {event.resourceId ? (
-          <InspectJourneyLink id={event.resourceId} className="mt-1 text-xs" />
-        ) : null}
-        {/* The event's other evidence: the order a capture belongs to and
-            the subscription a sale paid into (extracted from the payload at
-            ingest, lib/event-mapping). Each is a resource id too, so each
-            resolves its own journey the same way. */}
-        {event.relatedOrderId && (
-          <p className="mt-1.5 font-mono text-xs text-zinc-400">
-            order <span className="text-zinc-300">{event.relatedOrderId}</span>{" "}
-            <InspectJourneyLink id={event.relatedOrderId} />
-          </p>
-        )}
-        {event.relatedSubscriptionId && (
-          <p className="mt-1 font-mono text-xs text-zinc-400">
-            subscription{" "}
-            <span className="text-zinc-300">{event.relatedSubscriptionId}</span>{" "}
-            <InspectJourneyLink id={event.relatedSubscriptionId} />
-          </p>
-        )}
-      </div>
+        </div>
 
-      <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2.5">
-        <p className="text-xs text-zinc-400">Retries</p>
-        <p
-          className={`mt-1 font-mono text-xs ${event.retries > 0 ? "text-amber-400" : "text-zinc-400"}`}
-        >
-          {event.retries} {event.retries === 1 ? "retry" : "retries"}
-        </p>
+        <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2.5">
+          <p className="text-xs text-zinc-400">Retries</p>
+          <p
+            className={`mt-2 font-mono text-lg font-medium ${event.retries > 0 ? "text-amber-400" : "text-zinc-300"}`}
+          >
+            {event.retries}
+          </p>
+          <p className="mt-1 text-xs text-zinc-500">
+            {event.retries === 1 ? "retry recorded" : "retries recorded"}
+          </p>
+        </div>
       </div>
 
       <div className="col-span-2 rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2.5">
