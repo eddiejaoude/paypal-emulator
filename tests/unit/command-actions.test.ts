@@ -239,7 +239,7 @@ describe("commandOutcome — tunnel", () => {
     ).toEqual({
       ok: false,
       message:
-        "Studio could not start the webhook tunnel, so incoming PayPal events will not reach your app; try again, then check the terminal if it still fails.",
+        "Studio could not start the webhook tunnel, so incoming PayPal events will not reach your app. Try again, then check the terminal if it still fails.",
     });
   });
 
@@ -282,7 +282,7 @@ describe("commandOutcome — poll mode", () => {
     ).toEqual({
       ok: false,
       message:
-        "Studio could not start poll mode, so PayPal events will not be relayed to your app; check the selected sandbox app's credentials, then try again.",
+        "Studio could not start poll mode, so PayPal events will not be relayed to your app. Check the selected sandbox app's credentials, then try again.",
     });
   });
 
@@ -354,7 +354,7 @@ describe("commandOutcome — sync and mode", () => {
           result: { success: false, ...failure },
         }).message,
       ).toBe(
-        "Studio could not switch to Sandbox mode, so offline data is still active; check the selected sandbox app's credentials in Settings, then try again.",
+        "Studio could not switch to Sandbox mode, so offline data is still active. Check the selected sandbox app's credentials in Settings, then try again.",
       );
     },
   );
@@ -431,7 +431,7 @@ describe("commandOutcome — sandbox mutations", () => {
           result: { ...base, success: false, ...failure },
         }).message,
       ).toBe(
-        "Studio could not create the sandbox order, so no order was added; open Sandbox to check the request, then try again.",
+        "Studio could not create the order, so nothing was added. Open Test Lab to check the request, then try again.",
       );
       expect(
         commandOutcome(def("fire-PAYMENT.CAPTURE.COMPLETED"), {
@@ -439,7 +439,7 @@ describe("commandOutcome — sandbox mutations", () => {
           result: { ...base, success: false, ...failure },
         }).message,
       ).toBe(
-        "Studio could not fire PAYMENT.CAPTURE.COMPLETED, so that event did not reach your webhook target; check STUDIO_FORWARD_URL, then try again.",
+        "Studio could not fire PAYMENT.CAPTURE.COMPLETED, so your app may not have received it. Check STUDIO_FORWARD_URL and your handler, then try again.",
       );
     },
   );
@@ -543,7 +543,7 @@ describe("commandOutcome — journeys and catalog", () => {
           result: { success: false, ...failure },
         }).message,
       ).toBe(
-        "Studio could not apply the catalog, so this environment may still differ from the file; review the Catalog page, then try again.",
+        "Studio could not apply the catalog, so this environment may still differ from the file. Review the Catalog page, then try again.",
       );
     },
   );

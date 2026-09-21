@@ -347,6 +347,20 @@ describe("the retry button's fixed feedback", () => {
     expect(screen.getByRole("button", { name: "Retry failed" })).toBeTruthy();
   });
 
+  it("announces a non-empty route error without replacing it", async () => {
+    const message = "Studio has no stored delivery with id evt_synthetic.";
+    fetchMock.mockResolvedValue(
+      new Response(JSON.stringify({ message }), { status: 404 }),
+    );
+    await openDrawer(event());
+
+    fireEvent.click(screen.getByRole("button", { name: /Retry forward/ }));
+
+    await waitFor(() =>
+      expect(screen.getByRole("status").textContent).toBe(message),
+    );
+  });
+
   it("announces what the app rejected and how to retry it", async () => {
     fetchMock.mockResolvedValue(
       new Response(JSON.stringify({ ok: false }), { status: 200 }),
@@ -370,7 +384,7 @@ describe("the retry button's fixed feedback", () => {
 
     await waitFor(() =>
       expect(screen.getByRole("status").textContent).toBe(
-        "Studio could not retry this webhook event; check that Studio is still running, then retry the forward.",
+        "Studio could not retry this webhook event. Check that the dev server is still running and send again.",
       ),
     );
   });

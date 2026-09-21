@@ -138,7 +138,7 @@ export const SYNC_NEXT_STEP =
  * named what failed and gave no next step, and two callers took it by
  * default (components/layout/header/tunnel-toggle.tsx).
  */
-const SYNC_FAILED = `Studio could not finish the sync. ${SYNC_NEXT_STEP}`;
+export const SYNC_FAILED = `Studio could not finish the sync. ${SYNC_NEXT_STEP}`;
 
 // ─── Partial syncs ────────────────────────────────────────────────────────────
 

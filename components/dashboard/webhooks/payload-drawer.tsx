@@ -26,6 +26,7 @@ import {
   nextTrapFocus,
 } from "@/lib/focus-trap";
 import { useTimeout } from "@/lib/use-timeout";
+import { DEV_SERVER_NEXT_STEP } from "@/lib/mode-copy";
 import { SectionLabel } from "@/components/ui/section-label";
 
 export type ResendState = "idle" | "pending" | "success" | "error";
@@ -163,7 +164,7 @@ export function EventDrawer({
       }
     } catch {
       setResendError(
-        "Studio could not retry this webhook event; check that Studio is still running, then retry the forward.",
+        `Studio could not retry this webhook event. ${DEV_SERVER_NEXT_STEP}`,
       );
       setResendState("error");
     }

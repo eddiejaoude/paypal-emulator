@@ -25,7 +25,7 @@ import { JOURNEY_CATALOG } from "@/lib/journey-catalog";
 import {
   describeSyncPartial,
   SCENARIO_STOPPED,
-  syncFailureNotice,
+  SYNC_FAILED,
 } from "@/lib/mode-copy";
 // Type-only: erased at compile time, so the "use server" modules these result
 // shapes come from never reach the client bundle or the unit-test process.
@@ -308,6 +308,9 @@ const FEED_LINK: CommandOutcomeLink = {
   label: "View feed",
 };
 
+const MODE_SWITCH_FAILED =
+  "Studio could not switch to Sandbox mode, so offline data is still active. Check the selected sandbox app's credentials in Settings, then try again.";
+
 /**
  * Turn a raw Server Action result into the message (and destination) the
  * palette reports.
@@ -342,7 +345,7 @@ export function commandOutcome(
       return {
         ok: false,
         message:
-          "Studio could not start the webhook tunnel, so incoming PayPal events will not reach your app; try again, then check the terminal if it still fails.",
+          "Studio could not start the webhook tunnel, so incoming PayPal events will not reach your app. Try again, then check the terminal if it still fails.",
       };
     }
     case "poller": {
@@ -356,23 +359,17 @@ export function commandOutcome(
         : {
             ok: false,
             message:
-              "Studio could not start poll mode, so PayPal events will not be relayed to your app; check the selected sandbox app's credentials, then try again.",
+              "Studio could not start poll mode, so PayPal events will not be relayed to your app. Check the selected sandbox app's credentials, then try again.",
           };
     }
     case "sync": {
       const { result } = raw;
       const syncing = def.action === "syncAll";
       if (!result.success) {
-        const message = syncFailureNotice(
-          result,
-          syncing
-            ? undefined
-            : "Studio could not switch to Sandbox mode, so offline data is still active; check the selected sandbox app's credentials in Settings, then try again.",
-        );
-        if (message === null) {
-          throw new Error("A failed sync did not return a failure message.");
-        }
-        return { ok: false, message };
+        return {
+          ok: false,
+          message: result.error || (syncing ? SYNC_FAILED : MODE_SWITCH_FAILED),
+        };
       }
       // A sync that lost a data type must not read as a clean success, for
       // the same reason the tunnel case above does not: the other types
@@ -392,7 +389,7 @@ export function commandOutcome(
             ok: false,
             message:
               result.error ||
-              "Studio could not create the sandbox order, so no order was added; open Sandbox to check the request, then try again.",
+              "Studio could not create the order, so nothing was added. Open Test Lab to check the request, then try again.",
           };
         }
         const orderId = result.meta?.orderId;
@@ -417,7 +414,7 @@ export function commandOutcome(
             ok: false,
             message:
               result.error ||
-              `Studio could not fire ${eventType}, so that event did not reach your webhook target; check STUDIO_FORWARD_URL, then try again.`,
+              `Studio could not fire ${eventType}, so your app may not have received it. Check STUDIO_FORWARD_URL and your handler, then try again.`,
           };
     }
     case "journey": {
@@ -437,7 +434,7 @@ export function commandOutcome(
           ok: false,
           message:
             result.error ||
-            "Studio could not apply the catalog, so this environment may still differ from the file; review the Catalog page, then try again.",
+            "Studio could not apply the catalog, so this environment may still differ from the file. Review the Catalog page, then try again.",
         };
       }
       // A blocked apply resolves success:true having written nothing — that is
