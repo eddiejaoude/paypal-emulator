@@ -512,7 +512,10 @@ export function Sidebar(props: SidebarProps) {
 
   return (
     <>
-      <aside className="hidden h-full w-56 flex-col border-r border-zinc-800 bg-zinc-950 md:flex">
+      <aside
+        aria-label="Dashboard navigation"
+        className="hidden h-full w-56 flex-col border-r border-zinc-800 bg-zinc-950 md:flex"
+      >
         <SidebarPanel {...props} healthStatus={healthStatus} />
       </aside>
       <NavDrawer>
