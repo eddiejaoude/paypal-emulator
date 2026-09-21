@@ -116,6 +116,7 @@ test.describe("Accessibility", () => {
     }
   });
 
+  // The rule-only audit fails at any impact and names contrast in its report.
   test("invoice and payout detail labels meet text contrast", async ({
     page,
   }) => {
@@ -222,8 +223,7 @@ test.describe("Accessibility", () => {
     await expect(page.getByRole("button", { name: "Keep" })).toBeFocused();
     await expectNoSeriousA11yViolations(
       page,
-      "the invoice cancellation confirmation; #553 tracks summary labels",
-      "dl.grid dt",
+      "the invoice cancellation confirmation",
     );
     await page.keyboard.press("Escape");
     await expect(page.getByRole("button", { name: "Cancel" })).toBeFocused();
@@ -233,8 +233,7 @@ test.describe("Accessibility", () => {
     await expect(page.getByRole("button", { name: "Keep" })).toBeFocused();
     await expectNoSeriousA11yViolations(
       page,
-      "the payout cancellation confirmation; #553 tracks summary labels",
-      "dl.grid dt",
+      "the payout cancellation confirmation",
     );
     await page.keyboard.press("Escape");
     await expect(
