@@ -327,11 +327,9 @@ describe("the retry button's fixed feedback", () => {
     expect(routing.refresh).toHaveBeenCalled();
   });
 
-  it("puts the error detail on the reserved status line, not inside the button", async () => {
+  it("announces the full fallback when a failed route response carries an empty message", async () => {
     fetchMock.mockResolvedValue(
-      new Response(JSON.stringify({ message: "Endpoint rejected the event" }), {
-        status: 500,
-      }),
+      new Response(JSON.stringify({ message: "" }), { status: 500 }),
     );
     await openDrawer(event());
 
@@ -341,10 +339,40 @@ describe("the retry button's fixed feedback", () => {
       expect(screen.getByRole("button", { name: /Retry failed/ })).toBeTruthy(),
     );
     const status = screen.getByRole("status");
-    expect(status.textContent).toContain("Endpoint rejected the event");
+    expect(status.textContent).toBe(
+      "Studio could not retry this webhook event; check the event and forward target, then retry the forward.",
+    );
     // The button's accessible name is the fixed label alone — the sentence
     // that used to wrap it taller now lives outside it.
     expect(screen.getByRole("button", { name: "Retry failed" })).toBeTruthy();
+  });
+
+  it("announces what the app rejected and how to retry it", async () => {
+    fetchMock.mockResolvedValue(
+      new Response(JSON.stringify({ ok: false }), { status: 200 }),
+    );
+    await openDrawer(event());
+
+    fireEvent.click(screen.getByRole("button", { name: /Retry forward/ }));
+
+    await waitFor(() =>
+      expect(screen.getByRole("status").textContent).toBe(
+        "Your app rejected this webhook event; check its handler, then retry the forward.",
+      ),
+    );
+  });
+
+  it("announces the affected event and next step after a network failure", async () => {
+    fetchMock.mockRejectedValue(new Error("synthetic network failure"));
+    await openDrawer(event());
+
+    fireEvent.click(screen.getByRole("button", { name: /Retry forward/ }));
+
+    await waitFor(() =>
+      expect(screen.getByRole("status").textContent).toBe(
+        "Studio could not retry this webhook event; check that Studio is still running, then retry the forward.",
+      ),
+    );
   });
 
   it("keeps retry disabled and says why on a refused delivery", async () => {
