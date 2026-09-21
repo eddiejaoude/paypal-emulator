@@ -884,6 +884,9 @@ describe("atomic writes", () => {
 
     // The rename fails, exactly as a crash between write and rename would: the
     // tmp is written, then the swap never completes.
+    const name = await store.currentSession();
+    if (!name) throw new Error("Expected an open recording session.");
+    const target = join(CASSETTES, name);
     const boom = Object.assign(new Error("EIO: i/o error, rename"), {
       code: "EIO",
     });
@@ -910,7 +913,10 @@ describe("atomic writes", () => {
           responseContentType: "application/json",
           environment: "sandbox",
         }),
-      ).rejects.toThrow("EIO");
+      ).rejects.toMatchObject({
+        message: `Studio could not write cassette ${target}.`,
+        cause: boom,
+      });
     } finally {
       spy.mockRestore();
       syncBuiltinESMExports();

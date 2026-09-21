@@ -44,7 +44,7 @@ The file name starts with the instant the session started. If a session opens in
 }
 ```
 
-A textual response is stored verbatim, so replay returns the same bytes; anything else (a QR-code PNG) is stored `base64`. A response over 1 MB is **not** recorded — replay could not reproduce it exactly — and the proxy says so on that call with `x-studio-cassette: skipped-too-large`. If the current session file is malformed, Studio preserves it for repair, logs the cause, and returns `x-studio-cassette: error-malformed` instead of replacing the file. If a filesystem failure prevents reading or writing the active cassette, Studio leaves the PayPal response intact, logs the error and its cause, and returns `x-studio-cassette: error-recording` so it is not mistaken for the size limit.
+A textual response is stored verbatim, so replay returns the same bytes; anything else (a QR-code PNG) is stored `base64`. A response over 1 MB is **not** recorded, because replay could not reproduce it exactly, and the proxy says so on that call with `x-studio-cassette: skipped-too-large`. If the current session file is malformed, Studio preserves it for repair, logs the cause, and returns `x-studio-cassette: error-malformed` instead of replacing the file. If a filesystem failure prevents reading or writing the active cassette, Studio leaves the PayPal response intact, logs the error and its cause, and returns `x-studio-cassette: error-recording` so it is not mistaken for the size limit.
 
 ## Nothing credential-bearing is recorded
 
