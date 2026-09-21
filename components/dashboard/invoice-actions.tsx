@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useId, useRef, useState } from "react";
 import {
   cancelInvoiceAction,
   recordInvoicePaymentAction,
@@ -40,6 +41,26 @@ export function InvoiceActions({ invoiceId, status }: Props) {
       "Studio could not update that invoice. Reload the page to see the " +
       "invoice's status, then try again.",
   });
+  const [confirmingCancel, setConfirmingCancel] = useState(false);
+  const cancelQuestionId = useId();
+  const keepRef = useRef<HTMLButtonElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  const returnToCancel = useRef(false);
+
+  useEffect(() => {
+    if (confirmingCancel) {
+      keepRef.current?.focus();
+      return;
+    }
+    if (!returnToCancel.current) return;
+    returnToCancel.current = false;
+    cancelRef.current?.focus();
+  }, [confirmingCancel]);
+
+  function dismissCancel() {
+    returnToCancel.current = true;
+    setConfirmingCancel(false);
+  }
 
   function run(headline: string, action: () => Promise<InvoiceActionResult>) {
     runAction(action, {
@@ -89,17 +110,44 @@ export function InvoiceActions({ invoiceId, status }: Props) {
         >
           Record payment
         </Button>
-        <Button
-          onClick={() =>
-            run("Invoice cancelled", () => cancelInvoiceAction(invoiceId))
-          }
-          disabled={isPending}
-          title="Withdraw the invoice: fires INVOICING.INVOICE.CANCELLED"
-          variant="default"
-          size="sm"
-        >
-          Cancel
-        </Button>
+        {confirmingCancel ? (
+          <>
+            <span id={cancelQuestionId} className="text-[11px] text-red-400">
+              Cancel this invoice? It cannot be undone from Studio.
+            </span>
+            <Button
+              ref={keepRef}
+              onClick={dismissCancel}
+              variant="default"
+              size="sm"
+              aria-describedby={cancelQuestionId}
+            >
+              Keep
+            </Button>
+            <Button
+              onClick={() =>
+                run("Invoice cancelled", () => cancelInvoiceAction(invoiceId))
+              }
+              disabled={isPending}
+              variant="danger"
+              size="sm"
+              aria-describedby={cancelQuestionId}
+            >
+              Yes, cancel
+            </Button>
+          </>
+        ) : (
+          <Button
+            ref={cancelRef}
+            onClick={() => setConfirmingCancel(true)}
+            disabled={isPending}
+            title="Withdraw the invoice: fires INVOICING.INVOICE.CANCELLED"
+            variant="default"
+            size="sm"
+          >
+            Cancel
+          </Button>
+        )}
       </span>
     );
   }

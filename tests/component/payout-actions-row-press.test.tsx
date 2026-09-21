@@ -19,17 +19,20 @@
  * three; all three are pinned here because the issue was reported for mouse
  * and keyboard both.
  *
- * The item cell is deliberately absent: the batch page renders its items as
- * plain rows that open nothing (app/dashboard/payouts/[id]/page.tsx:121), so
- * there is no navigation for a press there to trigger and nothing to assert.
+ * The item cell has no navigation assertion: the batch page renders its
+ * items as plain rows that open nothing (app/dashboard/payouts/[id]/page.tsx:121).
+ * Its cancellation tests instead cover the two-step confirmation and focus.
  *
  * The Server Actions are mocked: what is under test is where a press goes,
- * not what any action would do to a batch.
+ * not what any action would do to a batch or item.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { PayoutBatchActions } from "@/components/dashboard/payout-actions";
+import {
+  PayoutBatchActions,
+  PayoutItemActions,
+} from "@/components/dashboard/payout-actions";
 import { ClickableTr } from "@/components/ui/clickable-tr";
 import { RovingRowsProvider } from "@/components/ui/roving-rows";
 import { ToastProvider } from "@/components/ui/toast";
@@ -54,10 +57,13 @@ const processPayoutBatchAction = vi.fn(async (_id: string) => ({
 const completePayoutBatchAction = vi.fn(async (_id: string) => ({
   success: true,
 }));
+const cancelPayoutItemAction = vi.fn(async (_id: string) => ({
+  success: true,
+}));
 vi.mock("@/app/actions/payout", () => ({
   processPayoutBatchAction: (id: string) => processPayoutBatchAction(id),
   completePayoutBatchAction: (id: string) => completePayoutBatchAction(id),
-  cancelPayoutItemAction: vi.fn(),
+  cancelPayoutItemAction: (id: string) => cancelPayoutItemAction(id),
 }));
 
 beforeEach(() => {
@@ -80,6 +86,14 @@ function renderRow(status: PayoutBatchStatus) {
           </RovingRowsProvider>
         </tbody>
       </table>
+    </ToastProvider>,
+  );
+}
+
+function renderItem() {
+  return render(
+    <ToastProvider>
+      <PayoutItemActions itemId="PAYOUT-ITEM-FAKE-1" status="UNCLAIMED" />
     </ToastProvider>,
   );
 }
@@ -143,6 +157,42 @@ describe("pressing a payout batch row action", () => {
       expect(routerPush).not.toHaveBeenCalled();
     },
   );
+});
+
+describe("cancelling a payout item", () => {
+  it("takes two presses, moves focus to Keep, and calls the action exactly once", async () => {
+    const user = userEvent.setup();
+    renderItem();
+
+    await user.click(screen.getByRole("button", { name: "Cancel payout" }));
+
+    expect(cancelPayoutItemAction).not.toHaveBeenCalled();
+    const keep = screen.getByRole("button", { name: "Keep" });
+    const confirm = screen.getByRole("button", { name: "Yes, cancel" });
+    const question = document.getElementById(
+      keep.getAttribute("aria-describedby") ?? "",
+    );
+    expect(document.activeElement).toBe(keep);
+    expect(question?.textContent).toMatch(/money comes back to you/);
+    expect(confirm.getAttribute("aria-describedby")).toBe(question?.id);
+
+    await user.click(confirm);
+
+    expect(cancelPayoutItemAction).toHaveBeenCalledTimes(1);
+    expect(cancelPayoutItemAction).toHaveBeenCalledWith("PAYOUT-ITEM-FAKE-1");
+  });
+
+  it("Keep dismisses the question and restores focus to Cancel payout", async () => {
+    const user = userEvent.setup();
+    renderItem();
+
+    await user.click(screen.getByRole("button", { name: "Cancel payout" }));
+    await user.click(screen.getByRole("button", { name: "Keep" }));
+
+    const cancel = screen.getByRole("button", { name: "Cancel payout" });
+    expect(cancelPayoutItemAction).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(cancel);
+  });
 });
 
 describe("pressing the payout batch row away from its actions", () => {
