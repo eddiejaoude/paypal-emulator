@@ -68,6 +68,24 @@ function proxyThrows(thrown: unknown): void {
   });
 }
 
+function proxyNeverAnswers(): void {
+  fetchMock.mockImplementation(
+    async (input: string, init: RequestInit | undefined) => {
+      if (String(input).includes("/v1/oauth2/token")) return tokenAnswer();
+      return await new Promise<Response>((_resolve, reject) => {
+        const signal = init?.signal;
+        if (!signal) {
+          reject(new Error("the replay sent no signal to the proxy"));
+          return;
+        }
+        signal.addEventListener("abort", () => reject(signal.reason), {
+          once: true,
+        });
+      });
+    },
+  );
+}
+
 /**
  * Nothing answers at all, mint included. Offline the mint is a call to
  * Studio's own loopback (lib/env.ts:88-90), so a stopped dev server fails
@@ -158,6 +176,42 @@ describe("replayRecordedRequest", () => {
       prefer: "return=representation",
       authorization: "Bearer test-token",
     });
+    expect(sent().init.signal).toBeInstanceOf(AbortSignal);
+    expect(sent().init.signal?.aborted).toBe(false);
+  });
+
+  it("stops waiting when its own proxy never answers", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(AbortSignal, "timeout").mockImplementation((milliseconds) => {
+      const controller = new AbortController();
+      setTimeout(
+        () =>
+          controller.abort(
+            new DOMException(
+              "The operation was aborted due to timeout",
+              "TimeoutError",
+            ),
+          ),
+        milliseconds,
+      );
+      return controller.signal;
+    });
+    proxyNeverAnswers();
+
+    const pending = requests.replayRecordedRequest({
+      method: "GET",
+      path: "/v2/checkout/orders/ORD-1",
+      headerLines: "",
+    });
+    await vi.runAllTimersAsync();
+
+    await expect(pending).resolves.toEqual({
+      success: false,
+      error:
+        `Studio's own proxy on ${LOCAL_HOST} did not answer within 35 ` +
+        "seconds. Check that the dev server is still running and send again.",
+    });
+    expect(AbortSignal.timeout).toHaveBeenCalledWith(35_000);
   });
 
   // undici says `fetch failed` and nothing else. The hop that failed is

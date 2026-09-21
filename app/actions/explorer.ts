@@ -30,6 +30,7 @@ import {
   fail,
   failMint,
   failProxyUnreachable,
+  LOOPBACK_TIMEOUT_MS,
   refreshDashboard,
   type ActionResult,
 } from "@/app/actions/result";
@@ -386,11 +387,12 @@ export async function sendExplorerRequest(
       },
       ...(request.body === undefined ? {} : { body: request.body }),
       cache: "no-store",
+      signal: AbortSignal.timeout(LOOPBACK_TIMEOUT_MS),
     });
     text = await res.text();
   } catch (err) {
-    // undici says `fetch failed` and nothing else, which names neither what
-    // broke nor what to do about it. The request never left the machine: this
+    // A timeout names the bounded wait; undici's other failures say `fetch
+    // failed` and nothing else. The request never left the machine: this
     // hop is loopback to Studio's own proxy, so the dev server going away IS
     // the case, and the developer is the person who can start it again.
     return failProxyUnreachable(host, err);

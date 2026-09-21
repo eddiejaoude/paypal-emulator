@@ -101,6 +101,29 @@ function reply(status: number, body: string, extra: HeadersInit = {}): void {
   });
 }
 
+function proxyNeverAnswers(): void {
+  fetchMock.mockImplementation(
+    async (input: string, init: RequestInit | undefined) => {
+      if (String(input).includes("/v1/oauth2/token")) {
+        return new Response(
+          JSON.stringify({ access_token: "test-token", expires_in: 32000 }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      return await new Promise<Response>((_resolve, reject) => {
+        const signal = init?.signal;
+        if (!signal) {
+          reject(new Error("the Explorer sent no signal to the proxy"));
+          return;
+        }
+        signal.addEventListener("abort", () => reject(signal.reason), {
+          once: true,
+        });
+      });
+    },
+  );
+}
+
 beforeEach(async () => {
   requestHeaders.host = LOCAL_HOST;
   fetchMock = vi.fn();
@@ -175,6 +198,44 @@ describe("sendExplorerRequest", () => {
     expect(sent().init.method).toBe("POST");
     expect(headerOf("authorization")).toBe("Bearer test-token");
     expect(headerOf("content-type")).toBe("application/json");
+    expect(sent().init.signal).toBeInstanceOf(AbortSignal);
+    expect(sent().init.signal?.aborted).toBe(false);
+  });
+
+  it("stops waiting when its own proxy never answers", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(AbortSignal, "timeout").mockImplementation((milliseconds) => {
+      const controller = new AbortController();
+      setTimeout(
+        () =>
+          controller.abort(
+            new TypeError("fetch failed", {
+              cause: new DOMException(
+                "The operation was aborted due to timeout",
+                "TimeoutError",
+              ),
+            }),
+          ),
+        milliseconds,
+      );
+      return controller.signal;
+    });
+    proxyNeverAnswers();
+
+    const pending = explorer.sendExplorerRequest(
+      draft("GET /v2/checkout/orders/{id}", {
+        pathParams: { id: "ORD-1" },
+      }),
+    );
+    await vi.runAllTimersAsync();
+
+    await expect(pending).resolves.toEqual({
+      success: false,
+      error:
+        `Studio's own proxy on ${LOCAL_HOST} did not answer within 35 ` +
+        "seconds. Check that the dev server is still running and send again.",
+    });
+    expect(AbortSignal.timeout).toHaveBeenCalledWith(35_000);
   });
 
   it("takes the method and path from the catalog, not from the draft", async () => {

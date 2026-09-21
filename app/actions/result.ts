@@ -4,7 +4,11 @@ import { headers } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { eventBus, REFRESH_UI } from "@/lib/event-bus";
 import { getApiBase, isOffline } from "@/lib/env";
-import { PayPalApiError } from "@/lib/paypal-http";
+import {
+  isTimeout,
+  PayPalApiError,
+  UPSTREAM_TIMEOUT_MS,
+} from "@/lib/paypal-http";
 import { isLocalHostHeader, isLocalOrigin } from "@/lib/request-origin";
 import { DEV_SERVER_NEXT_STEP } from "@/lib/mode-copy";
 
@@ -101,9 +105,16 @@ export function failThrown(
 }
 
 /**
+ * The outer deadline for a Server Action calling the recording proxy. Five
+ * seconds above {@link UPSTREAM_TIMEOUT_MS} leaves the proxy time to record
+ * its upstream timeout before this loopback request stops waiting.
+ */
+export const LOOPBACK_TIMEOUT_MS = UPSTREAM_TIMEOUT_MS + 5_000;
+
+/**
  * The answer a replay or Explorer send gives when it cannot reach Studio's
- * own recording proxy on loopback (#414). Synchronous: it only quotes the
- * cause, because that throw is undici's own and `fetch failed` is at least
+ * own recording proxy on loopback (#414). A timeout names the bounded wait;
+ * every other failure quotes undici's cause, where `fetch failed` is at least
  * the true reason. The dev server going away IS this case, so the host it
  * tried and the one thing the developer can do about it is the whole answer.
  */
@@ -111,6 +122,12 @@ export function failProxyUnreachable(
   host: string | null,
   cause: unknown,
 ): { success: false; error: string } {
+  if (isTimeout(cause)) {
+    return fail(
+      `Studio's own proxy on ${host} did not answer within ` +
+        `${LOOPBACK_TIMEOUT_MS / 1000} seconds. ${DEV_SERVER_NEXT_STEP}`,
+    );
+  }
   return fail(
     `Studio could not reach its own proxy on ${host}: ` +
       `${cause instanceof Error ? cause.message : "the request could not be sent"}. ` +

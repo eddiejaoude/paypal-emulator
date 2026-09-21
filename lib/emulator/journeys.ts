@@ -55,7 +55,7 @@ import {
 } from "@/lib/emulator/wire";
 import { SAMPLE_PLANS, SAMPLE_PLAN_NAMES } from "@/lib/sample-ids";
 import { openDisputeForOrder } from "@/lib/emulator/handlers";
-import { isUnexpectedRedirect } from "@/lib/paypal-http";
+import { isTimeout, isUnexpectedRedirect } from "@/lib/paypal-http";
 import { OFFLINE_CLIENT_ID, OFFLINE_CLIENT_SECRET } from "@/lib/paypal-api";
 import { getEventsForResources } from "@/lib/webhook-store";
 import { sleep } from "@/lib/sleep";
@@ -185,7 +185,7 @@ function transportFailure(method: string, path: string, cause: unknown): Error {
       { cause },
     );
   }
-  if (cause instanceof DOMException && cause.name === "TimeoutError") {
+  if (isTimeout(cause)) {
     return new Error(
       `${method} ${path} did not answer within ` +
         `${STEP_TIMEOUT_MS / 1000} seconds, so the scenario stopped there. ` +

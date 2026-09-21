@@ -510,21 +510,32 @@ describe("what a developer reads when a run stops", () => {
     );
   });
 
-  it("calls a deadline a deadline, and points at the injected latency", async () => {
-    intercept = () => {
-      throw new DOMException("The operation was aborted", "TimeoutError");
-    };
+  it.each([
+    ["direct", new DOMException("The operation was aborted", "TimeoutError")],
+    [
+      "wrapped",
+      new TypeError("fetch failed", {
+        cause: new DOMException("The operation was aborted", "TimeoutError"),
+      }),
+    ],
+  ])(
+    "calls a $0 deadline a deadline, and points at the injected latency",
+    async (_shape, cause) => {
+      intercept = () => {
+        throw cause;
+      };
 
-    const result = await journeys.runJourney("purchase-refund", {
-      proxyBase: PROXY_BASE,
-    });
-    expect(result.error).toBe(
-      "POST v1/oauth2/token did not answer within 10 seconds, so the " +
-        "scenario stopped there. A scenario's calls pass through the chaos " +
-        "settings like any other call: lower the injected latency in " +
-        "Settings, then run again.",
-    );
-  });
+      const result = await journeys.runJourney("purchase-refund", {
+        proxyBase: PROXY_BASE,
+      });
+      expect(result.error).toBe(
+        "POST v1/oauth2/token did not answer within 10 seconds, so the " +
+          "scenario stopped there. A scenario's calls pass through the chaos " +
+          "settings like any other call: lower the injected latency in " +
+          "Settings, then run again.",
+      );
+    },
+  );
 
   it("reports the redirect fence as a redirect, not as a dead server", async () => {
     intercept = () => {
