@@ -62,12 +62,18 @@ export function InvoiceActions({ invoiceId, status }: Props) {
     setConfirmingCancel(false);
   }
 
-  function run(headline: string, action: () => Promise<InvoiceActionResult>) {
+  function run(
+    headline: string,
+    action: () => Promise<InvoiceActionResult>,
+    afterSuccess?: () => void,
+  ) {
     runAction(action, {
-      onSuccess: (result) =>
+      onSuccess: (result) => {
         toast.success(actionMessage(headline, result), {
           link: actionLink(result),
-        }),
+        });
+        afterSuccess?.();
+      },
       onError: (message) => toast.error(message),
     });
   }
@@ -98,6 +104,11 @@ export function InvoiceActions({ invoiceId, status }: Props) {
       <span
         className="inline-flex flex-wrap items-center gap-1.5"
         onClick={(e) => e.stopPropagation()}
+        onKeyDown={(event) => {
+          if (event.key !== "Escape" || !confirmingCancel) return;
+          event.preventDefault();
+          dismissCancel();
+        }}
       >
         <Button
           onClick={() =>
@@ -126,7 +137,11 @@ export function InvoiceActions({ invoiceId, status }: Props) {
             </Button>
             <Button
               onClick={() =>
-                run("Invoice cancelled", () => cancelInvoiceAction(invoiceId))
+                run(
+                  "Invoice cancelled",
+                  () => cancelInvoiceAction(invoiceId),
+                  () => document.getElementById("main")?.focus(),
+                )
               }
               disabled={isPending}
               variant="danger"

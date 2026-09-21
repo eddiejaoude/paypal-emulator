@@ -146,7 +146,14 @@ export function PayoutItemActions({
   }
 
   return (
-    <span className="inline-flex flex-wrap items-center gap-1.5">
+    <span
+      className="inline-flex flex-wrap items-center gap-1.5"
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || !confirmingCancel) return;
+        event.preventDefault();
+        dismissCancel();
+      }}
+    >
       {confirmingCancel ? (
         <>
           <span id={cancelQuestionId} className="text-[11px] text-red-400">
@@ -165,10 +172,12 @@ export function PayoutItemActions({
           <Button
             onClick={() =>
               runAction(() => cancelPayoutItemAction(itemId), {
-                onSuccess: (result) =>
+                onSuccess: (result) => {
                   toast.success(actionMessage("Payout returned", result), {
                     link: actionLink(result),
-                  }),
+                  });
+                  document.getElementById("main")?.focus();
+                },
                 onError: (message) => toast.error(message),
               })
             }

@@ -147,8 +147,10 @@ test.describe("Accessibility", () => {
     await expectNoSeriousA11yViolations(
       page,
       "the invoice cancellation confirmation; #553 tracks summary labels",
-      "dl.grid",
+      "dl.grid dt",
     );
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("button", { name: "Cancel" })).toBeFocused();
 
     await page.goto(`/dashboard/payouts/${SAMPLE_PAYOUT_BATCHES.success}`);
     await page.getByRole("button", { name: "Cancel payout" }).click();
@@ -156,8 +158,12 @@ test.describe("Accessibility", () => {
     await expectNoSeriousA11yViolations(
       page,
       "the payout cancellation confirmation; #553 tracks summary labels",
-      "dl.grid",
+      "dl.grid dt",
     );
+    await page.keyboard.press("Escape");
+    await expect(
+      page.getByRole("button", { name: "Cancel payout" }),
+    ).toBeFocused();
   });
 
   test("every Settings tab has no serious violations", async ({ page }) => {

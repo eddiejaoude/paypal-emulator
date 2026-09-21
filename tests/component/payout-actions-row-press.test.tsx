@@ -74,18 +74,20 @@ beforeEach(() => {
 function renderRow(status: PayoutBatchStatus) {
   return render(
     <ToastProvider>
-      <table>
-        <tbody>
-          <RovingRowsProvider count={1}>
-            <ClickableTr href={HREF} label={`Open payout batch ${BATCH_ID}`}>
-              <td>{BATCH_ID}</td>
-              <td>
-                <PayoutBatchActions batchId={BATCH_ID} status={status} />
-              </td>
-            </ClickableTr>
-          </RovingRowsProvider>
-        </tbody>
-      </table>
+      <main id="main" tabIndex={0}>
+        <table>
+          <tbody>
+            <RovingRowsProvider count={1}>
+              <ClickableTr href={HREF} label={`Open payout batch ${BATCH_ID}`}>
+                <td>{BATCH_ID}</td>
+                <td>
+                  <PayoutBatchActions batchId={BATCH_ID} status={status} />
+                </td>
+              </ClickableTr>
+            </RovingRowsProvider>
+          </tbody>
+        </table>
+      </main>
     </ToastProvider>,
   );
 }
@@ -93,7 +95,9 @@ function renderRow(status: PayoutBatchStatus) {
 function renderItem() {
   return render(
     <ToastProvider>
-      <PayoutItemActions itemId="PAYOUT-ITEM-FAKE-1" status="UNCLAIMED" />
+      <main id="main" tabIndex={0}>
+        <PayoutItemActions itemId="PAYOUT-ITEM-FAKE-1" status="UNCLAIMED" />
+      </main>
     </ToastProvider>,
   );
 }
@@ -180,6 +184,51 @@ describe("cancelling a payout item", () => {
 
     expect(cancelPayoutItemAction).toHaveBeenCalledTimes(1);
     expect(cancelPayoutItemAction).toHaveBeenCalledWith("PAYOUT-ITEM-FAKE-1");
+    expect(document.activeElement).toBe(document.getElementById("main"));
+  });
+
+  it.each(KEYS)(
+    "keyboard boundary: %s on Cancel payout opens the question without running the action",
+    async (_key, sequence) => {
+      const user = userEvent.setup();
+      renderItem();
+
+      screen.getByRole("button", { name: "Cancel payout" }).focus();
+      await user.keyboard(sequence);
+
+      expect(cancelPayoutItemAction).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(
+        screen.getByRole("button", { name: "Keep" }),
+      );
+    },
+  );
+
+  it.each(KEYS)(
+    "keyboard boundary: %s on Yes, cancel runs the action exactly once",
+    async (_key, sequence) => {
+      const user = userEvent.setup();
+      renderItem();
+
+      await user.click(screen.getByRole("button", { name: "Cancel payout" }));
+      screen.getByRole("button", { name: "Yes, cancel" }).focus();
+      await user.keyboard(sequence);
+
+      expect(cancelPayoutItemAction).toHaveBeenCalledTimes(1);
+      expect(cancelPayoutItemAction).toHaveBeenCalledWith("PAYOUT-ITEM-FAKE-1");
+      expect(document.activeElement).toBe(document.getElementById("main"));
+    },
+  );
+
+  it("Escape dismisses the question and restores focus to Cancel payout", async () => {
+    const user = userEvent.setup();
+    renderItem();
+
+    await user.click(screen.getByRole("button", { name: "Cancel payout" }));
+    await user.keyboard("{Escape}");
+
+    const cancel = screen.getByRole("button", { name: "Cancel payout" });
+    expect(cancelPayoutItemAction).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(cancel);
   });
 
   it("Keep dismisses the question and restores focus to Cancel payout", async () => {

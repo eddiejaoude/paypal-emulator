@@ -63,18 +63,20 @@ beforeEach(() => {
 function renderRow(status: InvoiceStatus) {
   return render(
     <ToastProvider>
-      <table>
-        <tbody>
-          <RovingRowsProvider count={1}>
-            <ClickableTr href={HREF} label={`Open invoice ${INVOICE_ID}`}>
-              <td>{INVOICE_ID}</td>
-              <td>
-                <InvoiceActions invoiceId={INVOICE_ID} status={status} />
-              </td>
-            </ClickableTr>
-          </RovingRowsProvider>
-        </tbody>
-      </table>
+      <main id="main" tabIndex={0}>
+        <table>
+          <tbody>
+            <RovingRowsProvider count={1}>
+              <ClickableTr href={HREF} label={`Open invoice ${INVOICE_ID}`}>
+                <td>{INVOICE_ID}</td>
+                <td>
+                  <InvoiceActions invoiceId={INVOICE_ID} status={status} />
+                </td>
+              </ClickableTr>
+            </RovingRowsProvider>
+          </tbody>
+        </table>
+      </main>
     </ToastProvider>,
   );
 }
@@ -161,6 +163,54 @@ describe("cancelling an invoice", () => {
 
     expect(cancelInvoiceAction).toHaveBeenCalledTimes(1);
     expect(cancelInvoiceAction).toHaveBeenCalledWith(INVOICE_ID);
+    expect(document.activeElement).toBe(document.getElementById("main"));
+    expect(routerPush).not.toHaveBeenCalled();
+  });
+
+  it.each(KEYS)(
+    "keyboard boundary: %s on Cancel opens the question without running the action",
+    async (_key, sequence) => {
+      const user = userEvent.setup();
+      renderRow("SENT");
+
+      screen.getByRole("button", { name: "Cancel" }).focus();
+      await user.keyboard(sequence);
+
+      expect(cancelInvoiceAction).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(
+        screen.getByRole("button", { name: "Keep" }),
+      );
+      expect(routerPush).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(KEYS)(
+    "keyboard boundary: %s on Yes, cancel runs the action exactly once",
+    async (_key, sequence) => {
+      const user = userEvent.setup();
+      renderRow("SENT");
+
+      await user.click(screen.getByRole("button", { name: "Cancel" }));
+      screen.getByRole("button", { name: "Yes, cancel" }).focus();
+      await user.keyboard(sequence);
+
+      expect(cancelInvoiceAction).toHaveBeenCalledTimes(1);
+      expect(cancelInvoiceAction).toHaveBeenCalledWith(INVOICE_ID);
+      expect(document.activeElement).toBe(document.getElementById("main"));
+      expect(routerPush).not.toHaveBeenCalled();
+    },
+  );
+
+  it("Escape dismisses the question and restores focus to Cancel", async () => {
+    const user = userEvent.setup();
+    renderRow("SENT");
+
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await user.keyboard("{Escape}");
+
+    const cancel = screen.getByRole("button", { name: "Cancel" });
+    expect(cancelInvoiceAction).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(cancel);
     expect(routerPush).not.toHaveBeenCalled();
   });
 
