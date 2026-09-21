@@ -366,7 +366,7 @@ export function SubscriberActions({
         onKeyDown={(event) => onConfirmationKeyDown(event, "cancel")}
       >
         <span id={cancelQuestionId} className="text-[11px] text-red-400">
-          Cancel: no undo?
+          Cancel this subscription? It cannot be undone.
         </span>
         <Button
           key="cancel-keep"
