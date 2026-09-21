@@ -42,8 +42,13 @@ function paintOf(container: HTMLElement, selector = "span"): string[] {
   );
 }
 
-function expectPaint(rendered: HTMLElement, before: string, label: string) {
-  expect(paintOf(rendered), label).toEqual(
+function expectPaint(
+  rendered: HTMLElement,
+  before: string,
+  label: string,
+  selector?: string,
+) {
+  expect(paintOf(rendered, selector), label).toEqual(
     utilities(before).filter((c) => /^(border|bg|text)-/.test(c)),
   );
 }
@@ -79,7 +84,7 @@ describe("the five status→colour maps collapse to one (#188)", () => {
       const { container } = render(
         <PayoutBatchStatusChip status={status as keyof typeof before} />,
       );
-      expectPaint(container, cls, status);
+      expectPaint(container, cls, status, "button");
       cleanup();
     }
   });
@@ -101,7 +106,7 @@ describe("the five status→colour maps collapse to one (#188)", () => {
       const { container } = render(
         <PayoutItemStatusChip status={status as keyof typeof before} />,
       );
-      expectPaint(container, cls, status);
+      expectPaint(container, cls, status, "button");
       cleanup();
     }
   });

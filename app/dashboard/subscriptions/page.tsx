@@ -9,6 +9,7 @@ import { SubscriberActions } from "@/components/dashboard/subscriber-actions";
 import { Badge } from "@/components/ui/badge";
 import { fmtCurrency } from "@/lib/format";
 import { EmptyRow, EmptyPanel } from "@/components/ui/empty-state";
+import { Explanation } from "@/components/ui/explanation";
 
 import type { Metadata } from "next";
 import { navLabel } from "@/components/layout/nav-items";
@@ -208,12 +209,13 @@ export default async function SubscriptionsPage() {
                     <td className="px-5 py-4">
                       <Badge status={sub.status} />
                       {sub.trialEndsAt && sub.status === "ACTIVE" && (
-                        <span
-                          className="ml-2 rounded border border-violet-900/60 bg-violet-950/40 px-1.5 py-0.5 text-[10px] font-medium text-violet-400"
-                          title={`Free trial: first charge on ${sub.trialEndsAt}`}
+                        <Explanation
+                          wrapperClassName="ml-2"
+                          className="border border-violet-900/60 bg-violet-950/40 px-1.5 py-0.5 text-[10px] font-medium text-violet-400"
+                          explanation={`Free trial: first charge on ${sub.trialEndsAt}`}
                         >
                           TRIAL until {sub.trialEndsAt}
-                        </span>
+                        </Explanation>
                       )}
                       {/* Why, not just what: PayPal requires a reason on
                           suspend and cancel, and the status alone never says
@@ -227,13 +229,13 @@ export default async function SubscriptionsPage() {
                         </p>
                       )}
                       {!!sub.outstandingBalance && (
-                        <p
+                        <Explanation
                           className="mt-1 text-[11px] font-medium text-amber-400"
-                          title="Unpaid balance a failed cycle left behind: POST /v1/billing/subscriptions/{id}/capture collects it"
+                          explanation="Unpaid balance a failed cycle left behind. POST /v1/billing/subscriptions/{id}/capture collects it."
                         >
                           {fmtCurrency(sub.outstandingBalance, sub.currency)}{" "}
                           outstanding
-                        </p>
+                        </Explanation>
                       )}
                     </td>
                     <td className="px-5 py-4 text-xs text-zinc-400">

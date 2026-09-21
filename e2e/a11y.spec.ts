@@ -116,6 +116,37 @@ test.describe("Accessibility", () => {
     }
   });
 
+  test("status explanations on webhooks and payouts have no serious violations", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/webhooks");
+    const webhookStatus = page
+      .getByRole("button", { name: "DELIVERED", exact: true })
+      .first();
+    await webhookStatus.focus();
+    await expect(webhookStatus).toHaveAttribute("aria-expanded", "true");
+    await expectNoSeriousA11yViolations(
+      page,
+      "/dashboard/webhooks with a status explanation open",
+    );
+    await page.keyboard.press("Escape");
+    await expect(webhookStatus).toHaveAttribute("aria-expanded", "false");
+
+    await page.goto("/dashboard/payouts");
+    const payoutStatus = page
+      .locator("tbody tr")
+      .filter({ hasText: SAMPLE_PAYOUT_BATCHES.pending })
+      .getByRole("button", { name: "PENDING", exact: true });
+    await payoutStatus.focus();
+    await expect(payoutStatus).toHaveAttribute("aria-expanded", "true");
+    await expectNoSeriousA11yViolations(
+      page,
+      "/dashboard/payouts with a status explanation open",
+    );
+    await page.keyboard.press("Escape");
+    await expect(payoutStatus).toHaveAttribute("aria-expanded", "false");
+  });
+
   test("subscriber cancel and plan-change confirmations have no serious violations", async ({
     page,
   }) => {

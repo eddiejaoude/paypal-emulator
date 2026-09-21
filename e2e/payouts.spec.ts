@@ -1,4 +1,4 @@
-import type { APIRequestContext } from "@playwright/test";
+import type { APIRequestContext, Locator, Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { MOCK, authed } from "./support/api";
 import { SAMPLE_PAYOUT_BATCHES } from "@/lib/sample-ids";
@@ -14,18 +14,30 @@ import { SAMPLE_PAYOUT_BATCHES } from "@/lib/sample-ids";
  */
 
 /**
- * Batch chips are matched by their TITLE: a batch and its items both show
- * words like PENDING, and only the chip carries this sentence.
+ * Batch chips are matched by status inside the batch heading because a batch
+ * and its items can both show words like PENDING.
  */
 const BATCH_PENDING =
   "Accepted by PayPal's preliminary checks, not processing yet";
 const BATCH_PROCESSING = "PayPal is paying the items out";
 const BATCH_SUCCESS =
-  "The batch finished — check each ITEM: a batch can succeed with failed or unclaimed items in it";
-const BATCH_DENIED = "Refused outright — nothing was paid";
-const ITEM_RETURNED = "Returned to you — cancelled, or never claimed";
+  "The batch finished. Check each item because a batch can succeed with failed or unclaimed items in it.";
+const BATCH_DENIED = "Refused outright. Nothing was paid.";
+const ITEM_RETURNED =
+  "Returned to you because it was cancelled or never claimed.";
 const ITEM_UNCLAIMED =
-  "The recipient has no PayPal account yet — 30 days to claim it, then it returns to you";
+  "The recipient has no PayPal account yet. They have 30 days to claim it, then it returns to you.";
+
+function batchStatus(page: Page, status: string): Locator {
+  return page
+    .getByRole("heading", { level: 1 })
+    .getByRole("button", { name: status, exact: true });
+}
+
+async function expectDescription(trigger: Locator, description: string) {
+  await expect(trigger).toBeVisible();
+  await expect(trigger).toHaveAccessibleDescription(description);
+}
 
 interface WireBatch {
   batch_header: {
@@ -92,10 +104,10 @@ test.describe("Payouts API", () => {
     const id = await createBatch(request, ["120.00", "60.09", "40.49"]);
 
     await page.goto(`/dashboard/payouts/${id}`);
-    await expect(page.getByTitle(BATCH_PENDING)).toBeVisible();
+    await expectDescription(batchStatus(page, "PENDING"), BATCH_PENDING);
 
     await page.getByRole("button", { name: "Process batch" }).click();
-    await expect(page.getByTitle(BATCH_PROCESSING)).toBeVisible();
+    await expectDescription(batchStatus(page, "PROCESSING"), BATCH_PROCESSING);
     await expect(
       page.getByRole("status", { name: "Action updates" }),
     ).toContainText("PAYMENT.PAYOUTSBATCH.PROCESSING");
@@ -105,7 +117,7 @@ test.describe("Payouts API", () => {
     expect(Number(processing.batch_header.fees.value)).toBeGreaterThan(0);
 
     await page.getByRole("button", { name: "Complete batch" }).click();
-    await expect(page.getByTitle(BATCH_SUCCESS)).toBeVisible();
+    await expectDescription(batchStatus(page, "SUCCESS"), BATCH_SUCCESS);
     await expect(
       page.getByRole("status", { name: "Action updates" }),
     ).toContainText("PAYMENT.PAYOUTSBATCH.SUCCESS");
@@ -125,9 +137,15 @@ test.describe("Payouts API", () => {
       (i) => i.transaction_status === "UNCLAIMED",
     );
     await page.getByRole("button", { name: "Cancel payout" }).click();
-    await expect(page.getByTitle(ITEM_UNCLAIMED)).toBeVisible();
+    await expectDescription(
+      page.getByRole("button", { name: "UNCLAIMED", exact: true }),
+      ITEM_UNCLAIMED,
+    );
     await page.getByRole("button", { name: "Yes, cancel" }).click();
-    await expect(page.getByTitle(ITEM_RETURNED)).toBeVisible();
+    await expectDescription(
+      page.getByRole("button", { name: "RETURNED", exact: true }),
+      ITEM_RETURNED,
+    );
     await expect(page.locator("#main")).toBeFocused();
     const item = await request.get(
       `${MOCK}/v1/payments/payouts-item/${unclaimed?.payout_item_id}`,
@@ -147,7 +165,7 @@ test.describe("Payouts API", () => {
 
     await page.goto(`/dashboard/payouts/${id}`);
     await page.getByRole("button", { name: "Process batch" }).click();
-    await expect(page.getByTitle(BATCH_DENIED)).toBeVisible();
+    await expectDescription(batchStatus(page, "DENIED"), BATCH_DENIED);
     await expect(
       page.getByRole("status", { name: "Action updates" }),
     ).toContainText("PAYMENT.PAYOUTSBATCH.DENIED");
@@ -223,6 +241,47 @@ test.describe("Payouts page", () => {
     await expect(success.getByRole("button", { name: /batch/ })).toHaveCount(0);
   });
 
+  test("shows and associates a batch explanation for keyboard users", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/payouts");
+    const row = page
+      .locator("tbody tr")
+      .filter({ hasText: SAMPLE_PAYOUT_BATCHES.pending });
+    const trigger = row.getByRole("button", {
+      name: "PENDING",
+      exact: true,
+    });
+
+    await expect(trigger).toBeVisible();
+    for (
+      let tabs = 0;
+      tabs < 100 &&
+      !(await trigger.evaluate((node) => node === document.activeElement));
+      tabs += 1
+    ) {
+      await page.keyboard.press("Tab");
+    }
+
+    const descriptionId = await trigger.getAttribute("aria-describedby");
+    expect(descriptionId).toBeTruthy();
+    const explanation = page.locator(`[id=${JSON.stringify(descriptionId)}]`);
+    await expect(explanation).toBeVisible();
+    await expect(explanation).toHaveText(BATCH_PENDING);
+    await expect(trigger).toBeFocused();
+    if (process.env.PW_PR_EVIDENCE === "1") {
+      await page.screenshot({
+        path: "pr-evidence/after/payout-status-explanation.png",
+      });
+    }
+    await expect(page.getByTitle(BATCH_PENDING)).toHaveCount(0);
+
+    await page.keyboard.press("Escape");
+    await expect(trigger).toHaveAttribute("aria-expanded", "false");
+    await expect(explanation).toHaveClass("sr-only");
+    await expect(trigger).toBeFocused();
+  });
+
   test("opens a batch and shows every item's own outcome", async ({ page }) => {
     await page.goto("/dashboard/payouts");
     await page
@@ -233,7 +292,10 @@ test.describe("Payouts page", () => {
       new RegExp(`/dashboard/payouts/${SAMPLE_PAYOUT_BATCHES.success}`),
     );
     // The seeded SUCCESS batch holds one landed payout and one unclaimed one.
-    await expect(page.getByTitle(ITEM_UNCLAIMED)).toBeVisible();
+    await expectDescription(
+      page.getByRole("button", { name: "UNCLAIMED", exact: true }),
+      ITEM_UNCLAIMED,
+    );
     await expect(
       page.getByRole("button", { name: "Cancel payout" }),
     ).toBeVisible();

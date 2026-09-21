@@ -43,6 +43,49 @@ test.describe("Webhooks page", () => {
     ).toBeVisible();
   });
 
+  test("shows and associates a delivery explanation for keyboard users", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/webhooks");
+    const trigger = page
+      .getByRole("button", { name: "DELIVERED", exact: true })
+      .first();
+
+    await expect(trigger).toBeVisible();
+    for (
+      let tabs = 0;
+      tabs < 100 &&
+      !(await trigger.evaluate((node) => node === document.activeElement));
+      tabs += 1
+    ) {
+      await page.keyboard.press("Tab");
+    }
+
+    const descriptionId = await trigger.getAttribute("aria-describedby");
+    expect(descriptionId).toBeTruthy();
+    const explanation = page.locator(`[id=${JSON.stringify(descriptionId)}]`);
+    await expect(explanation).toBeVisible();
+    await expect(explanation).toHaveText(
+      "Studio forwarded the event and your endpoint returned 2xx.",
+    );
+    await expect(trigger).toBeFocused();
+    if (process.env.PW_PR_EVIDENCE === "1") {
+      await page.screenshot({
+        path: "pr-evidence/after/webhook-status-explanation.png",
+      });
+    }
+    await expect(
+      page.getByTitle(
+        "Studio forwarded the event and your endpoint returned 2xx.",
+      ),
+    ).toHaveCount(0);
+
+    await page.keyboard.press("Escape");
+    await expect(trigger).toHaveAttribute("aria-expanded", "false");
+    await expect(explanation).toHaveClass("sr-only");
+    await expect(trigger).toBeFocused();
+  });
+
   test("registers endpoints from one CTA, and keeps every feed row on one line", async ({
     page,
   }) => {
