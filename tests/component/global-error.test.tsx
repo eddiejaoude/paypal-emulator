@@ -16,6 +16,8 @@
  */
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
+import DashboardError from "@/app/dashboard/error";
+import RootError from "@/app/error";
 import GlobalError from "@/app/global-error";
 
 /** The boundary's props, as Next passes them. */
@@ -29,7 +31,30 @@ function crash(message: string, digest?: string): Error & { digest?: string } {
   return Object.assign(new Error(message), digest ? { digest } : {});
 }
 
+describe.each([
+  ["root", RootError, "Studio hit an unexpected error"],
+  ["dashboard", DashboardError, "Something went wrong loading this page"],
+])("%s error boundary", (_, Boundary, headingName) => {
+  it("announces the failure and focuses its heading", () => {
+    render(<Boundary error={crash("Boundary failed")} reset={vi.fn()} />);
+
+    const heading = screen.getByRole("heading", { name: headingName });
+    expect(screen.getByRole("alert").contains(heading)).toBe(true);
+    expect(document.activeElement).toBe(heading);
+  });
+});
+
 describe("GlobalError", () => {
+  it("announces the failure and focuses its heading", () => {
+    renderBoundary(crash("Boundary failed"));
+
+    const heading = screen.getByRole("heading", {
+      name: "Studio could not render at all",
+    });
+    expect(screen.getByRole("alert").contains(heading)).toBe(true);
+    expect(document.activeElement).toBe(heading);
+  });
+
   it("names the failure and shows the digest that matches the server log", () => {
     renderBoundary(crash("Cannot read events.db", "9f2c1b7de4"));
 

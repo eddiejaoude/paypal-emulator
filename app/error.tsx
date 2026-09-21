@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 
 /**
@@ -13,10 +14,23 @@ export default function RootError({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
+  const headingRef = useRef<HTMLHeadingElement>(null);
+
+  useEffect(() => {
+    headingRef.current?.focus();
+  }, []);
+
   return (
     <div className="flex min-h-screen items-center justify-center bg-zinc-950 p-8">
-      <div className="w-full max-w-lg rounded-lg border border-red-900/50 bg-zinc-900 p-6">
-        <h2 className="text-base font-semibold text-red-400">
+      <div
+        role="alert"
+        className="w-full max-w-lg rounded-lg border border-red-900/50 bg-zinc-900 p-6"
+      >
+        <h2
+          ref={headingRef}
+          tabIndex={-1}
+          className="text-base font-semibold text-red-400"
+        >
           Studio hit an unexpected error
         </h2>
         <pre className="mt-3 overflow-x-auto rounded border border-zinc-800 bg-zinc-950 p-3 font-mono text-xs leading-relaxed text-zinc-400">
