@@ -116,6 +116,27 @@ test.describe("Accessibility", () => {
     }
   });
 
+  test("invoice and payout detail labels meet text contrast", async ({
+    page,
+  }) => {
+    const details = [
+      {
+        label: "invoice detail summary",
+        url: `/dashboard/invoices/${SAMPLE_INVOICES.sent}`,
+      },
+      {
+        label: "payout detail summary",
+        url: `/dashboard/payouts/${SAMPLE_PAYOUT_BATCHES.success}`,
+      },
+    ];
+
+    for (const detail of details) {
+      await page.goto(detail.url);
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      await expectNoViolationsOfRule(page, detail.label, "color-contrast");
+    }
+  });
+
   test("status explanations on webhooks and payouts have no serious violations", async ({
     page,
   }) => {

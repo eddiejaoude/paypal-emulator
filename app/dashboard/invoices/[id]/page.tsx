@@ -70,7 +70,7 @@ export default async function InvoicePage({ params }: PageProps) {
             key={label}
             className="rounded-lg border border-zinc-800 bg-zinc-900 px-4 py-3"
           >
-            <dt className="text-[11px] uppercase tracking-wide text-zinc-500">
+            <dt className="text-[11px] uppercase tracking-wide text-zinc-400">
               {label}
             </dt>
             <dd className="mt-1 text-sm text-zinc-200">{value}</dd>
