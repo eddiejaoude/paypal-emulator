@@ -52,6 +52,13 @@ function report(violations: Violation[]): string {
     .join("\n");
 }
 
+/**
+ * Audit one axe rule and fail on every finding, regardless of impact.
+ *
+ * The severity-gated audit below only logs minor and moderate findings, so this
+ * pins an advisory that a focused fix cleared (#513). `label` names the surface
+ * in the failure report.
+ */
 export async function expectNoViolationsOfRule(
   page: Page,
   label: string,
