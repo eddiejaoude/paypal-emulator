@@ -69,6 +69,7 @@ export function DocsNav() {
               <li key={href}>
                 <Link
                   href={href}
+                  aria-current={pathname === href ? "page" : undefined}
                   className={`block rounded px-2 py-1.5 text-sm transition-colors ${
                     pathname === href
                       ? "bg-zinc-800 text-zinc-100"

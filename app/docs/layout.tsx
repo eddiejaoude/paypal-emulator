@@ -14,6 +14,12 @@ export default function DocsLayout({
 }) {
   return (
     <div className="flex min-h-screen bg-zinc-950">
+      <a
+        href="#main"
+        className="sr-only rounded-md focus:not-sr-only focus:fixed focus:left-4 focus:top-3 focus:z-50 focus:border focus:border-zinc-600 focus:bg-zinc-900 focus:px-3 focus:py-2 focus:text-xs focus:font-medium focus:text-zinc-100"
+      >
+        Skip to main content
+      </a>
       {/* Sidebar — desktop only. Below `md` it would leave the article a
           ~150px column and scroll the whole document sideways, so there it is
           replaced by the brand row and nav disclosure inside <main>. */}
@@ -31,7 +37,11 @@ export default function DocsLayout({
       </aside>
 
       {/* Content */}
-      <main className="min-w-0 flex-1">
+      <main
+        id="main"
+        tabIndex={0}
+        className="min-w-0 flex-1 focus-visible:outline-none"
+      >
         <DocsBrand className="px-5 md:hidden">
           <Link
             href="/dashboard"
