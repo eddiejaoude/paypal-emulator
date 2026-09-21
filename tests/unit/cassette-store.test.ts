@@ -750,43 +750,70 @@ describe("atomic writes", () => {
     expect(tmpFragments()).toEqual([]);
   });
 
-  it("boundary: refuses malformed bytes unchanged and can append after repair", async () => {
-    const name = await store.currentSession();
-    if (!name) throw new Error("Expected an open recording session.");
-    const path = join(CASSETTES, name);
-    const malformed = Buffer.from('{"version":1,"entries":[', "utf8");
-    mkdirSync(CASSETTES, { recursive: true });
-    writeFileSync(path, malformed);
+  it.each([
+    {
+      label: "truncated JSON",
+      raw: '{"version":1,"entries":[',
+      expectsCause: true,
+    },
+    {
+      label: "structurally invalid JSON",
+      raw: '{"version":999,"entries":[]}',
+      expectsCause: false,
+    },
+  ])(
+    "boundary: refuses $label unchanged and can append after repair",
+    async ({ raw, expectsCause }) => {
+      const name = await store.currentSession();
+      if (!name) throw new Error("Expected an open recording session.");
+      const path = join(CASSETTES, name);
+      const malformed = Buffer.from(raw, "utf8");
+      mkdirSync(CASSETTES, { recursive: true });
+      writeFileSync(path, malformed);
 
-    await expect(record("/v1/malformed", "refused")).rejects.toMatchObject({
-      name: "MalformedCassetteError",
-      message: `Studio could not append to malformed cassette ${path}.`,
-      cause: expect.any(SyntaxError),
-    });
-    expect(readFileSync(path)).toEqual(malformed);
+      let caught: unknown;
+      try {
+        await record("/v1/malformed", "refused");
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught).toBeInstanceOf(store.MalformedCassetteError);
+      if (!(caught instanceof store.MalformedCassetteError)) {
+        throw new Error("Expected a malformed cassette error.");
+      }
+      expect(caught.message).toBe(
+        `Studio could not append to malformed cassette ${path}.`,
+      );
+      expect("cause" in caught).toBe(expectsCause);
+      if (expectsCause) expect(caught.cause).toBeInstanceOf(SyntaxError);
+      expect(readFileSync(path)).toEqual(malformed);
+      expect(tmpFragments()).toEqual([]);
 
-    const createdAt = "2026-09-21T00:00:00.000Z";
-    writeFileSync(
-      path,
-      `${JSON.stringify(
-        {
-          version: CASSETTE_VERSION,
-          createdAt,
-          environment: "sandbox",
-          entries: [],
-        },
-        null,
-        2,
-      )}\n`,
-    );
-    await expect(record("/v1/repaired", "appended")).resolves.toBe("recorded");
-    expect(JSON.parse(readFileSync(path, "utf8"))).toMatchObject({
-      version: CASSETTE_VERSION,
-      createdAt,
-      environment: "sandbox",
-      entries: [{ path: "/v1/repaired" }],
-    });
-  });
+      const createdAt = "2026-09-21T00:00:00.000Z";
+      writeFileSync(
+        path,
+        `${JSON.stringify(
+          {
+            version: CASSETTE_VERSION,
+            createdAt,
+            environment: "sandbox",
+            entries: [],
+          },
+          null,
+          2,
+        )}\n`,
+      );
+      await expect(record("/v1/repaired", "appended")).resolves.toBe(
+        "recorded",
+      );
+      expect(JSON.parse(readFileSync(path, "utf8"))).toMatchObject({
+        version: CASSETTE_VERSION,
+        createdAt,
+        environment: "sandbox",
+        entries: [{ path: "/v1/repaired" }],
+      });
+    },
+  );
 
   it("boundary: every append writes its own temporary file, so a second Studio cannot clobber this one", async () => {
     // The clobber a fixed `<name>.tmp` allows is cross-process: two Studios

@@ -12,7 +12,13 @@ import type * as DbModule from "@/lib/db";
 import type * as EnvModule from "@/lib/env";
 import type * as CassetteStore from "@/lib/cassette-store";
 import type * as ProxyRoute from "@/app/api/paypal/[...path]/route";
-import { mkdirSync, readdirSync, rmSync, symlinkSync } from "node:fs";
+import {
+  mkdirSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { tempDataDir } from "../support/temp-data-dir";
 import { at } from "../support/at";
@@ -158,6 +164,35 @@ describe("recording", () => {
     if (summary.status !== "readable")
       throw new Error("expected a readable cassette");
     expect(summary.entries).toBe(1);
+  });
+
+  it("reports a malformed session instead of calling it too large", async () => {
+    hoisted.offline = false;
+    await store.setCassetteMode("off");
+    const { session } = await store.setCassetteMode("record");
+    if (!session) throw new Error("Expected an open recording session.");
+    const path = join(DATA_DIR, "cassettes", session);
+    mkdirSync(join(DATA_DIR, "cassettes"), { recursive: true });
+    writeFileSync(path, '{"version":1,"entries":[');
+    fetchMock.mockResolvedValue(
+      new Response("{}", {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const res = await route.GET(proxyRequest("v2/checkout/orders/ORD-1"));
+      expect(res.status).toBe(200);
+      expect(res.headers.get("x-studio-cassette")).toBe("error-malformed");
+      expect(warn).toHaveBeenCalledWith(
+        `[studio] Studio could not append to malformed cassette ${path}.`,
+        expect.any(SyntaxError),
+      );
+    } finally {
+      warn.mockRestore();
+      await store.deleteCassette(session);
+    }
   });
 });
 

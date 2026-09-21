@@ -18,6 +18,7 @@ import {
   getCassetteMode,
   isStrictReplay,
   keyFor,
+  MalformedCassetteError,
   recordExchange,
   unreadableCassettes,
 } from "@/lib/cassette-store";
@@ -655,7 +656,15 @@ async function handle(req: Request): Promise<Response> {
       responseBytes: new Uint8Array(responseBuffer),
       responseContentType: res.headers.get("content-type"),
       environment: target,
-    }).catch(() => "skipped-too-large" as const);
+    }).catch((error: unknown) => {
+      if (!(error instanceof MalformedCassetteError)) {
+        return "skipped-too-large" as const;
+      }
+      const message = `[studio] ${error.message}`;
+      if ("cause" in error) console.warn(message, error.cause);
+      else console.warn(message);
+      return "error-malformed" as const;
+    });
     responseHeaders["x-studio-cassette"] = outcome;
   }
 

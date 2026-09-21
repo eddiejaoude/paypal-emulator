@@ -227,7 +227,7 @@ type CassetteReadResult =
   | { kind: "malformed"; cause?: unknown }
   | { kind: "unreadable"; code: string | null; cause: unknown };
 
-class MalformedCassetteError extends Error {
+export class MalformedCassetteError extends Error {
   constructor(message: string, options?: ErrorOptions) {
     super(message, options);
     this.name = "MalformedCassetteError";
@@ -703,6 +703,8 @@ function appendEntry(
     });
   }
   if (read.kind === "malformed") {
+    // A malformed session may still hold recoverable takes: refuse rather than
+    // rewrite it with only this entry (#522).
     throw new MalformedCassetteError(
       `Studio could not append to malformed cassette ${join(dir, name)}.`,
       "cause" in read ? { cause: read.cause } : undefined,
