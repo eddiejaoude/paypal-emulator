@@ -30,7 +30,7 @@ import {
   fail,
   failMint,
   failProxyUnreachable,
-  PROXY_TIMEOUT_MS,
+  LOOPBACK_TIMEOUT_MS,
   refreshDashboard,
   type ActionResult,
 } from "@/app/actions/result";
@@ -387,7 +387,7 @@ export async function sendExplorerRequest(
       },
       ...(request.body === undefined ? {} : { body: request.body }),
       cache: "no-store",
-      signal: AbortSignal.timeout(PROXY_TIMEOUT_MS),
+      signal: AbortSignal.timeout(LOOPBACK_TIMEOUT_MS),
     });
     text = await res.text();
   } catch (err) {

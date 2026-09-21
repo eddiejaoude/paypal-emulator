@@ -22,7 +22,11 @@ import {
   unreadableCassettes,
 } from "@/lib/cassette-store";
 import { nowIso } from "@/lib/now";
-import { isUnexpectedRedirect } from "@/lib/paypal-http";
+import {
+  isTimeout,
+  isUnexpectedRedirect,
+  UPSTREAM_TIMEOUT_MS,
+} from "@/lib/paypal-http";
 import { insertPayment } from "@/lib/sync-store";
 import { orderFromResponseBody } from "@/lib/order-mapping";
 
@@ -70,12 +74,6 @@ const MAX_RESPONSE_BODY_STORED = 20_000;
  * of a local process's memory here.
  */
 const MAX_REQUEST_BODY_BYTES = 1_000_000;
-
-/**
- * A target that never answers must not hold the developer's request open
- * forever — well past PayPal's own worst case, but finite.
- */
-const UPSTREAM_TIMEOUT_MS = 30_000;
 
 /** Response headers worth passing back to the caller. */
 const PASSTHROUGH_RESPONSE_HEADERS = [
@@ -196,21 +194,6 @@ function bodyForLog(bytes: Uint8Array, contentType: string | null): string {
     type.startsWith("text/");
   if (textual) return new TextDecoder().decode(bytes);
   return `<binary ${type || "unknown type"}, ${bytes.byteLength} bytes>`;
-}
-
-/**
- * A blown AbortSignal.timeout. Node surfaces it as a TimeoutError directly on
- * some versions and wrapped as fetch's `cause` on others, so check both.
- */
-function isTimeout(err: unknown): boolean {
-  if (typeof err !== "object" || err === null) return false;
-  const { name, cause } = err as { name?: string; cause?: unknown };
-  if (name === "TimeoutError") return true;
-  return (
-    typeof cause === "object" &&
-    cause !== null &&
-    (cause as { name?: string }).name === "TimeoutError"
-  );
 }
 
 function extractDebugId(

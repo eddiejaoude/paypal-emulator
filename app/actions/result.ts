@@ -4,7 +4,11 @@ import { headers } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { eventBus, REFRESH_UI } from "@/lib/event-bus";
 import { getApiBase, isOffline } from "@/lib/env";
-import { PayPalApiError } from "@/lib/paypal-http";
+import {
+  isTimeout,
+  PayPalApiError,
+  UPSTREAM_TIMEOUT_MS,
+} from "@/lib/paypal-http";
 import { isLocalHostHeader, isLocalOrigin } from "@/lib/request-origin";
 import { DEV_SERVER_NEXT_STEP } from "@/lib/mode-copy";
 
@@ -100,18 +104,12 @@ export function failThrown(
   return fail(thrownMessage(surface, cause, nextStep));
 }
 
-export const PROXY_TIMEOUT_MS = 35_000;
-
-function isTimeout(cause: unknown): boolean {
-  if (typeof cause !== "object" || cause === null) return false;
-  const error = cause as { name?: unknown; cause?: unknown };
-  if (error.name === "TimeoutError") return true;
-  return (
-    typeof error.cause === "object" &&
-    error.cause !== null &&
-    (error.cause as { name?: unknown }).name === "TimeoutError"
-  );
-}
+/**
+ * The outer deadline for a Server Action calling the recording proxy. Five
+ * seconds above {@link UPSTREAM_TIMEOUT_MS} leaves the proxy time to record
+ * its upstream timeout before this loopback request stops waiting.
+ */
+export const LOOPBACK_TIMEOUT_MS = UPSTREAM_TIMEOUT_MS + 5_000;
 
 /**
  * The answer a replay or Explorer send gives when it cannot reach Studio's
@@ -127,7 +125,7 @@ export function failProxyUnreachable(
   if (isTimeout(cause)) {
     return fail(
       `Studio's own proxy on ${host} did not answer within ` +
-        `${PROXY_TIMEOUT_MS / 1000} seconds. ${DEV_SERVER_NEXT_STEP}`,
+        `${LOOPBACK_TIMEOUT_MS / 1000} seconds. ${DEV_SERVER_NEXT_STEP}`,
     );
   }
   return fail(

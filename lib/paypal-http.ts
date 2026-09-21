@@ -19,6 +19,7 @@
 import "server-only";
 
 import { randomUUID } from "node:crypto";
+import { CHAOS_MAX_LATENCY_MS } from "@/lib/chaos";
 import { getApiBase } from "@/lib/env";
 import { sleep } from "@/lib/sleep";
 
@@ -177,6 +178,14 @@ export interface PayPalRequestInit {
 }
 
 const DEFAULT_TIMEOUT_MS = 15_000;
+
+/**
+ * The recording proxy's target deadline. The 30-second floor covers PayPal,
+ * while {@link CHAOS_MAX_LATENCY_MS} prevents the emulator's maximum injected
+ * latency from outgrowing it. The Server Actions derive their outer deadline
+ * from this value so the proxy's own refusal wins.
+ */
+export const UPSTREAM_TIMEOUT_MS = Math.max(30_000, CHAOS_MAX_LATENCY_MS);
 const DEFAULT_RETRIES = 2;
 const RETRYABLE_STATUSES = new Set([429, 502, 503, 504]);
 const MAX_RETRY_DELAY_MS = 5_000;
@@ -282,6 +291,21 @@ export function isUnexpectedRedirect(err: unknown): boolean {
     err.message === REFUSED_REDIRECT_MESSAGE ||
     (err.cause instanceof Error &&
       err.cause.message === REFUSED_REDIRECT_MESSAGE)
+  );
+}
+
+/**
+ * A blown AbortSignal.timeout. Node surfaces it as a TimeoutError directly on
+ * some versions and wrapped as fetch's `cause` on others, so check both.
+ */
+export function isTimeout(err: unknown): boolean {
+  if (typeof err !== "object" || err === null) return false;
+  const { name, cause } = err as { name?: string; cause?: unknown };
+  if (name === "TimeoutError") return true;
+  return (
+    typeof cause === "object" &&
+    cause !== null &&
+    (cause as { name?: string }).name === "TimeoutError"
   );
 }
 

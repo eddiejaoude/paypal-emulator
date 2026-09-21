@@ -74,7 +74,10 @@ function proxyNeverAnswers(): void {
       if (String(input).includes("/v1/oauth2/token")) return tokenAnswer();
       return await new Promise<Response>((_resolve, reject) => {
         const signal = init?.signal;
-        if (!signal) return;
+        if (!signal) {
+          reject(new Error("the replay sent no signal to the proxy"));
+          return;
+        }
         signal.addEventListener("abort", () => reject(signal.reason), {
           once: true,
         });

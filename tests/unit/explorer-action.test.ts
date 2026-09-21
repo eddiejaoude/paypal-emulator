@@ -112,7 +112,10 @@ function proxyNeverAnswers(): void {
       }
       return await new Promise<Response>((_resolve, reject) => {
         const signal = init?.signal;
-        if (!signal) return;
+        if (!signal) {
+          reject(new Error("the Explorer sent no signal to the proxy"));
+          return;
+        }
         signal.addEventListener("abort", () => reject(signal.reason), {
           once: true,
         });
