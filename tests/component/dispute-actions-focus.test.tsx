@@ -2,6 +2,7 @@ import type { ComponentProps } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { sendDisputeMessage } from "@/app/actions/dispute";
 import { DisputeActions } from "@/components/dashboard/dispute-actions";
 import { ToastProvider } from "@/components/ui/toast";
 
@@ -130,6 +131,24 @@ describe("dispute inline form focus", () => {
     expect(returned).not.toBe(keep);
     expect(moves.at(-1)).toBe(returned);
     expect(document.activeElement).toBe(returned);
+  });
+
+  it("does not reuse Send as the buyer's pending-offer action", async () => {
+    const user = userEvent.setup();
+    vi.mocked(sendDisputeMessage).mockImplementationOnce(
+      () => new Promise<never>(() => {}),
+    );
+    renderActions({ offerPending: true });
+
+    await user.click(screen.getByRole("button", { name: "Message" }));
+    await user.type(screen.getByLabelText("Message to the buyer"), "Delivered");
+    const submit = screen.getByRole("button", { name: "Send" });
+    await user.click(submit);
+
+    const buyerAnswer = screen.getByRole("button", {
+      name: "Buyer accepts offer",
+    });
+    expect(buyerAnswer).not.toBe(submit);
   });
 
   it("announces the accept question and associates both answers with it", async () => {

@@ -138,6 +138,8 @@ export function DisputeActions({
           Accept the claim? This refunds the buyer.
         </span>
         <Button
+          // Load-bearing: this key keeps React from relabeling Keep into an
+          // unkeyed trigger and swallowing the focus event on dismissal.
           key="accept-keep"
           ref={keepRef}
           onClick={closeForm}
@@ -148,6 +150,7 @@ export function DisputeActions({
           Keep
         </Button>
         <Button
+          key="form-submit"
           onClick={() =>
             run("Claim accepted, buyer refunded", () => acceptClaim(disputeId))
           }
@@ -180,6 +183,8 @@ export function DisputeActions({
           className="w-56 rounded border border-zinc-700 bg-zinc-950 px-2 py-1 text-xs text-zinc-100"
         />
         <Button
+          // The keyed closer must unmount rather than become a closed-state
+          // trigger at the same child index; the effect then moves focus.
           key="form-cancel"
           onClick={closeForm}
           variant="default"
@@ -188,6 +193,9 @@ export function DisputeActions({
           Cancel
         </Button>
         <Button
+          // Submit closes this tree before the action settles. Its key keeps
+          // the button from becoming a closed-state action during that render.
+          key="form-submit"
           onClick={() =>
             escalating
               ? run("Escalated to a PayPal claim", () =>
@@ -240,6 +248,7 @@ export function DisputeActions({
           Cancel
         </Button>
         <Button
+          key="form-submit"
           onClick={() =>
             run("Proof of fulfilment filed", () =>
               provideDisputeEvidence(disputeId, {
@@ -293,6 +302,7 @@ export function DisputeActions({
           Cancel
         </Button>
         <Button
+          key="form-submit"
           onClick={() =>
             run("Offer sent to the buyer", () =>
               makeDisputeOffer(disputeId, {
