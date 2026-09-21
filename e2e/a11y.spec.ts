@@ -1,5 +1,8 @@
 import { test, expect } from "./support/coverage-fixture";
-import { auditOf, expectNoSeriousA11yViolations } from "./support/axe";
+import {
+  expectNoSeriousA11yViolations,
+  expectNoViolationsOfRule,
+} from "./support/axe";
 import { SETTINGS_TABS, settingsUrl } from "./support/settings";
 import { createOrder } from "./support/api";
 import {
@@ -190,10 +193,7 @@ test.describe("Accessibility", () => {
     await expect(
       page.getByRole("complementary", { name: "Test Lab response" }),
     ).toBeVisible();
-    const { violations } = await auditOf(page)
-      .withRules(["landmark-unique"])
-      .analyze();
-    expect(violations.map(({ id }) => id)).toEqual([]);
+    await expectNoViolationsOfRule(page, url, "landmark-unique");
     await expectNoSeriousA11yViolations(page, url);
   });
 
