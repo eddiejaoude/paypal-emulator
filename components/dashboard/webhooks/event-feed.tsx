@@ -10,6 +10,7 @@ import { NO_REAL_DELIVERIES } from "@/lib/webhook-health";
 import { fmtTimeWithSeconds } from "@/lib/format";
 import { IconChevron } from "@/components/ui/icons";
 import { Badge } from "@/components/ui/badge";
+import { Explanation } from "@/components/ui/explanation";
 import { EmptyRow } from "@/components/ui/empty-state";
 import { Pagination } from "@/components/ui/pagination";
 import { RovingRow, RovingRowsProvider } from "@/components/ui/roving-rows";
@@ -49,11 +50,12 @@ export function EventFeed({
     <section>
       <div className="mb-3 flex items-center justify-between">
         <SectionLabel>Event Feed</SectionLabel>
-        <span
+        <Explanation
+          align="end"
           className="text-xs text-zinc-400"
-          title={
+          explanation={
             acceptanceRate === null
-              ? "Seeded sample deliveries don't count — their outcomes are fixtures. Capture an order from the Test Lab to measure your handler."
+              ? "Seeded sample deliveries don't count because their outcomes are fixtures. Capture an order from the Test Lab to measure your handler."
               : `Share of the ${acceptanceOf} real ${acceptanceOf === 1 ? "delivery" : "deliveries"} Studio forwarded that your handler answered 2xx. Seeded samples excluded.`
           }
         >
@@ -64,7 +66,7 @@ export function EventFeed({
             : `${acceptanceRate}% handler acceptance · last ${acceptanceOf} real ${
                 acceptanceOf === 1 ? "delivery" : "deliveries"
               }`}
-        </span>
+        </Explanation>
       </div>
       <div className="rounded-lg border border-zinc-800 bg-zinc-900">
         <div className="overflow-x-auto">
@@ -114,45 +116,50 @@ export function EventFeed({
                         {event.type}
                       </span>
                       {event.verification === "failed" && (
-                        <span
-                          className="ml-2 rounded border border-red-900 bg-red-950/40 px-1.5 py-0.5 text-[10px] font-medium text-red-400"
-                          title="The signature did not verify — this payload is forged or was modified in transit."
+                        <Explanation
+                          wrapperClassName="ml-2"
+                          className="border border-red-900 bg-red-950/40 px-1.5 py-0.5 text-[10px] font-medium text-red-400"
+                          explanation="The signature did not verify. This payload is forged or was modified in transit."
                         >
                           invalid signature
-                        </span>
+                        </Explanation>
                       )}
                       {event.verification === "verification-pending" && (
-                        <span
-                          className="ml-2 rounded border border-amber-900 bg-amber-950/40 px-1.5 py-0.5 text-[10px] font-medium text-amber-400"
-                          title="Studio could not reach PayPal to verify this delivery. It is held, not rejected — re-verify it from the drawer."
+                        <Explanation
+                          wrapperClassName="ml-2"
+                          className="border border-amber-900 bg-amber-950/40 px-1.5 py-0.5 text-[10px] font-medium text-amber-400"
+                          explanation="Studio could not reach PayPal to verify this delivery. It is held, not rejected. Re-verify it from the drawer."
                         >
                           verification pending
-                        </span>
+                        </Explanation>
                       )}
                       {event.status === "BLOCKED" && (
-                        <span
-                          className="ml-2 rounded border border-orange-900 bg-orange-950/40 px-1.5 py-0.5 text-[10px] font-medium text-orange-400"
-                          title="Studio did not forward this delivery to your app."
+                        <Explanation
+                          wrapperClassName="ml-2"
+                          className="border border-orange-900 bg-orange-950/40 px-1.5 py-0.5 text-[10px] font-medium text-orange-400"
+                          explanation="Studio did not forward this delivery to your app."
                         >
                           not forwarded
-                        </span>
+                        </Explanation>
                       )}
                       {event.verification === "polled" && (
-                        <span
-                          className="ml-2 rounded border border-orange-900 bg-orange-950/40 px-1.5 py-0.5 text-[10px] font-medium text-orange-400"
-                          title="Fetched from PayPal's webhook-events API (poll mode) — authentic by provenance, but no delivery signature exists."
+                        <Explanation
+                          wrapperClassName="ml-2"
+                          className="border border-orange-900 bg-orange-950/40 px-1.5 py-0.5 text-[10px] font-medium text-orange-400"
+                          explanation="Fetched from PayPal's webhook-events API in poll mode. It is authentic by provenance, but no delivery signature exists."
                         >
                           polled
-                        </span>
+                        </Explanation>
                       )}
                       {event.verification === "unverified" &&
                         !isSyntheticEvent(event.id) && (
-                          <span
-                            className="ml-2 rounded border border-zinc-700 bg-zinc-800 px-1.5 py-0.5 text-[10px] text-zinc-400"
-                            title="Signature not checked — Studio needs credentials and an active tunnel-registered webhook to verify."
+                          <Explanation
+                            wrapperClassName="ml-2"
+                            className="border border-zinc-700 bg-zinc-800 px-1.5 py-0.5 text-[10px] text-zinc-400"
+                            explanation="Signature not checked. Studio needs credentials and an active tunnel-registered webhook to verify."
                           >
                             unverified
-                          </span>
+                          </Explanation>
                         )}
                     </td>
                     <td className="px-5 py-4">
@@ -207,20 +214,18 @@ export function EventFeed({
 
 const STATUS_TOOLTIPS: Record<WebhookDeliveryStatus, string> = {
   DELIVERED: "Studio forwarded the event and your endpoint returned 2xx.",
-  FAILED: "Delivery failed — endpoint returned an error or timed out.",
+  FAILED:
+    "Delivery failed because the endpoint returned an error or timed out.",
   BLOCKED:
-    "Studio refused to forward this delivery — it did not pass signature " +
-    "verification. Stored here for inspection; your app never received it.",
+    "Studio refused to forward this delivery because it did not pass signature " +
+    "verification. Stored here for inspection. Your app never received it.",
   PENDING: "Received by Studio but not forwarded (no STUDIO_FORWARD_URL set).",
 };
 
 function StatusCell({ status }: { status: WebhookDeliveryStatus }) {
   return (
-    <span className="group relative inline-block">
+    <Explanation explanation={STATUS_TOOLTIPS[status]}>
       <Badge status={status} />
-      <span className="pointer-events-none absolute bottom-full left-1/2 mb-2 w-max max-w-52 -translate-x-1/2 rounded border border-zinc-700 bg-zinc-800 px-2.5 py-1.5 text-xs leading-snug text-zinc-300 opacity-0 shadow-lg transition-opacity duration-150 group-hover:opacity-100">
-        {STATUS_TOOLTIPS[status]}
-      </span>
-    </span>
+    </Explanation>
   );
 }

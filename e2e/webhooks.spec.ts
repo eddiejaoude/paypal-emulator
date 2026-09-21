@@ -1,4 +1,5 @@
 import { test, expect } from "./support/coverage-fixture";
+import { focusByTab } from "./support/focus";
 import { readFileSync } from "node:fs";
 import { SAMPLE_CAPTURES, SAMPLE_EVENTS } from "@/lib/sample-ids";
 
@@ -41,6 +42,40 @@ test.describe("Webhooks page", () => {
     await expect(
       page.getByText("https://yourapp.com/api/webhooks/paypal").first(),
     ).toBeVisible();
+  });
+
+  test("shows and associates a delivery explanation for keyboard users", async ({
+    page,
+  }) => {
+    if (process.env.PW_PR_EVIDENCE === "1") {
+      await page.setViewportSize({ width: 1440, height: 900 });
+    }
+    await page.goto("/dashboard/webhooks");
+    const trigger = page
+      .locator("tbody")
+      .getByRole("button", { name: /DELIVERED|FAILED|BLOCKED|PENDING/ })
+      .first();
+
+    await expect(trigger).toBeVisible();
+    await focusByTab(page, trigger);
+
+    const descriptionId = await trigger.getAttribute("aria-describedby");
+    expect(descriptionId).toBeTruthy();
+    const explanation = page.locator(`[id=${JSON.stringify(descriptionId)}]`);
+    await expect(explanation).toBeVisible();
+    await expect(explanation).not.toBeEmpty();
+    await expect(trigger).toBeFocused();
+    if (process.env.PW_PR_EVIDENCE === "1") {
+      await page.screenshot({
+        path: "test-results/pr-evidence/after/webhook-status-explanation.png",
+      });
+    }
+    await expect(trigger).not.toHaveAttribute("title", /.+/);
+
+    await page.keyboard.press("Escape");
+    await expect(trigger).toHaveAttribute("aria-expanded", "false");
+    await expect(explanation).toHaveClass("sr-only");
+    await expect(trigger).toBeFocused();
   });
 
   test("registers endpoints from one CTA, and keeps every feed row on one line", async ({

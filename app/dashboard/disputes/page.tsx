@@ -11,6 +11,7 @@ import { fmtCurrency, fmtDateTimeMedium } from "@/lib/format";
 import { DisputeActions } from "@/components/dashboard/dispute-actions";
 import { SimulateDisputeForm } from "@/components/dashboard/simulate-dispute";
 import { EmptyRow } from "@/components/ui/empty-state";
+import { Explanation } from "@/components/ui/explanation";
 import type { Dispute } from "@/types";
 
 import type { Metadata } from "next";
@@ -34,20 +35,20 @@ function StatusChip({ dispute }: { dispute: Dispute }) {
   if (dispute.status === "RESOLVED") {
     const buyerWon = dispute.outcome === "RESOLVED_BUYER_FAVOUR";
     return (
-      <span
-        className={`rounded border px-2 py-0.5 text-[11px] font-medium ${
+      <Explanation
+        className={`border px-2 py-0.5 text-[11px] font-medium ${
           buyerWon
             ? "border-amber-900/50 bg-amber-950/40 text-amber-400"
             : "border-green-900/50 bg-green-950/40 text-green-400"
         }`}
-        title={
+        explanation={
           buyerWon
-            ? "Resolved in the buyer's favour — refunded"
-            : "Resolved in your favour"
+            ? "Resolved in the buyer's favor. The payment was refunded."
+            : "Resolved in your favor"
         }
       >
         {buyerWon ? "Buyer won" : "Seller won"}
-      </span>
+      </Explanation>
     );
   }
   // An open dispute now says WHOSE move it is — the dispute_state PayPal
@@ -55,22 +56,22 @@ function StatusChip({ dispute }: { dispute: Dispute }) {
   const waitingOnBuyer = dispute.status === "WAITING_FOR_BUYER_RESPONSE";
   const underReview = dispute.status === "UNDER_REVIEW";
   return (
-    <span
-      className={`rounded border px-2 py-0.5 text-[11px] font-medium ${
+    <Explanation
+      className={`border px-2 py-0.5 text-[11px] font-medium ${
         waitingOnBuyer
           ? "border-blue-900/50 bg-blue-950/40 text-blue-400"
           : underReview
             ? "border-zinc-700 bg-zinc-800/60 text-zinc-300"
             : "border-red-900/50 bg-red-950/40 text-red-400"
       }`}
-      title={`dispute_state: ${disputeStateFor(dispute.status)}`}
+      explanation={`Dispute state: ${disputeStateFor(dispute.status)}`}
     >
       {waitingOnBuyer
         ? "Buyer's turn"
         : underReview
           ? "PayPal reviewing"
           : "Needs response"}
-    </span>
+    </Explanation>
   );
 }
 
@@ -82,20 +83,20 @@ function StatusChip({ dispute }: { dispute: Dispute }) {
 function StageChip({ stage }: { stage: Dispute["lifeCycleStage"] }) {
   const claim = stage === "CHARGEBACK";
   return (
-    <span
-      className={`rounded border px-2 py-0.5 font-mono text-[11px] ${
+    <Explanation
+      className={`border px-2 py-0.5 font-mono text-[11px] ${
         claim
           ? "border-amber-900/50 bg-amber-950/40 text-amber-400"
           : "border-zinc-700 bg-zinc-800/60 text-zinc-300"
       }`}
-      title={
+      explanation={
         claim
-          ? "Escalated to a PayPal claim — evidence or concession only"
+          ? "Escalated to a PayPal claim. Only evidence or concession can resolve it."
           : "An inquiry between you and the buyer"
       }
     >
       {stage}
-    </span>
+    </Explanation>
   );
 }
 

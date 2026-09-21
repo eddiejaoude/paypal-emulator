@@ -1,6 +1,7 @@
 import type { APIRequestContext } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { openSimulateMenu, simulate } from "./support/simulate";
+import { focusByTab } from "./support/focus";
 import {
   MOCK,
   approveOrder,
@@ -664,11 +665,23 @@ test.describe("Outstanding balance, transactions and PATCH", () => {
 
     // Fail payment is the only thing that creates an outstanding balance —
     // PayPal carries what it could not collect, and the row says so.
+    if (process.env.PW_PR_EVIDENCE === "1") {
+      await page.setViewportSize({ width: 1440, height: 900 });
+    }
     await page.goto("/dashboard/subscriptions");
     const row = page.locator(`tr[id="${id}"]`);
     await expect(row).toBeVisible();
     await simulate(row, "Fail payment");
-    await expect(row.getByText(/outstanding/)).toBeVisible();
+    const outstanding = row.getByRole("button", { name: /outstanding/ });
+    await expect(outstanding).toBeVisible();
+    await focusByTab(page, outstanding);
+    await expect(outstanding).toBeFocused();
+    await expect(outstanding).toHaveAttribute("aria-expanded", "true");
+    if (process.env.PW_PR_EVIDENCE === "1") {
+      await page.screenshot({
+        path: "test-results/pr-evidence/after/subscription-outstanding-explanation.png",
+      });
+    }
 
     const owed = await request.get(`${MOCK}/v1/billing/subscriptions/${id}`, {
       headers: await authed(request),

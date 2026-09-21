@@ -9,7 +9,7 @@ import {
   PayPalApiError,
   UPSTREAM_TIMEOUT_MS,
 } from "@/lib/paypal-http";
-import { isLocalHostHeader, isLocalOrigin } from "@/lib/request-origin";
+import { isLocalOrigin, isTunnelRequest } from "@/lib/request-origin";
 import { DEV_SERVER_NEXT_STEP } from "@/lib/mode-copy";
 
 /**
@@ -212,12 +212,12 @@ export async function requireOffline(
  * `forbiddenLocalControl()` (lib/request-origin) answers 403 for the route
  * handlers that share these two rules.
  *
- *   1. Host must be loopback. Studio's tunnel is a Cloudflare Quick Tunnel
- *      over the WHOLE app — cloudflared cannot scope to a path — so without
- *      this every Server Action is reachable from the internet at the tunnel
- *      URL. proxy.ts already 404s those requests, but Next's proxy docs say
- *      to verify inside each Server Function too: the proxy is one gate, not
- *      the authorisation.
+ *   1. The request must have a loopback Host and no Cloudflare edge headers.
+ *      Studio's tunnel is a Cloudflare Quick Tunnel over the WHOLE app, so
+ *      without this every Server Action is reachable from the internet at the
+ *      tunnel URL. proxy.ts already 404s those requests, but Next's proxy docs
+ *      say to verify inside each Server Function too: the proxy is one gate,
+ *      not the authorisation.
  *   2. Origin, when present, must be loopback. Next's built-in Server Action
  *      CSRF check compares Origin to Host, which a DNS-rebinding page
  *      controls on both sides — hence the same FIXED allowlist the endpoints
@@ -228,8 +228,7 @@ export async function requireOffline(
 export async function assertLocalRequest(surface: string): Promise<void> {
   const h = await headers();
 
-  const host = h.get("host");
-  if (!host || !isLocalHostHeader(host)) {
+  if (isTunnelRequest(h)) {
     throw new Error(
       `The ${surface} only accepts requests addressed to localhost.`,
     );

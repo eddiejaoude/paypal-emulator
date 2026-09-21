@@ -1,6 +1,7 @@
 import type { APIRequestContext } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { MOCK, authed, capturedOrder } from "./support/api";
+import { focusByTab } from "./support/focus";
 import { SAMPLE_DISPUTES } from "@/lib/sample-ids";
 import { at } from "@/tests/support/at";
 
@@ -159,11 +160,27 @@ test.describe("Disputes API", () => {
 
 test.describe("Disputes page", () => {
   test("lists seeded disputes with honest status chips", async ({ page }) => {
+    if (process.env.PW_PR_EVIDENCE === "1") {
+      await page.setViewportSize({ width: 1440, height: 900 });
+    }
     await page.goto("/dashboard/disputes");
     const openRow = page.locator(`tr[id="${SAMPLE_DISPUTES.needsResponse}"]`);
-    await expect(openRow.getByText("Needs response")).toBeVisible();
+    const openStatus = openRow.getByRole("button", {
+      name: "Needs response",
+      exact: true,
+    });
+    await expect(openStatus).toBeVisible();
     const resolvedRow = page.locator(`tr[id="${SAMPLE_DISPUTES.buyerWon}"]`);
     await expect(resolvedRow.getByText("Buyer won")).toBeVisible();
+
+    await focusByTab(page, openStatus);
+    await expect(openStatus).toBeFocused();
+    await expect(openStatus).toHaveAttribute("aria-expanded", "true");
+    if (process.env.PW_PR_EVIDENCE === "1") {
+      await page.screenshot({
+        path: "test-results/pr-evidence/after/dispute-status-explanation.png",
+      });
+    }
   });
 
   test("simulate form opens a dispute; accept-claim resolves it from the row", async ({
@@ -467,7 +484,9 @@ test.describe("Dispute responses from the dashboard", () => {
     await page.goto("/dashboard/disputes");
     const row = page.locator(`tr[id="${disputeId}"]`);
     await expect(row.getByText("Needs response")).toBeVisible();
-    await expect(row.getByText("INQUIRY")).toBeVisible();
+    await expect(
+      row.getByRole("button", { name: "INQUIRY", exact: true }),
+    ).toBeVisible();
 
     const announced = page.getByRole("status", { name: "Action updates" });
 

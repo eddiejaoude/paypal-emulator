@@ -40,13 +40,17 @@ vi.mock("next/navigation", () => ({
   }),
   usePathname: () => pathname,
 }));
+const { refundOrderAction, voidAuthorizationAction } = vi.hoisted(() => ({
+  refundOrderAction: vi.fn(async () => ({ success: true })),
+  voidAuthorizationAction: vi.fn(async () => ({ success: true })),
+}));
 vi.mock("@/app/actions/order", () => ({
   captureOrderAction: vi.fn(),
-  refundOrderAction: vi.fn(),
+  refundOrderAction,
   settleCaptureAction: vi.fn(),
   authorizeOrderAction: vi.fn(),
   captureAuthorizationAction: vi.fn(),
-  voidAuthorizationAction: vi.fn(),
+  voidAuthorizationAction,
 }));
 const removeObservedPayment = vi.fn(async (_id: string) => ({
   success: true,
@@ -60,7 +64,7 @@ beforeEach(() => {
   pathname = "/dashboard/payments";
 });
 
-function renderActions(
+function actions(
   status: PaymentStatus,
   offline: boolean,
   intent: Order["intent"] = "CAPTURE",
@@ -70,7 +74,7 @@ function renderActions(
   // only in the offline file.
   source: PaymentSource = offline ? "emulator" : "proxy",
 ) {
-  return render(
+  return (
     <ToastProvider>
       <PaymentActions
         paymentId="ORD-FAKE-9"
@@ -80,8 +84,17 @@ function renderActions(
         offline={offline}
         source={source}
       />
-    </ToastProvider>,
+    </ToastProvider>
   );
+}
+
+function renderActions(
+  status: PaymentStatus,
+  offline: boolean,
+  intent: Order["intent"] = "CAPTURE",
+  source: PaymentSource = offline ? "emulator" : "proxy",
+) {
+  return render(actions(status, offline, intent, source));
 }
 
 /**
@@ -440,6 +453,47 @@ describe("asking before terminal money moves", () => {
     const refund = screen.getByRole("button", { name: "Refund" });
     expect(moves.at(-1)).toBe(refund);
     expect(document.activeElement).toBe(refund);
+  });
+
+  it("moves focus to the named payment action group after refund confirmation and keeps it for a terminal row", async () => {
+    const user = userEvent.setup();
+    const view = renderActions("COMPLETED", true);
+
+    screen.getByRole("button", { name: "Refund" }).focus();
+    await user.keyboard("{Enter}");
+    await user.tab();
+    await user.tab();
+    await user.keyboard("{Enter}");
+
+    const group = screen.getByRole("group", {
+      name: "Payment actions for ORD-FAKE-9",
+    });
+    expect(refundOrderAction).toHaveBeenCalledWith("ORD-FAKE-9", 42);
+    expect(document.activeElement).toBe(group);
+
+    view.rerender(actions("REFUNDED", true));
+    expect(screen.getByText("no actions")).toBeTruthy();
+    expect(document.activeElement).toBe(group);
+  });
+
+  it("moves focus to the named payment action group after void confirmation and keeps it for a terminal row", async () => {
+    const user = userEvent.setup();
+    const view = renderActions("AUTHORIZED", true, "AUTHORIZE");
+
+    screen.getByRole("button", { name: "Void" }).focus();
+    await user.keyboard("{Enter}");
+    await user.tab();
+    await user.keyboard("{Enter}");
+
+    const group = screen.getByRole("group", {
+      name: "Payment actions for ORD-FAKE-9",
+    });
+    expect(voidAuthorizationAction).toHaveBeenCalledWith("ORD-FAKE-9");
+    expect(document.activeElement).toBe(group);
+
+    view.rerender(actions("VOIDED", true, "AUTHORIZE"));
+    expect(screen.getByText("no actions")).toBeTruthy();
+    expect(document.activeElement).toBe(group);
   });
 
   it("keeps a partly typed refund amount while the question stays open", async () => {

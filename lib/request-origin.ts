@@ -1,10 +1,12 @@
 /**
- * Request-origin helper shared by the proxy host gate and the webhook route.
+ * Request-origin helper shared by the proxy tunnel gate and the webhook route.
  *
- * cloudflared preserves the original Host header (xxx.trycloudflare.com), so
- * the Host header distinguishes tunnel-origin traffic from local requests.
- * No "server-only" import: proxy.ts also uses this and is bundled outside the
- * React server graph.
+ * Tunnel traffic is identified by Cloudflare edge headers or a non-loopback
+ * Host. Option 1 from #524 is sufficient on its own: edge headers fail closed
+ * even when a tunnel request carries a spoofed loopback Host, so also setting
+ * cloudflared's `--http-host-header` would duplicate the boundary while adding
+ * another launch option that could drift. No "server-only" import: proxy.ts
+ * also uses this and is bundled outside the React server graph.
  */
 
 const LOCAL_HOSTNAMES = new Set(["localhost", "127.0.0.1", "[::1]"]);
@@ -18,6 +20,16 @@ export function isLocalHostHeader(hostHeader: string): boolean {
   } catch {
     return false;
   }
+}
+
+export function isTunnelRequest(
+  headers: Pick<Headers, "get" | "has">,
+): boolean {
+  return (
+    headers.has("cf-ray") ||
+    headers.has("cf-connecting-ip") ||
+    !isLocalHostHeader(headers.get("host") ?? "")
+  );
 }
 
 /**
@@ -95,10 +107,10 @@ export function forbiddenOrigin(
  * They are unauthenticated, so two different senders have to be excluded and
  * one Origin check can't do both:
  *
- *   1. Host must be loopback. The npm scripts bind `-H 127.0.0.1`, but a
- *      custom start (`-H 0.0.0.0`, a container) would otherwise publish the
- *      surface to the LAN — and a non-browser client sends no Origin, so the
- *      Origin gate never sees it.
+ *   1. Host must be loopback and Cloudflare edge headers must be absent. The
+ *      npm scripts bind `-H 127.0.0.1`, but a custom start (`-H 0.0.0.0`, a
+ *      container) would otherwise publish the surface to the LAN — and a
+ *      non-browser client sends no Origin, so the Origin gate never sees it.
  *   2. Origin, when present, must be loopback (see `isCrossOriginBlocked`) —
  *      that's the drive-by browser page.
  *
@@ -111,8 +123,7 @@ export function forbiddenLocalControl(
   req: Request,
   surface: string,
 ): Response | null {
-  const host = req.headers.get("host");
-  if (!host || !isLocalHostHeader(host)) {
+  if (isTunnelRequest(req.headers)) {
     return Response.json(
       {
         name: "STUDIO_FORBIDDEN_HOST",

@@ -17,6 +17,7 @@ import {
   isCrossOriginBlocked,
   isLocalHostHeader,
   isLocalOrigin,
+  isTunnelRequest,
 } from "@/lib/request-origin";
 
 function request(headers: Record<string, string>): Request {
@@ -86,6 +87,35 @@ describe("isLocalHostHeader", () => {
     expect(isLocalHostHeader("localhost@evil.example.com")).toBe(false);
     // `evil.example.com/localhost`-style trickery is a path, not a host.
     expect(isLocalHostHeader("evil.example.com/localhost:2999")).toBe(false);
+  });
+});
+
+describe("isTunnelRequest", () => {
+  it("passes a loopback Host when no Cloudflare edge header is present", () => {
+    expect(isTunnelRequest(request({ host: "localhost:2999" }).headers)).toBe(
+      false,
+    );
+  });
+
+  it("treats a non-loopback or missing Host as tunnelled", () => {
+    expect(
+      isTunnelRequest(request({ host: "abc.trycloudflare.com" }).headers),
+    ).toBe(true);
+    expect(isTunnelRequest(request({}).headers)).toBe(true);
+  });
+
+  it("treats a loopback Host with either Cloudflare edge header as tunnelled", () => {
+    for (const [edgeHeader, value] of [
+      ["cf-ray", ""],
+      ["cf-connecting-ip", "edge-value"],
+    ] as const) {
+      expect(
+        isTunnelRequest(
+          request({ host: "localhost:2999", [edgeHeader]: value }).headers,
+        ),
+        edgeHeader,
+      ).toBe(true);
+    }
   });
 });
 

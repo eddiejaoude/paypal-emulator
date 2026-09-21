@@ -1,4 +1,5 @@
 import { chipStyles, type ChipHue } from "@/components/ui/badge";
+import { Explanation } from "@/components/ui/explanation";
 import type { PayoutBatchStatus, PayoutItemStatus } from "@/types";
 
 /**
@@ -14,51 +15,57 @@ import type { PayoutBatchStatus, PayoutItemStatus } from "@/types";
  * this" — a policy decision of ours. PayPal blocking a payout is the payout
  * failing, which is both the right hue and the red this chip has always been.
  */
-const BATCH_CHIP: Record<PayoutBatchStatus, { hue: ChipHue; title: string }> = {
+const BATCH_CHIP: Record<
+  PayoutBatchStatus,
+  { hue: ChipHue; explanation: string }
+> = {
   PENDING: {
     hue: "queued",
-    title: "Accepted by PayPal's preliminary checks, not processing yet",
+    explanation: "Accepted by PayPal's preliminary checks, not processing yet",
   },
   PROCESSING: {
     hue: "waiting",
-    title: "PayPal is paying the items out",
+    explanation: "PayPal is paying the items out",
   },
   SUCCESS: {
     hue: "settled",
-    title:
-      "The batch finished — check each ITEM: a batch can succeed with failed or unclaimed items in it",
+    explanation:
+      "The batch finished. Check each item because a batch can succeed with failed or unclaimed items in it.",
   },
   DENIED: {
     hue: "failed",
-    title: "Refused outright — nothing was paid",
+    explanation: "Refused outright. Nothing was paid.",
   },
 };
 
-const ITEM_CHIP: Record<PayoutItemStatus, { hue: ChipHue; title: string }> = {
+const ITEM_CHIP: Record<
+  PayoutItemStatus,
+  { hue: ChipHue; explanation: string }
+> = {
   PENDING: {
     hue: "queued",
-    title: "Submitted, not processed yet",
+    explanation: "Submitted, not processed yet",
   },
   SUCCESS: {
     hue: "settled",
-    title: "Funds credited to the recipient",
+    explanation: "Funds credited to the recipient",
   },
   FAILED: {
     hue: "failed",
-    title: "Failed — the money stayed with you",
+    explanation: "Failed. The money stayed with you.",
   },
   BLOCKED: {
     hue: "failed",
-    title: "PayPal blocked this payout",
+    explanation: "PayPal blocked this payout",
   },
   UNCLAIMED: {
     hue: "waiting",
-    title:
-      "The recipient has no PayPal account yet — 30 days to claim it, then it returns to you",
+    explanation:
+      "The recipient has no PayPal account yet. They have 30 days to claim it, then it returns to you.",
   },
   RETURNED: {
     hue: "inert",
-    title: "Returned to you — cancelled, or never claimed",
+    explanation: "Returned to you because it was cancelled or never claimed.",
   },
 };
 
@@ -69,23 +76,23 @@ export function PayoutBatchStatusChip({
 }) {
   const chip = BATCH_CHIP[status];
   return (
-    <span
-      className={`rounded border px-2 py-0.5 text-[11px] font-medium ${chipStyles[chip.hue]}`}
-      title={chip.title}
+    <Explanation
+      className={`border px-2 py-0.5 text-[11px] font-medium ${chipStyles[chip.hue]}`}
+      explanation={chip.explanation}
     >
       {status}
-    </span>
+    </Explanation>
   );
 }
 
 export function PayoutItemStatusChip({ status }: { status: PayoutItemStatus }) {
   const chip = ITEM_CHIP[status];
   return (
-    <span
-      className={`rounded border px-2 py-0.5 text-[11px] font-medium ${chipStyles[chip.hue]}`}
-      title={chip.title}
+    <Explanation
+      className={`border px-2 py-0.5 text-[11px] font-medium ${chipStyles[chip.hue]}`}
+      explanation={chip.explanation}
     >
       {status}
-    </span>
+    </Explanation>
   );
 }
