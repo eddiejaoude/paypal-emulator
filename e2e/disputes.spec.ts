@@ -467,7 +467,9 @@ test.describe("Dispute responses from the dashboard", () => {
     await page.goto("/dashboard/disputes");
     const row = page.locator(`tr[id="${disputeId}"]`);
     await expect(row.getByText("Needs response")).toBeVisible();
-    await expect(row.getByText("INQUIRY")).toBeVisible();
+    await expect(
+      row.getByRole("button", { name: "INQUIRY", exact: true }),
+    ).toBeVisible();
 
     const announced = page.getByRole("status", { name: "Action updates" });
 
