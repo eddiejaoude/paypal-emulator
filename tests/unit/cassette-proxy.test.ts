@@ -194,6 +194,37 @@ describe("recording", () => {
       await store.deleteCassette(session);
     }
   });
+
+  it("reports an unreadable session as a recording error with its cause", async () => {
+    hoisted.offline = false;
+    await store.setCassetteMode("off");
+    const { session } = await store.setCassetteMode("record");
+    if (!session) throw new Error("Expected an open recording session.");
+    const path = join(DATA_DIR, "cassettes", session);
+    mkdirSync(join(DATA_DIR, "cassettes"), { recursive: true });
+    symlinkSync(session, path);
+    fetchMock.mockResolvedValue(
+      new Response("{}", {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+    const report = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const res = await route.GET(proxyRequest("v2/checkout/orders/ORD-2"));
+      expect(res.status).toBe(200);
+      expect(res.headers.get("x-studio-cassette")).toBe("error-recording");
+      expect(report).toHaveBeenCalledWith(
+        `[studio] Studio could not read cassette ${path}.`,
+        expect.objectContaining({
+          cause: expect.objectContaining({ code: "ELOOP" }),
+        }),
+      );
+    } finally {
+      report.mockRestore();
+      rmSync(path, { force: true });
+    }
+  });
 });
 
 describe("replaying", () => {

@@ -641,7 +641,12 @@ async function handle(req: Request): Promise<Response> {
       environment: target,
     }).catch((error: unknown) => {
       if (!(error instanceof MalformedCassetteError)) {
-        return "skipped-too-large" as const;
+        const message =
+          error instanceof Error
+            ? error.message
+            : "Studio could not record the cassette exchange.";
+        console.error(`[studio] ${message}`, error);
+        return "error-recording" as const;
       }
       const message = `[studio] ${error.message}`;
       if ("cause" in error) console.warn(message, error.cause);
