@@ -108,15 +108,29 @@ describe("dispute inline form focus", () => {
       renderActions();
 
       await user.click(screen.getByRole("button", { name: trigger }));
-      const moves = await focusMoves(() =>
-        user.click(screen.getByRole("button", { name: close })),
-      );
+      const closer = screen.getByRole("button", { name: close });
+      const moves = await focusMoves(() => user.click(closer));
 
       const returned = screen.getByRole("button", { name: trigger });
+      expect(returned).not.toBe(closer);
       expect(moves.at(-1)).toBe(returned);
       expect(document.activeElement).toBe(returned);
     },
   );
+
+  it("returns focus in the chargeback layout without reusing Keep", async () => {
+    const user = userEvent.setup();
+    renderActions({ stage: "CHARGEBACK", awaitingSeller: false });
+
+    await user.click(screen.getByRole("button", { name: "Accept claim" }));
+    const keep = screen.getByRole("button", { name: "Keep" });
+    const moves = await focusMoves(() => user.click(keep));
+
+    const returned = screen.getByRole("button", { name: "Accept claim" });
+    expect(returned).not.toBe(keep);
+    expect(moves.at(-1)).toBe(returned);
+    expect(document.activeElement).toBe(returned);
+  });
 
   it("announces the accept question and associates both answers with it", async () => {
     const user = userEvent.setup();

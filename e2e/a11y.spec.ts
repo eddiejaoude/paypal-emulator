@@ -146,6 +146,9 @@ test.describe("Accessibility", () => {
     await expectNoSeriousA11yViolations(page, "the dispute offer form");
 
     await row.getByRole("button", { name: "Cancel" }).click();
+    await expect(
+      row.getByRole("button", { name: "Offer", exact: true }),
+    ).toBeFocused();
     await row.getByRole("button", { name: "Accept claim" }).click();
     await expect(row.getByRole("button", { name: "Keep" })).toBeFocused();
     await expectNoSeriousA11yViolations(

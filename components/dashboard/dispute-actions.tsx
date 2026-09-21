@@ -138,6 +138,7 @@ export function DisputeActions({
           Accept the claim? This refunds the buyer.
         </span>
         <Button
+          key="accept-keep"
           ref={keepRef}
           onClick={closeForm}
           variant="default"
@@ -178,7 +179,12 @@ export function DisputeActions({
           }
           className="w-56 rounded border border-zinc-700 bg-zinc-950 px-2 py-1 text-xs text-zinc-100"
         />
-        <Button onClick={closeForm} variant="default" size="sm">
+        <Button
+          key="form-cancel"
+          onClick={closeForm}
+          variant="default"
+          size="sm"
+        >
           Cancel
         </Button>
         <Button
@@ -225,7 +231,12 @@ export function DisputeActions({
           placeholder="Notes"
           className="w-40 rounded border border-zinc-700 bg-zinc-950 px-2 py-1 text-xs text-zinc-100"
         />
-        <Button onClick={closeForm} variant="default" size="sm">
+        <Button
+          key="form-cancel"
+          onClick={closeForm}
+          variant="default"
+          size="sm"
+        >
           Cancel
         </Button>
         <Button
@@ -273,7 +284,12 @@ export function DisputeActions({
           placeholder="Note to the buyer"
           className="w-40 rounded border border-zinc-700 bg-zinc-950 px-2 py-1 text-xs text-zinc-100"
         />
-        <Button onClick={closeForm} variant="default" size="sm">
+        <Button
+          key="form-cancel"
+          onClick={closeForm}
+          variant="default"
+          size="sm"
+        >
           Cancel
         </Button>
         <Button
