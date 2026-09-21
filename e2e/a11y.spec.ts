@@ -7,7 +7,9 @@ import { SETTINGS_TABS, settingsUrl } from "./support/settings";
 import { createOrder } from "./support/api";
 import {
   SAMPLE_EVENTS,
+  SAMPLE_INVOICES,
   SAMPLE_ORDERS,
+  SAMPLE_PAYOUT_BATCHES,
   SAMPLE_SUBSCRIBERS,
 } from "@/lib/sample-ids";
 import { appPageRoutes } from "./support/routes";
@@ -137,6 +139,34 @@ test.describe("Accessibility", () => {
       page,
       "the subscriber plan-change confirmation",
     );
+  });
+
+  test("invoice and payout cancellation confirmations have no serious violations", async ({
+    page,
+  }) => {
+    await page.goto(`/dashboard/invoices/${SAMPLE_INVOICES.sent}`);
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await expect(page.getByRole("button", { name: "Keep" })).toBeFocused();
+    await expectNoSeriousA11yViolations(
+      page,
+      "the invoice cancellation confirmation; #553 tracks summary labels",
+      "dl.grid dt",
+    );
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("button", { name: "Cancel" })).toBeFocused();
+
+    await page.goto(`/dashboard/payouts/${SAMPLE_PAYOUT_BATCHES.success}`);
+    await page.getByRole("button", { name: "Cancel payout" }).click();
+    await expect(page.getByRole("button", { name: "Keep" })).toBeFocused();
+    await expectNoSeriousA11yViolations(
+      page,
+      "the payout cancellation confirmation; #553 tracks summary labels",
+      "dl.grid dt",
+    );
+    await page.keyboard.press("Escape");
+    await expect(
+      page.getByRole("button", { name: "Cancel payout" }),
+    ).toBeFocused();
   });
 
   test("every Settings tab has no serious violations", async ({ page }) => {

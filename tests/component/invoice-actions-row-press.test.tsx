@@ -63,31 +63,32 @@ beforeEach(() => {
 function renderRow(status: InvoiceStatus) {
   return render(
     <ToastProvider>
-      <table>
-        <tbody>
-          <RovingRowsProvider count={1}>
-            <ClickableTr href={HREF} label={`Open invoice ${INVOICE_ID}`}>
-              <td>{INVOICE_ID}</td>
-              <td>
-                <InvoiceActions invoiceId={INVOICE_ID} status={status} />
-              </td>
-            </ClickableTr>
-          </RovingRowsProvider>
-        </tbody>
-      </table>
+      <main id="main" tabIndex={0}>
+        <table>
+          <tbody>
+            <RovingRowsProvider count={1}>
+              <ClickableTr href={HREF} label={`Open invoice ${INVOICE_ID}`}>
+                <td>{INVOICE_ID}</td>
+                <td>
+                  <InvoiceActions invoiceId={INVOICE_ID} status={status} />
+                </td>
+              </ClickableTr>
+            </RovingRowsProvider>
+          </tbody>
+        </table>
+      </main>
     </ToastProvider>,
   );
 }
 
 /**
- * Every button the cell offers, with the status that offers it and the action
- * it is meant to run. Each one is a separate press on the same row, so a
- * guard added to one branch of the cell and not another fails here.
+ * Every one-step button the cell offers, with the status that offers it and
+ * the action it is meant to run. Each one is a separate press on the same row,
+ * so a guard added to one branch of the cell and not another fails here.
  */
 const PRESSES: Array<[InvoiceStatus, string, typeof sendInvoiceAction]> = [
   ["DRAFT", "Send", sendInvoiceAction],
   ["SENT", "Record payment", recordInvoicePaymentAction],
-  ["SENT", "Cancel", cancelInvoiceAction],
   ["PARTIALLY_PAID", "Record payment", recordInvoicePaymentAction],
 ];
 
@@ -138,6 +139,93 @@ describe("pressing an invoice row action", () => {
       expect(routerPush).not.toHaveBeenCalled();
     },
   );
+});
+
+describe("cancelling an invoice", () => {
+  it("takes two presses, moves focus to Keep, and calls the action exactly once", async () => {
+    const user = userEvent.setup();
+    renderRow("SENT");
+
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+
+    expect(cancelInvoiceAction).not.toHaveBeenCalled();
+    expect(routerPush).not.toHaveBeenCalled();
+    const keep = screen.getByRole("button", { name: "Keep" });
+    const confirm = screen.getByRole("button", { name: "Yes, cancel" });
+    const question = document.getElementById(
+      keep.getAttribute("aria-describedby") ?? "",
+    );
+    expect(document.activeElement).toBe(keep);
+    expect(question?.textContent).toMatch(/cannot be undone/);
+    expect(confirm.getAttribute("aria-describedby")).toBe(question?.id);
+
+    await user.click(confirm);
+
+    expect(cancelInvoiceAction).toHaveBeenCalledTimes(1);
+    expect(cancelInvoiceAction).toHaveBeenCalledWith(INVOICE_ID);
+    expect(document.activeElement).toBe(document.getElementById("main"));
+    expect(routerPush).not.toHaveBeenCalled();
+  });
+
+  it.each(KEYS)(
+    "keyboard boundary: %s on Cancel opens the question without running the action",
+    async (_key, sequence) => {
+      const user = userEvent.setup();
+      renderRow("SENT");
+
+      screen.getByRole("button", { name: "Cancel" }).focus();
+      await user.keyboard(sequence);
+
+      expect(cancelInvoiceAction).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(
+        screen.getByRole("button", { name: "Keep" }),
+      );
+      expect(routerPush).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(KEYS)(
+    "keyboard boundary: %s on Yes, cancel runs the action exactly once",
+    async (_key, sequence) => {
+      const user = userEvent.setup();
+      renderRow("SENT");
+
+      await user.click(screen.getByRole("button", { name: "Cancel" }));
+      screen.getByRole("button", { name: "Yes, cancel" }).focus();
+      await user.keyboard(sequence);
+
+      expect(cancelInvoiceAction).toHaveBeenCalledTimes(1);
+      expect(cancelInvoiceAction).toHaveBeenCalledWith(INVOICE_ID);
+      expect(document.activeElement).toBe(document.getElementById("main"));
+      expect(routerPush).not.toHaveBeenCalled();
+    },
+  );
+
+  it("Escape dismisses the question and restores focus to Cancel", async () => {
+    const user = userEvent.setup();
+    renderRow("SENT");
+
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await user.keyboard("{Escape}");
+
+    const cancel = screen.getByRole("button", { name: "Cancel" });
+    expect(cancelInvoiceAction).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(cancel);
+    expect(routerPush).not.toHaveBeenCalled();
+  });
+
+  it("Keep dismisses the question and restores focus to Cancel", async () => {
+    const user = userEvent.setup();
+    renderRow("PARTIALLY_PAID");
+
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await user.click(screen.getByRole("button", { name: "Keep" }));
+
+    const cancel = screen.getByRole("button", { name: "Cancel" });
+    expect(cancelInvoiceAction).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(cancel);
+    expect(routerPush).not.toHaveBeenCalled();
+  });
 });
 
 describe("pressing the invoice row away from its actions", () => {

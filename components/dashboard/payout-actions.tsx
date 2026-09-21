@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useId, useRef, useState } from "react";
 import {
   cancelPayoutItemAction,
   completePayoutBatchAction,
@@ -119,28 +120,87 @@ export function PayoutItemActions({
       "Studio could not cancel that payout item. Reload the page to see " +
       "the item's status, then try again.",
   });
+  const [confirmingCancel, setConfirmingCancel] = useState(false);
+  const cancelQuestionId = useId();
+  const keepRef = useRef<HTMLButtonElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  const returnToCancel = useRef(false);
+
+  useEffect(() => {
+    if (confirmingCancel) {
+      keepRef.current?.focus();
+      return;
+    }
+    if (!returnToCancel.current) return;
+    returnToCancel.current = false;
+    cancelRef.current?.focus();
+  }, [confirmingCancel]);
+
+  function dismissCancel() {
+    returnToCancel.current = true;
+    setConfirmingCancel(false);
+  }
 
   if (status !== "UNCLAIMED") {
     return <NoActions />;
   }
 
   return (
-    <Button
-      onClick={() =>
-        runAction(() => cancelPayoutItemAction(itemId), {
-          onSuccess: (result) =>
-            toast.success(actionMessage("Payout returned", result), {
-              link: actionLink(result),
-            }),
-          onError: (message) => toast.error(message),
-        })
-      }
-      disabled={isPending}
-      title="Cancel the unclaimed payout: the item becomes RETURNED and the money comes back to you"
-      variant="default"
-      size="sm"
+    <span
+      className="inline-flex flex-wrap items-center gap-1.5"
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || !confirmingCancel) return;
+        event.preventDefault();
+        dismissCancel();
+      }}
     >
-      Cancel payout
-    </Button>
+      {confirmingCancel ? (
+        <>
+          <span id={cancelQuestionId} className="text-[11px] text-red-400">
+            Cancel this payout? The item becomes RETURNED and the money comes
+            back to you.
+          </span>
+          <Button
+            ref={keepRef}
+            onClick={dismissCancel}
+            variant="default"
+            size="sm"
+            aria-describedby={cancelQuestionId}
+          >
+            Keep
+          </Button>
+          <Button
+            onClick={() =>
+              runAction(() => cancelPayoutItemAction(itemId), {
+                onSuccess: (result) => {
+                  toast.success(actionMessage("Payout returned", result), {
+                    link: actionLink(result),
+                  });
+                  document.getElementById("main")?.focus();
+                },
+                onError: (message) => toast.error(message),
+              })
+            }
+            disabled={isPending}
+            variant="danger"
+            size="sm"
+            aria-describedby={cancelQuestionId}
+          >
+            Yes, cancel
+          </Button>
+        </>
+      ) : (
+        <Button
+          ref={cancelRef}
+          onClick={() => setConfirmingCancel(true)}
+          disabled={isPending}
+          title="Cancel the unclaimed payout: the item becomes RETURNED and the money comes back to you"
+          variant="default"
+          size="sm"
+        >
+          Cancel payout
+        </Button>
+      )}
+    </span>
   );
 }
