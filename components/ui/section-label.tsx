@@ -3,12 +3,8 @@ import { cn } from "@/lib/cn";
 /**
  * The paint every "SECTION NAME" label in Studio wears — 51 copies of it
  * across 25 files before #188, in fourteen slightly different spellings.
- *
- * Exported for the same reason `buttonClass` is: a label that cannot render
- * this component (one built inside a template string) still has one place to
- * read the vocabulary from.
  */
-export const SECTION_LABEL =
+const SECTION_LABEL =
   "text-xs font-semibold uppercase tracking-widest text-zinc-400";
 
 /**
