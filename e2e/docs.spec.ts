@@ -318,6 +318,9 @@ test.describe("Docs on a phone", () => {
     await expect(
       page.getByRole("heading", { level: 1, name: "Failure simulation" }),
     ).toBeVisible();
+    await expect(disclosure.locator('a[aria-current="page"]')).toHaveText(
+      "Failure simulation",
+    );
     // The panel closes behind the reader rather than covering the new page.
     await expect(disclosure).not.toHaveAttribute("open", /.*/);
   });

@@ -39,7 +39,7 @@ export default function DocsLayout({
       {/* Content */}
       <main
         id="main"
-        tabIndex={0}
+        tabIndex={-1}
         className="min-w-0 flex-1 focus-visible:outline-none"
       >
         <DocsBrand className="px-5 md:hidden">
