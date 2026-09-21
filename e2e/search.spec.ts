@@ -232,9 +232,10 @@ test.describe("Command palette", () => {
 
       // Wait for the action's own RESPONSE, registered before the keystroke
       // that fires it (dashboard.spec's rule: a waiter set up afterwards is a
-      // coin toss). This test used to wait only on the error toast, which is
-      // what made it flaky (#398): that card is the CLIENT's copy of the
-      // answer, written in the `.then` of the palette's runAction. Break only
+      // coin toss). This test used to wait only on the error toast, so
+      // #398's failure could name neither half: that card is the CLIENT's
+      // copy of the answer, written in the `.then` of the palette's
+      // runAction. Break only
       // the answer's trip back and the palette's `.catch` toasts "Minified
       // React error #412" — React's "Connection closed.", the flight stream
       // ending before the action's row arrived (the production message is
