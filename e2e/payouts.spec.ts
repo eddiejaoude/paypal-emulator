@@ -125,7 +125,10 @@ test.describe("Payouts API", () => {
       (i) => i.transaction_status === "UNCLAIMED",
     );
     await page.getByRole("button", { name: "Cancel payout" }).click();
+    await expect(page.getByTitle(ITEM_UNCLAIMED)).toBeVisible();
+    await page.getByRole("button", { name: "Yes, cancel" }).click();
     await expect(page.getByTitle(ITEM_RETURNED)).toBeVisible();
+    await expect(page.locator("#main")).toBeFocused();
     const item = await request.get(
       `${MOCK}/v1/payments/payouts-item/${unclaimed?.payout_item_id}`,
       { headers: await authed(request) },

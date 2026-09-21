@@ -250,7 +250,10 @@ test.describe("Invoices page", () => {
       `/dashboard/invoices/${encodeURIComponent(SAMPLE_INVOICES.sent)}`,
     );
     await page.getByRole("button", { name: "Cancel" }).click();
+    await expect(page.getByTitle(SENT_TITLE)).toBeVisible();
+    await page.getByRole("button", { name: "Yes, cancel" }).click();
     await expect(page.getByTitle(CANCELLED_TITLE)).toBeVisible();
+    await expect(page.locator("#main")).toBeFocused();
     await expect(
       page.getByRole("status", { name: "Action updates" }),
     ).toContainText("INVOICING.INVOICE.CANCELLED");

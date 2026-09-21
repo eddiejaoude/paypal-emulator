@@ -155,7 +155,10 @@ export function SandboxClient({
         {/* The shared response comes before the active task on narrow screens so
           the last result stays near the task switcher. It moves beside the
           form at desktop widths. */}
-        <aside className="order-1 min-w-0 lg:order-2 lg:sticky lg:top-6 lg:self-start">
+        <aside
+          aria-label="Test Lab response"
+          className="order-1 min-w-0 lg:order-2 lg:sticky lg:top-6 lg:self-start"
+        >
           <ResponseConsole entry={entry} target={target} />
         </aside>
 
