@@ -223,8 +223,16 @@ function cassetteNames(): string[] {
 
 type CassetteReadResult =
   | { kind: "file"; file: CassetteFile }
-  | { kind: "absent" | "malformed" }
+  | { kind: "absent" }
+  | { kind: "malformed"; cause?: unknown }
   | { kind: "unreadable"; code: string | null; cause: unknown };
+
+export class MalformedCassetteError extends Error {
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = "MalformedCassetteError";
+  }
+}
 
 /**
  * Reads one cassette as a file, an expected absence race, malformed content,
@@ -248,10 +256,10 @@ function readCassette(name: string): CassetteReadResult {
       return { kind: "malformed" };
     }
     return { kind: "file", file: parsed };
-  } catch {
+  } catch (error) {
     // Half-written or hand-edited — a broken cassette must not take the
     // dashboard down with it.
-    return { kind: "malformed" };
+    return { kind: "malformed", cause: error };
   }
 }
 
@@ -693,6 +701,14 @@ function appendEntry(
     throw new Error(`Studio could not read cassette ${join(dir, name)}.`, {
       cause: read.cause,
     });
+  }
+  if (read.kind === "malformed") {
+    // A malformed session may still hold recoverable takes: refuse rather than
+    // rewrite it with only this entry (#522).
+    throw new MalformedCassetteError(
+      `Studio could not append to malformed cassette ${join(dir, name)}.`,
+      "cause" in read ? { cause: read.cause } : undefined,
+    );
   }
   const existing = read.kind === "file" ? read.file : null;
   const file: CassetteFile = existing ?? {
