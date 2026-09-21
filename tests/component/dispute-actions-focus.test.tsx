@@ -207,7 +207,7 @@ describe("dispute inline form focus", () => {
 
   it.each(forms)(
     "returns focus to the $name trigger when Escape closes the form",
-    async ({ trigger, target }) => {
+    async ({ trigger, target, close }) => {
       const user = userEvent.setup();
       renderActions();
 
@@ -217,6 +217,7 @@ describe("dispute inline form focus", () => {
 
       const returned = screen.getByRole("button", { name: trigger });
       expect(document.activeElement).toBe(returned);
+      expect(screen.queryByRole("button", { name: close })).toBeNull();
     },
   );
 
@@ -250,6 +251,66 @@ describe("dispute inline form focus", () => {
       await waitFor(() => expect(document.activeElement).toBe(destination));
     },
   );
+
+  it("does not steal focus when refreshed props change an open form", async () => {
+    const user = userEvent.setup();
+    const view = renderActions();
+
+    await user.click(screen.getByRole("button", { name: "Offer" }));
+    const note = screen.getByLabelText("Offer note");
+    await user.tab();
+    expect(document.activeElement).toBe(note);
+
+    view.rerender(actions({ awaitingSeller: false }));
+
+    expect(document.activeElement).toBe(note);
+  });
+
+  it("reopens a failed form with its typed values and focus intact", async () => {
+    vi.mocked(makeDisputeOffer).mockResolvedValueOnce({
+      success: false,
+      error: "Studio refused that offer.",
+    });
+    const user = userEvent.setup();
+    renderActions();
+
+    await user.click(screen.getByRole("button", { name: "Offer" }));
+    await user.type(screen.getByLabelText("Offer amount"), "5.00");
+    await user.type(screen.getByLabelText("Offer note"), "Five back?");
+    await user.click(screen.getByRole("button", { name: "Send offer" }));
+
+    const amount = await screen.findByLabelText("Offer amount");
+    const note = screen.getByLabelText("Offer note");
+    expect((amount as HTMLInputElement).value).toBe("5.00");
+    expect((note as HTMLInputElement).value).toBe("Five back?");
+    expect(document.activeElement).toBe(amount);
+    expect(
+      screen.getByRole("alert", { name: "Action errors" }).textContent,
+    ).toContain("Studio refused that offer.");
+  });
+
+  it("clears a stale success destination before restoring a form trigger", async () => {
+    vi.mocked(makeDisputeOffer).mockResolvedValueOnce({ success: true });
+    const user = userEvent.setup();
+    renderActions();
+
+    await user.click(screen.getByRole("button", { name: "Offer" }));
+    await user.type(screen.getByLabelText("Offer amount"), "5.00");
+    await user.click(screen.getByRole("button", { name: "Send offer" }));
+    await waitFor(() => expect(makeDisputeOffer).toHaveBeenCalledOnce());
+    await waitFor(() =>
+      expect(
+        screen.getByRole("status", { name: "Action updates" }).textContent,
+      ).not.toBe(""),
+    );
+
+    await user.click(screen.getByRole("button", { name: "Accept claim" }));
+    await user.click(screen.getByRole("button", { name: "Keep" }));
+
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Accept claim" }),
+    );
+  });
 
   it("returns focus in the chargeback layout without reusing Keep", async () => {
     const user = userEvent.setup();

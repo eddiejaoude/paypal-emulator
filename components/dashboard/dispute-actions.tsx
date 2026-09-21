@@ -101,29 +101,6 @@ export function DisputeActions({
       offerAmountRef.current?.focus();
       return;
     }
-    if (successDestination) {
-      const ready = {
-        message: !awaitingSeller,
-        evidence: stage === "CHARGEBACK",
-        "buyer-offer": offerPending,
-        accept: !awaitingSeller,
-        terminal: resolved,
-      };
-      if (!ready[successDestination]) return;
-      const destinations = {
-        message: messageRef,
-        evidence: evidenceRef,
-        "buyer-offer": buyerOfferRef,
-        accept: acceptRef,
-        terminal: terminalRef,
-      };
-      const target = destinations[successDestination].current;
-      if (target) {
-        target.focus();
-        setSuccessDestination(null);
-      }
-      return;
-    }
     const trigger = returnTo.current;
     if (!trigger) return;
     returnTo.current = null;
@@ -135,10 +112,38 @@ export function DisputeActions({
       accept: acceptRef,
     };
     triggers[trigger].current?.focus();
-  }, [awaitingSeller, offerPending, open, resolved, stage, successDestination]);
+  }, [open]);
+
+  useEffect(() => {
+    if (!successDestination || isPending) return;
+    const destinations = {
+      message: messageRef,
+      evidence: evidenceRef,
+      "buyer-offer": buyerOfferRef,
+      accept: acceptRef,
+      terminal: terminalRef,
+    };
+    const target = destinations[successDestination].current;
+    if (!target) return;
+    target.focus();
+    setSuccessDestination(null);
+  }, [
+    awaitingSeller,
+    isPending,
+    offerPending,
+    resolved,
+    stage,
+    successDestination,
+  ]);
+
+  function openForm(form: OpenForm) {
+    setSuccessDestination(null);
+    setOpen(form);
+  }
 
   function closeForm() {
     if (!open) return;
+    setSuccessDestination(null);
     returnTo.current = open;
     setOpen(null);
   }
@@ -154,6 +159,8 @@ export function DisputeActions({
     action: () => Promise<DisputeActionResult>,
     destination: SuccessDestination,
   ) {
+    const wasOpen = open;
+    setSuccessDestination(null);
     setOpen(null);
     runAction(action, {
       onSuccess: (result) => {
@@ -165,7 +172,10 @@ export function DisputeActions({
           link: actionLink(result),
         });
       },
-      onError: (message) => toast.error(message),
+      onError: (message) => {
+        setOpen(wasOpen);
+        toast.error(message);
+      },
     });
   }
 
@@ -408,7 +418,7 @@ export function DisputeActions({
         <Button
           key="action-evidence"
           ref={evidenceRef}
-          onClick={() => setOpen("evidence")}
+          onClick={() => openForm("evidence")}
           disabled={isPending}
           title="Provide evidence — a proof of fulfilment with the tracking number"
           variant="default"
@@ -421,7 +431,7 @@ export function DisputeActions({
         <Button
           key="action-message"
           ref={messageRef}
-          onClick={() => setOpen("message")}
+          onClick={() => openForm("message")}
           disabled={isPending}
           title="Send the buyer a message — inquiries only"
           variant="default"
@@ -434,7 +444,7 @@ export function DisputeActions({
         <Button
           key="action-offer"
           ref={offerRef}
-          onClick={() => setOpen("offer")}
+          onClick={() => openForm("offer")}
           disabled={isPending}
           title="Offer the buyer a refund to settle the inquiry"
           variant="default"
@@ -466,7 +476,7 @@ export function DisputeActions({
         <Button
           key="action-escalate"
           ref={escalateRef}
-          onClick={() => setOpen("escalate")}
+          onClick={() => openForm("escalate")}
           disabled={isPending}
           title="Escalate the inquiry to a PayPal claim"
           variant="default"
@@ -478,7 +488,7 @@ export function DisputeActions({
       <Button
         key="action-accept"
         ref={acceptRef}
-        onClick={() => setOpen("accept")}
+        onClick={() => openForm("accept")}
         disabled={isPending}
         title="Accept liability — resolves in the buyer's favour and refunds the capture"
         variant="danger"
