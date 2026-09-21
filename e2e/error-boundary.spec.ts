@@ -34,11 +34,15 @@ test.describe("Error boundaries", () => {
   }) => {
     await page.goto("/dashboard/studio-throw");
 
-    await expect(
-      page.getByRole("heading", {
-        name: "Something went wrong loading this page",
-      }),
-    ).toBeVisible();
+    const heading = page.getByRole("heading", {
+      name: "Something went wrong loading this page",
+    });
+    const alert = page
+      .getByRole("alert")
+      .filter({ hasText: "Something went wrong loading this page" });
+    await expect(heading).toBeVisible();
+    await expect(alert).toBeVisible();
+    await expect(heading).toBeFocused();
     // The boundary shows the error, and it is OUR error, not Next's screen.
     await expect(page.getByText(/Forced dashboard failure/)).toBeVisible();
     // It also has to keep the diagnosis it promises — the .studio/ hint.
@@ -56,11 +60,7 @@ test.describe("Error boundaries", () => {
     await page.getByRole("button", { name: "Try again" }).click();
 
     await expect(page.getByTestId("throw-recovered")).toBeVisible();
-    await expect(
-      page.getByRole("heading", {
-        name: "Something went wrong loading this page",
-      }),
-    ).toHaveCount(0);
+    await expect(heading).toHaveCount(0);
   });
 
   test("the root boundary renders outside the dashboard, and recovers", async ({
@@ -68,9 +68,15 @@ test.describe("Error boundaries", () => {
   }) => {
     await page.goto("/studio-throw");
 
-    await expect(
-      page.getByRole("heading", { name: "Studio hit an unexpected error" }),
-    ).toBeVisible();
+    const heading = page.getByRole("heading", {
+      name: "Studio hit an unexpected error",
+    });
+    const alert = page
+      .getByRole("alert")
+      .filter({ hasText: "Studio hit an unexpected error" });
+    await expect(heading).toBeVisible();
+    await expect(alert).toBeVisible();
+    await expect(heading).toBeFocused();
     await expect(page.getByText(/Forced root failure/)).toBeVisible();
 
     await expectNoSeriousA11yViolations(page, "the root error boundary");
@@ -79,9 +85,7 @@ test.describe("Error boundaries", () => {
     await page.getByRole("button", { name: "Try again" }).click();
 
     await expect(page.getByTestId("throw-recovered")).toBeVisible();
-    await expect(
-      page.getByRole("heading", { name: "Studio hit an unexpected error" }),
-    ).toHaveCount(0);
+    await expect(heading).toHaveCount(0);
   });
 
   test("the throw routes do not exist without STUDIO_E2E", async ({

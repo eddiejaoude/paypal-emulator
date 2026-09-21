@@ -1,5 +1,7 @@
 "use client";
 
+import { useEffect, useRef } from "react";
+
 /**
  * Last-resort boundary: an error thrown by the ROOT layout itself (#24).
  *
@@ -25,6 +27,12 @@ export default function GlobalError({
   error: Error & { digest?: string };
   retry: () => void;
 }) {
+  const headingRef = useRef<HTMLHeadingElement>(null);
+
+  useEffect(() => {
+    headingRef.current?.focus();
+  }, []);
+
   return (
     <html lang="en">
       <body
@@ -42,7 +50,9 @@ export default function GlobalError({
         }}
       >
         <title>Studio crashed</title>
+        <style>{`#studio-global-error-heading:focus-visible { outline: 2px solid #3b82f6; outline-offset: 2px; }`}</style>
         <div
+          role="alert"
           style={{
             width: "100%",
             maxWidth: "32rem",
@@ -53,6 +63,9 @@ export default function GlobalError({
           }}
         >
           <h2
+            id="studio-global-error-heading"
+            ref={headingRef}
+            tabIndex={-1}
             style={{
               margin: 0,
               fontSize: "1rem",

@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 
 /**
@@ -16,10 +17,23 @@ export default function DashboardError({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
+  const headingRef = useRef<HTMLHeadingElement>(null);
+
+  useEffect(() => {
+    headingRef.current?.focus();
+  }, []);
+
   return (
     <div className="flex min-h-[60vh] items-center justify-center p-8">
-      <div className="w-full max-w-lg rounded-lg border border-red-900/50 bg-zinc-900 p-6">
-        <h2 className="text-base font-semibold text-red-400">
+      <div
+        role="alert"
+        className="w-full max-w-lg rounded-lg border border-red-900/50 bg-zinc-900 p-6"
+      >
+        <h2
+          ref={headingRef}
+          tabIndex={-1}
+          className="text-base font-semibold text-red-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500"
+        >
           Something went wrong loading this page
         </h2>
         <p className="mt-2 text-sm text-zinc-400">
