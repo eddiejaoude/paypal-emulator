@@ -37,6 +37,25 @@ test.describe("Docs", () => {
     }
   });
 
+  test("the first Tab is a skip link into main", async ({ page }) => {
+    await page.goto("/docs");
+    await expect(
+      page.getByRole("heading", { level: 1, name: "PayPal Studio" }),
+    ).toBeVisible();
+
+    await page.keyboard.press("Tab");
+    const skip = page.getByRole("link", { name: "Skip to main content" });
+    await expect(skip).toBeFocused();
+    const box = await skip.boundingBox();
+    expect(box).not.toBeNull();
+    if (!box) throw new Error("Focused skip link has no bounding box");
+    expect(box.width).toBeGreaterThan(60);
+    expect(box.height).toBeGreaterThan(10);
+
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("main")).toBeFocused();
+  });
+
   test("the docs nav navigates and marks the active page", async ({ page }) => {
     await page.goto("/docs");
     const nav = page.getByRole("navigation", { name: "Documentation" });
@@ -45,6 +64,10 @@ test.describe("Docs", () => {
     await expect(
       page.getByRole("heading", { level: 1, name: "Failure simulation" }),
     ).toBeVisible();
+    await expect(nav.locator("a[aria-current]")).toHaveCount(1);
+    await expect(
+      nav.getByRole("link", { name: "Failure simulation" }),
+    ).toHaveAttribute("aria-current", "page");
     // The magic-amounts table renders as an actual table — cell roles only
     // exist if GFM pipe tables were parsed (they aren't in core MDX).
     await expect(
@@ -295,6 +318,9 @@ test.describe("Docs on a phone", () => {
     await expect(
       page.getByRole("heading", { level: 1, name: "Failure simulation" }),
     ).toBeVisible();
+    await expect(disclosure.locator('a[aria-current="page"]')).toHaveText(
+      "Failure simulation",
+    );
     // The panel closes behind the reader rather than covering the new page.
     await expect(disclosure).not.toHaveAttribute("open", /.*/);
   });
