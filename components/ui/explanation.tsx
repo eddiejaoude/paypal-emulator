@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 
 type ExplanationAlign = "start" | "center" | "end";
 
@@ -28,20 +28,12 @@ export function Explanation({
   const [open, setOpen] = useState(false);
   const panelId = useId();
   const wrapperRef = useRef<HTMLSpanElement>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
+  const clickOpenedRef = useRef(false);
 
-  useEffect(() => {
-    if (!open) return;
-    function dismiss(event: KeyboardEvent) {
-      if (event.key !== "Escape") return;
-      const focusIsInside =
-        wrapperRef.current?.contains(document.activeElement) ?? false;
-      setOpen(false);
-      if (focusIsInside) triggerRef.current?.focus();
-    }
-    document.addEventListener("keydown", dismiss);
-    return () => document.removeEventListener("keydown", dismiss);
-  }, [open]);
+  function close() {
+    clickOpenedRef.current = false;
+    setOpen(false);
+  }
 
   return (
     <span
@@ -49,28 +41,29 @@ export function Explanation({
       className={`relative inline-flex ${wrapperClassName}`}
       onMouseEnter={() => setOpen(true)}
       onMouseLeave={() => {
-        if (!wrapperRef.current?.contains(document.activeElement)) {
-          setOpen(false);
-        }
+        if (!wrapperRef.current?.contains(document.activeElement)) close();
       }}
       onBlur={(event) => {
-        if (
-          event.relatedTarget &&
-          !event.currentTarget.contains(event.relatedTarget)
-        ) {
-          setOpen(false);
-        }
+        if (!event.currentTarget.contains(event.relatedTarget)) close();
+      }}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape") return;
+        event.stopPropagation();
+        close();
       }}
     >
       <button
-        ref={triggerRef}
         type="button"
         aria-expanded={open}
         aria-describedby={panelId}
         onFocus={() => setOpen(true)}
-        onClick={(event) => {
-          event.stopPropagation();
-          setOpen(true);
+        onClick={() => {
+          if (clickOpenedRef.current) {
+            close();
+          } else {
+            clickOpenedRef.current = true;
+            setOpen(true);
+          }
         }}
         className={`inline-flex min-h-6 min-w-6 cursor-help items-center justify-center rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500 ${className}`}
       >

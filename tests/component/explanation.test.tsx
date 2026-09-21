@@ -1,12 +1,17 @@
-import { describe, expect, it } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Explanation } from "@/components/ui/explanation";
 
 const COPY = "Studio forwarded the event and your endpoint returned 2xx.";
 
 function renderExplanation() {
-  return render(<Explanation explanation={COPY}>DELIVERED</Explanation>);
+  return render(
+    <>
+      <Explanation explanation={COPY}>DELIVERED</Explanation>
+      <button type="button">Outside</button>
+    </>,
+  );
 }
 
 function trigger(): HTMLButtonElement {
@@ -47,6 +52,54 @@ describe("Explanation", () => {
     expect(trigger().getAttribute("aria-expanded")).toBe("false");
     expect(trigger().getAttribute("aria-describedby")).toBe(panel().id);
     expect(panel().className).toBe("sr-only");
+  });
+
+  it("opens on click and closes on a second click", async () => {
+    const user = userEvent.setup();
+    renderExplanation();
+
+    await user.click(trigger());
+    expect(trigger().getAttribute("aria-expanded")).toBe("true");
+
+    await user.click(trigger());
+    expect(trigger().getAttribute("aria-expanded")).toBe("false");
+    expect(panel().className).toBe("sr-only");
+  });
+
+  it("closes when focus moves outside after a click", async () => {
+    const user = userEvent.setup();
+    renderExplanation();
+
+    await user.click(trigger());
+    await user.click(screen.getByRole("button", { name: "Outside" }));
+
+    expect(trigger().getAttribute("aria-expanded")).toBe("false");
+    expect(panel().className).toBe("sr-only");
+  });
+
+  it("closes when blur has no next focus target", async () => {
+    const user = userEvent.setup();
+    renderExplanation();
+
+    await user.click(trigger());
+    fireEvent.blur(trigger(), { relatedTarget: null });
+
+    expect(trigger().getAttribute("aria-expanded")).toBe("false");
+    expect(panel().className).toBe("sr-only");
+  });
+
+  it("preserves a parent row click handler", async () => {
+    const user = userEvent.setup();
+    const onClick = vi.fn();
+    render(
+      <div onClick={onClick}>
+        <Explanation explanation={COPY}>DELIVERED</Explanation>
+      </div>,
+    );
+
+    await user.click(trigger());
+
+    expect(onClick).toHaveBeenCalledOnce();
   });
 
   it("keeps the explanation open when the pointer leaves a focused trigger", async () => {

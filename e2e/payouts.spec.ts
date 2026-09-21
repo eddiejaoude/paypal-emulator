@@ -1,6 +1,7 @@
 import type { APIRequestContext, Locator, Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { MOCK, authed } from "./support/api";
+import { focusByTab } from "./support/focus";
 import { SAMPLE_PAYOUT_BATCHES } from "@/lib/sample-ids";
 
 /**
@@ -244,6 +245,9 @@ test.describe("Payouts page", () => {
   test("shows and associates a batch explanation for keyboard users", async ({
     page,
   }) => {
+    if (process.env.PW_PR_EVIDENCE === "1") {
+      await page.setViewportSize({ width: 1440, height: 900 });
+    }
     await page.goto("/dashboard/payouts");
     const row = page
       .locator("tbody tr")
@@ -254,14 +258,7 @@ test.describe("Payouts page", () => {
     });
 
     await expect(trigger).toBeVisible();
-    for (
-      let tabs = 0;
-      tabs < 100 &&
-      !(await trigger.evaluate((node) => node === document.activeElement));
-      tabs += 1
-    ) {
-      await page.keyboard.press("Tab");
-    }
+    await focusByTab(page, trigger);
 
     const descriptionId = await trigger.getAttribute("aria-describedby");
     expect(descriptionId).toBeTruthy();
@@ -271,7 +268,7 @@ test.describe("Payouts page", () => {
     await expect(trigger).toBeFocused();
     if (process.env.PW_PR_EVIDENCE === "1") {
       await page.screenshot({
-        path: "pr-evidence/after/payout-status-explanation.png",
+        path: "test-results/pr-evidence/after/payout-status-explanation.png",
       });
     }
     await expect(page.getByTitle(BATCH_PENDING)).toHaveCount(0);

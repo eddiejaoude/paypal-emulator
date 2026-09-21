@@ -1,4 +1,5 @@
 import { test, expect } from "./support/coverage-fixture";
+import { focusByTab } from "./support/focus";
 import { readFileSync } from "node:fs";
 import { SAMPLE_CAPTURES, SAMPLE_EVENTS } from "@/lib/sample-ids";
 
@@ -46,6 +47,9 @@ test.describe("Webhooks page", () => {
   test("shows and associates a delivery explanation for keyboard users", async ({
     page,
   }) => {
+    if (process.env.PW_PR_EVIDENCE === "1") {
+      await page.setViewportSize({ width: 1440, height: 900 });
+    }
     await page.goto("/dashboard/webhooks");
     const trigger = page
       .locator("tbody")
@@ -53,14 +57,7 @@ test.describe("Webhooks page", () => {
       .first();
 
     await expect(trigger).toBeVisible();
-    for (
-      let tabs = 0;
-      tabs < 100 &&
-      !(await trigger.evaluate((node) => node === document.activeElement));
-      tabs += 1
-    ) {
-      await page.keyboard.press("Tab");
-    }
+    await focusByTab(page, trigger);
 
     const descriptionId = await trigger.getAttribute("aria-describedby");
     expect(descriptionId).toBeTruthy();
@@ -70,7 +67,7 @@ test.describe("Webhooks page", () => {
     await expect(trigger).toBeFocused();
     if (process.env.PW_PR_EVIDENCE === "1") {
       await page.screenshot({
-        path: "pr-evidence/after/webhook-status-explanation.png",
+        path: "test-results/pr-evidence/after/webhook-status-explanation.png",
       });
     }
     await expect(trigger).not.toHaveAttribute("title", /.+/);

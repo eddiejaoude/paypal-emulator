@@ -230,7 +230,8 @@ export default async function SubscriptionsPage() {
                       )}
                       {!!sub.outstandingBalance && (
                         <Explanation
-                          className="mt-1 text-[11px] font-medium text-amber-400"
+                          wrapperClassName="mt-1 flex"
+                          className="text-[11px] font-medium text-amber-400"
                           explanation="Unpaid balance a failed cycle left behind. POST /v1/billing/subscriptions/{id}/capture collects it."
                         >
                           {fmtCurrency(sub.outstandingBalance, sub.currency)}{" "}

@@ -2,8 +2,11 @@
  * Request-origin helper shared by the proxy tunnel gate and the webhook route.
  *
  * Tunnel traffic is identified by Cloudflare edge headers or a non-loopback
- * Host. No "server-only" import: proxy.ts also uses this and is bundled
- * outside the React server graph.
+ * Host. Option 1 from #524 is sufficient on its own: edge headers fail closed
+ * even when a tunnel request carries a spoofed loopback Host, so also setting
+ * cloudflared's `--http-host-header` would duplicate the boundary while adding
+ * another launch option that could drift. No "server-only" import: proxy.ts
+ * also uses this and is bundled outside the React server graph.
  */
 
 const LOCAL_HOSTNAMES = new Set(["localhost", "127.0.0.1", "[::1]"]);
