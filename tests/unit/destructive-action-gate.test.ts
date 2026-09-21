@@ -133,6 +133,14 @@ describe("assertLocalRequest", () => {
     );
   });
 
+  it("refuses a loopback Host when a Cloudflare edge header is present", async () => {
+    const { assertLocalRequest } = await import("@/app/actions/result");
+    requestHeaders = { host: "localhost:2999", "cf-ray": "edge-ray" };
+    await expect(assertLocalRequest("data reset")).rejects.toThrow(
+      /data reset .*localhost/,
+    );
+  });
+
   it("refuses a request with no Host at all", async () => {
     const { assertLocalRequest } = await import("@/app/actions/result");
     requestHeaders = {};

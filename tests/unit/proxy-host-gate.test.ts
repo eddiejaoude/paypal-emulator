@@ -30,10 +30,15 @@ function tunnelRequest(
   });
 }
 
-function localRequest(path: string, method = "GET", host = "localhost:2999") {
+function localRequest(
+  path: string,
+  method = "GET",
+  host = "localhost:2999",
+  headers: Record<string, string> = {},
+) {
   return new NextRequest(`http://${host}${path}`, {
     method,
-    headers: { host },
+    headers: { host, ...headers },
   });
 }
 
@@ -84,6 +89,26 @@ describe("proxy — loopback Host passes through", () => {
         }
       }
     }
+  });
+});
+
+describe("proxy — Cloudflare edge headers override a loopback Host", () => {
+  it("answers a sensitive path with an empty 404 when cf-ray is present", async () => {
+    const res = proxy(
+      localRequest("/dashboard", "GET", "localhost:2999", {
+        "cf-ray": "edge-ray",
+      }),
+    );
+    expect(await isEmpty404(res)).toBe(true);
+  });
+
+  it("still lets a webhook POST through when cf-connecting-ip is present", () => {
+    const res = proxy(
+      localRequest(WEBHOOK_PATH, "POST", "127.0.0.1:2999", {
+        "cf-connecting-ip": "203.0.113.9",
+      }),
+    );
+    expect(passesThrough(res)).toBe(true);
   });
 });
 

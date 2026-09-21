@@ -1,18 +1,19 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { testRoutesEnabled } from "@/lib/e2e-only";
-import { isLocalHostHeader } from "@/lib/request-origin";
+import { isTunnelRequest } from "@/lib/request-origin";
 
 /**
- * Host gate for tunnel traffic.
+ * Gate for tunnel traffic.
  *
  * The Cloudflare Quick Tunnel forwards the whole app (cloudflared can't scope
  * to a path), and Studio has no auth — so without this gate the public tunnel
  * URL would expose every page, Server Action, and API route to the internet,
  * with Studio's PayPal credentials behind them.
  *
- * cloudflared preserves the original Host header (xxx.trycloudflare.com), so:
- *   • local requests (localhost / 127.0.0.1 / [::1]) pass through untouched
- *   • anything else may ONLY deliver webhooks: POST /api/webhooks/paypal
+ * A request is tunnelled when a Cloudflare edge header is present or its Host
+ * is not localhost / 127.0.0.1 / [::1], so:
+ *   • local requests with no Cloudflare edge header pass through untouched
+ *   • tunnelled requests may ONLY deliver webhooks: POST /api/webhooks/paypal
  *   • every other tunnelled request gets an empty 404
  *
  * No `config.matcher` on purpose: a matcher that skipped any path would
@@ -41,8 +42,7 @@ export function proxy(request: NextRequest): NextResponse {
     return new NextResponse(null, { status: 404 });
   }
 
-  const host = request.headers.get("host") ?? "";
-  if (isLocalHostHeader(host)) return NextResponse.next();
+  if (!isTunnelRequest(request.headers)) return NextResponse.next();
 
   if (
     request.nextUrl.pathname === TUNNEL_ALLOWED_PATH &&
