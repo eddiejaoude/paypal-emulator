@@ -362,38 +362,43 @@ export function SubscriberActions({
   if (confirmingCancel) {
     return (
       <span
-        className="inline-flex items-center gap-1.5 whitespace-nowrap"
+        className="inline-flex w-20 flex-col items-start gap-1"
         onKeyDown={(event) => onConfirmationKeyDown(event, "cancel")}
       >
-        <span id={cancelQuestionId} className="text-[11px] text-red-400">
+        <span
+          id={cancelQuestionId}
+          className="whitespace-normal text-[11px] text-red-400"
+        >
           Cancel this subscription? It cannot be undone.
         </span>
-        <Button
-          key="cancel-keep"
-          ref={keepRef}
-          onClick={() => dismissConfirmation("cancel")}
-          variant="default"
-          size="sm"
-          aria-describedby={cancelQuestionId}
-        >
-          Keep
-        </Button>
-        <Button
-          key="cancel-confirm"
-          onClick={() =>
-            run(
-              "Subscription cancelled",
-              () => cancelSubscriber(subscriptionId),
-              "terminal",
-            )
-          }
-          disabled={isPending}
-          variant="danger"
-          size="sm"
-          aria-describedby={cancelQuestionId}
-        >
-          Yes, cancel
-        </Button>
+        <span className="inline-flex gap-1.5 whitespace-nowrap">
+          <Button
+            key="cancel-keep"
+            ref={keepRef}
+            onClick={() => dismissConfirmation("cancel")}
+            variant="default"
+            size="sm"
+            aria-describedby={cancelQuestionId}
+          >
+            Keep
+          </Button>
+          <Button
+            key="cancel-confirm"
+            onClick={() =>
+              run(
+                "Subscription cancelled",
+                () => cancelSubscriber(subscriptionId),
+                "terminal",
+              )
+            }
+            disabled={isPending}
+            variant="danger"
+            size="sm"
+            aria-describedby={cancelQuestionId}
+          >
+            Yes, cancel
+          </Button>
+        </span>
       </span>
     );
   }

@@ -521,6 +521,16 @@ test.describe("Subscriptions page actions", () => {
       name: "Cancel subscription",
       exact: true,
     });
+    await expect(
+      page.getByRole("columnheader", { name: "Plan", exact: true }),
+    ).toBeVisible();
+    const columnWidths = await page
+      .getByRole("columnheader")
+      .evaluateAll((headers) =>
+        headers.map((header) =>
+          Math.round(header.getBoundingClientRect().width),
+        ),
+      );
 
     // First attempt backs out
     await cancel.focus();
@@ -536,6 +546,15 @@ test.describe("Subscriptions page actions", () => {
     await expect(
       row.getByRole("button", { name: "Yes, cancel" }),
     ).toHaveAttribute("aria-describedby", questionId ?? "");
+    expect(
+      await page
+        .getByRole("columnheader")
+        .evaluateAll((headers) =>
+          headers.map((header) =>
+            Math.round(header.getBoundingClientRect().width),
+          ),
+        ),
+    ).toEqual(columnWidths);
     if (process.env.PW_PR_EVIDENCE === "1") {
       await page.screenshot({
         path: "test-results/pr-evidence/after/subscriber-cancellation-confirmation.png",
