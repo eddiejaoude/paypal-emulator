@@ -1,5 +1,8 @@
 import { test, expect } from "./support/coverage-fixture";
-import { expectNoSeriousA11yViolations } from "./support/axe";
+import {
+  expectNoSeriousA11yViolations,
+  expectNoViolationsOfRule,
+} from "./support/axe";
 import { SETTINGS_TABS, settingsUrl } from "./support/settings";
 import { createOrder } from "./support/api";
 import {
@@ -184,6 +187,13 @@ test.describe("Accessibility", () => {
         .getByRole("tabpanel", { name: webhooksTab.label })
         .getByLabel(/^Subscription/),
     ).toBeVisible();
+    await expect(
+      page.getByRole("complementary", { name: "Dashboard navigation" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("complementary", { name: "Test Lab response" }),
+    ).toBeVisible();
+    await expectNoViolationsOfRule(page, url, "landmark-unique");
     await expectNoSeriousA11yViolations(page, url);
   });
 

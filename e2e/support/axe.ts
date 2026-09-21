@@ -31,7 +31,7 @@ const FAILING_IMPACTS = new Set(["serious", "critical"]);
 const DISABLED_RULES: Record<string, string> = {};
 
 /** A configured audit for `page`. Fresh per page; it never mutates the DOM. */
-export function auditOf(page: Page): AxeBuilder {
+function auditOf(page: Page): AxeBuilder {
   return new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "best-practice"])
     .disableRules(Object.keys(DISABLED_RULES));
@@ -50,6 +50,28 @@ function report(violations: Violation[]): string {
       return `  [${violation.impact}] ${violation.id}: ${violation.help}\n    ${violation.helpUrl}\n${nodes}`;
     })
     .join("\n");
+}
+
+/**
+ * Audit one axe rule and fail on every finding, regardless of impact.
+ *
+ * The severity-gated audit below only logs minor and moderate findings, so this
+ * pins an advisory that a focused fix cleared (#513). `label` names the surface
+ * in the failure report.
+ */
+export async function expectNoViolationsOfRule(
+  page: Page,
+  label: string,
+  ruleId: string,
+): Promise<void> {
+  const { violations } = await new AxeBuilder({ page })
+    .withRules(ruleId)
+    .disableRules(Object.keys(DISABLED_RULES))
+    .analyze();
+  expect(
+    violations.map((violation) => `${violation.impact}: ${violation.id}`),
+    `${label}\n${report(violations)}`,
+  ).toEqual([]);
 }
 
 /**
