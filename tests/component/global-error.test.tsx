@@ -1,7 +1,8 @@
 /**
  * `app/global-error.tsx` — the last-resort boundary for a throw in the ROOT
- * layout (#24). Nothing exercised it: the dashboard and root `error.tsx`
- * boundaries are driven by e2e/error-boundary.spec.ts, but `global-error`
+ * layout (#24). The shared alert and heading-focus contract for this boundary,
+ * `app/error.tsx`, and `app/dashboard/error.tsx` lives here (#528). The segment
+ * boundaries are also driven by e2e/error-boundary.spec.ts, but `global-error`
  * cannot be reached that way — Next prerenders it as `/_global-error` and only
  * swaps it in when the document shell itself fails, so the e2e suite never
  * runs a line of it.
@@ -31,21 +32,32 @@ function crash(message: string, digest?: string): Error & { digest?: string } {
   return Object.assign(new Error(message), digest ? { digest } : {});
 }
 
+function focusControl(): HTMLButtonElement {
+  const control = document.createElement("button");
+  document.body.append(control);
+  control.focus();
+  return control;
+}
+
 describe.each([
   ["root", RootError, "Studio hit an unexpected error"],
   ["dashboard", DashboardError, "Something went wrong loading this page"],
 ])("%s error boundary", (_, Boundary, headingName) => {
-  it("announces the failure and focuses its heading", () => {
+  it("announces the failure and takes focus from an existing control", () => {
+    const control = focusControl();
     render(<Boundary error={crash("Boundary failed")} reset={vi.fn()} />);
 
     const heading = screen.getByRole("heading", { name: headingName });
     expect(screen.getByRole("alert").contains(heading)).toBe(true);
     expect(document.activeElement).toBe(heading);
+    expect(document.activeElement).not.toBe(control);
+    control.remove();
   });
 });
 
 describe("GlobalError", () => {
-  it("announces the failure and focuses its heading", () => {
+  it("announces the failure and takes focus from an existing control", () => {
+    const control = focusControl();
     renderBoundary(crash("Boundary failed"));
 
     const heading = screen.getByRole("heading", {
@@ -53,6 +65,8 @@ describe("GlobalError", () => {
     });
     expect(screen.getByRole("alert").contains(heading)).toBe(true);
     expect(document.activeElement).toBe(heading);
+    expect(document.activeElement).not.toBe(control);
+    control.remove();
   });
 
   it("names the failure and shows the digest that matches the server log", () => {

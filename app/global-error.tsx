@@ -50,6 +50,7 @@ export default function GlobalError({
         }}
       >
         <title>Studio crashed</title>
+        <style>{`#studio-global-error-heading:focus-visible { outline: 2px solid #3b82f6; outline-offset: 2px; }`}</style>
         <div
           role="alert"
           style={{
@@ -62,6 +63,7 @@ export default function GlobalError({
           }}
         >
           <h2
+            id="studio-global-error-heading"
             ref={headingRef}
             tabIndex={-1}
             style={{

@@ -29,7 +29,7 @@ export default function RootError({
         <h2
           ref={headingRef}
           tabIndex={-1}
-          className="text-base font-semibold text-red-400"
+          className="text-base font-semibold text-red-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500"
         >
           Studio hit an unexpected error
         </h2>
