@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import {
   acceptClaim,
   acceptDisputeOffer,
@@ -60,6 +60,53 @@ export function DisputeActions({
   const [text, setText] = useState("");
   const [offerAmount, setOfferAmount] = useState("");
   const [tracking, setTracking] = useState("");
+  const acceptQuestionId = useId();
+  const keepRef = useRef<HTMLButtonElement>(null);
+  const noteRef = useRef<HTMLInputElement>(null);
+  const trackingRef = useRef<HTMLInputElement>(null);
+  const offerAmountRef = useRef<HTMLInputElement>(null);
+  const messageRef = useRef<HTMLButtonElement>(null);
+  const evidenceRef = useRef<HTMLButtonElement>(null);
+  const offerRef = useRef<HTMLButtonElement>(null);
+  const escalateRef = useRef<HTMLButtonElement>(null);
+  const acceptRef = useRef<HTMLButtonElement>(null);
+  const returnTo = useRef<OpenForm | null>(null);
+
+  useEffect(() => {
+    if (open === "accept") {
+      keepRef.current?.focus();
+      return;
+    }
+    if (open === "message" || open === "escalate") {
+      noteRef.current?.focus();
+      return;
+    }
+    if (open === "evidence") {
+      trackingRef.current?.focus();
+      return;
+    }
+    if (open === "offer") {
+      offerAmountRef.current?.focus();
+      return;
+    }
+    const trigger = returnTo.current;
+    if (!trigger) return;
+    returnTo.current = null;
+    const triggers = {
+      message: messageRef,
+      evidence: evidenceRef,
+      offer: offerRef,
+      escalate: escalateRef,
+      accept: acceptRef,
+    };
+    triggers[trigger].current?.focus();
+  }, [open]);
+
+  function closeForm() {
+    if (!open) return;
+    returnTo.current = open;
+    setOpen(null);
+  }
 
   function run(headline: string, action: () => Promise<DisputeActionResult>) {
     setOpen(null);
@@ -83,10 +130,20 @@ export function DisputeActions({
   if (open === "accept") {
     return (
       <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-        <span className="text-[11px] text-red-400">
-          Accept — refunds the buyer?
+        <span
+          id={acceptQuestionId}
+          role="alert"
+          className="text-[11px] text-red-400"
+        >
+          Accept the claim? This refunds the buyer.
         </span>
-        <Button onClick={() => setOpen(null)} variant="default" size="sm">
+        <Button
+          ref={keepRef}
+          onClick={closeForm}
+          variant="default"
+          size="sm"
+          aria-describedby={acceptQuestionId}
+        >
           Keep
         </Button>
         <Button
@@ -96,6 +153,7 @@ export function DisputeActions({
           disabled={isPending}
           variant="danger"
           size="sm"
+          aria-describedby={acceptQuestionId}
         >
           Yes, accept
         </Button>
@@ -111,6 +169,7 @@ export function DisputeActions({
           {escalating ? "Escalation note" : "Message to the buyer"}
         </label>
         <input
+          ref={noteRef}
           id={`note-${disputeId}`}
           value={text}
           onChange={(event) => setText(event.target.value)}
@@ -119,7 +178,7 @@ export function DisputeActions({
           }
           className="w-56 rounded border border-zinc-700 bg-zinc-950 px-2 py-1 text-xs text-zinc-100"
         />
-        <Button onClick={() => setOpen(null)} variant="default" size="sm">
+        <Button onClick={closeForm} variant="default" size="sm">
           Cancel
         </Button>
         <Button
@@ -149,6 +208,7 @@ export function DisputeActions({
           Tracking number
         </label>
         <input
+          ref={trackingRef}
           id={`tracking-${disputeId}`}
           value={tracking}
           onChange={(event) => setTracking(event.target.value)}
@@ -165,7 +225,7 @@ export function DisputeActions({
           placeholder="Notes"
           className="w-40 rounded border border-zinc-700 bg-zinc-950 px-2 py-1 text-xs text-zinc-100"
         />
-        <Button onClick={() => setOpen(null)} variant="default" size="sm">
+        <Button onClick={closeForm} variant="default" size="sm">
           Cancel
         </Button>
         <Button
@@ -196,6 +256,7 @@ export function DisputeActions({
           Offer amount
         </label>
         <input
+          ref={offerAmountRef}
           id={`offer-${disputeId}`}
           value={offerAmount}
           onChange={(event) => setOfferAmount(event.target.value)}
@@ -212,7 +273,7 @@ export function DisputeActions({
           placeholder="Note to the buyer"
           className="w-40 rounded border border-zinc-700 bg-zinc-950 px-2 py-1 text-xs text-zinc-100"
         />
-        <Button onClick={() => setOpen(null)} variant="default" size="sm">
+        <Button onClick={closeForm} variant="default" size="sm">
           Cancel
         </Button>
         <Button
@@ -239,6 +300,7 @@ export function DisputeActions({
     <span className="inline-flex flex-wrap items-center gap-1.5">
       {awaitingSeller && (
         <Button
+          ref={evidenceRef}
           onClick={() => setOpen("evidence")}
           disabled={isPending}
           title="Provide evidence — a proof of fulfilment with the tracking number"
@@ -250,6 +312,7 @@ export function DisputeActions({
       )}
       {stage === "INQUIRY" && (
         <Button
+          ref={messageRef}
           onClick={() => setOpen("message")}
           disabled={isPending}
           title="Send the buyer a message — inquiries only"
@@ -261,6 +324,7 @@ export function DisputeActions({
       )}
       {stage === "INQUIRY" && !offerPending && (
         <Button
+          ref={offerRef}
           onClick={() => setOpen("offer")}
           disabled={isPending}
           title="Offer the buyer a refund to settle the inquiry"
@@ -287,6 +351,7 @@ export function DisputeActions({
       )}
       {stage === "INQUIRY" && (
         <Button
+          ref={escalateRef}
           onClick={() => setOpen("escalate")}
           disabled={isPending}
           title="Escalate the inquiry to a PayPal claim"
@@ -297,6 +362,7 @@ export function DisputeActions({
         </Button>
       )}
       <Button
+        ref={acceptRef}
         onClick={() => setOpen("accept")}
         disabled={isPending}
         title="Accept liability — resolves in the buyer's favour and refunds the capture"

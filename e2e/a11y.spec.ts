@@ -3,6 +3,7 @@ import { expectNoSeriousA11yViolations } from "./support/axe";
 import { SETTINGS_TABS, settingsUrl } from "./support/settings";
 import { createOrder } from "./support/api";
 import {
+  SAMPLE_DISPUTES,
   SAMPLE_EVENTS,
   SAMPLE_ORDERS,
   SAMPLE_SUBSCRIBERS,
@@ -133,6 +134,23 @@ test.describe("Accessibility", () => {
     await expectNoSeriousA11yViolations(
       page,
       "the subscriber plan-change confirmation",
+    );
+  });
+
+  test("dispute forms have no serious violations", async ({ page }) => {
+    await page.goto("/dashboard/disputes");
+    const row = page.locator(`tr[id="${SAMPLE_DISPUTES.needsResponse}"]`);
+
+    await row.getByRole("button", { name: "Offer", exact: true }).click();
+    await expect(row.getByLabel("Offer amount")).toBeFocused();
+    await expectNoSeriousA11yViolations(page, "the dispute offer form");
+
+    await row.getByRole("button", { name: "Cancel" }).click();
+    await row.getByRole("button", { name: "Accept claim" }).click();
+    await expect(row.getByRole("button", { name: "Keep" })).toBeFocused();
+    await expectNoSeriousA11yViolations(
+      page,
+      "the dispute accept confirmation",
     );
   });
 

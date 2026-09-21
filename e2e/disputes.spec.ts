@@ -194,7 +194,9 @@ test.describe("Disputes page", () => {
 
     // Accept the claim (confirmed) — buyer wins, capture refunded
     await row.getByRole("button", { name: "Accept claim" }).click();
-    await expect(row.getByText("Accept — refunds the buyer?")).toBeVisible();
+    await expect(
+      row.getByText("Accept the claim? This refunds the buyer."),
+    ).toBeVisible();
     await row.getByRole("button", { name: "Yes, accept" }).click();
     await expect(row.getByText("Buyer won")).toBeVisible();
     // Resolving a dispute fires CUSTOMER.DISPUTE.RESOLVED; the chip alone
@@ -480,6 +482,7 @@ test.describe("Dispute responses from the dashboard", () => {
     await expect(row.getByText("Buyer's turn")).toBeVisible();
 
     await row.getByRole("button", { name: "Offer", exact: true }).click();
+    await expect(row.getByLabel("Offer amount")).toBeFocused();
     await row.getByLabel("Offer amount").fill("5.00");
     await row.getByLabel("Offer note").fill("Five back?");
     await row.getByRole("button", { name: "Send offer" }).click();

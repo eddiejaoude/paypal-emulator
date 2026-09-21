@@ -1,0 +1,135 @@
+import type { ComponentProps } from "react";
+import { describe, expect, it, vi } from "vitest";
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { DisputeActions } from "@/components/dashboard/dispute-actions";
+import { ToastProvider } from "@/components/ui/toast";
+
+vi.mock("@/app/actions/dispute", () => ({
+  acceptClaim: vi.fn(),
+  acceptDisputeOffer: vi.fn(),
+  adjudicateDispute: vi.fn(),
+  escalateDispute: vi.fn(),
+  makeDisputeOffer: vi.fn(),
+  provideDisputeEvidence: vi.fn(),
+  sendDisputeMessage: vi.fn(),
+}));
+
+const baseProps = {
+  disputeId: "PP-D-FOCUS",
+  resolved: false,
+  stage: "INQUIRY",
+  awaitingSeller: true,
+  offerPending: false,
+  amount: 42,
+} satisfies ComponentProps<typeof DisputeActions>;
+
+function renderActions(
+  overrides: Partial<ComponentProps<typeof DisputeActions>> = {},
+) {
+  return render(
+    <ToastProvider>
+      <DisputeActions {...baseProps} {...overrides} />
+    </ToastProvider>,
+  );
+}
+
+async function focusMoves(act: () => Promise<void>): Promise<Element[]> {
+  const moves: Element[] = [];
+  const record = (event: Event) => moves.push(event.target as Element);
+  document.addEventListener("focusin", record);
+  try {
+    await act();
+  } finally {
+    document.removeEventListener("focusin", record);
+  }
+  return moves;
+}
+
+const forms = [
+  {
+    name: "message",
+    trigger: "Message",
+    target: "Message to the buyer",
+    close: "Cancel",
+  },
+  {
+    name: "evidence",
+    trigger: "Evidence",
+    target: "Tracking number",
+    close: "Cancel",
+  },
+  {
+    name: "offer",
+    trigger: "Offer",
+    target: "Offer amount",
+    close: "Cancel",
+  },
+  {
+    name: "escalate",
+    trigger: "Escalate",
+    target: "Escalation note",
+    close: "Cancel",
+  },
+  {
+    name: "accept",
+    trigger: "Accept claim",
+    target: "Keep",
+    close: "Keep",
+  },
+] as const;
+
+function focusedControl(name: (typeof forms)[number]["target"]): HTMLElement {
+  return name === "Keep"
+    ? screen.getByRole("button", { name })
+    : screen.getByLabelText(name);
+}
+
+describe("dispute inline form focus", () => {
+  it.each(forms)(
+    "moves focus to the named control when $name opens",
+    async ({ trigger, target }) => {
+      const user = userEvent.setup();
+      renderActions();
+
+      screen.getByRole("button", { name: trigger }).focus();
+      const moves = await focusMoves(() => user.keyboard("{Enter}"));
+
+      const control = focusedControl(target);
+      expect(moves.at(-1)).toBe(control);
+      expect(document.activeElement).toBe(control);
+    },
+  );
+
+  it.each(forms)(
+    "returns focus to the $name trigger when the form is closed",
+    async ({ trigger, close }) => {
+      const user = userEvent.setup();
+      renderActions();
+
+      await user.click(screen.getByRole("button", { name: trigger }));
+      const moves = await focusMoves(() =>
+        user.click(screen.getByRole("button", { name: close })),
+      );
+
+      const returned = screen.getByRole("button", { name: trigger });
+      expect(moves.at(-1)).toBe(returned);
+      expect(document.activeElement).toBe(returned);
+    },
+  );
+
+  it("announces the accept question and associates both answers with it", async () => {
+    const user = userEvent.setup();
+    renderActions();
+
+    await user.click(screen.getByRole("button", { name: "Accept claim" }));
+
+    const question = screen.getByText(/refunds the buyer/);
+    expect(question.getAttribute("role")).toBe("alert");
+    for (const name of ["Keep", "Yes, accept"]) {
+      expect(
+        screen.getByRole("button", { name }).getAttribute("aria-describedby"),
+      ).toBe(question.id);
+    }
+  });
+});
