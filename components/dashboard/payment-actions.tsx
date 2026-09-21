@@ -282,6 +282,7 @@ export function PaymentActions({
   const removeRef = useRef<HTMLButtonElement>(null);
   const voidRef = useRef<HTMLButtonElement>(null);
   const refundRef = useRef<HTMLButtonElement>(null);
+  const actionGroupRef = useRef<HTMLSpanElement>(null);
   // Which control the question was asked from, set by Keep and read once by
   // the effect below. A ref, not state: nothing renders from it, and it must
   // not cause the render it is answering.
@@ -325,6 +326,9 @@ export function PaymentActions({
    * the row it touched.
    */
   function run(headline: string, action: () => Promise<OrderActionResult>) {
+    if (confirming === "refund" || confirming === "void") {
+      actionGroupRef.current?.focus();
+    }
     setConfirming(null);
     runAction(action, {
       onSuccess: (result) => {
@@ -456,7 +460,11 @@ export function PaymentActions({
 
   return (
     <span
-      className="inline-flex flex-wrap items-center gap-1.5"
+      ref={actionGroupRef}
+      role="group"
+      aria-label={`Payment actions for ${paymentId}`}
+      tabIndex={-1}
+      className="inline-flex flex-wrap items-center gap-1.5 rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
       onClick={(e) => e.stopPropagation()}
     >
       {status === "PENDING" && (
