@@ -26,6 +26,7 @@ import {
   nextTrapFocus,
 } from "@/lib/focus-trap";
 import { useTimeout } from "@/lib/use-timeout";
+import { DEV_SERVER_NEXT_STEP } from "@/lib/mode-copy";
 import { SectionLabel } from "@/components/ui/section-label";
 
 export type ResendState = "idle" | "pending" | "success" | "error";
@@ -145,7 +146,9 @@ export function EventDrawer({
       if (res.ok) {
         const data = (await res.json()) as { ok?: boolean };
         if (data.ok === false) {
-          setResendError("Endpoint rejected the event");
+          setResendError(
+            "Your app rejected this webhook event. Check its handler, then retry the forward.",
+          );
           setResendState("error");
         } else {
           setResendState("success");
@@ -153,11 +156,16 @@ export function EventDrawer({
       } else {
         // Every non-2xx from app/api carries `{ name, message }` (#182).
         const data = (await res.json()) as { message?: string };
-        setResendError(data.message ?? "Retry failed");
+        setResendError(
+          data.message ||
+            "Studio could not retry this webhook event. Check the event and forward target, then retry the forward.",
+        );
         setResendState("error");
       }
     } catch {
-      setResendError("Network error");
+      setResendError(
+        `Studio could not retry this webhook event. ${DEV_SERVER_NEXT_STEP}`,
+      );
       setResendState("error");
     }
     // Re-fetch so the drawer and table reflect the new attempt and status

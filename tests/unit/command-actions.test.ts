@@ -11,6 +11,7 @@ import {
   type StudioMode,
 } from "@/lib/command-actions";
 import { TRACKED_EVENTS } from "@/lib/coverage";
+import { SCENARIO_STOPPED, SYNC_FAILED } from "@/lib/mode-copy";
 import { at } from "../support/at";
 
 /**
@@ -230,13 +231,17 @@ describe("commandOutcome — tunnel", () => {
     expect(outcome.message).toMatch(/reconnecting/);
   });
 
-  it("says the tunnel is unavailable when it neither started nor errored", () => {
+  it("names the affected deliveries and next step when the tunnel neither starts nor errors", () => {
     expect(
       commandOutcome(def("tunnel-start"), {
         kind: "tunnel",
         state: IDLE_TUNNEL,
       }),
-    ).toEqual({ ok: false, message: "The tunnel is unavailable." });
+    ).toEqual({
+      ok: false,
+      message:
+        "Studio could not start the webhook tunnel, so incoming PayPal events will not reach your app. Try again, then check the terminal if it still fails.",
+    });
   });
 
   it("always succeeds on stop", () => {
@@ -272,10 +277,14 @@ describe("commandOutcome — poll mode", () => {
     });
   });
 
-  it("fails a start that neither activated nor explained itself", () => {
+  it("names the affected deliveries and next step when poll mode does not start", () => {
     expect(
       commandOutcome(def("poll-start"), { kind: "poller", state: IDLE_POLLER }),
-    ).toEqual({ ok: false, message: "Poll mode did not start." });
+    ).toEqual({
+      ok: false,
+      message:
+        "Studio could not start poll mode, so PayPal events will not be relayed to your app. Try again, then check the terminal if it still fails.",
+    });
   });
 
   it("always succeeds on stop", () => {
@@ -326,20 +335,28 @@ describe("commandOutcome — sync and mode", () => {
     expect(outcome.message).toContain("Every other data type was updated");
   });
 
-  it("distinguishes a failed sync from a failed mode switch when neither explains itself", () => {
-    expect(
-      commandOutcome(def("sync-all"), {
-        kind: "sync",
-        result: { success: false },
-      }).message,
-    ).toBe("Sync failed.");
-    expect(
-      commandOutcome(def("mode-sandbox"), {
-        kind: "sync",
-        result: { success: false },
-      }).message,
-    ).toBe("Could not switch mode.");
-  });
+  it.each([
+    ["missing", {}],
+    ["empty", { error: "" }],
+  ] as const)(
+    "gives a failed sync and mode switch the full contract when the error is %s",
+    (_label, failure) => {
+      expect(
+        commandOutcome(def("sync-all"), {
+          kind: "sync",
+          result: { success: false, ...failure },
+        }).message,
+      ).toBe(SYNC_FAILED);
+      expect(
+        commandOutcome(def("mode-sandbox"), {
+          kind: "sync",
+          result: { success: false, ...failure },
+        }).message,
+      ).toBe(
+        "Studio could not switch to Sandbox mode, so offline data is still active. Try again, then check the terminal if it still fails.",
+      );
+    },
+  );
 
   it("confirms the switch to Sandbox", () => {
     expect(
@@ -400,6 +417,31 @@ describe("commandOutcome — sandbox mutations", () => {
       message: "PayPal refused the order (UNPROCESSABLE_ENTITY).",
     });
   });
+
+  it.each([
+    ["missing", {}],
+    ["empty", { error: "" }],
+  ] as const)(
+    "gives sandbox mutations the full contract when the error is %s",
+    (_label, failure) => {
+      expect(
+        commandOutcome(def("create-order"), {
+          kind: "sandbox",
+          result: { ...base, success: false, ...failure },
+        }).message,
+      ).toBe(
+        "Studio could not create the order, so nothing was added. Open Test Lab to check the request, then try again.",
+      );
+      expect(
+        commandOutcome(def("fire-PAYMENT.CAPTURE.COMPLETED"), {
+          kind: "sandbox",
+          result: { ...base, success: false, ...failure },
+        }).message,
+      ).toBe(
+        "Studio could not fire PAYMENT.CAPTURE.COMPLETED, so your app may not have received it. Check STUDIO_FORWARD_URL and your handler, then try again.",
+      );
+    },
+  );
 
   it("names the event it fired and links to the feed", () => {
     const fire = COMMAND_ACTION_DEFS.find(
@@ -468,6 +510,40 @@ describe("commandOutcome — journeys and catalog", () => {
       }),
     ).toEqual({ ok: false, message: "Journeys are offline-only." });
   });
+
+  it.each([
+    ["missing", {}],
+    ["empty", { error: "" }],
+  ] as const)(
+    "gives scenarios and catalog applies the full contract when the error is %s",
+    (_label, failure) => {
+      const journey = COMMAND_ACTION_DEFS.find(
+        (d) => d.action === "runJourneyAction",
+      );
+      expect(journey).toBeTruthy();
+      if (!journey) return;
+
+      expect(
+        commandOutcome(journey, {
+          kind: "journey",
+          result: {
+            journeyId: "synthetic-scenario",
+            success: false,
+            steps: [],
+            ...failure,
+          },
+        }).message,
+      ).toBe(SCENARIO_STOPPED);
+      expect(
+        commandOutcome(def("catalog-apply"), {
+          kind: "catalog",
+          result: { success: false, ...failure },
+        }).message,
+      ).toBe(
+        "Studio could not apply the catalog, so this environment may still differ from the file. Review the Catalog page, then try again.",
+      );
+    },
+  );
 
   it("never reads a blocked catalog apply as a reconciliation", () => {
     // applyCatalogAction resolves success:true having written nothing when an

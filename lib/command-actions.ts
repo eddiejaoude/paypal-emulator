@@ -22,7 +22,11 @@
 
 import { WEBHOOK_EVENTS } from "@/types";
 import { JOURNEY_CATALOG } from "@/lib/journey-catalog";
-import { describeSyncPartial } from "@/lib/mode-copy";
+import {
+  describeSyncPartial,
+  SCENARIO_STOPPED,
+  SYNC_FAILED,
+} from "@/lib/mode-copy";
 // Type-only: erased at compile time, so the "use server" modules these result
 // shapes come from never reach the client bundle or the unit-test process.
 import type { TunnelState } from "@/types";
@@ -305,6 +309,21 @@ const FEED_LINK: CommandOutcomeLink = {
 };
 
 /**
+ * What is left to say when a verb failed without words.
+ *
+ * Every refusal these actions can name arrives carrying its own sentence, so
+ * the three fallbacks below are only ever read after a failure that stated no
+ * reason. That cause is dropped from the result and logged instead, which
+ * makes the terminal the only record of it (app/actions/result.ts:70-75), and
+ * pointing at credentials there would send the developer back to the one
+ * check the action had just passed.
+ */
+const MESSAGELESS_NEXT_STEP =
+  "Try again, then check the terminal if it still fails.";
+
+const MODE_SWITCH_FAILED = `Studio could not switch to Sandbox mode, so offline data is still active. ${MESSAGELESS_NEXT_STEP}`;
+
+/**
  * Turn a raw Server Action result into the message (and destination) the
  * palette reports.
  *
@@ -335,7 +354,10 @@ export function commandOutcome(
       if (state.reconnecting) {
         return { ok: true, message: "Webhook tunnel reconnecting…" };
       }
-      return { ok: false, message: "The tunnel is unavailable." };
+      return {
+        ok: false,
+        message: `Studio could not start the webhook tunnel, so incoming PayPal events will not reach your app. ${MESSAGELESS_NEXT_STEP}`,
+      };
     }
     case "poller": {
       if (def.action === "stopPollingAction") {
@@ -345,7 +367,10 @@ export function commandOutcome(
       if (state.lastError) return { ok: false, message: state.lastError };
       return state.active
         ? { ok: true, message: "Poll-mode relay started.", link: FEED_LINK }
-        : { ok: false, message: "Poll mode did not start." };
+        : {
+            ok: false,
+            message: `Studio could not start poll mode, so PayPal events will not be relayed to your app. ${MESSAGELESS_NEXT_STEP}`,
+          };
     }
     case "sync": {
       const { result } = raw;
@@ -353,9 +378,7 @@ export function commandOutcome(
       if (!result.success) {
         return {
           ok: false,
-          message:
-            result.error ??
-            (syncing ? "Sync failed." : "Could not switch mode."),
+          message: result.error || (syncing ? SYNC_FAILED : MODE_SWITCH_FAILED),
         };
       }
       // A sync that lost a data type must not read as a clean success, for
@@ -374,7 +397,9 @@ export function commandOutcome(
         if (!result.success) {
           return {
             ok: false,
-            message: result.error ?? "Order creation failed.",
+            message:
+              result.error ||
+              "Studio could not create the order, so nothing was added. Open Test Lab to check the request, then try again.",
           };
         }
         const orderId = result.meta?.orderId;
@@ -395,7 +420,12 @@ export function commandOutcome(
         def.params?.kind === "fireEvent" ? def.params.eventType : "the event";
       return result.success
         ? { ok: true, message: `Fired ${eventType}.`, link: FEED_LINK }
-        : { ok: false, message: result.error ?? `Firing ${eventType} failed.` };
+        : {
+            ok: false,
+            message:
+              result.error ||
+              `Studio could not fire ${eventType}, so your app may not have received it. Check STUDIO_FORWARD_URL and your handler, then try again.`,
+          };
     }
     case "journey": {
       const { result } = raw;
@@ -405,12 +435,17 @@ export function commandOutcome(
             message: `Journey complete: ${result.steps.length} steps.`,
             link: FEED_LINK,
           }
-        : { ok: false, message: result.error ?? "Journey failed." };
+        : { ok: false, message: result.error || SCENARIO_STOPPED };
     }
     case "catalog": {
       const { result } = raw;
       if (!result.success) {
-        return { ok: false, message: result.error ?? "Catalog apply failed." };
+        return {
+          ok: false,
+          message:
+            result.error ||
+            "Studio could not apply the catalog, so this environment may still differ from the file. Review the Catalog page, then try again.",
+        };
       }
       // A blocked apply resolves success:true having written nothing — that is
       // a refusal, and must never read as a reconciliation (the same rule the
