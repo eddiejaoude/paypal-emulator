@@ -512,12 +512,25 @@ test.describe("Subscriptions page actions", () => {
   test("cancel announces its question, restores focus, and ends on the result", async ({
     page,
   }) => {
+    if (process.env.PW_PR_EVIDENCE === "1") {
+      await page.setViewportSize({ width: 1440, height: 900 });
+    }
     await page.goto("/dashboard/subscriptions");
     const row = page.locator(SARAH_ROW);
     const cancel = row.getByRole("button", {
       name: "Cancel subscription",
       exact: true,
     });
+    await expect(
+      page.getByRole("columnheader", { name: "Plan", exact: true }),
+    ).toBeVisible();
+    const columnWidths = await page
+      .getByRole("columnheader")
+      .evaluateAll((headers) =>
+        headers.map((header) =>
+          Math.round(header.getBoundingClientRect().width),
+        ),
+      );
 
     // First attempt backs out
     await cancel.focus();
@@ -528,11 +541,25 @@ test.describe("Subscriptions page actions", () => {
     const questionId = await keep.getAttribute("aria-describedby");
     expect(questionId).toBeTruthy();
     await expect(row.locator(`[id="${questionId}"]`)).toHaveText(
-      "Cancel: no undo?",
+      "Cancel this subscription? It cannot be undone.",
     );
     await expect(
       row.getByRole("button", { name: "Yes, cancel" }),
     ).toHaveAttribute("aria-describedby", questionId ?? "");
+    expect(
+      await page
+        .getByRole("columnheader")
+        .evaluateAll((headers) =>
+          headers.map((header) =>
+            Math.round(header.getBoundingClientRect().width),
+          ),
+        ),
+    ).toEqual(columnWidths);
+    if (process.env.PW_PR_EVIDENCE === "1") {
+      await page.screenshot({
+        path: "test-results/pr-evidence/after/subscriber-cancellation-confirmation.png",
+      });
+    }
 
     await page.keyboard.press("Escape");
     await expect(cancel).toBeFocused();

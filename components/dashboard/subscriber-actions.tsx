@@ -360,40 +360,49 @@ export function SubscriberActions({
   }
 
   if (confirmingCancel) {
+    // The 5rem cap is the column contract, not a guess at the copy. The action
+    // cell sits in an auto-layout table whose spare width is shared out in
+    // proportion to what each column asks for, so anything that raises this
+    // wrapper's intrinsic width drags every other column with it — w-min
+    // (124px here) moves five of the seven headers and fails the width
+    // assertion in e2e/subscription-lifecycle.spec.ts. The question wraps
+    // inside 5rem; the button row keeps its own width below it.
     return (
       <span
-        className="inline-flex items-center gap-1.5 whitespace-nowrap"
+        className="inline-flex w-20 flex-col items-start gap-1"
         onKeyDown={(event) => onConfirmationKeyDown(event, "cancel")}
       >
         <span id={cancelQuestionId} className="text-[11px] text-red-400">
-          Cancel: no undo?
+          Cancel this subscription? It cannot be undone.
         </span>
-        <Button
-          key="cancel-keep"
-          ref={keepRef}
-          onClick={() => dismissConfirmation("cancel")}
-          variant="default"
-          size="sm"
-          aria-describedby={cancelQuestionId}
-        >
-          Keep
-        </Button>
-        <Button
-          key="cancel-confirm"
-          onClick={() =>
-            run(
-              "Subscription cancelled",
-              () => cancelSubscriber(subscriptionId),
-              "terminal",
-            )
-          }
-          disabled={isPending}
-          variant="danger"
-          size="sm"
-          aria-describedby={cancelQuestionId}
-        >
-          Yes, cancel
-        </Button>
+        <span className="inline-flex gap-1.5 whitespace-nowrap">
+          <Button
+            key="cancel-keep"
+            ref={keepRef}
+            onClick={() => dismissConfirmation("cancel")}
+            variant="default"
+            size="sm"
+            aria-describedby={cancelQuestionId}
+          >
+            Keep
+          </Button>
+          <Button
+            key="cancel-confirm"
+            onClick={() =>
+              run(
+                "Subscription cancelled",
+                () => cancelSubscriber(subscriptionId),
+                "terminal",
+              )
+            }
+            disabled={isPending}
+            variant="danger"
+            size="sm"
+            aria-describedby={cancelQuestionId}
+          >
+            Yes, cancel
+          </Button>
+        </span>
       </span>
     );
   }
