@@ -4,9 +4,13 @@ import { cn } from "@/lib/cn";
  * The paint every "SECTION NAME" label in Studio wears — 51 copies of it
  * across 25 files before #188, in fourteen slightly different spellings.
  *
- * Exported for the same reason `buttonClass` is: a label that cannot render
- * this component (one built inside a template string) still has one place to
- * read the vocabulary from.
+ * Exported for the callers that cannot render the component below: the
+ * invoice and payout detail summaries (#553) put this vocabulary on a `<dt>`,
+ * which `as` does not accept, so they compose the string through `cn`. They
+ * override the size, weight and tracking, so what those two pages share with
+ * the headings is the case and the color: measured, the `<dt>` resolves to
+ * `uppercase text-zinc-400 text-[11px] font-normal tracking-wide`. Changing
+ * the size or weight here therefore does not reach them.
  */
 export const SECTION_LABEL =
   "text-xs font-semibold uppercase tracking-widest text-zinc-400";

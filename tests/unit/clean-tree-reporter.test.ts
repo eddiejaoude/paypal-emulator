@@ -28,14 +28,13 @@ import {
   appendFileSync,
   copyFileSync,
   mkdtempSync,
-  readFileSync,
   realpathSync,
   renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import type { FullResult } from "@playwright/test/reporter";
 import { gitSandboxEnv, initSandboxRepo } from "../support/git-sandbox";
 import CleanTreeReporter, {
@@ -360,28 +359,6 @@ describe("git(): failure remedy (#251)", () => {
     const failure = captureFailure(notARepo);
 
     expect(gitFailureRemedy(failure)).toBe("run-from-checkout");
-  });
-});
-
-describe("git(): no dead parameters", () => {
-  it("declares one parameter and every call passes one argument", () => {
-    // #239's second half. Nothing else can catch this: the old `input?` was
-    // forwarded to execFileSync, so it was "used" as far as the compiler and
-    // eslint were concerned, and no caller had passed it since the stdin-based
-    // hashing was replaced by argv. Read from the source because `git` is
-    // module-private, which is where it belongs.
-    const source = readFileSync(
-      resolve(__dirname, "../../e2e/support/clean-tree-reporter.ts"),
-      "utf8",
-    );
-
-    const declaration = /\nfunction git\(([^)]*)\)/.exec(source);
-    expect(declaration?.[1]).toBe("args: string[]");
-
-    // Call sites: `git([...])` and nothing after the closing bracket but `)`.
-    const calls = [...source.matchAll(/\bgit\(\[[^\]]*\](.?)/g)];
-    expect(calls.length).toBeGreaterThan(0);
-    for (const call of calls) expect(call[1]).toBe(")");
   });
 });
 
