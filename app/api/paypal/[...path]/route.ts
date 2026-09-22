@@ -13,6 +13,7 @@ import { forbiddenOrigin } from "@/lib/request-origin";
 import { FORWARD_REQUEST_HEADERS } from "@/lib/proxy-headers";
 import { CASSETTE_MISS_STATUS, cassetteMissBody } from "@/lib/cassette";
 import {
+  type CassetteHeaderValue,
   type Exchange,
   findRecording,
   getCassetteMode,
@@ -123,6 +124,13 @@ function noteUnreadableCassettes(headers: Record<string, string>): void {
   const unreadable = unreadableCassettes();
   if (unreadable.length === 0) return;
   headers["x-studio-cassette-unreadable"] = unreadable.join(", ");
+}
+
+function setCassetteHeader(
+  headers: Record<string, string>,
+  value: CassetteHeaderValue,
+): void {
+  headers["x-studio-cassette"] = value;
 }
 
 /** The interesting request headers, with credential values redacted. */
@@ -509,10 +517,8 @@ async function handle(req: Request): Promise<Response> {
         // Requests page must say so.
         target: "cassette",
       });
-      const headers: Record<string, string> = {
-        ...hit.headers,
-        "x-studio-cassette": "replay",
-      };
+      const headers: Record<string, string> = { ...hit.headers };
+      setCassetteHeader(headers, "replay");
       noteUnreadableCassettes(headers);
       if (hit.status === 204 || bytes.byteLength === 0) {
         return new NextResponse(null, { status: hit.status, headers });
@@ -535,8 +541,8 @@ async function handle(req: Request): Promise<Response> {
       });
       const headers: Record<string, string> = {
         "content-type": "application/json",
-        "x-studio-cassette": "miss",
       };
+      setCassetteHeader(headers, "miss");
       noteUnreadableCassettes(headers);
       return new NextResponse(responseBody, {
         status: CASSETTE_MISS_STATUS,
@@ -641,14 +647,21 @@ async function handle(req: Request): Promise<Response> {
       environment: target,
     }).catch((error: unknown) => {
       if (!(error instanceof MalformedCassetteError)) {
-        return "skipped-too-large" as const;
+        const message =
+          error instanceof Error
+            ? error.message
+            : "Studio could not record the cassette exchange.";
+        const cause =
+          error instanceof Error && "cause" in error ? error.cause : error;
+        console.error(`[studio] ${message}`, cause);
+        return "error-recording" as const;
       }
       const message = `[studio] ${error.message}`;
       if ("cause" in error) console.warn(message, error.cause);
       else console.warn(message);
       return "error-malformed" as const;
     });
-    responseHeaders["x-studio-cassette"] = outcome;
+    setCassetteHeader(responseHeaders, outcome);
   }
 
   if (res.status === 204 || responseBuffer.byteLength === 0) {

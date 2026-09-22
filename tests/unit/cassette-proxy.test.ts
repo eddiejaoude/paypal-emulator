@@ -19,6 +19,8 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
+import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import { tempDataDir } from "../support/temp-data-dir";
 import { at } from "../support/at";
@@ -194,6 +196,76 @@ describe("recording", () => {
       await store.deleteCassette(session);
     }
   });
+
+  it.each([
+    {
+      label: "unreadable session",
+      action: "read",
+      code: "ELOOP",
+      arrange: (path: string, session: string) => {
+        symlinkSync(session, path);
+        return () => undefined;
+      },
+    },
+    {
+      label: "interrupted session write",
+      action: "write",
+      code: "EIO",
+      arrange: (path: string, _session: string) => {
+        writeFileSync(
+          path,
+          JSON.stringify({
+            version: 1,
+            createdAt: "2026-09-21T14:23:45.123Z",
+            environment: "sandbox",
+            entries: [],
+          }),
+        );
+        const failure = Object.assign(new Error("EIO: i/o error, rename"), {
+          code: "EIO",
+        });
+        const rename = vi.spyOn(fs, "renameSync").mockImplementation(() => {
+          throw failure;
+        });
+        syncBuiltinESMExports();
+        return () => {
+          rename.mockRestore();
+          syncBuiltinESMExports();
+        };
+      },
+    },
+  ])(
+    "reports an $label as a recording error with its $code cause",
+    async ({ action, arrange, code }) => {
+      hoisted.offline = false;
+      await store.setCassetteMode("off");
+      const { session } = await store.setCassetteMode("record");
+      if (!session) throw new Error("Expected an open recording session.");
+      const path = join(DATA_DIR, "cassettes", session);
+      mkdirSync(join(DATA_DIR, "cassettes"), { recursive: true });
+      const restoreFailure = arrange(path, session);
+      fetchMock.mockResolvedValue(
+        new Response("{}", {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      );
+      const report = vi.spyOn(console, "error").mockImplementation(() => {});
+      try {
+        const res = await route.GET(proxyRequest("v2/checkout/orders/ORD-2"));
+        expect(res.status).toBe(200);
+        expect(res.headers.get("x-studio-cassette")).toBe("error-recording");
+        expect(report).toHaveBeenCalledWith(
+          `[studio] Studio could not ${action} cassette ${path}.`,
+          expect.objectContaining({ code }),
+        );
+      } finally {
+        report.mockRestore();
+        restoreFailure();
+        await store.deleteCassette(session);
+      }
+    },
+  );
 });
 
 describe("replaying", () => {

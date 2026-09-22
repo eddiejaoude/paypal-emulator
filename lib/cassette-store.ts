@@ -664,6 +664,8 @@ export function findRecording(key: string): CassetteEntry | null {
 // ─── Record ──────────────────────────────────────────────────────────────────
 
 export type RecordOutcome = "recorded" | "skipped-too-large";
+export type CassetteHeaderValue =
+  RecordOutcome | "replay" | "miss" | "error-malformed" | "error-recording";
 
 /**
  * Appends are serialised through this chain: two proxied requests finishing at
@@ -750,7 +752,9 @@ function appendEntry(
     // Never leave the fragment behind, and let the error surface: a swallowed
     // failure would report a recording that never landed.
     rmSync(tmp, { force: true });
-    throw err;
+    throw new Error(`Studio could not write cassette ${target}.`, {
+      cause: err,
+    });
   }
   index = null;
 }
