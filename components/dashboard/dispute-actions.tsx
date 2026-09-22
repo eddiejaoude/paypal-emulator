@@ -128,6 +128,11 @@ export function DisputeActions({
     target.focus();
     setSuccessDestination(null);
   }, [
+    // The four props below are never read in this effect: each is the mount
+    // condition of a focus target (awaitingSeller for Evidence, stage for
+    // Message, offerPending for Buyer accepts offer, resolved for the
+    // terminal span), so the refreshed render re-runs this effect and a
+    // destination that was still null at settle finally gets focused.
     awaitingSeller,
     isPending,
     offerPending,
