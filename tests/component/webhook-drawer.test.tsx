@@ -22,6 +22,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import type { WebhookDeliveryAttempt, WebhookEvent } from "@/types";
+import { DEV_SERVER_NEXT_STEP } from "@/lib/mode-copy";
 import { EventMeta } from "@/components/dashboard/webhooks/event-meta";
 import { AttemptTimeline } from "@/components/dashboard/webhooks/attempt-timeline";
 import { EventDrawer } from "@/components/dashboard/webhooks/payload-drawer";
@@ -384,7 +385,7 @@ describe("the retry button's fixed feedback", () => {
 
     await waitFor(() =>
       expect(screen.getByRole("status").textContent).toBe(
-        "Studio could not retry this webhook event. Check that the dev server is still running and send again.",
+        `Studio could not retry this webhook event. ${DEV_SERVER_NEXT_STEP}`,
       ),
     );
   });

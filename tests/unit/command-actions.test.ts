@@ -11,6 +11,7 @@ import {
   type StudioMode,
 } from "@/lib/command-actions";
 import { TRACKED_EVENTS } from "@/lib/coverage";
+import { SCENARIO_STOPPED, SYNC_FAILED } from "@/lib/mode-copy";
 import { at } from "../support/at";
 
 /**
@@ -345,9 +346,7 @@ describe("commandOutcome — sync and mode", () => {
           kind: "sync",
           result: { success: false, ...failure },
         }).message,
-      ).toBe(
-        "Studio could not finish the sync. Check the selected sandbox app's credentials in Settings, then sync again.",
-      );
+      ).toBe(SYNC_FAILED);
       expect(
         commandOutcome(def("mode-sandbox"), {
           kind: "sync",
@@ -534,9 +533,7 @@ describe("commandOutcome — journeys and catalog", () => {
             ...failure,
           },
         }).message,
-      ).toBe(
-        "Studio could not finish that scenario. Run it again, and check the step list on the card for how far it got.",
-      );
+      ).toBe(SCENARIO_STOPPED);
       expect(
         commandOutcome(def("catalog-apply"), {
           kind: "catalog",
