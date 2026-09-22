@@ -116,7 +116,18 @@ test.describe("Accessibility", () => {
     }
   });
 
-  // The rule-only audit fails at any impact and names contrast in its report.
+  // Not a severity gap, which is what this comment used to claim: axe-core
+  // hard-codes `color-contrast` at `impact: 'serious'`, so the cancellation
+  // audit below catches a regression here too. Measured, by putting both
+  // label sets back to zinc-500: BOTH tests fail, the cancellation one on
+  // `serious: color-contrast` at 3.67:1.
+  //
+  // What this test adds is where and when. `staticPageRoutes()` filters out
+  // any path containing "[", so `appPageRoutes()` never yields these two
+  // dynamic routes and the route loop above never opens them; the only other
+  // audit they get is the cancellation one, mid-interaction with a
+  // confirmation open. This is their resting-state audit, and it fails under
+  // a name that says contrast and says which surface.
   test("invoice and payout detail labels meet text contrast", async ({
     page,
   }) => {
