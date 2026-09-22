@@ -1,6 +1,6 @@
 import type { ComponentProps } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
   acceptClaim,
@@ -172,12 +172,27 @@ const rows = [
   },
 ] as const;
 
-/** The inline forms, each named by the fields it puts on screen. */
+/**
+ * The five states an open row can be in, each named by what it puts on
+ * screen. The accept confirmation has no field, so `fields` is 0 and its
+ * reach is its question: the sentence a user is answering.
+ */
 const forms = [
-  { state: "the message form", open: "Message", fields: 1 },
-  { state: "the escalation form", open: "Escalate", fields: 1 },
-  { state: "the evidence form", open: "Evidence", fields: 2 },
-  { state: "the offer form", open: "Offer", fields: 2 },
+  { state: "the message form", open: "Message", fields: 1, question: false },
+  {
+    state: "the escalation form",
+    open: "Escalate",
+    fields: 1,
+    question: false,
+  },
+  { state: "the evidence form", open: "Evidence", fields: 2, question: false },
+  { state: "the offer form", open: "Offer", fields: 2, question: false },
+  {
+    state: "the accept confirmation",
+    open: "Accept claim",
+    fields: 0,
+    question: true,
+  },
 ] as const;
 
 /**
@@ -260,7 +275,7 @@ describe("dispute action copy (#562)", () => {
 
   it.each(forms)(
     "keeps the house voice in $state",
-    async ({ open, fields }) => {
+    async ({ open, fields, question }) => {
       const user = userEvent.setup();
       const { container } = renderActions();
 
@@ -271,7 +286,15 @@ describe("dispute action copy (#562)", () => {
       expect(form.querySelectorAll("input")).toHaveLength(fields);
       expect(form.querySelectorAll("label")).toHaveLength(fields);
       const copy = userReadCopy(form);
-      expect(copy.length).toBeGreaterThanOrEqual(fields * 2);
+      if (question) {
+        // The confirmation asks rather than collects, so its reach is the
+        // announced question itself: without it there is one control label
+        // per button and no sentence to judge.
+        expect(within(form).getByRole("alert").textContent).not.toBe("");
+      }
+      expect(copy.length).toBeGreaterThanOrEqual(
+        fields * 2 + (question ? 1 : 0),
+      );
 
       expectHouseVoice(copy);
     },
