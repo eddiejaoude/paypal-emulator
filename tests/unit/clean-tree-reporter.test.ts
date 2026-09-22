@@ -300,10 +300,18 @@ describe("parseStatus: record shapes that are not a clean pair", () => {
  */
 describe("git(): failure remedy (#251)", () => {
   /** The fault, induced: a repository git is told to read as another user's. */
-  const differentOwnerEnv = {
-    LANG: "de_DE.UTF-8",
-    GIT_TEST_ASSUME_DIFFERENT_OWNER: "1",
-  };
+  const differentOwner = { GIT_TEST_ASSUME_DIFFERENT_OWNER: "1" };
+
+  /**
+   * A caller's own German locale, which the `LC_ALL: "C"` pin has to outrank.
+   * `LANGUAGE` is set beside `LANG` because gettext reads it FIRST: measured
+   * on git 2.55.0, an ambient `LANGUAGE=en_US` answers in English under
+   * `LC_ALL=de_DE.UTF-8`, so without this the contest is settled by whatever
+   * the developer's shell exports rather than by the pin. It does not soften
+   * the pin, which is the point of setting it: gettext ignores `LANGUAGE`
+   * under the C locale, so a pinned call still answers in English.
+   */
+  const germanCaller = { LANG: "de_DE.UTF-8", LANGUAGE: "de" };
 
   const captureFailure = (
     cwd: string,
@@ -338,13 +346,17 @@ describe("git(): failure remedy (#251)", () => {
         cwd: repo.dir,
         env: {
           ...env,
-          ...differentOwnerEnv,
+          ...germanCaller,
+          ...differentOwner,
           GIT_CONFIG_GLOBAL: globalConfig,
         },
       }).trim(),
     ).toBe(realpathSync(repo.dir));
 
-    const failure = captureFailure(repo.dir, differentOwnerEnv);
+    const failure = captureFailure(repo.dir, {
+      ...germanCaller,
+      ...differentOwner,
+    });
     expect(gitFailureRemedy(failure)).toBe("restore-ownership");
   });
 
@@ -355,15 +367,20 @@ describe("git(): failure remedy (#251)", () => {
    * failure into `run-from-checkout` advice, which is the one remedy the
    * reporter's own scrubbed environment has already ruled out.
    *
-   * Only a git with message catalogs can be shown doing it. Apple Git has
-   * none and prints English under any locale, which failed the gate on every
-   * branch for anyone whose PATH resolved it first (#576). So ask first, with
-   * a DIFFERENT fault on purpose: a probe that induced this one would BE the
-   * assertion, and an assertion that decides its own skip can never fail.
+   * Only a machine whose git answers in German can be shown doing it. Apple
+   * Git carries no message catalogs, and a host with no generated `de_DE`
+   * locale cannot select one either, so both answer in English whatever the
+   * environment says. That failed the gate on every branch for anyone whose
+   * PATH resolved Apple Git first (#576). So ask first, with a DIFFERENT
+   * fault on purpose: a probe that induced this one would BE the assertion,
+   * and an assertion that decides its own skip can never fail.
    */
   it("misreads the remedy when a caller's LC_ALL outranks the pin", (testContext) => {
     const plainDirectory = mkdtempSync(join(sandbox, "locale-probe-"));
-    const probe = captureFailure(plainDirectory, { LC_ALL: "de_DE.UTF-8" });
+    const probe = captureFailure(plainDirectory, {
+      ...germanCaller,
+      LC_ALL: "de_DE.UTF-8",
+    });
     if (String(probe).includes("not a git repository")) {
       const version = execFileSync(
         "git",
@@ -371,21 +388,25 @@ describe("git(): failure remedy (#251)", () => {
         gitExecutionOptions(),
       ).trim();
       testContext.skip(
-        `${version} ships no message catalogs: it answered a fault in English under LC_ALL=de_DE.UTF-8, so the localization the pin exists to prevent cannot happen here (#576)`,
+        `${version} answered a fault in English under LANG and LC_ALL de_DE.UTF-8 with LANGUAGE=de, so nothing on this machine can localize a git message and the misclassification below cannot be staged here (#576)`,
       );
       return;
     }
 
     const repo = seededRepo("dubious-ownership-localized");
     const localizedFailure = captureFailure(repo.dir, {
-      ...differentOwnerEnv,
+      ...germanCaller,
+      ...differentOwner,
       LC_ALL: "de_DE.UTF-8",
     });
 
     expect(String(localizedFailure)).not.toContain(
       "detected dubious ownership",
     );
-    expect(gitFailureRemedy(localizedFailure)).toBe("run-from-checkout");
+    expect(
+      gitFailureRemedy(localizedFailure),
+      "the wrong remedy, reached because the caller's locale won: a red here means this case or the LC_ALL pin is obsolete, not that the classifier regressed",
+    ).toBe("run-from-checkout");
   });
 
   it("keeps the checkout remedy for an ordinary git failure", () => {
