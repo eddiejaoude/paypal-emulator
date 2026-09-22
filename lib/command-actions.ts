@@ -308,8 +308,20 @@ const FEED_LINK: CommandOutcomeLink = {
   label: "View feed",
 };
 
-const MODE_SWITCH_FAILED =
-  "Studio could not switch to Sandbox mode, so offline data is still active. Check the selected sandbox app's credentials in Settings, then try again.";
+/**
+ * What is left to say when a verb failed without words.
+ *
+ * Every refusal these actions can name arrives carrying its own sentence, so
+ * the three fallbacks below are only ever read after a failure that stated no
+ * reason. That cause is dropped from the result and logged instead, which
+ * makes the terminal the only record of it (app/actions/result.ts:70-75), and
+ * pointing at credentials there would send the developer back to the one
+ * check the action had just passed.
+ */
+const MESSAGELESS_NEXT_STEP =
+  "Try again, then check the terminal if it still fails.";
+
+const MODE_SWITCH_FAILED = `Studio could not switch to Sandbox mode, so offline data is still active. ${MESSAGELESS_NEXT_STEP}`;
 
 /**
  * Turn a raw Server Action result into the message (and destination) the
@@ -344,8 +356,7 @@ export function commandOutcome(
       }
       return {
         ok: false,
-        message:
-          "Studio could not start the webhook tunnel, so incoming PayPal events will not reach your app. Try again, then check the terminal if it still fails.",
+        message: `Studio could not start the webhook tunnel, so incoming PayPal events will not reach your app. ${MESSAGELESS_NEXT_STEP}`,
       };
     }
     case "poller": {
@@ -358,8 +369,7 @@ export function commandOutcome(
         ? { ok: true, message: "Poll-mode relay started.", link: FEED_LINK }
         : {
             ok: false,
-            message:
-              "Studio could not start poll mode, so PayPal events will not be relayed to your app. Check the selected sandbox app's credentials, then try again.",
+            message: `Studio could not start poll mode, so PayPal events will not be relayed to your app. ${MESSAGELESS_NEXT_STEP}`,
           };
     }
     case "sync": {

@@ -282,7 +282,7 @@ describe("commandOutcome — poll mode", () => {
     ).toEqual({
       ok: false,
       message:
-        "Studio could not start poll mode, so PayPal events will not be relayed to your app. Check the selected sandbox app's credentials, then try again.",
+        "Studio could not start poll mode, so PayPal events will not be relayed to your app. Try again, then check the terminal if it still fails.",
     });
   });
 
@@ -354,7 +354,7 @@ describe("commandOutcome — sync and mode", () => {
           result: { success: false, ...failure },
         }).message,
       ).toBe(
-        "Studio could not switch to Sandbox mode, so offline data is still active. Check the selected sandbox app's credentials in Settings, then try again.",
+        "Studio could not switch to Sandbox mode, so offline data is still active. Try again, then check the terminal if it still fails.",
       );
     },
   );
