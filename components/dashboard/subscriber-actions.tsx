@@ -360,15 +360,19 @@ export function SubscriberActions({
   }
 
   if (confirmingCancel) {
+    // The 5rem cap is the column contract, not a guess at the copy. The action
+    // cell sits in an auto-layout table whose spare width is shared out in
+    // proportion to what each column asks for, so anything that raises this
+    // wrapper's intrinsic width drags every other column with it — w-min
+    // (124px here) moves five of the seven headers and fails the width
+    // assertion in e2e/subscription-lifecycle.spec.ts. The question wraps
+    // inside 5rem; the button row keeps its own width below it.
     return (
       <span
         className="inline-flex w-20 flex-col items-start gap-1"
         onKeyDown={(event) => onConfirmationKeyDown(event, "cancel")}
       >
-        <span
-          id={cancelQuestionId}
-          className="whitespace-normal text-[11px] text-red-400"
-        >
+        <span id={cancelQuestionId} className="text-[11px] text-red-400">
           Cancel this subscription? It cannot be undone.
         </span>
         <span className="inline-flex gap-1.5 whitespace-nowrap">
