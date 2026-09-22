@@ -292,7 +292,7 @@ describe("dispute inline form focus", () => {
   it("clears a stale success destination before restoring a form trigger", async () => {
     vi.mocked(makeDisputeOffer).mockResolvedValueOnce({ success: true });
     const user = userEvent.setup();
-    renderActions();
+    const view = renderActions();
 
     await user.click(screen.getByRole("button", { name: "Offer" }));
     await user.type(screen.getByLabelText("Offer amount"), "5.00");
@@ -307,6 +307,19 @@ describe("dispute inline form focus", () => {
     await user.click(screen.getByRole("button", { name: "Accept claim" }));
     await user.click(screen.getByRole("button", { name: "Keep" }));
 
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Accept claim" }),
+    );
+
+    // The buyer-offer destination was never reached, because the row had not
+    // refreshed while it was set. Mounting it now must not revive it: the
+    // trigger the user actually returned to keeps focus.
+    view.rerender(actions({ offerPending: true }));
+
+    const buyerAnswer = screen.getByRole("button", {
+      name: "Buyer accepts offer",
+    });
+    expect(document.activeElement).not.toBe(buyerAnswer);
     expect(document.activeElement).toBe(
       screen.getByRole("button", { name: "Accept claim" }),
     );
