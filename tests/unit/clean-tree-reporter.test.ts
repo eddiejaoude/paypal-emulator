@@ -313,6 +313,14 @@ describe("git(): failure remedy (#251)", () => {
    */
   const germanCaller = { LANG: "de_DE.UTF-8", LANGUAGE: "de" };
 
+  /**
+   * The same locale forced through `LC_ALL`, which is the variable the pin
+   * sets and therefore the one a caller has to win on. Held once: the probe
+   * and the assertion it licenses have to run under the same locale, or the
+   * probe is answering a question the assertion did not ask.
+   */
+  const germanCallerOverridingPin = { ...germanCaller, LC_ALL: "de_DE.UTF-8" };
+
   const captureFailure = (
     cwd: string,
     envOverrides: Record<string, string> = {},
@@ -367,20 +375,17 @@ describe("git(): failure remedy (#251)", () => {
    * failure into `run-from-checkout` advice, which is the one remedy the
    * reporter's own scrubbed environment has already ruled out.
    *
-   * Only a machine whose git answers in German can be shown doing it. Apple
-   * Git carries no message catalogs, and a host with no generated `de_DE`
-   * locale cannot select one either, so both answer in English whatever the
-   * environment says. That failed the gate on every branch for anyone whose
-   * PATH resolved Apple Git first (#576). So ask first, with a DIFFERENT
-   * fault on purpose: a probe that induced this one would BE the assertion,
-   * and an assertion that decides its own skip can never fail.
+   * Only a machine whose git answers in German can be shown doing it, and
+   * not every machine does: Apple Git carries no message catalogs at all, and
+   * a host that cannot resolve a German catalog answers in English too. That
+   * failed the gate on every branch for anyone whose PATH resolved Apple Git
+   * first (#576). So ask first, with a DIFFERENT fault on purpose: a probe
+   * that induced this one would BE the assertion, and an assertion that
+   * decides its own skip can never fail.
    */
   it("misreads the remedy when a caller's LC_ALL outranks the pin", (testContext) => {
     const plainDirectory = mkdtempSync(join(sandbox, "locale-probe-"));
-    const probe = captureFailure(plainDirectory, {
-      ...germanCaller,
-      LC_ALL: "de_DE.UTF-8",
-    });
+    const probe = captureFailure(plainDirectory, germanCallerOverridingPin);
     if (String(probe).includes("not a git repository")) {
       const version = execFileSync(
         "git",
@@ -388,16 +393,15 @@ describe("git(): failure remedy (#251)", () => {
         gitExecutionOptions(),
       ).trim();
       testContext.skip(
-        `${version} answered a fault in English under LANG and LC_ALL de_DE.UTF-8 with LANGUAGE=de, so nothing on this machine can localize a git message and the misclassification below cannot be staged here (#576)`,
+        `${version} answered a known fault in English under LANG=de_DE.UTF-8, LC_ALL=de_DE.UTF-8 and LANGUAGE=de, so the localization this case needs cannot be staged here (#576)`,
       );
       return;
     }
 
     const repo = seededRepo("dubious-ownership-localized");
     const localizedFailure = captureFailure(repo.dir, {
-      ...germanCaller,
+      ...germanCallerOverridingPin,
       ...differentOwner,
-      LC_ALL: "de_DE.UTF-8",
     });
 
     expect(String(localizedFailure)).not.toContain(
