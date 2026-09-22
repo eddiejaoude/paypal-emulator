@@ -299,6 +299,12 @@ describe("parseStatus: record shapes that are not a clean pair", () => {
  * that `gitFailureRemedy()` depends on.
  */
 describe("git(): failure remedy (#251)", () => {
+  /** The fault, induced: a repository git is told to read as another user's. */
+  const differentOwnerEnv = {
+    LANG: "de_DE.UTF-8",
+    GIT_TEST_ASSUME_DIFFERENT_OWNER: "1",
+  };
+
   const captureFailure = (
     cwd: string,
     envOverrides: Record<string, string> = {},
@@ -325,10 +331,6 @@ describe("git(): failure remedy (#251)", () => {
     const options = gitExecutionOptions();
     const env = options.env;
     if (!env) throw new Error("reporter git options have no environment");
-    const differentOwnerEnv = {
-      LANG: "de_DE.UTF-8",
-      GIT_TEST_ASSUME_DIFFERENT_OWNER: "1",
-    };
 
     expect(
       execFileSync("git", ["rev-parse", "--show-toplevel"], {
@@ -342,16 +344,48 @@ describe("git(): failure remedy (#251)", () => {
       }).trim(),
     ).toBe(realpathSync(repo.dir));
 
+    const failure = captureFailure(repo.dir, differentOwnerEnv);
+    expect(gitFailureRemedy(failure)).toBe("restore-ownership");
+  });
+
+  /**
+   * What the `LC_ALL: "C"` pin at e2e/support/clean-tree-reporter.ts:248 is
+   * for, stated as the damage without it: `gitFailureRemedy()` classifies by
+   * matching English words, so a caller's own locale turns a dubious-ownership
+   * failure into `run-from-checkout` advice, which is the one remedy the
+   * reporter's own scrubbed environment has already ruled out.
+   *
+   * Only a git with message catalogs can be shown doing it. Apple Git has
+   * none and prints English under any locale, which failed the gate on every
+   * branch for anyone whose PATH resolved it first (#576). So ask first, with
+   * a DIFFERENT fault on purpose: a probe that induced this one would BE the
+   * assertion, and an assertion that decides its own skip can never fail.
+   */
+  it("misreads the remedy when a caller's LC_ALL outranks the pin", (testContext) => {
+    const plainDirectory = mkdtempSync(join(sandbox, "locale-probe-"));
+    const probe = captureFailure(plainDirectory, { LC_ALL: "de_DE.UTF-8" });
+    if (String(probe).includes("not a git repository")) {
+      const version = execFileSync(
+        "git",
+        ["--version"],
+        gitExecutionOptions(),
+      ).trim();
+      testContext.skip(
+        `${version} ships no message catalogs: it answered a fault in English under LC_ALL=de_DE.UTF-8, so the localization the pin exists to prevent cannot happen here (#576)`,
+      );
+      return;
+    }
+
+    const repo = seededRepo("dubious-ownership-localized");
     const localizedFailure = captureFailure(repo.dir, {
       ...differentOwnerEnv,
       LC_ALL: "de_DE.UTF-8",
     });
+
     expect(String(localizedFailure)).not.toContain(
       "detected dubious ownership",
     );
-
-    const failure = captureFailure(repo.dir, differentOwnerEnv);
-    expect(gitFailureRemedy(failure)).toBe("restore-ownership");
+    expect(gitFailureRemedy(localizedFailure)).toBe("run-from-checkout");
   });
 
   it("keeps the checkout remedy for an ordinary git failure", () => {
