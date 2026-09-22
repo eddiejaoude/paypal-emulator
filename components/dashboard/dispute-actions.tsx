@@ -337,7 +337,7 @@ export function DisputeActions({
           key="form-submit"
           onClick={() =>
             run(
-              "Proof of fulfilment filed",
+              "Proof of fulfillment filed",
               () =>
                 provideDisputeEvidence(disputeId, {
                   evidenceType: "PROOF_OF_FULFILLMENT",
@@ -425,7 +425,7 @@ export function DisputeActions({
           ref={evidenceRef}
           onClick={() => openForm("evidence")}
           disabled={isPending}
-          title="Provide evidence — a proof of fulfilment with the tracking number"
+          title="Provide evidence: a proof of fulfillment with the tracking number"
           variant="default"
           size="sm"
         >
@@ -438,7 +438,7 @@ export function DisputeActions({
           ref={messageRef}
           onClick={() => openForm("message")}
           disabled={isPending}
-          title="Send the buyer a message — inquiries only"
+          title="Send the buyer a message: inquiries only"
           variant="default"
           size="sm"
         >
@@ -470,7 +470,7 @@ export function DisputeActions({
             )
           }
           disabled={isPending}
-          title="Accept the offer as the buyer (simulated) — PayPal refunds the offered amount"
+          title="Accept the offer as the buyer (simulated): PayPal refunds the offered amount"
           variant="default"
           size="sm"
         >
@@ -495,7 +495,7 @@ export function DisputeActions({
         ref={acceptRef}
         onClick={() => openForm("accept")}
         disabled={isPending}
-        title="Accept liability — resolves in the buyer's favour and refunds the capture"
+        title="Accept liability: this resolves the dispute in the buyer's favor and refunds the capture"
         variant="danger"
         size="sm"
       >
@@ -505,13 +505,13 @@ export function DisputeActions({
         key="action-seller-win"
         onClick={() =>
           run(
-            "Settled in your favour",
+            "Settled in your favor",
             () => adjudicateDispute(disputeId, "SELLER_FAVOR"),
             "terminal",
           )
         }
         disabled={isPending}
-        title="Sandbox-only adjudication: settle in your favour — no refund"
+        title="Sandbox-only adjudication: settle in your favor with no refund"
         variant="default"
         size="sm"
       >
@@ -527,7 +527,7 @@ export function DisputeActions({
           )
         }
         disabled={isPending}
-        title="Sandbox-only adjudication: settle in the buyer's favour — refunds the capture"
+        title="Sandbox-only adjudication: settle in the buyer's favor and refund the capture"
         variant="default"
         size="sm"
       >

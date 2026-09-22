@@ -580,7 +580,7 @@ test.describe("Dispute responses from the dashboard", () => {
     await row.getByLabel("Tracking number").fill("443844607820");
     await row.getByLabel("Evidence notes").fill("Delivered.");
     await row.getByRole("button", { name: "File evidence" }).click();
-    await expect(announced).toContainText("Proof of fulfilment filed");
+    await expect(announced).toContainText("Proof of fulfillment filed");
     await expect(row.getByText("PayPal reviewing")).toBeVisible();
 
     const res = await request.get(`${MOCK}/v1/customer/disputes/${disputeId}`, {

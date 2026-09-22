@@ -59,7 +59,7 @@ test.describe("Dispute adjudication from the dashboard", () => {
     await expect(row.getByText("Seller won")).toBeVisible();
     // The action reports the webhook it fired — the chip alone never says so.
     const announced = page.getByRole("status", { name: "Action updates" });
-    await expect(announced).toContainText("Settled in your favour");
+    await expect(announced).toContainText("Settled in your favor");
     await expect(announced).toContainText("CUSTOMER.DISPUTE.RESOLVED sent");
 
     // Seller won, so the capture is untouched and still refundable.
