@@ -495,7 +495,7 @@ export function DisputeActions({
         ref={acceptRef}
         onClick={() => openForm("accept")}
         disabled={isPending}
-        title="Accept liability: resolves in the buyer's favor and refunds the capture"
+        title="Accept liability: this resolves the dispute in the buyer's favor and refunds the capture"
         variant="danger"
         size="sm"
       >
