@@ -340,7 +340,7 @@ describe("the retry button's fixed feedback", () => {
     );
     const status = screen.getByRole("status");
     expect(status.textContent).toBe(
-      "Studio could not retry this webhook event; check the event and forward target, then retry the forward.",
+      "Studio could not retry this webhook event. Check the event and forward target, then retry the forward.",
     );
     // The button's accessible name is the fixed label alone — the sentence
     // that used to wrap it taller now lives outside it.
@@ -371,7 +371,7 @@ describe("the retry button's fixed feedback", () => {
 
     await waitFor(() =>
       expect(screen.getByRole("status").textContent).toBe(
-        "Your app rejected this webhook event; check its handler, then retry the forward.",
+        "Your app rejected this webhook event. Check its handler, then retry the forward.",
       ),
     );
   });

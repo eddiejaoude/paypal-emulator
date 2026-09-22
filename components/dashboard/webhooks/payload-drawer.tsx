@@ -147,7 +147,7 @@ export function EventDrawer({
         const data = (await res.json()) as { ok?: boolean };
         if (data.ok === false) {
           setResendError(
-            "Your app rejected this webhook event; check its handler, then retry the forward.",
+            "Your app rejected this webhook event. Check its handler, then retry the forward.",
           );
           setResendState("error");
         } else {
@@ -158,7 +158,7 @@ export function EventDrawer({
         const data = (await res.json()) as { message?: string };
         setResendError(
           data.message ||
-            "Studio could not retry this webhook event; check the event and forward target, then retry the forward.",
+            "Studio could not retry this webhook event. Check the event and forward target, then retry the forward.",
         );
         setResendState("error");
       }
