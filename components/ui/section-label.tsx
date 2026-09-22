@@ -3,8 +3,12 @@ import { cn } from "@/lib/cn";
 /**
  * The paint every "SECTION NAME" label in Studio wears — 51 copies of it
  * across 25 files before #188, in fourteen slightly different spellings.
+ *
+ * Exported for the callers that cannot render the component below: the
+ * invoice and payout detail summaries (#553) put this vocabulary on a `<dt>`,
+ * which `as` does not accept, so they compose the string through `cn`.
  */
-const SECTION_LABEL =
+export const SECTION_LABEL =
   "text-xs font-semibold uppercase tracking-widest text-zinc-400";
 
 /**
