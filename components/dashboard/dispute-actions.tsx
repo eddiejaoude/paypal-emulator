@@ -1,6 +1,12 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from "react";
 import {
   acceptClaim,
   acceptDisputeOffer,
@@ -31,6 +37,8 @@ interface Props {
 
 /** Which inline form the row is showing, if any. */
 type OpenForm = "message" | "evidence" | "offer" | "escalate" | "accept";
+type SuccessDestination =
+  "message" | "evidence" | "buyer-offer" | "accept" | "terminal";
 
 /**
  * Every response a merchant can make to a dispute, from the row.
@@ -57,6 +65,8 @@ export function DisputeActions({
       "whether the dispute moved, then try again.",
   });
   const [open, setOpen] = useState<OpenForm | null>(null);
+  const [successDestination, setSuccessDestination] =
+    useState<SuccessDestination | null>(null);
   const [text, setText] = useState("");
   const [offerAmount, setOfferAmount] = useState("");
   const [tracking, setTracking] = useState("");
@@ -68,8 +78,10 @@ export function DisputeActions({
   const messageRef = useRef<HTMLButtonElement>(null);
   const evidenceRef = useRef<HTMLButtonElement>(null);
   const offerRef = useRef<HTMLButtonElement>(null);
+  const buyerOfferRef = useRef<HTMLButtonElement>(null);
   const escalateRef = useRef<HTMLButtonElement>(null);
   const acceptRef = useRef<HTMLButtonElement>(null);
+  const terminalRef = useRef<HTMLSpanElement>(null);
   const returnTo = useRef<OpenForm | null>(null);
 
   useEffect(() => {
@@ -102,34 +114,94 @@ export function DisputeActions({
     triggers[trigger].current?.focus();
   }, [open]);
 
+  useEffect(() => {
+    if (!successDestination || isPending) return;
+    const destinations = {
+      message: messageRef,
+      evidence: evidenceRef,
+      "buyer-offer": buyerOfferRef,
+      accept: acceptRef,
+      terminal: terminalRef,
+    };
+    const target = destinations[successDestination].current;
+    if (!target) return;
+    target.focus();
+    setSuccessDestination(null);
+  }, [
+    // The four props below are never read in this effect: each is the mount
+    // condition of a focus target (awaitingSeller for Evidence, stage for
+    // Message, offerPending for Buyer accepts offer, resolved for the
+    // terminal span), so the refreshed render re-runs this effect and a
+    // destination that was still null at settle finally gets focused.
+    awaitingSeller,
+    isPending,
+    offerPending,
+    resolved,
+    stage,
+    successDestination,
+  ]);
+
+  function openForm(form: OpenForm) {
+    setSuccessDestination(null);
+    setOpen(form);
+  }
+
   function closeForm() {
     if (!open) return;
+    setSuccessDestination(null);
     returnTo.current = open;
     setOpen(null);
   }
 
-  function run(headline: string, action: () => Promise<DisputeActionResult>) {
+  function onFormKeyDown(event: ReactKeyboardEvent<HTMLSpanElement>) {
+    if (event.key !== "Escape") return;
+    event.preventDefault();
+    closeForm();
+  }
+
+  function run(
+    headline: string,
+    action: () => Promise<DisputeActionResult>,
+    destination: SuccessDestination,
+  ) {
+    const wasOpen = open;
+    setSuccessDestination(null);
     setOpen(null);
     runAction(action, {
       onSuccess: (result) => {
         setText("");
         setOfferAmount("");
         setTracking("");
+        setSuccessDestination(destination);
         toast.success(actionMessage(headline, result), {
           link: actionLink(result),
         });
       },
-      onError: (message) => toast.error(message),
+      onError: (message) => {
+        setOpen(wasOpen);
+        toast.error(message);
+      },
     });
   }
 
   if (resolved) {
-    return <NoActions />;
+    return (
+      <span
+        ref={terminalRef}
+        tabIndex={-1}
+        className="rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500"
+      >
+        <NoActions />
+      </span>
+    );
   }
 
   if (open === "accept") {
     return (
-      <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+      <span
+        className="inline-flex items-center gap-1.5 whitespace-nowrap"
+        onKeyDown={onFormKeyDown}
+      >
         <span
           id={acceptQuestionId}
           role="alert"
@@ -152,7 +224,11 @@ export function DisputeActions({
         <Button
           key="form-submit"
           onClick={() =>
-            run("Claim accepted, buyer refunded", () => acceptClaim(disputeId))
+            run(
+              "Claim accepted, buyer refunded",
+              () => acceptClaim(disputeId),
+              "terminal",
+            )
           }
           disabled={isPending}
           variant="danger"
@@ -168,7 +244,10 @@ export function DisputeActions({
   if (open === "message" || open === "escalate") {
     const escalating = open === "escalate";
     return (
-      <span className="inline-flex flex-wrap items-center gap-1.5">
+      <span
+        className="inline-flex flex-wrap items-center gap-1.5"
+        onKeyDown={onFormKeyDown}
+      >
         <label className="sr-only" htmlFor={`note-${disputeId}`}>
           {escalating ? "Escalation note" : "Message to the buyer"}
         </label>
@@ -198,11 +277,15 @@ export function DisputeActions({
           key="form-submit"
           onClick={() =>
             escalating
-              ? run("Escalated to a PayPal claim", () =>
-                  escalateDispute(disputeId, text),
+              ? run(
+                  "Escalated to a PayPal claim",
+                  () => escalateDispute(disputeId, text),
+                  "evidence",
                 )
-              : run("Message sent to the buyer", () =>
-                  sendDisputeMessage(disputeId, text),
+              : run(
+                  "Message sent to the buyer",
+                  () => sendDisputeMessage(disputeId, text),
+                  "message",
                 )
           }
           disabled={isPending || !text.trim()}
@@ -217,7 +300,10 @@ export function DisputeActions({
 
   if (open === "evidence") {
     return (
-      <span className="inline-flex flex-wrap items-center gap-1.5">
+      <span
+        className="inline-flex flex-wrap items-center gap-1.5"
+        onKeyDown={onFormKeyDown}
+      >
         <label className="sr-only" htmlFor={`tracking-${disputeId}`}>
           Tracking number
         </label>
@@ -250,13 +336,16 @@ export function DisputeActions({
         <Button
           key="form-submit"
           onClick={() =>
-            run("Proof of fulfilment filed", () =>
-              provideDisputeEvidence(disputeId, {
-                evidenceType: "PROOF_OF_FULFILLMENT",
-                notes: text,
-                carrier: "OTHER",
-                trackingNumber: tracking,
-              }),
+            run(
+              "Proof of fulfilment filed",
+              () =>
+                provideDisputeEvidence(disputeId, {
+                  evidenceType: "PROOF_OF_FULFILLMENT",
+                  notes: text,
+                  carrier: "OTHER",
+                  trackingNumber: tracking,
+                }),
+              "accept",
             )
           }
           disabled={isPending || !tracking.trim()}
@@ -271,7 +360,10 @@ export function DisputeActions({
 
   if (open === "offer") {
     return (
-      <span className="inline-flex flex-wrap items-center gap-1.5">
+      <span
+        className="inline-flex flex-wrap items-center gap-1.5"
+        onKeyDown={onFormKeyDown}
+      >
         <label className="sr-only" htmlFor={`offer-${disputeId}`}>
           Offer amount
         </label>
@@ -304,12 +396,15 @@ export function DisputeActions({
         <Button
           key="form-submit"
           onClick={() =>
-            run("Offer sent to the buyer", () =>
-              makeDisputeOffer(disputeId, {
-                note: text || "Partial refund offered",
-                offerType: "REFUND",
-                amount: offerAmount,
-              }),
+            run(
+              "Offer sent to the buyer",
+              () =>
+                makeDisputeOffer(disputeId, {
+                  note: text || "Partial refund offered",
+                  offerType: "REFUND",
+                  amount: offerAmount,
+                }),
+              "buyer-offer",
             )
           }
           disabled={isPending || !offerAmount.trim()}
@@ -326,8 +421,9 @@ export function DisputeActions({
     <span className="inline-flex flex-wrap items-center gap-1.5">
       {awaitingSeller && (
         <Button
+          key="action-evidence"
           ref={evidenceRef}
-          onClick={() => setOpen("evidence")}
+          onClick={() => openForm("evidence")}
           disabled={isPending}
           title="Provide evidence — a proof of fulfilment with the tracking number"
           variant="default"
@@ -338,8 +434,9 @@ export function DisputeActions({
       )}
       {stage === "INQUIRY" && (
         <Button
+          key="action-message"
           ref={messageRef}
-          onClick={() => setOpen("message")}
+          onClick={() => openForm("message")}
           disabled={isPending}
           title="Send the buyer a message — inquiries only"
           variant="default"
@@ -350,8 +447,9 @@ export function DisputeActions({
       )}
       {stage === "INQUIRY" && !offerPending && (
         <Button
+          key="action-offer"
           ref={offerRef}
-          onClick={() => setOpen("offer")}
+          onClick={() => openForm("offer")}
           disabled={isPending}
           title="Offer the buyer a refund to settle the inquiry"
           variant="default"
@@ -362,9 +460,13 @@ export function DisputeActions({
       )}
       {offerPending && (
         <Button
+          key="action-buyer-offer"
+          ref={buyerOfferRef}
           onClick={() =>
-            run("Offer accepted, buyer refunded", () =>
-              acceptDisputeOffer(disputeId),
+            run(
+              "Offer accepted, buyer refunded",
+              () => acceptDisputeOffer(disputeId),
+              "terminal",
             )
           }
           disabled={isPending}
@@ -377,8 +479,9 @@ export function DisputeActions({
       )}
       {stage === "INQUIRY" && (
         <Button
+          key="action-escalate"
           ref={escalateRef}
-          onClick={() => setOpen("escalate")}
+          onClick={() => openForm("escalate")}
           disabled={isPending}
           title="Escalate the inquiry to a PayPal claim"
           variant="default"
@@ -388,8 +491,9 @@ export function DisputeActions({
         </Button>
       )}
       <Button
+        key="action-accept"
         ref={acceptRef}
-        onClick={() => setOpen("accept")}
+        onClick={() => openForm("accept")}
         disabled={isPending}
         title="Accept liability — resolves in the buyer's favour and refunds the capture"
         variant="danger"
@@ -398,9 +502,12 @@ export function DisputeActions({
         Accept claim
       </Button>
       <Button
+        key="action-seller-win"
         onClick={() =>
-          run("Settled in your favour", () =>
-            adjudicateDispute(disputeId, "SELLER_FAVOR"),
+          run(
+            "Settled in your favour",
+            () => adjudicateDispute(disputeId, "SELLER_FAVOR"),
+            "terminal",
           )
         }
         disabled={isPending}
@@ -411,9 +518,12 @@ export function DisputeActions({
         Win as seller
       </Button>
       <Button
+        key="action-buyer-win"
         onClick={() =>
-          run("Settled for the buyer", () =>
-            adjudicateDispute(disputeId, "BUYER_FAVOR"),
+          run(
+            "Settled for the buyer",
+            () => adjudicateDispute(disputeId, "BUYER_FAVOR"),
+            "terminal",
           )
         }
         disabled={isPending}

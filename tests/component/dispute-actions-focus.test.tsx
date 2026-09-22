@@ -1,8 +1,14 @@
 import type { ComponentProps } from "react";
-import { describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { sendDisputeMessage } from "@/app/actions/dispute";
+import {
+  acceptClaim,
+  escalateDispute,
+  makeDisputeOffer,
+  provideDisputeEvidence,
+  sendDisputeMessage,
+} from "@/app/actions/dispute";
 import { DisputeActions } from "@/components/dashboard/dispute-actions";
 import { ToastProvider } from "@/components/ui/toast";
 
@@ -25,15 +31,23 @@ const baseProps = {
   amount: 42,
 } satisfies ComponentProps<typeof DisputeActions>;
 
+function actions(
+  overrides: Partial<ComponentProps<typeof DisputeActions>> = {},
+) {
+  return (
+    <ToastProvider>
+      <DisputeActions {...baseProps} {...overrides} />
+    </ToastProvider>
+  );
+}
+
 function renderActions(
   overrides: Partial<ComponentProps<typeof DisputeActions>> = {},
 ) {
-  return render(
-    <ToastProvider>
-      <DisputeActions {...baseProps} {...overrides} />
-    </ToastProvider>,
-  );
+  return render(actions(overrides));
 }
+
+beforeEach(() => vi.clearAllMocks());
 
 async function focusMoves(act: () => Promise<void>): Promise<Element[]> {
   const moves: Element[] = [];
@@ -86,6 +100,78 @@ function focusedControl(name: (typeof forms)[number]["target"]): HTMLElement {
     : screen.getByLabelText(name);
 }
 
+function terminalTarget(): HTMLElement {
+  const target = screen.getByText("no actions").parentElement;
+  if (!target) throw new Error("The terminal focus target is missing.");
+  return target;
+}
+
+const successfulForms = [
+  {
+    name: "message",
+    trigger: "Message",
+    field: ["Message to the buyer", "Delivered"] as const,
+    submit: "Send",
+    mockSuccess: () =>
+      vi.mocked(sendDisputeMessage).mockResolvedValueOnce({ success: true }),
+    wasCalled: () => expect(sendDisputeMessage).toHaveBeenCalledOnce(),
+    nextProps: { awaitingSeller: false },
+    destination: "Message",
+    findDestination: () => screen.getByRole("button", { name: "Message" }),
+  },
+  {
+    name: "evidence",
+    trigger: "Evidence",
+    field: ["Tracking number", "443844607820"] as const,
+    submit: "File evidence",
+    mockSuccess: () =>
+      vi
+        .mocked(provideDisputeEvidence)
+        .mockResolvedValueOnce({ success: true }),
+    wasCalled: () => expect(provideDisputeEvidence).toHaveBeenCalledOnce(),
+    nextProps: { awaitingSeller: false },
+    destination: "Accept claim",
+    findDestination: () => screen.getByRole("button", { name: "Accept claim" }),
+  },
+  {
+    name: "offer",
+    trigger: "Offer",
+    field: ["Offer amount", "5.00"] as const,
+    submit: "Send offer",
+    mockSuccess: () =>
+      vi.mocked(makeDisputeOffer).mockResolvedValueOnce({ success: true }),
+    wasCalled: () => expect(makeDisputeOffer).toHaveBeenCalledOnce(),
+    nextProps: { awaitingSeller: false, offerPending: true },
+    destination: "Buyer accepts offer",
+    findDestination: () =>
+      screen.getByRole("button", { name: "Buyer accepts offer" }),
+  },
+  {
+    name: "escalation",
+    trigger: "Escalate",
+    field: ["Escalation note", "No answer"] as const,
+    submit: "Escalate",
+    mockSuccess: () =>
+      vi.mocked(escalateDispute).mockResolvedValueOnce({ success: true }),
+    wasCalled: () => expect(escalateDispute).toHaveBeenCalledOnce(),
+    nextProps: { stage: "CHARGEBACK" as const, awaitingSeller: true },
+    destination: "Evidence",
+    findDestination: () => screen.getByRole("button", { name: "Evidence" }),
+  },
+  {
+    name: "accept claim",
+    trigger: "Accept claim",
+    field: null,
+    submit: "Yes, accept",
+    mockSuccess: () =>
+      vi.mocked(acceptClaim).mockResolvedValueOnce({ success: true }),
+    wasCalled: () => expect(acceptClaim).toHaveBeenCalledOnce(),
+    nextProps: { resolved: true },
+    destination: "no actions",
+    findDestination: terminalTarget,
+  },
+] as const;
+
 describe("dispute inline form focus", () => {
   it.each(forms)(
     "moves focus to the named control when $name opens",
@@ -118,6 +204,126 @@ describe("dispute inline form focus", () => {
       expect(document.activeElement).toBe(returned);
     },
   );
+
+  it.each(forms)(
+    "returns focus to the $name trigger when Escape closes the form",
+    async ({ trigger, target, close }) => {
+      const user = userEvent.setup();
+      renderActions();
+
+      await user.click(screen.getByRole("button", { name: trigger }));
+      expect(document.activeElement).toBe(focusedControl(target));
+      await user.keyboard("{Escape}");
+
+      const returned = screen.getByRole("button", { name: trigger });
+      expect(document.activeElement).toBe(returned);
+      expect(screen.queryByRole("button", { name: close })).toBeNull();
+    },
+  );
+
+  it.each(successfulForms)(
+    "$name success moves focus to $destination",
+    async ({
+      trigger,
+      field,
+      submit,
+      mockSuccess,
+      wasCalled,
+      nextProps,
+      findDestination,
+    }) => {
+      mockSuccess();
+      const user = userEvent.setup();
+      const view = renderActions();
+
+      await user.click(screen.getByRole("button", { name: trigger }));
+      if (field) await user.type(screen.getByLabelText(field[0]), field[1]);
+      await user.click(screen.getByRole("button", { name: submit }));
+      await waitFor(wasCalled);
+      await waitFor(() =>
+        expect(
+          screen.getByRole("status", { name: "Action updates" }).textContent,
+        ).not.toBe(""),
+      );
+
+      view.rerender(actions(nextProps));
+      const destination = findDestination();
+      await waitFor(() => expect(document.activeElement).toBe(destination));
+    },
+  );
+
+  it("does not steal focus when refreshed props change an open form", async () => {
+    const user = userEvent.setup();
+    const view = renderActions();
+
+    await user.click(screen.getByRole("button", { name: "Offer" }));
+    const note = screen.getByLabelText("Offer note");
+    await user.tab();
+    expect(document.activeElement).toBe(note);
+
+    view.rerender(actions({ awaitingSeller: false }));
+
+    expect(document.activeElement).toBe(note);
+  });
+
+  it("reopens a failed form with its typed values and focus intact", async () => {
+    vi.mocked(makeDisputeOffer).mockResolvedValueOnce({
+      success: false,
+      error: "Studio refused that offer.",
+    });
+    const user = userEvent.setup();
+    renderActions();
+
+    await user.click(screen.getByRole("button", { name: "Offer" }));
+    await user.type(screen.getByLabelText("Offer amount"), "5.00");
+    await user.type(screen.getByLabelText("Offer note"), "Five back?");
+    await user.click(screen.getByRole("button", { name: "Send offer" }));
+
+    const amount = await screen.findByLabelText("Offer amount");
+    const note = screen.getByLabelText("Offer note");
+    expect((amount as HTMLInputElement).value).toBe("5.00");
+    expect((note as HTMLInputElement).value).toBe("Five back?");
+    expect(document.activeElement).toBe(amount);
+    expect(
+      screen.getByRole("alert", { name: "Action errors" }).textContent,
+    ).toContain("Studio refused that offer.");
+  });
+
+  it("clears a stale success destination before restoring a form trigger", async () => {
+    vi.mocked(makeDisputeOffer).mockResolvedValueOnce({ success: true });
+    const user = userEvent.setup();
+    const view = renderActions();
+
+    await user.click(screen.getByRole("button", { name: "Offer" }));
+    await user.type(screen.getByLabelText("Offer amount"), "5.00");
+    await user.click(screen.getByRole("button", { name: "Send offer" }));
+    await waitFor(() => expect(makeDisputeOffer).toHaveBeenCalledOnce());
+    await waitFor(() =>
+      expect(
+        screen.getByRole("status", { name: "Action updates" }).textContent,
+      ).not.toBe(""),
+    );
+
+    await user.click(screen.getByRole("button", { name: "Accept claim" }));
+    await user.click(screen.getByRole("button", { name: "Keep" }));
+
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Accept claim" }),
+    );
+
+    // The buyer-offer destination was never reached, because the row had not
+    // refreshed while it was set. Mounting it now must not revive it: the
+    // trigger the user actually returned to keeps focus.
+    view.rerender(actions({ offerPending: true }));
+
+    const buyerAnswer = screen.getByRole("button", {
+      name: "Buyer accepts offer",
+    });
+    expect(document.activeElement).not.toBe(buyerAnswer);
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Accept claim" }),
+    );
+  });
 
   it("returns focus in the chargeback layout without reusing Keep", async () => {
     const user = userEvent.setup();

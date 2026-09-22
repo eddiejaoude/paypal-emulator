@@ -183,6 +183,24 @@ test.describe("Disputes page", () => {
     }
   });
 
+  test("Escape dismisses a dispute form and restores trigger focus", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/disputes");
+    const row = page.locator(`tr[id="${SAMPLE_DISPUTES.needsResponse}"]`);
+    const offer = row.getByRole("button", { name: "Offer", exact: true });
+
+    await focusByTab(page, offer);
+    await expect(offer).toBeFocused();
+    await offer.press("Enter");
+    const amount = row.getByLabel("Offer amount");
+    await expect(amount).toBeFocused();
+    await amount.press("Escape");
+
+    await expect(offer).toBeFocused();
+    await expect(amount).toHaveCount(0);
+  });
+
   test("simulate form opens a dispute; accept-claim resolves it from the row", async ({
     page,
     request,
@@ -504,14 +522,16 @@ test.describe("Dispute responses from the dashboard", () => {
     await expect(row.getByLabel("Offer amount")).toBeFocused();
     await row.getByLabel("Offer amount").fill("5.00");
     await row.getByLabel("Offer note").fill("Five back?");
-    await row.getByRole("button", { name: "Send offer" }).click();
+    await row.getByRole("button", { name: "Send offer" }).press("Enter");
     await expect(announced).toContainText("Offer sent to the buyer");
 
     // While an offer is outstanding the row offers the buyer's answer and
     // no second offer — exactly the dispute's own links.
-    await expect(
-      row.getByRole("button", { name: "Buyer accepts offer" }),
-    ).toBeVisible();
+    const buyerAcceptsOffer = row.getByRole("button", {
+      name: "Buyer accepts offer",
+    });
+    await expect(buyerAcceptsOffer).toBeVisible();
+    await expect(buyerAcceptsOffer).toBeFocused();
     // Exact, or "Buyer accepts offer" would match this too.
     await expect(
       row.getByRole("button", { name: "Offer", exact: true }),
