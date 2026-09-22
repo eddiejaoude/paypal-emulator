@@ -116,6 +116,39 @@ test.describe("Accessibility", () => {
     }
   });
 
+  // Not a severity gap, which is what this comment used to claim: axe-core
+  // hard-codes `color-contrast` at `impact: 'serious'`, so the cancellation
+  // audit below catches a regression here too. Measured, by putting both
+  // label sets back to zinc-500: BOTH tests fail, the cancellation one on
+  // `serious: color-contrast` at 3.67:1.
+  //
+  // What this test adds is where and when. `staticPageRoutes()` filters out
+  // any path containing "[", so `appPageRoutes()` never yields these two
+  // dynamic routes and the route loop above never opens them; the only other
+  // audit they get is the cancellation one, mid-interaction with a
+  // confirmation open. This is their resting-state audit, and it fails under
+  // a name that says contrast and says which surface.
+  test("invoice and payout detail labels meet text contrast", async ({
+    page,
+  }) => {
+    const details = [
+      {
+        label: "invoice detail summary",
+        url: `/dashboard/invoices/${SAMPLE_INVOICES.sent}`,
+      },
+      {
+        label: "payout detail summary",
+        url: `/dashboard/payouts/${SAMPLE_PAYOUT_BATCHES.success}`,
+      },
+    ];
+
+    for (const detail of details) {
+      await page.goto(detail.url);
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      await expectNoViolationsOfRule(page, detail.label, "color-contrast");
+    }
+  });
+
   test("status explanations on webhooks and payouts have no serious violations", async ({
     page,
   }) => {
@@ -201,8 +234,7 @@ test.describe("Accessibility", () => {
     await expect(page.getByRole("button", { name: "Keep" })).toBeFocused();
     await expectNoSeriousA11yViolations(
       page,
-      "the invoice cancellation confirmation; #553 tracks summary labels",
-      "dl.grid dt",
+      "the invoice cancellation confirmation",
     );
     await page.keyboard.press("Escape");
     await expect(page.getByRole("button", { name: "Cancel" })).toBeFocused();
@@ -212,8 +244,7 @@ test.describe("Accessibility", () => {
     await expect(page.getByRole("button", { name: "Keep" })).toBeFocused();
     await expectNoSeriousA11yViolations(
       page,
-      "the payout cancellation confirmation; #553 tracks summary labels",
-      "dl.grid dt",
+      "the payout cancellation confirmation",
     );
     await page.keyboard.press("Escape");
     await expect(
