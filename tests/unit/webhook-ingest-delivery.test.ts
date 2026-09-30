@@ -708,11 +708,57 @@ describe("handleDelivery — what PayPal is told about the handler's answer", ()
     }
   });
 
-  it("forwards nothing and asks for a redelivery when the window is already spent", async () => {
-    const { ACKNOWLEDGMENT_WINDOW_MS } = await openIngest();
-    const { eventId, transmissionId } = ids("ack-spent");
+  it.each([
+    { left: "the window is already spent", remainingMs: () => -1_000 },
+    {
+      left: "1 ms under the minimum budget is left",
+      remainingMs: (minimum: number) => minimum - 1,
+    },
+  ])(
+    "forwards nothing and asks for a redelivery when $left",
+    async ({ remainingMs }) => {
+      const { ACKNOWLEDGMENT_WINDOW_MS, MIN_FORWARD_BUDGET_MS } =
+        await openIngest();
+      const { eventId, transmissionId } = ids("ack-spent");
+      router.on(VERIFY_PATH, () => {
+        vi.setSystemTime(
+          Date.now() +
+            ACKNOWLEDGMENT_WINDOW_MS -
+            remainingMs(MIN_FORWARD_BUDGET_MS),
+        );
+        return { json: { verification_status: "SUCCESS" } };
+      });
+      router.on(FORWARD_URL, { status: 200, json: { ok: true } });
+      vi.useFakeTimers({ toFake: ["Date"] });
+      try {
+        const { res } = await deliver({
+          rawBody: eventBody({ id: eventId }),
+          transmissionId,
+        });
+
+        expect(res.status).toBe(503);
+        expect(res.headers.get("Retry-After")).toBe("60");
+        // No attempt is recorded, so nothing in the feed blames a handler
+        // that was never given time to answer.
+        expect(router.to(FORWARD_URL)).toHaveLength(0);
+        // Stored and verified, so PayPal's redelivery is what forwards it.
+        const stored = await row(transmissionId);
+        expect(stored.verification).toBe("verified");
+        expect(stored.attempts).toEqual([]);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it("still forwards with exactly the minimum budget left", async () => {
+    const { ACKNOWLEDGMENT_WINDOW_MS, MIN_FORWARD_BUDGET_MS } =
+      await openIngest();
+    const { eventId, transmissionId } = ids("ack-min");
     router.on(VERIFY_PATH, () => {
-      vi.setSystemTime(Date.now() + ACKNOWLEDGMENT_WINDOW_MS + 1_000);
+      vi.setSystemTime(
+        Date.now() + ACKNOWLEDGMENT_WINDOW_MS - MIN_FORWARD_BUDGET_MS,
+      );
       return { json: { verification_status: "SUCCESS" } };
     });
     router.on(FORWARD_URL, { status: 200, json: { ok: true } });
@@ -723,13 +769,10 @@ describe("handleDelivery — what PayPal is told about the handler's answer", ()
         transmissionId,
       });
 
-      expect(res.status).toBe(503);
-      expect(res.headers.get("Retry-After")).toBe("60");
-      expect(router.to(FORWARD_URL)).toHaveLength(0);
-      // Stored and verified, so PayPal's redelivery is what forwards it.
-      const stored = await row(transmissionId);
-      expect(stored.verification).toBe("verified");
-      expect(stored.attempts).toEqual([]);
+      expect(res.status).toBe(200);
+      expect((await row(transmissionId)).attempts.map((a) => a.status)).toEqual(
+        [200],
+      );
     } finally {
       vi.useRealTimers();
     }

@@ -80,8 +80,8 @@ import { nowIso } from "@/lib/now";
  *             so PayPal redelivers on its own schedule and the redelivery
  *             is relayed again. PayPal's retries are the recovery path.
  *        503  Studio could not finish in time: verification is pending
- *             (see redelivery), or the window ran out before the forward
- *             could start.
+ *             (see redelivery), or too little of the window was left to
+ *             give the handler MIN_FORWARD_BUDGET_MS.
  *      UI-driven actions use the other methods: PUT re-forwards, PATCH
  *      re-verifies a held delivery.
  *
@@ -373,6 +373,14 @@ export function queueForwardStored(opts: ForwardStoredOpts): boolean {
 export const ACKNOWLEDGMENT_WINDOW_MS = 25_000;
 
 /**
+ * The least time worth giving a handler. Below this a forward cannot be
+ * answered, and its attempt would read "timed out" and blame a handler that
+ * never had a chance, so relayToApp leaves the attempt to PayPal's
+ * redelivery instead.
+ */
+export const MIN_FORWARD_BUDGET_MS = 1_000;
+
+/**
  * Relay one tunnel attempt to the developer's app and answer PayPal with
  * what the app did with it (#345): 200 when it accepted the event (or there
  * was nothing to forward to, or the policy blocked the forward), 502 when it
@@ -382,11 +390,11 @@ export const ACKNOWLEDGMENT_WINDOW_MS = 25_000;
  * one Studio made up.
  *
  * Bounded: the forward gets FORWARD_TIMEOUT_MS or whatever is left of the
- * window, whichever is less. With nothing left, it does not start at all and
- * PayPal gets a 503: the row is stored, verified and visibly unforwarded, and
- * PayPal's redelivery relays it. #17's rule stands, restated: a hung handler
- * can delay the answer by at most the forward timeout, never past PayPal's
- * window.
+ * window, whichever is less. With less than MIN_FORWARD_BUDGET_MS left, it
+ * does not start at all and PayPal gets a 503: the row is stored, verified
+ * and visibly unforwarded, and PayPal's redelivery relays it. #17's rule
+ * stands, restated: a hung handler can delay the answer by at most the
+ * forward timeout, never past PayPal's window.
  */
 async function relayToApp(
   opts: ForwardStoredOpts,
@@ -403,11 +411,11 @@ async function relayToApp(
     FORWARD_TIMEOUT_MS,
     ackDeadlineEpochMs - Date.now(),
   );
-  if (forwardDeadlineMs <= 0) {
+  if (forwardDeadlineMs < MIN_FORWARD_BUDGET_MS) {
     console.warn(
-      `[studio] Not forwarding ${opts.rowId} on this attempt: PayPal's ` +
-        "acknowledgment window was spent before the forward could start. " +
-        "PayPal will redeliver it.",
+      `[studio] Not forwarding ${opts.rowId} on this attempt: less than ` +
+        `${MIN_FORWARD_BUDGET_MS / 1000}s of PayPal's acknowledgment window ` +
+        "was left for your handler. PayPal will redeliver it.",
     );
     return NextResponse.json(body, {
       status: 503,

@@ -174,9 +174,10 @@ NOTHING`, so the gate is one atomic statement: two redeliveries arriving at
   be reached, so PayPal's own retries recover a failing handler (#345).
   PayPal gives up waiting after roughly 30 seconds, so the receive path asks
   verify-webhook-signature once with a 5-second timeout, gives the handler at
-  most 5 seconds, and never starts a forward once its 25-second budget from
-  arrival is spent (it answers 503 instead). Neither a PayPal outage nor a
-  hung local handler can push the acknowledgement past PayPal's window.
+  most 5 seconds, and never starts a forward with less than 1 second of its
+  25-second budget from arrival left (it answers 503 instead). Neither a
+  PayPal outage nor a hung local handler can push the acknowledgement past
+  PayPal's window.
   Nothing about the fail-closed decision moves: it is made before the relay
   starts, a delivery that fails it is never relayed, and a redelivery is
   relayed only after its own signature verifies.
