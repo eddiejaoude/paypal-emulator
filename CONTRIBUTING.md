@@ -366,6 +366,42 @@ is a regression on six pages at once.
 one API jsdom lacks and the components need (`matchMedia`). Add to it only what
 jsdom genuinely does not implement — a shared fixture is a shared assumption.
 
+### A focused e2e run
+
+The e2e suite narrows the same way. Build once, then name the spec and its
+project:
+
+```bash
+npx next build                                                # once: every server waits for .next/BUILD_ID
+npx playwright test e2e/disputes.spec.ts --project=chromium   # boots the offline server and nothing else
+npm test -- e2e/disputes.spec.ts --project=chromium           # the same, with the build in front (pretest)
+```
+
+Playwright's `webServer` list is global, so `playwright.config.ts` picks it
+from the command line (`e2e/support/server-selection.ts`, #539). A spec file
+belongs to the project whose `testMatch` claims it, that project needs the
+server on its `baseURL` port, and a server brings whatever its own
+environment dials: the fake PayPal behind `STUDIO_PAYPAL_API_BASE`, the
+forward sink behind `STUDIO_FORWARD_URL`. `--project` alone, a test filter
+alone, or both all narrow it, and the run says what it picked before the
+first test:
+
+```text
+[e2e servers] starting 1 of 17 web servers for this selection: http://localhost:3999. …
+```
+
+A bare `npm test`, `npm run test:e2e:coverage` (and so the pre-push hook) and
+UI mode (`npm run test:ui`, where other projects can be ticked later) still
+start all seventeen.
+
+A spec that reaches a server other than its project's own, by importing that
+server's port from `e2e/support/ports.ts`, needs a row in `CROSS_SERVER_SPECS`
+in `playwright.config.ts`. Without one, a focused run of it starts without
+that server and fails on a refused connection; the `[e2e servers]` line names
+the table. `tests/unit/e2e-server-selection.test.ts` reads every spec's
+imports and fails on the missing row, and on a project whose `baseURL` port
+no `webServer` entry binds.
+
 ### Mocking policy
 
 **A test may not mock the module it is nominally protecting**, and every
