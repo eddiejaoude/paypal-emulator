@@ -280,7 +280,7 @@ This is where Studio shines. The full flow:
 1. Set `STUDIO_FORWARD_URL` in `.env.local` to your app's webhook handler (e.g. `http://localhost:3000/api/webhooks/paypal`)
 2. Click **Enable tunnel** in the header: Studio spins up a Cloudflare Quick Tunnel and registers it as a webhook endpoint with your PayPal app automatically
 3. Trigger a payment or subscription event in your integration
-4. PayPal sends the webhook to the tunnel → Studio verifies the signature with PayPal → Studio forwards it to your local handler → your handler's answer goes back to PayPal, so a handler that fails gets PayPal's own retries and every redelivery reaches it again ([details](app/docs/webhooks/page.mdx))
+4. PayPal sends the webhook to the tunnel → Studio verifies the signature with PayPal → Studio forwards it to your local handler → your handler's answer goes back to PayPal, so a handler that fails gets PayPal's own retries and every redelivery reaches it again ([details](http://localhost:2999/docs/webhooks#acknowledgment-and-redelivery))
 5. Watch the event appear in real time on the **Webhooks** page, including the payload, delivery status, and any forwarding errors
 6. From the payload drawer, **Copy TS type** to get generated TypeScript interfaces for the exact payload delivered, or **Download fixture** to save the body as JSON for your test suite
 

@@ -124,9 +124,15 @@ machine, by mode" below. Understanding both helps you judge what matters:
 - **The Cloudflare tunnel exposes exactly one route.** When you enable the
   tunnel, the host gate (`proxy.ts`) rejects every tunnel-origin request
   except `POST /api/webhooks/paypal` with an empty 404. That route fails
-  closed: deliveries are refused while no webhook is registered, replayed
-  transmission ids are ignored, bodies are size-capped, and Studio only acts
-  on events whose signature PayPal verified.
+  closed: deliveries are refused while no webhook is registered, a replayed
+  delivery is never stored or processed twice, bodies are size-capped, and
+  Studio only acts on events whose signature PayPal verified. A replay is
+  not always dropped, though: a verbatim copy of a verified attempt (same
+  transmission id, bytes and headers) verifies again, because its signature
+  is genuine, and is relayed to your handler like any PayPal redelivery.
+  Studio does not depend on the transmission id being fresh, so your
+  handler's own de-duplication by event id is what absorbs it, exactly as it
+  must in production.
 - **Studio does not relay what it cannot authenticate.** A delivery whose
   signature verification returns `FAILURE`, and any tunnel-origin delivery
   Studio could not verify at all, is stored and shown in the Webhooks page

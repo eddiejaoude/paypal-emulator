@@ -15,9 +15,9 @@
  * The claims these tests exist to defend (#345): every attempt PayPal makes
  * and PayPal signed reaches the developer's app, the app's answer is what
  * PayPal is told, and however many attempts arrive, Studio stores the event
- * once and applies it to its own tables once. A replayed transmission id, a
- * rejected event's redelivery, and a body that is not the stored one never
- * reach the app at all.
+ * once and applies it to its own tables once. A transmission id reused on
+ * different bytes, a rejected event's redelivery, and a body that is not the
+ * stored one never reach the app at all.
  *
  * Real SQLite in a temp dir; a routing `fetch` stub for the PayPal API and
  * the forward target. Nothing in lib/ is mocked, except in the last two
@@ -305,6 +305,28 @@ describe("handleDelivery — one event, one forward", () => {
     expect(router.to(FORWARD_URL)).toHaveLength(1);
     // The stored row is still the first delivery's event.
     expect((await row(first.transmissionId)).rawBody).toContain(first.eventId);
+  });
+
+  it("relays a verbatim replay of a verified attempt, and stores it once", async () => {
+    // Same transmission id, bytes and headers: the signature is genuine, so
+    // PayPal confirms it again and Studio relays it like any redelivery
+    // (SECURITY.md). Storage and processing are what stay once; the
+    // handler's de-duplication by event id is what absorbs the replay.
+    const { eventId, transmissionId } = ids("replay-verbatim");
+    const rawBody = eventBody({ id: eventId });
+    router.on(VERIFY_PATH, { json: { verification_status: "SUCCESS" } });
+    router.on(FORWARD_URL, { status: 200, json: { ok: true } });
+
+    await deliver({ rawBody, transmissionId });
+    const { res, body } = await deliver({ rawBody, transmissionId });
+
+    expect(res.status).toBe(200);
+    expect(body).toEqual({ received: true, duplicate: true });
+    expect(router.to(FORWARD_URL)).toHaveLength(2);
+    const { findEventsByPayloadId } = await openStore();
+    const rows = await findEventsByPayloadId(eventId);
+    expect(rows).toHaveLength(1);
+    expect(at(rows, 0).attempts).toHaveLength(2);
   });
 
   it("acknowledges a redelivery of a rejected event without asking PayPal again", async () => {
