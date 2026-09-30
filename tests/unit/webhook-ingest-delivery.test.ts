@@ -12,14 +12,17 @@
  * verify-webhook-signature differently and reading back the STORED ROW, the
  * HTTP status, and whether the forward target was called — never an internal.
  *
- * The claim these tests exist to defend: one event reaches the developer's
- * app exactly once. A duplicate transmission id, a duplicate event id, a
- * redelivery of a settled event, a redelivery of a HELD event, and two
- * concurrent redeliveries all end with the same single forward.
+ * The claims these tests exist to defend (#345): every attempt PayPal makes
+ * and PayPal signed reaches the developer's app, the app's answer is what
+ * PayPal is told, and however many attempts arrive, Studio stores the event
+ * once and applies it to its own tables once. A replayed transmission id, a
+ * rejected event's redelivery, and a body that is not the stored one never
+ * reach the app at all.
  *
  * Real SQLite in a temp dir; a routing `fetch` stub for the PayPal API and
- * the forward target. Nothing in lib/ is mocked, except in the last block —
- * which is about what happens when the developer's own processing throws.
+ * the forward target. Nothing in lib/ is mocked, except in the last two
+ * blocks, which replace the developer-facing processing module to throw or
+ * to count.
  */
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import { tempDataDir } from "../support/temp-data-dir";
@@ -36,6 +39,7 @@ import {
   TOKEN_PATH,
   until,
   VERIFY_PATH,
+  type Answer,
   type FetchRouter,
 } from "../support/webhook-ingest-harness";
 import { at } from "../support/at";
@@ -57,6 +61,7 @@ const TUNNEL_WEBHOOK_ID = "WH-TUNNEL-EP-1";
 const openIngest = () => import("@/lib/webhook-ingest");
 const openStore = () => import("@/lib/webhook-store");
 const openPayPalApi = () => import("@/lib/paypal-api");
+const openForward = () => import("@/lib/forward");
 
 /** What the three entry points answer with, as the tests read it. */
 interface PipelineAnswer {
@@ -302,14 +307,14 @@ describe("handleDelivery — one event, one forward", () => {
     expect((await row(first.transmissionId)).rawBody).toContain(first.eventId);
   });
 
-  it("acknowledges a redelivery of a settled event without asking PayPal again", async () => {
+  it("acknowledges a redelivery of a rejected event without asking PayPal again", async () => {
     // Keyed on the event id in the BODY, and looked up BEFORE any
-    // verification call: a redelivery storm must not become a storm of
+    // verification call: nothing a redelivery says can make a rejected event
+    // forwardable, so a redelivery storm of one must not become a storm of
     // verify-webhook-signature calls.
     const { eventId, transmissionId } = ids("settled");
     const rawBody = eventBody({ id: eventId });
-    router.on(VERIFY_PATH, { json: { verification_status: "SUCCESS" } });
-    router.on(FORWARD_URL, { status: 200, json: { ok: true } });
+    router.on(VERIFY_PATH, { json: { verification_status: "FAILURE" } });
 
     await deliver({ rawBody, transmissionId });
     router.clearCalls();
@@ -324,11 +329,10 @@ describe("handleDelivery — one event, one forward", () => {
     expect(router.calls).toHaveLength(0);
   });
 
-  it("touches nothing when handed a redelivery of an already settled event", async () => {
-    // The same guard as above, at the other entry: `redelivery` is called
-    // for a row the caller believed was held, and re-checks the state itself
-    // rather than trusting that belief. Nothing may be re-forwarded or
-    // re-processed on the strength of a stale read.
+  it("touches nothing when handed a redelivery of an already rejected event", async () => {
+    // The same guard as above, at the other entry: `redelivery` re-checks
+    // the row's state itself rather than trusting the caller's read, so a
+    // stale read cannot forward what the policy refused.
     const { addEvent } = await openStore();
     const { eventId, transmissionId } = ids("settled-direct");
     const event: ReceivedEvent = {
@@ -339,9 +343,10 @@ describe("handleDelivery — one event, one forward", () => {
       rawBody: eventBody({ id: eventId }),
       forwarded: false,
       attempts: [],
-      verification: "verified",
+      verification: "failed",
       origin: "tunnel",
-      processed: true,
+      forwardBlockReason: "signature-failed",
+      processed: false,
     };
     await addEvent(event);
     const { redelivery } = await openIngest();
@@ -352,6 +357,7 @@ describe("handleDelivery — one event, one forward", () => {
       eventType: event.type,
       headers: event.headers,
       rawBody: event.rawBody,
+      ackDeadlineEpochMs: Date.now() + 10_000,
     });
 
     expect(res.status).toBe(200);
@@ -383,7 +389,7 @@ describe("handleDelivery — one event, one forward", () => {
 });
 
 describe("handleDelivery — recovering a held delivery", () => {
-  it("promotes it on the redelivery PayPal confirms, and forwards exactly once", async () => {
+  it("promotes it on the redelivery PayPal confirms, and forwards that attempt", async () => {
     const { eventId, transmissionId } = ids("recovered");
     const rawBody = eventBody({ id: eventId });
     router.on(VERIFY_PATH, { text: "<html>outage</html>" });
@@ -429,13 +435,20 @@ describe("handleDelivery — recovering a held delivery", () => {
       TUNNEL_WEBHOOK_ID,
     );
 
-    // A third attempt (PayPal is at-least-once) changes nothing.
+    // A third attempt (PayPal is at-least-once) reaches the app too, as it
+    // would with no Studio in between, under its own signature. It is not
+    // stored again: still one row, with one forward attempt per delivery.
     const third = await deliver({
       rawBody,
       transmissionId: `${transmissionId}-attempt-3`,
     });
+    expect(third.res.status).toBe(200);
     expect(third.body).toEqual({ received: true, duplicate: true });
-    expect(router.to(FORWARD_URL)).toHaveLength(1);
+    expect(router.to(FORWARD_URL)).toHaveLength(2);
+    expect(
+      at(router.to(FORWARD_URL), 1).headers["paypal-transmission-id"],
+    ).toBe(`${transmissionId}-attempt-3`);
+    expect((await row(transmissionId)).attempts).toHaveLength(2);
   });
 
   it("asks about the endpoint it held, not one registered since", async () => {
@@ -508,7 +521,7 @@ describe("handleDelivery — recovering a held delivery", () => {
     );
   });
 
-  it("lets only one of two concurrent redeliveries promote and forward", async () => {
+  it("lets only one of two concurrent redeliveries promote the row, and forwards both", async () => {
     const { eventId, transmissionId } = ids("race");
     const rawBody = eventBody({ id: eventId });
     router.on(VERIFY_PATH, { text: "<html>outage</html>" });
@@ -521,11 +534,320 @@ describe("handleDelivery — recovering a held delivery", () => {
       deliver({ rawBody, transmissionId: `${transmissionId}-b` }),
     ]);
 
-    // Both are acknowledged; exactly one won the promotion, so the app saw
-    // the event once. (Exactly-once, honestly scoped — see the module doc.)
+    // Exactly one won the promotion, so Studio processes the event once.
+    // Both attempts are PayPal's and both verified, so the app sees both, as
+    // it would from PayPal directly.
     expect(both.map((r) => r.res.status)).toEqual([200, 200]);
     expect(both.filter((r) => r.body.recovered === true)).toHaveLength(1);
+    expect(router.to(FORWARD_URL)).toHaveLength(2);
+    expect((await row(transmissionId)).verification).toBe("verified");
+  });
+});
+
+/**
+ * The acknowledgment contract (#345): a tunnel delivery's answer to PayPal is
+ * the developer's handler's answer, so PayPal's own retry schedule is what
+ * recovers a handler that failed. Bounded, because PayPal stops waiting after
+ * about 30 seconds.
+ */
+describe("handleDelivery — what PayPal is told about the handler's answer", () => {
+  /**
+   * Drive a delivery to completion under fake timers: the forward's abort
+   * timer is only scheduled once verification and the insert are done, so
+   * the clock is stepped until the answer arrives rather than all at once.
+   */
+  async function settleUnderFakeTimers<T>(pending: Promise<T>): Promise<T> {
+    let settled = false;
+    void pending.then(
+      () => (settled = true),
+      () => (settled = true),
+    );
+    for (let step = 0; !settled && step < 400; step += 1) {
+      await vi.advanceTimersByTimeAsync(100);
+    }
+    return pending;
+  }
+
+  it.each([
+    { handler: "answers 204", answer: { status: 204, json: {} }, told: 200 },
+    {
+      handler: "answers 500",
+      answer: { status: 500, text: "boom" },
+      told: 502,
+    },
+    {
+      handler: "answers 404",
+      answer: { status: 404, text: "nope" },
+      told: 502,
+    },
+    {
+      handler: "is unreachable",
+      answer: { networkError: "connect ECONNREFUSED 127.0.0.1:4599" },
+      told: 502,
+    },
+  ] satisfies { handler: string; answer: Answer; told: number }[])(
+    "answers PayPal $told when the handler $handler",
+    async ({ answer, told }) => {
+      const { eventId, transmissionId } = ids("ack");
+      router.on(FORWARD_URL, answer);
+
+      const { res, body } = await deliver({
+        rawBody: eventBody({ id: eventId }),
+        transmissionId,
+      });
+
+      expect(res.status).toBe(told);
+      expect(body).toEqual({ received: true });
+      // The forward was awaited, so its attempt is on the row already.
+      const stored = await row(transmissionId);
+      expect(stored.attempts).toHaveLength(1);
+      // Studio's own record of the event does not depend on the handler.
+      expect(stored.verification).toBe("verified");
+    },
+  );
+
+  it("answers 200 when there is no handler to forward to", async () => {
+    const { eventId, transmissionId } = ids("ack-no-target");
+    delete process.env.STUDIO_FORWARD_URL;
+
+    const { res } = await deliver({
+      rawBody: eventBody({ id: eventId }),
+      transmissionId,
+    });
+
+    expect(res.status).toBe(200);
+    expect(router.to(FORWARD_URL)).toHaveLength(0);
+  });
+
+  it("gives up on a handler that never answers after the forward timeout, and answers 502", async () => {
+    const { FORWARD_TIMEOUT_MS } = await openForward();
+    const { eventId, transmissionId } = ids("ack-hang");
+    router.on(FORWARD_URL, { neverAnswers: true });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    try {
+      const started = Date.now();
+      const { res } = await settleUnderFakeTimers(
+        deliver({ rawBody: eventBody({ id: eventId }), transmissionId }),
+      );
+      const elapsed = Date.now() - started;
+
+      expect(res.status).toBe(502);
+      expect(elapsed).toBeGreaterThanOrEqual(FORWARD_TIMEOUT_MS);
+      expect(elapsed).toBeLessThan(FORWARD_TIMEOUT_MS + 200);
+      const attempt = at((await row(transmissionId)).attempts, 0);
+      expect(attempt.status).toBe(null);
+      expect(attempt.error).toBe(
+        `Request timed out after ${FORWARD_TIMEOUT_MS / 1000}s`,
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    { side: "just inside", afterMs: -100, told: 200, attempts: [200] },
+    { side: "just past", afterMs: 100, told: 502, attempts: [null] },
+  ])(
+    "passes on a slow handler's answer $side the forward deadline",
+    async ({ afterMs, told, attempts }) => {
+      const { FORWARD_TIMEOUT_MS } = await openForward();
+      const { eventId, transmissionId } = ids("ack-edge");
+      router.on(FORWARD_URL, {
+        answersAfterMs: FORWARD_TIMEOUT_MS + afterMs,
+        answer: { status: 200, json: { ok: true } },
+      });
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+      try {
+        const { res } = await settleUnderFakeTimers(
+          deliver({ rawBody: eventBody({ id: eventId }), transmissionId }),
+        );
+
+        expect(res.status).toBe(told);
+        expect(
+          (await row(transmissionId)).attempts.map((a) => a.status),
+        ).toEqual(attempts);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it("shortens the forward to what is left of PayPal's window", async () => {
+    // Verification that ate 22 of the 25 seconds (a slow token exchange,
+    // say) leaves the handler 3 seconds, not the full forward timeout.
+    const { ACKNOWLEDGMENT_WINDOW_MS } = await openIngest();
+    const { eventId, transmissionId } = ids("ack-window");
+    router.on(VERIFY_PATH, () => {
+      vi.setSystemTime(Date.now() + ACKNOWLEDGMENT_WINDOW_MS - 3_000);
+      return { json: { verification_status: "SUCCESS" } };
+    });
+    router.on(FORWARD_URL, { neverAnswers: true });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    try {
+      const started = Date.now();
+      const { res } = await settleUnderFakeTimers(
+        deliver({ rawBody: eventBody({ id: eventId }), transmissionId }),
+      );
+
+      expect(res.status).toBe(502);
+      expect(Date.now() - started).toBeLessThanOrEqual(
+        ACKNOWLEDGMENT_WINDOW_MS,
+      );
+      expect(at((await row(transmissionId)).attempts, 0).error).toBe(
+        "Request timed out after 3s",
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("forwards nothing and asks for a redelivery when the window is already spent", async () => {
+    const { ACKNOWLEDGMENT_WINDOW_MS } = await openIngest();
+    const { eventId, transmissionId } = ids("ack-spent");
+    router.on(VERIFY_PATH, () => {
+      vi.setSystemTime(Date.now() + ACKNOWLEDGMENT_WINDOW_MS + 1_000);
+      return { json: { verification_status: "SUCCESS" } };
+    });
+    router.on(FORWARD_URL, { status: 200, json: { ok: true } });
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const { res } = await deliver({
+        rawBody: eventBody({ id: eventId }),
+        transmissionId,
+      });
+
+      expect(res.status).toBe(503);
+      expect(res.headers.get("Retry-After")).toBe("60");
+      expect(router.to(FORWARD_URL)).toHaveLength(0);
+      // Stored and verified, so PayPal's redelivery is what forwards it.
+      const stored = await row(transmissionId);
+      expect(stored.verification).toBe("verified");
+      expect(stored.attempts).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("recovers a handler that failed once when PayPal redelivers", async () => {
+    const { eventId, transmissionId } = ids("ack-recover");
+    const rawBody = eventBody({ id: eventId });
+    let answered = 0;
+    router.on(FORWARD_URL, () =>
+      ++answered === 1
+        ? { status: 500, text: "boom" }
+        : { status: 200, json: { ok: true } },
+    );
+
+    const first = await deliver({ rawBody, transmissionId });
+    expect(first.res.status).toBe(502);
+
+    const retryHeaders = paypalHeaders({
+      transmissionId: `${transmissionId}-attempt-2`,
+      time: "2026-01-01T00:05:00Z",
+      sig: "cmVkZWxpdmVyZWQ=",
+    });
+    const second = await deliver({
+      rawBody,
+      transmissionId: `${transmissionId}-attempt-2`,
+      headers: retryHeaders,
+    });
+
+    expect(second.res.status).toBe(200);
+    expect(second.body).toEqual({ received: true, duplicate: true });
+    // The redelivery's own signature was checked, then relayed unchanged
+    // alongside the exact bytes PayPal signed.
+    expect(router.to(VERIFY_PATH)).toHaveLength(2);
+    const relayed = at(router.to(FORWARD_URL), 1);
+    expect(relayed.body).toBe(rawBody);
+    expect(relayed.headers["paypal-transmission-id"]).toBe(
+      `${transmissionId}-attempt-2`,
+    );
+    expect(relayed.headers["paypal-transmission-sig"]).toBe("cmVkZWxpdmVyZWQ=");
+    expect(relayed.headers["x-studio-signature-verification"]).toBe("verified");
+    expect(relayed.headers["x-studio-webhook-id"]).toBe(TUNNEL_WEBHOOK_ID);
+    // Still one stored delivery, now with both attempts on it.
+    const stored = await row(transmissionId);
+    expect(stored.attempts.map((a) => a.status)).toEqual([500, 200]);
+    const { getEvent } = await openStore();
+    expect(await getEvent(`${transmissionId}-attempt-2`)).toBe(undefined);
+  });
+
+  it("keeps answering 502 while the handler keeps failing", async () => {
+    const { eventId, transmissionId } = ids("ack-still-failing");
+    const rawBody = eventBody({ id: eventId });
+    router.on(FORWARD_URL, { status: 500, text: "boom" });
+
+    await deliver({ rawBody, transmissionId });
+    const again = await deliver({
+      rawBody,
+      transmissionId: `${transmissionId}-attempt-2`,
+    });
+
+    expect(again.res.status).toBe(502);
+    expect((await row(transmissionId)).attempts).toHaveLength(2);
+  });
+
+  it("does not relay a redelivery whose own signature fails", async () => {
+    // The body matches a verified event, but the headers this attempt
+    // carries are not PayPal's. Relaying them marked "verified" would vouch
+    // for a signature nobody checked.
+    const { eventId, transmissionId } = ids("ack-forged-redelivery");
+    const rawBody = eventBody({ id: eventId });
+    router.on(FORWARD_URL, { status: 200, json: { ok: true } });
+    await deliver({ rawBody, transmissionId });
+
+    router.on(VERIFY_PATH, { json: { verification_status: "FAILURE" } });
+    const forged = await deliver({
+      rawBody,
+      transmissionId: `${transmissionId}-forged`,
+    });
+
+    expect(forged.res.status).toBe(200);
+    expect(forged.body).toEqual({ received: true, duplicate: true });
     expect(router.to(FORWARD_URL)).toHaveLength(1);
+    expect((await row(transmissionId)).verification).toBe("verified");
+  });
+
+  it("asks for another redelivery when PayPal cannot confirm this one", async () => {
+    const { eventId, transmissionId } = ids("ack-redelivery-outage");
+    const rawBody = eventBody({ id: eventId });
+    router.on(FORWARD_URL, { status: 200, json: { ok: true } });
+    await deliver({ rawBody, transmissionId });
+
+    router.on(VERIFY_PATH, { text: "<html>outage</html>" });
+    const again = await deliver({
+      rawBody,
+      transmissionId: `${transmissionId}-attempt-2`,
+    });
+
+    expect(again.res.status).toBe(503);
+    expect(again.res.headers.get("Retry-After")).toBe("60");
+    expect(router.to(FORWARD_URL)).toHaveLength(1);
+  });
+
+  it("relays both of two concurrent first attempts, and stores one", async () => {
+    // Two attempts of a NEW event racing to the insert: one stores the row,
+    // the other finds it and is relayed as a redelivery rather than dropped.
+    const { eventId, transmissionId } = ids("ack-concurrent");
+    const rawBody = eventBody({ id: eventId });
+    router.on(FORWARD_URL, { status: 200, json: { ok: true } });
+
+    const both = await Promise.all([
+      deliver({ rawBody, transmissionId: `${transmissionId}-a` }),
+      deliver({ rawBody, transmissionId: `${transmissionId}-b` }),
+    ]);
+
+    expect(both.map((r) => r.res.status)).toEqual([200, 200]);
+    expect(router.to(FORWARD_URL)).toHaveLength(2);
+    const { getEvent } = await openStore();
+    const rows = (
+      await Promise.all([
+        getEvent(`${transmissionId}-a`),
+        getEvent(`${transmissionId}-b`),
+      ])
+    ).filter((r) => r !== undefined);
+    expect(rows).toHaveLength(1);
+    expect(at(rows, 0).attempts).toHaveLength(2);
   });
 });
 
@@ -1082,5 +1404,80 @@ describe("processing a verified event that throws", () => {
       vi.doUnmock("@/lib/webhook-processing");
       vi.resetModules();
     }
+  });
+});
+
+describe("one processing pass however many attempts reach the handler", () => {
+  /**
+   * Replace the processing module with one that records every body it is
+   * asked to apply, then run `scenario` against the re-imported pipeline.
+   * Studio's financial processing is what must stay once per event while
+   * PayPal's redeliveries are made visible to the handler (#345).
+   */
+  async function countingApplications(
+    scenario: () => Promise<void>,
+  ): Promise<string[]> {
+    const applied: string[] = [];
+    vi.resetModules();
+    vi.doMock("@/lib/webhook-processing", () => ({
+      processWebhookEvent: (_type: string, rawBody: string) => {
+        applied.push(rawBody);
+        return Promise.resolve();
+      },
+    }));
+    try {
+      await scenario();
+    } finally {
+      vi.doUnmock("@/lib/webhook-processing");
+      vi.resetModules();
+    }
+    return applied;
+  }
+
+  it("applies an event once across a failed forward and two concurrent redeliveries", async () => {
+    const { eventId, transmissionId } = ids("process-once");
+    const rawBody = eventBody({ id: eventId });
+    let answered = 0;
+    router.on(FORWARD_URL, () =>
+      ++answered === 1
+        ? { status: 500, text: "boom" }
+        : { status: 200, json: { ok: true } },
+    );
+
+    const applied = await countingApplications(async () => {
+      expect((await deliver({ rawBody, transmissionId })).res.status).toBe(502);
+      await Promise.all([
+        deliver({ rawBody, transmissionId: `${transmissionId}-b` }),
+        deliver({ rawBody, transmissionId: `${transmissionId}-c` }),
+      ]);
+      await until("the processing outcome", async () =>
+        (await row(transmissionId)).processed === true ? true : undefined,
+      );
+    });
+
+    expect(router.to(FORWARD_URL)).toHaveLength(3);
+    expect(applied).toEqual([rawBody]);
+  });
+
+  it("applies a held event once when two redeliveries race to promote it", async () => {
+    const { eventId, transmissionId } = ids("process-once-held");
+    const rawBody = eventBody({ id: eventId });
+    router.on(FORWARD_URL, { status: 200, json: { ok: true } });
+
+    const applied = await countingApplications(async () => {
+      router.on(VERIFY_PATH, { text: "<html>outage</html>" });
+      expect((await deliver({ rawBody, transmissionId })).res.status).toBe(503);
+      router.on(VERIFY_PATH, { json: { verification_status: "SUCCESS" } });
+      await Promise.all([
+        deliver({ rawBody, transmissionId: `${transmissionId}-a` }),
+        deliver({ rawBody, transmissionId: `${transmissionId}-b` }),
+      ]);
+      await until("the processing outcome", async () =>
+        (await row(transmissionId)).processed === true ? true : undefined,
+      );
+    });
+
+    expect(router.to(FORWARD_URL)).toHaveLength(2);
+    expect(applied).toEqual([rawBody]);
   });
 });

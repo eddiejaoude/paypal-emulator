@@ -71,15 +71,21 @@ export interface ForwardResult {
   attempt: ForwardAttempt;
 }
 
+/**
+ * `timeoutMs` defaults to FORWARD_TIMEOUT_MS. The tunnel path passes less
+ * when PayPal's acknowledgment window has less than that left, because the
+ * app's answer is what PayPal is told (lib/webhook-ingest.ts, #345).
+ */
 export async function forwardToApp(
   targetUrl: string,
   headers: Record<string, string>,
   body: string,
+  timeoutMs: number = FORWARD_TIMEOUT_MS,
 ): Promise<ForwardResult> {
   const start = Date.now();
   try {
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), FORWARD_TIMEOUT_MS);
+    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
     const res = await fetch(targetUrl, {
       method: "POST",
@@ -103,7 +109,7 @@ export async function forwardToApp(
   } catch (err) {
     const message = err instanceof Error ? err.message : "Network error";
     const error = message.includes("abort")
-      ? `Request timed out after ${FORWARD_TIMEOUT_MS / 1000}s`
+      ? `Request timed out after ${Number((timeoutMs / 1000).toFixed(1))}s`
       : message;
     return {
       ok: false,
