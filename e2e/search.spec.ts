@@ -1,8 +1,10 @@
 import { existsSync } from "node:fs";
 import { MISSING_CLOUDFLARED_BIN } from "./support/cloudflared";
-import { type Page } from "@playwright/test";
+import { type APIRequestContext, type Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
+import { SINK_URL } from "./support/ports";
 import { FOCUSABLE_SELECTOR } from "@/lib/focus-trap";
+import { at } from "@/tests/support/at";
 
 /**
  * The ⌘K command palette (#95): one test per result kind, plus its headline
@@ -10,8 +12,9 @@ import { FOCUSABLE_SELECTOR } from "@/lib/focus-trap";
  *
  *   page   — "webhooks" navigates to the feed.
  *   record — a payment from the search index navigates to its detail.
- *   action — "capture completed" fires the simulator and the event lands in
- *            the feed; "tunnel" reports the unavailable relay.
+ *   action — "capture completed" fires the simulator, the delivery reaches
+ *            the forward sink, and the feed opens it by id; "tunnel"
+ *            reports the unavailable relay.
  *
  * Runs on the "forward" project: an offline Studio with the sample dataset
  * that also has a STUDIO_FORWARD_URL, so a fired webhook is actually
@@ -27,6 +30,7 @@ import { FOCUSABLE_SELECTOR } from "@/lib/focus-trap";
  * @action startTunnel
  * @action stopTunnel
  * @action sandboxFireMockWebhook
+ * @action getWebhookEventDetail
  */
 
 /** Open the palette with ⌘K and wait for its dialog. */
@@ -97,6 +101,28 @@ function paletteAction(page: Page) {
   );
 }
 
+/**
+ * The ids of every `eventType` delivery the forward sink has received, read
+ * from each envelope's own `id`: the id Studio stores the delivery under and
+ * the one `/dashboard/webhooks?event=` opens (lib/emulator/events.ts,
+ * deliverOnce). The sink's inbox is never reset and never paged, so a set
+ * difference across one action names exactly the deliveries that action
+ * made, however many earlier specs, repeats, or retries fired the same type.
+ */
+async function deliveryIds(
+  request: APIRequestContext,
+  eventType: string,
+): Promise<string[]> {
+  const res = await request.get(`${SINK_URL}/_received`);
+  expect(res.ok()).toBe(true);
+  const inbox = (await res.json()) as Array<{ body: string }>;
+  return inbox
+    .filter((d) => d.body.includes(eventType))
+    .map((d) => JSON.parse(d.body) as { id: string; event_type: string })
+    .filter((envelope) => envelope.event_type === eventType)
+    .map((envelope) => envelope.id);
+}
+
 test.describe("Command palette", () => {
   test("a page result navigates", async ({ page }) => {
     await page.goto("/dashboard");
@@ -160,28 +186,21 @@ test.describe("Command palette", () => {
     await expect(page).toHaveURL(new RegExp(encodeURIComponent(payment!.id)));
   });
 
-  test("an action fires a webhook that lands in the feed", async ({ page }) => {
+  test("an action fires a webhook that lands in the feed", async ({
+    page,
+    request,
+  }) => {
     const EVENT = "PAYMENT.CAPTURE.COMPLETED";
-    // Located by table row rather than by role: #102 re-roles these rows from
-    // button to row, and which of us lands first must not decide this test.
-    const rows = page.locator("tbody tr").filter({ hasText: EVENT });
 
     await page.goto("/dashboard/webhooks");
-    const before = await rows.count();
+    const before = new Set(await deliveryIds(request, EVENT));
 
     await openPalette(page);
-    // Same waiter as the tunnel verb below, for the same reason, which is
-    // NOT the dismiss timer: `Fired …` is a success card and success cards
-    // are armed with SUCCESS_DISMISS_MS (components/ui/toast.tsx:103, armed
-    // at :224), but that timer starts when the card is PUSHED, and the
-    // assertion this replaced was already polling before the answer could
-    // land, so it would see the card the moment it appeared however late the
-    // answer was. The timer could not have been the cause here. The real
-    // reason is attribution: with the 200 proven first, a failure on the
-    // line below is the client half and nothing else, and the file then has
-    // one convention for this wait instead of two. The row-count assertion
-    // further down has a problem of its own, that it measures what the feed
-    // page renders rather than what was delivered, and that is #486.
+    // Same waiter as the tunnel verb below: with the 200 proven first, a
+    // failure on the announcement is the client half and nothing else. Not
+    // because of the dismiss timer: `Fired …` is a success card armed with
+    // SUCCESS_DISMISS_MS (components/ui/toast.tsx), but that timer starts
+    // when the card is pushed and this assertion is already polling by then.
     const fired = paletteAction(page);
     await runCommand(page, "capture completed");
     expect((await fired).status()).toBe(200);
@@ -190,11 +209,35 @@ test.describe("Command palette", () => {
       page.getByRole("status", { name: "Action updates" }),
     ).toContainText(`Fired ${EVENT}.`);
 
-    // The header's SSE refresh re-renders the feed; the new delivery shows.
-    await page.goto("/dashboard/webhooks");
-    await expect
-      .poll(async () => rows.count(), { timeout: 15_000 })
-      .toBeGreaterThan(before);
+    // What the delivery LEAVES, by its own id (#486). This used to count
+    // `tbody tr` rows naming EVENT before and after, which measured the
+    // feed's first page rather than the delivery: that page holds PAGE_SIZE
+    // (20) rows newest first (app/dashboard/webhooks/page.tsx), so the new
+    // row pushes the 20th off it, and whenever that 20th row was an EVENT
+    // row too the count stayed put and the test failed with the delivery
+    // stored. Which row sits 20th depends on everything the forward server
+    // stored before this test, which is why it flaked in the full suite and
+    // passed on retry, and why `--repeat-each` failed it every time once the
+    // repeats filled the page. A set difference by id has no page to fill.
+    //
+    // Read once, not polled: deliverOnce (lib/emulator/events.ts) awaits the
+    // POST to the forward target and the feed insert before the action
+    // answers, so both are done by the 200 above. Exactly one: not zero (the
+    // action said it fired and did not), not two (a double fire).
+    const delivered = (await deliveryIds(request, EVENT)).filter(
+      (id) => !before.has(id),
+    );
+    expect(delivered).toHaveLength(1);
+    const id = at(delivered, 0);
+
+    // And Studio's feed holds it: the payload drawer the feed opens for that
+    // id, the same deep link a ⌘K event result uses. Named by the loaded
+    // event's type, because an id the store does not have still opens a
+    // drawer, labelled "Webhook event details", that says it could not load.
+    await page.goto(`/dashboard/webhooks?event=${encodeURIComponent(id)}`);
+    await expect(
+      page.getByRole("dialog", { name: `Webhook event ${EVENT}` }),
+    ).toContainText(id);
   });
 
   test.describe("tunnel action", () => {
