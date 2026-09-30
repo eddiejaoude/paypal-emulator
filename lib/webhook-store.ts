@@ -770,33 +770,25 @@ export async function getSampleDeliveries(): Promise<ReceivedEvent[]> {
  * Flips `forwarded = true` only when the attempt returned 2xx — the app
  * accepted the event. A 4xx is the handler rejecting it, which must show as
  * a failure. Once delivered, a later failed retry doesn't un-deliver it.
+ *
+ * One UPDATE that appends in SQL, not a read followed by a write: attempts
+ * of one event can land together (a tunnel redelivery relayed while an
+ * earlier attempt is still in flight, #345), and a read-modify-write keeps
+ * only the last of them.
  */
 export async function addAttempt(
   id: string,
   attempt: ForwardAttempt,
 ): Promise<void> {
   const db = await getDb();
-
-  // Load current attempts so we can append
-  const result = await db.execute({
-    sql: `SELECT attempts, forwarded FROM webhook_events WHERE id = ? LIMIT 1`,
-    args: [id],
-  });
-  if (!result.rows[0]) return;
-
-  const current = JSON.parse(
-    String(result.rows[0].attempts),
-  ) as ForwardAttempt[];
-  current.push(attempt);
-
-  const wasForwarded = Number(result.rows[0].forwarded) === 1;
-  const nowForwarded =
-    wasForwarded ||
-    (attempt.status !== null && attempt.status >= 200 && attempt.status < 300);
-
+  const accepted =
+    attempt.status !== null && attempt.status >= 200 && attempt.status < 300;
   await db.execute({
-    sql: `UPDATE webhook_events SET attempts = ?, forwarded = ? WHERE id = ?`,
-    args: [JSON.stringify(current), nowForwarded ? 1 : 0, id],
+    sql: `UPDATE webhook_events
+             SET attempts = json_insert(attempts, '$[#]', json(?)),
+                 forwarded = CASE WHEN ? THEN 1 ELSE forwarded END
+           WHERE id = ?`,
+    args: [JSON.stringify(attempt), accepted ? 1 : 0, id],
   });
 }
 
