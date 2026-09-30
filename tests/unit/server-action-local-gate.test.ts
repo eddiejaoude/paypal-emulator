@@ -52,8 +52,11 @@ vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 // cloudflared and opens a public Quick Tunnel to this machine, and
 // `startPollingAction` arms the poller's timer in this worker; the regression
 // this file catches must fail by name, not expose the machine or leave a timer
-// running. Stubbed the way destructive-action-gate.test.ts does, with every
-// other export kept genuine.
+// running. Same two seams destructive-action-gate.test.ts stubs, but partial
+// rather than whole: that spec loads only the reset, tunnel and MCP actions,
+// while this one imports every action module, and credentials.ts needs
+// `withTunnelWebhookHandover` and `reanchorPolling` from these same modules, so
+// every export other than the process seams below stays genuine.
 const IDLE_TUNNEL: TunnelState = {
   active: false,
   url: null,
