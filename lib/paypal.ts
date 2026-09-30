@@ -385,16 +385,19 @@ export interface SubscribersPage {
  *
  * Counted before it is read so the page can be clamped: a `?page=` past the
  * end (a stale link, or rows removed since) serves the last page rather than
- * an empty table under a non-zero total (#530).
+ * an empty table under a non-zero total (#530). The count doubles as the
+ * "any stored rows?" probe listSubscribers makes with hasSubscribers, since
+ * COUNT(*) is 0 exactly when that probe finds nothing: two reads, not three.
  */
 export async function listSubscribersPage(
   page: number,
   pageSize: number,
 ): Promise<SubscribersPage> {
-  const stored = await hasSubscribers();
+  const storedTotal = await countSubscribers();
+  const stored = storedTotal > 0;
   const samples =
     !stored && (await samplesStandIn(hasSynced)) ? mockSubscribers : [];
-  const total = stored ? await countSubscribers() : samples.length;
+  const total = stored ? storedTotal : samples.length;
   const lastPage = Math.max(1, Math.ceil(total / pageSize));
   const served = Math.min(Math.max(1, page), lastPage);
   const offset = (served - 1) * pageSize;

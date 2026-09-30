@@ -280,6 +280,9 @@ describe("the subscriptions page reads one page of subscribers", () => {
     ]);
 
     const reads = queriesAgainst("subscribers");
+    // The count and the page, nothing else: the count already answers
+    // whether any stored rows exist, so no separate probe runs first.
+    expect(reads).toHaveLength(2);
     const listed = reads.filter((read) => read.sql.includes("ORDER BY"));
     expect(listed).toHaveLength(1);
     expect(at(listed, 0).sql).toContain("LIMIT ? OFFSET ?");
