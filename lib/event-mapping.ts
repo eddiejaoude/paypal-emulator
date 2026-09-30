@@ -123,6 +123,7 @@ export function toWebhookEventSummary(
     // `?? false` would erase the third state: an event stored before Studio
     // tracked processing is UNKNOWN, not "not applied".
     processed: e.processed ?? null,
+    faultCase: e.faultCase ?? null,
     timestamp: e.receivedAt,
     retries: Math.max(0, e.attempts.length - 1),
     attempts,

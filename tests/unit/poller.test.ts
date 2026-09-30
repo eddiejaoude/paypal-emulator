@@ -53,6 +53,7 @@ const hoisted = vi.hoisted(() => ({
     ): Promise<ForwardResult> => ({
       ok: true,
       status: 200,
+      timedOut: false,
       attempt: {
         timestamp: "t",
         targetUrl: "http://localhost:3000/hook",
@@ -191,6 +192,7 @@ beforeEach(() => {
   hoisted.forwardToApp.mockResolvedValue({
     ok: true,
     status: 200,
+    timedOut: false,
     attempt: {
       timestamp: "t",
       targetUrl: "http://localhost:3000/hook",
@@ -367,6 +369,7 @@ describe("relaying", () => {
     hoisted.forwardToApp.mockResolvedValueOnce({
       ok: false,
       status: 500,
+      timedOut: false,
       attempt: {
         timestamp: "t",
         targetUrl: "http://localhost:3000/hook",
@@ -859,6 +862,7 @@ describe("a profile change while the relay is running", () => {
     forward.resolve({
       ok: true,
       status: 200,
+      timedOut: false,
       attempt: {
         timestamp: "t",
         targetUrl: "http://localhost:3000/hook",

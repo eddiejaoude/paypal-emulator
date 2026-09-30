@@ -24,6 +24,7 @@ import {
   deliveryOrder,
   FORWARD_TIMEOUT_MS,
   forwardToApp,
+  receiverTimeoutSeconds,
   type DeliveryMode,
 } from "@/lib/forward";
 
@@ -32,6 +33,11 @@ const MODES: DeliveryMode[] = [
   "duplicate",
   "out-of-order",
   "delayed",
+  "dropped",
+  "receiver-timeout",
+  "stale-timestamp",
+  "tampered-body",
+  "invalid-signature",
 ];
 
 const TARGET = "http://localhost:3000/api/paypal/webhook";
@@ -236,11 +242,33 @@ describe("forwardToApp", () => {
 
     const result = await pending;
     expect(result.ok).toBe(false);
+    expect(result.timedOut).toBe(true);
     expect(result.status).toBeNull();
     expect(result.attempt.status).toBeNull();
     expect(result.attempt.error).toBe("Request timed out after 5s");
     expect(result.attempt.latencyMs).toBe(FORWARD_TIMEOUT_MS);
     expect(result.attempt.targetUrl).toBe(TARGET);
+  });
+
+  it("aborts at a shorter deadline when one is given, and names it", async () => {
+    // The receiver-timeout fault case (#359): the request must be cut off at
+    // the chosen deadline, not left running to the ordinary ceiling.
+    vi.useFakeTimers();
+    let aborted = false;
+    recordFetch(({ init }) =>
+      hangUntilAborted(init.signal!, () => (aborted = true)),
+    );
+
+    const pending = forwardToApp(TARGET, {}, BODY, 2_000);
+    await vi.advanceTimersByTimeAsync(1_999);
+    expect(aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(aborted).toBe(true);
+
+    const result = await pending;
+    expect(result.timedOut).toBe(true);
+    expect(result.attempt.error).toBe("Request timed out after 2s");
+    expect(result.attempt.latencyMs).toBe(2_000);
   });
 
   it("does not abort a response that arrives inside the ceiling", async () => {
@@ -266,12 +294,24 @@ describe("forwardToApp", () => {
     });
     const result = await forwardToApp(TARGET, {}, BODY);
     expect(result.ok).toBe(false);
+    expect(result.timedOut).toBe(false);
     expect(result.status).toBeNull();
     expect(result.attempt.status).toBeNull();
     expect(result.attempt.error).toBe(
       "fetch failed: ECONNREFUSED 127.0.0.1:3000",
     );
     expect(result.attempt.targetUrl).toBe(TARGET);
+  });
+
+  it("does not call a transport error a timeout because its text says abort", async () => {
+    // Only Studio's own deadline is a timeout. A connection the app aborted
+    // is the app's answer, and must read as the transport error it was.
+    recordFetch(() => {
+      throw new Error("socket connection aborted by peer");
+    });
+    const result = await forwardToApp(TARGET, {}, BODY);
+    expect(result.timedOut).toBe(false);
+    expect(result.attempt.error).toBe("socket connection aborted by peer");
   });
 
   it("falls back to a generic message when the thrown value is not an Error", async () => {
@@ -281,6 +321,23 @@ describe("forwardToApp", () => {
     const result = await forwardToApp(TARGET, {}, BODY);
     expect(result.ok).toBe(false);
     expect(result.attempt.error).toBe("Network error");
+  });
+});
+
+describe("receiverTimeoutSeconds", () => {
+  it.each<[string, number | undefined, number]>([
+    ["a chosen deadline", 2, 2],
+    ["the lower bound", 1, 1],
+    ["below the lower bound", 0, 1],
+    ["a negative request", -3, 1],
+    ["the ordinary ceiling", 5, 5],
+    ["past the ordinary ceiling", 60, 5],
+    ["a fraction, rounded", 2.6, 3],
+    ["NaN, as the default", Number.NaN, 2],
+    ["Infinity, as the default", Number.POSITIVE_INFINITY, 2],
+    ["nothing, as the default", undefined, 2],
+  ])("clamps %s", (_name, requested, expected) => {
+    expect(receiverTimeoutSeconds(requested)).toBe(expected);
   });
 });
 
@@ -307,6 +364,11 @@ describe("deliveryOrder", () => {
 
   it("sends the LAST event first when delivery is out of order", () => {
     expect(deliveryOrder(EVENTS, "out-of-order")).toEqual(["B", "A"]);
+  });
+
+  it("sends a fault case once, in order: the fault is in the delivery", () => {
+    expect(deliveryOrder(["A"], "tampered-body")).toEqual(["A"]);
+    expect(deliveryOrder(["A"], "dropped")).toEqual(["A"]);
   });
 
   it("never mutates what it was handed", () => {
