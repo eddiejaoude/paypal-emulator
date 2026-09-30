@@ -503,6 +503,13 @@ export const FEATURES: Feature[] = [
     area: "Tooling & automation",
   },
   {
+    title: "Sandbox test scenarios",
+    summary:
+      "PayPal's test cards, rejection triggers, 3D Secure cases and PayPal-Mock-Response codes, offered only on the endpoints PayPal documents them for, with the answer to expect before you send. One action inserts the values into an API Explorer request, and the recorded request links back to the scenario.",
+    href: "/dashboard/explorer",
+    area: "Tooling & automation",
+  },
+  {
     title: "Test cards & sandbox accounts",
     summary:
       "The test card numbers and sandbox account reference you would otherwise keep in a browser tab.",

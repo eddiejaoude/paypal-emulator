@@ -51,13 +51,15 @@ curl -X POST $BASE/v2/checkout/orders/$ID/capture \
   -H 'PayPal-Mock-Response: {"mock_application_codes":"INSTRUMENT_DECLINED"}'
 ```
 
-- **A code with a magic-amount twin answers identically.** `INSTRUMENT_DECLINED`, `RATE_LIMIT_REACHED` and `INTERNAL_SERVER_ERROR` return byte-for-byte what `.19`, `.29` and `.59` return (bar the `debug_id`), because both triggers read one table in `lib/emulator/failures.ts`.
+- **A code with a magic-amount twin answers identically.** `INSTRUMENT_DECLINED`, `RATE_LIMIT_REACHED` and `INTERNAL_SERVER_ERROR` return byte-for-byte what `.19`, `.29` and `.59` return (bar the `debug_id`), because both triggers read one table in `lib/emulator/failures.ts`. Which codes exist and where PayPal documents them is `lib/emulator/mock-codes.ts`.
 - **The header wins** when a request carries both — it is the explicit instruction, which is what PayPal's docs say too.
 - **Codes are scoped per endpoint**, exactly as PayPal's error catalogue scopes them. `ORDER_ALREADY_CAPTURED` is honoured on capture and ignored on authorize, so a request that simulates here also simulates against the sandbox.
 - **A code with no Studio scenario still returns the documented envelope** — `DUPLICATE_INVOICE_ID`, `PAYER_CANNOT_PAY`, `REFUND_AMOUNT_EXCEEDED` and the rest are error _responses_, not state, so nothing has to be modelled to answer one. The order stays capturable afterwards.
 - The header is honoured on the endpoints PayPal documents it for: Orders v2 create / show / patch / authorize / capture, and Payments v2 authorizations, captures and refunds. Anywhere else it is ignored, as the sandbox ignores it.
 
 A malformed header is ignored rather than refused: a broken test aid must not hide the response you were testing.
+
+The [recording proxy](/docs/api-proxy) forwards the header on both targets, so an app pointed at `/api/paypal` can use it. The [API Explorer](/docs/api-explorer) lists every code PayPal documents for the operation you have open, with the status it answers, and inserts the header for you.
 
 See [PayPal's negative testing guide](https://developer.paypal.com/tools/sandbox/negative-testing/request-headers/) and the [Orders v2 error catalogue](https://developer.paypal.com/api/orders/v2/error-messages).
 

@@ -42,9 +42,28 @@ Two relaxations are deliberate, and they match the emulator's:
 
 Send is also blocked, with the reason on screen, when the body does not parse, when a required path parameter is empty, when PayPal publishes the body only as `multipart` (four dispute endpoints), and when the operation is not one the local emulator serves while the emulator is your API target. That last one never hides the operation: it tells you to switch the **API target** control in the sidebar to PayPal's sandbox.
 
+## Test scenarios
+
+PayPal's sandbox test values only work on some endpoints: a card-name rejection trigger belongs on create order, `ORDER_ALREADY_CAPTURED` on a capture, and neither means anything on a product list. Where PayPal documents test values for the open operation, a **Test scenarios** panel sits above the request, listing those values and nothing else:
+
+- **Cards that succeed**, one per brand, from PayPal's [card testing](https://developer.paypal.com/tools/sandbox/card-testing/) table.
+- **Card declines**: every rejection trigger PayPal documents (insufficient funds, expired card, suspected fraud and the rest), each on an approved test card.
+- **3D Secure**: the eleven United States test cases from PayPal's [3D Secure test scenarios](https://developer.paypal.com/v5/expanded/3d-secure/test-scenarios), frictionless and step-up.
+- **Negative testing**: every `PayPal-Mock-Response` code PayPal documents for the operation, from its [negative testing](https://developer.paypal.com/tools/sandbox/negative-testing/request-headers/) page.
+
+Picking one shows the answer to expect before anything is sent, such as `processor_response.response_code 5120 (INSUFFICIENT_FUNDS)` for a decline or `PAYER_ACTION_REQUIRED` for a step-up card, lists every value it writes, and links the PayPal page that defines it. **Insert values** writes them into the draft: the card into `payment_source`, `intent: CAPTURE` because card testing is the single-step flow, a `10.00 USD` amount only when the request has none yet, and the negative-testing code into the `PayPal-Mock-Response` header row. Nothing is sent until you press Send, and every inserted value stays editable.
+
+A card scenario replaces `payment_source` whole and clears `PayPal-Mock-Response`, because a leftover 3D Secure request would turn a decline into a challenge and a leftover mocked error would answer before the card is read.
+
+The request you send is recorded with the scenario, and its row on **API Requests** links back to it: **Open the scenario** reopens the operation here with the scenario picked. **Detach the scenario** keeps the values and records the next send without one. The scenario is Studio's own label on the loopback hop to the proxy, never sent to PayPal, and the proxy records it only on a call it applies to.
+
+Every scenario is built from the tables the emulator itself answers from (`lib/test-cards.ts` and `lib/emulator/mock-codes.ts`), so the emulator answers each one offline the way the sandbox does; `tests/unit/sandbox-scenarios.test.ts` sends every one through it. The Test Lab's order steps list the same scenarios for the call each step makes and open them here.
+
+The Orders calls that address an order by id also offer **Known order**, the newest orders Studio holds, so the `{id}` can be one that exists.
+
 ## Headers
 
-Three headers are yours to set: `PayPal-Request-Id`, `Prefer` and `PayPal-Partner-Attribution-Id`. Those are the headers [the recording proxy](/docs/api-proxy) forwards that Studio does not fill in for you. It forwards three more, `Authorization`, `Content-Type` and `Accept`, and those three are Studio's to set.
+Four headers are yours to set: `PayPal-Request-Id`, `Prefer`, `PayPal-Partner-Attribution-Id` and `PayPal-Mock-Response`. Those are the headers [the recording proxy](/docs/api-proxy) forwards that Studio does not fill in for you. It forwards three more, `Authorization`, `Content-Type` and `Accept`, and those three are Studio's to set. `PayPal-Mock-Response` has a row on every Orders v2 and Payments v2 operation PayPal documents negative testing for, whether or not the operation's document declares it.
 
 The others a document declares are shown and disabled rather than hidden, because a header that vanishes reads as a header PayPal does not have:
 
