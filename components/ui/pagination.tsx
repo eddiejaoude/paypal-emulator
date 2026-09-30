@@ -90,7 +90,16 @@ export function Pagination({
           <PagerLink disabled={current <= 1} href={href(current - 1)}>
             ← Prev
           </PagerLink>
-          <span className="text-xs text-zinc-400">
+          {/* Live, so a screen reader hears where a Prev or Next landed: the
+              route keeps this node across a ?page= change (layout-router's
+              state key ignores search params) and only its text moves.
+              Atomic, because the text is four nodes and only the number
+              changes. */}
+          <span
+            aria-live="polite"
+            aria-atomic="true"
+            className="text-xs text-zinc-400"
+          >
             Page {current} of {totalPages}
           </span>
           <PagerLink disabled={current >= totalPages} href={href(current + 1)}>
