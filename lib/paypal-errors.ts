@@ -45,7 +45,9 @@ export interface ErrorExplanation {
 
 type CatalogEntry = Omit<ErrorExplanation, "code">;
 
-const RESPONSES_DOCS = "https://developer.paypal.com/api/rest/responses/";
+/** PayPal's reference for every REST error shape and status. */
+export const RESPONSES_DOCS =
+  "https://developer.paypal.com/api/rest/responses/";
 const ORDERS_DOCS = "https://developer.paypal.com/docs/api/orders/v2/";
 const SUBSCRIPTIONS_DOCS =
   "https://developer.paypal.com/docs/api/subscriptions/v1/";
@@ -367,6 +369,58 @@ const STATUS_FALLBACKS: Record<string, CatalogEntry> = {
 };
 
 /**
+ * The identifiers a PayPal-shaped error body carries, in the order they
+ * explain it: every `details[].issue` (the specific business error), then the
+ * top-level `name`, then OAuth's `error`. Deduplicated, and empty for a body
+ * that is not JSON or names nothing, which is the honest answer for a shape
+ * nobody recognizes.
+ *
+ * Shared by the per-request explainer below and the recurring-error inbox
+ * (lib/error-groups.ts), so a call is grouped under exactly the identifiers
+ * its explanation is looked up by.
+ */
+export function errorIdentifiers(responseBody: string): string[] {
+  const candidates: string[] = [];
+  try {
+    const parsed = JSON.parse(responseBody) as {
+      name?: unknown;
+      error?: unknown;
+      details?: unknown;
+    };
+    if (Array.isArray(parsed.details)) {
+      for (const d of parsed.details as Array<{ issue?: unknown }>) {
+        if (typeof d?.issue === "string" && d.issue) candidates.push(d.issue);
+      }
+    }
+    if (typeof parsed.name === "string" && parsed.name) {
+      candidates.push(parsed.name);
+    }
+    if (typeof parsed.error === "string" && parsed.error) {
+      candidates.push(parsed.error);
+    }
+  } catch {
+    // non-JSON body: no identifiers, which callers state rather than guess
+  }
+  return [...new Set(candidates)];
+}
+
+/**
+ * The catalog's explanation of one identifier, or undefined when Studio has
+ * none. Never a status fallback: a caller that must not guess (the inbox)
+ * gets a miss it can state, not generic advice dressed as specific.
+ */
+export function catalogExplanation(code: string): ErrorExplanation | undefined {
+  const entry = CATALOG[code];
+  return entry ? { code, ...entry } : undefined;
+}
+
+/** The explanation for a call that never got an HTTP response at all. */
+export const NO_RESPONSE_EXPLANATION: ErrorExplanation = {
+  code: "NO_RESPONSE",
+  ...NO_RESPONSE,
+};
+
+/**
  * Explain a failed API request. Returns one explanation per recognised
  * identifier (deduped, details-first), or a single HTTP-status fallback when
  * nothing in the body is recognisable. Non-error statuses return [].
@@ -379,36 +433,16 @@ export function explainPayPalError(
     return [];
   }
   if (httpStatus === 0) {
-    return [{ code: "NO_RESPONSE", ...NO_RESPONSE }];
-  }
-
-  const candidates: string[] = [];
-  try {
-    const parsed = JSON.parse(responseBody) as {
-      name?: unknown;
-      error?: unknown;
-      details?: Array<{ issue?: unknown }>;
-    };
-    for (const d of parsed.details ?? []) {
-      if (typeof d.issue === "string") candidates.push(d.issue);
-    }
-    if (typeof parsed.name === "string") candidates.push(parsed.name);
-    if (typeof parsed.error === "string") candidates.push(parsed.error);
-  } catch {
-    // non-JSON body — fall through to the status fallback
+    return [NO_RESPONSE_EXPLANATION];
   }
 
   // Candidates are collected details-first, so specific issues explain
   // before generic top-level names; codes without a catalog entry (like the
   // envelope name UNPROCESSABLE_ENTITY) simply don't match.
-  const seen = new Set<string>();
-  const explanations: ErrorExplanation[] = [];
-  for (const code of candidates) {
-    if (seen.has(code)) continue;
-    seen.add(code);
-    const entry = CATALOG[code];
-    if (entry) explanations.push({ code, ...entry });
-  }
+  const explanations = errorIdentifiers(responseBody).flatMap((code) => {
+    const explanation = catalogExplanation(code);
+    return explanation ? [explanation] : [];
+  });
 
   if (explanations.length === 0) {
     const key = httpStatus >= 500 ? "5xx" : String(httpStatus);
