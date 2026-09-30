@@ -263,6 +263,41 @@ describe("sendExplorerRequest", () => {
     expect(headerOf("authorization")).toBe("Bearer test-token");
   });
 
+  it("names the test scenario to the proxy, alongside the negative-testing header it inserted", async () => {
+    await explorer.sendExplorerRequest(
+      draft("POST /v2/checkout/orders/{id}/capture", {
+        pathParams: { id: "ORD-1" },
+        headers: {
+          "PayPal-Mock-Response":
+            '{"mock_application_codes":"INSTRUMENT_DECLINED"}',
+        },
+        scenarioId: "mock-INSTRUMENT_DECLINED",
+      }),
+    );
+    // The scenario travels on the loopback hop only; the recording proxy
+    // stores it and forwards neither it nor anything it does not allow.
+    expect(headerOf("x-studio-scenario")).toBe("mock-INSTRUMENT_DECLINED");
+    expect(headerOf("PayPal-Mock-Response")).toBe(
+      '{"mock_application_codes":"INSTRUMENT_DECLINED"}',
+    );
+  });
+
+  it("refuses a test scenario PayPal does not document for the operation, before sending", async () => {
+    for (const scenarioId of ["decline-CCREJECT-IF", "no-such-scenario"]) {
+      const result = await explorer.sendExplorerRequest(
+        draft("POST /v2/checkout/orders/{id}/capture", {
+          pathParams: { id: "ORD-1" },
+          scenarioId,
+        }),
+      );
+      expect(result.success, scenarioId).toBe(false);
+      expect(result.error, scenarioId).toContain(
+        "PayPal does not document that test scenario",
+      );
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("refuses a draft that breaks the published contract, before sending", async () => {
     const result = await explorer.sendExplorerRequest(
       draft("POST /v2/checkout/orders", { body: JSON.stringify({}) }),

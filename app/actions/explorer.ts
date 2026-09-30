@@ -63,6 +63,7 @@ import {
   type ValidationDetail,
 } from "@/lib/emulator/validate";
 import { resolveTestLabMode, type TestLabTarget } from "@/lib/test-lab";
+import { SCENARIO_HEADER, scenarioForOperation } from "@/lib/sandbox-scenarios";
 
 /**
  * An operation id is a key into a fixed table of 102 entries, and the longest
@@ -178,6 +179,22 @@ export async function sendExplorerRequest(
   const built = buildExplorerRequest(operation, draft);
   if (!built.ok) return fail(built.error);
   const request = built.request;
+
+  // A scenario is refused rather than dropped when PayPal does not document
+  // it for this endpoint: recording the call against it would claim a test
+  // that was never run, and sending it without one would hide that the
+  // pairing was wrong. The picker offers no such pairing, so this is the
+  // gate for anything that posts here directly (#351).
+  if (
+    draft.scenarioId !== undefined &&
+    !scenarioForOperation(draft.scenarioId, operation.id)
+  ) {
+    return fail(
+      `PayPal does not document that test scenario for ${operation.id}, so ` +
+        "the request was not sent. Pick a scenario from the list for this " +
+        "operation, or detach it and send the request as it is.",
+    );
+  }
 
   if (operation.requestBody?.kind === "unsupported") {
     return fail(
@@ -384,6 +401,7 @@ export async function sendExplorerRequest(
       headers: {
         ...request.headers,
         authorization: `Bearer ${token}`,
+        ...(draft.scenarioId ? { [SCENARIO_HEADER]: draft.scenarioId } : {}),
       },
       ...(request.body === undefined ? {} : { body: request.body }),
       cache: "no-store",

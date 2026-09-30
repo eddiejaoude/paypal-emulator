@@ -51,6 +51,13 @@ export interface ApiLogEntry {
    * journey evidence it never recorded.
    */
   sessionId?: string;
+  /**
+   * The API Explorer test scenario this call was sent under
+   * (lib/sandbox-scenarios.ts, #351). Studio's own id, never sent to PayPal.
+   * Absent means none was selected: a scenario is never inferred from the
+   * values a body carries.
+   */
+  scenarioId?: string;
   /** Redacted, interesting-only request headers. */
   requestHeaders: Record<string, string>;
   requestBody: string;
@@ -90,6 +97,7 @@ function rowToEntry(row: Row): ApiLogEntry {
     responseBody: String(row.response_body),
     createdAt: String(row.created_at),
     ...(row.session_id ? { sessionId: String(row.session_id) } : {}),
+    ...(row.scenario_id ? { scenarioId: String(row.scenario_id) } : {}),
   };
 }
 
@@ -152,8 +160,8 @@ function apiLogStatements(entry: ApiLogEntry) {
       sql: `INSERT OR REPLACE INTO api_logs
             (id, method, path, status, duration_ms, target, debug_id,
              request_headers, request_body, response_body, created_at,
-             request_id, session_id)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             request_id, session_id, scenario_id)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       args: [
         entry.id,
         entry.method,
@@ -168,6 +176,7 @@ function apiLogStatements(entry: ApiLogEntry) {
         entry.createdAt,
         entry.requestId ?? null,
         entry.sessionId ?? null,
+        entry.scenarioId ?? null,
       ],
     },
     ...refs.map((ref, position) => ({

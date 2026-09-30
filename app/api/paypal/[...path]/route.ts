@@ -31,6 +31,11 @@ import {
 } from "@/lib/paypal-http";
 import { insertPayment } from "@/lib/sync-store";
 import { orderFromResponseBody } from "@/lib/order-mapping";
+import {
+  SCENARIO_HEADER,
+  scenarioById,
+  scenarioOperationFor,
+} from "@/lib/sandbox-scenarios";
 
 /**
  * Recording API proxy — point your app here instead of directly at PayPal:
@@ -249,6 +254,22 @@ async function handle(req: Request): Promise<Response> {
    */
   const sessionId = await activeRecordingId().catch(() => null);
 
+  /**
+   * The API Explorer test scenario this call was sent under (#351), from
+   * Studio's own `x-studio-scenario` header. Like the session id it is
+   * Studio's alone: not in FORWARD_REQUEST_HEADERS, so PayPal never sees it.
+   *
+   * Recorded only when it names a scenario that applies to THIS method and
+   * path. The header can arrive from any local caller, and a row labelled
+   * "declined card" on a call that never carried one is a record that lies.
+   */
+  const scenarioHeader = req.headers.get(SCENARIO_HEADER);
+  const scenario = scenarioHeader ? scenarioById(scenarioHeader) : null;
+  const scenarioId =
+    scenario && scenarioOperationFor(scenario, req.method, `/${path}`)
+      ? scenario.id
+      : undefined;
+
   /** Set once the body has been read — every recording below reads it. */
   let requestLogBody = "";
 
@@ -306,6 +327,7 @@ async function handle(req: Request): Promise<Response> {
       // than written as `undefined`, so a call recorded with no recording
       // open stores NULL: the absence is the answer (#444).
       ...(sessionId ? { sessionId } : {}),
+      ...(scenarioId ? { scenarioId } : {}),
       requestHeaders: redactedHeaders(req),
       requestBody: truncate(redacted.requestBody, MAX_REQUEST_BODY_STORED),
       responseBody: truncate(redacted.responseBody, MAX_RESPONSE_BODY_STORED),

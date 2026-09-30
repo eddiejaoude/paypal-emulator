@@ -978,6 +978,10 @@ export async function ensureSchema(db: Client): Promise<void> {
         -- recorded this call, never sent to PayPal (#444). Added by ALTER
         -- below as well, for a file created before it existed.
         session_id       TEXT,
+        -- The API Explorer test scenario the request was sent under, a
+        -- Studio-local id never sent to PayPal (#351). Added by ALTER below
+        -- as well, for a file created before it existed.
+        scenario_id      TEXT,
         request_headers  TEXT NOT NULL DEFAULT '{}',
         request_body     TEXT NOT NULL DEFAULT '',
         response_body    TEXT NOT NULL DEFAULT '',
@@ -1330,6 +1334,12 @@ export async function ensureSchema(db: Client): Promise<void> {
   // column is already in the CREATE TABLE, and ALTER appends it last on an
   // older one.
   await addColumn(`ALTER TABLE api_logs ADD COLUMN session_id TEXT`);
+
+  // The test scenario a call was sent under (#351). Never backfilled: an
+  // older call was sent under none, and a scenario is only ever the one the
+  // developer picked, never one inferred from the values a body happens to
+  // carry. Same shape as session_id above.
+  await addColumn(`ALTER TABLE api_logs ADD COLUMN scenario_id TEXT`);
 
   // The journey summary columns (Decision B, #444 review). Nullable and
   // never backfilled: a journey saved before this build has them NULL, and
