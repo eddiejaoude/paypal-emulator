@@ -176,7 +176,8 @@ export function actionMessage(
   // Absence, however it is spelled, must never reach fmtDate: it throws a
   // RangeError on an invalid date. "" is the value producers write now
   // (NEXT_BILLING_UNSET) and is caught by the truthiness test; "—" is what
-  // rows written before #337 still hold and is caught explicitly.
+  // rows written before #337 still hold and is caught explicitly. Nothing
+  // writes "—" any more; the test is for that historical data. Keep it (#578).
   if (detail.nextBillingDate && detail.nextBillingDate !== "—") {
     parts.push(`next billing ${fmtDate(detail.nextBillingDate)}`);
   }

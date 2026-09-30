@@ -284,6 +284,8 @@ async function advanceByPlanInterval(
 ): Promise<string> {
   const plans = await getSyncedPlans().catch(() => []);
   const plan = plans.find((p) => p.id === planId);
+  // The "—" test reads historical data, not anything the UI writes now: rows
+  // stored before #337 still hold it in next_billing_date. Keep it (#578).
   const base =
     fromIso && fromIso !== "—" && !Number.isNaN(Date.parse(fromIso))
       ? new Date(fromIso)

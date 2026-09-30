@@ -106,7 +106,9 @@ export async function handleApprove(
       // means the buyer's approval does NOT start billing: real PayPal parks
       // the subscription in APPROVED until the clock reaches the start, and
       // fires no ACTIVATED webhook until it activates. Offline, the row's
-      // "Start billing" simulation stands in for that clock.
+      // "Start billing" simulation stands in for that clock. The "—" test
+      // reads historical data, not anything the UI writes now: rows stored
+      // before #337 still hold it. Keep it (#578).
       const startsLater =
         sub.nextBillingDate !== "—" &&
         !Number.isNaN(Date.parse(sub.nextBillingDate)) &&
