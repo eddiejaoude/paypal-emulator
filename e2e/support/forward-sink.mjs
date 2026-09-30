@@ -18,7 +18,9 @@
  *                    receiver that fails and then recovers is the case
  *                    Studio's acknowledgment has to report to PayPal (#345).
  *                    Keyed by event id, like the inbox, so the servers that
- *                    share this sink cannot spend each other's script.
+ *                    share this sink cannot spend each other's script. A
+ *                    script that does not parse is answered 400 with the
+ *                    reason and changes nothing.
  */
 import { createServer } from "node:http";
 
@@ -35,6 +37,34 @@ function eventIdOf(body) {
   } catch {
     return null;
   }
+}
+
+/**
+ * The script a /_answer body asks for, or the reason it cannot be one. Only
+ * final statuses (200 to 599) and "hang" are answers, so a typo scripts
+ * nothing rather than a status the sink cannot send.
+ */
+function parseScript(body) {
+  let parsed;
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    return { error: "The body is not JSON." };
+  }
+  const { eventId, answers } = parsed ?? {};
+  if (typeof eventId !== "string" || eventId === "") {
+    return { error: "eventId must be a non-empty string." };
+  }
+  const valid = (answer) =>
+    answer === "hang" ||
+    (Number.isInteger(answer) && answer >= 200 && answer <= 599);
+  if (!Array.isArray(answers) || !answers.every(valid)) {
+    return {
+      error:
+        'answers must be an array of HTTP statuses (200 to 599) or "hang".',
+    };
+  }
+  return { eventId, answers };
 }
 
 function readBody(req, done) {
@@ -63,9 +93,16 @@ createServer((req, res) => {
   }
 
   if (req.method === "POST" && url.startsWith("/_answer")) {
+    // Shared by every project's server: a bad script is refused with its
+    // reason, never thrown, so it cannot take the sink down for the others.
     readBody(req, (body) => {
-      const { eventId, answers } = JSON.parse(body);
-      scripted.set(eventId, [...answers]);
+      const script = parseScript(body);
+      if ("error" in script) {
+        res.writeHead(400, { "content-type": "application/json" });
+        res.end(JSON.stringify({ ok: false, error: script.error }));
+        return;
+      }
+      scripted.set(script.eventId, [...script.answers]);
       res.writeHead(200, { "content-type": "application/json" });
       res.end('{"ok":true}');
     });
