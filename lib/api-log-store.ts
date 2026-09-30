@@ -1,10 +1,15 @@
 import "server-only";
 
-import type { Client, Row } from "@libsql/client";
+import type { Client, InValue, Row } from "@libsql/client";
 import { getDb, REQUESTS_SEEN_KEY } from "./db";
 import { nowIso } from "@/lib/now";
 import { parseJson } from "./row-parse";
-import { LIKE_ESCAPE, likeStartsWith } from "./sql-like";
+import { LIKE_ESCAPE, likeContains, likeStartsWith } from "./sql-like";
+import {
+  SINCE_WINDOWS_MS,
+  type ApiLogFilter,
+  type StatusFilter,
+} from "./request-filters";
 import { MOCK_REQUEST_ID_PREFIX } from "./sample-ids";
 import {
   extractResourceRefs,
@@ -289,49 +294,168 @@ export async function getApiLogs(limit = 100): Promise<ApiLogEntry[]> {
   return result.rows.map(rowToEntry);
 }
 
-// ─── Correlation ─────────────────────────────────────────────────────────────
+// ─── Search, filters and correlation ─────────────────────────────────────────
 //
-// Two lookups, each with an index behind it, and both paginated on the server
-// because a filtered list is still a list (issue #283 item 14):
+// One filtered read (getApiLogPage), paginated on the server because a
+// filtered list is still a list (issue #283 item 14), and asked of every
+// retained row rather than of the page on screen (#354). Every filter the
+// Requests page offers composes into one WHERE clause, ANDed.
 //
-//   • by resource id — idx_alr_resource_kind
-//     (resource_id, resource_kind, created_at DESC), so an id plus its kind
-//     and the sort are one range scan the LIMIT stops early, and the log
-//     rows are then fetched by primary key. Without a kind the same index
-//     answers the filter and the sort needs a temporary b-tree over the
-//     matches, which is bounded by the table's own 500-row cap;
-//   • by PayPal-Request-Id — idx_al_request_id (request_id). The filter is
-//     the selective half (a handful of rows share an id: an attempt and its
-//     retries), and the newest-first sort is over that handful.
+// The indexes behind it, each named by the predicate it serves:
 //
-// Neither lookup is a scan of api_logs, which is what an unindexed id filter
-// over a table the proxy writes to on every call would be.
+//   • resource id — idx_alr_resource_kind
+//     (resource_id, resource_kind, created_at DESC) answers the `IN`
+//     subquery without touching api_logs, and the log rows are then read by
+//     primary key;
+//   • PayPal-Request-Id — idx_al_request_id (request_id). A handful of rows
+//     share an id: an attempt and its retries;
+//   • debug id — idx_al_debug_id (debug_id), for the same reason: the value
+//     is one call's, so the equality is the selective half;
+//   • time window — idx_al_created_at (created_at DESC), a range scan that
+//     already runs newest first, so only the id tie-break is sorted.
 //
-// A third read sits beside these two and is deliberately not one of them:
-// the calls one recording session captured (getApiLogsForSession, #444). It
-// answers with the whole window a journey is projected from rather than a
-// page of it, and idx_al_session (session_id, created_at) covers both its
-// filter and its order.
-
-/**
- * Which id a filtered request list is about.
- *
- * A resource filter may name the KIND as well, and a timeline always does:
- * an id string is only unique within a kind. Orders v2 and Transaction
- * Search genuinely disagree here, because a reporting row's transaction id
- * can equal an order id, and a lookup on the id alone put one call on both
- * timelines, which is the merge issues #283 and #356 forbid. Omitting the
- * kind is for the Requests page, which is a log rather than a timeline and
- * says which kinds it found.
- */
-export type ApiLogFilter =
-  | { by: "resource"; value: string; kind?: ResourceKind }
-  | { by: "requestId"; value: string };
+// EXPLAIN QUERY PLAN confirms each (see #354): the id lookups SEARCH their
+// index and sort the handful of matches in a temporary b-tree.
+//
+// Deliberately NOT indexed: method, target and status have three to six
+// values each over a table capped at MAX_LOGS rows, so an index on any of
+// them would select a large share of the table and SQLite would rightly scan
+// instead. The free-text search, the endpoint match and the error code are
+// substring and JSON predicates no b-tree can answer; they are bounded by the
+// same cap.
+//
+// A second read sits beside this one and is deliberately not one of its
+// filters: the calls one recording session captured (getApiLogsForSession,
+// #444). It answers with the whole window a journey is projected from rather
+// than a page of it, and idx_al_session (session_id, created_at) covers both
+// its filter and its order.
 
 export interface ApiLogPage {
   logs: ApiLogEntry[];
   /** Matches in the whole table, not on this page — the pager needs it. */
   total: number;
+}
+
+/** The SQL for each status group (lib/request-filters.ts). */
+const STATUS_SQL: Record<StatusFilter, string> = {
+  // Status 0 is a call that got no answer at all (the proxy's own record of
+  // a network failure), and it failed as surely as a 500 did.
+  failed: "(status >= 400 OR status = 0)",
+  "2xx": "(status BETWEEN 200 AND 299)",
+  "3xx": "(status BETWEEN 300 AND 399)",
+  "4xx": "(status BETWEEN 400 AND 499)",
+  "5xx": "(status BETWEEN 500 AND 599)",
+  network: "(status = 0)",
+};
+
+/**
+ * PayPal's error identifier, looked for where explainPayPalError
+ * (lib/paypal-errors.ts) reads it: any `details[].issue`, the top-level
+ * `name`, and the OAuth `error`.
+ *
+ * Every JSON function sits inside the CASE, because a stored body is not
+ * always JSON (an HTML error page, or one truncated at 20 KB mid-string) and
+ * json_extract raises on malformed input rather than answering NULL. CASE is
+ * the one construct SQLite promises to evaluate lazily, so json_valid runs
+ * first; the LIKE in front of it skips the parse for every body that does
+ * not even contain the text. The same guard sits on each `details` entry,
+ * because `details` is only an array of objects when PayPal says so.
+ */
+const ERROR_CODE_SQL = `(CASE WHEN response_body LIKE ? ${LIKE_ESCAPE}
+                              AND json_valid(response_body)
+  THEN json_extract(response_body, '$.name') = ? COLLATE NOCASE
+    OR json_extract(response_body, '$.error') = ? COLLATE NOCASE
+    OR EXISTS (SELECT 1 FROM json_each(response_body, '$.details') AS d
+                WHERE CASE WHEN d.type = 'object'
+                           THEN json_extract(d.value, '$.issue') END
+                      = ? COLLATE NOCASE)
+  ELSE 0 END)`;
+
+/**
+ * The WHERE clause for one filter, as of `now`. Every key present adds one
+ * predicate and the predicates are ANDed, so the clause for `{}` is empty and
+ * matches every row.
+ *
+ * A present value is applied as written, empty string included: the page's
+ * parser (parseApiLogFilter) is what decides a blank parameter is no filter,
+ * and a store that silently dropped a blank value would answer an id lookup
+ * with the whole table.
+ */
+function filterWhere(
+  filter: ApiLogFilter,
+  now: string,
+): { sql: string; args: InValue[] } {
+  const clauses: string[] = [];
+  const args: InValue[] = [];
+  if (filter.q !== undefined) {
+    // Case-insensitive for ASCII, which is LIKE's default in SQLite. The
+    // bodies are stored redacted (lib/redact.ts), so a masked credential is
+    // not in the column for this to match, and the request headers, which
+    // are where an Authorization mask lives, are not searched at all.
+    const pattern = likeContains(filter.q);
+    const columns = [
+      "path",
+      "request_body",
+      "response_body",
+      "debug_id",
+      "request_id",
+    ];
+    clauses.push(
+      `(${columns.map((column) => `${column} LIKE ? ${LIKE_ESCAPE}`).join(" OR ")})`,
+    );
+    args.push(...columns.map(() => pattern));
+  }
+  if (filter.method !== undefined) {
+    clauses.push("method = ?");
+    args.push(filter.method);
+  }
+  if (filter.status !== undefined) clauses.push(STATUS_SQL[filter.status]);
+  if (filter.target !== undefined) {
+    clauses.push("target = ?");
+    args.push(filter.target);
+  }
+  if (filter.endpoint !== undefined) {
+    clauses.push(`path LIKE ? ${LIKE_ESCAPE}`);
+    args.push(likeContains(filter.endpoint));
+  }
+  if (filter.errorCode !== undefined) {
+    clauses.push(ERROR_CODE_SQL);
+    args.push(
+      likeContains(filter.errorCode),
+      filter.errorCode,
+      filter.errorCode,
+      filter.errorCode,
+    );
+  }
+  if (filter.debugId !== undefined) {
+    clauses.push("debug_id = ?");
+    args.push(filter.debugId);
+  }
+  if (filter.resource !== undefined) {
+    // One row per (log, resource id) is api_log_resources' primary key, so
+    // the subquery names each call at most once. The kind narrows it the way
+    // a timeline needs: an id string is only unique within a kind, and a
+    // reporting row's transaction id can equal an order id (#283, #356).
+    clauses.push(
+      `id IN (SELECT log_id FROM api_log_resources
+               WHERE resource_id = ?${filter.kind ? " AND resource_kind = ?" : ""})`,
+    );
+    args.push(filter.resource, ...(filter.kind ? [filter.kind] : []));
+  }
+  if (filter.requestId !== undefined) {
+    clauses.push("request_id = ?");
+    args.push(filter.requestId);
+  }
+  if (filter.since !== undefined) {
+    clauses.push("created_at >= ?");
+    args.push(
+      new Date(Date.parse(now) - SINCE_WINDOWS_MS[filter.since]).toISOString(),
+    );
+  }
+  return {
+    sql: clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "",
+    args,
+  };
 }
 
 /** How many recorded calls name this resource id, as this kind of resource. */
@@ -383,55 +507,34 @@ export async function resourceKindsForId(
 }
 
 /**
- * One page of the calls that carry an id, newest first, with the total.
+ * One page of the calls that match a filter, newest first, with the total.
  *
  * Every match is returned, page by page: several calls naming one resource is
  * the normal case (a create, a failed capture, the capture that worked), and
  * so is several calls sharing one PayPal-Request-Id (an attempt and its
  * retry). A lookup that answered with THE call for an id would be picking one
  * row and calling it the answer.
+ *
+ * The log id after the timestamp is a tie-break so paging is stable when two
+ * calls share a millisecond, not a claim that the id means anything: it is
+ * Studio's own row key (`req-<ms>-<random>`), never PayPal's.
  */
 export async function getApiLogPage(
   filter: ApiLogFilter,
   window: { limit: number; offset: number },
 ): Promise<ApiLogPage> {
   const db = await getDb();
-  const { limit, offset } = window;
-
-  if (filter.by === "resource") {
-    // `l.*` is every column rowToEntry reads — the filtered list renders the
-    // same expandable rows as the unfiltered one, bodies included. The log id
-    // after the timestamp is a tie-break so paging is stable when two calls
-    // share a millisecond, not a claim that the id means anything: it is
-    // Studio's own row key (`req-<ms>-<random>`), never PayPal's.
-    const kindPredicate = filter.kind ? " AND r.resource_kind = ?" : "";
-    const [result, total] = await Promise.all([
-      db.execute({
-        sql: `SELECT l.* FROM api_log_resources r
-                JOIN api_logs l ON l.id = r.log_id
-               WHERE r.resource_id = ?${kindPredicate}
-               ORDER BY r.created_at DESC, r.log_id
-               LIMIT ? OFFSET ?`,
-        args: filter.kind
-          ? [filter.value, filter.kind, limit, offset]
-          : [filter.value, limit, offset],
-      }),
-      countApiLogsForResource(filter.value, filter.kind),
-    ]);
-    return { logs: result.rows.map(rowToEntry), total };
-  }
-
+  const where = filterWhere(filter, nowIso());
   const [result, count] = await Promise.all([
     db.execute({
-      sql: `SELECT * FROM api_logs
-             WHERE request_id = ?
+      sql: `SELECT * FROM api_logs ${where.sql}
              ORDER BY created_at DESC, id
              LIMIT ? OFFSET ?`,
-      args: [filter.value, limit, offset],
+      args: [...where.args, window.limit, window.offset],
     }),
     db.execute({
-      sql: `SELECT COUNT(*) AS count FROM api_logs WHERE request_id = ?`,
-      args: [filter.value],
+      sql: `SELECT COUNT(*) AS count FROM api_logs ${where.sql}`,
+      args: where.args,
     }),
   ]);
   return {

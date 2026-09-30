@@ -5,12 +5,21 @@ import {
   getResourceRefsForLogs,
   resourceKindsForId,
   type ApiLogEntry,
-  type ApiLogFilter,
 } from "@/lib/api-log-store";
+import {
+  apiLogFilterHref,
+  firstParam,
+  hasApiLogFilter,
+  isIdOnlyFilter,
+  parseApiLogFilter,
+  REQUESTS_PATH,
+  withoutIdFilters,
+  type ApiLogFilter,
+} from "@/lib/request-filters";
+import { getSavedRequestViews } from "@/lib/request-view-store";
 import { getMode } from "@/lib/env";
 import {
   isPaymentRecordKind,
-  isResourceKind,
   NO_TIMELINE_FOR_ID,
   PAYMENT_SEARCH_LABEL,
   paymentSearchHref,
@@ -22,6 +31,7 @@ import {
 import { resolveTimelineRowKeys } from "@/lib/paypal";
 import { CopyButton } from "@/components/ui/copy-button";
 import { RequestsClient } from "@/components/dashboard/requests-client";
+import { RequestsFilter } from "@/components/dashboard/requests-filter";
 import { SeenMarker } from "@/components/dashboard/seen-marker";
 import pkg from "@/package.json";
 
@@ -31,37 +41,11 @@ import { Card } from "@/components/ui/card";
 
 export const metadata: Metadata = { title: navLabel("requests") };
 
-/** Rows per page while the list is filtered to one id. */
+/** Rows per page while the list is filtered. */
 const FILTERED_PAGE_SIZE = 20;
 
 /** Rows shown unfiltered, as the footer says. */
 const RECENT_LIMIT = 100;
-
-/**
- * The longest filter value read from the URL.
- *
- * No id Studio stores approaches it (an order id is 17 characters, the
- * column caps at 64), so slicing here cannot turn one id into another: a
- * value this long matches nothing before and after the slice. What it stops
- * is an arbitrarily large query string travelling into a query.
- */
-const MAX_FILTER_VALUE = 256;
-
-/**
- * One value from a query parameter that may legally arrive repeated.
- *
- * Next types a search parameter `string | string[] | undefined`, and
- * `?resource=a&resource=b` really does arrive as an array: reading it as a
- * string threw a TypeError and rendered the error boundary blaming a
- * corrupted data file (found in review). The first value wins, because a
- * list is one question asked twice.
- */
-function firstParam(value: string | string[] | undefined): string | undefined {
-  const raw = Array.isArray(value) ? value[0] : value;
-  const trimmed = raw?.trim();
-  if (!trimmed) return undefined;
-  return trimmed.slice(0, MAX_FILTER_VALUE);
-}
 
 /**
  * The page number a URL asks for, clamped to one SQLite can offset by.
@@ -89,8 +73,10 @@ function pageParam(value: string | string[] | undefined): number {
  * app actually sent, what came back, how long it took, and PayPal's
  * debug_id when things fail.
  *
- * Two filters narrow it to one id, each backed by an index and paginated in
- * SQL (lib/api-log-store.ts):
+ * Every filter lives in the URL (lib/request-filters.ts says which keys
+ * exist) and is answered in SQL over every retained call, one page at a
+ * time (getApiLogPage in lib/api-log-store.ts). Two of them are how other
+ * pages link here:
  *
  *   ?resource=<id>   the calls that named a PayPal resource, which is how a
  *                    payment timeline links back to the calls that produced
@@ -108,34 +94,25 @@ export default async function RequestsPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const params = await searchParams;
-  const resource = firstParam(params.resource);
-  const requestId = firstParam(params.requestId);
-  // The kind a timeline linked here with. An id string is only unique within
-  // a kind, so a timeline names both and gets exactly its own calls; a
-  // developer who typed `?resource=` alone gets every kind that id was named
-  // as, and the header below says which. An unrecognised kind is ignored
-  // rather than trusted: it arrived in a URL.
-  const kindParam = firstParam(params.kind);
-  const kind: ResourceKind | undefined =
-    kindParam && isResourceKind(kindParam) ? kindParam : undefined;
-  // An empty `?resource=` is not a filter on the empty string, which would
-  // match nothing and then say so as though a real id had come up dry.
-  // `resource` wins when both are present: one list answers one question.
-  const filter: ApiLogFilter | null = resource
-    ? { by: "resource", value: resource, ...(kind ? { kind } : {}) }
-    : requestId
-      ? { by: "requestId", value: requestId }
-      : null;
+  // The kind a timeline linked here with rides in `filter.kind`: an id string
+  // is only unique within a kind, so a timeline names both and gets exactly
+  // its own calls, while a developer who typed `?resource=` alone gets every
+  // kind that id was named as, and the header below says which. Every other
+  // filter composes with it (ANDed), so a resource and a request id together
+  // are the calls that match both.
+  const filter: ApiLogFilter = parseApiLogFilter(params);
+  const filtered = hasApiLogFilter(filter);
   const page = pageParam(params.page);
 
-  const [{ logs, total }, mode] = await Promise.all([
-    filter
+  const [{ logs, total }, mode, savedViews] = await Promise.all([
+    filtered
       ? getApiLogPage(filter, {
           limit: FILTERED_PAGE_SIZE,
           offset: (page - 1) * FILTERED_PAGE_SIZE,
         })
       : recentLogs(),
     getMode(),
+    getSavedRequestViews(),
   ]);
   // Every kind this id has been named as, asked of the whole table rather
   // than read off the rows on screen: an id with 24 calls said one kind on
@@ -148,12 +125,16 @@ export default async function RequestsPage({
   // matched, which is the only honest answer then.
   const [refs, filteredKinds] = await Promise.all([
     getResourceRefsForLogs(logs.map((log) => log.id)),
-    filter?.by === "resource"
-      ? resourceKindsForId(filter.value, kind)
+    filter.resource
+      ? resourceKindsForId(filter.resource, filter.kind)
       : Promise.resolve<ResourceKind[]>([]),
   ]);
   const filteredKind: ResourceKind | undefined =
     filteredKinds.length === 1 ? filteredKinds[0] : undefined;
+  // The id header's call count is the list's own total only when the id is
+  // all that is filtered on; with another filter beside it the total is the
+  // narrower answer, and the header says so rather than claiming it.
+  const idOnly = isIdOnlyFilter(filter);
 
   // Where each timeline link goes. A link cannot carry the PayPal id: the
   // route resolves it through getPaymentById, which answers on `row_key`
@@ -169,10 +150,8 @@ export default async function RequestsPage({
   // batch exactly where it is, so the page would still make three reads and
   // one of them would resolve a kind no link asks for (review of #384).
   const headerRef: PaymentRecordRef[] =
-    filter?.by === "resource" &&
-    filteredKind &&
-    isPaymentRecordKind(filteredKind)
-      ? [{ id: filter.value, kind: filteredKind }]
+    filter.resource && filteredKind && isPaymentRecordKind(filteredKind)
+      ? [{ id: filter.resource, kind: filteredKind }]
       : [];
   const timelineRowKeys = await resolveTimelineRowKeys([
     ...Object.values(refs)
@@ -228,81 +207,6 @@ export default async function RequestsPage({
         </p>
       </div>
 
-      {filter && (
-        <Card>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="min-w-0">
-              <p className="text-sm font-semibold text-zinc-100">
-                {filter.by === "resource"
-                  ? "Calls that named one resource"
-                  : "Calls that carried one request id"}
-              </p>
-              <p className="mt-0.5 text-xs text-zinc-400">
-                {filter.by === "resource" ? (
-                  <>
-                    {filteredKinds.length > 0
-                      ? `${filteredKinds
-                          .map((each) => RESOURCE_KIND_LABELS[each])
-                          .join(" and ")} `
-                      : "Resource "}
-                    <span className="font-mono break-all text-zinc-300">
-                      {filter.value}
-                    </span>
-                    , named in the path or the response body of{" "}
-                    {total === 1 ? "1 call" : `${total} calls`}. Nothing here is
-                    matched by amount or by time.
-                    {filteredKinds.length > 1 &&
-                      " This id names more than one resource, so it has a timeline each: open the one you mean from the call that named it."}
-                    {headerRef.length > 0 &&
-                      !headerRowKey &&
-                      ` ${NO_TIMELINE_FOR_ID}`}
-                  </>
-                ) : (
-                  <>
-                    <span className="font-mono break-all text-zinc-300">
-                      PayPal-Request-Id: {filter.value}
-                    </span>
-                    , sent with {total === 1 ? "1 call" : `${total} calls`}.
-                    More than one means an attempt and its retries.
-                  </>
-                )}
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-3">
-              {headerRowKey && (
-                <ButtonLink
-                  href={`/dashboard/payments/${encodeURIComponent(headerRowKey)}`}
-                  variant="link"
-                  className="text-xs text-blue-400 hover:text-blue-300"
-                >
-                  Open this payment&apos;s timeline
-                </ButtonLink>
-              )}
-              {/* The way out, where no timeline link can be built: the
-                  Payments page filtered to this id lists every row that
-                  answers to it, which is where a transaction_id covering
-                  several reporting rows was resolved by hand before. */}
-              {headerRef.length > 0 && !headerRowKey && (
-                <ButtonLink
-                  href={paymentSearchHref(filter.value)}
-                  variant="link"
-                  className="text-xs text-blue-400 hover:text-blue-300"
-                >
-                  {PAYMENT_SEARCH_LABEL}
-                </ButtonLink>
-              )}
-              <ButtonLink
-                href="/dashboard/requests"
-                variant="link"
-                className="text-xs text-blue-400 hover:text-blue-300"
-              >
-                Show all requests
-              </ButtonLink>
-            </div>
-          </div>
-        </Card>
-      )}
-
       {/* Setup callout */}
       <Card>
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -328,6 +232,94 @@ export default async function RequestsPage({
         </div>
       </Card>
 
+      <RequestsFilter filter={filter} savedViews={savedViews} />
+
+      {(filter.resource || filter.requestId) && (
+        <Card>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-zinc-100">
+                {filter.resource
+                  ? "Calls that named one resource"
+                  : "Calls that carried one request id"}
+              </p>
+              <p className="mt-0.5 text-xs text-zinc-400">
+                {filter.resource ? (
+                  <>
+                    {filteredKinds.length > 0
+                      ? `${filteredKinds
+                          .map((each) => RESOURCE_KIND_LABELS[each])
+                          .join(" and ")} `
+                      : "Resource "}
+                    <span className="font-mono break-all text-zinc-300">
+                      {filter.resource}
+                    </span>
+                    , named in the path or the response body of{" "}
+                    {callCount(total, idOnly)}. Nothing here is matched by
+                    amount or by time.
+                    {filteredKinds.length > 1 &&
+                      " This id names more than one resource, so it has a timeline each: open the one you mean from the call that named it."}
+                    {headerRef.length > 0 &&
+                      !headerRowKey &&
+                      ` ${NO_TIMELINE_FOR_ID}`}
+                  </>
+                ) : (
+                  <>
+                    <span className="font-mono break-all text-zinc-300">
+                      PayPal-Request-Id: {filter.requestId}
+                    </span>
+                    , sent with {callCount(total, idOnly)}. More than one means
+                    an attempt and its retries.
+                  </>
+                )}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              {headerRowKey && (
+                <ButtonLink
+                  href={`/dashboard/payments/${encodeURIComponent(headerRowKey)}`}
+                  variant="link"
+                  className="text-xs text-blue-400 hover:text-blue-300"
+                >
+                  Open this payment&apos;s timeline
+                </ButtonLink>
+              )}
+              {/* The way out, where no timeline link can be built: the
+                  Payments page filtered to this id lists every row that
+                  answers to it, which is where a transaction_id covering
+                  several reporting rows was resolved by hand before. */}
+              {filter.resource && headerRef.length > 0 && !headerRowKey && (
+                <ButtonLink
+                  href={paymentSearchHref(filter.resource)}
+                  variant="link"
+                  className="text-xs text-blue-400 hover:text-blue-300"
+                >
+                  {PAYMENT_SEARCH_LABEL}
+                </ButtonLink>
+              )}
+              {/* With other filters beside the id, the id alone can be
+                  dropped: the chips above remove the others one by one. */}
+              {!idOnly && (
+                <ButtonLink
+                  href={apiLogFilterHref(withoutIdFilters(filter))}
+                  variant="link"
+                  className="text-xs text-blue-400 hover:text-blue-300"
+                >
+                  Remove the id filter
+                </ButtonLink>
+              )}
+              <ButtonLink
+                href={REQUESTS_PATH}
+                variant="link"
+                className="text-xs text-blue-400 hover:text-blue-300"
+              >
+                Show all requests
+              </ButtonLink>
+            </div>
+          </div>
+        </Card>
+      )}
+
       <RequestsClient
         logs={logs}
         version={pkg.version}
@@ -350,4 +342,14 @@ export default async function RequestsPage({
 async function recentLogs(): Promise<{ logs: ApiLogEntry[]; total: number }> {
   const logs = await getApiLogs(RECENT_LIMIT);
   return { logs, total: logs.length };
+}
+
+/**
+ * "3 calls", or with another filter beside the id, "3 calls that match every
+ * active filter": the total is then the narrower answer, and stating it as
+ * the id's whole history would be a claim the page did not check.
+ */
+function callCount(total: number, idOnly: boolean): string {
+  const calls = total === 1 ? "1 call" : `${total} calls`;
+  return idOnly ? calls : `${calls} that match every active filter`;
 }

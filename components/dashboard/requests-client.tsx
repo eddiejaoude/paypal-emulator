@@ -1,7 +1,15 @@
 "use client";
 
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
-import type { ApiLogEntry, ApiLogFilter } from "@/lib/api-log-store";
+import type { ApiLogEntry } from "@/lib/api-log-store";
+import {
+  apiLogFilterHref,
+  apiLogFilterParams,
+  hasApiLogFilter,
+  isIdOnlyFilter,
+  REQUESTS_PATH,
+  type ApiLogFilter,
+} from "@/lib/request-filters";
 import {
   isPaymentRecordKind,
   NO_CALLS_FOR_ID,
@@ -563,8 +571,8 @@ export function RequestsClient({
    * row's transaction_id (issue #384).
    */
   timelineRowKeys: Record<string, string>;
-  /** The id this list is narrowed to, or null for the newest calls. */
-  filter: ApiLogFilter | null;
+  /** What this list is narrowed to; `{}` for the newest calls. */
+  filter: ApiLogFilter;
   page: number;
   pageSize: number;
   /** Matches in the whole table while filtered; rows on screen otherwise. */
@@ -612,18 +620,14 @@ export function RequestsClient({
   }, [logs, scheduleFade]);
 
   // Which "nothing here" a filtered list is showing. A `?page=` past the end
-  // is a fault in the REQUEST and must not read as "this id matched nothing",
-  // which is a claim about the data (the same distinction the Payments table
-  // draws).
+  // is a fault in the REQUEST and must not read as "these filters matched
+  // nothing", which is a claim about the data (the same distinction the
+  // Payments table draws).
+  const filtered = hasApiLogFilter(filter);
+  const idOnly = isIdOnlyFilter(filter);
   const lastPage = Math.max(1, Math.ceil(total / pageSize));
   const pageOutOfRange = total > 0 && page > lastPage;
-  const filterHref = filter
-    ? `/dashboard/requests?${new URLSearchParams(
-        filter.by === "resource"
-          ? { resource: filter.value }
-          : { requestId: filter.value },
-      ).toString()}`
-    : "/dashboard/requests";
+  const filterHref = apiLogFilterHref(filter);
 
   return (
     <div className="rounded-lg border border-zinc-800 bg-zinc-900">
@@ -679,7 +683,7 @@ export function RequestsClient({
               (pageOutOfRange ? (
                 <EmptyRow
                   colSpan={8}
-                  message={`Page ${page} doesn't exist: this id matched ${total} ${total === 1 ? "call" : "calls"} across ${lastPage} ${lastPage === 1 ? "page" : "pages"}.`}
+                  message={`Page ${page} doesn't exist: ${idOnly ? "this id" : "these filters"} matched ${total} ${total === 1 ? "call" : "calls"} across ${lastPage} ${lastPage === 1 ? "page" : "pages"}.`}
                   hint={
                     <ButtonLink
                       href={filterHref}
@@ -690,7 +694,7 @@ export function RequestsClient({
                     </ButtonLink>
                   }
                 />
-              ) : filter ? (
+              ) : idOnly ? (
                 <EmptyRow
                   colSpan={8}
                   // The stated empty state for a correlation lookup: the id
@@ -699,12 +703,36 @@ export function RequestsClient({
                   message={NO_CALLS_FOR_ID}
                   hint={
                     <ButtonLink
-                      href="/dashboard/requests"
+                      href={REQUESTS_PATH}
                       variant="link"
                       className="text-blue-400 hover:text-blue-300"
                     >
                       Clear this filter
                     </ButtonLink>
+                  }
+                />
+              ) : filtered ? (
+                <EmptyRow
+                  colSpan={8}
+                  // Every filter is ANDed, so the way out of an empty answer
+                  // is always fewer or wider filters. The search runs over
+                  // every call Studio keeps, so an older call being gone is
+                  // the one other reason worth naming.
+                  message="No recorded calls match every active filter."
+                  hint={
+                    <>
+                      Remove a filter above, pick a longer time window, or
+                      search for part of an id instead of all of it. Studio
+                      keeps the newest 500 calls, so an older one is no longer
+                      here to find.{" "}
+                      <ButtonLink
+                        href={REQUESTS_PATH}
+                        variant="link"
+                        className="text-blue-400 hover:text-blue-300"
+                      >
+                        Clear all filters
+                      </ButtonLink>
+                    </>
                   }
                 />
               ) : (
@@ -900,19 +928,15 @@ export function RequestsClient({
           </tbody>
         </table>
       </div>
-      {filter ? (
+      {filtered ? (
         <Pagination
           page={page}
           pageSize={pageSize}
           total={total}
-          basePath="/dashboard/requests"
+          basePath={REQUESTS_PATH}
           label="recorded calls"
           hint="click a row for headers, bodies and what it is correlated with"
-          extraParams={
-            filter.by === "resource"
-              ? { resource: filter.value }
-              : { requestId: filter.value }
-          }
+          extraParams={apiLogFilterParams(filter)}
         />
       ) : (
         <div className="border-t border-zinc-800 px-5 py-3">

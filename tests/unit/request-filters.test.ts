@@ -1,0 +1,158 @@
+/**
+ * The API Requests filter as it travels through a URL (#354): what the page
+ * accepts from a query string, what it writes back, and what a saved view
+ * may hold.
+ */
+import { describe, expect, it } from "vitest";
+import {
+  activeFilters,
+  apiLogFilterHref,
+  apiLogFilterQuery,
+  canonicalViewQuery,
+  isIdOnlyFilter,
+  MAX_FILTER_VALUE,
+  parseApiLogFilter,
+  withoutIdFilters,
+} from "@/lib/request-filters";
+
+describe("reading a filter from the URL", () => {
+  it("keeps the values it recognises and drops the rest", () => {
+    expect(
+      parseApiLogFilter({
+        method: "post",
+        status: "failed",
+        target: "sandbox",
+        since: "1h",
+        endpoint: " /capture ",
+      }),
+    ).toEqual({
+      method: "POST",
+      status: "failed",
+      target: "sandbox",
+      since: "1h",
+      endpoint: "/capture",
+    });
+    // A method the proxy never records, a status group, target and window
+    // that do not exist: each would otherwise filter on a value no row has.
+    expect(
+      parseApiLogFilter({
+        method: "TRACE",
+        status: "418",
+        target: "live",
+        since: "1y",
+      }),
+    ).toEqual({});
+  });
+
+  it("treats a blank or whitespace value as no filter at all", () => {
+    expect(
+      parseApiLogFilter({ q: "", requestId: "   ", resource: undefined }),
+    ).toEqual({});
+  });
+
+  it("answers a repeated parameter with its first value", () => {
+    expect(parseApiLogFilter({ resource: ["ORDER-A", "ORDER-B"] })).toEqual({
+      resource: "ORDER-A",
+    });
+  });
+
+  it("caps an oversized value rather than passing it to a query", () => {
+    const long = "x".repeat(MAX_FILTER_VALUE + 50);
+    expect(parseApiLogFilter({ q: long }).q).toHaveLength(MAX_FILTER_VALUE);
+  });
+
+  it("ignores a resource kind that arrives without a resource id", () => {
+    expect(parseApiLogFilter({ kind: "order" })).toEqual({});
+    expect(parseApiLogFilter({ resource: "5O190127", kind: "order" })).toEqual({
+      resource: "5O190127",
+      kind: "order",
+    });
+    expect(
+      parseApiLogFilter({ resource: "5O190127", kind: "not-a-kind" }),
+    ).toEqual({ resource: "5O190127" });
+  });
+});
+
+describe("writing a filter back to the URL", () => {
+  it("writes one canonical order, whatever order the keys were given in", () => {
+    const a = parseApiLogFilter({ since: "1h", status: "failed", q: "cap" });
+    const b = parseApiLogFilter({ q: "cap", status: "failed", since: "1h" });
+    expect(apiLogFilterQuery(a)).toBe("q=cap&status=failed&since=1h");
+    expect(apiLogFilterQuery(b)).toBe(apiLogFilterQuery(a));
+  });
+
+  it("links to the bare page when nothing is filtered", () => {
+    expect(apiLogFilterHref({})).toBe("/dashboard/requests");
+  });
+
+  it("round-trips through the parser unchanged", () => {
+    const filter = parseApiLogFilter({
+      q: "a&b=c d",
+      errorCode: "INSTRUMENT_DECLINED",
+      resource: "5O190127",
+      kind: "order",
+    });
+    const params = Object.fromEntries(
+      new URLSearchParams(apiLogFilterQuery(filter)),
+    );
+    expect(parseApiLogFilter(params)).toEqual(filter);
+  });
+});
+
+describe("the active filter chips", () => {
+  it("removes one filter per chip and keeps every other", () => {
+    const chips = activeFilters({ status: "failed", target: "sandbox" });
+    expect(chips.map((chip) => [chip.label, chip.value])).toEqual([
+      ["Status", "Failed (any error)"],
+      ["Target", "sandbox"],
+    ]);
+    expect(chips[0]?.removeHref).toBe("/dashboard/requests?target=sandbox");
+    expect(chips[1]?.removeHref).toBe("/dashboard/requests?status=failed");
+  });
+
+  it("leaves the id lookup to its own header, and keeps it on every remove link", () => {
+    const chips = activeFilters({
+      resource: "5O190127",
+      kind: "order",
+      method: "POST",
+    });
+    expect(chips.map((chip) => chip.key)).toEqual(["method"]);
+    expect(chips[0]?.removeHref).toBe(
+      "/dashboard/requests?resource=5O190127&kind=order",
+    );
+  });
+
+  it("drops the id lookup, kind included, and keeps every other filter", () => {
+    expect(
+      withoutIdFilters({
+        resource: "5O190127",
+        kind: "order",
+        requestId: "R-1",
+        status: "failed",
+      }),
+    ).toEqual({ status: "failed" });
+  });
+});
+
+describe("which filters are an id lookup", () => {
+  it("is an id lookup only when nothing but ids is filtered", () => {
+    expect(isIdOnlyFilter({ resource: "X", kind: "order" })).toBe(true);
+    expect(isIdOnlyFilter({ requestId: "R" })).toBe(true);
+    expect(isIdOnlyFilter({ resource: "X", status: "failed" })).toBe(false);
+    expect(isIdOnlyFilter({})).toBe(false);
+  });
+});
+
+describe("what a saved view may hold", () => {
+  it("keeps only filter keys, so no body or header can be stored in one", () => {
+    expect(
+      canonicalViewQuery(
+        "status=failed&requestBody=%7B%22card%22%3A1%7D&authorization=Bearer+x&page=3",
+      ),
+    ).toBe("status=failed");
+  });
+
+  it("is empty when the query applies no filter", () => {
+    expect(canonicalViewQuery("page=2&unknown=1")).toBe("");
+  });
+});
