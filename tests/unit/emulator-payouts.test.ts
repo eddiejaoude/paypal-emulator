@@ -13,13 +13,19 @@
  * refused with a link to the original, a batch closes SUCCESS even with a
  * failed item inside it, and only an UNCLAIMED item can be cancelled.
  */
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { tempDataDir } from "../support/temp-data-dir";
 import type * as AuthModule from "@/lib/emulator/auth";
 import type * as HandlersModule from "@/lib/emulator/handlers";
 import type * as PayoutActionsModule from "@/app/actions/payout";
 import type * as PayoutStoreModule from "@/lib/payout-store";
 import type { EmulatorResponse } from "@/lib/emulator/wire";
+
+// The actions refuse a non-local caller (assertLocalRequest, #525), which
+// needs a request context to read a Host from: the dashboard's own loopback.
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers({ host: "127.0.0.1:2999" }),
+}));
 
 tempDataDir("payouts", {
   environment: "offline",

@@ -67,6 +67,12 @@ tempDataDir("mcp-tool-contracts", {
 // server. Same stub, same reason, as the other action-driving unit specs.
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
+// The actions refuse a non-local caller (assertLocalRequest, #525), which
+// needs a request context to read a Host from: the dashboard's own loopback.
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers({ host: "127.0.0.1:2999" }),
+}));
+
 // Deferred, as every store-touching spec here does it: a static import would
 // be hoisted above the tempDataDir() call, so these modules would first read
 // the data directory before it is set. Belt and braces since #285, which made
