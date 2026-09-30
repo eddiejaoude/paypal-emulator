@@ -94,7 +94,7 @@ Your `Authorization` header is **forwarded but never stored** — recorded heade
 
 ## Forwarded headers
 
-Request: `authorization`, `content-type`, `accept`, `prefer`, `paypal-request-id`, `paypal-partner-attribution-id`.
+Request: `authorization`, `content-type`, `accept`, `prefer`, `paypal-request-id`, `paypal-partner-attribution-id`, `paypal-mock-response`.
 Response: `content-type`, `paypal-debug-id`, `retry-after`, `x-studio-idempotent-replay`.
 
 Like everything in Studio, the proxy is localhost-only — the tunnel host gate returns an empty 404 for any non-local request, and a request carrying a non-loopback `Origin` header (i.e. one a browser page sent) gets `403 STUDIO_FORBIDDEN_ORIGIN`. Server-side callers send no `Origin`, so they are unaffected.

@@ -44,6 +44,7 @@ export const EXPLORER_HEADERS = [
   "PayPal-Request-Id",
   "Prefer",
   "PayPal-Partner-Attribution-Id",
+  "PayPal-Mock-Response",
 ] as const;
 
 export type ExplorerHeader = (typeof EXPLORER_HEADERS)[number];
