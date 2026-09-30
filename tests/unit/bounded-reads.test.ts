@@ -255,6 +255,63 @@ describe("per-plan subscriber counts come from SQL", () => {
   });
 });
 
+// The Subscriptions page used to list the newest 100 and stop, so row 101
+// could not be opened from it at all (#530). It pages now, and every page is
+// its own bounded read rather than a slice of a bigger one.
+describe("the subscriptions page reads one page of subscribers", () => {
+  /** 12 from the Overview set plus the repeat buyer's 3. */
+  const STORED = ROWS + REPEAT_SUBSCRIPTIONS;
+  const PAGE_SIZE = 5;
+
+  it("reads a later page with LIMIT and OFFSET, and counts the rest", async () => {
+    const { listSubscribersPage } = await import("@/lib/paypal");
+    executed = [];
+    const result = await listSubscribersPage(2, PAGE_SIZE);
+
+    expect(result.total).toBe(STORED);
+    expect(result.page).toBe(2);
+    // Newest first, so page 2 of 5 is the sixth to tenth newest.
+    expect(result.subscribers.map((s) => s.id)).toEqual([
+      "I-SUB-6",
+      "I-SUB-5",
+      "I-SUB-4",
+      "I-SUB-3",
+      "I-SUB-2",
+    ]);
+
+    const reads = queriesAgainst("subscribers");
+    // The count and the page, nothing else: the count already answers
+    // whether any stored rows exist, so no separate probe runs first.
+    expect(reads).toHaveLength(2);
+    const listed = reads.filter((read) => read.sql.includes("ORDER BY"));
+    expect(listed).toHaveLength(1);
+    expect(at(listed, 0).sql).toContain("LIMIT ? OFFSET ?");
+    expect(at(listed, 0).args).toEqual([PAGE_SIZE, PAGE_SIZE]);
+    // The total is an aggregate, never the length of a bigger read.
+    for (const read of reads) expect(read.sql).toMatch(/LIMIT|COUNT\(\*\)/);
+  });
+
+  it("clamps a page past the end to the last one instead of an empty read", async () => {
+    const { listSubscribersPage } = await import("@/lib/paypal");
+    executed = [];
+    const result = await listSubscribersPage(99, PAGE_SIZE);
+
+    expect(result.total).toBe(STORED);
+    expect(result.page).toBe(3);
+    expect(result.subscribers.map((s) => s.id)).toEqual([
+      "I-SUB-1",
+      "I-SUB-0",
+      "I-REPEAT-2",
+      "I-REPEAT-1",
+      "I-REPEAT-0",
+    ]);
+    const listed = queriesAgainst("subscribers").filter((read) =>
+      read.sql.includes("ORDER BY"),
+    );
+    expect(at(listed, 0).args).toEqual([PAGE_SIZE, 2 * PAGE_SIZE]);
+  });
+});
+
 describe("a customer's own history is bounded", () => {
   it("caps both of the profile's list reads", async () => {
     const store = await import("@/lib/sync-store");
