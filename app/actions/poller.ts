@@ -19,6 +19,7 @@ import { stopTunnel } from "@/app/actions/tunnel";
 import { assertLocalRequest } from "@/app/actions/result";
 import type { PollerState } from "@/lib/poller";
 
+/** Names the surface in `assertLocalRequest`'s refusal. */
 const SURFACE = "webhook poller";
 
 export async function getPollingStatus(): Promise<PollerState> {
