@@ -551,6 +551,13 @@ describe("handleDelivery — recovering a held delivery", () => {
  * about 30 seconds.
  */
 describe("handleDelivery — what PayPal is told about the handler's answer", () => {
+  // Several tests fake setTimeout before their first delivery, and a module
+  // import started under a faked clock never finishes. Loading the pipeline
+  // here makes each test pass alone as well as with its neighbors.
+  beforeEach(async () => {
+    await openIngest();
+  });
+
   /**
    * Drive a delivery to completion under fake timers: the forward's abort
    * timer is only scheduled once verification and the insert are done, so
