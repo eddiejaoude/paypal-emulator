@@ -1205,3 +1205,167 @@ describe("the answer pane, status by status", () => {
     );
   });
 });
+
+describe("test scenarios", () => {
+  const CAPTURE: CatalogOperationSummary = {
+    id: "POST /v2/checkout/orders/{id}/capture",
+    family: "checkout_orders_v2",
+    method: "POST",
+    path: "/v2/checkout/orders/{id}/capture",
+    summary: "Capture payment for order",
+    tags: ["orders"],
+    emulated: true,
+  };
+  const WITH_CAPTURE: CatalogIndex = {
+    ...INDEX,
+    operations: [...INDEX.operations, CAPTURE],
+  };
+  const createOrder = operation(CREATE, {
+    requestBody: {
+      kind: "json",
+      required: true,
+      schema: { type: "object" },
+      examples: [],
+    },
+  });
+  const capture = operation(CAPTURE);
+
+  /** `open`, on an index that also publishes the capture. */
+  async function openScenario(
+    one: CatalogOperation,
+    query: Record<string, string> = {},
+    knownOrders: Array<{ id: string; status: string }> = [],
+  ) {
+    routing.params = new URLSearchParams({ op: one.id, ...query });
+    actions.load.mockResolvedValue({
+      success: true,
+      detail: detail(one),
+    } satisfies ExplorerOperationResult);
+    render(
+      <ExplorerClient
+        index={WITH_CAPTURE}
+        target="emulator"
+        knownOrders={knownOrders}
+      />,
+    );
+    await act(async () => {});
+  }
+
+  async function sentDraft(): Promise<ExplorerDraft> {
+    actions.send.mockResolvedValue({
+      success: true,
+      status: 201,
+      responseBody: "{}",
+      target: "emulator",
+    } satisfies ExplorerSendResult);
+    fireEvent.click(
+      screen.getByRole("button", { name: /^POST \/v2\/checkout\/orders/ }),
+    );
+    await act(async () => {});
+    return actions.send.mock.calls.at(-1)?.[0] as ExplorerDraft;
+  }
+
+  function optionLabels(): string[] {
+    const select = screen.getByLabelText("Test scenario");
+    return within(select)
+      .getAllByRole("option")
+      .map((option) => option.textContent ?? "");
+  }
+
+  it("states the processor's answer before anything is sent, then inserts values the developer can see", async () => {
+    await openScenario(createOrder);
+
+    fireEvent.change(screen.getByLabelText("Test scenario"), {
+      target: { value: "decline-CCREJECT-IF" },
+    });
+    // The answer, before the call: PayPal's response code for the trigger.
+    expect(
+      screen.getByTestId("explorer-scenario-expected").textContent,
+    ).toContain("processor_response.response_code 5120 (INSUFFICIENT_FUNDS)");
+    expect(actions.send).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Insert values" }));
+
+    // In the draft, where it can be read and changed before Send.
+    const json = (
+      screen.getByLabelText("Request body as JSON") as HTMLTextAreaElement
+    ).value;
+    expect(json).toContain('"name": "CCREJECT-IF"');
+    expect(json).toContain('"number": "4012888888881881"');
+    expect(screen.getByRole("status").textContent).toContain(
+      "carries the values of Insufficient funds",
+    );
+
+    // An edit after insertion is what is sent, still linked to the scenario.
+    fireEvent.change(screen.getByLabelText("Request body as JSON"), {
+      target: { value: json.replace('"USD"', '"EUR"') },
+    });
+    const draft = await sentDraft();
+    expect(draft.scenarioId).toBe("decline-CCREJECT-IF");
+    expect(draft.body).toContain('"EUR"');
+  });
+
+  it("lists only what PayPal documents for the operation", async () => {
+    await openScenario(capture, { scenario: "decline-CCREJECT-IF" });
+
+    const labels = optionLabels();
+    expect(labels).toContain("INSTRUMENT_DECLINED");
+    expect(labels).toContain("ORDER_ALREADY_CAPTURED");
+    // A card-name trigger is a create-order value, and ORDER_ALREADY_AUTHORIZED
+    // an authorize one: neither is offered, even when a link asks for it.
+    expect(labels).not.toContain("Insufficient funds");
+    expect(labels).not.toContain("ORDER_ALREADY_AUTHORIZED");
+    expect(
+      (screen.getByLabelText("Test scenario") as HTMLSelectElement).value,
+    ).toBe("");
+  });
+
+  it("puts a negative-testing code in its own editable header row, and detaches on request", async () => {
+    await openScenario(capture, { scenario: "mock-INSTRUMENT_DECLINED" });
+    expect(
+      (screen.getByLabelText("Test scenario") as HTMLSelectElement).value,
+    ).toBe("mock-INSTRUMENT_DECLINED");
+
+    fireEvent.click(screen.getByRole("button", { name: "Insert values" }));
+    const header = screen.getByLabelText("PayPal-Mock-Response (optional)", {
+      exact: true,
+    }) as HTMLInputElement;
+    expect(header.value).toBe(
+      '{"mock_application_codes":"INSTRUMENT_DECLINED"}',
+    );
+    expect(header.readOnly).toBe(false);
+
+    fireEvent.change(screen.getByLabelText("id (required)"), {
+      target: { value: "ORD-1" },
+    });
+    expect((await sentDraft()).scenarioId).toBe("mock-INSTRUMENT_DECLINED");
+
+    // Detached: the values stay, and the next send claims no scenario.
+    fireEvent.click(
+      screen.getByRole("button", { name: "Detach the scenario" }),
+    );
+    const detached = await sentDraft();
+    expect(detached.scenarioId).toBeUndefined();
+    expect(detached.headers["PayPal-Mock-Response"]).toBe(
+      '{"mock_application_codes":"INSTRUMENT_DECLINED"}',
+    );
+  });
+
+  it("offers no scenarios where PayPal documents none", async () => {
+    await openScenario(operation(LIST));
+    expect(screen.queryByLabelText("Test scenario")).toBeNull();
+    expect(
+      screen.queryByLabelText("PayPal-Mock-Response (optional)"),
+    ).toBeNull();
+  });
+
+  it("fills an order id from the orders Studio holds", async () => {
+    await openScenario(capture, {}, [{ id: "ORD-KNOWN1", status: "APPROVED" }]);
+    fireEvent.change(screen.getByLabelText("Known order (optional)"), {
+      target: { value: "ORD-KNOWN1" },
+    });
+    expect(
+      (screen.getByLabelText("id (required)") as HTMLInputElement).value,
+    ).toBe("ORD-KNOWN1");
+  });
+});

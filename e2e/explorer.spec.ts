@@ -350,4 +350,93 @@ test.describe("API Explorer", () => {
     ).toBeVisible();
     await expect(page.getByText(MODE_LABEL.sandbox).first()).toBeVisible();
   });
+
+  test("runs a documented card decline from a test scenario, and the recorded call links back to it", async ({
+    page,
+  }) => {
+    await page.goto(permalink(CREATE_ORDER));
+    await expect(
+      page.getByRole("heading", { name: "Create order" }),
+    ).toBeVisible();
+
+    // The answer is on screen before anything is sent.
+    await page
+      .getByLabel("Test scenario", { exact: true })
+      .selectOption({ label: "Insufficient funds" });
+    await expect(page.getByTestId("explorer-scenario-expected")).toContainText(
+      "processor_response.response_code 5120 (INSUFFICIENT_FUNDS)",
+    );
+
+    await page.getByRole("button", { name: "Insert values" }).click();
+    await expect(
+      page
+        .getByRole("status")
+        .filter({ hasText: "carries the values of Insufficient funds" }),
+    ).toBeVisible();
+    // Visible, and editable, before Send.
+    await page.getByRole("tab", { name: "JSON" }).click();
+    await expect(page.getByLabel("Request body as JSON")).toHaveValue(
+      /"name": "CCREJECT-IF"/,
+    );
+
+    const requestId = await page
+      .getByLabel("PayPal-Request-Id (optional)", { exact: true })
+      .inputValue();
+    await page.getByRole("button", { name: CREATE_ORDER }).click();
+
+    // The emulator's answer is the one the scenario promised.
+    const response = page.getByRole("region", { name: "Response" });
+    await expect(response).toContainText("201", { timeout: 15_000 });
+    await expect(response).toContainText("DECLINED");
+    await expect(response).toContainText("5120");
+
+    await page.getByRole("link", { name: "Open in API Requests" }).click();
+    await expect(page).toHaveURL(
+      `/dashboard/requests?requestId=${encodeURIComponent(requestId)}`,
+    );
+    await page
+      .getByRole("button", { name: `Expand request ${CREATE_ORDER}` })
+      .first()
+      .click();
+    await page
+      .getByRole("link", {
+        name: "Open the test scenario Insufficient funds in the API Explorer",
+      })
+      .click();
+    await expect(page).toHaveURL(/scenario=decline-CCREJECT-IF/);
+    await expect(page.getByLabel("Test scenario", { exact: true })).toHaveValue(
+      "decline-CCREJECT-IF",
+    );
+  });
+
+  test("sends PayPal's negative-testing header through the proxy on the endpoints it applies to", async ({
+    page,
+    request,
+  }) => {
+    const order = await createOrder(request, { amount: "42.00" });
+    const capture = "POST /v2/checkout/orders/{id}/capture";
+
+    await page.goto(
+      `${permalink(capture)}&scenario=${encodeURIComponent("mock-INSTRUMENT_DECLINED")}`,
+    );
+    await page.getByLabel("id (required)", { exact: true }).fill(order.id);
+    // A card trigger belongs on create order: the capture never offers one.
+    await expect(
+      page
+        .getByLabel("Test scenario", { exact: true })
+        .locator("option", { hasText: "Insufficient funds" }),
+    ).toHaveCount(0);
+    await expect(page.getByTestId("explorer-scenario-expected")).toContainText(
+      "HTTP 422 naming INSTRUMENT_DECLINED",
+    );
+    await page.getByRole("button", { name: "Insert values" }).click();
+    await expect(
+      page.getByLabel("PayPal-Mock-Response (optional)", { exact: true }),
+    ).toHaveValue('{"mock_application_codes":"INSTRUMENT_DECLINED"}');
+
+    await page.getByRole("button", { name: capture }).click();
+    const response = page.getByRole("region", { name: "Response" });
+    await expect(response).toContainText("422", { timeout: 15_000 });
+    await expect(response).toContainText("INSTRUMENT_DECLINED");
+  });
 });

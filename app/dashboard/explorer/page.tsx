@@ -7,11 +7,17 @@ import { ADD_SANDBOX_HINT } from "@/lib/setup-credentials";
 import { MODE_CONTROL_LOCATION, MODE_LABEL } from "@/lib/mode-copy";
 import { CATALOG_INDEX } from "@/lib/explorer/catalog";
 import { resolveTestLabMode } from "@/lib/test-lab";
+import { listPayments } from "@/lib/paypal";
+import { isOrder } from "@/types";
 import { navLabel } from "@/components/layout/nav-items";
 import { TargetIndicator } from "@/components/dashboard/target-indicator";
 import { ExplorerClient } from "@/components/dashboard/explorer";
 
 export const metadata: Metadata = { title: navLabel("explorer") };
+
+/** Payment rows read to find orders among, and the orders offered. */
+const KNOWN_ORDERS_READ = 50;
+const KNOWN_ORDERS_SHOWN = 20;
 
 /**
  * API Explorer — every operation PayPal publishes for the APIs Studio covers,
@@ -44,6 +50,14 @@ export default async function ExplorerPage({
   // Test Lab does it: the client is handed the answer and never recomputes it.
   const { target } = resolveTestLabMode({ offline });
   const mockUrl = getMockPublicUrl();
+
+  // The orders an Orders `{id}` can be filled from: the same list the Test
+  // Lab's "Known order" picker reads, bounded, and only the two fields the
+  // picker shows.
+  const knownOrders = (await listPayments(KNOWN_ORDERS_READ))
+    .filter(isOrder)
+    .slice(0, KNOWN_ORDERS_SHOWN)
+    .map((order) => ({ id: order.id, status: order.status }));
 
   return (
     <div className="flex flex-col gap-6 p-4 sm:p-6 lg:p-8">
@@ -94,6 +108,7 @@ export default async function ExplorerPage({
         <ExplorerClient
           index={CATALOG_INDEX}
           target={target}
+          knownOrders={knownOrders}
           {...(initialOperationId ? { initialOperationId } : {})}
         />
       </Suspense>
