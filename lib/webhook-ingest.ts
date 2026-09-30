@@ -451,8 +451,10 @@ async function storedAttemptOf(
 
 /**
  * Apply a verified event to Studio's own tables, recording the outcome as an
- * explicit true/false. Fire-and-forget: the delivery is already stored, and a
- * slow handler must not stall the acknowledgement PayPal is waiting for.
+ * explicit true/false. Fire-and-forget: the delivery is already stored, and
+ * Studio's own processing has no time bound and is not PayPal's concern, so
+ * it must not stall the acknowledgment. The handler's answer is the one
+ * thing that does wait, bounded (see relayToApp).
  */
 export function processStored(
   rowId: string,

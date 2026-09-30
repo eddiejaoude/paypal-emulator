@@ -932,7 +932,10 @@ export async function getSubscriptionSaleDeliveries(
  * point: two concurrent redeliveries of the same event both verify with
  * PayPal, and both then try to promote the row. SQLite settles it — only the
  * caller whose UPDATE reports a changed row gets `true` and goes on to
- * forward and process, so the app sees the event exactly once.
+ * process the event, so Studio applies it exactly once. Forwarding is per
+ * attempt, not per promotion: every verified attempt, the loser of this
+ * UPDATE included, is relayed to the app (see redelivery in
+ * lib/webhook-ingest.ts), as PayPal would have delivered each of them.
  *
  * `headers` replaces the stored ones when given: for a PayPal REDELIVERY the
  * attempt that verified carries its own transmission id, time and signature,

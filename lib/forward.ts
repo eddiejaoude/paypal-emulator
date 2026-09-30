@@ -6,10 +6,11 @@ import { nowIso } from "@/lib/now";
 /**
  * Shared webhook-forwarding client.
  *
- * One implementation of "POST this webhook body to the developer's app with a
- * 5s ceiling and record what happened" — used by the tunnel route (initial
- * delivery + UI-driven retry) and the emulator's own deliveries, so the
- * timeout, error normalisation, and attempt shape can never drift apart.
+ * One implementation of "POST this webhook body to the developer's app within
+ * a per-call timeout (at most FORWARD_TIMEOUT_MS) and record what happened"
+ * — used by the tunnel route (initial delivery, PayPal's redeliveries and
+ * the UI-driven retry) and the emulator's own deliveries, so the timeout,
+ * error normalisation, and attempt shape can never drift apart.
  */
 
 export const FORWARD_TIMEOUT_MS = 5_000;
