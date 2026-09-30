@@ -71,7 +71,7 @@ beforeAll(async () => {
   store = await import("@/lib/sync-store");
   // The sample dataset gives subscriber-lifecycle a real plan to bill.
   const { seedOfflineData } = await import("@/lib/emulator/seed");
-  await seedOfflineData();
+  await seedOfflineData("manual");
 
   // Deferred like the modules above: the emulator route reads the data
   // directory this file redirected, and the forward base has to be the one

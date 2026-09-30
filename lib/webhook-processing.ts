@@ -18,15 +18,97 @@ import {
   upsertSubscriber,
   updateSubscriberStatus,
   updateSubscriberPlan,
+  getPaymentById,
+  insertPayment,
 } from "@/lib/sync-store";
-import { WEBHOOK_EVENTS } from "@/types";
+import { isOrder, PAYMENT_SOURCE_RANK, WEBHOOK_EVENTS } from "@/types";
 import {
   isDocumentedSubscriptionStatus,
   NEXT_BILLING_UNSET,
   parseSubscriptionStatus,
 } from "@/lib/subscription-status";
-import type { Subscriber } from "@/types";
+import type { Order, StoredPayment, Subscriber } from "@/types";
+import {
+  captureOrderId,
+  orderFromCapture,
+  type CaptureWireResource,
+} from "@/lib/order-mapping";
+import { orderIdForCapture } from "@/lib/emulator/wire";
+import { eventBus, REFRESH_UI } from "@/lib/event-bus";
 import { nowIso } from "@/lib/now";
+
+/**
+ * The capture events that describe a capture's own state. REFUNDED and
+ * REVERSED are not here: their resource is the refund, not the capture, so
+ * it carries neither the capture's status nor its fee.
+ */
+const CAPTURE_STATE_EVENTS: readonly string[] = [
+  WEBHOOK_EVENTS.CAPTURE_COMPLETED,
+  WEBHOOK_EVENTS.CAPTURE_PENDING,
+  WEBHOOK_EVENTS.CAPTURE_DECLINED,
+];
+
+/**
+ * The stored order row for `orderId`, or null when there is none. A row key
+ * that resolves to a reporting row is not an order to confirm.
+ */
+async function storedOrder(
+  orderId: string,
+): Promise<(Order & { source: StoredPayment["source"] }) | null> {
+  const payment = await getPaymentById(orderId);
+  return payment && isOrder(payment) ? payment : null;
+}
+
+/**
+ * A capture PayPal told Studio about, written onto the order it belongs to
+ * as a `webhook` row: listed and marked `confirmed`, never counted, and
+ * superseded by the reporting row that names the order with type ODR when
+ * Transaction Search publishes it (#334).
+ *
+ * This is the only thing that makes a fresh capture visible at all: PayPal
+ * takes up to three hours to publish it to Transaction Search, so no sync,
+ * however frequent, could return it sooner.
+ *
+ * Reached only through processWebhookEvent, whose callers are the verified
+ * branch of the webhook route and the poller: a forged, held, unverifiable or
+ * Studio-signed delivery never gets here (lib/webhook-ingest.ts).
+ *
+ * Which order: the one PayPal names in `supplementary_data.related_ids`.
+ * When the capture names none, an emulator capture id (`CAP-X`) still leads
+ * to its order (`ORD-X`, lib/emulator/wire.ts orderIdForCapture), but only to
+ * one Studio already holds: an id's shape is enough to find a row, never to
+ * invent one.
+ *
+ * A row that outranks a confirmation (the ledger: `reporting` or `emulator`)
+ * is left alone. The store would keep its provenance anyway, but it would
+ * still take the event's status and fee over the ledger's own.
+ */
+async function confirmCapture(resource: CaptureWireResource): Promise<void> {
+  const named = captureOrderId(resource);
+  let orderId = named;
+  let stored = named ? await storedOrder(named) : null;
+  if (!orderId) {
+    const derived =
+      typeof resource.id === "string" ? orderIdForCapture(resource.id) : null;
+    stored = derived ? await storedOrder(derived) : null;
+    if (!stored) return;
+    orderId = stored.id;
+  }
+  if (
+    stored &&
+    PAYMENT_SOURCE_RANK[stored.source] > PAYMENT_SOURCE_RANK.webhook
+  ) {
+    return;
+  }
+
+  const order = orderFromCapture(resource, orderId, stored);
+  if (!order) return;
+  await insertPayment(order, "webhook");
+  // The delivery's own broadcast went out when it was stored, before this
+  // ran (processing is fire-and-forget), so the row needs a nudge of its own
+  // or the Payments page would show it only on the next unrelated refresh.
+  eventBus.emit(REFRESH_UI);
+}
 
 export async function processWebhookEvent(
   eventType: string,
@@ -149,5 +231,11 @@ export async function processWebhookEvent(
   if (eventType === WEBHOOK_EVENTS.SALE_COMPLETED) {
     const subId = String(resource.billing_agreement_id ?? "");
     if (subId) await updateSubscriberStatus(subId, "ACTIVE");
+    return;
+  }
+
+  // ── Order captures ────────────────────────────────────────────────────────
+  if (CAPTURE_STATE_EVENTS.includes(eventType)) {
+    await confirmCapture(resource);
   }
 }

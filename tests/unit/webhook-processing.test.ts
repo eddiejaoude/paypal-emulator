@@ -345,7 +345,7 @@ describe("events outside the processor's remit", () => {
     }
   });
 
-  it("ignores payment, dispute and unknown event types entirely", async () => {
+  it("leaves subscribers alone on payment, dispute and unknown event types", async () => {
     const sub = await seed();
     const before = await snapshot();
     for (const eventType of [
@@ -461,5 +461,290 @@ describe("malformed deliveries neither throw nor mutate", () => {
     // UPDATED re-mapped the plan (same values), CANCELLED then SUSPENDED
     // moved the status, PAYMENT.FAILED saw an unmodelled status and left it.
     expect((await read(id))?.status).toBe("SUSPENDED");
+  });
+});
+
+// ─── Capture events confirm a payment (#334) ─────────────────────────────────
+
+describe("a capture event confirms the order it belongs to", () => {
+  let n = 0;
+  function orderId(): string {
+    return `5O${process.pid}CONF${++n}`;
+  }
+
+  /** A Payments v2 capture, as PAYMENT.CAPTURE.* events carry it. */
+  function capture(
+    overrides: Record<string, unknown> = {},
+  ): Record<string, unknown> {
+    return {
+      id: `3C${process.pid}CAP${n}`,
+      status: "COMPLETED",
+      amount: { value: "31.00", currency_code: "USD" },
+      seller_receivable_breakdown: {
+        gross_amount: { value: "31.00", currency_code: "USD" },
+        paypal_fee: { value: "1.20", currency_code: "USD" },
+        net_amount: { value: "29.80", currency_code: "USD" },
+      },
+      create_time: "2026-09-30T10:00:00Z",
+      ...overrides,
+    };
+  }
+
+  function namingOrder(id: string): Record<string, unknown> {
+    return { supplementary_data: { related_ids: { order_id: id } } };
+  }
+
+  async function firstSeen(rowKey: string): Promise<string | null> {
+    const { getDb } = await import("@/lib/db");
+    const result = await (
+      await getDb()
+    ).execute({
+      sql: `SELECT first_seen_at FROM synced_transactions WHERE row_key = ?`,
+      args: [rowKey],
+    });
+    const value = result.rows[0]?.first_seen_at;
+    return value == null ? null : String(value);
+  }
+
+  async function paymentRows(): Promise<number> {
+    const { getDb } = await import("@/lib/db");
+    const result = await (
+      await getDb()
+    ).execute(`SELECT COUNT(*) AS n FROM synced_transactions`);
+    return Number(result.rows[0]?.n ?? 0);
+  }
+
+  it("confirms an order observed through the proxy: one row, the event's status and PayPal's fee", async () => {
+    const { insertPayment, getPaymentById } = await store;
+    const id = orderId();
+    await insertPayment(
+      {
+        kind: "order",
+        id,
+        status: "APPROVED",
+        amount: 31,
+        currency: "USD",
+        customer: "buyer@example.com",
+        customerName: "Buyer One",
+        createdAt: "2026-09-30T09:59:00Z",
+        intent: "CAPTURE",
+      },
+      "proxy",
+    );
+    const seen = await firstSeen(id);
+    const rows = await paymentRows();
+
+    await deliver(
+      WEBHOOK_EVENTS.CAPTURE_COMPLETED,
+      body(capture(namingOrder(id))),
+    );
+
+    expect(await paymentRows()).toBe(rows);
+    expect(await getPaymentById(id)).toMatchObject({
+      source: "webhook",
+      status: "COMPLETED",
+      fee: -1.2,
+      // What the capture does not know stays as the proxy saw it.
+      customer: "buyer@example.com",
+      customerName: "Buyer One",
+      createdAt: "2026-09-30T09:59:00Z",
+    });
+    expect(await firstSeen(id)).toBe(seen);
+  });
+
+  it("writes one confirmed row for an order Studio never saw", async () => {
+    const { getPaymentById } = await store;
+    const id = orderId();
+    const rows = await paymentRows();
+
+    await deliver(
+      WEBHOOK_EVENTS.CAPTURE_COMPLETED,
+      body(capture(namingOrder(id))),
+    );
+
+    expect(await paymentRows()).toBe(rows + 1);
+    expect(await getPaymentById(id)).toMatchObject({
+      kind: "order",
+      source: "webhook",
+      status: "COMPLETED",
+      amount: 31,
+      currency: "USD",
+      fee: -1.2,
+      // No payer on a capture, and no placeholder in its place.
+      customer: "",
+      intent: "CAPTURE",
+    });
+  });
+
+  it("stays confirmed when a later proxied answer for the order arrives", async () => {
+    const { insertPayment, getPaymentById } = await store;
+    const id = orderId();
+    await deliver(
+      WEBHOOK_EVENTS.CAPTURE_COMPLETED,
+      body(capture(namingOrder(id))),
+    );
+
+    await insertPayment(
+      {
+        kind: "order",
+        id,
+        status: "COMPLETED",
+        amount: 31,
+        currency: "USD",
+        customer: "buyer@example.com",
+        createdAt: "2026-09-30T09:59:00Z",
+        intent: "CAPTURE",
+      },
+      "proxy",
+    );
+
+    expect((await getPaymentById(id))?.source).toBe("webhook");
+  });
+
+  it("offline: an emulator capture naming only its capture id joins its order", async () => {
+    // The emulator derives capture ids from order ids (ORD-X ⇄ CAP-X); a
+    // capture with no supplementary_data still reaches the row it belongs
+    // to, and the emulator's own row is the ledger, so it is left as is.
+    const { insertPayment, getPaymentById } = await store;
+    const suffix = `${process.pid}JOIN${++n}`;
+    const emulatorOrder = {
+      kind: "order" as const,
+      id: `ORD-${suffix}`,
+      status: "COMPLETED" as const,
+      amount: 31,
+      currency: "USD",
+      customer: "buyer@example.com",
+      createdAt: "2026-09-30T09:59:00Z",
+      intent: "CAPTURE" as const,
+    };
+    await insertPayment(emulatorOrder, "emulator");
+    const rows = await paymentRows();
+
+    await deliver(
+      WEBHOOK_EVENTS.CAPTURE_COMPLETED,
+      body(capture({ id: `CAP-${suffix}` })),
+    );
+
+    expect(await paymentRows()).toBe(rows);
+    expect(await getPaymentById(`ORD-${suffix}`)).toMatchObject({
+      ...emulatorOrder,
+      source: "emulator",
+    });
+  });
+
+  it("joins an observed order through the capture id when PayPal names no order", async () => {
+    const { insertPayment, getPaymentById } = await store;
+    const suffix = `${process.pid}OBS${++n}`;
+    await insertPayment(
+      {
+        kind: "order",
+        id: `ORD-${suffix}`,
+        status: "APPROVED",
+        amount: 31,
+        currency: "USD",
+        customer: "buyer@example.com",
+        createdAt: "2026-09-30T09:59:00Z",
+        intent: "CAPTURE",
+      },
+      "orders_api",
+    );
+
+    await deliver(
+      WEBHOOK_EVENTS.CAPTURE_COMPLETED,
+      body(capture({ id: `CAP-${suffix}` })),
+    );
+
+    expect(await getPaymentById(`ORD-${suffix}`)).toMatchObject({
+      source: "webhook",
+      status: "COMPLETED",
+    });
+  });
+
+  it("boundary: a capture id alone never invents an order row", async () => {
+    const rows = await paymentRows();
+
+    await deliver(
+      WEBHOOK_EVENTS.CAPTURE_COMPLETED,
+      body(capture({ id: `CAP-${process.pid}NOBODY${++n}` })),
+    );
+    await deliver(
+      WEBHOOK_EVENTS.CAPTURE_COMPLETED,
+      body(capture({ id: "7GH53639GA425732B" })),
+    );
+
+    expect(await paymentRows()).toBe(rows);
+  });
+
+  it.each([
+    ["PENDING capture", WEBHOOK_EVENTS.CAPTURE_PENDING, "PENDING", undefined],
+    ["DECLINED capture", WEBHOOK_EVENTS.CAPTURE_DECLINED, "DECLINED", -1.2],
+  ] as const)(
+    "a %s is written with its own status",
+    async (_name, eventType, status, fee) => {
+      const { getPaymentById } = await store;
+      const id = orderId();
+      // PayPal sends no receivable on a pending capture: money has not
+      // settled, so there is no fee yet (lib/emulator/wire.ts buildCapture).
+      const overrides =
+        status === "PENDING"
+          ? { status, seller_receivable_breakdown: undefined }
+          : { status };
+
+      await deliver(
+        eventType,
+        body(capture({ ...namingOrder(id), ...overrides })),
+      );
+
+      const row = await getPaymentById(id);
+      expect(row?.status).toBe(status);
+      expect(row?.fee).toBe(fee);
+    },
+  );
+
+  it.each([
+    [
+      "a status Studio does not model",
+      WEBHOOK_EVENTS.CAPTURE_COMPLETED,
+      { status: "FAILED" },
+    ],
+    [
+      "money without a currency",
+      WEBHOOK_EVENTS.CAPTURE_COMPLETED,
+      { amount: { value: "31.00" } },
+    ],
+    ["a refund, which is not the capture", WEBHOOK_EVENTS.CAPTURE_REFUNDED, {}],
+  ] as const)(
+    "boundary: writes nothing for %s",
+    async (_name, eventType, overrides) => {
+      const rows = await paymentRows();
+
+      await deliver(
+        eventType,
+        body(capture({ ...namingOrder(orderId()), ...overrides })),
+      );
+
+      expect(await paymentRows()).toBe(rows);
+    },
+  );
+
+  it("boundary: drops a fee in another currency rather than mixing two", async () => {
+    const { getPaymentById } = await store;
+    const id = orderId();
+
+    await deliver(
+      WEBHOOK_EVENTS.CAPTURE_COMPLETED,
+      body(
+        capture({
+          ...namingOrder(id),
+          seller_receivable_breakdown: {
+            paypal_fee: { value: "1.00", currency_code: "EUR" },
+          },
+        }),
+      ),
+    );
+
+    const row = await getPaymentById(id);
+    expect(row?.status).toBe("COMPLETED");
+    expect(row?.fee).toBeUndefined();
   });
 });

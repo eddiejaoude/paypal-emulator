@@ -140,6 +140,28 @@ export const SYNC_NEXT_STEP =
  */
 export const SYNC_FAILED = `Studio could not finish the sync. ${SYNC_NEXT_STEP}`;
 
+/**
+ * Why a sync did not start: another run for the same sandbox app is writing
+ * the same tables (#334). Named after the run that holds them, so the
+ * developer knows what to wait for.
+ */
+export function syncBusyMessage(running: "all" | SyncDataType): string {
+  const holder = running === "all" ? "A full sync" : `A ${running} sync`;
+  return (
+    `${holder} is already running for this sandbox app, so this one did ` +
+    "not start. Try again when it finishes."
+  );
+}
+
+/**
+ * What a sync that joined a run already in progress says. Its result is that
+ * run's result, which is why it reports success or failure like any other,
+ * and this sentence is how it says it did not start one of its own.
+ */
+export const SYNC_JOINED_NOTICE =
+  "A sync for this sandbox app was already running, so this one waited " +
+  "for it and shows its result.";
+
 // ─── Partial syncs ────────────────────────────────────────────────────────────
 
 /** The types, listed: "transactions and plans". */

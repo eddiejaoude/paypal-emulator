@@ -1051,6 +1051,92 @@ describe("reverifyDelivery", () => {
   });
 });
 
+describe("a capture event writes a payment only when PayPal verified it (#334)", () => {
+  /** A capture delivery naming its order, so a write would land on it. */
+  function captureBody(eventId: string, orderId: string): string {
+    return JSON.stringify({
+      id: eventId,
+      event_type: "PAYMENT.CAPTURE.COMPLETED",
+      create_time: "2026-01-01T00:00:00Z",
+      resource: {
+        id: `CAP-${eventId}`,
+        status: "COMPLETED",
+        amount: { value: "31.00", currency_code: "USD" },
+        supplementary_data: { related_ids: { order_id: orderId } },
+      },
+    });
+  }
+
+  async function payment(orderId: string) {
+    const { getPaymentById } = await import("@/lib/sync-store");
+    return getPaymentById(orderId);
+  }
+
+  it("verified: the order is written, marked as confirmed", async () => {
+    const { eventId, transmissionId } = ids("capture-ok");
+    const orderId = `ORDER-${eventId}`;
+    router.on(VERIFY_PATH, { json: { verification_status: "SUCCESS" } });
+
+    await deliver({ rawBody: captureBody(eventId, orderId), transmissionId });
+
+    expect(
+      await until("the confirmed row", async () => payment(orderId)),
+    ).toMatchObject({ source: "webhook", status: "COMPLETED" });
+  });
+
+  it.each([
+    [
+      "forged (PayPal answered FAILURE)",
+      () =>
+        router.on(VERIFY_PATH, { json: { verification_status: "FAILURE" } }),
+    ],
+    [
+      "held (PayPal did not answer)",
+      () => router.on(VERIFY_PATH, { text: "<html>outage</html>" }),
+    ],
+    [
+      "unverifiable (PayPal refused the question)",
+      () =>
+        router.on(VERIFY_PATH, {
+          status: 400,
+          json: { name: "VALIDATION_ERROR" },
+        }),
+    ],
+  ])("%s: no payment row", async (_name, arrange) => {
+    const { eventId, transmissionId } = ids("capture-refused");
+    const orderId = `ORDER-${eventId}`;
+    arrange();
+
+    await deliver({ rawBody: captureBody(eventId, orderId), transmissionId });
+
+    expect((await row(transmissionId)).processed).toBe(false);
+    expect(await payment(orderId)).toBeNull();
+  });
+
+  it("locally signed (the emulator already applied it): no payment row", async () => {
+    const { signWebhookDelivery } = await import("@/lib/emulator/signature");
+    const { eventId, transmissionId } = ids("capture-local");
+    const orderId = `ORDER-${eventId}`;
+    const rawBody = captureBody(eventId, orderId);
+    const studioId = `WH-MOCK-${transmissionId}`;
+    const time = "2026-01-01T00:00:00Z";
+
+    await deliver({
+      rawBody,
+      transmissionId: studioId,
+      origin: "local",
+      headers: paypalHeaders({
+        transmissionId: studioId,
+        time,
+        sig: signWebhookDelivery(studioId, time, rawBody),
+      }),
+    });
+
+    expect((await row(studioId)).verification).toBe("studio-signed");
+    expect(await payment(orderId)).toBeNull();
+  });
+});
+
 describe("processing a verified event that throws", () => {
   it("records the row as not applied, and still acknowledges the delivery", async () => {
     // The developer's transitions are applied fire-and-forget: a throw must
