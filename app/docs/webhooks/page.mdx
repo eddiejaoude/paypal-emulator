@@ -6,7 +6,7 @@ Webhooks are where PayPal integrations actually break — and where Studio does 
 
 1. Set `STUDIO_FORWARD_URL` to your app's webhook handler (e.g. `http://localhost:3000/api/webhooks/paypal`).
 2. Click **Enable tunnel** in the header. Studio spins up a Cloudflare Quick Tunnel (no account needed — install the version-pinned binary once with `npm run tunnel:install`) and **auto-registers the tunnel URL as a webhook endpoint** on your PayPal app. Stale registrations **Studio itself created** are swept first (tracked by endpoint id — other tools' or teammates' `trycloudflare` webhooks are never touched), and registration failures turn the chip amber — never a false green.
-3. PayPal delivers to the tunnel → Studio stores the event → **asks PayPal to verify the signature** → forwards it to your local handler with all `paypal-*` signature headers intact, plus `x-studio-forwarded: 1` and `x-studio-signature-verification`. A delivery that fails that check is stored but **not** forwarded (see below).
+3. PayPal delivers to the tunnel → Studio stores the event → **asks PayPal to verify the signature** → forwards it to your local handler with all `paypal-*` signature headers intact, plus `x-studio-forwarded: 1` and `x-studio-signature-verification` → **passes your handler's answer back to PayPal**, so a handler that fails gets PayPal's real retries (see [Acknowledgment and redelivery](#acknowledgment-and-redelivery)). A delivery that fails that check is stored but **not** forwarded (see below).
 4. Every delivery attempt (status, latency, errors, retries) is visible in the event feed, and any event can be **re-forwarded** from the payload drawer without involving PayPal.
 
 **Auto-recovery:** cloudflared absorbs brief network drops on its own (same URL, no action needed). If the **process** dies — crash, kill, machine sleep — Studio respawns it with exponential backoff (up to 8 attempts over ~2 minutes) and re-registers the webhook on the new Quick Tunnel URL. The header chip shows amber **"Tunnel reconnecting…"** with the attempt count while this runs; if every attempt fails it becomes a red error instead of retrying forever. Events PayPal delivers while the tunnel is down never reach Studio — PayPal retries them against the old, dead URL.
@@ -15,13 +15,13 @@ Webhooks are where PayPal integrations actually break — and where Studio does 
 
 No tunnel allowed on your network? The chevron next to **Enable tunnel** opens the relay-mode menu: **Poll PayPal** makes Studio pull new events from PayPal's webhook-events API every few seconds (`STUDIO_POLL_INTERVAL_MS`, default 10s) and feed them through the **same pipeline** as tunnel deliveries — stored, forwarded to `STUDIO_FORWARD_URL`, processed, visible in the feed. Nothing inbound, no cloudflared, works behind any firewall. The chip turns **orange** while polling; the two modes are mutually exclusive (starting one stops the other).
 
-**Never twice — one row per PayPal event id.** Every delivery, pushed or polled, is stored under the event id inside its body: a `UNIQUE` index, written with `ON CONFLICT DO NOTHING`, so the check and the insert are one atomic statement rather than a look-then-write two concurrent redeliveries could both pass. That is the identity PayPal documents for deduplication and the only one stable across attempts — the `PayPal-Transmission-Id` header names one _attempt_, and PayPal re-signs each one — so a redelivery under a fresh transmission id, or after PayPal rotates its signing certificate, is recognised as the same event and acknowledged without a second forward. The transmission id stays the row's primary key underneath, so a replay cannot overwrite a stored delivery either. Studio forwards and processes only when the insert reports that it stored the row, so "one row" and "one forward" are the same guarantee — across polls, across tunnel/poll switches, and across restarts. Each poll re-requests a 60-second overlap window (clock-skew safety) that the id dedup absorbs.
+**Never twice: one row per PayPal event id.** Every delivery, pushed or polled, is stored under the event id inside its body: a `UNIQUE` index, written with `ON CONFLICT DO NOTHING`, so the check and the insert are one atomic statement rather than a look-then-write two concurrent redeliveries could both pass. That is the identity PayPal documents for deduplication and the only one stable across attempts (the `PayPal-Transmission-Id` header names one _attempt_, and PayPal re-signs each one), so a redelivery under a fresh transmission id, or after PayPal rotates its signing certificate, is recognised as the same event, so it is never stored or applied to Studio's tables a second time. A tunnel redelivery of a verified event still reaches your handler, as it would from PayPal directly (see [Acknowledgment and redelivery](#acknowledgment-and-redelivery)). The transmission id stays the row's primary key underneath, so a replay cannot overwrite a stored delivery either. Studio processes an event only when the insert reports that it stored the row, so "one row" and "one processing pass" are the same guarantee, across polls, across tunnel/poll switches, and across restarts. A polled event is forwarded once for the same reason. Each poll re-requests a 60-second overlap window (clock-skew safety) that the id dedup absorbs.
 
 **Verification works — through Studio.** A polled event was never _delivered_, so no PayPal signature exists for it. Studio therefore **signs each forward itself** with the documented offline HMAC scheme (transmission ids prefixed `STUDIO-POLL-`), and the recording proxy recognises that prefix on `verify-webhook-signature` calls and answers them locally with a real HMAC check — so a handler that verifies through Studio's API base (`PAYPAL_API_BASE=http://localhost:2999/api/paypal`, the recommended one-URL setup) gets `SUCCESS` for untampered polled events and `FAILURE` for tampered ones, **exactly like pushed deliveries, with zero dev-only branching**. Locally-answered verifications carry `x-studio-verified-by: studio-poll-signature`; all other verification calls pass through to the real target untouched. A polled forward carries no certificate, so the postback is the path for it — self-verification (below) is for the emulator's own deliveries, which are signed with a real key.
 
 The one caveat: a handler that calls PayPal's sandbox hostname _directly_ for verification (bypassing Studio's base URL) can't verify polled events — PayPal never delivered them. For that setup, branch on the `x-studio-signature-verification: polled` forward header in dev. Events created while polling was **off** are history, not deliveries: enabling poll mode relays from that moment on, like starting a tunnel.
 
-Security posture: the tunnel exposes exactly one route. Everything else — pages, server actions, the emulator — is gated to localhost, and the webhook route itself **fails closed**: tunnel deliveries are refused while no webhook is registered, duplicate deliveries are acknowledged but ignored, bodies are size-capped, deliveries that fail signature verification are stored but never forwarded to your app, and Studio only mutates its own tables for events whose signature PayPal confirmed (or that it fetched from PayPal itself). Because the tunnel is the one thing the internet can reach, stored tunnel deliveries that never reached a trustworthy verdict are also **capped at 5000**, oldest dropped first — verified, Studio-signed, polled and still-pending rows are never pruned, and neither is anything that arrived on loopback.
+Security posture: the tunnel exposes exactly one route. Everything else (pages, server actions, the emulator) is gated to localhost, and the webhook route itself **fails closed**: tunnel deliveries are refused while no webhook is registered, duplicate deliveries are never stored or processed twice, bodies are size-capped, deliveries that fail signature verification are stored but never forwarded to your app, and Studio only mutates its own tables for events whose signature PayPal confirmed (or that it fetched from PayPal itself). Because the tunnel is the one thing the internet can reach, stored tunnel deliveries that never reached a trustworthy verdict are also **capped at 5000**, oldest dropped first; verified, Studio-signed, polled and still-pending rows are never pruned, and neither is anything that arrived on loopback.
 
 ## What gets forwarded — Studio fails closed
 
@@ -98,9 +98,9 @@ days), which is exactly the second chance the situation needs.
    identifier that is stable across attempts. (The `PAYPAL-TRANSMISSION-ID`
    header identifies one _attempt_; PayPal does not document whether a retry
    reuses it, so Studio depends on it either way.) If verification now answers
-   SUCCESS the held event is promoted to **verified** and forwarded **once** — a
-   conditional update means only one of several concurrent redeliveries can
-   promote it. If it answers FAILURE, the event becomes terminally failed. Still
+   SUCCESS the held event is promoted to **verified** and applied to Studio's
+   tables once (a conditional update means only one of several concurrent
+   redeliveries can promote it), and that attempt is forwarded to your handler. If it answers FAILURE, the event becomes terminally failed. Still
    no answer? Studio keeps holding, and asks PayPal to try again.
 2. **You re-verify it yourself.** Open the delivery on the Webhooks page and
    choose **Re-verify signature**. That calls `verify-webhook-signature` again
@@ -128,11 +128,11 @@ Three guards keep this from becoming a denial-of-service surface:
   event. Anything else is judged on its own merits and leaves the held row
   untouched.
 
-**One honest limit:** exactly-once holds under concurrency, not across a crash.
-If Studio dies between promoting an event to verified and forwarding it, the row
-is left verified and unforwarded — visible in the UI, with retry available. That
-is a deliberate trade: a visible, retryable gap rather than a silent double
-delivery.
+**One honest limit:** the promotion happens once under concurrency, not across a
+crash. If Studio dies between promoting an event to verified and forwarding it,
+the row is left verified and unforwarded, visible in the UI with retry
+available. PayPal never got its 2xx for that attempt, so it redelivers it as
+well.
 
 ### The development-only bypass
 
@@ -162,6 +162,33 @@ session, no request header can turn it on.
 It also does **not** lift a `verification-pending` hold. That is not a verdict
 to override — the answer is still on its way, and forwarding early would break
 the exactly-once promotion. Re-verify instead.
+
+## Acknowledgment and redelivery
+
+PayPal decides whether to retry a delivery from the answer it gets: a 2xx means handled, anything else (or no answer at all) means try again, up to 25 times over three days ([PayPal's webhook guide](https://developer.paypal.com/api/rest/webhooks/rest/)). Studio stands between PayPal and your handler, so for a tunnel delivery it waits for your handler and passes its answer on. PayPal's own retries are what recover a handler that failed.
+
+| Your handler                                       | PayPal is told | What happens next                                                                                                   |
+| -------------------------------------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Answers 2xx                                        | 200            | Done.                                                                                                               |
+| Answers anything else (a 404, a 500)               | 502            | PayPal redelivers on its own schedule. Studio relays each redelivery, and your handler's next answer decides again. |
+| Does not answer within 5 seconds                   | 502            | The same. The attempt reads "Request timed out" in the feed.                                                        |
+| Cannot be reached (not running, wrong port)        | 502            | The same.                                                                                                           |
+| Nothing to forward to (no `STUDIO_FORWARD_URL`)    | 200            | Stored and visible, nothing relayed.                                                                                |
+| Not asked: the forward policy blocked the delivery | 200            | Stored for inspection, never relayed. A retry cannot change a signature verdict.                                    |
+
+Studio answers inside PayPal's window. PayPal does not document its own deadline; Studio assumes roughly 30 seconds and keeps a 25-second budget from the moment a delivery arrives. Verification gets 5 seconds of it and your handler gets 5. If something before the forward (a slow token exchange, say) leaves less than 5 seconds, your handler gets what is left; if nothing is left, Studio forwards nothing yet and answers 503, and PayPal's redelivery is relayed instead.
+
+**Redeliveries reach your handler.** Every attempt PayPal makes of a verified event is relayed with that attempt's own `paypal-transmission-*` headers, so the signature your handler checks is the one PayPal sent with it. Studio asks `verify-webhook-signature` about each redelivery before relaying it, because a matching body proves nothing about the headers riding with it: one that does not verify is acknowledged and dropped, and one PayPal cannot be asked about gets a 503 so PayPal tries again. Two attempts arriving at once both reach your handler. That is the point: the same `id` twice is what your handler's de-duplication has to survive in production, and here it meets the real thing in development.
+
+**Studio's own side stays once per event.** However many attempts arrive, the event is stored once (one row, with every forward attempt listed on it) and applied to Studio's tables once. A redelivery of a failed or unverified event costs no verification call at all.
+
+**Where this differs from PayPal delivering to your handler directly**, all deliberately:
+
+- **The retry schedule is PayPal's, the per-attempt timeout is Studio's.** PayPal does the retrying, so the count and the spacing are real. Studio gives your handler 5 seconds per attempt, so a handler that takes 10 seconds would pass PayPal's own wait but fails through Studio.
+- **PayPal records Studio's status.** PayPal sees 502 or 503 from the tunnel, not your handler's own 500 or 404; your handler's status is in Studio's feed. PayPal's public webhook-events API returns each event without its delivery attempts (checked against the sandbox on 2026-09-30), so Studio cannot show PayPal's side of a retry: the feed lists what reached your handler.
+- **Each redelivery costs one signature check,** which PayPal does not make on your behalf when it delivers directly.
+- **Only tunnel deliveries are redelivered.** Deliveries from the emulator, from poll mode, and from `curl` into Studio's route are not PayPal deliveries, so nothing retries them: a failed forward stays on the row with **Retry forward** available, and the emulator's **Twice** delivery mode ([failure simulation](/docs/failure-simulation)) is how to send the same event twice offline. Those callers get the outcome in the response body (`forwarding`, `blocked`, `blockReason`) rather than a status that mirrors your handler.
+- **Retry forward is a replay, not a redelivery.** It re-sends the stored bytes and headers from Studio, PayPal is not involved, and the transmission time is the original one.
 
 ## Signature verification — real, even offline
 
