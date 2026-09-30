@@ -286,6 +286,92 @@ test.describe("Unhappy delivery", () => {
   });
 });
 
+/**
+ * Fault tests (#359): the deliveries Studio gets wrong on purpose. Asserted at
+ * the sink for the same reason as the unhappy modes above, then in the feed,
+ * where every one must read as Studio's own test traffic.
+ */
+test.describe("Fault tests", () => {
+  test("tampered body reaches the handler labeled, fails verification, and is reported", async ({
+    page,
+    request,
+  }) => {
+    const tampered = async () =>
+      (await inbox(request)).filter(
+        (d) => d.headers["x-studio-test-case"] === "tampered-body",
+      );
+    const before = (await tampered()).length;
+
+    await page.goto("/dashboard/sandbox?tab=webhooks");
+    await page
+      .getByLabel("Event type")
+      .selectOption("PAYMENT.CAPTURE.COMPLETED");
+    await page.getByLabel("Delivery").selectOption("tampered-body");
+    await page.getByRole("button", { name: "Send mock event" }).click();
+
+    // The sink answers 200 to everything, so it is the handler that accepted
+    // a forged payload, and the console has to call that the failure.
+    await expect(
+      page
+        .getByText(/accepted a delivery whose signature does not verify/)
+        .first(),
+    ).toBeVisible({ timeout: 15_000 });
+
+    await expect
+      .poll(async () => (await tampered()).length, { timeout: 10_000 })
+      .toBe(before + 1);
+    const sent = (await tampered()).at(-1);
+    expect(sent?.headers["x-studio-signature-verification"]).toBe("failed");
+    expect(sent?.headers["x-studio-mock"]).toBe("1");
+
+    const envelope: unknown = JSON.parse(sent?.body ?? "{}");
+    const id =
+      envelope !== null &&
+      typeof envelope === "object" &&
+      "id" in envelope &&
+      typeof envelope.id === "string"
+        ? envelope.id
+        : "";
+    expect(id).not.toBe("");
+    await page.goto(`/dashboard/webhooks?event=${encodeURIComponent(id)}`);
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByTestId("fault-case")).toContainText(
+      "Studio-generated test: tampered body",
+    );
+    await expect(dialog.getByTestId("forward-rejection")).toContainText(
+      "Sent despite failing verification",
+    );
+  });
+
+  test("dropped records the event and sends nothing", async ({
+    page,
+    request,
+  }) => {
+    const EVENT = "PAYMENT.CAPTURE.DENIED";
+    const countFor = async () =>
+      (await inbox(request)).filter((d) => d.body.includes(EVENT)).length;
+    const before = await countFor();
+
+    await page.goto("/dashboard/sandbox?tab=webhooks");
+    await page.getByLabel("Event type").selectOption(EVENT);
+    await page.getByLabel("Delivery").selectOption("dropped");
+    await page.getByRole("button", { name: "Send mock event" }).click();
+    await expect(
+      page.getByText(/no HTTP delivery was attempted/).first(),
+    ).toBeVisible({ timeout: 15_000 });
+
+    // The action returns after its delivery step, so anything it sent has
+    // already landed by now.
+    expect(await countFor()).toBe(before);
+
+    await page.goto("/dashboard/webhooks");
+    await page.getByText("test: dropped").first().click();
+    await expect(
+      page.getByRole("dialog").getByTestId("fault-case"),
+    ).toContainText("Studio-generated test: dropped");
+  });
+});
+
 test.describe("/api/health/forward-target", () => {
   test("reports the configured target as reachable, with no bypass", async ({
     request,
