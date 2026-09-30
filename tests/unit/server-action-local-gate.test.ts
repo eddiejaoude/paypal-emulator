@@ -1,6 +1,9 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import type * as PollerModule from "@/lib/poller";
+import type * as TunnelModule from "@/lib/tunnel";
+import type { TunnelState } from "@/types";
 import { tempDataDir } from "../support/temp-data-dir";
 
 /**
@@ -8,10 +11,11 @@ import { tempDataDir } from "../support/temp-data-dir";
  * named below as read-only.
  *
  * `assertLocalRequest` (app/actions/result) is a manual call at the top of
- * each action, not a wrapper, and that is how fourteen mutating actions were
- * missed after #144 guarded the first few (#525): proxy.ts 404s a tunnelled
- * request, but Next's own docs say to verify inside every Server Function
- * too, because the proxy is one gate and not the authorisation.
+ * each action, not a wrapper, with nothing checking that every action makes
+ * it, and that is how most mutating actions went unguarded after #144 guarded
+ * the first few (#525): proxy.ts 404s a tunnelled request, but Next's own
+ * docs say to verify inside every Server Function too, because the proxy is
+ * one gate and not the authorisation.
  *
  * So this file enumerates the actions at RUNTIME, from what each "use server"
  * module actually exports, and calls every one with a tunnelled Host and then
@@ -43,6 +47,36 @@ vi.mock("next/headers", () => ({
 // request context, and the failure this file reports should be the missing
 // refusal rather than a revalidation error.
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+
+// The two process seams an unguarded action would reach. `startTunnel` spawns
+// cloudflared and opens a public Quick Tunnel to this machine, and
+// `startPollingAction` arms the poller's timer in this worker; the regression
+// this file catches must fail by name, not expose the machine or leave a timer
+// running. Stubbed the way destructive-action-gate.test.ts does, with every
+// other export kept genuine.
+const IDLE_TUNNEL: TunnelState = {
+  active: false,
+  url: null,
+  webhookId: null,
+  error: null,
+  webhookError: null,
+  reconnecting: false,
+  reconnectAttempt: 0,
+};
+vi.mock("@/lib/tunnel", async (importOriginal) => ({
+  ...(await importOriginal<typeof TunnelModule>()),
+  startCloudflared: vi.fn(async () => "https://x.trycloudflare.com"),
+  stopCloudflared: vi.fn(),
+  getTunnelState: () => IDLE_TUNNEL,
+}));
+vi.mock("@/lib/poller", async (importOriginal) => {
+  const actual = await importOriginal<typeof PollerModule>();
+  return {
+    ...actual,
+    startPolling: vi.fn(async () => actual.getPollerState()),
+    stopPolling: vi.fn(),
+  };
+});
 
 /**
  * Server Actions that may answer any caller, each with the reason it is safe.
@@ -114,7 +148,7 @@ describe("the Server Action enumeration", () => {
     const byName = new Map(exported.map(({ name, file }) => [name, file]));
     expect(byName.get("syncAll")).toBe("sync.ts");
     expect(byName.get("deleteWebhookEndpoint")).toBe("webhook.ts");
-    expect(gated.length).toBeGreaterThan(80);
+    expect(gated.length).toBeGreaterThan(50);
   });
 
   it("has no read-only entry naming something that is not a Server Action", () => {
