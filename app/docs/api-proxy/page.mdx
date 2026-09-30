@@ -52,6 +52,21 @@ A payment PayPal never reports keeps its row, and two ordinary cases produce one
 
 Any failed request gets a **"What this error means"** panel under its response body: the matched error code, what it actually means, the likely cause, and the fix — with a PayPal docs link. It decodes the specific `details[].issue` (like `INSTRUMENT_DECLINED` or `ORDER_NOT_APPROVED`), falls back to the top-level error name or OAuth `error`, and when nothing in the body is recognisable it explains the HTTP status class instead — a network-level failure (no response at all) gets its own explanation too. Every business error the emulator can emit is covered, so the unhappy paths you rehearse offline come pre-explained.
 
+## Recurring errors
+
+The API Requests table is in time order, so the same failure repeated twenty times reads as twenty unrelated rows. **Group recurring errors**, under the page header, opens [`/dashboard/requests/errors`](/dashboard/requests/errors): the failed calls from the newest 500 recorded requests, grouped and ranked by how often they happened.
+
+Two calls land in one group only when every one of these matches:
+
+- **Source**: your traffic through the recording proxy, Studio's own connection test, or the seeded sample session
+- **Target**: `emulator`, `sandbox` or `cassette`, so a difference between the emulator and the sandbox stays visible as two groups
+- **Method and endpoint**: the id in a known collection's id position is folded, so `/v2/checkout/orders/{id}/capture` is one endpoint across every order, and anything else in the path is kept exactly as recorded
+- **HTTP status**, and **every PayPal identifier** in the body: each `details[].issue`, the top-level `name`, and OAuth's `error`. Two errors are never merged because they share a status.
+
+Each group names its failure class (network failure, Studio refusal, authentication, validation, not found, rate limited, server error, or other), shows how many calls it holds and how many calls to that endpoint there were in the window, first and last seen, and whether it is rising or falling between the older and newer half of the window. Expand it for the catalog's explanation, the latest message in the response, the resources the calls named, and every call in the group. **Show these calls in API Requests** opens the table filtered to exactly that group (`/dashboard/requests?errorGroup=<id>`), where each row expands to its headers and bodies.
+
+Guidance only ever comes from the same catalog the inline explainer uses. A response that names no identifier stays **unknown** and gets no advice, and an identifier the catalog does not cover says so and links PayPal's error reference, rather than falling back to a generic explanation of the status. The inbox is read-only and shows no headers or bodies; credentials are redacted in the log before anything is stored.
+
 ## Replaying a request — Copy as curl, or edit and resend
 
 Every expanded row has a **Copy as curl** button that rebuilds the recorded request as a runnable command — method, path (query included), forwarded headers, and body. Because the stored `Authorization` value is redacted, the command substitutes `$PAYPAL_ACCESS_TOKEN` instead, so it's safe to paste into a terminal, a bug report, or a script:
