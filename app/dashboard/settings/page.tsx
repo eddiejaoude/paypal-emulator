@@ -72,6 +72,8 @@ function CredentialRow({
   neutralWhenMissing = false,
 }: {
   label: string;
+  /** Empty when unset: the chip beside it already says "Not set" or
+   *  "Missing" in words, so no placeholder stands in for the value (#578). */
   value: string;
   configured: boolean;
   note?: string;
@@ -89,7 +91,9 @@ function CredentialRow({
         {note && <p className="mt-0.5 text-xs text-zinc-400">{note}</p>}
       </div>
       <div className="flex flex-shrink-0 items-center gap-2.5">
-        <span className="font-mono text-xs text-zinc-300">{value}</span>
+        {value && (
+          <span className="font-mono text-xs text-zinc-300">{value}</span>
+        )}
         <span
           className={`flex items-center gap-1 rounded border px-1.5 py-0.5 text-xs ${
             configured
@@ -529,7 +533,7 @@ export default async function SettingsPage({
                 <div className="rounded-lg border border-zinc-800 bg-zinc-900">
                   <CredentialRow
                     label="STUDIO_FORWARD_URL"
-                    value={forwardUrl || "—"}
+                    value={forwardUrl}
                     configured={forwardSet}
                     note={
                       forwardSet

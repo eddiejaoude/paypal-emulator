@@ -99,10 +99,6 @@ export default async function CustomersPage({
               <RovingRowsProvider count={customers.length}>
                 {customers.map((customer, i) => {
                   const hasActiveSub = customer.activePlanNames.length > 0;
-                  const planSummary =
-                    customer.activePlanNames.length > 0
-                      ? customer.activePlanNames.join(", ")
-                      : "—";
 
                   return (
                     <ClickableTr
@@ -152,20 +148,22 @@ export default async function CustomersPage({
 
                       {/* Active plan */}
                       <td className="px-5 py-4 max-w-[180px]">
-                        {planSummary === "—" ? (
-                          <span className="text-zinc-400">—</span>
-                        ) : (
+                        {hasActiveSub ? (
                           <span className="text-xs text-zinc-300 line-clamp-2">
-                            {planSummary}
+                            {customer.activePlanNames.join(", ")}
                           </span>
+                        ) : (
+                          <span className="text-zinc-400">None</span>
                         )}
                       </td>
 
-                      {/* Total spend — one amount per currency, never summed */}
+                      {/* Total spend — one amount per currency, never summed.
+                          "None" rather than a dash: a lone dash in a cell reads
+                          as nothing at all to assistive tech (#578). */}
                       <MoneyCell>
                         {customer.spend.length > 0
                           ? fmtCurrencyList(customer.spend)
-                          : "—"}
+                          : "None"}
                       </MoneyCell>
 
                       {/* Last active */}

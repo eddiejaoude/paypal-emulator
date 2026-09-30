@@ -348,13 +348,15 @@ export default async function OverviewPage() {
           href="/dashboard/subscriptions"
         />
         {/* Says what it measures: handler acceptance over real deliveries,
-            not a 30-day window it never had. "—" rather than 0% when there
-            is nothing real to measure — see lib/webhook-health. */}
+            not a 30-day window it never had. "Not measured" rather than 0%
+            when there is nothing real to measure — see lib/webhook-health —
+            and a word rather than a lone dash, which reads as nothing at all
+            to assistive tech (#578). */}
         <StatCard
           label="Handler Acceptance"
           value={
             stats.webhookAcceptance.rate === null
-              ? "—"
+              ? "Not measured"
               : `${stats.webhookAcceptance.rate}%`
           }
           sub={

@@ -116,7 +116,11 @@ function RunRow({ run }: { run: SyncRun }) {
             )}
           </div>
         ) : run.success ? (
-          <span className="font-mono text-xs text-zinc-400">—</span>
+          // Words, not a lone dash: a dash in a cell reads as nothing at all
+          // to assistive tech (#578).
+          <span className="font-mono text-xs text-zinc-400">
+            Nothing written
+          </span>
         ) : (
           <span className="font-mono text-xs text-red-400">
             {run.error ?? "Unknown error"}
@@ -145,6 +149,7 @@ export default async function SyncHistoryPage() {
   ]);
 
   const lastSync = syncMeta.find((m) => m.lastSynced)?.lastSynced ?? null;
+  const lastSyncFull = lastSync ? fmtDateTimeFull(lastSync) : null;
 
   return (
     <div className="flex flex-col gap-8 p-4 sm:p-6 lg:p-8">
@@ -186,9 +191,11 @@ export default async function SyncHistoryPage() {
         <StatCard
           label="Last synced"
           value={
-            lastSync ? (fmtDateTimeFull(lastSync).split(",")[0] ?? "—") : "—"
+            lastSyncFull
+              ? (lastSyncFull.split(",")[0] ?? lastSyncFull)
+              : "Never"
           }
-          sub={lastSync ? fmtDateTimeFull(lastSync) : "Never synced"}
+          sub={lastSyncFull ?? "Never synced"}
           definition={`When Studio last wrote synced data. ${paymentScopeDetail(scope)}`}
         />
       </div>

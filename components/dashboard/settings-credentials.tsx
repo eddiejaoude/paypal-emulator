@@ -142,13 +142,18 @@ function TokenInspector({ exchanges }: { exchanges: TokenExchange[] }) {
               <ExpiryCountdown expiresAt={exchange.expiresAt} />
             </span>
           </div>
+          {/* "Not returned" where the exchange's answer carried no such
+              field: a lone dash in a <dd> reads as nothing at all to
+              assistive tech (#578). */}
           <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
             <dt className="text-zinc-400">app_id</dt>
-            <dd className="font-mono text-zinc-300">{exchange.appId ?? "—"}</dd>
+            <dd className="font-mono text-zinc-300">
+              {exchange.appId ?? "Not returned"}
+            </dd>
             <dt className="text-zinc-400">expires_in</dt>
             <dd className="font-mono text-zinc-300">
               {exchange.expiresInSeconds === null
-                ? "—"
+                ? "Not returned"
                 : `${exchange.expiresInSeconds}s`}
             </dd>
             <dt className="text-zinc-400">exchanged</dt>
