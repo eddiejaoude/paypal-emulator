@@ -403,6 +403,7 @@ test.describe("Tunnel deliveries with a registered webhook", () => {
 
   test("a handler that fails is reported to PayPal, and PayPal's redelivery recovers it", async ({
     request,
+    page,
   }) => {
     await setPayPalMode(request, "SUCCESS");
     const eventId = `WH-HANDLER-500-${Date.now()}`;
@@ -426,6 +427,16 @@ test.describe("Tunnel deliveries with a registered webhook", () => {
     expect(delivered).toHaveLength(2);
     // The exact bytes PayPal signed, both times.
     expect(at(delivered, 1).body).toBe(at(delivered, 0).body);
+
+    // The drawer tells PayPal's redelivery apart from the original, and does
+    // not count it as a retry: Studio re-sent nothing.
+    await page.goto(`/dashboard/webhooks?event=tx1-${eventId}`);
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByTestId("attempt-source")).toHaveText([
+      `Delivery, transmission tx1-${eventId}`,
+      `Delivery, transmission tx2-${eventId}`,
+    ]);
+    await expect(dialog.getByText("retries recorded")).toBeVisible();
   });
 
   test("a handler that never answers is reported inside PayPal's window", async ({
