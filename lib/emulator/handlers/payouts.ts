@@ -304,7 +304,9 @@ export async function handleCreatePayout(
     const item = asObject(raw);
     const amount = asObject(item.amount);
     return {
-      amount: Number(amount.value) || 0,
+      // payoutItemDetails refused anything but a finite money string through
+      // moneyValue (lib/emulator/validate.ts), so this parse cannot miss.
+      amount: Number(amount.value),
       currency: String(amount.currency),
       receiver: String(item.receiver),
       recipientType:

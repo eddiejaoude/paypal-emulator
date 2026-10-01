@@ -250,7 +250,9 @@ function itemsFrom(body: Json): InvoiceItem[] {
     return {
       name: String(item.name),
       quantity: Math.max(Math.trunc(Number(item.quantity)) || 0, 0),
-      unitAmount: Number(unitAmount.value) || 0,
+      // itemDetails refused anything but a finite money string through
+      // moneyValue (lib/emulator/validate.ts), so this parse cannot miss.
+      unitAmount: Number(unitAmount.value),
     };
   });
 }
