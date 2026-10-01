@@ -183,3 +183,31 @@ export function useServerAction(
 
   return { run, isPending, error, setError };
 }
+
+/**
+ * Whether a control may move focus now that its Server Action has settled.
+ *
+ * The one rule every action row follows (#577): a settle takes focus only
+ * from nowhere. Pressing Send, Yes, or Remove unmounts the control that was
+ * pressed, and every browser drops focus to `<body>` when the focused node
+ * is removed, so the ordinary case finds `document.activeElement` on the
+ * body and the settle restores focus as it always has. Anything else means
+ * the developer moved on during the pending window (each row disables only
+ * its own controls, the rest of the page stays operable), and pulling them
+ * back into the row they left is the bug.
+ *
+ * A control that is only disabled is different: Chrome moves focus off it
+ * to the body, but Firefox and Safari kept focus on the disabled control
+ * until Firefox 151 and WebKit 26.5 (whatwg/html#8392). So a caller whose
+ * pressed control stays mounted at settle passes it as `own`
+ * (settings-cassette.tsx does): focus already there is not taken from
+ * anyone either. Without it, those browsers would silently withhold the
+ * restoration.
+ *
+ * Call it at the moment of focusing, not when the action was sent: the
+ * pending window is exactly when focus may move.
+ */
+export function settledFocusIsFree(own?: Element | null): boolean {
+  const active = document.activeElement;
+  return active === null || active === document.body || active === own;
+}

@@ -8,6 +8,7 @@ import {
   makeDisputeOffer,
   provideDisputeEvidence,
   sendDisputeMessage,
+  type DisputeActionResult,
 } from "@/app/actions/dispute";
 import { DisputeActions } from "@/components/dashboard/dispute-actions";
 import { ToastProvider } from "@/components/ui/toast";
@@ -341,9 +342,8 @@ describe("dispute inline form focus", () => {
 
   it("does not reuse Send as the buyer's pending-offer action", async () => {
     const user = userEvent.setup();
-    vi.mocked(sendDisputeMessage).mockImplementationOnce(
-      () => new Promise<never>(() => {}),
-    );
+    const send = Promise.withResolvers<DisputeActionResult>();
+    vi.mocked(sendDisputeMessage).mockReturnValueOnce(send.promise);
     renderActions({ offerPending: true });
 
     await user.click(screen.getByRole("button", { name: "Message" }));
@@ -355,6 +355,12 @@ describe("dispute inline form focus", () => {
       name: "Buyer accepts offer",
     });
     expect(buyerAnswer).not.toBe(submit);
+
+    // Settled before the test ends: React entangles every async transition
+    // in flight, so an action left pending here held isPending true in the
+    // next test's row as well.
+    send.resolve({ success: true });
+    await waitFor(() => expect(buyerAnswer.matches(":disabled")).toBe(false));
   });
 
   it("announces the accept question and associates both answers with it", async () => {
@@ -370,5 +376,75 @@ describe("dispute inline form focus", () => {
         screen.getByRole("button", { name }).getAttribute("aria-describedby"),
       ).toBe(question.id);
     }
+  });
+});
+
+/**
+ * The row disables only its own controls while an action is in flight, so a
+ * keyboard user can Tab on to the rest of the page. The settle restores focus
+ * only from the body, where the unmounted submit control left it; from
+ * anywhere else it would pull the developer back into the row they left.
+ */
+describe("a settled dispute action after focus moved on (#577)", () => {
+  function beside(
+    overrides: Partial<ComponentProps<typeof DisputeActions>> = {},
+  ) {
+    return (
+      <>
+        <button type="button">Elsewhere</button>
+        {actions(overrides)}
+      </>
+    );
+  }
+
+  it("leaves focus where it went when a message lands", async () => {
+    const send = Promise.withResolvers<DisputeActionResult>();
+    vi.mocked(sendDisputeMessage).mockReturnValueOnce(send.promise);
+    const user = userEvent.setup();
+    const view = render(beside());
+
+    await user.click(screen.getByRole("button", { name: "Message" }));
+    await user.type(screen.getByLabelText("Message to the buyer"), "Delivered");
+    await user.click(screen.getByRole("button", { name: "Send" }));
+    const elsewhere = screen.getByRole("button", { name: "Elsewhere" });
+    elsewhere.focus();
+
+    send.resolve({ success: true });
+
+    // Message re-enabling is the settled transition, the moment the success
+    // destination would have been focused.
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Message" }).matches(":disabled"),
+      ).toBe(false),
+    );
+    expect(document.activeElement).toBe(elsewhere);
+
+    // The destination must be cleared even though it was not taken: once
+    // focus drops to the body, a refreshed render that re-runs the effect
+    // would otherwise revive it and pull the developer back to Message.
+    elsewhere.blur();
+    view.rerender(beside({ awaitingSeller: false }));
+
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it("reopens a failed form without taking focus back", async () => {
+    const offer = Promise.withResolvers<DisputeActionResult>();
+    vi.mocked(makeDisputeOffer).mockReturnValueOnce(offer.promise);
+    const user = userEvent.setup();
+    render(beside());
+
+    await user.click(screen.getByRole("button", { name: "Offer" }));
+    await user.type(screen.getByLabelText("Offer amount"), "5.00");
+    await user.click(screen.getByRole("button", { name: "Send offer" }));
+    const elsewhere = screen.getByRole("button", { name: "Elsewhere" });
+    elsewhere.focus();
+
+    offer.resolve({ success: false, error: "Studio refused that offer." });
+
+    const amount = await screen.findByLabelText("Offer amount");
+    expect((amount as HTMLInputElement).value).toBe("5.00");
+    expect(document.activeElement).toBe(elsewhere);
   });
 });

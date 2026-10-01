@@ -23,7 +23,7 @@
  * component offers, not what any of them would do.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { PaymentActions } from "@/components/dashboard/payment-actions";
 import { ToastProvider } from "@/components/ui/toast";
@@ -323,6 +323,40 @@ describe("removing an observation", () => {
 
     expect(routerReplace).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(main);
+    main.remove();
+  });
+
+  it("leaves focus where the developer moved it while the removal ran (#577)", async () => {
+    // The row disables only its own controls, so the rest of the page is
+    // still a Tab away during the removal. A settle that sends focus to the
+    // main region from there pulls the developer back from where they went.
+    const main = document.createElement("main");
+    main.id = "main";
+    main.tabIndex = 0;
+    document.body.appendChild(main);
+    const removal = Promise.withResolvers<{ success: boolean }>();
+    removeObservedPayment.mockReturnValueOnce(removal.promise);
+    const user = userEvent.setup();
+    render(
+      <>
+        <button type="button">Elsewhere</button>
+        {actions("COMPLETED", false, "CAPTURE", "proxy")}
+      </>,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Remove" }));
+    await user.click(screen.getByRole("button", { name: "Yes, remove" }));
+    const elsewhere = screen.getByRole("button", { name: "Elsewhere" });
+    elsewhere.focus();
+
+    removal.resolve({ success: true });
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole("status", { name: "Action updates" }).textContent,
+      ).toContain("Observation removed"),
+    );
+    expect(document.activeElement).toBe(elsewhere);
     main.remove();
   });
 });
