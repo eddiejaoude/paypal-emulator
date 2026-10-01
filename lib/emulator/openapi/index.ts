@@ -14,9 +14,14 @@
  * lib/emulator/handlers/router.ts means adding its operation to
  * scripts/vendor-openapi.mjs and re-running it, or recording the route as a
  * deliberate exception in the census in tests/unit/emulator-openapi.test.ts.
- * A route in neither place is unvalidated and nothing fails: that census is
- * hand-maintained, not read from the router, which is how the capture and the
- * transaction list went ungated (issue #222).
+ * The one route that does both is an operation of a gated slice that sandbox
+ * refuses in another envelope: it is vendored with `gate: false`
+ * (`ungatedOperations` in scripts/vendor-openapi.mjs), so the Explorer
+ * catalog marks it served, this gate skips it, and the census records it as
+ * an exception. `POST /v2/payments/find-eligible-methods` is that route
+ * (#619). A route in none of these places is unvalidated and nothing fails:
+ * that census is hand-maintained, not read from the router, which is how the
+ * capture and the transaction list went ungated (issue #222).
  *
  * What stays hand-written, in lib/emulator/validate.ts and the per-API
  * handlers, is everything the published schema is LOOSER about than PayPal's
@@ -222,13 +227,19 @@ for (const spec of GATED_SPECS) {
   }
 }
 
-/** Every vendored operation, for the tests that audit the router against it. */
+/**
+ * Every operation this gate validates: the gated slices' operations, less the
+ * ones vendored with `gate: false`. The tests audit the router against it.
+ */
 export const ALL_OPERATIONS: Operation[] = Object.values(BY_SHAPE).flat();
 
 /**
- * The vendored operation `segments` addresses, or null when PayPal publishes
- * no contract for it (the token exchange, Studio's approve leg, and every
- * path the router answers with a 404).
+ * The gated operation `segments` addresses, or null when this gate validates
+ * none: PayPal publishes no contract for it (the token exchange, Studio's
+ * approve leg, and every path the router answers with a 404), its slice is
+ * ungated (Disputes v1, Payouts v1), or the operation itself is vendored
+ * with `gate: false` (find-eligible-methods), so its handler owns its
+ * refusals.
  */
 export function findOperation(
   method: string,

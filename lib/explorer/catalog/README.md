@@ -70,9 +70,10 @@ Keys kept on a schema node: the slices' validation set (`$ref`, `type`,
 is invented.
 
 `emulated` is the one derived field, and it is derived from the `operations`
-list in `scripts/vendor-openapi.mjs`, the same list that decides which
-requests the emulator validates, so it cannot claim coverage the emulator
-does not have.
+list in `scripts/vendor-openapi.mjs`, the list of what the emulator serves,
+so it cannot claim coverage the emulator does not have. Being served is not
+being validated: the pre-dispatch gate checks that list less a slice's
+`ungatedOperations`, and nothing on a slice that is `gate: false` as a whole.
 
 ## What is deliberately not here
 

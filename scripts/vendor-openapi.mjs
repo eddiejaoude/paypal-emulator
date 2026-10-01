@@ -54,8 +54,11 @@ const RAW = `https://raw.githubusercontent.com/${UPSTREAM_REPO}/${SPEC_COMMIT}/o
 /**
  * The emulated surface, spec by spec: every (method, path template) that
  * `lib/emulator/handlers/router.ts` routes and PayPal publishes a contract
- * for. Adding a route to the router means adding it here — the vendored
- * slice is what makes it validated.
+ * for. Adding a route to the router means adding it here. `operations` is
+ * what is SERVED: the Explorer catalog marks those operations emulated.
+ * `operations` less `ungatedOperations`, on a slice that is not
+ * `gate: false` as a whole, is what is VALIDATED: the vendored slice is what
+ * the pre-dispatch gate checks a request against.
  *
  * Be precise about what guards that, because the imprecise version is what
  * issue #222 was: `tests/unit/emulator-openapi.test.ts` holds TWO lists —
@@ -1187,9 +1190,12 @@ export function catalogRequestBodyOf(doc, operation, needed, id) {
  * the emulator's slice leaves behind — including the operations the emulator
  * does not route, which is most of the point.
  *
- * `emulated` comes from the slice's own `operations` list, the same list that
- * decides what is validated, so the Explorer's "this one needs the PayPal
- * sandbox" cannot drift from what the emulator actually serves.
+ * `emulated` comes from the slice's own `operations` list, the list of what
+ * the emulator serves, so the Explorer's "this one needs the PayPal sandbox"
+ * cannot drift from what the emulator actually serves. That list less
+ * `ungatedOperations` (and nothing on a `gate: false` slice) is what the
+ * pre-dispatch gate validates; an operation can be served without being
+ * validated, never the other way round.
  */
 function catalogOf(doc, slice) {
   const routed = new Set(
@@ -1484,9 +1490,10 @@ Keys kept on a schema node: the slices' validation set (\`$ref\`, \`type\`,
 is invented.
 
 \`emulated\` is the one derived field, and it is derived from the \`operations\`
-list in \`scripts/vendor-openapi.mjs\`, the same list that decides which
-requests the emulator validates, so it cannot claim coverage the emulator
-does not have.
+list in \`scripts/vendor-openapi.mjs\`, the list of what the emulator serves,
+so it cannot claim coverage the emulator does not have. Being served is not
+being validated: the pre-dispatch gate checks that list less a slice's
+\`ungatedOperations\`, and nothing on a slice that is \`gate: false\` as a whole.
 
 ## What is deliberately not here
 
