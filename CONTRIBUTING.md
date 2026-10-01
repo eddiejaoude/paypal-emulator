@@ -213,8 +213,10 @@ Three edges worth knowing rather than rediscovering.
 
 - **`npm run test:unit -- tests/unit/foo.test.ts` still writes a subset.** The
   script supplies `COVERAGE=1` and npm appends your filter, so the provider
-  runs over the files you named — complete with a "bump the floor" nudge
-  computed from them. Same for an explicit `npx vitest run --coverage <file>`.
+  runs over the files you named, and both of the unit floor's advisory lines,
+  the "bump the floor" nudge and the "no headroom for the next merge" warning,
+  are computed from those files alone. Neither says anything about the whole
+  suite. Same for an explicit `npx vitest run --coverage <file>`.
   Use `npx vitest run <file>` while iterating, which measures nothing, and
   finish with a full `npm run test:unit` before the gate.
 - **A full run that FAILS a test writes no report at all.** Vitest cleans

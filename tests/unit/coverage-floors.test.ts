@@ -31,6 +31,13 @@
  * check runs the script and reads what it PRINTS instead. Each case below
  * builds the sandbox that reaches one of those strings, because a guard over
  * a line the harness never prints cannot fail.
+ *
+ * The unit floor (#442) is held in process instead: `enforceUnitFloor` does
+ * no work at module scope, so its throw and the `process.exitCode` it sets
+ * are observable directly from an import, with no coverage run and no
+ * sandbox. Its note text comes from `FLOOR_NOTES`, the same object the gate
+ * reads, so those cases pin that the unit line uses the shared wording
+ * rather than restating it.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { spawnSync } from "node:child_process";
@@ -582,7 +589,7 @@ const COPY_CASES: readonly CopyCase[] = [
   },
   {
     surface: "the project-floors refusal when a row is below its floor",
-    source: "floorState and the exit-code footer",
+    source: "the projectRows note (FLOOR_NOTES.below) and the exit-code footer",
     options: { branches: { hit: 9040, of: 11744 } },
     status: 1,
     // The refused row itself, marked and measured.
