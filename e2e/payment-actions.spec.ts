@@ -129,11 +129,13 @@ test.describe("Payments page actions", () => {
 
     await row.getByRole("button", { name: "Capture", exact: true }).click();
     await expect(row.getByText("COMPLETED", { exact: true })).toBeVisible();
-    // The settle signal is the success toast. useServerAction pushes it from
-    // `onSuccess`, the callback the old `router.refresh()` ran straight after
-    // (a292a29c), so once it is on screen a refresh, if there is one, has
-    // been dispatched. One frame and one task more let the router turn that
-    // dispatch into its GET before anything is counted (#535).
+    // The settle signal is the success toast. `PaymentActions.run` pushes it
+    // from the `onSuccess` it hands `useServerAction`
+    // (components/dashboard/payment-actions.tsx), the callback the old
+    // `router.refresh()` ran straight after (a292a29c), so once it is on
+    // screen a refresh, if there is one, has been dispatched. One frame and
+    // one task more let the router turn that dispatch into its GET before
+    // anything is counted (#535).
     await expect(
       page.getByRole("status", { name: "Action updates" }),
     ).toContainText("PAYMENT.CAPTURE.COMPLETED sent");
