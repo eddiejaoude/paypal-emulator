@@ -443,33 +443,40 @@ describe("GET /v1/notifications/webhooks-events/{id}", () => {
     return rawBody;
   }
 
-  it("404s a tampered body test, whose body PayPal never sent", async () => {
-    await storedDelivery("WH-MOCK-TAMPERED", {
-      verification: "failed",
-      origin: "local",
-      faultCase: "tampered-body",
-    });
-    const res = await call("GET", [
-      "v1",
-      "notifications",
-      "webhooks-events",
-      "WH-MOCK-TAMPERED",
-    ]);
-    expect(res.status).toBe(404);
-    expect(String(body(res).message)).toContain("tampered body test");
-  });
+  // Both forged tests are events PayPal never sent, whatever their bytes.
+  it.each([
+    ["tampered body", "WH-MOCK-TAMPERED", "tampered-body"],
+    ["invalid signature", "WH-MOCK-BADSIG", "invalid-signature"],
+  ] as const)(
+    "404s the %s test, which PayPal never sent",
+    async (label, id, faultCase) => {
+      await storedDelivery(id, {
+        verification: "failed",
+        origin: "local",
+        faultCase,
+      });
+      const res = await call("GET", [
+        "v1",
+        "notifications",
+        "webhooks-events",
+        id,
+      ]);
+      expect(res.status).toBe(404);
+      expect(String(body(res).message)).toContain(`${label} test`);
+    },
+  );
 
-  it("still serves an invalid signature test, whose body is untouched", async () => {
-    const rawBody = await storedDelivery("WH-MOCK-BADSIG", {
-      verification: "failed",
+  it("still serves a stale timestamp test, which is validly signed", async () => {
+    const rawBody = await storedDelivery("WH-MOCK-STALE", {
+      verification: "studio-signed",
       origin: "local",
-      faultCase: "invalid-signature",
+      faultCase: "stale-timestamp",
     });
     const res = await call("GET", [
       "v1",
       "notifications",
       "webhooks-events",
-      "WH-MOCK-BADSIG",
+      "WH-MOCK-STALE",
     ]);
     expect(res.status).toBe(200);
     expect(body(res)).toEqual(JSON.parse(rawBody));

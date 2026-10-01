@@ -23,7 +23,11 @@ import {
 } from "@/lib/sync-store";
 import { resendWebhookDelivery } from "@/lib/emulator/events";
 import { getEvent } from "@/lib/webhook-store";
-import { decideForward, FORWARD_BLOCK_REASONS } from "@/lib/webhook-policy";
+import {
+  decideForward,
+  FAULT_CASES,
+  FORWARD_BLOCK_REASONS,
+} from "@/lib/webhook-policy";
 import {
   isEmulatorCertUrl,
   PAYPAL_AUTH_ALGO,
@@ -308,16 +312,17 @@ export async function handleGetWebhookEvent(
   // knowingly, until a credentialed run says otherwise.
   if (!event) return notFound(`Webhook event ${id} not found`);
 
-  // A tampered-body fault test (#359) stores the bytes your app was SENT,
-  // which Studio changed after signing. PayPal's own record of an event never
-  // matches bytes it did not send, so serving them here would tell a handler
-  // that re-reads the event to check it that the forged amount is genuine.
-  // Not found is the honest answer: there is no PayPal record of this body.
-  if (event.faultCase === "tampered-body") {
+  // The two forged fault tests (#359), tampered body and invalid signature,
+  // are events PayPal never sent: Studio built them on this machine to be
+  // refused, applied neither to its own data, and stored them unprocessed.
+  // Serving one here would tell a handler that re-reads the event to check it
+  // that the forgery is genuine. Not found is the honest answer: PayPal holds
+  // no record of it.
+  if (event.faultCase && FAULT_CASES[event.faultCase].testsRefusal) {
     return notFound(
-      `Webhook event ${id} not found. It is a Studio-generated tampered ` +
-        "body test: its body was changed after signing, so PayPal holds no " +
-        "record of it.",
+      `Webhook event ${id} not found. It is a Studio-generated ` +
+        `${FAULT_CASES[event.faultCase].label} test, built to fail ` +
+        "signature verification, so PayPal holds no record of it.",
     );
   }
 
