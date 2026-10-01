@@ -796,6 +796,86 @@ describe("UI labels the docs quote in bold", () => {
   });
 });
 
+/**
+ * The house voice bans the em dash (U+2014) and the en dash (U+2013) in
+ * anything a reader reads, docs prose included (#473). README.md alone
+ * carried 141 of them before this guard, which is what remembering the
+ * rule produced.
+ *
+ * Two things are not prose and are skipped:
+ * - fenced code. A dash in a shell comment, a sample payload or a tree
+ *   diagram is bytes a reader copies; rewriting it could change what the
+ *   sample means, and code comments are exempt from the rule anyway;
+ * - the block `next dev` writes into AGENTS.md between its own markers
+ *   (`node_modules/next/dist/server/lib/generate-agent-files.js`). Editing
+ *   it only makes the next dev server rewrite it.
+ */
+const NEXT_AGENT_BLOCK = {
+  start: "<!-- BEGIN:nextjs-agent-rules -->",
+  end: "<!-- END:nextjs-agent-rules -->",
+};
+
+function bannedDashes(source: string): Array<{ line: number; text: string }> {
+  const found: Array<{ line: number; text: string }> = [];
+  let fenced = false;
+  let generated = false;
+
+  source.split("\n").forEach((line, index) => {
+    if (line.trim() === NEXT_AGENT_BLOCK.start) generated = true;
+    if (line.trim() === NEXT_AGENT_BLOCK.end) generated = false;
+    if (line.trimStart().startsWith("```")) {
+      fenced = !fenced;
+      return;
+    }
+    if (fenced || generated) return;
+    if (/[\u2013\u2014]/.test(line))
+      found.push({ line: index + 1, text: line });
+  });
+
+  return found;
+}
+
+describe("dashes the docs write in prose", () => {
+  /** Source, and the lines a reader would find a banned dash on. */
+  const CASES: Array<[string, number[]]> = [
+    ["Studio is local \u2014 nothing is deployed.", [1]],
+    ["Clamped 2000\u201360000.", [1]],
+    ["Clamped 2000 to 60000, a hyphen-joined word is fine.", []],
+    // A fence is sample bytes, and the line after it is prose again.
+    [
+      "```bash\nnpm run dev # local \u2014 no credentials\n```\nOK \u2014 no.",
+      [4],
+    ],
+    [
+      `${NEXT_AGENT_BLOCK.start}\nNext's own copy \u2014 regenerated.\n${NEXT_AGENT_BLOCK.end}\nOurs \u2014 not.`,
+      [4],
+    ],
+  ];
+
+  it("finds a dash in prose and nowhere else", () => {
+    for (const [source, expected] of CASES) {
+      expect(
+        bannedDashes(source).map((hit) => hit.line),
+        source,
+      ).toEqual(expected);
+    }
+  });
+
+  it("no doc uses an em dash or an en dash outside code", () => {
+    const hits = DOC_FILES.flatMap((file) =>
+      bannedDashes(read(file)).map(
+        ({ line, text }) => `${file}:${line}: ${text.trim().slice(0, 100)}`,
+      ),
+    );
+
+    expect(
+      hits,
+      "use a colon, a full stop, a comma or a word instead:\n" +
+        hits.join("\n"),
+    ).toEqual([]);
+  });
+});
+
 describe("the docs index", () => {
   it("links every docs page, so the nav is not the only way in", () => {
     const linked = new Set(
