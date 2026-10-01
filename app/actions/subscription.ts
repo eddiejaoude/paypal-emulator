@@ -50,6 +50,7 @@ import type { Subscriber, SubscriptionStatus } from "@/types";
 import { nowIso } from "@/lib/now";
 import { errorBodyMessage } from "@/lib/paypal-errors";
 import { roundMinorUnits } from "@/lib/money";
+import { nextBillingTime } from "@/lib/subscription-status";
 
 /** Names the surface in `assertLocalRequest`'s refusal. */
 const SURFACE = "subscription action";
@@ -300,10 +301,8 @@ async function advanceByPlanInterval(
 ): Promise<string> {
   const plans = await getSyncedPlans().catch(() => []);
   const plan = plans.find((p) => p.id === planId);
-  const base =
-    fromIso && fromIso !== "—" && !Number.isNaN(Date.parse(fromIso))
-      ? new Date(fromIso)
-      : new Date();
+  const from = nextBillingTime(fromIso);
+  const base = from === null ? new Date() : new Date(from);
 
   const count = plan?.intervalCount ?? 1;
   switch (plan?.interval ?? "MONTH") {

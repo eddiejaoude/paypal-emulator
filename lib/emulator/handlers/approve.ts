@@ -31,6 +31,7 @@ import { getVaultTokenById } from "@/lib/vault-store";
 import { approveSetupToken } from "@/lib/emulator/handlers/vault";
 import { notFound, type EmulatorResponse } from "@/lib/emulator/wire";
 import { WEBHOOK_EVENTS } from "@/types";
+import { nextBillingTime } from "@/lib/subscription-status";
 
 /**
  * Simulates the buyer approving an order. Offline there is no checkout UI, so
@@ -107,10 +108,8 @@ export async function handleApprove(
       // the subscription in APPROVED until the clock reaches the start, and
       // fires no ACTIVATED webhook until it activates. Offline, the row's
       // "Start billing" simulation stands in for that clock.
-      const startsLater =
-        sub.nextBillingDate !== "—" &&
-        !Number.isNaN(Date.parse(sub.nextBillingDate)) &&
-        Date.parse(sub.nextBillingDate) > Date.now();
+      const startsAt = nextBillingTime(sub.nextBillingDate);
+      const startsLater = startsAt !== null && startsAt > Date.now();
       if (startsLater) {
         await updateSubscriberStatus(token, "APPROVED", sub.nextBillingDate);
         return {
