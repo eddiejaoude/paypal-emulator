@@ -9,13 +9,34 @@
  * preview rather than being hidden behind the button's tooltip.
  */
 
+import { useState } from "react";
+import dynamic from "next/dynamic";
 import { buildCurlCommand } from "@/lib/curl";
 import { MASK } from "@/lib/redact";
 import type { BuildResult } from "@/lib/explorer/request";
+import { Button } from "@/components/ui/button";
 import { CopyButton } from "@/components/ui/copy-button";
 import { JsonBlock } from "@/components/ui/json-view";
 import { SectionLabel } from "@/components/ui/section-label";
 import { MethodChip } from "@/components/dashboard/explorer/operation-picker";
+
+/**
+ * Loaded when "Show code" is first pressed: the SDK operation model it renders
+ * from is 29 kB gzipped, and the preview is on screen for every operation.
+ */
+const GeneratedCode = dynamic(
+  () =>
+    import("@/components/dashboard/generated-code").then(
+      (mod) => mod.GeneratedCode,
+    ),
+  {
+    loading: () => (
+      <p role="status" className="text-xs text-zinc-400">
+        Loading the generated code…
+      </p>
+    ),
+  },
+);
 
 /**
  * The origin the proxy path hangs off, the way the API Requests inspector
@@ -35,6 +56,7 @@ function proxyOrigin(): string {
 const AUTHORIZATION_PREVIEW = `Bearer ${MASK}`;
 
 export function RequestPreview({ build }: { build: BuildResult }) {
+  const [showCode, setShowCode] = useState(false);
   if (!build.ok) {
     return (
       <section
@@ -80,7 +102,16 @@ export function RequestPreview({ build }: { build: BuildResult }) {
         <SectionLabel as="h2" id="explorer-preview-title">
           Request
         </SectionLabel>
-        <CopyButton text={curl} label="Copy as curl" />
+        <div className="flex items-center gap-2">
+          <Button
+            onClick={() => setShowCode((open) => !open)}
+            aria-expanded={showCode}
+            aria-controls="explorer-generated-code"
+          >
+            {showCode ? "Hide code" : "Show code"}
+          </Button>
+          <CopyButton text={curl} label="Copy as curl" />
+        </div>
       </div>
 
       <div className="flex flex-col gap-3 p-5">
@@ -124,6 +155,21 @@ export function RequestPreview({ build }: { build: BuildResult }) {
             </p>
           )}
         </div>
+
+        {showCode && (
+          <div id="explorer-generated-code">
+            <SectionLabel as="h3" className="text-[10px]">
+              Code
+            </SectionLabel>
+            <div className="mt-1">
+              <GeneratedCode
+                request={request}
+                curl={curl}
+                idPrefix="explorer-code"
+              />
+            </div>
+          </div>
+        )}
       </div>
     </section>
   );

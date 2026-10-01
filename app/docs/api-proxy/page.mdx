@@ -80,6 +80,8 @@ curl -X POST 'http://localhost:2999/api/paypal/v2/checkout/orders' \
 
 Replaying through the proxy records the replay too — handy for bisecting a failing call one header at a time.
 
+**Show code**, beside Copy as curl, writes the recorded request as a call to the official PayPal Server SDK in TypeScript, or says why the SDK cannot send it and offers the curl command instead. [The API Explorer docs](/docs/api-explorer) describe what is translated and what is refused.
+
 ### Edit and resend, in Studio
 
 **Replay**, beside Copy as curl, opens the recorded request in an editor: method, path with its query, the forwarded headers one per line, and the body. Change anything — one header, one field, the amount — and **Send replay** sends it back through the proxy. The answer appears under the editor (status, `debug_id`, body) and the replay itself is recorded, so it lands on the page as a new row beside the original and the two can be compared.
