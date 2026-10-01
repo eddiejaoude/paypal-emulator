@@ -911,7 +911,10 @@ function applyOperation(
     // other patch refusals wear on this route. It also echoes the offending
     // input as a string, `value: "42"` for `path: 42` (credentialed run of
     // 2026-10-01 at 3e2daec, #612), the same way the gate's walker echoes a
-    // value it refuses.
+    // value it refuses. The two string-pointer refusals in `resolveTarget`
+    // (no leading `/`, a unit segment `UNIT_SELECTOR` rejects) carry no
+    // `value` because no run has sent them to sandbox: a measurement gap,
+    // not an oversight.
     return unprocessable("INVALID_JSON_POINTER_FORMAT", POINTER_FORMAT, {
       field: "path",
       value: echoValue(operation.path),
