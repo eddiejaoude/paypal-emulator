@@ -418,8 +418,8 @@ rather than by the spec:
 
 - the viewport is the project's device viewport (1280x720 on the desktop
   projects), and the video is recorded at that size;
-- the color scheme is dark, motion is reduced, and the timezone is UTC, in the
-  browser and on every Studio server;
+- the color scheme is dark and motion is reduced in the browser; the
+  timezone is UTC in the browser and on every Studio server;
 - the clock is frozen at `EVIDENCE_NOW` on every Studio server (through
   `e2e/support/frozen-clock.cjs`) and fixed at the same instant in the
   browser (through the coverage fixture every spec imports). The `visual`
@@ -427,9 +427,23 @@ rather than by the spec:
 
 Write the scenario as a throwaway spec, for example
 `e2e/pr-evidence.spec.ts`, that imports `test` from the coverage fixture as
-every spec does and calls
-`captureEvidence(page, "dashboard-overview")` at the state that shows the
-change. Then capture each half with one focused command, at the SHA that half
+every spec does and calls `captureEvidence` at the state that shows the
+change:
+
+```ts
+import { test, expect } from "./support/coverage-fixture";
+import { captureEvidence } from "./support/pr-evidence";
+
+test("dashboard overview", async ({ page }) => {
+  await page.goto("/dashboard");
+  await expect(
+    page.getByRole("main").getByRole("heading", { name: "Overview" }),
+  ).toBeVisible();
+  await captureEvidence(page, "dashboard-overview");
+});
+```
+
+Then capture each half with one focused command, at the SHA that half
 belongs to:
 
 ```bash
@@ -442,9 +456,10 @@ request's head with `PW_PR_EVIDENCE_PHASE=after`. The images land in
 `pr-evidence/after/dashboard-overview.png`; the video and trace land in
 `test-results/`, which the next run clears, so copy them out first. Both
 directories are ignored by git, so a capture leaves the clean-tree reporter
-green. Attach the files to the pull request and never commit them, and
-delete the throwaway spec before you commit: the pre-push hook refuses an
-untracked file.
+green. Attach the files to the pull request and never commit them. Delete
+the throwaway spec before you commit: a full run picks it up and
+`captureEvidence` fails outside the mode, and the pre-push hook only warns
+about untracked files, so nothing else stops it reaching a commit.
 
 An after image is evidence of the SHA it was captured at and of no other. A
 capture for a published SHA happens at that SHA, so any commit pushed after
