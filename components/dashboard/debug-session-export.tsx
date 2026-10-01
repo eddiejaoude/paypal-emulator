@@ -19,8 +19,10 @@ import {
  * The preview is the archive. One Server Action call returns every file's
  * full text AND the zip built from those same strings, so what this panel
  * renders, what its byte counts measure and what Save writes cannot differ.
- * Anything that would change the archive (a record ticked or unticked, the
- * notes edited) makes the preview stale, and Save waits for a new one.
+ * The preview remembers the notes and the record selection it was built
+ * from; while either differs from what the panel shows (notes edited, a
+ * record checked or unchecked whose rebuild has not landed, or failed), the
+ * preview is stale and Save waits for a new one.
  *
  * Nothing leaves the machine: the zip is saved with a client-side blob, the
  * way the diagnostic bundle and the fixture library are, and Discard throws
@@ -36,6 +38,7 @@ export function DebugSessionExport({ journeyId }: { journeyId: string }) {
   const [preview, setPreview] = useState<{
     session: DebugSessionArchive;
     notes: string;
+    exclude: readonly string[];
   } | null>(null);
   const [status, setStatus] = useState("");
   const { run, isPending, error } = useServerAction({
@@ -48,7 +51,7 @@ export function DebugSessionExport({ journeyId }: { journeyId: string }) {
     run(() => exportDebugSession({ journeyId, notes, exclude: nextExclude }), {
       onSuccess: (result) => {
         if (!result.session) return;
-        setPreview({ session: result.session, notes });
+        setPreview({ session: result.session, notes, exclude: nextExclude });
         setStatus(
           `Preview ready: ${result.session.files.length} files, ${result.session.totalBytes.toLocaleString("en-US")} bytes.`,
         );
@@ -85,7 +88,10 @@ export function DebugSessionExport({ journeyId }: { journeyId: string }) {
     setStatus("Preview discarded. Nothing was saved.");
   }
 
-  const stale = preview !== null && preview.notes !== notes;
+  const notesStale = preview !== null && preview.notes !== notes;
+  const stale =
+    notesStale ||
+    (preview !== null && !sameSelection(preview.exclude, exclude));
   const session = preview?.session;
 
   return (
@@ -155,10 +161,11 @@ export function DebugSessionExport({ journeyId }: { journeyId: string }) {
             </>
           ) : null}
         </div>
-        {stale ? (
+        {stale && !isPending ? (
           <p className="text-xs text-amber-300">
-            Your notes changed after this preview. Update the preview to include
-            them before saving.
+            {notesStale
+              ? "Your notes changed after this preview. Update the preview to include them before saving."
+              : "The records to include changed after this preview. Update the preview before saving."}
           </p>
         ) : null}
         <p role="status" aria-live="polite" className="text-xs text-zinc-400">
@@ -272,5 +279,15 @@ export function DebugSessionExport({ journeyId }: { journeyId: string }) {
         </div>
       ) : null}
     </section>
+  );
+}
+
+/** The same record keys, in any order. */
+function sameSelection(
+  left: readonly string[],
+  right: readonly string[],
+): boolean {
+  return (
+    left.length === right.length && left.every((key) => right.includes(key))
   );
 }
