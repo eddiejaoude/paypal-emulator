@@ -100,11 +100,11 @@ Counts are kept per environment, so the emulator and each sandbox profile have s
 
 ## Replaying a request: Copy as curl, or edit and resend
 
-Every expanded row has a **Copy as curl** button that rebuilds the recorded request as a runnable command: method, path (query included), forwarded headers, and body. Because the stored `Authorization` value is redacted, the command substitutes `$PAYPAL_ACCESS_TOKEN` instead, so it's safe to paste into a terminal, a bug report, or a script:
+Every expanded row has a **Copy as curl** button that rebuilds the recorded request as a runnable command: method, path (query included), forwarded headers, and body. Because the stored `Authorization` value is redacted, the command reads the token from `$PAYPAL_ACCESS_TOKEN` instead, so it's safe to paste into a terminal, a bug report, or a script. Set the variable first (`export PAYPAL_ACCESS_TOKEN=...`) and the shell fills it in. That header is the only double-quoted value; every recorded value stays in single quotes, so the shell expands nothing else:
 
 ```bash
 curl -X POST 'http://localhost:2999/api/paypal/v2/checkout/orders' \
-  -H 'authorization: Bearer $PAYPAL_ACCESS_TOKEN' \
+  -H "Authorization: Bearer $PAYPAL_ACCESS_TOKEN" \
   -H 'content-type: application/json' \
   --data '{"intent":"CAPTURE","purchase_units":[{"amount":{"currency_code":"USD","value":"12.34"}}]}'
 ```
