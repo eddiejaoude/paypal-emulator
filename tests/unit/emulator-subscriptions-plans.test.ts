@@ -638,8 +638,10 @@ describe("POST /v1/billing/subscriptions/{id}/capture", () => {
   // The whole input matrix for the capture body's own fields, end to end.
   // "I measured it" only covers the inputs measured, and the inputs measured
   // at sandbox were `""`, `"   "`, `usd`, `USDD`, `-29.00` and `29.000`;
-  // these rows carry the rest — absent, null, a number, an object — through
-  // the same route to prove the two gates agree on all of them.
+  // these rows carry the rest — absent, null, a scalar, an object — through
+  // the same route to prove the two gates agree on all of them. #313 since
+  // measured the scalars: `value: 29` is accepted and `value: true` is
+  // refused on `/amount/value`.
   it("answers one name per field for every way of being wrong", async () => {
     const id = await subscriptionOwing(29);
     const cases: Array<[string, Record<string, unknown>, string, string]> = [
@@ -697,9 +699,12 @@ describe("POST /v1/billing/subscriptions/{id}/capture", () => {
         "/amount/value",
         "INVALID_PARAMETER_VALUE",
       ],
+      // A NUMBER is no refusal: sandbox reads `value: 29` as the text
+      // `"29"` and passes it on (#313, credentialed), so it is not a row
+      // here. A boolean's text, `"true"`, is outside the domain.
       [
-        "numeric value",
-        { currency_code: "USD", value: 29 },
+        "boolean value",
+        { currency_code: "USD", value: true },
         "/amount/value",
         "INVALID_PARAMETER_VALUE",
       ],

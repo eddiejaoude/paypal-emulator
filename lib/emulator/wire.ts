@@ -123,13 +123,17 @@ const ERROR_DOCS = "https://developer.paypal.com/api/rest/responses/";
  * A wrong-typed SCALAR is a different case and PayPal keeps the link on it:
  * `POST /v1/billing/subscriptions` with `plan_id: 123` answered
  * `/plan_id INVALID_PARAMETER_SYNTAX` WITH `information_link` (#264,
- * measured). So sandbox's discriminator is a structure given a non-structure,
- * which is exactly the distinction the schema walker already makes: the
- * `object` and `array` cases in lib/emulator/openapi/schema.ts push
- * `INVALID_PARAMETER_SYNTAX` for a value that is not one, while the scalar
- * cases push it for a wrong primitive type. `detail()` does not carry which
- * case produced it, so the class is known where it is detected and dropped
- * before the envelope is built.
+ * measured). #313 measured `plan_id: "123"` answering the same: sandbox
+ * reads a number into a string field as its text, so that refusal is the
+ * id's own format rule and never a type refusal at all (see
+ * `declaredString` in lib/emulator/openapi/schema.ts). So sandbox's
+ * discriminator is a structure given a non-structure, which is exactly the
+ * distinction the schema walker already makes: the `object` and `array`
+ * cases in lib/emulator/openapi/schema.ts push `INVALID_PARAMETER_SYNTAX`
+ * for a value that is not one, while the scalar cases push it for a wrong
+ * primitive type. `detail()` does not carry which case produced it, so the
+ * class is known where it is detected and dropped before the envelope is
+ * built.
  *
  * The emulator therefore still decorates these, which is the `links` and
  * `keyPaths` drift recorded on the string-amount step in

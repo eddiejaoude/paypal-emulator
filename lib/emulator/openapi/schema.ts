@@ -201,6 +201,55 @@ export const DOMAIN_KEYS: readonly string[] = [
   PATCH_PATH_TYPE,
 ];
 
+/**
+ * The text PayPal keeps of a JSON number or boolean sent where the document
+ * declares a string, or `value` itself when it is anything else.
+ *
+ * PayPal's request deserializer coerces a scalar into a string field and
+ * then validates the text, so `name: 123` is the name `"123"`: no
+ * refusal, and the string's own rules (length, pattern, enum) still apply
+ * to the text. Measured credentialed against sandbox for #313, each probe a
+ * refusal kept alive by one other broken field so it created nothing, and
+ * the field under test absent from `details[]` with a number and with a
+ * boolean:
+ *
+ *   Catalog Products v1   `name`, `description`; `category: 123` is
+ *                         `/category INVALID_PARAMETER_VALUE`, the coerced
+ *                         text missing the enum; `home_url: 12.50` is
+ *                         `/home_url INVALID_PARAMETER_SYNTAX` with
+ *                         `value: "12.50"`, the text missing the URL rule.
+ *                         `description: 123` with a valid body was a 201
+ *                         that stored and read back `"description": "123"`.
+ *   Subscriptions v1      plan `name` and `description`; subscription
+ *                         `plan_id: 123` and `plan_id: true` answer exactly
+ *                         what `plan_id: "123"` does.
+ *   Orders v2             `purchase_units[].description`, and
+ *                         `amount.value: 10` is accepted.
+ *   Payments v2           refund `note_to_payer`.
+ *   Webhooks v1           `url` and `event_types[].name` answer as their
+ *                         text does.
+ *   Invoicing v2          `items[].quantity: 2` is a 201 stored as `"2"`
+ *                         (PR #259), recorded in lib/emulator/handlers/
+ *                         invoicing.ts before this rule existed.
+ *
+ * Six families, both API generations, one answer, so it is the walker's
+ * rule and not a family's. Vault v3 is the one gated family it is inferred
+ * for: the sandbox account is refused 403 NOT_AUTHORIZED before
+ * validation, so it cannot be probed. A structure where a string belongs is
+ * NOT coerced: `name: []` and `name: {}` are refused (MALFORMED_REQUEST_JSON
+ * at sandbox), and the walker still refuses them.
+ *
+ * `String()` spells a number the way JavaScript does, where PayPal keeps
+ * the token as sent: `12.50` is `"12.5"` here and `"12.50"` there, because
+ * the body was parsed before the gate saw it. Only a number with trailing
+ * zeros or an exponent can tell the two apart.
+ */
+function declaredString(value: unknown): unknown {
+  return typeof value === "number" || typeof value === "boolean"
+    ? String(value)
+    : value;
+}
+
 /** How PayPal echoes an offending value back in `details[].value`. */
 function echo(value: unknown): string {
   if (typeof value === "string") return value;
@@ -358,7 +407,7 @@ interface Context {
 }
 
 /**
- * Walk `value` against `schema`, appending a detail per violation.
+ * Walk `sent` against `schema`, appending a detail per violation.
  *
  * `type` is the vendored TYPE this value is validated against, which is what
  * DOMAIN_TYPES and TYPE_ISSUES are keyed by: a schema's own `$ref` name where
@@ -371,7 +420,7 @@ interface Context {
  */
 function walk(
   schema: Schema,
-  value: unknown,
+  sent: unknown,
   field: string,
   context: Context,
   type?: string,
@@ -400,6 +449,15 @@ function walk(
       : here === PATCH_PATH_TYPE
         ? (vocabulary.patchPath ?? undefined)
         : MISMATCH_ISSUES[here];
+  // A scalar where a string is declared is validated as the text PayPal
+  // keeps of it (see `declaredString`). Not where this family names a
+  // non-string by its own rule: a v1 patch `path` of `42` is
+  // INVALID_PATCH_PATH at sandbox (#418), an answer the text `"42"` would
+  // lose, because the slice puts no pattern on `path`.
+  const value =
+    resolved.type === "string" && mismatch === undefined
+      ? declaredString(sent)
+      : sent;
 
   for (const branch of resolved.allOf ?? []) {
     walk(branch, value, field, context, here);
@@ -706,7 +764,11 @@ function declaredOnly(
       ? value
       : value.map((member) => declaredOnly(items, member, schemas));
   }
-  if (value === null || typeof value !== "object") return value;
+  if (value === null || typeof value !== "object") {
+    return branches.some((branch) => branch.type === "string")
+      ? declaredString(value)
+      : value;
+  }
 
   // A property declared in more than one branch keeps every declaration, so
   // a nested field either one names survives.
@@ -748,11 +810,14 @@ function declaredOnly(
  * plan's billing cycle echoed an unknown key for its whole life (#378).
  *
  * Run on a body the gate accepted, or on a JSON Patch `value` a handler
- * places where the create request declares it. A member of the wrong type
- * is returned as it is, so narrowing never hides a mistake the handler's
- * own checks would name. `oneOf` is not in the vendored slices and no
- * request schema in them uses `anyOf` outside a `not`, so `properties` plus
- * `allOf` is every way they declare a field.
+ * places where the create request declares it. A number or boolean where a
+ * string is declared becomes its text, because that is what PayPal stores
+ * (`declaredString`, #313), so no handler sees `name: 123` where sandbox
+ * keeps `"123"`. Any other member of the wrong type is returned as it is,
+ * so narrowing never hides a mistake the handler's own checks would name.
+ * `oneOf` is not in the vendored slices and no request schema in them uses
+ * `anyOf` outside a `not`, so `properties` plus `allOf` is every way they
+ * declare a field.
  */
 export function documentedOnly(
   schema: Schema,
