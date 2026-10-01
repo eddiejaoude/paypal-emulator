@@ -18,6 +18,7 @@ import { tempDataDir } from "../support/temp-data-dir";
 import type { Client, InStatement } from "@libsql/client";
 import type * as LibSql from "@libsql/client";
 import type {
+  Dispute,
   Invoice,
   PaymentTransaction,
   PayoutBatch,
@@ -645,5 +646,123 @@ describe("a customer's own history is bounded", () => {
       REPEAT_EMAIL,
       store.CUSTOMER_HISTORY_LIMIT,
     ]);
+  });
+});
+
+// The Disputes page listed the 100 most recently updated and stopped, with a
+// footer counting rows it gave no way to reach (#533). Each page is its own
+// LIMIT/OFFSET read, and the headline beside it is counted over the whole
+// table, never over the page.
+describe("the disputes page reads one page of disputes", () => {
+  const DISPUTES = 12;
+  const PAGE_SIZE = 5;
+  const id = (n: number) => `PP-D-BOUND-${String(n).padStart(2, "0")}`;
+  /** Dispute `n`, counted from the least recently updated; the oldest is open. */
+  function dispute(n: number): Dispute {
+    const at = `2026-08-${String(n + 1).padStart(2, "0")}T05:00:00.000Z`;
+    const open = n === 0;
+    return {
+      id: id(n),
+      transactionId: `CAP-BOUND-${n}`,
+      orderId: `ORD-BOUND-${n}`,
+      reason: "OTHER",
+      status: open ? "WAITING_FOR_SELLER_RESPONSE" : "RESOLVED",
+      lifeCycleStage: "INQUIRY",
+      ...(open ? {} : { outcome: "RESOLVED_SELLER_FAVOUR" as const }),
+      amount: 10,
+      currency: "USD",
+      customer: `buyer${n}@example.com`,
+      createdAt: at,
+      updatedAt: at,
+    };
+  }
+
+  async function seed(): Promise<void> {
+    const store = await import("@/lib/dispute-store");
+    await store.clearDisputes();
+    for (let n = 0; n < DISPUTES; n += 1) {
+      await store.insertDispute(dispute(n));
+    }
+  }
+
+  beforeAll(seed);
+
+  it("reads a later page with LIMIT and OFFSET, and counts the whole table", async () => {
+    const { getDisputesPage } = await import("@/lib/dispute-store");
+    executed = [];
+    const result = await getDisputesPage(2, PAGE_SIZE);
+
+    expect(result.page).toBe(2);
+    // Most recently updated first, so page 2 of 5 is the sixth to tenth.
+    expect(result.disputes.map((d) => d.id)).toEqual([6, 5, 4, 3, 2].map(id));
+    // The headline is the table's, not the page's: the one open dispute is
+    // on page 3.
+    expect(result.total).toBe(DISPUTES);
+    expect(result.open).toBe(1);
+
+    const reads = queriesAgainst("disputes");
+    expect(reads).toHaveLength(2);
+    const listed = reads.filter((read) =>
+      read.sql.includes("LIMIT ? OFFSET ?"),
+    );
+    expect(listed).toHaveLength(1);
+    expect(at(listed, 0).args).toEqual([PAGE_SIZE, PAGE_SIZE]);
+    // The total is an aggregate, never the length of a bigger read.
+    for (const read of reads) expect(read.sql).toMatch(/LIMIT|COUNT\(\*\)/);
+  });
+
+  it("clamps a page past the end to the last one instead of an empty read", async () => {
+    const { getDisputesPage } = await import("@/lib/dispute-store");
+    executed = [];
+    const result = await getDisputesPage(99, PAGE_SIZE);
+
+    expect(result.page).toBe(3);
+    expect(result.total).toBe(DISPUTES);
+    expect(result.disputes.map((d) => d.id)).toEqual([id(1), id(0)]);
+    const listed = queriesAgainst("disputes").filter((read) =>
+      read.sql.includes("LIMIT ? OFFSET ?"),
+    );
+    expect(at(listed, 0).args).toEqual([PAGE_SIZE, 2 * PAGE_SIZE]);
+  });
+
+  it("serves page 1 of an empty table rather than page 0", async () => {
+    const store = await import("@/lib/dispute-store");
+    await store.clearDisputes();
+    try {
+      const result = await store.getDisputesPage(4, PAGE_SIZE);
+      expect(result.page).toBe(1);
+      expect(result).toMatchObject({ total: 0, open: 0, disputes: [] });
+    } finally {
+      await seed();
+    }
+  });
+
+  // Acting on a dispute stamps updated_at with a millisecond clock, so two
+  // can share one. Inserted A, B, C, the index alone yields them in insertion
+  // order; only the id tie-break makes the pages C, B then A, each row on
+  // exactly one page.
+  it("breaks an updated_at tie on the id so no row lands on two pages", async () => {
+    const store = await import("@/lib/dispute-store");
+    const tie = "2026-09-01T05:00:00.000Z";
+    await store.clearDisputes();
+    try {
+      for (const [n, letter] of ["A", "B", "C"].entries()) {
+        await store.insertDispute({
+          ...dispute(n),
+          id: `PP-D-TIE-${letter}`,
+          createdAt: tie,
+          updatedAt: tie,
+        });
+      }
+      const first = await store.getDisputesPage(1, 2);
+      const second = await store.getDisputesPage(2, 2);
+      expect(first.disputes.map((d) => d.id)).toEqual([
+        "PP-D-TIE-C",
+        "PP-D-TIE-B",
+      ]);
+      expect(second.disputes.map((d) => d.id)).toEqual(["PP-D-TIE-A"]);
+    } finally {
+      await seed();
+    }
   });
 });
