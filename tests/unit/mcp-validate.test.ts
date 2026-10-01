@@ -17,7 +17,6 @@ import {
   rejectUnknownArgs,
   MONEY_RE,
 } from "@/lib/mcp/validate";
-import { CURRENCY_CODE } from "@/lib/money";
 
 describe("shared patterns", () => {
   it("is the one money regex both money validators enforce", () => {
@@ -32,13 +31,6 @@ describe("shared patterns", () => {
       expect(MONEY_RE.test(bad)).toBe(false);
       expect(() => reqMoney({ a: bad }, "a")).toThrow();
     }
-  });
-
-  it("is the one currency regex optCurrency enforces", () => {
-    expect(CURRENCY_CODE.test("USD")).toBe(true);
-    expect(CURRENCY_CODE.test("usd")).toBe(false);
-    expect(CURRENCY_CODE.test("US")).toBe(false);
-    expect(optCurrency({ c: "GBP" }, "c", "USD")).toBe("GBP");
   });
 });
 

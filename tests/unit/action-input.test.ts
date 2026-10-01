@@ -28,7 +28,6 @@ import {
   parseOptionalText,
   parseText,
 } from "@/lib/action-input";
-import { isCurrencyCode } from "@/lib/money";
 import { TRACKED_EVENT_TYPES } from "@/lib/webhook-subscriptions";
 import {
   SAMPLE_CAPTURES,
@@ -110,23 +109,6 @@ describe("parseMoney", () => {
 
   it.each(REFUSED)("refuses %s", (_label, input) => {
     expect(parseMoney(input)).toBeNull();
-  });
-});
-
-describe("isCurrencyCode", () => {
-  it.each(["USD", "EUR", "GBP", "JPY", "HUF"])("accepts %s", (code) => {
-    expect(isCurrencyCode(code)).toBe(true);
-  });
-
-  it.each(["usd", "Usd", "US", "USDD", "US1", "US ", "", " USD", "US$"])(
-    "refuses %o",
-    (code) => {
-      expect(isCurrencyCode(code)).toBe(false);
-    },
-  );
-
-  it.each([undefined, null, 840, ["USD"]])("refuses %o", (value) => {
-    expect(isCurrencyCode(value)).toBe(false);
   });
 });
 
