@@ -24,9 +24,10 @@ import {
  *
  * #364 chose to hold them here rather than ship the rows: the samples are
  * also what the emulator seed writes, so new rows would move every offline
- * surface and its visual baselines. The real module is spread and three
- * fixture rows appended, so what runs is the actual pre-sync branch over the
- * actual samples plus exactly the states it needs. Nothing is stored: the
+ * surface and its visual baselines. The real module is spread and four
+ * payment rows plus one subscriber appended, one set per state above, so
+ * what runs is the actual pre-sync branch over the actual samples plus
+ * exactly the states it needs. Nothing is stored: the
  * absent sync marker in a fresh data dir is what selects that branch, and
  * the store's half of each rule is held in paypal-read-model.test.ts.
  */
@@ -140,12 +141,6 @@ const sharedRowKeys = mockPayments
   .map((p) => p.id);
 
 describe("a transaction_id that covers two rows, before a sync", () => {
-  it("is a fixture with two distinct rows under one transaction_id", () => {
-    // Guards the premise: one row, or two that collapsed to one key, would
-    // turn every case below into the single-row case and pass for that.
-    expect(new Set(sharedRowKeys).size).toBe(2);
-  });
-
   it("resolves to no payment rather than the first row", async () => {
     // A first match would put 40 USD on a page whose URL names the whole
     // transaction, which reported 42 across two rows.
@@ -162,6 +157,10 @@ describe("a transaction_id that covers two rows, before a sync", () => {
   });
 
   it("still opens each row by its own key", async () => {
+    // Also the premise for this block: two rows that collapsed to one key
+    // would read [40, 40] here, while the count and the resolver above
+    // filter on transactionId and would not notice.
+    expect(new Set(sharedRowKeys).size).toBe(2);
     const amounts = await Promise.all(
       sharedRowKeys.map(async (key) => (await getPayment(key))?.amount),
     );
@@ -222,8 +221,14 @@ describe("a buyer known only from a subscription, before a sync", () => {
     ]);
   });
 
-  it("is still no customer when neither half names them", async () => {
-    expect(await getCustomer("never.seen@example.com")).toBeNull();
+  it("does not widen the guard to an email the fixture almost names", async () => {
+    // The subscriber's own address on another domain, and a prefix of it:
+    // a guard matching on the local part, or by substring, would hand
+    // either one the trial subscriber's profile.
+    const [local] = fixture.subscriberOnly.split("@");
+
+    expect(await getCustomer(`${local}@example.net`)).toBeNull();
+    expect(await getCustomer(fixture.subscriberOnly.slice(0, -4))).toBeNull();
   });
 });
 
