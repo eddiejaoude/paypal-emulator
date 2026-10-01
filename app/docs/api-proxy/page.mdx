@@ -79,7 +79,7 @@ Every percentage states the count it is out of. A window with fewer than 20 samp
 
 Every count links to what it counted: an API class opens API Requests filtered to that class in that window (`?health=api:<class>&from=&to=`), and a webhook count opens the Webhooks feed filtered the same way.
 
-Counts are kept per environment, so the emulator and each sandbox profile have separate histories, in 10-minute buckets for **14 days**; older buckets are deleted on the next write, and a factory reset empties them. Seeded sample data and Studio's own connection test are never counted. The request log keeps only the newest 500 calls, so a count older than those can link to fewer calls than it counted, and the filtered page says so.
+Counts are kept per environment, so the emulator and each sandbox profile have separate histories, in 10-minute buckets for **14 days**; older buckets are deleted on the next write, and a factory reset empties them. Seeded sample data and Studio's own connection test are never counted. The request log keeps only the newest 500 calls (plus every call an open recording or a saved journey depends on), and Studio keeps only the newest 5,000 failed or unverified tunnel deliveries, so an older count can link to fewer calls or deliveries than it counted, and the filtered page says so.
 
 ## Replaying a request — Copy as curl, or edit and resend
 

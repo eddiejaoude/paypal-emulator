@@ -387,8 +387,9 @@ export function HealthHistorySection({ history }: { history: HealthHistory }) {
         Counts are kept in {HEALTH_BUCKET_MS / 60_000}-minute buckets for{" "}
         {HEALTH_RETENTION_DAYS} days, then deleted. Seeded sample data and
         Studio&apos;s own connection test are never counted. A count links to
-        the calls or deliveries Studio still holds, and the request log keeps
-        only the newest calls, so an older count can list fewer than it counted.
+        the calls or deliveries Studio still holds. The request log keeps only
+        the newest calls, and only the newest failed or unverified tunnel
+        deliveries are kept, so an older count can list fewer than it counted.
       </p>
     </section>
   );

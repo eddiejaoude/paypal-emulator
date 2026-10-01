@@ -105,8 +105,11 @@ export function EventFeed({
                 (filterParams ? (
                   <EmptyRow
                     colSpan={6}
+                    // The count outlives the rows it counted only where
+                    // pruneUnauthenticatedTunnelEvents (lib/webhook-store)
+                    // sweeps them; a factory reset empties the history too.
                     message="No stored delivery matches this count."
-                    hint="A factory reset since the count was taken removes the deliveries it counted."
+                    hint="Studio keeps only the newest failed or unverified tunnel deliveries, so these have been pruned."
                   />
                 ) : (
                   <EmptyRow
