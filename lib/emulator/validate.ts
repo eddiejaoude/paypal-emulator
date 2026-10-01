@@ -477,11 +477,12 @@ export function validationFailure(detail: ValidationDetail): EmulatorResponse {
  * the FAMILY's and those three publish the same `patch` schema in two
  * documents. The plan route was probed (above), and the product route is
  * measured by the contract step `patch a product with move, refused by name
- * and by pointer` (tests/contract/support/scenarios.ts), credentialed for
- * #418 and again for #612. The subscription route is the one where the
- * family answer is inferred: no contract step reaches an ACTIVE
- * subscription with a `move`, so its refusal is that measurement applied to
- * the vocabulary it belongs to, the same reasoning `handlerOwned` rests on.
+ * and by pointer` (tests/contract/support/scenarios.ts), run credentialed for
+ * #318 at 3e2daec and for #612 at 35c974e. The subscription route is the
+ * one where the family answer is inferred: no contract step reaches an
+ * ACTIVE subscription with a `move`, so its refusal is that measurement
+ * applied to the vocabulary it belongs to, the same reasoning
+ * `handlerOwned` rests on.
  *
  * Webhooks v1 is deliberately not a caller: it publishes the same `patch`
  * schema but answers its own business refusals in the legacy gateway
