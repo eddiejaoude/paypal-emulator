@@ -34,11 +34,12 @@ const urlsFor = (...args: string[]) =>
     CROSS_SERVER_SPECS,
     readTestSelection(["node", CLI, "test", ...args]),
   ).map((server) => server.url);
+const allUrls = all.map((server) => server.url);
 
 describe("e2e web server selection", () => {
   it("starts all seventeen servers for a bare run, which is what the gate runs", () => {
     expect(all).toHaveLength(17);
-    expect(urlsFor()).toEqual(all.map((server) => server.url));
+    expect(urlsFor()).toEqual(allUrls);
     // Not the Playwright CLI (this Vitest run, a Playwright test worker)
     // selects nothing, so the config it loads keeps every server.
     expect(config.webServer).toEqual(all);
@@ -77,19 +78,24 @@ describe("e2e web server selection", () => {
   });
 
   it("starts every server a spec imports a port for, when run on its own", () => {
-    const e2eDir = path.resolve("e2e");
-    const specs = readdirSync(e2eDir).filter((f) => f.endsWith(".spec.ts"));
+    // Every spec Playwright would find, subdirectories included.
+    const e2eDir = path.join(REPO_ROOT, "e2e");
+    const specs = readdirSync(e2eDir, { recursive: true, encoding: "utf8" })
+      .filter((f) => f.endsWith(".spec.ts"))
+      .map((f) => f.split(path.sep).join("/"));
     expect(specs.length).toBeGreaterThan(0);
     const values: Record<string, unknown> = ports;
     for (const spec of specs) {
       const source = readFileSync(path.join(e2eDir, spec), "utf8");
       const imported = [
         ...source.matchAll(
-          /import\s*\{([^}]*)\}\s*from\s*["']\.\/support\/ports["']/g,
+          /import\s*\{([^}]*)\}\s*from\s*["'](?:\.{1,2}\/)+support\/ports["']/g,
         ),
       ].flatMap((m) => (m[1] ?? "").split(",").map((name) => name.trim()));
+      // Anchored, so a sibling whose name ends the same way
+      // (old-disputes.spec.ts) cannot lend this spec its servers.
       const started = new Set(
-        urlsFor(spec.replace(/\./g, "\\.")).map((url) => portOf(url)),
+        urlsFor(`/${spec.replace(/\./g, "\\.")}$`).map((url) => portOf(url)),
       );
       for (const name of imported.filter(Boolean)) {
         const value = values[name];
@@ -104,7 +110,7 @@ describe("e2e web server selection", () => {
         if (!boundPorts.has(port)) continue;
         expect(
           started.has(port),
-          `${spec} imports ${name} (port ${port}), but a focused run of it does not start that server: add it to CROSS_SERVER_SPECS["${spec}"] in playwright.config.ts`,
+          `${spec} imports ${name} (port ${port}), but a focused run of it does not start that server: add it to CROSS_SERVER_SPECS["${path.basename(spec)}"] in playwright.config.ts`,
         ).toBe(true);
       }
     }
@@ -128,12 +134,12 @@ describe("e2e web server selection", () => {
     );
     // A name Playwright will refuse ("Project(s) ... not found") before any
     // server boots: never an empty list.
-    expect(urlsFor("--project=nope")).toHaveLength(17);
+    expect(urlsFor("--project=nope")).toEqual(allUrls);
   });
 
   it("starts everything in UI mode, where other projects can be ticked later", () => {
-    expect(urlsFor("--ui", "--project=chromium")).toHaveLength(17);
-    expect(urlsFor("--project=chromium", "--ui-port=0")).toHaveLength(17);
+    expect(urlsFor("--ui", "--project=chromium")).toEqual(allUrls);
+    expect(urlsFor("--project=chromium", "--ui-port=0")).toEqual(allUrls);
   });
 
   it("reads testDir from the config's directory, not the working directory", () => {
