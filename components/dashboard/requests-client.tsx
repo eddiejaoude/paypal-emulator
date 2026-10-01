@@ -1,6 +1,7 @@
 "use client";
 
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import type { ApiLogEntry, ApiLogFilter } from "@/lib/api-log-store";
 import {
   isPaymentRecordKind,
@@ -45,6 +46,24 @@ import { Select } from "@/components/ui/select";
 import { useServerAction } from "@/components/ui/use-server-action";
 import { SectionLabel } from "@/components/ui/section-label";
 import { Pagination } from "@/components/ui/pagination";
+
+/**
+ * Loaded when "Show code" is first pressed on a row: the SDK operation model
+ * it renders from is 29 kB gzipped, and most visits never ask for code.
+ */
+const GeneratedCode = dynamic(
+  () =>
+    import("@/components/dashboard/generated-code").then(
+      (mod) => mod.GeneratedCode,
+    ),
+  {
+    loading: () => (
+      <p role="status" className="text-xs text-zinc-400">
+        Loading the generated code…
+      </p>
+    ),
+  },
+);
 
 /**
  * The origin the recorded paths hang off. `window` is absent during the
@@ -556,6 +575,7 @@ export function RequestsClient({
 }) {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [replayingId, setReplayingId] = useState<string | null>(null);
+  const [codeId, setCodeId] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [freshIds, setFreshIds] = useState<ReadonlySet<string>>(NO_FRESH);
   const seenIds = useRef<Set<string> | null>(null);
@@ -857,6 +877,19 @@ export function RequestsClient({
                                     text={curlFor(log)}
                                     label="Copy as curl"
                                   />
+                                  <Button
+                                    onClick={() =>
+                                      setCodeId((prev) =>
+                                        prev === log.id ? null : log.id,
+                                      )
+                                    }
+                                    aria-expanded={codeId === log.id}
+                                    aria-controls={`request-code-${log.id}`}
+                                  >
+                                    {codeId === log.id
+                                      ? "Hide code"
+                                      : "Show code"}
+                                  </Button>
                                   {isTokenExchange(log.path) ? (
                                     <span
                                       className="text-xs text-zinc-400"
@@ -886,6 +919,25 @@ export function RequestsClient({
                                   .join("\n") || "(none)"}
                               </pre>
                             </section>
+                            {codeId === log.id && (
+                              <section id={`request-code-${log.id}`}>
+                                <SectionLabel as="p" className="mb-1.5">
+                                  Code
+                                </SectionLabel>
+                                <GeneratedCode
+                                  request={{
+                                    method: log.method,
+                                    path: log.path,
+                                    headers: log.requestHeaders,
+                                    ...(log.requestBody
+                                      ? { body: log.requestBody }
+                                      : {}),
+                                  }}
+                                  curl={curlFor(log)}
+                                  idPrefix={`request-code-${log.id}`}
+                                />
+                              </section>
+                            )}
                             {replayingId === log.id && (
                               <ReplayEditor log={log} />
                             )}
