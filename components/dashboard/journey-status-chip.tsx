@@ -4,9 +4,11 @@ import { cn } from "@/lib/cn";
 /**
  * The journey state chip and the four icons it shares with the trace (#543).
  *
- * Its own module because three kinds of caller want it: the Journeys index,
- * which draws nothing else from the journey surfaces, the shell both journey
- * routes share, and the trace in components/dashboard/journey-visuals.tsx.
+ * Its own module because the Journeys index, which draws nothing else from
+ * the journey surfaces, the shell both journey routes share, and the two
+ * route surfaces (journey-detail.tsx and journey-recording.tsx) all draw the
+ * chip, while the trace in components/dashboard/journey-visuals.tsx draws
+ * only its icons.
  * While it lived in that 1400-line client module, a route that only drew a
  * chip shipped the whole swimlane renderer to the browser.
  *
