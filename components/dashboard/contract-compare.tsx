@@ -24,10 +24,8 @@ import {
   RESOURCE_KIND_LABELS,
   type ResourceRef,
 } from "@/lib/request-correlation";
-import {
-  methodStyle,
-  TARGET_STYLES,
-} from "@/components/dashboard/request-styles";
+import { methodStyle } from "@/components/dashboard/request-styles";
+import { EnvironmentChip } from "@/components/ui/environment-chip";
 import { chipStyles, type ChipHue } from "@/components/ui/badge";
 import { ButtonLink } from "@/components/ui/button";
 import { Card, CARD } from "@/components/ui/card";
@@ -120,11 +118,9 @@ function Call({ log }: { log: ApiLogEntry }) {
 
 function Source({ target }: { target: string }) {
   return (
-    <span
-      className={`rounded border px-1.5 py-0.5 text-[10px] font-medium ${TARGET_STYLES[target] ?? TARGET_STYLES.emulator}`}
-    >
+    <EnvironmentChip target={target}>
       {SOURCE_LABELS[target] ?? target}
-    </span>
+    </EnvironmentChip>
   );
 }
 
