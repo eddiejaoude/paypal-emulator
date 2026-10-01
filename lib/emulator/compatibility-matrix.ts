@@ -104,7 +104,8 @@ interface MatrixSource {
   readonly scenarios: readonly string[];
   /**
    * Projections a contract step records a `knownDrift` entry for on this
-   * operation. The note itself stays on the step, so there is one copy of it.
+   * operation. The note itself stays in lib/emulator/known-drift.ts, so there
+   * is one copy of it.
    */
   readonly driftFields: readonly string[];
   readonly sandbox: SandboxEvidence;
@@ -524,7 +525,7 @@ const ORDERS_ONE_UNIT =
   "Exactly one purchase unit per order, so multiple purchase units and " +
   "PayPal's hosted buyer experience are out of reach offline.";
 
-const STUDIO_APPROVAL =
+export const STUDIO_APPROVAL =
   "Buyer approval is Studio's own checkout, not paypal.com: approve, cancel, " +
   "the return and cancel redirects and the supported 3D Secure outcomes are " +
   "simulated, and a sandbox personal account's wallet is not.";
@@ -533,7 +534,7 @@ const NO_CREDENTIAL_CHECK =
   "Any non-empty client id and secret mint a token: PayPal validates the " +
   "pair, the app's permissions, its scopes and the account's eligibility.";
 
-const BALANCES_DERIVED =
+export const BALANCES_DERIVED =
   "Derived from the payments Studio holds, and withheld_balance is always " +
   "zero because no account reserve is invented. The transaction search " +
   "behind it is not served at all.";
@@ -567,7 +568,7 @@ const SUBSCRIPTION_CLOCK =
   "No PayPal billing clock, funding source or account restriction: renewals, " +
   "trials and failed payments are Studio's time-travel simulations.";
 
-const SUBSCRIPTION_APPROVAL =
+export const SUBSCRIPTION_APPROVAL =
   "A create answers APPROVAL_PENDING with an approve link, and only Studio's " +
   "own approval page can move it to ACTIVE offline.";
 
