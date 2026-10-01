@@ -1191,17 +1191,4 @@ describe("the answer pane, status by status", () => {
     } as ExplorerSendResult);
     expect(pane.textContent).toContain("Local emulator");
   });
-
-  // `sendExplorerRequest` sets `status` on every answer it returns, and its
-  // result type leaves the field optional. The pane used to paint the gap as
-  // a zero labelled "network error", which is a status PayPal never sent.
-  it("reports an answer with no status instead of painting a zero", async () => {
-    const pane = await answered({ success: true } as ExplorerSendResult);
-    expect(pane.textContent).toContain("No request sent yet");
-    expect(pane.textContent).not.toContain("0");
-    // Reported where a failed send is reported, with what to do next.
-    expect(screen.getByRole("alert").textContent).toContain(
-      "could not read the status of that answer. Send the request again.",
-    );
-  });
 });

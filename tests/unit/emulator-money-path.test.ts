@@ -366,10 +366,14 @@ describe("POST /v2/checkout/orders — request validation", () => {
     // with the name Orders v2 was measured giving a length.
     ["empty", "", "INVALID_STRING_LENGTH"],
     ["whitespace", "   ", "INVALID_PARAMETER_SYNTAX"],
-    ["a number", 29, "INVALID_PARAMETER_SYNTAX"],
+    // A scalar is checked as its text, the way sandbox deserializes it
+    // (#313): `29` is the two-character `"29"` and `true` the
+    // four-character `"true"`, which sandbox answered INVALID_STRING_LENGTH
+    // with `value: "true"`.
+    ["a number", 29, "INVALID_STRING_LENGTH"],
     ["an object", { code: "USD" }, "INVALID_PARAMETER_SYNTAX"],
     ["an array", ["USD"], "INVALID_PARAMETER_SYNTAX"],
-    ["a boolean", true, "INVALID_PARAMETER_SYNTAX"],
+    ["a boolean", true, "INVALID_STRING_LENGTH"],
     ["lower case", "usd", "INVALID_PARAMETER_SYNTAX"],
     ["a digit", "us1", "INVALID_PARAMETER_SYNTAX"],
     ["a space inside", "U D", "INVALID_PARAMETER_SYNTAX"],
@@ -383,9 +387,11 @@ describe("POST /v2/checkout/orders — request validation", () => {
     // rather than a length.
     ["empty", "", "INVALID_PARAMETER_SYNTAX"],
     ["whitespace", "   ", "INVALID_PARAMETER_SYNTAX"],
-    ["a number", 29, "INVALID_PARAMETER_SYNTAX"],
+    // A number is no refusal at all: sandbox takes `value: 10` as `"10"`
+    // (#313), so it is the success test below rather than a row here.
     ["an object", { value: "29.00" }, "INVALID_PARAMETER_SYNTAX"],
     ["an array", ["29.00"], "INVALID_PARAMETER_SYNTAX"],
+    // `true` is the text `"true"`, which misses the money pattern.
     ["a boolean", true, "INVALID_PARAMETER_SYNTAX"],
     ["three decimals", "29.000", "INVALID_PARAMETER_SYNTAX"],
   ];
@@ -412,6 +418,22 @@ describe("POST /v2/checkout/orders — request validation", () => {
       });
     }
   }
+
+  it("takes a number on amount.value as the text PayPal keeps of it", async () => {
+    // Sandbox accepts `amount.value: 10` on this create (#313,
+    // credentialed): its deserializer reads a number into a string field
+    // and validates the text. So the order is the one `"10"` creates.
+    const amountOf = async (value: unknown) => {
+      const res = await create({
+        intent: "CAPTURE",
+        purchase_units: [{ amount: { currency_code: "USD", value } }],
+      });
+      expect(res.status).toBe(201);
+      const [unit] = body(res).purchase_units as Array<{ amount: unknown }>;
+      return unit?.amount;
+    };
+    expect(await amountOf(10)).toEqual(await amountOf("10"));
+  });
 
   it("reports a missing value and a missing currency together", async () => {
     const res = await create({

@@ -211,15 +211,19 @@ export const KNOWN_DRIFT: readonly KnownDriftRecord[] = [
           "not the issue name: sandbox omits links exactly when the request " +
           "body failed deserialisation, here `amount` as a string and on " +
           "`POST /v1/billing/plans` `billing_cycles` as a string, and in " +
-          "neither case did it reach path validation. A wrong-typed SCALAR " +
+          "neither case did it reach path validation. A validator refusal " +
           "keeps the link: `POST /v1/billing/subscriptions` with " +
           "`plan_id: 123` answered `/plan_id INVALID_PARAMETER_SYNTAX` WITH " +
-          "`information_link` (measured in the same probe), so the rule is " +
-          "a structure given a non-structure. Not closed here because the " +
-          "emulator drops that class before the envelope: the `object` and " +
-          "`array` cases in lib/emulator/openapi/schema.ts know it and " +
-          "`detail()` does not carry it. What would close it: thread the " +
-          "class from those two cases through to the link decoration.",
+          "`information_link` (measured in the same probe). #313 measured " +
+          '`plan_id: "123"` answering the same, so that was never a type ' +
+          "refusal: sandbox reads a number into a string field as its text " +
+          "and the id's format rule refused it (`declaredString` in " +
+          "lib/emulator/openapi/schema.ts). The rule is a structure given a " +
+          "non-structure, or the reverse (#662). Not closed here because the " +
+          "emulator drops that class before the envelope: the `object`, " +
+          "`array` and `string` cases in lib/emulator/openapi/schema.ts know " +
+          "it and `detail()` does not carry it. What would close it: thread " +
+          "the class from those cases through to the link decoration.",
       },
       {
         field: "keyPaths",

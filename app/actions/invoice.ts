@@ -25,6 +25,7 @@ import {
   fail,
   failThrown,
   refreshDashboard,
+  refuseInSnapshot,
 } from "@/app/actions/result";
 import {
   handleCancelInvoice,
@@ -125,6 +126,8 @@ export async function sendInvoiceAction(
   id: string,
 ): Promise<InvoiceActionResult> {
   await assertLocalRequest(SURFACE);
+  const frozen = refuseInSnapshot("Sending an invoice");
+  if (frozen) return frozen;
   return run(id, undefined, () => handleSendInvoice(id));
 }
 
@@ -178,6 +181,8 @@ export async function recordInvoicePaymentAction(
   amount?: number,
 ): Promise<InvoiceActionResult> {
   await assertLocalRequest(SURFACE);
+  const frozen = refuseInSnapshot("Recording an invoice payment");
+  if (frozen) return frozen;
   // Parsed here, not `toFixed(2)`-ed into the body: an unchecked NaN reached
   // the handler as the string "NaN", which is a 400 phrased as a schema
   // violation rather than an answer the developer can act on.
@@ -227,6 +232,8 @@ export async function cancelInvoiceAction(
   id: string,
 ): Promise<InvoiceActionResult> {
   await assertLocalRequest(SURFACE);
+  const frozen = refuseInSnapshot("Canceling an invoice");
+  if (frozen) return frozen;
   return run(id, WEBHOOK_EVENTS.INVOICE_CANCELLED, () =>
     handleCancelInvoice(id),
   );

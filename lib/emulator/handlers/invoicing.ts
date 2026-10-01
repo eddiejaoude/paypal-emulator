@@ -139,16 +139,19 @@ const ITEM_QUANTITY = /\d+(.\d{1,5})?$/;
  *     An absent name is still the slice's MISSING_REQUIRED_PARAMETER, and
  *     the "Invoicing v2" contract scenario sends a blank one every run.
  *   • `quantity` — the document types it a STRING matching
- *     `\d+(.\d{1,5})?$`, and sandbox does not enforce the type:
- *     `quantity: 2` is a 201 there, stored as `"2"`. The slice hands the
- *     whole property over (`handlerOwned` in scripts/vendor-openapi.mjs) so
- *     the emulator does not refuse a request PayPal takes, and the PATTERN
- *     went with the type: `"abc"` was a 201 here where sandbox answers
- *     `/items/0/quantity INVALID_PARAMETER_SYNTAX` (#266). So BOTH rules
- *     are this function's now — the pattern, applied to the value's wire
- *     text so a JSON number still passes, and the blank, because sandbox
- *     refuses `""` and `"   "` with prose issues on the numeric bounds
- *     rather than a name in our vocabulary.
+ *     `\d+(.\d{1,5})?$` with `maxLength: 14`. The type is no reason to
+ *     own it: `quantity: 2` is a 201 at sandbox, stored as `"2"`, and
+ *     since #313 the walker reads a number in a string field as that same
+ *     text (`declaredString` in lib/emulator/openapi/schema.ts). The slice
+ *     hands the whole property over (`handlerOwned` in
+ *     scripts/vendor-openapi.mjs) for the `maxLength`, which no measurement
+ *     backs (see ITEM_QUANTITY above, #475), and the PATTERN went with it:
+ *     `"abc"` was a 201 here where sandbox answers `/items/0/quantity
+ *     INVALID_PARAMETER_SYNTAX` (#266). So BOTH remaining rules are this
+ *     function's now — the pattern, applied to the value's wire text so a
+ *     JSON number still passes, and the blank, because sandbox refuses
+ *     `""` and `"   "` with prose issues on the numeric bounds rather than
+ *     a name in our vocabulary.
  *   • `unit_amount.value` — the schema's money pattern takes `-5` and
  *     `12.345`; PayPal takes neither (see lib/emulator/openapi's header).
  */

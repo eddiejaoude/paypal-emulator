@@ -115,13 +115,16 @@ INVALID_PARAMETER_SYNTAX` there (PR #259). So this is a deliberate
   divergence in favor of Studio's readable ids, not an oversight. Presence
   and blank values stay with `lib/emulator/handlers/tracking.ts`.
 - **`qr_config.width`, `qr_config.height` and `item.quantity`, every
-  keyword.** The document is stricter here than the API it describes.
-  Sandbox answers `200` to `width: "200"` and to `width: 200.5`, and
-  `201` to `quantity: 2` (storing it as `"2"`), where
-  `type: integer` and `type: string` would all be refusals (PR #259,
-  credentialed). The bounds and the numeric pattern go with the type,
-  because the walker switches on `type` and a keyword it cannot reach is a
-  rule that only looks enforced.
+  keyword.** On the two dimensions the document is stricter than the API
+  it describes: sandbox answers `200` to `width: "200"` and to
+  `width: 200.5`, where `type: integer` would be a refusal (PR #259,
+  credentialed). The bounds go with the type, because the walker switches
+  on `type` and a keyword it cannot reach is a rule that only looks
+  enforced. `item.quantity` is not handed over for its type: sandbox
+  answers `201` to `quantity: 2` and stores `"2"`, and the walker reads
+  a number in a string field as that same text (#313). It is handed over
+  for its `maxLength: 14`, which no measurement backs (#475); the pattern
+  that went with it is restated in the handler (#266).
   `lib/emulator/handlers/invoicing.ts` owns all three.
 - **`format`, `default`, `readOnly`, `deprecated`, `uniqueItems`.**
   PayPal's `format` values are internal type names

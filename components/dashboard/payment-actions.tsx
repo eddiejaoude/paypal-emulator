@@ -17,7 +17,10 @@ import { Button } from "@/components/ui/button";
 import { NoActions } from "@/components/ui/empty-state";
 import { RowActionCell } from "@/components/ui/row-action-cell";
 import { actionLink, actionMessage, useToast } from "@/components/ui/toast";
-import { useServerAction } from "@/components/ui/use-server-action";
+import {
+  settledFocusIsFree,
+  useServerAction,
+} from "@/components/ui/use-server-action";
 import { roundMinorUnits } from "@/lib/money";
 import { OBSERVED_PAYMENT_SOURCES } from "@/types";
 import type { Order, PaymentSource, PaymentStatus } from "@/types";
@@ -369,7 +372,8 @@ export function PaymentActions({
         // link's own target and the page's scroll container
         // (app/dashboard/layout.tsx), so it is a real place to stand and
         // does not race the revalidated render the way a sibling row does.
-        document.getElementById("main")?.focus();
+        // Unless the developer moved on while the removal was pending.
+        if (settledFocusIsFree()) document.getElementById("main")?.focus();
       },
       onError: (message) => toast.error(message),
     });

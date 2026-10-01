@@ -7,7 +7,10 @@ import {
   updateCassetteStrict,
 } from "@/app/actions/cassette";
 import { Button } from "@/components/ui/button";
-import { useServerAction } from "@/components/ui/use-server-action";
+import {
+  settledFocusIsFree,
+  useServerAction,
+} from "@/components/ui/use-server-action";
 import { CASSETTE_MODES, type CassetteMode } from "@/lib/cassette";
 import { MODE_CONTROL_LABEL, MODE_LABEL } from "@/lib/mode-copy";
 import type { CassetteListing } from "@/lib/cassette-store";
@@ -190,12 +193,9 @@ export function CassetteSettings({
     // Only take back the focus the disable DROPPED. The developer had the
     // whole length of the action to Tab away from a panel where everything
     // was disabled, and pulling them back from wherever they got to is the
-    // same bug pointing the other way (the rule sandbox-switcher.tsx keeps
-    // for a switch that resolves after its menu closed).
-    const active = document.activeElement;
-    if (active !== null && active !== document.body && active !== control) {
-      return;
-    }
+    // same bug pointing the other way (the rule every action row shares:
+    // settledFocusIsFree in use-server-action.ts).
+    if (!settledFocusIsFree(control)) return;
     // A delete that worked removed the row its button was in, so the
     // initiating control is no longer in the document. The list's label is
     // the node that survives every delete, sits directly above the list, and

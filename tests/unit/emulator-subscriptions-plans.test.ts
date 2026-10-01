@@ -526,6 +526,23 @@ describe("POST /v1/billing/subscriptions/{id}/capture", () => {
     ).toEqual({ currency_code: "USD", value: "20.00" });
   });
 
+  it("takes a number on amount.value as the text PayPal keeps of it", async () => {
+    // Sandbox does not refuse `amount.value: 29` on this capture (#313,
+    // credentialed on a malformed id: only the `subscription_id` error came
+    // back, where `value: true` added `/amount/value`). Its deserializer
+    // reads a number into a string field and validates the text, so
+    // `value: 9` charges what `"9"` would, through this family's domain
+    // vocabulary as well as the gate.
+    const id = await subscriptionOwing(29);
+    const res = await capture(id, {
+      ...CHARGE,
+      amount: { currency_code: "USD", value: 9 },
+    });
+    expect(res.status).toBe(202);
+    expect((await store.getSubscriberById(id))?.outstandingBalance).toBe(20);
+    expect(at(await sales.recordedSales(id), 0).amount).toBe(9);
+  });
+
   it("requires note, capture_type and amount", async () => {
     const id = await subscriptionOwing(29);
     const missing = await capture(id, {});
@@ -638,8 +655,10 @@ describe("POST /v1/billing/subscriptions/{id}/capture", () => {
   // The whole input matrix for the capture body's own fields, end to end.
   // "I measured it" only covers the inputs measured, and the inputs measured
   // at sandbox were `""`, `"   "`, `usd`, `USDD`, `-29.00` and `29.000`;
-  // these rows carry the rest — absent, null, a number, an object — through
-  // the same route to prove the two gates agree on all of them.
+  // these rows carry the rest — absent, null, a scalar, an object — through
+  // the same route to prove the two gates agree on all of them. #313 since
+  // measured the scalars: `value: 29` is accepted and `value: true` is
+  // refused on `/amount/value`.
   it("answers one name per field for every way of being wrong", async () => {
     const id = await subscriptionOwing(29);
     const cases: Array<[string, Record<string, unknown>, string, string]> = [
@@ -697,9 +716,12 @@ describe("POST /v1/billing/subscriptions/{id}/capture", () => {
         "/amount/value",
         "INVALID_PARAMETER_VALUE",
       ],
+      // A NUMBER is no refusal: sandbox reads `value: 29` as the text
+      // `"29"` and passes it on (#313, credentialed), so it is not a row
+      // here. A boolean's text, `"true"`, is outside the domain.
       [
-        "numeric value",
-        { currency_code: "USD", value: 29 },
+        "boolean value",
+        { currency_code: "USD", value: true },
         "/amount/value",
         "INVALID_PARAMETER_VALUE",
       ],

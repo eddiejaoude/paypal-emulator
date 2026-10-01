@@ -53,7 +53,9 @@ import {
   activeProfileIdSync,
   hasStoredCredentials,
   resolveDbEnv,
+  sandboxSnapshotActive,
 } from "@/lib/state-store";
+import { snapshotRefusal } from "@/lib/mode-copy";
 import { withDbEnv } from "@/lib/db";
 import { PayPalApiError } from "@/lib/paypal-http";
 import { getConfig, setConfig } from "@/lib/sync-store";
@@ -214,6 +216,10 @@ async function pollingRefusal(): Promise<string | null> {
   // this is the same refusal every other sandbox-only operation gives — one
   // string, so the fix the developer reads is the same wherever they hit it.
   if (!hasStoredCredentials()) return NO_SANDBOX_CREDENTIALS_MESSAGE;
+  // The sandbox snapshot (#292) asks PayPal nothing. Here as well as in the
+  // Server Action because `reanchorPolling` answers to this list too.
+  if (sandboxSnapshotActive())
+    return snapshotRefusal("Polling for webhook events");
   if (await isOffline()) {
     return (
       "Polling is online-only. Offline, the emulator already delivers " +

@@ -120,21 +120,37 @@ const ERROR_DOCS = "https://developer.paypal.com/api/rest/responses/";
  * other answer to the same request carries is absent). Orders v2 is
  * unmeasured for this class.
  *
- * A wrong-typed SCALAR is a different case and PayPal keeps the link on it:
- * `POST /v1/billing/subscriptions` with `plan_id: 123` answered
+ * A refusal from PayPal's validator rather than its deserializer keeps the
+ * link: `POST /v1/billing/subscriptions` with `plan_id: 123` answered
  * `/plan_id INVALID_PARAMETER_SYNTAX` WITH `information_link` (#264,
- * measured). So sandbox's discriminator is a structure given a non-structure,
- * which is exactly the distinction the schema walker already makes: the
- * `object` and `array` cases in lib/emulator/openapi/schema.ts push
- * `INVALID_PARAMETER_SYNTAX` for a value that is not one, while the scalar
- * cases push it for a wrong primitive type. `detail()` does not carry which
- * case produced it, so the class is known where it is detected and dropped
+ * measured). #264 read that as a wrong-typed scalar; #313 measured
+ * `plan_id: "123"` answering the same: sandbox reads a number into a
+ * string field as its text, so that refusal is the id's own format rule
+ * and never a type refusal at all (see `declaredString` in
+ * lib/emulator/openapi/schema.ts). So sandbox's discriminator is the layer:
+ * a structure given a non-structure, or the reverse, fails the
+ * deserializer. #662 measured the reverse direction: an array or object
+ * where a string belongs answers `MALFORMED_REQUEST_JSON` on the v1
+ * families (Catalog Products, Subscriptions, Webhooks), the deserializer's
+ * answer. Its `links` were not recorded, so that they are bare like #264's
+ * is inferred from the shared layer.
+ *
+ * The schema walker in lib/emulator/openapi/schema.ts sees the same line
+ * from its own side: the `object` and `array` cases push
+ * `INVALID_PARAMETER_SYNTAX` for a value that is not one; the `integer`,
+ * `number` and `boolean` cases push it for a wrong primitive or for a
+ * structure; the `string` case pushes it only for a structure (#662),
+ * because a number or boolean has already become its text. So every
+ * `INVALID_PARAMETER_SYNTAX` the `string`, `object` and `array` cases
+ * push sits on the no-link deserializer side, and only the three
+ * primitive cases mix both sides. `detail()` does not carry which case
+ * produced it, so the class is known where it is detected and dropped
  * before the envelope is built.
  *
  * The emulator therefore still decorates these, which is the `links` and
  * `keyPaths` drift recorded on the string-amount step in
  * tests/contract/support/scenarios.ts. Closing it means threading that class
- * from those two cases to the envelope, not inventing a discriminator, and
+ * from those cases to the envelope, not inventing a discriminator, and
  * that is its own change rather than this one.
  *
  * Named rather than inlined so a reader of any one envelope can see that the
