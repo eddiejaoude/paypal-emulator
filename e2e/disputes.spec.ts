@@ -681,7 +681,7 @@ test.describe("Disputes list paging", () => {
     const pager = page.getByRole("navigation", {
       name: "disputes pagination",
     });
-    await expect(pager).toContainText("1–100 of 150 disputes");
+    await expect(pager).toContainText("1 to 100 of 150 disputes");
     // The headline counts open and resolved disputes, which depend on the
     // sample seed, so page 2 has to repeat page 1's rather than match a fixed
     // string: a page-scoped count would change it.
@@ -702,7 +702,7 @@ test.describe("Disputes list paging", () => {
     await page.keyboard.press("Enter");
 
     await expect(page).toHaveURL(/\/dashboard\/disputes\?page=2$/);
-    await expect(pager).toContainText("101–150 of 150 disputes");
+    await expect(pager).toContainText("101 to 150 of 150 disputes");
     // Announced, not just drawn: the live region is what a screen reader
     // hears after Next, because focus has nowhere left to go on the last page.
     const current = pager.getByText("Page 2 of 2");
@@ -732,7 +732,7 @@ test.describe("Disputes list paging", () => {
     const pager = page.getByRole("navigation", {
       name: "disputes pagination",
     });
-    await expect(pager).toContainText("101–150 of 150 disputes");
+    await expect(pager).toContainText("101 to 150 of 150 disputes");
     await expect(pager.getByText("Page 2 of 2")).toBeVisible();
     await expect(row(page, TOTAL)).toBeVisible();
     await expect(page.getByText("No disputes.")).toHaveCount(0);
