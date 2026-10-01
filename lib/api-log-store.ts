@@ -1,6 +1,7 @@
 import "server-only";
 
 import type { Client, Row } from "@libsql/client";
+import { cache } from "react";
 import { getDb, REQUESTS_SEEN_KEY } from "./db";
 import { nowIso } from "@/lib/now";
 import { parseJson } from "./row-parse";
@@ -13,6 +14,12 @@ import {
   type ResourceKind,
   type ResourceRef,
 } from "./request-correlation";
+import {
+  groupFailures,
+  isFailedStatus,
+  type ErrorGroup,
+  type ErrorInbox,
+} from "./error-groups";
 
 /**
  * Recorded API requests — everything that flows through the /api/paypal
@@ -291,8 +298,8 @@ export async function getApiLogs(limit = 100): Promise<ApiLogEntry[]> {
 
 // ─── Correlation ─────────────────────────────────────────────────────────────
 //
-// Two lookups, each with an index behind it, and both paginated on the server
-// because a filtered list is still a list (issue #283 item 14):
+// Three lookups, all paginated on the server because a filtered list is
+// still a list (issue #283 item 14). The first two have an index behind them:
 //
 //   • by resource id — idx_alr_resource_kind
 //     (resource_id, resource_kind, created_at DESC), so an id plus its kind
@@ -302,13 +309,20 @@ export async function getApiLogs(limit = 100): Promise<ApiLogEntry[]> {
 //     matches, which is bounded by the table's own 500-row cap;
 //   • by PayPal-Request-Id — idx_al_request_id (request_id). The filter is
 //     the selective half (a handful of rows share an id: an attempt and its
-//     retries), and the newest-first sort is over that handful.
+//     retries), and the newest-first sort is over that handful;
+//   • by error group (#355) — no index, deliberately. A group handle is a
+//     hash of the group's key, which no column holds, so the lookup is
+//     answered from getErrorInbox: the same request-cached read of the
+//     ERROR_INBOX_WINDOW newest rows the inbox page renders. Its member ids
+//     are paged in memory (errorGroupMemberIds), so the page that counted a
+//     group and the page that lists it can never disagree.
 //
-// Neither lookup is a scan of api_logs, which is what an unindexed id filter
-// over a table the proxy writes to on every call would be.
+// Neither id lookup is a scan of api_logs, which is what an unindexed id
+// filter over a table the proxy writes to on every call would be. The group
+// lookup reads the window the table's own cap already bounds.
 //
-// A third read sits beside these two and is deliberately not one of them:
-// the calls one recording session captured (getApiLogsForSession, #444). It
+// One more read sits beside these and is deliberately not one of them: the
+// calls one recording session captured (getApiLogsForSession, #444). It
 // answers with the whole window a journey is projected from rather than a
 // page of it, and idx_al_session (session_id, created_at) covers both its
 // filter and its order.
@@ -323,10 +337,14 @@ export async function getApiLogs(limit = 100): Promise<ApiLogEntry[]> {
  * timelines, which is the merge issues #283 and #356 forbid. Omitting the
  * kind is for the Requests page, which is a log rather than a timeline and
  * says which kinds it found.
+ *
+ * An error group (#355) is named by the handle the recurring-error inbox
+ * gave it, and answers with exactly the calls that group counted.
  */
 export type ApiLogFilter =
   | { by: "resource"; value: string; kind?: ResourceKind }
   | { by: "requestId"; value: string }
+  | { by: "errorGroup"; value: string }
   /**
    * One recorded call, by Studio's own row id: the link a workflow run
    * (#361) gives each step, which the proxy names in `x-studio-log-id`. A
@@ -389,13 +407,18 @@ export async function resourceKindsForId(
 }
 
 /**
- * One page of the calls that carry an id, newest first, with the total.
+ * One page of the calls a filter matches, newest first, with the total.
  *
  * Every match is returned, page by page: several calls naming one resource is
  * the normal case (a create, a failed capture, the capture that worked), and
  * so is several calls sharing one PayPal-Request-Id (an attempt and its
  * retry). A lookup that answered with THE call for an id would be picking one
  * row and calling it the answer.
+ *
+ * The error-group branch answers from the request-cached inbox rather than
+ * from a query of its own, so the page that counted a group's calls and the
+ * page that lists them read the same rows and can never disagree on which
+ * calls belong to it.
  */
 export async function getApiLogPage(
   filter: ApiLogFilter,
@@ -403,6 +426,27 @@ export async function getApiLogPage(
 ): Promise<ApiLogPage> {
   const db = await getDb();
   const { limit, offset } = window;
+
+  if (filter.by === "errorGroup") {
+    const ids = await errorGroupMemberIds(filter.value);
+    const pageIds = ids.slice(offset, offset + limit);
+    if (pageIds.length === 0) return { logs: [], total: ids.length };
+    const result = await db.execute({
+      sql: `SELECT * FROM api_logs
+             WHERE id IN (${pageIds.map(() => "?").join(", ")})`,
+      args: pageIds,
+    });
+    // The group's own order, newest first, rather than a second ORDER BY
+    // that could tie-break differently from the page that counted them.
+    const byId = new Map(result.rows.map((row) => [String(row.id), row]));
+    return {
+      logs: pageIds.flatMap((id) => {
+        const row = byId.get(id);
+        return row ? [rowToEntry(row)] : [];
+      }),
+      total: ids.length,
+    };
+  }
 
   if (filter.by === "resource") {
     // `l.*` is every column rowToEntry reads — the filtered list renders the
@@ -541,8 +585,10 @@ export async function getApiLogsForSession(
  *
  * One query for the whole page rather than one per row, and bounded by it:
  * the caller passes the rows it is about to render (100 at most, the Requests
- * page's own limit). A log id absent from the answer named no resource this
- * correlation covers, which the page says rather than leaves blank.
+ * page's own limit) or, for the recurring-error inbox, the failed calls in
+ * its window (ERROR_INBOX_WINDOW at most). A log id absent from the answer
+ * named no resource this correlation covers, which the page says rather than
+ * leaves blank.
  *
  * A plain object, not a Map: this crosses to a client component.
  */
@@ -572,6 +618,77 @@ export async function getResourceRefsForLogs(
     byLog[logId] = refs;
   }
   return byLog;
+}
+
+// ─── Recurring errors ────────────────────────────────────────────────────────
+//
+// The inbox (#355) reads the whole retained window once and groups it in
+// memory (lib/error-groups.ts). SQL cannot group here: the key includes the
+// identifiers inside each failed response body and the endpoint with its id
+// position folded, neither of which is a column. The read is bounded by
+// ERROR_INBOX_WINDOW and selects no request headers or request bodies, and a
+// response body only for a call that failed.
+
+/**
+ * How many of the newest calls the inbox reads: the table's own cap, which
+ * is the "last 500 kept" the Requests page footer states. A saved journey can
+ * hold older calls past the cap (pruneApiLogs); those are the journey's
+ * evidence and stay out of the inbox's window.
+ */
+export const ERROR_INBOX_WINDOW = MAX_LOGS;
+
+/**
+ * The recurring-error inbox, computed once per request: the inbox page and a
+ * Requests page filtered to one group both read it, and React's request
+ * cache stops the second read (the house rule on per-request dedupe).
+ */
+export const getErrorInbox = cache(async (): Promise<ErrorInbox> => {
+  const db = await getDb();
+  const result = await db.execute({
+    sql: `SELECT id, method, path, status, target, debug_id, created_at,
+                 CASE WHEN status = 0 OR status >= 400
+                      THEN response_body ELSE '' END AS response_body
+            FROM api_logs
+           ORDER BY created_at DESC, id
+           LIMIT ?`,
+    args: [ERROR_INBOX_WINDOW],
+  });
+  const failedIds = result.rows
+    .filter((row) => isFailedStatus(Number(row.status)))
+    .map((row) => String(row.id));
+  const refs = await getResourceRefsForLogs(failedIds);
+  return groupFailures(
+    result.rows.map((row) => {
+      const id = String(row.id);
+      return {
+        id,
+        method: String(row.method),
+        path: String(row.path),
+        status: Number(row.status),
+        target: String(row.target),
+        ...(row.debug_id ? { debugId: String(row.debug_id) } : {}),
+        createdAt: String(row.created_at),
+        responseBody: String(row.response_body ?? ""),
+        resourceRefs: refs[id] ?? [],
+      };
+    }),
+  );
+});
+
+/** One group by the handle the inbox gave it, or undefined once it is gone. */
+export async function getErrorGroup(
+  groupId: string,
+): Promise<ErrorGroup | undefined> {
+  return (await getErrorInbox()).groups.find((group) => group.id === groupId);
+}
+
+/**
+ * The log ids one error group counted, newest first. Empty for a handle that
+ * names no group in the current window: it aged out, or never existed.
+ */
+export async function errorGroupMemberIds(groupId: string): Promise<string[]> {
+  const group = await getErrorGroup(groupId);
+  return group ? group.members.map((member) => member.id) : [];
 }
 
 /** The path every OAuth token exchange is recorded under. */

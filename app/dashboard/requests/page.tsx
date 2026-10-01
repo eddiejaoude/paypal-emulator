@@ -2,11 +2,18 @@ import { ButtonLink } from "@/components/ui/button";
 import {
   getApiLogPage,
   getApiLogs,
+  getErrorGroup,
   getResourceRefsForLogs,
   resourceKindsForId,
   type ApiLogEntry,
   type ApiLogFilter,
 } from "@/lib/api-log-store";
+import {
+  ERROR_INBOX_HREF,
+  errorGroupOutcome,
+  FAILURE_CLASS_LABELS,
+  isErrorGroupId,
+} from "@/lib/error-groups";
 import { getMode } from "@/lib/env";
 import {
   isPaymentRecordKind,
@@ -90,8 +97,8 @@ function pageParam(value: string | string[] | undefined): number {
  * app actually sent, what came back, how long it took, and PayPal's
  * debug_id when things fail.
  *
- * Two filters narrow it to one id, each backed by an index and paginated in
- * SQL (lib/api-log-store.ts):
+ * Three filters narrow it (lib/api-log-store.ts). The first two name one id
+ * and are each backed by an index and paginated in SQL:
  *
  *   ?resource=<id>   the calls that named a PayPal resource, which is how a
  *                    payment timeline links back to the calls that produced
@@ -100,6 +107,16 @@ function pageParam(value: string | string[] | undefined): number {
  *                    an attempt and its retries;
  *   ?log=<id>        one recorded call by Studio's own row id, which is how
  *                    a workflow run links each step to its call (#361).
+ *
+ * The third is neither:
+ *
+ *   ?errorGroup=<h>  the calls one recurring-error group counted (#355),
+ *                    which is how the inbox links to its raw evidence. The
+ *                    handle is a hash of the group's key, not an id a call
+ *                    carries, so no index answers it: the group is resolved
+ *                    from the in-memory inbox (bounded by
+ *                    ERROR_INBOX_WINDOW, cached per request) and its member
+ *                    ids are paged in JS.
  *
  * Visiting is what clears the rail's unseen count for this page:
  * <SeenMarker surface="requests" /> moves the watermark, because a render
@@ -125,13 +142,18 @@ export default async function RequestsPage({
   // An empty `?resource=` is not a filter on the empty string, which would
   // match nothing and then say so as though a real id had come up dry.
   // `resource` wins when both are present: one list answers one question.
+  // An error group handle that is not the inbox's shape is ignored rather
+  // than looked up, the same as an unknown kind.
+  const errorGroup = firstParam(params.errorGroup);
   const filter: ApiLogFilter | null = resource
     ? { by: "resource", value: resource, ...(kind ? { kind } : {}) }
     : requestId
       ? { by: "requestId", value: requestId }
       : logId
         ? { by: "log", value: logId }
-        : null;
+        : errorGroup && isErrorGroupId(errorGroup)
+          ? { by: "errorGroup", value: errorGroup }
+          : null;
   const page = pageParam(params.page);
 
   const [{ logs, total }, mode] = await Promise.all([
@@ -152,11 +174,14 @@ export default async function RequestsPage({
   // offers no timeline link, because there are two timelines and picking one
   // would be the merge issues #283 and #356 forbid. Empty when nothing
   // matched, which is the only honest answer then.
-  const [refs, filteredKinds] = await Promise.all([
+  const [refs, filteredKinds, group] = await Promise.all([
     getResourceRefsForLogs(logs.map((log) => log.id)),
     filter?.by === "resource"
       ? resourceKindsForId(filter.value, kind)
       : Promise.resolve<ResourceKind[]>([]),
+    filter?.by === "errorGroup"
+      ? getErrorGroup(filter.value)
+      : Promise.resolve(undefined),
   ]);
   const filteredKind: ResourceKind | undefined =
     filteredKinds.length === 1 ? filteredKinds[0] : undefined;
@@ -232,6 +257,18 @@ export default async function RequestsPage({
           answered the call itself: a cassette, a refusal, or a signature it
           verified on its own. Studio&apos;s own recording is not counted in it.
         </p>
+        {!filter && (
+          <p className="mt-1 text-sm text-zinc-400">
+            Seeing the same failure again and again?{" "}
+            <ButtonLink
+              href={ERROR_INBOX_HREF}
+              variant="link"
+              className="text-blue-400 hover:text-blue-300"
+            >
+              Group recurring errors
+            </ButtonLink>
+          </p>
+        )}
       </div>
 
       {filter && (
@@ -243,7 +280,9 @@ export default async function RequestsPage({
                   ? "Calls that named one resource"
                   : filter.by === "requestId"
                     ? "Calls that carried one request id"
-                    : "One recorded call"}
+                    : filter.by === "log"
+                      ? "One recorded call"
+                      : "Calls in one error group"}
               </p>
               <p className="mt-0.5 text-xs text-zinc-400">
                 {filter.by === "resource" ? (
@@ -273,7 +312,7 @@ export default async function RequestsPage({
                     , sent with {total === 1 ? "1 call" : `${total} calls`}.
                     More than one means an attempt and its retries.
                   </>
-                ) : (
+                ) : filter.by === "log" ? (
                   <>
                     <span className="font-mono break-all text-zinc-300">
                       {filter.value}
@@ -282,6 +321,17 @@ export default async function RequestsPage({
                       ? ", as the proxy recorded it."
                       : ", which is no longer recorded: the log keeps the newest 500 calls."}
                   </>
+                ) : group ? (
+                  <>
+                    {FAILURE_CLASS_LABELS[group.failureClass]}.{" "}
+                    <span className="font-mono break-all text-zinc-300">
+                      {group.method} {group.endpoint}
+                    </span>{" "}
+                    on the {group.target}: {errorGroupOutcome(group)}.{" "}
+                    {total === 1 ? "1 call" : `${total} calls`}, newest first.
+                  </>
+                ) : (
+                  "This error group has no calls in the newest recorded requests. It aged out of the retained window, or the link is from another Studio."
                 )}
               </p>
             </div>
@@ -306,6 +356,15 @@ export default async function RequestsPage({
                   className="text-xs text-blue-400 hover:text-blue-300"
                 >
                   {PAYMENT_SEARCH_LABEL}
+                </ButtonLink>
+              )}
+              {filter.by === "errorGroup" && (
+                <ButtonLink
+                  href={ERROR_INBOX_HREF}
+                  variant="link"
+                  className="text-xs text-blue-400 hover:text-blue-300"
+                >
+                  Back to recurring errors
                 </ButtonLink>
               )}
               <ButtonLink
