@@ -441,6 +441,8 @@ const orderSteps: ScenarioStep[] = [
     knownDrift: [
       {
         field: "error.details",
+        sandbox: "only sandbox: field=/op issue=INVALID_PARAMETER_VALUE",
+        emulator: "only emulator: field=/0/op issue=INVALID_PARAMETER_VALUE",
         note:
           "Sandbox points at `/op` and the emulator at `/0/op` for an `op` " +
           "outside the document's six, under the same 400 INVALID_REQUEST " +
@@ -453,7 +455,7 @@ const orderSteps: ScenarioStep[] = [
           "every array member by index across every slice, and dropping the " +
           "index for this one type would need a per-type pointer rule " +
           "measured on more than one array. What would close it: that " +
-          "measurement, which is the shape #318 is for.",
+          "measurement.",
       },
     ],
   },
@@ -479,32 +481,22 @@ const orderSteps: ScenarioStep[] = [
     },
     knownDrift: [
       {
-        field: "links",
-        note:
-          "PREDICTED, not measured: the #418 probe recorded the status, the " +
-          "field and the issue on this row and not the links. Sandbox omits " +
-          "links exactly when the request body failed DESERIALISATION, " +
-          "measured on the plan route's identical body and on the " +
-          "subscription capture's wrong-typed `amount`, and the emulator " +
-          "attaches its `information_link` in every case. This entry is the " +
-          "prediction written down where the first credentialed run of this " +
-          "step will judge it: if sandbox sends a link here the run fails " +
-          "on an entry that matched nothing, which is the outcome that " +
-          "teaches something. Closing it means threading the failure CLASS " +
-          "from the object and array cases in " +
-          "lib/emulator/openapi/schema.ts through to the link decoration, " +
-          "which closes it on every route at once (#264).",
-      },
-      {
         field: "keyPaths",
+        sandbox: "only sandbox: (nothing extra)",
+        emulator: "only emulator: details[].value",
         note:
-          "The `links` difference one level down (`links[].href`, " +
-          "`links[].method`, `links[].rel`), plus `details[].value`: the " +
-          "emulator echoes the offending member and a deserialisation " +
-          "answer carries no `value`. Recorded separately because the " +
-          "projection compares key paths in their own comparison, so " +
-          "recording the cause alone leaves the run red on its consequence " +
-          "(#264). Predicted on the same evidence as the entry above.",
+          "The emulator echoes the offending member as `details[].value` " +
+          "and sandbox's deserialisation answer carries no `value`, as on " +
+          "the plan route's identical body (measured, #318). This was " +
+          "#418's prediction for this row, made with a `links` entry beside " +
+          "it, and the first credentialed run kept only this half: sandbox " +
+          "sends its `information_link` here, as the emulator does, so on " +
+          "Orders v2 a deserialisation refusal keeps the link where the " +
+          "Subscriptions v1 routes drop it, and the `links` entry is gone. " +
+          "What would close it: no `value` on the emulator's " +
+          "deserialisation refusals, which `detail()` in " +
+          "lib/emulator/openapi/schema.ts attaches to every detail it is " +
+          "handed a value for.",
       },
     ],
   },
@@ -855,6 +847,8 @@ const billingSteps: ScenarioStep[] = [
     knownDrift: [
       {
         field: "error.details",
+        sandbox: "only sandbox: field=/0/op issue=MALFORMED_REQUEST_JSON",
+        emulator: "only emulator: field=/0/op issue=INVALID_PARAMETER_VALUE",
         note:
           "Sandbox calls an `op` outside the enum MALFORMED_REQUEST_JSON and " +
           "the emulator calls it INVALID_PARAMETER_VALUE, both at `/0/op` " +
@@ -866,10 +860,12 @@ const billingSteps: ScenarioStep[] = [
           "family's vocabulary, not a wrong answer, and renaming it globally " +
           "would break the family that is already right. What would close " +
           "it: a per-family name for an enum violation, measured on more " +
-          "than one enum per family, which is the shape #318 is for.",
+          "than one enum per family.",
       },
       {
         field: "links",
+        sandbox: "only sandbox: (nothing extra)",
+        emulator: "only emulator: information_link GET",
         note:
           "Sandbox sends `links: []` here and the emulator attaches its " +
           "`information_link` (#257, measured). This is the discriminator " +
@@ -883,6 +879,10 @@ const billingSteps: ScenarioStep[] = [
       },
       {
         field: "keyPaths",
+        sandbox: "only sandbox: (nothing extra)",
+        emulator:
+          "only emulator: details[].value, links[].href, links[].method, " +
+          "links[].rel",
         note:
           "The `links` difference one level down (`links[].href`, " +
           "`links[].method`, `links[].rel`), plus `details[].value`: the " +
@@ -923,6 +923,8 @@ const billingSteps: ScenarioStep[] = [
     knownDrift: [
       {
         field: "links",
+        sandbox: "only sandbox: (nothing extra)",
+        emulator: "only emulator: information_link GET",
         note:
           "Sandbox sends `links: []` here and the emulator attaches its " +
           "`information_link`, the same discriminator as the enum entry " +
@@ -933,6 +935,10 @@ const billingSteps: ScenarioStep[] = [
       },
       {
         field: "keyPaths",
+        sandbox: "only sandbox: (nothing extra)",
+        emulator:
+          "only emulator: details[].value, links[].href, links[].method, " +
+          "links[].rel",
         note:
           "The `links` difference one level down (`links[].href`, " +
           "`links[].method`, `links[].rel`), plus `details[].value`: the " +
@@ -1239,10 +1245,10 @@ const billingSteps: ScenarioStep[] = [
   // matches, and the two whose names it deliberately does not. A recorded
   // difference belongs in the MACHINERY, not in a comment — a `knownDrift`
   // entry prints on every green run and fails the moment the surfaces agree,
-  // where a comment can only rot. And the entry for `amount.value` is how the
-  // one datum still missing arrives: the diff will print sandbox's own
-  // `field=… issue=INVALID_CAPTURE_AMOUNT`, which is exactly what the
-  // emulator cannot emit without inventing a field.
+  // where a comment can only rot. The entry for `amount.value` is how the
+  // one datum #228 could not collect arrived: the diff printed sandbox's own
+  // `field=/amount/value issue=INVALID_CAPTURE_AMOUNT` (#318), which the
+  // emulator could not emit before without inventing a field (#611).
   //
   // Neither entry declares `error.name`, and that is measured rather than
   // hoped: both surfaces answer `INVALID_REQUEST` on this family's 400 (the
@@ -1312,6 +1318,8 @@ const billingSteps: ScenarioStep[] = [
     knownDrift: [
       {
         field: "error.details",
+        sandbox: "only sandbox: field=/amount issue=INVALID_PARAMETER_VALUE",
+        emulator: "only emulator: field=/amount issue=INVALID_PARAMETER_SYNTAX",
         note:
           'Sandbox answers `amount: ""` with INVALID_PARAMETER_VALUE and ' +
           '`amount: "29.00"` with MALFORMED_REQUEST_JSON: two answers to one ' +
@@ -1330,6 +1338,8 @@ const billingSteps: ScenarioStep[] = [
       },
       {
         field: "links",
+        sandbox: "only sandbox: (nothing extra)",
+        emulator: "only emulator: information_link GET",
         note:
           "Sandbox sends `links: []` here and the emulator attaches its " +
           "`information_link` (#264, measured). Neither per endpoint nor a " +
@@ -1351,16 +1361,14 @@ const billingSteps: ScenarioStep[] = [
       },
       {
         field: "keyPaths",
+        sandbox: "only sandbox: (nothing extra)",
+        emulator: "only emulator: links[].href, links[].method, links[].rel",
         note:
           "The `links` difference one level down: with no links array, " +
           "sandbox's body carries no `links[].href`, `links[].method` or " +
           "`links[].rel`. Recorded separately because the projection " +
           "compares key paths in their own comparison, so recording the " +
-          "cause alone leaves the run red on its consequence (#264). Note " +
-          "that an entry is matched by FIELD, so while this one is here any " +
-          "other key-path difference on this response reads as known: that " +
-          "is the projection's shape, not this step's, and #318 is where a " +
-          "value-anchored entry would be decided.",
+          "cause alone leaves the run red on its consequence (#264).",
       },
     ],
   },
@@ -1390,16 +1398,19 @@ const billingSteps: ScenarioStep[] = [
     knownDrift: [
       {
         field: "error.details",
+        sandbox:
+          "only sandbox: field=/amount/value issue=INVALID_CAPTURE_AMOUNT",
+        emulator: "only emulator: (nothing extra)",
         note:
           "Sandbox sends a SECOND detail here, INVALID_CAPTURE_AMOUNT, " +
           "alongside the INVALID_PARAMETER_VALUE both surfaces agree on " +
-          "(#228, measured). The probe recorded the name but not the " +
-          "`field` it carried, and this projection compares `field` + " +
-          "`issue` pairs, so emitting it with a guessed field would trade a " +
-          "missing detail for a wrong one. This entry is how the missing " +
-          "datum arrives: the diff prints sandbox's own pair. When it does, " +
-          "emit the detail in lib/emulator/handlers/subscriptions.ts and " +
-          "delete this entry — the suite fails if it is left behind.",
+          "(#228, measured). The #228 probe recorded the name but not the " +
+          "`field` it carried, so emitting it then would have traded a " +
+          "missing detail for a guessed one. The first run that printed " +
+          "the pair supplied it: `/amount/value` (#318, measured " +
+          "2026-10-01). What would close it: emit that detail in " +
+          "lib/emulator/handlers/subscriptions.ts and delete this entry " +
+          "(#611); the suite fails if it is left behind.",
       },
     ],
   },
