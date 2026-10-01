@@ -2,6 +2,7 @@ import { ButtonLink } from "@/components/ui/button";
 import {
   getApiLogPage,
   getApiLogs,
+  getErrorGroup,
   getResourceRefsForLogs,
   resourceKindsForId,
   type ApiLogEntry,
@@ -10,6 +11,7 @@ import {
   apiLogFilterHref,
   firstParam,
   hasApiLogFilter,
+  idLookup,
   isIdOnlyFilter,
   parseApiLogFilter,
   REQUESTS_PATH,
@@ -17,6 +19,11 @@ import {
   type ApiLogFilter,
 } from "@/lib/request-filters";
 import { getSavedRequestViews } from "@/lib/request-view-store";
+import {
+  ERROR_INBOX_HREF,
+  errorGroupOutcome,
+  FAILURE_CLASS_LABELS,
+} from "@/lib/error-groups";
 import { getMode } from "@/lib/env";
 import {
   isPaymentRecordKind,
@@ -75,14 +82,21 @@ function pageParam(value: string | string[] | undefined): number {
  *
  * Every filter lives in the URL (lib/request-filters.ts says which keys
  * exist) and is answered in SQL over every retained call, one page at a
- * time (getApiLogPage in lib/api-log-store.ts). Two of them are how other
- * pages link here:
+ * time (getApiLogPage in lib/api-log-store.ts). Three of them are how other
+ * pages link here, and the header card describes whichever one is present:
  *
  *   ?resource=<id>   the calls that named a PayPal resource, which is how a
  *                    payment timeline links back to the calls that produced
  *                    it (issue #283 item 14);
  *   ?requestId=<id>  the calls that carried one PayPal-Request-Id, which is
- *                    an attempt and its retries.
+ *                    an attempt and its retries;
+ *   ?errorGroup=<h>  the calls one recurring-error group counted (#355),
+ *                    which is how the inbox links to its raw evidence. The
+ *                    handle is a hash of the group's key, not an id a call
+ *                    carries, so no index answers it: the group is resolved
+ *                    from the in-memory inbox (bounded by
+ *                    ERROR_INBOX_WINDOW, cached per request) and its member
+ *                    ids enter the query as primary keys.
  *
  * Visiting is what clears the rail's unseen count for this page:
  * <SeenMarker surface="requests" /> moves the watermark, because a render
@@ -103,6 +117,7 @@ export default async function RequestsPage({
   // request id is a chip, so both are on screen and each can be removed.
   const filter: ApiLogFilter = parseApiLogFilter(params);
   const filtered = hasApiLogFilter(filter);
+  const lookup = idLookup(filter);
   const page = pageParam(params.page);
 
   const [{ logs, total }, mode, savedViews] = await Promise.all([
@@ -124,11 +139,14 @@ export default async function RequestsPage({
   // offers no timeline link, because there are two timelines and picking one
   // would be the merge issues #283 and #356 forbid. Empty when nothing
   // matched, which is the only honest answer then.
-  const [refs, filteredKinds] = await Promise.all([
+  const [refs, filteredKinds, group] = await Promise.all([
     getResourceRefsForLogs(logs.map((log) => log.id)),
     filter.resource
       ? resourceKindsForId(filter.resource, filter.kind)
       : Promise.resolve<ResourceKind[]>([]),
+    lookup === "errorGroup" && filter.errorGroup
+      ? getErrorGroup(filter.errorGroup)
+      : Promise.resolve(undefined),
   ]);
   const filteredKind: ResourceKind | undefined =
     filteredKinds.length === 1 ? filteredKinds[0] : undefined;
@@ -206,6 +224,18 @@ export default async function RequestsPage({
           answered the call itself: a cassette, a refusal, or a signature it
           verified on its own. Studio&apos;s own recording is not counted in it.
         </p>
+        {!filtered && (
+          <p className="mt-1 text-sm text-zinc-400">
+            Seeing the same failure again and again?{" "}
+            <ButtonLink
+              href={ERROR_INBOX_HREF}
+              variant="link"
+              className="text-blue-400 hover:text-blue-300"
+            >
+              Group recurring errors
+            </ButtonLink>
+          </p>
+        )}
       </div>
 
       {/* Setup callout */}
@@ -235,14 +265,16 @@ export default async function RequestsPage({
 
       <RequestsFilter filter={filter} savedViews={savedViews} />
 
-      {(filter.resource || filter.requestId) && (
+      {lookup && (
         <Card>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="min-w-0">
               <p className="text-sm font-semibold text-zinc-100">
-                {filter.resource
+                {lookup === "resource"
                   ? "Calls that named one resource"
-                  : "Calls that carried one request id"}
+                  : lookup === "requestId"
+                    ? "Calls that carried one request id"
+                    : "Calls in one error group"}
               </p>
               <p className="mt-0.5 text-xs text-zinc-400">
                 {filter.resource ? (
@@ -264,7 +296,7 @@ export default async function RequestsPage({
                       !headerRowKey &&
                       ` ${NO_TIMELINE_FOR_ID}`}
                   </>
-                ) : (
+                ) : lookup === "requestId" ? (
                   <>
                     <span className="font-mono break-all text-zinc-300">
                       PayPal-Request-Id: {filter.requestId}
@@ -272,6 +304,17 @@ export default async function RequestsPage({
                     , sent with {callCount(total, idOnly)}. More than one means
                     an attempt and its retries.
                   </>
+                ) : group ? (
+                  <>
+                    {FAILURE_CLASS_LABELS[group.failureClass]}.{" "}
+                    <span className="font-mono break-all text-zinc-300">
+                      {group.method} {group.endpoint}
+                    </span>{" "}
+                    on the {group.target}: {errorGroupOutcome(group)}.{" "}
+                    {callCount(total, idOnly)}, newest first.
+                  </>
+                ) : (
+                  "This error group has no calls in the newest recorded requests. It aged out of the retained window, or the link is from another Studio."
                 )}
               </p>
             </div>
@@ -298,6 +341,15 @@ export default async function RequestsPage({
                   {PAYMENT_SEARCH_LABEL}
                 </ButtonLink>
               )}
+              {lookup === "errorGroup" && (
+                <ButtonLink
+                  href={ERROR_INBOX_HREF}
+                  variant="link"
+                  className="text-xs text-blue-400 hover:text-blue-300"
+                >
+                  Back to recurring errors
+                </ButtonLink>
+              )}
               {/* With other filters beside the id, the id alone can be
                   dropped: the chips above remove the others one by one. */}
               {!idOnly && (
@@ -306,7 +358,9 @@ export default async function RequestsPage({
                   variant="link"
                   className="text-xs text-blue-400 hover:text-blue-300"
                 >
-                  Remove the id filter
+                  {lookup === "errorGroup"
+                    ? "Remove the group filter"
+                    : "Remove the id filter"}
                 </ButtonLink>
               )}
               <ButtonLink

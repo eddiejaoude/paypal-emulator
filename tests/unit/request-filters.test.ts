@@ -71,6 +71,13 @@ describe("reading a filter from the URL", () => {
       parseApiLogFilter({ resource: "5O190127", kind: "not-a-kind" }),
     ).toEqual({ resource: "5O190127" });
   });
+
+  it("keeps an error group handle only in the inbox's shape", () => {
+    expect(parseApiLogFilter({ errorGroup: "0123456789abcdef" })).toEqual({
+      errorGroup: "0123456789abcdef",
+    });
+    expect(parseApiLogFilter({ errorGroup: "ORDER-1" })).toEqual({});
+  });
 });
 
 describe("writing a filter back to the URL", () => {
@@ -134,6 +141,19 @@ describe("the active filter chips", () => {
     expect(chips[0]?.removeHref).toBe(
       "/dashboard/requests?resource=5O190127&kind=order",
     );
+  });
+
+  it("describes an error group in the header alone, and as a chip beside an id", () => {
+    expect(activeFilters({ errorGroup: "0123456789abcdef" })).toEqual([]);
+    expect(isIdOnlyFilter({ errorGroup: "0123456789abcdef" })).toBe(true);
+    const chips = activeFilters({
+      requestId: "R-1",
+      errorGroup: "0123456789abcdef",
+    });
+    expect(chips.map((chip) => [chip.label, chip.value])).toEqual([
+      ["Error group", "0123456789abcdef"],
+    ]);
+    expect(chips[0]?.removeHref).toBe("/dashboard/requests?requestId=R-1");
   });
 
   it("drops the header's id, kind included, and keeps every other filter", () => {

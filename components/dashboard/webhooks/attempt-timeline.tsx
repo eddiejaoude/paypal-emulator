@@ -1,12 +1,14 @@
 /**
- * Every delivery attempt Studio made for one event, newest first as stored:
- * status, latency, target and error. Presentational — the drawer fetches the
- * event that owns them.
+ * Every delivery attempt Studio made for one event, oldest first as stored:
+ * status, latency, target, error, and what sent it (a delivery and the
+ * PayPal transmission id it carried, or Studio's Retry forward), so a
+ * PayPal redelivery is told apart from the original and from a retry.
+ * Presentational — the drawer fetches the event that owns them.
  *
  * Rows mount with a short arrival transition (the `starting:` styles below):
  * keys are derived from attempt content, so a re-fetch that returns the same
  * attempts mounts nothing and animates nothing — only an attempt that is
- * genuinely new (a retry's row landing at the top) travels in. Under
+ * genuinely new (a retry's row landing at the end) travels in. Under
  * prefers-reduced-motion there is no transition to play and the row is
  * simply there.
  */
@@ -91,6 +93,22 @@ export function AttemptTimeline({
             <p className="mt-0.5 font-mono text-xs text-zinc-400 truncate">
               {a.url}
             </p>
+            {a.trigger && (
+              <p
+                className="mt-0.5 text-xs text-zinc-400 truncate"
+                data-testid="attempt-source"
+              >
+                {a.trigger === "retry"
+                  ? "Retry forward from Studio"
+                  : "Delivery"}
+                {a.transmissionId && (
+                  <>
+                    , transmission{" "}
+                    <span className="font-mono">{a.transmissionId}</span>
+                  </>
+                )}
+              </p>
+            )}
             {a.error && (
               <p className="mt-1 text-xs text-red-400 truncate">{a.error}</p>
             )}

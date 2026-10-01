@@ -301,6 +301,27 @@ function readPath(path: string): PathParts | undefined {
 }
 
 /**
+ * The endpoint a recorded path addresses, with the id in its collection's id
+ * position written as `{id}` and the query string dropped:
+ * `/v2/checkout/orders/5O1…/capture?x=1` is `/v2/checkout/orders/{id}/capture`.
+ *
+ * Positional, from the same COLLECTIONS table extractResourceRefs reads, so
+ * no segment is judged by what it looks like. A path outside those
+ * collections, and any segment past the first id (a tracker id), is kept
+ * exactly as recorded: two calls that differ there stay two endpoints rather
+ * than being merged on a guess. The recurring-error inbox groups on this
+ * (lib/error-groups.ts).
+ */
+export function endpointTemplate(path: string): string {
+  const normalized = path.split("?")[0]?.replace(/^\/+/, "") ?? "";
+  const parts = readPath(path);
+  if (!parts?.resourceId) return `/${normalized}`;
+  const { prefix } = COLLECTIONS[parts.collection];
+  const afterId = normalized.slice(prefix.length + 1 + parts.resourceId.length);
+  return `/${prefix}/{id}${afterId}`;
+}
+
+/**
  * What the resource in a response's top-level `id` IS, per endpoint.
  *
  * This is the one place the action in the path matters: a POST to

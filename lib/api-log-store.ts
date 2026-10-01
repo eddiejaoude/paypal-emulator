@@ -1,6 +1,7 @@
 import "server-only";
 
 import type { Client, InValue, Row } from "@libsql/client";
+import { cache } from "react";
 import { getDb, REQUESTS_SEEN_KEY } from "./db";
 import { nowIso } from "@/lib/now";
 import { parseJson } from "./row-parse";
@@ -18,6 +19,12 @@ import {
   type ResourceKind,
   type ResourceRef,
 } from "./request-correlation";
+import {
+  groupFailures,
+  isFailedStatus,
+  type ErrorGroup,
+  type ErrorInbox,
+} from "./error-groups";
 
 /**
  * Recorded API requests — everything that flows through the /api/paypal
@@ -324,6 +331,13 @@ export async function getApiLogs(limit = 100): Promise<ApiLogEntry[]> {
 // substring and JSON predicates no b-tree can answer; they are bounded by the
 // same cap.
 //
+// The error group (#355) has no column at all: its handle is a hash of the
+// group's key, so it is resolved first from getErrorInbox, the same
+// request-cached read of the ERROR_INBOX_WINDOW newest rows the inbox page
+// renders, and enters the WHERE as the primary keys that group counted. The
+// page that counted a group and the page that lists it therefore read the
+// same rows, and the other filters narrow that group like any other list.
+//
 // A second read sits beside this one and is deliberately not one of its
 // filters: the calls one recording session captured (getApiLogsForSession,
 // #444). It answers with the whole window a journey is projected from rather
@@ -380,10 +394,15 @@ const ERROR_CODE_SQL = `(CASE WHEN response_body LIKE ? ${LIKE_ESCAPE}
  * parser (parseApiLogFilter) is what decides a blank parameter is no filter,
  * and a store that silently dropped a blank value would answer an id lookup
  * with the whole table.
+ *
+ * `groupMembers` is what `filter.errorGroup` resolved to (errorGroupMemberIds),
+ * passed in because that lookup is a read and this function is not. The
+ * caller answers an empty group itself: `id IN ()` is not SQL.
  */
 function filterWhere(
   filter: ApiLogFilter,
   now: string,
+  groupMembers?: readonly string[],
 ): { sql: string; args: InValue[] } {
   const clauses: string[] = [];
   const args: InValue[] = [];
@@ -445,6 +464,10 @@ function filterWhere(
   if (filter.requestId !== undefined) {
     clauses.push("request_id = ?");
     args.push(filter.requestId);
+  }
+  if (groupMembers !== undefined) {
+    clauses.push(`id IN (${groupMembers.map(() => "?").join(", ")})`);
+    args.push(...groupMembers);
   }
   if (filter.since !== undefined) {
     clauses.push("created_at >= ?");
@@ -524,7 +547,16 @@ export async function getApiLogPage(
   window: { limit: number; offset: number },
 ): Promise<ApiLogPage> {
   const db = await getDb();
-  const where = filterWhere(filter, nowIso());
+  // An error group is resolved to the calls it counted before the WHERE is
+  // built: its handle is a hash no column holds. A group that is gone (aged
+  // out, or a handle from another Studio) matches nothing, whatever else is
+  // filtered on.
+  const members =
+    filter.errorGroup === undefined
+      ? undefined
+      : await errorGroupMemberIds(filter.errorGroup);
+  if (members?.length === 0) return { logs: [], total: 0 };
+  const where = filterWhere(filter, nowIso(), members);
   const [result, count] = await Promise.all([
     db.execute({
       sql: `SELECT * FROM api_logs ${where.sql}
@@ -628,8 +660,10 @@ export async function getApiLogsForSession(
  *
  * One query for the whole page rather than one per row, and bounded by it:
  * the caller passes the rows it is about to render (100 at most, the Requests
- * page's own limit). A log id absent from the answer named no resource this
- * correlation covers, which the page says rather than leaves blank.
+ * page's own limit) or, for the recurring-error inbox, the failed calls in
+ * its window (ERROR_INBOX_WINDOW at most). A log id absent from the answer
+ * named no resource this correlation covers, which the page says rather than
+ * leaves blank.
  *
  * A plain object, not a Map: this crosses to a client component.
  */
@@ -659,6 +693,77 @@ export async function getResourceRefsForLogs(
     byLog[logId] = refs;
   }
   return byLog;
+}
+
+// ─── Recurring errors ────────────────────────────────────────────────────────
+//
+// The inbox (#355) reads the whole retained window once and groups it in
+// memory (lib/error-groups.ts). SQL cannot group here: the key includes the
+// identifiers inside each failed response body and the endpoint with its id
+// position folded, neither of which is a column. The read is bounded by
+// ERROR_INBOX_WINDOW and selects no request headers or request bodies, and a
+// response body only for a call that failed.
+
+/**
+ * How many of the newest calls the inbox reads: the table's own cap, which
+ * is the "last 500 kept" the Requests page footer states. A saved journey can
+ * hold older calls past the cap (pruneApiLogs); those are the journey's
+ * evidence and stay out of the inbox's window.
+ */
+export const ERROR_INBOX_WINDOW = MAX_LOGS;
+
+/**
+ * The recurring-error inbox, computed once per request: the inbox page and a
+ * Requests page filtered to one group both read it, and React's request
+ * cache stops the second read (the house rule on per-request dedupe).
+ */
+export const getErrorInbox = cache(async (): Promise<ErrorInbox> => {
+  const db = await getDb();
+  const result = await db.execute({
+    sql: `SELECT id, method, path, status, target, debug_id, created_at,
+                 CASE WHEN status = 0 OR status >= 400
+                      THEN response_body ELSE '' END AS response_body
+            FROM api_logs
+           ORDER BY created_at DESC, id
+           LIMIT ?`,
+    args: [ERROR_INBOX_WINDOW],
+  });
+  const failedIds = result.rows
+    .filter((row) => isFailedStatus(Number(row.status)))
+    .map((row) => String(row.id));
+  const refs = await getResourceRefsForLogs(failedIds);
+  return groupFailures(
+    result.rows.map((row) => {
+      const id = String(row.id);
+      return {
+        id,
+        method: String(row.method),
+        path: String(row.path),
+        status: Number(row.status),
+        target: String(row.target),
+        ...(row.debug_id ? { debugId: String(row.debug_id) } : {}),
+        createdAt: String(row.created_at),
+        responseBody: String(row.response_body ?? ""),
+        resourceRefs: refs[id] ?? [],
+      };
+    }),
+  );
+});
+
+/** One group by the handle the inbox gave it, or undefined once it is gone. */
+export async function getErrorGroup(
+  groupId: string,
+): Promise<ErrorGroup | undefined> {
+  return (await getErrorInbox()).groups.find((group) => group.id === groupId);
+}
+
+/**
+ * The log ids one error group counted, newest first. Empty for a handle that
+ * names no group in the current window: it aged out, or never existed.
+ */
+export async function errorGroupMemberIds(groupId: string): Promise<string[]> {
+  const group = await getErrorGroup(groupId);
+  return group ? group.members.map((member) => member.id) : [];
 }
 
 /** The path every OAuth token exchange is recorded under. */

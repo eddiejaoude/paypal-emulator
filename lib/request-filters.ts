@@ -16,6 +16,7 @@
  */
 
 import { REPLAY_METHODS, type ReplayMethod } from "@/lib/replay";
+import { isErrorGroupId } from "@/lib/error-groups";
 import { isResourceKind, type ResourceKind } from "@/lib/request-correlation";
 
 /** Where the proxy forwarded a call (app/api/paypal/[...path]/route.ts). */
@@ -107,6 +108,11 @@ export interface ApiLogFilter {
   kind?: ResourceKind;
   /** The PayPal-Request-Id the call was sent with, exactly. */
   requestId?: string;
+  /**
+   * The handle the recurring-error inbox gave one group (#355): the calls
+   * that group counted. A hash of the group's key, not an id a call carries.
+   */
+  errorGroup?: string;
   since?: SinceWindow;
 }
 
@@ -128,6 +134,7 @@ export const FILTER_KEYS = [
   "resource",
   "kind",
   "requestId",
+  "errorGroup",
   "since",
 ] as const satisfies readonly ApiLogFilterKey[];
 
@@ -180,6 +187,7 @@ export function parseApiLogFilter(params: SearchParamsRecord): ApiLogFilter {
   const text = (key: ApiLogFilterKey) => firstParam(params[key]);
   const resource = text("resource");
   const kind = text("kind");
+  const errorGroup = text("errorGroup");
   return compact({
     q: text("q"),
     method: oneOf(REPLAY_METHODS, text("method")?.toUpperCase()),
@@ -191,6 +199,10 @@ export function parseApiLogFilter(params: SearchParamsRecord): ApiLogFilter {
     resource,
     kind: resource && kind && isResourceKind(kind) ? kind : undefined,
     requestId: text("requestId"),
+    // A handle that is not the inbox's shape is dropped rather than looked
+    // up, the same as an unknown kind.
+    errorGroup:
+      errorGroup && isErrorGroupId(errorGroup) ? errorGroup : undefined,
     since: oneOf(SINCE_OPTIONS, text("since")),
   });
 }
@@ -237,21 +249,32 @@ export function hasApiLogFilter(filter: ApiLogFilter): boolean {
 }
 
 /**
- * The id lookup the page describes in its own header, with the timeline links
- * that belong to an id, rather than as a chip: the one id a payment timeline,
- * a journey or a Correlation panel links here with. A resource (with its kind)
- * when there is one, else a request id.
+ * The id lookup the page describes in its own header, with the links that
+ * belong to an id, rather than as a chip: the one id a payment timeline, a
+ * journey, a Correlation panel or the recurring-error inbox links here with.
+ * A resource (with its kind) when there is one, else a request id, else an
+ * error group.
  *
- * Exactly one id, never both: with `?resource=` and `?requestId=` together the
+ * Exactly one id, never two: with `?resource=` and `?requestId=` together the
  * header names the resource, so the request id is an ordinary chip the reader
  * can see and remove. Hiding it too left a narrower list than the header
  * claimed, with no way to drop the second id but Show all requests (review of
- * #354).
+ * #354). The page's header and the chip row both read this one ranking.
  */
+export function idLookup(
+  filter: ApiLogFilter,
+): "resource" | "requestId" | "errorGroup" | undefined {
+  if (filter.resource !== undefined) return "resource";
+  if (filter.requestId !== undefined) return "requestId";
+  if (filter.errorGroup !== undefined) return "errorGroup";
+  return undefined;
+}
+
+/** The keys the header describes: a resource carries its kind with it. */
 function idLookupKeys(filter: ApiLogFilter): readonly ApiLogFilterKey[] {
-  if (filter.resource !== undefined) return ["resource", "kind"];
-  if (filter.requestId !== undefined) return ["requestId"];
-  return [];
+  const lookup = idLookup(filter);
+  if (lookup === "resource") return ["resource", "kind"];
+  return lookup ? [lookup] : [];
 }
 
 /**
@@ -284,6 +307,7 @@ export const FILTER_LABELS: Record<ApiLogFilterKey, string> = {
   resource: "Resource ID",
   kind: "Resource kind",
   requestId: "PayPal-Request-Id",
+  errorGroup: "Error group",
   since: "Time",
 };
 

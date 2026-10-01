@@ -12,12 +12,15 @@
  *
  * Offline-only, like the invoice and payout actions: vaulted tokens exist
  * only in Studio's offline database. Deleting a real customer's saved
- * instrument is not something a development tool should offer.
+ * instrument is not something a development tool should offer. Offline-only
+ * gates the mode, not the caller, so the action also goes through
+ * `assertLocalRequest` (#525).
  */
 
 import { handleEmulatorRequest } from "@/lib/emulator/handlers";
 import {
   type ActionResult,
+  assertLocalRequest,
   fail,
   failThrown,
   refreshDashboard,
@@ -45,6 +48,7 @@ const EMULATOR_REFUSED =
 export async function deletePaymentTokenAction(
   tokenId: string,
 ): Promise<VaultActionResult> {
+  await assertLocalRequest("saved payment method deletion");
   const refusal = await requireOffline(OFFLINE_ONLY);
   if (refusal) return refusal;
   try {

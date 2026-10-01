@@ -250,6 +250,11 @@ function FilterForm({ filter }: { filter: ApiLogFilter }) {
         </div>
       ))}
       {filter.kind && <input type="hidden" name="kind" value={filter.kind} />}
+      {/* A group handle is not typed, it arrives from the recurring-error
+          inbox, so it rides along until the header or its chip removes it. */}
+      {filter.errorGroup && (
+        <input type="hidden" name="errorGroup" value={filter.errorGroup} />
+      )}
       <div className="flex items-end">
         <Button type="submit" variant="primary">
           Apply filters

@@ -23,6 +23,7 @@
  */
 import { describe, expect, it } from "vitest";
 import {
+  endpointTemplate,
   extractResourceRefs,
   MAX_RESOURCE_REFS,
   type ResourceRef,
@@ -553,5 +554,47 @@ describe("invoices, payouts and disputes (#356)", () => {
       }),
     ).toEqual([]);
     expect(refs("/v2/invoicing/templates", { templates: [] })).toEqual([]);
+  });
+});
+
+describe("the endpoint a recorded path addresses (#355)", () => {
+  it.each([
+    [
+      "an id in its collection position",
+      "/v2/checkout/orders/ORDER-FOLDED/capture",
+      "/v2/checkout/orders/{id}/capture",
+    ],
+    [
+      "the query string",
+      "/v2/checkout/orders/ABC?fields=payment_source",
+      "/v2/checkout/orders/{id}",
+    ],
+    [
+      "a create, which names no id",
+      "/v2/checkout/orders",
+      "/v2/checkout/orders",
+    ],
+    [
+      "a payout item, not read as a payout",
+      "/v1/payments/payouts-item/ITEM-1",
+      "/v1/payments/payouts-item/{id}",
+    ],
+  ])("folds %s", (_label, path, expected) => {
+    expect(endpointTemplate(path)).toBe(expected);
+  });
+
+  it.each([
+    [
+      "a path outside the known collections",
+      "/v1/billing/plans/P-5ML4271244454362WXNWU5NQ",
+      "/v1/billing/plans/P-5ML4271244454362WXNWU5NQ",
+    ],
+    [
+      "a segment past the first id",
+      "/v2/checkout/orders/ABC/trackers/T-1",
+      "/v2/checkout/orders/{id}/trackers/T-1",
+    ],
+  ])("keeps %s exactly as recorded", (_label, path, expected) => {
+    expect(endpointTemplate(path)).toBe(expected);
   });
 });

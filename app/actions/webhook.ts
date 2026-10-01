@@ -5,10 +5,16 @@
  *
  * deleteWebhookEndpoint — removes an orphaned endpoint from PayPal AND the
  * local SQLite cache. Protects the currently-active tunnel endpoint by ID.
+ *
+ * The three that change a registration go through `assertLocalRequest`: each
+ * edits the webhook registrations of the app whose credentials Studio holds,
+ * so a tunnelled or cross-origin caller is refused here rather than left to
+ * proxy.ts alone (#525). `getWebhookEventDetail` only reads.
  */
 
 import {
   type ActionResult,
+  assertLocalRequest,
   fail,
   failThrown,
   refreshDashboard,
@@ -27,6 +33,9 @@ import { toWebhookEvent } from "@/lib/event-mapping";
 import { mockWebhookEvents } from "@/lib/mock";
 import type { WebhookEvent } from "@/types";
 
+/** Names the surface in `assertLocalRequest`'s refusal. */
+const SURFACE = "webhook endpoint editor";
+
 export type DeleteWebhookResult = ActionResult;
 
 export type CreateWebhookResult = ActionResult<{
@@ -42,6 +51,7 @@ export type CreateWebhookResult = ActionResult<{
 export async function createWebhookEndpoint(
   url: string,
 ): Promise<CreateWebhookResult> {
+  await assertLocalRequest(SURFACE);
   try {
     const parsed = new URL(url);
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
@@ -80,6 +90,7 @@ export async function updateWebhookEndpointEvents(
   id: string,
   events: string[],
 ): Promise<CreateWebhookResult> {
+  await assertLocalRequest(SURFACE);
   if (events.length === 0) {
     return fail("Select at least one event type to subscribe to.");
   }
@@ -120,6 +131,7 @@ export async function getWebhookEventDetail(
 export async function deleteWebhookEndpoint(
   id: string,
 ): Promise<DeleteWebhookResult> {
+  await assertLocalRequest(SURFACE);
   // Safety check — never allow deleting the active tunnel endpoint
   const tunnelState = getTunnelState();
   if (tunnelState.webhookId === id) {

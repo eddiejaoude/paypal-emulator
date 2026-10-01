@@ -19,11 +19,16 @@
  * so a sandbox app's database holds them too (#326). The Payments row hides
  * its buttons on that target for the same reason (#335) — hiding is not
  * enforcement, this is.
+ *
+ * Offline-only gates the mode, not the caller, so every action also goes
+ * through `assertLocalRequest`: a tunnelled or cross-origin caller must not
+ * move money in the developer's local data either (#525).
  */
 
 import { isOffline } from "@/lib/env";
 import {
   type ActionResult,
+  assertLocalRequest,
   fail,
   failThrown,
   refreshDashboard,
@@ -42,6 +47,9 @@ import { emitWebhook } from "@/lib/emulator/events";
 import { authorizationIdFor, captureIdFor } from "@/lib/emulator/wire";
 import { WEBHOOK_EVENTS, isOrder } from "@/types";
 import type { Order } from "@/types";
+
+/** Names the surface in `assertLocalRequest`'s refusal. */
+const SURFACE = "payment action";
 
 export type OrderActionResult = ActionResult<{
   /**
@@ -145,6 +153,7 @@ async function run(
 export async function captureOrderAction(
   orderId: string,
 ): Promise<OrderActionResult> {
+  await assertLocalRequest(SURFACE);
   return run(orderId, WEBHOOK_EVENTS.CAPTURE_COMPLETED, (token) =>
     capturePayPalOrder(token, orderId),
   );
@@ -159,6 +168,7 @@ export async function refundOrderAction(
   orderId: string,
   amount?: number,
 ): Promise<OrderActionResult> {
+  await assertLocalRequest(SURFACE);
   const guard = await requireOrder(orderId);
   if (guard.error !== undefined) {
     return fail(guard.error);
@@ -219,6 +229,7 @@ export async function settleCaptureAction(
   orderId: string,
   outcome: "complete" | "deny",
 ): Promise<OrderActionResult> {
+  await assertLocalRequest(SURFACE);
   const guard = await requireOrder(orderId);
   if (guard.error !== undefined) {
     return fail(guard.error);
@@ -263,6 +274,7 @@ export async function settleCaptureAction(
 export async function authorizeOrderAction(
   orderId: string,
 ): Promise<OrderActionResult> {
+  await assertLocalRequest(SURFACE);
   return run(orderId, WEBHOOK_EVENTS.AUTHORIZATION_CREATED, (token) =>
     authorizePayPalOrder(token, orderId),
   );
@@ -272,6 +284,7 @@ export async function authorizeOrderAction(
 export async function captureAuthorizationAction(
   orderId: string,
 ): Promise<OrderActionResult> {
+  await assertLocalRequest(SURFACE);
   // `authorizationIdFor` is emulator-derived; `run` goes through requireOrder,
   // which refuses outside offline mode, so this id only ever reaches the
   // emulator that minted it.
@@ -284,6 +297,7 @@ export async function captureAuthorizationAction(
 export async function voidAuthorizationAction(
   orderId: string,
 ): Promise<OrderActionResult> {
+  await assertLocalRequest(SURFACE);
   // Emulator-derived id, offline-gated by requireOrder — see above.
   return run(orderId, WEBHOOK_EVENTS.AUTHORIZATION_VOIDED, (token) =>
     voidAuthorizationById(token, authorizationIdFor(orderId)),

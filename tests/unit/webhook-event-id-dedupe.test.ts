@@ -1,6 +1,7 @@
 /**
- * One stored row — and therefore one forward — per PayPal EVENT id, plus the
- * row cap that keeps the internet-facing surface from filling the disk.
+ * One stored row — and therefore one processing pass — per PayPal EVENT id,
+ * every forward attempt kept on that row, and the row cap that keeps the
+ * internet-facing surface from filling the disk.
  *
  * PayPal redelivers an event it did not get a 2xx for, and each attempt
  * carries its OWN PayPal-Transmission-Id (and, after a rotation, its own
@@ -8,12 +9,13 @@
  * cannot recognise two attempts as one event: dedupe has to key on the event
  * id inside the body, and it has to be the DATABASE that enforces it. A
  * look-before-insert is two statements, and two concurrent redeliveries can
- * both read "not seen" before either writes — both stored, both forwarded,
- * and the developer's handler invoked twice for one payment.
+ * both read "not seen" before either writes — both stored, both processed,
+ * and Studio's own tables changed twice for one payment.
  *
  * `addEventIfNew` is the single gate: every caller (the receive route, the
- * poller) forwards and processes only when it returns true, so "one row" and
- * "one forward" are the same claim, tested here as one.
+ * poller) processes only when it returns true. Tunnel redeliveries of a
+ * verified event still reach the developer's handler (#345); their outcomes
+ * land on the one row through `addAttempt`, tested here for the same race.
  *
  * Runs against a real SQLite file in a temp dir (same harness as
  * offline-seed-preserves-events.test.ts) — the guarantee is a UNIQUE index
@@ -103,7 +105,8 @@ describe("addEventIfNew — event-id dedupe", () => {
       ),
     ]);
 
-    // Exactly one caller is told it stored the event, so exactly one forwards.
+    // Exactly one caller is told it stored the event, so exactly one
+    // processes it.
     expect(results.filter(Boolean)).toHaveLength(1);
 
     const stored = await db.execute({
@@ -268,5 +271,63 @@ describe("bounded storage for tunnel deliveries", () => {
     ).toBe(true);
     expect(await getEvent("under-cap")).toBeDefined();
     expect(await getEventCount()).toBe(before + 1);
+  });
+});
+
+describe("addAttempt — every attempt of one event is kept", () => {
+  it("records all of several attempts that land at once", async () => {
+    // A tunnel redelivery is relayed while an earlier attempt of the same
+    // event may still be in flight (#345), so two forward outcomes can land
+    // on one row together. Neither may overwrite the other.
+    const eventId = `WH-ATTEMPTS-${Date.now()}`;
+    const transmissionId = `tx-attempts-${eventId}`;
+    const { addEventIfNew, addAttempt, getEvent } = await openStore();
+    expect(await addEventIfNew(delivery({ eventId, transmissionId }))).toBe(
+      true,
+    );
+    const statuses = [500, 502, 200, 404, 503, 200, 500, 204];
+
+    await Promise.all(
+      statuses.map((status, i) =>
+        addAttempt(transmissionId, {
+          timestamp: new Date(Date.UTC(2026, 0, 1, 0, 0, i)).toISOString(),
+          targetUrl: "http://127.0.0.1:4599/hooks/paypal",
+          status,
+          latencyMs: i,
+        }),
+      ),
+    );
+
+    const stored = await getEvent(transmissionId);
+    expect(stored?.attempts.map((a) => a.status).sort()).toEqual(
+      [...statuses].sort(),
+    );
+    // One accepted attempt is enough to call the event delivered.
+    expect(stored?.forwarded).toBe(true);
+  });
+
+  it("does not mark an event delivered when no attempt was accepted", async () => {
+    const eventId = `WH-ATTEMPTS-FAILED-${Date.now()}`;
+    const transmissionId = `tx-attempts-failed-${eventId}`;
+    const { addEventIfNew, addAttempt, getEvent } = await openStore();
+    await addEventIfNew(delivery({ eventId, transmissionId }));
+
+    await addAttempt(transmissionId, {
+      timestamp: new Date().toISOString(),
+      targetUrl: "http://127.0.0.1:4599/hooks/paypal",
+      status: 500,
+      latencyMs: 3,
+    });
+    await addAttempt(transmissionId, {
+      timestamp: new Date().toISOString(),
+      targetUrl: "http://127.0.0.1:4599/hooks/paypal",
+      status: null,
+      latencyMs: 5000,
+      error: "Request timed out after 5s",
+    });
+
+    const stored = await getEvent(transmissionId);
+    expect(stored?.attempts).toHaveLength(2);
+    expect(stored?.forwarded).toBe(false);
   });
 });
