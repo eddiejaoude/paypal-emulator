@@ -898,7 +898,6 @@ export function buildDebugSession(sources: DebugSessionSources): DebugSession {
   /* Assemble with the current selection; drop the lowest-priority record and
      reassemble while the whole is over the archive limit. Each pass only
      rebuilds the index files: every record's text was fitted once above. */
-  const dropped: string[] = [];
   for (;;) {
     const session = assemble();
     if (session.totalBytes <= MAX_ARCHIVE_BYTES) return session;
@@ -907,7 +906,6 @@ export function buildDebugSession(sources: DebugSessionSources): DebugSession {
       .find((candidate) => included.has(candidate.record.key));
     if (!last) return session;
     included.delete(last.record.key);
-    dropped.push(last.record.key);
   }
 
   function assemble(): DebugSession {
