@@ -20,6 +20,7 @@ import {
   updateSubscriberPlan,
   getPaymentById,
   insertPayment,
+  isOrderReported,
 } from "@/lib/sync-store";
 import { isOrder, PAYMENT_SOURCE_RANK, WEBHOOK_EVENTS } from "@/types";
 import {
@@ -90,6 +91,12 @@ async function storedOrder(
  * A row that outranks a confirmation (the ledger: `reporting` or `emulator`)
  * is left alone. The store would keep its provenance anyway, but it would
  * still take the event's status and fee over the ledger's own.
+ *
+ * So is an order the ledger already reports under its own row: a reporting
+ * row naming it with type ODR. That row replaced the observation when a sync
+ * brought it in, so a capture event arriving after it (a PayPal redelivery,
+ * or the poll relay resuming from a watermark up to 30 days old) would list
+ * the payment twice and announce it as new activity.
  */
 async function confirmCapture(resource: CaptureWireResource): Promise<void> {
   const named = captureOrderId(resource);
@@ -108,6 +115,7 @@ async function confirmCapture(resource: CaptureWireResource): Promise<void> {
   ) {
     return;
   }
+  if (await isOrderReported(orderId)) return;
 
   const order = orderFromCapture(resource, orderId, stored?.order ?? null);
   if (!order) return;

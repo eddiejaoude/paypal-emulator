@@ -1065,6 +1065,28 @@ export async function getOrderById(id: string): Promise<Order | null> {
 }
 
 /**
+ * Whether the ledger already holds `orderId`'s payment: a `reporting` row
+ * names it through `paypal_reference_id` with type `ODR`.
+ *
+ * The same rule replacePayments uses to decide which observation a reporting
+ * row replaces, asked from the other side: an observation of an order this
+ * is true for is one the sync has already replaced, so writing it again
+ * lists the payment twice (#334). One idx_st_reference lookup.
+ */
+export async function isOrderReported(orderId: string): Promise<boolean> {
+  const db = await getDb();
+  const result = await db.execute({
+    sql: `SELECT 1 FROM synced_transactions
+           WHERE paypal_reference_id = ?
+             AND paypal_reference_id_type = 'ODR'
+             AND source = 'reporting'
+           LIMIT 1`,
+    args: [orderId],
+  });
+  return result.rows.length > 0;
+}
+
+/**
  * The Transaction Search rows that NAME an order as their reference, through
  * PayPal's own `paypal_reference_id` with type `ODR`.
  *

@@ -18,6 +18,7 @@ import { tempDataDir } from "../support/temp-data-dir";
 
 import { WEBHOOK_EVENTS } from "@/types";
 import { NEXT_BILLING_UNSET } from "@/lib/subscription-status";
+import { withRowKey } from "@/lib/payment-key";
 import type { Subscriber } from "@/types";
 
 tempDataDir("webhook-processing", {
@@ -529,6 +530,30 @@ describe("a capture event confirms the order it belongs to", () => {
       : undefined;
   }
 
+  /** A published Transaction Search row whose reference is `id`. */
+  async function reportingRowNaming(
+    id: string,
+    referenceType: string,
+  ): Promise<void> {
+    const { insertPayment } = await store;
+    await insertPayment(
+      withRowKey({
+        kind: "transaction",
+        transactionId: `7R${process.pid}TXN${n}`,
+        eventCode: "T0006",
+        status: "COMPLETED",
+        amount: 31,
+        currency: "USD",
+        fee: -1.2,
+        paypalReferenceId: id,
+        paypalReferenceType: referenceType,
+        customer: "buyer@example.com",
+        createdAt: "2026-09-30T10:00:00Z",
+      }),
+      "reporting",
+    );
+  }
+
   it("confirms an order observed through the proxy: one row, the event's status and PayPal's fee", async () => {
     const { insertPayment, getPaymentById } = await store;
     const id = orderId();
@@ -616,6 +641,40 @@ describe("a capture event confirms the order it belongs to", () => {
       "proxy",
     );
 
+    expect((await getPaymentById(id))?.source).toBe("webhook");
+  });
+
+  it("boundary: a capture for an order a reporting row already names (ODR) adds nothing", async () => {
+    // A PayPal redelivery, or the poll relay resuming from an old watermark
+    // after a sync brought the payment in: the ledger already holds it.
+    const { getPaymentById } = await store;
+    const id = orderId();
+    await reportingRowNaming(id, "ODR");
+    const rows = await paymentRows();
+
+    await deliver(
+      WEBHOOK_EVENTS.CAPTURE_COMPLETED,
+      body(capture(namingOrder(id))),
+    );
+
+    expect(await paymentRows()).toBe(rows);
+    expect(await getPaymentById(id)).toBeNull();
+  });
+
+  it("boundary: a reporting row naming the id as another type (TXN) does not hold the order back", async () => {
+    // PayPal's reference id means nothing without its type: only ODR names
+    // an order.
+    const { getPaymentById } = await store;
+    const id = orderId();
+    await reportingRowNaming(id, "TXN");
+    const rows = await paymentRows();
+
+    await deliver(
+      WEBHOOK_EVENTS.CAPTURE_COMPLETED,
+      body(capture(namingOrder(id))),
+    );
+
+    expect(await paymentRows()).toBe(rows + 1);
     expect((await getPaymentById(id))?.source).toBe("webhook");
   });
 
