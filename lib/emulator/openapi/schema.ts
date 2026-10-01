@@ -680,6 +680,87 @@ export function bodyViolations(
 }
 
 /**
+ * `schema` and every `allOf` branch under it, each resolved: the schemas
+ * whose `properties` and `items` together say what a value may hold.
+ */
+function branchesOf(schema: Schema, schemas: Schemas): Schema[] {
+  const resolved = deref(schema, schemas);
+  return [
+    resolved,
+    ...(resolved.allOf ?? []).flatMap((branch) => branchesOf(branch, schemas)),
+  ];
+}
+
+function declaredOnly(
+  candidates: Schema[],
+  value: unknown,
+  schemas: Schemas,
+): unknown {
+  const branches = candidates.flatMap((schema) => branchesOf(schema, schemas));
+
+  if (Array.isArray(value)) {
+    const items = branches.flatMap((branch) =>
+      branch.items ? [branch.items] : [],
+    );
+    return items.length === 0
+      ? value
+      : value.map((member) => declaredOnly(items, member, schemas));
+  }
+  if (value === null || typeof value !== "object") return value;
+
+  // A property declared in more than one branch keeps every declaration, so
+  // a nested field either one names survives.
+  const declared = new Map<string, Schema[]>();
+  for (const branch of branches) {
+    for (const [name, property] of Object.entries(branch.properties ?? {})) {
+      const seen = declared.get(name);
+      if (seen) seen.push(property);
+      else declared.set(name, [property]);
+    }
+  }
+  // An object that declares no properties is free-form, the way PayPal
+  // writes one (a Webhooks v1 `event.resource` is `{ type: "object" }`):
+  // there is no list to hold its members to.
+  if (declared.size === 0) return value;
+
+  const kept: Record<string, unknown> = {};
+  for (const [name, member] of Object.entries(value)) {
+    const property = declared.get(name);
+    if (property) kept[name] = declaredOnly(property, member, schemas);
+  }
+  return kept;
+}
+
+/**
+ * `body` with every member the schema does not declare removed, at every
+ * depth: what PayPal keeps of a request it has accepted.
+ *
+ * PayPal's runtime neither refuses an undocumented field nor stores one.
+ * Measured against sandbox on 2026-10-01 (#378): `POST
+ * /v1/catalogs/products` with `junk: "kept?"` at the top level, and `POST
+ * /v1/billing/plans` and `POST /v2/checkout/orders` with it at the top level
+ * and inside a nested object (a billing cycle, its `pricing_scheme`, a
+ * purchase unit), all answered 201, and neither the create nor a later read
+ * carried `junk` anywhere. No request schema in the vendored slices sets
+ * `additionalProperties: false`, so a refusal would be invented, and
+ * refusing a field sandbox accepts is the opposite failure. Keeping it would
+ * let a handler store it and serve it on every later read, which is how a
+ * plan's billing cycle echoed an unknown key for its whole life (#378).
+ *
+ * Run only on a body the gate accepted, so every member it reaches has
+ * already been validated. `oneOf` is not in the vendored slices and no
+ * request schema in them uses `anyOf` outside a `not`, so `properties` plus
+ * `allOf` is every way they declare a field.
+ */
+export function documentedOnly(
+  schema: Schema,
+  body: unknown,
+  schemas: Schemas,
+): unknown {
+  return declaredOnly([schema], body, schemas);
+}
+
+/**
  * Validate one parameter value. Everything on a URL is a string, so a
  * parameter the spec types `integer` or `boolean` is checked as the wire
  * spelling of one — `page_size=abc` is a syntax error, `page_size=0` is a

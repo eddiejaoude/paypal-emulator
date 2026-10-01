@@ -1936,6 +1936,77 @@ describe("the billing cycles a plan declared", () => {
     }
   });
 
+  it("boundary, a field PayPal does not document is accepted and never stored or served", async () => {
+    // Sandbox, measured 2026-10-01: a `junk` key on the plan, on a cycle
+    // and on its pricing scheme is answered 201, and neither the create nor
+    // a later read carries it. Before #378 the stored cycle kept it, so
+    // every read and every list echoed it for the life of the plan.
+    const product = await call("POST", ["v1", "catalogs", "products"], {
+      type: "SERVICE",
+      name: "Junk product",
+    });
+    const created = await call("POST", ["v1", "billing", "plans"], {
+      product_id: body(product).id,
+      name: "Junk",
+      payment_preferences: {},
+      junk: "kept?",
+      billing_cycles: [
+        {
+          ...REGULAR_MONTHLY,
+          sequence: 1,
+          junk: "kept?",
+          pricing_scheme: { ...REGULAR_MONTHLY.pricing_scheme, junk: "kept?" },
+        },
+      ],
+    });
+    expect(created.status).toBe(201);
+    const planId = String(body(created).id);
+
+    const read = await readPlan(planId);
+    const list = await call("GET", ["v1", "billing", "plans"]);
+    const listed = (body(list).plans as Array<Record<string, unknown>>).find(
+      (plan) => plan.id === planId,
+    );
+    for (const [answer, served] of [
+      ["create", body(created)],
+      ["read", body(read)],
+      ["list", listed],
+    ] as const) {
+      expect(JSON.stringify(served), answer).not.toContain("junk");
+    }
+    // Every documented term the cycle carried is still there.
+    expect(cycles(read)).toMatchObject([{ ...REGULAR_MONTHLY, sequence: 1 }]);
+  });
+
+  it("boundary, a plan stored with an unknown key before #378 still reads", async () => {
+    // A data directory written by an earlier build can hold a cycle with a
+    // key the create would now drop. Nothing migrates it, and a read must
+    // not fail on it.
+    const planId = await planDeclaring(
+      [{ ...REGULAR_MONTHLY, sequence: 1 }],
+      "Stored before",
+    );
+    const connection = await db.getDb();
+    await connection.execute({
+      sql: `UPDATE synced_plans SET billing_cycles = ? WHERE id = ?`,
+      args: [
+        JSON.stringify([{ ...REGULAR_MONTHLY, sequence: 1, junk: "kept?" }]),
+        planId,
+      ],
+    });
+
+    const read = await readPlan(planId);
+    expect(read.status).toBe(200);
+    expect(cycles(read)).toMatchObject([{ ...REGULAR_MONTHLY, sequence: 1 }]);
+    const list = await call("GET", ["v1", "billing", "plans"]);
+    expect(list.status).toBe(200);
+    expect(
+      (body(list).plans as Array<Record<string, unknown>>).some(
+        (plan) => plan.id === planId,
+      ),
+    ).toBe(true);
+  });
+
   it("boundary, a caller cannot dictate a pricing scheme's version or timestamps", async () => {
     // PayPal mints those itself and buildPlan stamps them at render time.
     // Stored verbatim, a request body would decide what every later read

@@ -206,9 +206,10 @@ export async function handleCreateSetupToken(
   }
 
   const now = nowIso();
-  const email = hasPaypal
-    ? asString(paypal.email_address) || DEFAULT_BUYER
-    : "";
+  // A wallet's buyer is the one who approves it: Payment Tokens v3 declares
+  // no `email_address` on a setup token's `paypal` source, so the router
+  // drops one before it gets here (documentedBody, #378).
+  const email = hasPaypal ? DEFAULT_BUYER : "";
   const customer = customerOf(body, email);
   const known = hasCard ? testCardFor(asString(card.number)) : null;
   const needsApproval = hasCard ? cardNeedsApproval(card, known) : true;
