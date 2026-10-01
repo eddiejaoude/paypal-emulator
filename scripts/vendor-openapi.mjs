@@ -178,6 +178,31 @@ const SLICES = [
     file: "payments_payment_v2.json",
     out: "payments_payment_v2",
     docs: "https://developer.paypal.com/api/payments/v2",
+    // `find-eligible-methods` is vendored for the record, served, and NOT
+    // gated (`ungatedOperations`), because sandbox does not answer its schema
+    // violations with the `INVALID_REQUEST` envelope the rest of this
+    // document pins. Measured credentialed against api-m.sandbox.paypal.com
+    // on 2026-10-01 (#619):
+    //
+    //   customer.country_code "USA" → 400 {"name":"VALIDATION_ERROR",
+    //     "message":"Invalid request. See details.",
+    //     "details":[{"field":"customer.country_code",
+    //                 "issue":"INVALID_STRING_LENGTH"},
+    //                {"field":"customer.country_code",
+    //                 "issue":"INVALID_PARAMETER_SYNTAX"}], …}
+    //   purchase_units []        → 400 VALIDATION_ERROR
+    //     `eligibility_purchase_unit_requests` INVALID_ARRAY_LENGTH
+    //   purchase_units "x"       → 400 INVALID_REQUEST `purchase_units`
+    //     MALFORMED_REQUEST_JSON
+    //
+    // Two envelopes, dotted field paths, and field names that are not the
+    // document's (`eligibility_purchase_unit_requests`). Gating the operation
+    // would answer all three `INVALID_REQUEST` with `/customer/country_code`
+    // style pointers, which is the wrong envelope on the first two, so
+    // lib/emulator/handlers/payments.ts owns its refusals, as Disputes v1 and
+    // Payouts v1 handlers own theirs. Vendoring it anyway is what marks it
+    // served in the API Explorer catalog, which reads this list.
+    ungatedOperations: [["post", "/v2/payments/find-eligible-methods"]],
     operations: [
       ["get", "/v2/payments/authorizations/{authorization_id}"],
       ["post", "/v2/payments/authorizations/{authorization_id}/capture"],
@@ -185,6 +210,7 @@ const SLICES = [
       ["get", "/v2/payments/captures/{capture_id}"],
       ["post", "/v2/payments/captures/{capture_id}/refund"],
       ["get", "/v2/payments/refunds/{refund_id}"],
+      ["post", "/v2/payments/find-eligible-methods"],
     ],
   },
   {
@@ -921,6 +947,27 @@ function envelopeOf(doc, slice) {
 export function sliceOf(doc, slice) {
   const needed = new Set();
   const paths = {};
+  // An operation the router serves inside a gated family whose sandbox answers
+  // refuse it in another envelope. It is vendored, so the Explorer catalog
+  // marks it served, and it carries `gate: false`, so
+  // lib/emulator/openapi/index.ts leaves it to its handler. Each slice's note
+  // says what was measured.
+  const ungated = new Set(
+    (slice.ungatedOperations ?? []).map(
+      ([method, template]) => `${method} ${template}`,
+    ),
+  );
+  for (const key of ungated) {
+    if (
+      !slice.operations.some(
+        ([method, template]) => `${method} ${template}` === key,
+      )
+    ) {
+      throw new Error(
+        `${slice.file}: ungated ${key} is not one of the slice's operations`,
+      );
+    }
+  }
   for (const [method, template] of slice.operations) {
     const pathItem = doc.paths?.[template];
     const operation = pathItem?.[method];
@@ -938,10 +985,11 @@ export function sliceOf(doc, slice) {
     // gated; a gated family that grows one fails the refresh here, where a
     // person decides whether the handler owns that body or the route leaves
     // the emulated surface.
-    if (requestBody?.mediaTypes !== undefined && slice.gate !== false) {
+    const gated = slice.gate !== false && !ungated.has(`${method} ${template}`);
+    if (requestBody?.mediaTypes !== undefined && gated) {
       throw new Error(
         `${id} publishes its body as ${requestBody.mediaTypes.join(", ")} ` +
-          `and this slice is gated, but the pre-dispatch gate validates ` +
+          `and this operation is gated, but the pre-dispatch gate validates ` +
           `application/json, so the route would report as gated with nothing ` +
           `checking its body`,
       );
@@ -950,6 +998,7 @@ export function sliceOf(doc, slice) {
     paths[template][method] = {
       parameters: parametersOf(doc, pathItem, operation, needed),
       requestBody,
+      ...(slice.gate !== false && !gated ? { gate: false } : {}),
     };
   }
 
@@ -1223,7 +1272,8 @@ const README = (
 The request contracts \`lib/emulator/openapi/\` validates emulated requests
 against, sliced out of PayPal's published OpenAPI documents. Not every
 emulated request meets one: two of the families below are vendored with their
-gate off (see Deliberate omissions), and some routes the emulator serves have
+gate off, one operation is vendored with its own gate off (see Deliberate
+omissions), and some routes the emulator serves have
 no slice here at all, either because PayPal publishes no contract for them or
 because slicing one would buy nothing while their family is ungated.
 \`tests/unit/emulator-openapi.test.ts\` lists every ungated route with its
@@ -1313,6 +1363,15 @@ gate only has to know whether there is a schema to walk.
   nothing, and the credentialed run above is what settled it.
   \`POST /v1/customer/disputes/{id}/accept-claim\` has no body schema here
   for a second reason: PayPal publishes only \`multipart/form-data\` for it.
+- **\`POST /v2/payments/find-eligible-methods\`, on its own.** It sits in
+  the gated Payments v2 slice with \`gate: false\` on the operation, so the
+  Explorer catalog marks it served while the pre-dispatch gate leaves it to
+  \`lib/emulator/handlers/payments.ts\`. Sandbox answers its field rules
+  \`VALIDATION_ERROR\` with dotted field paths (\`customer.country_code\`)
+  and names of its own (\`eligibility_purchase_unit_requests\`), and its
+  structural refusals \`INVALID_REQUEST\` \`MALFORMED_REQUEST_JSON\`
+  (#619, measured 2026-10-01). The gate would answer every one of them
+  \`INVALID_REQUEST\` with JSON pointers.
 - **\`order_tracker_request.capture_id\`'s width and prefix.** It keeps
   \`required\` and \`type\` and loses \`minLength: 1\`, \`maxLength: 50\` and
   \`^[a-zA-Z0-9]*$\`, for the reason parameter patterns go: the emulator's

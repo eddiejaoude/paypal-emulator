@@ -440,6 +440,27 @@ const TRACKER_PATCH_PROBE: SandboxComparison = {
     "operation has been compared",
 };
 
+/**
+ * Measured by hand against sandbox while the route was written, on the base
+ * it was written on: the emulator served nothing there, so the run compared
+ * sandbox's answers with what the handler was then built to answer.
+ */
+const ELIGIBILITY_PROBE: SandboxComparison = {
+  kind: "compared",
+  commit: "0ac8d11",
+  date: "2026-10-01",
+  what:
+    "measured credentialed by hand (#619, three probe rounds, 44 requests) " +
+    "while lib/emulator/handlers/payments.ts was written on 0ac8d11, where " +
+    "this route was not yet served: the answer's shape (eligibility by " +
+    "presence, PayPal with can_be_vaulted, supplementary_data with the " +
+    "buyer's country), the INCLUDE and EXCLUDE constraint, and the envelope, " +
+    "field and issue of every refusal the handler answers. Each refusal is " +
+    "pinned in tests/unit/emulator-find-eligible-methods.test.ts. Not " +
+    "compared: the `links` decoration on the INVALID_REQUEST refusals, the " +
+    "email, phone and channel rules, and include_account_details",
+};
+
 // ─── The contract scenarios, by the name they carry ──────────────────────────
 //
 // The guard holds these against CONTRACT_SCENARIOS, so a scenario renamed in
@@ -515,6 +536,16 @@ const PAYOUTS_READ_UNGATED: UngatedValidation = {
     "Payouts v1 is vendored with its gate deliberately off, because sandbox " +
     "answers a payout schema violation VALIDATION_ERROR with prose issue " +
     "strings. A read carries no body to validate",
+};
+
+const ELIGIBILITY_UNGATED: UngatedValidation = {
+  validation: "handwritten",
+  why:
+    "vendored with its own gate off inside the gated Payments v2 slice, " +
+    "because sandbox answers this operation's field rules VALIDATION_ERROR " +
+    "with dotted field paths and its structural ones INVALID_REQUEST " +
+    "MALFORMED_REQUEST_JSON, so lib/emulator/handlers/payments.ts owns every " +
+    "refusal",
 };
 
 // ─── The differences that are decisions, named once where a family shares one ─
@@ -618,6 +649,21 @@ const PLAN_LIST_PRODUCT_FILTER =
   "a row predating the column is in that state, since the seeded sample " +
   "plans all bill for the seeded sample product (#390), so a fresh offline " +
   "Studio answers the filter for that product with its whole sample catalog.";
+
+const ELIGIBILITY_PAYPAL_ONLY =
+  "PayPal is the only eligible method offline: Venmo, Pay Later, PayPal " +
+  "Credit, cards, Apple Pay and Google Pay depend on a buyer, a device or a " +
+  "merchant configuration the emulator does not have, so they are absent.";
+
+const ELIGIBILITY_NO_BUYER_COUNTRY =
+  "supplementary_data.buyer_country_code echoes customer.country_code and is " +
+  "absent when the body names none, where sandbox works the country out " +
+  "from the request.";
+
+const ELIGIBILITY_NO_ACCOUNT_DETAILS =
+  "include_account_details and include_vault_tokens are accepted and add " +
+  "nothing: there is no buyer account to recognize and no vaulted token to " +
+  "return.";
 
 // ─── The rows ────────────────────────────────────────────────────────────────
 
@@ -852,6 +898,18 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     scenarios: [],
     driftFields: [],
     sandbox: UNVERIFIED,
+  }),
+  row({
+    operation: "POST /v2/payments/find-eligible-methods",
+    ungated: ELIGIBILITY_UNGATED,
+    differences: [
+      ELIGIBILITY_PAYPAL_ONLY,
+      ELIGIBILITY_NO_BUYER_COUNTRY,
+      ELIGIBILITY_NO_ACCOUNT_DETAILS,
+    ],
+    scenarios: [],
+    driftFields: [],
+    sandbox: ELIGIBILITY_PROBE,
   }),
 
   // ── Subscriptions v1 ───────────────────────────────────────────────────

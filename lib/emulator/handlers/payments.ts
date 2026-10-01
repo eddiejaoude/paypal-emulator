@@ -1,11 +1,13 @@
 /**
- * Payments v2 — the capture, the authorization and the refund.
+ * Payments v2 — the capture, the authorization, the refund, and the
+ * eligibility question a checkout page asks before it renders.
  * https://developer.paypal.com/docs/api/payments/v2/
  *
- * Two halves: the money-moving actions on an authorization (capture, void)
- * and on a capture (refund, full or partial), and the READ routes every one
- * of those objects links to with `self` — without them the emulator emitted
- * HATEOAS links that 404.
+ * Three parts: the money-moving actions on an authorization (capture, void)
+ * and on a capture (refund, full or partial), the READ routes every one of
+ * those objects links to with `self` — without them the emulator emitted
+ * HATEOAS links that 404 — and `find-eligible-methods`, which moves no money
+ * and stores nothing.
  */
 
 import {
@@ -29,17 +31,22 @@ import {
 } from "@/lib/emulator/handlers/payment-objects";
 import {
   asObject,
+  asString,
   buildRefund,
   captureIdFor,
+  debugId,
   notFound,
   orderIdForAuthorization,
   orderIdForCapture,
   parseRefundId,
   refundIdFor,
   unprocessable,
+  unprocessableAll,
   type EmulatorResponse,
   type Json,
 } from "@/lib/emulator/wire";
+import { invalid, validationFailure } from "@/lib/emulator/validate";
+import { isRecord } from "@/lib/explorer/form";
 import { WEBHOOK_EVENTS } from "@/types";
 import { nowIso } from "@/lib/now";
 import { roundMinorUnits } from "@/lib/money";
@@ -343,5 +350,331 @@ export async function handleGetRefund(
       totalRefunded: refund.totalRefunded,
       createTime: order.createdAt,
     }),
+  };
+}
+
+// ─── Find eligible methods ───────────────────────────────────────────────────
+//
+// `POST /v2/payments/find-eligible-methods` answers which payment methods a
+// buyer may be offered. PayPal's v6 web SDK sample calls it from its server
+// to hydrate the browser SDK (paypal-examples/v6-web-sdk-sample-integration,
+// server/node/src/customApiEndpoints/findEligibleMethods.ts), and the answer
+// says eligibility by PRESENCE: a method that is not eligible is absent from
+// `eligible_methods`, not present with a false flag. Measured on sandbox
+// (#619, 2026-10-01): an INCLUDE constraint of `["VENMO"]` answers
+// `{"eligible_methods":{"venmo":{…}}}` and nothing else.
+//
+// Offline, PayPal is the only eligible method. Venmo, Pay Later, PayPal
+// Credit, cards, Apple Pay and Google Pay all depend on a buyer, a device or
+// a merchant configuration the emulator does not have, so they are absent
+// and a page that hydrates from the answer offers the PayPal button alone.
+//
+// The gate in lib/emulator/openapi does not validate this operation (its
+// note in scripts/vendor-openapi.mjs says why), so the refusals below are
+// this handler's, each one measured on sandbox in #619 unless its comment
+// says it follows from a measured one. Sandbox refuses in three layers, and
+// so does this: the body's STRUCTURE first (400 INVALID_REQUEST, one detail),
+// then its FIELD rules (400 VALIDATION_ERROR, every failing rule), then the
+// business rule on the country (422).
+
+/** The payment sources `preferences.payment_source_constraint` may name. */
+const PAYMENT_SOURCES: Record<string, true> = {
+  PAYPAL: true,
+  VENMO: true,
+  PAYPAL_CREDIT: true,
+  PAYPAL_PAY_LATER: true,
+};
+
+const PAYMENT_FLOWS: Record<string, true> = {
+  ONE_TIME_PAYMENT: true,
+  RECURRING_PAYMENT: true,
+  VAULT_WITH_PAYMENT: true,
+  VAULT_WITHOUT_PAYMENT: true,
+};
+
+/** PayPal's `country_code` pattern; `C2` is China's PayPal-only code. */
+const COUNTRY_CODE = /^([A-Z]{2}|C2)$/;
+
+/** PayPal's `money.value` pattern. It accepts `-5`, and so does sandbox. */
+const MONEY_VALUE = /^((-?[0-9]+)|(-?([0-9]+)?[.][0-9]+))$/;
+
+const PURCHASE_UNITS_MAX = 10;
+const PAYMENT_SOURCES_MAX = 75;
+
+/**
+ * Sandbox's description for an enum value the payment-source constraint does
+ * not know. Those two fields answer INVALID_PARAMETER_VALUE under
+ * slash-separated paths, not MALFORMED_REQUEST_JSON under dotted ones.
+ */
+const INVALID_VALUE = "The value of a field is invalid.";
+
+/**
+ * The deserializer's refusal: a structure where a scalar belongs, a scalar
+ * where a structure belongs, or a value outside an enum. Sandbox names the
+ * field with dots (`preferences.payment_flow`) and reports only the first.
+ */
+function malformed(field: string): EmulatorResponse {
+  return validationFailure(
+    invalid(
+      "MALFORMED_REQUEST_JSON",
+      field,
+      "The request JSON is not well formed.",
+    ),
+  );
+}
+
+/** The first structural refusal the body earns, or null. */
+function eligibilityStructureFailure(body: unknown): EmulatorResponse | null {
+  // `[]` measured; any other non-object body fails the same way.
+  if (!isRecord(body)) return malformed("");
+
+  const { customer, purchase_units: units, preferences } = body;
+  if (customer !== undefined && !isRecord(customer))
+    return malformed("customer");
+
+  if (units !== undefined) {
+    // `"x"` and `["x"]` both measured as `purchase_units`.
+    if (!Array.isArray(units) || !units.every(isRecord)) {
+      return malformed("purchase_units");
+    }
+    if (
+      units.some((unit) => unit.amount !== undefined && !isRecord(unit.amount))
+    ) {
+      return malformed("purchase_units.amount");
+    }
+  }
+
+  if (preferences === undefined) return null;
+  if (!isRecord(preferences)) return malformed("preferences");
+  if (
+    preferences.payment_flow !== undefined &&
+    !Object.hasOwn(PAYMENT_FLOWS, asString(preferences.payment_flow))
+  ) {
+    return malformed("preferences.payment_flow");
+  }
+  // `include_account_details: "yes"` measured; its sibling flag is the same
+  // boolean in the same object.
+  for (const flag of ["include_account_details", "include_vault_tokens"]) {
+    const value = preferences[flag];
+    if (value !== undefined && typeof value !== "boolean") {
+      return malformed(`preferences.${flag}`);
+    }
+  }
+
+  const constraint = preferences.payment_source_constraint;
+  if (constraint === undefined) return null;
+  // Not measured: an object where the deserializer met a scalar, which every
+  // measured member of this body answers MALFORMED_REQUEST_JSON.
+  if (!isRecord(constraint)) {
+    return malformed("preferences.payment_source_constraint");
+  }
+  const { constraint_type: type, payment_sources: sources } = constraint;
+  if (type !== undefined && type !== "INCLUDE" && type !== "EXCLUDE") {
+    return validationFailure(
+      invalid(
+        "INVALID_PARAMETER_VALUE",
+        "preferences/constraint_type",
+        INVALID_VALUE,
+      ),
+    );
+  }
+  if (sources === undefined) return null;
+  if (!Array.isArray(sources)) {
+    return malformed("preferences.payment_source_constraint.payment_sources");
+  }
+  const unknown = sources.findIndex(
+    (source) => !Object.hasOwn(PAYMENT_SOURCES, asString(source)),
+  );
+  if (unknown === -1) return null;
+  // Case matters: `"paypal"` is refused like `"BOGUS"`.
+  return validationFailure(
+    invalid(
+      "INVALID_PARAMETER_VALUE",
+      `preferences/payment_sources/${unknown}`,
+      INVALID_VALUE,
+    ),
+  );
+}
+
+type EligibilityIssue =
+  | "MISSING_REQUIRED_PARAMETER"
+  | "INVALID_PARAMETER_SYNTAX"
+  | "INVALID_STRING_LENGTH"
+  | "INVALID_ARRAY_LENGTH";
+
+interface EligibilityDetail {
+  field: string;
+  issue: EligibilityIssue;
+}
+
+/**
+ * Every field rule the (structurally sound) body breaks. The field names are
+ * sandbox's, not the document's: `eligibility_purchase_unit_requests` for
+ * `purchase_units`, and the bare leaf (`currency_code`, `value`,
+ * `payment_sources`) for everything below `customer`.
+ */
+function eligibilityFieldViolations(
+  body: Record<string, unknown>,
+): EligibilityDetail[] {
+  const details: EligibilityDetail[] = [];
+  const customer = isRecord(body.customer) ? body.customer : {};
+  const country = customer.country_code;
+  if (country !== undefined) {
+    // `"USA"` answers both issues; `"us"` and `12` answer the syntax alone.
+    if (typeof country === "string" && country.length !== 2) {
+      details.push({
+        field: "customer.country_code",
+        issue: "INVALID_STRING_LENGTH",
+      });
+    }
+    if (typeof country !== "string" || !COUNTRY_CODE.test(country)) {
+      details.push({
+        field: "customer.country_code",
+        issue: "INVALID_PARAMETER_SYNTAX",
+      });
+    }
+  }
+
+  const units = Array.isArray(body.purchase_units)
+    ? body.purchase_units.filter(isRecord)
+    : null;
+  // `[]` and eleven units both measured.
+  if (units && (units.length === 0 || units.length > PURCHASE_UNITS_MAX)) {
+    details.push({
+      field: "eligibility_purchase_unit_requests",
+      issue: "INVALID_ARRAY_LENGTH",
+    });
+  }
+  for (const unit of units ?? []) {
+    if (!isRecord(unit.amount)) continue;
+    const currency = unit.amount.currency_code;
+    if (currency === undefined) {
+      details.push({
+        field: "currency_code",
+        issue: "MISSING_REQUIRED_PARAMETER",
+      });
+    } else if (asString(currency).length !== 3) {
+      details.push({ field: "currency_code", issue: "INVALID_STRING_LENGTH" });
+    }
+    // An absent or empty value is answered 200, and so is `100` as a number:
+    // sandbox reads it as its text, which the pattern accepts.
+    const value = unit.amount.value;
+    const text = typeof value === "number" ? String(value) : asString(value);
+    if (value !== undefined && text !== "" && !MONEY_VALUE.test(text)) {
+      details.push({ field: "value", issue: "INVALID_PARAMETER_SYNTAX" });
+    }
+  }
+
+  const preferences = isRecord(body.preferences) ? body.preferences : {};
+  const constraint = preferences.payment_source_constraint;
+  if (isRecord(constraint)) {
+    if (constraint.constraint_type === undefined) {
+      details.push({
+        field: "constraint_type",
+        issue: "MISSING_REQUIRED_PARAMETER",
+      });
+    }
+    const sources = constraint.payment_sources;
+    if (sources === undefined) {
+      details.push({
+        field: "payment_sources",
+        issue: "MISSING_REQUIRED_PARAMETER",
+      });
+    } else if (
+      Array.isArray(sources) &&
+      (sources.length === 0 || sources.length > PAYMENT_SOURCES_MAX)
+    ) {
+      details.push({ field: "payment_sources", issue: "INVALID_ARRAY_LENGTH" });
+    }
+  }
+
+  // Two purchase units missing a currency are one detail at sandbox, whose
+  // field names carry no index.
+  const seen = new Set<string>();
+  return details.filter(({ field, issue }) => {
+    const key = `${field} ${issue}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+/**
+ * The validator's refusal, in the envelope sandbox answers it with: no
+ * `location` or `description` per detail, a sentence of its own for the
+ * message, and `information_link` as a bare string.
+ */
+function eligibilityValidationError(
+  details: EligibilityDetail[],
+): EmulatorResponse {
+  return {
+    status: 400,
+    body: {
+      name: "VALIDATION_ERROR",
+      details,
+      message: "Invalid request. See details.",
+      information_link:
+        "https://developer.paypal.com/docs/api/payments/#errors",
+      debug_id: debugId(),
+    },
+  };
+}
+
+/**
+ * `POST /v2/payments/find-eligible-methods`.
+ * https://developer.paypal.com/api/payments/v2/find-eligible-methods
+ */
+export function handleFindEligibleMethods(body: unknown): EmulatorResponse {
+  const malformedBody = eligibilityStructureFailure(body);
+  if (malformedBody) return malformedBody;
+  const request = isRecord(body) ? body : {};
+
+  const violations = eligibilityFieldViolations(request);
+  if (violations.length > 0) return eligibilityValidationError(violations);
+
+  const customer = isRecord(request.customer) ? request.customer : {};
+  const country = asString(customer.country_code);
+  // `C2` passes the pattern and fails here, measured.
+  if (country === "C2") {
+    return unprocessableAll([
+      {
+        field: "customer/country_code",
+        location: "body",
+        issue: "INVALID_COUNTRY_CODE",
+        description:
+          "Country code is invalid. Please refer to https://developer.paypal.com/docs/integration/direct/rest/country-codes/ for a list of supported country codes.",
+      },
+    ]);
+  }
+
+  const preferences = isRecord(request.preferences) ? request.preferences : {};
+  const constraint = isRecord(preferences.payment_source_constraint)
+    ? preferences.payment_source_constraint
+    : null;
+  const named =
+    constraint !== null &&
+    Array.isArray(constraint.payment_sources) &&
+    constraint.payment_sources.includes("PAYPAL");
+  // INCLUDE without PAYPAL and EXCLUDE with it both leave nothing offline,
+  // and an empty `eligible_methods` is what sandbox answers when nothing it
+  // was allowed to consider is eligible.
+  const paypalEligible =
+    constraint === null ||
+    (constraint.constraint_type === "INCLUDE" ? named : !named);
+
+  return {
+    status: 200,
+    body: {
+      eligible_methods: paypalEligible
+        ? { paypal: { can_be_vaulted: true } }
+        : {},
+      // Undocumented, and on every sandbox answer. Sandbox works the buyer's
+      // country out from the request when the body does not name one; the
+      // emulator has nothing to work it out from, so it echoes a named
+      // country and otherwise leaves the field out rather than invent one.
+      ...(country
+        ? { supplementary_data: { buyer_country_code: country } }
+        : {}),
+    },
   };
 }

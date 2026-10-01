@@ -200,6 +200,17 @@ export const HAND_MAINTAINED_ROUTES: readonly RouterRoute[] = [
     ["v1", "payments", "payouts-item", "ITEM-1", "cancel"],
     PAYOUTS_UNGATED,
   ),
+
+  // ── Payments v2 find-eligible-methods: vendored with its own gate off
+  // inside the gated Payments v2 slice. Sandbox answers its field rules
+  // VALIDATION_ERROR with dotted field paths and its structural ones
+  // INVALID_REQUEST MALFORMED_REQUEST_JSON (#619, measured), so
+  // lib/emulator/handlers/payments.ts owns its refusals. ─────────────────
+  ungatedRoute(
+    "POST",
+    ["v2", "payments", "find-eligible-methods"],
+    "Payments v2 find-eligible-methods: sandbox answers VALIDATION_ERROR",
+  ),
 ];
 
 /** The rows recorded as gated, i.e. validated before dispatch. */

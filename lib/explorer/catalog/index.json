@@ -954,7 +954,7 @@
       "path": "/v2/payments/find-eligible-methods",
       "summary": "Find a list of eligible payment methods.",
       "tags": ["find-eligible-methods"],
-      "emulated": false
+      "emulated": true
     },
     {
       "id": "POST /v3/vault/payment-tokens",

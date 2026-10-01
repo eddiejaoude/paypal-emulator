@@ -13,7 +13,7 @@ headers and responses those slices drop. `lib/explorer/catalog.ts` loads it,
 | Family                      | Title                 | API version | Operations | Emulated |   Bytes |
 | --------------------------- | --------------------- | ----------- | ---------: | -------: | ------: |
 | `checkout_orders_v2`        | Orders                | 2.32        |          9 |        7 | 288,812 |
-| `payments_payment_v2`       | Payments              | 2.12        |          8 |        6 |  71,009 |
+| `payments_payment_v2`       | Payments              | 2.12        |          8 |        7 |  71,008 |
 | `billing_subscriptions_v1`  | Subscriptions         | 1.8         |         16 |       16 |  97,898 |
 | `catalogs_products_v1`      | Catalog Products      | 1.0         |          4 |        4 |  28,873 |
 | `customer_disputes_v1`      | Disputes              | 1.11        |         15 |        4 |  54,793 |
@@ -23,7 +23,7 @@ headers and responses those slices drop. `lib/explorer/catalog.ts` loads it,
 | `invoicing_v2`              | Invoices              | 2.6         |         22 |        9 | 118,068 |
 | `payments_payouts_batch_v1` | Payouts               | 1.9         |          4 |        4 |  24,236 |
 
-102 operations in total, 65 of them served by the local
+102 operations in total, 66 of them served by the local
 emulator. The rest need the PayPal sandbox: the Explorer keeps them selectable
 and says so rather than hiding them, because a missing operation reads as
 "PayPal does not publish this".

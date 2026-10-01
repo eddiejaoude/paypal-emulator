@@ -94,6 +94,13 @@ type VendoredBody =
 interface VendoredOperation {
   parameters: VendoredParameter[];
   requestBody: VendoredBody | null;
+  /**
+   * `false` on an operation a gated slice vendors and this gate must leave to
+   * its handler, because sandbox refuses it in another envelope than the one
+   * the rest of its document pins. `POST /v2/payments/find-eligible-methods`
+   * is the one (#619): see its note in scripts/vendor-openapi.mjs.
+   */
+  gate?: false;
 }
 
 export interface VendoredSpec {
@@ -201,6 +208,7 @@ for (const spec of GATED_SPECS) {
   for (const [template, methods] of Object.entries(spec.paths)) {
     const segments = template.replace(/^\//, "").split("/");
     for (const [method, operation] of Object.entries(methods)) {
+      if (operation.gate === false) continue;
       const shape = `${method.toUpperCase()} ${segments.length}`;
       (BY_SHAPE[shape] ??= []).push({
         id: `${method.toUpperCase()} ${template}`,
