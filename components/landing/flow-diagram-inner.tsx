@@ -198,7 +198,7 @@ export function buildNodes(mode: Mode): LandingNode[] {
       position: { x: 0, y: 150 },
       data: {
         title: "Your app",
-        sub: "PAYPAL_API_BASE points at Studio — the one line you change",
+        sub: "PAYPAL_API_BASE points at Studio: the one line you change",
         tone: "blue",
       },
     },
@@ -209,7 +209,7 @@ export function buildNodes(mode: Mode): LandingNode[] {
       parentId: "studio",
       data: {
         title: "Recording API proxy",
-        sub: "/api/paypal — every call logged: status, latency, debug_id",
+        sub: "/api/paypal logs every call: status, latency, debug_id",
         tone: "sky",
       },
     },
@@ -220,7 +220,7 @@ export function buildNodes(mode: Mode): LandingNode[] {
       parentId: "studio",
       data: {
         title: "PayPal emulator",
-        sub: "/api/mock — stateful orders, subscriptions, disputes",
+        sub: "/api/mock: stateful orders, subscriptions, disputes",
         tone: "violet",
         dimmed: mode !== "offline",
       },
@@ -243,7 +243,7 @@ export function buildNodes(mode: Mode): LandingNode[] {
       parentId: "studio",
       data: {
         title: "Dashboard · SQLite",
-        sub: "payments, subscribers, disputes, events — ⌘K searchable",
+        sub: "payments, subscribers, disputes, events (⌘K searchable)",
         tone: "zinc",
       },
     },
@@ -264,7 +264,7 @@ export function buildNodes(mode: Mode): LandingNode[] {
       position: { x: 760, y: 250 },
       data: {
         title: "Cloudflare tunnel",
-        sub: "*.trycloudflare.com — auto-registered PayPal webhook",
+        sub: "*.trycloudflare.com: auto-registered PayPal webhook",
         tone: "orange",
         dimmed: mode !== "tunnel",
       },
@@ -360,7 +360,7 @@ const WIRES: Wire[] = [
     sourceHandle: "sl",
     target: "relay",
     targetHandle: "tr",
-    label: "polled every few seconds — no tunnel",
+    label: "polled every few seconds: no tunnel",
     modes: ["poll"],
     packet: { dur: 2.2, begin: 0.8 },
   },
@@ -491,10 +491,10 @@ const EDGE_TYPES = { wire: WireEdge };
 
 const CAPTIONS: Record<Mode, string> = {
   offline:
-    "No credentials: the emulator answers — orders, approvals, captures, and signed webhooks, entirely on your machine. No PayPal account, no internet.",
+    "No credentials: the emulator answers orders, approvals, captures, and signed webhooks, entirely on your machine. No PayPal account, no internet.",
   tunnel:
-    "Add a sandbox app, switch Studio's API target, and the same base URL forwards to PayPal's sandbox. The Cloudflare tunnel auto-registers as a webhook endpoint, so deliveries hit your local handler in real time — no deploy, no ngrok config.",
-  poll: "No tunnel, no inbound connectivity: Studio polls PayPal for new webhook events every few seconds — works behind any firewall — and forwards them to your local handler, signed by Studio.",
+    "Add a sandbox app, switch Studio's API target, and the same base URL forwards to PayPal's sandbox. The Cloudflare tunnel auto-registers as a webhook endpoint, so deliveries hit your local handler in real time: no deploy, no ngrok config.",
+  poll: "No tunnel, no inbound connectivity: Studio polls PayPal for new webhook events every few seconds (works behind any firewall) and forwards them to your local handler, signed by Studio.",
 };
 
 const MODES: Array<{ id: Mode; label: string; activeChip: string }> = [

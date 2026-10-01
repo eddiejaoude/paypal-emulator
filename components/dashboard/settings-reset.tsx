@@ -78,7 +78,7 @@ export function ResetButton({ eventCount, mode, orphaned }: Props) {
       setError(
         err instanceof Error
           ? err.message
-          : "Reset failed — your data was not fully deleted.",
+          : "Reset failed: your data was not fully deleted.",
       );
       setState("idle");
     }
@@ -115,7 +115,7 @@ export function ResetButton({ eventCount, mode, orphaned }: Props) {
             <span className="font-semibold">
               {mode} environment&apos;s data
             </span>{" "}
-            — synced PayPal records, subscribers,{" "}
+            including synced PayPal records, subscribers,{" "}
             {eventCount > 0
               ? `${eventCount} received webhook event${eventCount !== 1 ? "s" : ""}`
               : "received webhook events"}

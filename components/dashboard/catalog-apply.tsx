@@ -39,7 +39,7 @@ export function CatalogApply({ status, mode }: Props) {
     run(applyCatalogAction, {
       onSuccess: (res) => {
         if (res.blocked) {
-          setError("Nothing applied — an immutable change needs a revision.");
+          setError("Nothing applied: an immutable change needs a revision.");
         } else {
           const n = res.applied?.length ?? 0;
           setDone(
@@ -71,7 +71,7 @@ export function CatalogApply({ status, mode }: Props) {
         disabled={!canApply || isPending}
         title={
           status === "blocked"
-            ? "Resolve the immutable change first — a revision flow arrives in a later phase"
+            ? "Resolve the immutable change first. A revision flow arrives in a later phase"
             : `Create/update products and plans in ${target}`
         }
         className="font-medium disabled:cursor-not-allowed"

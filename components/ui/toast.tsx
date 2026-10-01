@@ -134,7 +134,7 @@ export function useToast(): ToastApi {
   const api = useContext(ToastContext);
   if (!api) {
     throw new Error(
-      "useToast() requires <ToastProvider> — it is mounted in app/dashboard/layout.tsx",
+      "useToast() requires <ToastProvider>. It is mounted in app/dashboard/layout.tsx",
     );
   }
   return api;
@@ -185,7 +185,7 @@ export function actionMessage(
   ) {
     parts.push(`next billing ${fmtDate(nextBillingDate)}`);
   }
-  return parts.length > 0 ? `${headline} — ${parts.join(", ")}` : headline;
+  return parts.length > 0 ? `${headline}: ${parts.join(", ")}` : headline;
 }
 
 /**

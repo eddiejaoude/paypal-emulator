@@ -69,20 +69,20 @@ function StatusDetail({ row }: { row: CoverageRow }) {
     case "failing":
       return (
         <span className="text-xs text-red-400">
-          Delivered {row.attempted}× — your handler never returned 2xx
+          Delivered {row.attempted}×: your handler never returned 2xx
         </span>
       );
     case "unforwarded":
       return (
         <span className="text-xs text-amber-400/90">
-          Seen {row.seen}× but never delivered — nothing of this type was ever
+          Seen {row.seen}× but never delivered: nothing of this type was ever
           offered to your handler
         </span>
       );
     case "blocked":
       return (
         <span className="text-xs text-orange-400/90">
-          {row.blocked}× refused by Studio — signature verification failed, so
+          {row.blocked}× refused by Studio: signature verification failed, so
           your handler never saw them
         </span>
       );
@@ -107,7 +107,7 @@ function StatusDetail({ row }: { row: CoverageRow }) {
  * carries the hint that explains why it has no link.
  */
 function CoverageChip({ row }: { row: CoverageRow }) {
-  const verdict = `${row.type} — ${STATUS_LABEL[row.status]}`;
+  const verdict = `${row.type}: ${STATUS_LABEL[row.status]}`;
   const shape = `block rounded border px-1.5 py-0.5 font-mono text-[10px] leading-4 ${STATUS_CHIP[row.status]}`;
 
   return row.simulatable ? (
@@ -116,7 +116,7 @@ function CoverageChip({ row }: { row: CoverageRow }) {
       data-testid="coverage-chip"
       data-type={row.type}
       data-status={row.status}
-      aria-label={`${verdict} — simulate one from the Test Lab`}
+      aria-label={`${verdict}. Simulate one from the Test Lab`}
       title={`${verdict}. ${row.description}. Simulate one from the Test Lab.`}
       className={`${shape} transition-colors hover:border-zinc-500 hover:text-zinc-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-blue-500`}
     >
@@ -191,7 +191,7 @@ export function HandlerCoverage({
         <div className="rounded-lg border border-zinc-800 bg-zinc-900">
           <div className="border-b border-zinc-800 px-4 py-3">
             <p className="text-xs text-zinc-400">
-              Measured against real deliveries to your forward target — an event
+              Measured against real deliveries to your forward target: an event
               type counts as covered once your handler has returned 2xx for it.
               Seeded sample events don&apos;t count.
             </p>
@@ -254,7 +254,7 @@ export function HandlerCoverage({
                           }`}
                           title={
                             row.status === "covered"
-                              ? "Critical for money handling — and covered"
+                              ? "Critical for money handling, and covered"
                               : "Missing this event breaks money handling"
                           }
                         >

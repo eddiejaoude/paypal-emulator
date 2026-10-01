@@ -281,7 +281,7 @@ export function ConnectWizard({
           <StepHeading
             n={2}
             title="Receive webhooks locally"
-            sub="Studio delivers events straight to your handler — no tunnel, no public URL, no account."
+            sub="Studio delivers events straight to your handler: no tunnel, no public URL, no account."
           />
 
           <SnippetCard
@@ -294,7 +294,7 @@ export function ConnectWizard({
             <p className="font-medium text-zinc-200">Two ways to fire events</p>
             <ul className="mt-2 space-y-1.5">
               <li>
-                <span className="text-zinc-300">Automatically</span> — capturing
+                <span className="text-zinc-300">Automatically</span>: capturing
                 an order through the emulator fires{" "}
                 <code className="font-mono text-zinc-300">
                   PAYMENT.CAPTURE.COMPLETED
@@ -302,7 +302,7 @@ export function ConnectWizard({
                 at your handler.
               </li>
               <li>
-                <span className="text-zinc-300">Manually</span> — pick any order
+                <span className="text-zinc-300">Manually</span>: pick any order
                 or subscriber in the{" "}
                 <Link
                   href="/dashboard/sandbox"
@@ -328,9 +328,8 @@ export function ConnectWizard({
             <code className="font-mono text-zinc-400">
               supplementary_data.related_ids.order_id
             </code>{" "}
-            — so lookups built offline keep resolving after you switch to the
-            real sandbox. Signature verification also passes — the emulator
-            answers{" "}
+            so lookups built offline keep resolving after you switch to the real
+            sandbox. Signature verification also passes: the emulator answers{" "}
             <code className="font-mono text-zinc-400">
               verify-webhook-signature
             </code>{" "}
@@ -350,7 +349,7 @@ export function ConnectWizard({
                 verify-webhook-signature
               </code>{" "}
               with those headers plus the webhook id of the endpoint PayPal
-              delivered to — with the tunnel running, that&apos;s Studio&apos;s
+              delivered to. With the tunnel running, that&apos;s Studio&apos;s
               auto-registered webhook:
             </p>
             {tunnelWebhookId ? (
@@ -363,7 +362,7 @@ export function ConnectWizard({
             ) : (
               <p className="mt-2 text-zinc-400">
                 Start the tunnel (with credentials set) and its webhook id
-                appears here — it&apos;s also shown in the tunnel popover in the
+                appears here. It&apos;s also shown in the tunnel popover in the
                 header.
               </p>
             )}
@@ -374,7 +373,7 @@ export function ConnectWizard({
                 x-studio-signature-verification
               </code>{" "}
               (verified / studio-signed / polled / unverified). A delivery that
-              FAILS verification never reaches this endpoint at all — Studio
+              FAILS verification never reaches this endpoint at all. Studio
               stores it, shows it on the Webhooks page with the reason, and
               stops there.
             </p>
@@ -430,7 +429,7 @@ export function ConnectWizard({
                   PAYPAL_API_BASE=http://localhost:2999/api/paypal
                 </code>{" "}
                 instead and the proxy follows Studio&apos;s own API target, so
-                the calls stay recorded — but the client id and secret above are
+                the calls stay recorded. But the client id and secret above are
                 still the ones your app sends. The proxy relays your{" "}
                 <code className="font-mono text-zinc-300">Authorization</code>{" "}
                 header unchanged; it never signs a call with the sandbox app
@@ -452,14 +451,14 @@ export function ConnectWizard({
             <span className="font-mono text-zinc-300">
               {MODE_CONTROL_LABEL}
             </span>{" "}
-            in the sidebar — adding an app stores and selects it, and does not
+            in the sidebar. Adding an app stores and selects it, and does not
             move Studio off the emulator by itself. Studio keeps its own copy of
             the credentials, so there is no second .env file to edit and nothing
             to restart.
           </p>
 
           <div className="rounded-lg border border-zinc-800 bg-zinc-900 p-4 text-xs text-zinc-400">
-            The calls are identical across environments — only the credentials
+            The calls are identical across environments: only the credentials
             and <code className="font-mono text-zinc-200">PAYPAL_API_BASE</code>{" "}
             differ. Nothing in your integration code changes.
           </div>

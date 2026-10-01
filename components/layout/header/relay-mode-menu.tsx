@@ -30,7 +30,7 @@ export function RelayModeMenu({
       >
         <p className="text-xs font-medium text-zinc-200">Cloudflare tunnel</p>
         <p className="mt-0.5 text-[11px] text-zinc-400">
-          Public URL — PayPal pushes deliveries in real time, signatures intact.
+          Public URL: PayPal pushes deliveries in real time, signatures intact.
           Needs the cloudflared binary.
         </p>
       </Button>
@@ -45,7 +45,7 @@ export function RelayModeMenu({
           Poll PayPal <span className="text-zinc-400">(no tunnel)</span>
         </p>
         <p className="mt-0.5 text-[11px] text-zinc-400">
-          Studio pulls new events every few seconds — no inbound connectivity,
+          Studio pulls new events every few seconds: no inbound connectivity,
           works behind firewalls. Forwards are Studio-signed and verify through
           Studio&apos;s API base.
         </p>
