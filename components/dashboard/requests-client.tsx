@@ -16,8 +16,14 @@ import {
 import { buildCurlCommand } from "@/lib/curl";
 import { buildHar, exportFileName } from "@/lib/har";
 import { buildPostmanCollection } from "@/lib/postman";
+import { ERROR_INBOX_HREF } from "@/lib/error-groups";
 import { explainPayPalError } from "@/lib/paypal-errors";
 import { fmtTimeWithSeconds, httpStatusClass } from "@/lib/format";
+import { ErrorExplanationCard } from "@/components/dashboard/error-explanation-card";
+import {
+  METHOD_STYLES,
+  TARGET_STYLES,
+} from "@/components/dashboard/request-styles";
 import { InspectJourneyLink } from "@/components/dashboard/inspect-journey-link";
 import {
   formatHeaderLines,
@@ -77,23 +83,6 @@ function download(fileName: string, text: string, type: string): void {
   URL.revokeObjectURL(url);
 }
 
-const METHOD_STYLES: Record<string, string> = {
-  GET: "bg-zinc-800 text-zinc-300",
-  POST: "bg-blue-950 text-blue-400",
-  PUT: "bg-amber-950 text-amber-400",
-  PATCH: "bg-amber-950 text-amber-400",
-  DELETE: "bg-red-950 text-red-400",
-};
-
-const TARGET_STYLES: Record<string, string> = {
-  emulator: "border-violet-900/50 bg-violet-950/40 text-violet-400",
-  sandbox: "border-green-900/50 bg-green-950/40 text-green-400",
-  // A request answered from a recorded cassette rather than a real one
-  // (#44). Teal, so a replayed exchange never reads as one that just
-  // happened against PayPal.
-  cassette: "border-teal-900/50 bg-teal-950/40 text-teal-300",
-};
-
 /**
  * How long a row introduced by a prop update keeps its arrival tint. Reduced
  * motion keeps the same state change without transitioning between colours.
@@ -101,6 +90,18 @@ const TARGET_STYLES: Record<string, string> = {
 
 /** `freshIds` at rest: one shared empty Set, so clearing it never re-renders. */
 const NO_FRESH: ReadonlySet<string> = new Set();
+
+/** The query parameter a filtered list is addressed by, for its links. */
+function filterParams(filter: ApiLogFilter): Record<string, string> {
+  switch (filter.by) {
+    case "resource":
+      return { resource: filter.value };
+    case "requestId":
+      return { requestId: filter.value };
+    case "errorGroup":
+      return { errorGroup: filter.value };
+  }
+}
 
 function pretty(text: string): string {
   try {
@@ -126,31 +127,7 @@ function ErrorExplainer({ log }: { log: ApiLogEntry }) {
       </SectionLabel>
       <div className="space-y-2">
         {explanations.map((e) => (
-          <div
-            key={e.code}
-            className="rounded-lg border border-red-900/40 bg-red-950/10 p-4"
-          >
-            <p className="font-mono text-xs font-semibold text-red-400">
-              {e.code}
-            </p>
-            <p className="mt-1.5 text-xs text-zinc-300">{e.meaning}</p>
-            <p className="mt-1 text-xs text-zinc-400">
-              <span className="text-zinc-400">Likely cause:</span> {e.cause}
-            </p>
-            <p className="mt-1 text-xs text-zinc-400">
-              <span className="text-zinc-400">Fix:</span> {e.fix}
-            </p>
-            {e.docsUrl && (
-              <a
-                href={e.docsUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="mt-2 inline-block text-xs text-blue-400 underline underline-offset-2 hover:text-blue-300"
-              >
-                PayPal docs →
-              </a>
-            )}
-          </div>
+          <ErrorExplanationCard key={e.code} explanation={e} />
         ))}
       </div>
     </section>
@@ -617,12 +594,9 @@ export function RequestsClient({
   // draws).
   const lastPage = Math.max(1, Math.ceil(total / pageSize));
   const pageOutOfRange = total > 0 && page > lastPage;
-  const filterHref = filter
-    ? `/dashboard/requests?${new URLSearchParams(
-        filter.by === "resource"
-          ? { resource: filter.value }
-          : { requestId: filter.value },
-      ).toString()}`
+  const filterQuery = filter ? filterParams(filter) : null;
+  const filterHref = filterQuery
+    ? `/dashboard/requests?${new URLSearchParams(filterQuery).toString()}`
     : "/dashboard/requests";
 
   return (
@@ -679,7 +653,7 @@ export function RequestsClient({
               (pageOutOfRange ? (
                 <EmptyRow
                   colSpan={8}
-                  message={`Page ${page} doesn't exist: this id matched ${total} ${total === 1 ? "call" : "calls"} across ${lastPage} ${lastPage === 1 ? "page" : "pages"}.`}
+                  message={`Page ${page} doesn't exist: this ${filter?.by === "errorGroup" ? "group has" : "id matched"} ${total} ${total === 1 ? "call" : "calls"} across ${lastPage} ${lastPage === 1 ? "page" : "pages"}.`}
                   hint={
                     <ButtonLink
                       href={filterHref}
@@ -687,6 +661,20 @@ export function RequestsClient({
                       className="text-blue-400 hover:text-blue-300"
                     >
                       Go to page 1
+                    </ButtonLink>
+                  }
+                />
+              ) : filter?.by === "errorGroup" ? (
+                <EmptyRow
+                  colSpan={8}
+                  message="No recorded call belongs to this error group now."
+                  hint={
+                    <ButtonLink
+                      href={ERROR_INBOX_HREF}
+                      variant="link"
+                      className="text-blue-400 hover:text-blue-300"
+                    >
+                      Open recurring errors
                     </ButtonLink>
                   }
                 />
@@ -908,11 +896,7 @@ export function RequestsClient({
           basePath="/dashboard/requests"
           label="recorded calls"
           hint="click a row for headers, bodies and what it is correlated with"
-          extraParams={
-            filter.by === "resource"
-              ? { resource: filter.value }
-              : { requestId: filter.value }
-          }
+          extraParams={filterParams(filter)}
         />
       ) : (
         <div className="border-t border-zinc-800 px-5 py-3">
