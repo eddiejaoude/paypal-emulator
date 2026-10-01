@@ -407,11 +407,11 @@ async function relayToApp(
   // Bounded twice: never longer than FORWARD_TIMEOUT_MS, never past the
   // acknowledgment deadline, which ACKNOWLEDGMENT_WINDOW_MS keeps under
   // PayPal's roughly 30 seconds.
-  const forwardDeadlineMs = Math.min(
+  const forwardBudgetMs = Math.min(
     FORWARD_TIMEOUT_MS,
     ackDeadlineEpochMs - Date.now(),
   );
-  if (forwardDeadlineMs < MIN_FORWARD_BUDGET_MS) {
+  if (forwardBudgetMs < MIN_FORWARD_BUDGET_MS) {
     console.warn(
       `[studio] Not forwarding ${opts.rowId} on this attempt: less than ` +
         `${MIN_FORWARD_BUDGET_MS / 1000}s of PayPal's acknowledgment window ` +
@@ -424,7 +424,7 @@ async function relayToApp(
   }
   const accepted = await forwardStored({
     ...opts,
-    timeoutMs: forwardDeadlineMs,
+    timeoutMs: forwardBudgetMs,
   });
   return NextResponse.json(body, { status: accepted ? 200 : 502 });
 }
