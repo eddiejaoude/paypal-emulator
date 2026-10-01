@@ -1,6 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, useCallback } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+  useCallback,
+} from "react";
 import { useRouter } from "next/navigation";
 import type { SearchItem } from "@/app/api/studio/search/route";
 import type { SyncStatus } from "@/lib/sync-status";
@@ -445,47 +452,55 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
     };
   }, []);
 
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") {
-        onClose();
-        return;
-      }
-      // Keep Tab inside the dialog — without this it escapes into the page
-      // behind the backdrop. The cycle comes from lib/focus-trap so a result
-      // row that grows a link or a select stays inside it.
-      if (e.key === "Tab" && panelRef.current) {
-        const next = nextTrapFocus(
-          [
-            ...panelRef.current.querySelectorAll<HTMLElement>(
-              FOCUSABLE_SELECTOR,
-            ),
-          ],
-          document.activeElement as HTMLElement | null,
-          e.shiftKey,
-        );
-        if (next) {
-          e.preventDefault();
-          next.focus();
-        }
-        return;
-      }
-      if (e.key === "ArrowDown") {
-        e.preventDefault();
-        setActive((a) => Math.min(a + 1, results.length - 1));
-      }
-      if (e.key === "ArrowUp") {
-        e.preventDefault();
-        setActive((a) => Math.max(a - 1, 0));
-      }
-      if (e.key === "Enter" && results[active]) {
-        e.preventDefault();
-        activate(results[active]);
-      }
+  // An Effect Event, not a listener re-subscribed whenever `results` change:
+  // a re-subscription runs in a passive effect AFTER the commit, so a key
+  // pressed between the two reached the previous render's `results`. That
+  // gap is real here because records and the mode load on separate fetches:
+  // with records in and the mode not, a record is first; the mode then puts
+  // the action first, and an Enter in that gap opened the record the screen
+  // no longer showed first (#486). React updates an Effect Event during the
+  // commit itself, so a key always acts on what is on screen.
+  const onKey = useEffectEvent((e: KeyboardEvent) => {
+    if (e.key === "Escape") {
+      onClose();
+      return;
     }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [results, active, onClose, activate]);
+    // Keep Tab inside the dialog — without this it escapes into the page
+    // behind the backdrop. The cycle comes from lib/focus-trap so a result
+    // row that grows a link or a select stays inside it.
+    if (e.key === "Tab" && panelRef.current) {
+      const next = nextTrapFocus(
+        [...panelRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)],
+        document.activeElement as HTMLElement | null,
+        e.shiftKey,
+      );
+      if (next) {
+        e.preventDefault();
+        next.focus();
+      }
+      return;
+    }
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      setActive((a) => Math.min(a + 1, results.length - 1));
+    }
+    if (e.key === "ArrowUp") {
+      e.preventDefault();
+      setActive((a) => Math.max(a - 1, 0));
+    }
+    if (e.key === "Enter" && results[active]) {
+      e.preventDefault();
+      activate(results[active]);
+    }
+  });
+
+  useEffect(() => {
+    function onWindowKey(e: KeyboardEvent) {
+      onKey(e);
+    }
+    window.addEventListener("keydown", onWindowKey);
+    return () => window.removeEventListener("keydown", onWindowKey);
+  }, []);
 
   const loading = records === null;
 
