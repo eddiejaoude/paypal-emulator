@@ -544,7 +544,7 @@ async function fetchAllPages<T>(
   if (first.totalPages > MAX_PAGES) {
     console.warn(
       `[paypal] ${label}: ${first.totalPages} pages available but only ` +
-        `${MAX_PAGES} fetched — resources beyond page ${MAX_PAGES} are not ` +
+        `${MAX_PAGES} fetched: resources beyond page ${MAX_PAGES} are not ` +
         `listed.`,
     );
   }
@@ -1238,7 +1238,7 @@ export async function voidAuthorizationById(
     { method: "POST", token },
   );
   // 204 No Content on success
-  return { raw: { message: "Authorization voided — funds released." } };
+  return { raw: { message: "Authorization voided: funds released." } };
 }
 
 /**
@@ -1501,7 +1501,7 @@ export async function simulatePayPalWebhook(
       ? data
       : {
           message:
-            "Webhook event simulated — PayPal is delivering it to your endpoint.",
+            "Webhook event simulated: PayPal is delivering it to your endpoint.",
         },
   };
 }
@@ -1691,7 +1691,7 @@ function nextWebhookEventsPage(
       if (!url.pathname.startsWith("/")) {
         console.warn(
           `[paypal] webhooks-events: refused a next link with a ` +
-            `"${url.protocol}" scheme — only a path on the configured API ` +
+            `"${url.protocol}" scheme: only a path on the configured API ` +
             `base can be followed, so pagination stopped here and events ` +
             `behind it were not fetched this pass.`,
         );
@@ -1701,7 +1701,7 @@ function nextWebhookEventsPage(
     } catch {
       console.warn(
         `[paypal] webhooks-events: refused a next link that does not parse ` +
-          `as a URL — pagination stopped here and events behind it were not ` +
+          `as a URL, so pagination stopped here and events behind it were not ` +
           `fetched this pass.`,
       );
       return null;
@@ -1756,7 +1756,7 @@ export async function fetchPayPalWebhookEventsRaw(
   if (path !== null) {
     console.warn(
       `[paypal] webhooks-events: stopped after ${MAX_PAGES} pages ` +
-        `(${all.length} events) while PayPal still offered a next page — ` +
+        `(${all.length} events) while PayPal still offered a next page: ` +
         `events beyond it were not fetched this pass.`,
     );
   }

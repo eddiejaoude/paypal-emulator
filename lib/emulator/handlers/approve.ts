@@ -45,7 +45,7 @@ export async function handleApprove(
 ): Promise<EmulatorResponse> {
   if (!token) {
     return notFound(
-      "Missing token — expected /approve?token=<order or subscription id>",
+      "Missing token: expected /approve?token=<order or subscription id>",
     );
   }
 
@@ -97,7 +97,7 @@ export async function handleApprove(
       return {
         status: 200,
         body: {
-          message: `Plan change approved — subscription ${token} is now on ${revise.planName} and BILLING.SUBSCRIPTION.UPDATED fired, exactly like production.`,
+          message: `Plan change approved: subscription ${token} is now on ${revise.planName} and BILLING.SUBSCRIPTION.UPDATED fired, exactly like production.`,
         },
       };
     }
@@ -115,7 +115,7 @@ export async function handleApprove(
         return {
           status: 200,
           body: {
-            message: `Buyer approval simulated — subscription ${token} is APPROVED and billing starts on ${sub.nextBillingDate}. No BILLING.SUBSCRIPTION.ACTIVATED fires until PayPal activates it, exactly like production.`,
+            message: `Buyer approval simulated: subscription ${token} is APPROVED and billing starts on ${sub.nextBillingDate}. No BILLING.SUBSCRIPTION.ACTIVATED fires until PayPal activates it, exactly like production.`,
           },
         };
       }
@@ -147,7 +147,7 @@ export async function handleApprove(
       return {
         status: 200,
         body: {
-          message: `Buyer approval simulated — subscription ${token} is ACTIVE and BILLING.SUBSCRIPTION.ACTIVATED fired, exactly like production.`,
+          message: `Buyer approval simulated: subscription ${token} is ACTIVE and BILLING.SUBSCRIPTION.ACTIVATED fired, exactly like production.`,
         },
       };
     }
@@ -155,7 +155,7 @@ export async function handleApprove(
       return {
         status: 200,
         body: {
-          message: `Subscription ${token} is already approved — billing starts on ${sub.nextBillingDate}.`,
+          message: `Subscription ${token} is already approved: billing starts on ${sub.nextBillingDate}.`,
         },
       };
     }
@@ -163,14 +163,14 @@ export async function handleApprove(
       return {
         status: 200,
         body: {
-          message: `Subscription ${token} is already active — nothing to approve.`,
+          message: `Subscription ${token} is already active: nothing to approve.`,
         },
       };
     }
     return {
       status: 200,
       body: {
-        message: `Subscription ${token} is ${sub.status} — nothing to approve.`,
+        message: `Subscription ${token} is ${sub.status}: nothing to approve.`,
       },
     };
   }
@@ -191,7 +191,7 @@ export async function handleApprove(
       status: 200,
       body: {
         message:
-          `3D Secure authentication simulated — order ${order.id} is APPROVED ` +
+          `3D Secure authentication simulated: order ${order.id} is APPROVED ` +
           `and payment_source.card.authentication_result reads ` +
           `liability_shift ${shift}` +
           (result?.authenticationStatus
@@ -203,7 +203,7 @@ export async function handleApprove(
           `. Capture it with an empty payload next, exactly like production.` +
           (shift === "POSSIBLE"
             ? ""
-            : " PayPal's own guidance for a liability shift that is not POSSIBLE is not to continue with the authorization — the chargeback stays with you."),
+            : " PayPal's own guidance for a liability shift that is not POSSIBLE is not to continue with the authorization: the chargeback stays with you."),
       },
     };
   }
@@ -213,7 +213,7 @@ export async function handleApprove(
     return {
       status: 200,
       body: {
-        message: `Buyer approval simulated — order ${order.id} is APPROVED. Call POST /v2/checkout/orders/${order.id}/capture next, exactly like production.`,
+        message: `Buyer approval simulated: order ${order.id} is APPROVED. Call POST /v2/checkout/orders/${order.id}/capture next, exactly like production.`,
       },
     };
   }
@@ -221,14 +221,14 @@ export async function handleApprove(
     return {
       status: 200,
       body: {
-        message: `Order ${order.id} is already approved — capture it next.`,
+        message: `Order ${order.id} is already approved: capture it next.`,
       },
     };
   }
   return {
     status: 200,
     body: {
-      message: `Order ${order.id} is ${order.status} — nothing to approve.`,
+      message: `Order ${order.id} is ${order.status}: nothing to approve.`,
     },
   };
 }

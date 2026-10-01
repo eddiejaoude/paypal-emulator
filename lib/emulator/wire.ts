@@ -304,11 +304,11 @@ export function unprocessable(
  */
 const SIMULATED_RATE_LIMIT =
   "(Simulated: an amount ending .29, or PayPal-Mock-Response " +
-  "RATE_LIMIT_REACHED — retry with backoff; the retry will succeed.)";
+  "RATE_LIMIT_REACHED: retry with backoff; the retry will succeed.)";
 
 const SIMULATED_SERVER_ERROR =
   "(Simulated: an amount ending .59, or PayPal-Mock-Response " +
-  "INTERNAL_SERVER_ERROR — retry; the retry will succeed.)";
+  "INTERNAL_SERVER_ERROR: retry; the retry will succeed.)";
 
 /**
  * PayPal-shaped 429, including the Retry-After header real PayPal sends.

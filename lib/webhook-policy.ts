@@ -92,7 +92,7 @@ export type ForwardBlockReason =
 /** Operator-facing explanation for each refusal. Shown in the UI and logs. */
 export const FORWARD_BLOCK_REASONS: Record<ForwardBlockReason, string> = {
   "signature-failed":
-    "Signature verification returned FAILURE — this payload is forged or was " +
+    "Signature verification returned FAILURE: this payload is forged or was " +
     "modified in transit. Studio stored it for inspection and did not forward it.",
   "unverified-tunnel":
     "Arrived through the public tunnel without a confirmed PayPal signature, " +
@@ -219,7 +219,7 @@ export function resolveUnverifiedForwardOverride(
 export function describeOverride(active: boolean): string {
   if (active) {
     return (
-      `${UNVERIFIED_FORWARD_ENV}=true — deliveries that fail signature ` +
+      `${UNVERIFIED_FORWARD_ENV}=true. Deliveries that fail signature ` +
       `verification ARE being forwarded to your app. Development only: unset ` +
       `it to restore the fail-closed default.`
     );

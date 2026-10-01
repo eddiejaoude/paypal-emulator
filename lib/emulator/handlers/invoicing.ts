@@ -235,7 +235,7 @@ function invoiceBodyDetails(body: Json): Array<ValidationDetail | null> {
     required(
       "/primary_recipients/0/billing_info/email_address",
       firstRecipient.email_address,
-      "The recipient's email address is required — it is who the invoice is billed to.",
+      "The recipient's email address is required: it is who the invoice is billed to.",
     ),
     ...items.flatMap(itemDetails),
   ];

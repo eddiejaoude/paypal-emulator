@@ -194,7 +194,7 @@ export const GLOBAL_SHORTCUTS: readonly ShortcutHelp[] = [
   {
     keys: [CHORD_KEY, "letter"],
     kind: "goto",
-    description: "Go to a page — the letters are listed below",
+    description: "Go to a page: the letters are listed below",
   },
   { keys: ["?"], kind: "help", description: "Show this help" },
   {

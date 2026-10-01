@@ -1140,7 +1140,7 @@ describe("buildEventEnvelope", () => {
       resourceType: "capture",
       resource: { id: "CAP-1" },
       createTime: NOW,
-      summary: "PAYMENT.CAPTURE.COMPLETED — mock event from PayPal Studio",
+      summary: "PAYMENT.CAPTURE.COMPLETED: mock event from PayPal Studio",
     });
     expect(Object.keys(envelope).sort()).toEqual([
       "create_time",

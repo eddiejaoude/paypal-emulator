@@ -259,7 +259,7 @@ export async function handleCreatePlan(body: Json): Promise<EmulatorResponse> {
     required(
       "/payment_preferences",
       body.payment_preferences,
-      "The payment preferences for the plan — auto_bill_outstanding, payment_failure_threshold, and friends.",
+      "The payment preferences for the plan: auto_bill_outstanding, payment_failure_threshold, and friends.",
     ),
   ]);
   if (invalid) return invalid;
@@ -663,7 +663,7 @@ export async function handlePatchPlan(
     if (op.op !== "replace") {
       return unprocessable(
         "INVALID_PARAMETER_VALUE",
-        `Unsupported patch op "${String(op.op)}" — plan fields are replaced.`,
+        `Unsupported patch op "${String(op.op)}": plan fields are replaced.`,
       );
     }
     if (typeof op.value !== "string") {
@@ -685,7 +685,7 @@ export async function handlePatchPlan(
     } else {
       return unprocessable(
         "INVALID_PATCH_PATH",
-        `Path "${String(op.path)}" is not patchable on a plan — PayPal ` +
+        `Path "${String(op.path)}" is not patchable on a plan. PayPal ` +
           "accepts /name and /description (plus payment_preferences and taxes, " +
           "which Studio's emulator does not model).",
       );
@@ -740,7 +740,7 @@ export async function handleCreateProduct(
   if (suppliedId && (suppliedId.length < 6 || suppliedId.length > 50)) {
     return unprocessable(
       "INVALID_PARAMETER_VALUE",
-      "id must be 6–50 characters when supplied.",
+      "id must be 6 to 50 characters when supplied.",
     );
   }
 

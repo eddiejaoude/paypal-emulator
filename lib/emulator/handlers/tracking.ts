@@ -148,7 +148,7 @@ export async function handleAddTracking(
   if (!captureStatus || captureStatus === "DECLINED") {
     return unprocessable(
       "CAPTURE_NOT_FOUND",
-      `Order ${orderId} has no capture to add tracking to — its status is ` +
+      `Order ${orderId} has no capture to add tracking to: its status is ` +
         `${order.status}. Capture it first.`,
       { field: "/capture_id", location: "body" },
     );

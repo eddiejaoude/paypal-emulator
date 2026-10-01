@@ -71,7 +71,7 @@ export const NO_SANDBOX_CREDENTIALS_MESSAGE = `No sandbox credentials: add a san
  * PayPal app look identical — so the message names that before anything else.
  */
 export const SANDBOX_ONLY_REFUSAL_MESSAGE =
-  "Those credentials were refused by PayPal's sandbox. Studio is sandbox-only — check you copied them from the Sandbox tab of your PayPal app, not Live.";
+  "Those credentials were refused by PayPal's sandbox. Studio is sandbox-only. Check you copied them from the Sandbox tab of your PayPal app, not Live.";
 
 /** What the UI is given: enough to choose a profile, never enough to be one. */
 export interface CredentialProfileSummary {
