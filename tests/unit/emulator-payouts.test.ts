@@ -194,6 +194,32 @@ describe("POST /v1/payments/payouts", () => {
     expect(ok.status).toBe(201);
   });
 
+  it("refuses an amount too large to be a number instead of storing it", async () => {
+    // AMOUNT_VALUE has no length cap and this slice is ungated, so 400 digits
+    // match the pattern and parse to Infinity. The handler reads the amount
+    // with a bare Number() (#526), so the refusal must come first: before it,
+    // this request reached the store and threw a RangeError there.
+    const refused = await call("POST", ["v1", "payments", "payouts"], {
+      sender_batch_header: { sender_batch_id: "spec-out-of-range" },
+      items: [
+        {
+          receiver: "payee@example.com",
+          recipient_type: "EMAIL",
+          amount: { currency: "USD", value: `1${"0".repeat(400)}` },
+        },
+      ],
+    });
+    expect(refused.status).toBe(400);
+    expect(
+      (body(refused).details as Array<{ field: string; issue: string }>).map(
+        (d) => [d.field, d.issue],
+      ),
+    ).toEqual([["/items/0/amount/value", "INVALID_PARAMETER_SYNTAX"]]);
+    expect(
+      await store.getPayoutBatchBySenderBatchId("spec-out-of-range"),
+    ).toBeNull();
+  });
+
   it("refuses a duplicate sender_batch_id and links to the original", async () => {
     const id = await createBatch(["55.00"]);
     const duplicate = await call("POST", ["v1", "payments", "payouts"], {

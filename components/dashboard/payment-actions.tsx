@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/button";
 import { NoActions } from "@/components/ui/empty-state";
 import { actionLink, actionMessage, useToast } from "@/components/ui/toast";
 import { useServerAction } from "@/components/ui/use-server-action";
+import { roundMinorUnits } from "@/lib/money";
 import { OBSERVED_PAYMENT_SOURCES } from "@/types";
 import type { Order, PaymentSource, PaymentStatus } from "@/types";
 
@@ -261,7 +262,7 @@ export function PaymentActions({
       "payment's status, then try again.",
   });
   const [confirming, setConfirming] = useState<Confirming>(null);
-  const remaining = Math.round((amount - refundedAmount) * 100) / 100;
+  const remaining = roundMinorUnits(amount - refundedAmount);
   const [refundValue, setRefundValue] = useState("");
   // One id per rendered control: several observed rows are on the page at
   // once, and two elements sharing an id would make every Remove describe

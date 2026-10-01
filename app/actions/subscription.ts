@@ -49,6 +49,7 @@ import { SUBSCRIPTION_STATUSES, WEBHOOK_EVENTS } from "@/types";
 import type { Subscriber, SubscriptionStatus } from "@/types";
 import { nowIso } from "@/lib/now";
 import { errorBodyMessage } from "@/lib/paypal-errors";
+import { roundMinorUnits } from "@/lib/money";
 
 /** Names the surface in `assertLocalRequest`'s refusal. */
 const SURFACE = "subscription action";
@@ -675,7 +676,7 @@ async function reverseLastPayment(
 
   try {
     // The whole remaining amount, like PayPal's own refund default.
-    const refundAmount = Math.round((sale.amount - sale.refunded) * 100) / 100;
+    const refundAmount = roundMinorUnits(sale.amount - sale.refunded);
     await emitWebhook(eventType, {
       id: sub.id,
       type: "subscription",
