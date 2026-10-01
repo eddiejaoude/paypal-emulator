@@ -228,7 +228,7 @@ export default async function SubscriptionsPage({
                           which of them applies to this subscriber. */}
                       {sub.statusReason && (
                         <p
-                          className="mt-1 max-w-[16rem] truncate text-[11px] text-zinc-500"
+                          className="mt-1 max-w-[16rem] truncate text-[11px] text-zinc-400"
                           title={sub.statusReason}
                         >
                           {sub.statusReason}

@@ -82,9 +82,10 @@ import {
  *     /api/health/forward-target gets proven.
  *
  *   • port 3989 (projects "a11y", "mobile", "webkit"): the surface audits.
- *     They only read, so one offline server serves all three — but not the
- *     shared one, because the /approve audit has to create an order and no
- *     other spec should meet it.
+ *     They mostly read, so one offline server serves all three — but not
+ *     the shared one, because the /approve audit has to create an order and
+ *     the status reason audit a suspended subscription, and no other spec
+ *     should meet them.
  *
  *   • port 3988 (project "visual"): the screenshot server, alone on an
  *     untouched seed and running with a FROZEN clock so the dataset it
@@ -844,10 +845,11 @@ const suite = defineConfig({
       dataDir: ".studio-surfaces",
       env: {
         // Offline, on its own seed: the axe audit, the Pixel 7 project and
-        // the WebKit project all read every route, and the /approve audit
-        // creates one order — which is why they are not on the shared
-        // offline server, where that order would appear mid-suite in
-        // somebody else's table.
+        // the WebKit project all read every route, the /approve audit
+        // creates one order, and the status reason audit in
+        // e2e/a11y.spec.ts creates and suspends one subscription. That is
+        // why they are not on the shared offline server, where those
+        // records would appear mid-suite in somebody else's table.
         STUDIO_OFFLINE: "1",
         STUDIO_FORWARD_URL: "",
         STUDIO_MOCK_URL: `http://127.0.0.1:${SURFACES_PORT}/api/mock`,

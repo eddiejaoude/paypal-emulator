@@ -166,6 +166,11 @@ async function lifecycleAction(
   }
 }
 
+/** {@link reviseSubscriber}'s answer: where the buyer consents, when it worked. */
+export type ReviseSubscriberResult = SubscriberActionResult & {
+  approveUrl?: string;
+};
+
 /**
  * Request a plan change (revise). Real semantics in both modes: the plan
  * does NOT change yet — the returned approveUrl is where the buyer consents
@@ -174,7 +179,7 @@ async function lifecycleAction(
 export async function reviseSubscriber(
   subscriptionId: string,
   planId: string,
-): Promise<SubscriberActionResult & { approveUrl?: string }> {
+): Promise<ReviseSubscriberResult> {
   await assertLocalRequest(SURFACE);
   const frozen = refuseInSnapshot("Revising a subscription");
   if (frozen) return frozen;

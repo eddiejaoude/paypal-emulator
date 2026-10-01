@@ -471,6 +471,7 @@ studio/
 │   ├── vendor-openapi.mjs       # npm run paypal:vendor | paypal:check, the pinned PayPal documents
 │   ├── openapi-drift.mjs        # npm run paypal:drift, is the pin still what upstream main serves?
 │   ├── set-repo-url.mjs         # npm run set-repo-url — stamps a fork's own URL
+│   ├── clean.mjs                # npm run clean: removes build, test and coverage output, never .studio
 │   └── postinstall.cjs          # Opt-in cloudflared download (npm run tunnel:install)
 ├── tests/
 │   ├── unit/                    # Vitest project `unit` — logic, stores, policies, scripts
@@ -502,6 +503,7 @@ npm run test:unit:populated # the unit suite in a throwaway worktree whose .stud
 npm run test:e2e:coverage # the e2e suite under coverage — what the coverage gate merges
 npm run check:docs        # documentation drift: env table + .env.example, module-load env reads, the project tree, links, routes, anchors, placeholders, architecture citations
 npm run test:contract     # opt-in: contracts against PayPal's sandbox + emulator drift (needs credentials)
+npm run clean             # removes .next, coverage, .coverage, playwright-report, test-results, .tmp-*; never .studio
 ```
 
 The e2e suite runs one Studio server per environment a spec needs, each on its own port and its own throwaway data directory (`.studio-e2e/`, `.studio-switch/`, `.studio-visual/`, …), so nothing it does touches your real `.studio/` data — nor your working tree: each server's catalog file and catalog lockfile are pointed inside that same throwaway directory, and a reporter compares `git status --porcelain` from before the run to after and fails the run if anything moved. Most specs run against the offline server on port 3999. Four more carry dummy credentials with every PayPal call routed to a loopback fake (`e2e/support/fake-paypal.mjs`) — the only way a successful sync, a registered tunnel webhook, cassette recording and a _failed_ first sync can each be proven. So the suite never reads your credentials and never leaves the machine: the environment-switch server used to be the exception, and it made more calls than anyone had counted — two token exchanges per forward switch (the first-sync attempt, plus the Overview's balance card, whose one-entry 60-second cache the mode flip invalidates) and one more per uncached `/dashboard` render. It now gets those same 401s from a fake of its own (#229). `playwright.config.ts` explains each server, and `E2E_PORT` shifts the whole port window when 3999 is busy.

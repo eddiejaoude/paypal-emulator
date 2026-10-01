@@ -4,9 +4,10 @@ import {
   expectNoViolationsOfRule,
 } from "./support/axe";
 import { SETTINGS_TABS, settingsUrl } from "./support/settings";
-import { createOrder } from "./support/api";
+import { MOCK, approvedSubscription, authed, createOrder } from "./support/api";
 import {
   SAMPLE_DISPUTES,
+  SAMPLE_EMAILS,
   SAMPLE_EVENTS,
   SAMPLE_INVOICES,
   SAMPLE_ORDERS,
@@ -168,6 +169,80 @@ test.describe("Accessibility", () => {
       await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
       await expectNoViolationsOfRule(page, detail.label, "color-contrast");
     }
+  });
+
+  // Both surfaces below render their labels only when the data carries the
+  // field, so a route audit over a fixture without it passes while checking
+  // nothing (#574). Each audit first proves the conditional field is on
+  // screen, then runs the contrast rule alone so the failure names it.
+  test.describe("webhook drawer under reduced motion", () => {
+    // Audit the drawer at rest. In motion axe measures in-flight color: it
+    // read the fading attempt rows at 1.8:1. Reduced motion stops the slide
+    // (app/globals.css) and every fade and pulse that honors
+    // motion-reduce, so each run audits the same settled grid.
+    test.use({ contextOptions: { reducedMotion: "reduce" } });
+
+    test("webhook resource tiles and the retries caption meet text contrast", async ({
+      page,
+    }) => {
+      // Capture events tie back to their order and sale events to their
+      // subscription, so these two seeded deliveries render all three tiles.
+      const deliveries = [
+        { id: SAMPLE_EVENTS.captureCompleted, tile: "Copy order ID" },
+        { id: SAMPLE_EVENTS.saleCompleted, tile: "Copy subscription ID" },
+      ];
+
+      for (const delivery of deliveries) {
+        await page.goto(`/dashboard/webhooks?event=${delivery.id}`);
+        const drawer = page.getByRole("dialog", { name: /Webhook event/ });
+        await expect(drawer).toContainText(delivery.id);
+        await expect(
+          drawer.getByRole("button", { name: "Copy resource ID" }),
+        ).toBeVisible();
+        await expect(
+          drawer.getByRole("button", { name: delivery.tile }),
+        ).toBeVisible();
+        await expect(drawer.getByText("retries recorded")).toBeVisible();
+        // Scoped to the meta grid: page-wide, the contrast rule throws on the
+        // capture payload's JSON and checks nothing (#669).
+        await expectNoViolationsOfRule(
+          page,
+          `webhook drawer resource tiles for ${delivery.id}`,
+          "color-contrast",
+          '[data-testid="webhook-event-meta"]',
+        );
+      }
+    });
+  });
+
+  test("a subscription status reason meets text contrast", async ({
+    page,
+    request,
+  }) => {
+    // No seeded subscriber carries a reason: PayPal records one only on
+    // suspend or cancel, so this spec makes one through the emulator. It
+    // goes to the customer first seen longest ago, so the Customers list
+    // keeps its order: the customer-detail audit below follows the first
+    // row, and a new customer there would surface #674 instead.
+    const reason = "Paused for a billing review";
+    const id = await approvedSubscription(request, {
+      email: SAMPLE_EMAILS.chen,
+    });
+    const suspended = await request.post(
+      `${MOCK}/v1/billing/subscriptions/${id}/suspend`,
+      { headers: await authed(request), data: { reason } },
+    );
+    expect(suspended.status()).toBe(204);
+
+    await page.goto("/dashboard/subscriptions");
+    await expect(
+      page.locator(`tr[id="${id}"]`).getByText(reason, { exact: true }),
+    ).toBeVisible();
+    await expectNoViolationsOfRule(
+      page,
+      "subscriptions with a status reason",
+      "color-contrast",
+    );
   });
 
   test("status explanations on webhooks and payouts have no serious violations", async ({

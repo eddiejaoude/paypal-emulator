@@ -136,8 +136,10 @@ export async function loadExplorerOperation(
   return { success: true, detail };
 }
 
-export type ExplorerSendResult = ActionResult<{
-  status?: number;
+/** What an answered send carries: the success member of {@link ExplorerSendResult}. */
+type ExplorerAnswerFields = {
+  /** The HTTP status the target answered with. Every answer has one. */
+  status: number;
   /** What the target answered, as text, redacted and truncated for display. */
   responseBody?: string;
   /** PayPal's debug id, when the answer carried one. */
@@ -146,9 +148,36 @@ export type ExplorerSendResult = ActionResult<{
   /** The idempotency key that was sent, so the UI can deep-link the row. */
   requestId?: string;
   target?: TestLabTarget;
-  /** Populated only on a refusal this gate produced, never on an HTTP answer. */
-  violations?: ExplorerViolation[];
-}>;
+};
+
+/**
+ * Split on `success`, so `status` is required exactly where the action sets
+ * it: every answer reports `res.status`, and a send that could not happen is
+ * `success: false`. Each member names the other's fields as `?: undefined`
+ * rather than leaving them out (the answer's `error`, the refusal's answer
+ * fields), so a caller can still read `result.status` or `result.error`
+ * before narrowing and gets `number | undefined` or `string | undefined`
+ * instead of a type error, while neither member can be built carrying them.
+ *
+ * The members are plain object types, not wrapped in `ActionResult<>`: the
+ * wrapper would add nothing to the refusal, whose `success` and `error` are
+ * already declared more tightly, and would let the answer carry an
+ * `error?: string` that the action's one success `return` never sets. Both
+ * members still satisfy `useServerAction`'s
+ * `{ success: boolean; error?: string }`.
+ */
+export type ExplorerSendResult =
+  | ({
+      success: true;
+      error?: undefined;
+      violations?: undefined;
+    } & ExplorerAnswerFields)
+  | ({
+      success: false;
+      error: string;
+      /** Populated only on a refusal this gate produced, never on an HTTP answer. */
+      violations?: ExplorerViolation[];
+    } & { [K in keyof ExplorerAnswerFields]?: undefined });
 
 /**
  * Send one authored request and report what came back.

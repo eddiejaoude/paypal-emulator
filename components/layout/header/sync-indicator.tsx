@@ -28,6 +28,7 @@ import {
 } from "@/lib/mode-copy";
 import { ADD_SANDBOX_HINT } from "@/lib/setup-credentials";
 import { useOutsideClick } from "@/lib/use-outside-click";
+import { settledFocusIsFree } from "@/components/ui/use-server-action";
 import { fmtRelativeTime } from "@/lib/format";
 import type { SyncStatus } from "@/lib/sync-status";
 import type { SyncDataType } from "@/lib/sync-store";
@@ -230,18 +231,18 @@ export function SyncIndicator({
    * The snapshot buttons disable themselves while their action runs, and the
    * browser takes focus off a control the moment it is disabled; entering or
    * leaving then swaps one button for the other. A keyboard user was left on
-   * `body` either way (measured in the #292 keyboard pass). Same restore as
-   * the cassette panel's (#430): once `syncing` clears, and only when the
-   * disable is what dropped focus, focus goes to whichever snapshot button
-   * the panel now shows, which is the next step from here in both states.
+   * `body` either way (measured in the #292 keyboard pass). So once
+   * `syncing` clears, and only when the disable is what dropped focus (the
+   * rule every action row shares, `settledFocusIsFree` in
+   * use-server-action.ts), focus goes to whichever snapshot button the panel
+   * now shows, which is the next step from here in both states.
    */
   const snapshotPressed = useRef(false);
   const snapshotButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (syncing || !snapshotPressed.current) return;
     snapshotPressed.current = false;
-    const active = document.activeElement;
-    if (active !== null && active !== document.body) return;
+    if (!settledFocusIsFree(snapshotButton.current)) return;
     snapshotButton.current?.focus();
   }, [syncing]);
 

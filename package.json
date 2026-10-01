@@ -28,6 +28,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "check:docs": "node scripts/check-docs.mjs",
+    "clean": "node scripts/clean.mjs",
     "audit:prod": "node scripts/audit-gate.mjs",
     "paypal:drift": "node scripts/openapi-drift.mjs",
     "paypal:vendor": "node scripts/vendor-openapi.mjs",
@@ -79,7 +80,8 @@
     "tailwindcss": "^4",
     "typescript": "^5",
     "vitest": "^4.1.11",
-    "vitest-monocart-coverage": "4.0.2"
+    "vitest-monocart-coverage": "4.0.2",
+    "yaml": "^2.9.0"
   },
   "lint-staged": {
     "*.{ts,tsx,mts,mjs,cjs,js,jsx}": [

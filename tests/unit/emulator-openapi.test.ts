@@ -444,6 +444,19 @@ describe("the body a handler is given", () => {
     ).toEqual({ ...plan, description: null });
   });
 
+  it("hands a handler the text of a number or boolean sent where the document says string", () => {
+    // What sandbox stores (#313, credentialed): `description: 123` on a
+    // product create was a 201 that read back `"description": "123"`. The
+    // integers in the billing cycle are declared integers and stay numbers.
+    const sent = { ...plan, name: 313, description: true };
+    expect(violations("POST", PLANS, sent)).toEqual([]);
+    expect(documentedBody("POST", PLANS, sent)).toEqual({
+      ...plan,
+      name: "313",
+      description: "true",
+    });
+  });
+
   it("passes the two verbatim fields on as sent, and only on their own operation", () => {
     // Studio's own offline plan id survives the plan create, and nowhere
     // else: an order has no such exemption.
@@ -588,16 +601,29 @@ describe("Orders v2", () => {
     ]);
   });
 
-  it("reads a number where PayPal wants a string as a syntax error", () => {
-    expect(
+  it("reads a number or boolean where PayPal wants a string as its text, and a structure as a syntax error", () => {
+    // Sandbox coerces the scalar and validates the text (#313,
+    // credentialed): `amount.value: 10` is accepted, and
+    // `currency_code: true` answers INVALID_STRING_LENGTH with
+    // `value: "true"`, exactly what the string `"true"` answers.
+    const order = (amount: Record<string, unknown>) =>
       violations("POST", ["v2", "checkout", "orders"], {
         intent: "CAPTURE",
-        purchase_units: [{ amount: { currency_code: "USD", value: 25 } }],
-      }).map((d) => [d.field, d.issue]),
-    ).toEqual([
+        purchase_units: [{ amount }],
+      }).map((d) => [d.field, d.issue, d.value]);
+    expect(order({ currency_code: "USD", value: 25 })).toEqual([]);
+    expect(order({ currency_code: true, value: "25.00" })).toEqual([
+      [
+        "/purchase_units/@reference_id=='default'/amount/currency_code",
+        "INVALID_STRING_LENGTH",
+        "true",
+      ],
+    ]);
+    expect(order({ currency_code: "USD", value: ["25.00"] })).toEqual([
       [
         "/purchase_units/@reference_id=='default'/amount/value",
         "INVALID_PARAMETER_SYNTAX",
+        '["25.00"]',
       ],
     ]);
   });
@@ -1201,7 +1227,7 @@ describe("the walker itself", () => {
     expect(
       bodyViolations(
         root,
-        { name: "ok", tags: [1] },
+        { name: "ok", tags: [{}] },
         schemas,
         SHAPE_NAMED_ISSUES,
       ).map((d) => [d.field, d.issue]),
