@@ -39,7 +39,7 @@
 
 import { expect } from "vitest";
 import { WEBHOOK_EVENTS } from "@/types";
-import type { Scenario, ScenarioStep } from "./scenario";
+import type { Scenario, ScenarioContext, ScenarioStep } from "./scenario";
 import type { ContractExchange } from "./exchange";
 
 // ─── Reading a response ──────────────────────────────────────────────────────
@@ -1711,10 +1711,166 @@ export const webhookScenario: Scenario = {
   steps: webhookSteps,
 };
 
+// ─── Invoicing v2 ────────────────────────────────────────────────────────────
+//
+// Issue #265. Three requests Studio used to refuse and sandbox answers 201 to
+// (PR #259, credentialed): a blank item name, an invoice with no items and
+// nobody to bill, and a lower-case `detail.currency_code`. The rules went;
+// these steps are what keeps the claim measured, because a comment saying
+// "PayPal refuses this" is exactly what was wrong the first time. The last
+// step is the control: a genuinely malformed invoice must still be refused,
+// or "takes a blank name" has quietly become "takes anything".
+//
+// Every draft is deleted in cleanup. Sandbox needs the app's token to carry
+// the Invoicing scope. When #265 landed the contract app's did not (#416):
+// the first step answered 403 NOT_AUTHORIZED and the run stopped there, so
+// no later step, the `{}` control included, has been sent to sandbox yet.
+
+/** A recipient address nothing will ever be delivered to (RFC 2606). */
+const INVOICE_RECIPIENT = "studio-contract-buyer@example.com";
+
+/** One line item, `.00` cents. */
+const INVOICE_ITEM = {
+  name: "Contract item",
+  quantity: "1",
+  unit_amount: { currency_code: "USD", value: "10.00" },
+};
+
+/**
+ * A draft's `detail`, carrying this run's name in `note` so a draft cleanup
+ * missed is recognisable in the sandbox account.
+ */
+function invoiceDetail(
+  context: ScenarioContext,
+  label: string,
+  currencyCode = "USD",
+): Record<string, unknown> {
+  return { currency_code: currencyCode, note: context.name(label) };
+}
+
+/** The 201 every create below owes, on both surfaces. */
+function expectDraft(exchange: ContractExchange): void {
+  expect(exchange.status).toBe(201);
+  expect(text(exchange, "id")).not.toBe("");
+  expect(text(exchange, "status")).toBe("DRAFT");
+}
+
+/** Delete the draft a create made, in cleanup. */
+function deleteDraft(
+  exchange: ContractExchange,
+  context: ScenarioContext,
+): void {
+  const id = text(exchange, "id");
+  context.cleanup.push({
+    description: `delete draft invoice ${id}`,
+    request: { method: "DELETE", path: `/v2/invoicing/invoices/${id}` },
+  });
+}
+
+const invoicingSteps: ScenarioStep[] = [
+  {
+    name: "create a draft invoice",
+    request: (context) => ({
+      method: "POST",
+      path: "/v2/invoicing/invoices",
+      json: {
+        detail: invoiceDetail(context, "invoice"),
+        primary_recipients: [
+          { billing_info: { email_address: INVOICE_RECIPIENT } },
+        ],
+        items: [INVOICE_ITEM],
+      },
+      headers: REPRESENTATION,
+    }),
+    expect: expectDraft,
+    capture: deleteDraft,
+  },
+  {
+    name: "create an invoice whose item name is blank",
+    request: (context) => ({
+      method: "POST",
+      path: "/v2/invoicing/invoices",
+      json: {
+        detail: invoiceDetail(context, "invoice-blank-item-name"),
+        primary_recipients: [
+          { billing_info: { email_address: INVOICE_RECIPIENT } },
+        ],
+        items: [{ ...INVOICE_ITEM, name: "   " }],
+      },
+      headers: REPRESENTATION,
+    }),
+    // 201, stored as " " (PR #259). The emulator refused it with
+    // `/items/0/name MISSING_REQUIRED_PARAMETER` until #265.
+    expect: expectDraft,
+    capture: deleteDraft,
+  },
+  {
+    name: "create an invoice with no items and nobody to bill",
+    request: (context) => ({
+      method: "POST",
+      path: "/v2/invoicing/invoices",
+      json: { detail: invoiceDetail(context, "invoice-empty") },
+      headers: REPRESENTATION,
+    }),
+    // 201 (PR #259). The document's `item_list` and `recipient_info_list`
+    // are both `minItems: 0`; the emulator refused the absence of either
+    // until #265.
+    expect: expectDraft,
+    capture: deleteDraft,
+  },
+  {
+    name: "create an invoice with a lower-case currency code",
+    request: (context) => ({
+      method: "POST",
+      path: "/v2/invoicing/invoices",
+      json: {
+        detail: invoiceDetail(context, "invoice-lower-case", "usd"),
+        primary_recipients: [
+          { billing_info: { email_address: INVOICE_RECIPIENT } },
+        ],
+        items: [INVOICE_ITEM],
+      },
+      headers: REPRESENTATION,
+    }),
+    // 201 (PR #259), where Subscriptions v1 refuses the same value. The
+    // emulator refused it with `/detail/currency_code
+    // INVALID_PARAMETER_SYNTAX` until #265.
+    expect: expectDraft,
+    capture: deleteDraft,
+  },
+  {
+    name: "create an invoice with no detail, which is refused",
+    request: () => ({
+      method: "POST",
+      path: "/v2/invoicing/invoices",
+      json: {},
+    }),
+    expect: (exchange) => {
+      // The control. Measured (PR #259): `400 INVALID_REQUEST` with
+      // `/detail MISSING_REQUIRED_PARAMETER`, the one field `invoice`
+      // requires. Answered offline by the vendored slice's gate, before the
+      // handler runs.
+      expect(exchange.status).toBe(400);
+      expect(text(exchange, "name")).toBe("INVALID_REQUEST");
+      expect(issues(exchange)).toContainEqual({
+        field: "/detail",
+        issue: "MISSING_REQUIRED_PARAMETER",
+      });
+      expectDebugId(exchange);
+    },
+  },
+];
+
+export const invoicingScenario: Scenario = {
+  name: "Invoicing v2",
+  steps: invoicingSteps,
+};
+
 /** Every scenario, in the order a run executes them. */
 export const CONTRACT_SCENARIOS: readonly Scenario[] = [
   oauthScenario,
   ordersScenario,
   billingScenario,
   webhookScenario,
+  invoicingScenario,
 ];
