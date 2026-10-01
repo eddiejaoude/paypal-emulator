@@ -125,17 +125,28 @@ describe("audit gate step summary (#460)", () => {
           fixAvailable: false,
           range: "",
         },
+        // simplifyRange joins alternatives with ` || `.
+        alternatives: {
+          name: "alternatives",
+          severity: "moderate",
+          fixAvailable: true,
+          range: "<=4.1.1 || 5.0.0 - 5.0.3",
+        },
       },
     }),
   );
 
-  /** The Vulnerable range cell of the row for `name`. */
-  const rangeCell = (name: string) =>
+  /** The cells of the row for `name`, split on unescaped pipes as GFM does. */
+  const cells = (name: string) =>
     summary
       .split("\n")
       .find((line) => line.startsWith(`| \`${name}\` |`))
-      ?.split("|")[3]
-      ?.trim();
+      ?.split(/(?<!\\)\|/)
+      .slice(1, -1)
+      .map((cell) => cell.trim());
+
+  /** The Vulnerable range cell of the row for `name`. */
+  const rangeCell = (name: string) => cells(name)?.[2];
 
   it("prints npm's range as it reports it", () => {
     expect(rangeCell("ranged")).toBe("<1.2.3");
@@ -147,6 +158,15 @@ describe("audit gate step summary (#460)", () => {
     // "": npm narrowed the range over the published versions and none of
     // them fell inside it (semver's simplifyRange).
     expect(rangeCell("narrowed")).toBe("no published version");
+  });
+
+  it("escapes the pipes in an alternatives range so the row keeps its columns", () => {
+    expect(cells("alternatives")).toEqual([
+      "`alternatives`",
+      "moderate",
+      "<=4.1.1 \\|\\| 5.0.0 - 5.0.3",
+      "npm audit fix",
+    ]);
   });
 
   it("carries no em dash or en dash anywhere in the table", () => {

@@ -63,8 +63,8 @@ const hasFix = (fixAvailable) => fixAvailable !== false && fixAvailable != null;
  * @typedef {object} Advisory
  * @property {string} name       package the advisory is against
  * @property {string} severity   npm severity, or "unknown"
- * @property {string | undefined} range  vulnerable version range, as npm
- *                                        reports it (see rangeLabel)
+ * @property {string | null | undefined} range  vulnerable version range, as
+ *                                        npm reports it (see rangeLabel)
  * @property {boolean} fix       npm reports a fix is available
  * @property {string} fixHint    the bump that clears it, or why it cannot be
  * @property {string | null} why set when there is no fix: what is missing
@@ -129,19 +129,19 @@ export function classifyAdvisories(report) {
  * reads it as `*` (@npmcli/metavuln-calculator lib/advisory.js), which the
  * cell already prints as itself.
  *
- * @param {string | undefined} range
+ * @param {string | null | undefined} range
  * @returns {string}
  */
-export const rangeLabel = (range) =>
-  range === undefined || range === null
-    ? "unknown"
-    : range === ""
-      ? "no published version"
-      : range;
+const rangeLabel = (range) =>
+  range == null ? "unknown" : range === "" ? "no published version" : range;
 
-/** One markdown table row per advisory. */
+/**
+ * One markdown table row per advisory. The range is escaped because
+ * simplifyRange joins alternatives with ` || ` (`<=4.1.1 || 5.0.0 - 5.0.3`),
+ * and an unescaped pipe would split the GFM cell.
+ */
 const row = (a) =>
-  `| \`${a.name}\` | ${a.severity} | ${rangeLabel(a.range)} | ${a.fixHint} |`;
+  `| \`${a.name}\` | ${a.severity} | ${rangeLabel(a.range).replaceAll("|", "\\|")} | ${a.fixHint} |`;
 
 export function summarize({ blocking, reported }) {
   const lines = [];
