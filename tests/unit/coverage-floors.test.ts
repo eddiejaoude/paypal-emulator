@@ -662,15 +662,10 @@ const UNIT_CASES: readonly UnitCase[] = [
     exitCode: undefined,
   },
   {
+    // Main measured 94.57 at ec29e868, between this row and the 95.24 one,
+    // so today's suite takes this same silent path.
     boundary: "floor + 0.25, the first figure clear of the band",
     pct: 94.25,
-    printed: null,
-    thrown: null,
-    exitCode: undefined,
-  },
-  {
-    boundary: "the figure main measured at ec29e868, which prints nothing",
-    pct: 94.57,
     printed: null,
     thrown: null,
     exitCode: undefined,
