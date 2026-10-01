@@ -186,6 +186,13 @@ test.describe("Retry forward", () => {
     await expect(
       dialog.getByRole("heading", { name: "Delivery attempts (2)" }),
     ).toBeVisible();
+    // The hold above only lets go once both refreshes are asked for, so a
+    // dropped `router.refresh()` fails here by name, not as a missing count.
+    await expect
+      .poll(() => held.size, {
+        message: "the retry's two refreshes, the drawer's and the header's",
+      })
+      .toBe(2);
     await expect(
       page
         .getByRole("row", {
