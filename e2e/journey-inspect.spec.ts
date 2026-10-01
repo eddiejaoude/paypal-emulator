@@ -130,7 +130,7 @@ test.describe("Inspecting a journey from a recorded id", () => {
     ).toBeVisible();
 
     // The create that minted the order, reached from a seed that named only
-    // the capture: the widening in buildJourneyForResource, observable.
+    // the capture: the widening in journeyEvidenceForResource, observable.
     await expect(
       page.getByRole("button", { name: /^Create order, via Studio/ }),
     ).toBeVisible();

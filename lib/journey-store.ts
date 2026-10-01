@@ -634,7 +634,23 @@ export async function journeyEvidenceFor(
 }
 
 /**
- * A journey built from one recorded resource id, with no session behind it.
+ * The evidence behind whatever /dashboard/journeys/<id> names: a journey id
+ * first, then a recorded resource, delivery or call id. A discarded recording
+ * resolves to nothing, because keeping it readable would make "discard" mean
+ * "hide". One rule for the page and the debugging session export, so a
+ * developer can only ever export the journey they are looking at.
+ */
+export async function resolveJourneyEvidence(
+  id: string,
+): Promise<JourneyEvidence | null> {
+  const row = await getJourneyRow(id);
+  if (row) return row.status === "discarded" ? null : journeyEvidenceFor(row);
+  return journeyEvidenceForResource(id);
+}
+
+/**
+ * The evidence for a journey built from one recorded resource id, with no
+ * session behind it.
  *
  * The way into a journey from the records a developer is already reading: an
  * API request row, a payment, a webhook delivery (#447 task 9). It claims
@@ -652,33 +668,7 @@ export async function journeyEvidenceFor(
  *   a call id        that one call, even if it linked to no resource
  *
  * Returns null when nothing was recorded for that id, which is the honest
- * answer the route turns into a 404 rather than an empty story.
- */
-export async function buildJourneyForResource(
-  resourceId: string,
-): Promise<Journey | null> {
-  const evidence = await journeyEvidenceForResource(resourceId);
-  return evidence ? buildJourney(evidence) : null;
-}
-
-/**
- * The evidence behind whatever /dashboard/journeys/<id> names: a journey id
- * first, then a recorded resource, delivery or call id. A discarded recording
- * resolves to nothing, because keeping it readable would make "discard" mean
- * "hide". One rule for the page and the debugging session export, so a
- * developer can only ever export the journey they are looking at.
- */
-export async function resolveJourneyEvidence(
-  id: string,
-): Promise<JourneyEvidence | null> {
-  const row = await getJourneyRow(id);
-  if (row) return row.status === "discarded" ? null : journeyEvidenceFor(row);
-  return journeyEvidenceForResource(id);
-}
-
-/**
- * The evidence behind {@link buildJourneyForResource}, or null when nothing
- * was recorded for that id.
+ * answer resolveJourneyEvidence turns into a 404 rather than an empty story.
  */
 export async function journeyEvidenceForResource(
   resourceId: string,
