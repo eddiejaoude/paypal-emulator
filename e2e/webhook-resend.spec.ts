@@ -293,6 +293,14 @@ test.describe("Unhappy delivery", () => {
  * where every one must read as Studio's own test traffic.
  */
 test.describe("Fault tests", () => {
+  // These tests run axe, and the drawer's rows fade in (#549): audited
+  // mid-fade, a half-transparent attempt row reads as failing contrast.
+  // Reduced motion makes every entry transition a no-op, the setting the
+  // a11y project audits under for the same reason.
+  test.beforeEach(async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+  });
+
   test("tampered body reaches the handler labeled, fails verification, and is reported", async ({
     page,
     request,
