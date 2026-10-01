@@ -6,7 +6,7 @@ promise intact and never make the emulator lie about how real PayPal behaves.
 
 ## Getting started
 
-Studio needs **Node.js 24 (the Active LTS line) and npm 11** — the exact
+Studio needs **Node.js 24 (the Active LTS line) and npm 11**; the exact
 version CI runs is in `.nvmrc`, so `nvm use` (or `fnm use`) gives you the same
 runtime and the same bundled npm as every check below. `engines` requires
 `node >=24`: Node 20 went end-of-life in March 2026 and 22 is in maintenance.
@@ -25,13 +25,13 @@ sample dataset and serves the emulator at `/api/mock`.
 A first run with an empty data directory lands on the setup wizard rather than
 the dashboard, because Studio holds no credentials until you give it some.
 Click **Start offline instead** to get the sample dataset, or export
-`STUDIO_OFFLINE=1` to pin offline and skip the wizard for good — that is also
+`STUDIO_OFFLINE=1` to pin offline and skip the wizard for good. That is also
 what the test servers and CI do.
 
 ## Before you open a PR
 
-GitHub Actions is **off for this repository** — the monthly allowance is spent
-— so nothing runs on your pull request and no green check guards `main`. The
+GitHub Actions is **off for this repository** (the monthly allowance is spent),
+so nothing runs on your pull request and no green check guards `main`. The
 workflows under `.github/workflows/` are kept for the month the allowance
 comes back; until then this list is the gate, it runs on your machine, and
 `.husky/pre-push` runs it for you:
@@ -53,8 +53,8 @@ npm run coverage:gate -- origin/main          # the floors and the 80% patch gat
 ```
 
 Those are the gates `.github/workflows/ci.yml` runs, in its order, and one
-pair CI has no need of: neither runner refuses a focused test locally —
-Playwright's `forbidOnly` and Vitest's `allowOnly` are both keyed on `$CI` —
+pair CI has no need of: neither runner refuses a focused test locally
+(Playwright's `forbidOnly` and Vitest's `allowOnly` are both keyed on `$CI`),
 so a stray `test.only` would let the e2e step pass on a handful of tests and
 an `it.only` would let the unit step pass on one, with a coverage "regression"
 at the last step as the only symptom. `--list` loads the config and every
@@ -67,7 +67,7 @@ standing example under
 `retries: 0` off CI a flake fails the push outright, and there is no fresh
 `playwright-report/results.json` for the report to read.
 
-A full run is about five minutes on an M4 Pro — four of them Playwright. The
+A full run is about five minutes on an M4 Pro, four of them Playwright. The
 hook prints `[pre-push N/11]` before each step and aborts the push on the
 first failure, so the thing that broke is the last line on your terminal
 rather than something to scroll back for. It also refuses rather than
@@ -200,7 +200,7 @@ why, and the gate runs anyway: not knowing is not a reason to refuse a push.
 The patch gate needs a base to diff against, which a runner reads from
 `GITHUB_BASE_REF`. There is no runner, so the hook passes `origin/main` as an
 argument instead (`scripts/coverage-gate.mjs` falls back to `argv[2]`), and
-both halves of the gate — the floors and the patch percentage — measure
+both halves of the gate (the floors and the patch percentage) measure
 locally with no PR and no token. The fetch above is part of that and not a
 formality: against a stale `origin/main` the diff includes lines `main`
 already has, and the explicit refspec is there because a bare
@@ -211,9 +211,9 @@ the gate answers a missing base by skipping the patch half.
 make the hand-run list above a trap: a partial `npx vitest run <file>` rewrote
 that directory with a report of just the file you ran, and the gate then
 printed a plausible percentage computed from the wrong population with nothing
-to say it did. Coverage is opt-in now — `vitest.config.ts` enables the provider
+to say it did. Coverage is opt-in now: `vitest.config.ts` enables the provider
 only under `COVERAGE=1`, which the `test:unit` script sets, exactly as
-`test:e2e:coverage` does — so a scoped `npx vitest run <file>` measures
+`test:e2e:coverage` does, so a scoped `npx vitest run <file>` measures
 nothing, writes nothing, and says on the way out which floor it did not
 enforce (#231). Run `npm run test:unit` before the gate: that is the run whose
 numbers it reads, and running it in order every time is why the hook's numbers
@@ -241,8 +241,8 @@ Three edges worth knowing rather than rediscovering.
 
 The **pre-commit** hook is deliberately smaller: `lint-staged` (prettier and
 `eslint --fix` over the staged files, re-staged afterwards), then `typecheck`
-and `test:unit`. Those two cannot be narrowed to a file list — `tsc` checks
-the program, and a staged edit breaks its importers — and the unit suite is a
+and `test:unit`. Those two cannot be narrowed to a file list (`tsc` checks
+the program, and a staged edit breaks its importers), and the unit suite is a
 couple of seconds. Whole-tree `format:check` and `lint` were taken back out
 of it: they cost seconds on every commit and reported files the commit never
 touched. The expensive run belongs where the code leaves your machine, which
@@ -339,7 +339,7 @@ member or a newly required field changes what every snippet says:
 
 `tsconfig.json` runs `strict` plus `noUncheckedIndexedAccess`, so `array[i]`,
 `record[key]` and a destructured element are typed `T | undefined`. That is
-the truth — the index may be past the end — and it is the flag that finds the
+the truth (the index may be past the end), and it is the flag that finds the
 reads which really can miss.
 
 Fix such an error by making the read honest, never by hiding it:
@@ -347,7 +347,7 @@ Fix such an error by making the read honest, never by hiding it:
 - a fallback that is the value the caller already meant: `?? 0`, `?? ""`,
   `?? []`, or `charAt(i)` for a character;
 - a check on the VALUE instead of on the length: read the element first, then
-  `if (!first) return …` — that is the same test the `length === 0` was;
+  `if (!first) return …`; that is the same test the `length === 0` was;
 - a type that says the index is known: `as const` tuples, a
   `Record<Union, T>`, or a type predicate (see `hasSegments` in
   `lib/emulator/handlers/router.ts`).
@@ -372,11 +372,11 @@ a value genuinely cannot be missing, say why in a comment next to the guard.
 
 Three layers run offline, on every change, three homes:
 
-| Layer         | Lives in                        | Runner                                      | Use it for                                                                               |
-| ------------- | ------------------------------- | ------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| **unit**      | `tests/unit/**/*.test.ts`       | Vitest project `unit` (node)                | pure logic, stores, policies, scripts — anything that needs no DOM                       |
-| **component** | `tests/component/**/*.test.tsx` | Vitest project `component` (jsdom)          | one React component or hook, driven with `@testing-library/react` + `user-event`         |
-| **e2e**       | `e2e/**/*.spec.ts`              | Playwright, one project per server / device | a route, a server action, a whole flow — the real Next server against a throwaway SQLite |
+| Layer         | Lives in                        | Runner                                      | Use it for                                                                              |
+| ------------- | ------------------------------- | ------------------------------------------- | --------------------------------------------------------------------------------------- |
+| **unit**      | `tests/unit/**/*.test.ts`       | Vitest project `unit` (node)                | pure logic, stores, policies, scripts: anything that needs no DOM                       |
+| **component** | `tests/component/**/*.test.tsx` | Vitest project `component` (jsdom)          | one React component or hook, driven with `@testing-library/react` + `user-event`        |
+| **e2e**       | `e2e/**/*.spec.ts`              | Playwright, one project per server / device | a route, a server action, a whole flow: the real Next server against a throwaway SQLite |
 
 ```bash
 npx vitest run --project unit                 # just the node project
@@ -386,19 +386,19 @@ npx vitest run tests/component/toast.test.tsx # one file
 
 None of those narrowed runs touches `coverage/unit`, and none of them enforces
 the unit floor: both need `COVERAGE=1`, which `npm run test:unit` sets, and a
-run without it says so on the way out. Narrowing through the script instead —
-`npm run test:unit -- tests/component/toast.test.tsx` — does measure, and
+run without it says so on the way out. Narrowing through the script instead
+(`npm run test:unit -- tests/component/toast.test.tsx`) does measure, and
 writes a subset report. Either way, finish with a full `npm run test:unit`
-before touching the coverage gate — see
+before touching the coverage gate; see
 [Before you open a PR](#before-you-open-a-pr).
 
 A fourth layer is **opt-in and needs credentials**: the PayPal sandbox
 contract suite (`tests/contract/`, `npm run test:contract`). It is not in
-`npm test`, `npm run test:unit` or PR CI — see
+`npm test`, `npm run test:unit` or PR CI; see
 [PayPal sandbox contract suite](#paypal-sandbox-contract-suite).
 
 A component test belongs in `tests/component/` when the thing under test is a
-**component or a browser hook** — a click, a keypress, focus, a listener, a
+**component or a browser hook**: a click, a keypress, focus, a listener, a
 timer that flips a label. It does not replace the e2e spec for the page that
 uses it: the component project proves the widget's own contract, the e2e suite
 proves the page wired it up. The primitives everything fans in through
@@ -408,7 +408,7 @@ is a regression on six pages at once.
 
 `tests/component/setup.ts` unmounts every tree between tests and supplies the
 one API jsdom lacks and the components need (`matchMedia`). Add to it only what
-jsdom genuinely does not implement — a shared fixture is a shared assumption.
+jsdom genuinely does not implement, because a shared fixture is a shared assumption.
 
 ### A focused e2e run
 
@@ -517,7 +517,7 @@ the whole suite is the changed surface.
 **A test may not mock the module it is nominally protecting**, and every
 mocked module owes a direct test of its own.
 
-`tests/unit/poller.test.ts` mocking `@/lib/forward` is legitimate — it is
+`tests/unit/poller.test.ts` mocking `@/lib/forward` is legitimate: it is
 testing poller orchestration, and the forward call is a boundary it stands in
 for. What made that a problem was that `forward.ts` then had no test at all, so
 the mock was the only thing anyone had ever asserted about it. If you mock
@@ -525,22 +525,22 @@ the mock was the only thing anyone had ever asserted about it. If you mock
 one.
 
 Third-party boundaries are fair game (`next/navigation` in a component test is
-the seam under test — closing a modal IS `router.back()`), but the component
+the seam under test, since closing a modal IS `router.back()`), but the component
 itself is never mocked.
 
 ### Negative tests for every gate
 
 Anything that verifies, refuses or allows needs a test from **both** sides. A
 signature check that only ever sees a valid signature proves the door opens,
-never that it stays shut. So for each gate — `lib/emulator/signature.ts`,
-`lib/request-origin.ts`, `proxy.ts`, `lib/webhook-policy.ts` — there is a
+never that it stays shut. So for each gate (`lib/emulator/signature.ts`,
+`lib/request-origin.ts`, `proxy.ts`, `lib/webhook-policy.ts`), there is a
 tampered body, a wrong key, a replayed transmission id and a missing header.
 New gate, same rule: the refusal is the test that matters.
 
 ### Seeded faults: attack your guards
 
 The guards this repo leans on were each verified by breaking the thing they
-guard, watching them go red, then restoring — the `check:docs` rules, the
+guard, watching them go red, then restoring: the `check:docs` rules, the
 coverage gate, the clean-tree reporter, the pre-push matrix, the emulator's
 vocabulary guards. Do the same for yours, and put the transcript in the PR.
 Across two recent batches eleven defects were found and **not one surfaced
@@ -561,8 +561,8 @@ because a red test feels like proof.
 - **Seed the mistake a future reader would plausibly make.** Breaking the code
   in a way nobody would break it proves the test _executes_; reproducing the
   next reasonable edit proves it _guards_. Adding an Orders v2 row to
-  `FAMILY_ISSUES` in `lib/emulator/openapi/index.ts` — giving it the one
-  family whose vocabulary this repo has measured — is what filling in that
+  `FAMILY_ISSUES` in `lib/emulator/openapi/index.ts` (giving it the one
+  family whose vocabulary this repo has measured) is what filling in that
   table looks like, and it turns fifteen tests red across
   `tests/unit/emulator-money-path.test.ts` and
   `tests/unit/emulator-openapi.test.ts`. Deleting a function is red too, and
@@ -570,7 +570,7 @@ because a red test feels like proof.
 - **Check the seed failed for the reason you aimed at.** A seed meant to prove
   hash-based tree comparison wrote its scratch file from a subdirectory, so it
   created a _new_ file instead of rewriting the pre-seeded one. The run went
-  red on an `appeared` line — which the line-only code that PR was replacing
+  red on an `appeared` line, which the line-only code that PR was replacing
   would have produced just as well. It demonstrated nothing, and looked like
   success. The same discipline applies to the sentence you write about a
   mechanism: measure it, or you will be correcting it for the third time in
@@ -581,12 +581,12 @@ because a red test feels like proof.
   above prints the same path in both `+` and `-` with different hashes, which
   only an in-place rewrite of a pre-existing file can produce, so the artefact
   tells a good seed from a bad one without anyone's account of what they ran.
-  That defence came out of review rather than from the author — and it was
+  That defence came out of review rather than from the author, and it was
   already sitting in output the author had produced and not read as evidence,
   which is the recoverable version of this mistake. A hang is failure output
   too: a seed that took four minutes instead of going red was read as a
   result rather than as flakiness, and what it exposed was a loop that never
-  yielded — every `await` in the cycle resolved synchronously, so the test's
+  yielded: every `await` in the cycle resolved synchronously, so the test's
   timer starved and no stack ever formed to point at. So keep the output: a
   run that failed and was piped to `tail` is a run nobody can attribute
   afterwards.
@@ -598,12 +598,12 @@ because a red test feels like proof.
 - **Name the artefact that makes a green run evidence.** "It passed" and "it
   checked" are different claims, and every one of those eleven defects was the
   first sentence being read as the second. A credentialed contract step that
-  compared clean is a measurement — `driftEntries` compares the projection
-  exactly, so an undeclared difference fails — but a step also passes when the
+  compared clean is a measurement (`driftEntries` compares the projection
+  exactly, so an undeclared difference fails), but a step also passes when the
   emulator chain broke earlier and the comparison was skipped with a
   `console.warn`. So cite one only with the thing that rules that out: a
   printed diff for that step, or the offline runner
-  (`tests/unit/contract-emulator.test.ts`) green at the same commit — the rule
+  (`tests/unit/contract-emulator.test.ts`) green at the same commit. The rule
   is written at the top of `tests/contract/support/scenarios.ts`.
 - **Pin expectations against the file as it exists on the base.** A test
   carrying an assertion about another file's contents should be runnable
@@ -628,12 +628,12 @@ contracts against **PayPal's sandbox** and against Studio's emulator and
 diffs the two answers, so the emulator's fidelity is measured against the real
 API instead of against our reading of the docs.
 
-|          |                                                                                                                                                   |
-| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Lives in | `tests/contract/**/*.contract.ts`                                                                                                                 |
-| Runner   | Vitest, its own config (`vitest.contract.config.ts`)                                                                                              |
-| Runs     | on demand locally, and — once GitHub Actions is enabled for this repository — the manual **PayPal sandbox contract** Action (`workflow_dispatch`) |
-| Needs    | a throwaway sandbox app (skips safely without one)                                                                                                |
+|          |                                                                                                                                                 |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Lives in | `tests/contract/**/*.contract.ts`                                                                                                               |
+| Runner   | Vitest, its own config (`vitest.contract.config.ts`)                                                                                            |
+| Runs     | on demand locally, and (once GitHub Actions is enabled for this repository) the manual **PayPal sandbox contract** Action (`workflow_dispatch`) |
+| Needs    | a throwaway sandbox app (skips safely without one)                                                                                              |
 
 It is **not** part of `npm test`, `npm run test:unit`, the pre-commit hook or
 PR CI, and it never will be: it needs credentials and the network.
@@ -728,12 +728,12 @@ identifiers are a different matter: neither gate masks `merchant_id` or
   local proxy and accepts nothing but a sandbox host: anything else throws in
   configuration resolution, **before any request is made**
   (`tests/unit/contract-config.test.ts` proves it with `fetch` stubbed to
-  fail). Nothing about that is special to the suite — Studio itself refuses to
+  fail). Nothing about that is special to the suite: Studio itself refuses to
   boot when live intent is declared (`PAYPAL_ENVIRONMENT=live`, or
   `STUDIO_ALLOW_LIVE` set to anything at all), so a shell that could aim the
   suite at live could not have started Studio either.
-- A sandbox client id and a live one are indistinguishable by inspection —
-  both are opaque 80-character strings — so the **host** is the guard.
+- A sandbox client id and a live one are indistinguishable by inspection:
+  both are opaque 80-character strings, so the **host** is the guard.
   Credentials from the live tab of the developer dashboard, sent to the
   sandbox host, earn a 401 and move nothing.
 - **Credentials are never printed.** Everything the suite prints goes through
@@ -762,14 +762,14 @@ identifiers are a different matter: neither gate masks `merchant_id` or
 Every resource is named `studio-contract-<runid>-…` and every
 `PayPal-Request-Id` carries the same run id.
 
-| Resource          | Cleanup                                                                                                                                                                                   |
-| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Webhook endpoint  | **Deleted** (`DELETE /v1/notifications/webhooks/{id}`). PayPal caps an app at ten, so this one matters.                                                                                   |
-| Billing plan      | **Deactivated** — PayPal has no plan delete.                                                                                                                                              |
-| Subscription      | Cancelled if it ever became ACTIVE; PayPal refuses to cancel an `APPROVAL_PENDING` one, so it stays until PayPal expires it.                                                              |
-| Catalog product   | **Cannot be removed.** Catalog Products v1 publishes no `DELETE`, so products accumulate — one per run, recognisable by the name prefix. This is the reason for a throwaway account.      |
-| Orders (2)        | **No cleanup API.** Each run creates one CAPTURE and one AUTHORIZE order and leaves both in `CREATED` — Orders v2 publishes no delete, and an unapproved order simply expires on its own. |
-| Draft invoice (4) | **Deleted** (`DELETE /v2/invoicing/invoices/{id}`). Each carries the run's name in `detail.note`.                                                                                         |
+| Resource          | Cleanup                                                                                                                                                                                  |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Webhook endpoint  | **Deleted** (`DELETE /v1/notifications/webhooks/{id}`). PayPal caps an app at ten, so this one matters.                                                                                  |
+| Billing plan      | **Deactivated**, because PayPal has no plan delete.                                                                                                                                      |
+| Subscription      | Cancelled if it ever became ACTIVE; PayPal refuses to cancel an `APPROVAL_PENDING` one, so it stays until PayPal expires it.                                                             |
+| Catalog product   | **Cannot be removed.** Catalog Products v1 publishes no `DELETE`, so products accumulate (one per run, recognisable by the name prefix). This is the reason for a throwaway account.     |
+| Orders (2)        | **No cleanup API.** Each run creates one CAPTURE and one AUTHORIZE order and leaves both in `CREATED`. Orders v2 publishes no delete, and an unapproved order simply expires on its own. |
+| Draft invoice (4) | **Deleted** (`DELETE /v2/invoicing/invoices/{id}`). Each carries the run's name in `detail.note`.                                                                                        |
 
 Cleanup runs in `afterAll`, newest first, and never throws: anything it could
 not undo is printed as a warning instead of masking the failure you are
@@ -778,7 +778,7 @@ reading.
 ### What it deliberately does NOT cover
 
 - **Capture, refund and void against sandbox.** All three need buyer approval,
-  and sandbox has no headless way to give it — the approval leg is a browser
+  and sandbox has no headless way to give it: the approval leg is a browser
   flow on paypal.com. Card `payment_source` would sidestep it but needs
   Advanced Credit and Debit Card enabled on the app, which a throwaway app
   does not have. So the money path stays emulator-only
@@ -788,7 +788,7 @@ reading.
 - **Real webhook delivery.** Proving a delivery arrives needs a public URL, so
   the suite contracts endpoint CRUD, the event-type catalogue,
   `simulate-event` and `verify-webhook-signature` (a fabricated signature must
-  answer `FAILURE`) — and registers a deliberately unreachable
+  answer `FAILURE`), and registers a deliberately unreachable
   `https://example.com/studio-contract/<runid>`.
 
 ### Reading a drift failure
@@ -803,10 +803,10 @@ Emulator drift — Orders v2 → create a CAPTURE order
     emulator: 200
 ```
 
-Only five projected fields are compared — status, the response's key PATHS
+Only five projected fields are compared: status, the response's key PATHS
 (recursive: `purchase_units[].amount.currency_code`, arrays collapsed to `[]`
 and their elements unioned), `error.name`,
-the `details[].field`/`issue` set and the `links[].rel`/`method` set — because
+the `details[].field`/`issue` set and the `links[].rel`/`method` set, because
 those are what an integration branches on. Ids, timestamps, amounts and hrefs
 differ by construction and are normalised, not compared.
 
@@ -836,9 +836,9 @@ Two ways to answer one:
 ### Accessibility
 
 `e2e/a11y.spec.ts` runs [`@axe-core/playwright`](https://github.com/dequelabs/axe-core-npm)
-over every route the app ships — the dashboard rail's routes and the docs nav's
+over every route the app ships: the dashboard rail's routes and the docs nav's
 pages are read from the navigation itself, so a new page is audited the moment
-it is linked — plus the landing page, the setup wizard, the buyer approval
+it is linked, plus the landing page, the setup wizard, the buyer approval
 interstitial, and the dialogs (payload drawer, keyboard help, ⌘K palette),
 which axe can only see while they are open.
 
@@ -859,7 +859,7 @@ supposed to hold still: the landing page, the dashboard overview, the payments
 table, the webhook drawer, the docs, the Test Lab, the empty journeys history
 and the journey source chooser. Its Studio server runs with a **frozen clock**
 (`e2e/support/frozen-clock.cjs`), so the seeded dataset renders identical
-pixels on every run — masking a timestamp cannot do that, because a masked
+pixels on every run. Masking a timestamp cannot do that, because a masked
 cell still resizes its column and everything to its right moves with it.
 
 Baselines are committed per platform and Playwright picks the file for the
@@ -1058,17 +1058,17 @@ signature on it.
 
 ### Devices and engines
 
-`mobile` (Pixel 7 — touch input, a 2.625 device pixel ratio, mobile viewport
+`mobile` (Pixel 7: touch input, a 2.625 device pixel ratio, mobile viewport
 emulation) and `webkit` (Desktop Safari) run over the read-only surfaces. They
 are not a substitute for `e2e/responsive.spec.ts`, which covers narrow widths
-in Chromium: the device project exists for what a resized window cannot show —
-a control that answers a mouse but not a tap, or a client component that only
-throws in Safari.
+in Chromium: the device project exists for what a resized window cannot show,
+such as a control that answers a mouse but not a tap, or a client component
+that only throws in Safari.
 
 ## Coverage
 
 Both suites emit native V8 coverage; a single merged number is gated before a
-PR lands — there is no Codecov, and since GitHub Actions is disabled for this
+PR lands. There is no Codecov, and since GitHub Actions is disabled for this
 repository the gate is the last step of `.husky/pre-push` (and a command you
 can run yourself, below), not a runner step.
 
@@ -1080,8 +1080,8 @@ npm run coverage:gate -- origin/main  # the floors + 80% patch gate on coverage/
 ```
 
 `test:e2e:coverage` builds with `productionBrowserSourceMaps` on, runs each Next
-server under `NODE_V8_COVERAGE`, and — because `next start`'s SIGTERM handler
-flushes the dump — relies on Playwright's `gracefulShutdown: SIGTERM`. The report
+server under `NODE_V8_COVERAGE`, and (because `next start`'s SIGTERM handler
+flushes the dump) relies on Playwright's `gracefulShutdown: SIGTERM`. The report
 is generated by `scripts/coverage-e2e.mjs` AFTER the run, once the servers have
 been stopped and their dumps written.
 
@@ -1099,14 +1099,14 @@ That `test` wraps the `page` fixture in `page.coverage.start/stopJSCoverage`,
 which is the only route by which anything the spec does in the browser reaches
 the merged report. A spec importing `test` from `@playwright/test` still passes
 and still drives the UI, but every client-side line it exercises reads as
-uncovered — so the patch gate fails the author of the component instead.
+uncovered, so the patch gate fails the author of the component instead.
 `tests/unit/e2e-coverage-fixture.test.ts` enforces this.
 
 ### Floors and the ratchet rule
 
 `coverage-floors.json` holds the minimum percentages:
 
-- `unit.lines` — the unit suite alone, enforced in `vitest.config.ts`'s `onEnd`
+- `unit.lines`: the unit suite alone, enforced in `vitest.config.ts`'s `onEnd`
   and therefore by any run with coverage on, which means `npm run test:unit`.
   Lines only, deliberately: this is the pre-commit inner loop, and the merged
   gate below already holds branches over the same code.
@@ -1207,17 +1207,17 @@ GitHub runner; locally it prints the same table to the terminal.
 ## Documentation checks
 
 `npm run check:docs` (`scripts/check-docs.mjs`) is the documentation drift
-gate — no network, no crawler, no deployment, just the working tree. It is the
+gate: no network, no crawler, no deployment, just the working tree. It is the
 `checks` job's second command, straight after prettier, and prints every
 problem as `file:line: message`:
 
 | Check          | What it enforces                                                                                                                                                                                                                                                                                                                |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `env`          | Every `process.env.<NAME>` read under `lib/`, `app/`, `scripts/`, `e2e/` or a root config has a row in the README Configuration table — and every row is still read. A variable named in a comment is prose about it, not a read                                                                                                |
+| `env`          | Every `process.env.<NAME>` read under `lib/`, `app/`, `scripts/`, `e2e/` or a root config has a row in the README Configuration table, and every row is still read. A variable named in a comment is prose about it, not a read                                                                                                 |
 | `env-lazy`     | No module under `lib/`, `app/` or `components/` captures an environment answer as it loads: neither a module-scope `process.env` read nor a module-scope call to a module that answers from one. `ALLOWLIST.envAtLoad` holds the exceptions with the reason each value cannot change within the process                         |
 | `env-example`  | Every row in that table is offered in `.env.example` (commented out counts), and every variable `.env.example` offers has a row                                                                                                                                                                                                 |
 | `tree`         | Every path a fenced project tree draws exists, and is a file or a directory as drawn                                                                                                                                                                                                                                            |
-| `counts`       | Every number a doc states about the tree (the README's "N Server Action modules") is the number the tree holds — the entries live in `COUNTED_CLAIMS`                                                                                                                                                                           |
+| `counts`       | Every number a doc states about the tree (the README's "N Server Action modules") is the number the tree holds; the entries live in `COUNTED_CLAIMS`                                                                                                                                                                            |
 | `links`        | Relative Markdown/MDX links point at files that exist                                                                                                                                                                                                                                                                           |
 | `routes`       | Absolute `/…` links in docs, page routes merely named in prose (`/docs…`, `/dashboard…`, `/setup`), and literal `href` values in `app/`, `components/` and `lib/` all resolve to a real App Router page, route handler or metadata route (this is what covers the landing page's feature cards, wherever their inventory lives) |
 | `placeholders` | `OWNER/REPO`, `<your-repo-url>` and `<repo-url>` are gone from the publishing surface                                                                                                                                                                                                                                           |
@@ -1232,12 +1232,12 @@ left alone on purpose.
 
 The tree rule reads INSIDE a fence, which no other check does: a project
 tree is a claim about the repository, not an example to copy. It is the
-inverse of `docs-references.test.ts` below — that test reads the paths a doc
+inverse of `docs-references.test.ts` below: that test reads the paths a doc
 writes in backticks, and a tree is the one place paths are written without
 them, which is exactly how the README's structure drifted far enough to need
 regenerating (#181). A fence counts as a tree when it opens with a bare root
-row (`studio/`), which is what keeps the state machines under `/docs` — drawn
-with the same box characters — out of it; a tree rooted anywhere else needs
+row (`studio/`), which is what keeps the state machines under `/docs` (drawn
+with the same box characters) out of it; a tree rooted anywhere else needs
 an `ALLOWLIST.tree` entry naming that root, and says so when it fails.
 
 A counted claim is the other half of the same lesson: this PR replaced a
@@ -1248,15 +1248,15 @@ honest; a number nothing checks is not.
 
 The counter has to measure what the sentence claims, too. "Server Action
 modules" counts the files opening with `"use server"`, not the files in the
-directory — `app/actions/result.ts` is the shared result helper under
-`server-only` — and the docs-page count reads page files, so a metadata
+directory (`app/actions/result.ts` is the shared result helper under
+`server-only`), and the docs-page count reads page files, so a metadata
 route added under `/docs` cannot inflate it. A checked number that quietly
 counts something else is worse than an unchecked one: it looks defended.
-(The examples in this section are deliberately written without digits — a
+(The examples in this section are deliberately written without digits: a
 claim is a claim wherever it is written, and these are illustrations.)
 
-In Markdown, a placeholder wrapped in inline code — like `OWNER/REPO` in the
-table above — is a term being discussed and is ignored; the same text inside a
+In Markdown, a placeholder wrapped in inline code (like `OWNER/REPO` in the
+table above) is a term being discussed and is ignored; the same text inside a
 fenced block is a command a reader would paste, and fails.
 
 Exceptions live in the `ALLOWLIST` object at the top of the script and each
@@ -1264,7 +1264,7 @@ one carries a `why`: platform-provided variables (`GITHUB_*`, `NODE_ENV`) are
 not Studio settings, and the `<your-repo-url>` fallback the landing page
 renders is product copy. Adding an entry is a normal review conversation;
 silently skipping a file is not. When an exception stops matching anything,
-the script says so as a `! stale allowlist` warning — delete the entry.
+the script says so as a `! stale allowlist` warning, so delete the entry.
 
 ### Architecture diagram citations
 
@@ -1318,14 +1318,14 @@ only the one under `docs/architecture/`.
 
 ### The claims a path cannot express
 
-`check:docs` sees anything addressable — a link, a route, an anchor, an env
+`check:docs` sees anything addressable: a link, a route, an anchor, an env
 var. What it cannot see is a claim written as prose about a **module** or a
 **binding**: a `lib/emulator/handlers.ts` that has been split, a
 `g s → Sandbox` row for a page now called Test Lab, a palette verb that was
 deleted. `tests/unit/docs-references.test.ts` covers those, off the same doc
 surface:
 
-- every file path a doc writes in backticks resolves in `git ls-files` —
+- every file path a doc writes in backticks resolves in `git ls-files`, with
   extension-less module specifiers and `@/` aliases resolved as TypeScript
   resolves them, a pattern by the directory it is rooted in;
 - every `g`-chord in `/docs/keyboard` resolves to the page it names, and
@@ -1334,7 +1334,7 @@ surface:
 - every global and in-table key the tables name is in `GLOBAL_SHORTCUTS` or
   `ROW_SHORTCUTS`;
 - every Server Action the palette can invoke is described in
-  `/docs/command-palette` — the table is keyed by `CommandActionName`, so
+  `/docs/command-palette`; the table is keyed by `CommandActionName`, so
   adding or removing a verb without touching the page is a type error.
 
 It runs in `npm run test:unit`, needs no server, and reads the docs as text
@@ -1344,19 +1344,19 @@ on purpose: the point is to catch the copy, not the code.
 
 - **Emulator fidelity is the product.** If real PayPal returns
   `422 ORDER_NOT_APPROVED`, the emulator must too. Never add happy-path
-  shortcuts that production would refuse — and add an e2e test for every
+  shortcuts that production would refuse, and add an e2e test for every
   lifecycle rule you touch (`e2e/emulator-api.spec.ts`).
 - **One name per thing.** The server at `/api/mock` is the **emulator**, the
-  seeded rows are **sample data**, and the mode is **offline** — in UI copy,
+  seeded rows are **sample data**, and the mode is **offline**: in UI copy,
   in the docs, and in identifiers.
 
   "Mock" stays wherever renaming it would change bytes that leave this
   process: a URL, a header, a stored value, or an id that lands in somebody
-  else's logs or fixtures. **That test is the rule, not the list below** —
+  else's logs or fixtures. **That test is the rule, not the list below**:
   the list has been found incomplete twice, so check with
   `git grep -niP mock` rather than trusting it. Contracts as of #186: the
   `/api/mock` route path; `STUDIO_MOCK_URL`; the `dataSource` value `"mock"`
-  in `.studio/state.json` (it cannot live in a database — it decides which
+  in `.studio/state.json` (it cannot live in a database, because it decides which
   database to open, see `lib/state-store.ts`); the `mock_load` sync kind
   (`sync_runs.kind`); PayPal's own `PayPal-Mock-Response` header; the
   `x-studio-mock: 1` forward marker a handler branches on; the `mock-`
@@ -1369,14 +1369,14 @@ on purpose: the point is to catch the copy, not the code.
 
   `studio-mock` is the one that looks like a contract and is not. The token
   handler accepts any non-empty id/secret pair
-  (`lib/emulator/handlers/oauth.ts`), so nothing enforces the name — it is a
+  (`lib/emulator/handlers/oauth.ts`), so nothing enforces the name; it is a
   suggested value in the Connect wizard's snippet, `README.md` and
   `app/docs/page.mdx`. Renaming it breaks nobody; renaming it in one of those
   three and not the others confuses everybody.
 
-  No gate step rejects the wrong word — `tests/unit/docs-references.test.ts`
+  No gate step rejects the wrong word. `tests/unit/docs-references.test.ts`
   catches a doc quoting a label no surface renders, which is drift, not
-  vocabulary — so a new "mock data" label is caught in review or not at all
+  vocabulary, so a new "mock data" label is caught in review or not at all
   (#186).
 
 - **Honest UI.** Errors surface; sample data is always visibly labeled
@@ -1390,16 +1390,16 @@ on purpose: the point is to catch the copy, not the code.
   need real credentials or a PayPal account: every credentialed server is
   pointed at a loopback fake (`e2e/support/fake-paypal.mjs`), and every server
   has its own throwaway data directory. Nothing in the suite leaves the
-  machine — the `switch` server was the last exception, and it now gets the
+  machine. The `switch` server was the last exception, and it now gets the
   401 it used to get from `api-m.sandbox.paypal.com` from a fake of its own,
   started in `BAD_CREDENTIALS` mode (#229). A server you add needs the
   override too, and every path you hand it must point inside its data
   directory: `tests/unit/e2e-server-isolation.test.ts` refuses one that
   doesn't, and the run fails if `git status` moved while the suite ran. A new
   component or browser hook needs a `tests/component/` test as well, and
-  anything that verifies or refuses needs the refusal tested — see
+  anything that verifies or refuses needs the refusal tested. See
   [Tests](#tests).
-- Match the existing code style — the linter and prettier settle formatting
+- Match the existing code style; the linter and prettier settle formatting
   arguments.
 
 ## Releases
@@ -1407,8 +1407,8 @@ on purpose: the point is to catch the copy, not the code.
 Studio is released from the default branch; there are no LTS branches, and
 only the latest release receives fixes (see
 [SECURITY.md](./SECURITY.md#supported-versions)). Maintainers cut releases by
-tagging `main` once the whole pre-push gate — the eleven steps under
-[Before you open a PR](#before-you-open-a-pr) — is green on the commit being
+tagging `main` once the whole pre-push gate (the eleven steps under
+[Before you open a PR](#before-you-open-a-pr)) is green on the commit being
 tagged.
 
 ## Code of Conduct

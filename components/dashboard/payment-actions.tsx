@@ -15,6 +15,7 @@ import {
 import { removeObservedPayment } from "@/app/actions/reset";
 import { Button } from "@/components/ui/button";
 import { NoActions } from "@/components/ui/empty-state";
+import { RowActionCell } from "@/components/ui/row-action-cell";
 import { actionLink, actionMessage, useToast } from "@/components/ui/toast";
 import {
   settledFocusIsFree,
@@ -238,8 +239,8 @@ function NoActionsNote({
 /**
  * Per-payment money actions. Capture/authorize act immediately; refund and
  * void are terminal (no undo on real PayPal) so they take a two-step
- * confirm. Everything stops propagation — the row itself toggles the
- * timeline on click.
+ * confirm. Every branch with a button is a RowActionCell, because the row
+ * itself toggles the timeline on click.
  *
  * Offline only, and the row says so on the sandbox target rather than
  * offering a button the Server Action can only refuse. An order row is not
@@ -393,10 +394,7 @@ export function PaymentActions({
   // none: every Orders v2 action is refused off the emulator (#335).
   if (OBSERVED_PAYMENT_SOURCES.includes(source)) {
     return (
-      <span
-        className="inline-flex flex-wrap items-center gap-1.5"
-        onClick={(e) => e.stopPropagation()}
-      >
+      <RowActionCell>
         {/* A terminal row has no next step to name in either mode, which is
             why it shows no note anywhere else either. Remove still applies:
             a refunded observation is as unreportable as any other. */}
@@ -450,7 +448,7 @@ export function PaymentActions({
             </span>
           </>
         )}
-      </span>
+      </RowActionCell>
     );
   }
 
@@ -464,13 +462,12 @@ export function PaymentActions({
   }
 
   return (
-    <span
+    <RowActionCell
       ref={actionGroupRef}
       role="group"
       aria-label={`Payment actions for ${paymentId}`}
       tabIndex={-1}
-      className="inline-flex flex-wrap items-center gap-1.5 rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
-      onClick={(e) => e.stopPropagation()}
+      className="rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
     >
       {status === "PENDING" && (
         // The required next step, not a detour: a PENDING order does nothing
@@ -701,6 +698,6 @@ export function PaymentActions({
         ))}
 
       {terminal && <NoActions />}
-    </span>
+    </RowActionCell>
   );
 }

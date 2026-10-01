@@ -38,8 +38,8 @@ if (empty.length > 0) {
   );
   for (const half of empty) {
     console.error(
-      `  ${half.dir}: ${half.json} json file(s), 0 coverage-*.json — ` +
-        `run \`${byDir.get(half.dir)}\`.` +
+      `  ${half.dir}: ${half.json} json file(s), 0 coverage-*.json. ` +
+        `Run \`${byDir.get(half.dir)}\`.` +
         (half.json > 0
           ? " (Files are there but none is a dump: if monocart's raw naming" +
             " changed, this check needs updating rather than the suite re-running.)"
@@ -77,7 +77,7 @@ const results = await report.generate();
 if (!results) {
   console.error(
     "\u2717 Nothing to merge: both raw directories hold coverage-*.json dumps, " +
-      "yet monocart produced no report — the raw data is unreadable, not absent.",
+      "yet monocart produced no report: the raw data is unreadable, not absent.",
   );
   process.exit(1);
 }

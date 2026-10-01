@@ -733,6 +733,9 @@ describe("the unit floor (#442)", () => {
       expect(thrown).toBe(expected.thrown);
       expect(exitCode).toBe(expected.exitCode);
       expect(refusal === "", refusal).toBe(expected.thrown === null);
+      // The refusal is copy too: the below-floor line a failing
+      // `npm run test:unit` prints, held to the same rule (#460).
+      expect(refusal).not.toMatch(DASH);
 
       if (expected.printed === null) {
         expect(printed).toBe("");

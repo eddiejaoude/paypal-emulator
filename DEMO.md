@@ -94,7 +94,7 @@ Nothing else changes. The create-order call still uses the deprecated top-level 
 
 ## Part D: the sandbox demo
 
-1. The sidebar now reads **API target: PayPal sandbox**, and the Test Lab's target card turns amber and states that calls go to PayPal with your credentials and that no real money moves.
+1. The sidebar now reads **API target: PayPal sandbox**, and the Test Lab's target card turns green, the color the sandbox wears everywhere in Studio, and states that calls go to PayPal with your credentials and that no real money moves.
 2. **Enable tunnel**, and the header chip settles on **Tunnel active**. Quick Tunnel URLs are ephemeral, so Studio re-registers the fresh URL on the same webhook id after every restart.
 3. Buy the same item again. Same code, same base URL. This time the redirect goes to PayPal's own sandbox checkout, where the buyer signs in with the sandbox personal account.
 4. Capture in the storefront, then open [API Requests](http://localhost:2999/dashboard/requests). The same four calls, now against PayPal, with PayPal's `debug_id` on anything that failed.
