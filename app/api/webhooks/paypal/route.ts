@@ -54,7 +54,7 @@ export async function POST(req: NextRequest): Promise<Response> {
 
   // After the tunnel gate, so a stray tunnel request still gets the empty
   // 404 and learns nothing about which state Studio is in.
-  const frozen = refuseInSnapshot("Receiving a webhook delivery");
+  const frozen = snapshotRefusalResponse("Receiving a webhook delivery");
   if (frozen) return frozen;
 
   const origin: DeliveryOrigin = isTunnelOrigin ? "tunnel" : "local";
@@ -104,7 +104,7 @@ function refuseTunnelOrigin(req: NextRequest): NextResponse | null {
  * the emulator's own deliveries are already off, and a hand-sent POST must
  * not be what slips a row into the file.
  */
-function refuseInSnapshot(what: string): NextResponse | null {
+function snapshotRefusalResponse(what: string): NextResponse | null {
   if (!sandboxSnapshotActive()) return null;
   return jsonError(409, "STUDIO_SANDBOX_SNAPSHOT", snapshotRefusal(what));
 }
@@ -123,7 +123,7 @@ export async function PUT(req: NextRequest): Promise<Response> {
   const guard = refuseTunnelOrigin(req);
   if (guard) return guard;
 
-  const frozen = refuseInSnapshot("Re-sending a webhook delivery");
+  const frozen = snapshotRefusalResponse("Re-sending a webhook delivery");
   if (frozen) return frozen;
 
   let body: { eventId?: string };
@@ -162,7 +162,7 @@ export async function PATCH(req: NextRequest): Promise<Response> {
   const guard = refuseTunnelOrigin(req);
   if (guard) return guard;
 
-  const frozen = refuseInSnapshot("Re-verifying a webhook signature");
+  const frozen = snapshotRefusalResponse("Re-verifying a webhook signature");
   if (frozen) return frozen;
 
   let body: { eventId?: string };
