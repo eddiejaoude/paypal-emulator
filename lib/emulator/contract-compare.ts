@@ -309,8 +309,12 @@ export function isEmulatorCandidate(
 
 // ─── Normalisation ───────────────────────────────────────────────────────────
 
-/** Studio's own path prefixes, which a link from the emulator carries. */
-const STUDIO_PREFIXES = ["/api/mock", "/api/paypal"];
+/**
+ * Studio's emulator path prefix, which every link the emulator mints carries
+ * (lib/env.ts `getMockBaseUrl`). The recording proxy at /api/paypal rewrites
+ * no link, so no recorded answer carries that prefix.
+ */
+const STUDIO_MOCK_PREFIX = "/api/mock";
 
 function normaliseScalar(value: string): string {
   for (const { pattern, replacement } of NORMALISERS) {
@@ -332,16 +336,16 @@ function normaliseHref(href: string): string {
     return href;
   }
   let pathname = url.pathname;
-  for (const prefix of STUDIO_PREFIXES) {
-    if (pathname === prefix || pathname.startsWith(`${prefix}/`)) {
-      pathname = pathname.slice(prefix.length) || "/";
-      break;
-    }
+  if (
+    pathname === STUDIO_MOCK_PREFIX ||
+    pathname.startsWith(`${STUDIO_MOCK_PREFIX}/`)
+  ) {
+    pathname = pathname.slice(STUDIO_MOCK_PREFIX.length) || "/";
   }
-  const path = pathname
-    .split("/")
-    .map((segment) => normaliseScalar(decodeURIComponent(segment)))
-    .join("/");
+  // Segments are compared as recorded, never decoded: an id the normalisers
+  // know is plain alphanumerics either way, and decodeURIComponent throws on
+  // a malformed escape (`%zz`), which would take the page down with it.
+  const path = pathname.split("/").map(normaliseScalar).join("/");
   const query = [...url.searchParams.entries()]
     .map(([key, value]) => `${key}=${normaliseScalar(value)}`)
     .join("&");

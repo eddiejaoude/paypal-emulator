@@ -192,6 +192,37 @@ describe("fieldChanges", () => {
         ?.change,
     ).toBe("type-changed");
   });
+
+  it("compares a link whose path carries a malformed escape as recorded, without throwing", () => {
+    const link = (href: string) => ({ links: [{ href, rel: "self" }] });
+    expect(
+      fieldChanges(
+        {
+          status: 200,
+          body: link(
+            "https://api.sandbox.paypal.com/v2/%zz/orders/1KN78152UX361932M",
+          ),
+        },
+        {
+          status: 200,
+          body: link("http://localhost:2999/api/mock/v2/%zz/orders/ORD-7Q2K9"),
+        },
+      ),
+    ).toEqual([]);
+    expect(
+      fieldChanges(
+        { status: 200, body: link("https://api.sandbox.paypal.com/v2/%zz") },
+        { status: 200, body: link("http://localhost:2999/api/mock/v2/%zy") },
+      ),
+    ).toEqual([
+      {
+        path: "links[rel=self].href",
+        change: "value-changed",
+        sandbox: '"<host>/v2/%zz"',
+        emulator: '"<host>/v2/%zy"',
+      },
+    ]);
+  });
 });
 
 /** A 400 deserialisation refusal on an order patch, as both surfaces send it. */
