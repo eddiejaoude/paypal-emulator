@@ -30,6 +30,11 @@ import type * as SalesModule from "@/lib/emulator/sales";
 import type * as WireModule from "@/lib/emulator/wire";
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+// The actions refuse a non-local caller (assertLocalRequest, #525), which
+// needs a request context to read a Host from: the dashboard's own loopback.
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers({ host: "127.0.0.1:2999" }),
+}));
 
 tempDataDir("webhook-fault-cases", {
   environment: "offline",
