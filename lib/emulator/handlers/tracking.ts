@@ -38,6 +38,7 @@ import {
 } from "@/lib/emulator/wire";
 import type { OrderTracker } from "@/types";
 import { nowIso } from "@/lib/now";
+import { documentedBody } from "@/lib/emulator/openapi";
 
 /**
  * What is left of this endpoint's 400s once the vendored slice runs first.
@@ -259,8 +260,16 @@ export async function handlePatchTracker(
   for (const patch of patches) {
     if (patch.path === "/status") updated.status = "CANCELLED";
     if (patch.path === "/items") {
-      updated.items = Array.isArray(patch.value)
-        ? patch.value.map((item) => asObject(item))
+      // A patch `value` is free-form in the patch document, so the items are
+      // narrowed where the create declares them: an undeclared key in one is
+      // neither stored nor echoed on the order (#378).
+      const { items } = documentedBody(
+        "POST",
+        ["v2", "checkout", "orders", orderId, "track"],
+        { items: patch.value },
+      );
+      updated.items = Array.isArray(items)
+        ? items.map((item) => asObject(item))
         : [];
     }
     if (patch.path === "/notify_payer") {

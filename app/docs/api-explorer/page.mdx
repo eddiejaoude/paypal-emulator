@@ -38,7 +38,7 @@ A draft is validated against the published contract **before anything leaves you
 Two relaxations are deliberate, and they match the emulator's:
 
 - **Parameter patterns and widths are not enforced.** Orders v2 documents `id: ^[A-Z0-9]+$`, and the ids Studio mints are `ORD-4KJ2M9`: readable, with a dash, on purpose. Enforcing the published pattern would refuse the very order the emulator just handed you. Parameter `type`, `enum` and numeric bounds still apply, which is what catches `page_size=abc`. Request bodies keep every keyword.
-- **Unknown fields are accepted.** No request schema in these documents sets `additionalProperties: false`, and PayPal publishes no issue name for an unrecognized field.
+- **Unknown fields are accepted.** No request schema in these documents sets `additionalProperties: false`, and PayPal publishes no issue name for an unrecognized field. Sandbox, measured on products, plans and orders, accepts one and never returns it. The local emulator drops it, on a create body and inside a JSON Patch `value` alike, so it does not come back from either target.
 
 Send is also blocked, with the reason on screen, when the body does not parse, when a required path parameter is empty, when PayPal publishes the body only as `multipart` (four dispute endpoints), and when the operation is not one the local emulator serves while the emulator is your API target. That last one never hides the operation: it tells you to switch the **API target** control in the sidebar to PayPal's sandbox.
 

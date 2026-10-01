@@ -84,6 +84,7 @@ import { WEBHOOK_EVENTS } from "@/types";
 import type { Order } from "@/types";
 import { nowIso } from "@/lib/now";
 import { sleep } from "@/lib/sleep";
+import { documentedBody } from "@/lib/emulator/openapi";
 
 /**
  * How PayPal addresses one purchase unit in an error path — by its own
@@ -1188,6 +1189,16 @@ export async function handlePatchOrder(
     const refused = applyOperation(draft, operation, index, approved);
     if (refused) return refused;
   }
+  // A patch `value` reaches this handler as sent (`patch_request` declares
+  // it free-form), so the patched unit is narrowed through the create's own
+  // `purchase_units`: an undeclared key in a patched item or address is
+  // neither stored nor read back, as on create (#378).
+  const { purchase_units: narrowed } = documentedBody(
+    "POST",
+    ["v2", "checkout", "orders"],
+    { purchase_units: [draft.unit] },
+  );
+  draft.unit = asObject(Array.isArray(narrowed) ? narrowed[0] : undefined);
 
   // The patched order has to satisfy the rules a create would have applied:
   // an integration that patches its way to a breakdown that does not add up
