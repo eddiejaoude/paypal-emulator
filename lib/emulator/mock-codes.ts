@@ -497,7 +497,7 @@ const SCENARIO_STATUS: Record<ErrorScenario, number> = {
 
 /**
  * The status a code answers with, whichever way it is produced. The parity
- * test in tests/unit/emulator-mock-response.test.ts holds this to what the
+ * test in tests/unit/sandbox-scenarios.test.ts holds this to what the
  * emulator actually sends, so a scenario cannot promise one status and get
  * another.
  */

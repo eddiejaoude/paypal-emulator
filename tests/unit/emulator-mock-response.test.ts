@@ -16,9 +16,7 @@ import { describe, expect, it } from "vitest";
 
 import { mockResponseFailure, scenarioFailure } from "@/lib/emulator/failures";
 import {
-  MOCK_CODES,
   mockCodesFor,
-  mockCodeStatus,
   mockOperationFor,
   type MockOperation,
 } from "@/lib/emulator/mock-codes";
@@ -213,48 +211,6 @@ describe("the documented envelopes", () => {
       expect(bodyOf(response).details, code).toEqual([
         { issue: code, description: expect.any(String) },
       ]);
-    }
-  });
-});
-
-describe("mockCodeStatus", () => {
-  /** One concrete request path per documented operation. */
-  const SEGMENTS: Record<MockOperation, [method: string, path: string]> = {
-    "orders.create": ["POST", "v2/checkout/orders"],
-    "orders.get": ["GET", "v2/checkout/orders/ORD-1"],
-    "orders.patch": ["PATCH", "v2/checkout/orders/ORD-1"],
-    "orders.authorize": ["POST", "v2/checkout/orders/ORD-1/authorize"],
-    "orders.capture": ["POST", "v2/checkout/orders/ORD-1/capture"],
-    "payments.authorizations.get": ["GET", "v2/payments/authorizations/A-1"],
-    "payments.authorizations.capture": [
-      "POST",
-      "v2/payments/authorizations/A-1/capture",
-    ],
-    "payments.authorizations.void": [
-      "POST",
-      "v2/payments/authorizations/A-1/void",
-    ],
-    "payments.captures.get": ["GET", "v2/payments/captures/C-1"],
-    "payments.captures.refund": ["POST", "v2/payments/captures/C-1/refund"],
-    "payments.refunds.get": ["GET", "v2/payments/refunds/R-1"],
-  };
-
-  // The API Explorer states this status BEFORE the call is made
-  // (lib/sandbox-scenarios.ts), so the promise has to be the answer the
-  // emulator really sends, for every code on every endpoint it is offered on.
-  it("promises the status the emulator answers, for every code on every documented endpoint", () => {
-    for (const [code, entry] of Object.entries(MOCK_CODES)) {
-      for (const operation of entry.operations) {
-        const [method, path] = SEGMENTS[operation];
-        const answer = mockResponseFailure(
-          method,
-          path.split("/"),
-          mockHeader(code),
-        );
-        expect(answer?.status, `${code} on ${operation}`).toBe(
-          mockCodeStatus(entry),
-        );
-      }
     }
   });
 });
