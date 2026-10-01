@@ -46,7 +46,7 @@ import {
   type Json,
 } from "@/lib/emulator/wire";
 import { invalid, validationFailure } from "@/lib/emulator/validate";
-import { isRecord } from "@/lib/explorer/form";
+import { isRecord } from "@/lib/type-guards";
 import { WEBHOOK_EVENTS } from "@/types";
 import { nowIso } from "@/lib/now";
 import { roundMinorUnits } from "@/lib/money";
