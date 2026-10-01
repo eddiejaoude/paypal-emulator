@@ -904,6 +904,7 @@ const suite = defineConfig({
 const allWebServers = webServersOf(suite);
 const selectedWebServers = selectWebServers(
   suite,
+  __dirname,
   CROSS_SERVER_SPECS,
   readTestSelection(process.argv),
 );

@@ -23,12 +23,14 @@ import {
  */
 
 const CLI = "/repo/node_modules/.bin/playwright";
+const REPO_ROOT = path.resolve(__dirname, "../..");
 const all = webServersOf(config);
 const portOf = (url: string | undefined) => Number(new URL(url ?? "").port);
 const boundPorts = new Set(all.map((server) => portOf(server.url)));
 const urlsFor = (...args: string[]) =>
   selectWebServers(
     config,
+    REPO_ROOT,
     CROSS_SERVER_SPECS,
     readTestSelection(["node", CLI, "test", ...args]),
   ).map((server) => server.url);
@@ -132,6 +134,20 @@ describe("e2e web server selection", () => {
   it("starts everything in UI mode, where other projects can be ticked later", () => {
     expect(urlsFor("--ui", "--project=chromium")).toHaveLength(17);
     expect(urlsFor("--project=chromium", "--ui-port=0")).toHaveLength(17);
+  });
+
+  it("reads testDir from the config's directory, not the working directory", () => {
+    // `cd e2e && playwright test -c ..` gives the config a different cwd.
+    const cwd = vi
+      .spyOn(process, "cwd")
+      .mockReturnValue(path.join(REPO_ROOT, "e2e"));
+    try {
+      expect(urlsFor("e2e/disputes.spec.ts", "--project=chromium")).toEqual([
+        `http://localhost:${ports.BASE_PORT}`,
+      ]);
+    } finally {
+      cwd.mockRestore();
+    }
   });
 
   it("matches a /-separated filter on Windows paths, as Playwright does", async () => {

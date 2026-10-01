@@ -1,4 +1,4 @@
-import { existsSync, readdirSync } from "node:fs";
+import { readdirSync } from "node:fs";
 import path from "node:path";
 import type { PlaywrightTestConfig } from "@playwright/test";
 
@@ -300,11 +300,14 @@ export function webServersOf(config: PlaywrightTestConfig): WebServer[] {
  * The web servers `selection` needs, in the config's order. With no selection,
  * or one with neither a project nor a test filter, that is all of them.
  *
- * `crossServerSpecs` maps a spec's file name to the ports it addresses beyond
- * its project's own server.
+ * `configDir` is the directory of the config file, which Playwright resolves
+ * `testDir` against whatever the working directory is (so
+ * `cd e2e && playwright test -c ..` narrows too). `crossServerSpecs` maps a
+ * spec's file name to the ports it addresses beyond its project's own server.
  */
 export function selectWebServers(
   config: PlaywrightTestConfig,
+  configDir: string,
   crossServerSpecs: Readonly<Record<string, readonly number[]>>,
   selection: TestSelection | undefined,
 ): WebServer[] {
@@ -325,12 +328,7 @@ export function selectWebServers(
   // never used. Full, so that is true whatever Playwright does.
   if (projects.length === 0) return all;
 
-  // Playwright resolves testDir against the config's directory; this resolves
-  // it against the working directory, which is the same place for every
-  // command this repo documents. Run from anywhere else, the dir is not
-  // there to list, so start everything rather than guess.
-  const testDir = path.resolve(config.testDir ?? ".");
-  if (!existsSync(testDir)) return all;
+  const testDir = path.resolve(configDir, config.testDir ?? ".");
   const wanted = new Set<number>();
   for (const file of listTestFiles(testDir)) {
     if (!fileSelected(selection.testFilters, file)) continue;
