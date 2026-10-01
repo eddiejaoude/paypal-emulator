@@ -456,23 +456,29 @@ const surfaceProjects = [
       // block IS honoured now, but for a reason that took three tries to get
       // right, which is why the assertion, not the CSS reading, is the proof.
       //
-      // The two keys sit at different depths because Playwright puts them
-      // there. `colorScheme` is a test option in its own right;
-      // `reducedMotion` is only a browser-context option, so in
-      // @playwright/test 1.62 the sole shape `use` accepts is
-      // `contextOptions.reducedMotion` — the form e2e/mcp.spec.ts and
-      // e2e/payment-actions.spec.ts already use.
+      // The two keys sit at different depths for a historical reason, not a
+      // type one. `colorScheme` is a test option in its own right. So is
+      // `reducedMotion` from @playwright/test 1.63
+      // (`PlaywrightTestOptions.reducedMotion`, types/test.d.ts), and its
+      // fixture defaults from `contextOptions.reducedMotion`
+      // (playwright/lib/index.js:251), so both spellings reach the context
+      // on the installed version. The nested form is kept here because it is
+      // what e2e/mcp.spec.ts and e2e/payment-actions.spec.ts use and what the
+      // committed baselines were measured under. Under `PW_PR_EVIDENCE=1`,
+      // `evidenceUse` (e2e/support/pr-evidence.ts) adds the top-level key
+      // with the same `reduce`, which wins over this one
+      // (playwright/lib/index.js:327-328) and asks for the same thing.
       //
       // `satisfies` is load-bearing, not decoration: it is the only thing
       // that excess-property checks this literal, for the reason recorded in
       // this array's comment above (#249). A wrong value here is caught by
       // the clause on the `projects` spread as well; an unknown key is
-      // caught only by this one. With it, tidying `reducedMotion` up one
-      // level is a TS2353 at this line instead of a silent no-op. It is
+      // caught only by this one: a misspelt `reducedMotionX` is a TS2561 at
+      // this line instead of a silent no-op (measured on 1.63.0). It is
       // `PlaywrightTestProject["use"]` and NOT
       // `Partial<PlaywrightTestOptions>` on purpose: the latter rejects
       // worker options that belong here perfectly well — `trace: "on"` is a
-      // TS2353 under it (re-measured on 1.62.1) — which would be a guard
+      // TS2353 under it (re-measured on 1.63.0) — which would be a guard
       // giving a confidently wrong answer. The runtime assertion in
       // e2e/visual.spec.ts stays either way, because no type can tell you
       // whether Playwright actually DELIVERED the option to the context
