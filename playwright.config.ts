@@ -22,6 +22,11 @@ import {
   TUNNEL_PORT,
   VISUAL_PORT,
 } from "./e2e/support/ports";
+import {
+  readTestSelection,
+  selectWebServers,
+  webServersOf,
+} from "./e2e/support/server-selection";
 
 /**
  * E2E suite — 12 Studio servers, one per environment a spec needs. Ports are
@@ -103,6 +108,11 @@ import {
  * the server commands means NODE_V8_COVERAGE instruments only the servers, not
  * the build (#73 §1.6). All 12 Studio servers therefore share the one
  * pre-built .next and just wait for its BUILD_ID before `next start`.
+ *
+ * A full run boots all seventeen entries in `webServer`. A focused one boots
+ * only what its spec files can reach: `npx playwright test <spec>
+ * --project=<name>` gets the servers of the projects and files it selected,
+ * read from the command line by e2e/support/server-selection.ts (#539).
  *
  * Tests share one stateful database per server and run in a single worker —
  * determinism over speed for a suite this size.
@@ -305,6 +315,28 @@ const dedicatedProjects = [
 ];
 
 /**
+ * Specs that address a server OTHER than their project's own, absolutely,
+ * by the ports they import from e2e/support/ports.ts: the one fact a focused
+ * run cannot read off a project's baseURL (#539). Keyed by file name, the
+ * value is the ports that spec dials beyond its own server; what those
+ * servers need in turn (a fake, the sink) follows from their env.
+ *
+ * A spec that starts importing another server's port needs its row here, or
+ * a focused run of it starts without that server and the spec fails on a
+ * refused connection. tests/unit/e2e-server-selection.test.ts compares this
+ * table with every spec's imports and names the row that is missing.
+ */
+export const CROSS_SERVER_SPECS: Readonly<Record<string, readonly number[]>> = {
+  // proves the throw routes 404 on a server without STUDIO_E2E
+  "error-boundary.spec.ts": [SWITCH_PORT],
+  // drives the tunnel server's poll loop; the fake PayPal and sink it also
+  // imports come with that server, whose env dials both
+  "poll-mode.spec.ts": [TUNNEL_PORT],
+  // records on the cassette project's server, replays on this one
+  "cassette.spec.ts": [CASSETTE_REPLAY_PORT],
+};
+
+/**
  * Project-level overrides of the top-level `retries`, by project name; a name
  * absent from here inherits it. Only "visual" is listed, and only at 0.
  *
@@ -496,7 +528,7 @@ const chromiumTestIgnore = new RegExp(
     .join("|"),
 );
 
-export default defineConfig({
+const suite = defineConfig({
   testDir: "./e2e",
   fullyParallel: false,
   workers: 1,
@@ -871,3 +903,31 @@ export default defineConfig({
     }),
   ],
 });
+
+/**
+ * Hand Playwright only the servers this command line selected (#539): all of
+ * them for a bare `playwright test`, UI mode, or any process that is not the
+ * CLI (a test worker, Vitest importing this file). Said out loud when it is
+ * fewer, so a spec that fails on a refused connection in a focused run has
+ * the reason one scroll up.
+ */
+const allWebServers = webServersOf(suite);
+const selectedWebServers = selectWebServers(
+  suite,
+  __dirname,
+  CROSS_SERVER_SPECS,
+  readTestSelection(process.argv),
+);
+if (selectedWebServers.length < allWebServers.length) {
+  console.log(
+    `[e2e servers] starting ${selectedWebServers.length} of ` +
+      `${allWebServers.length} web servers for this selection: ` +
+      `${selectedWebServers.map((server) => server.url).join(", ")}. ` +
+      `A spec that cannot connect to a server outside that list needs its ` +
+      `row in CROSS_SERVER_SPECS (playwright.config.ts); a run with no ` +
+      `--project and no test filter starts all of them.`,
+  );
+}
+
+const config = { ...suite, webServer: selectedWebServers };
+export default config;
