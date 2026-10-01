@@ -68,6 +68,7 @@ import {
   getSyncedWebhookEndpoints,
   hasSubscribers,
   getSubscribers,
+  countSubscribers,
   getCustomerSummariesPage,
   countCustomers,
   getCustomerRecords,
@@ -129,6 +130,7 @@ import {
 import { hasStoredCredentials } from "@/lib/state-store";
 import { NO_SANDBOX_CREDENTIALS_MESSAGE } from "@/lib/credential-profiles";
 import { fmtCurrency } from "@/lib/format";
+import { clampPage } from "@/lib/paging";
 import { WEBHOOK_EVENTS } from "@/types";
 
 // ─── Request-level caching ───────────────────────────────────────────────────
@@ -368,6 +370,45 @@ export const listSubscribers = cache(
       : [];
   },
 );
+
+export interface SubscribersPage {
+  subscribers: Subscriber[];
+  /** Every subscriber the list pages through, not the rows on this page. */
+  total: number;
+  /** The page served: the one asked for, clamped to 1 through the last. */
+  page: number;
+}
+
+/**
+ * One page of subscribers, newest first, from the same source listSubscribers
+ * reads: stored rows once there are any, otherwise the samples where they
+ * stand in.
+ *
+ * Counted before it is read so the page can be clamped: a `?page=` past the
+ * end (a stale link, or rows removed since) serves the last page rather than
+ * an empty table under a non-zero total (#530). The count doubles as the
+ * "any stored rows?" probe listSubscribers makes with hasSubscribers, since
+ * COUNT(*) is 0 exactly when that probe finds nothing: two reads, not three.
+ */
+export async function listSubscribersPage(
+  page: number,
+  pageSize: number,
+): Promise<SubscribersPage> {
+  const storedTotal = await countSubscribers();
+  const stored = storedTotal > 0;
+  const samples =
+    !stored && (await samplesStandIn(hasSynced)) ? mockSubscribers : [];
+  const total = stored ? storedTotal : samples.length;
+  const { page: served } = clampPage(page, total, pageSize);
+  const offset = (served - 1) * pageSize;
+  return {
+    subscribers: stored
+      ? await getSubscribers(pageSize, offset)
+      : samples.slice(offset, offset + pageSize),
+    total,
+    page: served,
+  };
+}
 
 // ─── Customers ───────────────────────────────────────────────────────────────
 

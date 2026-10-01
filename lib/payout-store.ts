@@ -3,6 +3,7 @@ import "server-only";
 import type { Row } from "@libsql/client";
 import { getDb } from "./db";
 import { parseEnum } from "./row-parse";
+import { clampPage } from "./paging";
 import type {
   PayoutBatch,
   PayoutBatchStatus,
@@ -155,18 +156,24 @@ async function itemsForBatch(batchId: string): Promise<PayoutItem[]> {
 /**
  * Payout batches, newest first, each with its items. `limit` is a SQL LIMIT
  * on the BATCHES — same convention as the other stores; a negative limit is
- * unbounded.
+ * unbounded. `offset` skips that many batches first, so a caller pages with
+ * countPayouts as the total, the same pair getInvoices and countInvoices form.
+ * The id breaks a created_at tie, so a batch can never appear on two pages or
+ * on none: two batches created in one millisecond share a timestamp.
  *
  * The items come back in one query for the whole page rather than one per
  * batch: a payouts list is the exact shape that turns into N+1 reads, and the
  * grouping is three lines here.
  */
-export async function getPayoutBatches(limit = -1): Promise<PayoutBatch[]> {
+export async function getPayoutBatches(
+  limit = -1,
+  offset = 0,
+): Promise<PayoutBatch[]> {
   const db = await getDb();
   const batches = await db.execute({
     sql: `SELECT ${BATCH_COLUMNS} FROM payout_batches
-          ORDER BY created_at DESC LIMIT ?`,
-    args: [limit],
+          ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`,
+    args: [limit, offset],
   });
   if (batches.rows.length === 0) return [];
 
@@ -188,6 +195,35 @@ export async function getPayoutBatches(limit = -1): Promise<PayoutBatch[]> {
   return batches.rows.map((row) =>
     rowToBatch(row, byBatch.get(String(row.id)) ?? []),
   );
+}
+
+export interface PayoutBatchesPage extends PayoutCounts {
+  batches: PayoutBatch[];
+  /** The page served: the one asked for, clamped to 1 through the last. */
+  page: number;
+}
+
+/**
+ * One page of payout batches, newest first, with the whole-table counts
+ * beside it.
+ *
+ * Counted before it is read so the page can be clamped: a `?page=` past the
+ * end (a stale link, or rows reset since) serves the last page rather than
+ * an empty table under a non-zero total (#532). The same count is the
+ * page's headline, so the figures above the table never become "batches on
+ * this page".
+ */
+export async function getPayoutBatchesPage(
+  page: number,
+  pageSize: number,
+): Promise<PayoutBatchesPage> {
+  const counts = await countPayouts();
+  const { page: served } = clampPage(page, counts.total, pageSize);
+  return {
+    ...counts,
+    batches: await getPayoutBatches(pageSize, (served - 1) * pageSize),
+    page: served,
+  };
 }
 
 export async function getPayoutBatchById(
@@ -228,17 +264,33 @@ export async function getPayoutItemById(
   return row ? rowToItem(row) : null;
 }
 
-/** How many batches are on file, and how much has actually been paid out. */
-export async function countPayouts(): Promise<{
-  batches: number;
+export interface PayoutCounts {
+  total: number;
+  /** Batches still PENDING or PROCESSING. */
   pending: number;
+  /** The sum of every SUCCESS item, across every batch. */
   paidOut: number;
-}> {
+  /**
+   * The newest batch's currency, which the headline labels "paid out" with;
+   * USD on an empty table. Read here rather than from the first row listed,
+   * because on page 2 that row is the 101st newest (#532).
+   */
+  currency: string;
+}
+
+/**
+ * How many batches are on file, how many are in flight, and how much has
+ * actually been paid out: counted over the WHOLE tables, so the headline
+ * stays true whichever page of batches is listed.
+ */
+export async function countPayouts(): Promise<PayoutCounts> {
   const db = await getDb();
   const [batches, items] = await Promise.all([
     db.execute(
       `SELECT COUNT(*) AS total,
-              COUNT(CASE WHEN status IN ('PENDING','PROCESSING') THEN 1 END) AS pending
+              COUNT(CASE WHEN status IN ('PENDING','PROCESSING') THEN 1 END) AS pending,
+              (SELECT currency FROM payout_batches
+                ORDER BY created_at DESC LIMIT 1) AS currency
          FROM payout_batches`,
     ),
     db.execute(
@@ -246,10 +298,12 @@ export async function countPayouts(): Promise<{
          FROM payout_items`,
     ),
   ]);
+  const row = batches.rows[0];
   return {
-    batches: Number(batches.rows[0]?.total ?? 0),
-    pending: Number(batches.rows[0]?.pending ?? 0),
+    total: Number(row?.total ?? 0),
+    pending: Number(row?.pending ?? 0),
     paidOut: Number(items.rows[0]?.paid ?? 0),
+    currency: typeof row?.currency === "string" ? row.currency : "USD",
   };
 }
 

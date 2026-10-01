@@ -706,8 +706,13 @@ Two ways to answer one:
 1. **Fix the emulator** so it answers what PayPal answers. That is the point
    of the suite, and "Emulator fidelity is the product" below.
 2. **Record it**, when the difference is deliberate: add a `knownDrift` entry
-   (field + reason) to the step, or `sandboxOnly` when the emulator serves no
-   such call at all. Both are printed on every run, so a recorded difference
+   to the step, or `sandboxOnly` when the emulator serves no such call at all.
+   An entry carries the field, its `sandbox` and `emulator` lines copied
+   verbatim from the run's output, and the reason. It matches only that
+   difference: if either surface's answer on that field changes, the run
+   fails and prints the recorded lines beside the new ones, so an entry never
+   absorbs a difference nobody has looked at. A `knownDrift` entry and a
+   `sandboxOnly` skip are both printed on every run, so a recorded difference
    stays visible instead of disappearing.
 
 ### Accessibility

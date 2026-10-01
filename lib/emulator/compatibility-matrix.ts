@@ -243,10 +243,11 @@ const PLAN_PATCH_RUN_SIX: SandboxComparison = {
  * The JSON-patch probe behind #418: the same credentialed rounds that landed
  * #257, sent to a plan, a subscription, a product, a webhook endpoint and an
  * order the probe created itself, about rules the HANDLERS own rather than
- * the schema. Cited by the three patch rows whose latest evidence it is; the
- * two Billing v1 rows carry it inside their own run records above and below,
- * because those routes have contract-run evidence about other steps too and a
- * row cites one run.
+ * the schema. Cited by the product and webhook patch rows, whose latest
+ * evidence it is. The two Billing v1 rows carry it inside their own run
+ * records above and below, and the Orders v2 row inside the later run below
+ * it, because those routes have contract-run evidence about other steps too
+ * and a row cites one run.
  */
 const JSON_PATCH_PROBE: SandboxComparison = {
   kind: "compared",
@@ -270,11 +271,45 @@ const JSON_PATCH_PROBE: SandboxComparison = {
     "string. The emulator matches every one of those except the Orders v2 " +
     "`op` POINTER, which is printed as known drift on that step. What this " +
     "probe did NOT measure: any successful patch other than the two it " +
-    "sent, and the `links` array on the refusals, so the link entries on " +
-    "the orders step are predictions the next credentialed run judges. On " +
-    "the webhook route this is the later of two records: credentialed " +
+    "sent, and the `links` array on the refusals. The orders step's `links` " +
+    "entry was a prediction, and the credentialed run of 2026-10-01 (#318) " +
+    "judged it wrong: sandbox sends `information_link` there, as the " +
+    "emulator does, so the entry is gone. On the webhook route this is " +
+    "the later of two records: credentialed " +
     "contract run five (f6a31c0, 2026-09-13, 34 of 34) compared the " +
     "successful url replace there and every field it compared still matched",
+};
+
+/**
+ * The credentialed contract run that judged the orders patch prediction the
+ * probe above left open. Executed for #318 at 3e2daec, the main commit that
+ * branch was cut from, then re-run on that branch's uncommitted tree the same
+ * day. The base run is the one cited: it is the one this repository
+ * contains, and the measurement is its own, the stale-entry failure on the
+ * non-object step.
+ */
+const ORDERS_PATCH_RUN_318: SandboxComparison = {
+  kind: "compared",
+  commit: "3e2daec",
+  date: "2026-10-01",
+  what:
+    "this route's five patch steps, run credentialed for #318 (executed at " +
+    "3e2daec, the main commit that branch was cut from). The empty patch " +
+    "array and the `replace` carrying `from: 42` compared exact, `204` on " +
+    "both surfaces. An unpublished `op` is `400 INVALID_REQUEST` on both, " +
+    "with the pointer still differing, `/op` at sandbox where the emulator " +
+    "says `/0/op`, printed as known drift. A member that is not an object is " +
+    "`400 /0 MALFORMED_REQUEST_JSON` on both, and its `links` entry, #418's " +
+    "prediction, failed as stale: sandbox sends `information_link` on that " +
+    "refusal as the emulator does, so the entry is gone. The `value` the " +
+    "emulator echoes in that refusal's detail and sandbox omits stays " +
+    "recorded under keyPaths, and a second run on #318's branch with the " +
+    "`links` entry removed passed the step. A `path` that is not a string is " +
+    "`422 UNPROCESSABLE_ENTITY path INVALID_JSON_POINTER_FORMAT` on both, " +
+    "and failed on a " +
+    "difference this run is the first to show: sandbox now echoes " +
+    "`details[].value` there and the emulator does not (#612). The #418 " +
+    "probe's other readings for this route (c2971cc, 2026-09-15) still hold",
 };
 
 const SUBSCRIPTION_PATCH_RUN_SIX: SandboxComparison = {
@@ -753,8 +788,8 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     ungated: null,
     differences: [ORDERS_ONE_UNIT],
     scenarios: [ORDERS],
-    driftFields: ["error.details", "links", "keyPaths"],
-    sandbox: JSON_PATCH_PROBE,
+    driftFields: ["error.details", "keyPaths"],
+    sandbox: ORDERS_PATCH_RUN_318,
   }),
   row({
     operation: "POST /v2/checkout/orders/{id}/track",
