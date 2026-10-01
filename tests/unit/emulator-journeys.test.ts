@@ -258,7 +258,7 @@ describe("purchase-dispute", () => {
       "Order captured",
       "Buyer opened a dispute",
       "Claim accepted: capture refunded",
-      "Dispute resolved buyer-favour",
+      "Dispute resolved buyer-favor",
     ]);
 
     const orderId = at(String(at(steps, 0).detail).split(" "), 0);
@@ -288,8 +288,8 @@ describe("inquiry-evidence-resolved", () => {
       "Buyer opens an inquiry",
       "Message sent to the buyer",
       "Escalated to a claim",
-      "Proof of fulfilment filed",
-      "Resolved in your favour: no refund",
+      "Proof of fulfillment filed",
+      "Resolved in your favor: no refund",
     ]);
 
     const orderId = at(String(at(steps, 0).detail).split(" "), 0);
