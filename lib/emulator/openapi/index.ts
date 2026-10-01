@@ -44,10 +44,15 @@ import {
 } from "@/lib/emulator/validate";
 import {
   bodyViolations,
+  documentedOnly,
   parameterViolations,
 } from "@/lib/emulator/openapi/schema";
 import type { Schema, Schemas } from "@/lib/emulator/openapi/schema";
-import type { EmulatorResponse, Json } from "@/lib/emulator/wire";
+import {
+  asObject,
+  type EmulatorResponse,
+  type Json,
+} from "@/lib/emulator/wire";
 import ordersV2 from "@/lib/emulator/openapi/specs/checkout_orders_v2.json";
 import paymentsV2 from "@/lib/emulator/openapi/specs/payments_payment_v2.json";
 import subscriptionsV1 from "@/lib/emulator/openapi/specs/billing_subscriptions_v1.json";
@@ -335,4 +340,64 @@ export function specValidationFailure(
     specViolations(method, segments, body, query),
     ordersV2 ? "encType" : "method",
   );
+}
+
+/**
+ * The top-level fields an operation hands its handler exactly as sent,
+ * because narrowing them would break what the handler does with them.
+ * Keyed by `Operation.id`.
+ *
+ *   • `POST /v1/billing/plans` `id`: undeclared, and Studio's own. The
+ *     deterministic `P-OFFLINE-…` plan id catalog-as-code sends when it
+ *     applies offline (lib/catalog/apply.ts), which handleCreatePlan
+ *     honours in that reserved namespace alone and ignores otherwise, so an
+ *     integration's own `id` is still neither stored nor echoed.
+ *   • `POST /v1/notifications/verify-webhook-signature` `webhook_event`:
+ *     declared, but it is the delivery being verified, and the signature
+ *     covers its bytes (the certificate scheme signs the CRC32 of the body,
+ *     re-serialized from this object in handleVerifyWebhookSignature). Any
+ *     member the `event` schema does not declare, removed from it, would
+ *     turn an untampered delivery into FAILURE, where PayPal's instruction
+ *     is to pass the event unmodified.
+ */
+const VERBATIM_FIELDS: Record<string, readonly string[]> = {
+  "POST /v1/billing/plans": ["id"],
+  "POST /v1/notifications/verify-webhook-signature": ["webhook_event"],
+};
+
+/**
+ * The body a handler is given once the gate has accepted it: the request
+ * with every field PayPal's document does not declare removed, because
+ * that is what sandbox does with one (see `documentedOnly`), apart from the
+ * VERBATIM_FIELDS above. Called in `handleEmulatorRequest`, right after
+ * `specValidationFailure`, so every request body the gate validates is
+ * narrowed and no handler has to do it again. A route PayPal publishes no
+ * body schema for is passed through as sent.
+ *
+ * A JSON Patch `value` is free-form in every patch document, so it arrives
+ * whole. The three handlers that store an object from one (an order's
+ * purchase unit, a tracker's items, a subscriber's shipping address) call
+ * this again with the value placed where the create request declares it, so
+ * a patch keeps what a create keeps (#378).
+ */
+export function documentedBody(
+  method: string,
+  segments: string[],
+  body: Json,
+): Json {
+  const operation = findOperation(method, segments);
+  const requestBody = operation?.requestBody;
+  if (!operation || !requestBody || !("schema" in requestBody)) return body;
+  const kept = asObject(
+    documentedOnly(requestBody.schema, body, operation.schemas),
+  );
+  const verbatim = (VERBATIM_FIELDS[operation.id] ?? []).filter(
+    (name) => body[name] !== undefined,
+  );
+  return verbatim.length === 0
+    ? kept
+    : {
+        ...kept,
+        ...Object.fromEntries(verbatim.map((name) => [name, body[name]])),
+      };
 }

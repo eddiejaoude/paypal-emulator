@@ -53,6 +53,7 @@ import {
 import { WEBHOOK_EVENTS } from "@/types";
 import type { Subscriber, SubscriptionOverrides } from "@/types";
 import { nowIso } from "@/lib/now";
+import { documentedBody } from "@/lib/emulator/openapi";
 
 /**
  * Which statuses a capture accepts, in PayPal's own words (the 422
@@ -696,7 +697,15 @@ export async function handlePatchSubscription(
       // /subscriber/shipping_address — PayPal's shipping_detail object. The
       // country code is the one field it cannot be without, and the only one
       // checked: the emulator echoes the address, it does not ship anything.
-      const detail = asObject(op.value);
+      // The value is free-form in the patch document, so it is narrowed
+      // where the create declares it, `subscriber.shipping_address`: an
+      // undeclared key is neither stored nor echoed (#378).
+      const { subscriber } = documentedBody(
+        "POST",
+        ["v1", "billing", "subscriptions"],
+        { subscriber: { shipping_address: op.value } },
+      );
+      const detail = asObject(asObject(subscriber).shipping_address);
       const address = asObject(detail.address);
       if (typeof address.country_code !== "string" || !address.country_code) {
         return unprocessable(

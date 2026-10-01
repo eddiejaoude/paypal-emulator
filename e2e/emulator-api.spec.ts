@@ -492,18 +492,35 @@ test.describe("PayPal API emulator — request validation", () => {
       ["/payer/address/admin_area_3", "NOT_SUPPORTED"],
     ]);
 
-    // A field the document does not mention is accepted: no PayPal request
-    // schema sets additionalProperties:false, so refusing it would be an
-    // invention, and an integration that passes offline would still 400 here.
+    // A field the document does not mention is accepted and then dropped,
+    // which is what sandbox does with one (measured in #378): no PayPal
+    // request schema sets additionalProperties:false, so refusing it would be
+    // an invention, and keeping it would teach a body sandbox never answers.
     const unknownField = await request.post(`${MOCK}/v2/checkout/orders`, {
-      headers: await authed(request),
+      headers: {
+        ...(await authed(request)),
+        Prefer: "return=representation",
+      },
       data: {
         intent: "CAPTURE",
-        purchase_units: [{ amount: { currency_code: "USD", value: "1.00" } }],
+        purchase_units: [
+          {
+            amount: { currency_code: "USD", value: "1.00" },
+            studio_was_here: true,
+          },
+        ],
         studio_was_here: true,
       },
     });
     expect(unknownField.status()).toBe(201);
+    const created = (await unknownField.json()) as { id: string };
+    const read = await request.get(`${MOCK}/v2/checkout/orders/${created.id}`, {
+      headers: await authed(request),
+    });
+    expect(read.status()).toBe(200);
+    for (const answer of [created, await read.json()]) {
+      expect(JSON.stringify(answer)).not.toContain("studio_was_here");
+    }
   });
 
   test("a query parameter is held to the document's own bounds", async ({
