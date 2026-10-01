@@ -325,6 +325,10 @@ test.describe("Payments page actions", () => {
       amount: "67.00",
     });
 
+    // Installed before the load so the toast's dismiss timer is the fake one,
+    // and the window focus holds open is crossed below without waiting it out
+    // for real (#535).
+    await page.clock.install();
     await page.goto("/dashboard/payments");
     const row = orderRow(page, id);
     const announced = page.getByRole("status", { name: "Action updates" });
@@ -341,10 +345,11 @@ test.describe("Payments page actions", () => {
     await expect(link).toBeVisible();
 
     // Reachable, not just present: focus holds the dismiss window open. The
-    // wait is the assertion — 4s is the success window, so a card that still
-    // auto-dismissed would be gone by now and the link unclickable.
+    // jump is the assertion: 4s is the success window (SUCCESS_DISMISS_MS,
+    // components/ui/toast.tsx), so a card that still auto-dismissed would be
+    // gone once the clock passes it, and the link unclickable.
     await link.focus();
-    await page.waitForTimeout(5_000);
+    await page.clock.fastForward(5_000);
     await expect(link).toBeFocused();
 
     await link.click();
