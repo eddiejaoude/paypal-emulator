@@ -67,6 +67,16 @@ standing example under
 `retries: 0` off CI a flake fails the push outright, and there is no fresh
 `playwright-report/results.json` for the report to read.
 
+The gates leave output behind: `.next/`, `coverage/`, `.coverage/`,
+`playwright-report/`, `test-results/` and the unit suite's `.tmp-*` scratch
+directories. `npm run clean` (`scripts/clean.mjs`) deletes exactly those
+directories at the repository root, prints each one it removed, and exits 0
+when there was nothing to remove. It never touches `.studio/` or the e2e
+`.studio-*` data directories, which is why it exists rather than
+`git clean -fdX`: that also deletes `.studio/` and `.env.local`. Do not run it
+while the unit suite is running, because the catalog tests keep their scratch
+files in those `.tmp-*` directories.
+
 A full run is about five minutes on an M4 Pro — four of them Playwright. The
 hook prints `[pre-push N/11]` before each step and aborts the push on the
 first failure, so the thing that broke is the last line on your terminal

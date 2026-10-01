@@ -28,6 +28,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "check:docs": "node scripts/check-docs.mjs",
+    "clean": "node scripts/clean.mjs",
     "audit:prod": "node scripts/audit-gate.mjs",
     "paypal:drift": "node scripts/openapi-drift.mjs",
     "paypal:vendor": "node scripts/vendor-openapi.mjs",
