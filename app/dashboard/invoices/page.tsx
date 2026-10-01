@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { countInvoices, getInvoices } from "@/lib/invoice-store";
 import { isOffline } from "@/lib/env";
-import { fmtCurrency, fmtDate } from "@/lib/format";
+import { fmtBilledTo, fmtCurrency, fmtDate } from "@/lib/format";
 import { InvoiceActions } from "@/components/dashboard/invoice-actions";
 import { ClickableTr } from "@/components/ui/clickable-tr";
 import { RovingRowsProvider } from "@/components/ui/roving-rows";
@@ -98,7 +98,7 @@ export default async function InvoicesPage() {
                       </p>
                     </td>
                     <td className="px-5 py-4 text-xs text-zinc-400">
-                      {invoice.recipientName ?? invoice.recipient}
+                      {fmtBilledTo(invoice)}
                     </td>
                     <MoneyCell>
                       {fmtCurrency(invoice.amount, invoice.currency)}

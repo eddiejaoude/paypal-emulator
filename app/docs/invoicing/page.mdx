@@ -108,9 +108,17 @@ webhook announces it.
 ## Validation
 
 A malformed create is refused before anything is stored, with PayPal's
-`400 INVALID_REQUEST` and one `details[]` entry per problem — a missing
-currency, an empty `items`, a recipient with no email address, an amount that
-is not a two-decimal numeric string. A payment over the balance still due is
+`400 INVALID_REQUEST` and one `details[]` entry per problem: a missing
+`detail` or currency, an item with no name or quantity, a recipient with no
+email address, an amount that is not a two-decimal numeric string.
+
+Some requests look incomplete and are still accepted, because sandbox accepts
+them: an invoice with no items and nobody to bill, a blank item name (stored
+as a single space), and a lower-case currency code such as `usd`. The
+dashboard shows those invoices as billed to "No recipient", with an "Unnamed
+item" line where the name is blank.
+
+A payment over the balance still due is
 refused with a `422`, because PayPal documents that it "cannot exceed the
 amount due"; accepting it offline would let you over-collect and then fail in
 sandbox.

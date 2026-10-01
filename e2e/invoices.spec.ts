@@ -275,4 +275,47 @@ test.describe("Invoices page", () => {
       page.getByRole("heading", { name: "Payments recorded" }),
     ).toBeVisible();
   });
+
+  // Sandbox answers 201 to an invoice with no items and nobody to bill, and
+  // to a blank item name, which it stores as a space (#265). The page says
+  // so in words rather than rendering an empty cell.
+  test("names an invoice that bills nobody and has no lines", async ({
+    page,
+    request,
+  }) => {
+    const res = await request.post(`${MOCK}/v2/invoicing/invoices`, {
+      headers: await authed(request),
+      data: { detail: { currency_code: "USD" } },
+    });
+    expect(res.status()).toBe(201);
+    const invoice = (await res.json()) as WireInvoice;
+
+    await page.goto(`/dashboard/invoices/${encodeURIComponent(invoice.id)}`);
+    await expect(page.getByTitle(DRAFT_TITLE)).toBeVisible();
+    await expect(page.getByText("No recipient")).toBeVisible();
+    await expect(page.getByText("No line items.")).toBeVisible();
+  });
+
+  test("names a line whose item name is blank", async ({ page, request }) => {
+    const res = await request.post(`${MOCK}/v2/invoicing/invoices`, {
+      headers: await authed(request),
+      data: {
+        detail: { currency_code: "USD" },
+        items: [
+          {
+            name: "   ",
+            quantity: "1",
+            unit_amount: { currency_code: "USD", value: "12.00" },
+          },
+        ],
+      },
+    });
+    expect(res.status()).toBe(201);
+    const invoice = (await res.json()) as WireInvoice;
+
+    await page.goto(`/dashboard/invoices/${encodeURIComponent(invoice.id)}`);
+    await expect(
+      page.getByRole("cell", { name: "Unnamed item", exact: true }),
+    ).toBeVisible();
+  });
 });
