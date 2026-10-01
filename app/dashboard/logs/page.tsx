@@ -195,7 +195,7 @@ export default async function SyncHistoryPage() {
               ? (lastSyncFull.split(",")[0] ?? lastSyncFull)
               : "Never"
           }
-          sub={lastSyncFull ?? "Never synced"}
+          sub={lastSyncFull ?? "No data written yet"}
           definition={`When Studio last wrote synced data. ${paymentScopeDetail(scope)}`}
         />
       </div>
