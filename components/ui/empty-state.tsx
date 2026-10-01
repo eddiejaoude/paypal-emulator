@@ -48,20 +48,41 @@ export function EmptyRow({
  *
  * `reason` is for a row whose reader needs to know WHY nothing is offered,
  * not only that nothing is: a reporting row's id is a transaction_id, which
- * Studio never sends to an order or capture endpoint (#482). It reaches a
- * pointer through `title` and assistive tech through a visually hidden span,
- * the way NoActionsNote in components/dashboard/payment-actions.tsx announces
- * its own explanation, because a `title` alone is not reliably announced.
+ * Studio never sends to an order or capture endpoint (#482). With a reason,
+ * the word becomes a tab stop and the reason is shown the way
+ * PaymentProvenanceChip in components/dashboard/payment-provenance.tsx shows
+ * its explanation in the same table: hover-only (a `title`) never reaches a
+ * sighted keyboard user, so the focusable word carries the reason as
+ * visually hidden text and a CSS tooltip shows it on hover or focus. The
+ * tooltip is `aria-hidden`, so the sentence is announced once. It opens to
+ * the LEFT, vertically centered on the word: this cell sits in the last
+ * column of an `overflow-x-auto` scroller, which clips anything placed above
+ * the first row, below the last, or past the right edge. Without a reason
+ * the word is plain text, so the other cells gain no tab stop.
  *
  * Lower case and 11px to match the other two fragments this column shows,
  * NoActionsNote's "awaiting buyer" and "emulator only" in
  * components/dashboard/payment-actions.tsx.
  */
 export function NoActions({ reason }: { reason?: string }) {
+  if (!reason) {
+    return <span className="text-[11px] text-zinc-400">no actions</span>;
+  }
   return (
-    <span className="text-[11px] text-zinc-400" title={reason}>
-      no actions
-      {reason && <span className="sr-only">. {reason}</span>}
+    <span className="group relative inline-block text-[11px] text-zinc-400">
+      <span
+        tabIndex={0}
+        className="inline-block rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
+      >
+        no actions
+        <span className="sr-only">. {reason}</span>
+      </span>
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute right-full top-1/2 z-20 mr-3 w-max max-w-[28rem] -translate-y-1/2 rounded border border-zinc-700 bg-zinc-800 px-2.5 py-1.5 text-left text-xs font-normal leading-snug text-zinc-300 opacity-0 shadow-lg transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100 motion-reduce:transition-none"
+      >
+        {reason}
+      </span>
     </span>
   );
 }
