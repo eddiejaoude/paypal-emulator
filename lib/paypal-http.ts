@@ -482,7 +482,7 @@ export async function paypalRequest<T = unknown>(
             status: res.status,
             body: data,
             debugId,
-            detail: `unexpected response shape — ${problem}`,
+            detail: `unexpected response shape: ${problem}`,
           });
         }
       }
@@ -545,8 +545,8 @@ export async function paypalRequest<T = unknown>(
           debugId,
           retryAfterMs: advisedMs,
           detail:
-            (bodyText ? `${bodyText} — ` : "") +
-            `not retried: Retry-After asked for ${advisedMs / 1000}s, ` +
+            (bodyText ? `${bodyText}. ` : "") +
+            `Not retried: Retry-After asked for ${advisedMs / 1000}s, ` +
             `beyond the ${MAX_RETRY_DELAY_MS / 1000}s retry budget`,
         });
       }

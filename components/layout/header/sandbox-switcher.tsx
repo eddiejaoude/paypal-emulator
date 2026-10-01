@@ -113,7 +113,7 @@ function offlineNote(pinned: boolean): string {
  */
 function offlineSwitchConfirmation(label: string, pinned: boolean): string {
   return pinned
-    ? `Saved. Studio will authenticate as “${label}” once STUDIO_OFFLINE=1 is removed — it is still using the ${MODE_LABEL.offline.toLowerCase()}.`
+    ? `Saved. Studio will authenticate as “${label}” once STUDIO_OFFLINE=1 is removed. It is still using the ${MODE_LABEL.offline.toLowerCase()}.`
     : `Saved for ${MODE_LABEL.sandbox} mode. Studio is still using the ${MODE_LABEL.offline.toLowerCase()}; it will authenticate as “${label}” the next time it reaches PayPal.`;
 }
 

@@ -650,9 +650,9 @@ export async function getCustomerTimeline(
               : payment.status === "VOIDED"
                 ? "Authorization voided"
                 : payment.status === "APPROVED"
-                  ? "Order approved — awaiting capture"
+                  ? "Order approved: awaiting capture"
                   : payment.status === "AUTHORIZED"
-                    ? "Payment authorized — awaiting capture or void"
+                    ? "Payment authorized: awaiting capture or void"
                     : order
                       ? "Order pending approval"
                       : "Transaction pending";
@@ -725,7 +725,7 @@ export async function getCustomerTimeline(
         : we.status === "FAILED"
           ? "Delivery failed"
           : we.status === "BLOCKED"
-            ? "Blocked by Studio — signature not verified, never forwarded"
+            ? "Blocked by Studio: signature not verified, never forwarded"
             : "Not forwarded";
 
     events.push({
@@ -1176,7 +1176,7 @@ function buildTimeline(
     events.push({
       label: "Capture pending settlement",
       detail:
-        "Accepted (201) but the funds have not settled — eCheck-style. Do not fulfil until PAYMENT.CAPTURE.COMPLETED arrives.",
+        "Accepted (201) but the funds have not settled (eCheck-style). Do not fulfil until PAYMENT.CAPTURE.COMPLETED arrives.",
       timestamp: payment.createdAt,
       type: "info",
     });
@@ -1197,7 +1197,7 @@ function buildTimeline(
   } else if (payment.status === "AUTHORIZED") {
     events.push({
       label: "Payment authorized",
-      detail: "Funds reserved — capture or void the authorization",
+      detail: "Funds reserved: capture or void the authorization",
       timestamp: payment.createdAt,
       type: "info",
     });
@@ -1347,7 +1347,7 @@ async function recentDeliveriesCheck(): Promise<HealthCheck | null> {
     detail = `No forward attempts in the last ${health.considered} real deliveries${refused}`;
   } else {
     detail =
-      `${NO_REAL_DELIVERIES} — the ${health.skippedSeeded} seeded sample ` +
+      `${NO_REAL_DELIVERIES}: the ${health.skippedSeeded} seeded sample ` +
       "events don't count. Capture an order from the Test Lab to measure " +
       "your handler.";
   }
@@ -1358,7 +1358,7 @@ async function recentDeliveriesCheck(): Promise<HealthCheck | null> {
     label: "Recent webhook deliveries",
     description:
       `Of your last ${WEBHOOK_HEALTH_WINDOW} real deliveries, how many your ` +
-      "handler accepted — and how many Studio refused to forward. Seeded " +
+      "handler accepted, and how many Studio refused to forward. Seeded " +
       "sample events are never counted.",
     status,
     detail,
@@ -1409,7 +1409,7 @@ async function forwardPolicyCheck(): Promise<HealthCheck> {
   if (overrideActive) {
     return {
       id: "webhook-forward-policy",
-      label: "Webhook forward policy — BYPASSED",
+      label: "Webhook forward policy: BYPASSED",
       description:
         "By default Studio never forwards a delivery that fails signature " +
         "verification. An environment variable is currently lifting that.",
@@ -1483,7 +1483,7 @@ export async function getHealthChecks(): Promise<HealthCheck[]> {
       detail: pinnedOfflineByEnv()
         ? OFFLINE_PIN_HINT
         : !credOk
-          ? "No sandbox app saved — the emulator is the default"
+          ? "No sandbox app saved: the emulator is the default"
           : `A sandbox app is saved but not in use. Switch with ${MODE_CONTROL_LABEL} in the sidebar, or open the sync menu and click “${SWITCH_AND_SYNC_ACTION}”.`,
     });
 
@@ -1521,7 +1521,7 @@ export async function getHealthChecks(): Promise<HealthCheck[]> {
       status: emulatorOk ? "pass" : "fail",
       detail: emulatorOk
         ? `Token endpoint responded in ${emulatorLatency}ms`
-        : "The emulator did not respond — restart Studio and reload this page.",
+        : "The emulator did not respond. Restart Studio and reload this page.",
       fixUrl: emulatorOk ? undefined : "/dashboard/connect",
       fixLabel: emulatorOk ? undefined : "Open Connect",
     });
@@ -1533,7 +1533,7 @@ export async function getHealthChecks(): Promise<HealthCheck[]> {
         ? "Sandbox app saved (not in use by the emulator)"
         : "No sandbox app (not needed by the emulator)",
       description:
-        "Normal emulator work needs no PayPal account. A saved sandbox app only authenticates once the API target is PayPal's sandbox — though SAVING one does verify it with PayPal, in either mode.",
+        "Normal emulator work needs no PayPal account. A saved sandbox app only authenticates once the API target is PayPal's sandbox, though SAVING one does verify it with PayPal, in either mode.",
       status: credOk ? "pass" : "warn",
       // Under the pin neither of those controls will move: `switchToSandbox`
       // refuses and the sync menu offers "Reload samples". Name the variable
@@ -1589,7 +1589,7 @@ export async function getHealthChecks(): Promise<HealthCheck[]> {
           id: "environment",
           label: "Sandbox environment active",
           description:
-            "Confirms you are running against the sandbox API — safe for development.",
+            "Confirms you are running against the sandbox API: safe for development.",
           status: "pass",
           detail: "PayPal sandbox · Safe for development",
         },
@@ -1618,7 +1618,7 @@ export async function getHealthChecks(): Promise<HealthCheck[]> {
       status: tokenOk ? "pass" : "fail",
       detail: tokenOk
         ? `Token exchange succeeded in ${tokenLatency}ms`
-        : "Token exchange failed — check your Client ID and Secret are correct.",
+        : "Token exchange failed. Check your Client ID and Secret are correct.",
       fixUrl: tokenOk
         ? undefined
         : "https://developer.paypal.com/api/rest/#link-getclientidandclientsecret",

@@ -174,13 +174,13 @@ PAYPAL_API_BASE=${proxyUrl} NODE_OPTIONS=--import=./studio-redirect.mjs npm run 
 }
 
 export function envOffline(mockUrl: string): string {
-  return `# .env — point the fetch client at Studio's emulator (no account needed)
+  return `# .env: point the fetch client at Studio's emulator (no account needed)
 PAYPAL_API_BASE=${mockUrl}
 PAYPAL_CLIENT_ID=studio-mock
 PAYPAL_CLIENT_SECRET=studio-mock`;
 }
 
-export const fetchClient = `// lib/paypal-offline.ts — one tiny client that works against the emulator
+export const fetchClient = `// lib/paypal-offline.ts: one tiny client that works against the emulator
 // AND PayPal. Only PAYPAL_API_BASE changes between offline and the sandbox.
 import { randomUUID } from "node:crypto";
 
@@ -212,7 +212,7 @@ export async function createOrder(value: string, currency = "USD") {
     headers: {
       Authorization: \`Bearer \${await token()}\`,
       "Content-Type": "application/json",
-      // Idempotency: if you retry this call, reuse the SAME id — PayPal then
+      // Idempotency: if you retry this call, reuse the SAME id. PayPal then
       // returns the original order instead of creating a duplicate.
       "PayPal-Request-Id": randomUUID(),
     },
@@ -242,7 +242,7 @@ export async function captureOrder(orderId: string) {
   return res.json();
 }`;
 
-export const serverAction = `// app/checkout/actions.ts — a Next.js Server Action
+export const serverAction = `// app/checkout/actions.ts: a Next.js Server Action
 "use server";
 
 import { createOrder, captureOrder } from "@/lib/paypal-offline";
@@ -255,16 +255,16 @@ export async function startCheckout(amount: string) {
 
 export async function finishCheckout(orderId: string) {
   const capture = await captureOrder(orderId);
-  // capture.status === "COMPLETED" — Studio also fires the webhook to your app
+  // capture.status === "COMPLETED". Studio also fires the webhook to your app
   return capture;
 }`;
 
 export function forwardEnv(forwardUrl: string): string {
-  return `# .env (Studio) — where Studio delivers webhook events
+  return `# .env (Studio): where Studio delivers webhook events
 STUDIO_FORWARD_URL=${forwardUrl}`;
 }
 
-export const webhookHandler = `// app/api/webhooks/paypal/route.ts — your handler
+export const webhookHandler = `// app/api/webhooks/paypal/route.ts: your handler
 // With real PayPal, verify each delivery first: POST the forwarded paypal-*
 // headers + your webhook id to /v1/notifications/verify-webhook-signature.
 export async function POST(req: Request) {
@@ -272,7 +272,7 @@ export async function POST(req: Request) {
 
   switch (event.event_type) {
     case "PAYMENT.CAPTURE.COMPLETED": {
-      // resource.id is the CAPTURE id — the order id you stored at create
+      // resource.id is the CAPTURE id. The order id you stored at create
       // time arrives in supplementary_data. PayPal and the emulator agree.
       const orderId =
         event.resource.supplementary_data?.related_ids?.order_id;
@@ -287,7 +287,7 @@ export async function POST(req: Request) {
   return new Response("ok");
 }`;
 
-export const sandboxAppEnv = `# .env (your app) — switch from the emulator to PayPal's sandbox.
+export const sandboxAppEnv = `# .env (your app): switch from the emulator to PayPal's sandbox.
 # Grab the values from your sandbox app at
 # developer.paypal.com/dashboard → Apps & Credentials → Sandbox.
 PAYPAL_API_BASE=https://api-m.sandbox.paypal.com

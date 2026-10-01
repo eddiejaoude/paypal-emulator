@@ -335,7 +335,7 @@ test.describe("Sandbox mode", () => {
       timeout: 30_000,
     });
     await expect(
-      page.getByText(/Authorization voided — funds released\./),
+      page.getByText(/Authorization voided: funds released\./),
     ).toBeVisible();
 
     // Voiding again is refused by PayPal — which is what proves the first
@@ -569,7 +569,7 @@ test.describe("Sandbox mode", () => {
         .click();
 
       const failure = page.getByTestId("test-credentials");
-      await expect(failure.getByText(/^401 — /)).toBeVisible({
+      await expect(failure.getByText(/^401: /)).toBeVisible({
         timeout: 30_000,
       });
       await expect(

@@ -113,7 +113,7 @@ describe("simulatePayPalWebhook", () => {
 
     expect(raw).toEqual({
       message:
-        "Webhook event simulated — PayPal is delivering it to your endpoint.",
+        "Webhook event simulated: PayPal is delivering it to your endpoint.",
     });
   });
 });

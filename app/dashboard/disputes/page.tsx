@@ -143,7 +143,7 @@ export default async function DisputesPage({
       <div>
         <h1 className="text-xl font-semibold text-zinc-50">Disputes</h1>
         <p className="mt-1 text-sm text-zinc-400">
-          Buyer disputes against captured payments — {open} awaiting a response,{" "}
+          Buyer disputes against captured payments: {open} awaiting a response,{" "}
           {total - open} resolved.
         </p>
       </div>
@@ -212,7 +212,7 @@ export default async function DisputesPage({
                   hint={
                     offline
                       ? "Capture an amount ending .79, or open one with the form above."
-                      : "Disputes are simulated offline — load sample data to explore."
+                      : "Disputes are simulated offline. Load sample data to explore."
                   }
                 />
               )}

@@ -344,7 +344,7 @@ describe("voidAuthorizationById", () => {
     expect(only().body).toBeUndefined();
     // 204 has no body to map, so the function supplies the message itself.
     expect(raw).toEqual({
-      message: "Authorization voided — funds released.",
+      message: "Authorization voided: funds released.",
     });
   });
 

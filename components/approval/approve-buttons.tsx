@@ -110,9 +110,9 @@ export function ApproveButtons({
               : "Your server can now capture it. "}
           With real PayPal the buyer would be redirected to your{" "}
           <code className="font-mono text-zinc-300">return_url</code> with{" "}
-          <code className="font-mono text-zinc-300">?token=&amp;PayerID=</code>{" "}
-          — pass <code className="font-mono">application_context</code> on
-          create to test that redirect here too.
+          <code className="font-mono text-zinc-300">?token=&amp;PayerID=</code>.
+          Pass <code className="font-mono">application_context</code> on create
+          to test that redirect here too.
         </p>
       </div>
     );
@@ -124,10 +124,10 @@ export function ApproveButtons({
         <p className="text-sm font-medium text-amber-400">Checkout cancelled</p>
         <p className="mt-1 text-xs text-zinc-400">
           {kind === "plan-change"
-            ? "The subscription stays on its CURRENT plan — nothing changed, and the buyer could return later. "
+            ? "The subscription stays on its CURRENT plan: nothing changed, and the buyer could return later. "
             : kind === "subscription"
-              ? "The subscription stays APPROVAL_PENDING — nothing was approved, and the buyer could return later. "
-              : "The order stays PENDING — nothing was approved or charged, and the buyer could return later. "}
+              ? "The subscription stays APPROVAL_PENDING: nothing was approved, and the buyer could return later. "
+              : "The order stays PENDING: nothing was approved or charged, and the buyer could return later. "}
           With real PayPal the buyer would land on your{" "}
           <code className="font-mono text-zinc-300">cancel_url</code> (your
           onCancel path). Pass{" "}

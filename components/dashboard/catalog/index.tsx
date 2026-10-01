@@ -98,7 +98,7 @@ export function CatalogEditor({ catalog }: Props) {
           placeholder="new-plan-key"
           buttonLabel="Add plan"
           disabled={productKeys.length === 0}
-          disabledReason="Add a product first — every plan belongs to one."
+          disabledReason="Add a product first: every plan belongs to one."
           validate={(key) => validatePlanKey(state, key)}
           onAdd={(key) => {
             // The button is disabled without a product, so there is always

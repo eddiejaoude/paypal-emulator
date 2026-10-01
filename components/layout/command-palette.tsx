@@ -573,7 +573,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
             role="status"
             className="border-b border-zinc-800 px-4 py-2 text-xs text-amber-400"
           >
-            Search unavailable — pages and actions only.
+            Search unavailable: pages and actions only.
           </p>
         )}
 

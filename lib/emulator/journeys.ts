@@ -611,7 +611,7 @@ async function purchaseDispute(run: JourneyRun): Promise<void> {
     `v1/customer/disputes/${dispute.id}/accept-claim`,
   );
   if (accept.status !== 200) throw stepFailure("Accepting the claim", accept);
-  log("Claim accepted — capture refunded", "PAYMENT.CAPTURE.REFUNDED");
+  log("Claim accepted: capture refunded", "PAYMENT.CAPTURE.REFUNDED");
   log("Dispute resolved buyer-favour", "CUSTOMER.DISPUTE.RESOLVED");
 }
 
@@ -646,7 +646,7 @@ async function inquiryEvidenceResolved(run: JourneyRun): Promise<void> {
     throw stepFailure("The shipment tracker", tracked);
   }
   log(
-    "Shipment tracked — seller protection now ELIGIBLE",
+    "Shipment tracked: seller protection now ELIGIBLE",
     "443844607820 · FEDEX",
   );
 
@@ -706,7 +706,7 @@ async function inquiryEvidenceResolved(run: JourneyRun): Promise<void> {
   );
   if (settled.status !== 200) throw stepFailure("The adjudication", settled);
   log(
-    "Resolved in your favour — no refund",
+    "Resolved in your favour: no refund",
     "CUSTOMER.DISPUTE.RESOLVED · RESOLVED_SELLER_FAVOUR",
   );
 }

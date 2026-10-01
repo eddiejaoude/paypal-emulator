@@ -166,11 +166,11 @@ export function RelayChip({
             <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-orange-400" />
           </span>
           {polling.backoffMs > 0
-            ? `Polling — retrying in ${Math.round(polling.backoffMs / 1000)}s`
+            ? `Polling: retrying in ${Math.round(polling.backoffMs / 1000)}s`
             : polling.lastError
-              ? "Polling — retrying"
+              ? "Polling: retrying"
               : syncError
-                ? "Polling — sync failed"
+                ? "Polling: sync failed"
                 : "Polling PayPal"}
         </>
       ) : reconnecting ? (
@@ -187,14 +187,14 @@ export function RelayChip({
         // developer waiting for webhooks that can't come.
         <>
           <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
-          Tunnel up — webhook failed
+          Tunnel up: webhook failed
         </>
       ) : active && syncError ? (
         // Same trap for the auto-sync: relay is up but the data pull was
         // refused/failed, so the dashboard is NOT showing fresh data.
         <>
           <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
-          Tunnel up — sync failed
+          Tunnel up: sync failed
         </>
       ) : active ? (
         <>

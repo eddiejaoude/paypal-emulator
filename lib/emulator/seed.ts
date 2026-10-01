@@ -256,7 +256,7 @@ async function seedSampleInvoices(dayMs: number): Promise<void> {
     recipient: SAMPLE_EMAILS.acme,
     recipientName: SAMPLE_NAMES.acme,
     items: [
-      { name: "Platform integration — March", quantity: 12, unitAmount: 150 },
+      { name: "Platform integration: March", quantity: 12, unitAmount: 150 },
     ],
     amount: 1800,
     paidAmount: 0,
@@ -343,7 +343,7 @@ async function seedSampleInvoices(dayMs: number): Promise<void> {
     amount: 120,
     paidAmount: 0,
     payments: [],
-    note: `Withdrawn — the engagement was scoped into ${SAMPLE_INVOICE_NUMBERS.draft} instead.`,
+    note: `Withdrawn: the engagement was scoped into ${SAMPLE_INVOICE_NUMBERS.draft} instead.`,
     invoiceDate: dateDaysAgo(18, dayMs),
     dueDate: dateDaysAgo(-12, dayMs),
     createdAt: at(18),

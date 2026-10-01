@@ -128,7 +128,7 @@ function buildPostmanItem(
           }
         : {}),
       description:
-        `Recorded by PayPal Studio at ${entry.createdAt} — ` +
+        `Recorded by PayPal Studio at ${entry.createdAt}: ` +
         `${entry.status === 0 ? "network error" : entry.status} in ${entry.durationMs}ms ` +
         `against the ${entry.target}` +
         (entry.debugId ? ` (debug_id ${entry.debugId})` : ""),
@@ -146,7 +146,7 @@ export function buildPostmanCollection(
       name: options.name,
       description:
         "Requests recorded by PayPal Studio's proxy. Credentials were never " +
-        `stored, so every Authorization header reads {{${TOKEN_VARIABLE}}} — ` +
+        `stored, so every Authorization header reads {{${TOKEN_VARIABLE}}}: ` +
         "set that variable (and baseUrl, if Studio is not on its default " +
         "port) before running anything.",
       schema: POSTMAN_SCHEMA,

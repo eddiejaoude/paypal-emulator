@@ -365,7 +365,7 @@ function ReplayEditor({ log }: { log: ApiLogEntry }) {
       <SectionLabel as="p">Replay</SectionLabel>
       <p className="mt-1 text-xs text-zinc-400">
         Edit anything and resend through the proxy. Studio mints the bearer
-        token — the recorded one was never stored — and records the replay as a
+        token (the recorded one was never stored) and records the replay as a
         new request.
       </p>
 
@@ -511,7 +511,7 @@ function ExportToolbar({
           )
         }
         disabled={chosen.length === 0}
-        title="HAR 1.2 — imports into browser devtools, Charles or a support ticket"
+        title="HAR 1.2: imports into browser devtools, Charles or a support ticket"
       >
         Export HAR
       </Button>
@@ -522,7 +522,7 @@ function ExportToolbar({
             `${JSON.stringify(
               buildPostmanCollection(chosen, {
                 origin: proxyOrigin(),
-                name: `PayPal Studio — ${chosen.length} recorded requests`,
+                name: `PayPal Studio: ${chosen.length} recorded requests`,
               }),
               null,
               2,
@@ -531,7 +531,7 @@ function ExportToolbar({
           )
         }
         disabled={chosen.length === 0}
-        title="Postman Collection v2.1 — runnable once you set PAYPAL_ACCESS_TOKEN"
+        title="Postman Collection v2.1: runnable once you set PAYPAL_ACCESS_TOKEN"
       >
         Export Postman
       </Button>
