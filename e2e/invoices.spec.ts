@@ -294,6 +294,20 @@ test.describe("Invoices page", () => {
     await expect(page.getByTitle(DRAFT_TITLE)).toBeVisible();
     await expect(page.getByText("No recipient")).toBeVisible();
     await expect(page.getByText("No line items.")).toBeVisible();
+    await expect(
+      page.getByText("PUT the invoice with an items list to add one."),
+    ).toBeVisible();
+
+    // Past DRAFT a PUT is refused, so the page stops suggesting one.
+    await page.getByRole("button", { name: "Send" }).click();
+    await expect(page.getByTitle(SENT_TITLE)).toBeVisible();
+    await expect(page.getByText("No line items.")).toBeVisible();
+    await expect(
+      page.getByText("Only a draft invoice can be changed."),
+    ).toBeVisible();
+    await expect(
+      page.getByText("PUT the invoice with an items list to add one."),
+    ).toHaveCount(0);
   });
 
   test("names a line whose item name is blank", async ({ page, request }) => {

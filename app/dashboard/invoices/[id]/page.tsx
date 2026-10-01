@@ -119,7 +119,13 @@ export default async function InvoicePage({ params }: PageProps) {
               <EmptyRow
                 colSpan={4}
                 message="No line items."
-                hint="PUT the invoice with an items list to add one."
+                hint={
+                  // PUT answers 422 INVOICE_NOT_EDITABLE past DRAFT, so only
+                  // a draft is told how to add one.
+                  invoice.status === "DRAFT"
+                    ? "PUT the invoice with an items list to add one."
+                    : "Only a draft invoice can be changed."
+                }
               />
             )}
             {invoice.items.map((item, index) => (
