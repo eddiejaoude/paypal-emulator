@@ -166,9 +166,10 @@ function SandboxStep({
         1. Choose a sandbox answer
       </h2>
       <p className="mt-1 text-xs text-zinc-400">
-        The newest {candidateLimit} calls Studio forwarded to PayPal&apos;s
-        sandbox, and cassette replays of a sandbox session. A call that cannot
-        be compared says why.
+        Calls Studio forwarded to PayPal&apos;s sandbox, and cassette replays of
+        a sandbox session, from the newest {candidateLimit} sandbox calls and
+        the newest {candidateLimit} offline calls. The newest {candidateLimit}{" "}
+        of those are listed. A call that cannot be compared says why.
       </p>
       <div
         role="region"
@@ -288,7 +289,7 @@ function EmulatorStep({
       </h2>
       <p className="mt-1 text-xs text-zinc-400">
         Offline calls to the same operation, from the newest {candidateLimit}{" "}
-        the emulator answered. Their ids are the emulator&apos;s own.
+        offline calls. Their ids are the emulator&apos;s own.
       </p>
       <div
         role="region"
