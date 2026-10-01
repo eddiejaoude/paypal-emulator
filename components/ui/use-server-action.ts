@@ -88,7 +88,7 @@ import type { Dispatch, SetStateAction } from "react";
  * clicks Send twice and asserts `toHaveBeenCalledTimes(1)` with no await in
  * between, which fails at 0 when the first click has only queued the call.
  * What stops the second click is separate and unaffected, the
- * `sending.isPending` guard at components/dashboard/explorer/index.tsx:348,
+ * `sending.isPending` guard at components/dashboard/explorer/index.tsx:357,
  * since `useTransition` raises that flag synchronously.
  */
 function start<R>(action: () => Promise<R>): Promise<R> {
