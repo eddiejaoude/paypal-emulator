@@ -729,9 +729,12 @@ which axe can only see while they are open.
 **Serious and critical violations fail the build.** Minor and moderate
 findings are printed to the run log instead: they are advisory, and a gate
 nobody can pass is a gate everybody turns off. A rule that has to be disabled
-goes in `DISABLED_RULES` in `e2e/support/axe.ts` **with its one-line reason** —
-the list is empty today, and an entry without a justification is exactly the
-unmeasured claim this suite exists to remove.
+goes in `DISABLED_RULES` in `e2e/support/axe.ts` **with its one-line reason**,
+because an entry without a justification is exactly the unmeasured claim this
+suite exists to remove. The one entry today is `document-title`: Next streams
+page metadata, so a page can be untitled for a moment after it renders, and
+axe samples the title once. The audit helper asserts the same property with
+Playwright's auto-waiting `toHaveTitle` instead (#508).
 
 ### Visual baselines
 
