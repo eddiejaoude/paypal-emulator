@@ -23,10 +23,8 @@ import { healthFilterParams } from "@/lib/health-history";
 import { explainPayPalError } from "@/lib/paypal-errors";
 import { fmtTimeWithSeconds, httpStatusClass } from "@/lib/format";
 import { ErrorExplanationCard } from "@/components/dashboard/error-explanation-card";
-import {
-  methodStyle,
-  TARGET_STYLES,
-} from "@/components/dashboard/request-styles";
+import { methodStyle } from "@/components/dashboard/request-styles";
+import { EnvironmentChip } from "@/components/ui/environment-chip";
 import { InspectJourneyLink } from "@/components/dashboard/inspect-journey-link";
 import {
   formatHeaderLines,
@@ -820,11 +818,9 @@ export function RequestsClient({
                         {log.durationMs}ms
                       </td>
                       <td className="px-4 py-3.5">
-                        <span
-                          className={`rounded border px-1.5 py-0.5 text-[10px] font-medium ${TARGET_STYLES[log.target] ?? TARGET_STYLES.emulator}`}
-                        >
+                        <EnvironmentChip target={log.target}>
                           {log.target}
-                        </span>
+                        </EnvironmentChip>
                       </td>
                       <td className="px-4 py-3.5 font-mono text-[11px] text-zinc-400">
                         {log.debugId ? (

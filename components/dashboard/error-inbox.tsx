@@ -1,8 +1,6 @@
 import { ErrorExplanationCard } from "@/components/dashboard/error-explanation-card";
-import {
-  methodStyle,
-  TARGET_STYLES,
-} from "@/components/dashboard/request-styles";
+import { methodStyle } from "@/components/dashboard/request-styles";
+import { EnvironmentChip } from "@/components/ui/environment-chip";
 import { ButtonLink } from "@/components/ui/button";
 import { EmptyPanel } from "@/components/ui/empty-state";
 import { IconChevron } from "@/components/ui/icons";
@@ -175,11 +173,9 @@ function GroupCard({ group }: { group: ErrorGroup }) {
               <span className="font-mono break-all text-zinc-300">
                 {group.endpoint}
               </span>
-              <span
-                className={`rounded border px-1.5 py-0.5 text-[10px] font-medium ${TARGET_STYLES[group.target] ?? TARGET_STYLES.emulator}`}
-              >
+              <EnvironmentChip target={group.target}>
                 {group.target}
-              </span>
+              </EnvironmentChip>
               <span className="text-zinc-400">
                 {REQUEST_SOURCE_LABELS[group.source]}
               </span>
