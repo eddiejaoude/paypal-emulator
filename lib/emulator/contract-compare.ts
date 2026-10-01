@@ -48,6 +48,10 @@ import {
 import {
   driftEntries,
   isErrorEnvelope,
+  issueItem,
+  keyPathsOf,
+  linkItem,
+  normaliseExchange,
   NORMALISERS,
   objectOf,
   type DriftEntry,
@@ -451,21 +455,70 @@ function elementKeys(
   }));
 }
 
-function walk(
-  path: string,
+/** An element of the body's top-level `links` or `details` list. */
+interface ListElement {
+  list: "links" | "details";
+  /** `links[rel=self]`, `details[0]`. */
+  path: string;
+  /** The normalised element on each side, undefined where it is absent. */
+  sandbox: unknown;
+  emulator: unknown;
+}
+
+/** Where a node sits, in the page's terms and in the projection's. */
+interface Place {
+  path: string;
+  /** The path as the projection spells it: every list element is `[]`. */
+  keyPath: string;
+  /** The top-level `links` or `details` element the node is inside. */
+  element?: ListElement;
+}
+
+/**
+ * A difference, with what classification needs to tell which projected
+ * values it moves: its place, and the normalised value on each side
+ * (undefined where that side has none).
+ */
+interface LocatedChange {
+  diff: FieldChange;
+  place: Place;
+  sandbox: unknown;
+  emulator: unknown;
+}
+
+function located(
+  place: Place,
+  change: ChangeKind,
   sandbox: unknown,
   emulator: unknown,
-  out: FieldChange[],
+): LocatedChange {
+  const print = (value: unknown): string =>
+    change === "type-changed"
+      ? `${typeOf(value)}: ${printable(value)}`
+      : printable(value);
+  return {
+    diff: {
+      path: place.path,
+      change,
+      sandbox: change === "added" ? null : print(sandbox),
+      emulator: change === "removed" ? null : print(emulator),
+    },
+    place,
+    sandbox,
+    emulator,
+  };
+}
+
+function walk(
+  place: Place,
+  sandbox: unknown,
+  emulator: unknown,
+  out: LocatedChange[],
 ): void {
   const left = typeOf(sandbox);
   const right = typeOf(emulator);
   if (left !== right) {
-    out.push({
-      path,
-      change: "type-changed",
-      sandbox: `${left}: ${printable(sandbox)}`,
-      emulator: `${right}: ${printable(emulator)}`,
-    });
+    out.push(located(place, "type-changed", sandbox, emulator));
     return;
   }
   if (left === "object") {
@@ -473,21 +526,15 @@ function walk(
     const b = emulator as Record<string, unknown>;
     const keys = [...new Set([...Object.keys(a), ...Object.keys(b)])];
     for (const key of keys) {
-      const child = path === "" ? key : `${path}.${key}`;
+      const child: Place = {
+        path: place.path === "" ? key : `${place.path}.${key}`,
+        keyPath: place.keyPath === "" ? key : `${place.keyPath}.${key}`,
+        element: place.element,
+      };
       if (!(key in b)) {
-        out.push({
-          path: child,
-          change: "removed",
-          sandbox: printable(a[key]),
-          emulator: null,
-        });
+        out.push(located(child, "removed", a[key], undefined));
       } else if (!(key in a)) {
-        out.push({
-          path: child,
-          change: "added",
-          sandbox: null,
-          emulator: printable(b[key]),
-        });
+        out.push(located(child, "added", undefined, b[key]));
       } else {
         walk(child, a[key], b[key], out);
       }
@@ -495,25 +542,32 @@ function walk(
     return;
   }
   if (left === "array") {
+    const list =
+      place.path === "links" || place.path === "details"
+        ? place.path
+        : undefined;
     for (const element of elementKeys(
       sandbox as unknown[],
       emulator as unknown[],
     )) {
-      const child = `${path}${element.label}`;
+      const path = `${place.path}${element.label}`;
+      const child: Place = {
+        path,
+        keyPath: `${place.keyPath}[]`,
+        element:
+          list === undefined
+            ? place.element
+            : {
+                list,
+                path,
+                sandbox: element.left,
+                emulator: element.right,
+              },
+      };
       if (!element.inRight) {
-        out.push({
-          path: child,
-          change: "removed",
-          sandbox: printable(element.left),
-          emulator: null,
-        });
+        out.push(located(child, "removed", element.left, undefined));
       } else if (!element.inLeft) {
-        out.push({
-          path: child,
-          change: "added",
-          sandbox: null,
-          emulator: printable(element.right),
-        });
+        out.push(located(child, "added", undefined, element.right));
       } else {
         walk(child, element.left, element.right, out);
       }
@@ -521,13 +575,35 @@ function walk(
     return;
   }
   if (sandbox !== emulator) {
+    out.push(located(place, "value-changed", sandbox, emulator));
+  }
+}
+
+function locatedChanges(
+  sandbox: { status: number; body: unknown },
+  emulator: { status: number; body: unknown },
+): LocatedChange[] {
+  const out: LocatedChange[] = [];
+  if (sandbox.status !== emulator.status) {
     out.push({
-      path,
-      change: "value-changed",
-      sandbox: printable(sandbox),
-      emulator: printable(emulator),
+      diff: {
+        path: STATUS_PATH,
+        change: "value-changed",
+        sandbox: String(sandbox.status),
+        emulator: String(emulator.status),
+      },
+      place: { path: STATUS_PATH, keyPath: "" },
+      sandbox: sandbox.status,
+      emulator: emulator.status,
     });
   }
+  walk(
+    { path: "", keyPath: "" },
+    normaliseForComparison(sandbox.body),
+    normaliseForComparison(emulator.body),
+    out,
+  );
+  return out;
 }
 
 /**
@@ -539,22 +615,7 @@ export function fieldChanges(
   sandbox: { status: number; body: unknown },
   emulator: { status: number; body: unknown },
 ): FieldChange[] {
-  const out: FieldChange[] = [];
-  if (sandbox.status !== emulator.status) {
-    out.push({
-      path: STATUS_PATH,
-      change: "value-changed",
-      sandbox: String(sandbox.status),
-      emulator: String(emulator.status),
-    });
-  }
-  walk(
-    "",
-    normaliseForComparison(sandbox.body),
-    normaliseForComparison(emulator.body),
-    out,
-  );
-  return out;
+  return locatedChanges(sandbox, emulator).map(({ diff }) => diff);
 }
 
 // ─── Classification ──────────────────────────────────────────────────────────
@@ -607,40 +668,136 @@ export const INTENTIONAL_DIFFERENCES: readonly IntentionalDifference[] = [
   },
 ];
 
+/** The projected fields that are sets, whose drift lines list members. */
+type SetField = Exclude<DriftField, ScalarField>;
+
+/** The projected fields that are one value each. */
+type ScalarField = "status" | "error.name";
+
+/** What each side's projection holds that the other's does not. */
+type ProjectedOnly = Record<
+  SetField,
+  { sandbox: ReadonlySet<string>; emulator: ReadonlySet<string> }
+>;
+
 /**
- * The projected fields a change would move, as the contract suite projects
- * an answer (lib/emulator/contract-drift.ts). Empty for a value the
- * projection does not compare (an amount, a status enum, an href), which is
- * why such a change can never be known drift: no credentialed run measured
- * it.
+ * The members a change contributes to a set field's projection on each side,
+ * or a scalar field (the HTTP status, the error name) it changes outright.
  */
-function projectionsOf(
-  change: FieldChange,
-  sandboxBody: unknown,
-  emulatorBody: unknown,
-): DriftField[] {
-  if (change.path === STATUS_PATH) return ["status"];
-  const fields: DriftField[] = [];
-  if (change.change === "added" || change.change === "removed") {
-    fields.push("keyPaths");
-    if (/^links\[[^\]]+\]$/.test(change.path)) fields.push("links");
-    if (/^details\[\d+\]$/.test(change.path)) fields.push("error.details");
-    return fields;
-  }
-  if (change.change === "type-changed") fields.push("keyPaths");
+type Projected =
+  | { field: ScalarField }
+  | { field: SetField; sandbox: string[]; emulator: string[] };
+
+/** Each side's members of the projection that the other side lacks. */
+function projectedOnly(
+  sandbox: { status: number; body: unknown },
+  emulator: { status: number; body: unknown },
+): ProjectedOnly {
+  const left = normaliseExchange(sandbox);
+  const right = normaliseExchange(emulator);
+  const only = (a: string[], b: string[]) => ({
+    sandbox: new Set(a.filter((member) => !b.includes(member))),
+    emulator: new Set(b.filter((member) => !a.includes(member))),
+  });
+  return {
+    keyPaths: only(left.keyPaths, right.keyPaths),
+    links: only(left.links, right.links),
+    "error.details": only(left.issues, right.issues),
+  };
+}
+
+/**
+ * The parts of the contract suite's projection (lib/emulator/contract-drift.ts)
+ * a change carries on each side: the key paths of the subtree it adds,
+ * removes or retypes; the `rel method` of a top-level link and the
+ * `field=… issue=…` of a top-level error detail it adds, removes or alters
+ * those members of; the HTTP status; the error name.
+ *
+ * Members, not field names: a change is known only when the very members it
+ * carries are listed by a recorded entry's own lines. A string turning into
+ * a number carries no key path (both sides record the same one), and an
+ * amount or an href is not projected at all, so neither can be known drift:
+ * no credentialed run measured it.
+ *
+ * The members are read off the normalised values, the drift lines off the
+ * recorded ones. Normalisation rewrites values only, never keys, and a rel,
+ * method, field or issue is never id- or timestamp-shaped; were one ever
+ * rewritten, the member would simply match nothing and the change would not
+ * be called known.
+ */
+function projected(
+  { diff, place, sandbox, emulator }: LocatedChange,
+  bodies: { sandbox: unknown; emulator: unknown },
+): Projected[] {
+  if (diff.path === STATUS_PATH) return [{ field: "status" }];
+  const out: Projected[] = [];
   if (
-    change.path === "name" &&
-    (isErrorEnvelope(sandboxBody) || isErrorEnvelope(emulatorBody))
+    diff.path === "name" &&
+    (isErrorEnvelope(bodies.sandbox) || isErrorEnvelope(bodies.emulator))
   ) {
-    fields.push("error.name");
+    out.push({ field: "error.name" });
   }
-  if (/^details\[\d+\]\.(?:issue|field)$/.test(change.path)) {
-    fields.push("error.details");
+
+  const listed = (value: unknown, item: (member: unknown) => string) =>
+    Array.isArray(value) ? value.map(item) : [];
+  if (diff.path === "links" || diff.path === "details") {
+    // The whole list added, removed or retyped.
+    const item = diff.path === "links" ? linkItem : issueItem;
+    out.push({
+      field: diff.path === "links" ? "links" : "error.details",
+      sandbox: listed(sandbox, item),
+      emulator: listed(emulator, item),
+    });
+  } else if (place.element !== undefined) {
+    const { element } = place;
+    const member = diff.path.slice(element.path.length);
+    const members =
+      element.list === "links" ? /^\.(?:rel|method)$/ : /^\.(?:issue|field)$/;
+    if (member === "" || members.test(member)) {
+      const item = element.list === "links" ? linkItem : issueItem;
+      out.push({
+        field: element.list === "links" ? "links" : "error.details",
+        sandbox: element.sandbox === undefined ? [] : [item(element.sandbox)],
+        emulator:
+          element.emulator === undefined ? [] : [item(element.emulator)],
+      });
+    }
   }
-  if (/^links\[[^\]]+\]\.(?:rel|method)$/.test(change.path)) {
-    fields.push("links");
+
+  if (diff.change !== "value-changed") {
+    const subtree = (value: unknown): string[] =>
+      value === undefined
+        ? []
+        : [place.keyPath, ...keyPathsOf(value, place.keyPath)];
+    out.push({
+      field: "keyPaths",
+      sandbox: subtree(sandbox),
+      emulator: subtree(emulator),
+    });
   }
-  return fields;
+  return out;
+}
+
+/**
+ * The drift entries a change moves: a scalar field's entry outright, a set
+ * field's only when a member the change carries is one its lines list.
+ */
+function touchedBy(
+  change: LocatedChange,
+  drift: readonly DriftEntry[],
+  only: ProjectedOnly,
+  bodies: { sandbox: unknown; emulator: unknown },
+): DriftEntry[] {
+  return projected(change, bodies).flatMap((part) => {
+    const entry = drift.find(({ field }) => field === part.field);
+    if (entry === undefined) return [];
+    if (!("sandbox" in part)) return [entry];
+    const lists = only[part.field];
+    const moves =
+      part.sandbox.some((member) => lists.sandbox.has(member)) ||
+      part.emulator.some((member) => lists.emulator.has(member));
+    return moves ? [entry] : [];
+  });
 }
 
 function ownerOf(
@@ -656,15 +813,15 @@ function ownerOf(
 }
 
 function classify(
-  change: FieldChange,
+  located: LocatedChange,
   row: MatrixRow,
   drift: readonly DriftEntry[],
+  only: ProjectedOnly,
   owned: ReadonlyArray<{ record: KnownDriftRecord; entry: KnownDrift }>,
   bodies: { sandbox: unknown; emulator: unknown },
 ): ClassifiedChange {
-  const touched = projectionsOf(change, bodies.sandbox, bodies.emulator)
-    .map((field) => drift.find((entry) => entry.field === field))
-    .filter((entry): entry is DriftEntry => entry !== undefined);
+  const change = located.diff;
+  const touched = touchedBy(located, drift, only, bodies);
 
   if (touched.length > 0 && touched.every((entry) => entry.known)) {
     const first = touched[0];
@@ -724,11 +881,15 @@ function classify(
     classification: "new",
     reason:
       touched.length === 0
-        ? "No contract measurement records this field: the contract suite " +
-          "compares status, key paths, error name, error details and link " +
-          "relations, and this value is none of those. A value difference " +
-          "can come from what each request created, so compare the two " +
-          "inputs before treating it as emulator drift."
+        ? "No contract measurement covers this difference: the contract " +
+          "suite compares the HTTP status, key paths, error name, error " +
+          "details and link relations, and this difference changes none of " +
+          "them." +
+          (change.change === "value-changed"
+            ? " A value difference can come from what each request " +
+              "created, so compare the two inputs before treating it as " +
+              "emulator drift."
+            : "")
         : "No recorded difference describes these values. If the emulator " +
           "should answer what sandbox answered, this is emulator drift.",
   };
@@ -882,8 +1043,9 @@ export function compareRecordings(
     owned.map(({ entry }) => entry),
   );
 
-  const all = fieldChanges(a, b).map((change) =>
-    classify(change, row, drift, owned, {
+  const only = projectedOnly(a, b);
+  const all = locatedChanges(a, b).map((change) =>
+    classify(change, row, drift, only, owned, {
       sandbox: a.body,
       emulator: b.body,
     }),

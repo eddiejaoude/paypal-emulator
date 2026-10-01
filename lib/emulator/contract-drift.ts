@@ -131,35 +131,37 @@ export function objectOf(body: unknown): Record<string, unknown> | null {
     : null;
 }
 
-/** `links[]` as `rel method`, defaulting the method to HATEOAS's own GET. */
-function linkSet(body: Record<string, unknown> | null): string[] {
-  const links = body?.links;
-  if (!Array.isArray(links)) return [];
-  return links
-    .map((link) => {
-      const entry = objectOf(link);
-      const rel = typeof entry?.rel === "string" ? entry.rel : "(no rel)";
-      const method =
-        typeof entry?.method === "string" ? entry.method.toUpperCase() : "GET";
-      return `${rel} ${method}`;
-    })
-    .sort();
+/**
+ * One link as the projection reads it: `rel method`, defaulting the method
+ * to HATEOAS's own GET.
+ */
+export function linkItem(link: unknown): string {
+  const entry = objectOf(link);
+  const rel = typeof entry?.rel === "string" ? entry.rel : "(no rel)";
+  const method =
+    typeof entry?.method === "string" ? entry.method.toUpperCase() : "GET";
+  return `${rel} ${method}`;
 }
 
-/** `details[]` as `field=… issue=…`, which is what a client branches on. */
+/**
+ * One error detail as the projection reads it: `field=… issue=…`, which is
+ * what a client branches on.
+ */
+export function issueItem(detail: unknown): string {
+  const entry = objectOf(detail);
+  const issue = typeof entry?.issue === "string" ? entry.issue : "(none)";
+  const field = typeof entry?.field === "string" ? entry.field : null;
+  return field === null ? `issue=${issue}` : `field=${field} issue=${issue}`;
+}
+
+function linkSet(body: Record<string, unknown> | null): string[] {
+  const links = body?.links;
+  return Array.isArray(links) ? links.map(linkItem).sort() : [];
+}
+
 function issueSet(body: Record<string, unknown> | null): string[] {
   const details = body?.details;
-  if (!Array.isArray(details)) return [];
-  return details
-    .map((detail) => {
-      const entry = objectOf(detail);
-      const issue = typeof entry?.issue === "string" ? entry.issue : "(none)";
-      const field = typeof entry?.field === "string" ? entry.field : null;
-      return field === null
-        ? `issue=${issue}`
-        : `field=${field} issue=${issue}`;
-    })
-    .sort();
+  return Array.isArray(details) ? details.map(issueItem).sort() : [];
 }
 
 /**
@@ -170,7 +172,7 @@ function issueSet(body: Record<string, unknown> | null): string[] {
  * sends and the emulator omits (`payment_source`) reports at its own level
  * instead of as a page of missing leaves.
  */
-function keyPathsOf(value: unknown, prefix = ""): string[] {
+export function keyPathsOf(value: unknown, prefix = ""): string[] {
   if (Array.isArray(value)) {
     const here = prefix === "" ? "[]" : `${prefix}[]`;
     return [here, ...value.flatMap((item) => keyPathsOf(item, here))];

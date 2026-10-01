@@ -320,6 +320,49 @@ describe("classification", () => {
     );
   });
 
+  it("never marks a change known by an entry whose lines do not list what it moves", () => {
+    // The real `details[].value` entry describes this pair's key paths, so
+    // the keyPaths drift IS known. A string turned number, and a list grown
+    // by an element whose key paths both sides already carry, move nothing
+    // that entry lists, so neither is known by it.
+    const comparison = compared(
+      recording(
+        "sandbox",
+        "PATCH",
+        ORDER_PATCH,
+        400,
+        { ...patchRefusal({}), tags: ["a"] },
+        PATCH_BODY,
+      ),
+      recording(
+        "emulator",
+        "PATCH",
+        EMULATOR_PATCH,
+        400,
+        {
+          ...patchRefusal({ value: "not an object" }),
+          message: 42,
+          tags: ["a", "b"],
+        },
+        PATCH_BODY,
+      ),
+    );
+    const byPath = Object.fromEntries(
+      comparison.changes.map((change) => [change.path, change]),
+    );
+    expect(byPath["details[0].value"]?.classification).toBe("known");
+    expect(byPath.message).toMatchObject({
+      change: "type-changed",
+      classification: "new",
+    });
+    expect(byPath.message?.reason).toContain("changes none of them");
+    expect(byPath.message?.record).toBeUndefined();
+    expect(byPath["tags[1]"]).toMatchObject({
+      change: "added",
+      classification: "new",
+    });
+  });
+
   it("marks a documented decision only where the emulator sends the value the decision produces", () => {
     const documented = compared(
       recording("sandbox", "GET", ORDER_PATCH, 200, SANDBOX_ORDER),
