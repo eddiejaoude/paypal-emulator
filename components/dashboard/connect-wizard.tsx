@@ -12,7 +12,9 @@ import {
   forwardEnv,
   sandboxAppEnv,
   sdkInit,
+  sdkOfflineRun,
   serverAction,
+  studioRedirect,
   webhookHandler,
 } from "@/components/dashboard/connect-snippets";
 import { MODE_CONTROL_LABEL, MODE_LABEL } from "@/lib/mode-copy";
@@ -23,6 +25,8 @@ import { ADD_SANDBOX_HINT } from "@/lib/setup-credentials";
 interface Props {
   mode: StudioMode;
   mockUrl: string;
+  /** Studio's recording proxy, where the SDK preload sends PayPal calls. */
+  proxyUrl: string;
   forwardUrl: string;
   /** PayPal webhook id of the tunnel's auto-registered endpoint, if active. */
   tunnelWebhookId: string | null;
@@ -77,6 +81,7 @@ const flavourPanelId = (value: Lang) => `connect-flavour-panel-${value}`;
 export function ConnectWizard({
   mode,
   mockUrl,
+  proxyUrl,
   forwardUrl,
   tunnelWebhookId,
 }: Props) {
@@ -112,8 +117,9 @@ export function ConnectWizard({
             <>
               Studio is serving a PayPal API emulator at{" "}
               <code className="font-mono text-zinc-200">{mockUrl}</code>. Build
-              against it with the Fetch client below (no account needed), then
-              switch to the official SDK and PayPal&apos;s sandbox in step 3.
+              against it with the official SDK and a small preload, or with the
+              Fetch client below (no account needed), then switch to
+              PayPal&apos;s sandbox in step 3.
             </>
           ) : (
             <>
@@ -176,7 +182,7 @@ export function ConnectWizard({
           <StepHeading
             n={1}
             title="Set up your PayPal client"
-            sub="Use the official SDK for what you ship. To build offline against Studio's emulator, the Fetch client uses one base URL and needs no account."
+            sub="Use the official SDK for what you ship. To build offline against Studio's emulator, run it with a small preload, or use the Fetch client, which takes one base URL. Neither needs an account."
           />
 
           {/* Client-flavour sub-tabs */}
@@ -219,9 +225,40 @@ export function ConnectWizard({
             {lang === "sdk" && (
               <>
                 <SnippetCard code={sdkInit} label="lib/paypal.ts" lang="ts" />
+                <div className="rounded-lg border border-zinc-800 bg-zinc-900 p-4 text-xs text-zinc-400">
+                  <p className="font-medium text-zinc-200">
+                    Run the official SDK offline
+                  </p>
+                  <p className="mt-1.5">
+                    The SDK has no base URL setting, so it always calls
+                    PayPal&apos;s sandbox host. Save this preload in your
+                    app&apos;s root folder and start your app with it: calls to
+                    PayPal&apos;s sandbox API go to Studio instead, and every
+                    other host is left alone. Your code does not change.
+                  </p>
+                </div>
+                <SnippetCard
+                  code={studioRedirect}
+                  label="studio-redirect.mjs"
+                  lang="ts"
+                />
+                <SnippetCard
+                  code={sdkOfflineRun(proxyUrl)}
+                  label="terminal"
+                  lang="bash"
+                />
                 <p className="text-xs text-zinc-400">
-                  The official SDK only targets PayPal&apos;s own hosts. For
-                  offline work against the emulator, switch to the{" "}
+                  Running PayPal&apos;s own v6 web SDK sample? The{" "}
+                  <Link
+                    href="/docs/examples/paypal-v6-sample"
+                    className="text-zinc-300 underline underline-offset-2 hover:text-zinc-100"
+                  >
+                    v6 sample recipe
+                  </Link>{" "}
+                  puts the same preload in the sample&apos;s{" "}
+                  <code className="font-mono text-zinc-300">.env</code>, and
+                  says why its PayPal button still needs paypal.com. Prefer no
+                  preload? Use the{" "}
                   <Button
                     variant="link"
                     size="none"

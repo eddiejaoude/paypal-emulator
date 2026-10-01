@@ -414,29 +414,30 @@ const MONEY_PATH: SandboxUnverified = {
 const UNVERIFIED: SandboxUnverified = { kind: "not-verified", why: null };
 
 /**
- * The tracker patch route, which has three answers nobody has measured and
- * which #418 MOVED without measuring: `handlerOwned: [["patch", "from"],
- * ["patch", "path"]]` on the checkout_orders_v2 slice strips keywords from
- * the `patch` component, and this operation reaches the same component as
- * the order patch. Recorded here rather than left in a commit message
- * because this column is where a probe looks for what to send next (review
- * of PR #436).
+ * The tracker patch route's body layer, probed by hand because reaching it
+ * needs a CAPTURED order. Three of the answers it compares moved in PR #436
+ * as a consequence of the order patch's `handlerOwned` entry rather than
+ * from a measurement (scripts/vendor-openapi.mjs), and this is the run that
+ * measured them. The commit is the emulator tree the run was compared with.
  */
-const TRACKER_PATCH_UNMEASURED: SandboxUnverified = {
-  kind: "not-verified",
-  why:
-    "no credentialed run has compared this operation, and three of its " +
-    "answers moved in #418 as a consequence of the order patch's " +
-    "`handlerOwned` entry rather than from a measurement: a wrong-typed " +
-    "`from` is now applied with a 204, a wrong-typed `path` is now the " +
-    "handler's own 400 `/0/path INVALID_PARAMETER_VALUE` instead of the " +
-    "gate's INVALID_PARAMETER_SYNTAX, and a member that is not an object is " +
-    "now MALFORMED_REQUEST_JSON. All three are pinned in " +
-    "tests/unit/emulator-tracking.test.ts and open on #433, which also asks " +
-    "what sandbox answers an empty patch array here. Reaching this route " +
-    "needs a CAPTURED order, which the contract suite cannot produce " +
-    "without a buyer approval it has no way to perform, so the probe is a " +
-    "hand-run request",
+const TRACKER_PATCH_PROBE: SandboxComparison = {
+  kind: "compared",
+  commit: "3e2daec",
+  date: "2026-10-01",
+  what:
+    "this route's JSON-patch body layer only, measured credentialed by hand " +
+    "(#433, three runs, each on an order captured with a card " +
+    "payment_source and given one tracker). An empty patch array is 400 " +
+    "INVALID_REQUEST `/op` MISSING_REQUIRED_PARAMETER, so the refusal " +
+    "stays and now names `/op` where it named `/`; a cancelled tracker " +
+    "answers 422 CANNOT_PATCH_CANCELLED_TRACKER ahead of that refusal (the " +
+    "third run), as here; a `replace` carrying `from: 42` is 204 and " +
+    "applied, and a member that is not an object is `400 /0 " +
+    "MALFORMED_REQUEST_JSON`, both as the emulator answers; and a `path` " +
+    "that is not a string is 500 INTERNAL_SERVICE_ERROR, which is a " +
+    "recorded difference. The third run also found three refusals named " +
+    "differently from sandbox, which #623 tracks. Nothing else about this " +
+    "operation has been compared",
 };
 
 // ─── The contract scenarios, by the name they carry ──────────────────────────
@@ -585,6 +586,12 @@ const WEBHOOK_NO_DELIVERY =
 const TRACKING_ONE_SHIPMENT =
   "Orders v2 tracking only: the standalone /v1/shipping/trackers batch API is " +
   "not served.";
+
+const TRACKER_PATH_TYPE_REFUSED =
+  "A tracker patch whose path is not a string is refused 400 /0/path " +
+  "INVALID_PARAMETER_VALUE, where sandbox answers 500 " +
+  "INTERNAL_SERVICE_ERROR (#433): a 500 tells a client to retry a request " +
+  "that can never succeed.";
 
 const INVOICE_NO_HOSTED_PAGE =
   "No reminders, no search, no templates and no accounting synchronization, " +
@@ -791,10 +798,10 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
   row({
     operation: "PATCH /v2/checkout/orders/{id}/trackers/{tracker}",
     ungated: null,
-    differences: [TRACKING_ONE_SHIPMENT],
+    differences: [TRACKING_ONE_SHIPMENT, TRACKER_PATH_TYPE_REFUSED],
     scenarios: [],
     driftFields: [],
-    sandbox: TRACKER_PATCH_UNMEASURED,
+    sandbox: TRACKER_PATCH_PROBE,
   }),
 
   // ── Payments v2 ────────────────────────────────────────────────────────

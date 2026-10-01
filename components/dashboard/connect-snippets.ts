@@ -4,7 +4,7 @@
  *
  * Prose, not logic — lifted out of the wizard component (#189) so the file
  * that draws three tabbed steps is not also 200 lines of sample application.
- * The two that name a URL are functions of it; the rest are constants.
+ * The ones that name a URL are functions of it; the rest are constants.
  *
  * Every snippet is shown through <SnippetCard>, which highlights it — the
  * strings themselves carry no markup.
@@ -29,9 +29,149 @@ export const ${SDK_CLIENT_EXPORT} = new Client({
 
 export const sdkInit = `${sdkClient}
 
-// The SDK talks to PayPal's own hosts. For offline development against the
-// emulator, use the Fetch client tab: the same Orders/Subscriptions calls,
-// pointed at PAYPAL_API_BASE.`;
+// The SDK has no base URL setting: it always calls PayPal's own hosts. To run
+// it offline against Studio's emulator, start your app with the
+// studio-redirect.mjs preload shown below. Your code stays as it is.`;
+
+/**
+ * The preload that runs PayPal's official server SDK against Studio (#308).
+ *
+ * The SDK has no base URL (`Environment` is a two-value enum), and PayPal's
+ * own v6 sample hard-codes the sandbox host for its hand-written calls too,
+ * so the only seam left is the Node process itself. This wraps the two
+ * doors every Node HTTP client leaves through, `https.request` (axios, and so
+ * the SDK, through follow-redirects) and global `fetch`, rather than axios:
+ * a bundler such as Next's inlines its own copy of axios, which a patch on
+ * the installed package would never reach, while a Node builtin is never
+ * bundled. Rewrites only the two sandbox API hosts, and patches nothing when
+ * `PAYPAL_API_BASE` itself names any PayPal host, sandbox or live: a live
+ * call is never quietly sent to the emulator, and a sandbox call is never
+ * quietly sent to a live base URL left in the environment.
+ *
+ * Shipped as text the developer copies, so it is plain JavaScript with no
+ * template literals of its own. tests/unit/studio-redirect.test.ts loads this
+ * exact string with `node --import`.
+ */
+export const studioRedirect = `// studio-redirect.mjs: sends your app's PayPal sandbox API calls to PayPal
+// Studio, with no change to your code. For clients with no base URL setting,
+// such as PayPal's official server SDK or a hard-coded sandbox URL.
+//
+// Load it before your app (Node 20.6 or later):
+//   NODE_OPTIONS=--import=./studio-redirect.mjs npm run dev
+//
+// It wraps https.request, https.get and fetch. A call to a PayPal sandbox API
+// host goes to PAYPAL_API_BASE instead, with the same method, path, query,
+// headers and body. Every other host is left alone, and when PAYPAL_API_BASE
+// names a PayPal host itself, nothing is patched. Checked with
+// @paypal/paypal-server-sdk 2.5.0 on Node 26 in two apps: PayPal's v6
+// Express sample (axios 1.13) and a Next.js 16 route handler under next dev
+// (axios 1.20).
+import http from "node:http";
+import https from "node:https";
+import { syncBuiltinESMExports } from "node:module";
+
+const PAYPAL_HOSTS = new Set([
+  "api-m.sandbox.paypal.com",
+  "api.sandbox.paypal.com",
+]);
+const target = new URL(
+  process.env.PAYPAL_API_BASE ?? "http://localhost:2999/api/paypal",
+);
+const prefix = target.pathname.replace(/\\/$/, "");
+
+// The Studio URL a PayPal request lands on, or null for any other host.
+function redirected(protocol, hostname, path) {
+  if (protocol !== "https:" || !PAYPAL_HOSTS.has(hostname)) return null;
+  return new URL(prefix + path, target);
+}
+
+// PAYPAL_API_BASE already names PayPal, sandbox or live: there is nothing to
+// redirect.
+if (!/(^|\\.)paypal\\.com$/.test(target.hostname)) {
+  const realRequest = https.request;
+  const realFetch = globalThis.fetch;
+
+  // Node accepts (url, options, callback), (url, callback) and
+  // (options, callback). Only a request to a PayPal host is rebuilt.
+  https.request = function request(input, options, callback) {
+    const hasUrl = typeof input === "string" || input instanceof URL;
+    const url = hasUrl ? new URL(input) : null;
+    const opts = hasUrl
+      ? typeof options === "object" && options !== null
+        ? options
+        : {}
+      : (input ?? {});
+    const done = typeof options === "function" ? options : callback;
+    const host = String(opts.hostname ?? opts.host ?? url?.hostname ?? "");
+    const path = opts.path ?? (url ? url.pathname + url.search : "/");
+    const to = redirected("https:", host.replace(/:\\d+$/, ""), path);
+    if (!to) return realRequest.apply(this, arguments);
+
+    // The TLS agent, server name and port belong to PayPal's host.
+    const {
+      agent: _agent,
+      host: _host,
+      hostname: _hostname,
+      port: _port,
+      protocol: _protocol,
+      servername: _servername,
+      path: _path,
+      ...rest
+    } = opts;
+    const send = to.protocol === "https:" ? realRequest : http.request;
+    return send(
+      {
+        ...rest,
+        protocol: to.protocol,
+        hostname: to.hostname,
+        port: to.port,
+        path: to.pathname + to.search,
+      },
+      done,
+    );
+  };
+
+  // Node's own https.get calls its internal request(), so it is rebuilt here.
+  https.get = function get(...args) {
+    const req = https.request(...args);
+    req.end();
+    return req;
+  };
+  // Named imports (import { request } from "node:https") see the change too.
+  syncBuiltinESMExports();
+
+  globalThis.fetch = function fetch(input, init) {
+    let url;
+    try {
+      url = new URL(input instanceof Request ? input.url : String(input));
+    } catch {
+      // Not an absolute URL: fetch reports that error itself.
+      return realFetch(input, init);
+    }
+    const to = redirected(url.protocol, url.hostname, url.pathname + url.search);
+    if (!to) return realFetch(input, init);
+    return realFetch(input instanceof Request ? new Request(to, input) : to, init);
+  };
+
+  console.error("[studio-redirect] PayPal sandbox API calls go to " + target.href);
+}
+`;
+
+/**
+ * How the preload is loaded. `PAYPAL_API_BASE` goes on the command line, not
+ * in `.env`: the preload reads it before any framework has loaded that file.
+ * The credentials are read by the app at request time, so `.env` is fine for
+ * them; the comment names them because this tab shows no `.env` of its own.
+ * One line, and `--import=` rather than a quoted value, because the shell
+ * highlighter mistakes the command word in both other shapes (#621).
+ */
+export function sdkOfflineRun(proxyUrl: string): string {
+  return `# Start your app with the preload. PAYPAL_API_BASE goes on the command
+# line because the preload reads it before your framework loads .env.
+# ${SDK_CLIENT_FILE} reads the credentials from .env: set PAYPAL_CLIENT_ID and
+# PAYPAL_CLIENT_SECRET to studio-mock there (Studio accepts any non-empty pair).
+PAYPAL_API_BASE=${proxyUrl} NODE_OPTIONS=--import=./studio-redirect.mjs npm run dev`;
+}
 
 export function envOffline(mockUrl: string): string {
   return `# .env: point the fetch client at Studio's emulator (no account needed)

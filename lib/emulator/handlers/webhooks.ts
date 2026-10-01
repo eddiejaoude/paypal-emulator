@@ -180,12 +180,15 @@ export async function handlePatchWebhookEndpoint(
   // readBody hands arrays through unchanged.
   const operations: unknown[] = Array.isArray(body) ? body : [];
 
-  // The one patch route that refuses a no-op, and PayPal's own name for it:
-  // sandbox answers `[]` here with `400 WEBHOOK_PATCH_REQUEST_NO_CHANGE`
+  // One of two patch routes that refuse a no-op, and PayPal's own name for
+  // it: sandbox answers `[]` here with `400 WEBHOOK_PATCH_REQUEST_NO_CHANGE`
   // while the plan, subscription and product patches answer 204 (#418,
   // credentialed, three probe rounds). So the refusal stays and the three
   // others went, which is why this rule is per handler rather than shared:
-  // a shared one would have flattened the difference the probe found.
+  // a shared one would have flattened the difference the probe found. The
+  // other refusal is the tracker patch, `handlePatchTracker` in
+  // lib/emulator/handlers/tracking.ts, which sandbox answers `[]` with
+  // `400 INVALID_REQUEST` at `/op`, MISSING_REQUIRED_PARAMETER (#433).
   //
   // The 400 wears this family's LEGACY envelope, where the code is the
   // `name` and `details[]` is empty. That part is INFERRED and not
