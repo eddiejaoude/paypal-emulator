@@ -332,8 +332,8 @@ export const TOOLS: McpTool[] = [
       "everything except the types named there, so retry only those. One " +
       "sync runs per sandbox app at a time: a call arriving while one that " +
       "covers it is running waits for it and returns its result with " +
-      "`joined: true`; any other overlapping call is refused with a message " +
-      "naming the run in progress.",
+      "`joined: true`; any other overlapping call waits for the running one " +
+      "to finish, then runs.",
     inputSchema: object({
       type: {
         type: "string",

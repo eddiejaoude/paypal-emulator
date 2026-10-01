@@ -97,7 +97,7 @@ const { getDb, withDbEnv } = await import("@/lib/db");
 const { eventBus, REFRESH_UI } = await import("@/lib/event-bus");
 const { NO_SANDBOX_CREDENTIALS_MESSAGE } =
   await import("@/lib/credential-profiles");
-const { OFFLINE_PIN_HINT, syncBusyMessage } = await import("@/lib/mode-copy");
+const { OFFLINE_PIN_HINT } = await import("@/lib/mode-copy");
 const { nowIso } = await import("@/lib/now");
 const { getPayPalToken } = await import("@/lib/paypal-api");
 
@@ -681,9 +681,12 @@ async function sandboxRuns(): Promise<SyncRun[]> {
 /**
  * PayPal answering every sync route, with the token exchange held until the
  * returned `release` is called: the window in which a second call arrives
- * while the first is still running.
+ * while the first is still running. `broken` as in {@link stubPayPal}.
  */
-function stubPayPalHeld(): { release: () => void; calls: string[] } {
+function stubPayPalHeld(broken?: string): {
+  release: () => void;
+  calls: string[];
+} {
   const gate = Promise.withResolvers<void>();
   const calls: string[] = [];
   recordFetch(async (call) => {
@@ -691,6 +694,9 @@ function stubPayPalHeld(): { release: () => void; calls: string[] } {
     if (call.url.includes("/v1/oauth2/token")) {
       await gate.promise;
       return json(200, { access_token: "A21AA-token", expires_in: 0 });
+    }
+    if (broken && call.url.includes(broken)) {
+      return json(500, { name: "INTERNAL_SERVICE_ERROR" });
     }
     if (call.url.includes("/v1/reporting/transactions")) {
       return json(200, TRANSACTION_PAGE);
@@ -741,31 +747,54 @@ describe("one sync per sandbox app at a time (#334)", () => {
     expect(tokenExchanges(calls)).toBe(1);
   });
 
-  it("boundary: a full sync while one type runs is refused, naming that run", async () => {
-    // Joining would hand back a plans-only result as if everything synced.
-    const { release } = stubPayPalHeld();
+  it("boundary: a full sync while one type runs waits for it, then runs its own", async () => {
+    // Joining would hand back a plans-only result as if everything synced,
+    // and refusing would blame the developer's click on a run they may never
+    // have started (a returning tab's automatic sync).
+    const { release, calls } = stubPayPalHeld();
+    const before = (await sandboxRuns()).length;
 
-    const plans = syncDataType("plans", "manual");
-    const refused = await syncAll("manual");
+    const plans = syncDataType("plans", "auto");
+    const full = syncAll("manual");
     release();
+    const [a, b] = await Promise.all([plans, full]);
 
-    expect(refused).toEqual({
-      success: false,
-      error: syncBusyMessage("plans"),
-    });
-    expect((await plans).success).toBe(true);
+    expect(a).toEqual({ success: true, counts: { plans: 1 } });
+    expect(b.success).toBe(true);
+    expect(b.joined).toBeUndefined();
+    expect(b.counts).toMatchObject({ plans: 1, webhook_endpoints: 1 });
+    // Two runs, one after the other: two token exchanges, two history rows.
+    expect(tokenExchanges(calls)).toBe(2);
+    expect((await sandboxRuns()).length).toBe(before + 2);
   });
 
-  it("boundary: a different type while one runs is refused", async () => {
-    const { release } = stubPayPalHeld();
+  it("boundary: a different type while one runs waits for it, then runs its own", async () => {
+    const { release, calls } = stubPayPalHeld();
 
     const plans = syncDataType("plans", "manual");
-    const refused = await syncDataType("webhook_endpoints", "manual");
+    const endpoints = syncDataType("webhook_endpoints", "manual");
     release();
-    await plans;
 
-    expect(refused.success).toBe(false);
-    expect(refused.error).toBe(syncBusyMessage("plans"));
+    expect(await plans).toEqual({ success: true, counts: { plans: 1 } });
+    expect(await endpoints).toEqual({
+      success: true,
+      counts: { webhook_endpoints: 1 },
+    });
+    expect(tokenExchanges(calls)).toBe(2);
+  });
+
+  it("starts the waiting run even when the one it waited for failed", async () => {
+    const { release } = stubPayPalHeld("/v1/billing/plans");
+
+    const plans = syncDataType("plans", "manual");
+    const endpoints = syncDataType("webhook_endpoints", "manual");
+    release();
+
+    expect((await plans).success).toBe(false);
+    expect(await endpoints).toEqual({
+      success: true,
+      counts: { webhook_endpoints: 1 },
+    });
   });
 
   it("frees the slot when a run fails, so the next one starts", async () => {

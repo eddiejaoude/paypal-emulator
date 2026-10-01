@@ -64,7 +64,6 @@ import {
   MODE_LABEL,
   OFFLINE_PIN_HINT,
   SYNC_NEXT_STEP,
-  syncBusyMessage,
 } from "@/lib/mode-copy";
 import { isOffline } from "@/lib/env";
 import {
@@ -96,8 +95,8 @@ export type SyncResult = ActionResult<{
   /**
    * Present when this call started no run of its own: a run covering what it
    * asked for was already in flight for the same sandbox app, so it waited
-   * for that one and this is that run's result (#334). The other answer to a
-   * concurrent call is a refusal naming the run that holds the tables.
+   * for that one and this is that run's result (#334). A concurrent call the
+   * running one does not cover waits for it too, then starts its own run.
    */
   joined?: true;
 }>;
@@ -298,12 +297,16 @@ function syncsInFlight(): Map<string, InFlightSync> {
  * A second call whose scope the running one covers (the same type, or
  * anything while a full sync runs) JOINS it: it waits and answers with that
  * run's result, marked `joined`. One the running scope does not cover (a
- * full sync while one type is syncing, or a different type) is REFUSED with
- * a message naming the run that holds the tables, because joining would
- * report data it never fetched.
+ * full sync while one type is syncing, or a different type) WAITS for that
+ * run to finish, whatever its outcome, and then starts its own: joining
+ * would report data it never fetched, and refusing would answer a click with
+ * an error about a run the developer may never have started (a returning
+ * tab's automatic sync, syncDueOnResume).
  *
- * The check and the registration happen with no `await` between them, so two
- * calls arriving together cannot both see an empty slot.
+ * After a wait the slot is checked again rather than taken, because another
+ * waiter may have registered first. Each check and its registration happen
+ * with no `await` between them, so two calls arriving together cannot both
+ * see an empty slot.
  */
 async function singleFlight(
   profileId: string,
@@ -311,12 +314,17 @@ async function singleFlight(
   start: () => Promise<SyncResult>,
 ): Promise<SyncResult> {
   const inFlight = syncsInFlight();
-  const running = inFlight.get(profileId);
-  if (running) {
+  for (
+    let running = inFlight.get(profileId);
+    running;
+    running = inFlight.get(profileId)
+  ) {
     if (running.scope === "all" || running.scope === scope) {
       return { ...(await running.result), joined: true };
     }
-    return fail(syncBusyMessage(running.scope));
+    // Its outcome is its own caller's to report; this call only needs the
+    // tables free.
+    await Promise.allSettled([running.result]);
   }
   const result = start();
   inFlight.set(profileId, { scope, result });
