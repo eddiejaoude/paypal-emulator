@@ -1223,14 +1223,16 @@ export async function listPaymentsWithTimelinePage(
   if (samples) {
     const q = filters.q?.toLowerCase();
     const filtered = mockPayments.filter((p) => {
-      // Mirrors paymentWhere() in lib/sync-store: Studio's row key AND
-      // PayPal's transaction_id both match, so a search behaves the same
-      // before and after a sync.
-      const paypalId = isPaymentTransaction(p) ? p.transactionId : "";
+      // Matches what paymentWhere() in lib/sync-store matches, so a search
+      // behaves the same before and after a sync. A PayPal transaction_id
+      // needs no clause of its own here: it is alphanumeric and at most 24
+      // characters (Transaction Search, transaction_info.transaction_id),
+      // which slug() keeps verbatim, so every reporting row's key starts
+      // with it (lib/payment-key.ts, transactionRowKey) and the `p.id`
+      // clause answers a transaction_id query too (#364).
       if (
         q &&
         !p.id.toLowerCase().includes(q) &&
-        !paypalId.toLowerCase().includes(q) &&
         !p.customer.toLowerCase().includes(q) &&
         !(p.customerName ?? "").toLowerCase().includes(q)
       ) {

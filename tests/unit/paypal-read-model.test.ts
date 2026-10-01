@@ -722,15 +722,12 @@ describe("a search before the first sync", () => {
     });
 
     expect(byRowKey.payments.map((p) => p.id)).toEqual([rowKey]);
-    // Held on the promise, not on the clause that looks like it keeps it. A
-    // developer pastes the transaction id from the PayPal dashboard, never
-    // Studio's derived key, and an empty page is the wrong answer. On the
-    // sample set the `paypalId` clause at lib/paypal.ts:1135 is not what
-    // makes that true: a reporting row's key starts with its transaction id
-    // (lib/payment-key.ts:223-227), so the `p.id` clause already answers
-    // this query and removing the `paypalId` one alone leaves this green.
-    // Removing BOTH id clauses is this case's red. #364 decides whether the
-    // redundant clause goes or earns a sample row that needs it.
+    // Held on the promise, not on a clause. A developer pastes the
+    // transaction id from the PayPal dashboard, never Studio's derived key,
+    // and an empty page is the wrong answer. A reporting row's key starts
+    // with its transaction id (lib/payment-key.ts, transactionRowKey), so
+    // the `p.id` clause is what answers this query; #364 removed the
+    // separate transaction_id clause that could never decide anything.
     expect(byTransactionId.payments.map((p) => p.id)).toEqual([rowKey]);
   });
 
