@@ -85,12 +85,14 @@ const SCA_ALWAYS = "SCA_ALWAYS";
  * format-only check at PayPal ("there's usually no transaction when saving a
  * card") and comes back APPROVED immediately.
  * https://developer.paypal.com/api/payment-tokens/save-without-purchase/cards
+ *
+ * `verification_method` is the only spelling Payment Tokens v3 declares on a
+ * setup token's card. The Orders v2 form, `attributes.verification.method`,
+ * is not declared here, so the router drops it before it gets here
+ * (documentedBody, #378).
  */
 function cardNeedsApproval(card: Json, known: TestCard | null): boolean {
-  const method =
-    asString(card.verification_method) ||
-    asString(asObject(asObject(card.attributes).verification).method);
-  if (method === SCA_ALWAYS) return true;
+  if (asString(card.verification_method) === SCA_ALWAYS) return true;
   return known?.threeDSecure?.challenge === true;
 }
 
@@ -206,9 +208,10 @@ export async function handleCreateSetupToken(
   }
 
   const now = nowIso();
-  const email = hasPaypal
-    ? asString(paypal.email_address) || DEFAULT_BUYER
-    : "";
+  // A wallet's buyer is the one who approves it: Payment Tokens v3 declares
+  // no `email_address` on a setup token's `paypal` source, so the router
+  // drops one before it gets here (documentedBody, #378).
+  const email = hasPaypal ? DEFAULT_BUYER : "";
   const customer = customerOf(body, email);
   const known = hasCard ? testCardFor(asString(card.number)) : null;
   const needsApproval = hasCard ? cardNeedsApproval(card, known) : true;

@@ -53,6 +53,8 @@ import {
 import { WEBHOOK_EVENTS } from "@/types";
 import type { Subscriber, SubscriptionOverrides } from "@/types";
 import { nowIso } from "@/lib/now";
+import { roundMinorUnits } from "@/lib/money";
+import { documentedBody } from "@/lib/emulator/openapi";
 
 /**
  * Which statuses a capture accepts, in PayPal's own words (the 422
@@ -444,7 +446,7 @@ export async function handleCaptureSubscription(
     );
   }
 
-  const charge = Math.round(Number(amountObj.value) * 100) / 100;
+  const charge = roundMinorUnits(Number(amountObj.value));
   // A hundredth of a cent of tolerance, like the refund path: the value
   // arrives as a decimal string, and "29.00" must not exceed 29.
   if (charge > outstanding + 0.001) {
@@ -456,7 +458,7 @@ export async function handleCaptureSubscription(
     );
   }
 
-  const remaining = Math.round((outstanding - charge) * 100) / 100;
+  const remaining = roundMinorUnits(outstanding - charge);
   await setSubscriberOutstandingBalance(id, remaining);
 
   // The charge IS a subscription payment, so it arrives the way every other
@@ -696,7 +698,15 @@ export async function handlePatchSubscription(
       // /subscriber/shipping_address — PayPal's shipping_detail object. The
       // country code is the one field it cannot be without, and the only one
       // checked: the emulator echoes the address, it does not ship anything.
-      const detail = asObject(op.value);
+      // The value is free-form in the patch document, so it is narrowed
+      // where the create declares it, `subscriber.shipping_address`: an
+      // undeclared key is neither stored nor echoed (#378).
+      const { subscriber } = documentedBody(
+        "POST",
+        ["v1", "billing", "subscriptions"],
+        { subscriber: { shipping_address: op.value } },
+      );
+      const detail = asObject(asObject(subscriber).shipping_address);
       const address = asObject(detail.address);
       if (typeof address.country_code !== "string" || !address.country_code) {
         return unprocessable(

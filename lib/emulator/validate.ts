@@ -352,6 +352,13 @@ export function currencyCode(
  * (MONEY_VALUE in lib/emulator/order-amount.ts), while the subscription
  * capture endpoint refuses `-29.00` outright at 400 (AMOUNT_VALUE). The
  * measurement names the ISSUE; it does not move the shape.
+ *
+ * A value must also parse to a finite number, because every handler that
+ * calls this then reads the field with a bare `Number(value)` (#526). The
+ * patterns carry no length cap, and the Payouts v1 slice is ungated with no
+ * `maxLength` on `value`, so a 400-digit payout amount matched AMOUNT_VALUE,
+ * parsed to Infinity, and failed the store write. Where a gate does cap the
+ * length (32 characters on Orders v2 and Invoicing v2), this never fires.
  */
 export function moneyValue(
   field: string,
@@ -363,7 +370,7 @@ export function moneyValue(
   return inDomain(
     field,
     value,
-    (text) => pattern.test(text),
+    (text) => pattern.test(text) && Number.isFinite(Number(text)),
     description,
     vocabulary,
   );

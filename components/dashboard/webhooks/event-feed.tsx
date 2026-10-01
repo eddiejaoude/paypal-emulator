@@ -25,6 +25,7 @@ export function EventFeed({
   acceptanceRate,
   acceptanceOf,
   seededSamples,
+  filterParams,
   onSelect,
 }: {
   /** One page of events, payload-free — the drawer fetches full details. */
@@ -43,6 +44,11 @@ export function EventFeed({
    * of "no real deliveries yet".
    */
   seededSamples: number;
+  /**
+   * The query a narrowed feed is addressed by (a Health page count, #353),
+   * kept on every page link. Absent for the whole feed.
+   */
+  filterParams?: Record<string, string> | undefined;
   /** Open this event in the payload drawer. */
   onSelect: (id: string) => void;
 }) {
@@ -95,13 +101,23 @@ export function EventFeed({
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-800">
-              {events.length === 0 && (
-                <EmptyRow
-                  colSpan={6}
-                  message="No events received yet."
-                  hint="Start the tunnel or fire a test event from the Test Lab."
-                />
-              )}
+              {events.length === 0 &&
+                (filterParams ? (
+                  <EmptyRow
+                    colSpan={6}
+                    // The count outlives the rows it counted only where
+                    // pruneUnauthenticatedTunnelEvents (lib/webhook-store)
+                    // sweeps them; a factory reset empties the history too.
+                    message="No stored delivery matches this count."
+                    hint="Studio keeps only the newest failed or unverified tunnel deliveries, so these have been pruned."
+                  />
+                ) : (
+                  <EmptyRow
+                    colSpan={6}
+                    message="No events received yet."
+                    hint="Start the tunnel or fire a test event from the Test Lab."
+                  />
+                ))}
               <RovingRowsProvider count={events.length}>
                 {events.map((event, i) => (
                   <RovingRow
@@ -204,6 +220,7 @@ export function EventFeed({
           basePath="/dashboard/webhooks"
           label="events"
           hint="click an event to inspect payload and delivery history"
+          {...(filterParams ? { extraParams: filterParams } : {})}
         />
       </div>
     </section>

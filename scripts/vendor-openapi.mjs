@@ -1330,10 +1330,22 @@ gate only has to know whether there is a schema to walk.
   request validity.
 - **\`additionalProperties\`.** No request schema in any of these slices sets
   \`additionalProperties: false\`, and PayPal publishes no 400 issue name for
-  an unrecognised field, so the emulator accepts unknown fields rather than
-  inventing a rejection. Fields PayPal explicitly refuses are refused: the
-  specs express those as \`not: { anyOf: [{ required: [...] }] }\`, which maps
-  to the documented \`NOT_SUPPORTED\` issue.
+  an unrecognized field, so the emulator accepts unknown fields rather than
+  inventing a rejection. It does not keep them either: sandbox answers
+  \`201\` to an undeclared key on a product, a plan, a billing cycle, its
+  \`pricing_scheme\`, an order and a purchase unit, and no response or later
+  read carries it (#378, measured 2026-10-01), so the router hands each
+  handler the body with every field these slices do not declare removed
+  (\`documentedBody\` in \`lib/emulator/openapi/index.ts\`, which passes on
+  as sent only the two top-level fields its \`VERBATIM_FIELDS\` names, each
+  with its reason). That relies on \`properties\` plus \`allOf\` being every
+  way a request schema here declares a field: no request schema at this pin
+  uses \`oneOf\`, \`anyOf\` outside a \`not\`, or \`additionalProperties\` beside
+  \`properties\`, and \`tests/unit/emulator-openapi.test.ts\` fails if a
+  re-vendor brings one.
+  Fields PayPal explicitly refuses are refused: the specs express those as
+  \`not: { anyOf: [{ required: [...] }] }\`, which maps to the documented
+  \`NOT_SUPPORTED\` issue.
 `;
 
 const CATALOG_README = (
