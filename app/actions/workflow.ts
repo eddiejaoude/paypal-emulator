@@ -562,15 +562,18 @@ async function studioPorts(): Promise<RunnerPorts> {
     newRequestId,
     supportsRequestId: documentsRequestId,
     capability: matrixCapability,
+    save: saveRun,
   };
 }
 
 /**
  * Advance a run and store it. A throw from the runner (a store that could not
- * answer mid-run) is recorded ON the run as its failure. A Studio that stops
- * mid-advance cannot record anything, so the run is saved with the instant
- * past which that advance cannot still be going, and a read after it settles
- * the run as failed (settleStaleRun) rather than leaving it running forever.
+ * answer mid-run) is recorded ON the run as its failure. The runner saves
+ * through its `save` port before each call goes out and after each step, but
+ * a Studio that stops mid-advance cannot record an outcome, so the run is
+ * saved with the instant past which that advance cannot still be going, and
+ * a read after it settles the run as failed on the step in flight
+ * (settleStaleRun) rather than leaving it running forever.
  */
 async function advanceAndSave(
   run: WorkflowRun,

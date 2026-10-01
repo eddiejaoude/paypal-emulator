@@ -190,6 +190,12 @@ export interface RunnerPorts {
   /** Whether PayPal documents `PayPal-Request-Id` for this operation. */
   supportsRequestId(method: string, path: string): boolean;
   capability(method: string, path: string): StepCapability;
+  /**
+   * Store the run as it stands. Called before each request goes out and
+   * after each step, so a Studio that stops mid-advance leaves on disk the
+   * step that was in flight and the idempotency key it sent.
+   */
+  save(run: WorkflowRun): Promise<void>;
 }
 
 /**
@@ -523,6 +529,11 @@ async function runRequestStep(
   const replayed =
     record.attempts > 1 && sentKey !== undefined && sentKey === earlierKey;
 
+  // On disk before it goes out: if Studio stops while this call is in
+  // flight, the stored run names THIS step and carries the key on the wire,
+  // so a retry resends it and PayPal answers with the first call's result
+  // rather than acting twice (settleStaleRun).
+  await ports.save(run);
   const capability = ports.capability(step.method, path.value);
   record.evidence = evidenceFor(run.target, capability);
 
@@ -715,6 +726,9 @@ export async function advanceRun(
     const passed = await runRequestStep(run, index, step, ports);
     run.nextStep = index + 1;
     if (!passed && !step.continueOnFailure) break;
+    // The outcome on disk before the next step starts, so a stop in between
+    // never reads as this step still running.
+    await ports.save(run);
   }
   return finish(run, ports);
 }
@@ -760,11 +774,12 @@ export function beginAdvance(
 /**
  * A run as it should be read. One stored as running past its `staleAfter`
  * is not running: the process advancing it stopped (Studio restarted or was
- * closed mid-wait) before it could save an outcome, and nothing will. It
- * reads as failed on the step it was on, with check `Studio`, so it can be
- * retried instead of answering "already running" forever. The key that
- * step minted was never saved, so the failure says whether a retry resends
- * one.
+ * closed mid-wait) before it could save an outcome, and nothing will. The
+ * runner saves the run before each call goes out and after each step
+ * (`RunnerPorts.save`), so `nextStep` is the step that was in flight and
+ * `requestIds` holds the key that call sent. The run reads as failed on that
+ * step, with check `Studio`, so it can be retried instead of answering
+ * "already running" forever.
  */
 export function settleStaleRun(run: WorkflowRun, nowMs: number): WorkflowRun {
   if (
@@ -774,37 +789,69 @@ export function settleStaleRun(run: WorkflowRun, nowMs: number): WorkflowRun {
   ) {
     return run;
   }
+  const settledAt = run.staleAfter;
   const index = run.nextStep;
   const step = run.definition.steps[index];
-  const keyKept = run.requestIds[String(index)] !== undefined;
+  if (!step) {
+    // Every step's outcome was saved and only the run's own was not: it
+    // reads as finish() would have left it.
+    const finished: WorkflowRun = {
+      ...run,
+      status: run.firstFailure ? "failed" : "passed",
+      updatedAt: settledAt,
+      finishedAt: settledAt,
+    };
+    delete finished.staleAfter;
+    return finished;
+  }
+
+  const minted = run.requestIds[String(index)];
+  const explicit =
+    step.kind === "request" &&
+    Object.keys(step.headers).some(
+      (name) => name.toLowerCase() === REQUEST_ID_HEADER.toLowerCase(),
+    );
+  const stopped = "Studio stopped (it was restarted or closed)";
+  // A step that earns a key has it saved before its call goes out, so no
+  // saved key means either a call PayPal documents no key for, or a call
+  // that never went out.
   const observed =
-    "Studio stopped while this step was running (it was restarted or " +
-    "closed), so its answer was never recorded. " +
-    (keyKept
-      ? "A retry resends this step's PayPal-Request-Id, so PayPal answers it " +
-        "with the first call's result if that call arrived."
-      : "The call may have reached PayPal: check API Requests for it before " +
-        "you retry, because a retry sends a new PayPal-Request-Id.");
+    step.kind === "approval"
+      ? `${stopped} before the run paused here for the buyer. A retry ` +
+        "pauses it here again."
+      : `${stopped} while this step was running, so its answer was never ` +
+        "recorded. " +
+        (minted !== undefined
+          ? "A retry resends this step's PayPal-Request-Id, so PayPal " +
+            "answers it with the first call's result if that call arrived."
+          : explicit
+            ? "A retry sends the PayPal-Request-Id this step's definition sets."
+            : "No PayPal-Request-Id was saved for it, so a retry sends it " +
+              "as a new call: PayPal documents no key for this call, or it " +
+              "had not gone out yet.");
   const settled: WorkflowRun = {
     ...run,
     status: "failed",
-    updatedAt: run.staleAfter,
-    finishedAt: run.staleAfter,
-    steps: run.steps.map((record, i) =>
-      i === index && step
+    updatedAt: settledAt,
+    finishedAt: settledAt,
+    steps: run.steps.map((stored, i) =>
+      i === index
         ? {
             ...notRun(step),
-            attempts: record.attempts + 1,
+            // Counted when it was saved going out, so not counted again.
+            attempts: stored.attempts,
+            ...(minted === undefined ? {} : { requestId: minted }),
             status: "failed",
             error: observed,
           }
-        : record,
+        : stored,
     ),
     firstFailure: run.firstFailure ?? {
       index,
-      stepName: step?.name ?? `Step ${index + 1}`,
+      stepName: step.name,
       check: "Studio",
       observed,
+      ...(minted === undefined ? {} : { requestId: minted }),
     },
   };
   delete settled.staleAfter;

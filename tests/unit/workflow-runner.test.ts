@@ -38,6 +38,8 @@ type Answer = (request: OutgoingRequest) => SendResult;
 interface Fake {
   ports: RunnerPorts;
   sent: OutgoingRequest[];
+  /** Every run the runner stored, as it stood when stored. */
+  saved: WorkflowRun[];
   /** How many times findWebhook was asked. */
   polls: () => number;
 }
@@ -103,6 +105,7 @@ function fake(
   } = {},
 ): Fake {
   const sent: OutgoingRequest[] = [];
+  const saved: WorkflowRun[] = [];
   let clock = 1_000;
   let polls = 0;
   let keys = 0;
@@ -134,8 +137,11 @@ function fake(
     capability:
       options.capability ??
       (() => ({ servedOffline: true, sandboxComparison: null })),
+    async save(run) {
+      saved.push(structuredClone(run));
+    },
   };
-  return { ports, sent, polls: () => polls };
+  return { ports, sent, saved, polls: () => polls };
 }
 
 function start(
@@ -835,19 +841,98 @@ describe("transitions", () => {
     // Within the longest wait the advance could still be in: still running.
     expect(settleStaleRun(run, 1_000)).toBe(run);
 
+    // Stored by beginAdvance and never again: the first call never went
+    // out, so nothing is counted and no key is claimed.
     const stale = settleStaleRun(run, 10 * 60_000);
     expect(stale).toMatchObject({
       status: "failed",
       firstFailure: { index: 0, stepName: "Create order", check: "Studio" },
     });
-    expect(stale.firstFailure?.observed).toMatch(/new PayPal-Request-Id/);
-    expect(stale.steps[0]).toMatchObject({ status: "failed", attempts: 1 });
+    expect(stale.firstFailure?.observed).toMatch(/had not gone out yet/);
+    expect(stale.steps[0]).toMatchObject({ status: "failed", attempts: 0 });
     expect(stale.staleAfter).toBeUndefined();
     expect(retryRun(stale, "t")).toMatchObject({ ok: true });
 
     // A run that is not running is never settled, whatever the clock says.
     const paused = { ...start(), status: "paused" as const };
     expect(settleStaleRun(paused, Number.MAX_SAFE_INTEGER)).toBe(paused);
+  });
+
+  it("stores the key before the call goes out, so a stop mid-call retries under it", async () => {
+    const run = start();
+    beginAdvance(run, 0, 1_000);
+    const stopped = fake({
+      answer: () => {
+        throw new Error("Studio stopped");
+      },
+    });
+    await expect(advanceRun(run, stopped.ports)).rejects.toThrow();
+
+    // What a restarted Studio reads: the step in flight and its key.
+    const left = stopped.saved.at(-1);
+    if (!left) throw new Error("nothing was stored");
+    expect(left).toMatchObject({ nextStep: 0, requestIds: { "0": "key-1" } });
+    const stale = settleStaleRun(left, 10 * 60_000);
+    expect(stale.steps[0]).toMatchObject({ attempts: 1, requestId: "key-1" });
+    expect(stale.firstFailure).toMatchObject({
+      index: 0,
+      check: "Studio",
+      requestId: "key-1",
+      observed: expect.stringMatching(/resends this step's PayPal-Request-Id/),
+    });
+
+    const retried = retryRun(stale, "t");
+    if (!retried.ok) throw new Error(retried.error);
+    const { ports, sent } = fake();
+    await advanceRun(retried.run, ports);
+    expect(sent[0]?.headers["PayPal-Request-Id"]).toBe("key-1");
+  });
+
+  it("names the step in flight, not the first step of the advance", async () => {
+    const { ports } = fake();
+    const run = await advanceRun(start(), ports);
+    const resumed = resumeRun(run, "t");
+    if (!resumed.ok) throw new Error(resumed.error);
+    beginAdvance(run, 0, 1_000);
+    // The resume runs capture then refund in one advance; Studio stops
+    // while the refund is out.
+    const stopped = fake({
+      answer: (request) => {
+        if (request.path.endsWith("/refund")) throw new Error("Studio stopped");
+        return checkoutTarget(request);
+      },
+    });
+    await expect(advanceRun(run, stopped.ports)).rejects.toThrow();
+
+    const left = stopped.saved.at(-1);
+    if (!left) throw new Error("nothing was stored");
+    const stale = settleStaleRun(left, 10 * 60_000);
+    expect(stale.steps[2]).toMatchObject({ status: "passed" });
+    expect(stale.firstFailure).toMatchObject({
+      index: 3,
+      check: "Studio",
+      requestId: left.requestIds["3"],
+    });
+    expect(left.requestIds["3"]).toBeDefined();
+  });
+
+  it("settles a stop between steps by what was stored", () => {
+    // After the last step's outcome, before the run's own: every step ran.
+    const done = start();
+    beginAdvance(done, 0, 1_000);
+    done.nextStep = done.definition.steps.length;
+    expect(settleStaleRun(done, 10 * 60_000)).toMatchObject({
+      status: "passed",
+      finishedAt: done.staleAfter,
+    });
+
+    // Before the run paused for its buyer: a retry pauses it there again.
+    const approval = start();
+    approval.nextStep = 1;
+    beginAdvance(approval, 0, 1_000);
+    const stale = settleStaleRun(approval, 10 * 60_000);
+    expect(stale.firstFailure).toMatchObject({ index: 1, check: "Studio" });
+    expect(stale.firstFailure?.observed).toMatch(/pauses it here again/);
   });
 
   it("waits out a step's webhook windows before calling its run stale", () => {
