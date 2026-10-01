@@ -115,17 +115,19 @@ test.describe("Header chrome", () => {
       await expect(
         page.getByRole("button", { name: IDLE_LABEL }),
       ).toBeEnabled();
+      // The chip above is server-rendered enabled, so it passes before React
+      // has run anything. The search trigger only reads
+      // `data-hydrated="true"` after its own subscription, itself a mount
+      // effect, has run (lib/use-command-shortcut), so every route's
+      // hydration commit has run its mount effects before the next `goto`
+      // can cut it off.
+      await expect(
+        page.getByRole("button", { name: /Search/ }),
+      ).toHaveAttribute("data-hydrated", "true");
     }
-    // Past the point where a mount effect would have fired on the last route:
-    // the search trigger only reads `data-hydrated="true"` after its own
-    // subscription, itself a mount effect, has run (lib/use-command-shortcut),
-    // so the hydration commit's mount effects have all run by then, and the
-    // clock jump fires any timer one of them set. It stops well short of the
-    // header's slow refresh ticks (30s and 60s), which are not mount effects.
-    await expect(page.getByRole("button", { name: /Search/ })).toHaveAttribute(
-      "data-hydrated",
-      "true",
-    );
+    // The clock jump fires any timer a mount effect on the last route set.
+    // It stops well short of the header's slow refresh ticks (30s and 60s),
+    // which are not mount effects.
     await page.clock.fastForward(1_500);
 
     // Zero, not "at most one": this server has no STUDIO_FORWARD_URL, so even
