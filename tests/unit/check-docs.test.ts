@@ -872,3 +872,159 @@ describe("check:docs — the audited env surface", () => {
     );
   });
 });
+
+describe("check:docs — architecture citations", () => {
+  const SPEC = "docs/architecture/runtime.architecture.json";
+  const CITATIONS = "docs/architecture/runtime.citations.json";
+  /** Four lines: the sandbox base is on line 3. */
+  const ENV_TS = [
+    "export function getApiBase(): string {",
+    "  if (offline) return mock;",
+    '  return "https://api-m.sandbox.paypal.com";',
+    "}",
+    "",
+  ].join("\n");
+  const BASE = 'return "https://api-m.sandbox.paypal.com";';
+
+  type Source = {
+    path: string;
+    line?: number;
+    end_line?: number;
+    label?: string;
+  };
+
+  /**
+   * One component citing `sources`, with `matches` as its sidecar (or no
+   * sidecar at all when `matches` is null). Pretty-printed as the real spec
+   * is, so the first source's label lands on line 10.
+   */
+  const diagram = (
+    sources: Source[],
+    matches: Record<string, Record<string, unknown>> | null = {
+      sandbox: { "Sandbox API base": BASE },
+    },
+  ) =>
+    repo({
+      "README.md": readme([]),
+      "lib/env.ts": ENV_TS,
+      [SPEC]: JSON.stringify(
+        { components: [{ id: "sandbox", sources }] },
+        null,
+        2,
+      ),
+      ...(matches ? { [CITATIONS]: JSON.stringify(matches, null, 2) } : {}),
+    });
+  const cite = (over: Partial<Source> = {}): Source => ({
+    path: "lib/env.ts",
+    line: 3,
+    end_line: 3,
+    label: "Sandbox API base",
+    ...over,
+  });
+
+  it("accepts a range that contains its match string, and counts it", () => {
+    const root = diagram([cite({ line: 1, end_line: 4 })]);
+
+    const result = checkDocs({ root });
+
+    expect(result.problems).toEqual([]);
+    expect(result.counts.citations).toBe(1);
+  });
+
+  it("accepts a single-line citation with no end_line", () => {
+    const root = diagram([
+      { path: "lib/env.ts", line: 3, label: "Sandbox API base" },
+    ]);
+
+    expect(problemsOf(root)).toEqual([]);
+  });
+
+  it("reports a range that drifted off its match string, at the citation, naming where the text is now", () => {
+    const root = diagram([cite({ line: 1, end_line: 2 })]);
+
+    const problems = problemsOf(root);
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatchObject({
+      check: "architecture",
+      file: SPEC,
+      line: 10,
+    });
+    expect(problems[0].message).toContain("lib/env.ts:1-2");
+    expect(problems[0].message).toContain("no longer contains");
+    expect(problems[0].message).toContain("lib/env.ts has it at line 3");
+  });
+
+  it("reports a match string the cited file no longer has anywhere", () => {
+    const root = diagram([cite()], {
+      sandbox: { "Sandbox API base": "return LIVE_BASE;" },
+    });
+
+    const problems = problemsOf(root);
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0].message).toContain("no longer has it anywhere");
+  });
+
+  it.each([
+    [
+      "end_line one past the last line",
+      cite({ line: 3, end_line: 5 }),
+      "has 4 lines",
+    ],
+    [
+      "line after end_line",
+      cite({ line: 3, end_line: 2 }),
+      "ends before it starts",
+    ],
+    ["line 0", cite({ line: 0, end_line: 3 }), "whole numbers from 1"],
+    [
+      "a file that does not exist",
+      cite({ path: "lib/gone.ts" }),
+      "not a file in the repository",
+    ],
+    ["a directory", cite({ path: "lib" }), "not a file in the repository"],
+  ])("reports a citation with %s", (_, source, message) => {
+    const problems = problemsOf(diagram([source]));
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatchObject({ check: "architecture", file: SPEC });
+    expect(problems[0].message).toContain(message);
+  });
+
+  it("accepts end_line on the file's last line", () => {
+    expect(problemsOf(diagram([cite({ line: 3, end_line: 4 })]))).toEqual([]);
+  });
+
+  it("reports a citation with no match string, and a match string with no citation", () => {
+    const root = diagram([cite()], {
+      sandbox: { "Sandbox base": BASE },
+    });
+
+    const problems = problemsOf(root);
+
+    expect(problems).toHaveLength(2);
+    expect(problems[0]).toMatchObject({ file: SPEC, line: 10 });
+    expect(problems[0].message).toContain("with no match string");
+    expect(problems[1]).toMatchObject({ file: CITATIONS, line: 3 });
+    expect(problems[1].message).toContain("belongs to no citation");
+  });
+
+  it("reports a citation with no label to key its match string by", () => {
+    const root = diagram([{ path: "lib/env.ts", line: 3, end_line: 3 }], {});
+
+    const problems = problemsOf(root);
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatchObject({ check: "architecture", file: SPEC });
+    expect(problems[0].message).toContain("with no label");
+  });
+
+  it("reports a diagram that cites sources but has no citations file", () => {
+    const problems = problemsOf(diagram([cite()], null));
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatchObject({ file: SPEC, line: 1 });
+    expect(problems[0].message).toContain(`${CITATIONS} does not exist`);
+  });
+});
