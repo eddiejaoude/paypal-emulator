@@ -157,6 +157,53 @@ describe("API calls through the proxy", () => {
       [latencyBin(answered?.durationMs ?? -1)]: 1,
     });
   });
+
+  it("lists every retained call in the window, past the log's cap, when a journey holds them", async () => {
+    // A recording's calls are exempt from the log's 500-row cap
+    // (pruneApiLogs), so one window can hold more rows than the cap plus a
+    // trim's overshoot. Every one of them is still in the table, so the
+    // list behind a count has to name every one.
+    const held = 600;
+    const { getDb } = await import("@/lib/db");
+    const db = await getDb();
+    await db.execute({
+      sql: `INSERT INTO journeys
+              (id, recording_id, source, mode, status, started_at)
+            VALUES ('J-HEALTH-HELD', 'rec-health-held', 'app', 'offline',
+                    'recording', ?)`,
+      args: [new Date().toISOString()],
+    });
+    // Written in one statement: what these rows are for is being numerous
+    // and inside the window, and 600 trips through the proxy are scenery.
+    await db.execute({
+      sql: `INSERT INTO api_logs
+              (id, method, path, status, duration_ms, target, request_headers,
+               request_body, response_body, created_at, session_id)
+            WITH RECURSIVE held(i) AS (
+              SELECT 1 UNION ALL SELECT i + 1 FROM held WHERE i < ?
+            )
+            SELECT printf('REQ-HELD-%03d', i), 'GET', '/v2/checkout/orders',
+                   200, 1, 'emulator', '{}', '', '',
+                   strftime('%Y-%m-%dT%H:%M:%fZ', ?, printf('-%d seconds', i)),
+                   'rec-health-held'
+              FROM held`,
+      args: [held, new Date().toISOString()],
+    });
+
+    const { ranges } = await history();
+    const { getApiLogPage } = await import("@/lib/api-log-store");
+    const page = await getApiLogPage(
+      { by: "health", outcome: "success", range: ranges.current },
+      { limit: 20, offset: 0 },
+    );
+    expect(page.total).toBe(held);
+    // The last page reaches the oldest call, not a row the read cut off.
+    const last = await getApiLogPage(
+      { by: "health", outcome: "success", range: ranges.current },
+      { limit: 20, offset: held - 1 },
+    );
+    expect(last.logs.map((log) => log.id)).toEqual([`REQ-HELD-${held}`]);
+  });
 });
 
 describe("webhook deliveries", () => {

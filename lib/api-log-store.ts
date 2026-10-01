@@ -498,12 +498,6 @@ export async function getApiLogPage(
 }
 
 /**
- * The most rows one window read for a health filter takes: everything the
- * table holds outside a journey's evidence (pruneApiLogs).
- */
-const HEALTH_FILTER_WINDOW = MAX_LOGS + PRUNE_EVERY;
-
-/**
  * The retained proxy calls in a window with one outcome, newest first: the
  * rows behind a count on the Health page (#353).
  *
@@ -512,6 +506,13 @@ const HEALTH_FILTER_WINDOW = MAX_LOGS + PRUNE_EVERY;
  * the identifiers inside a failed response body, which no column holds. The
  * window is a range on idx_al_created_at. Studio's own connection test and
  * the seeded samples are left out, as they are from the counts.
+ *
+ * No LIMIT: the range and the table's own bound (pruneApiLogs) already cap
+ * the read, and a fixed row limit would be smaller than what the table can
+ * hold, because a call an open recording or a saved journey depends on is
+ * exempt from the cap. Cutting the read short would drop retained calls
+ * from the list and undercount it, and the Health page would then blame the
+ * gap on pruning.
  *
  * The counts outlive the rows: this table keeps the newest MAX_LOGS calls and
  * the history keeps fourteen days, so a window can list fewer calls than it
@@ -530,14 +531,12 @@ async function healthMemberIds(
            WHERE created_at >= ? AND created_at < ?
              AND id NOT LIKE ? ${LIKE_ESCAPE}
              AND id NOT LIKE ? ${LIKE_ESCAPE}
-           ORDER BY created_at DESC, id
-           LIMIT ?`,
+           ORDER BY created_at DESC, id`,
     args: [
       range.from,
       range.to,
       likeStartsWith(MOCK_REQUEST_ID_PREFIX),
       likeStartsWith(CONNECTION_TEST_LOG_ID_PREFIX),
-      HEALTH_FILTER_WINDOW,
     ],
   });
   return result.rows
