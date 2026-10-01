@@ -900,7 +900,7 @@ describe("check:docs — architecture citations", () => {
    */
   const diagram = (
     sources: Source[],
-    matches: Record<string, Record<string, unknown>> | null = {
+    matches: Record<string, unknown> | null = {
       sandbox: { "Sandbox API base": BASE },
     },
   ) =>
@@ -984,6 +984,11 @@ describe("check:docs — architecture citations", () => {
       "not a file in the repository",
     ],
     ["a directory", cite({ path: "lib" }), "not a file in the repository"],
+    [
+      "no line, which would span the whole file",
+      cite({ line: undefined, end_line: undefined }),
+      "with no line",
+    ],
   ])("reports a citation with %s", (_, source, message) => {
     const problems = problemsOf(diagram([source]));
 
@@ -1018,6 +1023,20 @@ describe("check:docs — architecture citations", () => {
     expect(problems).toHaveLength(1);
     expect(problems[0]).toMatchObject({ check: "architecture", file: SPEC });
     expect(problems[0].message).toContain("with no label");
+  });
+
+  it("reports a component id the sidecar maps to a non-object once, on its own line", () => {
+    const root = diagram([cite(), cite({ label: "Sandbox base, again" })], {
+      sandbox: BASE,
+    });
+
+    const problems = problemsOf(root);
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatchObject({ file: CITATIONS, line: 2 });
+    expect(problems[0].message).toContain(
+      '"sandbox" must be an object of source label to match string',
+    );
   });
 
   it("reports a diagram that cites sources but has no citations file", () => {

@@ -33,10 +33,10 @@
  *                file or a directory as the tree draws it.
  *   counts       Every number a doc states about the tree ("23 Server Action
  *                modules") is the number the tree actually holds.
- *   architecture Every source range an architecture diagram cites
- *                (`*.architecture.json`) is inside an existing file and still
- *                contains the string its sibling `*.citations.json` names
- *                for it (#540).
+ *   architecture Every source range an architecture diagram cites (any
+ *                `*.architecture.json` in the tree, not only under `docs/`)
+ *                is inside an existing file and still contains the string
+ *                its sibling `*.citations.json` names for it (#540).
  *
  * Failures print as `file:line: message` so the fix is one jump away.
  *
@@ -1308,10 +1308,24 @@ export function checkDocs({ root = process.cwd() } = {}) {
       );
       continue;
     }
+    // A component id mapped to anything but an object is one fault on one
+    // sidecar line, not a "no match string" per citation under it.
+    const misshapen = new Set();
     const unmatched = new Map(); // "id\0label" -> [id, label]
-    for (const [id, byLabel] of Object.entries(matches))
-      for (const label of Object.keys(isPlainObject(byLabel) ? byLabel : {}))
+    for (const [id, byLabel] of Object.entries(matches)) {
+      if (!isPlainObject(byLabel)) {
+        misshapen.add(id);
+        fail(
+          "architecture",
+          citationsAbs,
+          lineOf(citationsText, [JSON.stringify(id)]),
+          `"${id}" must be an object of source label to match string.`,
+        );
+        continue;
+      }
+      for (const label of Object.keys(byLabel))
         unmatched.set(`${id}\0${label}`, [id, label]);
+    }
 
     const seen = new Set();
     for (const { c, s } of cited) {
@@ -1350,11 +1364,20 @@ export function checkDocs({ root = process.cwd() } = {}) {
         );
         continue;
       }
+      // archify makes `line` optional, but a path-only source spans the whole
+      // file: its string proves only that the text exists somewhere, so the
+      // citation could never drift.
+      if (s.line === undefined) {
+        problem(
+          `${where} ("${label}") with no line. A whole-file citation cannot drift: set line (and end_line) to the code the label describes.`,
+        );
+        continue;
+      }
       const text = readFileSync(target, "utf8");
       const lines = text.split("\n");
       if (lines.at(-1) === "") lines.pop();
-      const start = s.line ?? 1;
-      const end = s.end_line ?? s.line ?? lines.length;
+      const start = s.line;
+      const end = s.end_line ?? s.line;
       const range = start === end ? `${start}` : `${start}-${end}`;
       if (!Number.isInteger(start) || !Number.isInteger(end) || start < 1) {
         problem(
@@ -1373,7 +1396,9 @@ export function checkDocs({ root = process.cwd() } = {}) {
         continue;
       }
 
-      const match = isPlainObject(matches[id]) ? matches[id][label] : undefined;
+      if (misshapen.has(id)) continue;
+      const byLabel = Object.hasOwn(matches, id) ? matches[id] : {};
+      const match = Object.hasOwn(byLabel, label) ? byLabel[label] : undefined;
       const matchLine = lineOf(citationsText, [
         JSON.stringify(id),
         JSON.stringify(label),
