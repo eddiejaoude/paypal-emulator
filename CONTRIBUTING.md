@@ -545,7 +545,9 @@ side and the diff.
 2. Create a **new sandbox business account** and a **new REST app** on it,
    used for nothing else. The suite creates resources; a throwaway app keeps
    that residue away from the account you demo Studio with. Advanced Credit
-   and Debit Card is **not** needed.
+   and Debit Card is **not** needed. **Invoicing** is: the app's token must
+   carry the `https://uri.paypal.com/services/invoicing` scope, or every
+   step of the Invoicing v2 scenario answers `403 NOT_AUTHORIZED`.
 3. Put the app's credentials in `.env.contract.local` in the repo root
    (gitignored):
 
@@ -649,13 +651,14 @@ identifiers are a different matter: neither gate masks `merchant_id` or
 Every resource is named `studio-contract-<runid>-…` and every
 `PayPal-Request-Id` carries the same run id.
 
-| Resource         | Cleanup                                                                                                                                                                                   |
-| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Webhook endpoint | **Deleted** (`DELETE /v1/notifications/webhooks/{id}`). PayPal caps an app at ten, so this one matters.                                                                                   |
-| Billing plan     | **Deactivated** — PayPal has no plan delete.                                                                                                                                              |
-| Subscription     | Cancelled if it ever became ACTIVE; PayPal refuses to cancel an `APPROVAL_PENDING` one, so it stays until PayPal expires it.                                                              |
-| Catalog product  | **Cannot be removed.** Catalog Products v1 publishes no `DELETE`, so products accumulate — one per run, recognisable by the name prefix. This is the reason for a throwaway account.      |
-| Orders (2)       | **No cleanup API.** Each run creates one CAPTURE and one AUTHORIZE order and leaves both in `CREATED` — Orders v2 publishes no delete, and an unapproved order simply expires on its own. |
+| Resource          | Cleanup                                                                                                                                                                                   |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Webhook endpoint  | **Deleted** (`DELETE /v1/notifications/webhooks/{id}`). PayPal caps an app at ten, so this one matters.                                                                                   |
+| Billing plan      | **Deactivated** — PayPal has no plan delete.                                                                                                                                              |
+| Subscription      | Cancelled if it ever became ACTIVE; PayPal refuses to cancel an `APPROVAL_PENDING` one, so it stays until PayPal expires it.                                                              |
+| Catalog product   | **Cannot be removed.** Catalog Products v1 publishes no `DELETE`, so products accumulate — one per run, recognisable by the name prefix. This is the reason for a throwaway account.      |
+| Orders (2)        | **No cleanup API.** Each run creates one CAPTURE and one AUTHORIZE order and leaves both in `CREATED` — Orders v2 publishes no delete, and an unapproved order simply expires on its own. |
+| Draft invoice (4) | **Deleted** (`DELETE /v2/invoicing/invoices/{id}`). Each carries the run's name in `detail.note`.                                                                                         |
 
 Cleanup runs in `afterAll`, newest first, and never throws: anything it could
 not undo is printed as a warning instead of masking the failure you are

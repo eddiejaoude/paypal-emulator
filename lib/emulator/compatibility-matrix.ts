@@ -413,6 +413,7 @@ const OAUTH = "OAuth 2.0 token exchange";
 const ORDERS = "Orders v2";
 const BILLING = "Catalog products, billing plans and subscriptions";
 const WEBHOOKS = "Webhooks v1";
+const INVOICING = "Invoicing v2";
 
 // ─── The reasons a route is ungated, named once per family ───────────────────
 
@@ -1118,7 +1119,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     operation: "POST /v2/invoicing/invoices",
     ungated: null,
     differences: [INVOICE_NO_HOSTED_PAGE],
-    scenarios: [],
+    scenarios: [INVOICING],
     driftFields: [],
     sandbox: INVOICE_BODY_PROBE,
   }),
