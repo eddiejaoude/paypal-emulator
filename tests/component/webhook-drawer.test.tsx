@@ -1,8 +1,9 @@
 /**
  * The webhook drawer's motion contract (#523): a directed pipeline for the
  * four independent delivery states, evidence links for the ids the payload
- * carries, an optimistic row while a retry is in flight, and retry feedback
- * whose geometry cannot move.
+ * carries, an optimistic row while a retry is in flight, retry feedback
+ * whose geometry cannot move, and the re-verify button's failure feedback
+ * (#573).
  *
  * jsdom cannot see a media query or play a transition, so what is asserted
  * here is the mechanism, not the pixels: the `starting:` entry styles and
@@ -474,6 +475,9 @@ describe("the re-verify button's failure feedback", () => {
     await waitFor(() =>
       expect(screen.getByRole("status").textContent).toBe(message),
     );
+    expect(
+      screen.getByText(/manual retry can never stand in for verification/),
+    ).toBeTruthy();
   });
 
   it("announces a settled detail when the answer has no message", async () => {
