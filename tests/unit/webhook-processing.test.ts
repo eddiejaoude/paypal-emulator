@@ -514,6 +514,21 @@ describe("a capture event confirms the order it belongs to", () => {
     return Number(result.rows[0]?.n ?? 0);
   }
 
+  /** The `source` key inside a row's stored `raw` body, if it has one. */
+  async function rawSource(rowKey: string): Promise<unknown> {
+    const { getDb } = await import("@/lib/db");
+    const result = await (
+      await getDb()
+    ).execute({
+      sql: `SELECT raw FROM synced_transactions WHERE row_key = ?`,
+      args: [rowKey],
+    });
+    const raw: unknown = JSON.parse(String(result.rows[0]?.raw ?? "{}"));
+    return typeof raw === "object" && raw !== null && "source" in raw
+      ? raw.source
+      : undefined;
+  }
+
   it("confirms an order observed through the proxy: one row, the event's status and PayPal's fee", async () => {
     const { insertPayment, getPaymentById } = await store;
     const id = orderId();
@@ -550,6 +565,9 @@ describe("a capture event confirms the order it belongs to", () => {
       createdAt: "2026-09-30T09:59:00Z",
     });
     expect(await firstSeen(id)).toBe(seen);
+    // The row's provenance is its `source` column, and the stored body says
+    // nothing that contradicts it: the proxy's `source` is not carried over.
+    expect(await rawSource(id)).toBeUndefined();
   });
 
   it("writes one confirmed row for an order Studio never saw", async () => {

@@ -49,14 +49,22 @@ const CAPTURE_STATE_EVENTS: readonly string[] = [
 ];
 
 /**
- * The stored order row for `orderId`, or null when there is none. A row key
- * that resolves to a reporting row is not an order to confirm.
+ * The stored order row for `orderId` and the provenance it was stored with,
+ * or null when there is none. A row key that resolves to a reporting row is
+ * not an order to confirm.
+ *
+ * The two come back apart because they go to different places: the rank
+ * check needs the source, and the order goes on to orderFromCapture, whose
+ * spread would otherwise carry the old `source` into the new row's `raw`
+ * beside a `source` column that says `webhook`.
  */
 async function storedOrder(
   orderId: string,
-): Promise<(Order & { source: StoredPayment["source"] }) | null> {
+): Promise<{ order: Order; source: StoredPayment["source"] } | null> {
   const payment = await getPaymentById(orderId);
-  return payment && isOrder(payment) ? payment : null;
+  if (!payment || !isOrder(payment)) return null;
+  const { source, ...order } = payment;
+  return { order, source };
 }
 
 /**
@@ -92,7 +100,7 @@ async function confirmCapture(resource: CaptureWireResource): Promise<void> {
       typeof resource.id === "string" ? orderIdForCapture(resource.id) : null;
     stored = derived ? await storedOrder(derived) : null;
     if (!stored) return;
-    orderId = stored.id;
+    orderId = stored.order.id;
   }
   if (
     stored &&
@@ -101,7 +109,7 @@ async function confirmCapture(resource: CaptureWireResource): Promise<void> {
     return;
   }
 
-  const order = orderFromCapture(resource, orderId, stored);
+  const order = orderFromCapture(resource, orderId, stored?.order ?? null);
   if (!order) return;
   await insertPayment(order, "webhook");
   // The delivery's own broadcast went out when it was stored, before this
