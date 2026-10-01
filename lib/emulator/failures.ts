@@ -18,6 +18,7 @@ import {
   INSTRUMENT_DECLINED_DESCRIPTION,
   MOCK_CODES,
   MOCK_ENVELOPE_STATUS,
+  mockApplicationCode,
   mockOperationFor,
   type MockCode,
   type MockEnvelope,
@@ -154,27 +155,6 @@ const ENVELOPE_MESSAGES: Record<
     "The server has detected a conflict while processing this request.",
 };
 
-/**
- * The `mock_application_codes` value a request carries, or null.
- *
- * PayPal specifies the header as a JSON object; a value that is not one is
- * ignored rather than refused, which is how the sandbox treats it — the
- * header is a test aid, and failing the request because the aid was
- * malformed would hide the response the caller was actually testing.
- */
-function mockApplicationCode(headers: Headers): string | null {
-  const raw = headers.get("paypal-mock-response");
-  if (!raw) return null;
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (!parsed || typeof parsed !== "object") return null;
-    const code = (parsed as Record<string, unknown>).mock_application_codes;
-    return typeof code === "string" && code ? code : null;
-  } catch {
-    return null;
-  }
-}
-
 /** The response one documented code names, built from its envelope. */
 function mockCodeFailure(entry: MockCode, code: string): EmulatorResponse {
   if ("scenario" in entry) return scenarioFailure(entry.scenario);
@@ -219,7 +199,7 @@ export function mockResponseFailure(
   headers: Headers | undefined,
 ): EmulatorResponse | null {
   if (!headers) return null;
-  const code = mockApplicationCode(headers);
+  const code = mockApplicationCode(headers.get("paypal-mock-response"));
   if (!code) return null;
   const operation = mockOperationFor(method, segments);
   if (!operation) return null;

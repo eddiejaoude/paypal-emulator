@@ -508,6 +508,31 @@ export function mockCodeStatus(entry: MockCode): number {
 }
 
 /**
+ * The `mock_application_codes` value a `PayPal-Mock-Response` header carries,
+ * or null.
+ *
+ * PayPal specifies the header as a JSON object; a value that is not one is
+ * ignored rather than refused, which is how the sandbox treats it — the
+ * header is a test aid, and failing the request because the aid was
+ * malformed would hide the response the caller was actually testing. Here
+ * rather than in `failures.ts` so the Explorer's scenario check
+ * (lib/sandbox-scenarios.ts) reads a header exactly as the emulator does.
+ */
+export function mockApplicationCode(
+  raw: string | null | undefined,
+): string | null {
+  if (!raw) return null;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") return null;
+    const code = (parsed as Record<string, unknown>).mock_application_codes;
+    return typeof code === "string" && code ? code : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * The path templates PayPal documents the header for, in the same
  * `{parameter}` notation its reference uses. Matched here rather than read
  * off the router's own dispatch chain so the mapping stays a statement about
