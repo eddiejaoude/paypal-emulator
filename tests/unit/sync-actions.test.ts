@@ -49,10 +49,10 @@ tempDataDir("sync-actions", {
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
-// syncDueOnResume opens with assertLocalRequest, which reads the request's
-// Host; a loopback one is what a tab on this machine sends.
+// The actions refuse a non-local caller (assertLocalRequest, #525), which
+// needs a request context to read a Host from: the dashboard's own loopback.
 vi.mock("next/headers", () => ({
-  headers: async () => new Headers({ host: "127.0.0.1:3000" }),
+  headers: async () => new Headers({ host: "127.0.0.1:2999" }),
 }));
 
 // `fetch` stays the seam for every row below; this one export is spied so the

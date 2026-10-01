@@ -38,6 +38,12 @@ tempDataDir("reload-samples", {
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
+// The actions refuse a non-local caller (assertLocalRequest, #525), which
+// needs a request context to read a Host from: the dashboard's own loopback.
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers({ host: "127.0.0.1:2999" }),
+}));
+
 // Deferred so tempDataDir() above sets STUDIO_DATA_DIR before these modules
 // first read it. Belt and braces since #285: the dir is resolved per use.
 const { hasStoredCredentials, setDataSource } =

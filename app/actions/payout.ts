@@ -17,12 +17,14 @@
  * item" advice in PayPal's own docs actionable.
  *
  * Offline-only, for the same reason as the invoice actions: payout rows exist
- * only in `offline.db`.
+ * only in `offline.db`. Offline-only gates the mode, not the caller, so every
+ * action also goes through `assertLocalRequest` (#525).
  */
 
 import { isOffline } from "@/lib/env";
 import {
   type ActionResult,
+  assertLocalRequest,
   fail,
   failThrown,
   refreshDashboard,
@@ -56,6 +58,9 @@ export type PayoutActionResult = ActionResult<{
   href?: string;
   hrefLabel?: string;
 }>;
+
+/** Names the surface in `assertLocalRequest`'s refusal. */
+const SURFACE = "payout action";
 
 const OFFLINE_ONLY =
   "Payout actions are offline-only — they advance Studio's emulator, whose " +
@@ -119,6 +124,7 @@ async function requireBatch(
 export async function processPayoutBatchAction(
   id: string,
 ): Promise<PayoutActionResult> {
+  await assertLocalRequest(SURFACE);
   const guard = await requireBatch(id, "PENDING");
   if (guard.error !== undefined) return fail(guard.error);
   const batch = guard.batch;
@@ -173,6 +179,7 @@ export async function processPayoutBatchAction(
 export async function completePayoutBatchAction(
   id: string,
 ): Promise<PayoutActionResult> {
+  await assertLocalRequest(SURFACE);
   const guard = await requireBatch(id, "PROCESSING");
   if (guard.error !== undefined) return fail(guard.error);
   const batch = guard.batch;
@@ -232,6 +239,7 @@ export async function completePayoutBatchAction(
 export async function cancelPayoutItemAction(
   itemId: string,
 ): Promise<PayoutActionResult> {
+  await assertLocalRequest(SURFACE);
   if (!(await isOffline())) return fail(OFFLINE_ONLY);
   try {
     const item = await getPayoutItemById(itemId);
