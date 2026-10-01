@@ -16,16 +16,16 @@ reason.
 
 | Slice                       | Upstream document                        | API version | Operations |   Bytes | Upstream SHA-256    |
 | --------------------------- | ---------------------------------------- | ----------- | ---------: | ------: | ------------------- |
-| `checkout_orders_v2`        | `openapi/checkout_orders_v2.json`        | 2.32        |          7 | 136,956 | `14db0b9e0d7440e3…` |
-| `payments_payment_v2`       | `openapi/payments_payment_v2.json`       | 2.12        |          6 |   9,446 | `ecd8bc60e133bd4b…` |
-| `billing_subscriptions_v1`  | `openapi/billing_subscriptions_v1.json`  | 1.8         |         16 |  33,298 | `ef9d5dd5d81fba9d…` |
-| `catalogs_products_v1`      | `openapi/catalogs_products_v1.json`      | 1.0         |          4 |  20,058 | `32a729f6373cf2f2…` |
-| `customer_disputes_v1`      | `openapi/customer_disputes_v1.json`      | 1.11        |          4 |   3,115 | `a72134c1a48d800f…` |
-| `notifications_webhooks_v1` | `openapi/notifications_webhooks_v1.json` | 1.11        |          8 |   8,470 | `4702a4c2601a087c…` |
-| `vault_payment_tokens_v3`   | `openapi/vault_payment_tokens_v3.json`   | 3.4         |          6 |  22,126 | `acac6fb026868e36…` |
-| `reporting_transactions_v1` | `openapi/reporting_transactions_v1.json` | 1.9         |          1 |     931 | `40f2af0c02c204dd…` |
-| `invoicing_v2`              | `openapi/invoicing_v2.json`              | 2.6         |          9 |  31,732 | `b38ec179b0a904ee…` |
-| `payments_payouts_batch_v1` | `openapi/payments_payouts_batch_v1.json` | 1.9         |          4 |   7,389 | `2a86549e2e7e42e9…` |
+| `checkout_orders_v2`        | `openapi/checkout_orders_v2.json`        | 2.32        |          7 | 136,955 | `14db0b9e0d7440e3…` |
+| `payments_payment_v2`       | `openapi/payments_payment_v2.json`       | 2.12        |          6 |   9,445 | `ecd8bc60e133bd4b…` |
+| `billing_subscriptions_v1`  | `openapi/billing_subscriptions_v1.json`  | 1.8         |         16 |  33,297 | `ef9d5dd5d81fba9d…` |
+| `catalogs_products_v1`      | `openapi/catalogs_products_v1.json`      | 1.0         |          4 |  20,057 | `32a729f6373cf2f2…` |
+| `customer_disputes_v1`      | `openapi/customer_disputes_v1.json`      | 1.11        |          4 |   3,114 | `a72134c1a48d800f…` |
+| `notifications_webhooks_v1` | `openapi/notifications_webhooks_v1.json` | 1.11        |          8 |   8,469 | `4702a4c2601a087c…` |
+| `vault_payment_tokens_v3`   | `openapi/vault_payment_tokens_v3.json`   | 3.4         |          6 |  22,125 | `acac6fb026868e36…` |
+| `reporting_transactions_v1` | `openapi/reporting_transactions_v1.json` | 1.9         |          1 |     930 | `40f2af0c02c204dd…` |
+| `invoicing_v2`              | `openapi/invoicing_v2.json`              | 2.6         |          9 |  31,731 | `b38ec179b0a904ee…` |
+| `payments_payouts_batch_v1` | `openapi/payments_payouts_batch_v1.json` | 1.9         |          4 |   7,388 | `2a86549e2e7e42e9…` |
 
 Refresh with `npm run paypal:vendor` after bumping `SPEC_COMMIT`
 in that script, then read the diff: a newly `required` field becomes a 400
