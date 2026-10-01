@@ -285,10 +285,13 @@ describe("the file the run leaves behind", () => {
   }
 
   it("is the path the manual Action uploads, and it uploads it always", () => {
-    const steps = uploadSteps();
+    // Picked out by artifact name, so a second upload step (a trace, a drift
+    // file) does not fail a test that is about the report alone.
+    const upload = uploadSteps().find(
+      (step) => isRecord(step.with) && step.with.name === "contract-report",
+    );
 
-    expect(steps).toHaveLength(1);
-    const [upload] = steps;
+    expect(upload).toBeDefined();
     expect({
       if: upload?.if,
       path: isRecord(upload?.with) ? upload.with.path : undefined,
