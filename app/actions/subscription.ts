@@ -27,6 +27,7 @@ import {
   fail,
   failThrown,
   refreshDashboard,
+  refuseInSnapshot,
 } from "@/app/actions/result";
 import {
   getSubscriberById,
@@ -175,6 +176,8 @@ export async function reviseSubscriber(
   planId: string,
 ): Promise<SubscriberActionResult & { approveUrl?: string }> {
   await assertLocalRequest(SURFACE);
+  const frozen = refuseInSnapshot("Revising a subscription");
+  if (frozen) return frozen;
   try {
     if (await isOffline()) {
       const res = await handleEmulatorRequest(
@@ -215,6 +218,8 @@ export async function approveSubscriber(
   subscriptionId: string,
 ): Promise<SubscriberActionResult> {
   await assertLocalRequest(SURFACE);
+  const frozen = refuseInSnapshot("Approving a subscription");
+  if (frozen) return frozen;
   if (!(await isOffline())) {
     return fail(
       "Buyer approval happens at PayPal when Studio is online. Open the subscription's approve link instead.",
@@ -244,6 +249,8 @@ export async function suspendSubscriber(
   subscriptionId: string,
 ): Promise<SubscriberActionResult> {
   await assertLocalRequest(SURFACE);
+  const frozen = refuseInSnapshot("Suspending a subscription");
+  if (frozen) return frozen;
   return lifecycleAction(subscriptionId, "suspend");
 }
 
@@ -251,6 +258,8 @@ export async function cancelSubscriber(
   subscriptionId: string,
 ): Promise<SubscriberActionResult> {
   await assertLocalRequest(SURFACE);
+  const frozen = refuseInSnapshot("Canceling a subscription");
+  if (frozen) return frozen;
   return lifecycleAction(subscriptionId, "cancel");
 }
 
@@ -258,6 +267,8 @@ export async function reactivateSubscriber(
   subscriptionId: string,
 ): Promise<SubscriberActionResult> {
   await assertLocalRequest(SURFACE);
+  const frozen = refuseInSnapshot("Reactivating a subscription");
+  if (frozen) return frozen;
   return lifecycleAction(subscriptionId, "activate");
 }
 
@@ -355,6 +366,8 @@ export async function fireRenewal(
   subscriptionId: string,
 ): Promise<SubscriberActionResult> {
   await assertLocalRequest(SURFACE);
+  const frozen = refuseInSnapshot("Firing a renewal");
+  if (frozen) return frozen;
   const checked = await requireOfflineSubscriber(
     subscriptionId,
     BILLS,
@@ -388,6 +401,8 @@ export async function advanceCycles(
   cycles: number,
 ): Promise<SubscriberActionResult> {
   await assertLocalRequest(SURFACE);
+  const frozen = refuseInSnapshot("Advancing billing cycles");
+  if (frozen) return frozen;
   const checked = await requireOfflineSubscriber(
     subscriptionId,
     BILLS,
@@ -435,6 +450,8 @@ export async function endTrialNow(
   subscriptionId: string,
 ): Promise<SubscriberActionResult> {
   await assertLocalRequest(SURFACE);
+  const frozen = refuseInSnapshot("Ending a trial");
+  if (frozen) return frozen;
   const checked = await requireOfflineSubscriber(
     subscriptionId,
     BILLS,
@@ -492,6 +509,8 @@ export async function failNextPayment(
   subscriptionId: string,
 ): Promise<SubscriberActionResult> {
   await assertLocalRequest(SURFACE);
+  const frozen = refuseInSnapshot("Failing the next payment");
+  if (frozen) return frozen;
   const checked = await requireOfflineSubscriber(
     subscriptionId,
     BILLS,
@@ -547,6 +566,8 @@ export async function startBillingNow(
   subscriptionId: string,
 ): Promise<SubscriberActionResult> {
   await assertLocalRequest(SURFACE);
+  const frozen = refuseInSnapshot("Starting billing");
+  if (frozen) return frozen;
   const checked = await requireOfflineSubscriber(
     subscriptionId,
     ["APPROVED"],
@@ -591,6 +612,8 @@ export async function expireSubscription(
   subscriptionId: string,
 ): Promise<SubscriberActionResult> {
   await assertLocalRequest(SURFACE);
+  const frozen = refuseInSnapshot("Expiring a subscription");
+  if (frozen) return frozen;
   const checked = await requireOfflineSubscriber(
     subscriptionId,
     // A suspended subscription's term still runs out on PayPal's clock.
@@ -701,6 +724,8 @@ export async function refundLastPayment(
   subscriptionId: string,
 ): Promise<SubscriberActionResult> {
   await assertLocalRequest(SURFACE);
+  const frozen = refuseInSnapshot("Refunding a subscription payment");
+  if (frozen) return frozen;
   return reverseLastPayment(
     subscriptionId,
     WEBHOOK_EVENTS.SALE_REFUNDED,
@@ -716,6 +741,8 @@ export async function reverseLastPaymentByPayPal(
   subscriptionId: string,
 ): Promise<SubscriberActionResult> {
   await assertLocalRequest(SURFACE);
+  const frozen = refuseInSnapshot("Reversing a subscription payment");
+  if (frozen) return frozen;
   return reverseLastPayment(
     subscriptionId,
     WEBHOOK_EVENTS.SALE_REVERSED,

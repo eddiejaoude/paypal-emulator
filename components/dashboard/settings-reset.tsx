@@ -69,7 +69,14 @@ export function ResetButton({ eventCount, mode, orphaned }: Props) {
     setState("loading");
     setError(null);
     try {
-      await resetAllData();
+      const result = await resetAllData();
+      // A refusal deleted nothing (the sandbox snapshot, #292), so its own
+      // sentence is the whole answer.
+      if (!result.success) {
+        setError(result.error ?? "Studio did not reset your data. Try again.");
+        setState("idle");
+        return;
+      }
       setState("done");
       scheduleIdle(() => setState("idle"), 3000);
     } catch (err) {

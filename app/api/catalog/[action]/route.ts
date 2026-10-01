@@ -17,6 +17,8 @@
 
 import { NextResponse } from "next/server";
 import { getMode } from "@/lib/env";
+import { snapshotRefusal } from "@/lib/mode-copy";
+import { sandboxSnapshotActive } from "@/lib/state-store";
 import { forbiddenLocalControl } from "@/lib/request-origin";
 import { planCatalog, applyCatalog } from "@/lib/catalog/apply";
 import { summarizeDiff, catalogErrorMessage } from "@/lib/catalog/present";
@@ -39,8 +41,12 @@ function errorBody(name: string, message: string, status: number) {
 const TARGETABLE_ENVS = ["offline", "sandbox"];
 
 /**
- * Reject an env the CLI cannot target at all, then one that doesn't match
- * Studio's running mode.
+ * Reject an env the CLI cannot target at all, then the sandbox snapshot, then
+ * one that doesn't match Studio's running mode.
+ *
+ * The snapshot (#292) refuses every verb, `status` and `plan` included: all
+ * three read the live catalog from PayPal (lib/catalog/apply.ts planCatalog),
+ * and the snapshot makes no network calls.
  */
 async function envRefusal(
   requested: string | null,
@@ -51,6 +57,13 @@ async function envRefusal(
       `Unknown environment "${requested}". Studio has no live mode: ` +
         `target offline or sandbox.`,
       400,
+    );
+  }
+  if (sandboxSnapshotActive()) {
+    return errorBody(
+      "STUDIO_SANDBOX_SNAPSHOT",
+      snapshotRefusal("Checking or applying the catalog"),
+      409,
     );
   }
   const mode = await getMode();

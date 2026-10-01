@@ -307,8 +307,11 @@ const dedicatedProjects = [
     // one server on which the write path exists at all (#238).
     // credential-profiles rides it because saving a profile runs a real
     // sandbox token exchange, and this server's fake is what answers it.
+    // sandbox-snapshot rides it too: the snapshot is a state of a Studio
+    // that is ON the sandbox, and "no PayPal call" is only countable at this
+    // server's fake (#292).
     testMatch:
-      /(sandbox-mode|approval-real-return|catalog-lockfile-isolation|credential-profiles)\.spec\.ts/,
+      /(sandbox-mode|sandbox-snapshot|approval-real-return|catalog-lockfile-isolation|credential-profiles)\.spec\.ts/,
   },
   {
     name: "destructive",

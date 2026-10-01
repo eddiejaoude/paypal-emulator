@@ -32,6 +32,7 @@ import {
   LOOPBACK_TIMEOUT_MS,
   refreshDashboard,
   type ActionResult,
+  refuseInSnapshot,
 } from "@/app/actions/result";
 import { headerProblem } from "@/lib/explorer/request";
 import {
@@ -67,6 +68,8 @@ export async function replayRecordedRequest(
   input: ReplayRequestInput,
 ): Promise<ReplayRequestResult> {
   await assertLocalRequest("request replay");
+  const frozen = refuseInSnapshot("Replaying a request");
+  if (frozen) return frozen;
 
   const method = input.method.trim().toUpperCase();
   if (!isReplayableMethod(method)) {

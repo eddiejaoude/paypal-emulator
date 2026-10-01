@@ -14,6 +14,9 @@
  *     reused across retries, so a retried create can never double-create
  *   • one base: the URL is built from getApiBase() and refused unless it
  *     resolves inside that base, and a redirect is an error rather than a hop
+ *   • no call at all in the sandbox snapshot (#292): the refusal is thrown
+ *     before a URL is built, so nothing the snapshot shows can be refreshed,
+ *     re-verified or written back behind the developer's back
  */
 
 import "server-only";
@@ -21,6 +24,8 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { CHAOS_MAX_LATENCY_MS } from "@/lib/chaos";
 import { getApiBase } from "@/lib/env";
+import { snapshotRefusal } from "@/lib/mode-copy";
+import { sandboxSnapshotActive } from "@/lib/state-store";
 import { sleep } from "@/lib/sleep";
 
 export type PayPalHttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
@@ -351,6 +356,14 @@ export async function paypalRequest<T = unknown>(
   init: PayPalRequestInit = {},
 ): Promise<PayPalResponse<T>> {
   const method = init.method ?? "GET";
+  // The one network fence the sandbox snapshot needs: every Studio-side
+  // PayPal call comes through here, `init.baseUrl` included (the save-time
+  // credential proof), so refusing here is what makes "no network calls" a
+  // property rather than a list of callers that each remembered. Thrown, not
+  // returned: callers already turn a throw's message into their own refusal
+  // (app/actions/result.ts thrownMessage), and this one names the state.
+  if (sandboxSnapshotActive())
+    throw new Error(snapshotRefusal("Calling PayPal"));
   const timeoutMs = init.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const retries = init.retries ?? DEFAULT_RETRIES;
   /** Path without its query string — matched against TOKEN_PATH below. */

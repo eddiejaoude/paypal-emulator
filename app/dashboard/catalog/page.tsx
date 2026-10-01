@@ -4,6 +4,7 @@ import { CatalogApply } from "@/components/dashboard/catalog-apply";
 import { CatalogEditor } from "@/components/dashboard/catalog";
 import { fmtCurrency } from "@/lib/format";
 import { catalogTargetLabel } from "@/lib/catalog/present";
+import { LEAVE_SNAPSHOT_ACTION, SNAPSHOT_LABEL } from "@/lib/mode-copy";
 import type { StudioMode } from "@/lib/env";
 import type { NormalizedPlan } from "@/lib/catalog/schema";
 import type { Change } from "@/lib/catalog/diff";
@@ -71,6 +72,13 @@ function StatusBanner({
     misconfigured: {
       cls: "border-red-900/60 bg-red-950/30 text-red-400",
       text: "Studio cannot use the catalog file it was pointed at.",
+    },
+    // The sandbox snapshot (#292): an expected state, not a failure. The
+    // catalog below is the file; what waits is the comparison with PayPal
+    // and Apply, and the sentence says which control ends the wait.
+    snapshot: {
+      cls: "border-amber-900/60 bg-amber-950/30 text-amber-400",
+      text: `${SNAPSHOT_LABEL}: your catalog is shown without comparing it with ${target}, and Apply is off. Click ${LEAVE_SNAPSHOT_ACTION} to compare and apply.`,
     },
   };
   const s = map[status] ?? neverApplied;
@@ -171,7 +179,9 @@ export default async function CatalogPage() {
             .
           </p>
         </div>
-        {!hasError && <CatalogApply status={view.status} mode={view.mode} />}
+        {!hasError && view.status !== "snapshot" && (
+          <CatalogApply status={view.status} mode={view.mode} />
+        )}
       </div>
 
       {/* The catalog on this page is NOT the file on disk — say so loudly.

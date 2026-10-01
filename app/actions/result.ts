@@ -10,7 +10,8 @@ import {
   UPSTREAM_TIMEOUT_MS,
 } from "@/lib/paypal-http";
 import { isLocalOrigin, isTunnelRequest } from "@/lib/request-origin";
-import { DEV_SERVER_NEXT_STEP } from "@/lib/mode-copy";
+import { DEV_SERVER_NEXT_STEP, snapshotRefusal } from "@/lib/mode-copy";
+import { sandboxSnapshotActive } from "@/lib/state-store";
 
 /**
  * The shape every Server Action returns: a success flag, an optional error
@@ -203,6 +204,29 @@ export async function requireOffline(
   refusal: string,
 ): Promise<{ success: false; error: string } | null> {
   return (await isOffline()) ? null : fail(refusal);
+}
+
+/**
+ * The sandbox snapshot gate (#292): the second statement of every Server
+ * Action that calls PayPal or writes the database, right after
+ * `assertLocalRequest`. Returns `null` outside the snapshot (proceed), or a
+ * `fail()` whose sentence names the state, says nothing was changed, and
+ * names the one control that leaves it.
+ *
+ * A refusal rather than a failure: lib/paypal-http.ts already refuses every
+ * outbound call in the snapshot, but a developer who pressed "Capture" should
+ * read why the snapshot said no, not that a network call did not happen.
+ * `what` is the thing they pressed, as a sentence subject ("Syncing").
+ *
+ * tests/unit/snapshot-action-gate.test.ts calls every export of every
+ * "use server" module in the snapshot, so an action that misses this call
+ * fails there by name; the few that may run in a snapshot are listed in that
+ * file, each with its reason.
+ */
+export function refuseInSnapshot(
+  what: string,
+): { success: false; error: string } | null {
+  return sandboxSnapshotActive() ? fail(snapshotRefusal(what)) : null;
 }
 
 /**

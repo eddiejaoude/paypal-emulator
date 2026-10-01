@@ -68,6 +68,11 @@ import {
   type PayPalRequestInit,
 } from "@/lib/paypal-http";
 import { clearPayPalToken, getPayPalToken } from "@/lib/paypal-api";
+import { tempDataDir } from "../support/temp-data-dir";
+
+// Studio's PayPal client asks state.json whether the sandbox snapshot
+// is on (#292) before every request, so it needs a data dir to ask.
+tempDataDir("paypal-http-auth-retry");
 
 /**
  * Stand in for the network, with the PayPal base stripped off every

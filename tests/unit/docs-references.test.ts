@@ -428,6 +428,7 @@ const PALETTE_DOC_PHRASES: Record<CommandActionName, string> = {
   stopPollingAction: "start/stop poll mode",
   syncAll: "sync real PayPal data",
   switchToSandbox: "switch between Sandbox and offline",
+  enterSandboxSnapshot: "browse offline snapshot",
   loadMockData: "reload the sample dataset",
   sandboxCreateOrder: "Create order",
   sandboxFireMockWebhook: "Fire a simulated event",
