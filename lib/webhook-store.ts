@@ -7,6 +7,7 @@ import {
   type DeliveryOrigin,
   type EventVerification,
   type ForwardBlockReason,
+  type ForwardTrigger,
 } from "./webhook-policy";
 import { isMockEvent } from "./webhook-health";
 import { MOCK_EVENT_ID_PREFIX } from "./sample-ids";
@@ -30,6 +31,18 @@ export interface ForwardAttempt {
   status: number | null;
   latencyMs: number;
   error?: string;
+  /**
+   * The `paypal-transmission-id` this forward carried: which PayPal attempt
+   * it relayed. A PayPal redelivery carries a new one; Studio's retry
+   * re-sends the stored one. Absent when the forward carried none, and on
+   * attempts recorded before #345.
+   */
+  transmissionId?: string;
+  /**
+   * What sent it (see ForwardTrigger). Absent on attempts recorded before
+   * #345.
+   */
+  trigger?: ForwardTrigger;
 }
 
 /**
@@ -70,7 +83,10 @@ export interface ReceivedEventSummary {
    * `processed`.
    */
   forwarded: boolean;
-  /** One entry per forward attempt (initial + any retries triggered from the UI). */
+  /**
+   * One entry per forward attempt, oldest first: the first delivery, each
+   * PayPal redelivery relayed, and each retry from the UI.
+   */
   attempts: ForwardAttempt[];
   /** Signature verification result. Optional on write; defaults to "unverified". */
   verification?: EventVerification;

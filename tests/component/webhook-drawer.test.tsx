@@ -254,6 +254,40 @@ describe("the attempt timeline", () => {
       expect(row.className).toContain("motion-reduce:transition-none");
     }
   });
+
+  it("says what sent each attempt, and claims nothing for an attempt recorded before that was tracked", () => {
+    render(
+      <AttemptTimeline
+        attempts={[
+          attempt({ timestamp: "2026-09-01T12:00:00.000Z" }),
+          attempt({
+            timestamp: "2026-09-01T12:01:00.000Z",
+            httpStatus: 500,
+            trigger: "delivery",
+            transmissionId: "tx-paypal-1",
+          }),
+          attempt({
+            timestamp: "2026-09-01T12:02:00.000Z",
+            trigger: "delivery",
+            transmissionId: "tx-paypal-2",
+          }),
+          attempt({
+            timestamp: "2026-09-01T12:03:00.000Z",
+            trigger: "retry",
+            transmissionId: "tx-paypal-1",
+          }),
+        ]}
+      />,
+    );
+
+    expect(
+      screen.getAllByTestId("attempt-source").map((row) => row.textContent),
+    ).toEqual([
+      "Delivery, transmission tx-paypal-1",
+      "Delivery, transmission tx-paypal-2",
+      "Retry forward from Studio, transmission tx-paypal-1",
+    ]);
+  });
 });
 
 describe("the drawer's copy affordances", () => {

@@ -62,6 +62,7 @@ const openIngest = () => import("@/lib/webhook-ingest");
 const openStore = () => import("@/lib/webhook-store");
 const openPayPalApi = () => import("@/lib/paypal-api");
 const openForward = () => import("@/lib/forward");
+const openMapping = () => import("@/lib/event-mapping");
 
 /** What the three entry points answer with, as the tests read it. */
 interface PipelineAnswer {
@@ -842,6 +843,42 @@ describe("handleDelivery — what PayPal is told about the handler's answer", ()
     expect(stored.attempts.map((a) => a.status)).toEqual([500, 200]);
     const { getEvent } = await openStore();
     expect(await getEvent(`${transmissionId}-attempt-2`)).toBe(undefined);
+  });
+
+  it("tells PayPal's redelivery apart from a retry, and counts only the retry", async () => {
+    const { eventId, transmissionId } = ids("ack-attempt-source");
+    const rawBody = eventBody({ id: eventId });
+    let answered = 0;
+    router.on(FORWARD_URL, () =>
+      ++answered === 1
+        ? { status: 500, text: "boom" }
+        : { status: 200, json: { ok: true } },
+    );
+    const redelivered = `${transmissionId}-attempt-2`;
+
+    await deliver({ rawBody, transmissionId });
+    await deliver({ rawBody, transmissionId: redelivered });
+    const { retryForward } = await openIngest();
+    await retryForward(transmissionId);
+
+    const stored = await row(transmissionId);
+    // Each attempt says what sent it and which PayPal transmission it
+    // carried. The retry re-sends the stored delivery, so it carries the
+    // original transmission id rather than a new one.
+    expect(
+      stored.attempts.map(({ trigger, transmissionId: id }) => ({
+        trigger,
+        id,
+      })),
+    ).toEqual([
+      { trigger: "delivery", id: transmissionId },
+      { trigger: "delivery", id: redelivered },
+      { trigger: "retry", id: transmissionId },
+    ]);
+    // Three attempts, one of which Studio re-sent: the feed's Retries reads
+    // 1, not the 2 that counting every attempt after the first would give.
+    const { toWebhookEvent } = await openMapping();
+    expect(toWebhookEvent(stored).retries).toBe(1);
   });
 
   it("keeps answering 502 while the handler keeps failing", async () => {

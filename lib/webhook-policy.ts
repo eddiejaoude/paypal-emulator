@@ -74,6 +74,14 @@ export type EventVerification =
  */
 export type DeliveryOrigin = "tunnel" | "local" | "unknown";
 
+/**
+ * What sent one forward attempt. "delivery": an arriving delivery was
+ * relayed (PayPal's first attempt or a redelivery, the emulator, a poll, a
+ * loopback caller). "retry": Studio's Retry forward re-sent the stored
+ * delivery, which the handler sees as `x-studio-retry`.
+ */
+export type ForwardTrigger = "delivery" | "retry";
+
 /** Why the policy refused to relay a delivery. */
 export type ForwardBlockReason =
   | "signature-failed"

@@ -76,6 +76,10 @@ export interface ForwardResult {
  * `timeoutMs` defaults to FORWARD_TIMEOUT_MS. The tunnel path passes less
  * when PayPal's acknowledgment window has less than that left, because the
  * app's answer is what PayPal is told (lib/webhook-ingest.ts, #345).
+ *
+ * The attempt records which delivery went out, read from the headers that
+ * went on the wire, so every path labels its attempts the same way and the
+ * feed can tell PayPal's redelivery from the original and from a retry.
  */
 export async function forwardToApp(
   targetUrl: string,
@@ -84,6 +88,12 @@ export async function forwardToApp(
   timeoutMs: number = FORWARD_TIMEOUT_MS,
 ): Promise<ForwardResult> {
   const start = Date.now();
+  const sent: Pick<ForwardAttempt, "transmissionId" | "trigger"> = {
+    ...(headers["paypal-transmission-id"]
+      ? { transmissionId: headers["paypal-transmission-id"] }
+      : {}),
+    trigger: headers["x-studio-retry"] ? "retry" : "delivery",
+  };
   try {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
@@ -105,6 +115,7 @@ export async function forwardToApp(
         targetUrl,
         status: res.status,
         latencyMs: Date.now() - start,
+        ...sent,
       },
     };
   } catch (err) {
@@ -121,6 +132,7 @@ export async function forwardToApp(
         status: null,
         latencyMs: Date.now() - start,
         error,
+        ...sent,
       },
     };
   }
