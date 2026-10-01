@@ -235,7 +235,12 @@ function render(
       );
     case "enum": {
       const members = MODEL.enums[type.name] ?? {};
-      const member = typeof value === "string" ? members[value] : undefined;
+      // Own keys only: "constructor" or "toString" would otherwise resolve
+      // through Object.prototype to a function and print as a member.
+      const member =
+        typeof value === "string" && Object.hasOwn(members, value)
+          ? members[value]
+          : undefined;
       if (member === undefined) {
         return refuse(
           `${SDK_PACKAGE} ${SDK_VERSION} lists no ${type.name} member for ${JSON.stringify(value)} at ${where(pointer)}.`,

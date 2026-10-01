@@ -160,6 +160,15 @@ describe("generateSdkCode", () => {
       'no CheckoutPaymentIntent member for "SALE"',
     ],
     [
+      "an enum value that names an Object.prototype member",
+      {
+        method: "POST",
+        path: "/v2/checkout/orders",
+        body: JSON.stringify({ intent: "constructor", purchase_units: [] }),
+      },
+      'no CheckoutPaymentIntent member for "constructor"',
+    ],
+    [
       "a field the SDK model requires and the request leaves out",
       {
         method: "POST",
