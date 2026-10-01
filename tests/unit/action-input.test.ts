@@ -18,7 +18,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { tempDataDir } from "../support/temp-data-dir";
 import {
-  isCurrencyCode,
   isEmail,
   isEnumToken,
   isPayPalId,
@@ -29,6 +28,7 @@ import {
   parseOptionalText,
   parseText,
 } from "@/lib/action-input";
+import { isCurrencyCode } from "@/lib/money";
 import { TRACKED_EVENT_TYPES } from "@/lib/webhook-subscriptions";
 import {
   SAMPLE_CAPTURES,
