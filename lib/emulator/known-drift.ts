@@ -1,0 +1,283 @@
+/**
+ * Every difference a credentialed contract run has measured and recorded
+ * rather than failed, with the step that measured it.
+ *
+ * Moved here from the steps in tests/contract/support/scenarios.ts (#358),
+ * which now read their entries back with `knownDriftFor`, so there is still
+ * exactly one copy of each: the suite fails on a difference no entry
+ * describes and on an entry that no longer describes anything, and the
+ * dashboard's sandbox comparison (lib/emulator/contract-compare.ts) marks a
+ * developer's own difference known only when one of these entries describes
+ * it value for value. lib/ cannot import the scenarios (they assert through
+ * vitest), which is the only reason the entries do not sit on the steps.
+ *
+ * `scenario` and `operation` are what the comparison cites. Neither is read
+ * by the suite, so tests/unit/emulator-compatibility-matrix.test.ts holds
+ * both against CONTRACT_SCENARIOS: every record names a step that exists, in
+ * that scenario, whose request calls that operation, and every step that
+ * carries entries carries these.
+ */
+
+import type { KnownDrift } from "@/lib/emulator/contract-drift";
+
+/** One step's recorded differences. */
+export interface KnownDriftRecord {
+  /** The contract scenario the step belongs to, by the name it carries. */
+  readonly scenario: string;
+  /** The step's own name, unique across CONTRACT_SCENARIOS. */
+  readonly step: string;
+  /** Method and path template, as lib/emulator/compatibility-matrix.ts names it. */
+  readonly operation: string;
+  readonly entries: readonly KnownDrift[];
+}
+
+const ORDERS = "Orders v2";
+const BILLING = "Catalog products, billing plans and subscriptions";
+
+export const KNOWN_DRIFT: readonly KnownDriftRecord[] = [
+  {
+    scenario: ORDERS,
+    step: "patch an order with an op the document does not publish",
+    operation: "PATCH /v2/checkout/orders/{id}",
+    entries: [
+      {
+        field: "error.details",
+        sandbox: "only sandbox: field=/op issue=INVALID_PARAMETER_VALUE",
+        emulator: "only emulator: field=/0/op issue=INVALID_PARAMETER_VALUE",
+        note:
+          "Sandbox points at `/op` and the emulator at `/0/op` for an `op` " +
+          "outside the document's six, under the same 400 INVALID_REQUEST " +
+          "envelope and the same INVALID_PARAMETER_VALUE name (#418, " +
+          "measured). The NAME is why this route is not the plan route's " +
+          "twin: there sandbox says MALFORMED_REQUEST_JSON at `/0/op`, so " +
+          "the two families disagree about the name AND the pointer, in " +
+          "opposite directions. Not closed because the pointer comes from " +
+          "the walker in lib/emulator/openapi/schema.ts, which addresses " +
+          "every array member by index across every slice, and dropping the " +
+          "index for this one type would need a per-type pointer rule " +
+          "measured on more than one array. What would close it: that " +
+          "measurement.",
+      },
+    ],
+  },
+  {
+    scenario: ORDERS,
+    step: "patch an order with a member that is not an object",
+    operation: "PATCH /v2/checkout/orders/{id}",
+    entries: [
+      {
+        field: "keyPaths",
+        sandbox: "only sandbox: (nothing extra)",
+        emulator: "only emulator: details[].value",
+        note:
+          "The emulator echoes the offending member as `details[].value` " +
+          "and sandbox's deserialisation answer carries no `value`, as on " +
+          "the plan route's identical body (measured, #318). This was " +
+          "#418's prediction for this row, made with a `links` entry beside " +
+          "it, and the first credentialed run kept only this half: sandbox " +
+          "sends its `information_link` here, as the emulator does, so on " +
+          "Orders v2 a deserialisation refusal keeps the link where the " +
+          "Subscriptions v1 routes drop it, and the `links` entry is gone. " +
+          "What would close it: no `value` on the emulator's " +
+          "deserialisation refusals, which `detail()` in " +
+          "lib/emulator/openapi/schema.ts attaches to every detail it is " +
+          "handed a value for.",
+      },
+    ],
+  },
+  {
+    scenario: BILLING,
+    step: "patch a plan with an op the document does not publish",
+    operation: "PATCH /v1/billing/plans/{id}",
+    entries: [
+      {
+        field: "error.details",
+        sandbox: "only sandbox: field=/0/op issue=MALFORMED_REQUEST_JSON",
+        emulator: "only emulator: field=/0/op issue=INVALID_PARAMETER_VALUE",
+        note:
+          "Sandbox calls an `op` outside the enum MALFORMED_REQUEST_JSON and " +
+          "the emulator calls it INVALID_PARAMETER_VALUE, both at `/0/op` " +
+          "with the same 400 INVALID_REQUEST envelope (#257, measured). Not " +
+          "closed here because the emulator answers INVALID_PARAMETER_VALUE " +
+          "to EVERY enum violation on every family, and Orders v2 is measured " +
+          "answering exactly that for the same mistake on its own patch " +
+          "route (`/op INVALID_PARAMETER_VALUE`, same run): this is one " +
+          "family's vocabulary, not a wrong answer, and renaming it globally " +
+          "would break the family that is already right. What would close " +
+          "it: a per-family name for an enum violation, measured on more " +
+          "than one enum per family.",
+      },
+      {
+        field: "links",
+        sandbox: "only sandbox: (nothing extra)",
+        emulator: "only emulator: information_link GET",
+        note:
+          "Sandbox sends `links: []` here and the emulator attaches its " +
+          "`information_link` (#257, measured). This is the discriminator " +
+          "the subscription-capture entry below already names, corroborated " +
+          "on a route it was not measured on: sandbox omits links exactly " +
+          "when the request body failed DESERIALISATION, and its own answer " +
+          "here is MALFORMED_REQUEST_JSON, which is that layer saying so. " +
+          "Not closed for the same reason as there, that the emulator drops " +
+          "the class before the envelope, and closing it in one place would " +
+          "close it in both.",
+      },
+      {
+        field: "keyPaths",
+        sandbox: "only sandbox: (nothing extra)",
+        emulator:
+          "only emulator: details[].value, links[].href, links[].method, " +
+          "links[].rel",
+        note:
+          "The `links` difference one level down (`links[].href`, " +
+          "`links[].method`, `links[].rel`), plus `details[].value`: the " +
+          "emulator echoes the offending `banana` and sandbox's " +
+          "deserialisation answer carries no `value` at all. Recorded " +
+          "separately because the projection compares key paths in their own " +
+          "comparison, so recording the cause alone leaves the run red on " +
+          "its consequence (#264).",
+      },
+    ],
+  },
+  {
+    scenario: BILLING,
+    step: "patch a plan with a member that is not an object",
+    operation: "PATCH /v1/billing/plans/{id}",
+    entries: [
+      {
+        field: "links",
+        sandbox: "only sandbox: (nothing extra)",
+        emulator: "only emulator: information_link GET",
+        note:
+          "Sandbox sends `links: []` here and the emulator attaches its " +
+          "`information_link`, the same discriminator as the enum entry " +
+          "above and on the same route: sandbox omits links exactly when " +
+          "the request body failed DESERIALISATION, and its own answer here " +
+          "is MALFORMED_REQUEST_JSON, which is that layer saying so. " +
+          "Closing it in one place closes it in both.",
+      },
+      {
+        field: "keyPaths",
+        sandbox: "only sandbox: (nothing extra)",
+        emulator:
+          "only emulator: details[].value, links[].href, links[].method, " +
+          "links[].rel",
+        note:
+          "The `links` difference one level down (`links[].href`, " +
+          "`links[].method`, `links[].rel`), plus `details[].value`: the " +
+          "emulator echoes the offending member and sandbox's " +
+          "deserialisation answer carries no `value` at all. Recorded " +
+          "separately because the projection compares key paths in their " +
+          "own comparison, so recording the cause alone leaves the run red " +
+          "on its consequence (#264).",
+      },
+    ],
+  },
+  {
+    scenario: BILLING,
+    step: "capture a subscription with amount sent as a string",
+    operation: "POST /v1/billing/subscriptions/{id}/capture",
+    entries: [
+      {
+        field: "error.details",
+        sandbox: "only sandbox: field=/amount issue=INVALID_PARAMETER_VALUE",
+        emulator: "only emulator: field=/amount issue=INVALID_PARAMETER_SYNTAX",
+        note:
+          'Sandbox answers `amount: ""` with INVALID_PARAMETER_VALUE and ' +
+          '`amount: "29.00"` with MALFORMED_REQUEST_JSON: two answers to one ' +
+          "mistake, a string where an object belongs, split by whether the " +
+          "string is empty (#228, measured). Both name `/amount` (#228 " +
+          "recorded no `field` on the non-empty answer and sandbox names one " +
+          "today, re-measured in #264), and BOTH come from in front of the " +
+          "REST validator: neither carries the malformed `subscription_id` " +
+          "detail every other answer to this request has, which is why the " +
+          "`links` entry below covers the empty-string case too. The " +
+          "emulator names the field and calls both INVALID_PARAMETER_SYNTAX, " +
+          "the answer it gives every wrong-typed object on every family. " +
+          "Closing it would mean renaming every object-typed field from one " +
+          "measurement of one field on one endpoint. What would close it: " +
+          "the same probe over object-typed fields on several endpoints.",
+      },
+      {
+        field: "links",
+        sandbox: "only sandbox: (nothing extra)",
+        emulator: "only emulator: information_link GET",
+        note:
+          "Sandbox sends `links: []` here and the emulator attaches its " +
+          "`information_link` (#264, measured). Neither per endpoint nor a " +
+          "change since #218: the same endpoint carries the link on four " +
+          "other errors, two of which are the steps either side of this one. " +
+          "The discriminator is the LAYER that answered, not the family and " +
+          "not the issue name: sandbox omits links exactly when the request " +
+          "body failed deserialisation, here `amount` as a string and on " +
+          "`POST /v1/billing/plans` `billing_cycles` as a string, and in " +
+          "neither case did it reach path validation. A wrong-typed SCALAR " +
+          "keeps the link: `POST /v1/billing/subscriptions` with " +
+          "`plan_id: 123` answered `/plan_id INVALID_PARAMETER_SYNTAX` WITH " +
+          "`information_link` (measured in the same probe), so the rule is " +
+          "a structure given a non-structure. Not closed here because the " +
+          "emulator drops that class before the envelope: the `object` and " +
+          "`array` cases in lib/emulator/openapi/schema.ts know it and " +
+          "`detail()` does not carry it. What would close it: thread the " +
+          "class from those two cases through to the link decoration.",
+      },
+      {
+        field: "keyPaths",
+        sandbox: "only sandbox: (nothing extra)",
+        emulator: "only emulator: links[].href, links[].method, links[].rel",
+        note:
+          "The `links` difference one level down: with no links array, " +
+          "sandbox's body carries no `links[].href`, `links[].method` or " +
+          "`links[].rel`. Recorded separately because the projection " +
+          "compares key paths in their own comparison, so recording the " +
+          "cause alone leaves the run red on its consequence (#264).",
+      },
+    ],
+  },
+  {
+    scenario: BILLING,
+    step: "capture a subscription with a negative amount",
+    operation: "POST /v1/billing/subscriptions/{id}/capture",
+    entries: [
+      {
+        field: "error.details",
+        sandbox:
+          "only sandbox: field=/amount/value issue=INVALID_CAPTURE_AMOUNT",
+        emulator: "only emulator: (nothing extra)",
+        note:
+          "Sandbox sends a SECOND detail here, INVALID_CAPTURE_AMOUNT, " +
+          "alongside the INVALID_PARAMETER_VALUE both surfaces agree on " +
+          "(#228, measured). The #228 probe recorded the name but not the " +
+          "`field` it carried, so emitting it then would have traded a " +
+          "missing detail for a guessed one. The first run that printed " +
+          "the pair supplied it: `/amount/value` (#318, measured " +
+          "2026-10-01). What would close it: emit that detail in " +
+          "lib/emulator/handlers/subscriptions.ts and delete this entry " +
+          "(#611); the suite fails if it is left behind.",
+      },
+    ],
+  },
+];
+
+/**
+ * The entries one step records, by its name.
+ *
+ * Throws rather than answering an empty list for a name no record carries:
+ * the scenarios call this at import, so a renamed step fails every file that
+ * loads them, offline, instead of leaving the step with no entries until the
+ * next credentialed run reports its recorded differences as new.
+ */
+export function knownDriftFor(step: string): readonly KnownDrift[] {
+  const record = KNOWN_DRIFT.find((each) => each.step === step);
+  if (record === undefined) {
+    throw new Error(`No known-drift record names the step "${step}"`);
+  }
+  return record.entries;
+}
+
+/** Every record measured on one operation, in scenario order. */
+export function knownDriftForOperation(
+  operation: string,
+): readonly KnownDriftRecord[] {
+  return KNOWN_DRIFT.filter((record) => record.operation === operation);
+}

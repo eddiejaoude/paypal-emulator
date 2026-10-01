@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getApiBase, isOffline } from "@/lib/env";
-import { addApiLog } from "@/lib/api-log-store";
+import { addApiLog, TRUNCATED_SUFFIX } from "@/lib/api-log-store";
 import { apiHealthSamples } from "@/lib/health-history";
 import { recordHealthSamples } from "@/lib/health-history-store";
 import { activeRecordingId, noteFocusOrder } from "@/lib/journey-store";
@@ -108,7 +108,7 @@ const ORDER_WRITE_PATH =
 const CREATE_ORDER_PATH = /^v2\/checkout\/orders$/;
 
 function truncate(text: string, max: number): string {
-  return text.length > max ? `${text.slice(0, max)}… [truncated]` : text;
+  return text.length > max ? `${text.slice(0, max)}${TRUNCATED_SUFFIX}` : text;
 }
 
 /**

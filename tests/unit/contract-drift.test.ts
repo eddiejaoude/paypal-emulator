@@ -9,15 +9,14 @@
  * healthy emulator produces no diff to look at.
  */
 import { describe, expect, it } from "vitest";
+import { assertNoDrift, formatDrift } from "../contract/support/drift";
 import {
-  assertNoDrift,
   driftEntries,
-  formatDrift,
   normaliseExchange,
   normaliseForPrinting,
   staleKnownDrift,
-} from "../contract/support/drift";
-import type { KnownDrift } from "../contract/support/drift";
+} from "@/lib/emulator/contract-drift";
+import type { KnownDrift } from "@/lib/emulator/contract-drift";
 import { extractDebugId } from "../contract/support/exchange";
 import type { ContractExchange } from "../contract/support/exchange";
 

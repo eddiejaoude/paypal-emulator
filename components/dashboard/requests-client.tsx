@@ -10,6 +10,7 @@ import {
   PAYMENT_SEARCH_LABEL,
   paymentSearchHref,
   resourceRefKey,
+  compareWithEmulatorHref,
   RESOURCE_KIND_LABELS,
   RESOURCE_SOURCE_LABELS,
   type ResourceRef,
@@ -910,6 +911,19 @@ export function RequestsClient({
                                         ? "Hide replay"
                                         : "Replay"}
                                     </Button>
+                                  )}
+                                  {/* A sandbox answer, or a cassette replay
+                                      of one, can be held against the
+                                      emulator's answer to the same
+                                      operation (#358). The page says why
+                                      when this one cannot be. */}
+                                  {(log.target === "sandbox" ||
+                                    log.target === "cassette") && (
+                                    <ButtonLink
+                                      href={compareWithEmulatorHref(log.id)}
+                                    >
+                                      Compare with the emulator
+                                    </ButtonLink>
                                   )}
                                 </div>
                               </div>

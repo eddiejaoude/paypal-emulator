@@ -231,6 +231,23 @@ export function paymentSearchHref(id: string): string {
   return `/dashboard/payments?q=${encodeURIComponent(id)}`;
 }
 
+/** The sandbox comparison page (#358): API Requests' second reading of a call. */
+export const COMPARE_WITH_EMULATOR_HREF = "/dashboard/requests/compare";
+
+/**
+ * The comparison of one sandbox recording, and of one emulator recording
+ * beside it when one is chosen. Ids travel in the URL so a comparison can be
+ * linked and reloaded; the page looks each up in the file it belongs to.
+ */
+export function compareWithEmulatorHref(
+  sandboxLogId: string,
+  emulatorLogId?: string,
+): string {
+  const query = new URLSearchParams({ sandbox: sandboxLogId });
+  if (emulatorLogId !== undefined) query.set("emulator", emulatorLogId);
+  return `${COMPARE_WITH_EMULATOR_HREF}?${query.toString()}`;
+}
+
 /**
  * The PayPal collections a path can address, and the kind of resource each
  * one holds. Matched on the normalized path, so the id and the action after
