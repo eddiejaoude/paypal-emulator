@@ -592,6 +592,17 @@ export async function keepSeparate(id: string, orderId: string): Promise<void> {
  * record can only be asked for once the order id is.
  */
 export async function buildJourneyFor(row: JourneyRow): Promise<Journey> {
+  return buildJourney(await journeyEvidenceFor(row));
+}
+
+/**
+ * The recorded evidence a session row's journey is projected from. Exported
+ * for the debugging session export (lib/debug-session.ts), which carries the
+ * same evidence the page draws rather than a second read of its own.
+ */
+export async function journeyEvidenceFor(
+  row: JourneyRow,
+): Promise<JourneyEvidence> {
   const [logs, resolvedRoots] = await Promise.all([
     getApiLogsForSession(row.recordingId, { limit: MAX_JOURNEY_CALLS }),
     siblingFocusIds(row.recordingId, row.id),
@@ -645,13 +656,39 @@ export async function buildJourneyFor(row: JourneyRow): Promise<Journey> {
  */
 export async function buildJourneyForResource(
   resourceId: string,
+): Promise<Journey | null> {
+  const evidence = await journeyEvidenceForResource(resourceId);
+  return evidence ? buildJourney(evidence) : null;
+}
+
+/**
+ * The evidence behind whatever /dashboard/journeys/<id> names: a journey id
+ * first, then a recorded resource, delivery or call id. A discarded recording
+ * resolves to nothing, because keeping it readable would make "discard" mean
+ * "hide". One rule for the page and the debugging session export, so a
+ * developer can only ever export the journey they are looking at.
+ */
+export async function resolveJourneyEvidence(
+  id: string,
+): Promise<JourneyEvidence | null> {
+  const row = await getJourneyRow(id);
+  if (row) return row.status === "discarded" ? null : journeyEvidenceFor(row);
+  return journeyEvidenceForResource(id);
+}
+
+/**
+ * The evidence behind {@link buildJourneyForResource}, or null when nothing
+ * was recorded for that id.
+ */
+export async function journeyEvidenceForResource(
+  resourceId: string,
   /* Order ids already followed from a delivery on the way here. A delivery
      names an order, and that order is the better story; but a delivery that
      names its own transmission id, or two deliveries that name each other,
      would otherwise recurse without bound. This is the visited path that
      stops that, checked before every hop (#444 review). */
   followedOrders: readonly string[] = [],
-): Promise<Journey | null> {
+): Promise<JourneyEvidence | null> {
   const trimmed = resourceId.trim();
   if (!trimmed || trimmed.length > MAX_SEED_ID_LENGTH) return null;
 
@@ -679,7 +716,7 @@ export async function buildJourneyForResource(
       orderFromDelivery !== trimmed &&
       !followedOrders.includes(orderFromDelivery)
     ) {
-      const fromOrder = await buildJourneyForResource(orderFromDelivery, [
+      const fromOrder = await journeyEvidenceForResource(orderFromDelivery, [
         ...followedOrders,
         trimmed,
       ]);
@@ -817,7 +854,7 @@ async function inspected(input: {
   logs: readonly ApiLogEntry[];
   startedAt: string;
   mode: JourneyMode;
-}): Promise<Journey> {
+}): Promise<JourneyEvidence> {
   const { root, logs, startedAt, mode } = input;
   return assemble({
     session: {
@@ -853,7 +890,7 @@ async function assemble(input: {
      Absent, assemble reads them itself, which is what the recording build
      does (buildJourneyFor has no refs in hand). */
   refs?: Record<string, ResourceRef[]>;
-}): Promise<Journey> {
+}): Promise<JourneyEvidence> {
   const { session, logs: inWindow, resolvedRoots, root } = input;
   const [refs, proxyBase, offline, apiBase] = await Promise.all([
     input.refs ?? getResourceRefsForLogs(inWindow.map((log) => log.id)),
@@ -872,6 +909,7 @@ async function assemble(input: {
     ...(log.debugId ? { debugId: log.debugId } : {}),
     ...(log.requestId ? { requestId: log.requestId } : {}),
     createdAt: log.createdAt,
+    requestHeaders: log.requestHeaders,
     requestBody: log.requestBody,
     responseBody: log.responseBody,
     /* The address the call arrived on. The recording itself is the evidence
@@ -926,10 +964,11 @@ async function assemble(input: {
         : {}),
       attempts: event.attempts,
       rawBody: event.rawBody,
+      headers: event.headers,
     }));
 
   const forwardUrl = getForwardUrl();
-  const evidence: JourneyEvidence = {
+  return {
     session,
     proxyBase,
     targetLabel: offline ? "Local emulator" : (hostOf(apiBase) ?? apiBase),
@@ -953,8 +992,6 @@ async function assemble(input: {
         }
       : {}),
   };
-
-  return buildJourney(evidence);
 }
 
 /** The order id of the first create order call this recording answered. */

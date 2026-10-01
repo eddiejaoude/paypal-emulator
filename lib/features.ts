@@ -424,6 +424,13 @@ export const FEATURES: Feature[] = [
     area: "Your integration, observed",
   },
   {
+    title: "Debugging session export",
+    summary:
+      "Any journey, or a single request, delivery or resource, exports as one redacted zip a teammate or PayPal support can open without Studio: the trace, requests and responses, webhook headers and payloads, forwarding attempts, error explanations and your notes, each labeled by source, previewed file by file before it is saved, and never uploaded.",
+    href: "/docs/journeys",
+    area: "Your integration, observed",
+  },
+  {
     title: "Cassette record & replay",
     summary:
       "Record a sandbox session through the proxy to a file, then replay it offline byte-for-byte — matched on method, path and normalised body, with credentials masked before the file is written and a strict mode that fails an unrecorded call instead of falling through.",

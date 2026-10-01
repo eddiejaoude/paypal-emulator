@@ -481,6 +481,12 @@ export interface JourneyCall {
   debugId?: string;
   requestId?: string;
   createdAt: string;
+  /**
+   * The forwarded request headers as the proxy stored them, credential
+   * values already masked. The trace never reads them; the debugging session
+   * export (lib/debug-session.ts) carries them beside the bodies.
+   */
+  requestHeaders: Readonly<Record<string, string>>;
   requestBody: string;
   responseBody: string;
   /** The `host` header the application addressed, when it sent one. */
@@ -505,6 +511,11 @@ export interface JourneyDelivery {
   forwardBlockReason?: ForwardBlockReason | null;
   attempts: readonly ForwardAttempt[];
   rawBody: string;
+  /**
+   * The delivery headers as stored. The trace never reads them; the
+   * debugging session export carries the allow-listed ones.
+   */
+  headers: Readonly<Record<string, string>>;
 }
 
 /**
