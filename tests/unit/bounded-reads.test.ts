@@ -397,6 +397,38 @@ describe("the invoices page reads one page of invoices", () => {
     );
     expect(at(listed, 0).args).toEqual([PAGE_SIZE, 2 * PAGE_SIZE]);
   });
+
+  // The emulator stamps a create with a millisecond clock, so two invoices
+  // can share a created_at. Inserted A, B, C, the index alone yields them in
+  // insertion order; only the id tie-break makes the pages C, B then A, each
+  // row on exactly one page.
+  it("breaks a created_at tie on the id so no row lands on two pages", async () => {
+    const store = await import("@/lib/invoice-store");
+    const tie = "2026-09-01T03:00:00.000Z";
+    await store.clearInvoices();
+    try {
+      for (const [n, letter] of ["A", "B", "C"].entries()) {
+        await store.insertInvoice({
+          ...invoice(n),
+          id: `INV2-TIE-${letter}`,
+          createdAt: tie,
+          updatedAt: tie,
+        });
+      }
+      const first = await store.getInvoicesPage(1, 2);
+      const second = await store.getInvoicesPage(2, 2);
+      expect(first.invoices.map((i) => i.id)).toEqual([
+        "INV2-TIE-C",
+        "INV2-TIE-B",
+      ]);
+      expect(second.invoices.map((i) => i.id)).toEqual(["INV2-TIE-A"]);
+    } finally {
+      await store.clearInvoices();
+      for (let n = 0; n < INVOICES; n += 1) {
+        await store.insertInvoice(invoice(n));
+      }
+    }
+  });
 });
 
 // The Payouts page listed the newest 100 batches and stopped, the same wall
@@ -508,6 +540,43 @@ describe("the payouts page reads one page of batches", () => {
       expect(result.batches).toEqual([]);
       expect(result.currency).toBe("USD");
     } finally {
+      for (let n = 0; n < BATCHES; n += 1) {
+        await store.insertPayoutBatch(batch(n));
+      }
+    }
+  });
+
+  // Same contract as the invoices read: batches created in one millisecond
+  // share a created_at, and the id decides their order across pages.
+  it("breaks a created_at tie on the id so no batch lands on two pages", async () => {
+    const store = await import("@/lib/payout-store");
+    const tie = "2026-09-01T04:00:00.000Z";
+    await store.clearPayouts();
+    try {
+      for (const [n, letter] of ["A", "B", "C"].entries()) {
+        const tied = batch(n);
+        const tiedId = `PAYOUT-TIE-${letter}`;
+        await store.insertPayoutBatch({
+          ...tied,
+          id: tiedId,
+          items: tied.items.map((item) => ({
+            ...item,
+            id: `${tiedId}-ITEM`,
+            batchId: tiedId,
+          })),
+          createdAt: tie,
+          updatedAt: tie,
+        });
+      }
+      const first = await store.getPayoutBatchesPage(1, 2);
+      const second = await store.getPayoutBatchesPage(2, 2);
+      expect(first.batches.map((b) => b.id)).toEqual([
+        "PAYOUT-TIE-C",
+        "PAYOUT-TIE-B",
+      ]);
+      expect(second.batches.map((b) => b.id)).toEqual(["PAYOUT-TIE-A"]);
+    } finally {
+      await store.clearPayouts();
       for (let n = 0; n < BATCHES; n += 1) {
         await store.insertPayoutBatch(batch(n));
       }
