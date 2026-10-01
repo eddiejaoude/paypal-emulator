@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { clampPage } from "@/lib/paging";
 
 interface PaginationProps {
   page: number;
@@ -57,8 +58,11 @@ export function Pagination({
   hint,
   extraParams = {},
 }: PaginationProps) {
-  const totalPages = Math.max(1, Math.ceil(total / pageSize));
-  const current = Math.min(Math.max(1, page), totalPages);
+  const { page: current, lastPage: totalPages } = clampPage(
+    page,
+    total,
+    pageSize,
+  );
   const start = total === 0 ? 0 : (current - 1) * pageSize + 1;
   const end = Math.min(current * pageSize, total);
   // A ?page= past the last one shows no rows at all, so "51–60 of 60" would

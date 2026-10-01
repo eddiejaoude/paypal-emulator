@@ -3,6 +3,7 @@ import "server-only";
 import type { Row } from "@libsql/client";
 import { getDb } from "./db";
 import { parseEnum, parseJson } from "./row-parse";
+import { clampPage } from "./paging";
 import type {
   Invoice,
   InvoiceItem,
@@ -133,8 +134,7 @@ export async function getInvoicesPage(
   pageSize: number,
 ): Promise<InvoicesPage> {
   const counts = await countInvoices();
-  const lastPage = Math.max(1, Math.ceil(counts.total / pageSize));
-  const served = Math.min(Math.max(1, page), lastPage);
+  const { page: served } = clampPage(page, counts.total, pageSize);
   return {
     ...counts,
     invoices: await getInvoices(pageSize, (served - 1) * pageSize),

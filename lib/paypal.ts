@@ -130,6 +130,7 @@ import {
 import { hasStoredCredentials } from "@/lib/state-store";
 import { NO_SANDBOX_CREDENTIALS_MESSAGE } from "@/lib/credential-profiles";
 import { fmtCurrency } from "@/lib/format";
+import { clampPage } from "@/lib/paging";
 import { WEBHOOK_EVENTS } from "@/types";
 
 // ─── Request-level caching ───────────────────────────────────────────────────
@@ -398,8 +399,7 @@ export async function listSubscribersPage(
   const samples =
     !stored && (await samplesStandIn(hasSynced)) ? mockSubscribers : [];
   const total = stored ? storedTotal : samples.length;
-  const lastPage = Math.max(1, Math.ceil(total / pageSize));
-  const served = Math.min(Math.max(1, page), lastPage);
+  const { page: served } = clampPage(page, total, pageSize);
   const offset = (served - 1) * pageSize;
   return {
     subscribers: stored

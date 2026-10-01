@@ -3,6 +3,7 @@ import "server-only";
 import type { Row } from "@libsql/client";
 import { getDb } from "./db";
 import { parseEnum } from "./row-parse";
+import { clampPage } from "./paging";
 import type {
   PayoutBatch,
   PayoutBatchStatus,
@@ -157,9 +158,9 @@ async function itemsForBatch(batchId: string): Promise<PayoutItem[]> {
  * on the BATCHES — same convention as the other stores; a negative limit is
  * unbounded. `offset` skips that many batches first, so a caller pages with
  * countPayouts as the total, the same pair getInvoices and countInvoices form.
- *
  * The id breaks a created_at tie, so a batch can never appear on two pages or
  * on none: two batches created in one millisecond share a timestamp.
+ *
  * The items come back in one query for the whole page rather than one per
  * batch: a payouts list is the exact shape that turns into N+1 reads, and the
  * grouping is three lines here.
@@ -217,8 +218,7 @@ export async function getPayoutBatchesPage(
   pageSize: number,
 ): Promise<PayoutBatchesPage> {
   const counts = await countPayouts();
-  const lastPage = Math.max(1, Math.ceil(counts.total / pageSize));
-  const served = Math.min(Math.max(1, page), lastPage);
+  const { page: served } = clampPage(page, counts.total, pageSize);
   return {
     ...counts,
     batches: await getPayoutBatches(pageSize, (served - 1) * pageSize),
