@@ -105,6 +105,10 @@ test.describe("Header chrome", () => {
       )
         statusRequests.push(path);
     });
+    // Installed before the first load so a mount effect that defers its
+    // request behind a timer runs on the fake clock, and the window below is
+    // crossed without waiting it out for real (#535).
+    await page.clock.install();
 
     for (const route of ROUTES) {
       await page.goto(route);
@@ -112,8 +116,17 @@ test.describe("Header chrome", () => {
         page.getByRole("button", { name: IDLE_LABEL }),
       ).toBeEnabled();
     }
-    // Past the point where a mount effect would have fired on the last route.
-    await page.waitForTimeout(1_500);
+    // Past the point where a mount effect would have fired on the last route:
+    // the search trigger only reads `data-hydrated="true"` after its own
+    // subscription, itself a mount effect, has run (lib/use-command-shortcut),
+    // so the hydration commit's mount effects have all run by then, and the
+    // clock jump fires any timer one of them set. It stops well short of the
+    // header's slow refresh ticks (30s and 60s), which are not mount effects.
+    await expect(page.getByRole("button", { name: /Search/ })).toHaveAttribute(
+      "data-hydrated",
+      "true",
+    );
+    await page.clock.fastForward(1_500);
 
     // Zero, not "at most one": this server has no STUDIO_FORWARD_URL, so even
     // the reachability probe — the one value a server render cannot supply —

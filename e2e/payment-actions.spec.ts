@@ -129,8 +129,20 @@ test.describe("Payments page actions", () => {
 
     await row.getByRole("button", { name: "Capture", exact: true }).click();
     await expect(row.getByText("COMPLETED", { exact: true })).toBeVisible();
-    // A beat for a stray refresh to show up before counting.
-    await page.waitForTimeout(1_500);
+    // The settle signal is the success toast. useServerAction pushes it from
+    // `onSuccess`, the callback the old `router.refresh()` ran straight after
+    // (a292a29c), so once it is on screen a refresh, if there is one, has
+    // been dispatched. One frame and one task more let the router turn that
+    // dispatch into its GET before anything is counted (#535).
+    await expect(
+      page.getByRole("status", { name: "Action updates" }),
+    ).toContainText("PAYMENT.CAPTURE.COMPLETED sent");
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) =>
+          requestAnimationFrame(() => setTimeout(resolve, 0)),
+        ),
+    );
 
     expect(actionPosts).toHaveLength(1);
     expect(refreshGets).toEqual([]);

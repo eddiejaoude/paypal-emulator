@@ -104,6 +104,17 @@ test.describe("Retry forward", () => {
       })
       .toBe(1);
 
+    // Every retry the page sends, counted at the source: a second PUT is a
+    // second forward, whatever the sink has recorded by the time we look.
+    const retries: string[] = [];
+    page.on("request", (req) => {
+      if (req.method() === "PUT" && new URL(req.url()).pathname === ROUTE)
+        retries.push(req.url());
+    });
+    // Installed before the load so the drawer's own timer (the button's
+    // return to idle) is the fake one and can be run below without waiting
+    // it out for real (#535).
+    await page.clock.install();
     await page.goto(`/dashboard/webhooks?event=${encodeURIComponent(id)}`);
     const dialog = page.getByRole("dialog");
     await expect(dialog).toBeVisible();
@@ -124,8 +135,20 @@ test.describe("Retry forward", () => {
       .toBe(2);
 
     // ...and it stays at two: a retry that fired again on re-render, or a
-    // queued duplicate, would show up here.
-    await page.waitForTimeout(2_000);
+    // queued duplicate, would show up here. The retry re-renders the drawer
+    // after it answers: when the re-fetched event lands (two attempts in its
+    // timeline), and when the button returns to idle 3s later
+    // (scheduleResendIdle, components/dashboard/webhooks/payload-drawer.tsx).
+    // Both are waited on, the second by jumping the clock past it, before
+    // anything is counted (#535).
+    await expect(
+      dialog.getByRole("heading", { name: "Delivery attempts (2)" }),
+    ).toBeVisible();
+    await page.clock.fastForward(3_000);
+    await expect(
+      dialog.getByRole("button", { name: "Retry forward" }),
+    ).toBeVisible();
+    expect(retries).toHaveLength(1);
     const settled = await deliveriesFor(request, id);
     expect(settled).toHaveLength(2);
     // The re-forward is the SAME payload, byte for byte — a re-serialised
