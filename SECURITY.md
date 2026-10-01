@@ -124,9 +124,15 @@ machine, by mode" below. Understanding both helps you judge what matters:
 - **The Cloudflare tunnel exposes exactly one route.** When you enable the
   tunnel, the host gate (`proxy.ts`) rejects every tunnel-origin request
   except `POST /api/webhooks/paypal` with an empty 404. That route fails
-  closed: deliveries are refused while no webhook is registered, replayed
-  transmission ids are ignored, bodies are size-capped, and Studio only acts
-  on events whose signature PayPal verified.
+  closed: deliveries are refused while no webhook is registered, a replayed
+  delivery is never stored or processed twice, bodies are size-capped, and
+  Studio only acts on events whose signature PayPal verified. A replay is
+  not always dropped, though: a verbatim copy of a verified attempt (same
+  transmission id, bytes and headers) verifies again, because its signature
+  is genuine, and is relayed to your handler like any PayPal redelivery.
+  Studio does not depend on the transmission id being fresh, so your
+  handler's own de-duplication by event id is what absorbs it, exactly as it
+  must in production.
 - **Studio does not relay what it cannot authenticate.** A delivery whose
   signature verification returns `FAILURE`, and any tunnel-origin delivery
   Studio could not verify at all, is stored and shown in the Webhooks page
@@ -152,28 +158,35 @@ machine, by mode" below. Understanding both helps you judge what matters:
   redelivery (matched on the event id in the body) or by the UI's **Re-verify
   signature** action — never by a manual re-forward, which cannot establish a
   signature. The promotion to verified is a conditional UPDATE, so concurrent
-  redeliveries forward exactly once; a crash between promotion and forward
-  leaves a verified, unforwarded row visible in the UI rather than risking a
-  silent double delivery.
+  redeliveries promote and process the event once; a crash between promotion
+  and forward leaves a verified, unforwarded row visible in the UI, and PayPal,
+  which never got its 2xx, redelivers it.
 - **One stored delivery per PayPal event, enforced by the database.** The
   dedupe key is the event id inside the body — the identifier PayPal
   documents for it, and the only one stable across attempts, since the
   `PayPal-Transmission-Id` header names one ATTEMPT and each retry is
   re-signed. It is a `UNIQUE` index and the insert is `ON CONFLICT DO
 NOTHING`, so the gate is one atomic statement: two redeliveries arriving at
-  once cannot both find nothing and both forward, and a certificate rotation
+  once cannot both find nothing and both store and process it, and a certificate rotation
   between attempts does not produce a second row either. The transmission id
   stays the primary key underneath, so a replayed or id-colliding delivery
-  still cannot overwrite a stored one. Every caller forwards and processes
-  only when the insert reports that IT stored the row.
-- **The acknowledgement is on PayPal's clock, not your handler's.** PayPal
-  redelivers anything it did not get a 2xx for within roughly 30 seconds, so
-  the receive path asks verify-webhook-signature once with a 5-second timeout
-  and relays to `STUDIO_FORWARD_URL` without waiting for the answer. Neither
-  a PayPal outage nor a hung local handler can push the acknowledgement past
-  PayPal's window and earn a duplicate delivery. Nothing about the fail-closed
-  decision moves: it is made before the relay starts, and a delivery that
-  fails it is never queued at all.
+  still cannot overwrite a stored one. Only the attempt whose insert stored
+  the row (or whose update promoted a held one) processes the event; later
+  attempts of a verified event are relayed to the app but never stored or
+  processed again.
+- **The acknowledgement is your handler's answer, bounded by PayPal's
+  clock.** A tunnel delivery's forward is awaited, and PayPal is told 200 when
+  the handler answered 2xx and 502 when it refused, timed out, or could not
+  be reached, so PayPal's own retries recover a failing handler (#345).
+  PayPal gives up waiting after roughly 30 seconds, so the receive path asks
+  verify-webhook-signature once with a 5-second timeout, gives the handler at
+  most 5 seconds, and never starts a forward with less than 1 second of its
+  25-second budget from arrival left (it answers 503 instead). Neither a
+  PayPal outage nor a hung local handler can push the acknowledgement past
+  PayPal's window.
+  Nothing about the fail-closed decision moves: it is made before the relay
+  starts, a delivery that fails it is never relayed, and a redelivery is
+  relayed only after its own signature verifies.
 - **Stored tunnel deliveries are capped.** The tunnel is internet-reachable,
   so an unauthenticated sender could otherwise grow the event table until the
   disk is full. Studio keeps at most 5000 deliveries that arrived through the
