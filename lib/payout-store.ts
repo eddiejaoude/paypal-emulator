@@ -158,6 +158,8 @@ async function itemsForBatch(batchId: string): Promise<PayoutItem[]> {
  * unbounded. `offset` skips that many batches first, so a caller pages with
  * countPayouts as the total, the same pair getInvoices and countInvoices form.
  *
+ * The id breaks a created_at tie, so a batch can never appear on two pages or
+ * on none: two batches created in one millisecond share a timestamp.
  * The items come back in one query for the whole page rather than one per
  * batch: a payouts list is the exact shape that turns into N+1 reads, and the
  * grouping is three lines here.
@@ -169,7 +171,7 @@ export async function getPayoutBatches(
   const db = await getDb();
   const batches = await db.execute({
     sql: `SELECT ${BATCH_COLUMNS} FROM payout_batches
-          ORDER BY created_at DESC LIMIT ? OFFSET ?`,
+          ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`,
     args: [limit, offset],
   });
   if (batches.rows.length === 0) return [];

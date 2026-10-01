@@ -92,7 +92,10 @@ export async function insertInvoice(invoice: Invoice): Promise<void> {
 }
 
 /**
- * Invoices, newest first (uses idx_inv_created_at).
+ * Invoices, newest first (uses idx_inv_created_at). The id breaks a
+ * created_at tie, so a row can never appear on two pages or on none: the
+ * emulator stamps every create with a millisecond clock, and two in one tick
+ * would otherwise sort however the index yields equal keys.
  *
  * `limit` is a SQL LIMIT, not a slice — same convention as getDisputes: the
  * page lists a bounded set and takes its headline figures from
@@ -103,7 +106,8 @@ export async function insertInvoice(invoice: Invoice): Promise<void> {
 export async function getInvoices(limit = -1, offset = 0): Promise<Invoice[]> {
   const db = await getDb();
   const result = await db.execute({
-    sql: `SELECT ${COLUMNS} FROM invoices ORDER BY created_at DESC LIMIT ? OFFSET ?`,
+    sql: `SELECT ${COLUMNS} FROM invoices
+          ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`,
     args: [limit, offset],
   });
   return result.rows.map(rowToInvoice);
