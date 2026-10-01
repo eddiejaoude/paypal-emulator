@@ -76,6 +76,13 @@ export async function expectNoViolationsOfRule(
   label: string,
   ruleId: string,
 ): Promise<void> {
+  // A disabled rule would be selected and then switched off, so axe would
+  // run nothing and the pin would pass while checking nothing.
+  if (ruleId in DISABLED_RULES) {
+    throw new Error(
+      `${ruleId} is disabled in DISABLED_RULES: ${DISABLED_RULES[ruleId]}`,
+    );
+  }
   const { violations } = await new AxeBuilder({ page })
     .withRules(ruleId)
     .disableRules(Object.keys(DISABLED_RULES))
