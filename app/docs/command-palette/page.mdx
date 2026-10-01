@@ -9,7 +9,7 @@ Type to filter; results are grouped and the highlighted row is the one **Enter**
 | Group       | What it is                                                                                      | Enter does                    |
 | ----------- | ----------------------------------------------------------------------------------------------- | ----------------------------- |
 | **Pages**   | Every dashboard page, from the one navigation definition the sidebar renders                    | Navigates to the page         |
-| **Actions** | Developer verbs — the same operations the [MCP tools](/docs/mcp) call                           | Runs the action, reports back |
+| **Actions** | Developer verbs: the same operations the [MCP tools](/docs/mcp) call                            | Runs the action, reports back |
 | **Records** | Orders, transactions, webhook events, and subscribers from your data (capped at 500 per source) | Opens the record's detail     |
 
 An empty query lists the pages, so ⌘K then arrow keys works before you type anything.
@@ -18,11 +18,11 @@ An empty query lists the pages, so ⌘K then arrow keys works before you type an
 
 The palette can drive Studio, not just navigate it. Each action runs the same Server Action the matching MCP tool calls, so the palette and an agent take one code path:
 
-- **Webhook relay** — enable or stop the [Cloudflare tunnel](/docs/webhooks), or start/stop poll mode.
-- **Sync & mode** — sync real PayPal data, switch between Sandbox and offline, or reload the sample dataset.
-- **Fire a simulated event** — one entry per simulatable webhook type, seeded with a real record from your data so your handler can look it up. The delivery lands in the [webhook feed](/dashboard/webhooks).
-- **Run a journey** — kick off any of the [scripted scenarios](/docs/scenarios).
-- **Create order** and **apply catalog** — the sandbox mutations and [catalog-as-code](/docs/catalog) reconcile.
+- **Webhook relay**: enable or stop the [Cloudflare tunnel](/docs/webhooks), or start/stop poll mode.
+- **Sync & mode**: sync real PayPal data, switch between Sandbox and offline, or reload the sample dataset.
+- **Fire a simulated event**: one entry per simulatable webhook type, seeded with a real record from your data so your handler can look it up. The delivery lands in the [webhook feed](/dashboard/webhooks).
+- **Run a journey**: kick off any of the [scripted scenarios](/docs/scenarios).
+- **Create order** and **apply catalog**: the sandbox mutations and [catalog-as-code](/docs/catalog) reconcile.
 
 Results report through a toast, with a link to what the action just did (the created order, the fired event's feed).
 
@@ -30,5 +30,5 @@ Results report through a toast, with a link to what the action just did (the cre
 
 The palette only offers what the current mode can do:
 
-- **Offline** hides sync and poll mode — there is no PayPal to reach — but keeps the emulator's fire-event and journey verbs.
+- **Offline** hides sync and poll mode (there is no PayPal to reach) but keeps the emulator's fire-event and journey verbs.
 - **Sandbox** hides the offline-only journeys.

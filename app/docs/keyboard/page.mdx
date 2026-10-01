@@ -1,6 +1,6 @@
 # Keyboard shortcuts
 
-Studio is built to sit open all day beside your editor, so the whole dashboard is reachable from the keyboard — the same `g`-then-letter, `j`/`k`, `?` bindings you already have in your fingers from Linear, GitHub and Vercel.
+Studio is built to sit open all day beside your editor, so the whole dashboard is reachable from the keyboard: the same `g`-then-letter, `j`/`k`, `?` bindings you already have in your fingers from Linear, GitHub and Vercel.
 
 Press <kbd>?</kbd> anywhere in the dashboard to see this list as an overlay. Shortcuts never fire while you are typing in a field or while a dialog is open, so they never eat a character you meant for a search box.
 
@@ -29,7 +29,7 @@ Press <kbd>g</kbd>, then the page's letter. The same letter is shown in each sid
 | <kbd>g</kbd> <kbd>h</kbd> | Health        |
 | <kbd>g</kbd> <kbd>l</kbd> | Sync History  |
 
-The letters live next to the pages in [`components/layout/nav-items.ts`](https://github.com/eddiejaoude/paypal-dev-studio/blob/main/components/layout/nav-items.ts), the one place the rail, the command palette and these shortcuts all read — so a page can never disagree with its own shortcut.
+The letters live next to the pages in [`components/layout/nav-items.ts`](https://github.com/eddiejaoude/paypal-dev-studio/blob/main/components/layout/nav-items.ts), the one place the rail, the command palette and these shortcuts all read, so a page can never disagree with its own shortcut.
 
 ## Global
 
@@ -43,12 +43,12 @@ The letters live next to the pages in [`components/layout/nav-items.ts`](https:/
 
 The Payments, Webhooks, API Requests, Customers, Activity, Invoices and Payouts tables carry a cursor. It starts on the first row, so you never have to reach for the mouse to open the first thing you see.
 
-| Keys                        | Action                                                                  |
-| --------------------------- | ----------------------------------------------------------------------- |
-| <kbd>j</kbd> / <kbd>↓</kbd> | Move the cursor to the next row                                         |
-| <kbd>k</kbd> / <kbd>↑</kbd> | Move the cursor to the previous row                                     |
-| <kbd>Enter</kbd>            | Open the focused row — its drawer, its detail page or its inline expand |
-| <kbd>Esc</kbd>              | Close the drawer and return focus to the row that opened it             |
+| Keys                        | Action                                                                 |
+| --------------------------- | ---------------------------------------------------------------------- |
+| <kbd>j</kbd> / <kbd>↓</kbd> | Move the cursor to the next row                                        |
+| <kbd>k</kbd> / <kbd>↑</kbd> | Move the cursor to the previous row                                    |
+| <kbd>Enter</kbd>            | Open the focused row: its drawer, its detail page or its inline expand |
+| <kbd>Esc</kbd>              | Close the drawer and return focus to the row that opened it            |
 
 Exactly one row is in the Tab order at a time, so <kbd>Tab</kbd> reaches the list in a single stop and moves past it rather than through every row.
 
