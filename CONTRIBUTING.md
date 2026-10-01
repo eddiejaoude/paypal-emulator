@@ -1146,7 +1146,7 @@ problem as `file:line: message`:
 | `routes`       | Absolute `/…` links in docs, page routes merely named in prose (`/docs…`, `/dashboard…`, `/setup`), and literal `href` values in `app/`, `components/` and `lib/` all resolve to a real App Router page, route handler or metadata route (this is what covers the landing page's feature cards, wherever their inventory lives) |
 | `placeholders` | `OWNER/REPO`, `<your-repo-url>` and `<repo-url>` are gone from the publishing surface                                                                                                                                                                                                                                           |
 | `anchors`      | Every `#heading-anchor` referenced in the repo exists in the file (or MDX page) it points at                                                                                                                                                                                                                                    |
-| `architecture` | Every source range an architecture diagram cites (`docs/**/*.architecture.json`) is inside a file that exists, and still contains the match string its sibling `*.citations.json` names for it. See [Architecture diagram citations](#architecture-diagram-citations)                                                           |
+| `architecture` | Every source range an architecture diagram cites (any `**/*.architecture.json` in the repository) is inside a file that exists, and still contains the match string its sibling `*.citations.json` names for it. See [Architecture diagram citations](#architecture-diagram-citations)                                          |
 
 So: add an environment variable, document it in the same PR. Rename a
 heading, and every link to it is found for you. `http://localhost:2999/…`
@@ -1219,7 +1219,11 @@ To add or move a citation:
    to sit nearby.
 3. Set `meta.repository.revision` to a commit on `main` where every cited
    range holds that text, because the diagram's links are permalinks to that
-   commit.
+   commit. When a citation points at code your pull request adds, no commit
+   on `main` has it yet: commit the code first, set the revision to that
+   branch commit, and regenerate in a later commit. GitHub keeps a pull
+   request's commits after a squash merge, so the links keep resolving.
+   Point the revision back at `main` the next time the diagram changes.
 4. Regenerate the HTML and run the check:
 
 ```bash
@@ -1230,9 +1234,11 @@ node <archify>/bin/archify.mjs deliver architecture \
 npm run check:docs
 ```
 
-A match string with no citation, a citation with no match string, a range
+A match string with no citation, a citation with no match string, a
+citation with no `line` (a whole-file citation can never drift), a range
 that ends past the end of its file and a path that is not a file all fail
-the check too.
+the check too. Any `*.architecture.json` in the repository is checked, not
+only the one under `docs/architecture/`.
 
 ### The claims a path cannot express
 
