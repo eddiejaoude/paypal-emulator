@@ -30,7 +30,11 @@ import {
   NO_RESPONSE_EXPLANATION,
   type ErrorExplanation,
 } from "@/lib/paypal-errors";
-import { endpointTemplate, type ResourceRef } from "@/lib/request-correlation";
+import {
+  endpointTemplate,
+  resourceRefKey,
+  type ResourceRef,
+} from "@/lib/request-correlation";
 import { MOCK_REQUEST_ID_PREFIX } from "@/lib/sample-ids";
 
 /**
@@ -333,8 +337,16 @@ export function groupFailures(calls: readonly InboxCall[]): ErrorInbox {
     group.members.push(member);
     const bucket = bucketOf(Date.parse(call.createdAt));
     group.trend[bucket] = (group.trend[bucket] ?? 0) + 1;
+    // Keyed on the kind as well as the id: an id string is only unique
+    // within a kind, and each link below carries its kind, so collapsing on
+    // the id alone dropped a link (the #384 collision).
     for (const ref of call.resourceRefs) {
-      if (!group.resources.some((seen) => seen.id === ref.id)) {
+      const refKey = resourceRefKey(ref.kind, ref.id);
+      if (
+        !group.resources.some(
+          (seen) => resourceRefKey(seen.kind, seen.id) === refKey,
+        )
+      ) {
         group.resources.push(ref);
       }
     }

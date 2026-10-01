@@ -19,7 +19,10 @@ import {
 } from "@/lib/error-groups";
 import { fmtTimeWithSeconds, httpStatusClass } from "@/lib/format";
 import { RESPONSES_DOCS } from "@/lib/paypal-errors";
-import { RESOURCE_KIND_LABELS } from "@/lib/request-correlation";
+import {
+  RESOURCE_KIND_LABELS,
+  resourceRefKey,
+} from "@/lib/request-correlation";
 
 /**
  * The recurring-error inbox (#355): failed calls in the retained window,
@@ -214,7 +217,7 @@ function GroupCard({ group }: { group: ErrorGroup }) {
             {group.resources.length > 0 ? (
               <ul className="flex flex-wrap gap-2 text-xs">
                 {group.resources.map((ref) => (
-                  <li key={ref.id}>
+                  <li key={resourceRefKey(ref.kind, ref.id)}>
                     <ButtonLink
                       href={`/dashboard/requests?${new URLSearchParams({ resource: ref.id, kind: ref.kind }).toString()}`}
                       variant="link"

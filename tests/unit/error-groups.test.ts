@@ -325,6 +325,19 @@ describe("the inbox and the Requests table filtered to a group", () => {
         recorded({
           id: `req-${order}`,
           path: `/v2/checkout/orders/${order}/capture`,
+          // The newest call also names ORDER-A, as a capture this time. An id
+          // string is only unique within a kind, so the group must keep both
+          // links rather than the first kind it saw (#384).
+          ...(order === "ORDER-C"
+            ? {
+                responseBody: JSON.stringify({
+                  ...JSON.parse(NOT_APPROVED),
+                  supplementary_data: {
+                    related_ids: { capture_id: "ORDER-A" },
+                  },
+                }),
+              }
+            : {}),
         }),
       );
     }
@@ -338,10 +351,11 @@ describe("the inbox and the Requests table filtered to a group", () => {
     const inbox = await getErrorInbox();
     const group = inbox.groups.find((g) => g.count === 3);
     expect(group).toBeDefined();
-    expect(group?.resources.map((ref) => ref.id)).toEqual([
-      "ORDER-C",
-      "ORDER-B",
-      "ORDER-A",
+    expect(group?.resources.map((ref) => `${ref.kind} ${ref.id}`)).toEqual([
+      "order ORDER-C",
+      "capture ORDER-A",
+      "order ORDER-B",
+      "order ORDER-A",
     ]);
 
     const filter = { by: "errorGroup" as const, value: group?.id ?? "" };
