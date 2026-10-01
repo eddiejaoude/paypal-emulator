@@ -108,8 +108,8 @@ test.describe("Accessibility", () => {
   // under COVERAGE=1 (repeatEach: 20, --workers=1), each route test averaged
   // 0.88s with a 1.7s maximum, about 40s for the 45 routes against 62s for
   // the walk.
-  // The describe keeps the old title, so `--grep "every page route"` still
-  // selects the walk.
+  // The describe keeps the old title, so `--grep "every page route"` and the
+  // repro command in #510 still select the per-route audits.
   test.describe("every page route has no serious violations", () => {
     for (const route of PAGE_ROUTES) {
       if (AUDITED_ELSEWHERE[route]) continue;
