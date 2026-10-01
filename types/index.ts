@@ -2,6 +2,7 @@ import type {
   DeliveryOrigin,
   EventVerification,
   ForwardBlockReason,
+  ForwardTrigger,
 } from "@/lib/webhook-policy";
 
 // ─── Payments: two distinct PayPal models ────────────────────────────────────
@@ -460,6 +461,10 @@ export interface WebhookDeliveryAttempt {
   latencyMs: number;
   url: string;
   error?: string;
+  /** The PayPal transmission id the attempt carried, when it carried one. */
+  transmissionId?: string;
+  /** What sent it; absent on attempts recorded before Studio tracked it. */
+  trigger?: ForwardTrigger;
 }
 
 export interface WebhookEvent {
@@ -506,6 +511,11 @@ export interface WebhookEvent {
    */
   processed?: boolean | null;
   timestamp: string;
+  /**
+   * How many times Studio's Retry forward re-sent this delivery. A PayPal
+   * redelivery is not a retry: it is another delivery, listed in `attempts`
+   * with its own transmission id. See retryCount in lib/event-mapping.ts.
+   */
   retries: number;
   payload: Record<string, unknown>;
   attempts: WebhookDeliveryAttempt[];
