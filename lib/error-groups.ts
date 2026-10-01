@@ -370,17 +370,27 @@ export function groupFailures(calls: readonly InboxCall[]): ErrorInbox {
  * Which way a group is moving: its occurrences in the older half of the
  * window against the newer half. The halves are the trend's own slices, so
  * the sentence and the bars beside it can never disagree.
+ *
+ * A group with nothing in the older half is `new` rather than rising: a
+ * single call would otherwise read as "getting worse", and an inbox that
+ * ranks failures must not use one word for a trend and for a one-off.
  */
 export function trendSummary(trend: readonly number[]): {
   older: number;
   newer: number;
-  direction: "rising" | "falling" | "steady";
+  direction: "new" | "rising" | "falling" | "steady";
 } {
   const half = Math.floor(trend.length / 2);
   const sum = (slice: readonly number[]) => slice.reduce((a, b) => a + b, 0);
   const older = sum(trend.slice(0, half));
   const newer = sum(trend.slice(half));
   const direction =
-    newer > older ? "rising" : newer < older ? "falling" : "steady";
+    older === 0 && newer > 0
+      ? "new"
+      : newer > older
+        ? "rising"
+        : newer < older
+          ? "falling"
+          : "steady";
   return { older, newer, direction };
 }

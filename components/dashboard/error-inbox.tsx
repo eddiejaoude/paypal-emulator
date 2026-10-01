@@ -51,11 +51,13 @@ function Trend({ trend }: { trend: readonly number[] }) {
   const peak = Math.max(1, ...trend);
   const { older, newer, direction } = trendSummary(trend);
   const word =
-    direction === "rising"
-      ? "Rising"
-      : direction === "falling"
-        ? "Falling"
-        : "Steady";
+    direction === "new"
+      ? "New"
+      : direction === "rising"
+        ? "Rising"
+        : direction === "falling"
+          ? "Falling"
+          : "Steady";
   return (
     <span className="flex items-center gap-2">
       <span aria-hidden="true" className="flex h-4 items-end gap-px">

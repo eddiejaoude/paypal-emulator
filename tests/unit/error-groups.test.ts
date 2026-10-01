@@ -286,6 +286,17 @@ describe("grouping failed calls", () => {
       direction: "rising",
     });
   });
+
+  it("calls a group with nothing in the older half new, not rising", () => {
+    const oneOff = Array.from({ length: TREND_BUCKETS }, (_, index) =>
+      index === TREND_BUCKETS - 1 ? 1 : 0,
+    );
+    expect(trendSummary(oneOff)).toEqual({
+      older: 0,
+      newer: 1,
+      direction: "new",
+    });
+  });
 });
 
 // The store is reached through `await import`, as every database test here
