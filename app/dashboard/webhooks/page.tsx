@@ -1,8 +1,16 @@
 import {
   listWebhookEvents,
+  listWebhookEventsForHealth,
   listWebhookEventsPage,
   listWebhookEndpoints,
 } from "@/lib/paypal";
+import {
+  healthFilterLabel,
+  healthFilterParams,
+  parseHealthFilter,
+  type WebhookHealthFilter,
+} from "@/lib/health-history";
+import { fmtIsoLondon } from "@/lib/format";
 import { getTunnelStatus } from "@/app/actions/tunnel";
 import { getUnverifiedForwardOverride, hasForwardUrl } from "@/lib/env";
 import { deleteWebhookEndpoint } from "@/app/actions/webhook";
@@ -23,20 +31,62 @@ export const metadata: Metadata = { title: navLabel("webhooks") };
 
 const PAGE_SIZE = 20;
 
+/**
+ * What the list says it is while it holds the deliveries behind one count on
+ * the Health page (#353). Written here, beside the query, because what the
+ * window means differs by metric: a verdict was counted when its delivery
+ * arrived, a handler answer when its attempt was made.
+ */
+function healthListDescription(
+  filter: WebhookHealthFilter,
+  total: number,
+): string {
+  const span = `between ${fmtIsoLondon(filter.range.from)} and ${fmtIsoLondon(filter.range.to)} (Europe/London)`;
+  const deliveries = total === 1 ? "1 delivery" : `${total} deliveries`;
+  return filter.metric === "handler"
+    ? `${deliveries} with at least one such attempt ${span}, newest first. The Health page counts attempts, so a delivery retried in the window counts once per attempt there.`
+    : `${deliveries} received ${span}, newest first.`;
+}
+
 export default async function WebhooksPage({
   searchParams,
 }: {
-  searchParams: Promise<{ event?: string; page?: string }>;
+  searchParams: Promise<{
+    event?: string;
+    page?: string;
+    health?: string;
+    from?: string;
+    to?: string;
+  }>;
 }) {
   // ?event=<id> deep-links straight into the payload drawer (used by Cmd+K
   // search results). Reading searchParams also keeps this page dynamic.
-  const { event, page: pageParam } = await searchParams;
+  const {
+    event,
+    page: pageParam,
+    health: healthParam,
+    from,
+    to,
+  } = await searchParams;
   const override = getUnverifiedForwardOverride();
   const page = Math.max(1, parseInt(pageParam ?? "1", 10) || 1);
+  // A count on the Health page links here with its outcome and window. An
+  // API outcome is the Requests page's to answer, and is ignored here.
+  const parsed = parseHealthFilter({ health: healthParam, from, to });
+  const healthFilter = parsed && parsed.metric !== "api" ? parsed : null;
 
-  const [{ events, total }, recentEvents, endpoints, tunnelState, coverage] =
+  const [stored, filtered, recentEvents, endpoints, tunnelState, coverage] =
     await Promise.all([
-      listWebhookEventsPage(page, PAGE_SIZE),
+      // The Total Events tile counts every stored event whatever the feed is
+      // narrowed to, so a filtered page asks for that count with a page of no
+      // rows rather than reading twenty it would not show.
+      listWebhookEventsPage(
+        healthFilter ? 1 : page,
+        healthFilter ? 0 : PAGE_SIZE,
+      ),
+      healthFilter
+        ? listWebhookEventsForHealth(healthFilter, page, PAGE_SIZE)
+        : null,
       // Recent (≤200) events for the delivery stats — payloads stay on the
       // server; only the numbers below reach the client.
       listWebhookEvents(),
@@ -70,8 +120,8 @@ export default async function WebhooksPage({
       coverage={
         <HandlerCoverage report={coverage} hasForwardTarget={hasForwardUrl()} />
       }
-      events={events}
-      total={total}
+      events={(filtered ?? stored).events}
+      total={stored.total}
       page={page}
       pageSize={PAGE_SIZE}
       endpoints={endpoints}
@@ -89,6 +139,16 @@ export default async function WebhooksPage({
       activeTunnelWebhookId={tunnelState.webhookId}
       onDeleteEndpoint={deleteWebhookEndpoint}
       initialEventId={event ?? null}
+      healthFilter={
+        healthFilter && filtered
+          ? {
+              title: healthFilterLabel(healthFilter),
+              description: healthListDescription(healthFilter, filtered.total),
+              total: filtered.total,
+              params: healthFilterParams(healthFilter),
+            }
+          : null
+      }
     />
   );
 }

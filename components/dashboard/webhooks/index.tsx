@@ -16,7 +16,8 @@ import { EndpointsSection } from "@/components/dashboard/webhooks/endpoints";
 import { EventFeed } from "@/components/dashboard/webhooks/event-feed";
 import { EventDrawer } from "@/components/dashboard/webhooks/payload-drawer";
 import { exportFixtureLibrary } from "@/app/actions/fixtures";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonLink } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import { useServerAction } from "@/components/ui/use-server-action";
 
 // ─── Fixture library export ───────────────────────────────────────────────────
@@ -133,6 +134,18 @@ interface Props {
   onDeleteEndpoint: (id: string) => Promise<DeleteWebhookResult>;
   /** Event to preselect in the drawer (from ?event= deep links). */
   initialEventId?: string | null;
+  /**
+   * Set while the feed holds the deliveries behind one count on the Health
+   * page (#353): what the list is, how many it holds, and the query that
+   * keeps it on paging. `total` above still counts every stored event, which
+   * is what the tiles report.
+   */
+  healthFilter?: {
+    title: string;
+    description: string;
+    total: number;
+    params: Record<string, string>;
+  } | null;
 }
 
 export function WebhooksClient({
@@ -148,6 +161,7 @@ export function WebhooksClient({
   activeTunnelWebhookId,
   onDeleteEndpoint,
   initialEventId = null,
+  healthFilter = null,
 }: Props) {
   const [selectedId, setSelectedId] = useState<string | null>(initialEventId);
   const closeDrawer = useCallback(() => setSelectedId(null), []);
@@ -202,15 +216,46 @@ export function WebhooksClient({
             onDeleteEndpoint={onDeleteEndpoint}
             trackedEventTypes={trackedEventTypes}
           />
+          {healthFilter && (
+            <Card>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-zinc-100">
+                    {healthFilter.title}
+                  </p>
+                  <p className="mt-0.5 text-xs text-zinc-400">
+                    {healthFilter.description}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-3">
+                  <ButtonLink
+                    href="/dashboard/health"
+                    variant="link"
+                    className="text-xs text-blue-400 hover:text-blue-300"
+                  >
+                    Back to health
+                  </ButtonLink>
+                  <ButtonLink
+                    href="/dashboard/webhooks"
+                    variant="link"
+                    className="text-xs text-blue-400 hover:text-blue-300"
+                  >
+                    Show all events
+                  </ButtonLink>
+                </div>
+              </div>
+            </Card>
+          )}
 
           <EventFeed
             events={events}
-            total={total}
+            total={healthFilter?.total ?? total}
             page={page}
             pageSize={pageSize}
             acceptanceRate={acceptanceRate}
             acceptanceOf={acceptanceOf}
             seededSamples={seededSamples}
+            filterParams={healthFilter?.params}
             onSelect={setSelectedId}
           />
         </div>

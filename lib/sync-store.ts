@@ -2204,6 +2204,7 @@ export async function resetAllStudioData(): Promise<void> {
       `DELETE FROM api_logs`,
       `DELETE FROM api_log_resources`,
       `DELETE FROM journeys`,
+      `DELETE FROM health_buckets`,
     ],
     "write",
   );
