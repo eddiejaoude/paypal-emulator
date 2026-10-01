@@ -13,7 +13,7 @@ immediately, and only afterwards does each item succeed, fail, get blocked, or
 sit unclaimed because the recipient has no PayPal account yet.
 
 That gap is where marketplaces lose money, and it is tedious to reach in
-sandbox — so offline you move the clock yourself.
+sandbox, so offline you move the clock yourself.
 
 ## The lifecycle
 
@@ -26,7 +26,7 @@ PENDING ──process──┤
 ```
 
 **A `SUCCESS` batch does not mean everybody was paid.** PayPal's own
-definition is "your payout batch was processed and completed — check the
+definition is "your payout batch was processed and completed. Check the
 status of each item for any holds or unclaimed transactions", and the emulator
 holds you to it: a batch can close `SUCCESS` with a `FAILED` item inside it.
 Read the items.
@@ -37,18 +37,18 @@ and then reads the items finds them already final.
 
 ## Endpoints
 
-| Method | Path                                    | What it does                                               |
-| ------ | --------------------------------------- | ---------------------------------------------------------- |
-| POST   | `/v1/payments/payouts`                  | `201` with the batch **header** and a link — not the items |
-| GET    | `/v1/payments/payouts/{id}`             | `200` with the batch and every item                        |
-| GET    | `/v1/payments/payouts-item/{id}`        | `200` with one item                                        |
-| POST   | `/v1/payments/payouts-item/{id}/cancel` | `200`; an `UNCLAIMED` item becomes `RETURNED`              |
+| Method | Path                                    | What it does                                              |
+| ------ | --------------------------------------- | --------------------------------------------------------- |
+| POST   | `/v1/payments/payouts`                  | `201` with the batch **header** and a link, not the items |
+| GET    | `/v1/payments/payouts/{id}`             | `200` with the batch and every item                       |
+| GET    | `/v1/payments/payouts-item/{id}`        | `200` with one item                                       |
+| POST   | `/v1/payments/payouts-item/{id}/cancel` | `200`; an `UNCLAIMED` item becomes `RETURNED`             |
 
 The create `201` carries the header only. An integration that expected the
 items there would break against sandbox, so the emulator does not offer them.
 
 Re-using a `sender_batch_id` is refused with a `400` whose `details[]` names
-the duplicate and whose `links` point at the **original** batch — PayPal's
+the duplicate and whose `links` point at the **original** batch. This is PayPal's
 documented 30-day duplicate guard. Follow the link; do not retry.
 
 ## Item outcomes are chosen by the amount
@@ -56,13 +56,13 @@ documented 30-day duplicate guard. Follow the link; do not retry.
 Studio's [magic amounts](/docs/failure-simulation) extend to payouts, using
 the same cents meanings as the rest of the emulator:
 
-| Amount ends           | What happens                                                                                       |
-| --------------------- | -------------------------------------------------------------------------------------------------- |
-| `.19`                 | the whole **batch** is `DENIED` — PayPal's preliminary checks refuse it, nothing processes, no fee |
-| `.09`                 | that **item** `FAILED` — the money stayed with you                                                 |
-| `.49`                 | that item is `UNCLAIMED` — accepted, not landed; claimable, or cancel it back                      |
-| `.79`                 | that item is `BLOCKED` — PayPal itself intervened                                                  |
-| `.29` / `.59` / `.99` | the **create call** rate-limits, 500s, or stalls once, then succeeds on retry                      |
+| Amount ends           | What happens                                                                                      |
+| --------------------- | ------------------------------------------------------------------------------------------------- |
+| `.19`                 | the whole **batch** is `DENIED`: PayPal's preliminary checks refuse it, nothing processes, no fee |
+| `.09`                 | that **item** `FAILED`: the money stayed with you                                                 |
+| `.49`                 | that item is `UNCLAIMED`: accepted, not landed; claimable, or cancel it back                      |
+| `.79`                 | that item is `BLOCKED`: PayPal itself intervened                                                  |
+| `.29` / `.59` / `.99` | the **create call** rate-limits, 500s, or stalls once, then succeeds on retry                     |
 
 Anything else succeeds. The fee follows production too: it is `0` until the
 batch reaches `PROCESSING`, then 2% per item capped at $20.
@@ -96,13 +96,13 @@ curl -s $BASE/v1/payments/payouts/$BATCH -H "Authorization: Bearer $TOKEN"
 
 Then advance it from [Payouts](/dashboard/payouts): **Process batch** takes it
 to `PROCESSING` and fires `PAYMENT.PAYOUTSBATCH.PROCESSING`; **Complete batch**
-settles the items — the `.49` one lands `UNCLAIMED` — firing
+settles the items (the `.49` one lands `UNCLAIMED`), firing
 `PAYMENT.PAYOUTS-ITEM.SUCCEEDED` and `PAYMENT.PAYOUTS-ITEM.UNCLAIMED`, then
 `PAYMENT.PAYOUTSBATCH.SUCCESS`.
 
 Cancelling the unclaimed item returns the money and fires
-`PAYMENT.PAYOUTS-ITEM.CANCELED` — one `L`, unlike
-`INVOICING.INVOICE.CANCELLED`. Both spellings are PayPal's own.
+`PAYMENT.PAYOUTS-ITEM.CANCELED` (one `L`, unlike
+`INVOICING.INVOICE.CANCELLED`). Both spellings are PayPal's own.
 
 ## The batch webhooks carry no items
 
