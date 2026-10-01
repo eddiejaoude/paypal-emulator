@@ -1,0 +1,119 @@
+# Workflows
+
+A PayPal lifecycle is a sequence, not one request: create an order, send the buyer to approve it, capture it, refund the capture, and check the webhook that followed. A **workflow** is that sequence saved once and run again: ordered requests, values carried from one answer into the next request, assertions on every answer, and a pause where a buyer has to approve. It is at **/dashboard/workflows**, under Build & test, and `g` `f` gets you there.
+
+Every step leaves through Studio's [recording proxy](/docs/api-proxy), so it runs against whichever API target is set (the local emulator or PayPal's sandbox) and lands on API Requests like any other call. A workflow cannot reach live PayPal: see [What a workflow cannot do](#what-a-workflow-cannot-do).
+
+## Start a workflow
+
+The Workflows page offers three starts:
+
+- **Add the checkout example** saves a four step lifecycle: create a 25.00 USD order, pause for buyer approval, capture it (asserting the status, the response shape and the `PAYMENT.CAPTURE.COMPLETED` webhook), and refund 5.00 USD. It runs unchanged against both targets.
+- **Create workflow** starts an empty one with the name you give it.
+- **Import workflow** takes a definition another Studio exported with **Copy definition**.
+
+A request you already sent becomes a step from where you sent it. On API Requests, expand a row and press **Add to workflow**. In the API Explorer, open **Save as a workflow step** under the request preview. Both add the request as the next step of the workflow you pick, or start a new one with it, and neither keeps the `Authorization` or `PayPal-Request-Id` the original carried: each run mints its own. A recorded step starts with one assertion, the status it answered when it was recorded. The step keeps the concrete ids it was sent with, so the next edit is to replace them with variables such as `{{order_id}}`.
+
+## The definition
+
+A workflow is JSON, and the text in the definition editor on the workflow's page is exactly what the runner reads. **Save changes** validates the whole definition and lists every problem at once, rather than one per attempt.
+
+```json
+{
+  "format": "paypal-studio-workflow",
+  "version": 1,
+  "name": "Capture and refund",
+  "steps": [
+    {
+      "kind": "request",
+      "name": "Create order",
+      "method": "POST",
+      "path": "/v2/checkout/orders",
+      "body": {
+        "intent": "CAPTURE",
+        "purchase_units": [
+          { "amount": { "currency_code": "USD", "value": "25.00" } }
+        ],
+        "application_context": {
+          "return_url": "{{studio.return_url}}",
+          "cancel_url": "{{studio.cancel_url}}"
+        }
+      },
+      "extract": [
+        { "variable": "order_id", "from": "json", "pointer": "/id" },
+        { "variable": "approve_url", "from": "link", "rel": "approve" }
+      ],
+      "assert": [{ "kind": "status", "equals": 201 }]
+    },
+    { "kind": "approval", "name": "Buyer approves", "url": "{{approve_url}}" },
+    {
+      "kind": "request",
+      "name": "Capture order",
+      "method": "POST",
+      "path": "/v2/checkout/orders/{{order_id}}/capture",
+      "body": {},
+      "assert": [
+        { "kind": "status", "equals": 201 },
+        { "kind": "field", "pointer": "/status", "equals": "COMPLETED" }
+      ]
+    }
+  ]
+}
+```
+
+A request step names a `method` and a `path` under the proxy (a query string is allowed), and may carry `headers` from the Explorer's list and a JSON `body`. `continueOnFailure: true` lets the run carry on past that step when it fails; without it, a run stops at the first failed step. An approval step names the link to open. A workflow holds up to 25 steps.
+
+### Variables
+
+`{{name}}` in a path, a header value, a string anywhere in a body, an approval link or a webhook assertion's resource id is replaced with a value an earlier step extracted. A value put into a path is URL-encoded, so an id can never change which endpoint is called. A step that names a variable no earlier step extracts is refused when you save.
+
+Three variables exist before the first step: `{{run.id}}`, and `{{studio.return_url}}` and `{{studio.cancel_url}}`, which point a buyer back at Studio's approval page.
+
+### Extracting values
+
+Each entry in `extract` writes one variable from the answer:
+
+| `from`   | Reads                                                                                                |
+| -------- | ---------------------------------------------------------------------------------------------------- |
+| `status` | The HTTP status                                                                                      |
+| `header` | A response header, by `name`                                                                         |
+| `json`   | A JSON pointer into the body, such as `/purchase_units/0/payments/captures/0/id`                     |
+| `link`   | The `href` of the HATEOAS link with this `rel`, from the top level or from the object `at` points at |
+
+Values are read from the answer after Studio's redaction, the same text API Requests stores. A token or a card number in a response reaches the next step as the mask the log shows, never as the secret.
+
+### Assertions
+
+| `kind`    | Passes when                                                                                                             |
+| --------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `status`  | The status `equals` the number given                                                                                    |
+| `field`   | The value at `pointer` `equals` the JSON given (a string may use variables)                                             |
+| `present` | The body has a value at `pointer`                                                                                       |
+| `schema`  | The body matches a JSON Schema subset: `type`, `required`, `properties`, `items`, `enum`, `pattern`, lengths and bounds |
+| `latency` | The call answered within `maxMs`                                                                                        |
+| `webhook` | A delivery of `eventType` naming `resourceId` arrives within `withinMs` (up to 60 seconds, 15 by default)               |
+
+A webhook assertion also says what your own handler must have answered: `"handler": "any"` accepts any delivery, `"accepted"` needs your forward target to have answered it with a 2xx, and `"rejected"` needs a delivery attempt your handler did not accept. The event type must be one Studio tracks, so a typo is refused at save instead of waiting out every run.
+
+## Running
+
+**Run workflow** starts a run against the current API target, and the page shows it as it stands.
+
+- **Buyer approval pauses the run.** Approval happens in a browser, so the run stops at the approval step and shows the link. On the emulator it opens Studio's approval page; on the sandbox it opens PayPal's own checkout, where you sign in with a sandbox personal account from Accounts. Approve there, come back, and press **Buyer approved, resume run**. The next step's own assertions are what prove the buyer did: a capture of an unapproved order answers 422.
+- **The first failure is stated in full.** The run names the step, the check, what was expected, what was observed, and links the recorded API request that answered, so the call itself is one click away.
+- **A retry keeps its idempotency key.** Retrying a failed run continues that same run from the step that failed, with the variables it already has. Studio adds a `PayPal-Request-Id` to every step whose operation PayPal documents one for, and a retried step sends the key its first attempt sent, so a retried capture is the same capture rather than a second charge ([PayPal's idempotency guidance](https://developer.paypal.com/reference/guidelines/idempotency/)).
+- **Every run is recorded** with each step's request (headers and body after redaction, never the bearer token Studio minted), its answer, the values it extracted, each assertion's expected and observed value, and how long it took.
+
+A run keeps a copy of the definition it started with, so editing the workflow while a run is paused cannot change the steps still to come.
+
+### Offline and sandbox evidence
+
+Definitions are files in Studio's data directory (`workflows/`), shared by both modes, so one workflow runs against the emulator and the sandbox alike. Runs belong to the environment they ran in, like every other record: switching mode switches which runs you see, never which workflows exist.
+
+Offline, a run first checks that the emulator serves every request in it; a workflow with an operation the emulator does not serve stops before sending anything and says which step to run on the sandbox instead. Each step's record also says what its answer is evidence of. The [compatibility evidence](/docs/compatibility) says which operations have been compared with the sandbox, and a step whose operation has no recorded comparison says that its pass is emulator evidence, not sandbox parity.
+
+## What a workflow cannot do
+
+- **Reach live PayPal.** A step's path is a path under the proxy, never a URL, and the proxy forwards only to the emulator or the sandbox. An approval link must be on this machine or on PayPal's sandbox over HTTPS. A path or link written out in full is refused at save; one built from variables is checked again when the run reaches it.
+- **Hold a credential.** Studio mints the bearer token for each run, and a step may not set `Authorization`. Values are extracted from redacted answers.
+- **Run a script.** The format is declarative on purpose: every rule is a keyword the runner reads. Postman's pre-request and test scripts would need a maintained JavaScript sandbox, so they are out of scope.

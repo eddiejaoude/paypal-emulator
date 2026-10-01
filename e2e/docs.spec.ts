@@ -20,6 +20,7 @@ const PAGES: Array<[string, string]> = [
   ["/docs/webhooks", "Tunnel, forwarding & verification"],
   ["/docs/scenarios", "Scripted scenarios"],
   ["/docs/journeys", "Recorded journeys"],
+  ["/docs/workflows", "Workflows"],
   ["/docs/catalog", "Catalog-as-code"],
   ["/docs/api-proxy", "Recording API proxy"],
   ["/docs/cassettes", "Cassettes — record & replay"],
