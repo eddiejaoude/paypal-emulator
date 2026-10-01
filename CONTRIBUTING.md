@@ -300,8 +300,9 @@ pull request merges, so a stale one looks exactly like a busy one. Check the
 pull request's state
 (`gh pr list -R eddiejaoude/paypal-dev-studio --head <branch> --state merged`),
 not `git branch --merged`: a pull request squash merged straight to `main`
-never shows as merged to git, and only the branches that reached `main`
-through an integration branch do.
+never shows as merged to git, and one that went through an integration
+branch shows only when that integration branch reached `main` with a merge
+commit.
 
 ## Refreshing the pinned PayPal documents
 
