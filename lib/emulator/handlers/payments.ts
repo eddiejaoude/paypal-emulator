@@ -42,6 +42,7 @@ import {
 } from "@/lib/emulator/wire";
 import { WEBHOOK_EVENTS } from "@/types";
 import { nowIso } from "@/lib/now";
+import { roundMinorUnits } from "@/lib/money";
 import { sleep } from "@/lib/sleep";
 
 /**
@@ -209,7 +210,7 @@ export async function handleRefundCapture(
   }
 
   const alreadyRefunded = order.refundedAmount ?? 0;
-  const remaining = Math.round((order.amount - alreadyRefunded) * 100) / 100;
+  const remaining = roundMinorUnits(order.amount - alreadyRefunded);
 
   // No amount in the body = refund the full remaining balance, like PayPal.
   let refundValue = remaining;
@@ -225,7 +226,7 @@ export async function handleRefundCapture(
         "The refund amount must be greater than zero.",
       );
     }
-    refundValue = Math.round(refundValue * 100) / 100;
+    refundValue = roundMinorUnits(refundValue);
     if (refundValue > remaining + 0.001) {
       return unprocessable(
         "REFUND_AMOUNT_EXCEEDED",
@@ -234,7 +235,7 @@ export async function handleRefundCapture(
     }
   }
 
-  const newTotal = Math.round((alreadyRefunded + refundValue) * 100) / 100;
+  const newTotal = roundMinorUnits(alreadyRefunded + refundValue);
   const fullyRefunded = newTotal >= order.amount - 0.001;
   await setPaymentRefund(
     order.id,

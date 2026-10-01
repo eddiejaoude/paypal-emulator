@@ -1,5 +1,6 @@
 import { ButtonLink } from "@/components/ui/button";
 import {
+  ERROR_INBOX_WINDOW,
   getApiLogPage,
   getApiLogs,
   getErrorGroup,
@@ -8,6 +9,8 @@ import {
   type ApiLogEntry,
   type ApiLogFilter,
 } from "@/lib/api-log-store";
+import { healthFilterLabel, parseHealthFilter } from "@/lib/health-history";
+import { fmtIsoLondon } from "@/lib/format";
 import {
   ERROR_INBOX_HREF,
   errorGroupOutcome,
@@ -96,7 +99,7 @@ function pageParam(value: string | string[] | undefined): number {
  * app actually sent, what came back, how long it took, and PayPal's
  * debug_id when things fail.
  *
- * Three filters narrow it (lib/api-log-store.ts). The first two name one id
+ * Four filters narrow it (lib/api-log-store.ts). The first two name one id
  * and are each backed by an index and paginated in SQL:
  *
  *   ?resource=<id>   the calls that named a PayPal resource, which is how a
@@ -105,7 +108,7 @@ function pageParam(value: string | string[] | undefined): number {
  *   ?requestId=<id>  the calls that carried one PayPal-Request-Id, which is
  *                    an attempt and its retries.
  *
- * The third is neither:
+ * The other two are neither:
  *
  *   ?errorGroup=<h>  the calls one recurring-error group counted (#355),
  *                    which is how the inbox links to its raw evidence. The
@@ -113,7 +116,11 @@ function pageParam(value: string | string[] | undefined): number {
  *                    carries, so no index answers it: the group is resolved
  *                    from the in-memory inbox (bounded by
  *                    ERROR_INBOX_WINDOW, cached per request) and its member
- *                    ids are paged in JS.
+ *                    ids are paged in JS;
+ *   ?health=api:<outcome>&from=<iso>&to=<iso>
+ *                    the retained calls behind one count on the Health page
+ *                    (#353): a created_at range, classified in JS by the
+ *                    rule the count used (lib/health-history.ts).
  *
  * Visiting is what clears the rail's unseen count for this page:
  * <SeenMarker surface="requests" /> moves the watermark, because a render
@@ -141,13 +148,23 @@ export default async function RequestsPage({
   // An error group handle that is not the inbox's shape is ignored rather
   // than looked up, the same as an unknown kind.
   const errorGroup = firstParam(params.errorGroup);
+  // A count on the Health page links here with its outcome and window
+  // (#353). Only an API outcome is this page's to answer; a webhook one is
+  // the Webhooks page's, and is ignored here like any malformed filter.
+  const health = parseHealthFilter({
+    health: firstParam(params.health),
+    from: firstParam(params.from),
+    to: firstParam(params.to),
+  });
   const filter: ApiLogFilter | null = resource
     ? { by: "resource", value: resource, ...(kind ? { kind } : {}) }
     : requestId
       ? { by: "requestId", value: requestId }
       : errorGroup && isErrorGroupId(errorGroup)
         ? { by: "errorGroup", value: errorGroup }
-        : null;
+        : health?.metric === "api"
+          ? { by: "health", outcome: health.outcome, range: health.range }
+          : null;
   const page = pageParam(params.page);
 
   const [{ logs, total }, mode] = await Promise.all([
@@ -274,7 +291,9 @@ export default async function RequestsPage({
                   ? "Calls that named one resource"
                   : filter.by === "requestId"
                     ? "Calls that carried one request id"
-                    : "Calls in one error group"}
+                    : filter.by === "health"
+                      ? "Calls behind one health count"
+                      : "Calls in one error group"}
               </p>
               <p className="mt-0.5 text-xs text-zinc-400">
                 {filter.by === "resource" ? (
@@ -304,6 +323,20 @@ export default async function RequestsPage({
                     , sent with {total === 1 ? "1 call" : `${total} calls`}.
                     More than one means an attempt and its retries.
                   </>
+                ) : filter.by === "health" ? (
+                  <>
+                    {healthFilterLabel({
+                      metric: "api",
+                      outcome: filter.outcome,
+                      range: filter.range,
+                    })}
+                    , recorded by the proxy between{" "}
+                    {fmtIsoLondon(filter.range.from)} and{" "}
+                    {fmtIsoLondon(filter.range.to)} (Europe/London):{" "}
+                    {total === 1 ? "1 call" : `${total} calls`}, newest first.
+                    Studio keeps the newest {ERROR_INBOX_WINDOW} calls, so the
+                    Health page can count more than are listed here.
+                  </>
                 ) : group ? (
                   <>
                     {FAILURE_CLASS_LABELS[group.failureClass]}.{" "}
@@ -332,9 +365,9 @@ export default async function RequestsPage({
                   Payments page filtered to this id lists every row that
                   answers to it, which is where a transaction_id covering
                   several reporting rows was resolved by hand before. */}
-              {headerRef.length > 0 && !headerRowKey && (
+              {headerRef[0] && !headerRowKey && (
                 <ButtonLink
-                  href={paymentSearchHref(filter.value)}
+                  href={paymentSearchHref(headerRef[0].id)}
                   variant="link"
                   className="text-xs text-blue-400 hover:text-blue-300"
                 >
@@ -348,6 +381,15 @@ export default async function RequestsPage({
                   className="text-xs text-blue-400 hover:text-blue-300"
                 >
                   Back to recurring errors
+                </ButtonLink>
+              )}
+              {filter.by === "health" && (
+                <ButtonLink
+                  href="/dashboard/health"
+                  variant="link"
+                  className="text-xs text-blue-400 hover:text-blue-300"
+                >
+                  Back to health
                 </ButtonLink>
               )}
               <ButtonLink

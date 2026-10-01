@@ -213,8 +213,10 @@ Three edges worth knowing rather than rediscovering.
 
 - **`npm run test:unit -- tests/unit/foo.test.ts` still writes a subset.** The
   script supplies `COVERAGE=1` and npm appends your filter, so the provider
-  runs over the files you named — complete with a "bump the floor" nudge
-  computed from them. Same for an explicit `npx vitest run --coverage <file>`.
+  runs over the files you named, and both of the unit floor's advisory lines,
+  the "bump the floor" nudge and the "no headroom for the next merge" warning,
+  are computed from those files alone. Neither says anything about the whole
+  suite. Same for an explicit `npx vitest run --coverage <file>`.
   Use `npx vitest run <file>` while iterating, which measures nothing, and
   finish with a full `npm run test:unit` before the gate.
 - **A full run that FAILS a test writes no report at all.** Vitest cleans
@@ -1019,6 +1021,13 @@ floor to the greatest such integer: the measured figure's integer part when its
 fractional part is at least 0.25, and one less otherwise. Never to the figure it
 just measured, and a PR may never lower a floor.
 
+The rule is the same for `unit.lines`, on the line `npm run test:unit` prints
+after its coverage summary: "bump the floor to 95 in coverage-floors.json
+(unit.lines)" names the integer to take, worked out the same way. Both
+surfaces read their states and their wording from
+`scripts/coverage-common.mjs` (`floorState`, `FLOOR_NOTES`), so the table and
+the unit line cannot drift into two sentences for one state (#442).
+
 The 0.25 qualification is the gate's own headroom band (see the paragraph
 below), and it is there because an integer floor leaves exactly the fractional
 part of the measured figure as headroom. Without it the rule tells a developer
@@ -1045,6 +1054,24 @@ names the action that is available whoever reads it: adding tests is, and
 lowering the floor never is. It is advisory like "bump the floor", so it
 cannot change an exit code and can never refuse a floor somebody raised
 correctly.
+
+The unit floor names the same state on every run with coverage on, as a line
+reading "Unit line coverage 94.10% is 0.10 points above the floor 94%: no
+headroom for the next merge, add tests" (#442). It matters more there, not
+less: `.husky/pre-commit` runs `npm run test:unit`, so a `unit.lines` floor
+with no headroom refuses the next developer's commit, not their push. The line
+is advisory too: the refusal below the floor is still the only path that sets
+an exit code, and `tests/unit/coverage-floors.test.ts` holds that for every
+state. A figure clear of the band prints nothing, so the inner loop stays
+quiet until there is something to do.
+
+The unit band is 0.25 points by measurement, not by copying the merged one:
+across the 20 merges to `main` before #442 that touched `lib/`, `app/` or
+`components/`, `unit.lines` moved by 0.00 at 13 of them, its largest single
+move was a 0.15 drop and its deepest run of drops was 0.17, so 0.25 is the
+smallest quarter point that outlasts the worst drawdown seen. The two bands are
+separate constants (`UNIT_HEADROOM_POINTS` and `MERGED_HEADROOM_POINTS`) so a
+later measurement can move one without the other.
 
 The gate's table names the metric per row and says which file it read, because
 `coverage:merge` prints monocart's own percentages in the same step and the two
