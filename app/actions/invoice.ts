@@ -33,6 +33,7 @@ import {
 } from "@/lib/emulator/handlers/invoicing";
 import { getInvoiceById } from "@/lib/invoice-store";
 import { isPayPalId, parseMoney } from "@/lib/action-input";
+import { roundMinorUnits } from "@/lib/money";
 import { WEBHOOK_EVENTS } from "@/types";
 import type { Invoice } from "@/types";
 import type { EmulatorResponse, Json } from "@/lib/emulator/wire";
@@ -215,7 +216,7 @@ async function overDue(
 ): Promise<string | null> {
   const invoice = await readInvoice();
   if (!invoice) return null;
-  const due = Math.round((invoice.amount - invoice.paidAmount) * 100) / 100;
+  const due = roundMinorUnits(invoice.amount - invoice.paidAmount);
   return Number(value) > due
     ? `A payment of ${value} exceeds the ${due.toFixed(2)} ${invoice.currency} still due on invoice ${id}.`
     : null;

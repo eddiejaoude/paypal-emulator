@@ -73,19 +73,20 @@ import {
   countCustomers,
   getCustomerRecords,
   getCompletedOrderChoices,
-  roundMinorUnits,
   type CompletedOrderChoice,
   type CustomerSummary,
 } from "@/lib/sync-store";
 import {
   getEvents,
   getEventsPage,
+  getEventsForHealth,
   countEvents,
   countBlockedEvents,
   countPendingVerification,
   getEventBodies,
   type ReceivedEventSummary,
 } from "@/lib/webhook-store";
+import type { WebhookHealthFilter } from "@/lib/health-history";
 import {
   isMockEvent,
   outcomeOfStored,
@@ -100,6 +101,7 @@ import {
 } from "@/lib/webhook-subscriptions";
 import { toWebhookEventSummary } from "@/lib/event-mapping";
 import { parseJson } from "@/lib/row-parse";
+import { roundMinorUnits } from "@/lib/money";
 import {
   DEFAULT_SYNC_DAYS,
   parseSyncDays,
@@ -842,6 +844,23 @@ export async function listWebhookEventsPage(
     events: fallback.slice(offset, offset + pageSize),
     total: fallback.length,
   };
+}
+
+/**
+ * One page of the deliveries behind one count on the Health page (#353).
+ * Stored rows only, never the static samples, in every mode: a health count
+ * is never measured from a sample, so its evidence cannot be one either.
+ */
+export async function listWebhookEventsForHealth(
+  filter: WebhookHealthFilter,
+  page: number,
+  pageSize: number,
+): Promise<WebhookEventsPage> {
+  const { events, total } = await getEventsForHealth(filter, {
+    limit: pageSize,
+    offset: (page - 1) * pageSize,
+  });
+  return { events: events.map(toWebhookEventSummary), total };
 }
 
 export const listWebhookEndpoints = cache(

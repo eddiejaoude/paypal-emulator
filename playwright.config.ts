@@ -271,9 +271,11 @@ const dedicatedProjects = [
     // in the feed" when a forward target exists to deliver and record it.
     // journey-handler rides it because the guide's sixth step is the
     // developer's own handler answering, and a server with no target can only
-    // ever report that step unconfigured (#444).
+    // ever report that step unconfigured (#444). health-history rides it for
+    // the same reason: a handler answering 500 is half of what the Health
+    // page's behavior history has to tell apart from an API failure (#353).
     testMatch:
-      /(webhook-forward-policy|webhook-resend|search|journey-handler)\.spec\.ts/,
+      /(webhook-forward-policy|webhook-resend|search|journey-handler|health-history)\.spec\.ts/,
   },
   {
     name: "forward-bypass",

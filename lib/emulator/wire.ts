@@ -17,6 +17,7 @@
  */
 
 import { getMockPublicUrl } from "@/lib/env";
+import { roundMinorUnits } from "@/lib/money";
 import {
   canPatchSubscription,
   canSubscriptionAction,
@@ -426,7 +427,7 @@ export function money(amount: number, currency: string): Money {
  * arithmetic an integration reconciles against.
  */
 export function paypalFee(amount: number): number {
-  return Math.round((amount * 0.029 + 0.3) * 100) / 100;
+  return roundMinorUnits(amount * 0.029 + 0.3);
 }
 
 // ─── Deterministic ids ───────────────────────────────────────────────────────
@@ -537,7 +538,7 @@ export function parseRefundId(refundId: string): {
   if (after <= before) return null;
   return {
     orderId: `ORD-${match[1]}`,
-    amount: Math.round((after - before) * 100) / 100,
+    amount: roundMinorUnits(after - before),
     totalRefunded: after,
   };
 }
@@ -1538,7 +1539,7 @@ export function buildSubscriptionTransaction(
     amount_with_breakdown: {
       gross_amount: money(amount, currency),
       fee_amount: money(fee, currency),
-      net_amount: money(Math.round((amount - fee) * 100) / 100, currency),
+      net_amount: money(roundMinorUnits(amount - fee), currency),
     },
     payer_name: { given_name: "Test", surname: "Subscriber" },
     payer_email: payerEmail,
@@ -2564,7 +2565,7 @@ export function buildInvoice(input: InvoiceInput): Record<string, unknown> {
  * https://developer.paypal.com/docs/payouts/standard/reference/fees/
  */
 export function payoutFee(amount: number): number {
-  return Math.min(Math.round(amount * 0.02 * 100) / 100, 20);
+  return Math.min(roundMinorUnits(amount * 0.02), 20);
 }
 
 /** The item statuses that are still in flight, so `cancel` is offered. */

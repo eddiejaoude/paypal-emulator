@@ -84,6 +84,20 @@ Each difference is classified from evidence the repository already holds:
 
 Under the differences, the evidence for the operation: the vendored PayPal OpenAPI document at its pinned commit, the last contract measurement with its commit and date, the contract scenarios that call it, and the differences the matrix documents for it. Every issue a note cites links to that issue.
 
+## Health over time
+
+The [Health page](/dashboard/health) runs readiness checks: whether Studio is set up to work right now. Under them, **Integration behavior** shows what your integration actually did, for the last hour, the last 24 hours or the last 7 days, beside the same span before it. A passing credential check is not evidence that captures succeed, so the two never share a number.
+
+- **PayPal API calls through the proxy**: the share that succeeded, and each failure in the class the recurring-errors inbox gives it. Latency is p50 and p95 of the round trip the proxy times and records on every row, without Studio's own recording time. Calls Studio answers itself (a cassette, a refusal, a poll-mode signature check) have no round trip and add no latency sample. Percentiles are estimated from a latency histogram.
+- **Your webhook handler**: each forward attempt by the class of its answer (2xx, 3xx, 4xx, 5xx, or no answer). A handler answering 500 shows here and nowhere in the API card.
+- **Webhook verification** and **Webhook forwarding**: each real delivery's verdict, and whether the forward policy let it through, counted once the verdict settles, in the bucket of the moment the delivery arrived.
+
+Every percentage states the count it is out of. A window with fewer than 20 samples, or compared against one with fewer, is labelled **Not enough data to compare** rather than reported as better or worse. A rate has to move by 5 percentage points, and p95 by a factor of 1.25, to count as a change.
+
+Every count links to what it counted: an API class opens API Requests filtered to that class in that window (`?health=api:<class>&from=&to=`), and a webhook count opens the Webhooks feed filtered the same way.
+
+Counts are kept per environment, so the emulator and each sandbox profile have separate histories, in 10-minute buckets for **14 days**; older buckets are deleted on the next write, and a factory reset empties them. Seeded sample data and Studio's own connection test are never counted. The request log keeps only the newest 500 calls (plus every call an open recording or a saved journey depends on), and Studio keeps only the newest 5,000 failed or unverified tunnel deliveries, so an older count can link to fewer calls or deliveries than it counted, and the filtered page says so.
+
 ## Replaying a request — Copy as curl, or edit and resend
 
 Every expanded row has a **Copy as curl** button that rebuilds the recorded request as a runnable command — method, path (query included), forwarded headers, and body. Because the stored `Authorization` value is redacted, the command substitutes `$PAYPAL_ACCESS_TOKEN` instead, so it's safe to paste into a terminal, a bug report, or a script:

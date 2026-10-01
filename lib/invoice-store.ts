@@ -2,6 +2,7 @@ import "server-only";
 
 import type { Row } from "@libsql/client";
 import { getDb } from "./db";
+import { roundMinorUnits } from "./money";
 import { parseEnum, parseJson } from "./row-parse";
 import { clampPage } from "./paging";
 import type {
@@ -240,8 +241,9 @@ export async function recordInvoicePayment(
   payment: InvoicePayment,
 ): Promise<Invoice> {
   const payments = [...invoice.payments, payment];
-  const paidAmount =
-    Math.round(payments.reduce((sum, p) => sum + p.amount, 0) * 100) / 100;
+  const paidAmount = roundMinorUnits(
+    payments.reduce((sum, p) => sum + p.amount, 0),
+  );
   const status: InvoiceStatus =
     paidAmount >= invoice.amount ? "PAID" : "PARTIALLY_PAID";
   const updatedAt = nowIso();
