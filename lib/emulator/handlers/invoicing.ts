@@ -497,6 +497,10 @@ export async function handleUpdateInvoice(
  * No webhook: PayPal's Invoicing event list has no "sent" event. The
  * recipient is notified by email, which is not a thing Studio can or should
  * simulate as a webhook.
+ *
+ * Only the status is checked, so a draft that names nobody (accepted on
+ * create since #265) is sent too. Whether sandbox sends one has not been
+ * measured: it is on #416's list for the first credentialed run.
  */
 export async function handleSendInvoice(id: string): Promise<EmulatorResponse> {
   const invoice = await getInvoiceById(id);

@@ -118,6 +118,11 @@ as a single space), and a lower-case currency code such as `usd`. The
 dashboard shows those invoices as billed to "No recipient", with an "Unnamed
 item" line where the name is blank.
 
+Studio also sends a draft that names nobody: it goes to `SENT` with nobody to
+notify and nothing to collect when it has no items. Whether sandbox accepts
+that send has not been measured yet, so do not read the 201 on create as a
+promise about the send.
+
 A payment over the balance still due is
 refused with a `422`, because PayPal documents that it "cannot exceed the
 amount due"; accepting it offline would let you over-collect and then fail in

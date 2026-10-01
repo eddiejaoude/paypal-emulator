@@ -546,8 +546,9 @@ side and the diff.
    used for nothing else. The suite creates resources; a throwaway app keeps
    that residue away from the account you demo Studio with. Advanced Credit
    and Debit Card is **not** needed. **Invoicing** is: the app's token must
-   carry the `https://uri.paypal.com/services/invoicing` scope, or every
-   step of the Invoicing v2 scenario answers `403 NOT_AUTHORIZED`.
+   carry the `https://uri.paypal.com/services/invoicing` scope, or the first
+   step of the Invoicing v2 scenario answers `403 NOT_AUTHORIZED` and the run
+   stops there.
 3. Put the app's credentials in `.env.contract.local` in the repo root
    (gitignored):
 

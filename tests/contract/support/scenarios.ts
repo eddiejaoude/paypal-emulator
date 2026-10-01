@@ -1711,8 +1711,9 @@ export const webhookScenario: Scenario = {
 // or "takes a blank name" has quietly become "takes anything".
 //
 // Every draft is deleted in cleanup. Sandbox needs the app's token to carry
-// the Invoicing scope: without it every step here is 403 NOT_AUTHORIZED,
-// which is what the contract app still answered when #265 landed (#416).
+// the Invoicing scope. When #265 landed the contract app's did not (#416):
+// the first step answered 403 NOT_AUTHORIZED and the run stopped there, so
+// no later step, the `{}` control included, has been sent to sandbox yet.
 
 /** A recipient address nothing will ever be delivered to (RFC 2606). */
 const INVOICE_RECIPIENT = "studio-contract-buyer@example.com";
