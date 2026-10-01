@@ -433,7 +433,7 @@ export const FEATURES: Feature[] = [
   {
     title: "API requests inspector",
     summary:
-      "Every recorded call, with copy-as-curl replay and an inline explainer naming the cause and the fix for a failure. Credential-bearing values masked before storage.",
+      "Every recorded call, with copy-as-curl replay and an inline explainer naming the cause and the fix for a failure. Credential-bearing values are masked before storage.",
     href: "/dashboard/requests",
     area: "Your integration, observed",
   },

@@ -378,7 +378,7 @@ export const TOOLS: McpTool[] = [
     description:
       "Switch Studio between 'offline' (built-in emulator + samples) and " +
       "'sandbox' (a stored sandbox profile's credentials). Non-destructive. " +
-      "Switching to sandbox needs at least one saved sandbox profile. " +
+      "Switching to sandbox needs at least one saved sandbox profile: " +
       "without one it refuses and tells you to add a sandbox. Studio has no " +
       "production mode.",
     inputSchema: object(

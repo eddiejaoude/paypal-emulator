@@ -327,9 +327,10 @@ export function ConnectWizard({
             your order id in{" "}
             <code className="font-mono text-zinc-400">
               supplementary_data.related_ids.order_id
-            </code>{" "}
-            so lookups built offline keep resolving after you switch to the real
-            sandbox. Signature verification also passes: the emulator answers{" "}
+            </code>
+            , so lookups built offline keep resolving after you switch to the
+            real sandbox. Signature verification also passes: the emulator
+            answers{" "}
             <code className="font-mono text-zinc-400">
               verify-webhook-signature
             </code>{" "}
