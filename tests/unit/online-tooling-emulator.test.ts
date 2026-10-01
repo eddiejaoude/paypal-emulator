@@ -357,6 +357,17 @@ describe("PATCH /v1/notifications/webhooks/{id}", () => {
           details: [{ field: "/0/path", issue: "MALFORMED_REQUEST_JSON" }],
         },
       ],
+      // NOT measured: an empty string is a string, so it reaches the
+      // unpatchable-field answer, and the detail names `path` rather than
+      // sending `field: ""`. Sandbox's answer for a non-pointer string is
+      // #692's to measure and replace.
+      [
+        [{ op: "replace", path: "", value: url }],
+        {
+          name: "INVALID_REQUEST",
+          details: [{ field: "path", issue: "FIELD_NOT_PATCHABLE" }],
+        },
+      ],
       [
         ["not an object"],
         {

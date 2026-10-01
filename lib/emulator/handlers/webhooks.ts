@@ -292,7 +292,9 @@ export async function handlePatchWebhookEndpoint(
     return validationFailure(
       invalid(
         "FIELD_NOT_PATCHABLE",
-        op.path,
+        // `|| "path"` keeps an empty `path` from going out as `field: ""`.
+        // What sandbox answers for a non-pointer string is #692's to measure.
+        op.path || "path",
         `Field cannot be patched: a webhook accepts /url and /event_types (got "${op.path}").`,
         op.path,
       ),
