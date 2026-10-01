@@ -170,7 +170,9 @@ export function HandlerCoverage({
             {criticalGaps > 0 ? ` · ${criticalGaps} critical gaps` : ""}
           </span>
         ) : (
-          <span className="text-xs text-zinc-400">Not measured yet</span>
+          // One phrase for "nothing to measure", shared with the Overview
+          // Handler Acceptance card (#578).
+          <span className="text-xs text-zinc-400">Not measured</span>
         )}
       </div>
 
