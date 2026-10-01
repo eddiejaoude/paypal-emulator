@@ -1,6 +1,5 @@
 import type { APIRequestContext } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
-import { PR_EVIDENCE, captureEvidence } from "./support/pr-evidence";
 import { MOCK, authed, capturedOrder } from "./support/api";
 import { focusByTab } from "./support/focus";
 import { SAMPLE_DISPUTES } from "@/lib/sample-ids";
@@ -174,7 +173,6 @@ test.describe("Disputes page", () => {
     await focusByTab(page, openStatus);
     await expect(openStatus).toBeFocused();
     await expect(openStatus).toHaveAttribute("aria-expanded", "true");
-    if (PR_EVIDENCE) await captureEvidence(page, "dispute-status-explanation");
   });
 
   test("Escape dismisses a dispute form and restores trigger focus", async ({

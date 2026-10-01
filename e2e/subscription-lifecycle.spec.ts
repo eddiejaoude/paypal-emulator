@@ -1,7 +1,6 @@
 import { createClient } from "@libsql/client";
 import type { APIRequestContext } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
-import { PR_EVIDENCE, captureEvidence } from "./support/pr-evidence";
 import { expectNoSeriousA11yViolations } from "./support/axe";
 import { openSimulateMenu, simulate } from "./support/simulate";
 import { focusByTab } from "./support/focus";
@@ -559,8 +558,6 @@ test.describe("Subscriptions page actions", () => {
           ),
         ),
     ).toEqual(columnWidths);
-    if (PR_EVIDENCE)
-      await captureEvidence(page, "subscriber-cancellation-confirmation");
 
     await page.keyboard.press("Escape");
     await expect(cancel).toBeFocused();
@@ -702,8 +699,6 @@ test.describe("Outstanding balance, transactions and PATCH", () => {
     await focusByTab(page, outstanding);
     await expect(outstanding).toBeFocused();
     await expect(outstanding).toHaveAttribute("aria-expanded", "true");
-    if (PR_EVIDENCE)
-      await captureEvidence(page, "subscription-outstanding-explanation");
 
     const owed = await request.get(`${MOCK}/v1/billing/subscriptions/${id}`, {
       headers: await authed(request),

@@ -1,5 +1,4 @@
 import { test, expect } from "./support/coverage-fixture";
-import { PR_EVIDENCE, captureEvidence } from "./support/pr-evidence";
 import { focusByTab } from "./support/focus";
 import { readFileSync } from "node:fs";
 import { SAMPLE_CAPTURES, SAMPLE_EVENTS } from "@/lib/sample-ids";
@@ -63,7 +62,6 @@ test.describe("Webhooks page", () => {
     await expect(explanation).toBeVisible();
     await expect(explanation).not.toBeEmpty();
     await expect(trigger).toBeFocused();
-    if (PR_EVIDENCE) await captureEvidence(page, "webhook-status-explanation");
     await expect(trigger).not.toHaveAttribute("title", /.+/);
 
     await page.keyboard.press("Escape");
