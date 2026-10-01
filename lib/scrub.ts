@@ -53,8 +53,16 @@ const AUTH_SCHEME = /\b(?:bearer|basic|digest)[ \t]+[\w.~+/=-]+/gi;
 const SECRET_PAIR =
   /["']?\b(?:client[_-]?secret|client[_-]?id|access[_-]?token|refresh[_-]?token|id[_-]?token|api[_-]?key|auth[_-]?token|authorization|cookie|set-cookie|secret|token|password|passwd|pwd|security[_-]?code|cvv|cvc|card[_-]?number|account[_-]?number|pan|address|address[_-]?line[_-]?\d|line[12]|postal[_-]?code|admin[_-]?area[_-]?\d|phone|phone[_-]?number|business[_-]?phone|national[_-]?number|given[_-]?name|surname|full[_-]?name)\b["']?[ \t]*[=:][ \t]*(?:"[^"]*"|'[^']*'|[^\s&;,"'}\])]+)/gi;
 
-/** Any address that identifies a person. Never useful for debugging Studio. */
-const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
+/**
+ * Any address that identifies a person. Never useful for debugging Studio.
+ *
+ * The lookbehind starts a match only where a local part can start. Without
+ * it a long run of local-part characters with no `@` (a 200 kB webhook
+ * field) is rescanned from every one of its positions, which is quadratic:
+ * the debugging session export measured minutes on one such payload.
+ */
+const EMAIL =
+  /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
 
 /** 13–19 digits, optionally grouped — a card number's shape. */
 const PAN = /\b(?:\d[ -]?){13,19}\b/g;
