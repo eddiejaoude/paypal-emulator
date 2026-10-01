@@ -226,6 +226,7 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -718,6 +719,26 @@ function tokenExchanges(calls: readonly string[]): number {
   return calls.filter((url) => url.includes("/v1/oauth2/token")).length;
 }
 
+/**
+ * A frozen `Date` an hour in the past, for a test about when a queued run's
+ * history row starts. Only `Date` is faked, so nothing else changes pace, and
+ * an hour back keeps these rows older than every other test's, which read the
+ * history newest first. `moveOn` steps it a minute forward; `ranHere` picks
+ * out the rows stamped inside that minute.
+ */
+function pastClock(): {
+  moveOn: () => void;
+  ranHere: (run: SyncRun) => boolean;
+} {
+  const start = Date.now() - 60 * 60_000;
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(start);
+  return {
+    moveOn: () => vi.setSystemTime(start + 60_000),
+    ranHere: (run) => Date.parse(run.startedAt) <= start + 60_000,
+  };
+}
+
 describe("one sync per sandbox app at a time (#334)", () => {
   it("a second full sync joins the running one and says so", async () => {
     const { release, calls } = stubPayPalHeld();
@@ -753,9 +774,14 @@ describe("one sync per sandbox app at a time (#334)", () => {
     // have started (a returning tab's automatic sync).
     const { release, calls } = stubPayPalHeld();
     const before = (await sandboxRuns()).length;
+    const clock = pastClock();
 
     const plans = syncDataType("plans", "auto");
     const full = syncAll("manual");
+    // Once the plans run is at PayPal the full sync has arrived and is
+    // waiting; a stamp taken on arrival would read a minute early.
+    await vi.waitFor(() => expect(tokenExchanges(calls)).toBe(1));
+    clock.moveOn();
     release();
     const [a, b] = await Promise.all([plans, full]);
 
@@ -766,13 +792,24 @@ describe("one sync per sandbox app at a time (#334)", () => {
     // Two runs, one after the other: two token exchanges, two history rows.
     expect(tokenExchanges(calls)).toBe(2);
     expect((await sandboxRuns()).length).toBe(before + 2);
+    // The full sync's row starts where its wait ended, so Sync History's
+    // Duration is its run alone. A missing row parses to NaN and fails.
+    const runs = (await sandboxRuns()).filter(clock.ranHere);
+    expect(
+      Date.parse(runs.find((r) => r.trigger === "manual")?.startedAt ?? ""),
+    ).toBeGreaterThanOrEqual(
+      Date.parse(runs.find((r) => r.trigger === "auto")?.finishedAt ?? ""),
+    );
   });
 
   it("boundary: a different type while one runs waits for it, then runs its own", async () => {
     const { release, calls } = stubPayPalHeld();
+    const clock = pastClock();
 
     const plans = syncDataType("plans", "manual");
     const endpoints = syncDataType("webhook_endpoints", "manual");
+    await vi.waitFor(() => expect(tokenExchanges(calls)).toBe(1));
+    clock.moveOn();
     release();
 
     expect(await plans).toEqual({ success: true, counts: { plans: 1 } });
@@ -781,6 +818,14 @@ describe("one sync per sandbox app at a time (#334)", () => {
       counts: { webhook_endpoints: 1 },
     });
     expect(tokenExchanges(calls)).toBe(2);
+    const runs = (await sandboxRuns()).filter(clock.ranHere);
+    expect(
+      Date.parse(
+        runs.find((r) => "webhook_endpoints" in r.counts)?.startedAt ?? "",
+      ),
+    ).toBeGreaterThanOrEqual(
+      Date.parse(runs.find((r) => "plans" in r.counts)?.finishedAt ?? ""),
+    );
   });
 
   it("starts the waiting run even when the one it waited for failed", async () => {

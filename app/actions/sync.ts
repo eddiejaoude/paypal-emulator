@@ -359,7 +359,6 @@ function syncProfileId(): string {
 export async function syncAll(trigger: SyncTrigger): Promise<SyncResult> {
   await assertLocalRequest("data sync");
   const recorded = parseTrigger(trigger);
-  const startedAt = nowIso();
 
   // Two questions, two answers. Collapsing them is what broke each in turn.
   //
@@ -406,16 +405,22 @@ export async function syncAll(trigger: SyncTrigger): Promise<SyncResult> {
     // included — that row belongs to the environment the sync was attempted
     // against.
     const env = resolveDbEnv();
+    // Stamped here, inside the guard, not at the call: a run that queued
+    // behind another would otherwise report the wait as its Duration in Sync
+    // History. syncDataType and syncDueOnResume stamp it the same way.
     const run: RunRecord = {
       id: mintSyncRunId("run"),
-      startedAt,
+      startedAt: nowIso(),
       trigger: recorded,
     };
     return withDbEnv(env, () => runFullSync(run, prevSource));
   });
 }
 
-/** The identity of one run, fixed before it starts and written when it ends. */
+/**
+ * The identity of one run, fixed once the single-flight guard lets it start
+ * (after any wait for another run) and written when it ends.
+ */
 interface RunRecord {
   id: string;
   startedAt: string;
@@ -539,7 +544,6 @@ export async function syncDataType(
 ): Promise<SyncResult> {
   await assertLocalRequest("data sync");
   const recorded = parseTrigger(trigger);
-  const startedAt = nowIso();
 
   // Offline pinned by the operator → just refresh the offline samples. No
   // stored profile refuses instead, and asking for samples by name is
@@ -563,9 +567,10 @@ export async function syncDataType(
     // for the same reason: the token and the file have to be the same
     // profile's.
     const env = resolveDbEnv();
+    // Stamped after any wait in the guard, as in syncAll.
     const run: RunRecord = {
       id: mintSyncRunId("run"),
-      startedAt,
+      startedAt: nowIso(),
       trigger: recorded,
     };
     return withDbEnv(env, () => runTypeSync(type, run, prevSource));
