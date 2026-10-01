@@ -397,6 +397,17 @@ test.describe("Exporting a debugging session", () => {
       ),
     ).toBeVisible();
 
+    // A file's body is built only when its disclosure opens: closed, the
+    // capture file has no labeled body in the DOM; opened, it shows the
+    // recorded request.
+    const captureBody = panel.getByLabel(/-capture\.json$/);
+    await expect(captureBody).toHaveCount(0);
+    await files
+      .getByText(/^requests\/\d{3}-post-v2-checkout-orders-.*-capture\.json/)
+      .click();
+    await expect(captureBody).toBeVisible();
+    await expect(captureBody).toContainText('"kind": "request"');
+
     // Leaving a record out rebuilds the preview without its file, and the
     // omission is named rather than silent.
     const records = panel.getByRole("group", { name: "Records to include" });
