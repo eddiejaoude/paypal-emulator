@@ -145,6 +145,61 @@ test.describe("API Explorer", () => {
     ).toBeVisible();
   });
 
+  test("writes the request as PayPal Server SDK code, and as cURL", async ({
+    page,
+  }) => {
+    await page.goto(permalink(CREATE_ORDER));
+    await page.getByRole("tab", { name: "JSON" }).click();
+    await page.getByLabel("Request body as JSON").fill(
+      JSON.stringify({
+        intent: "CAPTURE",
+        purchase_units: [{ amount: { currency_code: "USD", value: "42.00" } }],
+      }),
+    );
+    await page
+      .getByLabel("PayPal-Request-Id (optional)", { exact: true })
+      .fill("studio-e2e-code");
+
+    const preview = page.getByRole("region", { name: "Request" });
+    await preview.getByRole("button", { name: "Show code" }).click();
+    await expect(
+      preview.getByRole("button", { name: "Hide code" }),
+    ).toHaveAttribute("aria-expanded", "true");
+
+    // The SDK names: JSON keys become its properties and the enum string its
+    // member, and the idempotency key travels as the SDK's own argument.
+    const sdk = preview.getByRole("tabpanel", { name: "TypeScript SDK" });
+    await expect(sdk).toContainText("@paypal/paypal-server-sdk@2.5.0");
+    await expect(sdk).toContainText("intent: CheckoutPaymentIntent.Capture");
+    await expect(sdk).toContainText("purchaseUnits: [");
+    await expect(sdk).toContainText('paypalRequestId: "studio-e2e-code"');
+    await expect(sdk).not.toContainText("Bearer");
+
+    // The keyboard reaches the other view the way every Studio tablist does.
+    await preview.getByRole("tab", { name: "TypeScript SDK" }).focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(preview.getByRole("tabpanel", { name: "cURL" })).toContainText(
+      "/api/paypal/v2/checkout/orders",
+    );
+  });
+
+  test("says why an operation has no SDK code, and offers cURL in its place", async ({
+    page,
+  }) => {
+    await page.goto(permalink("POST /v1/customer/disputes/{id}/escalate"));
+    await page.getByLabel("id (required)", { exact: true }).fill("PP-D-1");
+
+    const preview = page.getByRole("region", { name: "Request" });
+    await preview.getByRole("button", { name: "Show code" }).click();
+    const sdk = preview.getByRole("tabpanel", { name: "TypeScript SDK" });
+    await expect(sdk).toContainText(
+      "has no method for POST /v1/customer/disputes/PP-D-1/escalate",
+    );
+    await expect(sdk).toContainText(
+      "/api/paypal/v1/customer/disputes/PP-D-1/escalate",
+    );
+  });
+
   test("refuses a draft that breaks the contract, naming the field, and sends nothing", async ({
     page,
   }) => {

@@ -330,17 +330,25 @@ function inDomain(
       );
 }
 
-/** The ISO-4217 code a money object carries, as a domain. */
+/**
+ * The ISO-4217 code a money object carries, as a domain.
+ *
+ * `pattern` defaults to PayPal's upper-case form. A family measured taking
+ * another case passes its own, the way `moneyValue` takes the caller's:
+ * Invoicing v2 answers 201 to `detail.currency_code: "usd"` (PR #259,
+ * credentialed; #265), where Subscriptions v1 refuses the same value.
+ */
 export function currencyCode(
   field: string,
   value: unknown,
   description: string,
   vocabulary: IssueVocabulary,
+  pattern: RegExp = CURRENCY_CODE,
 ): ValidationDetail | null {
   return inDomain(
     field,
     value,
-    (text) => CURRENCY_CODE.test(text),
+    (text) => pattern.test(text),
     description,
     vocabulary,
   );
