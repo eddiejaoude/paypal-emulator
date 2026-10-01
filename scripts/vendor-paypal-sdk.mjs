@@ -60,11 +60,45 @@ const OUT = join(ROOT, "lib", "sdk-code", "paypal-server-sdk.json");
  */
 const SKIPPED_CONTROLLERS = new Set(["OAuthAuthorizationController"]);
 
-/** Every regular file in an npm tarball, by path inside the archive. */
+/** The `path` record of a pax extended header, if it carries one. */
+function paxPath(data) {
+  let offset = 0;
+  let path;
+  while (offset < data.length) {
+    // Each record is "<length> <keyword>=<value>\n"; length counts bytes,
+    // itself included.
+    const space = data.indexOf(0x20, offset);
+    const length = Number.parseInt(
+      data.subarray(offset, space).toString("utf8"),
+      10,
+    );
+    if (space === -1 || !Number.isInteger(length) || length <= 0) {
+      throw new Error(`untar: malformed pax record at byte ${offset}`);
+    }
+    const record = data
+      .subarray(space + 1, offset + length - 1)
+      .toString("utf8");
+    const equals = record.indexOf("=");
+    if (record.slice(0, equals) === "path") path = record.slice(equals + 1);
+    offset += length;
+  }
+  return path;
+}
+
+/**
+ * Every regular file in an npm tarball, by path inside the archive.
+ *
+ * Long paths arrive as a pax (`x`) or GNU long-name (`L`) entry naming the
+ * entry after it; both are honored. Any other entry type throws, naming its
+ * path, so a future release that packs differently fails here instead of
+ * quietly dropping a controller or model from the generated model.
+ */
 export function untar(gzipped) {
   const tar = gunzipSync(gzipped);
   const files = new Map();
   let offset = 0;
+  // The name a pax or GNU long-name entry gives to the entry after it.
+  let longName;
   while (offset + 512 <= tar.length) {
     const header = tar.subarray(offset, offset + 512);
     if (header.every((byte) => byte === 0)) break;
@@ -77,12 +111,37 @@ export function untar(gzipped) {
     const prefix = field(345, 155);
     const size = Number.parseInt(field(124, 12).trim() || "0", 8);
     const type = field(156, 1);
-    const path = prefix ? `${prefix}/${name}` : name;
     const start = offset + 512;
-    if (type === "0" || type === "") {
-      files.set(path, tar.subarray(start, start + size).toString("utf8"));
-    }
+    const data = tar.subarray(start, start + size);
+    const path = longName ?? (prefix ? `${prefix}/${name}` : name);
     offset = start + Math.ceil(size / 512) * 512;
+    switch (type) {
+      case "0":
+      case "":
+        files.set(path, data.toString("utf8"));
+        longName = undefined;
+        break;
+      case "5":
+        longName = undefined;
+        break;
+      case "x":
+        longName = paxPath(data) ?? longName;
+        break;
+      case "L":
+        longName = data.toString("utf8").replace(/\0.*$/s, "");
+        break;
+      case "g":
+        // Global pax defaults (npm writes none). A global `path` would
+        // rename every entry, which nothing here models.
+        if (paxPath(data) !== undefined) {
+          throw new Error(`untar: global pax header sets a path at ${path}`);
+        }
+        break;
+      default:
+        throw new Error(
+          `untar: unsupported entry type ${JSON.stringify(type)} at ${path}`,
+        );
+    }
   }
   return files;
 }
