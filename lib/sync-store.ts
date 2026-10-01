@@ -2213,10 +2213,16 @@ export function mintSyncRunId(prefix: "run" | "seed"): string {
   return `${prefix}-${Date.now()}-${randomUUID().slice(0, 8)}`;
 }
 
+/**
+ * The run history, newest first. Two runs can now share a `started_at` (the
+ * same millisecond, kept as two rows since mintSyncRunId), and SQLite gives
+ * tied rows no order of its own, so the later insert breaks the tie: the
+ * run recorded last reads as the newest.
+ */
 export async function getSyncRuns(limit = 50): Promise<SyncRun[]> {
   const db = await getDb();
   const result = await db.execute({
-    sql: `SELECT * FROM sync_runs ORDER BY started_at DESC LIMIT ?`,
+    sql: `SELECT * FROM sync_runs ORDER BY started_at DESC, rowid DESC LIMIT ?`,
     args: [limit],
   });
   return result.rows.map((row): SyncRun => ({
