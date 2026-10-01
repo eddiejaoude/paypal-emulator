@@ -78,6 +78,55 @@ export function catalogOperation(id: string): CatalogOperation | null {
   return BY_ID[id]?.operation ?? null;
 }
 
+/**
+ * The published operation a concrete request addresses, or null when PayPal
+ * publishes none for it. A braced template segment matches any one segment,
+ * and where two templates both match (`/orders/{id}` and a literal sibling)
+ * the one with more literal segments wins, because it is the more specific
+ * route.
+ */
+export function catalogOperationForPath(
+  method: string,
+  path: string,
+): CatalogOperation | null {
+  const wanted = method.toUpperCase();
+  const segments = (path.split("?")[0] ?? "").split("/").filter(Boolean);
+  let best: { operation: CatalogOperation; literals: number } | null = null;
+  for (const { operation } of Object.values(BY_ID)) {
+    if (operation.method !== wanted) continue;
+    const template = operation.path.split("/").filter(Boolean);
+    if (template.length !== segments.length) continue;
+    let literals = 0;
+    const matches = template.every((part, i) => {
+      if (part.startsWith("{")) return true;
+      literals += 1;
+      return part === segments[i];
+    });
+    if (matches && (!best || literals > best.literals)) {
+      best = { operation, literals };
+    }
+  }
+  return best?.operation ?? null;
+}
+
+/**
+ * Whether PayPal documents `PayPal-Request-Id` for the operation a request
+ * addresses: the published operation declares it as a header parameter.
+ * That declaration is PayPal's own statement of which calls are idempotent
+ * (https://developer.paypal.com/reference/guidelines/idempotency/ defers to
+ * each API's reference for exactly this), so it is what decides whether a
+ * workflow step earns a generated key.
+ */
+export function documentsRequestId(method: string, path: string): boolean {
+  return (
+    catalogOperationForPath(method, path)?.parameters.some(
+      (parameter) =>
+        parameter.in === "header" &&
+        parameter.name.toLowerCase() === "paypal-request-id",
+    ) ?? false
+  );
+}
+
 export function catalogFamilyTitle(key: string): string | null {
   return BY_FAMILY[key]?.title ?? null;
 }

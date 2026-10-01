@@ -1073,6 +1073,26 @@ export async function ensureSchema(db: Client): Promise<void> {
       // prune exemption in lib/api-log-store.ts asks on every trim.
       `CREATE INDEX IF NOT EXISTS idx_j_recording ON journeys (recording_id)`,
 
+      // Saved API workflow runs (#361, lib/workflow-store.ts). The workflow
+      // DEFINITIONS are files beside state.json, shared by every
+      // environment; a RUN belongs here, in the environment it ran against,
+      // because its steps link to this file's api_logs rows and its answers
+      // came from this environment's target. `run` is the whole run record
+      // as JSON (lib/workflow-runner.ts WorkflowRun): it is read and written
+      // whole, and the three columns beside it are what the lists sort and
+      // filter on without parsing it.
+      `CREATE TABLE IF NOT EXISTS workflow_runs (
+        id          TEXT PRIMARY KEY,
+        workflow_id TEXT NOT NULL,
+        status      TEXT NOT NULL,
+        started_at  TEXT NOT NULL,
+        updated_at  TEXT NOT NULL,
+        run         TEXT NOT NULL
+      )`,
+      // One workflow's runs newest first: the history list, the latest-run
+      // lookup and the prune all read this order.
+      `CREATE INDEX IF NOT EXISTS idx_wr_workflow ON workflow_runs (workflow_id, started_at DESC)`,
+
       // Sync run history — one row per syncAll() / seed call, shown on the Sync History page.
       `CREATE TABLE IF NOT EXISTS sync_runs (
         id          TEXT PRIMARY KEY,

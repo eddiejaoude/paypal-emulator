@@ -26,6 +26,7 @@ export type NavKey =
   | "connect"
   | "sandbox"
   | "explorer"
+  | "workflows"
   | "catalog"
   | "payments"
   | "subscriptions"
@@ -69,7 +70,7 @@ export const navGroups: readonly NavGroup[] = [
 /**
  * Every dashboard page in the rail, in render order.
  *
- * The static grouping keeps all eighteen destinations visible (#445).
+ * The static grouping keeps all nineteen destinations visible (#445).
  * Overview and Journeys are cross-product views. Build & test holds the
  * surfaces that configure or exercise an integration, Resources holds PayPal
  * object collections, and Observe holds the chronological and diagnostic
@@ -116,6 +117,17 @@ export const navItems: readonly NavItem[] = [
     href: "/dashboard/explorer",
     group: "Build & test",
     shortcut: "e",
+  },
+  {
+    key: "workflows",
+    // The developer's own saved sequences of Explorer and recorded calls,
+    // so it sits after the Explorer that builds their steps (#361). `f`
+    // (workFlows): `w` is Webhooks, `o` Overview, `r` API Requests, and
+    // `k` reads as nothing.
+    label: "Workflows",
+    href: "/dashboard/workflows",
+    group: "Build & test",
+    shortcut: "f",
   },
   {
     key: "catalog",

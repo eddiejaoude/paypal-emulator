@@ -47,6 +47,7 @@ describe("the shared nav list", () => {
       "Connect",
       "Test Lab",
       "API Explorer",
+      "Workflows",
       "Catalog",
       "Accounts",
     ]);
@@ -116,6 +117,7 @@ describe("the shared nav list", () => {
       connect: true,
       sandbox: true,
       explorer: true,
+      workflows: true,
       catalog: true,
       payments: true,
       subscriptions: true,

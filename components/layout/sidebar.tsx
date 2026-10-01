@@ -50,6 +50,7 @@ import {
   IconRequests,
   IconSandbox,
   IconSettings,
+  IconWorkflows,
 } from "@/components/layout/nav-icons";
 import {
   IconExternal,
@@ -76,6 +77,7 @@ const NAV_ICONS: Record<NavKey, ReactNode> = {
   connect: <IconConnect />,
   sandbox: <IconSandbox />,
   explorer: <IconExplorer />,
+  workflows: <IconWorkflows />,
   catalog: <IconCatalog />,
   payments: <IconPayments />,
   subscriptions: <IconSubscriptions />,

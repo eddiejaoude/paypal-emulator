@@ -1,0 +1,744 @@
+/**
+ * Running a saved workflow (lib/workflow-runner.ts, #361), against fake
+ * ports so every rule is observable without a server.
+ *
+ * The fake target below behaves like the emulator for the four calls the
+ * checkout example makes, and every call it receives is kept, so a test can
+ * assert what was SENT (the rendered path, the idempotency key, the absence
+ * of any credential) as well as what the run recorded.
+ */
+import { describe, expect, it } from "vitest";
+import {
+  advanceRun,
+  createRun,
+  matrixCapability,
+  parityNote,
+  resumeRun,
+  retryRun,
+  type OutgoingRequest,
+  type RunnerPorts,
+  type SendResult,
+  type StepCapability,
+  type WebhookObservation,
+  type WorkflowRun,
+} from "@/lib/workflow-runner";
+import {
+  checkoutExampleWorkflow,
+  WORKFLOW_FORMAT,
+  WORKFLOW_VERSION,
+  type RequestStep,
+  type WorkflowDefinition,
+  type WorkflowStep,
+} from "@/lib/workflow";
+
+type Answer = (request: OutgoingRequest) => SendResult;
+
+interface Fake {
+  ports: RunnerPorts;
+  sent: OutgoingRequest[];
+  /** How many times findWebhook was asked. */
+  polls: () => number;
+}
+
+const APPROVE = "http://127.0.0.1:2999/api/mock/approve?token=ORD-1";
+
+function json(
+  status: number,
+  body: unknown,
+  headers: Record<string, string> = {},
+): SendResult {
+  return {
+    ok: true,
+    status,
+    headers: { "content-type": "application/json", ...headers },
+    body: JSON.stringify(body),
+    durationMs: 12,
+  };
+}
+
+/** The emulator's answers for the checkout example, one per path. */
+const checkoutTarget: Answer = (request) => {
+  if (request.path === "/v2/checkout/orders") {
+    return json(
+      201,
+      {
+        id: "ORD-1",
+        status: "CREATED",
+        links: [{ rel: "approve", href: APPROVE, method: "GET" }],
+      },
+      { "x-studio-log-id": "req-1-a" },
+    );
+  }
+  if (request.path === "/v2/checkout/orders/ORD-1/capture") {
+    return json(
+      201,
+      {
+        id: "ORD-1",
+        status: "COMPLETED",
+        purchase_units: [{ payments: { captures: [{ id: "CAP-1" }] } }],
+      },
+      { "x-studio-log-id": "req-2-b" },
+    );
+  }
+  if (request.path === "/v2/payments/captures/CAP-1/refund") {
+    return json(
+      201,
+      { id: "REF-1", status: "COMPLETED" },
+      {
+        "x-studio-log-id": "req-3-c",
+      },
+    );
+  }
+  return json(404, { name: "RESOURCE_NOT_FOUND" });
+};
+
+function fake(
+  options: {
+    answer?: Answer;
+    webhook?: (poll: number) => WebhookObservation | null;
+    capability?: (method: string, path: string) => StepCapability;
+    supportsRequestId?: (method: string, path: string) => boolean;
+  } = {},
+): Fake {
+  const sent: OutgoingRequest[] = [];
+  let clock = 1_000;
+  let polls = 0;
+  let keys = 0;
+  const ports: RunnerPorts = {
+    async send(request) {
+      sent.push(request);
+      return (options.answer ?? checkoutTarget)(request);
+    },
+    async findWebhook() {
+      polls += 1;
+      return (
+        options.webhook ??
+        (() => ({
+          id: "WH-1",
+          type: "PAYMENT.CAPTURE.COMPLETED",
+          forwarded: false,
+          attempts: 0,
+          lastStatus: null,
+        }))
+      )(polls);
+    },
+    async sleep(ms) {
+      clock += ms;
+    },
+    now: () => clock,
+    nowIso: () => new Date(clock).toISOString(),
+    newRequestId: () => `key-${++keys}`,
+    supportsRequestId: options.supportsRequestId ?? (() => true),
+    capability:
+      options.capability ??
+      (() => ({ servedOffline: true, sandboxComparison: null })),
+  };
+  return { ports, sent, polls: () => polls };
+}
+
+function start(
+  definition: WorkflowDefinition = checkoutExampleWorkflow(),
+  target: "emulator" | "sandbox" = "emulator",
+): WorkflowRun {
+  return createRun({
+    id: "wr-000000000001",
+    workflowId: "wf-000000000001",
+    definition,
+    target,
+    startedAt: "2026-09-30T12:00:00.000Z",
+    builtIns: {
+      returnUrl: "http://localhost:2999/approve",
+      cancelUrl: "http://localhost:2999/approve?cancelled=1",
+    },
+  });
+}
+
+function oneStep(
+  step: Partial<RequestStep>,
+  more: WorkflowStep[] = [],
+): WorkflowDefinition {
+  return {
+    format: WORKFLOW_FORMAT,
+    version: WORKFLOW_VERSION,
+    name: "One",
+    steps: [
+      {
+        kind: "request",
+        name: "Create order",
+        method: "POST",
+        path: "/v2/checkout/orders",
+        headers: {},
+        body: { intent: "CAPTURE" },
+        extract: [],
+        assert: [],
+        continueOnFailure: false,
+        ...step,
+      },
+      ...more,
+    ],
+  };
+}
+
+describe("a run of the checkout example", () => {
+  it("pauses at the approval with the extracted link, then resumes to a pass", async () => {
+    const { ports, sent } = fake();
+    const run = await advanceRun(start(), ports);
+
+    expect(run.status).toBe("paused");
+    expect(run.nextStep).toBe(1);
+    expect(run.steps[1]).toMatchObject({
+      status: "paused",
+      approvalUrl: APPROVE,
+    });
+    expect(run.variables.order_id).toBe("ORD-1");
+    expect(sent).toHaveLength(1);
+
+    const resumed = resumeRun(run, "2026-09-30T12:01:00.000Z");
+    expect(resumed.ok).toBe(true);
+    await advanceRun(run, ports);
+
+    expect(run.status).toBe("passed");
+    expect(run.firstFailure).toBeUndefined();
+    expect(run.steps.map((step) => step.status)).toEqual([
+      "passed",
+      "approved",
+      "passed",
+      "passed",
+    ]);
+    // Values flowed from one answer into the next request's path.
+    expect(sent.map((request) => request.path)).toEqual([
+      "/v2/checkout/orders",
+      "/v2/checkout/orders/ORD-1/capture",
+      "/v2/payments/captures/CAP-1/refund",
+    ]);
+    expect(run.steps[2]?.logId).toBe("req-2-b");
+    expect(run.steps[2]?.assertions.map((a) => a.passed)).toEqual([
+      true,
+      true,
+      true,
+      true,
+    ]);
+  });
+
+  it("fills the built-in return URLs into the create body", async () => {
+    const { ports, sent } = fake();
+    await advanceRun(start(), ports);
+    expect(JSON.parse(sent[0]?.body ?? "{}")).toMatchObject({
+      application_context: {
+        return_url: "http://localhost:2999/approve",
+        cancel_url: "http://localhost:2999/approve?cancelled=1",
+      },
+    });
+    expect(sent[0]?.headers["Content-Type"]).toBe("application/json");
+  });
+
+  it("never sends or records a credential", async () => {
+    const { ports, sent } = fake();
+    const run = await advanceRun(start(), ports);
+    for (const request of sent) {
+      expect(
+        Object.keys(request.headers).map((h) => h.toLowerCase()),
+      ).not.toContain("authorization");
+    }
+    expect(JSON.stringify(run)).not.toMatch(/authorization/i);
+  });
+});
+
+describe("idempotency keys", () => {
+  it("sends one per supported mutating step and keeps it across a retry", async () => {
+    let captures = 0;
+    const { ports, sent } = fake({
+      answer: (request) => {
+        if (request.path.endsWith("/capture")) {
+          captures += 1;
+          if (captures === 1)
+            return json(500, { name: "INTERNAL_SERVER_ERROR" });
+        }
+        return checkoutTarget(request);
+      },
+    });
+    const run = await advanceRun(start(), ports);
+    resumeRun(run, "t");
+    await advanceRun(run, ports);
+    expect(run.status).toBe("failed");
+    expect(run.firstFailure).toMatchObject({ index: 2, check: "HTTP status" });
+
+    const retried = retryRun(run, "t2");
+    expect(retried.ok).toBe(true);
+    await advanceRun(run, ports);
+    expect(run.status).toBe("passed");
+
+    const keysByPath = sent.map((r) => [
+      r.path,
+      r.headers["PayPal-Request-Id"],
+    ]);
+    expect(keysByPath).toEqual([
+      ["/v2/checkout/orders", "key-1"],
+      ["/v2/checkout/orders/ORD-1/capture", "key-2"],
+      // The retry sends the capture's FIRST key, which is what makes it safe.
+      ["/v2/checkout/orders/ORD-1/capture", "key-2"],
+      ["/v2/payments/captures/CAP-1/refund", "key-3"],
+    ]);
+    expect(run.steps[2]).toMatchObject({ attempts: 2, requestId: "key-2" });
+  });
+
+  it("sends none for a GET or an operation PayPal documents no key for", async () => {
+    const { ports, sent } = fake({
+      supportsRequestId: (method) => method === "POST",
+      answer: () => json(200, {}),
+    });
+    await advanceRun(
+      start(
+        oneStep(
+          { method: "GET", path: "/v1/catalogs/products", body: undefined },
+          [
+            {
+              kind: "request",
+              name: "Cancel",
+              method: "POST",
+              path: "/v1/billing/subscriptions/I-1/cancel",
+              headers: {},
+              extract: [],
+              assert: [],
+              continueOnFailure: false,
+            },
+          ],
+        ),
+      ),
+      { ...ports, supportsRequestId: (_m, path) => !path.endsWith("/cancel") },
+    );
+    expect(sent.map((r) => r.headers["PayPal-Request-Id"])).toEqual([
+      undefined,
+      undefined,
+    ]);
+  });
+
+  it("sends an author's explicit key as written", async () => {
+    const { ports, sent } = fake({ answer: () => json(201, {}) });
+    const run = await advanceRun(
+      start(oneStep({ headers: { "PayPal-Request-Id": "mine-{{run.id}}" } })),
+      ports,
+    );
+    expect(sent[0]?.headers["PayPal-Request-Id"]).toBe("mine-wr-000000000001");
+    expect(run.requestIds).toEqual({});
+  });
+});
+
+describe("failures", () => {
+  it("stops at the first failed step by default and names step, check, expected, observed and call", async () => {
+    const { ports, sent } = fake({
+      answer: () =>
+        json(
+          422,
+          { name: "UNPROCESSABLE_ENTITY" },
+          { "x-studio-log-id": "req-9-z" },
+        ),
+    });
+    const run = await advanceRun(
+      start(
+        oneStep({ assert: [{ kind: "status", equals: 201 }] }, [
+          {
+            kind: "request",
+            name: "Never sent",
+            method: "GET",
+            path: "/v1/catalogs/products",
+            headers: {},
+            extract: [],
+            assert: [],
+            continueOnFailure: false,
+          },
+        ]),
+      ),
+      ports,
+    );
+    expect(run.status).toBe("failed");
+    expect(run.firstFailure).toEqual({
+      index: 0,
+      stepName: "Create order",
+      check: "HTTP status",
+      expected: "201",
+      observed: "422",
+      logId: "req-9-z",
+      requestId: "key-1",
+    });
+    expect(sent).toHaveLength(1);
+    expect(run.steps[1]?.status).toBe("not-run");
+  });
+
+  it("continues past a failing step that says so, and still fails the run on its first failure", async () => {
+    const { ports, sent } = fake({ answer: () => json(400, {}) });
+    const run = await advanceRun(
+      start(
+        oneStep(
+          {
+            continueOnFailure: true,
+            assert: [{ kind: "status", equals: 201 }],
+          },
+          [
+            {
+              kind: "request",
+              name: "Second",
+              method: "GET",
+              path: "/v1/catalogs/products",
+              headers: {},
+              extract: [],
+              assert: [{ kind: "status", equals: 200 }],
+              continueOnFailure: false,
+            },
+          ],
+        ),
+      ),
+      ports,
+    );
+    expect(sent).toHaveLength(2);
+    expect(run.status).toBe("failed");
+    expect(run.firstFailure?.index).toBe(0);
+    expect(run.steps.map((s) => s.status)).toEqual(["failed", "failed"]);
+  });
+
+  it("fails a step whose extraction finds nothing, and the next step never sends a blank", async () => {
+    const { ports, sent } = fake({
+      answer: () => json(201, { status: "CREATED" }),
+    });
+    const run = await advanceRun(
+      start(
+        oneStep({
+          extract: [{ variable: "order_id", from: "json", pointer: "/id" }],
+        }),
+      ),
+      ports,
+    );
+    expect(run.firstFailure).toMatchObject({
+      check: "Extraction",
+      observed:
+        "Could not extract order_id: the response body has nothing at /id.",
+    });
+    expect(run.variables.order_id).toBeUndefined();
+    expect(sent).toHaveLength(1);
+  });
+
+  it("refuses to send a step whose path needs a value no step produced", async () => {
+    const { ports, sent } = fake();
+    const definition = oneStep({ path: "/v2/checkout/orders/{{order_id}}" });
+    const run = await advanceRun(start(definition), ports);
+    expect(run.firstFailure).toMatchObject({ check: "Variables" });
+    expect(run.firstFailure?.observed).toMatch(/\{\{order_id\}\} has no value/);
+    expect(sent).toHaveLength(0);
+  });
+
+  it("refuses a value that would turn the path into a traversal", async () => {
+    const { ports, sent } = fake({
+      answer: () => json(201, { id: ".." }),
+    });
+    const run = await advanceRun(
+      start(
+        oneStep(
+          { extract: [{ variable: "order_id", from: "json", pointer: "/id" }] },
+          [
+            {
+              kind: "request",
+              name: "Read",
+              method: "GET",
+              path: "/v2/checkout/orders/{{order_id}}",
+              headers: {},
+              extract: [],
+              assert: [],
+              continueOnFailure: false,
+            },
+          ],
+        ),
+      ),
+      ports,
+    );
+    expect(run.firstFailure).toMatchObject({ index: 1, check: "Path" });
+    expect(sent).toHaveLength(1);
+  });
+
+  it("records a request that could not be sent", async () => {
+    const { ports } = fake({
+      answer: () => ({
+        ok: false,
+        error: "Studio could not reach its own proxy.",
+      }),
+    });
+    const run = await advanceRun(start(oneStep({})), ports);
+    expect(run.firstFailure).toMatchObject({
+      check: "Request",
+      observed: "Studio could not reach its own proxy.",
+    });
+    expect(run.steps[0]?.request?.path).toBe("/v2/checkout/orders");
+  });
+
+  it("stops rather than open an approval link that is not Studio or the sandbox", async () => {
+    const live = ["https://www", "paypal", "com/checkoutnow?token=1"].join(".");
+    const { ports } = fake({
+      answer: () =>
+        json(201, {
+          id: "O",
+          status: "CREATED",
+          links: [{ rel: "approve", href: live }],
+        }),
+    });
+    const run = await advanceRun(start(), ports);
+    expect(run.status).toBe("failed");
+    expect(run.firstFailure).toMatchObject({
+      index: 1,
+      check: "Approval link",
+    });
+    expect(run.steps[1]?.approvalUrl).toBeUndefined();
+  });
+});
+
+describe("webhook assertions", () => {
+  function webhookStep(
+    handler: "any" | "accepted" | "rejected",
+  ): WorkflowDefinition {
+    return oneStep({
+      extract: [{ variable: "id", from: "json", pointer: "/id" }],
+      assert: [
+        {
+          kind: "webhook",
+          eventType: "PAYMENT.CAPTURE.COMPLETED",
+          resourceId: "{{id}}",
+          handler,
+          withinMs: 2_000,
+        },
+      ],
+    });
+  }
+  const answer: Answer = () => json(201, { id: "CAP-9" });
+
+  it("waits for the delivery, polling until it arrives", async () => {
+    const { ports, polls } = fake({
+      answer,
+      webhook: (poll) =>
+        poll < 3
+          ? null
+          : {
+              id: "WH-9",
+              type: "x",
+              forwarded: true,
+              attempts: 1,
+              lastStatus: 200,
+            },
+    });
+    const run = await advanceRun(start(webhookStep("accepted")), ports);
+    expect(run.status).toBe("passed");
+    expect(polls()).toBe(3);
+    expect(run.steps[0]?.assertions[0]?.observed).toBe(
+      "delivered WH-9, accepted by your handler (200)",
+    );
+  });
+
+  it("fails with a sandbox hint when nothing arrives in the window", async () => {
+    const { ports, polls } = fake({ answer, webhook: () => null });
+    const run = await advanceRun(start(webhookStep("any"), "sandbox"), ports);
+    expect(run.firstFailure?.observed).toMatch(
+      /no PAYMENT.CAPTURE.COMPLETED naming CAP-9 arrived in time\. Sandbox deliveries/,
+    );
+    // 2 000 ms at 500 ms a poll: the first look plus four after sleeping.
+    expect(polls()).toBe(5);
+  });
+
+  it("judges the local handler's answer", async () => {
+    const refused: WebhookObservation = {
+      id: "WH-9",
+      type: "x",
+      forwarded: false,
+      attempts: 1,
+      lastStatus: 500,
+    };
+    const accepted = await advanceRun(
+      start(webhookStep("accepted")),
+      fake({ answer, webhook: () => refused }).ports,
+    );
+    expect(accepted.firstFailure).toMatchObject({
+      expected: "delivered within 2000 ms and accepted by your handler",
+      observed: "delivered WH-9, refused by your handler (500)",
+    });
+    const rejected = await advanceRun(
+      start(webhookStep("rejected")),
+      fake({ answer, webhook: () => refused }).ports,
+    );
+    expect(rejected.status).toBe("passed");
+  });
+
+  it("keeps waiting for the handler's attempt when one is asserted", async () => {
+    const { ports, polls } = fake({
+      answer,
+      webhook: (poll) => ({
+        id: "WH-9",
+        type: "x",
+        forwarded: poll >= 2,
+        attempts: poll >= 2 ? 1 : 0,
+        lastStatus: poll >= 2 ? 204 : null,
+      }),
+    });
+    const run = await advanceRun(start(webhookStep("accepted")), ports);
+    expect(run.status).toBe("passed");
+    expect(polls()).toBe(2);
+  });
+
+  it("does not wait out the window when an earlier assertion already failed", async () => {
+    const { ports, polls } = fake({ answer: () => json(422, { id: "X" }) });
+    const definition = webhookStep("any");
+    const step = definition.steps[0] as RequestStep;
+    step.assert.unshift({ kind: "status", equals: 201 });
+    const run = await advanceRun(start(definition), ports);
+    expect(polls()).toBe(0);
+    expect(run.steps[0]?.assertions[1]?.observed).toMatch(/not checked/);
+  });
+});
+
+describe("schema assertions", () => {
+  it("passes a matching body and lists what a mismatching one breaks", async () => {
+    const schemaStep = oneStep({
+      assert: [
+        {
+          kind: "schema",
+          schema: {
+            type: "object",
+            required: ["id", "status"],
+            properties: { status: { type: "string", enum: ["CREATED"] } },
+          },
+        },
+      ],
+    });
+    const good = await advanceRun(
+      start(schemaStep),
+      fake({ answer: () => json(201, { id: "O", status: "CREATED" }) }).ports,
+    );
+    expect(good.status).toBe("passed");
+
+    const bad = await advanceRun(
+      start(schemaStep),
+      fake({ answer: () => json(201, { status: "DONE" }) }).ports,
+    );
+    expect(bad.firstFailure).toMatchObject({ check: "Response schema" });
+    expect(bad.firstFailure?.observed).toMatch(
+      /\/id MISSING_REQUIRED_PARAMETER/,
+    );
+
+    const notJson = await advanceRun(
+      start(schemaStep),
+      fake({
+        answer: () => ({
+          ok: true,
+          status: 502,
+          headers: {},
+          body: "<html>",
+          durationMs: 1,
+        }),
+      }).ports,
+    );
+    expect(notJson.firstFailure?.observed).toBe("the body is not JSON");
+  });
+});
+
+describe("redaction", () => {
+  it("extracts the redacted value, so a credential never becomes a variable", async () => {
+    const { ports } = fake({
+      answer: () => json(200, { access_token: "A21AAsecret", id: "X" }),
+    });
+    const run = await advanceRun(
+      start(
+        oneStep({
+          method: "GET",
+          path: "/v1/identity/oauth2/userinfo",
+          body: undefined,
+          extract: [
+            { variable: "token", from: "json", pointer: "/access_token" },
+          ],
+        }),
+      ),
+      ports,
+    );
+    expect(run.variables.token).toBe("••••••••");
+    expect(JSON.stringify(run)).not.toContain("A21AAsecret");
+  });
+});
+
+describe("capability and parity", () => {
+  it("stops an emulator run before sending anything when a step is not served offline", async () => {
+    const { ports, sent } = fake({
+      capability: (_m, path) => ({
+        servedOffline: !path.startsWith("/v2/payments"),
+        sandboxComparison: null,
+      }),
+    });
+    const run = await advanceRun(start(), ports);
+    expect(sent).toHaveLength(0);
+    expect(run.firstFailure).toMatchObject({ index: 3, check: "Capability" });
+    expect(run.steps[3]?.error).toMatch(
+      /does not serve POST \/v2\/payments\/captures\/\{\{capture_id\}\}\/refund/,
+    );
+    expect(retryRun(run, "t")).toMatchObject({ ok: false });
+  });
+
+  it("does not ask the emulator question of a sandbox run", async () => {
+    const { ports, sent } = fake({
+      capability: () => ({ servedOffline: false, sandboxComparison: null }),
+    });
+    const run = await advanceRun(start(undefined, "sandbox"), ports);
+    expect(run.status).toBe("paused");
+    expect(sent).toHaveLength(1);
+    expect(run.steps[0]?.evidence).toBe("Answered by the PayPal sandbox.");
+  });
+
+  it("never claims sandbox parity for steps with only emulator evidence", () => {
+    const run = start();
+    expect(
+      parityNote(run, () => ({ servedOffline: true, sandboxComparison: null })),
+    ).toBe(
+      "3 of 3 request steps have no recorded sandbox comparison, so this run " +
+        "is emulator evidence for them, not sandbox parity.",
+    );
+    expect(
+      parityNote(run, () => ({
+        servedOffline: true,
+        sandboxComparison: "abc on 2026-01-01",
+      })),
+    ).toMatch(/still the Local emulator's/);
+    expect(parityNote(start(undefined, "sandbox"), matrixCapability)).toBe(
+      "Every request in this run was answered by the PayPal sandbox.",
+    );
+  });
+
+  it("reads the compatibility matrix, templates included", () => {
+    expect(
+      matrixCapability("POST", "/v2/checkout/orders/{{order_id}}/capture"),
+    ).toMatchObject({ servedOffline: true });
+    expect(matrixCapability("POST", "/v9/nothing/here")).toEqual({
+      servedOffline: false,
+      sandboxComparison: null,
+    });
+  });
+});
+
+describe("transitions", () => {
+  it("resumes only a paused run", () => {
+    const run = start();
+    expect(resumeRun(run, "t")).toMatchObject({
+      ok: false,
+      error: expect.stringMatching(/already running/),
+    });
+    run.status = "passed";
+    expect(resumeRun(run, "t")).toMatchObject({
+      ok: false,
+      error: expect.stringMatching(/not waiting/),
+    });
+  });
+
+  it("retries only a failed run", () => {
+    const run = start();
+    expect(retryRun(run, "t")).toMatchObject({
+      ok: false,
+      error: expect.stringMatching(/already running/),
+    });
+    run.status = "passed";
+    expect(retryRun(run, "t")).toMatchObject({
+      ok: false,
+      error: expect.stringMatching(/Only a failed run/),
+    });
+  });
+});

@@ -2156,7 +2156,10 @@ export async function getSyncRunTotals(): Promise<{
  * database file owns, returning it to first-boot state: synced data,
  * subscribers, sync timestamps, received webhook events, sync history,
  * disputes, shipment trackers, saved payment methods, recorded API requests,
- * and recorded journeys. Backs the Settings "Reset all data" button.
+ * recorded journeys, and workflow runs. Backs the Settings "Reset all data"
+ * button. Saved workflow DEFINITIONS are files beside state.json that every
+ * environment shares (lib/workflow-store.ts), so they are left intact the
+ * way the shared settings are.
  *
  * Scoped to one environment by design (getDb resolves the active file), so
  * resetting offline never touches sandbox subscribers and vice versa. Shared
@@ -2196,6 +2199,7 @@ export async function resetAllStudioData(): Promise<void> {
       `DELETE FROM api_logs`,
       `DELETE FROM api_log_resources`,
       `DELETE FROM journeys`,
+      `DELETE FROM workflow_runs`,
     ],
     "write",
   );

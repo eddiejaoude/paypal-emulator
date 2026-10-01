@@ -39,6 +39,10 @@ vi.mock("@/app/actions/explorer", () => ({
   loadExplorerOperation: actions.load,
   sendExplorerRequest: actions.send,
 }));
+// The rail's "Save as a workflow step" form (#361) imports its action.
+vi.mock("@/app/actions/workflow", () => ({
+  addStepToWorkflow: vi.fn(),
+}));
 
 const { ExplorerClient } = await import("@/components/dashboard/explorer");
 
@@ -131,7 +135,9 @@ async function open(
     detail: detail(one),
   } satisfies ExplorerOperationResult);
 
-  const view = render(<ExplorerClient index={INDEX} target={target} />);
+  const view = render(
+    <ExplorerClient index={INDEX} target={target} workflows={[]} />,
+  );
   // The detail arrives from a promise inside a transition.
   await act(async () => {});
   return view;
@@ -150,7 +156,7 @@ beforeEach(() => {
 
 describe("choosing an operation", () => {
   it("offers a ready-to-send quick request and the full catalog search", () => {
-    render(<ExplorerClient index={INDEX} target="emulator" />);
+    render(<ExplorerClient index={INDEX} target="emulator" workflows={[]} />);
     expect(
       screen.getByRole("heading", { name: "Quick requests" }),
     ).toBeDefined();
@@ -178,7 +184,7 @@ describe("choosing an operation", () => {
     actions.load.mockResolvedValue({
       success: true,
     } satisfies ExplorerOperationResult);
-    render(<ExplorerClient index={INDEX} target="emulator" />);
+    render(<ExplorerClient index={INDEX} target="emulator" workflows={[]} />);
 
     const search = screen.getByLabelText("Search operations");
     fireEvent.focus(search);
@@ -199,7 +205,7 @@ describe("choosing an operation", () => {
       error: "Studio could not read that operation from the catalog.",
     } satisfies ExplorerOperationResult);
 
-    render(<ExplorerClient index={INDEX} target="emulator" />);
+    render(<ExplorerClient index={INDEX} target="emulator" workflows={[]} />);
     await act(async () => {});
     expect(screen.getByRole("alert").textContent).toContain(
       "could not read that operation",
@@ -213,7 +219,7 @@ describe("choosing an operation", () => {
       error: "Studio could not read that operation from the catalog.",
     } satisfies ExplorerOperationResult);
 
-    render(<ExplorerClient index={INDEX} target="emulator" />);
+    render(<ExplorerClient index={INDEX} target="emulator" workflows={[]} />);
     await act(async () => {});
     expect(screen.getByRole("alert").textContent).toContain(
       "stays off screen until its contract loads",
@@ -240,7 +246,9 @@ describe("choosing an operation", () => {
     // Back to `/dashboard/explorer`. The URL IS the selection, so a form it
     // no longer names cannot stay up with no "Selected" chip beside it.
     routing.params = new URLSearchParams();
-    view.rerender(<ExplorerClient index={INDEX} target="emulator" />);
+    view.rerender(
+      <ExplorerClient index={INDEX} target="emulator" workflows={[]} />,
+    );
     await act(async () => {});
 
     expect(screen.queryByRole("heading", { name: "Create order" })).toBeNull();
@@ -259,7 +267,9 @@ describe("choosing an operation", () => {
         }),
     );
 
-    const view = render(<ExplorerClient index={INDEX} target="emulator" />);
+    const view = render(
+      <ExplorerClient index={INDEX} target="emulator" workflows={[]} />,
+    );
 
     // A second pick while the first is still in flight, and it lands first.
     routing.params = new URLSearchParams({ op: LIST.id });
@@ -267,7 +277,9 @@ describe("choosing an operation", () => {
       success: true,
       detail: detail(operation(LIST)),
     } satisfies ExplorerOperationResult);
-    view.rerender(<ExplorerClient index={INDEX} target="emulator" />);
+    view.rerender(
+      <ExplorerClient index={INDEX} target="emulator" workflows={[]} />,
+    );
     await act(async () => {});
     expect(
       screen.getByRole("heading", { name: "List products" }),
@@ -908,7 +920,7 @@ describe("what the operation header says", () => {
 describe("the URL a permalink carries", () => {
   it("ignores an ?op= the catalog does not publish", () => {
     routing.params = new URLSearchParams({ op: "POST /nope" });
-    render(<ExplorerClient index={INDEX} target="emulator" />);
+    render(<ExplorerClient index={INDEX} target="emulator" workflows={[]} />);
     expect(actions.load).not.toHaveBeenCalled();
     expect(
       screen.getByRole("heading", { name: "Quick requests" }),
@@ -922,7 +934,7 @@ describe("the URL a permalink carries", () => {
       detail: detail(operation(CREATE)),
     } satisfies ExplorerOperationResult);
 
-    render(<ExplorerClient index={INDEX} target="emulator" />);
+    render(<ExplorerClient index={INDEX} target="emulator" workflows={[]} />);
     const search = screen.getByLabelText("Search operations");
     fireEvent.focus(search);
     fireEvent.mouseDown(screen.getByRole("option", { name: /Create order/ }));
@@ -1097,6 +1109,7 @@ describe("what the document itself declares", () => {
       <ExplorerClient
         index={{ ...INDEX, operations: [{ ...CREATE, family: "unlisted" }] }}
         target="emulator"
+        workflows={[]}
       />,
     );
     await act(async () => {});

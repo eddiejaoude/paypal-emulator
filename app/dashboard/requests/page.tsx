@@ -23,6 +23,7 @@ import { resolveTimelineRowKeys } from "@/lib/paypal";
 import { CopyButton } from "@/components/ui/copy-button";
 import { RequestsClient } from "@/components/dashboard/requests-client";
 import { SeenMarker } from "@/components/dashboard/seen-marker";
+import { listWorkflows } from "@/lib/workflow-store";
 import pkg from "@/package.json";
 
 import type { Metadata } from "next";
@@ -96,7 +97,9 @@ function pageParam(value: string | string[] | undefined): number {
  *                    payment timeline links back to the calls that produced
  *                    it (issue #283 item 14);
  *   ?requestId=<id>  the calls that carried one PayPal-Request-Id, which is
- *                    an attempt and its retries.
+ *                    an attempt and its retries;
+ *   ?log=<id>        one recorded call by Studio's own row id, which is how
+ *                    a workflow run links each step to its call (#361).
  *
  * Visiting is what clears the rail's unseen count for this page:
  * <SeenMarker surface="requests" /> moves the watermark, because a render
@@ -110,6 +113,7 @@ export default async function RequestsPage({
   const params = await searchParams;
   const resource = firstParam(params.resource);
   const requestId = firstParam(params.requestId);
+  const logId = firstParam(params.log);
   // The kind a timeline linked here with. An id string is only unique within
   // a kind, so a timeline names both and gets exactly its own calls; a
   // developer who typed `?resource=` alone gets every kind that id was named
@@ -125,7 +129,9 @@ export default async function RequestsPage({
     ? { by: "resource", value: resource, ...(kind ? { kind } : {}) }
     : requestId
       ? { by: "requestId", value: requestId }
-      : null;
+      : logId
+        ? { by: "log", value: logId }
+        : null;
   const page = pageParam(params.page);
 
   const [{ logs, total }, mode] = await Promise.all([
@@ -235,7 +241,9 @@ export default async function RequestsPage({
               <p className="text-sm font-semibold text-zinc-100">
                 {filter.by === "resource"
                   ? "Calls that named one resource"
-                  : "Calls that carried one request id"}
+                  : filter.by === "requestId"
+                    ? "Calls that carried one request id"
+                    : "One recorded call"}
               </p>
               <p className="mt-0.5 text-xs text-zinc-400">
                 {filter.by === "resource" ? (
@@ -257,13 +265,22 @@ export default async function RequestsPage({
                       !headerRowKey &&
                       ` ${NO_TIMELINE_FOR_ID}`}
                   </>
-                ) : (
+                ) : filter.by === "requestId" ? (
                   <>
                     <span className="font-mono break-all text-zinc-300">
                       PayPal-Request-Id: {filter.value}
                     </span>
                     , sent with {total === 1 ? "1 call" : `${total} calls`}.
                     More than one means an attempt and its retries.
+                  </>
+                ) : (
+                  <>
+                    <span className="font-mono break-all text-zinc-300">
+                      {filter.value}
+                    </span>
+                    {total === 1
+                      ? ", as the proxy recorded it."
+                      : ", which is no longer recorded: the log keeps the newest 500 calls."}
                   </>
                 )}
               </p>
@@ -337,6 +354,10 @@ export default async function RequestsPage({
         page={page}
         pageSize={FILTERED_PAGE_SIZE}
         total={total}
+        workflows={listWorkflows().workflows.map(({ id, name }) => ({
+          id,
+          name,
+        }))}
       />
     </div>
   );

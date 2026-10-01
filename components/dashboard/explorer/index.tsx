@@ -44,6 +44,10 @@ import {
 } from "@/components/dashboard/explorer/operation-picker";
 import { RequestPreview } from "@/components/dashboard/explorer/request-preview";
 import {
+  AddToWorkflow,
+  type WorkflowChoice,
+} from "@/components/dashboard/workflows/add-to-workflow";
+import {
   ResponsePane,
   type ExplorerAnswer,
 } from "@/components/dashboard/explorer/response-pane";
@@ -99,9 +103,16 @@ interface Props {
   target: TestLabTarget;
   /** The operation named by `?op=`, already validated against the catalog. */
   initialOperationId?: string;
+  /** The saved workflows a draft can be added to as a step (#361). */
+  workflows: WorkflowChoice[];
 }
 
-export function ExplorerClient({ index, target, initialOperationId }: Props) {
+export function ExplorerClient({
+  index,
+  target,
+  initialOperationId,
+  workflows,
+}: Props) {
   const searchParams = useSearchParams();
 
   // The selection IS `?op=`, not a copy of it: `window.history.pushState`
@@ -438,6 +449,21 @@ export function ExplorerClient({ index, target, initialOperationId }: Props) {
           landmark that earns its place here. */}
       <div className="order-1 flex min-w-0 flex-col gap-5 lg:order-2 lg:sticky lg:top-6 lg:self-start">
         {build && <RequestPreview build={build} />}
+        {/* The draft as a reusable step: the same draft Send would send,
+            re-built on the server by addStepToWorkflow (#361). Collapsed,
+            so the sticky rail stays the request and its answer. */}
+        {build?.ok && (
+          <details className="rounded-lg border border-zinc-800 bg-zinc-900 px-5 py-3">
+            <summary className="cursor-pointer text-sm font-medium text-zinc-200">
+              Save as a workflow step
+            </summary>
+            <AddToWorkflow
+              source={{ kind: "explorer", draft }}
+              workflows={workflows}
+              className="mt-3"
+            />
+          </details>
+        )}
         <ResponsePane answer={answer} pending={sending.isPending} />
       </div>
 

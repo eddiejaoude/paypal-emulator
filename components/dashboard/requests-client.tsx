@@ -31,6 +31,10 @@ import { IconChevron } from "@/components/ui/icons";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { CopyButton } from "@/components/ui/copy-button";
 import { EmptyRow } from "@/components/ui/empty-state";
+import {
+  AddToWorkflow,
+  type WorkflowChoice,
+} from "@/components/dashboard/workflows/add-to-workflow";
 import { FIELD_CLASS, Input } from "@/components/ui/input";
 import { JsonBlock } from "@/components/ui/json-view";
 import { RovingRow, RovingRowsProvider } from "@/components/ui/roving-rows";
@@ -549,6 +553,7 @@ export function RequestsClient({
   page,
   pageSize,
   total,
+  workflows,
 }: {
   logs: ApiLogEntry[];
   /** Studio's version, stamped into the HAR's `creator` block. */
@@ -569,9 +574,12 @@ export function RequestsClient({
   pageSize: number;
   /** Matches in the whole table while filtered; rows on screen otherwise. */
   total: number;
+  /** The saved workflows a row can be added to as a step (#361). */
+  workflows: WorkflowChoice[];
 }) {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [replayingId, setReplayingId] = useState<string | null>(null);
+  const [addingId, setAddingId] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [freshIds, setFreshIds] = useState<ReadonlySet<string>>(NO_FRESH);
   const seenIds = useRef<Set<string> | null>(null);
@@ -617,12 +625,17 @@ export function RequestsClient({
   // draws).
   const lastPage = Math.max(1, Math.ceil(total / pageSize));
   const pageOutOfRange = total > 0 && page > lastPage;
-  const filterHref = filter
-    ? `/dashboard/requests?${new URLSearchParams(
-        filter.by === "resource"
-          ? { resource: filter.value }
-          : { requestId: filter.value },
-      ).toString()}`
+  // The query a filter is spelled as, shared by the empty state's link and
+  // the pager so the two can never page a different list.
+  const filterParams: Record<string, string> | null = filter
+    ? filter.by === "resource"
+      ? { resource: filter.value }
+      : filter.by === "requestId"
+        ? { requestId: filter.value }
+        : { log: filter.value }
+    : null;
+  const filterHref = filterParams
+    ? `/dashboard/requests?${new URLSearchParams(filterParams).toString()}`
     : "/dashboard/requests";
 
   return (
@@ -854,18 +867,32 @@ export function RequestsClient({
                                       Not replayable
                                     </span>
                                   ) : (
-                                    <Button
-                                      onClick={() =>
-                                        setReplayingId((prev) =>
-                                          prev === log.id ? null : log.id,
-                                        )
-                                      }
-                                      aria-expanded={replayingId === log.id}
-                                    >
-                                      {replayingId === log.id
-                                        ? "Hide replay"
-                                        : "Replay"}
-                                    </Button>
+                                    <>
+                                      <Button
+                                        onClick={() =>
+                                          setAddingId((prev) =>
+                                            prev === log.id ? null : log.id,
+                                          )
+                                        }
+                                        aria-expanded={addingId === log.id}
+                                      >
+                                        {addingId === log.id
+                                          ? "Hide add to workflow"
+                                          : "Add to workflow"}
+                                      </Button>
+                                      <Button
+                                        onClick={() =>
+                                          setReplayingId((prev) =>
+                                            prev === log.id ? null : log.id,
+                                          )
+                                        }
+                                        aria-expanded={replayingId === log.id}
+                                      >
+                                        {replayingId === log.id
+                                          ? "Hide replay"
+                                          : "Replay"}
+                                      </Button>
+                                    </>
                                   )}
                                 </div>
                               </div>
@@ -875,6 +902,13 @@ export function RequestsClient({
                                   .join("\n") || "(none)"}
                               </pre>
                             </section>
+                            {addingId === log.id && (
+                              <AddToWorkflow
+                                source={{ kind: "recorded", logId: log.id }}
+                                workflows={workflows}
+                                className="rounded-lg border border-zinc-800 bg-zinc-950 p-3"
+                              />
+                            )}
                             {replayingId === log.id && (
                               <ReplayEditor log={log} />
                             )}
@@ -900,7 +934,7 @@ export function RequestsClient({
           </tbody>
         </table>
       </div>
-      {filter ? (
+      {filterParams ? (
         <Pagination
           page={page}
           pageSize={pageSize}
@@ -908,11 +942,7 @@ export function RequestsClient({
           basePath="/dashboard/requests"
           label="recorded calls"
           hint="click a row for headers, bodies and what it is correlated with"
-          extraParams={
-            filter.by === "resource"
-              ? { resource: filter.value }
-              : { requestId: filter.value }
-          }
+          extraParams={filterParams}
         />
       ) : (
         <div className="border-t border-zinc-800 px-5 py-3">
