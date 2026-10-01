@@ -161,6 +161,9 @@ test.describe("/api/studio/sync-status", () => {
       // (#298). Kept as an exact key set on purpose: it is what caught the
       // field arriving with no spec change.
       "offlinePinned",
+      // How old plans and webhook endpoints may get before a returning tab
+      // re-syncs them, so the chip and the server read one number (#334).
+      "resumeDueMs",
       "syncDays",
     ]);
     expect(status.syncDays).toBeGreaterThanOrEqual(1);
