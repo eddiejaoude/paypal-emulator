@@ -429,9 +429,9 @@ function spendByCurrency(payments: PaymentRecord[]): CustomerSpend[] {
     // lib/sync-store.ts): a refundedAmount above its own amount leaves
     // nothing kept, never negative money that would subtract from another
     // payment in the same currency (#319). This half only ever reads the
-    // sample set, which carries no refundedAmount at all, so the case is
-    // unreachable here: #364 holds whether that dataset should be able to
-    // express it.
+    // sample set, and the shipped one carries no refundedAmount at all, so
+    // tests/unit/paypal-presync-rules.test.ts holds the case with a fixture
+    // row instead (#364).
     if (kept <= 0) continue;
     const entry = totals.get(p.currency) ?? { total: 0, completed: 0 };
     entry.total += kept;

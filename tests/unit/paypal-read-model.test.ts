@@ -24,7 +24,8 @@
  * and the stored branch where it cannot (the sample set has no
  * `transaction_id` collision, by construction). The synced half is seeded
  * through `lib/sync-store` rather than mocked, so what is under test is the
- * decision, not a stub's echo.
+ * decision, not a stub's echo. The pre-sync states the shipped samples cannot
+ * express are held in paypal-presync-rules.test.ts, over a fixture (#364).
  *
  * Every import of the module under test is deferred, the pattern the other
  * store-touching specs here use: the temp data directory has to be in the
@@ -349,9 +350,10 @@ describe("the money on a customer profile", () => {
     // DEFAULT 0 with no CHECK and the status round-trips from older Studio
     // versions, so a migrated database can hold it and the read has to
     // answer for it (#319). Seeded here for the same reason the store is
-    // seeded rather than mocked: what is under test is the SQL, and #364
-    // holds whether the sample set should be able to express the case at
-    // all (`spendByCurrency` skips the row either way).
+    // seeded rather than mocked: what is under test is the SQL. The
+    // pre-sync `spendByCurrency` skip is held over a fixture in
+    // paypal-presync-rules.test.ts, since the shipped samples cannot express
+    // the case (#364).
     //
     // 40 USD kept, beside a 10 USD capture with 25 refunded against it.
     // Unfloored, that row contributes -15 to the same `GROUP BY currency`
