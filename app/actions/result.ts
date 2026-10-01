@@ -206,11 +206,15 @@ export async function requireOffline(
 }
 
 /**
- * The request gate a DESTRUCTIVE or local-control Server Action needs, in the
- * order the two checks must run. Throws when the request may not proceed; a
- * rejected promise is how a Server Action refuses, the way
- * `forbiddenLocalControl()` (lib/request-origin) answers 403 for the route
- * handlers that share these two rules.
+ * The request gate EVERY mutating Server Action runs as its first statement,
+ * before any mode check, in the order the two checks must run. Only an action
+ * that reads and changes nothing may skip it, and it is then named with its
+ * reason in `READ_ONLY` in tests/unit/server-action-local-gate.test.ts. That
+ * spec calls every export of every "use server" module with a tunnelled Host
+ * and with a remote Origin, so an action without this call fails there by
+ * name. Throws when the request may not proceed; a rejected promise is how a
+ * Server Action refuses, the way `forbiddenLocalControl()` (lib/request-origin)
+ * answers 403 for the route handlers that share these two rules.
  *
  *   1. The request must have a loopback Host and no Cloudflare edge headers.
  *      Studio's tunnel is a Cloudflare Quick Tunnel over the WHOLE app, so

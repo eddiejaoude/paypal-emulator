@@ -5,11 +5,13 @@
  * order, and resolve disputes the way real merchants can: accept the claim
  * (buyer wins, capture refunded) or settle via the sandbox-only adjudicate
  * endpoint. Offline-only: real disputes are created by buyers and managed in
- * PayPal's resolution centre.
+ * PayPal's resolution centre. Offline-only gates the mode, not the caller, so
+ * every action also goes through `assertLocalRequest` (#525).
  */
 
 import {
   type ActionResult,
+  assertLocalRequest,
   fail,
   failThrown,
   refreshDashboard,
@@ -50,6 +52,9 @@ export type DisputeActionResult = ActionResult<{
   /** Link text for {@link DisputeActionResult.href}. */
   hrefLabel?: string;
 }>;
+
+/** Names the surface in `assertLocalRequest`'s refusal. */
+const SURFACE = "dispute action";
 
 /**
  * The disputed payment's own page, for the resolution toast. Resolved from
@@ -107,6 +112,7 @@ export async function simulateDispute(
   orderId: string,
   reason: string,
 ): Promise<DisputeActionResult> {
+  await assertLocalRequest(SURFACE);
   const guard = await requireOffline(OFFLINE_ONLY);
   if (guard) return guard;
   if (!isPayPalId(orderId)) return fail(NOT_AN_ID);
@@ -146,6 +152,7 @@ const EMULATOR_REFUSED =
 export async function acceptClaim(
   disputeId: string,
 ): Promise<DisputeActionResult> {
+  await assertLocalRequest(SURFACE);
   const guard = await requireOffline(OFFLINE_ONLY);
   if (guard) return guard;
   if (!isPayPalId(disputeId)) return fail(NOT_AN_ID);
@@ -170,6 +177,7 @@ export async function adjudicateDispute(
   disputeId: string,
   outcome: "BUYER_FAVOR" | "SELLER_FAVOR",
 ): Promise<DisputeActionResult> {
+  await assertLocalRequest(SURFACE);
   const guard = await requireOffline(OFFLINE_ONLY);
   if (guard) return guard;
   if (!isPayPalId(disputeId)) return fail(NOT_AN_ID);
@@ -234,6 +242,7 @@ export async function sendDisputeMessage(
   disputeId: string,
   message: string,
 ): Promise<DisputeActionResult> {
+  await assertLocalRequest(SURFACE);
   const text = parseText(message, MAX_DISPUTE_TEXT);
   if (text === null) return fail(TEXT_REFUSAL);
   return disputeAction(
@@ -259,6 +268,7 @@ export async function provideDisputeEvidence(
     trackingNumber?: string;
   },
 ): Promise<DisputeActionResult> {
+  await assertLocalRequest(SURFACE);
   if (!isEnumToken(evidence.evidenceType)) return fail(ENUM_REFUSAL);
   const notes = parseOptionalText(evidence.notes, MAX_DISPUTE_TEXT);
   if (notes === null) return fail(TEXT_REFUSAL);
@@ -301,6 +311,7 @@ export async function makeDisputeOffer(
   disputeId: string,
   offer: { note: string; offerType: string; amount?: string },
 ): Promise<DisputeActionResult> {
+  await assertLocalRequest(SURFACE);
   const note = parseText(offer.note, MAX_DISPUTE_TEXT);
   if (note === null) return fail(TEXT_REFUSAL);
   if (!isEnumToken(offer.offerType)) return fail(ENUM_REFUSAL);
@@ -335,6 +346,7 @@ export async function makeDisputeOffer(
 export async function acceptDisputeOffer(
   disputeId: string,
 ): Promise<DisputeActionResult> {
+  await assertLocalRequest(SURFACE);
   return disputeAction(
     disputeId,
     "accept-offer",
@@ -348,6 +360,7 @@ export async function escalateDispute(
   disputeId: string,
   note: string,
 ): Promise<DisputeActionResult> {
+  await assertLocalRequest(SURFACE);
   const text = parseText(note, MAX_DISPUTE_TEXT);
   if (text === null) return fail(TEXT_REFUSAL);
   return disputeAction(

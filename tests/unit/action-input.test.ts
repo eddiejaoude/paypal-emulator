@@ -47,6 +47,12 @@ import type * as SandboxActions from "@/app/actions/sandbox";
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
+// The actions refuse a non-local caller (assertLocalRequest, #525), which
+// needs a request context to read a Host from: the dashboard's own loopback.
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers({ host: "127.0.0.1:2999" }),
+}));
+
 // ─── The validators ──────────────────────────────────────────────────────────
 
 describe("parseMoney", () => {
