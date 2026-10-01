@@ -9,6 +9,7 @@ import { hasStoredCredentials } from "@/lib/state-store";
 import { ADD_SANDBOX_HINT } from "@/lib/setup-credentials";
 import { TRACKED_EVENTS } from "@/lib/coverage";
 import { resolveTestLabMode, type TestLabTarget } from "@/lib/test-lab";
+import { REJECTION_TRIGGERS } from "@/lib/test-cards";
 import { SandboxClient } from "@/components/dashboard/test-lab";
 import { TargetIndicator } from "@/components/dashboard/target-indicator";
 import Link from "next/link";
@@ -102,14 +103,22 @@ const testCards = [
 
 /**
  * Rejection triggers — typed into the First Name / Name on Card field of a
- * sandbox card payment to simulate that processor decline.
+ * sandbox card payment to simulate that processor decline. The page shows
+ * these four, in this order; each label is read from REJECTION_TRIGGERS, the
+ * table the API Explorer's scenario list is named from, so the two pages
+ * cannot disagree. A trigger missing from that table is a programming error,
+ * and it fails loudly rather than dropping a row.
  */
 const rejectionTriggers = [
-  { value: "CCREJECT-REFUSED", label: "Card refused by the processor" },
-  { value: "CCREJECT-IF", label: "Insufficient funds" },
-  { value: "CCREJECT-EC", label: "Expired card" },
-  { value: "CCREJECT-SF", label: "Suspected fraud" },
-];
+  "CCREJECT-REFUSED",
+  "CCREJECT-IF",
+  "CCREJECT-EC",
+  "CCREJECT-SF",
+].map((value) => {
+  const trigger = REJECTION_TRIGGERS.find((entry) => entry.trigger === value);
+  if (!trigger) throw new Error(`${value} is not in REJECTION_TRIGGERS`);
+  return { value, label: trigger.label };
+});
 /**
  * The page's lookup tables: the emulator's magic amounts and idempotency
  * contract offline, PayPal's card-testing tables on real sandbox. Rendered on

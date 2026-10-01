@@ -237,7 +237,10 @@ export interface RejectionTrigger {
   responseCode: string;
   /** PayPal's own name for the response code. */
   meaning: string;
-  /** The same outcome in plain words, for the API Explorer's scenario list. */
+  /**
+   * The same outcome in plain words: the API Explorer's scenario list and
+   * the Test Lab's rejection trigger table both read it from here.
+   */
   label: string;
   /**
    * False where PayPal says not to retry the same card: the decline is about
