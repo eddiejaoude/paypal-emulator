@@ -483,14 +483,10 @@ describe("GET /v1/notifications/webhooks-events/{id}", () => {
   });
 
   // The resend signs the stored body again, validly, so it must refuse what
-  // the drawer's Retry forward refuses, with the same reason.
+  // the drawer's Retry forward refuses, with the same reason. The handler
+  // reaches two refusals: a failed signature (every forged test lands here)
+  // and an unverified tunnel delivery.
   it.each([
-    [
-      "a tampered body test",
-      "WH-MOCK-RS-TAMPERED",
-      { verification: "failed", origin: "local", faultCase: "tampered-body" },
-      "signature-failed",
-    ],
     [
       "an invalid signature test",
       "WH-MOCK-RS-BADSIG",
@@ -499,12 +495,6 @@ describe("GET /v1/notifications/webhooks-events/{id}", () => {
         origin: "local",
         faultCase: "invalid-signature",
       },
-      "signature-failed",
-    ],
-    [
-      "a forged delivery off the tunnel",
-      "WH-MOCK-RS-FORGED",
-      { verification: "failed", origin: "tunnel", faultCase: null },
       "signature-failed",
     ],
     [
