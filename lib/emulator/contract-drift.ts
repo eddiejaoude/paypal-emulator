@@ -69,7 +69,8 @@ export type DriftField =
   "status" | "keyPaths" | "error.name" | "error.details" | "links";
 
 /**
- * A difference the maintainer has already seen, recorded on the step.
+ * A difference the maintainer has already seen, recorded for the step in
+ * lib/emulator/known-drift.ts.
  *
  * Anchored to the DIFFERENCE, not to the field (#318). An entry that named
  * only `links` marked whatever the `links` comparison reported as known, so
@@ -99,13 +100,17 @@ export interface DriftEntry {
   field: DriftField;
   sandbox: string;
   emulator: string;
-  /** True when the step declared this difference, with a reason. */
+  /**
+   * True when an entry recorded for the step in lib/emulator/known-drift.ts
+   * declares this difference, with a reason.
+   */
   known: boolean;
   note?: string;
   /**
-   * The step's entry for this field when it records a DIFFERENT difference:
-   * the answer moved after the entry was written, so this one is new, and
-   * the failure prints both so the reader can see what changed.
+   * The entry recorded for the step on this field when it describes a
+   * DIFFERENT difference: the answer moved after the entry was written, so
+   * this one is new, and the failure prints both so the reader can see what
+   * changed.
    */
   recorded?: KnownDrift;
 }
@@ -305,9 +310,10 @@ function describes(
  *
  * A recorded difference is a debt, and a debt nobody is told has been paid is
  * a comment that outlives its truth: the emulator gets fixed (or PayPal
- * moves), the entry stops matching, and it sits on the step forever telling
- * the next reader the surfaces still disagree. So the absence of a declared
- * difference is a failure too, and the list stays honest by construction.
+ * moves), the entry stops matching, and it sits in lib/emulator/known-drift.ts
+ * forever telling the next reader the surfaces still disagree. So the absence
+ * of a declared difference is a failure too, and the list stays honest by
+ * construction.
  *
  * An entry whose field still differs, but differently, describes nothing
  * either, and is stale by the same rule. `assertNoDrift` never gets that far
