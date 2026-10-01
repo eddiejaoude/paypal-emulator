@@ -122,22 +122,44 @@ describe("the active filter chips", () => {
     );
   });
 
-  it("drops the id lookup, kind included, and keeps every other filter", () => {
+  it("shows a request id beside a resource as a chip, so the header names one id", () => {
+    const chips = activeFilters({
+      resource: "5O190127",
+      kind: "order",
+      requestId: "R-1",
+    });
+    expect(chips.map((chip) => [chip.label, chip.value])).toEqual([
+      ["PayPal-Request-Id", "R-1"],
+    ]);
+    expect(chips[0]?.removeHref).toBe(
+      "/dashboard/requests?resource=5O190127&kind=order",
+    );
+  });
+
+  it("drops the header's id, kind included, and keeps every other filter", () => {
+    expect(
+      withoutIdFilters({
+        resource: "5O190127",
+        kind: "order",
+        status: "failed",
+      }),
+    ).toEqual({ status: "failed" });
     expect(
       withoutIdFilters({
         resource: "5O190127",
         kind: "order",
         requestId: "R-1",
-        status: "failed",
       }),
-    ).toEqual({ status: "failed" });
+    ).toEqual({ requestId: "R-1" });
   });
 });
 
 describe("which filters are an id lookup", () => {
-  it("is an id lookup only when nothing but ids is filtered", () => {
+  it("is an id lookup only when one id and nothing else is filtered", () => {
     expect(isIdOnlyFilter({ resource: "X", kind: "order" })).toBe(true);
+    expect(isIdOnlyFilter({ resource: "X" })).toBe(true);
     expect(isIdOnlyFilter({ requestId: "R" })).toBe(true);
+    expect(isIdOnlyFilter({ resource: "X", requestId: "R" })).toBe(false);
     expect(isIdOnlyFilter({ resource: "X", status: "failed" })).toBe(false);
     expect(isIdOnlyFilter({})).toBe(false);
   });

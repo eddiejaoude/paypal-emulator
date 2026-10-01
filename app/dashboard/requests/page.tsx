@@ -99,7 +99,8 @@ export default async function RequestsPage({
   // its own calls, while a developer who typed `?resource=` alone gets every
   // kind that id was named as, and the header below says which. Every other
   // filter composes with it (ANDed), so a resource and a request id together
-  // are the calls that match both.
+  // are the calls that match both: the header names the resource and the
+  // request id is a chip, so both are on screen and each can be removed.
   const filter: ApiLogFilter = parseApiLogFilter(params);
   const filtered = hasApiLogFilter(filter);
   const page = pageParam(params.page);
@@ -350,6 +351,8 @@ async function recentLogs(): Promise<{ logs: ApiLogEntry[]; total: number }> {
  * the id's whole history would be a claim the page did not check.
  */
 function callCount(total: number, idOnly: boolean): string {
-  const calls = total === 1 ? "1 call" : `${total} calls`;
-  return idOnly ? calls : `${calls} that match every active filter`;
+  if (idOnly) return total === 1 ? "1 call" : `${total} calls`;
+  return total === 1
+    ? "1 call that matches every active filter"
+    : `${total} calls that match every active filter`;
 }

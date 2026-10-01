@@ -237,19 +237,21 @@ export function hasApiLogFilter(filter: ApiLogFilter): boolean {
 }
 
 /**
- * The filters other pages link here with: a payment timeline, a journey and
- * a Correlation panel each arrive naming one id (and, for a resource, its
- * kind). The page describes those in their own header, with the timeline
- * links that belong to an id, rather than as a chip.
+ * The id lookup the page describes in its own header, with the timeline links
+ * that belong to an id, rather than as a chip: the one id a payment timeline,
+ * a journey or a Correlation panel links here with. A resource (with its kind)
+ * when there is one, else a request id.
+ *
+ * Exactly one id, never both: with `?resource=` and `?requestId=` together the
+ * header names the resource, so the request id is an ordinary chip the reader
+ * can see and remove. Hiding it too left a narrower list than the header
+ * claimed, with no way to drop the second id but Show all requests (review of
+ * #354).
  */
-export const ID_FILTER_KEYS = [
-  "resource",
-  "kind",
-  "requestId",
-] as const satisfies readonly ApiLogFilterKey[];
-
-function isIdKey(key: ApiLogFilterKey): boolean {
-  return ID_FILTER_KEYS.some((idKey) => idKey === key);
+function idLookupKeys(filter: ApiLogFilter): readonly ApiLogFilterKey[] {
+  if (filter.resource !== undefined) return ["resource", "kind"];
+  if (filter.requestId !== undefined) return ["requestId"];
+  return [];
 }
 
 /**
@@ -258,18 +260,16 @@ function isIdKey(key: ApiLogFilterKey): boolean {
  * they ask is about the id, not about a combination of filters.
  */
 export function isIdOnlyFilter(filter: ApiLogFilter): boolean {
+  const lookup = idLookupKeys(filter);
   const keys = FILTER_KEYS.filter((key) => filter[key] !== undefined);
-  return keys.length > 0 && keys.every(isIdKey);
+  return keys.length > 0 && keys.every((key) => lookup.includes(key));
 }
 
 /** The same filter with the id lookup taken away and everything else kept. */
 export function withoutIdFilters(filter: ApiLogFilter): ApiLogFilter {
-  return compact({
-    ...filter,
-    resource: undefined,
-    kind: undefined,
-    requestId: undefined,
-  });
+  const out: LooseFilter = { ...filter };
+  for (const key of idLookupKeys(filter)) out[key] = undefined;
+  return compact(out);
 }
 
 /** The on-screen name of each filter, shared by the form and the chips. */
@@ -297,14 +297,15 @@ export interface ActiveFilter {
 }
 
 /**
- * Every applied filter except the id lookup (ID_FILTER_KEYS, which the page
+ * Every applied filter except the id lookup (idLookupKeys, which the page
  * describes in its own header), in FILTER_KEYS order, each with the link that
  * removes it and keeps the rest.
  */
 export function activeFilters(filter: ApiLogFilter): ActiveFilter[] {
+  const lookup = idLookupKeys(filter);
   return FILTER_KEYS.flatMap((key) => {
     const value = filter[key];
-    if (value === undefined || isIdKey(key)) return [];
+    if (value === undefined || lookup.includes(key)) return [];
     return [
       {
         key,
