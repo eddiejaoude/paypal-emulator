@@ -17,7 +17,11 @@
  *   • known measured drift — a `knownDrift` entry in
  *     lib/emulator/known-drift.ts, matched by the contract suite's own rule
  *     (lib/emulator/contract-drift.ts `driftEntries`): the projected field AND
- *     both of its values. A field name alone never makes a difference known.
+ *     both of its values, and only for a change that carries a member those
+ *     values list (a key path it adds, removes or retypes, a link's
+ *     `rel method`, a detail's `field=… issue=…`), so a string turning into a
+ *     number beside a known entry is not known by it (`projected`,
+ *     `touchedBy`). A field name alone never makes a difference known.
  *   • documented intentional difference — a difference the compatibility
  *     matrix documents as a decision, anchored here to the field path and to
  *     the value the emulator sends by design (INTENTIONAL_DIFFERENCES).

@@ -77,7 +77,7 @@ Values that differ by construction are normalized first: timestamps, PayPal and 
 
 Each difference is classified from evidence the repository already holds:
 
-- **Known measured drift**: a difference a credentialed contract run recorded in `lib/emulator/known-drift.ts`. It matches only when the recorded entry describes the same projected field and the same values, the rule the contract suite fails on, so a field name alone never makes a difference known. When an entry on that field describes other values, the page shows it beside the new one.
+- **Known measured drift**: a difference a credentialed contract run recorded in `lib/emulator/known-drift.ts`. It matches only when the recorded entry describes the same projected field and the same values, the rule the contract suite fails on, and only for the change that carries a member those values name: a key path it adds, removes or retypes, a link's `rel` and `method`, or an error detail's `field` and `issue`. A field name alone never makes a difference known, and a value turning from a string into a number beside a known entry is not known by it. When an entry on that field describes other values, the page shows it beside the new one.
 - **Documented intentional difference**: a decision the [compatibility matrix](/docs/compatibility) documents, matched on the field and on the value the emulator sends by design, such as the approve link pointing at Studio's own approval page.
 - **Unavailable evidence**: no credentialed run has compared the operation with the sandbox, so nothing can say whether the difference is known.
 - **New**: everything else, on an operation a credentialed run has compared.
