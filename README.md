@@ -500,7 +500,7 @@ npm run test:ui           # interactive Playwright UI mode
 npm run test:unit         # vitest unit + component projects (status mappings, currency-safe aggregates)
 npm run test:unit:populated # the unit suite in a throwaway worktree whose .studio/ has data: the case #285 broke
 npm run test:e2e:coverage # the e2e suite under coverage — what the coverage gate merges
-npm run check:docs        # documentation drift: env table + .env.example, module-load env reads, the project tree, links, routes, anchors, placeholders
+npm run check:docs        # documentation drift: env table + .env.example, module-load env reads, the project tree, links, routes, anchors, placeholders, architecture citations
 npm run test:contract     # opt-in: contracts against PayPal's sandbox + emulator drift (needs credentials)
 ```
 

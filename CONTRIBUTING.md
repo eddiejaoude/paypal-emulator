@@ -38,7 +38,7 @@ comes back; until then this list is the gate, it runs on your machine, and
 
 ```bash
 npm run format:check      # prettier
-npm run check:docs        # documentation drift (env table, .env.example, module-load env reads, the project tree, links, anchors)
+npm run check:docs        # documentation drift (env table, .env.example, module-load env reads, the project tree, links, anchors, architecture citations)
 npm run lint              # eslint
 npm run typecheck         # tsc --noEmit
 npx playwright test --forbid-only --list      # refuses a focused e2e test; loads every spec, runs none
@@ -1212,6 +1212,7 @@ problem as `file:line: message`:
 | `routes`       | Absolute `/…` links in docs, page routes merely named in prose (`/docs…`, `/dashboard…`, `/setup`), and literal `href` values in `app/`, `components/` and `lib/` all resolve to a real App Router page, route handler or metadata route (this is what covers the landing page's feature cards, wherever their inventory lives) |
 | `placeholders` | `OWNER/REPO`, `<your-repo-url>` and `<repo-url>` are gone from the publishing surface                                                                                                                                                                                                                                           |
 | `anchors`      | Every `#heading-anchor` referenced in the repo exists in the file (or MDX page) it points at                                                                                                                                                                                                                                    |
+| `architecture` | Every source range an architecture diagram cites (any `**/*.architecture.json` in the repository) is inside a file that exists, and still contains the match string its sibling `*.citations.json` names for it. See [Architecture diagram citations](#architecture-diagram-citations)                                          |
 
 So: add an environment variable, document it in the same PR. Rename a
 heading, and every link to it is found for you. `http://localhost:2999/…`
@@ -1254,6 +1255,56 @@ not Studio settings, and the `<your-repo-url>` fallback the landing page
 renders is product copy. Adding an entry is a normal review conversation;
 silently skipping a file is not. When an exception stops matching anything,
 the script says so as a `! stale allowlist` warning — delete the entry.
+
+### Architecture diagram citations
+
+`docs/architecture/paypal-studio-runtime.architecture.json` is the source of
+the runtime diagram, `docs/architecture/paypal-studio-runtime-architecture.html`,
+which the archify diagram skill renders (`<archify>` below is wherever that
+skill is installed). Each component can cite up to
+three `sources`: a repo-relative `path`, a `line` and optional `end_line`, and
+a `label`. A line range goes stale silently when the file around it grows,
+so every citation also names a string the range must contain, and
+`check:docs` fails when the range no longer contains it, printing the line
+the string has moved to.
+
+The match strings live in the sibling
+`docs/architecture/paypal-studio-runtime.citations.json`, keyed by component
+id and then by
+source label, not in the spec itself: archify's schema rejects any field it
+does not define on a source, so a `match` field there would stop the diagram
+rendering.
+
+To add or move a citation:
+
+1. Add the source to the component in the `.architecture.json` file. Give it
+   a label that is unique within that component.
+2. Add the text the range must contain to the `.citations.json` file under
+   the same component id and label. Pick the line that makes the label true
+   (the function signature, the constant, the heading), not one that happens
+   to sit nearby.
+3. Set `meta.repository.revision` to a commit on `main` where every cited
+   range holds that text, because the diagram's links are permalinks to that
+   commit. When a citation points at code your pull request adds, no commit
+   on `main` has it yet: commit the code first, set the revision to that
+   branch commit, and regenerate in a later commit. GitHub keeps a pull
+   request's commits after a squash merge, so the links keep resolving.
+   Point the revision back at `main` the next time the diagram changes.
+4. Regenerate the HTML and run the check:
+
+```bash
+node <archify>/bin/archify.mjs deliver architecture \
+  docs/architecture/paypal-studio-runtime.architecture.json \
+  docs/architecture/paypal-studio-runtime-architecture.html \
+  --quality showcase --repo-root .
+npm run check:docs
+```
+
+A match string with no citation, a citation with no match string, a
+citation with no `line` (a whole-file citation can never drift), a range
+that ends past the end of its file and a path that is not a file all fail
+the check too. Any `*.architecture.json` in the repository is checked, not
+only the one under `docs/architecture/`.
 
 ### The claims a path cannot express
 
