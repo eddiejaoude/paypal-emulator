@@ -243,7 +243,7 @@ function SandboxStep({
                       href={compareWithEmulatorHref(log.id)}
                       variant="link"
                       className={LINK}
-                      aria-label={`Compare ${log.method} ${log.path} with the emulator`}
+                      aria-label={`Compare with the emulator: ${log.method} ${log.path}`}
                     >
                       Compare with the emulator
                     </ButtonLink>
@@ -340,7 +340,7 @@ function EmulatorStep({
                     href={compareWithEmulatorHref(sandboxId, log.id)}
                     variant="link"
                     className={LINK}
-                    aria-label={`Compare with the emulator's ${log.method} ${log.path}`}
+                    aria-label={`Compare these two: the emulator's ${log.method} ${log.path}`}
                   >
                     Compare these two
                   </ButtonLink>

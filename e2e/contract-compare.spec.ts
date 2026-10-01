@@ -103,7 +103,7 @@ test.describe("Compare a sandbox answer with the emulator", () => {
     // Step 2's empty state names the operation and how to fill it.
     await sandboxStep
       .getByRole("link", {
-        name: `Compare GET /v1/billing/plans/${SANDBOX_PLAN} with the emulator`,
+        name: `Compare with the emulator: GET /v1/billing/plans/${SANDBOX_PLAN}`,
       })
       .first()
       .click();
@@ -119,7 +119,7 @@ test.describe("Compare a sandbox answer with the emulator", () => {
     const compareOrder = page
       .getByRole("region", { name: "1. Choose a sandbox answer" })
       .getByRole("link", {
-        name: `Compare GET /v2/checkout/orders/${SANDBOX_ORDER} with the emulator`,
+        name: `Compare with the emulator: GET /v2/checkout/orders/${SANDBOX_ORDER}`,
       })
       .first();
     const sandboxHref = await compareOrder.getAttribute("href");
@@ -139,7 +139,7 @@ test.describe("Compare a sandbox answer with the emulator", () => {
     await page
       .getByRole("region", { name: /^2\. Choose the emulator's answer/ })
       .getByRole("link", {
-        name: `Compare with the emulator's GET /v2/checkout/orders/${order.id}`,
+        name: `Compare these two: the emulator's GET /v2/checkout/orders/${order.id}`,
       })
       .click();
 
