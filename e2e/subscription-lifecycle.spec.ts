@@ -1,6 +1,7 @@
 import { createClient } from "@libsql/client";
 import type { APIRequestContext } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
+import { PR_EVIDENCE, captureEvidence } from "./support/pr-evidence";
 import { expectNoSeriousA11yViolations } from "./support/axe";
 import { openSimulateMenu, simulate } from "./support/simulate";
 import { focusByTab } from "./support/focus";
@@ -518,9 +519,6 @@ test.describe("Subscriptions page actions", () => {
   test("cancel announces its question, restores focus, and ends on the result", async ({
     page,
   }) => {
-    if (process.env.PW_PR_EVIDENCE === "1") {
-      await page.setViewportSize({ width: 1440, height: 900 });
-    }
     await page.goto("/dashboard/subscriptions");
     const row = page.locator(SARAH_ROW);
     const cancel = row.getByRole("button", {
@@ -561,11 +559,8 @@ test.describe("Subscriptions page actions", () => {
           ),
         ),
     ).toEqual(columnWidths);
-    if (process.env.PW_PR_EVIDENCE === "1") {
-      await page.screenshot({
-        path: "test-results/pr-evidence/after/subscriber-cancellation-confirmation.png",
-      });
-    }
+    if (PR_EVIDENCE)
+      await captureEvidence(page, "subscriber-cancellation-confirmation");
 
     await page.keyboard.press("Escape");
     await expect(cancel).toBeFocused();
@@ -698,9 +693,6 @@ test.describe("Outstanding balance, transactions and PATCH", () => {
 
     // Fail payment is the only thing that creates an outstanding balance —
     // PayPal carries what it could not collect, and the row says so.
-    if (process.env.PW_PR_EVIDENCE === "1") {
-      await page.setViewportSize({ width: 1440, height: 900 });
-    }
     await page.goto("/dashboard/subscriptions");
     const row = page.locator(`tr[id="${id}"]`);
     await expect(row).toBeVisible();
@@ -710,11 +702,8 @@ test.describe("Outstanding balance, transactions and PATCH", () => {
     await focusByTab(page, outstanding);
     await expect(outstanding).toBeFocused();
     await expect(outstanding).toHaveAttribute("aria-expanded", "true");
-    if (process.env.PW_PR_EVIDENCE === "1") {
-      await page.screenshot({
-        path: "test-results/pr-evidence/after/subscription-outstanding-explanation.png",
-      });
-    }
+    if (PR_EVIDENCE)
+      await captureEvidence(page, "subscription-outstanding-explanation");
 
     const owed = await request.get(`${MOCK}/v1/billing/subscriptions/${id}`, {
       headers: await authed(request),
