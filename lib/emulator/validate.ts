@@ -25,6 +25,7 @@ import {
   type EmulatorResponse,
   type LinkDecoration,
 } from "@/lib/emulator/wire";
+import { CURRENCY_CODE } from "@/lib/money";
 
 /**
  * The schema-level issues PayPal reports on a 400. Every name here is one
@@ -527,6 +528,3 @@ export function validate(
 
 /** PayPal's money pattern: a string of digits with at most two decimals. */
 export const AMOUNT_VALUE = /^\d+(\.\d{1,2})?$/;
-
-/** ISO-4217: three upper-case letters. */
-export const CURRENCY_CODE = /^[A-Z]{3}$/;
