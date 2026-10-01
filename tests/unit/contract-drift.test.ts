@@ -302,23 +302,19 @@ describe("driftEntries", () => {
           { href: "https://example.invalid/z", rel: "self" },
         ],
       });
-      let message = "";
-      try {
+      const fail = () =>
         assertNoDrift(
           "Billing → patch a plan",
           [LINKS_RECORDED],
           sandboxNoLinks,
           emulatorMoved,
         );
-      } catch (error) {
-        message = String(error);
-      }
-      expect(message).toContain("Emulator drift");
-      expect(message).toContain(
-        "emulator: only emulator: information_link GET, self GET",
+      expect(fail).toThrow(/Emulator drift/);
+      expect(fail).toThrow(
+        /emulator: only emulator: information_link GET, self GET/,
       );
-      expect(message).toContain(
-        "recorded emulator: only emulator: information_link GET",
+      expect(fail).toThrow(
+        /recorded emulator: only emulator: information_link GET\n/,
       );
     });
   });
