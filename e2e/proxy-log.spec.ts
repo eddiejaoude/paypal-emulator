@@ -221,6 +221,81 @@ test.describe("Recording API proxy", () => {
     ).toBeVisible();
   });
 
+  test("recurring failures group into one inbox entry that opens exactly its calls", async ({
+    page,
+    request,
+  }) => {
+    // The same PayPal issue on two different orders: one endpoint once the
+    // order id is folded, so one group however many other suites added to it.
+    const ids: string[] = [];
+    for (const amount of ["33.00", "34.00"]) {
+      const { id } = await createOrder(request, { base: PROXY, amount });
+      const capture = await request.post(
+        `${PROXY}/v2/checkout/orders/${id}/capture`,
+        { headers: await authed(request) },
+      );
+      expect(capture.status()).toBe(422);
+      ids.push(id);
+    }
+
+    await page.goto("/dashboard/requests");
+    await page.getByRole("link", { name: "Group recurring errors" }).click();
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Recurring errors" }),
+    ).toBeVisible();
+    await expectNoSeriousA11yViolations(page, "/dashboard/requests/errors");
+
+    const group = page
+      .getByTestId("error-group")
+      .filter({ hasText: "/v2/checkout/orders/{id}/capture" })
+      .filter({ hasText: "ORDER_NOT_APPROVED" })
+      .filter({ hasText: "Recording proxy" });
+    await expect(group).toHaveCount(1);
+    // Keyboard first: the summary is the disclosure's control.
+    await group.locator("summary").focus();
+    await page.keyboard.press("Enter");
+    await expect(group.getByText("Every call in this group")).toBeVisible();
+    for (const id of ids) {
+      await expect(
+        group.getByText(`/v2/checkout/orders/${id}/capture`, { exact: true }),
+      ).toBeVisible();
+    }
+    await expect(
+      group.getByText("ORDER_NOT_APPROVED", { exact: true }).last(),
+    ).toBeVisible();
+    await expect(group.getByText(/Likely cause:/)).toBeVisible();
+
+    const members = await group.locator("tbody tr").count();
+    await group
+      .getByRole("link", { name: /^Show these \d+ calls? in API Requests$/ })
+      .click();
+    await expect(page).toHaveURL(
+      /\/dashboard\/requests\?errorGroup=[0-9a-f]{16}$/,
+    );
+    await expect(page.getByText("Calls in one error group")).toBeVisible();
+    const rows = page
+      .locator("tbody tr")
+      .filter({ hasText: "/v2/checkout/orders/" });
+    await expect(rows).toHaveCount(Math.min(members, 20));
+    for (const id of ids) {
+      await expect(
+        rows.filter({ hasText: `/v2/checkout/orders/${id}/capture` }),
+      ).toHaveCount(1);
+    }
+  });
+
+  test("an error group link that names no group says so and offers the inbox", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/requests?errorGroup=0000000000000000");
+    await expect(
+      page.getByText("No recorded call belongs to this error group now."),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "Open recurring errors" }),
+    ).toHaveAttribute("href", "/dashboard/requests/errors");
+  });
+
   test("the setup callout shows the one-URL config", async ({ page }) => {
     await page.goto("/dashboard/requests");
     await expect(

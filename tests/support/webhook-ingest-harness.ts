@@ -43,10 +43,16 @@ export interface RecordedCall {
  * `neverAnswers` is the timeout: the promise settles only when the caller's
  * own AbortController fires, which is what the pipeline's 5s verify budget
  * does — so a test can exercise "PayPal did not answer in time" on a 20ms
- * budget instead of a real one.
+ * budget instead of a real one. `answersAfterMs` is the slow endpoint that
+ * does answer: `answer` arrives after that long, unless the caller aborts
+ * first, so a test can sit either side of a timeout (drive it with fake
+ * timers).
  */
 export type Answer =
-  BodyAnswer | { networkError: string } | { neverAnswers: true };
+  | BodyAnswer
+  | { networkError: string }
+  | { neverAnswers: true }
+  | { answersAfterMs: number; answer: BodyAnswer };
 
 /** An endpoint that answered, with the status and body it answered with. */
 export type BodyAnswer =
@@ -209,9 +215,16 @@ export function routeFetch(): FetchRouter {
         typeof route.answer === "function" ? route.answer(call) : route.answer;
 
       if ("networkError" in answer) throw new Error(answer.networkError);
-      if ("neverAnswers" in answer) {
-        const { promise, reject } = Promise.withResolvers<Response>();
+      if ("neverAnswers" in answer || "answersAfterMs" in answer) {
+        const { promise, resolve, reject } = Promise.withResolvers<Response>();
         const signal = init.signal;
+        if ("answersAfterMs" in answer) {
+          const timer = setTimeout(
+            () => resolve(responseFor(answer.answer)),
+            answer.answersAfterMs,
+          );
+          signal?.addEventListener("abort", () => clearTimeout(timer));
+        }
         if (signal?.aborted) reject(abortError());
         else signal?.addEventListener("abort", () => reject(abortError()));
         return promise;
@@ -272,11 +285,12 @@ export function deliveryRequest(
 /**
  * Poll `probe` until it returns something, then return it.
  *
- * The initial forward is fire-and-forget (queueForwardStored), so the attempt
- * lands on the row AFTER the response PayPal gets. A test asserting the
- * recorded attempt has to wait for it; one asserting no forward happened
- * looks at the router instead, which is populated before handleDelivery
- * returns.
+ * Two things land on the row AFTER handleDelivery answers: a loopback
+ * delivery's forward attempt (fire-and-forget, queueForwardStored) and the
+ * processing outcome (processStored). A tunnel delivery's forward is awaited
+ * (relayToApp), so its attempt is already there. A test asserting one of the
+ * late ones has to wait for it; one asserting no forward happened looks at
+ * the router instead, which is populated before handleDelivery returns.
  */
 export async function until<T>(
   what: string,
