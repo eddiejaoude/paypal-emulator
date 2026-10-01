@@ -88,10 +88,30 @@ STUDIO_OFFLINE=1
 
 ## When the target is locked
 
-Two states leave the sidebar control as a read-only badge, and it prints the reason under it rather than hiding it in a tooltip:
+Three states leave the sidebar control as a read-only badge, and it prints the reason under it rather than hiding it in a tooltip:
 
 - **No sandbox app is stored.** There is nowhere to switch to. Add one with **+** in the header, and the control unlocks.
 - **`STUDIO_OFFLINE=1` is set.** The emulator is pinned whatever is stored. Remove the variable from your environment **and restart Studio** — it is read from the process environment, so unsetting it in a shell that is not the one running Studio changes nothing. While it is set, the sync menu's action reads **Reload samples** and reseeds the emulator's sample data; it never offers to contact PayPal, because it could not.
+- **The [sandbox snapshot](#sandbox-snapshot) is open.** The badge reads **Sandbox snapshot**. Leave it with **Go back online** on the strip above the page, which syncs nothing; the sidebar control unlocks once you are back on PayPal's sandbox.
+
+## Sandbox snapshot
+
+The **sandbox snapshot** shows the selected sandbox app's last-synced data and makes no network calls: its transactions, plans, subscribers and webhook deliveries exactly as the last sync and the last deliveries left them, on a plane or behind a dead proxy. It is not a third API target. The rows come from that app's own `sandbox.<profileId>.db`, the file PayPal's sandbox target reads; what changes is that nothing is fetched and nothing is written.
+
+**Opening it.** On the PayPal sandbox target, open the sync menu (top-right) and click **Browse offline snapshot**, or run the same verb from ⌘K. It is refused while the webhook tunnel or poll mode is running, because each keeps talking to PayPal (stop it in the header first), and when nothing has been synced for that app yet, because a snapshot of nothing would read as an empty account.
+
+**What you see.** An amber strip above every page names the app, says it is a snapshot and when it was last synced. The sidebar's API target reads **Sandbox snapshot** and is locked, and the sync chip reads **Snapshot**. The Overview's balance card says balances are fetched live and shows none, the Catalog page shows your products and plans without the comparison against PayPal and with Apply off, and Health runs only the checks that need no PayPal call.
+
+**What is refused.** Every action that would call PayPal or change data refuses with a message naming the snapshot, rather than failing on the network:
+
+- Studio's own PayPal client refuses every request before it is sent (`lib/paypal-http.ts`), so nothing reaches PayPal however it is asked.
+- Every Server Action that calls PayPal or writes the database refuses before it starts: syncing, the Test Lab, order, subscription, dispute, invoice, payout and saved payment method actions, webhook endpoint changes, catalog apply, testing, saving, switching and deleting sandbox apps, request replay and API Explorer sends, journeys and journey recording, approving an order, removing an observed payment, resetting data, and starting the tunnel or poll mode. `tests/unit/snapshot-action-gate.test.ts` calls every Server Action in a snapshot, so a new one cannot skip the refusal unnoticed.
+- The routes your app or a script can reach: the recording proxy (`/api/paypal`) and the webhook receiver answer `409 STUDIO_SANDBOX_SNAPSHOT`, the emulator (`/api/mock`) answers `409 STUDIO_EMULATOR_DISABLED` as it does on any sandbox, and `/api/catalog/*` refuses every verb. A buyer returning to `/approve` is not recorded; the resource lands on your next sync.
+- The sample seed refuses outright, so no sample row and no emulator record can reach the snapshot's file.
+
+Settings that live in `state.json` and touch neither PayPal nor the database still save: the sync window and Transaction Search filters (both used by the next sync), chaos, cassettes, MCP, and edits to `paypal.catalog.ts`.
+
+**Leaving it.** Click **Go back online** on the strip, in the sync menu or in ⌘K. That points Studio back at PayPal's sandbox and syncs nothing: the rows stay exactly as they were until you click **Sync sandbox data**.
 
 ## One database file per environment
 

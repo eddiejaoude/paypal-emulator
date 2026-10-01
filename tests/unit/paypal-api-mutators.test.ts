@@ -55,6 +55,11 @@ import {
   voidAuthorizationById,
 } from "@/lib/paypal-api";
 import { PayPalApiError } from "@/lib/paypal-http";
+import { tempDataDir } from "../support/temp-data-dir";
+
+// Studio's PayPal client asks state.json whether the sandbox snapshot
+// is on (#292) before every request, so it needs a data dir to ask.
+tempDataDir("paypal-api-mutators");
 
 let calls: RecordedCall[] = [];
 

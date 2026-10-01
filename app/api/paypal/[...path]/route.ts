@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { getApiBase, isOffline } from "@/lib/env";
+import { snapshotRefusal } from "@/lib/mode-copy";
+import { sandboxSnapshotActive } from "@/lib/state-store";
 import { addApiLog, TRUNCATED_SUFFIX } from "@/lib/api-log-store";
 import { apiHealthSamples } from "@/lib/health-history";
 import { recordHealthSamples } from "@/lib/health-history-store";
@@ -227,6 +229,20 @@ async function handle(req: Request): Promise<Response> {
   // target, so this is the only place the check can happen.
   const crossOrigin = forbiddenOrigin(req, "API proxy");
   if (crossOrigin) return crossOrigin;
+
+  // The sandbox snapshot (#292) forwards nothing and records nothing: a
+  // proxied call would reach PayPal, and its api_logs row (and any observed
+  // order) would be written into the very file the snapshot shows. Before
+  // the body is read, like the Origin gate, because nothing below may run.
+  if (sandboxSnapshotActive()) {
+    return NextResponse.json(
+      {
+        name: "STUDIO_SANDBOX_SNAPSHOT",
+        message: snapshotRefusal("The recording proxy"),
+      },
+      { status: 409 },
+    );
+  }
 
   const url = new URL(req.url);
   const path = url.pathname.replace(/^\/api\/paypal\/?/, "");

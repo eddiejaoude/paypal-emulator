@@ -16,7 +16,7 @@
 import { getPollerState, startPolling, stopPolling } from "@/lib/poller";
 import { getTunnelState } from "@/lib/tunnel";
 import { stopTunnel } from "@/app/actions/tunnel";
-import { assertLocalRequest } from "@/app/actions/result";
+import { assertLocalRequest, refuseInSnapshot } from "@/app/actions/result";
 import type { PollerState } from "@/lib/poller";
 
 /** Names the surface in `assertLocalRequest`'s refusal. */
@@ -28,6 +28,10 @@ export async function getPollingStatus(): Promise<PollerState> {
 
 export async function startPollingAction(): Promise<PollerState> {
   await assertLocalRequest(SURFACE);
+  // Before the tunnel stop below, which would call PayPal to delete the
+  // tunnel's webhook. The sentence lands where every poller refusal does.
+  const frozen = refuseInSnapshot("Polling for webhook events");
+  if (frozen) return { ...getPollerState(), lastError: frozen.error };
   // Mutual exclusion: a running tunnel would push the same events polling
   // pulls. Stop it (including its PayPal webhook registration) first.
   if (getTunnelState().active || getTunnelState().reconnecting) {

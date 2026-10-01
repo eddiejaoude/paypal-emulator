@@ -33,6 +33,7 @@ import {
   LOOPBACK_TIMEOUT_MS,
   refreshDashboard,
   type ActionResult,
+  refuseInSnapshot,
 } from "@/app/actions/result";
 import { isOffline } from "@/lib/env";
 import { getPayPalToken } from "@/lib/paypal-api";
@@ -190,6 +191,8 @@ export async function sendExplorerRequest(
   draft: ExplorerDraft,
 ): Promise<ExplorerSendResult> {
   await assertLocalRequest("API Explorer");
+  const frozen = refuseInSnapshot("Sending an API Explorer request");
+  if (frozen) return frozen;
 
   const idProblem = operationIdProblem(draft.operationId);
   if (idProblem) return fail(idProblem);
