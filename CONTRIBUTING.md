@@ -711,8 +711,9 @@ Two ways to answer one:
    verbatim from the run's output, and the reason. It matches only that
    difference: if either surface's answer on that field changes, the run
    fails and prints the recorded lines beside the new ones, so an entry never
-   absorbs a difference nobody has looked at. Both are printed on every run,
-   so a recorded difference stays visible instead of disappearing.
+   absorbs a difference nobody has looked at. A `knownDrift` entry and a
+   `sandboxOnly` skip are both printed on every run, so a recorded difference
+   stays visible instead of disappearing.
 
 ### Accessibility
 
