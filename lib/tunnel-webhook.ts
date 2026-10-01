@@ -12,6 +12,7 @@ import { isOffline } from "@/lib/env";
 import { activeProfileIdSync, hasStoredCredentials } from "@/lib/state-store";
 import {
   getPayPalToken,
+  getPayPalTokenForProfile,
   fetchPayPalWebhookEndpoints,
   createPayPalWebhookEndpoint,
   deletePayPalWebhookEndpoint,
@@ -144,12 +145,25 @@ export async function registerTunnelWebhook(
  * Throws when PayPal is unreachable — callers decide whether that blocks
  * (it never blocks a stop; the id stays owned so the next start's sweep
  * retries the delete).
+ *
+ * The delete goes out as the profile that REGISTERED the endpoint, whichever
+ * one is active. An endpoint lives inside one PayPal app and only that app's
+ * token can delete it, so with the active token a release that failed while
+ * another profile was active could only be retried after switching back to
+ * the owner, and the endpoint held one of the owner's ten webhook slots until
+ * then. An owned entry with no recorded profile predates that bookkeeping and
+ * is asked about as the active profile, which is all the old code ever did.
  */
 export async function unregisterTunnelWebhook(
   webhookId: string,
 ): Promise<void> {
   if (!hasStoredCredentials()) return;
-  const token = await getPayPalToken();
+  const owner = (await getOwnedTunnelWebhooks()).find(
+    (entry) => entry.id === webhookId,
+  )?.profileId;
+  const token = owner
+    ? await getPayPalTokenForProfile(owner)
+    : await getPayPalToken();
   await deletePayPalWebhookEndpoint(token, webhookId);
   await removeOwnedTunnelWebhook(webhookId);
 }

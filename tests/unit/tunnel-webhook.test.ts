@@ -413,6 +413,62 @@ describe("unregisterTunnelWebhook", () => {
     expect(await ownedIds()).toEqual(["WH-LIVE"]);
   });
 
+  it("deletes as the owning profile while another one is active", async () => {
+    // The retry after a failed release: the endpoint was registered under
+    // the second app, and the developer is now on the first. Only the app
+    // that holds an endpoint can delete it. Any other app's token gets the
+    // 404 INVALID_RESOURCE_ID sandbox answers for an id it does not hold
+    // (measured 2026-10-01: DELETE /v1/notifications/webhooks/<unknown id>),
+    // and deletePayPalWebhookEndpoint reads a 404 as "already gone". So asked
+    // as the active profile, Studio dropped its record of an endpoint that
+    // was still live in the other app.
+    const ownerClientId = "second-sandbox-client";
+    await setStoredProfiles([
+      testProfile({ id: TEST_PROFILE_ID }),
+      testProfile({
+        id: SECOND_PROFILE_ID,
+        label: "Second sandbox",
+        clientId: ownerClientId,
+      }),
+    ]);
+    await addOwnedTunnelWebhook("WH-LIVE", SECOND_PROFILE_ID);
+    const liveAtPayPal = new Set(["WH-LIVE"]);
+    calls = recordFetch(
+      (call) => {
+        if (call.path.startsWith("/v1/oauth2/token")) {
+          const basic = (call.headers.Authorization ?? "").replace(
+            /^Basic /,
+            "",
+          );
+          const clientId = Buffer.from(basic, "base64")
+            .toString()
+            .split(":")[0];
+          return json(200, {
+            access_token: `token-for-${clientId}`,
+            expires_in: 0,
+          });
+        }
+        const target = /^\/v1\/notifications\/webhooks\/(.+)$/.exec(call.path);
+        if (target && call.method === "DELETE") {
+          if (
+            call.headers.Authorization !== `Bearer token-for-${ownerClientId}`
+          ) {
+            return json(404, { name: "INVALID_RESOURCE_ID" });
+          }
+          liveAtPayPal.delete(target[1] ?? "");
+          return new Response(null, { status: 204 });
+        }
+        throw new Error(`no stubbed answer for ${call.method} ${call.path}`);
+      },
+      { base: env.API_BASE },
+    );
+
+    await unregisterTunnelWebhook("WH-LIVE");
+
+    expect([...liveAtPayPal]).toEqual([]);
+    expect(await ownedIds()).toEqual([]);
+  });
+
   it("does nothing at all without a stored profile", async () => {
     // Nothing to authenticate as. A token exchange here would throw where
     // the caller expects a quiet no-op on the way out of a session.
