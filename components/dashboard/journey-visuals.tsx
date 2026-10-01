@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState } from "react";
 import type {
-  ChipState,
   ExperienceState,
   JourneyEvent,
   JourneyResource,
@@ -12,14 +11,22 @@ import type {
   ResourceTouch,
   Tone,
 } from "@/lib/journey-model";
-import { formatMoney } from "@/lib/journey-model";
+import { formatMoney, retryNote } from "@/lib/journey-model";
+import {
+  AbsentIcon,
+  CheckIcon,
+  ClockIcon,
+  CrossIcon,
+} from "@/components/dashboard/journey-status-chip";
 import { Button } from "@/components/ui/button";
 import { RovingRow, RovingRowsProvider } from "@/components/ui/roving-rows";
 import { cn } from "@/lib/cn";
 
 /**
- * The visual vocabulary the journey surfaces share: lanes, tones, the state
- * chip, the customer's screen, and the swimlane trace itself.
+ * The visual vocabulary the journey surfaces share: lanes, tones, the
+ * customer's screen, and the swimlane trace itself. The state chip and its
+ * icons live in components/dashboard/journey-status-chip.tsx (#543), so a
+ * surface that only draws a chip does not import the trace.
  *
  * The shapes it draws are NOT defined here: lib/journey-model.ts owns the
  * trace vocabulary (LaneId, Outcome, Tone, ExperienceState, ResourceTouch,
@@ -186,26 +193,6 @@ export function formatElapsed(ms: number): string {
 }
 
 /**
- * What a call that shares a `PayPal-Request-Id` with another recorded call
- * says about itself.
- *
- * That header is an idempotency key, so the pair is ONE operation and its
- * retry rather than two operations, and a trace that draws two rows and says
- * nothing lets a developer read a retried capture as a second charge. #283
- * stored the header for exactly this pair (#356).
- *
- * One sentence, three surfaces: the lane row's own band, the table
- * equivalent's detail cell, and the evidence drawer's field. The count is
- * words rather than a tint, because a fact carried by colour alone is not
- * carried at all.
- */
-export function retryNote(
-  shares: NonNullable<JourneyEvent["sharesRequestId"]>,
-): string {
-  return `Attempt ${shares.attempt} of ${shares.of} of one idempotent request`;
-}
-
-/**
  * A row's accessible name: the recorded facts in the order the row draws
  * them. The pill paints a summary rather than the facts (a truncated path, a
  * "via Studio" suffix it drops when a status label needs the room), so the
@@ -261,145 +248,6 @@ export function latestTouch(
     });
   });
   return latest;
-}
-
-export function CheckIcon() {
-  return (
-    <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden>
-      <path
-        d="m2.5 6 2.2 2.2L9.5 3.5"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-export function CrossIcon() {
-  return (
-    <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden>
-      <path
-        d="M3 3l6 6M9 3 3 9"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
-}
-
-export function ClockIcon() {
-  return (
-    <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden>
-      <circle cx="6" cy="6" r="4.25" stroke="currentColor" strokeWidth="1.2" />
-      <path
-        d="M6 3.6V6l1.8 1.2"
-        stroke="currentColor"
-        strokeWidth="1.2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-export function AbsentIcon() {
-  return (
-    <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden>
-      <path
-        d="M2 6h8"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeDasharray="2 2"
-      />
-    </svg>
-  );
-}
-
-/**
- * One state language for the whole page. Every chip on every surface (stepper
- * cell, step panel header, footer) is this object, because the previous draft
- * dressed one fact four ways: a blue clock in the checklist, an amber dashed
- * card in the trace and an amber dashed chip in the resource map all said
- * "no webhook yet".
- *
- * `waiting-later` is the one distinction the review asked for: at 2 of 6,
- * steps 3 to 6 all carried the same blue clock, so the eye had four
- * identical chips and no cue for the one Studio is listening for. Later steps
- * keep the icon and the word and lose the colour, which keeps the four
- * honesty states four.
- *
- * Dashed means nothing was recorded. Amber means there is something to do
- * about it, blue means Studio is still listening, red means it finished badly,
- * green appears only as a small icon. The icon and the word always travel
- * together, so no meaning rides on colour alone.
- */
-const CHIP_LABELS: Record<ChipState, string> = {
-  completed: "Completed",
-  failed: "Failed",
-  waiting: "Waiting",
-  "waiting-later": "Waiting",
-  "not-configured": "Not configured",
-  "not-expected": "Not expected",
-};
-
-const CHIP_CLASSES: Record<ChipState, string> = {
-  completed: "border-zinc-700 text-zinc-300",
-  failed: "border-red-800 bg-red-950/60 text-red-200",
-  waiting: "border-blue-800/70 text-blue-300",
-  /* Transparent rather than absent: the border still holds the chip on the
-     same baseline as its neighbours, which is what lets a stepper row of six
-     cells line up. */
-  /* zinc-400, not the zinc-500 this started on: zinc-500 on the zinc-950
-     panel measures 4.12:1 at 12px, which axe rates a serious contrast
-     failure, and it is reachable on any journey saved with later steps still
-     unsettled (#444). zinc-400 measures 7.59:1 there and 6.75:1 on the
-     zinc-900 stepper band, and it is still quieter than the zinc-300 a
-     settled chip gets. */
-  "waiting-later": "border-transparent text-zinc-400",
-  "not-configured": "border-dashed border-amber-800/70 text-amber-300",
-  "not-expected": "border-dashed border-zinc-700 text-zinc-400",
-};
-
-function ChipIcon({ state }: { state: ChipState }) {
-  if (state === "completed") return <CheckIcon />;
-  if (state === "failed") return <CrossIcon />;
-  if (state === "waiting" || state === "waiting-later") return <ClockIcon />;
-  return <AbsentIcon />;
-}
-
-export function StatusChip({
-  state,
-  label,
-  className,
-}: {
-  state: ChipState;
-  /** Overrides the state's own word: "Waiting when saved", "Incomplete". */
-  label?: string;
-  className?: string;
-}) {
-  return (
-    <span
-      className={cn(
-        "inline-flex shrink-0 items-center gap-1.5 rounded border px-2 py-0.5 text-xs font-medium leading-4",
-        CHIP_CLASSES[state],
-        className,
-      )}
-    >
-      <span
-        className={cn(
-          "shrink-0",
-          state === "completed" ? "text-green-400" : "",
-        )}
-      >
-        <ChipIcon state={state} />
-      </span>
-      <span className="whitespace-nowrap">{label ?? CHIP_LABELS[state]}</span>
-    </span>
-  );
 }
 
 /**
