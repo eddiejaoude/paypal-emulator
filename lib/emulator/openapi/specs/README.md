@@ -16,7 +16,7 @@ reason.
 
 | Slice                       | Upstream document                        | API version | Operations |   Bytes | Upstream SHA-256    |
 | --------------------------- | ---------------------------------------- | ----------- | ---------: | ------: | ------------------- |
-| `checkout_orders_v2`        | `openapi/checkout_orders_v2.json`        | 2.32        |          7 | 136,955 | `14db0b9e0d7440e3…` |
+| `checkout_orders_v2`        | `openapi/checkout_orders_v2.json`        | 2.32        |          7 | 136,957 | `14db0b9e0d7440e3…` |
 | `payments_payment_v2`       | `openapi/payments_payment_v2.json`       | 2.12        |          6 |   9,445 | `ecd8bc60e133bd4b…` |
 | `billing_subscriptions_v1`  | `openapi/billing_subscriptions_v1.json`  | 1.8         |         16 |  33,297 | `ef9d5dd5d81fba9d…` |
 | `catalogs_products_v1`      | `openapi/catalogs_products_v1.json`      | 1.0         |          4 |  20,057 | `32a729f6373cf2f2…` |

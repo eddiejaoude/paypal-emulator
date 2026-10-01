@@ -1567,16 +1567,25 @@ export async function main(argv = process.argv) {
       });
     }
 
+    // The Bytes columns and the log lines count UTF-8 bytes, what `wc -c`
+    // reports for the file on disk. `String#length` counts UTF-16 code units
+    // and undercounts every non-ASCII character a document carries.
+    const vendoredBytes = Buffer.byteLength(vendored, "utf8").toLocaleString(
+      "en-US",
+    );
+    const catalogBytes = Buffer.byteLength(catalogText, "utf8").toLocaleString(
+      "en-US",
+    );
     rows.push(
-      `| \`${slice.out}\` | \`openapi/${slice.file}\` | ${doc.info?.version ?? "?"} | ${slice.operations.length} | ${vendored.length.toLocaleString("en-US")} | \`${sha.slice(0, 16)}…\` |`,
+      `| \`${slice.out}\` | \`openapi/${slice.file}\` | ${doc.info?.version ?? "?"} | ${slice.operations.length} | ${vendoredBytes} | \`${sha.slice(0, 16)}…\` |`,
     );
     const emulated = catalog.operations.filter((one) => one.emulated).length;
     catalogRows.push(
-      `| \`${slice.out}\` | ${catalog.title} | ${catalog.version} | ${catalog.operations.length} | ${emulated} | ${catalogText.length.toLocaleString("en-US")} |`,
+      `| \`${slice.out}\` | ${catalog.title} | ${catalog.version} | ${catalog.operations.length} | ${emulated} | ${catalogBytes} |`,
     );
     console.log(
-      `${check ? "checked" : "wrote"} ${slice.out}.json (${vendored.length.toLocaleString("en-US")} bytes, ${slice.operations.length} operations) ` +
-        `and catalog/${slice.out}.json (${catalogText.length.toLocaleString("en-US")} bytes, ${catalog.operations.length} operations, ${emulated} emulated)`,
+      `${check ? "checked" : "wrote"} ${slice.out}.json (${vendoredBytes} bytes, ${slice.operations.length} operations) ` +
+        `and catalog/${slice.out}.json (${catalogBytes} bytes, ${catalog.operations.length} operations, ${emulated} emulated)`,
     );
   }
 
@@ -1598,7 +1607,7 @@ export async function main(argv = process.argv) {
   );
   emit(indexTarget, indexText, "catalog/index.json");
   console.log(
-    `${check ? "checked" : "wrote"} catalog/index.json (${indexText.length.toLocaleString("en-US")} bytes, ${summaries.length} operations)`,
+    `${check ? "checked" : "wrote"} catalog/index.json (${Buffer.byteLength(indexText, "utf8").toLocaleString("en-US")} bytes, ${summaries.length} operations)`,
   );
 
   // ─── The freshness baseline ─────────────────────────────────────────────────
