@@ -529,6 +529,34 @@ describe("what the manifest says is missing", () => {
   });
 });
 
+describe("the order records are listed and kept in", () => {
+  it("follows the trace, so a webhook minted during its capture reads after it", () => {
+    /* The emulator mints the delivery while it answers the capture, and the
+       proxy logs the call after the answer: the webhook's timestamp is the
+       earlier one. */
+    const evidence = checkoutEvidence();
+    const [first] = evidence.deliveries;
+    if (!first) throw new Error("no delivery in the fixture");
+    const session = buildDebugSession(
+      sources({
+        evidence: {
+          ...evidence,
+          deliveries: [{ ...first, receivedAt: "2026-09-16T09:00:02.900Z" }],
+        },
+      }),
+    );
+    const keys = session.manifest.records
+      .filter((record) => record.kind !== "resource")
+      .map((record) => record.key);
+    expect(keys.indexOf("request:log-capture")).toBeLessThan(
+      keys.indexOf(`webhook:${first.id}`),
+    );
+    expect(keys.indexOf("request:log-create")).toBeLessThan(
+      keys.indexOf("request:log-capture"),
+    );
+  });
+});
+
 // ─── A cold copy ─────────────────────────────────────────────────────────────
 
 /**

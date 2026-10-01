@@ -341,7 +341,7 @@ interface Candidate {
   bodyKeys: readonly string[];
   /** What this record is missing whatever the selection. */
   gaps: SessionOmission[];
-  /** For ordering: when the record happened. */
+  /** When the record happened: the order for a record the trace has no row for. */
   at: string;
 }
 
@@ -687,6 +687,50 @@ function traceRows(
   });
 }
 
+/**
+ * Calls and deliveries in the order the journey's trace tells them, not by
+ * raw timestamp. The emulator mints a capture's webhook while it answers the
+ * capture, and the proxy logs the call after the answer, so the delivery's
+ * timestamp precedes the call that caused it; the trace already puts the
+ * capture first, and the files, the record list and the archive-limit
+ * priority follow it. A record is placed at the first trace row that points
+ * at it (the match traceRows uses). A record with no row keeps its own
+ * timestamp and goes before the first placed record that happened after it.
+ */
+function traceOrder(
+  journey: Journey,
+  candidates: readonly Candidate[],
+): Candidate[] {
+  const rowOf = new Map(
+    journey.events.map((event, index) => [event.id, index]),
+  );
+  const placed: { candidate: Candidate; row: number }[] = [];
+  const loose: Candidate[] = [];
+  for (const candidate of candidates) {
+    const { key } = candidate.record;
+    const id = key.slice(key.indexOf(":") + 1);
+    const row =
+      rowOf.get(id) ??
+      journey.events.findIndex((event) => event.id.startsWith(`${id}-`));
+    if (row === -1) loose.push(candidate);
+    else placed.push({ candidate, row });
+  }
+  placed.sort((left, right) => left.row - right.row);
+  loose.sort((left, right) => left.at.localeCompare(right.at));
+  const ordered: Candidate[] = [];
+  let next = 0;
+  for (const { candidate } of placed) {
+    let earlier = loose[next];
+    while (earlier && earlier.at < candidate.at) {
+      ordered.push(earlier);
+      next += 1;
+      earlier = loose[next];
+    }
+    ordered.push(candidate);
+  }
+  return [...ordered, ...loose.slice(next)];
+}
+
 function readme(input: {
   manifest: Omit<DebugSessionManifest, "files">;
   trace: readonly TraceRow[];
@@ -781,13 +825,11 @@ export function buildDebugSession(sources: DebugSessionSources): DebugSession {
     webhookCandidate(delivery, index + 1, evidence.forwardUrl),
   );
   const resources = resourceCandidates(evidence);
-  const timeline = [...requests, ...webhooks].sort((left, right) =>
-    left.at.localeCompare(right.at),
-  );
+  const timeline = traceOrder(journey, [...requests, ...webhooks]);
   /* Display order: the trace, then the snapshots. Keep order: the snapshots,
-     which are small and describe the end state, then the trace oldest first,
-     so a journey too big for the archive loses its newest events and keeps
-     the create it opens on (the rule lib/journey-store.ts bounds by). */
+     which are small and describe the end state, then the trace in order, so
+     a journey too big for the archive loses its last events and keeps the
+     create it opens on (the rule lib/journey-store.ts bounds by). */
   const display = [...timeline, ...resources.candidates];
   const priority = [...resources.candidates, ...timeline];
 
