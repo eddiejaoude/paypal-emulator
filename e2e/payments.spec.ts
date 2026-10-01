@@ -234,7 +234,7 @@ test.describe("Payments", () => {
     await page.goto("/dashboard/payments?page=99");
     await expect(
       page.getByText(
-        /Page 99 doesn't exist — there are \d+ payments? across \d+ pages?\./,
+        /Page 99 doesn't exist: there are \d+ payments? across \d+ pages?\./,
       ),
     ).toBeVisible();
     await expect(page.getByText("No payments yet.")).toHaveCount(0);
