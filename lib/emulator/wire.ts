@@ -2518,14 +2518,23 @@ export function buildInvoice(input: InvoiceInput): Record<string, unknown> {
       email_address: MERCHANT_EMAIL,
       business_name: MERCHANT_BUSINESS_NAME,
     },
-    primary_recipients: [
-      {
-        billing_info: {
-          email_address: recipient,
-          ...(recipientName ? { name: { full_name: recipientName } } : {}),
-        },
-      },
-    ],
+    // An invoice that names nobody stores `recipient: ""`; it is sent back
+    // with no `primary_recipients` rather than one with an empty address,
+    // which would be a recipient nobody sent (#265).
+    ...(recipient
+      ? {
+          primary_recipients: [
+            {
+              billing_info: {
+                email_address: recipient,
+                ...(recipientName
+                  ? { name: { full_name: recipientName } }
+                  : {}),
+              },
+            },
+          ],
+        }
+      : {}),
     items: items.map((item, index) => ({
       // PayPal mints an item id; deriving it from the position keeps it
       // stable across reads of the same invoice.

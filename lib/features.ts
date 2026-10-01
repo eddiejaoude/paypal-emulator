@@ -503,6 +503,13 @@ export const FEATURES: Feature[] = [
     area: "Tooling & automation",
   },
   {
+    title: "Request as SDK code",
+    summary:
+      "Any Explorer request or recorded call written as TypeScript for the official @paypal/paypal-server-sdk, with the client setup kept separate and the package version named; a request the SDK cannot send exactly says why and offers cURL instead.",
+    href: "/docs/api-explorer",
+    area: "Tooling & automation",
+  },
+  {
     title: "Test cards & sandbox accounts",
     summary:
       "The test card numbers and sandbox account reference you would otherwise keep in a browser tab.",

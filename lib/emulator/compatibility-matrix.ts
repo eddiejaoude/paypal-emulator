@@ -368,13 +368,15 @@ const INVOICE_BODY_PROBE: SandboxComparison = {
   commit: "7ae0cf7",
   date: "2026-09-06",
   what:
-    "four of this operation's refusals only, measured credentialed (PR " +
+    "four of this operation's answers only, measured credentialed (PR " +
     "#259): sandbox answers 201 to an invoice with no items, to one with no " +
     'recipients, to detail.currency_code "usd" and to a blank item name ' +
-    "(storing it as a space), each of which this emulator refuses. A " +
-    "numeric item quantity is NOT one of them: the vendored slice hands that " +
-    "property to the handler, which takes 2 as sandbox does. Nothing else " +
-    "about this operation has been compared " +
+    "(storing it as a space). This emulator refused all four until #265 " +
+    "and now answers 201 to each, which the Invoicing v2 contract scenario " +
+    "sends every run; no credentialed run has executed that scenario yet. A " +
+    "numeric item quantity is accepted on both sides: the vendored slice " +
+    "hands that property to the handler, which takes 2 as sandbox does. " +
+    "Nothing else about this operation has been compared " +
     "(lib/emulator/handlers/invoicing.ts)",
 };
 
@@ -446,6 +448,7 @@ const OAUTH = "OAuth 2.0 token exchange";
 const ORDERS = "Orders v2";
 const BILLING = "Catalog products, billing plans and subscriptions";
 const WEBHOOKS = "Webhooks v1";
+const INVOICING = "Invoicing v2";
 
 // ─── The reasons a route is ungated, named once per family ───────────────────
 
@@ -591,14 +594,6 @@ const TRACKING_CAPTURE_ID_WIDER =
   'refuses: capture_id "CAP-STUDIO-1" is INVALID_REQUEST /capture_id ' +
   "INVALID_PARAMETER_SYNTAX there, and the vendored slice drops that width " +
   "and pattern deliberately so tracking stays reachable offline.";
-
-const INVOICE_STRICTER_THAN_SANDBOX =
-  "Four refusals are Studio's own rather than PayPal's, measured: sandbox " +
-  "answers 201 to an invoice with no items, to one with no recipients, to " +
-  'detail.currency_code "usd" and to a blank item name. They are kept ' +
-  "because an invoice with nothing on it and nobody to bill teaches nothing " +
-  "offline. A numeric item quantity is not among them: the handler takes 2 " +
-  "exactly as sandbox does.";
 
 const PLAN_PROVIDER_FIELDS =
   "Provider-generated optional fields and PayPal account permissions are not " +
@@ -1158,8 +1153,8 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
   row({
     operation: "POST /v2/invoicing/invoices",
     ungated: null,
-    differences: [INVOICE_NO_HOSTED_PAGE, INVOICE_STRICTER_THAN_SANDBOX],
-    scenarios: [],
+    differences: [INVOICE_NO_HOSTED_PAGE],
+    scenarios: [INVOICING],
     driftFields: [],
     sandbox: INVOICE_BODY_PROBE,
   }),
