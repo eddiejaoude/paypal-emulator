@@ -136,7 +136,7 @@ async function cmdPlan(env) {
   console.log("");
   const actionable = json.changes.filter((ch) => ch.kind !== "noop");
   if (actionable.length === 0) {
-    console.log(green("  ✓ in sync, nothing to apply."));
+    console.log(green("  ✓ in sync: nothing to apply."));
     return;
   }
   printChanges(json.changes);
@@ -176,7 +176,7 @@ async function cmdApply(env) {
   }
 
   if (json.applied.length === 0) {
-    console.log(green("  ✓ Already in sync, nothing to apply."));
+    console.log(green("  ✓ Already in sync: nothing to apply."));
     return;
   }
 
