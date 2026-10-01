@@ -32,15 +32,17 @@
  * builds the sandbox that reaches one of those strings, because a guard over
  * a line the harness never prints cannot fail.
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import {
+  FLOOR_NOTES,
   GATED_METRICS,
   SOURCE_DIRS,
   branchesPct,
+  enforceUnitFloor,
   parseLcov,
 } from "../../scripts/coverage-common.mjs";
 import { scrubGitEnv } from "../../scripts/git-env.mjs";
@@ -580,7 +582,7 @@ const COPY_CASES: readonly CopyCase[] = [
   },
   {
     surface: "the project-floors refusal when a row is below its floor",
-    source: "noteFor and the exit-code footer",
+    source: "floorState and the exit-code footer",
     options: { branches: { hit: 9040, of: 11744 } },
     status: 1,
     // The refused row itself, marked and measured.
@@ -602,6 +604,127 @@ describe("the gate's printed copy", () => {
       // The whole line is expected rather than the character, so a failure
       // names the string to fix.
       expect(printed.split("\n").filter((line) => DASH.test(line))).toEqual([]);
+    });
+  }
+});
+
+/** One figure the unit floor is handed, and everything it does with it. */
+type UnitCase = {
+  /** Where this figure sits relative to the floor, for the title. */
+  boundary: string;
+  pct: number;
+  /**
+   * What its stdout line must carry, or null for no line at all (`ok`). The
+   * note itself comes from FLOOR_NOTES, which is the gate's wording: the
+   * cases above pin that text, these pin that the unit line uses it.
+   */
+  printed: readonly string[] | null;
+  /** The error the refusal throws, which is what fails the coverage run. */
+  thrown: string | null;
+  exitCode: number | undefined;
+};
+
+/** The real unit floor at the time of #442, so the arithmetic runs on it. */
+const UNIT_FLOOR = 94;
+
+const UNIT_CASES: readonly UnitCase[] = [
+  {
+    boundary: "exactly on the floor, the ratchet #442 exists to name",
+    pct: 94,
+    printed: ["0.00 points above the floor 94%", FLOOR_NOTES.noHeadroom],
+    thrown: null,
+    exitCode: undefined,
+  },
+  {
+    boundary: "floor + 0.24, the last figure inside the band",
+    pct: 94.24,
+    printed: ["0.24 points above the floor 94%", FLOOR_NOTES.noHeadroom],
+    thrown: null,
+    exitCode: undefined,
+  },
+  {
+    boundary: "floor + 0.25, the first figure clear of the band",
+    pct: 94.25,
+    printed: null,
+    thrown: null,
+    exitCode: undefined,
+  },
+  {
+    boundary: "the figure main measured at ec29e868, which prints nothing",
+    pct: 94.57,
+    printed: null,
+    thrown: null,
+    exitCode: undefined,
+  },
+  {
+    boundary: "floor + 1.24, whose next integer would sit inside the band",
+    pct: 95.24,
+    printed: null,
+    thrown: null,
+    exitCode: undefined,
+  },
+  {
+    boundary: "floor + 1.25, the first figure whose next integer clears it",
+    pct: 95.25,
+    printed: [`${FLOOR_NOTES.bump} to 95 in coverage-floors.json (unit.lines)`],
+    thrown: null,
+    exitCode: undefined,
+  },
+  {
+    boundary: "floor + 2.10, which names the integer below its own",
+    pct: 96.1,
+    printed: [`${FLOOR_NOTES.bump} to 95 in coverage-floors.json (unit.lines)`],
+    thrown: null,
+    exitCode: undefined,
+  },
+  {
+    boundary: "one hundredth below the floor, the only refusal",
+    pct: 93.99,
+    printed: null,
+    thrown: "unit coverage 93.99% < floor 94%",
+    exitCode: 1,
+  },
+];
+
+describe("the unit floor (#442)", () => {
+  for (const expected of UNIT_CASES) {
+    it(`at ${expected.pct}%, ${expected.boundary}`, () => {
+      const stdout = vi.spyOn(console, "log").mockImplementation(() => {});
+      const stderr = vi.spyOn(console, "error").mockImplementation(() => {});
+      const before = process.exitCode;
+      process.exitCode = undefined;
+      let thrown: string | null = null;
+      let exitCode: typeof process.exitCode;
+      try {
+        try {
+          enforceUnitFloor(expected.pct, UNIT_FLOOR);
+        } catch (error) {
+          thrown = error instanceof Error ? error.message : String(error);
+        }
+        exitCode = process.exitCode;
+      } finally {
+        process.exitCode = before;
+      }
+      const printed = stdout.mock.calls.flat().join("\n");
+      const refusal = stderr.mock.calls.flat().join("\n");
+      stdout.mockRestore();
+      stderr.mockRestore();
+
+      // The pair this issue may not move for any input: only a figure below
+      // the floor sets the exit code or throws, and the advisory lines
+      // never do, so no headroom note can refuse a commit.
+      expect(thrown).toBe(expected.thrown);
+      expect(exitCode).toBe(expected.exitCode);
+      expect(refusal === "", refusal).toBe(expected.thrown === null);
+
+      if (expected.printed === null) {
+        expect(printed).toBe("");
+      } else {
+        for (const part of expected.printed) expect(printed).toContain(part);
+        // Copy a developer reads at the end of every `npm run test:unit`,
+        // held to the same rule as the gate's table.
+        expect(printed).not.toMatch(DASH);
+      }
     });
   }
 });

@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { readFileSync } from "node:fs";
 import type { CoverageReportOptions } from "monocart-coverage-reports";
 import {
+  enforceUnitFloor,
   isMeasuredSource,
   parseLcov,
   linesPct,
@@ -121,24 +122,12 @@ const coverageReportOptions: CoverageReportOptions = {
     // Read the lcov we just wrote so the unit floor uses the exact same
     // line metric as the merged gate (coverage-gate.mjs) — monocart's own
     // summary counts physical V8 lines, which don't match lcov DA lines.
-    const floor = floors.unit.lines;
-    const pct = linesPct(
-      parseLcov(readFileSync("coverage/unit/lcov.info", "utf8")),
+    // The refusal, the no-headroom line and the bump line are all decided in
+    // enforceUnitFloor, against the same states the merged gate prints (#442).
+    enforceUnitFloor(
+      linesPct(parseLcov(readFileSync("coverage/unit/lcov.info", "utf8"))),
+      floors.unit.lines,
     );
-    if (pct < floor) {
-      // Thrown after the reports are written, so lcov/summary are still produced.
-      console.error(
-        `\n\u2717 Unit line coverage ${pct}% is below the floor ${floor}%.\n` +
-          `  Add tests. Floors only ratchet up — never lower one.\n`,
-      );
-      process.exitCode = 1;
-      throw new Error(`unit coverage ${pct}% < floor ${floor}%`);
-    }
-    if (pct > floor + 1) {
-      console.log(
-        `\n\u2191 Unit line coverage ${pct}% is >1 point above the floor ${floor}% — bump coverage-floors.json (unit.lines).\n`,
-      );
-    }
   },
 };
 
