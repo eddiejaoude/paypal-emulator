@@ -2,7 +2,7 @@
  * Re-seeding the offline sample dataset must not destroy deliveries Studio
  * received.
  *
- * seedOfflineData("manual") runs on the first dashboard load of an empty store AND on
+ * seedOfflineData() runs on the first dashboard load of an empty store AND on
  * every offline "Reload samples" click, so a wholesale wipe here throws away
  * the event feed: tunnel and poll deliveries PayPal can never re-send, the
  * fixtures developers pull from them, and the handler-coverage evidence built

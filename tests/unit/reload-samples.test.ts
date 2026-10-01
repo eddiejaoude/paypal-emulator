@@ -1,13 +1,13 @@
 /**
  * "Reload samples" has to work in the state the wizard's escape hatch leaves.
  *
- * `syncAll("manual")` used to reseed whenever offline was forced, which meant "no
+ * `syncAll()` used to reseed whenever offline was forced, which meant "no
  * credentials OR the env pin". Splitting that into a reseed for the PIN and a
  * refusal for "no stored profile" was right for the real-data path — an agent
  * asking `sync` for real data must not get sample data and a green tick — but
  * it broke the only button a zero-profile developer has. The header chip
  * derived its "Reload samples" label from `!hasProfiles` alone and still
- * called `syncAll("manual")`, so:
+ * called `syncAll()`, so:
  *
  *   fresh clone → wizard → "Start offline instead" → open the sync chip →
  *   Reload samples → red "No sandbox credentials" banner, nothing reseeded.
