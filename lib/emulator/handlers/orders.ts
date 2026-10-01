@@ -85,6 +85,7 @@ import type { Order } from "@/types";
 import { nowIso } from "@/lib/now";
 import { sleep } from "@/lib/sleep";
 import { documentedBody } from "@/lib/emulator/openapi";
+import { echoValue } from "@/lib/emulator/openapi/schema";
 
 /**
  * How PayPal addresses one purchase unit in an error path — by its own
@@ -907,9 +908,13 @@ function applyOperation(
   if (typeof operation.path !== "string") {
     // `path`, not `/0/path`: sandbox names the FIELD here and not its
     // position in the document (#418, measured), which is the same shape its
-    // other patch refusals wear on this route.
+    // other patch refusals wear on this route. It also echoes the offending
+    // input as a string, `value: "42"` for `path: 42` (credentialed run of
+    // 2026-10-01 at 3e2daec, #612), the same way the gate's walker echoes a
+    // value it refuses.
     return unprocessable("INVALID_JSON_POINTER_FORMAT", POINTER_FORMAT, {
       field: "path",
+      value: echoValue(operation.path),
       location: "body",
     });
   }

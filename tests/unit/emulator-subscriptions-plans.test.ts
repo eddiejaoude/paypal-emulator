@@ -1086,16 +1086,22 @@ describe("PATCH /v1/billing/subscriptions/{id}", () => {
     // `/0/op UNSUPPORTED_PATCH_OPERATION` whatever else the member carries.
     // The second case puts the offending member SECOND, because a pointer
     // that always said `/0` would pass a one-member case and tell a caller
-    // sending four operations nothing.
+    // sending four operations nothing. The refused op is echoed as `value`,
+    // as sandbox does on the plan route (#612, 2026-10-01).
     const id = await activeSubscription();
-    for (const [operations, field] of [
-      [[{ op: "move", path: "/custom_id", from: "/quantity" }], "/0/op"],
+    for (const [operations, field, value] of [
+      [
+        [{ op: "move", path: "/custom_id", from: "/quantity" }],
+        "/0/op",
+        "move",
+      ],
       [
         [
           { op: "replace", path: "/quantity", value: "2" },
           { op: "copy", path: "/custom_id", from: "/quantity" },
         ],
         "/1/op",
+        "copy",
       ],
     ] as const) {
       const res = await patch(id, operations);
@@ -1103,6 +1109,7 @@ describe("PATCH /v1/billing/subscriptions/{id}", () => {
       expect(body(res).name, field).toBe("UNPROCESSABLE_ENTITY");
       expect(at(details(res), 0), field).toMatchObject({
         field,
+        value,
         issue: "UNSUPPORTED_PATCH_OPERATION",
       });
     }
@@ -2774,7 +2781,9 @@ describe("PATCH /v1/billing/plans/{id}", () => {
     // `422 UNPROCESSABLE_ENTITY`, field `/0/op`, issue
     // `UNSUPPORTED_PATCH_OPERATION`, and `copy` the same whatever `from`
     // holds, including when it is absent. This emulator answered 422
-    // INVALID_PARAMETER_VALUE with no field at all.
+    // INVALID_PARAMETER_VALUE with no field at all. Since the credentialed
+    // run of 2026-10-01 (#612) sandbox also echoes the refused op as
+    // `value`, `"move"` or `"copy"`.
     const planId = await createPlan();
     for (const operations of [
       [{ op: "move", path: "/description", from: "/name" }],
@@ -2790,6 +2799,7 @@ describe("PATCH /v1/billing/plans/{id}", () => {
       );
       expect(at(details(res), 0), JSON.stringify(operations)).toMatchObject({
         field: "/0/op",
+        value: at(operations, 0).op,
         issue: "UNSUPPORTED_PATCH_OPERATION",
       });
     }
@@ -3095,6 +3105,7 @@ describe("PATCH /v1/catalogs/products/{id}", () => {
       expect(body(res).name, op).toBe("UNPROCESSABLE_ENTITY");
       expect(at(details(res), 0), op).toMatchObject({
         field: "/0/op",
+        value: op,
         issue: "UNSUPPORTED_PATCH_OPERATION",
       });
     }
