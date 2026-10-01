@@ -1,5 +1,5 @@
 import { createHash, createHmac } from "node:crypto";
-import { type APIRequestContext } from "@playwright/test";
+import { type APIRequestContext, type Request } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { SINK_PORT, SINK_URL } from "./support/ports";
 import { at } from "@/tests/support/at";
@@ -121,6 +121,46 @@ test.describe("Retry forward", () => {
 
     const retry = dialog.getByRole("button", { name: /Retry forward/ });
     await expect(retry).toBeEnabled();
+
+    // The retry makes the page ask for its server tree again twice: the
+    // handler's own `router.refresh()` (payload-drawer.tsx), and the header's
+    // debounced one when the delivery's stream message lands
+    // (components/layout/header/index.tsx). Either render could re-fire the
+    // retry. Neither changes the drawer, so the commit is only observable in
+    // the feed row's retry count, and only for the render that carries it:
+    // React renders pending transitions together, so the two are held until
+    // both have been asked for and then land as one commit, which the row
+    // shows (#535). `load()` is a server action (a POST), and only the
+    // prefetch headers tell a refresh from a prefetch (as in
+    // e2e/payment-actions.spec.ts).
+    const held = new Set<Request>();
+    let refreshesDone = 0;
+    let releaseRefreshes = () => {};
+    const bothAsked = new Promise<void>((resolve) => {
+      releaseRefreshes = resolve;
+    });
+    page.on("requestfinished", (req) => {
+      if (held.has(req)) refreshesDone += 1;
+    });
+    await page.route(
+      (url) =>
+        url.pathname === "/dashboard/webhooks" && url.searchParams.has("_rsc"),
+      async (route) => {
+        const req = route.request();
+        const headers = req.headers();
+        if (
+          held.size === 2 ||
+          req.method() !== "GET" ||
+          headers["rsc"] !== "1" ||
+          Object.keys(headers).some((h) => h.startsWith("next-router-prefetch"))
+        )
+          return route.fallback();
+        held.add(req);
+        if (held.size === 2) releaseRefreshes();
+        await bothAsked;
+        await route.fallback();
+      },
+    );
     await retry.click();
 
     // The button reports the app's answer, not an optimistic label.
@@ -137,13 +177,23 @@ test.describe("Retry forward", () => {
     // ...and it stays at two: a retry that fired again on re-render, or a
     // queued duplicate, would show up here. The retry re-renders the drawer
     // after it answers: when the re-fetched event lands (two attempts in its
-    // timeline), and when the button returns to idle 3s later
-    // (scheduleResendIdle, components/dashboard/webhooks/payload-drawer.tsx).
-    // Both are waited on, the second by jumping the clock past it, before
-    // anything is counted (#535).
+    // timeline), when the two refreshes above commit (a retry count in the
+    // feed row, any count, so a re-fire fails on the PUTs below rather than
+    // here; and both responses finished, so neither stream is cut when the
+    // page closes), and when the button returns to idle 3s later
+    // (scheduleResendIdle, payload-drawer.tsx). All three are waited on, the
+    // last by jumping the clock past it, before anything is counted (#535).
     await expect(
       dialog.getByRole("heading", { name: "Delivery attempts (2)" }),
     ).toBeVisible();
+    await expect(
+      page
+        .getByRole("row", {
+          name: `Inspect PAYMENT.CAPTURE.COMPLETED event ${id}`,
+        })
+        .getByRole("cell", { name: /^[1-9]\d*$/ }),
+    ).toBeVisible();
+    await expect.poll(() => refreshesDone).toBe(2);
     await page.clock.fastForward(3_000);
     await expect(
       dialog.getByRole("button", { name: "Retry forward" }),
