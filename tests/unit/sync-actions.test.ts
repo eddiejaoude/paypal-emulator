@@ -989,6 +989,50 @@ describe("syncDueOnResume (#334)", () => {
     expect(fetched("/v1/notifications/webhooks")).toBe(1);
   });
 
+  /**
+   * A tab coming back while a manual full sync is still running. The full
+   * sync is held at its token exchange and let go only once the resume has
+   * read the clock to decide what is due, so the resume finds it running and
+   * joins it rather than finding everything already fresh.
+   */
+  async function resumeDuringFullSync(broken?: string) {
+    const { release, calls } = stubPayPalHeld(broken);
+    const runs = (await sandboxRuns()).length;
+    const full = syncAll("manual");
+    await vi.waitFor(() => expect(tokenExchanges(calls)).toBe(1));
+    const now = Date.now;
+    vi.spyOn(Date, "now").mockImplementation(() => {
+      release();
+      return now();
+    });
+    const resume = await syncDueOnResume();
+    await full;
+    return {
+      resume,
+      tokens: tokenExchanges(calls),
+      runs: (await sandboxRuns()).length - runs,
+    };
+  }
+
+  it("a tab coming back during a full sync joins it and starts nothing more", async () => {
+    const { resume, tokens, runs } = await resumeDuringFullSync();
+
+    // Plans joined the full sync; endpoints were fresh by the time the
+    // resume looked at them again, so no second run of its own.
+    expect(resume).toEqual({ success: true, synced: ["plans"] });
+    expect(tokens).toBe(1);
+    expect(runs).toBe(1);
+  });
+
+  it("boundary: a joined full sync that lost the type reports it as failed, not synced", async () => {
+    const { resume, tokens } = await resumeDuringFullSync("/v1/billing/plans");
+
+    expect(resume.synced).toEqual([]);
+    expect(resume.failures?.map((f) => f.type)).toEqual(["plans"]);
+    expect(resume.success).toBe(false);
+    expect(tokens).toBe(1);
+  });
+
   it.each([
     [
       "the emulator is answering by choice",

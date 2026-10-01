@@ -613,6 +613,17 @@ async function runTypeSync(
 }
 
 /**
+ * Why `type` did not sync in `result`, or null when it did. A joined result
+ * can be a full sync's, which succeeds as a whole while naming this very
+ * type in its `failures`, so `success` alone would claim a type it lost.
+ */
+function typeSyncError(result: SyncResult, type: SyncDataType): string | null {
+  const failure = result.failures?.find((f) => f.type === type);
+  if (failure) return failure.error;
+  return result.success ? null : (result.error ?? SYNC_NEXT_STEP);
+}
+
+/**
  * Refresh the types that are due, because a tab came back into view.
  *
  * The header chip calls this on `visibilitychange` to visible (and once when
@@ -625,7 +636,9 @@ async function runTypeSync(
  * tab last read. That is what makes a resume sync a type once rather than
  * once per tab: the second tab to come back finds it fresh and does nothing,
  * and one arriving while the first is still running joins it through the
- * same single-flight guard every sync goes through.
+ * same single-flight guard every sync goes through. It is decided again
+ * before each type, because the wait for the previous one may have been a
+ * join on a full sync that refreshed this type too.
  *
  * It refuses, quietly and without a PayPal call, in every case where Studio
  * has no business calling PayPal on its own: the emulator is answering
@@ -640,19 +653,23 @@ export async function syncDueOnResume(): Promise<ResumeSyncResult> {
   }
 
   const env = resolveDbEnv();
-  const due = dueResumeTypes(
-    await withDbEnv(env, () => getAllSyncMeta()),
-    resumeSyncDueMs(),
-    Date.now(),
-  );
+  const dueNow = async () =>
+    dueResumeTypes(
+      await withDbEnv(env, () => getAllSyncMeta()),
+      resumeSyncDueMs(),
+      Date.now(),
+    );
+  const due = await dueNow();
   if (due.length === 0) return { success: true, synced: [] };
 
   const profileId = syncProfileId();
   const synced: ResumeSyncType[] = [];
   const failures: SyncTypeFailure[] = [];
   // One after another, not in parallel: the guard holds one run per sandbox
-  // app, so a second type started beside the first would be refused.
-  for (const type of due) {
+  // app, so a second type started beside the first would only queue behind
+  // it.
+  for (const [index, type] of due.entries()) {
+    if (index > 0 && !(await dueNow()).includes(type)) continue;
     const result = await singleFlight(profileId, type, () =>
       withDbEnv(env, () =>
         runTypeSync(
@@ -664,8 +681,9 @@ export async function syncDueOnResume(): Promise<ResumeSyncResult> {
         ),
       ),
     );
-    if (result.success) synced.push(type);
-    else failures.push({ type, error: result.error ?? SYNC_NEXT_STEP });
+    const error = typeSyncError(result, type);
+    if (error === null) synced.push(type);
+    else failures.push({ type, error });
   }
   return failures.length > 0
     ? { success: synced.length > 0, synced, failures }
