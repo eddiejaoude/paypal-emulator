@@ -124,6 +124,33 @@ describe("find-eligible-methods answers", () => {
     });
   });
 
+  it.each([
+    ["customer", { ...SAMPLE, customer: null }],
+    ["purchase_units", { ...SAMPLE, purchase_units: null }],
+    ["amount", { ...SAMPLE, purchase_units: [{ amount: null }] }],
+    ["preferences", withPreferences(null)],
+    ["payment_flow", withPreferences({ payment_flow: null })],
+    [
+      "include_account_details",
+      withPreferences({ include_account_details: null }),
+    ],
+    ["include_vault_tokens", withPreferences({ include_vault_tokens: null })],
+    [
+      "payment_source_constraint",
+      withPreferences({ payment_source_constraint: null }),
+    ],
+  ])(
+    "reads a null %s as absent, where an object belongs",
+    async (_name, payload) => {
+      // Measured on each member: 200, as the body without it answers.
+      const res = await find(payload);
+      expect(res.status).toBe(200);
+      expect(body(res).eligible_methods).toEqual({
+        paypal: { can_be_vaulted: true },
+      });
+    },
+  );
+
   it("boundary, accepts ten purchase units and refuses eleven", async () => {
     const unit = { amount: { currency_code: "USD", value: "1.00" } };
     expect(
@@ -241,7 +268,9 @@ describe("find-eligible-methods refuses a malformed structure", () => {
       ]);
     },
   );
+});
 
+describe("find-eligible-methods refuses a payment-source constraint value", () => {
   it.each([
     [
       "a constraint type outside its enum",
@@ -252,6 +281,11 @@ describe("find-eligible-methods refuses a malformed structure", () => {
       "a payment source in the wrong case",
       { constraint_type: "INCLUDE", payment_sources: ["PAYPAL", "paypal"] },
       "preferences/payment_sources/1",
+    ],
+    [
+      "a null payment source",
+      { constraint_type: "INCLUDE", payment_sources: [null] },
+      "preferences/payment_sources/0",
     ],
   ])("400 INVALID_PARAMETER_VALUE for %s", async (_name, constraint, field) => {
     const res = await find(
@@ -364,6 +398,26 @@ describe("find-eligible-methods refuses a field rule", () => {
       }),
       [{ field: "constraint_type", issue: "MISSING_REQUIRED_PARAMETER" }],
     ],
+    [
+      "a constraint whose type is null, read as missing",
+      withPreferences({
+        payment_source_constraint: {
+          constraint_type: null,
+          payment_sources: ["PAYPAL"],
+        },
+      }),
+      [{ field: "constraint_type", issue: "MISSING_REQUIRED_PARAMETER" }],
+    ],
+    [
+      "a constraint whose payment sources are null, read as missing",
+      withPreferences({
+        payment_source_constraint: {
+          constraint_type: "INCLUDE",
+          payment_sources: null,
+        },
+      }),
+      [{ field: "payment_sources", issue: "MISSING_REQUIRED_PARAMETER" }],
+    ],
   ])("400 VALIDATION_ERROR for %s", async (_name, payload, details) => {
     const res = await find(payload);
     expect(res.status).toBe(400);
@@ -473,4 +527,41 @@ describe("find-eligible-methods refuses one layer at a time", () => {
       expect.objectContaining({ issue: "INVALID_CURRENCY_CODE" }),
     ]);
   });
+
+  it.each([
+    [
+      "a three-letter country answers the field rule",
+      { customer: { country_code: "USA" } },
+      "VALIDATION_ERROR",
+    ],
+    [
+      "a lower-case currency answers the currency",
+      {
+        purchase_units: [{ amount: { currency_code: "usd", value: "1.00" } }],
+      },
+      "UNPROCESSABLE_ENTITY",
+    ],
+    [
+      "C2 answers the country",
+      { customer: { country_code: "C2" } },
+      "UNPROCESSABLE_ENTITY",
+    ],
+  ])(
+    "refuses an unknown constraint value last, as sandbox does: %s",
+    async (_name, payload, name) => {
+      // Each body was measured with an unknown constraint type and again
+      // with an unknown payment source: the other refusal answered both.
+      for (const constraint of [
+        { constraint_type: "BOGUS", payment_sources: ["PAYPAL"] },
+        { constraint_type: "INCLUDE", payment_sources: ["BOGUS"] },
+      ]) {
+        const res = await find({
+          ...SAMPLE,
+          ...payload,
+          preferences: { payment_source_constraint: constraint },
+        });
+        expect(body(res).name).toBe(name);
+      }
+    },
+  );
 });

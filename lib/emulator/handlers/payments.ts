@@ -372,14 +372,20 @@ export async function handleGetRefund(
 // The gate in lib/emulator/openapi does not validate this operation (its
 // note in scripts/vendor-openapi.mjs says why), so the refusals below are
 // this handler's, each one measured on sandbox in #619 unless its comment
-// says it follows from a measured one. Sandbox refuses in three layers, and
+// says it follows from a measured one. Sandbox refuses in four layers, and
 // so does this: the body's STRUCTURE first (400 INVALID_REQUEST, one detail),
 // then its FIELD rules (400 VALIDATION_ERROR, every failing rule), then the
-// business rules on the currency and the country (422). The order between
-// the layers is measured too, on bodies that break two at once: a malformed
-// `purchase_units` beside a three-letter country answers the structure, a
-// lower-case currency beside a bad `value` answers the field rule, and
-// `C2` beside a lower-case currency answers the currency.
+// business rules on the currency and the country (422), and last the
+// payment-source constraint's ENUM values (400 INVALID_REQUEST). The order
+// between the layers is measured too, on bodies that break two at once: a
+// malformed `purchase_units` beside a three-letter country answers the
+// structure, a lower-case currency beside a bad `value` answers the field
+// rule, `C2` beside a lower-case currency answers the currency, and an
+// unknown constraint type or payment source beside a three-letter country,
+// a lower-case currency or `C2` answers the other refusal.
+//
+// Not reproduced: `include_account_details: true` puts sandbox on another
+// path, whose refusals and answer differ from these (#706).
 
 /** The payment sources `preferences.payment_source_constraint` may name. */
 const PAYMENT_SOURCES: Record<string, true> = {
@@ -413,6 +419,27 @@ const PAYMENT_SOURCES_MAX = 75;
 const INVALID_VALUE = "The value of a field is invalid.";
 
 /**
+ * The body as sandbox's deserializer binds it: a member whose value is
+ * `null` is a member the body left out, at any depth. Measured in every
+ * member this handler reads: `customer`, `purchase_units`, `amount`,
+ * `preferences`, `payment_flow`, both flags and `payment_source_constraint`
+ * answer 200 as absent ones do, `country_code` and `value` too, and a null
+ * `currency_code`, `constraint_type` or `payment_sources` is the same
+ * MISSING_REQUIRED_PARAMETER an absent one is. An array keeps its nulls,
+ * because sandbox does not drop them: `payment_sources: [null]` is an
+ * unknown source like `"BOGUS"`.
+ */
+function withoutNullMembers(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withoutNullMembers);
+  if (!isRecord(value)) return value;
+  const members: Record<string, unknown> = {};
+  for (const [key, member] of Object.entries(value)) {
+    if (member !== null) members[key] = withoutNullMembers(member);
+  }
+  return members;
+}
+
+/**
  * The deserializer's refusal: a structure where a scalar belongs, a scalar
  * where a structure belongs, or a value outside an enum. Sandbox names the
  * field with dots (`preferences.payment_flow`) and reports only the first.
@@ -436,7 +463,8 @@ function malformed(field: string): EmulatorResponse {
  * them at once.
  */
 function eligibilityStructureFailure(body: unknown): EmulatorResponse | null {
-  // `[]` measured; any other non-object body fails the same way.
+  // `[]`, `"x"` and `1` measured. Only `[]` reaches here: app/api/mock reads
+  // a body that is not a JSON object or array as `{}` (#707).
   if (!isRecord(body)) return malformed("");
 
   const { customer, purchase_units: units, preferences } = body;
@@ -444,12 +472,15 @@ function eligibilityStructureFailure(body: unknown): EmulatorResponse | null {
     return malformed("customer");
   // `{}` and `[]` measured: a structure where the code's text belongs.
   const country = isRecord(customer) ? customer.country_code : undefined;
-  if (typeof country === "object" && country !== null) {
+  if (typeof country === "object") {
     return malformed("customer.country_code");
   }
 
   if (units !== undefined) {
-    // `"x"` and `["x"]` both measured as `purchase_units`.
+    // `"x"` and `["x"]` both measured as `purchase_units`. Sandbox answers
+    // `[null]` 500 INTERNAL_SERVICE_ERROR, and this refuses it like `["x"]`:
+    // a recorded difference, since a 500 tells a client to retry a request
+    // that can never succeed.
     if (!Array.isArray(units) || !units.every(isRecord)) {
       return malformed("purchase_units");
     }
@@ -460,7 +491,7 @@ function eligibilityStructureFailure(body: unknown): EmulatorResponse | null {
       // the second unit as in the first: the field name carries no index.
       for (const [member, value] of Object.entries(amount)) {
         const scalar = member === "currency_code" || member === "value";
-        if (scalar && typeof value === "object" && value !== null) {
+        if (scalar && typeof value === "object") {
           return malformed(`purchase_units.amount.${member}`);
         }
       }
@@ -491,32 +522,13 @@ function eligibilityStructureFailure(body: unknown): EmulatorResponse | null {
   if (!isRecord(constraint)) {
     return malformed("preferences.payment_source_constraint");
   }
-  const { constraint_type: type, payment_sources: sources } = constraint;
-  if (type !== undefined && type !== "INCLUDE" && type !== "EXCLUDE") {
-    return validationFailure(
-      invalid(
-        "INVALID_PARAMETER_VALUE",
-        "preferences/constraint_type",
-        INVALID_VALUE,
-      ),
-    );
-  }
-  if (sources === undefined) return null;
-  if (!Array.isArray(sources)) {
+  // Not measured: a scalar where the deserializer met an array, which every
+  // measured member of this body answers MALFORMED_REQUEST_JSON.
+  const sources = constraint.payment_sources;
+  if (sources !== undefined && !Array.isArray(sources)) {
     return malformed("preferences.payment_source_constraint.payment_sources");
   }
-  const unknown = sources.findIndex(
-    (source) => !Object.hasOwn(PAYMENT_SOURCES, asString(source)),
-  );
-  if (unknown === -1) return null;
-  // Case matters: `"paypal"` is refused like `"BOGUS"`.
-  return validationFailure(
-    invalid(
-      "INVALID_PARAMETER_VALUE",
-      `preferences/payment_sources/${unknown}`,
-      INVALID_VALUE,
-    ),
-  );
+  return null;
 }
 
 type EligibilityIssue =
@@ -532,14 +544,14 @@ interface EligibilityDetail {
 
 /**
  * A scalar member as the text sandbox's deserializer reads it, or undefined
- * when the body leaves it out. Measured on `country_code`, `currency_code`
- * and `value`: `null` answers as an absent member does, and a number or a
+ * when the body leaves it out (`null` included: see `withoutNullMembers`).
+ * Measured on `country_code`, `currency_code` and `value`: a number or a
  * boolean is read as its text, so `12` meets the country pattern as "12"
  * and `true` meets the money pattern as "true". A structure never reaches
  * here, because the structure layer refuses it first.
  */
 function scalarText(value: unknown): string | undefined {
-  if (value === undefined || value === null) return undefined;
+  if (value === undefined) return undefined;
   return typeof value === "string" ? value : String(value);
 }
 
@@ -662,9 +674,10 @@ function eligibilityValidationError(
  * https://developer.paypal.com/api/payments/v2/find-eligible-methods
  */
 export function handleFindEligibleMethods(body: unknown): EmulatorResponse {
-  const malformedBody = eligibilityStructureFailure(body);
+  const bound = withoutNullMembers(body);
+  const malformedBody = eligibilityStructureFailure(bound);
   if (malformedBody) return malformedBody;
-  const request = isRecord(body) ? body : {};
+  const request = isRecord(bound) ? bound : {};
 
   const violations = eligibilityFieldViolations(request);
   if (violations.length > 0) return eligibilityValidationError(violations);
@@ -716,6 +729,8 @@ export function handleFindEligibleMethods(body: unknown): EmulatorResponse {
   const constraint = isRecord(preferences.payment_source_constraint)
     ? preferences.payment_source_constraint
     : null;
+  const unknownValue = constraint && eligibilityConstraintFailure(constraint);
+  if (unknownValue) return unknownValue;
   const named =
     constraint !== null &&
     Array.isArray(constraint.payment_sources) &&
@@ -742,4 +757,39 @@ export function handleFindEligibleMethods(body: unknown): EmulatorResponse {
         : {}),
     },
   };
+}
+
+/**
+ * The constraint's enum values, refused after every other layer: an unknown
+ * `constraint_type` or payment source beside a three-letter country answers
+ * the field rule, beside `"usd"` the currency, and beside `C2` the country,
+ * all measured. Sandbox names these two with slashes, not dots.
+ */
+function eligibilityConstraintFailure(
+  constraint: Record<string, unknown>,
+): EmulatorResponse | null {
+  const { constraint_type: type, payment_sources: sources } = constraint;
+  if (type !== "INCLUDE" && type !== "EXCLUDE") {
+    return validationFailure(
+      invalid(
+        "INVALID_PARAMETER_VALUE",
+        "preferences/constraint_type",
+        INVALID_VALUE,
+      ),
+    );
+  }
+  const unknown = Array.isArray(sources)
+    ? sources.findIndex(
+        (source) => !Object.hasOwn(PAYMENT_SOURCES, asString(source)),
+      )
+    : -1;
+  if (unknown === -1) return null;
+  // Case matters: `"paypal"` is refused like `"BOGUS"`, and so is `null`.
+  return validationFailure(
+    invalid(
+      "INVALID_PARAMETER_VALUE",
+      `preferences/payment_sources/${unknown}`,
+      INVALID_VALUE,
+    ),
+  );
 }

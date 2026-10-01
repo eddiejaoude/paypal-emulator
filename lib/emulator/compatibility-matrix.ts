@@ -444,7 +444,8 @@ const TRACKER_PATCH_PROBE: SandboxComparison = {
  * Measured by hand against sandbox while the route was written, on the base
  * it was written on: the emulator served nothing there, so the run compared
  * sandbox's answers with what the handler was then built to answer. A fourth
- * round, in PR #699's review, measured the bodies the first three left out.
+ * and a fifth round, in PR #699's review, measured the bodies the first
+ * three left out.
  */
 const ELIGIBILITY_PROBE: SandboxComparison = {
   kind: "compared",
@@ -460,11 +461,17 @@ const ELIGIBILITY_PROBE: SandboxComparison = {
     "(PR #699's review, 27 requests) measured a structure, a null, a number " +
     "and a boolean in each scalar member of customer and amount, the " +
     "currency's 422, and bodies that break two layers at once, which is " +
-    "where the order between the layers comes from. Each refusal is pinned " +
-    "in tests/unit/emulator-find-eligible-methods.test.ts. Not compared: " +
-    "the `links` decoration on the INVALID_REQUEST refusals, the email, " +
-    "phone and channel rules, include_account_details, and which " +
-    "well-formed currency codes sandbox supports (#703)",
+    "where the order between the layers comes from. A fifth round (PR " +
+    "#699's second review, 50 requests) measured null in every member the " +
+    "handler reads, which sandbox reads as absent, an unknown constraint " +
+    "value beside each other layer's refusal, which it answers last, a " +
+    "null or scalar body, which Studio's route reads as {} (#707), and " +
+    "include_account_details: true, which changes the answer and the " +
+    "refusals (#706). Each refusal is pinned in " +
+    "tests/unit/emulator-find-eligible-methods.test.ts. Not compared: the " +
+    "`links` decoration on the INVALID_REQUEST refusals, the email, phone " +
+    "and channel rules, and which well-formed currency codes sandbox " +
+    "supports (#703)",
 };
 
 // ─── The contract scenarios, by the name they carry ──────────────────────────
@@ -669,7 +676,15 @@ const ELIGIBILITY_NO_BUYER_COUNTRY =
 const ELIGIBILITY_NO_ACCOUNT_DETAILS =
   "include_account_details and include_vault_tokens are accepted and add " +
   "nothing: there is no buyer account to recognize and no vaulted token to " +
-  "return.";
+  "return. Sandbox answers include_account_details: true with another " +
+  "PayPal entry and in another refusal envelope, which is not reproduced " +
+  "(#706).";
+
+const ELIGIBILITY_NULL_UNIT =
+  "A purchase unit that is null is refused 400 purchase_units " +
+  "MALFORMED_REQUEST_JSON, as one that is not an object is, where sandbox " +
+  "answers 500 INTERNAL_SERVICE_ERROR: a 500 tells a client to retry a " +
+  "request that can never succeed.";
 
 const ELIGIBILITY_SUPPORTED_CURRENCY =
   "A well-formed currency code PayPal does not support (`XYZ`) answers 200, " +
@@ -918,6 +933,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
       ELIGIBILITY_NO_BUYER_COUNTRY,
       ELIGIBILITY_NO_ACCOUNT_DETAILS,
       ELIGIBILITY_SUPPORTED_CURRENCY,
+      ELIGIBILITY_NULL_UNIT,
     ],
     scenarios: [],
     driftFields: [],
