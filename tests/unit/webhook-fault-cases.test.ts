@@ -25,6 +25,9 @@ import { WEBHOOK_EVENTS } from "@/types";
 import type * as SandboxActions from "@/app/actions/sandbox";
 import type * as SignatureModule from "@/lib/emulator/signature";
 import type * as StoreModule from "@/lib/webhook-store";
+import type * as EventsModule from "@/lib/emulator/events";
+import type * as SalesModule from "@/lib/emulator/sales";
+import type * as WireModule from "@/lib/emulator/wire";
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
@@ -38,6 +41,9 @@ const FORWARD_URL = "http://127.0.0.1:59998/hooks";
 let sandbox: typeof SandboxActions;
 let signature: typeof SignatureModule;
 let store: typeof StoreModule;
+let events: typeof EventsModule;
+let sales: typeof SalesModule;
+let wire: typeof WireModule;
 
 // Deferred, as every data-dir test here is: tempDataDir above must point
 // STUDIO_DATA_DIR at the throwaway directory before these modules first read
@@ -47,6 +53,9 @@ beforeAll(async () => {
   sandbox = await import("@/app/actions/sandbox");
   signature = await import("@/lib/emulator/signature");
   store = await import("@/lib/webhook-store");
+  events = await import("@/lib/emulator/events");
+  sales = await import("@/lib/emulator/sales");
+  wire = await import("@/lib/emulator/wire");
 });
 
 afterAll(() => {
@@ -272,5 +281,65 @@ describe("fault tests stay out of the handler's record", () => {
     expect(after?.seen).toBe((before?.seen ?? 0) + 1);
     expect(after?.total ?? 0).toBe(before?.total ?? 0);
     expect(after?.attempted ?? 0).toBe(before?.attempted ?? 0);
+  });
+});
+
+/**
+ * The emulator's sales ledger is the PAYMENT.SALE.* deliveries in the feed
+ * (lib/emulator/sales.ts), so a forged sale stored there for inspection must
+ * not become a payment, and a forged refund must not take one back.
+ */
+describe("a forged subscription sale stays out of the sales ledger", () => {
+  it("is in the feed as a test, and never a payment or a refund", async () => {
+    recordFetch(() => new Response(null, { status: 401 }));
+    const SUB = "I-FAULTLEDGER";
+    const subscription = {
+      id: SUB,
+      type: "subscription",
+      amount: 29,
+      currency: "USD",
+    } as const;
+
+    // The one real sale the handler received.
+    await events.emitWebhook(WEBHOOK_EVENTS.SALE_COMPLETED, {
+      ...subscription,
+      saleSequence: 1,
+    });
+    // Forged: a second sale that never happened, and a refund of the real one.
+    const forgedSale = await sandbox.sandboxFireMockWebhook(
+      WEBHOOK_EVENTS.SALE_COMPLETED,
+      { ...subscription, saleSequence: 2 },
+      { mode: "tampered-body" },
+    );
+    const forgedRefund = await sandbox.sandboxFireMockWebhook(
+      WEBHOOK_EVENTS.SALE_REFUNDED,
+      { ...subscription, saleId: wire.saleIdFor(SUB, 1) },
+      { mode: "invalid-signature" },
+    );
+    // A genuine refund of the forged sale: only the forged sale could make
+    // it part of the ledger.
+    await events.emitWebhook(WEBHOOK_EVENTS.SALE_REFUNDED, {
+      ...subscription,
+      saleId: wire.saleIdFor(SUB, 2),
+    });
+
+    expect((await storedRow(forgedSale.meta?.eventId)).faultCase).toBe(
+      "tampered-body",
+    );
+    expect((await storedRow(forgedRefund.meta?.eventId)).faultCase).toBe(
+      "invalid-signature",
+    );
+
+    expect(await sales.recordedSales(SUB)).toEqual([
+      expect.objectContaining({
+        saleId: wire.saleIdFor(SUB, 1),
+        amount: 29,
+        refunded: 0,
+      }),
+    ]);
+    // Neither forgery, nor the refund that only the forged sale could match:
+    // the sale query and the refund query each skip a failed signature.
+    const ledger = await store.getSubscriptionSaleDeliveries(SUB);
+    expect(ledger.map((d) => d.type)).toEqual([WEBHOOK_EVENTS.SALE_COMPLETED]);
   });
 });
