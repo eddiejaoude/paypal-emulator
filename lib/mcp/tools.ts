@@ -39,8 +39,8 @@ import {
   tunnelOrThrow,
   pollerOrThrow,
   MONEY_RE,
-  CURRENCY_RE,
 } from "@/lib/mcp/validate";
+import { CURRENCY_CODE } from "@/lib/money";
 
 // ─── Schema helpers ────────────────────────────────────────────────────────────
 //
@@ -463,7 +463,7 @@ export const TOOLS: McpTool[] = [
         },
         currency: {
           type: "string",
-          pattern: CURRENCY_RE.source,
+          pattern: CURRENCY_CODE.source,
           default: "USD",
           description: "3-letter upper-case ISO currency (default USD).",
         },
@@ -699,7 +699,7 @@ export const TOOLS: McpTool[] = [
         },
         currency: {
           type: "string",
-          pattern: CURRENCY_RE.source,
+          pattern: CURRENCY_CODE.source,
           default: "USD",
           description: "3-letter upper-case ISO currency (default USD).",
         },

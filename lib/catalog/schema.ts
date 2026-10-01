@@ -18,6 +18,7 @@
 import type { BillingInterval } from "@/types";
 import { productIdForKey, PRODUCT_TYPES } from "@/lib/catalog/ids";
 import { CatalogError } from "@/lib/catalog/errors";
+import { CURRENCY_CODE } from "@/lib/money";
 
 export { CatalogError };
 
@@ -214,7 +215,7 @@ export function normalizeCatalog(input: CatalogInput): NormalizedCatalog {
       }
     }
     for (const [currency, price] of Object.entries(plan.prices)) {
-      if (!/^[A-Z]{3}$/.test(currency)) {
+      if (!CURRENCY_CODE.test(currency)) {
         throw new CatalogError(
           `Plan "${planKey}" has currency "${currency}": expected a 3-letter ` +
             `ISO code like USD or EUR.`,

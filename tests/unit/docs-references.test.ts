@@ -213,6 +213,12 @@ const PATH_ALLOWLIST: Record<string, string> = {
   // worktree found nothing there and ran no gates (#288). The point of the
   // reference is that the tree does not answer for it.
   ".husky/_": "husky's generated directory, absent by design since #288",
+  // The throwaway evidence spec CONTRIBUTING tells a contributor to write
+  // and delete before committing. Nothing in the tree answers for it: left
+  // in `e2e/`, every un-narrowed run picks it up and `captureEvidence` fails
+  // outside evidence mode, and the pre-push hook only warns about untracked
+  // files (#498).
+  "e2e/pr-evidence.spec.ts": "throwaway evidence spec, never committed (#498)",
 };
 
 /** `` `lib/db.ts` `` — inline code spans, which is how docs write a path. */

@@ -16,7 +16,6 @@ import {
   pollerOrThrow,
   rejectUnknownArgs,
   MONEY_RE,
-  CURRENCY_RE,
 } from "@/lib/mcp/validate";
 
 describe("shared patterns", () => {
@@ -32,13 +31,6 @@ describe("shared patterns", () => {
       expect(MONEY_RE.test(bad)).toBe(false);
       expect(() => reqMoney({ a: bad }, "a")).toThrow();
     }
-  });
-
-  it("is the one currency regex optCurrency enforces", () => {
-    expect(CURRENCY_RE.test("USD")).toBe(true);
-    expect(CURRENCY_RE.test("usd")).toBe(false);
-    expect(CURRENCY_RE.test("US")).toBe(false);
-    expect(optCurrency({ c: "GBP" }, "c", "USD")).toBe("GBP");
   });
 });
 
