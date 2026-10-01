@@ -105,9 +105,8 @@ test("a run of failing calls moves the API count and links to those calls", asyn
     await expect(page.getByText(`${run}-${i}`).first()).toBeVisible();
   }
   // The link is a soft navigation: the route's title lands a moment after
-  // the rows paint, and auditing in that gap reports `document-title`
-  // against a page that is only mid-navigation (e2e/a11y.spec.ts).
-  await expect(page).toHaveTitle(/\S/);
+  // the rows paint. The audit helper waits for that title itself
+  // (e2e/support/axe.ts, #508).
   await expectNoSeriousA11yViolations(
     page,
     "/dashboard/requests?health=api:not-found",
@@ -164,7 +163,6 @@ test("a handler answering 500 counts against the handler, not the API", async ({
       exact: true,
     }),
   ).toBeVisible();
-  await expect(page).toHaveTitle(/\S/);
   await expectNoSeriousA11yViolations(
     page,
     "/dashboard/webhooks?health=handler:5xx",
