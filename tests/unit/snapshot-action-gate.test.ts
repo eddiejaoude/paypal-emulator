@@ -90,6 +90,8 @@ const ALLOWED: Readonly<Record<string, string>> = {
   getDiagnosticBundle:
     "reads local state; its health checks skip every PayPal call in the snapshot",
   exportFixtureLibrary: "reads the stored rows into a download",
+  exportDebugSession:
+    "reads one journey's stored evidence into a download (#360)",
   loadExplorerOperation: "reads the bundled OpenAPI spec",
   revealCredentialProfile: "reads one stored profile from state.json",
   // Leaving, or entering.
