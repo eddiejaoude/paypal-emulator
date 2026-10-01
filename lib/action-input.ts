@@ -42,9 +42,6 @@ import { TRACKED_EVENT_TYPES } from "@/lib/webhook-subscriptions";
  */
 const MONEY = /^[0-9]{1,13}(\.[0-9]{1,2})?$/;
 
-/** ISO-4217 as PayPal wants it: three upper-case letters. */
-const CURRENCY = /^[A-Z]{3}$/;
-
 /**
  * An id that can be interpolated into a request path as ONE segment.
  *
@@ -121,16 +118,6 @@ export function parseMoney(amount: unknown): string | null {
   // `toFixed` gives up on large numbers ((1e21).toFixed(2) is "1e+21"), so the
   // FORMATTED string — the one that would go over the wire — is checked too.
   return MONEY.test(formatted) ? formatted : null;
-}
-
-/**
- * A three-letter upper-case currency code. Not a supported-currency list:
- * PayPal's own `currency_code` schema is three characters and nothing more,
- * the set differs per API and per account, and refusing a code PayPal accepts
- * would be worse than forwarding one it rejects with its own message.
- */
-export function isCurrencyCode(value: unknown): boolean {
-  return typeof value === "string" && CURRENCY.test(value);
 }
 
 /**

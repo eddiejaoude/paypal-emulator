@@ -38,7 +38,7 @@ comes back; until then this list is the gate, it runs on your machine, and
 
 ```bash
 npm run format:check      # prettier
-npm run check:docs        # documentation drift (env table, .env.example, module-load env reads, the project tree, links, anchors)
+npm run check:docs        # documentation drift (env table, .env.example, module-load env reads, the project tree, links, anchors, architecture citations)
 npm run lint              # eslint
 npm run typecheck         # tsc --noEmit
 npx playwright test --forbid-only --list      # refuses a focused e2e test; loads every spec, runs none
@@ -445,6 +445,72 @@ that server and fails on a refused connection; the `[e2e servers]` line names
 the table. `tests/unit/e2e-server-selection.test.ts` reads every spec's
 imports and fails on the missing row, and on a project whose `baseURL` port
 no `webServer` entry binds.
+
+### Pull request evidence
+
+A pull request that changes something a user sees carries a before and after
+pair from the same scenario. `PW_PR_EVIDENCE=1` is the mode that captures it
+(`e2e/support/pr-evidence.ts`, #498). Only the string `1` turns it on, and a
+run without it is the run described above: the same retries, reporters and
+projects, no video, and a trace only on a retry.
+
+With it, every project records a video and a trace of every test it runs, and
+the inputs that move pixels without being the change are pinned by the mode
+rather than by the spec:
+
+- the viewport is the project's device viewport (1280x720 on the desktop
+  projects), and the video is recorded at that size;
+- the color scheme is dark and motion is reduced in the browser; the
+  timezone is UTC in the browser and on every Studio server;
+- the clock is frozen at `EVIDENCE_NOW` on every Studio server (through
+  `e2e/support/frozen-clock.cjs`) and fixed at the same instant in the
+  browser (through the coverage fixture every spec imports). The `visual`
+  server and spec keep the pins their baselines were taken under.
+
+Write the scenario as a throwaway spec, for example
+`e2e/pr-evidence.spec.ts`, that imports `test` from the coverage fixture as
+every spec does and calls `captureEvidence` at the state that shows the
+change:
+
+```ts
+import { test, expect } from "./support/coverage-fixture";
+import { captureEvidence } from "./support/pr-evidence";
+
+test("dashboard overview", async ({ page }) => {
+  await page.goto("/dashboard");
+  await expect(
+    page.getByRole("main").getByRole("heading", { name: "Overview" }),
+  ).toBeVisible();
+  await captureEvidence(page, "dashboard-overview");
+});
+```
+
+Then capture each half with one focused command, at the SHA that half
+belongs to:
+
+```bash
+npx next build && PW_PR_EVIDENCE=1 PW_PR_EVIDENCE_PHASE=before npx playwright test e2e/pr-evidence.spec.ts --project=chromium
+```
+
+Run it at the base SHA with `PW_PR_EVIDENCE_PHASE=before`, then at the pull
+request's head with `PW_PR_EVIDENCE_PHASE=after`. The images land in
+`pr-evidence/before/dashboard-overview.png` and
+`pr-evidence/after/dashboard-overview.png`; the video and trace land in
+`test-results/`, which the next run clears, so copy them out first. Both
+directories are ignored by git, so a capture leaves the clean-tree reporter
+green. Attach the files to the pull request and never commit them. Delete
+the throwaway spec before you commit: a full run picks it up and
+`captureEvidence` fails outside the mode, and the pre-push hook only warns
+about untracked files, so nothing else stops it reaching a commit.
+
+An after image is evidence of the SHA it was captured at and of no other. A
+capture for a published SHA happens at that SHA, so any commit pushed after
+the capture, a review fix included, means capturing the after half again and
+replacing it in the pull request. Name the SHA beside the images.
+
+Evidence mode is for the one scenario the pull request changes. Running the
+whole suite with it records a video of every test, which is only right when
+the whole suite is the changed surface.
 
 ### Mocking policy
 
@@ -1156,6 +1222,7 @@ problem as `file:line: message`:
 | `routes`       | Absolute `/…` links in docs, page routes merely named in prose (`/docs…`, `/dashboard…`, `/setup`), and literal `href` values in `app/`, `components/` and `lib/` all resolve to a real App Router page, route handler or metadata route (this is what covers the landing page's feature cards, wherever their inventory lives) |
 | `placeholders` | `OWNER/REPO`, `<your-repo-url>` and `<repo-url>` are gone from the publishing surface                                                                                                                                                                                                                                           |
 | `anchors`      | Every `#heading-anchor` referenced in the repo exists in the file (or MDX page) it points at                                                                                                                                                                                                                                    |
+| `architecture` | Every source range an architecture diagram cites (any `**/*.architecture.json` in the repository) is inside a file that exists, and still contains the match string its sibling `*.citations.json` names for it. See [Architecture diagram citations](#architecture-diagram-citations)                                          |
 
 So: add an environment variable, document it in the same PR. Rename a
 heading, and every link to it is found for you. `http://localhost:2999/…`
@@ -1198,6 +1265,56 @@ not Studio settings, and the `<your-repo-url>` fallback the landing page
 renders is product copy. Adding an entry is a normal review conversation;
 silently skipping a file is not. When an exception stops matching anything,
 the script says so as a `! stale allowlist` warning — delete the entry.
+
+### Architecture diagram citations
+
+`docs/architecture/paypal-studio-runtime.architecture.json` is the source of
+the runtime diagram, `docs/architecture/paypal-studio-runtime-architecture.html`,
+which the archify diagram skill renders (`<archify>` below is wherever that
+skill is installed). Each component can cite up to
+three `sources`: a repo-relative `path`, a `line` and optional `end_line`, and
+a `label`. A line range goes stale silently when the file around it grows,
+so every citation also names a string the range must contain, and
+`check:docs` fails when the range no longer contains it, printing the line
+the string has moved to.
+
+The match strings live in the sibling
+`docs/architecture/paypal-studio-runtime.citations.json`, keyed by component
+id and then by
+source label, not in the spec itself: archify's schema rejects any field it
+does not define on a source, so a `match` field there would stop the diagram
+rendering.
+
+To add or move a citation:
+
+1. Add the source to the component in the `.architecture.json` file. Give it
+   a label that is unique within that component.
+2. Add the text the range must contain to the `.citations.json` file under
+   the same component id and label. Pick the line that makes the label true
+   (the function signature, the constant, the heading), not one that happens
+   to sit nearby.
+3. Set `meta.repository.revision` to a commit on `main` where every cited
+   range holds that text, because the diagram's links are permalinks to that
+   commit. When a citation points at code your pull request adds, no commit
+   on `main` has it yet: commit the code first, set the revision to that
+   branch commit, and regenerate in a later commit. GitHub keeps a pull
+   request's commits after a squash merge, so the links keep resolving.
+   Point the revision back at `main` the next time the diagram changes.
+4. Regenerate the HTML and run the check:
+
+```bash
+node <archify>/bin/archify.mjs deliver architecture \
+  docs/architecture/paypal-studio-runtime.architecture.json \
+  docs/architecture/paypal-studio-runtime-architecture.html \
+  --quality showcase --repo-root .
+npm run check:docs
+```
+
+A match string with no citation, a citation with no match string, a
+citation with no `line` (a whole-file citation can never drift), a range
+that ends past the end of its file and a path that is not a file all fail
+the check too. Any `*.architecture.json` in the repository is checked, not
+only the one under `docs/architecture/`.
 
 ### The claims a path cannot express
 

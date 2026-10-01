@@ -47,7 +47,12 @@ export function EventDrawer({
   const [resendState, setResendState] = useState<ResendState>("idle");
   const [resendError, setResendError] = useState("");
   const [reverifyState, setReverifyState] = useState<ResendState>("idle");
-  const [reverifyMessage, setReverifyMessage] = useState("");
+  // The re-verify outcome outlives the button's 4s state, so its tone is
+  // kept beside the text rather than read back from `reverifyState`.
+  const [reverifyOutcome, setReverifyOutcome] = useState<{
+    tone: "ok" | "error";
+    text: string;
+  } | null>(null);
   const panelRef = useRef<HTMLElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   // Retry and re-verify each revert their banner on their own schedule, so
@@ -182,7 +187,7 @@ export function EventDrawer({
    */
   async function reverify() {
     setReverifyState("pending");
-    setReverifyMessage("");
+    setReverifyOutcome(null);
     try {
       const res = await fetch("/api/webhooks/paypal", {
         method: "PATCH",
@@ -198,25 +203,36 @@ export function EventDrawer({
       };
       if (data.verification === "verified") {
         setReverifyState("success");
-        setReverifyMessage(
-          data.forwarded
+        setReverifyOutcome({
+          tone: "ok",
+          text: data.forwarded
             ? "Verified by PayPal and forwarded to your app."
             : "Verified by PayPal.",
-        );
+        });
       } else if (data.verification === "failed") {
         setReverifyState("error");
-        setReverifyMessage(
-          "PayPal says this signature does NOT verify. Not forwarded.",
-        );
+        setReverifyOutcome({
+          tone: "error",
+          text: "PayPal says this signature does NOT verify. Not forwarded.",
+        });
       } else {
         setReverifyState("error");
-        setReverifyMessage(
-          data.message ?? data.detail ?? "PayPal could not be reached.",
-        );
+        // `||`, not `??`: an empty string is no answer either, and would
+        // leave the status line silent.
+        setReverifyOutcome({
+          tone: "error",
+          text:
+            data.message ||
+            data.detail ||
+            "PayPal gave no answer about this held webhook event's signature, so it stays held and is not forwarded. Re-verify again, or wait for PayPal to redeliver it.",
+        });
       }
     } catch {
       setReverifyState("error");
-      setReverifyMessage("Network error");
+      setReverifyOutcome({
+        tone: "error",
+        text: `Studio could not re-verify this held webhook event's signature. ${DEV_SERVER_NEXT_STEP}`,
+      });
     }
     void load();
     router.refresh();
@@ -439,9 +455,22 @@ export function EventDrawer({
                     : "Re-verify signature"}
                 </span>
               </Button>
-              <p className="mt-2 text-center text-xs text-zinc-400">
-                {reverifyMessage ||
-                  "Asks PayPal's verify-webhook-signature about this delivery again. Forwarding stays off until PayPal answers. A manual retry can never stand in for verification."}
+              {/* Same reserved, announced status line as the retry footer
+                  below: the outcome lands here, the explanation stays put. */}
+              <p
+                role="status"
+                className={`mt-2 min-h-4 text-center font-mono text-[11px] ${
+                  reverifyOutcome?.tone === "error"
+                    ? "text-red-400"
+                    : "text-green-400"
+                }`}
+              >
+                {reverifyOutcome?.text ?? ""}
+              </p>
+              <p className="mt-1 text-center text-xs text-zinc-400">
+                Asks PayPal&apos;s verify-webhook-signature about this delivery
+                again. Forwarding stays off until PayPal answers. A manual retry
+                can never stand in for verification.
               </p>
             </>
           ) : (

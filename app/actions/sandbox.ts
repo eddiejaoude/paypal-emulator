@@ -34,7 +34,6 @@ import {
 } from "@/lib/emulator/events";
 import { MAX_DELIVERY_DELAY_SECONDS, type DeliveryMode } from "@/lib/forward";
 import {
-  isCurrencyCode,
   isEmail,
   isPayPalId,
   isTrackedEventType,
@@ -42,6 +41,7 @@ import {
   parseMoney,
   parseText,
 } from "@/lib/action-input";
+import { isCurrencyCode } from "@/lib/money";
 
 // ─── Shared result type ───────────────────────────────────────────────────────
 

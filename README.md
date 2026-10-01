@@ -333,7 +333,8 @@ There are no credential variables here, and none is consulted: PayPal sandbox cr
 | `STUDIO_E2E`                | No       | Testing seam: set to `1` to expose the e2e-only throw routes that force an error boundary. Off in any normal build                                                                                                     |
 | `STUDIO_POLL_INTERVAL_MS`   | No       | Poll-mode check interval (default 10000, clamped 2000–60000)                                                                                                                                                           |
 | `E2E_PORT`                  | No       | Base of the descending port window the e2e suite binds (default 3999). Read by `playwright.config.ts` and the specs, never by Studio                                                                                   |
-| `PW_PR_EVIDENCE`            | No       | Test-only switch: set to `1` when running focused status-explanation Playwright cases to save inspected pull request screenshots under ignored `test-results/pr-evidence/after/`                                       |
+| `PW_PR_EVIDENCE`            | No       | Test-only switch: `1` turns on the pull request evidence mode for a focused Playwright run (video, trace, pinned viewport, color scheme, motion, timezone and clock). See CONTRIBUTING, "Pull request evidence"        |
+| `PW_PR_EVIDENCE_PHASE`      | No       | Test-only: `before` or `after`, the half of the pair an evidence run captures. `captureEvidence` writes to the ignored `pr-evidence/<phase>/`                                                                          |
 | `STUDIO_DATA_DIR`           | No       | Where Studio keeps its local data (databases + `state.json`). Relative to the repo root, defaults to `.studio`                                                                                                         |
 | `STUDIO_CATALOG_FILE`       | No       | Path to the catalog-as-code source file. Relative to the working directory, or absolute; a blank value is refused rather than treated as a filename. Defaults to `paypal.catalog.ts`                                   |
 | `STUDIO_CATALOG_LOCKFILE`   | No       | Path to the catalog lockfile that records what was applied to sandbox. Same rules as `STUDIO_CATALOG_FILE`. Defaults to `paypal.catalog.lock.json`                                                                     |
@@ -382,7 +383,7 @@ studio/
 │   ├── page.tsx                 # Landing page
 │   ├── error.tsx                # Route error boundary
 │   ├── global-error.tsx         # The root boundary — a crash in the layout itself
-│   ├── actions/                 # 24 Server Action modules + the shared result helper
+│   ├── actions/                 # 25 Server Action modules + the shared result helper
 │   ├── api/
 │   │   ├── paypal/[...path]/    # Recording proxy — the one base URL your app points at
 │   │   ├── mock/[...path]/      # PayPal API emulator (what the proxy forwards to offline)
@@ -500,7 +501,7 @@ npm run test:ui           # interactive Playwright UI mode
 npm run test:unit         # vitest unit + component projects (status mappings, currency-safe aggregates)
 npm run test:unit:populated # the unit suite in a throwaway worktree whose .studio/ has data: the case #285 broke
 npm run test:e2e:coverage # the e2e suite under coverage — what the coverage gate merges
-npm run check:docs        # documentation drift: env table + .env.example, module-load env reads, the project tree, links, routes, anchors, placeholders
+npm run check:docs        # documentation drift: env table + .env.example, module-load env reads, the project tree, links, routes, anchors, placeholders, architecture citations
 npm run test:contract     # opt-in: contracts against PayPal's sandbox + emulator drift (needs credentials)
 npm run clean             # removes .next, coverage, .coverage, playwright-report, test-results, .tmp-*; never .studio
 ```

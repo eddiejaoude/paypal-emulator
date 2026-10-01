@@ -1,4 +1,5 @@
 import type { APIRequestContext } from "@playwright/test";
+import { readFileSync } from "node:fs";
 import { test, expect } from "./support/coverage-fixture";
 import {
   PROXY,
@@ -47,6 +48,11 @@ import type { SearchItem } from "@/app/api/studio/search/route";
  *
  * @route /api/paypal/[...path]
  * @route /api/studio/search
+ *
+ * The export panel at the foot of the page drives one Server Action: the
+ * debugging session export (#360), previewed and then saved as a zip.
+ *
+ * @action exportDebugSession
  */
 
 /** Capture an order through the proxy, and the capture id it minted. */
@@ -124,7 +130,7 @@ test.describe("Inspecting a journey from a recorded id", () => {
     ).toBeVisible();
 
     // The create that minted the order, reached from a seed that named only
-    // the capture: the widening in buildJourneyForResource, observable.
+    // the capture: the widening in journeyEvidenceForResource, observable.
     await expect(
       page.getByRole("button", { name: /^Create order, via Studio/ }),
     ).toBeVisible();
@@ -347,6 +353,99 @@ test.describe("Inspecting a journey from a recorded id", () => {
     await expectNoSeriousA11yViolations(
       page,
       "/dashboard/journeys/<subscription id>, inspected from records",
+    );
+  });
+});
+
+test.describe("Exporting a debugging session", () => {
+  test("previews the exact files, then saves them as one zip", async ({
+    page,
+    request,
+  }) => {
+    const { orderId } = await recordedCheckout(request, "61.00");
+    await page.goto(`/dashboard/journeys/${orderId}`);
+    await expect(
+      page.getByRole("heading", { level: 1, name: /Checkout for 61.00 USD/ }),
+    ).toBeVisible();
+
+    const panel = page.getByRole("region", {
+      name: "Export debugging session",
+    });
+    await panel
+      .getByLabel("Reproduction notes")
+      .fill("The capture answered 201 and the order page still says pending.");
+    await panel.getByRole("button", { name: "Preview export" }).click();
+
+    // The preview names every file before anything is saved: the index
+    // files, and one file per recorded call of this checkout.
+    const files = panel.getByRole("list", { name: "Files" });
+    await expect(files).toBeVisible();
+    for (const name of [
+      "README.md",
+      "manifest.json",
+      "trace.json",
+      "notes.md",
+    ]) {
+      await expect(files.getByText(new RegExp(`^${name} · `))).toBeVisible();
+    }
+    await expect(
+      files.getByText(/^requests\/\d{3}-post-v2-checkout-orders\.json/),
+    ).toBeVisible();
+    await expect(
+      files.getByText(
+        /^requests\/\d{3}-post-v2-checkout-orders-.*-capture\.json/,
+      ),
+    ).toBeVisible();
+
+    // A file's body is built only when its disclosure opens: closed, the
+    // capture file has no labeled body in the DOM; opened, it shows the
+    // recorded request.
+    const captureBody = panel.getByLabel(/-capture\.json$/);
+    await expect(captureBody).toHaveCount(0);
+    await files
+      .getByText(/^requests\/\d{3}-post-v2-checkout-orders-.*-capture\.json/)
+      .click();
+    await expect(captureBody).toBeVisible();
+    await expect(captureBody).toContainText('"kind": "request"');
+
+    // Leaving a record out rebuilds the preview without its file, and the
+    // omission is named rather than silent.
+    const records = panel.getByRole("group", { name: "Records to include" });
+    const create = records.getByRole("checkbox", {
+      name: /^POST \/v2\/checkout\/orders 201/,
+    });
+    await create.uncheck();
+    await expect(
+      files.getByText(/^requests\/\d{3}-post-v2-checkout-orders\.json/),
+    ).toHaveCount(0);
+    await expect(
+      panel
+        .getByRole("list", { name: "Omitted, truncated, or unavailable" })
+        .getByText(/Left out of this export by the developer\./),
+    ).toBeVisible();
+    await create.check();
+    await expect(
+      files.getByText(/^requests\/\d{3}-post-v2-checkout-orders\.json/),
+    ).toBeVisible();
+
+    await expectNoSeriousA11yViolations(
+      page,
+      "/dashboard/journeys/<order id>, debugging session preview",
+    );
+
+    const downloadPromise = page.waitForEvent("download");
+    await panel.getByRole("button", { name: "Save debugging session" }).click();
+    const download = await downloadPromise;
+    expect(download.suggestedFilename()).toMatch(
+      /^paypal-studio-session-[\d-]+T[\d-]+Z\.zip$/,
+    );
+    const zip = readFileSync(await download.path());
+    const folder = download.suggestedFilename().replace(/\.zip$/, "");
+    expect(zip.readUInt32LE(0)).toBe(0x04034b50);
+    expect(zip.includes(Buffer.from(`${folder}/manifest.json`))).toBe(true);
+    expect(zip.includes(Buffer.from(orderId))).toBe(true);
+    await expect(panel.getByRole("status")).toHaveText(
+      `Saved ${download.suggestedFilename()}.`,
     );
   });
 });
