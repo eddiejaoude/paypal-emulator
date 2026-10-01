@@ -82,7 +82,7 @@ export async function exportDebugSession(input: {
     )
   ) {
     return fail(
-      "The record selection was not one Studio recognises, so nothing was exported. Reload the journey and choose the records again.",
+      "The record selection was not one Studio recognizes, so nothing was exported. Reload the journey and choose the records again.",
     );
   }
 

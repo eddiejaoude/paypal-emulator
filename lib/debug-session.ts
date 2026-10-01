@@ -212,7 +212,7 @@ export interface DebugSessionSources {
   evidence: JourneyEvidence;
   /** Reproduction notes, as the developer typed them. */
   notes: string;
-  /** Record keys the developer unticked. */
+  /** Record keys the developer unchecked. */
   exclude: readonly string[];
 }
 
