@@ -1,8 +1,9 @@
 /**
  * The webhook drawer's motion contract (#523): a directed pipeline for the
  * four independent delivery states, evidence links for the ids the payload
- * carries, an optimistic row while a retry is in flight, and retry feedback
- * whose geometry cannot move.
+ * carries, an optimistic row while a retry is in flight, retry feedback
+ * whose geometry cannot move, and the re-verify button's failure feedback
+ * (#573).
  *
  * jsdom cannot see a media query or play a transition, so what is asserted
  * here is the mechanism, not the pixels: the `starting:` entry styles and
@@ -11,7 +12,8 @@
  * feedback from changing the button's shape.
  *
  * The seams are `getWebhookEventDetail` (the drawer's fetch-on-mount) and
- * `fetch` (the PUT the retry button sends), both mocked at the module edge.
+ * `fetch` (the PUT the retry button sends and the PATCH re-verify sends),
+ * both mocked at the module edge.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -447,5 +449,71 @@ describe("the retry button's fixed feedback", () => {
 
     expect(screen.getByTestId("reverify-button")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Retry forward/ })).toBeNull();
+  });
+});
+
+describe("the re-verify button's failure feedback", () => {
+  const held = () => event({ verification: "verification-pending" });
+
+  /** Open a held delivery and press re-verify; `answer` is what fetch does. */
+  async function reverifyWith(answer: Response | Error) {
+    if (answer instanceof Error) fetchMock.mockRejectedValue(answer);
+    else fetchMock.mockResolvedValue(answer);
+    await openDrawer(held());
+    fireEvent.click(screen.getByTestId("reverify-button"));
+  }
+
+  it("announces a non-empty route message without replacing it", async () => {
+    const message =
+      "Re-verification asks PayPal directly, so it needs a saved sandbox profile and an online mode.";
+    await reverifyWith(
+      new Response(JSON.stringify({ message, detail: "unused" }), {
+        status: 409,
+      }),
+    );
+
+    await waitFor(() =>
+      expect(screen.getByRole("status").textContent).toBe(message),
+    );
+    expect(
+      screen.getByText(/manual retry can never stand in for verification/),
+    ).toBeTruthy();
+  });
+
+  it("announces a settled detail when the answer has no message", async () => {
+    const detail = "PayPal rejected the verification request itself.";
+    await reverifyWith(
+      new Response(JSON.stringify({ verification: "unverified", detail }), {
+        status: 200,
+      }),
+    );
+
+    await waitFor(() =>
+      expect(screen.getByRole("status").textContent).toBe(detail),
+    );
+  });
+
+  it("announces the actionable fallback when message and detail are empty", async () => {
+    await reverifyWith(
+      new Response(JSON.stringify({ message: "", detail: "" }), {
+        status: 503,
+      }),
+    );
+
+    await waitFor(() =>
+      expect(screen.getByRole("status").textContent).toBe(
+        "PayPal gave no answer about this held webhook event's signature, so it stays held and is not forwarded. Re-verify again, or wait for PayPal to redeliver it.",
+      ),
+    );
+  });
+
+  it("announces the affected verification and next step after a network failure", async () => {
+    await reverifyWith(new Error("synthetic network failure"));
+
+    await waitFor(() =>
+      expect(screen.getByRole("status").textContent).toBe(
+        `Studio could not re-verify this held webhook event's signature. ${DEV_SERVER_NEXT_STEP}`,
+      ),
+    );
   });
 });

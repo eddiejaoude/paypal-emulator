@@ -436,6 +436,72 @@ the table. `tests/unit/e2e-server-selection.test.ts` reads every spec's
 imports and fails on the missing row, and on a project whose `baseURL` port
 no `webServer` entry binds.
 
+### Pull request evidence
+
+A pull request that changes something a user sees carries a before and after
+pair from the same scenario. `PW_PR_EVIDENCE=1` is the mode that captures it
+(`e2e/support/pr-evidence.ts`, #498). Only the string `1` turns it on, and a
+run without it is the run described above: the same retries, reporters and
+projects, no video, and a trace only on a retry.
+
+With it, every project records a video and a trace of every test it runs, and
+the inputs that move pixels without being the change are pinned by the mode
+rather than by the spec:
+
+- the viewport is the project's device viewport (1280x720 on the desktop
+  projects), and the video is recorded at that size;
+- the color scheme is dark and motion is reduced in the browser; the
+  timezone is UTC in the browser and on every Studio server;
+- the clock is frozen at `EVIDENCE_NOW` on every Studio server (through
+  `e2e/support/frozen-clock.cjs`) and fixed at the same instant in the
+  browser (through the coverage fixture every spec imports). The `visual`
+  server and spec keep the pins their baselines were taken under.
+
+Write the scenario as a throwaway spec, for example
+`e2e/pr-evidence.spec.ts`, that imports `test` from the coverage fixture as
+every spec does and calls `captureEvidence` at the state that shows the
+change:
+
+```ts
+import { test, expect } from "./support/coverage-fixture";
+import { captureEvidence } from "./support/pr-evidence";
+
+test("dashboard overview", async ({ page }) => {
+  await page.goto("/dashboard");
+  await expect(
+    page.getByRole("main").getByRole("heading", { name: "Overview" }),
+  ).toBeVisible();
+  await captureEvidence(page, "dashboard-overview");
+});
+```
+
+Then capture each half with one focused command, at the SHA that half
+belongs to:
+
+```bash
+npx next build && PW_PR_EVIDENCE=1 PW_PR_EVIDENCE_PHASE=before npx playwright test e2e/pr-evidence.spec.ts --project=chromium
+```
+
+Run it at the base SHA with `PW_PR_EVIDENCE_PHASE=before`, then at the pull
+request's head with `PW_PR_EVIDENCE_PHASE=after`. The images land in
+`pr-evidence/before/dashboard-overview.png` and
+`pr-evidence/after/dashboard-overview.png`; the video and trace land in
+`test-results/`, which the next run clears, so copy them out first. Both
+directories are ignored by git, so a capture leaves the clean-tree reporter
+green. Attach the files to the pull request and never commit them. Delete
+the throwaway spec before you commit: a full run picks it up and
+`captureEvidence` fails outside the mode, and the pre-push hook only warns
+about untracked files, so nothing else stops it reaching a commit.
+
+An after image is evidence of the SHA it was captured at and of no other. A
+capture for a published SHA happens at that SHA, so any commit pushed after
+the capture, a review fix included, means capturing the after half again and
+replacing it in the pull request. Name the SHA beside the images.
+
+Evidence mode is for the one scenario the pull request changes. Running the
+whole suite with it records a video of every test, which is only right when
+the whole suite is the changed surface.
+
 ### Mocking policy
 
 **A test may not mock the module it is nominally protecting**, and every
