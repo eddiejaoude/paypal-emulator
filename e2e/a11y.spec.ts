@@ -154,41 +154,44 @@ test.describe("Accessibility", () => {
   // field, so a route audit over a fixture without it passes while checking
   // nothing (#574). Each audit first proves the conditional field is on
   // screen, then runs the contrast rule alone so the failure names it.
-  test("webhook resource tiles and the retries caption meet text contrast", async ({
-    page,
-  }) => {
-    // Capture events tie back to their order and sale events to their
-    // subscription, so these two seeded deliveries render all three tiles.
-    const deliveries = [
-      { id: SAMPLE_EVENTS.captureCompleted, tile: "Copy order ID" },
-      { id: SAMPLE_EVENTS.saleCompleted, tile: "Copy subscription ID" },
-    ];
+  test.describe("webhook drawer under reduced motion", () => {
     // Audit the drawer at rest. In motion axe measures in-flight color: it
     // read the fading attempt rows at 1.8:1. Reduced motion stops the slide
     // (app/globals.css) and every fade and pulse that honors
     // motion-reduce, so each run audits the same settled grid.
-    await page.emulateMedia({ reducedMotion: "reduce" });
+    test.use({ contextOptions: { reducedMotion: "reduce" } });
 
-    for (const delivery of deliveries) {
-      await page.goto(`/dashboard/webhooks?event=${delivery.id}`);
-      const drawer = page.getByRole("dialog", { name: /Webhook event/ });
-      await expect(drawer).toContainText(delivery.id);
-      await expect(
-        drawer.getByRole("button", { name: "Copy resource ID" }),
-      ).toBeVisible();
-      await expect(
-        drawer.getByRole("button", { name: delivery.tile }),
-      ).toBeVisible();
-      await expect(drawer.getByText("retries recorded")).toBeVisible();
-      // Scoped to the meta grid: page-wide, the contrast rule throws on the
-      // capture payload's JSON and checks nothing (#669).
-      await expectNoViolationsOfRule(
-        page,
-        `webhook drawer resource tiles for ${delivery.id}`,
-        "color-contrast",
-        '[data-testid="webhook-event-meta"]',
-      );
-    }
+    test("webhook resource tiles and the retries caption meet text contrast", async ({
+      page,
+    }) => {
+      // Capture events tie back to their order and sale events to their
+      // subscription, so these two seeded deliveries render all three tiles.
+      const deliveries = [
+        { id: SAMPLE_EVENTS.captureCompleted, tile: "Copy order ID" },
+        { id: SAMPLE_EVENTS.saleCompleted, tile: "Copy subscription ID" },
+      ];
+
+      for (const delivery of deliveries) {
+        await page.goto(`/dashboard/webhooks?event=${delivery.id}`);
+        const drawer = page.getByRole("dialog", { name: /Webhook event/ });
+        await expect(drawer).toContainText(delivery.id);
+        await expect(
+          drawer.getByRole("button", { name: "Copy resource ID" }),
+        ).toBeVisible();
+        await expect(
+          drawer.getByRole("button", { name: delivery.tile }),
+        ).toBeVisible();
+        await expect(drawer.getByText("retries recorded")).toBeVisible();
+        // Scoped to the meta grid: page-wide, the contrast rule throws on the
+        // capture payload's JSON and checks nothing (#669).
+        await expectNoViolationsOfRule(
+          page,
+          `webhook drawer resource tiles for ${delivery.id}`,
+          "color-contrast",
+          '[data-testid="webhook-event-meta"]',
+        );
+      }
+    });
   });
 
   test("a subscription status reason meets text contrast", async ({
