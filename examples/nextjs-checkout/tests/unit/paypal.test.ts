@@ -234,6 +234,7 @@ describe("PayPal client boundaries", () => {
       )
       .mockReturnValueOnce(exchange.promise);
     vi.stubGlobal("fetch", fetchMock);
+    const consoleWarn = vi.spyOn(console, "warn").mockImplementation(() => {});
 
     const first = captureOrder("ORDER-1", "request-1", "studio");
     const second = captureOrder("ORDER-2", "request-2", "studio");
@@ -251,6 +252,8 @@ describe("PayPal client boundaries", () => {
     expect(
       new Headers(fetchMock.mock.calls[2]?.[1]?.headers).get("Authorization"),
     ).toBe("Bearer shared-token");
+    // Only a failed exchange leaves the joiner a line to follow.
+    expect(consoleWarn).not.toHaveBeenCalled();
   });
 
   it("retries one rate limit with the original operation id", async () => {
@@ -323,7 +326,7 @@ describe("PayPal client boundaries", () => {
     });
   });
 
-  it("logs a failed shared token exchange once, under the id that started it", async () => {
+  it("logs a failed shared token exchange once, and points the joiner at its id", async () => {
     const exchange = Promise.withResolvers<Response>();
     const fetchMock = vi
       .fn<typeof fetch>()
@@ -332,6 +335,7 @@ describe("PayPal client boundaries", () => {
     const consoleError = vi
       .spyOn(console, "error")
       .mockImplementation(() => {});
+    const consoleWarn = vi.spyOn(console, "warn").mockImplementation(() => {});
 
     const first = captureOrder("ORDER-1", "request-1", "studio");
     const second = captureOrder("ORDER-2", "request-2", "studio");
@@ -340,15 +344,15 @@ describe("PayPal client boundaries", () => {
     );
     const results = await Promise.all([first, second]);
 
-    // One exchange went to PayPal, so one line describes it, and both callers
-    // still get the failure. The id is the caller's, never the other one's.
+    // One exchange went to PayPal, so one line describes it, under the id of
+    // the caller that started it. The caller that joined gets one line about
+    // the join, naming that id, so its own id still leads to the error.
     expect(results).toEqual([
       expect.objectContaining({ ok: false }),
       expect.objectContaining({ ok: false }),
     ]);
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(consoleError).toHaveBeenCalledTimes(1);
-    expect(consoleError).toHaveBeenCalledWith({
+    expect(consoleError).toHaveBeenCalledExactlyOnceWith({
       event: "paypal_api_error",
       requestId: "request-1",
       target: "studio",
@@ -357,6 +361,12 @@ describe("PayPal client boundaries", () => {
       errorName: "invalid_client",
       issue: null,
       debugId: "debug-token",
+    });
+    expect(consoleWarn).toHaveBeenCalledExactlyOnceWith({
+      event: "paypal_token_exchange_shared",
+      requestId: "request-2",
+      sharedWith: "request-1",
+      target: "studio",
     });
   });
 

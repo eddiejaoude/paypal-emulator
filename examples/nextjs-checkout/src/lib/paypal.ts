@@ -151,9 +151,14 @@ type Credentials = {
   clientSecret: string;
 };
 
+type PendingTokenExchange = {
+  request: Promise<PayPalResult<string>>;
+  requestId: string;
+};
+
 const globalForToken = globalThis as unknown as {
   __nextjsCheckoutTokenCache?: Map<string, TokenCacheEntry>;
-  __nextjsCheckoutTokenRequests?: Map<string, Promise<PayPalResult<string>>>;
+  __nextjsCheckoutTokenRequests?: Map<string, PendingTokenExchange>;
 };
 
 function tokenCacheKey(
@@ -500,10 +505,23 @@ async function accessToken(
   if (cached) tokens.delete(cacheKey);
 
   // A request that joins a pending exchange shares its outcome, so a failed
-  // exchange is logged once, under the id of the request that started it.
+  // exchange is logged once, under the id of the request that started it. The
+  // joiner logs one line about the join, not the PayPal call, so searching its
+  // own id leads to the starter's id and the error logged under it.
   const requests = (globalForToken.__nextjsCheckoutTokenRequests ??= new Map());
   const pending = requests.get(cacheKey);
-  if (pending) return pending;
+  if (pending) {
+    const result = await pending.request;
+    if (!result.ok) {
+      console.warn({
+        event: "paypal_token_exchange_shared",
+        requestId,
+        sharedWith: pending.requestId,
+        target,
+      });
+    }
+    return result;
+  }
 
   const request = exchangeAccessToken(
     target,
@@ -511,13 +529,14 @@ async function accessToken(
     identity.value,
     cacheKey,
   );
-  requests.set(cacheKey, request);
+  const exchange = { request, requestId };
+  requests.set(cacheKey, exchange);
   void request.then(
     () => {
-      if (requests.get(cacheKey) === request) requests.delete(cacheKey);
+      if (requests.get(cacheKey) === exchange) requests.delete(cacheKey);
     },
     () => {
-      if (requests.get(cacheKey) === request) requests.delete(cacheKey);
+      if (requests.get(cacheKey) === exchange) requests.delete(cacheKey);
     },
   );
   return request;
