@@ -269,6 +269,8 @@ const ALLOWLIST = {
       "Exported for a test run; playwright.config.ts reads the shell, not .env.local.",
     PW_PR_EVIDENCE:
       "Exported only for focused Playwright evidence capture; e2e specs read the shell, not .env.local.",
+    PW_PR_EVIDENCE_PHASE:
+      "Exported only beside PW_PR_EVIDENCE for focused Playwright evidence capture; e2e specs read the shell, not .env.local.",
     PAYPAL_CONTRACT_CLIENT_ID:
       "The contract suite's own credentials, documented in CONTRIBUTING and read from .env.contract.local.",
     PAYPAL_CONTRACT_CLIENT_SECRET:

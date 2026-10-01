@@ -50,12 +50,12 @@ export type InvoiceActionResult = ActionResult<{
 const SURFACE = "invoice action";
 
 const OFFLINE_ONLY =
-  "Invoice actions are offline-only — they drive Studio's emulator, whose " +
+  "Invoice actions are offline-only: they drive Studio's emulator, whose " +
   "invoices exist only in the offline database. Manage real invoices from " +
   "your PayPal account.";
 
 const NOT_AN_ID =
-  "That is not an invoice id — ids are letters, digits, hyphens and " +
+  "That is not an invoice id: ids are letters, digits, hyphens and " +
   "underscores. Open the invoice from the Invoices table and try again.";
 
 /** The invoice's own page, as the toast link. */

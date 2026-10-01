@@ -7,6 +7,7 @@ import {
   readIfExists,
 } from "../../scripts/coverage-common.mjs";
 import type { V8Entry } from "../../scripts/coverage-common.mjs";
+import { EVIDENCE_NOW, PR_EVIDENCE } from "./pr-evidence";
 
 /**
  * The `test` every e2e spec imports. It collects client-side V8 coverage, so
@@ -62,6 +63,16 @@ export const test = base.extend({
   // `provide` here because eslint-plugin-react-hooks reads any `use*(…)` call
   // inside a function called `page` as a React hook in a non-component.
   page: async ({ page, browserName }, provide) => {
+    // PW_PR_EVIDENCE=1: the browser half of the evidence clock, the same
+    // instant the servers are frozen at (e2e/support/pr-evidence.ts, #498).
+    // Here because there is no `use.clock` in @playwright/test 1.63 and this
+    // is the one fixture every spec takes its `page` from. setFixedTime, not
+    // install: it holds Date fixed and leaves timers running, the reasoning
+    // e2e/visual.spec.ts records beside its own pin. Before any navigation,
+    // so the first hydrated render already sees it; a spec's own
+    // setFixedTime afterwards still wins (e2e/visual.spec.ts does).
+    if (PR_EVIDENCE) await page.clock.setFixedTime(EVIDENCE_NOW);
+
     const on =
       collecting &&
       browserName === "chromium" &&

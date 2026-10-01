@@ -327,7 +327,7 @@ export async function handleGetWebhookEvent(
     return serverError(
       `Webhook event ${id} is stored with a body that is not JSON, so it ` +
         "cannot be served as an event envelope. Studio keeps a malformed " +
-        "delivery exactly as it arrived — read the raw body on the Webhooks " +
+        "delivery exactly as it arrived. Read the raw body on the Webhooks " +
         "page.",
     );
   }
@@ -394,27 +394,27 @@ export function handleVerifyWebhookSignature(body: Json): EmulatorResponse {
     required(
       "/auth_algo",
       body.auth_algo,
-      "The algorithm PayPal used to sign the delivery — the PAYPAL-AUTH-ALGO header.",
+      "The algorithm PayPal used to sign the delivery: the PAYPAL-AUTH-ALGO header.",
     ),
     required(
       "/cert_url",
       body.cert_url,
-      "The signing certificate URL — the PAYPAL-CERT-URL header.",
+      "The signing certificate URL: the PAYPAL-CERT-URL header.",
     ),
     required(
       "/transmission_id",
       body.transmission_id,
-      "The delivery's id — the PAYPAL-TRANSMISSION-ID header.",
+      "The delivery's id: the PAYPAL-TRANSMISSION-ID header.",
     ),
     required(
       "/transmission_sig",
       body.transmission_sig,
-      "The delivery's signature — the PAYPAL-TRANSMISSION-SIG header.",
+      "The delivery's signature: the PAYPAL-TRANSMISSION-SIG header.",
     ),
     required(
       "/transmission_time",
       body.transmission_time,
-      "The delivery's timestamp — the PAYPAL-TRANSMISSION-TIME header.",
+      "The delivery's timestamp: the PAYPAL-TRANSMISSION-TIME header.",
     ),
     required(
       "/webhook_id",

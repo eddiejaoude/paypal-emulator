@@ -63,7 +63,7 @@ export type PayoutActionResult = ActionResult<{
 const SURFACE = "payout action";
 
 const OFFLINE_ONLY =
-  "Payout actions are offline-only — they advance Studio's emulator, whose " +
+  "Payout actions are offline-only: they advance Studio's emulator, whose " +
   "payout batches exist only in the offline database. Real payouts are " +
   "processed by PayPal on its own clock.";
 

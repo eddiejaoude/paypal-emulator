@@ -42,7 +42,7 @@ const MODE_COPY: Record<CassetteMode, { label: string; description: string }> =
   {
     off: {
       label: "Off",
-      description: "Proxy normally — nothing is recorded or replayed.",
+      description: "Proxy normally: nothing is recorded or replayed.",
     },
     record: {
       label: "Record",
@@ -295,8 +295,8 @@ export function CassetteSettings({
         {current === "record" && openSession && (
           <p className="mt-2 text-xs text-violet-300">
             Recording to{" "}
-            <span className="font-mono text-zinc-300">{openSession}</span> —
-            switching to Off closes it.
+            <span className="font-mono text-zinc-300">{openSession}</span>.
+            Switching to Off closes it.
           </p>
         )}
         {failure?.control === "mode" && (
@@ -316,7 +316,7 @@ export function CassetteSettings({
             <span className="mt-0.5 block text-xs text-zinc-400">
               Answer an unrecorded call with{" "}
               <span className="font-mono">599 STUDIO_CASSETTE_MISS</span>{" "}
-              instead of falling through to the emulator — what a CI run wants,
+              instead of falling through to the emulator: what a CI run wants,
               so a missing recording fails loudly.
             </span>
           </span>
@@ -364,7 +364,7 @@ export function CassetteSettings({
         </p>
         {visible.length === 0 ? (
           <p className="mt-0.5 text-xs text-zinc-400">
-            None yet — record a sandbox session to write one.
+            None yet: record a sandbox session to write one.
           </p>
         ) : (
           // Named by the same paragraph a delete hands focus to, so the

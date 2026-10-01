@@ -125,7 +125,7 @@ export function buildSampleApiLogs(): ApiLogEntry[] {
         details: [
           {
             issue: "ORDER_NOT_APPROVED",
-            description: `Order ${SAMPLE_ORDERS.chenCaptured} has not been approved by the buyer. Open the order's approve link (GET /approve?token=${SAMPLE_ORDERS.chenCaptured}) first — offline, visiting it approves instantly.`,
+            description: `Order ${SAMPLE_ORDERS.chenCaptured} has not been approved by the buyer. Open the order's approve link (GET /approve?token=${SAMPLE_ORDERS.chenCaptured}) first. Offline, visiting it approves instantly.`,
           },
         ],
         message:

@@ -405,7 +405,7 @@ export function commandOutcome(
         const orderId = result.meta?.orderId;
         return {
           ok: true,
-          message: orderId ? `Order created — ${orderId}` : "Order created.",
+          message: orderId ? `Order created: ${orderId}` : "Order created.",
           ...(orderId
             ? {
                 link: {
@@ -458,7 +458,7 @@ export function commandOutcome(
       }
       return {
         ok: true,
-        message: `Catalog applied — ${result.applied?.length ?? 0} change(s).`,
+        message: `Catalog applied: ${result.applied?.length ?? 0} change(s).`,
         link: { href: "/dashboard/catalog", label: "View catalog" },
       };
     }

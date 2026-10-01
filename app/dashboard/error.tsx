@@ -37,11 +37,11 @@ export default function DashboardError({
           Something went wrong loading this page
         </h2>
         <p className="mt-2 text-sm text-zinc-400">
-          This is usually a local data problem — a locked or corrupted{" "}
+          This is usually a local data problem (a locked or corrupted{" "}
           <code className="rounded bg-zinc-800 px-1 py-0.5 font-mono text-xs">
             .studio/events.db
           </code>{" "}
-          file — or a failed PayPal API call.
+          file) or a failed PayPal API call.
         </p>
         <pre className="mt-3 overflow-x-auto rounded border border-zinc-800 bg-zinc-950 p-3 font-mono text-xs leading-relaxed text-zinc-400">
           {error.message}

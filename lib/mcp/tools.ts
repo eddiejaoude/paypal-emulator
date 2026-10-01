@@ -39,8 +39,8 @@ import {
   tunnelOrThrow,
   pollerOrThrow,
   MONEY_RE,
-  CURRENCY_RE,
 } from "@/lib/mcp/validate";
+import { CURRENCY_CODE } from "@/lib/money";
 
 // ─── Schema helpers ────────────────────────────────────────────────────────────
 //
@@ -202,12 +202,12 @@ export const TOOLS: McpTool[] = [
       "first two are counted in the revenue and payment totals the other " +
       "tools report, so an observed row shows up here but not in " +
       "`get_dashboard_stats`. " +
-      "IDS: `id` is STUDIO's row key — it addresses one row in this mirror " +
+      "IDS: `id` is STUDIO's row key. It addresses one row in this mirror " +
       "and is not a PayPal id, so never send it to a PayPal API. A " +
       "transaction's PayPal id is `transactionId` (PayPal's transaction_id, " +
       "not necessarily a capture id); an order's PayPal id is its `id`. " +
       "PayPal documents that a transaction ID is not unique in the reporting " +
-      "system, so several rows can share one — `eventCode` " +
+      "system, so several rows can share one. `eventCode` " +
       "(transaction_event_code) is what tells them apart. " +
       "Offline (or before a sync) these are the sample dataset; after a sync " +
       "they are your real sandbox transactions. Run `sync` first for " +
@@ -229,10 +229,10 @@ export const TOOLS: McpTool[] = [
     description:
       "List subscribers from Studio's local store. On sandbox, a subscriber " +
       "only appears after its BILLING.SUBSCRIPTION.* webhook has been received " +
-      "(PayPal has no list-all endpoint) — start the tunnel or poller to catch them. " +
+      "(PayPal has no list-all endpoint). Start the tunnel or poller to catch them. " +
       "`status` is one of PayPal's documented subscription statuses " +
       "(APPROVAL_PENDING, APPROVED, ACTIVE, SUSPENDED, CANCELLED, EXPIRED), or " +
-      "UNKNOWN when PayPal reported a status this build does not document — " +
+      "UNKNOWN when PayPal reported a status this build does not document. " +
       "UNKNOWN is never a stand-in for one of the six.",
     inputSchema: object(limitProp()),
     handler: async (args) => {
@@ -253,13 +253,13 @@ export const TOOLS: McpTool[] = [
     name: "list_webhook_events",
     description:
       "List webhook events Studio has received (via tunnel/poller), newest " +
-      "first — what your handler was actually delivered. Each event carries " +
-      "four independent states: `status` (DELIVERED / FAILED / BLOCKED — " +
-      "Studio refused to forward it / PENDING — no forward target), " +
+      "first: what your handler was actually delivered. Each event carries " +
+      "four independent states: `status` (DELIVERED / FAILED / BLOCKED: " +
+      "Studio refused to forward it / PENDING: no forward target), " +
       "`verification` (verified | studio-signed | polled | failed | " +
       "verification-pending | unverified), `origin` (tunnel | local | " +
       "unknown), and `processed` (true, false, or null when the event " +
-      "predates Studio tracking it — null means unknown, not 'no').",
+      "predates Studio tracking it: null means unknown, not 'no').",
     inputSchema: object(limitProp(200)),
     handler: async (args) => {
       const { listWebhookEventsWithPayloads } = await import("@/lib/paypal");
@@ -293,7 +293,7 @@ export const TOOLS: McpTool[] = [
     description:
       "Headline stats: revenue by currency, completed payments, active " +
       "subscriptions, and webhook handler acceptance over recent real " +
-      "deliveries (null when there are none — seeded samples never count).",
+      "deliveries (null when there are none: seeded samples never count).",
     inputSchema: NO_ARGS,
     handler: async () => {
       const { getDashboardStats } = await import("@/lib/paypal");
@@ -303,7 +303,7 @@ export const TOOLS: McpTool[] = [
   {
     name: "get_diagnostics",
     description:
-      "The redacted diagnostic bundle — the same object the Settings page " +
+      "The redacted diagnostic bundle, the same object the Settings page " +
       "previews and exports: Studio's version and mode, presence flags for " +
       "every environment variable it reads (never a value), the last 20 sync " +
       "runs, the health checks, 50 API requests (method/path/status/duration/" +
@@ -323,7 +323,7 @@ export const TOOLS: McpTool[] = [
     description:
       "Pull real PayPal data into Studio's local mirror so reads reflect real " +
       "sandbox state. If Studio is parked offline but a sandbox profile is " +
-      "stored, this LEAVES offline mode and calls the real PayPal API — pass " +
+      "stored, this LEAVES offline mode and calls the real PayPal API. Pass " +
       "exitOffline:true to confirm. With STUDIO_OFFLINE=1 it just reseeds the " +
       "sample data; with no stored sandbox profile it refuses. Omit `type` " +
       "to sync everything, or pass one of " +
@@ -378,7 +378,7 @@ export const TOOLS: McpTool[] = [
     description:
       "Switch Studio between 'offline' (built-in emulator + samples) and " +
       "'sandbox' (a stored sandbox profile's credentials). Non-destructive. " +
-      "Switching to sandbox needs at least one saved sandbox profile — " +
+      "Switching to sandbox needs at least one saved sandbox profile: " +
       "without one it refuses and tells you to add a sandbox. Studio has no " +
       "production mode.",
     inputSchema: object(
@@ -442,7 +442,7 @@ export const TOOLS: McpTool[] = [
   {
     name: "create_order",
     description:
-      "Create an order (POST /v2/checkout/orders) against the current mode — " +
+      "Create an order (POST /v2/checkout/orders) against the current mode: " +
       "the emulator offline, real sandbox when connected.",
     inputSchema: object(
       {
@@ -452,12 +452,12 @@ export const TOOLS: McpTool[] = [
           // express — hence the "> 0" in the description.
           pattern: MONEY_RE.source,
           description:
-            'Order amount as a string, e.g. "9.99" — greater than 0, at most ' +
+            'Order amount as a string, e.g. "9.99". Greater than 0, at most ' +
             "2 decimals.",
         },
         currency: {
           type: "string",
-          pattern: CURRENCY_RE.source,
+          pattern: CURRENCY_CODE.source,
           default: "USD",
           description: "3-letter upper-case ISO currency (default USD).",
         },
@@ -513,7 +513,7 @@ export const TOOLS: McpTool[] = [
     name: "refund_order",
     description:
       "Offline only. Refunds a captured payment in Studio's emulator, fully " +
-      "or (with `amount`) partially — pass the Orders v2 id of an order " +
+      "or (with `amount`) partially. Pass the Orders v2 id of an order " +
       "already in Studio's store. The capture id is derived from the order " +
       "id by the emulator, so this never runs against real PayPal; refund a " +
       "real payment from your PayPal account. A Transaction Search reporting " +
@@ -637,7 +637,7 @@ export const TOOLS: McpTool[] = [
   {
     name: "fire_mock_webhook",
     description:
-      "Deliver a Studio-signed webhook event straight to STUDIO_FORWARD_URL — " +
+      "Deliver a Studio-signed webhook event straight to STUDIO_FORWARD_URL: " +
       "no tunnel, no PayPal account. Works offline. Needs STUDIO_FORWARD_URL set.",
     inputSchema: object(
       {
@@ -661,7 +661,7 @@ export const TOOLS: McpTool[] = [
       "List invoices from Studio's emulated Invoicing v2 store, newest " +
       "first. Each row carries its PayPal `id` (INV2-…), the merchant-facing " +
       "`number`, the `status` (DRAFT | SENT | PARTIALLY_PAID | PAID | " +
-      "CANCELLED), the total, and how much has been paid — read " +
+      "CANCELLED), the total, and how much has been paid. Read " +
       "`amount - paidAmount` for what is still owed. Offline only: Studio " +
       "does not mirror PayPal's Invoicing API.",
     inputSchema: object(limitProp()),
@@ -688,12 +688,12 @@ export const TOOLS: McpTool[] = [
           type: "string",
           pattern: MONEY_RE.source,
           description:
-            'Unit amount as a string, e.g. "480.00" — greater than 0, at ' +
+            'Unit amount as a string, e.g. "480.00". Greater than 0, at ' +
             "most 2 decimals.",
         },
         currency: {
           type: "string",
-          pattern: CURRENCY_RE.source,
+          pattern: CURRENCY_CODE.source,
           default: "USD",
           description: "3-letter upper-case ISO currency (default USD).",
         },
@@ -752,7 +752,7 @@ export const TOOLS: McpTool[] = [
       "List emulated payout batches, newest first, each with its items. A " +
       "batch `status` is PENDING | PROCESSING | SUCCESS | DENIED; an item's " +
       "is PENDING | SUCCESS | FAILED | BLOCKED | UNCLAIMED | RETURNED. A " +
-      "SUCCESS batch can still hold failed or unclaimed items — read the " +
+      "SUCCESS batch can still hold failed or unclaimed items. Read the " +
       "items, never the batch status alone. Offline only.",
     inputSchema: object(limitProp()),
     handler: async (args) => {
@@ -762,7 +762,7 @@ export const TOOLS: McpTool[] = [
   },
   idTool(
     "process_payout_batch",
-    "Advance a PENDING payout batch to PROCESSING — or to DENIED when a " +
+    "Advance a PENDING payout batch to PROCESSING, or to DENIED when a " +
       "magic amount (.19) says PayPal's checks refuse it. Fires the matching " +
       "PAYMENT.PAYOUTSBATCH.* event. Offline only.",
     "batchId",
@@ -771,9 +771,9 @@ export const TOOLS: McpTool[] = [
   ),
   idTool(
     "complete_payout_batch",
-    "Settle every item of a PROCESSING batch — each item's own outcome is " +
-      "selected by its amount and fires its own PAYMENT.PAYOUTS-ITEM.* event " +
-      "— then close the batch with PAYMENT.PAYOUTSBATCH.SUCCESS. Offline only.",
+    "Settle every item of a PROCESSING batch: each item's own outcome is " +
+      "selected by its amount and fires its own PAYMENT.PAYOUTS-ITEM.* event. " +
+      "Then close the batch with PAYMENT.PAYOUTSBATCH.SUCCESS. Offline only.",
     "batchId",
     async (id) =>
       (await import("@/app/actions/payout")).completePayoutBatchAction(id),
@@ -817,7 +817,7 @@ export const TOOLS: McpTool[] = [
       // a refusal, not a reconciliation, and must not read as success.
       if (result.blocked) {
         throw new Error(
-          "Catalog apply refused: blocked by immutable changes — nothing " +
+          "Catalog apply refused: blocked by immutable changes. Nothing " +
             "was written. Run catalog_status to see what is blocked.",
         );
       }

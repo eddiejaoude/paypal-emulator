@@ -203,7 +203,7 @@ export function getApiBaseOverride(): string | null {
   }
   warnOnce(
     "api-base-override",
-    `[studio] STUDIO_PAYPAL_API_BASE=${raw} — PayPal API calls (including ` +
+    `[studio] STUDIO_PAYPAL_API_BASE=${raw}: PayPal API calls (including ` +
       "webhook signature verification) go to that local stand-in, not to " +
       "PayPal. For testing only.",
   );

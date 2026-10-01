@@ -739,12 +739,10 @@ test.describe("Poll mode against the same server", () => {
 
     // Stop the relay so it cannot keep polling behind later tests. The
     // control lives in the chip's popover, so open that first.
-    await page
-      .getByRole("button", { name: /Polling PayPal|Polling —/ })
-      .click();
+    await page.getByRole("button", { name: /Polling PayPal|Polling:/ }).click();
     await page.getByRole("button", { name: "Stop polling" }).click();
     await expect(
-      page.getByRole("button", { name: /Polling PayPal|Polling —/ }),
+      page.getByRole("button", { name: /Polling PayPal|Polling:/ }),
     ).toHaveCount(0);
 
     // ...and the stored event reads honestly in the feed.

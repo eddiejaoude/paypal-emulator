@@ -247,9 +247,6 @@ test.describe("Payouts page", () => {
   test("shows and associates a batch explanation for keyboard users", async ({
     page,
   }) => {
-    if (process.env.PW_PR_EVIDENCE === "1") {
-      await page.setViewportSize({ width: 1440, height: 900 });
-    }
     await page.goto("/dashboard/payouts");
     const row = page
       .locator("tbody tr")
@@ -268,11 +265,6 @@ test.describe("Payouts page", () => {
     await expect(explanation).toBeVisible();
     await expect(explanation).toHaveText(BATCH_PENDING);
     await expect(trigger).toBeFocused();
-    if (process.env.PW_PR_EVIDENCE === "1") {
-      await page.screenshot({
-        path: "test-results/pr-evidence/after/payout-status-explanation.png",
-      });
-    }
     await expect(page.getByTitle(BATCH_PENDING)).toHaveCount(0);
 
     await page.keyboard.press("Escape");
@@ -401,7 +393,7 @@ test.describe("Payouts list paging", () => {
     const pager = page.getByRole("navigation", {
       name: "payout batches pagination",
     });
-    await expect(pager).toContainText("1–100 of 150 payout batches");
+    await expect(pager).toContainText("1 to 100 of 150 payout batches");
 
     // The pager is the last stop on the page, so the walk to it is backwards
     // from the end rather than forwards through 100 rows.
@@ -416,7 +408,7 @@ test.describe("Payouts list paging", () => {
     await page.keyboard.press("Enter");
 
     await expect(page).toHaveURL(/\/dashboard\/payouts\?page=2$/);
-    await expect(pager).toContainText("101–150 of 150 payout batches");
+    await expect(pager).toContainText("101 to 150 of 150 payout batches");
     // Announced, not just drawn: the live region is what a screen reader
     // hears after Next, because focus has nowhere left to go on the last page.
     const current = pager.getByText("Page 2 of 2");
@@ -450,7 +442,7 @@ test.describe("Payouts list paging", () => {
     const pager = page.getByRole("navigation", {
       name: "payout batches pagination",
     });
-    await expect(pager).toContainText("101–150 of 150 payout batches");
+    await expect(pager).toContainText("101 to 150 of 150 payout batches");
     await expect(pager.getByText("Page 2 of 2")).toBeVisible();
     await expect(
       page.getByRole("row", { name: `Open payout batch ${rowId(TOTAL)}` }),

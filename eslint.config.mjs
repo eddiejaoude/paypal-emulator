@@ -81,14 +81,16 @@ const eslintConfig = defineConfig([
               // everything else must go through `await import(...)`. A regex
               // (not a glob group) because gitignore-style `!` negations
               // cannot re-include children of a blanket-excluded directory.
-              // @/lib/mcp/* siblings, plus lib/sync-data-types — a proven pure
-              // leaf (a string tuple + its derived type, zero `@/` imports) the
-              // registry shares with lib/sync-store so the `sync` tool's enum
-              // can't drift from the store's SyncDataType union.
-              regex: "^@/(?!lib/(mcp(/|$)|sync-data-types$))",
+              // @/lib/mcp/* siblings, plus two proven pure leaves (zero `@/`
+              // imports): lib/sync-data-types, a string tuple + its derived
+              // type the registry shares with lib/sync-store so the `sync`
+              // tool's enum can't drift from the store's SyncDataType union;
+              // and lib/money, whose CURRENCY_CODE the tools enforce and
+              // advertise so they can't drift from the rest of Studio (#545).
+              regex: "^@/(?!lib/(mcp(/|$)|sync-data-types$|money$))",
               allowTypeImports: true,
               message:
-                "Static @/ imports are banned in the pure lib/mcp modules (only @/lib/mcp/* is allowed) — lazy-import via `await import(...)` so the tool registry stays loadable without a database or Next server.",
+                "Static @/ imports are banned in the pure lib/mcp modules (only @/lib/mcp/*, @/lib/sync-data-types and @/lib/money are allowed) — lazy-import via `await import(...)` so the tool registry stays loadable without a database or Next server.",
             },
           ],
         },

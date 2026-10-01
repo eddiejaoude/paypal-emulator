@@ -327,7 +327,7 @@ function EventTypeEditor({
   return (
     <div className="mt-3 rounded-md border border-zinc-800 bg-zinc-950/60 px-4 py-3">
       <p className="text-xs text-zinc-400">
-        PATCH /v1/notifications/webhooks/{endpoint.id} — replaces the
+        PATCH /v1/notifications/webhooks/{endpoint.id}: replaces the
         subscription list at PayPal, keeping this endpoint&apos;s id.
       </p>
       <ul className="mt-2 grid gap-1 sm:grid-cols-2">

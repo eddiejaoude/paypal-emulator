@@ -127,7 +127,7 @@ export function SandboxSheet({
                 authenticates as" had every reason to expect the dashboard to
                 move, and offline it does not. */}
             <p className="mt-0.5 text-xs text-zinc-400">
-              PayPal has to accept the pair before Studio keeps it — that check
+              PayPal has to accept the pair before Studio keeps it. That check
               runs even while the local emulator is the API target. The app you
               add is then selected, but Studio stays on whatever API target it
               is on. Nothing restarts.

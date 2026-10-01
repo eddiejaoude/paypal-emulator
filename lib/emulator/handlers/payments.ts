@@ -205,7 +205,7 @@ export async function handleRefundCapture(
   }
   if (order.status !== "COMPLETED" && order.status !== "PARTIALLY_REFUNDED") {
     return notFound(
-      `Capture ${captureId} not found — order ${order.id} is ${order.status}, so nothing was captured.`,
+      `Capture ${captureId} not found: order ${order.id} is ${order.status}, so nothing was captured.`,
     );
   }
 

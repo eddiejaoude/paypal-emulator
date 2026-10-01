@@ -217,7 +217,7 @@ async function pollingRefusal(): Promise<string | null> {
   if (await isOffline()) {
     return (
       "Polling is online-only. Offline, the emulator already delivers " +
-      "events straight to your forward URL — there is nothing to poll."
+      "events straight to your forward URL. There is nothing to poll."
     );
   }
   return null;

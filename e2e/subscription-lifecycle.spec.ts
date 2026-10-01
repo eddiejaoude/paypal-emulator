@@ -518,9 +518,6 @@ test.describe("Subscriptions page actions", () => {
   test("cancel announces its question, restores focus, and ends on the result", async ({
     page,
   }) => {
-    if (process.env.PW_PR_EVIDENCE === "1") {
-      await page.setViewportSize({ width: 1440, height: 900 });
-    }
     await page.goto("/dashboard/subscriptions");
     const row = page.locator(SARAH_ROW);
     const cancel = row.getByRole("button", {
@@ -561,11 +558,6 @@ test.describe("Subscriptions page actions", () => {
           ),
         ),
     ).toEqual(columnWidths);
-    if (process.env.PW_PR_EVIDENCE === "1") {
-      await page.screenshot({
-        path: "test-results/pr-evidence/after/subscriber-cancellation-confirmation.png",
-      });
-    }
 
     await page.keyboard.press("Escape");
     await expect(cancel).toBeFocused();
@@ -698,9 +690,6 @@ test.describe("Outstanding balance, transactions and PATCH", () => {
 
     // Fail payment is the only thing that creates an outstanding balance —
     // PayPal carries what it could not collect, and the row says so.
-    if (process.env.PW_PR_EVIDENCE === "1") {
-      await page.setViewportSize({ width: 1440, height: 900 });
-    }
     await page.goto("/dashboard/subscriptions");
     const row = page.locator(`tr[id="${id}"]`);
     await expect(row).toBeVisible();
@@ -710,11 +699,6 @@ test.describe("Outstanding balance, transactions and PATCH", () => {
     await focusByTab(page, outstanding);
     await expect(outstanding).toBeFocused();
     await expect(outstanding).toHaveAttribute("aria-expanded", "true");
-    if (process.env.PW_PR_EVIDENCE === "1") {
-      await page.screenshot({
-        path: "test-results/pr-evidence/after/subscription-outstanding-explanation.png",
-      });
-    }
 
     const owed = await request.get(`${MOCK}/v1/billing/subscriptions/${id}`, {
       headers: await authed(request),
@@ -983,7 +967,7 @@ test.describe("Subscribers list paging", () => {
     const pager = page.getByRole("navigation", {
       name: "subscribers pagination",
     });
-    await expect(pager).toContainText("1–100 of 150 subscribers");
+    await expect(pager).toContainText("1 to 100 of 150 subscribers");
 
     // The pager is the last stop on the page, so the walk to it is backwards
     // from the end rather than forwards through 100 rows of actions.
@@ -998,7 +982,7 @@ test.describe("Subscribers list paging", () => {
     await page.keyboard.press("Enter");
 
     await expect(page).toHaveURL(/\/dashboard\/subscriptions\?page=2$/);
-    await expect(pager).toContainText("101–150 of 150 subscribers");
+    await expect(pager).toContainText("101 to 150 of 150 subscribers");
     // Announced, not just drawn: the live region is what a screen reader
     // hears after Next, because focus has nowhere left to go on the last page.
     const current = pager.getByText("Page 2 of 2");
@@ -1028,7 +1012,7 @@ test.describe("Subscribers list paging", () => {
     const pager = page.getByRole("navigation", {
       name: "subscribers pagination",
     });
-    await expect(pager).toContainText("101–150 of 150 subscribers");
+    await expect(pager).toContainText("101 to 150 of 150 subscribers");
     await expect(pager.getByText("Page 2 of 2")).toBeVisible();
     await expect(page.locator(`tr[id="${rowId(TOTAL)}"]`)).toBeVisible();
     await expect(page.getByText("No subscribers yet.")).toHaveCount(0);
