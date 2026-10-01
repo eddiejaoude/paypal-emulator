@@ -7,7 +7,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/eddiejaoude/paypal-dev-studio",
-      "revision": "52d0c5a966eca78269602cc6b8814b17067fb6fa"
+      "revision": "66be5f880a3fe7226ec33689c0cdeaec934b880e"
     },
     "viewBox": [1600, 680]
   },
@@ -21,14 +21,13 @@
       "sources": [
         {
           "path": "lib/env.ts",
-          "line": 129,
-          "end_line": 139,
+          "line": 176,
           "label": "Sandbox API base"
         },
         {
           "path": "README.md",
-          "line": 244,
-          "end_line": 263,
+          "line": 280,
+          "end_line": 299,
           "label": "Webhook modes"
         }
       ]
@@ -70,8 +69,8 @@
         },
         {
           "path": "lib/webhook-ingest.ts",
-          "line": 91,
-          "end_line": 104,
+          "line": 107,
+          "end_line": 120,
           "label": "Public body limit"
         }
       ]
@@ -86,14 +85,14 @@
       "sources": [
         {
           "path": "lib/webhook-ingest.ts",
-          "line": 129,
-          "end_line": 215,
+          "line": 145,
+          "end_line": 232,
           "label": "Origin-specific verification"
         },
         {
           "path": "lib/webhook-ingest.ts",
-          "line": 524,
-          "end_line": 556,
+          "line": 702,
+          "end_line": 742,
           "label": "Verification and decision"
         }
       ]
@@ -108,20 +107,20 @@
       "sources": [
         {
           "path": "lib/db.ts",
-          "line": 25,
-          "end_line": 45,
+          "line": 26,
+          "end_line": 46,
           "label": "Per-environment SQLite"
         },
         {
           "path": "lib/state-store.ts",
           "line": 18,
-          "end_line": 50,
+          "end_line": 31,
           "label": "Shared state file"
         },
         {
           "path": "lib/webhook-ingest.ts",
-          "line": 577,
-          "end_line": 583,
+          "line": 763,
+          "end_line": 786,
           "label": "Persist-first delivery"
         }
       ]
@@ -136,14 +135,14 @@
       "sources": [
         {
           "path": "lib/webhook-ingest.ts",
-          "line": 286,
-          "end_line": 317,
+          "line": 315,
+          "end_line": 361,
           "label": "Queued forwarding"
         },
         {
           "path": "lib/forward.ts",
-          "line": 74,
-          "end_line": 119,
+          "line": 84,
+          "end_line": 139,
           "label": "Forward request"
         }
       ]
@@ -157,14 +156,14 @@
       "sources": [
         {
           "path": "lib/env.ts",
-          "line": 189,
-          "end_line": 200,
+          "line": 232,
+          "end_line": 234,
           "label": "Forward target"
         },
         {
           "path": "README.md",
-          "line": 184,
-          "end_line": 187,
+          "line": 222,
+          "end_line": 225,
           "label": "Handler configuration"
         }
       ]
@@ -200,13 +199,13 @@
       "sources": [
         {
           "path": "app/api/studio/stream/route.ts",
-          "line": 3,
-          "end_line": 13,
+          "line": 9,
+          "end_line": 19,
           "label": "SSE refresh contract"
         },
         {
           "path": "app/dashboard/page.tsx",
-          "line": 1,
+          "line": 268,
           "label": "Dashboard entry"
         }
       ]
@@ -221,14 +220,14 @@
       "sources": [
         {
           "path": "lib/env.ts",
-          "line": 14,
-          "end_line": 35,
+          "line": 15,
+          "end_line": 43,
           "label": "Offline mode"
         },
         {
           "path": "README.md",
-          "line": 25,
-          "end_line": 42,
+          "line": 26,
+          "end_line": 43,
           "label": "Emulator runtime"
         }
       ]
