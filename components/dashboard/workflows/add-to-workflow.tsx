@@ -8,14 +8,9 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { useServerAction } from "@/components/ui/use-server-action";
 import { addStepToWorkflow, type AddStepResult } from "@/app/actions/workflow";
+import type { WorkflowChoice } from "@/app/api/studio/workflows/route";
 import type { ExplorerDraft } from "@/lib/explorer/request";
 import { MAX_WORKFLOW_NAME } from "@/lib/workflow";
-
-/** A saved workflow, as the picker lists it. */
-export interface WorkflowChoice {
-  id: string;
-  name: string;
-}
 
 /** The choice that starts a new workflow instead of adding to one. */
 const NEW = "new";

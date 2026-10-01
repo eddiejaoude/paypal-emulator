@@ -1,7 +1,12 @@
 import { NextResponse } from "next/server";
-import type { WorkflowChoice } from "@/components/dashboard/workflows/add-to-workflow";
 import { TRACKED_EVENT_TYPES } from "@/lib/webhook-subscriptions";
 import { listWorkflows } from "@/lib/workflow-store";
+
+/** A saved workflow, as the "Add to workflow" picker lists it. */
+export interface WorkflowChoice {
+  id: string;
+  name: string;
+}
 
 /**
  * GET /api/studio/workflows
