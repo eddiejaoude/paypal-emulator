@@ -223,10 +223,21 @@ export async function handlePatchTracker(
     ? body.map((patch) => asObject(patch))
     : [];
   const invalid = validateOrdersV2([
+    // An empty array is refused here, unlike on the order patch, which
+    // answers the same `[]` 204 (#418). Measured credentialed on 2026-10-01
+    // (#433), three runs on three captured orders: sandbox answers this
+    // route's `[]` 400 INVALID_REQUEST at `/op`, MISSING_REQUIRED_PARAMETER,
+    // location body. `/op` and not `/0/op` or `/`: Orders v2 names its patch
+    // `op` without the index, as it does for an unpublished `op` (#418). The
+    // same probe found a cancelled tracker's 422 answered ahead of this
+    // refusal, which is the order the checks above already run in. The
+    // other patch route that refuses a no-op is the webhook endpoint
+    // (`handlePatchWebhookEndpoint` in lib/emulator/handlers/webhooks.ts,
+    // 400 WEBHOOK_PATCH_REQUEST_NO_CHANGE, #418).
     required(
-      "/",
+      "/op",
       patches.length ? "present" : undefined,
-      "The request body must be a non-empty JSON patch array.",
+      "A tracker patch needs at least one operation.",
     ),
     ...patches.flatMap((patch, index) => [
       oneOf(
@@ -235,6 +246,14 @@ export async function handlePatchTracker(
         ["replace", "add"],
         "Only the replace and add operations are supported on a tracker.",
       ),
+      // A `path` that is not a string reaches this rule because the
+      // checkout_orders_v2 slice hands `path` to the handlers
+      // (scripts/vendor-openapi.mjs). Sandbox answers `path: 42` here
+      // 500 INTERNAL_SERVICE_ERROR with no details (#433, three runs). That
+      // is a server fault, and copying it would tell a client to retry a
+      // request that can never succeed, so the emulator refuses it like any
+      // other unpatchable path and the compatibility matrix records the
+      // difference. How sandbox names an unpatchable STRING path is #623.
       oneOf(
         `/${index}/path`,
         patch.path,
