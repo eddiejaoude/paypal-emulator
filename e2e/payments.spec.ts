@@ -111,6 +111,15 @@ test.describe("Payments", () => {
     await expect(
       row.getByRole("button", { name: /Refund|Capture|Authorize|Void|Settle/ }),
     ).toHaveCount(0);
+    // And the cell says so in words, to a screen reader as well as on
+    // screen: a bare dash here announced as nothing at all (#482). Chromium
+    // joins the visually hidden reason with a space, so the separator is
+    // matched loosely and the words are not.
+    const actions = row.getByRole("cell").last();
+    await expect(actions).toHaveText(/^no actions/);
+    await expect(actions).toHaveAccessibleName(
+      /^no actions\s?\. A Transaction Search reporting row\. Studio drives the Orders v2 lifecycle only/,
+    );
 
     // The expanded timeline speaks reporting language: status S means the
     // transaction completed successfully, not that it was a capture.

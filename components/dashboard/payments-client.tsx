@@ -18,7 +18,7 @@ import {
 import { paymentTimelineKey, withKeys } from "@/lib/list-keys";
 import { IconChevron } from "@/components/ui/icons";
 import { Button } from "@/components/ui/button";
-import { EmptyRow } from "@/components/ui/empty-state";
+import { EmptyRow, NoActions } from "@/components/ui/empty-state";
 import { MissingRecordNotice } from "@/components/ui/missing-record-notice";
 import { PaymentActions } from "@/components/dashboard/payment-actions";
 import { PaymentsFilter } from "@/components/dashboard/payments-filter";
@@ -451,13 +451,9 @@ export function PaymentsClient({
                               // id is a transaction_id, not necessarily a
                               // capture id, so Studio never sends it to order
                               // or capture endpoints (the server actions
-                              // refuse it too).
-                              <span
-                                className="text-xs text-zinc-400"
-                                title="A Transaction Search reporting row — Studio drives the Orders v2 lifecycle only. Manage this payment from your PayPal account."
-                              >
-                                —
-                              </span>
+                              // refuse it too). The same word every other
+                              // inert row in this column shows, plus why.
+                              <NoActions reason="A Transaction Search reporting row. Studio drives the Orders v2 lifecycle only, so manage this payment from your PayPal account." />
                             )}
                           </td>
                         )}
