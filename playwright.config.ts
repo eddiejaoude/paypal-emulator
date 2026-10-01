@@ -850,18 +850,24 @@ const suite = defineConfig({
         STUDIO_FORWARD_URL: "",
         STUDIO_MOCK_URL: `http://127.0.0.1:${VISUAL_PORT}/api/mock`,
         STUDIO_CATALOG_FILE: ".studio-visual/paypal.catalog.generated.ts",
-        // A frozen clock, and the only server that has one: the seed writes
-        // now-relative timestamps and the dashboard renders them as absolute
-        // strings, so without this every screenshot differs from the last by
-        // the width of a changed date — which masking cannot fix, because a
-        // masked table cell still resizes its column (e2e/support/frozen-clock.cjs).
+        // A frozen clock, and the only server that has one in a normal run:
+        // the seed writes now-relative timestamps and the dashboard renders
+        // them as absolute strings, so without this every screenshot differs
+        // from the last by the width of a changed date — which masking cannot
+        // fix, because a masked table cell still resizes its column
+        // (e2e/support/frozen-clock.cjs). Under PW_PR_EVIDENCE=1 every Studio
+        // server is frozen too, at EVIDENCE_NOW (e2e/support/pr-evidence.ts),
+        // and this server keeps FROZEN_NOW because this `env` is spread after
+        // EVIDENCE_SERVER_ENV in studioServer and wins.
         NODE_OPTIONS: "--require ./e2e/support/frozen-clock.cjs",
         // This freezes the SERVER clock only. Its BROWSER half is not a
-        // context option here (no `use.clock` in @playwright/test 1.62,
+        // context option here (no `use.clock` in @playwright/test 1.63,
         // checked against the installed types): the visual spec pins it per
         // page with page.clock.setFixedTime, and to a DIFFERENT, later
-        // instant, because the seed sits after this one. The FROZEN_NOW
-        // comment above has the reasoning (#481).
+        // instant, because the seed sits after this one. Under
+        // PW_PR_EVIDENCE=1 the coverage fixture pins every page to
+        // EVIDENCE_NOW first, and the visual spec's own pin replaces it. The
+        // FROZEN_NOW comment above has the reasoning (#481).
         STUDIO_FROZEN_NOW: FROZEN_NOW,
         // A pinned timezone beside that clock, because the clock fixes the
         // instant and the process still decides the string (#379). This is

@@ -27,8 +27,9 @@ export const PR_EVIDENCE = process.env.PW_PR_EVIDENCE === "1";
  *
  * One instant, not the visual project's two (FROZEN_NOW in
  * playwright.config.ts has that story), because this one is AFTER the seed's
- * newest absolute row (lib/mock.ts, 2026-06-14T14:23:01Z) by more than the
- * re-base window in lib/sample-freshness.ts. So whatever the seed holds, the
+ * newest absolute row (lib/mock.ts, the `Webhook fired` timeline entry at
+ * 2026-06-14T14:23:02Z) by more than the re-base window in
+ * lib/sample-freshness.ts. So whatever the seed holds, the
  * newest sample row ends up at or before this instant, a browser on the same
  * instant reads every age as positive, and a row the scenario creates is
  * stamped with the same instant. Move it only forward of a newer seed row,
@@ -37,7 +38,7 @@ export const PR_EVIDENCE = process.env.PW_PR_EVIDENCE === "1";
 export const EVIDENCE_NOW = "2026-06-16T14:23:45.000Z";
 
 /** The viewport a project with no device viewport of its own is captured at. */
-const EVIDENCE_VIEWPORT = { width: 1280, height: 720 };
+export const EVIDENCE_VIEWPORT = { width: 1280, height: 720 };
 
 /**
  * The SERVER half of the pins, merged into every Studio server's environment
