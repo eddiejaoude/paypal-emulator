@@ -735,6 +735,8 @@ function readme(input: {
   manifest: Omit<DebugSessionManifest, "files">;
   trace: readonly TraceRow[];
   notes: string;
+  /** Every file but the manifest, README first; the manifest is named apart
+      because its own size is settled after this text is. */
   files: readonly { name: string; bytes: number }[];
 }): string {
   const { manifest, trace, notes, files } = input;
@@ -794,10 +796,15 @@ function readme(input: {
   lines.push("", "## Redaction", "");
   for (const rule of manifest.redaction) lines.push(`- ${rule}`);
   lines.push("", "## Files", "");
-  for (const file of files) {
+  for (const [index, file] of files.entries()) {
     lines.push(
       `- \`${file.name}\` (${file.bytes.toLocaleString("en-US")} bytes)`,
     );
+    if (index === 0) {
+      lines.push(
+        "- `manifest.json`: the same records, omissions and file list, with sizes, as JSON.",
+      );
+    }
   }
   lines.push("");
   return lines.join("\n");

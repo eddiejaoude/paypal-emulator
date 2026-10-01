@@ -26,11 +26,13 @@ import { afterAll, describe, expect, it } from "vitest";
 
 import {
   buildDebugSession,
+  EVIDENCE_SOURCE_LABEL,
   MAX_ARCHIVE_BYTES,
   MAX_ENTRY_BYTES,
   MAX_NOTES_CHARACTERS,
   type DebugSession,
   type DebugSessionSources,
+  type EvidenceSource,
 } from "@/lib/debug-session";
 import type {
   JourneyCall,
@@ -614,6 +616,7 @@ describe("a cold copy of the archive", () => {
     ) as {
       format: string;
       files: { name: string; bytes: number }[];
+      records: { source: EvidenceSource }[];
     };
     expect(manifest.format).toBe("paypal-studio-debug-session");
     for (const listed of manifest.files) {
@@ -645,9 +648,18 @@ describe("a cold copy of the archive", () => {
       ]),
     );
 
+    // The README a cold reader opens first names every file in the folder
+    // and the source of every record.
     const readme = readFileSync(join(root, "README.md"), "utf8");
-    expect(readme).toContain("Studio does not need to be running");
-    expect(readme).toContain("synthetic and are not PayPal sandbox evidence");
+    for (const name of [
+      "manifest.json",
+      ...manifest.files.map((listed) => listed.name),
+    ]) {
+      expect(readme, name).toContain(`\`${name}\``);
+    }
+    for (const record of manifest.records) {
+      expect(readme).toContain(EVIDENCE_SOURCE_LABEL[record.source]);
+    }
     expect(readFileSync(join(root, "notes.md"), "utf8")).toContain(
       "Order page still says pending.",
     );
