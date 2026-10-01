@@ -408,6 +408,33 @@ describe("the retry button's fixed feedback", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  // A forged fault test (#359) WAS sent, once, on purpose, and the fault
+  // panel above says so: the footer must not claim Studio will not send it.
+  it.each([
+    ["a sent forged fault test", "FAILED", "tampered-body", /sent once/],
+    ["a refused delivery", "BLOCKED", null, /will not send it to your app/],
+  ] as const)(
+    "explains the disabled retry truthfully for %s",
+    async (_name, status, faultCase, footer) => {
+      await openDrawer(
+        event({
+          status,
+          verification: "failed",
+          blockReason: "signature-failed",
+          faultCase,
+        }),
+      );
+      const retry = screen.getByRole("button", { name: /Retry forward/ });
+      expect(retry.getAttribute("disabled")).not.toBeNull();
+      expect(screen.getByText(footer)).toBeTruthy();
+      expect(
+        screen.queryByText(
+          status === "BLOCKED" ? /sent once/ : /will not send it to your app/,
+        ),
+      ).toBeNull();
+    },
+  );
+
   it("offers re-verify, not retry, on a held delivery", async () => {
     await openDrawer(event({ verification: "verification-pending" }));
 
