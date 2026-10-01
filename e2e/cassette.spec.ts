@@ -87,9 +87,11 @@ async function answer(
  *
  * Answered is not accepted: a refusal answers 200 too (`fail(...)` in
  * app/actions/cassette.ts is a returned result, not a throw), and the panel
- * then rolls the radio back. So every caller still checks the group is
- * enabled again with the picked radio checked; that check, after this
- * answer, is what proves the mode is stored.
+ * then rolls the radio back. So every caller still checks the pick was
+ * accepted: the group enabled again with the picked radio checked, or for
+ * Record the `Recording to` line, which settings-cassette.tsx renders only
+ * once `onSuccess` has set the open session. That check, after this answer,
+ * is what proves the mode is stored.
  *
  * The radio is checked optimistically, so neither checked nor a re-enabled
  * group on its own proves the action ran: a click that lands before React
@@ -122,8 +124,21 @@ function modeAnswered(page: Page, mode: CassetteMode) {
     { timeout: 15_000 },
   );
   return async (): Promise<void> => {
+    // waitForResponse rejects on its own timeout with Playwright's generic
+    // "waiting for event \"response\"", which names neither the action nor
+    // the mode. Both failures this waiter exists to catch (a pick swallowed
+    // before hydration, or React encoding the argument differently) land
+    // here, so name them. Caught at the await, not at registration, so the
+    // registration stays a bare waitForResponse, as `paletteAction` in
+    // e2e/search.spec.ts has it.
+    const response = await answered.catch((error: unknown) => {
+      throw new Error(
+        `updateCassetteMode(${argument}) was not answered within 15s: no next-action POST on ${pathname} carried that argument`,
+        { cause: error },
+      );
+    });
     expect(
-      (await answered).status(),
+      response.status(),
       `updateCassetteMode(${argument}) did not answer 200`,
     ).toBe(200);
   };
