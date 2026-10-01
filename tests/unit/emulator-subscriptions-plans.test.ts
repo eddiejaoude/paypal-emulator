@@ -1004,6 +1004,31 @@ describe("PATCH /v1/billing/subscriptions/{id}", () => {
     expect(again.custom_id).toBe("TEAM-42");
   });
 
+  it("drops a field shipping_detail does not declare from a patched address", async () => {
+    // A patch `value` is free-form, so the handler narrows the address
+    // where the create declares it, `subscriber.shipping_address` (#378).
+    const id = await activeSubscription();
+    const res = await patch(id, [
+      {
+        op: "add",
+        path: "/subscriber/shipping_address",
+        value: {
+          ...ADDRESS,
+          address: { ...ADDRESS.address, junk: "kept?" },
+          junk: "kept?",
+        },
+      },
+    ]);
+    expect(res.status).toBe(204);
+
+    const patched = body(
+      await call("GET", ["v1", "billing", "subscriptions", id]),
+    );
+    expect(
+      (patched.subscriber as Record<string, unknown>).shipping_address,
+    ).toEqual(ADDRESS);
+  });
+
   it("boundary, accepts an empty patch with the 204 PayPal answers", async () => {
     // Measured credentialed (#418, three probe rounds): `[]` earns
     // `204 No Content` on this route, where this handler used to answer 422

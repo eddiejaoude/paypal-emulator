@@ -1476,6 +1476,49 @@ describe("PATCH /v2/checkout/orders/{id}", () => {
     expect((await store.getOrderById(id))?.amount).toBe(205);
   });
 
+  it("drops a field the create request does not declare from a patch value", async () => {
+    // A patch `value` is free-form in `patch_request`, so the router keeps
+    // it whole; the handler narrows the patched unit the way a create is
+    // narrowed, and nothing undeclared is stored or read back (#378).
+    const id = await createOrder("100.00");
+    const res = await patch(id, [
+      {
+        op: "add",
+        path: `${AT}/items`,
+        value: [
+          {
+            name: "T-Shirt",
+            unit_amount: usd("100.00"),
+            quantity: "1",
+            junk: "kept?",
+          },
+        ],
+      },
+      {
+        op: "replace",
+        path: `${AT}/amount`,
+        value: {
+          ...usd("100.00"),
+          breakdown: { item_total: usd("100.00"), junk: "kept?" },
+          junk: "kept?",
+        },
+      },
+      {
+        op: "add",
+        path: `${AT}/shipping/address`,
+        value: { country_code: "US", junk: "kept?" },
+      },
+    ]);
+    expect(res.status).toBe(204);
+
+    const unit = await readUnit(id);
+    expect(JSON.stringify(unit)).not.toContain("junk");
+    expect(unit.items).toEqual([
+      { name: "T-Shirt", unit_amount: usd("100.00"), quantity: "1" },
+    ]);
+    expect(unit.shipping).toEqual({ address: { country_code: "US" } });
+  });
+
   it("re-validates the money AFTER the document is applied", async () => {
     const id = await createOrder("100.00");
     const res = await patch(id, [

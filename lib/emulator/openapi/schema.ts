@@ -747,8 +747,10 @@ function declaredOnly(
  * let a handler store it and serve it on every later read, which is how a
  * plan's billing cycle echoed an unknown key for its whole life (#378).
  *
- * Run only on a body the gate accepted, so every member it reaches has
- * already been validated. `oneOf` is not in the vendored slices and no
+ * Run on a body the gate accepted, or on a JSON Patch `value` a handler
+ * places where the create request declares it. A member of the wrong type
+ * is returned as it is, so narrowing never hides a mistake the handler's
+ * own checks would name. `oneOf` is not in the vendored slices and no
  * request schema in them uses `anyOf` outside a `not`, so `properties` plus
  * `allOf` is every way they declare a field.
  */

@@ -234,7 +234,10 @@ export async function handleEmulatorRequest(
   // What the handlers see of an accepted body: the fields PayPal's document
   // declares, and no others, because sandbox accepts an undocumented field
   // and keeps none of it (#378). Every handler below reads `body`, never
-  // `sent`, so none of them can store or echo a key PayPal would not answer.
+  // `sent`. A JSON Patch `value` is free-form, so the handlers that store an
+  // object from one narrow it the same way where they write it (see
+  // documentedBody). None of them can store or echo a key PayPal would not
+  // answer.
   const body = documentedBody(method, segments, sent);
 
   // Negative-testing gate — PayPal's own `PayPal-Mock-Response` header, which

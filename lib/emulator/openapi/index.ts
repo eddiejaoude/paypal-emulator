@@ -369,10 +369,16 @@ const VERBATIM_FIELDS: Record<string, readonly string[]> = {
  * The body a handler is given once the gate has accepted it: the request
  * with every field PayPal's document does not declare removed, because
  * that is what sandbox does with one (see `documentedOnly`), apart from the
- * VERBATIM_FIELDS above. One call, in `handleEmulatorRequest`, right after
+ * VERBATIM_FIELDS above. Called in `handleEmulatorRequest`, right after
  * `specValidationFailure`, so every request body the gate validates is
  * narrowed and no handler has to do it again. A route PayPal publishes no
  * body schema for is passed through as sent.
+ *
+ * A JSON Patch `value` is free-form in every patch document, so it arrives
+ * whole. The three handlers that store an object from one (an order's
+ * purchase unit, a tracker's items, a subscriber's shipping address) call
+ * this again with the value placed where the create request declares it, so
+ * a patch keeps what a create keeps (#378).
  */
 export function documentedBody(
   method: string,
