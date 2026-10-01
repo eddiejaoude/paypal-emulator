@@ -42,7 +42,7 @@ export function DebugSessionExport({ journeyId }: { journeyId: string }) {
     exclude: readonly string[];
   } | null>(null);
   const [status, setStatus] = useState("");
-  const { run, isPending, error } = useServerAction({
+  const { run, isPending, error, setError } = useServerAction({
     fallbackError:
       "Studio could not build the debugging session. Nothing was saved: preview the export again.",
   });
@@ -86,6 +86,7 @@ export function DebugSessionExport({ journeyId }: { journeyId: string }) {
   function discard() {
     setPreview(null);
     setExclude([]);
+    setError(null);
     setStatus("Preview discarded. Nothing was saved.");
   }
 
