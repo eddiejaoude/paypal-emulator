@@ -24,7 +24,10 @@
  * failure with a diff.
  */
 
-import type { KnownDrift } from "./drift";
+import {
+  normaliseForPrinting,
+  type KnownDrift,
+} from "@/lib/emulator/contract-drift";
 import {
   describeExchange,
   type ContractClient,
@@ -32,7 +35,6 @@ import {
   type ContractRequest,
   type Surface,
 } from "./exchange";
-import { normaliseForPrinting } from "./drift";
 import { redactBody } from "./redact";
 import { RESOURCE_PREFIX } from "./config";
 
@@ -153,8 +155,12 @@ export interface ScenarioStep {
    * the step's own `expect`, which runs against both surfaces.
    */
   compareSubject?: (body: unknown, context: ScenarioContext) => unknown;
-  /** Projected differences already understood, each with its two values. */
-  knownDrift?: KnownDrift[];
+  /**
+   * Projected differences already understood, each with its two values.
+   * Read from lib/emulator/known-drift.ts with `knownDriftFor`, which is
+   * where the entries live so the dashboard's comparison reads the same ones.
+   */
+  knownDrift?: readonly KnownDrift[];
 }
 
 export interface Scenario {

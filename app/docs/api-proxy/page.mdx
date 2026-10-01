@@ -67,6 +67,23 @@ Each group names its failure class (network failure, Studio refusal, authenticat
 
 Guidance only ever comes from the same catalog the inline explainer uses. A response that names no identifier stays **unknown** and gets no advice, and an identifier the catalog does not cover says so and links PayPal's error reference, rather than falling back to a generic explanation of the status. The inbox is read-only and shows no headers or bodies; credentials are redacted in the log before anything is stored.
 
+## Comparing a sandbox answer with the emulator
+
+When a call behaves one way offline and another way in the sandbox, **Compare sandbox answers with the emulator**, under the API Requests header, opens [`/dashboard/requests/compare`](/dashboard/requests/compare). An expanded sandbox row offers the same thing as **Compare with the emulator**. Pick a call Studio forwarded to the sandbox (or a cassette replay of one), then a call the emulator answered for the same operation, and Studio lists every field that differs between the two answers: **added** (only the emulator sends it), **removed** (only the sandbox sends it), **type changed** and **value changed**, with the HTTP status first.
+
+It reads two recordings and sends nothing. Studio forwards to one target at a time, and sending a write to both would create state on each that neither can roll back, so the comparison works from what your app already recorded. The page reads both environments' files whichever mode Studio is in. A write is compared only when the two recordings sent the same request body; otherwise the page says so rather than comparing answers to different inputs. A call the emulator does not serve, a call that never reached PayPal, and a body cut at the storage limit each say why they cannot be compared.
+
+Values that differ by construction are normalized first: timestamps, PayPal and Studio resource ids, the host of every link (its path is kept, and the emulator's `/api/mock` prefix is dropped), and `debug_id`. The two answers' ids are listed apart, because a sandbox order and an emulator order are different resources, and Studio never matches one against the other.
+
+Each difference is classified from evidence the repository already holds:
+
+- **Known measured drift**: a difference a credentialed contract run recorded in `lib/emulator/known-drift.ts`. It matches only when the recorded entry describes the same projected field and the same values, the rule the contract suite fails on, and only for the change that carries a member those values name: a key path it adds, removes or retypes, a link's `rel` and `method`, or an error detail's `field` and `issue`. A field name alone never makes a difference known, and a value turning from a string into a number beside a known entry is not known by it. When an entry on that field describes other values, the page shows it beside the new one.
+- **Documented intentional difference**: a decision the [compatibility matrix](/docs/compatibility) documents, matched on the field and on the value the emulator sends by design, such as the approve link pointing at Studio's own approval page.
+- **Unavailable evidence**: no credentialed run has compared the operation with the sandbox, so nothing can say whether the difference is known.
+- **New**: everything else, on an operation a credentialed run has compared.
+
+Under the differences, the evidence for the operation: the vendored PayPal OpenAPI document at its pinned commit, the last contract measurement with its commit and date, the contract scenarios that call it, and the differences the matrix documents for it. Every issue a note cites links to that issue.
+
 ## Health over time
 
 The [Health page](/dashboard/health) runs readiness checks: whether Studio is set up to work right now. Under them, **Integration behavior** shows what your integration actually did, for the last hour, the last 24 hours or the last 7 days, beside the same span before it. A passing credential check is not evidence that captures succeed, so the two never share a number.
