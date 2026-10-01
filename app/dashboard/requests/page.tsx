@@ -215,7 +215,7 @@ export default async function RequestsPage({
               Point your app at the proxy
             </p>
             <p className="mt-0.5 text-xs text-zinc-400">
-              One base URL for every mode — offline it hits the emulator, with
+              One base URL for every mode. Offline it hits the emulator; with
               credentials it forwards to real PayPal. Requests are recorded
               either way; Authorization values are never stored.
             </p>
