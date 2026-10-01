@@ -193,23 +193,37 @@ const SUBSCRIPTION_CAPTURE_RUN_FIVE: SandboxComparison = {
  * The credentialed runs that first reached the money path (#624). A CAPTURE
  * order paid with a card captures in its create call at sandbox, so the
  * Orders v2 scenario now follows that capture through a read, a tracker and
- * a refund. Executed four times on #624's branch, whose tree is 0ac8d11 (the
- * main commit it was cut from) plus the steps and known-drift entries it
- * adds, and cited at 0ac8d11 for the reason the run-five records give: a
- * branch head does not survive a squash merge. Each run sent all 23 Orders
- * v2 steps to sandbox. The first two, before the known-drift entries
- * existed, printed the differences the entries now carry, identical in both;
- * the last two, with the entries and the card the steps now send, passed 22
- * of 23. The one that failed is the order patch whose `path` is not a
- * string, on the `details[].value` difference #612 tracks.
+ * a refund. Each run sent all 23 Orders v2 steps to sandbox.
+ *
+ * Six runs, all on #624's branch and all on 2026-10-01 (UTC, as the date
+ * guard reads it). Four on the working tree that became the branch's first
+ * commit, 2ef74a40 (its steps and known-drift entries were committed as
+ * run; only prose changed after): the first two, before the known-drift
+ * entries existed, printed the differences the entries now carry, identical
+ * in both; the last two, with the entries and the card the steps now send,
+ * passed 22 of 23. Two more at 23:14 and 23:15 UTC, executed at 713fb39
+ * with a clean tree, after review moved the capture and tracker id checks
+ * into the steps' assertions: 22 of 23 again, the same one failing. That
+ * one is the order patch whose `path` is not a string, on the
+ * `details[].value` difference #612 tracks.
+ *
+ * 713fb39 is the executed head and is named in the prose, as the #315
+ * record above does. It is not the cited commit, because a branch head does
+ * not survive a squash merge and the guard needs a commit `main` contains.
+ * The citation is 0ac8d11, the main commit the branch was cut from: the
+ * nearest commit `main` is sure to contain, though it carries none of the
+ * steps the runs measured. The run-five records took the other route (cite
+ * the head, merge with a merge commit, #391); that choice belongs to the
+ * merge, not to this record.
  */
 const ORDERS_RUN_624 = {
   commit: "0ac8d11",
   date: "2026-10-01",
   run:
-    "credentialed Orders v2 runs for #624, four on that branch's tree " +
-    "(0ac8d11 plus the steps it adds), the last two green on every step " +
-    "named here",
+    "credentialed Orders v2 runs for #624 (executed at 713fb39, that " +
+    "issue's branch head, and cited at 0ac8d11, the main commit it was cut " +
+    "from): two consecutive runs, green on every step named here, after " +
+    "four earlier the same day that measured the known drift",
 } as const;
 
 const ORDERS_CREATE_RUN_624: SandboxComparison = {
@@ -244,9 +258,11 @@ const MONEY_PATH_RUN_624: SandboxComparison = {
   commit: ORDERS_RUN_624.commit,
   date: ORDERS_RUN_624.date,
   what:
-    `${ORDERS_RUN_624.run}, on a capture made by a card create (Visa's ` +
-    "generic test card): the capture read, a full refund, the refund read and " +
-    "a second refund refused 422 CAPTURE_FULLY_REFUNDED. Status, error " +
+    `${ORDERS_RUN_624.run}. On a capture made by a card create (the Visa ` +
+    "`4012888888881881` from PayPal's sandbox test card list, as " +
+    'CONTRIBUTING.md "The money path" says): the capture read, a full ' +
+    "refund, the refund read and a second refund refused 422 " +
+    "CAPTURE_FULLY_REFUNDED. Status, error " +
     "name, details and links compared exact on every step, and the refund " +
     "itself exact on key paths too. The reads and the second refund differ " +
     "on key paths recorded as known drift (#693): sandbox's capture carries " +
@@ -259,7 +275,7 @@ const TRACK_RUN_624: SandboxComparison = {
   commit: ORDERS_RUN_624.commit,
   date: ORDERS_RUN_624.date,
   what:
-    `${ORDERS_RUN_624.run}: a tracker added to a capture made by a card ` +
+    `${ORDERS_RUN_624.run}. A tracker added to a capture made by a card ` +
     "create answers 201 with the order and the tracker under " +
     "`purchase_units[].shipping.trackers[]` on both surfaces. The order " +
     "around it differs on key paths recorded as known drift (#693): the " +
@@ -503,7 +519,7 @@ const TRACKER_PATCH_RUN_624: SandboxComparison = {
   commit: ORDERS_RUN_624.commit,
   date: ORDERS_RUN_624.date,
   what:
-    `${ORDERS_RUN_624.run}: a \`replace\` of \`/notify_payer\` and a ` +
+    `${ORDERS_RUN_624.run}. A \`replace\` of \`/notify_payer\` and a ` +
     "cancel (`/status` to CANCELLED), both 204 and exact on both surfaces. " +
     "The body layer was measured by hand for #433 (3e2daec, three runs): an " +
     "empty patch array is 400 INVALID_REQUEST `/op` " +

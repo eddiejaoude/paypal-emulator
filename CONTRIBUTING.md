@@ -817,7 +817,7 @@ case and no rejection trigger.
 Checked on **2026-10-01** against the contract app. Three card creates for
 #433 and the requests sent by hand for #624 (a capture, a refund, a card
 authorize, an authorization capture and a void) used `4111111111111111`, which
-PayPal does not list; four runs of the scenario followed, the last two with the
+PayPal does not list; six runs of the scenario followed, the last four with the
 card above. Sandbox captured, refunded, authorized and voided as asked every
 time.
 
