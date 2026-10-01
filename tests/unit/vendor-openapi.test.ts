@@ -289,6 +289,44 @@ describe("sliceOf", () => {
       },
     });
   });
+
+  it("gates every operation but the ones a gated slice names ungated", () => {
+    // `ungatedOperations` is find-eligible-methods (#619): served, so it is
+    // vendored, and refused by its own handler, so it carries `gate: false`.
+    // Its sibling stays gated, and the media-type guard skips only the
+    // operation the gate will never read.
+    const base = multipartDoc() as { paths: Record<string, unknown> };
+    const slice = sliceOf(
+      { ...base, paths: { ...base.paths, "/v1/things/{id}": { get: {} } } },
+      {
+        ...MULTIPART_SLICE,
+        operations: [...MULTIPART_SLICE.operations, ["get", "/v1/things/{id}"]],
+        ungatedOperations: [["post", "/v1/things/{id}/accept-claim"]],
+      },
+    );
+
+    expect(slice.paths).toEqual({
+      "/v1/things/{id}/accept-claim": {
+        post: {
+          parameters: [],
+          requestBody: { mediaTypes: ["multipart/form-data"] },
+          gate: false,
+        },
+      },
+      "/v1/things/{id}": { get: { parameters: [], requestBody: null } },
+    });
+  });
+
+  it("refuses an ungated operation the slice does not vendor", () => {
+    // A typo here would otherwise leave the real operation gated and say
+    // nothing.
+    expect(() =>
+      sliceOf(multipartDoc(), {
+        ...MULTIPART_SLICE,
+        ungatedOperations: [["post", "/v1/things/{id}/escalate"]],
+      }),
+    ).toThrow(/is not one of the slice's operations/);
+  });
 });
 
 /**
