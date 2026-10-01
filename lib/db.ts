@@ -1166,6 +1166,20 @@ export async function ensureSchema(db: Client): Promise<void> {
       )`,
       `CREATE INDEX IF NOT EXISTS idx_vt_customer ON vault_tokens (customer_id)`,
       `CREATE INDEX IF NOT EXISTS idx_vt_email    ON vault_tokens (email)`,
+
+      // Integration health over time (#353): counts per outcome per
+      // ten-minute bucket, written as calls and deliveries happen and kept
+      // for HEALTH_RETENTION_DAYS (lib/health-history.ts). The primary key
+      // leads with the bucket, so a window read and the retention delete are
+      // both one range scan of it. Per file, like everything here, so the
+      // emulator and each sandbox profile never share a history.
+      `CREATE TABLE IF NOT EXISTS health_buckets (
+        bucket_start TEXT NOT NULL,
+        metric       TEXT NOT NULL,
+        outcome      TEXT NOT NULL,
+        count        INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (bucket_start, metric, outcome)
+      )`,
     ],
     "write",
   );
