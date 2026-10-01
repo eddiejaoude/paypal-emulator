@@ -640,10 +640,12 @@ export async function handlePatchPlan(
   // `204 No Content` on the plan, subscription and product patches alike.
   // This handler used to refuse it 422 INVALID_PARAMETER_VALUE, a rule the
   // published document does not make — `patch_request` has no `minItems` —
-  // and PayPal does not enforce. The one route that DOES refuse a no-op is
-  // `PATCH /v1/notifications/webhooks/{webhook_id}`, with its own name
-  // (WEBHOOK_PATCH_REQUEST_NO_CHANGE), which is why this is a rule per
-  // handler and not a shared one.
+  // and PayPal does not enforce. Two routes DO refuse a no-op, each with
+  // its own name: `PATCH /v1/notifications/webhooks/{webhook_id}`
+  // (WEBHOOK_PATCH_REQUEST_NO_CHANGE, #418) and
+  // `PATCH /v2/checkout/orders/{id}/trackers/{tracker_id}` (`/op`
+  // MISSING_REQUIRED_PARAMETER, `handlePatchTracker`, #433), which is why
+  // this is a rule per handler and not a shared one.
   if (operations.length === 0) return { status: 204, body: null };
 
   // `move` and `copy`, which PayPal refuses on this whole vocabulary with

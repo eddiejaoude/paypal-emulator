@@ -230,7 +230,10 @@ export async function handlePatchTracker(
     // location body. `/op` and not `/0/op` or `/`: Orders v2 names its patch
     // `op` without the index, as it does for an unpublished `op` (#418). The
     // same probe found a cancelled tracker's 422 answered ahead of this
-    // refusal, which is the order the checks above already run in.
+    // refusal, which is the order the checks above already run in. The
+    // other patch route that refuses a no-op is the webhook endpoint
+    // (`handlePatchWebhookEndpoint` in lib/emulator/handlers/webhooks.ts,
+    // 400 WEBHOOK_PATCH_REQUEST_NO_CHANGE, #418).
     required(
       "/op",
       patches.length ? "present" : undefined,
