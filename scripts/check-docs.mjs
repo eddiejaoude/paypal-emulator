@@ -209,7 +209,7 @@ const ALLOWLIST = {
       "Cross-tool convention honoured by scripts/catalog.mjs output, not a Studio setting.",
     GITHUB_STEP_SUMMARY: "GitHub Actions runner variable (coverage gate).",
     GITHUB_ACTIONS:
-      "GitHub Actions runner variable (audit gate — switches warnings to ::warning:: annotations).",
+      "GitHub Actions runner variable (audit gate: switches warnings to ::warning:: annotations).",
     GITHUB_BASE_REF: "GitHub Actions runner variable (coverage patch gate).",
     GITHUB_EVENT_NAME: "GitHub Actions runner variable (coverage gate).",
     GITHUB_EVENT_PATH: "GitHub Actions runner variable (coverage gate).",
@@ -219,7 +219,7 @@ const ALLOWLIST = {
     VITEST_WORKER_ID:
       "Set by vitest inside a test worker; vitest.config.ts reads it so the notice for a run with no coverage (and so no unit floor) is armed in the main process only.",
     COVERAGE:
-      "Set by the coverage npm scripts, never by a user — next.config.ts, vitest.config.ts and the e2e fixture branch on it.",
+      "Set by the coverage npm scripts, never by a user; next.config.ts, vitest.config.ts and the e2e fixture branch on it.",
     FAKE_PAYPAL_PORT:
       "Passed to the loopback PayPal stand-in by playwright.config.ts; derived from E2E_PORT.",
     FAKE_PAYPAL_MODE:
@@ -970,7 +970,7 @@ export function checkDocs({ root = process.cwd() } = {}) {
         "env",
         where.file,
         where.line,
-        `${name} is read here but missing from the README Configuration table — document it or allowlist it in scripts/check-docs.mjs with a reason.`,
+        `${name} is read here but missing from the README Configuration table. Document it or allowlist it in scripts/check-docs.mjs with a reason.`,
       );
     }
   }
@@ -980,7 +980,7 @@ export function checkDocs({ root = process.cwd() } = {}) {
         "env",
         readmePath,
         line,
-        `${name} is documented in the Configuration table but never read under ${ENV_SURFACE} — stale row?`,
+        `${name} is documented in the Configuration table but never read under ${ENV_SURFACE}. Is the row stale?`,
       );
     }
   }
@@ -1007,7 +1007,7 @@ export function checkDocs({ root = process.cwd() } = {}) {
       "env-lazy",
       finding.file,
       finding.line,
-      `${subject} — read it inside the function that needs it, or allowlist \`${key}\` in scripts/check-docs.mjs with the reason it cannot change within the process.`,
+      `${subject}. Read it inside the function that needs it, or allowlist \`${key}\` in scripts/check-docs.mjs with the reason it cannot change within the process.`,
     );
   }
 
@@ -1036,7 +1036,7 @@ export function checkDocs({ root = process.cwd() } = {}) {
         "env-example",
         readmePath,
         line,
-        `${name} is in the Configuration table but not in .env.example — offer it there (commented out is fine) or allowlist it in scripts/check-docs.mjs with a reason.`,
+        `${name} is in the Configuration table but not in .env.example. Offer it there (commented out is fine) or allowlist it in scripts/check-docs.mjs with a reason.`,
       );
     }
     for (const [name, line] of offered) {
@@ -1128,7 +1128,7 @@ export function checkDocs({ root = process.cwd() } = {}) {
           "routes",
           abs,
           lineNo,
-          `${pathPart} is not a route — no page or route handler under app/ answers it.`,
+          `${pathPart} is not a route: no page or route handler under app/ answers it.`,
         );
         return;
       }
@@ -1138,7 +1138,7 @@ export function checkDocs({ root = process.cwd() } = {}) {
             "anchors",
             abs,
             lineNo,
-            `${pathPart}#${anchor} — ${rel(match.file)} has no such heading.`,
+            `${pathPart}#${anchor}: ${rel(match.file)} has no such heading.`,
           );
       }
       return;
@@ -1163,7 +1163,7 @@ export function checkDocs({ root = process.cwd() } = {}) {
           "anchors",
           abs,
           lineNo,
-          `${pathPart}#${anchor} — ${rel(resolved)} has no such heading.`,
+          `${pathPart}#${anchor}: ${rel(resolved)} has no such heading.`,
         );
     }
   }
@@ -1188,7 +1188,7 @@ export function checkDocs({ root = process.cwd() } = {}) {
             "placeholders",
             abs,
             i + 1,
-            `unstamped placeholder ${text} — run \`npm run set-repo-url -- <url>\` or write the real value.`,
+            `unstamped placeholder ${text}. Run \`npm run set-repo-url -- <url>\` or write the real value.`,
           );
         }
       },
@@ -1220,7 +1220,7 @@ export function checkDocs({ root = process.cwd() } = {}) {
             "tree",
             abs,
             line,
-            `${path} is drawn in the project tree but is not in the repository — regenerate the tree, or exempt the tree's \`${treeRoot}\` root in scripts/check-docs.mjs with a reason.`,
+            `${path} is drawn in the project tree but is not in the repository. Regenerate the tree, or exempt the tree's \`${treeRoot}\` root in scripts/check-docs.mjs with a reason.`,
           );
           continue;
         }
@@ -1231,7 +1231,7 @@ export function checkDocs({ root = process.cwd() } = {}) {
             line,
             isDir
               ? `${path} is a file, but the tree draws it as a directory.`
-              : `${path} is a directory — the tree draws it without a trailing slash.`,
+              : `${path} is a directory, but the tree draws it without a trailing slash.`,
           );
       }
     }
@@ -1256,13 +1256,13 @@ export function checkDocs({ root = process.cwd() } = {}) {
             "counts",
             abs,
             i + 1,
-            `the docs say ${m[1]} ${claim.what}; there are ${actual} — update the number, or write it without one.`,
+            `the docs say ${m[1]} ${claim.what}; there are ${actual}. Update the number, or write it without one.`,
           );
         });
     }
     if (!stated)
       warnings.push(
-        `stale count: nothing states the number of ${claim.what} any more — drop the entry from COUNTED_CLAIMS in scripts/check-docs.mjs.`,
+        `stale count: nothing states the number of ${claim.what} any more. Drop the entry from COUNTED_CLAIMS in scripts/check-docs.mjs.`,
       );
   }
 
@@ -1455,32 +1455,32 @@ export function checkDocs({ root = process.cwd() } = {}) {
   for (const name of Object.keys(ALLOWLIST.env))
     if (!used.env.has(name))
       warnings.push(
-        `stale allowlist: env ${name} is no longer read anywhere — drop it from scripts/check-docs.mjs.`,
+        `stale allowlist: env ${name} is no longer read anywhere. Drop it from scripts/check-docs.mjs.`,
       );
   for (const key of Object.keys(ALLOWLIST.envAtLoad))
     if (!used.envAtLoad.has(key))
       warnings.push(
-        `stale allowlist: env-at-load ${key} is no longer captured at module load — drop it from scripts/check-docs.mjs.`,
+        `stale allowlist: env-at-load ${key} is no longer captured at module load. Drop it from scripts/check-docs.mjs.`,
       );
   for (const name of Object.keys(ALLOWLIST.envExample))
     if (!used.envExample.has(name))
       warnings.push(
-        `stale allowlist: env-example ${name} no longer needs an exception (it is either in both places or in neither) — drop it from scripts/check-docs.mjs.`,
+        `stale allowlist: env-example ${name} no longer needs an exception (it is either in both places or in neither). Drop it from scripts/check-docs.mjs.`,
       );
   for (const e of ALLOWLIST.tree)
     if (!used.tree.has(`${e.file}|${e.root}`))
       warnings.push(
-        `stale allowlist: tree ${e.root} is gone from ${e.file} — drop the exception.`,
+        `stale allowlist: tree ${e.root} is gone from ${e.file}. Drop the exception.`,
       );
   for (const e of ALLOWLIST.placeholders)
     if (!used.placeholders.has(`${e.file}|${e.text}`))
       warnings.push(
-        `stale allowlist: placeholder ${e.text} is gone from ${e.file} — drop the exception.`,
+        `stale allowlist: placeholder ${e.text} is gone from ${e.file}. Drop the exception.`,
       );
   for (const e of ALLOWLIST.links)
     if (!used.links.has(`${e.file}|${e.target}`))
       warnings.push(
-        `stale allowlist: link ${e.target} is gone from ${e.file} — drop the exception.`,
+        `stale allowlist: link ${e.target} is gone from ${e.file}. Drop the exception.`,
       );
 
   problems.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line || 0);
@@ -1529,7 +1529,7 @@ function main() {
 
   if (problems.length === 0) {
     console.log(
-      `  ✓ check:docs — ${counts.env} env reads (${counts.envAtLoad} at module load, each with a reason), ${counts.docs} doc files, ${counts.routes} routes, ${counts.tree} tree paths, ${counts.citations} architecture citations; no drift.`,
+      `  ✓ check:docs: ${counts.env} env reads (${counts.envAtLoad} at module load, each with a reason), ${counts.docs} doc files, ${counts.routes} routes, ${counts.tree} tree paths, ${counts.citations} architecture citations; no drift.`,
     );
     return 0;
   }
@@ -1544,7 +1544,7 @@ function main() {
     for (const p of list) console.error(`  ${p.file}:${p.line}: ${p.message}`);
   }
   console.error(
-    `\ncheck:docs failed — ${problems.length} problem(s). Fix the file, or add an explicit exception with a reason in scripts/check-docs.mjs.`,
+    `\ncheck:docs failed: ${problems.length} problem(s). Fix the file, or add an explicit exception with a reason in scripts/check-docs.mjs.`,
   );
   return 1;
 }

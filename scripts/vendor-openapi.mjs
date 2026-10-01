@@ -752,7 +752,7 @@ function requestBodyComponent(doc, ref) {
     const target = node.$ref;
     if (!target.startsWith("#/components/requestBodies/")) {
       throw new Error(
-        `unexpected requestBody $ref target: ${target} — a request body is ` +
+        `unexpected requestBody $ref target: ${target}. A request body is ` +
           `either inline on the operation or a pointer into ` +
           `#/components/requestBodies`,
       );
@@ -933,7 +933,7 @@ export function sliceOf(doc, slice) {
     if (requestBody?.mediaTypes !== undefined && slice.gate !== false) {
       throw new Error(
         `${id} publishes its body as ${requestBody.mediaTypes.join(", ")} ` +
-          `and this slice is gated — the pre-dispatch gate validates ` +
+          `and this slice is gated, but the pre-dispatch gate validates ` +
           `application/json, so the route would report as gated with nothing ` +
           `checking its body`,
       );
@@ -1010,10 +1010,10 @@ export function sliceOf(doc, slice) {
       } catch (error) {
         throw new Error(
           `${slice.file}: ${schemaName} carries a pattern JavaScript cannot ` +
-            `compile — ${pattern} (${error.message}). Either teach ` +
+            `compile: ${pattern} (${error.message}). Either teach ` +
             `compilePattern in lib/emulator/openapi/schema.ts to translate ` +
             `it, or hand the property to its handler with handlerOwned and ` +
-            `say why — the emulator must not look like it enforces a rule ` +
+            `say why. The emulator must not look like it enforces a rule ` +
             `it ignores.`,
         );
       }
@@ -1541,7 +1541,7 @@ export async function main(argv = process.argv) {
       throw new Error(
         `${slice.out}: the catalog still names a live PayPal authority. ` +
           `Only example VALUES are rewritten to the sandbox host, so this one ` +
-          `is somewhere else in the document — find it, and either widen ` +
+          `is somewhere else in the document. Find it, and either widen ` +
           `sandboxed() to cover that position or drop the field, and say which ` +
           `in the generated README.`,
       );
@@ -1595,8 +1595,8 @@ export async function main(argv = process.argv) {
     .filter((id, index, all) => all.indexOf(id) !== index);
   if (duplicates.length > 0) {
     throw new Error(
-      `two families publish the same operation id: ${duplicates.join(", ")} — ` +
-        `the Explorer addresses an operation by id alone, so they have to be unique`,
+      `two families publish the same operation id: ${duplicates.join(", ")}. ` +
+        `The Explorer addresses an operation by id alone, so they have to be unique`,
     );
   }
   summaries.sort((a, b) => a.id.localeCompare(b.id));

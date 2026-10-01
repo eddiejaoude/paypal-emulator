@@ -437,8 +437,8 @@ const points = (n) => (hundredths(n) / 100).toFixed(2);
  * without a coverage run.
  *
  * The refusal is the only path that sets `process.exitCode` or throws, and it
- * is reached from `pct < floor` alone, exactly as before #442, with its text
- * byte for byte as it was (the raw figure included): the other two lines are
+ * is reached from `pct < floor` alone, exactly as before #442, with the raw
+ * figure in its text (#460 swapped its dash for a semicolon): the other two lines are
  * advisory, printed where the old "bump" nudge printed, so neither can refuse
  * a commit. Thrown after the reports are written, so lcov and the summary are
  * still produced.
@@ -452,7 +452,7 @@ export const enforceUnitFloor = (pct, floor) => {
   if (state === "below") {
     console.error(
       `\n\u2717 Unit line coverage ${pct}% is below the floor ${floor}%.\n` +
-        `  Add tests. Floors only ratchet up \u2014 never lower one.\n`,
+        `  Add tests. Floors only ratchet up; never lower one.\n`,
     );
     process.exitCode = 1;
     throw new Error(`unit coverage ${pct}% < floor ${floor}%`);

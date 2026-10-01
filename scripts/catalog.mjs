@@ -29,12 +29,12 @@ function usage() {
 
 Commands:
   status   in-sync / drift summary
-  plan     dry-run diff — what apply would change (no writes)
+  plan     dry-run diff: what apply would change (no writes)
   apply    reconcile the environment with paypal.catalog.ts
 
 Env:
   offline  the built-in emulator (no credentials)
-  sandbox  PayPal sandbox — Studio must be running in sandbox mode
+  sandbox  PayPal sandbox; Studio must be running in sandbox mode
 
 Requires a running Studio (npm run dev). Override its URL with STUDIO_URL.`);
 }
@@ -117,10 +117,10 @@ async function cmdStatus(env) {
   header(env, json.mode);
   const s = json.summary;
   if (json.blocked) {
-    console.log(yellow("  ⚠ blocked — an immutable change needs a revision"));
+    console.log(yellow("  ⚠ blocked: an immutable change needs a revision"));
   } else if (json.drift) {
     console.log(
-      yellow(`  ⚠ drift — ${s.create} to create, ${s.update} to change`),
+      yellow(`  ⚠ drift: ${s.create} to create, ${s.update} to change`),
     );
   } else {
     console.log(green("  ✓ in sync"));
@@ -136,7 +136,7 @@ async function cmdPlan(env) {
   console.log("");
   const actionable = json.changes.filter((ch) => ch.kind !== "noop");
   if (actionable.length === 0) {
-    console.log(green("  ✓ in sync — nothing to apply."));
+    console.log(green("  ✓ in sync, nothing to apply."));
     return;
   }
   printChanges(json.changes);
@@ -169,14 +169,14 @@ async function cmdApply(env) {
       json.changes.filter((ch) => ch.kind === "plan-immutable-block"),
     );
     console.log(
-      red("\n  ✗ Nothing applied — an immutable change needs a revision.") +
+      red("\n  ✗ Nothing applied: an immutable change needs a revision.") +
         dim(" (revision flow: a later phase)"),
     );
     process.exit(1);
   }
 
   if (json.applied.length === 0) {
-    console.log(green("  ✓ Already in sync — nothing to apply."));
+    console.log(green("  ✓ Already in sync, nothing to apply."));
     return;
   }
 
