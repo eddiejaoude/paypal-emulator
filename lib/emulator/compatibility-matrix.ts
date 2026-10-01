@@ -207,14 +207,14 @@ const SUBSCRIPTION_CAPTURE_RUN_FIVE: SandboxComparison = {
  * one is the order patch whose `path` is not a string, on the
  * `details[].value` difference #612 tracks.
  *
- * 713fb39 is the executed head and is named in the prose, as the #315
- * record above does. It is not the cited commit, because a branch head does
- * not survive a squash merge and the guard needs a commit `main` contains.
- * The citation is 0ac8d11, the main commit the branch was cut from: the
- * nearest commit `main` is sure to contain, though it carries none of the
- * steps the runs measured. The run-five records took the other route (cite
- * the head, merge with a merge commit, #391); that choice belongs to the
- * merge, not to this record.
+ * 713fb39 is the executed head and is named in the prose, as the header
+ * comment above describes for PR #315. It is not the cited commit, because
+ * a branch head does not survive a squash merge and the guard needs a
+ * commit `main` contains. The citation is 0ac8d11, the main commit the
+ * branch was cut from: the nearest commit `main` is sure to contain, though
+ * it carries none of the steps the runs measured. The run-five records took
+ * the other route (cite the head, merge with a merge commit, #391); that
+ * choice belongs to the merge, not to this record.
  */
 const ORDERS_RUN_624 = {
   commit: "0ac8d11",
@@ -396,7 +396,7 @@ const ORDERS_PATCH_RUN_318: SandboxComparison = {
     "difference this run is the first to show: sandbox now echoes " +
     "`details[].value` there and the emulator does not (#612). The #418 " +
     "probe's other readings for this route (c2971cc, 2026-09-15) still " +
-    "hold, and #624's credentialed runs the same day sent all five steps " +
+    "hold, and #624's credentialed runs on 2026-10-01 sent all five steps " +
     "again and printed the same answers",
 };
 
