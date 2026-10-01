@@ -11,6 +11,7 @@
  * shell expands nothing in it. The token variable is the one deliberate
  * exception, and it sits outside those quotes, in double quotes of its own.
  */
+import { TOKEN_VARIABLE } from "@/lib/postman";
 import { MASK } from "@/lib/redact";
 
 export interface RecordedRequest {
@@ -27,8 +28,12 @@ function shellQuote(value: string): string {
   return `'${value.replaceAll("'", `'\\''`)}'`;
 }
 
-/** The variable the Authorization header reads the token from. */
-const TOKEN_VARIABLE = "$PAYPAL_ACCESS_TOKEN";
+/**
+ * The shell reference the Authorization header reads the token from. Same
+ * name the Postman export declares as its collection variable, so the two
+ * substitutions cannot drift apart.
+ */
+const TOKEN_REFERENCE = `$${TOKEN_VARIABLE}`;
 
 /**
  * A scheme the shell leaves alone inside double quotes: letters, digits,
@@ -47,8 +52,8 @@ const PLAIN_SCHEME = /^[A-Za-z0-9_-]+$/;
  */
 function authorizationArg(scheme: string): string {
   return PLAIN_SCHEME.test(scheme)
-    ? `"Authorization: ${scheme} ${TOKEN_VARIABLE}"`
-    : `${shellQuote(`Authorization: ${scheme} `)}"${TOKEN_VARIABLE}"`;
+    ? `"Authorization: ${scheme} ${TOKEN_REFERENCE}"`
+    : `${shellQuote(`Authorization: ${scheme} `)}"${TOKEN_REFERENCE}"`;
 }
 
 export function buildCurlCommand(req: RecordedRequest): string {
