@@ -11,7 +11,7 @@ Everything is reviewable in a PR, every teammate and environment gets the same c
 
 ## The mental model
 
-PayPal has two quirks that make this a **reconcile**, not a sync: apply is create-or-update, never delete:
+PayPal has two quirks that make this a **reconcile**, not a sync, because apply is create-or-update, never delete:
 
 - **Nothing is deleted.** Products persist forever; plans can only be deactivated. Apply never removes anything.
 - **Plans are mostly immutable.** A plan's **price** changes in place (`update-pricing-schemes`), and its **name** and **description** change in place too (`PATCH /v1/billing/plans/{id}`). **Interval, currency, product, and trial** are fixed at creation, so changing one means a _new_ plan. A plan that has been **deactivated** in PayPal is reactivated (`/activate`), not recreated.

@@ -1051,9 +1051,9 @@ signature on it.
 `mobile` (Pixel 7: touch input, a 2.625 device pixel ratio, mobile viewport
 emulation) and `webkit` (Desktop Safari) run over the read-only surfaces. They
 are not a substitute for `e2e/responsive.spec.ts`, which covers narrow widths
-in Chromium: the device project exists for what a resized window cannot show:
-a control that answers a mouse but not a tap, or a client component that only
-throws in Safari.
+in Chromium: the device project exists for what a resized window cannot show,
+such as a control that answers a mouse but not a tap, or a client component
+that only throws in Safari.
 
 ## Coverage
 
