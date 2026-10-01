@@ -49,7 +49,7 @@ import { invalid, validationFailure } from "@/lib/emulator/validate";
 import { isRecord } from "@/lib/type-guards";
 import { WEBHOOK_EVENTS } from "@/types";
 import { nowIso } from "@/lib/now";
-import { roundMinorUnits } from "@/lib/money";
+import { CURRENCY_CODE, roundMinorUnits } from "@/lib/money";
 import { sleep } from "@/lib/sleep";
 
 /**
@@ -375,7 +375,11 @@ export async function handleGetRefund(
 // says it follows from a measured one. Sandbox refuses in three layers, and
 // so does this: the body's STRUCTURE first (400 INVALID_REQUEST, one detail),
 // then its FIELD rules (400 VALIDATION_ERROR, every failing rule), then the
-// business rule on the country (422).
+// business rules on the currency and the country (422). The order between
+// the layers is measured too, on bodies that break two at once: a malformed
+// `purchase_units` beside a three-letter country answers the structure, a
+// lower-case currency beside a bad `value` answers the field rule, and
+// `C2` beside a lower-case currency answers the currency.
 
 /** The payment sources `preferences.payment_source_constraint` may name. */
 const PAYMENT_SOURCES: Record<string, true> = {
@@ -423,7 +427,14 @@ function malformed(field: string): EmulatorResponse {
   );
 }
 
-/** The first structural refusal the body earns, or null. */
+/**
+ * The first structural refusal the body earns, or null. Within an `amount`
+ * the first member written is the one reported, which is how a streaming
+ * deserializer meets them (measured: `{}` in both `currency_code` and
+ * `value` reports whichever the body names first). Across the body's other
+ * members the order below is the handler's: no measured body broke two of
+ * them at once.
+ */
 function eligibilityStructureFailure(body: unknown): EmulatorResponse | null {
   // `[]` measured; any other non-object body fails the same way.
   if (!isRecord(body)) return malformed("");
@@ -431,16 +442,28 @@ function eligibilityStructureFailure(body: unknown): EmulatorResponse | null {
   const { customer, purchase_units: units, preferences } = body;
   if (customer !== undefined && !isRecord(customer))
     return malformed("customer");
+  // `{}` and `[]` measured: a structure where the code's text belongs.
+  const country = isRecord(customer) ? customer.country_code : undefined;
+  if (typeof country === "object" && country !== null) {
+    return malformed("customer.country_code");
+  }
 
   if (units !== undefined) {
     // `"x"` and `["x"]` both measured as `purchase_units`.
     if (!Array.isArray(units) || !units.every(isRecord)) {
       return malformed("purchase_units");
     }
-    if (
-      units.some((unit) => unit.amount !== undefined && !isRecord(unit.amount))
-    ) {
-      return malformed("purchase_units.amount");
+    for (const { amount } of units) {
+      if (amount === undefined) continue;
+      if (!isRecord(amount)) return malformed("purchase_units.amount");
+      // `{}` and `[]` measured in `value`, `{}` in `currency_code`, and in
+      // the second unit as in the first: the field name carries no index.
+      for (const [member, value] of Object.entries(amount)) {
+        const scalar = member === "currency_code" || member === "value";
+        if (scalar && typeof value === "object" && value !== null) {
+          return malformed(`purchase_units.amount.${member}`);
+        }
+      }
     }
   }
 
@@ -508,6 +531,19 @@ interface EligibilityDetail {
 }
 
 /**
+ * A scalar member as the text sandbox's deserializer reads it, or undefined
+ * when the body leaves it out. Measured on `country_code`, `currency_code`
+ * and `value`: `null` answers as an absent member does, and a number or a
+ * boolean is read as its text, so `12` meets the country pattern as "12"
+ * and `true` meets the money pattern as "true". A structure never reaches
+ * here, because the structure layer refuses it first.
+ */
+function scalarText(value: unknown): string | undefined {
+  if (value === undefined || value === null) return undefined;
+  return typeof value === "string" ? value : String(value);
+}
+
+/**
  * Every field rule the (structurally sound) body breaks. The field names are
  * sandbox's, not the document's: `eligibility_purchase_unit_requests` for
  * `purchase_units`, and the bare leaf (`currency_code`, `value`,
@@ -518,16 +554,16 @@ function eligibilityFieldViolations(
 ): EligibilityDetail[] {
   const details: EligibilityDetail[] = [];
   const customer = isRecord(body.customer) ? body.customer : {};
-  const country = customer.country_code;
+  const country = scalarText(customer.country_code);
   if (country !== undefined) {
-    // `"USA"` answers both issues; `"us"` and `12` answer the syntax alone.
-    if (typeof country === "string" && country.length !== 2) {
+    // `"USA"` and `true` answer both issues; `"us"` and `12` the syntax alone.
+    if (country.length !== 2) {
       details.push({
         field: "customer.country_code",
         issue: "INVALID_STRING_LENGTH",
       });
     }
-    if (typeof country !== "string" || !COUNTRY_CODE.test(country)) {
+    if (!COUNTRY_CODE.test(country)) {
       details.push({
         field: "customer.country_code",
         issue: "INVALID_PARAMETER_SYNTAX",
@@ -547,20 +583,21 @@ function eligibilityFieldViolations(
   }
   for (const unit of units ?? []) {
     if (!isRecord(unit.amount)) continue;
-    const currency = unit.amount.currency_code;
+    const currency = scalarText(unit.amount.currency_code);
+    // `null` measured as missing; `"US"`, `12` and `true` as the length.
     if (currency === undefined) {
       details.push({
         field: "currency_code",
         issue: "MISSING_REQUIRED_PARAMETER",
       });
-    } else if (asString(currency).length !== 3) {
+    } else if (currency.length !== 3) {
       details.push({ field: "currency_code", issue: "INVALID_STRING_LENGTH" });
     }
-    // An absent or empty value is answered 200, and so is `100` as a number:
-    // sandbox reads it as its text, which the pattern accepts.
-    const value = unit.amount.value;
-    const text = typeof value === "number" ? String(value) : asString(value);
-    if (value !== undefined && text !== "" && !MONEY_VALUE.test(text)) {
+    // An absent, null or empty value is answered 200, and so are `100` and
+    // `1.5` as numbers, whose text the pattern accepts. `true` and `false`
+    // are refused, as their text is not a number.
+    const value = scalarText(unit.amount.value);
+    if (value !== undefined && value !== "" && !MONEY_VALUE.test(value)) {
       details.push({ field: "value", issue: "INVALID_PARAMETER_SYNTAX" });
     }
   }
@@ -632,8 +669,36 @@ export function handleFindEligibleMethods(body: unknown): EmulatorResponse {
   const violations = eligibilityFieldViolations(request);
   if (violations.length > 0) return eligibilityValidationError(violations);
 
+  // A three-character code that is not three upper-case letters passes the
+  // field rules and fails here, for the first unit that carries one:
+  // `"usd"`, `"US1"` and `123` (read as "123") measured, as was the second
+  // unit's index. A well-formed code PayPal does not support (`"XYZ"`) is
+  // refused here too on sandbox, and not by this handler, which holds no
+  // list of supported currencies (#703).
+  const units = Array.isArray(request.purchase_units)
+    ? request.purchase_units
+    : [];
+  const badCurrency = units.findIndex((unit) => {
+    const amount = isRecord(unit) ? unit.amount : undefined;
+    const code = isRecord(amount)
+      ? scalarText(amount.currency_code)
+      : undefined;
+    return code !== undefined && !CURRENCY_CODE.test(code);
+  });
+  if (badCurrency !== -1) {
+    return unprocessableAll([
+      {
+        field: `/purchase_units/${badCurrency}/amount/currency_code`,
+        location: "body",
+        issue: "INVALID_CURRENCY_CODE",
+        description:
+          "Currency code is invalid or is not currently supported. Please refer https://developer.paypal.com/docs/api/reference/currency-codes/ for list of supported currency codes.",
+      },
+    ]);
+  }
+
   const customer = isRecord(request.customer) ? request.customer : {};
-  const country = asString(customer.country_code);
+  const country = scalarText(customer.country_code);
   // `C2` passes the pattern and fails here, measured.
   if (country === "C2") {
     return unprocessableAll([

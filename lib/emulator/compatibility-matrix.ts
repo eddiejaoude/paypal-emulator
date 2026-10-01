@@ -443,7 +443,8 @@ const TRACKER_PATCH_PROBE: SandboxComparison = {
 /**
  * Measured by hand against sandbox while the route was written, on the base
  * it was written on: the emulator served nothing there, so the run compared
- * sandbox's answers with what the handler was then built to answer.
+ * sandbox's answers with what the handler was then built to answer. A fourth
+ * round, in PR #699's review, measured the bodies the first three left out.
  */
 const ELIGIBILITY_PROBE: SandboxComparison = {
   kind: "compared",
@@ -455,10 +456,15 @@ const ELIGIBILITY_PROBE: SandboxComparison = {
     "this route was not yet served: the answer's shape (eligibility by " +
     "presence, PayPal with can_be_vaulted, supplementary_data with the " +
     "buyer's country), the INCLUDE and EXCLUDE constraint, and the envelope, " +
-    "field and issue of every refusal the handler answers. Each refusal is " +
-    "pinned in tests/unit/emulator-find-eligible-methods.test.ts. Not " +
-    "compared: the `links` decoration on the INVALID_REQUEST refusals, the " +
-    "email, phone and channel rules, and include_account_details",
+    "field and issue of every refusal the handler answers. A fourth round " +
+    "(PR #699's review, 27 requests) measured a structure, a null, a number " +
+    "and a boolean in each scalar member of customer and amount, the " +
+    "currency's 422, and bodies that break two layers at once, which is " +
+    "where the order between the layers comes from. Each refusal is pinned " +
+    "in tests/unit/emulator-find-eligible-methods.test.ts. Not compared: " +
+    "the `links` decoration on the INVALID_REQUEST refusals, the email, " +
+    "phone and channel rules, include_account_details, and which " +
+    "well-formed currency codes sandbox supports (#703)",
 };
 
 // ─── The contract scenarios, by the name they carry ──────────────────────────
@@ -664,6 +670,11 @@ const ELIGIBILITY_NO_ACCOUNT_DETAILS =
   "include_account_details and include_vault_tokens are accepted and add " +
   "nothing: there is no buyer account to recognize and no vaulted token to " +
   "return.";
+
+const ELIGIBILITY_SUPPORTED_CURRENCY =
+  "A well-formed currency code PayPal does not support (`XYZ`) answers 200, " +
+  "where sandbox answers 422 INVALID_CURRENCY_CODE: Studio holds no list of " +
+  "supported currencies (#703).";
 
 // ─── The rows ────────────────────────────────────────────────────────────────
 
@@ -906,6 +917,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
       ELIGIBILITY_PAYPAL_ONLY,
       ELIGIBILITY_NO_BUYER_COUNTRY,
       ELIGIBILITY_NO_ACCOUNT_DETAILS,
+      ELIGIBILITY_SUPPORTED_CURRENCY,
     ],
     scenarios: [],
     driftFields: [],

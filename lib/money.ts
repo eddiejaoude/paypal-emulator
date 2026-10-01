@@ -33,15 +33,16 @@ export function roundMinorUnits(value: number): number {
  * ISO-4217 as PayPal wants it: three upper-case letters.
  *
  * The one declaration of what Studio accepts as a currency code (#545). The
- * Server Actions, the emulator's 400 rules, the MCP tools (which also
- * advertise it as a JSON Schema `pattern`), the Transaction Search filters
- * and the catalog all test against this instance, so a change to the rule
- * lands everywhere at once, with one measured exception: Invoicing v2's
- * `detail.currency_code` 400 rule passes its own case-insensitive
- * `INVOICE_CURRENCY_CODE` (lib/emulator/handlers/invoicing.ts), because
- * sandbox was measured accepting lower case there (PR #259, #265), and it
- * will not follow a change made here. No `g` flag, so the instance is
- * stateless and safe to share.
+ * Server Actions, the emulator's 400 rules (and the 422 find-eligible-methods
+ * answers, #619), the MCP tools (which also advertise it as a JSON Schema
+ * `pattern`), the Transaction Search filters and the catalog all test
+ * against this instance, so a change to the rule lands everywhere at once,
+ * with one measured exception: Invoicing v2's `detail.currency_code` 400
+ * rule passes its own case-insensitive `INVOICE_CURRENCY_CODE`
+ * (lib/emulator/handlers/invoicing.ts), because sandbox was measured
+ * accepting lower case there (PR #259, #265), and it will not follow a
+ * change made here. No `g` flag, so the instance is stateless and safe to
+ * share.
  */
 export const CURRENCY_CODE = /^[A-Z]{3}$/;
 

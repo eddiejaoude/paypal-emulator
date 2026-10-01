@@ -2,10 +2,11 @@
  * Payments v2 `POST /v2/payments/find-eligible-methods`, offline.
  *
  * Every refusal asserted here was measured on api-m.sandbox.paypal.com on
- * 2026-10-01 (#619) and is pinned with sandbox's own envelope, field name and
- * issue, because the route is ungated: the gate in lib/emulator/openapi would
- * answer each of them INVALID_REQUEST with a JSON pointer, which is the wrong
- * envelope on the field rules and the wrong field name on all of them.
+ * 2026-10-01 (#619, and again in PR #699's review), and so was the order
+ * between the layers. Each is pinned with sandbox's own envelope, field name
+ * and issue, because the route is ungated: the gate in lib/emulator/openapi
+ * would answer each of them INVALID_REQUEST with a JSON pointer, which is the
+ * wrong envelope on the field rules and the wrong field name on all of them.
  *
  * The answers go through `handleEmulatorRequest`, the router, so a test also
  * proves the route is dispatched and that the gate leaves it to its handler.
@@ -110,6 +111,19 @@ describe("find-eligible-methods answers", () => {
     expect(res.status).toBe(200);
   });
 
+  it("reads a null member as one the body left out", async () => {
+    // Measured: a null country answers 200 like an absent one, and a null
+    // value is answered as an absent value is.
+    const res = await find({
+      customer: { country_code: null },
+      purchase_units: [{ amount: { currency_code: "USD", value: null } }],
+    });
+    expect(res.status).toBe(200);
+    expect(body(res)).toEqual({
+      eligible_methods: { paypal: { can_be_vaulted: true } },
+    });
+  });
+
   it("boundary, accepts ten purchase units and refuses eleven", async () => {
     const unit = { amount: { currency_code: "USD", value: "1.00" } };
     expect(
@@ -148,6 +162,41 @@ describe("find-eligible-methods refuses a malformed structure", () => {
       { purchase_units: [{ amount: "x" }] },
       "purchase_units.amount",
     ],
+    [
+      "a country that is a structure",
+      { customer: { country_code: {} } },
+      "customer.country_code",
+    ],
+    [
+      "a country that is an array",
+      { customer: { country_code: [] } },
+      "customer.country_code",
+    ],
+    [
+      "a currency that is a structure",
+      { purchase_units: [{ amount: { currency_code: {}, value: "1.00" } }] },
+      "purchase_units.amount.currency_code",
+    ],
+    [
+      "a value that is a structure",
+      { purchase_units: [{ amount: { currency_code: "USD", value: {} } }] },
+      "purchase_units.amount.value",
+    ],
+    [
+      "a value that is an array",
+      { purchase_units: [{ amount: { currency_code: "USD", value: [] } }] },
+      "purchase_units.amount.value",
+    ],
+    [
+      "a structure in the second unit, under the same field name",
+      {
+        purchase_units: [
+          { amount: { currency_code: "USD", value: "1.00" } },
+          { amount: { currency_code: "USD", value: {} } },
+        ],
+      },
+      "purchase_units.amount.value",
+    ],
     ["preferences that are not an object", withPreferences("x"), "preferences"],
     [
       "a payment flow outside its enum",
@@ -171,6 +220,27 @@ describe("find-eligible-methods refuses a malformed structure", () => {
       }),
     ]);
   });
+
+  it.each([
+    [
+      "currency first",
+      { currency_code: {}, value: {} },
+      "purchase_units.amount.currency_code",
+    ],
+    [
+      "value first",
+      { value: {}, currency_code: {} },
+      "purchase_units.amount.value",
+    ],
+  ])(
+    "reports the amount member the body writes first: %s",
+    async (_name, amount, field) => {
+      const res = await find({ purchase_units: [{ amount }] });
+      expect(body(res).details).toEqual([
+        expect.objectContaining({ field, issue: "MALFORMED_REQUEST_JSON" }),
+      ]);
+    },
+  );
 
   it.each([
     [
@@ -246,13 +316,28 @@ describe("find-eligible-methods refuses a field rule", () => {
       [{ field: "currency_code", issue: "MISSING_REQUIRED_PARAMETER" }],
     ],
     [
+      "a currency that is null, read as missing",
+      { purchase_units: [{ amount: { currency_code: null, value: "1.00" } }] },
+      [{ field: "currency_code", issue: "MISSING_REQUIRED_PARAMETER" }],
+    ],
+    [
       "a two-letter currency",
       { purchase_units: [{ amount: { currency_code: "US", value: "1.00" } }] },
       [{ field: "currency_code", issue: "INVALID_STRING_LENGTH" }],
     ],
     [
+      "a boolean currency, read as its text",
+      { purchase_units: [{ amount: { currency_code: true, value: "1.00" } }] },
+      [{ field: "currency_code", issue: "INVALID_STRING_LENGTH" }],
+    ],
+    [
       "a value that is not a number",
       { purchase_units: [{ amount: { currency_code: "USD", value: "abc" } }] },
+      [{ field: "value", issue: "INVALID_PARAMETER_SYNTAX" }],
+    ],
+    [
+      "a boolean value, read as its text",
+      { purchase_units: [{ amount: { currency_code: "USD", value: true } }] },
       [{ field: "value", issue: "INVALID_PARAMETER_SYNTAX" }],
     ],
     [
@@ -286,14 +371,57 @@ describe("find-eligible-methods refuses a field rule", () => {
     expect(body(res).details).toEqual(details);
   });
 
-  it("refuses the structure before the fields, as sandbox does", async () => {
-    // A bad country beside a malformed purchase-unit list: the deserializer
-    // answers, and the validator never runs.
+  it("answers a boolean country with both country issues", async () => {
+    // "true" is four characters and not a code. Sandbox's order between the
+    // two issues differs from its order for "USA", so only the set is pinned.
+    const res = await find({ customer: { country_code: true } });
+    expect(body(res).name).toBe("VALIDATION_ERROR");
+    expect(body(res).details).toHaveLength(2);
+    expect(body(res).details).toEqual(
+      expect.arrayContaining([
+        { field: "customer.country_code", issue: "INVALID_STRING_LENGTH" },
+        { field: "customer.country_code", issue: "INVALID_PARAMETER_SYNTAX" },
+      ]),
+    );
+  });
+});
+
+describe("find-eligible-methods refuses a business rule", () => {
+  it.each([
+    ["a lower-case code", "usd"],
+    ["a code with a digit", "US1"],
+    ["a three-digit number, read as its text", 123],
+  ])("422 INVALID_CURRENCY_CODE for %s", async (_name, currency_code) => {
     const res = await find({
-      customer: { country_code: "USA" },
-      purchase_units: "x",
+      purchase_units: [{ amount: { currency_code, value: "1.00" } }],
     });
-    expect(body(res).name).toBe("INVALID_REQUEST");
+    expect(res.status).toBe(422);
+    expect(body(res).name).toBe("UNPROCESSABLE_ENTITY");
+    expect(body(res).details).toEqual([
+      expect.objectContaining({
+        field: "/purchase_units/0/amount/currency_code",
+        location: "body",
+        issue: "INVALID_CURRENCY_CODE",
+      }),
+    ]);
+  });
+
+  it("names the first unit whose currency is refused, by its index", async () => {
+    const unit = (currency_code: string) => ({
+      amount: { currency_code, value: "1.00" },
+    });
+    const second = await find({ purchase_units: [unit("USD"), unit("usd")] });
+    expect(body(second).details).toEqual([
+      expect.objectContaining({
+        field: "/purchase_units/1/amount/currency_code",
+      }),
+    ]);
+    const both = await find({ purchase_units: [unit("usd"), unit("eur")] });
+    expect(body(both).details).toEqual([
+      expect.objectContaining({
+        field: "/purchase_units/0/amount/currency_code",
+      }),
+    ]);
   });
 
   it("refuses C2 as a country PayPal does not accept here, after its pattern passes", async () => {
@@ -304,6 +432,45 @@ describe("find-eligible-methods refuses a field rule", () => {
         field: "customer/country_code",
         issue: "INVALID_COUNTRY_CODE",
       }),
+    ]);
+  });
+});
+
+describe("find-eligible-methods refuses one layer at a time", () => {
+  it("refuses the structure before the fields, as sandbox does", async () => {
+    // A bad country beside a malformed purchase-unit list: the deserializer
+    // answers, and the validator never runs. This exact body was measured.
+    const res = await find({
+      customer: { country_code: "USA" },
+      purchase_units: "x",
+    });
+    expect(body(res).name).toBe("INVALID_REQUEST");
+    expect(body(res).details).toEqual([
+      expect.objectContaining({
+        field: "purchase_units",
+        issue: "MALFORMED_REQUEST_JSON",
+      }),
+    ]);
+  });
+
+  it("refuses a field rule before a business rule, as sandbox does", async () => {
+    const res = await find({
+      purchase_units: [{ amount: { currency_code: "usd", value: "abc" } }],
+    });
+    expect(res.status).toBe(400);
+    expect(body(res).details).toEqual([
+      { field: "value", issue: "INVALID_PARAMETER_SYNTAX" },
+    ]);
+  });
+
+  it("refuses the currency before the country, as sandbox does", async () => {
+    const res = await find({
+      customer: { country_code: "C2" },
+      purchase_units: [{ amount: { currency_code: "usd", value: "1.00" } }],
+    });
+    expect(res.status).toBe(422);
+    expect(body(res).details).toEqual([
+      expect.objectContaining({ issue: "INVALID_CURRENCY_CODE" }),
     ]);
   });
 });
