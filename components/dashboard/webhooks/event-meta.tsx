@@ -10,6 +10,7 @@
 import type { WebhookEvent, WebhookDeliveryStatus } from "@/types";
 import { InspectJourneyLink } from "@/components/dashboard/inspect-journey-link";
 import { CopyButton } from "@/components/ui/copy-button";
+import { SectionLabel } from "@/components/ui/section-label";
 import { fmtDateTimeShort } from "@/lib/format";
 import { FORWARD_BLOCK_REASONS } from "@/lib/webhook-policy";
 import {
@@ -208,9 +209,12 @@ export function EventMeta({ event }: { event: WebhookEvent }) {
           <div className="mt-2 grid gap-2 sm:grid-cols-2">
             {event.resourceId ? (
               <div className="rounded border border-zinc-800 bg-zinc-950/60 p-2">
-                <p className="text-[10px] uppercase tracking-wide text-zinc-500">
+                <SectionLabel
+                  as="p"
+                  className="text-[10px] font-normal tracking-wide"
+                >
                   {event.resourceType || "Resource"}
-                </p>
+                </SectionLabel>
                 <div className="mt-1 flex min-w-0 items-center gap-2">
                   <p className="min-w-0 truncate font-mono text-xs text-zinc-300">
                     {event.resourceId}
@@ -228,9 +232,12 @@ export function EventMeta({ event }: { event: WebhookEvent }) {
             ) : null}
             {event.relatedOrderId && (
               <div className="rounded border border-zinc-800 bg-zinc-950/60 p-2">
-                <p className="text-[10px] uppercase tracking-wide text-zinc-500">
+                <SectionLabel
+                  as="p"
+                  className="text-[10px] font-normal tracking-wide"
+                >
                   Order
-                </p>
+                </SectionLabel>
                 <div className="mt-1 flex min-w-0 items-center gap-2">
                   <p className="min-w-0 truncate font-mono text-xs text-zinc-300">
                     {event.relatedOrderId}
@@ -248,9 +255,12 @@ export function EventMeta({ event }: { event: WebhookEvent }) {
             )}
             {event.relatedSubscriptionId && (
               <div className="rounded border border-zinc-800 bg-zinc-950/60 p-2">
-                <p className="text-[10px] uppercase tracking-wide text-zinc-500">
+                <SectionLabel
+                  as="p"
+                  className="text-[10px] font-normal tracking-wide"
+                >
                   Subscription
-                </p>
+                </SectionLabel>
                 <div className="mt-1 flex min-w-0 items-center gap-2">
                   <p className="min-w-0 truncate font-mono text-xs text-zinc-300">
                     {event.relatedSubscriptionId}
@@ -276,7 +286,7 @@ export function EventMeta({ event }: { event: WebhookEvent }) {
           >
             {event.retries}
           </p>
-          <p className="mt-1 text-xs text-zinc-500">
+          <p className="mt-1 text-xs text-zinc-400">
             {event.retries === 1 ? "retry recorded" : "retries recorded"}
           </p>
         </div>
