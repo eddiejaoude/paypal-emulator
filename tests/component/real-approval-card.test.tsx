@@ -17,23 +17,42 @@
 import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import type { ApprovedOrderSync } from "@/lib/approval-sync";
+import type * as StateStoreModule from "@/lib/state-store";
 import { RealApprovalCard } from "@/components/approval/real-approval-card";
+import { LEAVE_SNAPSHOT_ACTION, SYNC_SANDBOX_ACTION } from "@/lib/mode-copy";
 import { tempDataDir } from "../support/temp-data-dir";
 
 // Studio's PayPal client asks state.json whether the sandbox snapshot
 // is on (#292) before every request, so it needs a data dir to ask.
 tempDataDir("real-approval-card");
 
-const h = vi.hoisted(() => ({ order: null as unknown }));
+const h = vi.hoisted(() => ({
+  order: null as unknown,
+  snapshot: false,
+  syncCalls: { n: 0 },
+}));
 
 vi.mock("@/lib/approval-sync", () => ({
-  syncApprovedOrder: async () => h.order,
-  syncApprovedSubscription: async () => null,
+  syncApprovedOrder: async () => {
+    h.syncCalls.n++;
+    return h.order;
+  },
+  syncApprovedSubscription: async () => {
+    h.syncCalls.n++;
+    return null;
+  },
+}));
+
+vi.mock("@/lib/state-store", async (importOriginal) => ({
+  ...(await importOriginal<typeof StateStoreModule>()),
+  sandboxSnapshotActive: () => h.snapshot,
 }));
 
 /** Render the order half of the card for one sync outcome. */
 async function renderOrderReturn(sync: ApprovedOrderSync) {
   h.order = sync;
+  h.snapshot = false;
+  h.syncCalls.n = 0;
   return render(
     await RealApprovalCard({
       ret: { kind: "real-order", id: "O-RETURN-1", cancelled: false },
@@ -75,5 +94,50 @@ describe("RealApprovalCard, order return", () => {
     });
 
     expect(screen.getByText("£42.50")).toBeTruthy();
+  });
+});
+
+describe("RealApprovalCard in the sandbox snapshot", () => {
+  // #292: the buyer approved at PayPal, and the snapshot neither fetches the
+  // resource nor writes it. This page has no Go back online control, so the
+  // card says where that control is and what then shows the resource.
+  it.each([
+    { kind: "real-order", id: "O-SNAP-1", noun: "order" },
+    { kind: "real-subscription", id: "I-SNAP-1", noun: "subscription" },
+  ] as const)(
+    "a $noun approval is at PayPal and syncs after leaving",
+    async ({ kind, id, noun }) => {
+      h.snapshot = true;
+      h.syncCalls.n = 0;
+
+      const { container } = render(
+        await RealApprovalCard({ ret: { kind, id, cancelled: false } }),
+      );
+      const text = container.textContent ?? "";
+
+      expect(text).toMatch(/Approved at PayPal/);
+      expect(text).toContain(`this ${noun} is not on your dashboard yet`);
+      expect(text).toContain(
+        `click ${LEAVE_SNAPSHOT_ACTION}, then ${SYNC_SANDBOX_ACTION}`,
+      );
+      expect(
+        screen.getByRole("link", { name: "dashboard" }).getAttribute("href"),
+      ).toBe("/dashboard");
+      expect(screen.getByText(id)).toBeTruthy();
+      expect(h.syncCalls.n).toBe(0);
+    },
+  );
+
+  it("a cancel landing is still the cancelled card", async () => {
+    // Boundary: a cancel reads nothing from PayPal, so the snapshot changes
+    // nothing about it.
+    h.snapshot = true;
+    const { container } = render(
+      await RealApprovalCard({
+        ret: { kind: "real-order", id: "O-SNAP-2", cancelled: true },
+      }),
+    );
+    expect(container.textContent ?? "").toMatch(/Checkout cancelled/);
+    expect(container.textContent ?? "").not.toMatch(/Approved at PayPal/);
   });
 });
