@@ -682,6 +682,12 @@ test.describe("Disputes list paging", () => {
       name: "disputes pagination",
     });
     await expect(pager).toContainText("1–100 of 150 disputes");
+    // The headline counts open and resolved disputes, which depend on the
+    // sample seed, so page 2 has to repeat page 1's rather than match a fixed
+    // string: a page-scoped count would change it.
+    const headline = page.locator("h1 + p");
+    const wholeTable = await headline.textContent();
+    expect(wholeTable).toContain("awaiting a response");
 
     // The pager is the last stop on the page, so the walk to it is backwards
     // from the end rather than forwards through 100 rows.
@@ -702,6 +708,7 @@ test.describe("Disputes list paging", () => {
     const current = pager.getByText("Page 2 of 2");
     await expect(current).toHaveAttribute("aria-live", "polite");
     await expect(page.locator("tbody tr")).toHaveCount(TOTAL - PAGE_SIZE);
+    await expect(headline).toHaveText(wholeTable ?? "");
     await expect(row(page, PAGE_SIZE + 1)).toBeVisible();
     await expect(row(page, TOTAL)).toBeVisible();
     await expectNoSeriousA11yViolations(page, "/dashboard/disputes?page=2");
