@@ -36,7 +36,7 @@ const DISABLED_RULES: Record<string, string> = {
   // for a moment AFTER it has rendered: measured on `next start` (#508), a
   // client navigation commits with zero <title> elements until the metadata
   // stream lands, and the header's live router.refresh() after a proxy call
-  // blanked a settled Explorer for ~300ms in 1 of 10 sends. An audit that
+  // blanked a settled Explorer for ~300ms in 2 of 8 sends. An audit that
   // landed in either window failed on a page that has a title.
   "document-title":
     "sampled once against a title Next streams in; asserted by toHaveTitle instead (#508)",
