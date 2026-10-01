@@ -39,6 +39,7 @@
 
 import { expect } from "vitest";
 import { WEBHOOK_EVENTS } from "@/types";
+import { knownDriftFor } from "@/lib/emulator/known-drift";
 import type { Scenario, ScenarioStep } from "./scenario";
 import type { ContractExchange } from "./exchange";
 
@@ -438,26 +439,9 @@ const orderSteps: ScenarioStep[] = [
       );
       expectDebugId(exchange);
     },
-    knownDrift: [
-      {
-        field: "error.details",
-        sandbox: "only sandbox: field=/op issue=INVALID_PARAMETER_VALUE",
-        emulator: "only emulator: field=/0/op issue=INVALID_PARAMETER_VALUE",
-        note:
-          "Sandbox points at `/op` and the emulator at `/0/op` for an `op` " +
-          "outside the document's six, under the same 400 INVALID_REQUEST " +
-          "envelope and the same INVALID_PARAMETER_VALUE name (#418, " +
-          "measured). The NAME is why this route is not the plan route's " +
-          "twin: there sandbox says MALFORMED_REQUEST_JSON at `/0/op`, so " +
-          "the two families disagree about the name AND the pointer, in " +
-          "opposite directions. Not closed because the pointer comes from " +
-          "the walker in lib/emulator/openapi/schema.ts, which addresses " +
-          "every array member by index across every slice, and dropping the " +
-          "index for this one type would need a per-type pointer rule " +
-          "measured on more than one array. What would close it: that " +
-          "measurement.",
-      },
-    ],
+    knownDrift: knownDriftFor(
+      "patch an order with an op the document does not publish",
+    ),
   },
   {
     name: "patch an order with a member that is not an object",
@@ -479,26 +463,9 @@ const orderSteps: ScenarioStep[] = [
       });
       expectDebugId(exchange);
     },
-    knownDrift: [
-      {
-        field: "keyPaths",
-        sandbox: "only sandbox: (nothing extra)",
-        emulator: "only emulator: details[].value",
-        note:
-          "The emulator echoes the offending member as `details[].value` " +
-          "and sandbox's deserialisation answer carries no `value`, as on " +
-          "the plan route's identical body (measured, #318). This was " +
-          "#418's prediction for this row, made with a `links` entry beside " +
-          "it, and the first credentialed run kept only this half: sandbox " +
-          "sends its `information_link` here, as the emulator does, so on " +
-          "Orders v2 a deserialisation refusal keeps the link where the " +
-          "Subscriptions v1 routes drop it, and the `links` entry is gone. " +
-          "What would close it: no `value` on the emulator's " +
-          "deserialisation refusals, which `detail()` in " +
-          "lib/emulator/openapi/schema.ts attaches to every detail it is " +
-          "handed a value for.",
-      },
-    ],
+    knownDrift: knownDriftFor(
+      "patch an order with a member that is not an object",
+    ),
   },
   {
     name: "capture an order the buyer has not approved",
@@ -844,55 +811,9 @@ const billingSteps: ScenarioStep[] = [
       expect(issues(exchange).map((one) => one.field)).toContain("/0/op");
       expectDebugId(exchange);
     },
-    knownDrift: [
-      {
-        field: "error.details",
-        sandbox: "only sandbox: field=/0/op issue=MALFORMED_REQUEST_JSON",
-        emulator: "only emulator: field=/0/op issue=INVALID_PARAMETER_VALUE",
-        note:
-          "Sandbox calls an `op` outside the enum MALFORMED_REQUEST_JSON and " +
-          "the emulator calls it INVALID_PARAMETER_VALUE, both at `/0/op` " +
-          "with the same 400 INVALID_REQUEST envelope (#257, measured). Not " +
-          "closed here because the emulator answers INVALID_PARAMETER_VALUE " +
-          "to EVERY enum violation on every family, and Orders v2 is measured " +
-          "answering exactly that for the same mistake on its own patch " +
-          "route (`/op INVALID_PARAMETER_VALUE`, same run): this is one " +
-          "family's vocabulary, not a wrong answer, and renaming it globally " +
-          "would break the family that is already right. What would close " +
-          "it: a per-family name for an enum violation, measured on more " +
-          "than one enum per family.",
-      },
-      {
-        field: "links",
-        sandbox: "only sandbox: (nothing extra)",
-        emulator: "only emulator: information_link GET",
-        note:
-          "Sandbox sends `links: []` here and the emulator attaches its " +
-          "`information_link` (#257, measured). This is the discriminator " +
-          "the subscription-capture entry below already names, corroborated " +
-          "on a route it was not measured on: sandbox omits links exactly " +
-          "when the request body failed DESERIALISATION, and its own answer " +
-          "here is MALFORMED_REQUEST_JSON, which is that layer saying so. " +
-          "Not closed for the same reason as there, that the emulator drops " +
-          "the class before the envelope, and closing it in one place would " +
-          "close it in both.",
-      },
-      {
-        field: "keyPaths",
-        sandbox: "only sandbox: (nothing extra)",
-        emulator:
-          "only emulator: details[].value, links[].href, links[].method, " +
-          "links[].rel",
-        note:
-          "The `links` difference one level down (`links[].href`, " +
-          "`links[].method`, `links[].rel`), plus `details[].value`: the " +
-          "emulator echoes the offending `banana` and sandbox's " +
-          "deserialisation answer carries no `value` at all. Recorded " +
-          "separately because the projection compares key paths in their own " +
-          "comparison, so recording the cause alone leaves the run red on " +
-          "its consequence (#264).",
-      },
-    ],
+    knownDrift: knownDriftFor(
+      "patch a plan with an op the document does not publish",
+    ),
   },
   {
     // The third refusal #257 moved to the gate, and the one whose
@@ -920,35 +841,9 @@ const billingSteps: ScenarioStep[] = [
       });
       expectDebugId(exchange);
     },
-    knownDrift: [
-      {
-        field: "links",
-        sandbox: "only sandbox: (nothing extra)",
-        emulator: "only emulator: information_link GET",
-        note:
-          "Sandbox sends `links: []` here and the emulator attaches its " +
-          "`information_link`, the same discriminator as the enum entry " +
-          "above and on the same route: sandbox omits links exactly when " +
-          "the request body failed DESERIALISATION, and its own answer here " +
-          "is MALFORMED_REQUEST_JSON, which is that layer saying so. " +
-          "Closing it in one place closes it in both.",
-      },
-      {
-        field: "keyPaths",
-        sandbox: "only sandbox: (nothing extra)",
-        emulator:
-          "only emulator: details[].value, links[].href, links[].method, " +
-          "links[].rel",
-        note:
-          "The `links` difference one level down (`links[].href`, " +
-          "`links[].method`, `links[].rel`), plus `details[].value`: the " +
-          "emulator echoes the offending member and sandbox's " +
-          "deserialisation answer carries no `value` at all. Recorded " +
-          "separately because the projection compares key paths in their " +
-          "own comparison, so recording the cause alone leaves the run red " +
-          "on its consequence (#264).",
-      },
-    ],
+    knownDrift: knownDriftFor(
+      "patch a plan with a member that is not an object",
+    ),
   },
   {
     name: "patch a plan with an empty patch array, the no-op boundary",
@@ -1315,62 +1210,9 @@ const billingSteps: ScenarioStep[] = [
       // below, so it is not asserted here.
       expect(issues(exchange).length).toBeGreaterThan(0);
     },
-    knownDrift: [
-      {
-        field: "error.details",
-        sandbox: "only sandbox: field=/amount issue=INVALID_PARAMETER_VALUE",
-        emulator: "only emulator: field=/amount issue=INVALID_PARAMETER_SYNTAX",
-        note:
-          'Sandbox answers `amount: ""` with INVALID_PARAMETER_VALUE and ' +
-          '`amount: "29.00"` with MALFORMED_REQUEST_JSON: two answers to one ' +
-          "mistake, a string where an object belongs, split by whether the " +
-          "string is empty (#228, measured). Both name `/amount` (#228 " +
-          "recorded no `field` on the non-empty answer and sandbox names one " +
-          "today, re-measured in #264), and BOTH come from in front of the " +
-          "REST validator: neither carries the malformed `subscription_id` " +
-          "detail every other answer to this request has, which is why the " +
-          "`links` entry below covers the empty-string case too. The " +
-          "emulator names the field and calls both INVALID_PARAMETER_SYNTAX, " +
-          "the answer it gives every wrong-typed object on every family. " +
-          "Closing it would mean renaming every object-typed field from one " +
-          "measurement of one field on one endpoint. What would close it: " +
-          "the same probe over object-typed fields on several endpoints.",
-      },
-      {
-        field: "links",
-        sandbox: "only sandbox: (nothing extra)",
-        emulator: "only emulator: information_link GET",
-        note:
-          "Sandbox sends `links: []` here and the emulator attaches its " +
-          "`information_link` (#264, measured). Neither per endpoint nor a " +
-          "change since #218: the same endpoint carries the link on four " +
-          "other errors, two of which are the steps either side of this one. " +
-          "The discriminator is the LAYER that answered, not the family and " +
-          "not the issue name: sandbox omits links exactly when the request " +
-          "body failed deserialisation, here `amount` as a string and on " +
-          "`POST /v1/billing/plans` `billing_cycles` as a string, and in " +
-          "neither case did it reach path validation. A wrong-typed SCALAR " +
-          "keeps the link: `POST /v1/billing/subscriptions` with " +
-          "`plan_id: 123` answered `/plan_id INVALID_PARAMETER_SYNTAX` WITH " +
-          "`information_link` (measured in the same probe), so the rule is " +
-          "a structure given a non-structure. Not closed here because the " +
-          "emulator drops that class before the envelope: the `object` and " +
-          "`array` cases in lib/emulator/openapi/schema.ts know it and " +
-          "`detail()` does not carry it. What would close it: thread the " +
-          "class from those two cases through to the link decoration.",
-      },
-      {
-        field: "keyPaths",
-        sandbox: "only sandbox: (nothing extra)",
-        emulator: "only emulator: links[].href, links[].method, links[].rel",
-        note:
-          "The `links` difference one level down: with no links array, " +
-          "sandbox's body carries no `links[].href`, `links[].method` or " +
-          "`links[].rel`. Recorded separately because the projection " +
-          "compares key paths in their own comparison, so recording the " +
-          "cause alone leaves the run red on its consequence (#264).",
-      },
-    ],
+    knownDrift: knownDriftFor(
+      "capture a subscription with amount sent as a string",
+    ),
   },
   {
     name: "capture a subscription with a negative amount",
@@ -1395,24 +1237,7 @@ const billingSteps: ScenarioStep[] = [
         issue: "INVALID_PARAMETER_VALUE",
       });
     },
-    knownDrift: [
-      {
-        field: "error.details",
-        sandbox:
-          "only sandbox: field=/amount/value issue=INVALID_CAPTURE_AMOUNT",
-        emulator: "only emulator: (nothing extra)",
-        note:
-          "Sandbox sends a SECOND detail here, INVALID_CAPTURE_AMOUNT, " +
-          "alongside the INVALID_PARAMETER_VALUE both surfaces agree on " +
-          "(#228, measured). The #228 probe recorded the name but not the " +
-          "`field` it carried, so emitting it then would have traded a " +
-          "missing detail for a guessed one. The first run that printed " +
-          "the pair supplied it: `/amount/value` (#318, measured " +
-          "2026-10-01). What would close it: emit that detail in " +
-          "lib/emulator/handlers/subscriptions.ts and delete this entry " +
-          "(#611); the suite fails if it is left behind.",
-      },
-    ],
+    knownDrift: knownDriftFor("capture a subscription with a negative amount"),
   },
   {
     name: "deactivate the plan",

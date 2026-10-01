@@ -706,14 +706,18 @@ Two ways to answer one:
 1. **Fix the emulator** so it answers what PayPal answers. That is the point
    of the suite, and "Emulator fidelity is the product" below.
 2. **Record it**, when the difference is deliberate: add a `knownDrift` entry
-   to the step, or `sandboxOnly` when the emulator serves no such call at all.
-   An entry carries the field, its `sandbox` and `emulator` lines copied
-   verbatim from the run's output, and the reason. It matches only that
-   difference: if either surface's answer on that field changes, the run
-   fails and prints the recorded lines beside the new ones, so an entry never
-   absorbs a difference nobody has looked at. A `knownDrift` entry and a
-   `sandboxOnly` skip are both printed on every run, so a recorded difference
-   stays visible instead of disappearing.
+   for the step in `lib/emulator/known-drift.ts` (the step reads it back with
+   `knownDriftFor`), or `sandboxOnly` on the step when the emulator serves no
+   such call at all. An entry carries the field, its `sandbox` and `emulator`
+   lines copied verbatim from the run's output, and the reason. It matches
+   only that difference: if either surface's answer on that field changes,
+   the run fails and prints the recorded lines beside the new ones, so an
+   entry never absorbs a difference nobody has looked at. A `knownDrift` entry
+   and a `sandboxOnly` skip are both printed on every run, so a recorded
+   difference stays visible instead of disappearing. The entries live under
+   `lib/` because the dashboard's sandbox comparison (API Requests, Compare
+   with the emulator) classifies a developer's own recordings with them, and
+   a second copy would disagree with the suite.
 
 ### Accessibility
 
