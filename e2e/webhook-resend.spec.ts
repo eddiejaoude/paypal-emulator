@@ -133,15 +133,24 @@ test.describe("Retry forward", () => {
     // shows (#535). `load()` is a server action (a POST), and only the
     // prefetch headers tell a refresh from a prefetch (as in
     // e2e/payment-actions.spec.ts).
+    //
+    // A held refresh is settled when it finishes OR fails. On `next dev` both
+    // finish; on the production build the gate runs, Next's client tears
+    // each one down once it has read it, so Chromium reports `requestfailed`
+    // (net::ERR_ABORTED, measured on integration/batch-2) after a 200 and
+    // `requestfinished` never fires. Either way the request is no longer in
+    // flight, which is all the wait below needs.
     const held = new Set<Request>();
-    let refreshesDone = 0;
+    let refreshesSettled = 0;
     let releaseRefreshes = () => {};
     const bothAsked = new Promise<void>((resolve) => {
       releaseRefreshes = resolve;
     });
-    page.on("requestfinished", (req) => {
-      if (held.has(req)) refreshesDone += 1;
-    });
+    const settle = (req: Request) => {
+      if (held.has(req)) refreshesSettled += 1;
+    };
+    page.on("requestfinished", settle);
+    page.on("requestfailed", settle);
     await page.route(
       (url) =>
         url.pathname === "/dashboard/webhooks" && url.searchParams.has("_rsc"),
@@ -179,7 +188,7 @@ test.describe("Retry forward", () => {
     // after it answers: when the re-fetched event lands (two attempts in its
     // timeline), when the two refreshes above commit (a retry count in the
     // feed row, any count, so a re-fire fails on the PUTs below rather than
-    // here; and both responses finished, so neither stream is cut when the
+    // here; and both requests settled, so neither is still in flight when the
     // page closes), and when the button returns to idle 3s later
     // (scheduleResendIdle, payload-drawer.tsx). All three are waited on, the
     // last by jumping the clock past it, before anything is counted (#535).
@@ -200,7 +209,7 @@ test.describe("Retry forward", () => {
         })
         .getByRole("cell", { name: /^[1-9]\d*$/ }),
     ).toBeVisible();
-    await expect.poll(() => refreshesDone).toBe(2);
+    await expect.poll(() => refreshesSettled).toBe(2);
     await page.clock.fastForward(3_000);
     await expect(
       dialog.getByRole("button", { name: "Retry forward" }),
