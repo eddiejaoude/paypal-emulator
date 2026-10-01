@@ -19,7 +19,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 export type CopyState = "idle" | "copied" | "failed";
 
 /** Shown when the clipboard refused us: the user still needs a way out. */
-export const COPY_FAILED_LABEL = "Copy failed — select and copy manually";
+export const COPY_FAILED_LABEL = "Copy failed: select and copy manually";
 
 const COPIED_RESET_MS = 1500;
 // A failure is an instruction, not a confirmation — leave it up long enough

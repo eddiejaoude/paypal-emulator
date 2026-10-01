@@ -61,6 +61,31 @@ The answer comes back with its status, the round trip in milliseconds, PayPal's 
 
 Every call is limited to the local emulator or PayPal's sandbox. Studio has no live target and the Explorer does not add one.
 
+## The request as code
+
+**Show code** in the **Request** pane writes the request you are previewing as code, in two tabs. The same control is on every expanded row of [API Requests](/docs/api-proxy), for a call your app or the Explorer already made.
+
+- **TypeScript SDK** calls the official [`@paypal/paypal-server-sdk`](https://www.npmjs.com/package/@paypal/paypal-server-sdk) at the version named beside the snippet. The client setup is its own snippet, `lib/paypal.ts`, which reads `PAYPAL_CLIENT_ID` and `PAYPAL_CLIENT_SECRET` from the environment; the call imports it rather than repeating credentials, and the SDK requests and renews the access token itself. The call is wrapped in explicit handling: it returns the parsed result on success, and on an error status it throws an error whose message carries the status code. That error's `cause` is the SDK's `ApiError`, and its `result` is PayPal's error body: `name`, `message`, `details` and the `debug_id` PayPal support asks for.
+- **cURL** sends the same request through Studio's `/api/paypal` proxy, so it reaches the current API target and is recorded here.
+
+The two do not point at the same place, and the pane says so. The SDK has no setting for any host but PayPal's, so the TypeScript calls PayPal's sandbox directly and never appears on API Requests; cURL goes through Studio.
+
+The SDK renames every JSON key and models every enum as a TypeScript `enum`, so the body is translated rather than pasted: `purchase_units` becomes `purchaseUnits` and `"CAPTURE"` becomes `CheckoutPaymentIntent.Capture`. `PayPal-Request-Id`, `Prefer` and `PayPal-Partner-Attribution-Id` become the SDK's own arguments wherever the SDK method takes them. Query parameters become typed arguments, so `page_size=10` is the number `10`.
+
+The rule is that the code sends exactly the request it came from. Where the SDK cannot, the TypeScript tab says why and shows the cURL command in its place rather than writing a different request:
+
+- the SDK has no method for the operation (it covers Orders, Payments, Subscriptions, Transaction Search and Payment Method Tokens);
+- the body names a field the SDK's model does not have, or an enum value it does not list, or leaves out a field it requires;
+- the request carries a header or query parameter the SDK method does not take;
+- the recorded body was redacted or truncated when Studio stored it, so the original values are not there to write out;
+- the call is the token exchange, which the SDK client performs itself.
+
+No snippet carries a credential: the stored `Authorization` is a mask, and neither tab copies it.
+
+### Refreshing the SDK model
+
+The SDK's controllers, argument names, model properties and enum members come from the SDK itself. `scripts/vendor-paypal-sdk.mjs` downloads one pinned release from npm, checks it against the pinned integrity, and writes `lib/sdk-code/paypal-server-sdk.json`; Studio does not depend on the SDK. To move to a new release, bump `SDK_VERSION` and `SDK_INTEGRITY` together, run `npm run paypal:vendor-sdk`, and read the diff. `npm run paypal:vendor-sdk -- --check` reports drift from the pin. The full procedure, including type-checking the generated code against the new release before the bump lands, is in `CONTRIBUTING.md` under "The PayPal Server SDK model".
+
 ## Refreshing the catalog
 
 Bump `SPEC_COMMIT` in `scripts/vendor-openapi.mjs`, run `npm run paypal:vendor`, and read the diff. It rewrites the emulator slices and the Explorer catalog together, and `tests/unit/explorer-catalog.test.ts` holds the properties the page depends on: one pinned commit across both artifacts, operation ids unique across all ten APIs, `emulated` agreeing with what the emulator routes, and every `$ref` resolving.

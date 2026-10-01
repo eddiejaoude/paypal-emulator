@@ -1,5 +1,5 @@
 import { createHash, createHmac } from "node:crypto";
-import { type APIRequestContext } from "@playwright/test";
+import { type APIRequestContext, type Request } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { SINK_PORT, SINK_URL } from "./support/ports";
 import { at } from "@/tests/support/at";
@@ -104,12 +104,72 @@ test.describe("Retry forward", () => {
       })
       .toBe(1);
 
+    // Every retry the page sends, counted at the source: a second PUT is a
+    // second forward, whatever the sink has recorded by the time we look.
+    const retries: string[] = [];
+    page.on("request", (req) => {
+      if (req.method() === "PUT" && new URL(req.url()).pathname === ROUTE)
+        retries.push(req.url());
+    });
+    // Installed before the load so the drawer's own timer (the button's
+    // return to idle) is the fake one and can be run below without waiting
+    // it out for real (#535).
+    await page.clock.install();
     await page.goto(`/dashboard/webhooks?event=${encodeURIComponent(id)}`);
     const dialog = page.getByRole("dialog");
     await expect(dialog).toBeVisible();
 
     const retry = dialog.getByRole("button", { name: /Retry forward/ });
     await expect(retry).toBeEnabled();
+
+    // The retry makes the page ask for its server tree again twice: the
+    // handler's own `router.refresh()` (payload-drawer.tsx), and the header's
+    // debounced one when the delivery's stream message lands
+    // (components/layout/header/index.tsx). Either render could re-fire the
+    // retry. Neither changes the drawer, so the commit is only observable in
+    // the feed row's retry count, and only for the render that carries it:
+    // React renders pending transitions together, so the two are held until
+    // both have been asked for and then land as one commit, which the row
+    // shows (#535). `load()` is a server action (a POST), and only the
+    // prefetch headers tell a refresh from a prefetch (as in
+    // e2e/payment-actions.spec.ts).
+    //
+    // A held refresh is settled when it finishes OR fails. On `next dev` both
+    // finish; on the production build the gate runs, Next's client tears
+    // each one down once it has read it, so Chromium reports `requestfailed`
+    // (net::ERR_ABORTED, measured on integration/batch-2) after a 200 and
+    // `requestfinished` never fires. Either way the request is no longer in
+    // flight, which is all the wait below needs.
+    const held = new Set<Request>();
+    let refreshesSettled = 0;
+    let releaseRefreshes = () => {};
+    const bothAsked = new Promise<void>((resolve) => {
+      releaseRefreshes = resolve;
+    });
+    const settle = (req: Request) => {
+      if (held.has(req)) refreshesSettled += 1;
+    };
+    page.on("requestfinished", settle);
+    page.on("requestfailed", settle);
+    await page.route(
+      (url) =>
+        url.pathname === "/dashboard/webhooks" && url.searchParams.has("_rsc"),
+      async (route) => {
+        const req = route.request();
+        const headers = req.headers();
+        if (
+          held.size === 2 ||
+          req.method() !== "GET" ||
+          headers["rsc"] !== "1" ||
+          Object.keys(headers).some((h) => h.startsWith("next-router-prefetch"))
+        )
+          return route.fallback();
+        held.add(req);
+        if (held.size === 2) releaseRefreshes();
+        await bothAsked;
+        await route.fallback();
+      },
+    );
     await retry.click();
 
     // The button reports the app's answer, not an optimistic label.
@@ -124,8 +184,37 @@ test.describe("Retry forward", () => {
       .toBe(2);
 
     // ...and it stays at two: a retry that fired again on re-render, or a
-    // queued duplicate, would show up here.
-    await page.waitForTimeout(2_000);
+    // queued duplicate, would show up here. The retry re-renders the drawer
+    // after it answers: when the re-fetched event lands (two attempts in its
+    // timeline), when the two refreshes above commit (a retry count in the
+    // feed row, any count, so a re-fire fails on the PUTs below rather than
+    // here; and both requests settled, so neither is still in flight when the
+    // page closes), and when the button returns to idle 3s later
+    // (scheduleResendIdle, payload-drawer.tsx). All three are waited on, the
+    // last by jumping the clock past it, before anything is counted (#535).
+    await expect(
+      dialog.getByRole("heading", { name: "Delivery attempts (2)" }),
+    ).toBeVisible();
+    // The hold above only lets go once both refreshes are asked for, so a
+    // dropped `router.refresh()` fails here by name, not as a missing count.
+    await expect
+      .poll(() => held.size, {
+        message: "the retry's two refreshes, the drawer's and the header's",
+      })
+      .toBe(2);
+    await expect(
+      page
+        .getByRole("row", {
+          name: `Inspect PAYMENT.CAPTURE.COMPLETED event ${id}`,
+        })
+        .getByRole("cell", { name: /^[1-9]\d*$/ }),
+    ).toBeVisible();
+    await expect.poll(() => refreshesSettled).toBe(2);
+    await page.clock.fastForward(3_000);
+    await expect(
+      dialog.getByRole("button", { name: "Retry forward" }),
+    ).toBeVisible();
+    expect(retries).toHaveLength(1);
     const settled = await deliveriesFor(request, id);
     expect(settled).toHaveLength(2);
     // The re-forward is the SAME payload, byte for byte — a re-serialised

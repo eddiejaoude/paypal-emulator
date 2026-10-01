@@ -104,7 +104,8 @@ interface MatrixSource {
   readonly scenarios: readonly string[];
   /**
    * Projections a contract step records a `knownDrift` entry for on this
-   * operation. The note itself stays on the step, so there is one copy of it.
+   * operation. The note itself stays in lib/emulator/known-drift.ts, so there
+   * is one copy of it.
    */
   readonly driftFields: readonly string[];
   readonly sandbox: SandboxEvidence;
@@ -368,13 +369,15 @@ const INVOICE_BODY_PROBE: SandboxComparison = {
   commit: "7ae0cf7",
   date: "2026-09-06",
   what:
-    "four of this operation's refusals only, measured credentialed (PR " +
+    "four of this operation's answers only, measured credentialed (PR " +
     "#259): sandbox answers 201 to an invoice with no items, to one with no " +
     'recipients, to detail.currency_code "usd" and to a blank item name ' +
-    "(storing it as a space), each of which this emulator refuses. A " +
-    "numeric item quantity is NOT one of them: the vendored slice hands that " +
-    "property to the handler, which takes 2 as sandbox does. Nothing else " +
-    "about this operation has been compared " +
+    "(storing it as a space). This emulator refused all four until #265 " +
+    "and now answers 201 to each, which the Invoicing v2 contract scenario " +
+    "sends every run; no credentialed run has executed that scenario yet. A " +
+    "numeric item quantity is accepted on both sides: the vendored slice " +
+    "hands that property to the handler, which takes 2 as sandbox does. " +
+    "Nothing else about this operation has been compared " +
     "(lib/emulator/handlers/invoicing.ts)",
 };
 
@@ -411,29 +414,30 @@ const MONEY_PATH: SandboxUnverified = {
 const UNVERIFIED: SandboxUnverified = { kind: "not-verified", why: null };
 
 /**
- * The tracker patch route, which has three answers nobody has measured and
- * which #418 MOVED without measuring: `handlerOwned: [["patch", "from"],
- * ["patch", "path"]]` on the checkout_orders_v2 slice strips keywords from
- * the `patch` component, and this operation reaches the same component as
- * the order patch. Recorded here rather than left in a commit message
- * because this column is where a probe looks for what to send next (review
- * of PR #436).
+ * The tracker patch route's body layer, probed by hand because reaching it
+ * needs a CAPTURED order. Three of the answers it compares moved in PR #436
+ * as a consequence of the order patch's `handlerOwned` entry rather than
+ * from a measurement (scripts/vendor-openapi.mjs), and this is the run that
+ * measured them. The commit is the emulator tree the run was compared with.
  */
-const TRACKER_PATCH_UNMEASURED: SandboxUnverified = {
-  kind: "not-verified",
-  why:
-    "no credentialed run has compared this operation, and three of its " +
-    "answers moved in #418 as a consequence of the order patch's " +
-    "`handlerOwned` entry rather than from a measurement: a wrong-typed " +
-    "`from` is now applied with a 204, a wrong-typed `path` is now the " +
-    "handler's own 400 `/0/path INVALID_PARAMETER_VALUE` instead of the " +
-    "gate's INVALID_PARAMETER_SYNTAX, and a member that is not an object is " +
-    "now MALFORMED_REQUEST_JSON. All three are pinned in " +
-    "tests/unit/emulator-tracking.test.ts and open on #433, which also asks " +
-    "what sandbox answers an empty patch array here. Reaching this route " +
-    "needs a CAPTURED order, which the contract suite cannot produce " +
-    "without a buyer approval it has no way to perform, so the probe is a " +
-    "hand-run request",
+const TRACKER_PATCH_PROBE: SandboxComparison = {
+  kind: "compared",
+  commit: "3e2daec",
+  date: "2026-10-01",
+  what:
+    "this route's JSON-patch body layer only, measured credentialed by hand " +
+    "(#433, three runs, each on an order captured with a card " +
+    "payment_source and given one tracker). An empty patch array is 400 " +
+    "INVALID_REQUEST `/op` MISSING_REQUIRED_PARAMETER, so the refusal " +
+    "stays and now names `/op` where it named `/`; a cancelled tracker " +
+    "answers 422 CANNOT_PATCH_CANCELLED_TRACKER ahead of that refusal (the " +
+    "third run), as here; a `replace` carrying `from: 42` is 204 and " +
+    "applied, and a member that is not an object is `400 /0 " +
+    "MALFORMED_REQUEST_JSON`, both as the emulator answers; and a `path` " +
+    "that is not a string is 500 INTERNAL_SERVICE_ERROR, which is a " +
+    "recorded difference. The third run also found three refusals named " +
+    "differently from sandbox, which #623 tracks. Nothing else about this " +
+    "operation has been compared",
 };
 
 // ─── The contract scenarios, by the name they carry ──────────────────────────
@@ -446,6 +450,7 @@ const OAUTH = "OAuth 2.0 token exchange";
 const ORDERS = "Orders v2";
 const BILLING = "Catalog products, billing plans and subscriptions";
 const WEBHOOKS = "Webhooks v1";
+const INVOICING = "Invoicing v2";
 
 // ─── The reasons a route is ungated, named once per family ───────────────────
 
@@ -521,7 +526,7 @@ const ORDERS_ONE_UNIT =
   "Exactly one purchase unit per order, so multiple purchase units and " +
   "PayPal's hosted buyer experience are out of reach offline.";
 
-const STUDIO_APPROVAL =
+export const STUDIO_APPROVAL =
   "Buyer approval is Studio's own checkout, not paypal.com: approve, cancel, " +
   "the return and cancel redirects and the supported 3D Secure outcomes are " +
   "simulated, and a sandbox personal account's wallet is not.";
@@ -530,7 +535,7 @@ const NO_CREDENTIAL_CHECK =
   "Any non-empty client id and secret mint a token: PayPal validates the " +
   "pair, the app's permissions, its scopes and the account's eligibility.";
 
-const BALANCES_DERIVED =
+export const BALANCES_DERIVED =
   "Derived from the payments Studio holds, and withheld_balance is always " +
   "zero because no account reserve is invented. The transaction search " +
   "behind it is not served at all.";
@@ -564,7 +569,7 @@ const SUBSCRIPTION_CLOCK =
   "No PayPal billing clock, funding source or account restriction: renewals, " +
   "trials and failed payments are Studio's time-travel simulations.";
 
-const SUBSCRIPTION_APPROVAL =
+export const SUBSCRIPTION_APPROVAL =
   "A create answers APPROVAL_PENDING with an approve link, and only Studio's " +
   "own approval page can move it to ACTIVE offline.";
 
@@ -582,6 +587,12 @@ const TRACKING_ONE_SHIPMENT =
   "Orders v2 tracking only: the standalone /v1/shipping/trackers batch API is " +
   "not served.";
 
+const TRACKER_PATH_TYPE_REFUSED =
+  "A tracker patch whose path is not a string is refused 400 /0/path " +
+  "INVALID_PARAMETER_VALUE, where sandbox answers 500 " +
+  "INTERNAL_SERVICE_ERROR (#433): a 500 tells a client to retry a request " +
+  "that can never succeed.";
+
 const INVOICE_NO_HOSTED_PAGE =
   "No reminders, no search, no templates and no accounting synchronization, " +
   "and no PayPal-hosted invoice page for a payer to open.";
@@ -591,14 +602,6 @@ const TRACKING_CAPTURE_ID_WIDER =
   'refuses: capture_id "CAP-STUDIO-1" is INVALID_REQUEST /capture_id ' +
   "INVALID_PARAMETER_SYNTAX there, and the vendored slice drops that width " +
   "and pattern deliberately so tracking stays reachable offline.";
-
-const INVOICE_STRICTER_THAN_SANDBOX =
-  "Four refusals are Studio's own rather than PayPal's, measured: sandbox " +
-  "answers 201 to an invoice with no items, to one with no recipients, to " +
-  'detail.currency_code "usd" and to a blank item name. They are kept ' +
-  "because an invoice with nothing on it and nobody to bill teaches nothing " +
-  "offline. A numeric item quantity is not among them: the handler takes 2 " +
-  "exactly as sandbox does.";
 
 const PLAN_PROVIDER_FIELDS =
   "Provider-generated optional fields and PayPal account permissions are not " +
@@ -795,10 +798,10 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
   row({
     operation: "PATCH /v2/checkout/orders/{id}/trackers/{tracker}",
     ungated: null,
-    differences: [TRACKING_ONE_SHIPMENT],
+    differences: [TRACKING_ONE_SHIPMENT, TRACKER_PATH_TYPE_REFUSED],
     scenarios: [],
     driftFields: [],
-    sandbox: TRACKER_PATCH_UNMEASURED,
+    sandbox: TRACKER_PATCH_PROBE,
   }),
 
   // ── Payments v2 ────────────────────────────────────────────────────────
@@ -1158,8 +1161,8 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
   row({
     operation: "POST /v2/invoicing/invoices",
     ungated: null,
-    differences: [INVOICE_NO_HOSTED_PAGE, INVOICE_STRICTER_THAN_SANDBOX],
-    scenarios: [],
+    differences: [INVOICE_NO_HOSTED_PAGE],
+    scenarios: [INVOICING],
     driftFields: [],
     sandbox: INVOICE_BODY_PROBE,
   }),

@@ -260,7 +260,11 @@ const dedicatedProjects = [
   {
     name: "switch",
     port: SWITCH_PORT,
-    testMatch: /env-switch\.spec\.ts/,
+    // contract-compare rides this server because it needs both halves: a
+    // sandbox call (the stored profile, answered by this server's fake) and
+    // an offline one, and this is the server whose API target flips. It runs
+    // first and leaves the toggle on the sandbox, where env-switch starts.
+    testMatch: /(contract-compare|env-switch)\.spec\.ts/,
   },
   {
     name: "setup",

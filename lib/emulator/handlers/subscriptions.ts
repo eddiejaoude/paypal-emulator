@@ -26,6 +26,7 @@ import { getMockPublicUrl } from "@/lib/env";
 import {
   canPatchSubscription,
   NEXT_BILLING_UNSET,
+  nextBillingTime,
   SUBSCRIPTION_ACTION_ALLOWED_FROM,
 } from "@/lib/subscription-status";
 import {
@@ -102,11 +103,10 @@ function subscriptionWire(
 ): Record<string, unknown> {
   // The row keeps a date ("2026-04-01") or NEXT_BILLING_UNSET for "not
   // scheduled"; PayPal's next_billing_time is a timestamp, and absent when
-  // there is none.
-  const nextBilling = Date.parse(sub.nextBillingDate);
-  const scheduled = Number.isFinite(nextBilling)
-    ? new Date(nextBilling).toISOString()
-    : null;
+  // there is none. nextBillingTime is the one reading of absence, so a row
+  // an earlier build left holding a dash is unscheduled here too.
+  const startsAt = nextBillingTime(sub.nextBillingDate);
+  const scheduled = startsAt === null ? null : new Date(startsAt).toISOString();
   // Billing has not begun yet, so that scheduled date IS the subscription's
   // start_time — a create carrying a future start_time (#5) echoes it, and a
   // later GET of the same subscription reports the same value. Once billing
@@ -641,7 +641,7 @@ export async function handlePatchSubscription(
     if (!patchable) {
       return unprocessable(
         "INVALID_PATCH_PATH",
-        `Path "${path}" is not patchable on a subscription — Studio's ` +
+        `Path "${path}" is not patchable on a subscription. Studio's ` +
           "emulator accepts /quantity, /shipping_amount, /custom_id and " +
           "/subscriber/shipping_address.",
       );
@@ -649,7 +649,7 @@ export async function handlePatchSubscription(
     if (!(patchable as readonly string[]).includes(String(op.op))) {
       return unprocessable(
         "INVALID_PARAMETER_VALUE",
-        `Operation "${String(op.op)}" is not allowed on "${path}" — PayPal ` +
+        `Operation "${String(op.op)}" is not allowed on "${path}". PayPal ` +
           `accepts ${patchable.join(" and ")} there.`,
       );
     }

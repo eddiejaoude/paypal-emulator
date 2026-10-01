@@ -293,6 +293,38 @@ When drift is real, the refresh is a reviewed change, because a newly
    rule. That suite needs credentials and creates sandbox resources, so it
    stays a deliberate, separate step: see PayPal sandbox contract suite below.
 
+### The PayPal Server SDK model
+
+The **TypeScript SDK** tab of **Show code** generates calls to
+`@paypal/paypal-server-sdk` from a second pinned artifact,
+`lib/sdk-code/paypal-server-sdk.json`, which `scripts/vendor-paypal-sdk.mjs`
+writes from one release of the SDK. `SDK_VERSION` names that release and
+`SDK_INTEGRITY` is its npm `dist.integrity`, checked against the downloaded
+tarball before anything is parsed. The SDK is not a dependency of Studio, so
+nothing tells you a new release shipped: a bump starts from
+`npm view @paypal/paypal-server-sdk version`. What a developer sees of this
+is described in "The request as code" in `app/docs/api-explorer/page.mdx`.
+
+`npm run paypal:vendor-sdk -- --check` downloads the pinned release and fails
+when the committed model is not what it generates. It never writes.
+
+A bump is a reviewed change, because a renamed property, a removed enum
+member or a newly required field changes what every snippet says:
+
+1. Bump `SDK_VERSION` and `SDK_INTEGRITY` in `scripts/vendor-paypal-sdk.mjs`
+   together. `npm view @paypal/paypal-server-sdk@<version> dist.integrity`
+   prints the integrity; a version bumped alone fails the integrity check.
+2. `npm run paypal:vendor-sdk`, then read the diff of
+   `lib/sdk-code/paypal-server-sdk.json`.
+3. Type-check the generated code against the new release before the bump
+   lands. In a scratch project outside the repository, install that release
+   and TypeScript with `strict` on, write the `lib/paypal.ts` setup snippet
+   and the snippet the generator produces for every Explorer example the SDK
+   covers, and run `tsc --noEmit`. No gate here can do it, because the SDK is
+   not installed; the pull request for #362 records the run for 2.5.0.
+4. `npx vitest run tests/unit/sdk-code.test.ts tests/unit/vendor-paypal-sdk.test.ts`,
+   then the offline gates (`.husky/pre-push` covers them).
+
 ## Indexed reads (`noUncheckedIndexedAccess`)
 
 `tsconfig.json` runs `strict` plus `noUncheckedIndexedAccess`, so `array[i]`,
@@ -613,7 +645,10 @@ side and the diff.
 2. Create a **new sandbox business account** and a **new REST app** on it,
    used for nothing else. The suite creates resources; a throwaway app keeps
    that residue away from the account you demo Studio with. Advanced Credit
-   and Debit Card is **not** needed.
+   and Debit Card is **not** needed. **Invoicing** is: the app's token must
+   carry the `https://uri.paypal.com/services/invoicing` scope, or the first
+   step of the Invoicing v2 scenario answers `403 NOT_AUTHORIZED` and the run
+   stops there.
 3. Put the app's credentials in `.env.contract.local` in the repo root
    (gitignored):
 
@@ -717,13 +752,14 @@ identifiers are a different matter: neither gate masks `merchant_id` or
 Every resource is named `studio-contract-<runid>-…` and every
 `PayPal-Request-Id` carries the same run id.
 
-| Resource         | Cleanup                                                                                                                                                                                   |
-| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Webhook endpoint | **Deleted** (`DELETE /v1/notifications/webhooks/{id}`). PayPal caps an app at ten, so this one matters.                                                                                   |
-| Billing plan     | **Deactivated** — PayPal has no plan delete.                                                                                                                                              |
-| Subscription     | Cancelled if it ever became ACTIVE; PayPal refuses to cancel an `APPROVAL_PENDING` one, so it stays until PayPal expires it.                                                              |
-| Catalog product  | **Cannot be removed.** Catalog Products v1 publishes no `DELETE`, so products accumulate — one per run, recognisable by the name prefix. This is the reason for a throwaway account.      |
-| Orders (2)       | **No cleanup API.** Each run creates one CAPTURE and one AUTHORIZE order and leaves both in `CREATED` — Orders v2 publishes no delete, and an unapproved order simply expires on its own. |
+| Resource          | Cleanup                                                                                                                                                                                   |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Webhook endpoint  | **Deleted** (`DELETE /v1/notifications/webhooks/{id}`). PayPal caps an app at ten, so this one matters.                                                                                   |
+| Billing plan      | **Deactivated** — PayPal has no plan delete.                                                                                                                                              |
+| Subscription      | Cancelled if it ever became ACTIVE; PayPal refuses to cancel an `APPROVAL_PENDING` one, so it stays until PayPal expires it.                                                              |
+| Catalog product   | **Cannot be removed.** Catalog Products v1 publishes no `DELETE`, so products accumulate — one per run, recognisable by the name prefix. This is the reason for a throwaway account.      |
+| Orders (2)        | **No cleanup API.** Each run creates one CAPTURE and one AUTHORIZE order and leaves both in `CREATED` — Orders v2 publishes no delete, and an unapproved order simply expires on its own. |
+| Draft invoice (4) | **Deleted** (`DELETE /v2/invoicing/invoices/{id}`). Each carries the run's name in `detail.note`.                                                                                         |
 
 Cleanup runs in `afterAll`, newest first, and never throws: anything it could
 not undo is printed as a warning instead of masking the failure you are
@@ -774,14 +810,18 @@ Two ways to answer one:
 1. **Fix the emulator** so it answers what PayPal answers. That is the point
    of the suite, and "Emulator fidelity is the product" below.
 2. **Record it**, when the difference is deliberate: add a `knownDrift` entry
-   to the step, or `sandboxOnly` when the emulator serves no such call at all.
-   An entry carries the field, its `sandbox` and `emulator` lines copied
-   verbatim from the run's output, and the reason. It matches only that
-   difference: if either surface's answer on that field changes, the run
-   fails and prints the recorded lines beside the new ones, so an entry never
-   absorbs a difference nobody has looked at. A `knownDrift` entry and a
-   `sandboxOnly` skip are both printed on every run, so a recorded difference
-   stays visible instead of disappearing.
+   for the step in `lib/emulator/known-drift.ts` (the step reads it back with
+   `knownDriftFor`), or `sandboxOnly` on the step when the emulator serves no
+   such call at all. An entry carries the field, its `sandbox` and `emulator`
+   lines copied verbatim from the run's output, and the reason. It matches
+   only that difference: if either surface's answer on that field changes,
+   the run fails and prints the recorded lines beside the new ones, so an
+   entry never absorbs a difference nobody has looked at. A `knownDrift` entry
+   and a `sandboxOnly` skip are both printed on every run, so a recorded
+   difference stays visible instead of disappearing. The entries live under
+   `lib/` because the dashboard's sandbox comparison (API Requests, Compare
+   with the emulator) classifies a developer's own recordings with them, and
+   a second copy would disagree with the suite.
 
 ### Accessibility
 
@@ -795,9 +835,12 @@ which axe can only see while they are open.
 **Serious and critical violations fail the build.** Minor and moderate
 findings are printed to the run log instead: they are advisory, and a gate
 nobody can pass is a gate everybody turns off. A rule that has to be disabled
-goes in `DISABLED_RULES` in `e2e/support/axe.ts` **with its one-line reason** —
-the list is empty today, and an entry without a justification is exactly the
-unmeasured claim this suite exists to remove.
+goes in `DISABLED_RULES` in `e2e/support/axe.ts` **with its one-line reason**,
+because an entry without a justification is exactly the unmeasured claim this
+suite exists to remove. The one entry today is `document-title`: Next streams
+page metadata, so a page can be untitled for a moment after it renders, and
+axe samples the title once. The audit helper asserts the same property with
+Playwright's auto-waiting `toHaveTitle` instead (#508).
 
 ### Visual baselines
 

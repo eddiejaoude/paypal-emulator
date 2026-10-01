@@ -43,7 +43,7 @@ const NOT_FOUND = () => new Response(null, { status: 404 });
  * endpoint's existence to a prober. */
 async function methodNotAllowed(): Promise<Response> {
   if (!(await isMcpEnabled())) return NOT_FOUND();
-  return new Response("Method Not Allowed — POST JSON-RPC to this endpoint.", {
+  return new Response("Method Not Allowed: POST JSON-RPC to this endpoint.", {
     status: 405,
     headers: { Allow: "POST" },
   });

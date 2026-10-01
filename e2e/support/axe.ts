@@ -26,9 +26,21 @@ const FAILING_IMPACTS = new Set(["serious", "critical"]);
 /**
  * Rules this suite turns off, each with the reason. An exclusion with no
  * justification is an unmeasured claim, which is the thing #73 is about — so
- * the list is empty until a rule earns a line here.
+ * a rule earns a line here only with its measurement and its replacement.
  */
-const DISABLED_RULES: Record<string, string> = {};
+const DISABLED_RULES: Record<string, string> = {
+  // Not dropped: expectNoSeriousA11yViolations asserts the same property
+  // (a non-empty document title) with Playwright's auto-waiting toHaveTitle.
+  // axe samples document.title once, and Next streams page metadata
+  // (generate-metadata.md, "Streaming metadata"), so a page can be untitled
+  // for a moment AFTER it has rendered: measured on `next start` (#508), a
+  // client navigation commits with zero <title> elements until the metadata
+  // stream lands, and the header's live router.refresh() after a proxy call
+  // blanked a settled Explorer for ~300ms in 2 of 8 sends. An audit that
+  // landed in either window failed on a page that has a title.
+  "document-title":
+    "sampled once against a title Next streams in; asserted by toHaveTitle instead (#508)",
+};
 
 /** A configured audit for `page`. Fresh per page; it never mutates the DOM. */
 function auditOf(page: Page): AxeBuilder {
@@ -64,6 +76,13 @@ export async function expectNoViolationsOfRule(
   label: string,
   ruleId: string,
 ): Promise<void> {
+  // A disabled rule would be selected and then switched off, so axe would
+  // run nothing and the pin would pass while checking nothing.
+  if (ruleId in DISABLED_RULES) {
+    throw new Error(
+      `${ruleId} is disabled in DISABLED_RULES: ${DISABLED_RULES[ruleId]}`,
+    );
+  }
   const { violations } = await new AxeBuilder({ page })
     .withRules(ruleId)
     .disableRules(Object.keys(DISABLED_RULES))
@@ -86,6 +105,9 @@ export async function expectNoSeriousA11yViolations(
   label: string,
   exclude?: string,
 ): Promise<void> {
+  // The rule axe is told to skip, asserted the way it can be true: once the
+  // streamed title has landed, it is non-empty (see DISABLED_RULES).
+  await expect(page, `${label} has a document title`).toHaveTitle(/\S/);
   const audit = auditOf(page);
   if (exclude) audit.exclude(exclude);
   const { violations } = await audit.analyze();

@@ -431,9 +431,9 @@ function spendByCurrency(payments: PaymentRecord[]): CustomerSpend[] {
     // lib/sync-store.ts): a refundedAmount above its own amount leaves
     // nothing kept, never negative money that would subtract from another
     // payment in the same currency (#319). This half only ever reads the
-    // sample set, which carries no refundedAmount at all, so the case is
-    // unreachable here: #364 holds whether that dataset should be able to
-    // express it.
+    // sample set, and the shipped one carries no refundedAmount at all, so
+    // tests/unit/paypal-presync-rules.test.ts holds the case with a fixture
+    // row instead (#364).
     if (kept <= 0) continue;
     const entry = totals.get(p.currency) ?? { total: 0, completed: 0 };
     entry.total += kept;
@@ -648,9 +648,9 @@ export async function getCustomerTimeline(
               : payment.status === "VOIDED"
                 ? "Authorization voided"
                 : payment.status === "APPROVED"
-                  ? "Order approved — awaiting capture"
+                  ? "Order approved: awaiting capture"
                   : payment.status === "AUTHORIZED"
-                    ? "Payment authorized — awaiting capture or void"
+                    ? "Payment authorized: awaiting capture or void"
                     : order
                       ? "Order pending approval"
                       : "Transaction pending";
@@ -723,7 +723,7 @@ export async function getCustomerTimeline(
         : we.status === "FAILED"
           ? "Delivery failed"
           : we.status === "BLOCKED"
-            ? "Blocked by Studio — signature not verified, never forwarded"
+            ? "Blocked by Studio: signature not verified, never forwarded"
             : "Not forwarded";
 
     events.push({
@@ -1159,7 +1159,7 @@ function buildTimeline(
     events.push({
       label: "Capture pending settlement",
       detail:
-        "Accepted (201) but the funds have not settled — eCheck-style. Do not fulfil until PAYMENT.CAPTURE.COMPLETED arrives.",
+        "Accepted (201) but the funds have not settled (eCheck-style). Do not fulfil until PAYMENT.CAPTURE.COMPLETED arrives.",
       timestamp: payment.createdAt,
       type: "info",
     });
@@ -1180,7 +1180,7 @@ function buildTimeline(
   } else if (payment.status === "AUTHORIZED") {
     events.push({
       label: "Payment authorized",
-      detail: "Funds reserved — capture or void the authorization",
+      detail: "Funds reserved: capture or void the authorization",
       timestamp: payment.createdAt,
       type: "info",
     });
@@ -1242,14 +1242,16 @@ export async function listPaymentsWithTimelinePage(
   if (samples) {
     const q = filters.q?.toLowerCase();
     const filtered = mockPayments.filter((p) => {
-      // Mirrors paymentWhere() in lib/sync-store: Studio's row key AND
-      // PayPal's transaction_id both match, so a search behaves the same
-      // before and after a sync.
-      const paypalId = isPaymentTransaction(p) ? p.transactionId : "";
+      // Matches what paymentWhere() in lib/sync-store matches, so a search
+      // behaves the same before and after a sync. A PayPal transaction_id
+      // needs no clause of its own here: it is alphanumeric and at most 24
+      // characters (Transaction Search, transaction_info.transaction_id),
+      // which slug() keeps verbatim, so every reporting row's key starts
+      // with it (lib/payment-key.ts, transactionRowKey) and the `p.id`
+      // clause answers a transaction_id query too (#364).
       if (
         q &&
         !p.id.toLowerCase().includes(q) &&
-        !paypalId.toLowerCase().includes(q) &&
         !p.customer.toLowerCase().includes(q) &&
         !(p.customerName ?? "").toLowerCase().includes(q)
       ) {
@@ -1328,7 +1330,7 @@ async function recentDeliveriesCheck(): Promise<HealthCheck | null> {
     detail = `No forward attempts in the last ${health.considered} real deliveries${refused}`;
   } else {
     detail =
-      `${NO_REAL_DELIVERIES} — the ${health.skippedSeeded} seeded sample ` +
+      `${NO_REAL_DELIVERIES}: the ${health.skippedSeeded} seeded sample ` +
       "events don't count. Capture an order from the Test Lab to measure " +
       "your handler.";
   }
@@ -1339,7 +1341,7 @@ async function recentDeliveriesCheck(): Promise<HealthCheck | null> {
     label: "Recent webhook deliveries",
     description:
       `Of your last ${WEBHOOK_HEALTH_WINDOW} real deliveries, how many your ` +
-      "handler accepted — and how many Studio refused to forward. Seeded " +
+      "handler accepted, and how many Studio refused to forward. Seeded " +
       "sample events are never counted.",
     status,
     detail,
@@ -1390,7 +1392,7 @@ async function forwardPolicyCheck(): Promise<HealthCheck> {
   if (overrideActive) {
     return {
       id: "webhook-forward-policy",
-      label: "Webhook forward policy — BYPASSED",
+      label: "Webhook forward policy: BYPASSED",
       description:
         "By default Studio never forwards a delivery that fails signature " +
         "verification. An environment variable is currently lifting that.",
@@ -1464,7 +1466,7 @@ export async function getHealthChecks(): Promise<HealthCheck[]> {
       detail: pinnedOfflineByEnv()
         ? OFFLINE_PIN_HINT
         : !credOk
-          ? "No sandbox app saved — the emulator is the default"
+          ? "No sandbox app saved: the emulator is the default"
           : `A sandbox app is saved but not in use. Switch with ${MODE_CONTROL_LABEL} in the sidebar, or open the sync menu and click “${SWITCH_AND_SYNC_ACTION}”.`,
     });
 
@@ -1502,7 +1504,7 @@ export async function getHealthChecks(): Promise<HealthCheck[]> {
       status: emulatorOk ? "pass" : "fail",
       detail: emulatorOk
         ? `Token endpoint responded in ${emulatorLatency}ms`
-        : "The emulator did not respond — restart Studio and reload this page.",
+        : "The emulator did not respond. Restart Studio and reload this page.",
       fixUrl: emulatorOk ? undefined : "/dashboard/connect",
       fixLabel: emulatorOk ? undefined : "Open Connect",
     });
@@ -1514,7 +1516,7 @@ export async function getHealthChecks(): Promise<HealthCheck[]> {
         ? "Sandbox app saved (not in use by the emulator)"
         : "No sandbox app (not needed by the emulator)",
       description:
-        "Normal emulator work needs no PayPal account. A saved sandbox app only authenticates once the API target is PayPal's sandbox — though SAVING one does verify it with PayPal, in either mode.",
+        "Normal emulator work needs no PayPal account. A saved sandbox app only authenticates once the API target is PayPal's sandbox, though SAVING one does verify it with PayPal, in either mode.",
       status: credOk ? "pass" : "warn",
       // Under the pin neither of those controls will move: `switchToSandbox`
       // refuses and the sync menu offers "Reload samples". Name the variable
@@ -1556,7 +1558,7 @@ export async function getHealthChecks(): Promise<HealthCheck[]> {
     id: "environment",
     label: "Sandbox environment active",
     description:
-      "Confirms you are running against the sandbox API — safe for development.",
+      "Confirms you are running against the sandbox API: safe for development.",
     status: "pass",
     detail: "PayPal sandbox · Safe for development",
   });
@@ -1583,7 +1585,7 @@ export async function getHealthChecks(): Promise<HealthCheck[]> {
     status: tokenOk ? "pass" : "fail",
     detail: tokenOk
       ? `Token exchange succeeded in ${tokenLatency}ms`
-      : "Token exchange failed — check your Client ID and Secret are correct.",
+      : "Token exchange failed. Check your Client ID and Secret are correct.",
     fixUrl: tokenOk
       ? undefined
       : "https://developer.paypal.com/api/rest/#link-getclientidandclientsecret",

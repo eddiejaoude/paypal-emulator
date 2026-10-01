@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { getInvoicesPage } from "@/lib/invoice-store";
 import { isOffline } from "@/lib/env";
-import { fmtCurrency, fmtDate } from "@/lib/format";
+import { fmtBilledTo, fmtCurrency, fmtDate } from "@/lib/format";
 import { InvoiceActions } from "@/components/dashboard/invoice-actions";
 import { ClickableTr } from "@/components/ui/clickable-tr";
 import { RovingRowsProvider } from "@/components/ui/roving-rows";
@@ -50,7 +50,7 @@ export default async function InvoicesPage({
         <h1 className="text-xl font-semibold text-zinc-50">Invoices</h1>
         <p className="mt-1 text-sm text-zinc-400">
           {total === 0
-            ? "Invoicing v2, emulated offline — create a draft, send it, record what the customer paid."
+            ? "Invoicing v2, emulated offline: create a draft, send it, record what the customer paid."
             : `${unpaid} awaiting payment, ${fmtCurrency(outstanding, currency)} outstanding of ${total} invoices.`}
         </p>
       </div>
@@ -91,7 +91,7 @@ export default async function InvoicesPage({
                   hint={
                     offline
                       ? "POST /api/mock/v2/invoicing/invoices to create one, or load sample data in Settings."
-                      : "Invoices are emulated offline — switch to offline mode to explore them."
+                      : "Invoices are emulated offline. Switch to offline mode to explore them."
                   }
                 />
               )}
@@ -113,7 +113,7 @@ export default async function InvoicesPage({
                       </p>
                     </td>
                     <td className="px-5 py-4 text-xs text-zinc-400">
-                      {invoice.recipientName ?? invoice.recipient}
+                      {fmtBilledTo(invoice)}
                     </td>
                     <MoneyCell>
                       {fmtCurrency(invoice.amount, invoice.currency)}

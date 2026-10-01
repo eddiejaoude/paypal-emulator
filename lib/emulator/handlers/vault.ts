@@ -329,7 +329,7 @@ export async function handleCreatePaymentToken(
     }
     if (setup.status !== "APPROVED") {
       return invalidSetupToken(
-        `Setup token ${setupId} is ${setup.status} — use an approved setup token to save the payer's payment method to the vault. Send the buyer through its approve link first.`,
+        `Setup token ${setupId} is ${setup.status}. Use an approved setup token to save the payer's payment method to the vault. Send the buyer through its approve link first.`,
       );
     }
 
@@ -488,14 +488,14 @@ export async function approveSetupToken(
     return {
       status: 200,
       body: {
-        message: `Buyer approval simulated — setup token ${token.id} is APPROVED. Exchange it with POST /v3/vault/payment-tokens carrying { "payment_source": { "token": { "id": "${token.id}", "type": "SETUP_TOKEN" } } }, exactly like production.`,
+        message: `Buyer approval simulated: setup token ${token.id} is APPROVED. Exchange it with POST /v3/vault/payment-tokens carrying { "payment_source": { "token": { "id": "${token.id}", "type": "SETUP_TOKEN" } } }, exactly like production.`,
       },
     };
   }
   return {
     status: 200,
     body: {
-      message: `Setup token ${token.id} is already ${token.status} — exchange it for a payment token next.`,
+      message: `Setup token ${token.id} is already ${token.status}. Exchange it for a payment token next.`,
     },
   };
 }

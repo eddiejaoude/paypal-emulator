@@ -1,4 +1,9 @@
-import { getMode, getMockPublicUrl, getForwardUrl } from "@/lib/env";
+import {
+  getMode,
+  getMockPublicUrl,
+  getForwardUrl,
+  getProxyBaseUrl,
+} from "@/lib/env";
 import { getTunnelState } from "@/lib/tunnel";
 import { ConnectWizard } from "@/components/dashboard/connect-wizard";
 
@@ -26,6 +31,7 @@ export default async function ConnectPage() {
       <ConnectWizard
         mode={await getMode()}
         mockUrl={getMockPublicUrl()}
+        proxyUrl={getProxyBaseUrl()}
         forwardUrl={getForwardUrl()}
         tunnelWebhookId={getTunnelState().webhookId}
       />

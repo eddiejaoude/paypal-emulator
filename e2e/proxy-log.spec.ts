@@ -570,8 +570,21 @@ test.describe("Correlating calls with a resource", () => {
         page.getByRole("link", { name: `Open the timeline for ${id}` }),
       ).toHaveAttribute("href", `/dashboard/payments/${reportingRowKey}`);
 
+      // A SOFT navigation: the panel above only opens once the page has
+      // hydrated, so Enter is the router's. app/dashboard/loading.tsx lets
+      // the router commit the URL with its skeleton before the server has
+      // rendered the page, so waitForURL resolves on "Loading", and the 5s
+      // the content assertion below gets was also paying for that render.
+      // On a loaded full gate it did not cover it (#508). The skeleton
+      // leaving is the soft navigation's equivalent of a hard one's `load`
+      // event, and waitFor holds no budget of its own (the action timeout,
+      // unset here, as waitForURL's navigation timeout is), so the
+      // assertions below measure the page, not the machine.
       await timeline.press("Enter");
       await page.waitForURL(`**/dashboard/payments/${reportingRowKey}`);
+      await page
+        .getByTestId("dashboard-loading")
+        .waitFor({ state: "detached" });
       // The reporting row, told from the order by what only it shows.
       await expect(
         page.getByText("PayPal transaction ID", { exact: true }),
@@ -785,6 +798,45 @@ test.describe("Edit and resend", () => {
     // Its credential is a Basic pair Studio never stored, so there is nothing
     // to replay it with — said on the row rather than failing on send.
     await expect(page.getByText("Not replayable")).toBeVisible();
+  });
+});
+
+test.describe("Recorded request as code", () => {
+  test("a recorded call is written as an SDK call, and the token exchange says why it is not", async ({
+    page,
+    request,
+  }) => {
+    await createOrder(request, { base: PROXY, amount: "53.53" });
+
+    await page.goto("/dashboard/requests");
+    const row = page
+      .locator("tbody tr")
+      .filter({ hasText: "/v2/checkout/orders" })
+      .first();
+    await row.getByRole("button", { name: /Expand request POST/ }).click();
+    await page.getByRole("button", { name: "Show code", exact: true }).click();
+
+    const sdk = page.getByRole("tabpanel", { name: "TypeScript SDK" });
+    await expect(sdk).toContainText("OrdersController.createOrder");
+    await expect(sdk).toContainText('value: "53.53"');
+    // The recorded Authorization is a mask, and no mask or token is copied
+    // into code a developer pastes.
+    await expect(sdk).not.toContainText("Bearer");
+
+    await request.post(`${PROXY}/v1/oauth2/token?e2e-code=1`, {
+      headers: { Authorization: `Basic ${BASIC}` },
+      form: { grant_type: "client_credentials" },
+    });
+    await page.reload();
+    const token = page
+      .locator("tbody tr")
+      .filter({ hasText: "/v1/oauth2/token?e2e-code=1" })
+      .first();
+    await token.getByRole("button", { name: /Expand request POST/ }).click();
+    await page.getByRole("button", { name: "Show code", exact: true }).click();
+    await expect(
+      page.getByRole("tabpanel", { name: "TypeScript SDK" }),
+    ).toContainText("requests and renews its own access token");
   });
 });
 

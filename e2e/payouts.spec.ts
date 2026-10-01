@@ -393,7 +393,7 @@ test.describe("Payouts list paging", () => {
     const pager = page.getByRole("navigation", {
       name: "payout batches pagination",
     });
-    await expect(pager).toContainText("1–100 of 150 payout batches");
+    await expect(pager).toContainText("1 to 100 of 150 payout batches");
 
     // The pager is the last stop on the page, so the walk to it is backwards
     // from the end rather than forwards through 100 rows.
@@ -408,7 +408,7 @@ test.describe("Payouts list paging", () => {
     await page.keyboard.press("Enter");
 
     await expect(page).toHaveURL(/\/dashboard\/payouts\?page=2$/);
-    await expect(pager).toContainText("101–150 of 150 payout batches");
+    await expect(pager).toContainText("101 to 150 of 150 payout batches");
     // Announced, not just drawn: the live region is what a screen reader
     // hears after Next, because focus has nowhere left to go on the last page.
     const current = pager.getByText("Page 2 of 2");
@@ -442,7 +442,7 @@ test.describe("Payouts list paging", () => {
     const pager = page.getByRole("navigation", {
       name: "payout batches pagination",
     });
-    await expect(pager).toContainText("101–150 of 150 payout batches");
+    await expect(pager).toContainText("101 to 150 of 150 payout batches");
     await expect(pager.getByText("Page 2 of 2")).toBeVisible();
     await expect(
       page.getByRole("row", { name: `Open payout batch ${rowId(TOTAL)}` }),

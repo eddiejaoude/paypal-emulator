@@ -82,7 +82,7 @@ function refuse(
 
 /** What the developer is told when an id could not be one. */
 const ID_REFUSAL =
-  "That is not a PayPal id — ids are letters, digits, hyphens and " +
+  "That is not a PayPal id: ids are letters, digits, hyphens and " +
   "underscores. Paste the id from the create response.";
 
 /** What they are told when the event type is not one Studio can fire. */
@@ -500,7 +500,7 @@ export async function sandboxFireMockWebhook(
       method: "POST",
       requestBody,
       responseBody: {
-        message: `Queued — delivering in ${seconds}s. Studio's stored data already moved.`,
+        message: `Queued: delivering in ${seconds}s. Studio's stored data already moved.`,
       },
       meta: { delivery: `delayed ${seconds}s`, ...resourceMeta(resource) },
     };
@@ -577,10 +577,10 @@ export async function sandboxFireMockWebhook(
 /** What the response console says about a delivery that succeeded. */
 function deliveredMessage(mode: DeliveryMode, count: number): string {
   if (mode === "duplicate") {
-    return `Delivered to forward URL ${count} times — same event id, so a handler without de-duplication will process it twice.`;
+    return `Delivered to forward URL ${count} times: same event id, so a handler without de-duplication will process it twice.`;
   }
   if (mode === "out-of-order") {
-    return `Delivered ${count} events to forward URL in REVERSE order — the later event arrived first.`;
+    return `Delivered ${count} events to forward URL in REVERSE order: the later event arrived first.`;
   }
   return "Delivered to forward URL.";
 }

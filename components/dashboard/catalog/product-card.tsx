@@ -43,7 +43,7 @@ export function ProductCard({
           disabled={refs > 0}
           title={
             refs > 0
-              ? `${refs} plan${refs === 1 ? "" : "s"} reference this product — remove or repoint them first`
+              ? `${refs} plan${refs === 1 ? "" : "s"} reference this product: remove or repoint them first`
               : "Remove this product"
           }
           onClick={onRemove}

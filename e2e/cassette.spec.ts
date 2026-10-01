@@ -11,6 +11,7 @@ import type { APIRequestContext, Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { CASSETTE_REPLAY_PORT } from "./support/ports";
 import { settingsUrl } from "./support/settings";
+import type { CassetteMode } from "@/lib/cassette";
 import { MODE_CONTROL_LABEL, MODE_LABEL } from "@/lib/mode-copy";
 import { at, key } from "@/tests/support/at";
 
@@ -80,11 +81,99 @@ async function answer(
   };
 }
 
-/** Pick a cassette mode on a Settings page that is already open. */
-async function chooseMode(page: Page, label: string): Promise<void> {
+/**
+ * Wait for the server to answer a cassette mode pick, registered BEFORE the
+ * pick that fires it. Resolves once updateCassetteMode has answered 200.
+ *
+ * Answered is not accepted: a refusal answers 200 too (`fail(...)` in
+ * app/actions/cassette.ts is a returned result, not a throw), and the panel
+ * then rolls the radio back. So every caller still checks the pick was
+ * accepted: the group enabled again with the picked radio checked, or for
+ * Record the `Recording to` line, which settings-cassette.tsx renders only
+ * once `onSuccess` has set the open session. That check, after this answer,
+ * is what proves the mode is stored.
+ *
+ * The radio is checked optimistically, so neither checked nor a re-enabled
+ * group on its own proves the action ran: a click that lands before React
+ * owns the page checks the native radio and fires no updateCassetteMode at
+ * all, and then nothing is ever disabled for an "enabled again" wait to wait
+ * on. The proof the action ran is its own answer, which Next sends only
+ * after the action has run (executeActionAndPrepareForRender in next/dist/
+ * server/app-render/action-handler.js awaits it before rendering the reply).
+ * Same method as e2e/search.spec.ts `paletteAction` (#398): the POST is
+ * identified by `next-action` on the page's own path, narrowed here to the
+ * one whose argument is this mode, so no other action on the page can
+ * satisfy it.
+ * Without it, the serial tests after a pick fire proxied calls at a Studio
+ * still in the previous mode and report "create was not served from the
+ * cassette" with no hint of why (#477, #499).
+ */
+function modeAnswered(page: Page, mode: CassetteMode) {
+  const { pathname } = new URL(page.url());
+  const argument = JSON.stringify(mode);
+  const answered = page.waitForResponse(
+    (response) => {
+      const request = response.request();
+      return (
+        new URL(response.url()).pathname === pathname &&
+        request.method() === "POST" &&
+        request.headers()["next-action"] !== undefined &&
+        (request.postData() ?? "").includes(argument)
+      );
+    },
+    { timeout: 15_000 },
+  );
+  return async (): Promise<void> => {
+    // waitForResponse rejects on its own timeout with Playwright's generic
+    // "waiting for event \"response\"", which names neither the action nor
+    // the mode. Both failures this waiter exists to catch (a pick swallowed
+    // before hydration, or React encoding the argument differently) land
+    // here, so name them. Caught at the await, not at registration, so the
+    // registration stays a bare waitForResponse, as `paletteAction` in
+    // e2e/search.spec.ts has it.
+    const response = await answered.catch((error: unknown) => {
+      throw new Error(
+        `updateCassetteMode(${argument}) was not answered within 15s: no next-action POST on ${pathname} carried that argument`,
+        { cause: error },
+      );
+    });
+    expect(
+      response.status(),
+      `updateCassetteMode(${argument}) did not answer 200`,
+    ).toBe(200);
+  };
+}
+
+/** The radio labels settings-cassette.tsx renders, and the mode each picks. */
+const MODE_OF_LABEL = {
+  Off: "off",
+  Record: "record",
+  Replay: "replay",
+} as const satisfies Record<string, CassetteMode>;
+
+/**
+ * Pick a cassette mode on a Settings page that is already open, and return
+ * once the server has answered the pick (modeAnswered above). The caller
+ * still checks the pick was accepted rather than rolled back.
+ *
+ * `data-hydrated` on the header's search trigger first, because a pick
+ * swallowed before hydration would otherwise surface only as that waiter's
+ * timeout (e2e/payment-actions.spec.ts and e2e/settings-tabs.spec.ts gate on
+ * the same attribute).
+ */
+async function chooseMode(
+  page: Page,
+  label: keyof typeof MODE_OF_LABEL,
+): Promise<void> {
+  await expect(page.getByRole("button", { name: /Search/ })).toHaveAttribute(
+    "data-hydrated",
+    "true",
+  );
+  const answered = modeAnswered(page, MODE_OF_LABEL[label]);
   await page
     .getByRole("radio", { name: new RegExp(`^${label}`) })
     .check({ force: true });
+  await answered();
 }
 
 /**
@@ -254,14 +343,12 @@ test.describe("Replaying it offline", () => {
     await expect(page.getByRole("radio", { name: /^Record/ })).toBeDisabled();
     await expect(page.getByText("4 exchanges")).toBeVisible();
     const replayRadio = page.getByRole("radio", { name: /^Replay/ });
+    // chooseMode returns once updateCassetteMode has answered. A refusal
+    // answers 200 too, and the panel then puts the previous mode back once
+    // the group re-enables, so enabled and still checked is what proves the
+    // pick was accepted: together they mean the mode is stored before the
+    // serial tests below fire a proxied call (#477, #499).
     await chooseMode(page, "Replay");
-    await expect(replayRadio).toBeChecked();
-    // Checked proves nothing on its own: the group checks the pick
-    // optimistically and disables itself for the updateCassetteMode round
-    // trip, so enabled again is what proves the mode landed — the same wait
-    // the Ordered replay pick at the bottom of this file relies on. Without
-    // it the serial tests below fire a proxied call at a Studio that may not
-    // be in replay mode yet (#477).
     await expect(replayRadio).toBeEnabled();
     await expect(replayRadio).toBeChecked();
   });
@@ -604,19 +691,21 @@ test.describe("Ordered replay", () => {
     const offRadio = page.getByRole("radio", { name: /^Off/ });
     const replayRadio = page.getByRole("radio", { name: /^Replay/ });
     await chooseMode(page, "Off");
-    // The group disables itself for the whole updateCassetteMode round trip
-    // (settings-cassette.tsx checks the radio optimistically, then sets
-    // isPending), so waiting for the Off radio to be checked proves nothing:
-    // it is checked before the action starts. Waiting for the group to be
-    // enabled again is what proves the mode landed, and it is what keeps the
-    // next pick off a disabled input.
+    // chooseMode has waited for the server's answer. The group still has to
+    // finish its settle render (it disables itself for the round trip,
+    // settings-cassette.tsx), and enabled again with Off still checked is
+    // what proves Off was accepted and keeps the next pick off a disabled
+    // input.
     await expect(replayRadio).toBeEnabled();
+    await expect(offRadio).toBeChecked();
     // #430: the pick above left focus on Off, the disable took it away, and
     // the panel gave it back, so the second mode change is made from the
     // keyboard rather than after hunting for the group with Tab. ArrowDown
     // skips Record, which is disabled offline.
     await expect(offRadio).toBeFocused();
+    const replayAnswered = modeAnswered(page, "replay");
     await offRadio.press("ArrowDown");
+    await replayAnswered();
     await expect(replayRadio).toBeChecked();
     await expect(replayRadio).toBeEnabled();
     await expect(replayRadio).toBeFocused();

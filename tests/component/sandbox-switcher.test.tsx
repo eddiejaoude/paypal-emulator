@@ -839,7 +839,7 @@ describe("SandboxSwitcher", () => {
       );
       expect(receipt.textContent).toBe(
         "Saved. Studio will authenticate as “Checkout sandbox” once " +
-          "STUDIO_OFFLINE=1 is removed — it is still using the local emulator.",
+          "STUDIO_OFFLINE=1 is removed. It is still using the local emulator.",
       );
     });
 

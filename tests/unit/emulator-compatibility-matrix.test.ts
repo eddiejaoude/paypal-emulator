@@ -20,7 +20,9 @@
  *    itself: every step's path is resolved to a row, so a scenario that grows
  *    a call the matrix does not credit fails, and a row crediting a scenario
  *    no step reaches fails too. lib/ cannot import the scenarios (they pull in
- *    vitest), which is exactly why the check lives here.
+ *    vitest), which is exactly why the check lives here. The same holds
+ *    lib/emulator/known-drift.ts, whose records name a step, a scenario and an
+ *    operation the dashboard's sandbox comparison cites.
  *
  * And the rendering rule the issue asked for, which is cheap to state and
  * easy to lose: every cell renders as words. No blank, no dash, and missing
@@ -44,6 +46,7 @@ import { findOperation } from "@/lib/emulator/openapi";
 import { asObject, type EmulatorResponse } from "@/lib/emulator/wire";
 import type * as RouterModule from "@/lib/emulator/handlers/router";
 import { HAND_MAINTAINED_ROUTES } from "../support/hand-maintained-routes";
+import { KNOWN_DRIFT, knownDriftFor } from "@/lib/emulator/known-drift";
 import { CONTRACT_SCENARIOS } from "../contract/support/scenarios";
 import { ScenarioContext } from "../contract/support/scenario";
 import type { ScenarioStep } from "../contract/support/scenario";
@@ -309,6 +312,42 @@ describe("the contract-scenario column", () => {
         row.operation,
       ).toEqual([...row.driftFields].sort());
     }
+  });
+
+  // lib/emulator/known-drift.ts holds the entries the steps read back, and
+  // cites a scenario and an operation for each that the suite itself never
+  // reads. The dashboard's comparison (#358) trusts both, so both are held to
+  // the steps here, in both directions.
+  it("cites the step, scenario and operation each known-drift record belongs to", async () => {
+    const steps = CONTRACT_SCENARIOS.flatMap((scenario) =>
+      scenario.steps.map((step) => ({ scenario: scenario.name, step })),
+    );
+    const names = steps.map(({ step }) => step.name);
+    // `knownDriftFor` looks a step up by name alone.
+    expect(new Set(names).size).toBe(names.length);
+
+    for (const record of KNOWN_DRIFT) {
+      const owner = steps.find(({ step }) => step.name === record.step);
+      expect(owner, `no step is called "${record.step}"`).toBeDefined();
+      if (owner === undefined) continue;
+      expect(owner.scenario, record.step).toBe(record.scenario);
+      expect(owner.step.knownDrift, record.step).toBe(record.entries);
+      const { method, segments } = await pathOf(owner.step);
+      expect(matrixRowFor(method, segments)?.operation, record.step).toBe(
+        record.operation,
+      );
+    }
+
+    const carrying = steps.filter(({ step }) => step.knownDrift !== undefined);
+    expect(carrying.map(({ step }) => step.name).sort()).toEqual(
+      KNOWN_DRIFT.map((record) => record.step).sort(),
+    );
+  });
+
+  it("refuses a step name no known-drift record carries", () => {
+    expect(() => knownDriftFor("a step nobody wrote")).toThrow(
+      'No known-drift record names the step "a step nobody wrote"',
+    );
   });
 
   it("explains a covered operation that no run has compared", () => {

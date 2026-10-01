@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { StatusChip } from "@/components/dashboard/journey-visuals";
+import { StatusChip } from "@/components/dashboard/journey-status-chip";
 import {
   completedCount,
   failedStep,

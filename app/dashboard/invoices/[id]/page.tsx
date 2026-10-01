@@ -2,7 +2,12 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getInvoiceById } from "@/lib/invoice-store";
-import { fmtCurrency, fmtDate, fmtDateTimeMedium } from "@/lib/format";
+import {
+  fmtBilledTo,
+  fmtCurrency,
+  fmtDate,
+  fmtDateTimeMedium,
+} from "@/lib/format";
 import { InvoiceActions } from "@/components/dashboard/invoice-actions";
 import { InvoiceStatusChip } from "@/components/dashboard/invoice-status-chip";
 import { EmptyRow } from "@/components/ui/empty-state";
@@ -58,7 +63,7 @@ export default async function InvoicePage({ params }: PageProps) {
 
       <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
         {[
-          ["Billed to", invoice.recipientName ?? invoice.recipient],
+          ["Billed to", fmtBilledTo(invoice)],
           ["Total", fmtCurrency(invoice.amount, invoice.currency)],
           ["Paid", fmtCurrency(invoice.paidAmount, invoice.currency)],
           ["Due", fmtCurrency(due, invoice.currency)],
@@ -110,9 +115,25 @@ export default async function InvoicePage({ params }: PageProps) {
             </tr>
           </thead>
           <tbody className="divide-y divide-zinc-800">
+            {invoice.items.length === 0 && (
+              <EmptyRow
+                colSpan={4}
+                message="No line items."
+                hint={
+                  // PUT answers 422 INVOICE_NOT_EDITABLE past DRAFT, so only
+                  // a draft is told how to add one.
+                  invoice.status === "DRAFT"
+                    ? "PUT the invoice with an items list to add one."
+                    : "Only a draft invoice can be changed."
+                }
+              />
+            )}
             {invoice.items.map((item, index) => (
               <tr key={`${item.name}-${index}`}>
-                <td className="px-5 py-3 text-zinc-200">{item.name}</td>
+                <td className="px-5 py-3 text-zinc-200">
+                  {/* Invoicing v2 stores a blank item name as a space (#265). */}
+                  {item.name.trim() === "" ? "Unnamed item" : item.name}
+                </td>
                 <td className="px-5 py-3 text-right font-mono text-xs text-zinc-400">
                   {item.quantity}
                 </td>

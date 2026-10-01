@@ -43,10 +43,10 @@ export interface FilterOption {
  * them, with that table's descriptions condensed to a label.
  */
 export const TRANSACTION_STATUS_OPTIONS: readonly FilterOption[] = [
-  { value: "D", label: "D — Denied" },
-  { value: "P", label: "P — Pending" },
-  { value: "S", label: "S — Successful" },
-  { value: "V", label: "V — Reversed" },
+  { value: "D", label: "D: Denied" },
+  { value: "P", label: "P: Pending" },
+  { value: "S", label: "S: Successful" },
+  { value: "V", label: "V: Reversed" },
 ];
 
 /**
@@ -58,13 +58,13 @@ export const TRANSACTION_STATUS_OPTIONS: readonly FilterOption[] = [
  * https://developer.paypal.com/docs/transaction-search/transaction-event-codes/
  */
 export const TRANSACTION_TYPE_OPTIONS: readonly FilterOption[] = [
-  { value: "T0006", label: "T0006 — Express Checkout payment" },
-  { value: "T0007", label: "T0007 — Website Payments Standard payment" },
-  { value: "T0002", label: "T0002 — Subscription payment" },
-  { value: "T0107", label: "T0107 — Payment fee" },
-  { value: "T1106", label: "T1106 — Payment reversal" },
-  { value: "T1107", label: "T1107 — Payment refund" },
-  { value: "T1201", label: "T1201 — Chargeback" },
+  { value: "T0006", label: "T0006: Express Checkout payment" },
+  { value: "T0007", label: "T0007: Website Payments Standard payment" },
+  { value: "T0002", label: "T0002: Subscription payment" },
+  { value: "T0107", label: "T0107: Payment fee" },
+  { value: "T1106", label: "T1106: Payment reversal" },
+  { value: "T1107", label: "T1107: Payment refund" },
+  { value: "T1201", label: "T1201: Chargeback" },
 ];
 
 /** The status codes PayPal documents, for validation. */

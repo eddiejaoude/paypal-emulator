@@ -32,7 +32,7 @@ export const JOURNEY_CATALOG: JourneyMeta[] = [
     id: "purchase-refund",
     name: "Purchase, then a refund",
     description:
-      "A one-off payment captured and later refunded — grant access, then revoke it.",
+      "A one-off payment captured and later refunded: grant access, then revoke it.",
     steps: [
       "Order created and approved",
       "Payment captured (PAYMENT.CAPTURE.COMPLETED)",
@@ -47,7 +47,7 @@ export const JOURNEY_CATALOG: JourneyMeta[] = [
     steps: [
       "Order created, approved, and captured (PAYMENT.CAPTURE.COMPLETED)",
       "Buyer opens a dispute (CUSTOMER.DISPUTE.CREATED)",
-      "Claim accepted — capture refunded (PAYMENT.CAPTURE.REFUNDED)",
+      "Claim accepted: capture refunded (PAYMENT.CAPTURE.REFUNDED)",
       "Dispute resolved buyer-favour (CUSTOMER.DISPUTE.RESOLVED)",
     ],
   },
@@ -55,14 +55,14 @@ export const JOURNEY_CATALOG: JourneyMeta[] = [
     id: "inquiry-evidence-resolved",
     name: "Dispute: inquiry, evidence, seller wins",
     description:
-      "The dispute you win: the shipment was tracked before the buyer complained, so proof of fulfilment exists — message, escalation, evidence, settled in your favour with no refund.",
+      "The dispute you win: the shipment was tracked before the buyer complained, so proof of fulfilment exists. Message, escalation, evidence, settled in your favour with no refund.",
     steps: [
       "Order captured (PAYMENT.CAPTURE.COMPLETED)",
-      "Shipment tracked — seller protection becomes ELIGIBLE",
+      "Shipment tracked: seller protection becomes ELIGIBLE",
       "Buyer opens an inquiry (CUSTOMER.DISPUTE.CREATED)",
       "Message sent to the buyer (CUSTOMER.DISPUTE.UPDATED)",
-      "Escalated to a claim — CHARGEBACK (CUSTOMER.DISPUTE.UPDATED)",
-      "Proof of fulfilment filed — UNDER_REVIEW (CUSTOMER.DISPUTE.UPDATED)",
+      "Escalated to a claim: CHARGEBACK (CUSTOMER.DISPUTE.UPDATED)",
+      "Proof of fulfilment filed: UNDER_REVIEW (CUSTOMER.DISPUTE.UPDATED)",
       "Resolved in your favour (CUSTOMER.DISPUTE.RESOLVED)",
     ],
   },
@@ -70,7 +70,7 @@ export const JOURNEY_CATALOG: JourneyMeta[] = [
     id: "authorization-outcomes",
     name: "Reserve funds: capture one, release one",
     description:
-      "Two AUTHORIZE-intent orders — one authorization is captured, the other voided.",
+      "Two AUTHORIZE-intent orders: one authorization is captured, the other voided.",
     steps: [
       "Order A authorized (PAYMENT.AUTHORIZATION.CREATED)",
       "Authorization A captured (PAYMENT.CAPTURE.COMPLETED)",
@@ -85,7 +85,7 @@ export const JOURNEY_CATALOG: JourneyMeta[] = [
       "Every capture failure mode in sequence: an async denial, a hard decline, a rate-limited retry that succeeds, and a clean re-purchase.",
     steps: [
       "Capture accepted but DECLINED (PAYMENT.CAPTURE.DENIED)",
-      "Capture hard-fails 422 INSTRUMENT_DECLINED (no webhook — a sync error)",
+      "Capture hard-fails 422 INSTRUMENT_DECLINED (no webhook, a sync error)",
       "Capture rate-limited 429, retry succeeds (PAYMENT.CAPTURE.COMPLETED)",
       "Fresh order captured cleanly (PAYMENT.CAPTURE.COMPLETED)",
     ],

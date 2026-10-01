@@ -252,7 +252,7 @@ describe("Retry-After", () => {
     // The caller's own scheduler needs the full delay.
     expect(failure.retryAfterMs).toBe(30_000);
     expect(failure.message).toContain("Retry-After asked for 30s");
-    expect(failure.message).toContain("not retried");
+    expect(failure.message).toContain("Not retried");
   });
 
   it("honours a Retry-After that fits the budget, in full", async () => {
@@ -398,7 +398,7 @@ describe("the retry budget for a transient status", () => {
 
     expect(calls).toHaveLength(1);
     expect(failure.message).toContain(
-      "Too many requests from this app — not retried",
+      "Too many requests from this app. Not retried",
     );
   });
 });

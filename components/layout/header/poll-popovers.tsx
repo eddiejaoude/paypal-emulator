@@ -61,17 +61,17 @@ export function PollingDetails({
         </div>
         {polling.lastError && (
           <p className="text-xs text-amber-400 break-words">
-            Last poll failed: {polling.lastError} —{" "}
+            Last poll failed: {polling.lastError}.{" "}
             {polling.backoffMs > 0
-              ? `backing off after ${polling.consecutiveFailures} consecutive ` +
+              ? `Backing off after ${polling.consecutiveFailures} consecutive ` +
                 `failure${polling.consecutiveFailures === 1 ? "" : "s"}; ` +
                 `next attempt in ${Math.round(polling.backoffMs / 1000)}s.`
-              : "retrying on the next tick."}
+              : "Retrying on the next tick."}
           </p>
         )}
         {syncError && (
           <p className="text-xs text-amber-400 break-words">
-            Auto-sync failed: {syncError} — the dashboard may be showing stale
+            Auto-sync failed: {syncError}. The dashboard may be showing stale
             data. Use the Sync button to retry.
           </p>
         )}
@@ -83,7 +83,7 @@ export function PollingDetails({
           <strong className="text-zinc-400">signed by Studio</strong> instead: a
           handler that verifies through Studio&apos;s API base (the{" "}
           <code className="font-mono text-zinc-400">/api/paypal</code> proxy or
-          the emulator) gets SUCCESS — and FAILURE on tampering — exactly like a
+          the emulator) gets SUCCESS (and FAILURE on tampering) exactly like a
           pushed delivery. Verifying against PayPal directly can&apos;t pass;
           forwards carry{" "}
           <code className="font-mono text-zinc-400">

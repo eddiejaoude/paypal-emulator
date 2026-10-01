@@ -194,10 +194,25 @@ export const SUBSCRIPTION_STATUS_PRESENTATION: Record<
  *
  * Empty rather than a dash: a dash is never a value, and this string reaches
  * a date column on the Subscriptions page and on a customer's profile. Rows
- * written by earlier builds still hold the old "—", so `nextBillingLabel`
- * treats ANY unparseable value as absence rather than testing one sentinel.
+ * written by earlier builds still hold the old dash, which is why no reader
+ * tests for one sentinel: they all go through `nextBillingTime`, which treats
+ * ANY unparseable value as absence.
  */
 export const NEXT_BILLING_UNSET = "";
+
+/**
+ * The stored next billing date as epoch milliseconds, or null when it is
+ * absent. The one reading every consumer of `Subscriber.nextBillingDate`
+ * shares, so the value producers write for "not scheduled"
+ * (NEXT_BILLING_UNSET) and whatever an older build left in a row are the
+ * same absence everywhere, rather than each reader comparing against its own
+ * copy of a retired sentinel (#485).
+ */
+export function nextBillingTime(stored: string | undefined): number | null {
+  if (!stored) return null;
+  const time = Date.parse(stored);
+  return Number.isNaN(time) ? null : time;
+}
 
 /** The two things an absent next billing date can mean, and nothing else. */
 type NextBillingAbsence = "Unknown" | "No next charge";
@@ -253,7 +268,7 @@ export function nextBillingLabel(
   if (NEXT_BILLING_ABSENCE[status] === "No next charge") {
     return NEXT_BILLING_ABSENCE[status];
   }
-  return Number.isNaN(Date.parse(stored))
+  return nextBillingTime(stored) === null
     ? NEXT_BILLING_ABSENCE[status]
     : fmtDate(stored);
 }

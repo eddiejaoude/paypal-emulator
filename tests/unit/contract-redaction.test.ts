@@ -12,11 +12,8 @@
  * the contract suite's printing path runs BOTH of them.
  */
 import { describe, expect, it } from "vitest";
-import {
-  redactBody,
-  redactHeaders,
-  redactValue,
-} from "../contract/support/redact";
+import { redactBody, redactHeaders } from "../contract/support/redact";
+import { redactValue } from "@/lib/emulator/contract-drift";
 import { MERCHANT_EMAIL, MERCHANT_PHONE } from "@/lib/emulator/wire";
 
 const ACCESS_TOKEN =

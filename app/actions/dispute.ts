@@ -75,11 +75,11 @@ async function disputedPaymentLink(
 }
 
 const OFFLINE_ONLY =
-  "Disputes are simulated offline-only — real disputes are opened by buyers " +
+  "Disputes are simulated offline-only: real disputes are opened by buyers " +
   "and managed in PayPal's Resolution Center.";
 
 const NOT_AN_ID =
-  "That is not an id — ids are letters, digits, hyphens and underscores. " +
+  "That is not an id: ids are letters, digits, hyphens and underscores. " +
   "Use the row's own controls.";
 
 /**
@@ -124,7 +124,7 @@ export async function simulateDispute(
   if (!order) return fail(`Order ${orderId} not found`);
   if (order.status !== "COMPLETED") {
     return fail(
-      `Only captured (COMPLETED) payments can be disputed — this order is ${order.status}.`,
+      `Only captured (COMPLETED) payments can be disputed. This order is ${order.status}.`,
     );
   }
 

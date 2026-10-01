@@ -427,21 +427,18 @@ test.describe("Accessibility", () => {
   }) => {
     // Both are reached the way a user reaches them — by following a row —
     // which is a SOFT navigation: the new document title arrives with the
-    // route's metadata, a moment after the heading paints. Auditing in that
-    // gap reports `document-title` (serious) against a page that is simply
-    // mid-navigation, so wait for the URL and the title first.
+    // route's metadata, a moment after the heading paints. The audit helper
+    // waits for that title itself (e2e/support/axe.ts, #508).
     await page.goto("/dashboard/payments");
     await page.locator('a[href^="/dashboard/payments/"]').first().click();
     await page.waitForURL(/\/dashboard\/payments\/.+/);
     await expect(page.locator("h1").first()).toBeVisible();
-    await expect(page).toHaveTitle(/\S/);
     await expectNoSeriousA11yViolations(page, page.url());
 
     await page.goto("/dashboard/customers");
     await page.locator('a[href^="/dashboard/customers/"]').first().click();
     await page.waitForURL(/\/dashboard\/customers\/.+/);
     await expect(page.locator("h1").first()).toBeVisible();
-    await expect(page).toHaveTitle(/\S/);
     await expectNoSeriousA11yViolations(page, page.url());
   });
 
