@@ -1,6 +1,7 @@
 import { createHash, createHmac } from "node:crypto";
 import { type APIRequestContext } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
+import { expectNoSeriousA11yViolations } from "./support/axe";
 import { SINK_PORT, SINK_URL } from "./support/ports";
 import { at } from "@/tests/support/at";
 
@@ -306,6 +307,14 @@ test.describe("Fault tests", () => {
     await page
       .getByLabel("Event type")
       .selectOption("PAYMENT.CAPTURE.COMPLETED");
+    // The deadline select exists only for a receiver timeout, so the fault
+    // test group and that select are audited together, before switching.
+    await page.getByLabel("Delivery").selectOption("receiver-timeout");
+    await expect(page.getByLabel("Stop waiting after")).toBeVisible();
+    await expectNoSeriousA11yViolations(
+      page,
+      "/dashboard/sandbox?tab=webhooks with a receiver timeout fault test chosen",
+    );
     await page.getByLabel("Delivery").selectOption("tampered-body");
     await page.getByRole("button", { name: "Send mock event" }).click();
 
@@ -341,6 +350,18 @@ test.describe("Fault tests", () => {
     await expect(dialog.getByTestId("forward-rejection")).toContainText(
       "Sent despite failing verification",
     );
+    // The footer agrees with the panel: this test WAS sent, once.
+    await expect(dialog).toContainText(
+      "Retry is disabled: this test was sent once",
+    );
+    await expectNoSeriousA11yViolations(
+      page,
+      "/dashboard/webhooks with a tampered body fault test's drawer open",
+      // #574 tracks the drawer's zinc-500 resource labels and retries
+      // caption (3.7 to 4.0:1). Carved out until it lands, so this audit
+      // still fails on anything the fault panel or the footer gets wrong.
+      '[role="dialog"] .bg-zinc-950\\/60 > p.text-zinc-500, [role="dialog"] p.mt-1.text-zinc-500',
+    );
   });
 
   test("dropped records the event and sends nothing", async ({
@@ -365,6 +386,11 @@ test.describe("Fault tests", () => {
     expect(await countFor()).toBe(before);
 
     await page.goto("/dashboard/webhooks");
+    await expect(page.getByText("test: dropped").first()).toBeVisible();
+    await expectNoSeriousA11yViolations(
+      page,
+      "/dashboard/webhooks with fault test chips in the feed",
+    );
     await page.getByText("test: dropped").first().click();
     await expect(
       page.getByRole("dialog").getByTestId("fault-case"),
