@@ -152,6 +152,7 @@ beforeEach(async () => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 describe("registerTunnelWebhook", () => {
@@ -497,6 +498,37 @@ describe("unregisterTunnelWebhook", () => {
     env.offline = true;
 
     await unregisterTunnelWebhook("WH-LIVE");
+
+    expect(calls).toEqual([]);
+    expect(await ownedIds()).toEqual(["WH-LIVE"]);
+  });
+
+  it("drops an entry whose owning profile was deleted", async () => {
+    // No stored credentials can delete it and no start sweeps it, since each
+    // sweep reads only its own profile's entries. Kept, it would never leave.
+    await addOwnedTunnelWebhook("WH-ORPHAN", "deleted-sandbox");
+    stubPayPal([]);
+
+    await unregisterTunnelWebhook("WH-ORPHAN");
+
+    expect(calls).toEqual([]);
+    expect(await ownedIds()).toEqual([]);
+  });
+
+  it("keeps an entry whose owner may be a profile Studio could not read", async () => {
+    // One unreadable profile entry: the missing owner may be that one, so
+    // its absence is no proof the profile is gone.
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    await setStoredProfiles([
+      testProfile({ id: TEST_PROFILE_ID }),
+      testProfile({ id: SECOND_PROFILE_ID, secret: "" }),
+    ]);
+    await addOwnedTunnelWebhook("WH-LIVE", SECOND_PROFILE_ID);
+    stubPayPal([]);
+
+    await expect(unregisterTunnelWebhook("WH-LIVE")).rejects.toThrow(
+      SECOND_PROFILE_ID,
+    );
 
     expect(calls).toEqual([]);
     expect(await ownedIds()).toEqual(["WH-LIVE"]);

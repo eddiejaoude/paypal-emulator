@@ -9,7 +9,12 @@
 import "server-only";
 
 import { isOffline } from "@/lib/env";
-import { activeProfileIdSync, hasStoredCredentials } from "@/lib/state-store";
+import {
+  activeProfileIdSync,
+  hasStoredCredentials,
+  profileListAuthoritative,
+  readCredentialProfiles,
+} from "@/lib/state-store";
 import {
   getPayPalToken,
   getPayPalTokenForProfile,
@@ -170,6 +175,14 @@ export async function registerTunnelWebhook(
  * "already gone". That forgot an endpoint still live in the sandbox app, and
  * got there by exchanging the owner's real sandbox pair at the emulator's
  * token endpoint. The next online start's sweep retries it instead.
+ *
+ * An entry whose owner is no longer a stored profile is dropped without a
+ * request. Studio holds no credentials for that app any more, so no token can
+ * delete it, and no start sweeps it (each sweep reads only its own profile's
+ * entries): kept, it would sit in the owned list for good. Only when the
+ * profile list was read in full, though. A profile Studio could not read is
+ * not a profile that does not exist, so then the token lookup throws and the
+ * entry stays owned until the list is fixed.
  */
 export async function unregisterTunnelWebhook(
   webhookId: string,
@@ -178,6 +191,14 @@ export async function unregisterTunnelWebhook(
   const owner = (await getOwnedTunnelWebhooks()).find(
     (entry) => entry.id === webhookId,
   )?.profileId;
+  if (
+    owner &&
+    profileListAuthoritative() &&
+    !readCredentialProfiles().some((profile) => profile.id === owner)
+  ) {
+    await removeOwnedTunnelWebhook(webhookId);
+    return;
+  }
   const token = owner
     ? await getPayPalTokenForProfile(owner)
     : await getPayPalToken();
