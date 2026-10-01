@@ -4,7 +4,7 @@
  *
  * Prose, not logic — lifted out of the wizard component (#189) so the file
  * that draws three tabbed steps is not also 200 lines of sample application.
- * The two that name a URL are functions of it; the rest are constants.
+ * The ones that name a URL are functions of it; the rest are constants.
  *
  * Every snippet is shown through <SnippetCard>, which highlights it — the
  * strings themselves carry no markup.
@@ -35,8 +35,10 @@ export const paypal = new Client({
  * the SDK, through follow-redirects) and global `fetch`, rather than axios:
  * a bundler such as Next's inlines its own copy of axios, which a patch on
  * the installed package would never reach, while a Node builtin is never
- * bundled. Rewrites only the two sandbox API hosts; a live host is never
- * named here, so a live call can never be quietly sent to the emulator.
+ * bundled. Rewrites only the two sandbox API hosts, and patches nothing when
+ * `PAYPAL_API_BASE` itself names any PayPal host, sandbox or live: a live
+ * call is never quietly sent to the emulator, and a sandbox call is never
+ * quietly sent to a live base URL left in the environment.
  *
  * Shipped as text the developer copies, so it is plain JavaScript with no
  * template literals of its own. tests/unit/studio-redirect.test.ts loads this
@@ -51,8 +53,11 @@ export const studioRedirect = `// studio-redirect.mjs: sends your app's PayPal s
 //
 // It wraps https.request, https.get and fetch. A call to a PayPal sandbox API
 // host goes to PAYPAL_API_BASE instead, with the same method, path, query,
-// headers and body. Every other host is left alone. Checked against
-// @paypal/paypal-server-sdk 2.5.0 (axios 1.13) on Node 26.
+// headers and body. Every other host is left alone, and when PAYPAL_API_BASE
+// names a PayPal host itself, nothing is patched. Checked with
+// @paypal/paypal-server-sdk 2.5.0 on Node 26 in two apps: PayPal's v6
+// Express sample (axios 1.13) and a Next.js 16 route handler under next dev
+// (axios 1.20).
 import http from "node:http";
 import https from "node:https";
 import { syncBuiltinESMExports } from "node:module";
@@ -72,8 +77,9 @@ function redirected(protocol, hostname, path) {
   return new URL(prefix + path, target);
 }
 
-// PAYPAL_API_BASE already names PayPal: there is nothing to redirect.
-if (!PAYPAL_HOSTS.has(target.hostname)) {
+// PAYPAL_API_BASE already names PayPal, sandbox or live: there is nothing to
+// redirect.
+if (!/(^|\\.)paypal\\.com$/.test(target.hostname)) {
   const realRequest = https.request;
   const realFetch = globalThis.fetch;
 
@@ -147,13 +153,15 @@ if (!PAYPAL_HOSTS.has(target.hostname)) {
  * How the preload is loaded. `PAYPAL_API_BASE` goes on the command line, not
  * in `.env`: the preload reads it before any framework has loaded that file.
  * The credentials are read by the app at request time, so `.env` is fine for
- * them. One line, and `--import=` rather than a quoted value, because the
- * shell highlighter mistakes the command word in both other shapes (#621).
+ * them; the comment names them because this tab shows no `.env` of its own.
+ * One line, and `--import=` rather than a quoted value, because the shell
+ * highlighter mistakes the command word in both other shapes (#621).
  */
 export function sdkOfflineRun(proxyUrl: string): string {
   return `# Start your app with the preload. PAYPAL_API_BASE goes on the command
 # line because the preload reads it before your framework loads .env.
-# Keep PAYPAL_CLIENT_ID and PAYPAL_CLIENT_SECRET at studio-mock in .env.
+# lib/paypal.ts reads the credentials from .env: set PAYPAL_CLIENT_ID and
+# PAYPAL_CLIENT_SECRET to studio-mock there (Studio accepts any non-empty pair).
 PAYPAL_API_BASE=${proxyUrl} NODE_OPTIONS=--import=./studio-redirect.mjs npm run dev`;
 }
 

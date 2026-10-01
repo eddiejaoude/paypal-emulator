@@ -17,9 +17,10 @@ import { studioRedirect } from "@/components/dashboard/connect-snippets";
  *
  * So the snippet's own text is written to disk and loaded with
  * `node --import`, exactly as the docs say, and a stand-in server records
- * what arrives. The real SDK and the real sample were checked by hand (the
- * PR records it); what this pins is every call shape Node offers, since the
- * SDK's axios reaches `https.request` and the sample's own calls use `fetch`.
+ * what arrives. The real SDK was checked by hand against PayPal's v6 sample
+ * (commit `a318bcf`) and a Next.js route handler, as #308 records; what this
+ * pins is every call shape Node offers, since the SDK's axios reaches
+ * `https.request` and the sample's own calls use `fetch`.
  */
 
 const run = promisify(execFile);
@@ -121,15 +122,30 @@ describe("studio-redirect.mjs", () => {
       ${DONE}
       await done(http.get("${origin}/not-paypal?x=1"));
       await fetch("${origin}/also-not-paypal");
-      const outcome = await fetch("https://studio-redirect.invalid/v2/checkout/orders")
+      const outcome = await fetch("https://127.0.0.1:1/v2/checkout/orders")
         .then(() => "answered", () => "refused");
       console.log(outcome);`,
       `${origin}/api/paypal`,
     );
 
     // Unprefixed: these reached the stand-in as the addresses they named,
-    // and the unresolvable host failed on its own rather than being sent here.
+    // and the closed port refused on its own rather than being sent here.
     expect(received).toEqual(["GET /not-paypal?x=1", "GET /also-not-paypal"]);
     expect(stdout.trim()).toBe("refused");
   });
+
+  // The live host is assembled, as tests/unit/no-live-host.test.ts does, so
+  // it is never written out in the tree. The startup line is printed only
+  // once the wrappers are installed, so its absence means nothing was patched.
+  it.each([
+    ["a sandbox host", "https://api-m.sandbox.paypal.com"],
+    ["a live host", `https://${["api-m", "paypal", "com"].join(".")}`],
+  ])(
+    "patches nothing when PAYPAL_API_BASE names %s itself",
+    async (_, apiBase) => {
+      const { stderr } = await withPreload("", apiBase);
+
+      expect(stderr).not.toContain("[studio-redirect]");
+    },
+  );
 });
