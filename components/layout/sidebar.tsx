@@ -25,10 +25,12 @@ import {
 import { ADD_SANDBOX_HINT } from "@/lib/setup-credentials";
 import { EXAMPLE_STORE_URL } from "@/lib/journey-model";
 import {
+  LEAVE_SNAPSHOT_ACTION,
   MODE_CONTROL_LABEL,
   MODE_LABEL,
   OFFLINE_PIN_HINT,
   SANDBOX_APP_LABEL,
+  SNAPSHOT_LABEL,
   VERIFIED_MEANING,
   type StudioMode,
 } from "@/lib/mode-copy";
@@ -195,11 +197,18 @@ function credentialTitle(
   mode: StudioMode,
   /** False when the API target is locked, so no remedy may name a switch. */
   switchable: boolean,
+  /** The sandbox snapshot (#292): the sandbox's rows, and no calls at all. */
+  snapshot: boolean,
 ): string {
   if (state === "none") {
     return `No ${SANDBOX_APP_LABEL.toLowerCase()} stored. Studio answers every PayPal call from the built-in emulator; add one ${ADD_SANDBOX_HINT}.`;
   }
   const named = label ? `"${label}"` : "the selected sandbox app";
+  // The snapshot shows this app's rows and authenticates as nobody, and the
+  // credential test is one of the calls it refuses, so the remedy is leaving.
+  if (snapshot) {
+    return `The ${SNAPSHOT_LABEL.toLowerCase()} is showing ${named}, ${VERIFICATION_PRESENTATION[state].word}. Studio makes no PayPal calls in the snapshot, so it is not authenticating as it right now. Click ${LEAVE_SNAPSHOT_ACTION}, then run Test credentials in Settings.`;
+  }
   // The badge answers a different question in each mode: on the sandbox it is
   // who Studio authenticates as, on the emulator it is only what is saved for
   // later — the emulator answers Studio's own calls with a placeholder pair
@@ -260,6 +269,12 @@ interface SidebarProps {
   envLockReason?: string;
   /** True when switching would land on an environment that has never synced. */
   envTargetNeverSynced?: boolean;
+  /**
+   * True in the sandbox snapshot (#292). The API target control then reads
+   * as the snapshot and stays locked: leaving is "Go back online" in the
+   * strip above the page, the one control that leaves without syncing.
+   */
+  envSnapshot?: boolean;
 }
 
 /**
@@ -280,6 +295,7 @@ function SidebarPanel({
   envSwitchable = false,
   envLockReason,
   envTargetNeverSynced = false,
+  envSnapshot = false,
   healthStatus,
   touch = false,
 }: SidebarProps & { healthStatus: HealthNavState; touch?: boolean }) {
@@ -432,6 +448,7 @@ function SidebarPanel({
           switchable={envSwitchable}
           lockReason={envLockReason}
           targetNeverSynced={envTargetNeverSynced}
+          snapshot={envSnapshot}
         />
 
         <a
@@ -480,6 +497,7 @@ function SidebarPanel({
             activeProfileLabel,
             environment,
             envSwitchable,
+            envSnapshot,
           )}
           className={`flex items-center gap-2 rounded-md px-2 text-xs text-zinc-400 transition-colors hover:text-zinc-300 ${
             touch ? "py-3" : "py-1.5"

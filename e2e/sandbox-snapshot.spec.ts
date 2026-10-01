@@ -1,0 +1,201 @@
+import { type APIRequestContext, type Page } from "@playwright/test";
+import {
+  ENTER_SNAPSHOT_ACTION,
+  LEAVE_SNAPSHOT_ACTION,
+  MODE_LABEL,
+  SNAPSHOT_LABEL,
+  SYNC_SANDBOX_ACTION,
+} from "@/lib/mode-copy";
+import { test, expect } from "./support/coverage-fixture";
+import { SANDBOX_FAKE_PAYPAL_URL } from "./support/ports";
+import { expectNoSeriousA11yViolations } from "./support/axe";
+import { SEEDED_PROFILE_LABEL } from "./support/seeded-profile.mjs";
+
+/**
+ * The sandbox snapshot (#292), end to end on a Studio that is genuinely on
+ * PayPal's sandbox, answered by the sandbox project's fake.
+ *
+ * What only a browser can prove: the dashboard says which app, that the data
+ * is a snapshot and when it was synced, on every page; browsing it makes no
+ * PayPal call at all (counted at the fake, the only PayPal this server can
+ * reach); a mutation the developer presses refuses in words that name the
+ * state; and leaving is one click that syncs nothing.
+ *
+ * Serial: one Studio walks synced → snapshot → online, and each step is the
+ * next one's precondition. It ends back on the sandbox, where it started.
+ *
+ * @action enterSandboxSnapshot
+ */
+
+test.describe.configure({ mode: "serial" });
+
+interface SyncStatus {
+  meta: Array<{ dataType: string; lastSynced: string | null }>;
+  globalStatus: "never" | "stale" | "recent";
+  snapshot: boolean;
+}
+
+async function syncStatus(request: APIRequestContext): Promise<SyncStatus> {
+  const res = await request.get("/api/studio/sync-status");
+  expect(res.status()).toBe(200);
+  return (await res.json()) as SyncStatus;
+}
+
+/** How many PayPal API requests the fake has answered, of any kind. */
+async function paypalCalls(request: APIRequestContext): Promise<number> {
+  const res = await request.get(`${SANDBOX_FAKE_PAYPAL_URL}/_requests`);
+  expect(res.ok()).toBe(true);
+  return ((await res.json()) as { count: number }).count;
+}
+
+/** How many Transaction Search queries arrived: one per sync, and only then. */
+async function searchCount(request: APIRequestContext): Promise<number> {
+  const res = await request.get(`${SANDBOX_FAKE_PAYPAL_URL}/_searches`);
+  return ((await res.json()) as unknown[]).length;
+}
+
+/** Open the sync chip's panel, whatever its label says. */
+async function openSyncPanel(page: Page): Promise<void> {
+  const chip = page
+    .getByRole("button", {
+      name: /^(Sync|Syncing…|Snapshot|Never|Just now|\d+[mhd] ago)$/,
+    })
+    .first();
+  await expect(chip).toBeVisible();
+  if ((await chip.getAttribute("aria-expanded")) !== "true") await chip.click();
+  await expect(
+    page.getByText("Data source & sync", { exact: true }),
+  ).toBeVisible();
+}
+
+/** The strip every dashboard page shows while the snapshot is on. */
+const strip = (page: Page) => page.getByTestId("snapshot-strip");
+
+/** Pages that read stored data, plus the three that would call PayPal live. */
+const BROWSED = [
+  "/dashboard",
+  "/dashboard/payments",
+  "/dashboard/subscriptions",
+  "/dashboard/webhooks",
+  "/dashboard/catalog",
+  "/dashboard/health",
+  "/dashboard/sandbox",
+];
+
+test.beforeAll(async ({ request }) => {
+  const res = await request.post(`${SANDBOX_FAKE_PAYPAL_URL}/_mode`, {
+    data: { mode: "SUCCESS" },
+  });
+  expect(res.ok()).toBe(true);
+});
+
+test.describe("Sandbox snapshot", () => {
+  test("opens from the sync menu once something is synced", async ({
+    page,
+    request,
+  }) => {
+    test.slow();
+    await page.goto("/dashboard");
+    // The snapshot needs synced rows, so the walk starts with a sync of its
+    // own rather than trusting whatever an earlier spec left behind.
+    await openSyncPanel(page);
+    await page.getByRole("button", { name: SYNC_SANDBOX_ACTION }).click();
+    await expect
+      .poll(async () => (await syncStatus(request)).globalStatus, {
+        timeout: 60_000,
+      })
+      .toBe("recent");
+
+    await page.goto("/dashboard");
+    await openSyncPanel(page);
+    await page.getByRole("button", { name: ENTER_SNAPSHOT_ACTION }).click();
+    await expect(strip(page)).toBeVisible();
+    expect((await syncStatus(request)).snapshot).toBe(true);
+  });
+
+  test("says which app, that it is a snapshot, and when it synced, on every page, with no PayPal call", async ({
+    page,
+    request,
+  }) => {
+    test.slow();
+    const status = await syncStatus(request);
+    const newest = status.meta
+      .map((m) => m.lastSynced)
+      .filter((t): t is string => t !== null)
+      .reduce((a, b) => (Date.parse(a) > Date.parse(b) ? a : b));
+
+    const before = await paypalCalls(request);
+    for (const path of BROWSED) {
+      await page.goto(path);
+      await expect(strip(page), path).toContainText(
+        `${SNAPSHOT_LABEL} of ${SEEDED_PROFILE_LABEL}.`,
+      );
+      await expect(strip(page).locator("time"), path).toHaveAttribute(
+        "datetime",
+        newest,
+      );
+      await expect(page.getByTestId("env-badge"), path).toHaveText(
+        SNAPSHOT_LABEL,
+      );
+    }
+    // The Overview's balance card is the one read that is always fetched
+    // live; in the snapshot it says so instead of calling.
+    await page.goto("/dashboard");
+    await expect(
+      page.getByText(/Balances are fetched live rather than synced/),
+    ).toBeVisible();
+    expect(await paypalCalls(request)).toBe(before);
+
+    await expectNoSeriousA11yViolations(page, "/dashboard in the snapshot");
+  });
+
+  test("refuses a mutation in words that name the snapshot", async ({
+    page,
+    request,
+  }) => {
+    const before = await paypalCalls(request);
+
+    await page.goto("/dashboard/sandbox");
+    await page
+      .getByRole("button", { name: "POST /v2/checkout/orders", exact: true })
+      .click();
+    await expect(
+      page.getByText(
+        /Creating a sandbox order is off in the sandbox snapshot: .* Click Go back online first\./,
+      ),
+    ).toBeVisible();
+
+    // Per-type sync is not offered at all: its buttons say why instead.
+    await page.goto("/dashboard");
+    await openSyncPanel(page);
+    const typeSync = page.getByRole("button", { name: "Sync", exact: true });
+    await expect(typeSync.first()).toBeDisabled();
+    await expect(
+      page.getByRole("button", { name: SYNC_SANDBOX_ACTION }),
+    ).toHaveCount(0);
+
+    expect(await paypalCalls(request)).toBe(before);
+  });
+
+  test("leaving is one click on the strip, and it syncs nothing", async ({
+    page,
+    request,
+  }) => {
+    const before = await syncStatus(request);
+    const searches = await searchCount(request);
+
+    await page.goto("/dashboard/payments");
+    await strip(page)
+      .getByRole("button", { name: LEAVE_SNAPSHOT_ACTION })
+      .click();
+    await expect(strip(page)).toHaveCount(0);
+    await expect(page.getByTestId("env-badge")).toHaveText(MODE_LABEL.sandbox);
+
+    const after = await syncStatus(request);
+    expect(after.snapshot).toBe(false);
+    // Every type's last sync is exactly what it was, and Transaction Search
+    // was never asked: going back online pulled nothing.
+    expect(after.meta).toEqual(before.meta);
+    expect(await searchCount(request)).toBe(searches);
+  });
+});

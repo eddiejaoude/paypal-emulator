@@ -5,6 +5,8 @@ import {
   syncApprovedSubscription,
 } from "@/lib/approval-sync";
 import type { ApprovalReturn } from "@/lib/approval-return";
+import { snapshotRefusal } from "@/lib/mode-copy";
+import { sandboxSnapshotActive } from "@/lib/state-store";
 import type { Order, Subscriber } from "@/types";
 import { SectionLabel } from "@/components/ui/section-label";
 
@@ -225,6 +227,17 @@ export async function RealApprovalCard({
   ret: Exclude<ApprovalReturn, { kind: "emulator" }>;
 }) {
   if (ret.kind === "real-cancelled") return <CancelledPanel />;
+
+  // The sandbox snapshot (#292): both branches below fetch the resource from
+  // PayPal and write it into the snapshot's database, and the snapshot does
+  // neither. The resource is still at PayPal; it lands on the next sync.
+  if (sandboxSnapshotActive()) {
+    return (
+      <p className="text-sm text-zinc-300">
+        {snapshotRefusal("Recording this approval")}
+      </p>
+    );
+  }
 
   if (ret.kind === "real-subscription") {
     if (ret.cancelled)

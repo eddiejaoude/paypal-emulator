@@ -8,6 +8,8 @@
 import "server-only";
 
 import { getMode, type StudioMode } from "@/lib/env";
+import { snapshotRefusal } from "@/lib/mode-copy";
+import { sandboxSnapshotActive } from "@/lib/state-store";
 import {
   normalizeCatalog,
   type CatalogInput,
@@ -118,6 +120,18 @@ export async function loadCatalogView(): Promise<CatalogView> {
       ...base,
       status: "invalid",
       error: catalogErrorMessage(err).message,
+    };
+  }
+
+  // The comparison below reads the live catalog from PayPal, which the
+  // sandbox snapshot (#292) never does. The catalog itself still renders;
+  // only the diff, and with it Apply, waits for the snapshot to end.
+  if (sandboxSnapshotActive()) {
+    return {
+      ...base,
+      status: "error",
+      normalized,
+      error: snapshotRefusal("Comparing the catalog with PayPal"),
     };
   }
 

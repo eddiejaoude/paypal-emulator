@@ -32,6 +32,7 @@ import {
   fail,
   failThrown,
   refreshDashboard,
+  refuseInSnapshot,
 } from "@/app/actions/result";
 import { setPaymentStatus, getPaymentById } from "@/lib/sync-store";
 import { isPayPalId, parseMoney } from "@/lib/action-input";
@@ -155,6 +156,8 @@ export async function captureOrderAction(
   orderId: string,
 ): Promise<OrderActionResult> {
   await assertLocalRequest(SURFACE);
+  const frozen = refuseInSnapshot("Capturing an order");
+  if (frozen) return frozen;
   return run(orderId, WEBHOOK_EVENTS.CAPTURE_COMPLETED, (token) =>
     capturePayPalOrder(token, orderId),
   );
@@ -170,6 +173,8 @@ export async function refundOrderAction(
   amount?: number,
 ): Promise<OrderActionResult> {
   await assertLocalRequest(SURFACE);
+  const frozen = refuseInSnapshot("Refunding a capture");
+  if (frozen) return frozen;
   const guard = await requireOrder(orderId);
   if (guard.error !== undefined) {
     return fail(guard.error);
@@ -232,6 +237,8 @@ export async function settleCaptureAction(
   outcome: "complete" | "deny",
 ): Promise<OrderActionResult> {
   await assertLocalRequest(SURFACE);
+  const frozen = refuseInSnapshot("Settling a capture");
+  if (frozen) return frozen;
   const guard = await requireOrder(orderId);
   if (guard.error !== undefined) {
     return fail(guard.error);
@@ -277,6 +284,8 @@ export async function authorizeOrderAction(
   orderId: string,
 ): Promise<OrderActionResult> {
   await assertLocalRequest(SURFACE);
+  const frozen = refuseInSnapshot("Authorizing an order");
+  if (frozen) return frozen;
   return run(orderId, WEBHOOK_EVENTS.AUTHORIZATION_CREATED, (token) =>
     authorizePayPalOrder(token, orderId),
   );
@@ -287,6 +296,8 @@ export async function captureAuthorizationAction(
   orderId: string,
 ): Promise<OrderActionResult> {
   await assertLocalRequest(SURFACE);
+  const frozen = refuseInSnapshot("Capturing an authorization");
+  if (frozen) return frozen;
   // `authorizationIdFor` is emulator-derived; `run` goes through requireOrder,
   // which refuses outside offline mode, so this id only ever reaches the
   // emulator that minted it.
@@ -300,6 +311,8 @@ export async function voidAuthorizationAction(
   orderId: string,
 ): Promise<OrderActionResult> {
   await assertLocalRequest(SURFACE);
+  const frozen = refuseInSnapshot("Voiding an authorization");
+  if (frozen) return frozen;
   // Emulator-derived id, offline-gated by requireOrder — see above.
   return run(orderId, WEBHOOK_EVENTS.AUTHORIZATION_VOIDED, (token) =>
     voidAuthorizationById(token, authorizationIdFor(orderId)),

@@ -25,6 +25,7 @@ import {
   failThrown,
   refreshDashboard,
   requireOffline,
+  refuseInSnapshot,
 } from "@/app/actions/result";
 import { errorBodyMessage } from "@/lib/paypal-errors";
 
@@ -49,6 +50,8 @@ export async function deletePaymentTokenAction(
   tokenId: string,
 ): Promise<VaultActionResult> {
   await assertLocalRequest("saved payment method deletion");
+  const frozen = refuseInSnapshot("Deleting a saved payment method");
+  if (frozen) return frozen;
   const refusal = await requireOffline(OFFLINE_ONLY);
   if (refusal) return refusal;
   try {

@@ -145,7 +145,9 @@ export const TOOLS: McpTool[] = [
   {
     name: "get_status",
     description:
-      "Studio's current mode (offline/sandbox), which sandbox profile it is " +
+      "Studio's current mode (offline/sandbox), whether it is showing the " +
+      "sandbox snapshot (the active sandbox app's last-synced data with every " +
+      "PayPal call and every write refused), which sandbox profile it is " +
       "authenticating as, the webhook forward URL, and whether the tunnel or " +
       "poller is running. Call this first to understand what data reads will " +
       "reflect.",
@@ -156,6 +158,7 @@ export const TOOLS: McpTool[] = [
         await import("@/lib/credential-profiles");
       const { getTunnelState } = await import("@/lib/tunnel");
       const { getPollerState } = await import("@/lib/poller");
+      const { sandboxSnapshotActive } = await import("@/lib/state-store");
       const mode = await env.getMode();
       const profiles = await listProfileSummaries();
       const active = profiles.find((p) => p.active) ?? null;
@@ -164,6 +167,9 @@ export const TOOLS: McpTool[] = [
       return {
         mode,
         offline: mode === "offline",
+        // The sandbox snapshot (#292): mode stays "sandbox" because the rows
+        // are the sandbox's, and this says every mutating tool will refuse.
+        snapshot: sandboxSnapshotActive(),
         // The active profile's LABEL, not an environment value: "which
         // sandbox app am I acting as" is the question an agent actually has,
         // and two sandbox apps are indistinguishable from the mode alone.
@@ -701,6 +707,15 @@ export const TOOLS: McpTool[] = [
       ["recipientEmail", "itemName", "amount"],
     ),
     handler: async (args) => {
+      // The one tool that drives an emulator handler for a WRITE without a
+      // Server Action in between, so the sandbox snapshot's refusal (#292)
+      // has to be asked here: the handler writes through whichever database
+      // is current, and in the snapshot that is the sandbox app's own file.
+      const { sandboxSnapshotActive } = await import("@/lib/state-store");
+      if (sandboxSnapshotActive()) {
+        const { snapshotRefusal } = await import("@/lib/mode-copy");
+        throw new Error(snapshotRefusal("Creating an invoice"));
+      }
       const { handleCreateInvoice } =
         await import("@/lib/emulator/handlers/invoicing");
       const amount = reqMoney(args, "amount");

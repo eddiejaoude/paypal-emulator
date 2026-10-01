@@ -124,12 +124,14 @@ import {
 } from "@/lib/env";
 import { pinnedOfflineByEnv } from "@/lib/env-flags";
 import {
+  LEAVE_SNAPSHOT_ACTION,
   MODE_CONTROL_LABEL,
   MODE_LABEL,
   OFFLINE_PIN_HINT,
+  SNAPSHOT_LABEL,
   SWITCH_AND_SYNC_ACTION,
 } from "@/lib/mode-copy";
-import { hasStoredCredentials } from "@/lib/state-store";
+import { hasStoredCredentials, sandboxSnapshotActive } from "@/lib/state-store";
 import { NO_SANDBOX_CREDENTIALS_MESSAGE } from "@/lib/credential-profiles";
 import { fmtCurrency } from "@/lib/format";
 import { clampPage } from "@/lib/paging";
@@ -992,6 +994,21 @@ const globalForBalances = globalThis as unknown as {
  * the whole page waiting.
  */
 export async function getBalanceCard(): Promise<BalanceCard> {
+  // Balances are fetched per render rather than synced, so the sandbox
+  // snapshot (#292) has none stored to show, and it fetches nothing. Said
+  // on the card, ahead of the cache: a figure cached from before the
+  // snapshot would read as part of it.
+  if (sandboxSnapshotActive()) {
+    return {
+      balances: [],
+      lastRefreshTime: null,
+      error:
+        `Balances are fetched live rather than synced, so the ` +
+        `${SNAPSHOT_LABEL.toLowerCase()} has none to show. Click ` +
+        `${LEAVE_SNAPSHOT_ACTION} to fetch them.`,
+      offline: false,
+    };
+  }
   const [mode, apiBase] = await Promise.all([getMode(), getApiBase()]);
   const cached = globalForBalances.__studioBalanceCache;
   if (
@@ -1553,44 +1570,61 @@ export async function getHealthChecks(): Promise<HealthCheck[]> {
     fixLabel: credOk ? undefined : "Open Settings",
   });
 
-  // 2. Environment
-  checks.push({
-    id: "environment",
-    label: "Sandbox environment active",
-    description:
-      "Confirms you are running against the sandbox API — safe for development.",
-    status: "pass",
-    detail: "PayPal sandbox · Safe for development",
-  });
+  // 2. Environment. The sandbox snapshot (#292) is the sandbox's own file,
+  // read with no network, so it says which of the two it is, and the token
+  // check below is not run at all: a pass would be a cached token and a fail
+  // would be the snapshot's own refusal, and neither is about credentials.
+  const snapshot = sandboxSnapshotActive();
+  checks.push(
+    snapshot
+      ? {
+          id: "environment",
+          label: `${SNAPSHOT_LABEL} active`,
+          description:
+            "Studio is showing this sandbox app's last-synced data and makes no PayPal calls, so the checks that need PayPal are not run.",
+          status: "pass",
+          detail: `Click ${LEAVE_SNAPSHOT_ACTION} to check the PayPal API again.`,
+        }
+      : {
+          id: "environment",
+          label: "Sandbox environment active",
+          description:
+            "Confirms you are running against the sandbox API — safe for development.",
+          status: "pass",
+          detail: "PayPal sandbox · Safe for development",
+        },
+  );
 
   if (!credOk) return checks; // nothing else can be verified without a profile
 
   // 3. OAuth token / API reachability
-  let tokenOk = false;
-  let tokenLatency = 0;
-  try {
-    const start = Date.now();
-    await getPayPalToken();
-    tokenLatency = Date.now() - start;
-    tokenOk = true;
-  } catch {
-    // failed — detail below
-  }
+  if (!snapshot) {
+    let tokenOk = false;
+    let tokenLatency = 0;
+    try {
+      const start = Date.now();
+      await getPayPalToken();
+      tokenLatency = Date.now() - start;
+      tokenOk = true;
+    } catch {
+      // failed — detail below
+    }
 
-  checks.push({
-    id: "api-auth",
-    label: "PayPal API authentication",
-    description:
-      "Verifies that your credentials can obtain a valid OAuth access token.",
-    status: tokenOk ? "pass" : "fail",
-    detail: tokenOk
-      ? `Token exchange succeeded in ${tokenLatency}ms`
-      : "Token exchange failed — check your Client ID and Secret are correct.",
-    fixUrl: tokenOk
-      ? undefined
-      : "https://developer.paypal.com/api/rest/#link-getclientidandclientsecret",
-    fixLabel: tokenOk ? undefined : "PayPal credentials guide",
-  });
+    checks.push({
+      id: "api-auth",
+      label: "PayPal API authentication",
+      description:
+        "Verifies that your credentials can obtain a valid OAuth access token.",
+      status: tokenOk ? "pass" : "fail",
+      detail: tokenOk
+        ? `Token exchange succeeded in ${tokenLatency}ms`
+        : "Token exchange failed — check your Client ID and Secret are correct.",
+      fixUrl: tokenOk
+        ? undefined
+        : "https://developer.paypal.com/api/rest/#link-getclientidandclientsecret",
+      fixLabel: tokenOk ? undefined : "PayPal credentials guide",
+    });
+  }
 
   // 4. Webhook endpoints (requires prior sync)
   const hasEndpoints = await hasSyncedWebhookEndpoints().catch(() => false);

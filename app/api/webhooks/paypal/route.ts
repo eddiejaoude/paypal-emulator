@@ -2,7 +2,8 @@ import { type NextRequest, NextResponse } from "next/server";
 import { withDbEnv } from "@/lib/db";
 import { type DeliveryOrigin } from "@/lib/webhook-policy";
 import { getRegisteredTunnelWebhook } from "@/lib/tunnel";
-import { activeProfileIdSync } from "@/lib/state-store";
+import { activeProfileIdSync, sandboxSnapshotActive } from "@/lib/state-store";
+import { snapshotRefusal } from "@/lib/mode-copy";
 import { forbiddenOrigin, isLocalHostHeader } from "@/lib/request-origin";
 import { jsonError } from "@/lib/api-error";
 import {
@@ -51,6 +52,11 @@ export async function POST(req: NextRequest): Promise<Response> {
     return new NextResponse(null, { status: 404 });
   }
 
+  // After the tunnel gate, so a stray tunnel request still gets the empty
+  // 404 and learns nothing about which state Studio is in.
+  const frozen = refuseInSnapshot("Receiving a webhook delivery");
+  if (frozen) return frozen;
+
   const origin: DeliveryOrigin = isTunnelOrigin ? "tunnel" : "local";
 
   // A tunnel delivery is a REAL PayPal webhook, and the endpoint it arrived
@@ -90,6 +96,20 @@ function refuseTunnelOrigin(req: NextRequest): NextResponse | null {
 }
 
 /**
+ * The sandbox snapshot (#292) takes no delivery, retry or re-verification.
+ * Each of the three writes the delivery's row into the database the snapshot
+ * is showing, and two of them call PayPal (verify-webhook-signature) or the
+ * developer's forward URL. A snapshot cannot be entered with the tunnel up
+ * (app/actions/sync.ts enterSandboxSnapshot), so this answers a local caller:
+ * the emulator's own deliveries are already off, and a hand-sent POST must
+ * not be what slips a row into the file.
+ */
+function refuseInSnapshot(what: string): NextResponse | null {
+  if (!sandboxSnapshotActive()) return null;
+  return jsonError(409, "STUDIO_SANDBOX_SNAPSHOT", snapshotRefusal(what));
+}
+
+/**
  * Retry endpoint — re-sends a stored event's payload to STUDIO_FORWARD_URL.
  * Called from the Webhooks UI retry button. Does not involve PayPal at all.
  * The forward policy it obeys travels with the pipeline — see `retryForward`.
@@ -102,6 +122,9 @@ export async function PUT(req: NextRequest): Promise<Response> {
 
   const guard = refuseTunnelOrigin(req);
   if (guard) return guard;
+
+  const frozen = refuseInSnapshot("Re-sending a webhook delivery");
+  if (frozen) return frozen;
 
   let body: { eventId?: string };
   try {
@@ -138,6 +161,9 @@ export async function PATCH(req: NextRequest): Promise<Response> {
 
   const guard = refuseTunnelOrigin(req);
   if (guard) return guard;
+
+  const frozen = refuseInSnapshot("Re-verifying a webhook signature");
+  if (frozen) return frozen;
 
   let body: { eventId?: string };
   try {

@@ -25,6 +25,8 @@ import {
 } from "@/lib/emulator/idempotent-replay";
 import { invalid, validationFailure } from "@/lib/emulator/validate";
 import { isOffline } from "@/lib/env";
+import { snapshotRefusal } from "@/lib/mode-copy";
+import { sandboxSnapshotActive } from "@/lib/state-store";
 import { forbiddenOrigin } from "@/lib/request-origin";
 import { chaosFailure, getChaosSettings } from "@/lib/emulator/chaos";
 import { serverError, type EmulatorResponse } from "@/lib/emulator/wire";
@@ -605,16 +607,20 @@ async function handle(req: Request): Promise<Response> {
 
   // The emulator writes orders and subscribers into the same tables as synced
   // PayPal data, so serving it while Studio shows real data would mix fake
-  // records into it. Refuse with a clear pointer instead.
+  // records into it. Refuse with a clear pointer instead. The sandbox
+  // snapshot (#292) is not offline either, so the same fence keeps emulator
+  // records out of the snapshot's file; only the sentence differs, because
+  // the way out of a snapshot is its own control.
   if (!(await isOffline())) {
     return NextResponse.json(
       {
         name: "STUDIO_EMULATOR_DISABLED",
-        message:
-          "Studio is showing real PayPal data, so the emulator is disabled " +
-          "to keep sample records out of it. Point your app at PayPal's " +
-          "sandbox (see the Connect tab), or load sample data in Studio's " +
-          "settings to switch back to offline mode.",
+        message: sandboxSnapshotActive()
+          ? snapshotRefusal("The local emulator")
+          : "Studio is showing real PayPal data, so the emulator is disabled " +
+            "to keep sample records out of it. Point your app at PayPal's " +
+            "sandbox (see the Connect tab), or load sample data in Studio's " +
+            "settings to switch back to offline mode.",
       },
       { status: 409 },
     );

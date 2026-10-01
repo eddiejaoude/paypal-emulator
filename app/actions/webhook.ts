@@ -18,6 +18,7 @@ import {
   fail,
   failThrown,
   refreshDashboard,
+  refuseInSnapshot,
 } from "@/app/actions/result";
 import {
   getPayPalToken,
@@ -52,6 +53,8 @@ export async function createWebhookEndpoint(
   url: string,
 ): Promise<CreateWebhookResult> {
   await assertLocalRequest(SURFACE);
+  const frozen = refuseInSnapshot("Registering a webhook endpoint");
+  if (frozen) return frozen;
   try {
     const parsed = new URL(url);
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
@@ -91,6 +94,8 @@ export async function updateWebhookEndpointEvents(
   events: string[],
 ): Promise<CreateWebhookResult> {
   await assertLocalRequest(SURFACE);
+  const frozen = refuseInSnapshot("Changing a webhook endpoint's events");
+  if (frozen) return frozen;
   if (events.length === 0) {
     return fail("Select at least one event type to subscribe to.");
   }
@@ -132,6 +137,8 @@ export async function deleteWebhookEndpoint(
   id: string,
 ): Promise<DeleteWebhookResult> {
   await assertLocalRequest(SURFACE);
+  const frozen = refuseInSnapshot("Deleting a webhook endpoint");
+  if (frozen) return frozen;
   // Safety check — never allow deleting the active tunnel endpoint
   const tunnelState = getTunnelState();
   if (tunnelState.webhookId === id) {

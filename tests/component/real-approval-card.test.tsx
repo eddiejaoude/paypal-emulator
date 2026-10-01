@@ -18,6 +18,11 @@ import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import type { ApprovedOrderSync } from "@/lib/approval-sync";
 import { RealApprovalCard } from "@/components/approval/real-approval-card";
+import { tempDataDir } from "../support/temp-data-dir";
+
+// Studio's PayPal client asks state.json whether the sandbox snapshot
+// is on (#292) before every request, so it needs a data dir to ask.
+tempDataDir("real-approval-card");
 
 const h = vi.hoisted(() => ({ order: null as unknown }));
 
