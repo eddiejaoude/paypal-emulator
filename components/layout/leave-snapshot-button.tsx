@@ -26,13 +26,14 @@ export function LeaveSnapshotButton() {
 
   /**
    * The button disables itself while the action runs, and the browser takes
-   * focus off a control the moment it is disabled. On success the strip goes
-   * away with it; on a failure the strip stays, and a keyboard user found
-   * focus on `body`, a Tab hunt from the top of the page back to the button
-   * the alert is about (measured in the #292 keyboard pass). Same restore as
-   * the cassette panel's (#430): keyed off `isPending` going false, because
-   * `.focus()` on a still-disabled button does nothing, and only when the
-   * disable is what dropped focus.
+   * focus off a control the moment it is disabled. On a failure the strip
+   * stays, and a keyboard user found focus on `body`, a Tab hunt from the
+   * top of the page back to the button the alert is about (measured in the
+   * #292 keyboard pass). Same restore as the cassette panel's (#430): keyed
+   * off `isPending` going false, because `.focus()` on a still-disabled
+   * button does nothing, and only when the disable is what dropped focus.
+   * On success the strip unmounts with this button in it, so that path is
+   * handled in `onSuccess` below instead.
    */
   const button = useRef<HTMLButtonElement>(null);
   const pressed = useRef(false);
@@ -54,7 +55,16 @@ export function LeaveSnapshotButton() {
         onClick={() => {
           pressed.current = true;
           run(() => switchToSandbox(), {
-            onSuccess: () => window.dispatchEvent(new Event("paypal:synced")),
+            onSuccess: () => {
+              window.dispatchEvent(new Event("paypal:synced"));
+              // The revalidated layout takes the strip, and this button,
+              // away, and focus would fall to <body>. The main landmark is
+              // the skip link's target and the page's scroll container
+              // (app/dashboard/layout.tsx), so it is a real place to stand
+              // and does not race the revalidated render, the same landing
+              // as payment-actions.tsx's removed row.
+              document.getElementById("main")?.focus();
+            },
           });
         }}
         className="font-medium"

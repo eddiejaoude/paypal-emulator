@@ -208,11 +208,15 @@ test.describe("Sandbox snapshot", () => {
     const searches = await searchCount(request);
 
     await page.goto("/dashboard/payments");
+    // From the keyboard, the way the strip unmounting under focus bites.
     await strip(page)
       .getByRole("button", { name: LEAVE_SNAPSHOT_ACTION })
-      .click();
+      .press("Enter");
     await expect(strip(page)).toHaveCount(0);
     await expect(page.getByTestId("env-badge")).toHaveText(MODE_LABEL.sandbox);
+    // The pressed button left with the strip; focus stands on the main
+    // landmark rather than falling to <body> and the top of the page.
+    await expect(page.getByRole("main")).toBeFocused();
 
     const after = await syncStatus(request);
     expect(after.snapshot).toBe(false);
