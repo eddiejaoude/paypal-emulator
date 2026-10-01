@@ -115,12 +115,13 @@ describe("PW_PR_EVIDENCE=1", () => {
 
   it("pins the viewport, color scheme, motion and timezone on every project", async () => {
     const { config: normal } = await loadWith(undefined);
-    const { config } = await loadWith("1");
+    const { config, evidence } = await loadWith("1");
     for (const project of config.projects ?? []) {
       const before = normal.projects?.find((p) => p.name === project.name);
-      // The device's own viewport, never null: a Pixel 7 stays a phone.
+      // The device's own viewport, else the fallback, never null: a Pixel 7
+      // stays a phone.
       expect(resolved(config, project, "viewport"), project.name).toEqual(
-        before?.use?.viewport,
+        before?.use?.viewport ?? evidence.EVIDENCE_VIEWPORT,
       );
       expect(resolved(config, project, "viewport"), project.name).toBeTruthy();
       expect(resolved(config, project, "colorScheme"), project.name).toBe(
@@ -131,6 +132,16 @@ describe("PW_PR_EVIDENCE=1", () => {
       );
       expect(resolved(config, project, "timezoneId"), project.name).toBe("UTC");
     }
+  });
+
+  it("captures a project with no device viewport at the fallback size", async () => {
+    const { evidence } = await loadWith("1");
+    const use = evidence.evidenceUse({ baseURL: "http://127.0.0.1:1" });
+    expect(use?.viewport).toEqual(evidence.EVIDENCE_VIEWPORT);
+    expect(use?.video).toEqual({
+      mode: "on",
+      size: evidence.EVIDENCE_VIEWPORT,
+    });
   });
 
   it("freezes every Studio server at EVIDENCE_NOW in UTC, except the visual server's own pins", async () => {
