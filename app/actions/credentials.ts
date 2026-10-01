@@ -25,6 +25,7 @@ import {
   thrownMessage,
 } from "@/app/actions/result";
 import { addApiLog } from "@/lib/api-log-store";
+import { CONNECTION_TEST_LOG_ID_PREFIX } from "@/lib/error-groups";
 import { redactForStorage } from "@/lib/redact";
 import {
   addCredentialProfile,
@@ -196,7 +197,9 @@ async function exchangeCredentials(args: {
     responseBody: outcome.rawBody,
   });
   await addApiLog({
-    id: `test-${randomUUID()}`,
+    // The prefix is how the recurring-error inbox says Studio's own check
+    // made this call rather than the developer's app (lib/error-groups.ts).
+    id: `${CONNECTION_TEST_LOG_ID_PREFIX}${randomUUID()}`,
     method: "POST",
     path: "/v1/oauth2/token",
     status: outcome.status,
