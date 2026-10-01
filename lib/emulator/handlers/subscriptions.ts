@@ -641,7 +641,7 @@ export async function handlePatchSubscription(
     if (!patchable) {
       return unprocessable(
         "INVALID_PATCH_PATH",
-        `Path "${path}" is not patchable on a subscription — Studio's ` +
+        `Path "${path}" is not patchable on a subscription. Studio's ` +
           "emulator accepts /quantity, /shipping_amount, /custom_id and " +
           "/subscriber/shipping_address.",
       );
@@ -649,7 +649,7 @@ export async function handlePatchSubscription(
     if (!(patchable as readonly string[]).includes(String(op.op))) {
       return unprocessable(
         "INVALID_PARAMETER_VALUE",
-        `Operation "${String(op.op)}" is not allowed on "${path}" — PayPal ` +
+        `Operation "${String(op.op)}" is not allowed on "${path}". PayPal ` +
           `accepts ${patchable.join(" and ")} there.`,
       );
     }
