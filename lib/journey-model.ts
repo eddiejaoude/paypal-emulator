@@ -119,6 +119,26 @@ export interface JourneyResource {
   focusEvent: number;
 }
 
+/**
+ * What a call that shares a `PayPal-Request-Id` with another recorded call
+ * says about itself.
+ *
+ * That header is an idempotency key, so the pair is ONE operation and its
+ * retry rather than two operations, and a trace that draws two rows and says
+ * nothing lets a developer read a retried capture as a second charge. #283
+ * stored the header for exactly this pair (#356).
+ *
+ * One sentence, three surfaces: the lane row's own band, the table
+ * equivalent's detail cell, and the evidence drawer's field. The count is
+ * words rather than a tint, because a fact carried by colour alone is not
+ * carried at all.
+ */
+export function retryNote(
+  shares: NonNullable<JourneyEvent["sharesRequestId"]>,
+): string {
+  return `Attempt ${shares.attempt} of ${shares.of} of one idempotent request`;
+}
+
 /* ------------------------------------------------------------------ */
 /* Guide vocabulary                                                    */
 /* ------------------------------------------------------------------ */

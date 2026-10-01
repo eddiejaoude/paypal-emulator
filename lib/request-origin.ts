@@ -91,8 +91,8 @@ export function forbiddenOrigin(
       name: "STUDIO_FORBIDDEN_ORIGIN",
       message:
         `Cross-origin requests to the ${surface} are not allowed. Its ` +
-        "legitimate senders — server-side integrations and PayPal's own " +
-        "delivery agent — send no Origin header.",
+        "legitimate senders (server-side integrations and PayPal's own " +
+        "delivery agent) send no Origin header.",
     },
     { status: 403 },
   );

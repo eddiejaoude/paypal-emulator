@@ -85,7 +85,7 @@ export function Pagination({
         {total === 0
           ? `0 ${label}`
           : showingRange
-            ? `${start}–${end} of ${total} ${label}`
+            ? `${start} to ${end} of ${total} ${label}`
             : `${total} ${label}`}
         {hint ? ` · ${hint}` : ""}
       </p>

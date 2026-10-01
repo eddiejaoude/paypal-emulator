@@ -4,9 +4,9 @@ import { useEffect, useState, type ReactNode } from "react";
 import {
   formatElapsed,
   JourneyTrace,
-  StatusChip,
   Storefront,
 } from "@/components/dashboard/journey-visuals";
+import { StatusChip } from "@/components/dashboard/journey-status-chip";
 import {
   attentionStep,
   completedCount,

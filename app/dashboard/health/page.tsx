@@ -244,7 +244,7 @@ export default async function HealthPage({
           {fail + warn === 0 ? (
             <div className="rounded-lg border border-green-900/40 bg-green-950/10 p-5">
               <p className="text-sm text-green-400">
-                Nothing needs attention — every check passes.
+                Nothing needs attention: every check passes.
               </p>
             </div>
           ) : (
@@ -267,7 +267,7 @@ export default async function HealthPage({
           {pass === 0 ? (
             <div className="rounded-lg border border-zinc-800 bg-zinc-900 p-5">
               <p className="text-sm text-zinc-400">
-                No checks passing yet — work through the list on the left.
+                No checks passing yet. Work through the list on the left.
               </p>
             </div>
           ) : (
@@ -284,7 +284,7 @@ export default async function HealthPage({
 
       {/* Footer note */}
       <p className="text-xs text-zinc-400">
-        Checks run against your current environment — the offline emulator or
+        Checks run against your current environment: the offline emulator or
         your PayPal sandbox. Re-run by refreshing the page.
       </p>
 

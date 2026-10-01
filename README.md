@@ -109,7 +109,7 @@ Send a `PayPal-Request-Id` header on POST and PATCH requests (a PayPal best prac
 - The sidebar's **API target** and the header sync chip turn **violet** and read **Local emulator** / **Sample data**, so sample data is never mistaken for a fresh sync of real data. Per-type syncs are paused.
 - The header's **Sandbox app** chip still names whichever app is selected, with a violet **not in use** marker beside it: the selection is saved for PayPal sandbox mode and authenticates nothing while the emulator is answering. A **✓** there means those credentials were verified with PayPal when they were last tested — it is not a live connection.
 - The **Webhooks** page and **Activity** feed are pre-populated with sample events that reference the seeded orders and subscribers, so handler lookups resolve against real rows.
-- The **Connect** tab leads with the official `@paypal/paypal-server-sdk` (what you ship to sandbox/production) and provides a drop-in fetch client for talking to the emulator offline.
+- The **Connect** tab leads with the official `@paypal/paypal-server-sdk` (what you ship to sandbox/production), offers `studio-redirect.mjs`, a Node preload that runs that same SDK against the emulator with no change to your code, and provides a drop-in fetch client as the other way to talk to the emulator offline.
 
 ## Run the independent Next.js checkout demo
 
@@ -132,6 +132,10 @@ npm run dev
 Open [127.0.0.1:2998](http://127.0.0.1:2998). Create the fixed-price order, approve it on Studio's local buyer page, and capture it back in the storefront. Studio records the API calls, payment, and signed webhook throughout the flow.
 
 The storefront runs on port `2998`; Studio remains on `2999`. See the [demo README](examples/nextjs-checkout/README.md) for configuration and validation commands.
+
+## Run PayPal's v6 web SDK sample against Studio
+
+PayPal's own [v6 web SDK sample](https://github.com/paypal-examples/v6-web-sdk-sample-integration) hard-codes PayPal's sandbox host, so its server cannot be pointed at a base URL. Its server half still runs against the emulator unmodified: two `studio-mock` credentials and `NODE_OPTIONS=--import ../../studio-redirect.mjs` in the sample's root `.env`. Its PayPal button cannot, because PayPal's browser SDK looks the order up on paypal.com. The [docs page](app/docs/examples/paypal-v6-sample/page.mdx) has the recipe, a create, approve and capture walkthrough, and the evidence for the button.
 
 ---
 
@@ -329,7 +333,8 @@ There are no credential variables here, and none is consulted: PayPal sandbox cr
 | `STUDIO_E2E`                | No       | Testing seam: set to `1` to expose the e2e-only throw routes that force an error boundary. Off in any normal build                                                                                                     |
 | `STUDIO_POLL_INTERVAL_MS`   | No       | Poll-mode check interval (default 10000, clamped 2000–60000)                                                                                                                                                           |
 | `E2E_PORT`                  | No       | Base of the descending port window the e2e suite binds (default 3999). Read by `playwright.config.ts` and the specs, never by Studio                                                                                   |
-| `PW_PR_EVIDENCE`            | No       | Test-only switch: set to `1` when running focused status-explanation Playwright cases to save inspected pull request screenshots under ignored `test-results/pr-evidence/after/`                                       |
+| `PW_PR_EVIDENCE`            | No       | Test-only switch: `1` turns on the pull request evidence mode for a focused Playwright run (video, trace, pinned viewport, color scheme, motion, timezone and clock). See CONTRIBUTING, "Pull request evidence"        |
+| `PW_PR_EVIDENCE_PHASE`      | No       | Test-only: `before` or `after`, the half of the pair an evidence run captures. `captureEvidence` writes to the ignored `pr-evidence/<phase>/`                                                                          |
 | `STUDIO_DATA_DIR`           | No       | Where Studio keeps its local data (databases + `state.json`). Relative to the repo root, defaults to `.studio`                                                                                                         |
 | `STUDIO_CATALOG_FILE`       | No       | Path to the catalog-as-code source file. Relative to the working directory, or absolute; a blank value is refused rather than treated as a filename. Defaults to `paypal.catalog.ts`                                   |
 | `STUDIO_CATALOG_LOCKFILE`   | No       | Path to the catalog lockfile that records what was applied to sandbox. Same rules as `STUDIO_CATALOG_FILE`. Defaults to `paypal.catalog.lock.json`                                                                     |
@@ -389,7 +394,7 @@ studio/
 │   │   └── health/forward-target/ # Is the STUDIO_FORWARD_URL app up?
 │   ├── approve/                 # Buyer approval page — offline's stand-in for paypal.com
 │   ├── setup/                   # Optional credential wizard (offline needs none)
-│   ├── docs/                    # The MDX docs served at /docs — an index plus 21 pages
+│   ├── docs/                    # The MDX docs served at /docs — an index plus 22 pages
 │   ├── studio-throw/            # Throws on render, to prove the boundary; see STUDIO_E2E
 │   └── dashboard/
 │       ├── page.tsx             # Overview stats

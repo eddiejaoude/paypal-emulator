@@ -39,7 +39,7 @@ const magicAmounts = [
     example: "10.19",
     scenario: "Instrument declined",
     description:
-      "Capture always fails 422 INSTRUMENT_DECLINED — implement the restart-the-approval-flow recovery",
+      "Capture always fails 422 INSTRUMENT_DECLINED: implement the restart-the-approval-flow recovery",
   },
   {
     example: "10.09",
@@ -51,30 +51,30 @@ const magicAmounts = [
     example: "10.29",
     scenario: "Rate limited",
     description:
-      "First capture attempt returns 429 RATE_LIMIT_REACHED with Retry-After — the retry succeeds",
+      "First capture attempt returns 429 RATE_LIMIT_REACHED with Retry-After. The retry succeeds",
   },
   {
     example: "10.59",
     scenario: "Server error",
-    description: "First capture attempt returns 500 — the retry succeeds",
+    description: "First capture attempt returns 500. The retry succeeds",
   },
   {
     example: "10.99",
     scenario: "Slow response",
     description:
-      "Capture succeeds after an 8s delay — exercises client timeout/abort handling",
+      "Capture succeeds after an 8s delay: exercises client timeout/abort handling",
   },
   {
     example: "10.79",
     scenario: "Disputed",
     description:
-      "Capture succeeds, then the buyer opens a dispute — CUSTOMER.DISPUTE.CREATED fires",
+      "Capture succeeds, then the buyer opens a dispute: CUSTOMER.DISPUTE.CREATED fires",
   },
   {
     example: "10.49",
     scenario: "eCheck (pending settlement)",
     description:
-      "Capture returns 201 but captures[0].status is PENDING (reason ECHECK) — settle or bounce it from the Payments row",
+      "Capture returns 201 but captures[0].status is PENDING (reason ECHECK). Settle or bounce it from the Payments row",
   },
 ];
 
@@ -88,13 +88,13 @@ const magicAmounts = [
 const testCards = [
   {
     label: "Successful payment",
-    description: "Documented sandbox Visa test card — any future expiry",
+    description: "Documented sandbox Visa test card: any future expiry",
     value: "4012 0000 3333 0026",
     tag: "VISA",
   },
   {
     label: "Successful payment",
-    description: "Documented sandbox Visa test card — any future expiry",
+    description: "Documented sandbox Visa test card: any future expiry",
     value: "4012 8888 8888 1881",
     tag: "VISA",
   },
@@ -119,7 +119,7 @@ function SandboxReference({ target }: { target: TestLabTarget }) {
   return target === "emulator" ? (
     <section>
       <SectionLabel className="mb-3">
-        Magic Amounts — Failure Simulation
+        Magic Amounts: Failure Simulation
       </SectionLabel>
       <div className="overflow-x-auto rounded-lg border border-zinc-800 bg-zinc-900">
         <table className="w-full text-sm">
@@ -158,7 +158,7 @@ function SandboxReference({ target }: { target: TestLabTarget }) {
         <div className="border-t border-zinc-800 px-5 py-3">
           <p className="text-xs text-zinc-400">
             Any amount whose cents match a row above triggers that scenario at
-            capture time — create the order here or from your own app. All other
+            capture time. Create the order here or from your own app. All other
             amounts behave normally.
           </p>
         </div>
@@ -167,7 +167,7 @@ function SandboxReference({ target }: { target: TestLabTarget }) {
       {/* Idempotency */}
       <Card className="mt-4">
         <p className="text-sm font-semibold text-zinc-100">
-          Idempotency —{" "}
+          Idempotency:{" "}
           <span className="font-mono text-xs">PayPal-Request-Id</span>
         </p>
         <p className="mt-1.5 text-xs text-zinc-400">
@@ -180,7 +180,7 @@ function SandboxReference({ target }: { target: TestLabTarget }) {
             x-studio-idempotent-replay: 1
           </code>
           . Transient failures (the 429/500 rows above) are never cached, so
-          retrying them with the same id re-executes — exactly the retry loop a
+          retrying them with the same id re-executes: exactly the retry loop a
           real integration expects.
         </p>
       </Card>
@@ -245,7 +245,7 @@ function SandboxReference({ target }: { target: TestLabTarget }) {
       </div>
 
       <SectionLabel className="mb-3 mt-8">
-        Simulating Declines — Rejection Triggers
+        Simulating Declines: Rejection Triggers
       </SectionLabel>
       <div className="overflow-x-auto rounded-lg border border-zinc-800 bg-zinc-900">
         <table className="w-full text-sm">
@@ -276,7 +276,7 @@ function SandboxReference({ target }: { target: TestLabTarget }) {
         <div className="border-t border-zinc-800 px-5 py-3">
           <p className="text-xs text-zinc-400">
             PayPal simulates card declines with triggers typed into the
-            cardholder&apos;s <strong>First Name / Name on Card</strong> field —
+            cardholder&apos;s <strong>First Name / Name on Card</strong> field,
             not with special card numbers. Applies to sandbox card payments
             only.
           </p>
@@ -322,7 +322,7 @@ export default async function SandboxPage({
       <div>
         <h1 className="text-xl font-semibold text-zinc-50">Test Lab</h1>
         <p className="mt-1 text-sm text-zinc-400">
-          Fire API calls and simulate webhook events without leaving Studio —
+          Fire API calls and simulate webhook events without leaving Studio,
           against the offline emulator or PayPal&apos;s sandbox. Sandbox buyer
           and business logins live on the{" "}
           <Link

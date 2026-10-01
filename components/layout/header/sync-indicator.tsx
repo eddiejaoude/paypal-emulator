@@ -54,7 +54,7 @@ const TYPE_SUB: Record<SyncDataType, string> = {
   webhook_endpoints: "Registered PayPal webhook URLs",
   // Honest: sync only checks how many delivery records PayPal lists — the
   // records themselves stay on PayPal and are NOT stored locally.
-  webhook_events: "Checked on PayPal at sync — not stored locally",
+  webhook_events: "Checked on PayPal at sync: not stored locally",
 };
 
 // ─── Component ────────────────────────────────────────────────────────────────
@@ -256,9 +256,9 @@ export function SyncIndicator({
           offline
             ? `${MODE_LABEL.offline}: the dashboard is showing Studio's sample data, not your sandbox. Click to manage.`
             : globalStatus === "never"
-              ? `${MODE_LABEL.sandbox}: nothing synced yet — click to sync`
+              ? `${MODE_LABEL.sandbox}: nothing synced yet. Click to sync`
               : globalStatus === "stale"
-                ? "Some sandbox data types not synced or stale — click to manage"
+                ? "Some sandbox data types not synced or stale. Click to manage"
                 : "All sandbox data synced recently · click to manage"
         }
         className="toolbar-chip font-medium disabled:opacity-70"
@@ -346,7 +346,7 @@ export function SyncIndicator({
               <p className="mt-2 text-[11px] leading-snug text-violet-300/90">
                 This leaves the {MODE_LABEL.offline.toLowerCase()} and syncs as
                 the sandbox app selected in the header. Your sample data stays
-                in the emulator&apos;s own database — switch back any time from{" "}
+                in the emulator&apos;s own database. Switch back any time from{" "}
                 {MODE_CONTROL_LABEL} in the sidebar.
               </p>
             )}
@@ -398,7 +398,7 @@ export function SyncIndicator({
                     disabled={!!syncing || offline}
                     title={
                       offline
-                        ? `Per-type sync needs PayPal's sandbox — Studio is on the ${MODE_LABEL.offline.toLowerCase()}`
+                        ? `Per-type sync needs PayPal's sandbox: Studio is on the ${MODE_LABEL.offline.toLowerCase()}`
                         : TYPE_SUB[m.dataType]
                     }
                     className="ml-3 flex-shrink-0 font-medium disabled:cursor-not-allowed disabled:opacity-40"

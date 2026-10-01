@@ -819,7 +819,7 @@ function resolveTarget(
       refusal: unprocessable(
         "NOT_PATCHABLE",
         segments[0] === "purchase_units"
-          ? "Cannot be patched — a Studio order carries exactly one " +
+          ? "Cannot be patched: a Studio order carries exactly one " +
               "purchase unit. Patch it through " +
               "/purchase_units/@reference_id=='default'/{field}."
           : "Cannot be patched.",
@@ -1029,7 +1029,7 @@ function shippingDetails(
       invalid(
         "INVALID_ARRAY_MAX_ITEMS",
         `${at}/shipping/options`,
-        "The number of items in an array parameter is too large — PayPal " +
+        "The number of items in an array parameter is too large: PayPal " +
           `accepts at most ${SHIPPING_OPTIONS_MAX} shipping options.`,
         options.length,
       ),
@@ -1168,7 +1168,7 @@ export async function handlePatchOrder(
   if (!PATCHABLE_STATUSES[order.status]) {
     return unprocessable(
       "ORDER_ALREADY_COMPLETED",
-      `The order cannot be patched after it is completed — order ${id} is ` +
+      `The order cannot be patched after it is completed: order ${id} is ` +
         `${order.status}. Create a new order for the new amount.`,
       { location: "body" },
     );
@@ -1178,7 +1178,7 @@ export async function handlePatchOrder(
     throw new TypeError(
       "handlePatchOrder was given a body that is not an array of operations. " +
         "PATCH /v2/checkout/orders/{id} is gated on patch_request, which " +
-        "refuses that with MALFORMED_REQUEST_JSON before dispatch — see " +
+        "refuses that with MALFORMED_REQUEST_JSON before dispatch. See " +
         "lib/emulator/openapi/schema.ts.",
     );
   }
@@ -1256,18 +1256,18 @@ export async function handleCaptureOrder(
     if (getPaymentSource(order.id)?.card?.challengePending) {
       return unprocessable(
         "PAYER_ACTION_REQUIRED",
-        `Order ${id} is PAYER_ACTION_REQUIRED — the buyer has not completed 3D Secure authentication. Send them to the order's payer-action link (GET /approve?token=${id}) first, then capture with an empty payload.`,
+        `Order ${id} is PAYER_ACTION_REQUIRED: the buyer has not completed 3D Secure authentication. Send them to the order's payer-action link (GET /approve?token=${id}) first, then capture with an empty payload.`,
       );
     }
     return unprocessable(
       "ORDER_NOT_APPROVED",
-      `Order ${id} has not been approved by the buyer. Open the order's approve link (GET /approve?token=${id}) first — offline, visiting it approves instantly.`,
+      `Order ${id} has not been approved by the buyer. Open the order's approve link (GET /approve?token=${id}) first. Offline, visiting it approves instantly.`,
     );
   }
   if (order.status !== "APPROVED") {
     return unprocessable(
       "ORDER_ALREADY_CAPTURED",
-      `Order ${id} cannot be captured — its status is ${order.status}.`,
+      `Order ${id} cannot be captured: its status is ${order.status}.`,
     );
   }
 
@@ -1391,7 +1391,7 @@ export async function handleAuthorizeOrder(
   if (order.intent !== "AUTHORIZE") {
     return unprocessable(
       "ACTION_DOES_NOT_MATCH_INTENT",
-      `Order ${id} was created with intent CAPTURE — call POST ` +
+      `Order ${id} was created with intent CAPTURE. Call POST ` +
         `/v2/checkout/orders/${id}/capture instead.`,
       { location: "body" },
     );
@@ -1400,7 +1400,7 @@ export async function handleAuthorizeOrder(
     return unprocessable(
       "ORDER_NOT_APPROVED",
       `Order ${id} has not been approved by the buyer. Open the order's ` +
-        `approve link (GET /approve?token=${id}) first — offline, visiting ` +
+        `approve link (GET /approve?token=${id}) first. Offline, visiting ` +
         `it approves instantly.`,
     );
   }
@@ -1413,7 +1413,7 @@ export async function handleAuthorizeOrder(
   if (order.status !== "APPROVED") {
     return unprocessable(
       "ORDER_ALREADY_CAPTURED",
-      `Order ${id} cannot be authorized — its status is ${order.status}.`,
+      `Order ${id} cannot be authorized: its status is ${order.status}.`,
     );
   }
 

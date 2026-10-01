@@ -6,12 +6,8 @@
  */
 import { describe, expect, it } from "vitest";
 import { TOOLS } from "@/lib/mcp/tools";
-import {
-  MONEY_RE,
-  CURRENCY_RE,
-  limitArg,
-  rejectUnknownArgs,
-} from "@/lib/mcp/validate";
+import { MONEY_RE, limitArg, rejectUnknownArgs } from "@/lib/mcp/validate";
+import { CURRENCY_CODE } from "@/lib/money";
 
 /** The advertised schema of one tool, by name. */
 function schemaOf(name: string): Record<string, unknown> {
@@ -127,7 +123,7 @@ describe("advertised constraints match what the validators enforce", () => {
         amount: { type: "string", pattern: MONEY_RE.source },
         currency: {
           type: "string",
-          pattern: CURRENCY_RE.source,
+          pattern: CURRENCY_CODE.source,
           default: "USD",
         },
         intent: { enum: ["CAPTURE", "AUTHORIZE"], default: "CAPTURE" },

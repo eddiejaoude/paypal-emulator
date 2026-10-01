@@ -5,9 +5,9 @@ import { useRouter } from "next/navigation";
 import {
   formatElapsed,
   JourneyTrace,
-  StatusChip,
   TONE_CLASSES,
 } from "@/components/dashboard/journey-visuals";
+import { StatusChip } from "@/components/dashboard/journey-status-chip";
 import {
   attentionStep,
   completedCount,

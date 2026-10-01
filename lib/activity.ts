@@ -112,7 +112,7 @@ export async function getActivityItems(
       sub: e.status === "BLOCKED" ? `blocked · ${e.resourceId}` : e.resourceId,
       title:
         e.status === "BLOCKED"
-          ? "Studio refused to forward this delivery — its signature did not verify. It was never sent to your app."
+          ? "Studio refused to forward this delivery: its signature did not verify. It was never sent to your app."
           : undefined,
       href: "/dashboard/webhooks",
       timestamp: e.timestamp,

@@ -2,6 +2,7 @@ import "server-only";
 
 import type { Row } from "@libsql/client";
 import { getDb } from "./db";
+import { clampPage } from "./paging";
 import { parseEnum } from "./row-parse";
 import type {
   Dispute,
@@ -102,20 +103,60 @@ export async function insertDispute(dispute: Dispute): Promise<void> {
 }
 
 /**
- * Disputes, most recently updated first (uses idx_disp_updated_at).
+ * Disputes, most recently updated first (uses idx_disp_updated_at). The id
+ * breaks an updated_at tie, so a row can never appear on two pages or on
+ * none: every action stamps updated_at with a millisecond clock, and two in
+ * one tick would otherwise sort however the index yields equal keys.
  *
  * `limit` is a SQL LIMIT, not a slice: the page shows a bounded list and
  * takes its headline figures from countDisputes() instead of from the rows.
  * A negative limit is unbounded — same convention as getSyncedPayments.
+ * `offset` skips that many rows first, so a caller pages with countDisputes
+ * as the total, the same pair getInvoices and countInvoices form.
  */
-export async function getDisputes(limit = -1): Promise<Dispute[]> {
+export async function getDisputes(limit = -1, offset = 0): Promise<Dispute[]> {
   const db = await getDb();
   const result = await db.execute({
     sql: `SELECT ${COLUMNS} FROM disputes
-          ORDER BY updated_at DESC LIMIT ?`,
-    args: [limit],
+          ORDER BY updated_at DESC, id DESC LIMIT ? OFFSET ?`,
+    args: [limit, offset],
   });
   return result.rows.map(rowToDispute);
+}
+
+export interface DisputesPage extends DisputeCounts {
+  disputes: Dispute[];
+  /** The page served: the one asked for, clamped to 1 through the last. */
+  page: number;
+}
+
+/**
+ * One page of disputes, most recently updated first, with the whole-table
+ * counts beside it.
+ *
+ * Counted before it is read so the page can be clamped: a `?page=` past the
+ * end (a stale link, or disputes cleared since) serves the last page rather
+ * than the empty state under a non-zero total (#533). The same count is the
+ * page's headline, so "awaiting a response" never becomes "rows on this
+ * page": two reads, whatever page is asked for.
+ */
+export async function getDisputesPage(
+  page: number,
+  pageSize: number,
+): Promise<DisputesPage> {
+  const counts = await countDisputes();
+  const { page: served } = clampPage(page, counts.total, pageSize);
+  return {
+    ...counts,
+    disputes: await getDisputes(pageSize, (served - 1) * pageSize),
+    page: served,
+  };
+}
+
+export interface DisputeCounts {
+  total: number;
+  /** Disputes not yet RESOLVED: the ones still needing a response. */
+  open: number;
 }
 
 /**
@@ -123,10 +164,7 @@ export async function getDisputes(limit = -1): Promise<Dispute[]> {
  * counted over the WHOLE table, so the headline stays right however few rows
  * the page lists.
  */
-export async function countDisputes(): Promise<{
-  total: number;
-  open: number;
-}> {
+export async function countDisputes(): Promise<DisputeCounts> {
   const db = await getDb();
   const result = await db.execute(
     `SELECT COUNT(*) AS total,

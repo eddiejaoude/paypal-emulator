@@ -268,9 +268,11 @@ describe("PATCH /v1/notifications/webhooks/{id}", () => {
 
   it("boundary, refuses an empty patch with PayPal's own name, and 404s an unknown id", async () => {
     const created = await endpoint();
-    // The one patch route in the emulator that refuses a no-op, and the
+    // One of two patch routes in the emulator that refuse a no-op, and the
     // reason the three that accept one (plans, subscriptions, products) did
-    // not take this rule with them.
+    // not take this rule with them. The other is the tracker patch
+    // (`handlePatchTracker` in lib/emulator/handlers/tracking.ts, #433),
+    // which sandbox refuses `[]` with `/op` MISSING_REQUIRED_PARAMETER.
     //
     // MEASURED (#418, credentialed, three probe rounds): the STATUS and the
     // CODE. Sandbox answers `[]` here `400 WEBHOOK_PATCH_REQUEST_NO_CHANGE`

@@ -16,7 +16,7 @@ const CHIP: Record<
   DRAFT: {
     hue: "queued",
     label: "Draft",
-    title: "Never sent — nothing is billed to anybody yet",
+    title: "Never sent: nothing is billed to anybody yet",
   },
   SENT: {
     hue: "waiting",

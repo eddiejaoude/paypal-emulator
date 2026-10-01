@@ -13,7 +13,9 @@ import {
   forwardEnv,
   sandboxAppEnv,
   sdkInit,
+  sdkOfflineRun,
   serverAction,
+  studioRedirect,
   webhookHandler,
 } from "@/components/dashboard/connect-snippets";
 
@@ -41,6 +43,8 @@ import {
 
 const SNIPPETS: Record<string, [string, "ts" | "bash"]> = {
   sdkInit: [sdkInit, "ts"],
+  studioRedirect: [studioRedirect, "ts"],
+  sdkOfflineRun: [sdkOfflineRun("http://localhost:2999/api/paypal"), "bash"],
   envOffline: [envOffline("http://localhost:2999/api/mock"), "bash"],
   fetchClient: [fetchClient, "ts"],
   serverAction: [serverAction, "ts"],
@@ -114,19 +118,21 @@ describe("one token vocabulary, three dialects (#188, #400)", () => {
     for (const [name, [code, lang]] of Object.entries(SNIPPETS)) {
       const types = typesIn(tokenizeSnippet(code, lang));
       expect(types, name).not.toContain("punct");
-      // `fn` is the shell dialect's command word, and the wizard's three
-      // shell snippets are `.env` files: they declare variables and run
-      // nothing, so no command word exists to colour in this corpus.
-      expect(types, name).not.toContain("fn");
+      // `fn` is the shell dialect's command word. The TypeScript snippets
+      // must never emit it; the shell ones may, and since #308 one does:
+      // the preload's start line runs `npm`.
+      if (lang === "ts") expect(types, name).not.toContain("fn");
       for (const t of types) seen.add(t);
     }
-    // …and the corpus really was scanned. Measured, not assumed: the wizard's
-    // eight snippets contain no `true`/`null` and no bare number, so `literal`
-    // and `number` are absent from this set — the synthetic cases below are
-    // where each is shown to be reachable at all.
+    // …and the corpus really was scanned. Measured, not assumed: the
+    // wizard's snippets hold no bare number, so `number` is absent from this
+    // set; `literal` is the preload's `null`, and `fn` its `npm`. The
+    // synthetic cases below show each type is reachable on its own.
     expect([...seen].sort()).toEqual([
       "comment",
+      "fn",
       "keyword",
+      "literal",
       "plain",
       "string",
       "type",

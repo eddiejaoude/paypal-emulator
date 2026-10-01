@@ -108,7 +108,7 @@ export function SubscriptionsSection({
           >
             {plans.map((p) => (
               <option key={p.id} value={p.id}>
-                {p.name} — {p.id}
+                {p.name}: {p.id}
               </option>
             ))}
           </Select>

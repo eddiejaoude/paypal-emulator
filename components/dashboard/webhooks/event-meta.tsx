@@ -135,8 +135,8 @@ function stagesFor(event: WebhookEvent): PipelineStage[] {
         event.processed === true
           ? "Studio applied this event to its own tables."
           : event.processed === false
-            ? "Studio did not apply this event to its own tables — it only acts on events PayPal confirmed, or that it fetched itself."
-            : "This event predates Studio tracking whether it applied events, and the code that stored it swallowed processing errors — so neither answer can be claimed.",
+            ? "Studio did not apply this event to its own tables: it only acts on events PayPal confirmed, or that it fetched itself."
+            : "This event predates Studio tracking whether it applied events, and the code that stored it swallowed processing errors, so neither answer can be claimed.",
     },
   ];
 }
