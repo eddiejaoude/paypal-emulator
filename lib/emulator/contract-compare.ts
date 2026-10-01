@@ -33,6 +33,8 @@
 
 import pkg from "@/package.json";
 import upstream from "@/lib/emulator/openapi/specs/upstream.json";
+import { TRUNCATED_SUFFIX } from "@/lib/api-log-store";
+import { CASSETTE_MISS_STATUS } from "@/lib/cassette";
 import { scrub } from "@/lib/scrub";
 import { VENDORED_SPECS } from "@/lib/emulator/openapi";
 import {
@@ -173,12 +175,6 @@ export const REFUSAL_LABELS: Record<Refusal["kind"], string> = {
   unsafe: "Unsafe to compare",
   unavailable: "Evidence unavailable",
 };
-
-/** The status lib/cassette.ts answers a strict-replay miss with. */
-const CASSETTE_MISS_STATUS = 599;
-
-/** The suffix the proxy appends to a body it cut at its storage cap. */
-const TRUNCATED_SUFFIX = "… [truncated]";
 
 /** The targets whose recorded answer is PayPal's own. */
 const SANDBOX_TARGETS: readonly string[] = ["sandbox", "cassette"];

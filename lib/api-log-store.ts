@@ -85,6 +85,13 @@ const MAX_LOGS = 500;
 /** How many inserts pass between trims. */
 const PRUNE_EVERY = 50;
 
+/**
+ * What the recording proxy appends to a body it cut at its storage cap, so a
+ * reader can tell a stored body was truncated before trying to parse it
+ * (the sandbox comparison refuses one by name, lib/emulator/contract-compare.ts).
+ */
+export const TRUNCATED_SUFFIX = "… [truncated]";
+
 function rowToEntry(row: Row): ApiLogEntry {
   return {
     id: String(row.id),
