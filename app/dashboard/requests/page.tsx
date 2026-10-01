@@ -96,16 +96,24 @@ function pageParam(value: string | string[] | undefined): number {
  * app actually sent, what came back, how long it took, and PayPal's
  * debug_id when things fail.
  *
- * Two filters narrow it to one id, each backed by an index and paginated in
- * SQL (lib/api-log-store.ts):
+ * Three filters narrow it (lib/api-log-store.ts). The first two name one id
+ * and are each backed by an index and paginated in SQL:
  *
  *   ?resource=<id>   the calls that named a PayPal resource, which is how a
  *                    payment timeline links back to the calls that produced
  *                    it (issue #283 item 14);
  *   ?requestId=<id>  the calls that carried one PayPal-Request-Id, which is
- *                    an attempt and its retries;
- *   ?errorGroup=<id> the calls one recurring-error group counted (#355),
- *                    which is how the inbox links to its raw evidence.
+ *                    an attempt and its retries.
+ *
+ * The third is neither:
+ *
+ *   ?errorGroup=<h>  the calls one recurring-error group counted (#355),
+ *                    which is how the inbox links to its raw evidence. The
+ *                    handle is a hash of the group's key, not an id a call
+ *                    carries, so no index answers it: the group is resolved
+ *                    from the in-memory inbox (bounded by
+ *                    ERROR_INBOX_WINDOW, cached per request) and its member
+ *                    ids are paged in JS.
  *
  * Visiting is what clears the rail's unseen count for this page:
  * <SeenMarker surface="requests" /> moves the watermark, because a render

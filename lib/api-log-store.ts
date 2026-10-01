@@ -298,8 +298,8 @@ export async function getApiLogs(limit = 100): Promise<ApiLogEntry[]> {
 
 // ─── Correlation ─────────────────────────────────────────────────────────────
 //
-// Two lookups, each with an index behind it, and both paginated on the server
-// because a filtered list is still a list (issue #283 item 14):
+// Three lookups, all paginated on the server because a filtered list is
+// still a list (issue #283 item 14). The first two have an index behind them:
 //
 //   • by resource id — idx_alr_resource_kind
 //     (resource_id, resource_kind, created_at DESC), so an id plus its kind
@@ -309,13 +309,20 @@ export async function getApiLogs(limit = 100): Promise<ApiLogEntry[]> {
 //     matches, which is bounded by the table's own 500-row cap;
 //   • by PayPal-Request-Id — idx_al_request_id (request_id). The filter is
 //     the selective half (a handful of rows share an id: an attempt and its
-//     retries), and the newest-first sort is over that handful.
+//     retries), and the newest-first sort is over that handful;
+//   • by error group (#355) — no index, deliberately. A group handle is a
+//     hash of the group's key, which no column holds, so the lookup is
+//     answered from getErrorInbox: the same request-cached read of the
+//     ERROR_INBOX_WINDOW newest rows the inbox page renders. Its member ids
+//     are paged in memory (errorGroupMemberIds), so the page that counted a
+//     group and the page that lists it can never disagree.
 //
-// Neither lookup is a scan of api_logs, which is what an unindexed id filter
-// over a table the proxy writes to on every call would be.
+// Neither id lookup is a scan of api_logs, which is what an unindexed id
+// filter over a table the proxy writes to on every call would be. The group
+// lookup reads the window the table's own cap already bounds.
 //
-// A third read sits beside these two and is deliberately not one of them:
-// the calls one recording session captured (getApiLogsForSession, #444). It
+// One more read sits beside these and is deliberately not one of them: the
+// calls one recording session captured (getApiLogsForSession, #444). It
 // answers with the whole window a journey is projected from rather than a
 // page of it, and idx_al_session (session_id, created_at) covers both its
 // filter and its order.
@@ -394,13 +401,18 @@ export async function resourceKindsForId(
 }
 
 /**
- * One page of the calls that carry an id, newest first, with the total.
+ * One page of the calls a filter matches, newest first, with the total.
  *
  * Every match is returned, page by page: several calls naming one resource is
  * the normal case (a create, a failed capture, the capture that worked), and
  * so is several calls sharing one PayPal-Request-Id (an attempt and its
  * retry). A lookup that answered with THE call for an id would be picking one
  * row and calling it the answer.
+ *
+ * The error-group branch answers from the request-cached inbox rather than
+ * from a query of its own, so the page that counted a group's calls and the
+ * page that lists them read the same rows and can never disagree on which
+ * calls belong to it.
  */
 export async function getApiLogPage(
   filter: ApiLogFilter,
