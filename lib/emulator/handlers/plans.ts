@@ -816,8 +816,8 @@ export async function handlePatchProduct(
   // A no-op patch is 204 here too, measured on this route (#418): sandbox
   // answers `[]` with `204 No Content`, where this handler used to send a
   // 422 for a `minItems` the document does not publish. See handlePatchPlan
-  // above for the whole row, and the webhook handler for the one route that
-  // is right to refuse one.
+  // above for the whole row, and the webhook and tracker handlers for the
+  // two routes that are right to refuse one (#418, #433).
   if (operations.length === 0) return { status: 204, body: null };
 
   const unsupported = unsupportedPatchOperation(operations);
