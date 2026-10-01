@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useId, useState, type SyntheticEvent } from "react";
 import {
   exportDebugSession,
   type DebugSessionArchive,
@@ -11,6 +11,7 @@ import { useServerAction } from "@/components/ui/use-server-action";
 import {
   EVIDENCE_SOURCE_LABEL,
   MAX_NOTES_CHARACTERS,
+  type SessionFile,
 } from "@/lib/debug-session";
 
 /**
@@ -252,26 +253,7 @@ export function DebugSessionExport({ journeyId }: { journeyId: string }) {
             <ul aria-label="Files" className="space-y-1">
               {session.files.map((file) => (
                 <li key={file.name}>
-                  <details className="rounded border border-zinc-800 bg-zinc-950">
-                    <summary className="cursor-pointer px-3 py-1.5 font-mono text-xs text-zinc-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500">
-                      {file.name} · {file.bytes.toLocaleString("en-US")} bytes
-                    </summary>
-                    {file.name.endsWith(".json") ? (
-                      <JsonBlock
-                        text={file.text}
-                        label={file.name}
-                        className="max-h-80 overflow-auto border-t border-zinc-800 px-3 py-2 text-xs whitespace-pre"
-                      />
-                    ) : (
-                      <pre
-                        tabIndex={0}
-                        aria-label={file.name}
-                        className="max-h-80 overflow-auto border-t border-zinc-800 px-3 py-2 text-xs whitespace-pre-wrap text-zinc-300"
-                      >
-                        {file.text}
-                      </pre>
-                    )}
-                  </details>
+                  <FilePreview file={file} />
                 </li>
               ))}
             </ul>
@@ -289,5 +271,44 @@ function sameSelection(
 ): boolean {
   return (
     left.length === right.length && left.every((key) => right.includes(key))
+  );
+}
+
+/**
+ * One file of the preview, closed until the developer opens it. Its body is
+ * only rendered while open: React renders a closed `<details>`'s children
+ * into the DOM all the same, and JsonBlock builds a span per token, so a
+ * preview near the 2 MiB archive limit would otherwise tokenize and mount
+ * every file on first paint. The preview stays complete; a file is built
+ * when it is read.
+ */
+function FilePreview({ file }: { file: SessionFile }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details
+      className="rounded border border-zinc-800 bg-zinc-950"
+      onToggle={(event: SyntheticEvent<HTMLDetailsElement>) =>
+        setOpen(event.currentTarget.open)
+      }
+    >
+      <summary className="cursor-pointer px-3 py-1.5 font-mono text-xs text-zinc-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500">
+        {file.name} · {file.bytes.toLocaleString("en-US")} bytes
+      </summary>
+      {!open ? null : file.name.endsWith(".json") ? (
+        <JsonBlock
+          text={file.text}
+          label={file.name}
+          className="max-h-80 overflow-auto border-t border-zinc-800 px-3 py-2 text-xs whitespace-pre"
+        />
+      ) : (
+        <pre
+          tabIndex={0}
+          aria-label={file.name}
+          className="max-h-80 overflow-auto border-t border-zinc-800 px-3 py-2 text-xs whitespace-pre-wrap text-zinc-300"
+        >
+          {file.text}
+        </pre>
+      )}
+    </details>
   );
 }
