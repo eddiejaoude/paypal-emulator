@@ -423,7 +423,11 @@ export const floorState = (pct, floor, pass, band) => {
   return "ok";
 };
 
-/** Points as the unit line prints them: two decimals, like the figure. */
+/**
+ * Points and figures as the unit line prints them: two decimals, the way the
+ * gate's table prints the same number (`coverage-gate.mjs`'s `pct`), so a
+ * `linesPct` of 94.1 reads 94.10% beside a headroom of 0.10, not 94.1%.
+ */
 const points = (n) => (hundredths(n) / 100).toFixed(2);
 
 /**
@@ -433,10 +437,11 @@ const points = (n) => (hundredths(n) / 100).toFixed(2);
  * without a coverage run.
  *
  * The refusal is the only path that sets `process.exitCode` or throws, and it
- * is reached from `pct < floor` alone, exactly as before #442: the other two
- * lines are advisory, printed where the old "bump" nudge printed, so neither
- * can refuse a commit. Thrown after the reports are written, so lcov and the
- * summary are still produced.
+ * is reached from `pct < floor` alone, exactly as before #442, with its text
+ * byte for byte as it was (the raw figure included): the other two lines are
+ * advisory, printed where the old "bump" nudge printed, so neither can refuse
+ * a commit. Thrown after the reports are written, so lcov and the summary are
+ * still produced.
  *
  * @param {number} pct
  * @param {number} floor
@@ -454,14 +459,14 @@ export const enforceUnitFloor = (pct, floor) => {
   }
   if (state === "noHeadroom") {
     console.log(
-      `\n\u26a0 Unit line coverage ${pct}% is ${points(pct - floor)} points above the floor ${floor}%: ` +
+      `\n\u26a0 Unit line coverage ${points(pct)}% is ${points(pct - floor)} points above the floor ${floor}%: ` +
         `${FLOOR_NOTES.noHeadroom}.\n` +
         `  Under ${points(UNIT_HEADROOM_POINTS)} points clear, the next change that lands untested lines can be refused at commit.\n`,
     );
   }
   if (state === "bump") {
     console.log(
-      `\n\u2191 Unit line coverage ${pct}% clears the floor ${floor}% by enough to raise it: ` +
+      `\n\u2191 Unit line coverage ${points(pct)}% clears the floor ${floor}% by enough to raise it: ` +
         `${FLOOR_NOTES.bump} to ${safeFloorFor(pct, UNIT_HEADROOM_POINTS)} in coverage-floors.json (unit.lines).\n`,
     );
   }

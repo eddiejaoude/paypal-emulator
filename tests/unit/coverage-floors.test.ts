@@ -636,6 +636,18 @@ const UNIT_CASES: readonly UnitCase[] = [
     exitCode: undefined,
   },
   {
+    boundary: "floor + 0.10, a figure with a trailing zero",
+    pct: 94.1,
+    // `linesPct` hands this over as 94.1; the line prints it with two
+    // decimals, like the headroom beside it and the gate's table.
+    printed: [
+      "Unit line coverage 94.10% is 0.10 points above the floor 94%",
+      FLOOR_NOTES.noHeadroom,
+    ],
+    thrown: null,
+    exitCode: undefined,
+  },
+  {
     boundary: "floor + 0.24, the last figure inside the band",
     pct: 94.24,
     printed: ["0.24 points above the floor 94%", FLOOR_NOTES.noHeadroom],
@@ -673,7 +685,10 @@ const UNIT_CASES: readonly UnitCase[] = [
   {
     boundary: "floor + 2.10, which names the integer below its own",
     pct: 96.1,
-    printed: [`${FLOOR_NOTES.bump} to 95 in coverage-floors.json (unit.lines)`],
+    printed: [
+      "Unit line coverage 96.10% clears the floor 94%",
+      `${FLOOR_NOTES.bump} to 95 in coverage-floors.json (unit.lines)`,
+    ],
     thrown: null,
     exitCode: undefined,
   },
