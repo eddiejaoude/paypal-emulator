@@ -273,7 +273,13 @@ export function PaymentsClient({
           <table className="w-full min-w-[52rem] text-sm">
             <thead>
               <tr className="border-b border-zinc-800">
-                <th className="w-8 px-3 py-3.5" />
+                {/* Named for a screen reader only: the chevron in each row
+                    already says what it does, so the visible header stays
+                    empty, but an unnamed column is announced as nothing
+                    (axe empty-table-header, #514). */}
+                <th className="w-8 px-3 py-3.5">
+                  <span className="sr-only">Timeline</span>
+                </th>
                 <th
                   className="px-5 py-3.5 text-left font-medium text-zinc-400"
                   title="PayPal's id: an order id, or a reporting row's transaction_id. Follow the link for Studio's row key."

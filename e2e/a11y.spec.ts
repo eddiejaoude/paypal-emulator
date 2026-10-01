@@ -350,6 +350,9 @@ test.describe("Accessibility", () => {
         exact: true,
       }),
     ).toBeVisible();
+    // The timeline expander column was an empty <th> (#514): a minor
+    // finding, which the severity-gated audit below only logs.
+    await expectNoViolationsOfRule(page, url, "empty-table-header");
     await expectNoSeriousA11yViolations(page, url);
   });
 
