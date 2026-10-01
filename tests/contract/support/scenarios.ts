@@ -670,9 +670,11 @@ const orderSteps: ScenarioStep[] = [
       // integration that reads only the order status ships goods for a
       // declined card, so the capture's own status is what it branches on.
       expect(text(exchange, "status")).toBe("COMPLETED");
-      expect(firstInUnit(exchange, "payments", "captures").status).toBe(
-        "COMPLETED",
-      );
+      const capture = firstInUnit(exchange, "payments", "captures");
+      expect(capture.status).toBe("COMPLETED");
+      // Every later step addresses the capture by this id, so its absence
+      // fails here, with the response printed, rather than in `capture`.
+      expect(idOf(capture, "captures[0]")).not.toBe("");
       expect(linkRels(exchange)).toContain("self");
       expect(linkRels(exchange)).not.toContain("approve");
     },
@@ -765,9 +767,9 @@ const orderSteps: ScenarioStep[] = [
       expect(text(exchange, "id")).toBe(context.get("cardOrderId"));
       // The tracker's id is what its own PATCH addresses, so the order the
       // track call answers with has to carry it.
-      expect(firstInUnit(exchange, "shipping", "trackers").status).toBe(
-        "SHIPPED",
-      );
+      const tracker = firstInUnit(exchange, "shipping", "trackers");
+      expect(idOf(tracker, "trackers[0]")).not.toBe("");
+      expect(tracker.status).toBe("SHIPPED");
     },
     capture: (exchange, context) => {
       context.set(
