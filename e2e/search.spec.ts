@@ -52,11 +52,22 @@ async function openPalette(page: Page) {
   return dialog;
 }
 
-/** Type a query, wait for the highlighted first result, and press Enter. */
-async function runCommand(page: Page, query: string) {
+/**
+ * Type a query, wait until `first` is the highlighted first result, and
+ * press Enter.
+ *
+ * "Wait for an option" is not enough. The palette lists no Actions until
+ * /api/studio/sync-status has answered (actionItems returns [] while the
+ * mode is null, components/layout/command-palette.tsx), and Records come
+ * from /api/studio/search on a fetch of their own. When the index answers
+ * first and a stored record matches the query, that record is the first
+ * option and Enter opens it instead of running the action (#486). Once the
+ * mode is known, Actions render above Records, so the first option cannot
+ * change after this wait.
+ */
+async function runCommand(page: Page, query: string, first: string) {
   await page.getByRole("combobox", { name: /Search pages/ }).fill(query);
-  // The first option is the one Enter fires — wait for it to render.
-  await expect(page.getByRole("option").first()).toBeVisible();
+  await expect(page.getByRole("option").first()).toContainText(first);
   await page.keyboard.press("Enter");
 }
 
@@ -81,7 +92,11 @@ async function runCommand(page: Page, query: string) {
  * reachable on this spec's server, which is offline with no cloudflared, and
  * the poll verbs are online-only (lib/command-actions.ts), so the chip's
  * interval never arms here. A caller on a server where it can must wait on
- * something narrower than "an action answered".
+ * something narrower than "an action answered". An Enter that opens a record
+ * instead of the action breaks it too: the payload drawer loads its event
+ * through getWebhookEventDetail, a Server Action on the same path, and the
+ * waiter takes that 200 for the action's. runCommand's wait for the intended
+ * option is what rules that out.
  *
  * 15s, short of the test's 30s budget deliberately: a waiter that dies with
  * the test reports `Test timeout of 30000ms exceeded` and names nothing.
@@ -127,7 +142,7 @@ test.describe("Command palette", () => {
   test("a page result navigates", async ({ page }) => {
     await page.goto("/dashboard");
     await openPalette(page);
-    await runCommand(page, "webhooks");
+    await runCommand(page, "webhooks", "Webhooks");
     await expect(page).toHaveURL(/\/dashboard\/webhooks$/);
   });
 
@@ -172,7 +187,12 @@ test.describe("Command palette", () => {
     // between this fetch and the palette's own moments later.
     const index = (await (
       await request.get("/api/studio/search")
-    ).json()) as Array<{ type: string; id: string; href: string }>;
+    ).json()) as Array<{
+      type: string;
+      id: string;
+      label: string;
+      href: string;
+    }>;
     const payment = index.find(
       (r) => r.type === "order" && r.href.startsWith("/dashboard/payments/"),
     );
@@ -181,7 +201,7 @@ test.describe("Command palette", () => {
     await page.goto("/dashboard");
     await openPalette(page);
     // The id is unique, so it selects exactly this record.
-    await runCommand(page, payment!.id);
+    await runCommand(page, payment!.id, payment!.label);
     await expect(page).toHaveURL(new RegExp(`/dashboard/payments/`));
     await expect(page).toHaveURL(new RegExp(encodeURIComponent(payment!.id)));
   });
@@ -202,7 +222,7 @@ test.describe("Command palette", () => {
     // SUCCESS_DISMISS_MS (components/ui/toast.tsx), but that timer starts
     // when the card is pushed and this assertion is already polling by then.
     const fired = paletteAction(page);
-    await runCommand(page, "capture completed");
+    await runCommand(page, "capture completed", `Fire event: ${EVENT}`);
     expect((await fired).status()).toBe(200);
 
     await expect(
@@ -252,7 +272,7 @@ test.describe("Command palette", () => {
       await page.goto("/dashboard");
       await openPalette(page);
       const stopped = paletteAction(page);
-      await runCommand(page, "stop webhook tunnel");
+      await runCommand(page, "stop webhook tunnel", "Stop webhook tunnel");
       expect((await stopped).status()).toBe(200);
       // Proven, not assumed, and not through the "Webhook tunnel stopped."
       // toast this used to wait on. Not because that card expires: it is a
@@ -288,7 +308,7 @@ test.describe("Command palette", () => {
       // nested getByText reported all of that as "element(s) not found" after
       // 30s, naming neither half. It answers in 12-30ms when nothing is wrong.
       const refusal = paletteAction(page);
-      await runCommand(page, "tunnel");
+      await runCommand(page, "tunnel", "Enable webhook tunnel");
       expect((await refusal).status()).toBe(200);
 
       // Offline with no cloudflared binary, startTunnel refuses and names the
