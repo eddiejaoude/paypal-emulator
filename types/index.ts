@@ -940,8 +940,10 @@ export interface Invoice {
   status: InvoiceStatus;
   currency: string;
   /**
-   * The recipient's email — the join key the Customers page groups on. `""`
-   * when the invoice names nobody, which Invoicing v2 accepts (#265).
+   * The recipient's email: the `primary_recipients[0].billing_info.email_address`
+   * the wire echoes, and the `resource.customer` INVOICING.INVOICE.* events
+   * carry. `""` when the invoice names nobody, which Invoicing v2 accepts
+   * (#265).
    */
   recipient: string;
   recipientName?: string;
