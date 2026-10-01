@@ -563,7 +563,12 @@ export function mockOperationFor(
   return match?.operation ?? null;
 }
 
-/** The codes the emulator honours on an operation — the docs page reads this. */
+/**
+ * The codes the emulator honours on an operation, sorted. Only
+ * tests/unit/emulator-mock-response.test.ts reads it, to pin each
+ * operation's list; the emulator (failures.ts) and the scenario list
+ * (lib/sandbox-scenarios.ts) read `MOCK_CODES` itself.
+ */
 export function mockCodesFor(operation: MockOperation): string[] {
   return Object.entries(MOCK_CODES)
     .filter(([, entry]) => entry.operations.includes(operation))
