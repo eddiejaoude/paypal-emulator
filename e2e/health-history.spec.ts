@@ -1,0 +1,171 @@
+import { createHash, createHmac } from "node:crypto";
+import type { APIRequestContext, Page } from "@playwright/test";
+import { test, expect } from "./support/coverage-fixture";
+import { SINK_URL } from "./support/ports";
+import { authed, PROXY } from "./support/api";
+
+/**
+ * The Health page's behavior history (#353), end to end: calls through the
+ * real recording proxy and a delivery to a real handler, counted, shown, and
+ * linked to the rows behind each count.
+ *
+ * Rides the "forward" server because the handler half needs somewhere to
+ * deliver: the sink there answers whatever a test scripts for one event id,
+ * which is how a handler answering 500 is produced without a real app.
+ *
+ * The server is shared with the other forwarding specs, so nothing here
+ * asserts a total. Each case follows its own calls or its own delivery
+ * through the link its count carries.
+ */
+
+const SIGNING_KEY = "paypal-studio-offline-signing-key";
+
+/** Studio's documented offline scheme, reimplemented the way a user would. */
+function sign(id: string, time: string, rawBody: string): string {
+  const bodyHash = createHash("sha256").update(rawBody).digest("hex");
+  return createHmac("sha256", SIGNING_KEY)
+    .update(`${id}|${time}|${bodyHash}`)
+    .digest("hex");
+}
+
+async function deliverSigned(request: APIRequestContext, eventId: string) {
+  const rawBody = JSON.stringify({
+    id: eventId,
+    event_type: "PAYMENT.CAPTURE.COMPLETED",
+    resource_type: "capture",
+    resource: {
+      id: `CAP-${eventId}`,
+      status: "COMPLETED",
+      amount: { value: "12.00", currency_code: "USD" },
+    },
+  });
+  const time = new Date().toISOString();
+  const res = await request.post("/api/webhooks/paypal", {
+    headers: {
+      "content-type": "application/json",
+      "paypal-transmission-id": eventId,
+      "paypal-transmission-time": time,
+      "paypal-auth-algo": "SHA256withRSA",
+      "paypal-transmission-sig": sign(eventId, time, rawBody),
+    },
+    data: rawBody,
+  });
+  expect(res.ok()).toBe(true);
+}
+
+/** The behavior section, on the shortest window. */
+async function openHistory(page: Page) {
+  await page.goto("/dashboard/health?window=1h");
+  const section = page.getByTestId("health-history");
+  await expect(
+    section.getByRole("heading", { name: "Integration behavior" }),
+  ).toBeVisible();
+  return section;
+}
+
+test.beforeAll(async ({ request }) => {
+  // The offline seed runs on the first dashboard render and resets the
+  // event store; let it run before anything here is delivered.
+  expect((await request.get("/dashboard")).ok()).toBe(true);
+});
+
+test("a run of failing calls moves the API count and links to those calls", async ({
+  page,
+  request,
+}) => {
+  const headers = await authed(request);
+  const run = `HEALTH-${Date.now()}`;
+  for (let i = 0; i < 3; i += 1) {
+    const res = await request.get(`${PROXY}/v2/checkout/orders/${run}-${i}`, {
+      headers,
+    });
+    expect(res.status()).toBe(404);
+  }
+
+  const section = await openHistory(page);
+  const api = section.getByRole("region", {
+    name: "PayPal API calls through the proxy",
+  });
+  const notFound = api.getByRole("link", { name: /^Not found: \d+ calls$/ });
+  await expect(notFound.first()).toBeVisible();
+  await notFound.first().click();
+
+  await expect(page).toHaveURL(/\/dashboard\/requests\?health=api%3Anot-found/);
+  await expect(
+    page.getByText("Calls behind one health count", { exact: true }),
+  ).toBeVisible();
+  for (let i = 0; i < 3; i += 1) {
+    await expect(page.getByText(`${run}-${i}`).first()).toBeVisible();
+  }
+});
+
+test("a handler answering 500 counts against the handler, not the API", async ({
+  page,
+  request,
+}) => {
+  const eventId = `WH-MOCK-health-${Date.now()}`;
+  const script = await request.post(`${SINK_URL}/_answer`, {
+    data: { eventId, answers: [500] },
+  });
+  expect(script.ok()).toBe(true);
+
+  const apiBefore = await (
+    await openHistory(page)
+  )
+    .getByRole("region", { name: "PayPal API calls through the proxy" })
+    .innerText();
+
+  await deliverSigned(request, eventId);
+  // The loopback forward is queued rather than awaited, so the sink's answer
+  // lands on the row a moment after the delivery returns.
+  await expect
+    .poll(async () => {
+      const res = await request.get(`${SINK_URL}/_received`);
+      const inbox = (await res.json()) as { body: string }[];
+      return inbox.filter((d) => d.body.includes(eventId)).length;
+    })
+    .toBe(1);
+
+  await expect(async () => {
+    const section = await openHistory(page);
+    // Nothing about the API calls moved: a handler's answer is not one.
+    expect(
+      await section
+        .getByRole("region", { name: "PayPal API calls through the proxy" })
+        .innerText(),
+    ).toBe(apiBefore);
+    await section
+      .getByRole("region", { name: "Your webhook handler" })
+      .getByRole("link", { name: /^5xx: \d+ attempts?$/ })
+      .click({ timeout: 1_000 });
+    await expect(page).toHaveURL(/\/dashboard\/webhooks\?health=handler%3A5xx/);
+    await expect(
+      page.getByRole("row", { name: new RegExp(eventId) }).first(),
+    ).toBeVisible({ timeout: 1_000 });
+  }).toPass({ timeout: 15_000 });
+
+  await expect(
+    page.getByText("Forward attempts your handler answered 5xx", {
+      exact: true,
+    }),
+  ).toBeVisible();
+});
+
+test("the window selector is keyboard reachable and says which window is shown", async ({
+  page,
+}) => {
+  const section = await openHistory(page);
+  const selector = section.getByRole("navigation", { name: "Time window" });
+  await expect(
+    selector.getByRole("link", { name: "Last hour" }),
+  ).toHaveAttribute("aria-current", "page");
+  const day = selector.getByRole("link", { name: "Last 24 hours" });
+  await day.focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/window=24h/);
+  await expect(
+    page
+      .getByRole("navigation", { name: "Time window" })
+      .getByRole("link", { name: "Last 24 hours" }),
+  ).toHaveAttribute("aria-current", "page");
+});

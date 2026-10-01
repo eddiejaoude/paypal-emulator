@@ -17,6 +17,7 @@ import { buildCurlCommand } from "@/lib/curl";
 import { buildHar, exportFileName } from "@/lib/har";
 import { buildPostmanCollection } from "@/lib/postman";
 import { ERROR_INBOX_HREF } from "@/lib/error-groups";
+import { healthFilterParams } from "@/lib/health-history";
 import { explainPayPalError } from "@/lib/paypal-errors";
 import { fmtTimeWithSeconds, httpStatusClass } from "@/lib/format";
 import { ErrorExplanationCard } from "@/components/dashboard/error-explanation-card";
@@ -100,6 +101,12 @@ function filterParams(filter: ApiLogFilter): Record<string, string> {
       return { requestId: filter.value };
     case "errorGroup":
       return { errorGroup: filter.value };
+    case "health":
+      return healthFilterParams({
+        metric: "api",
+        outcome: filter.outcome,
+        range: filter.range,
+      });
   }
 }
 
@@ -653,7 +660,7 @@ export function RequestsClient({
               (pageOutOfRange ? (
                 <EmptyRow
                   colSpan={8}
-                  message={`Page ${page} doesn't exist: this ${filter?.by === "errorGroup" ? "group has" : "id matched"} ${total} ${total === 1 ? "call" : "calls"} across ${lastPage} ${lastPage === 1 ? "page" : "pages"}.`}
+                  message={`Page ${page} doesn't exist: this ${filter?.by === "errorGroup" ? "group has" : filter?.by === "health" ? "window has" : "id matched"} ${total} ${total === 1 ? "call" : "calls"} across ${lastPage} ${lastPage === 1 ? "page" : "pages"}.`}
                   hint={
                     <ButtonLink
                       href={filterHref}
@@ -675,6 +682,22 @@ export function RequestsClient({
                       className="text-blue-400 hover:text-blue-300"
                     >
                       Open recurring errors
+                    </ButtonLink>
+                  }
+                />
+              ) : filter?.by === "health" ? (
+                <EmptyRow
+                  colSpan={8}
+                  // The count outlives the rows: the history keeps fourteen
+                  // days, this log the newest calls only (#353).
+                  message="No retained call matches this count. Studio keeps only the newest recorded calls, so these have been pruned from the log."
+                  hint={
+                    <ButtonLink
+                      href="/dashboard/health"
+                      variant="link"
+                      className="text-blue-400 hover:text-blue-300"
+                    >
+                      Back to health
                     </ButtonLink>
                   }
                 />
