@@ -16,7 +16,12 @@
  *     into the run's output.
  */
 import { describe, expect, it } from "vitest";
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { parse } from "yaml";
+import { isRecord } from "../../lib/explorer/form";
+import { gitSandboxEnv } from "../support/git-sandbox";
 import {
   CONTRACT_REPORT_FILE,
   renderContractReport,
@@ -252,17 +257,60 @@ describe("what the report may never carry", () => {
 // constant would otherwise leave the Action uploading nothing (its
 // `if-no-files-found: warn` says so quietly) and the artifact would be missed
 // on exactly the run someone dispatched to get it.
+//
+// Both are asked of the thing that decides, not of the file's text (#536): a
+// substring match passed with `if: always()` on a different step, or with the
+// path surviving only in a comment, so the workflow is parsed and its upload
+// step read, and git itself is asked whether the file is ignored.
 describe("the file the run leaves behind", () => {
-  it("is the path the manual Action uploads, and it uploads it always", () => {
-    const workflow = readFileSync(".github/workflows/contract.yml", "utf8");
+  const ROOT = resolve(__dirname, "../..");
 
-    expect(workflow).toContain(`path: ${CONTRACT_REPORT_FILE}`);
-    expect(workflow).toContain("if: always()");
+  /** Every step of every job whose `uses` is the upload-artifact Action. */
+  function uploadSteps(): Record<string, unknown>[] {
+    const workflow: unknown = parse(
+      readFileSync(resolve(ROOT, ".github/workflows/contract.yml"), "utf8"),
+    );
+    if (!isRecord(workflow) || !isRecord(workflow.jobs))
+      throw new Error("contract.yml has no `jobs` mapping");
+    return Object.values(workflow.jobs)
+      .flatMap((job) =>
+        isRecord(job) && Array.isArray(job.steps) ? job.steps : [],
+      )
+      .filter(isRecord)
+      .filter(
+        (step) =>
+          typeof step.uses === "string" &&
+          step.uses.startsWith("actions/upload-artifact@"),
+      );
+  }
+
+  it("is the path the manual Action uploads, and it uploads it always", () => {
+    const steps = uploadSteps();
+
+    expect(steps).toHaveLength(1);
+    const [upload] = steps;
+    expect({
+      if: upload?.if,
+      path: isRecord(upload?.with) ? upload.with.path : undefined,
+    }).toEqual({ if: "always()", path: CONTRACT_REPORT_FILE });
   });
 
   it("is ignored by git, so a local run cannot be committed", () => {
-    expect(readFileSync(".gitignore", "utf8")).toContain(
-      `/${CONTRACT_REPORT_FILE}`,
+    // `--no-index` answers from the ignore rules alone, whatever the index a
+    // hook hands this run holds. `--verbose` names the deciding rule, and it
+    // exits 0 for a `!` negation too, so the rule is checked as well: it must
+    // come from the committed `.gitignore`, not a local `info/exclude`.
+    const check = spawnSync(
+      "git",
+      ["check-ignore", "--verbose", "--no-index", CONTRACT_REPORT_FILE],
+      { cwd: ROOT, env: gitSandboxEnv(), encoding: "utf8" },
     );
+
+    expect(check.status).toBe(0);
+    const [source, , pattern = ""] = check.stdout.split(/[:\t]/);
+    expect({ source, negated: pattern.startsWith("!") }).toEqual({
+      source: ".gitignore",
+      negated: false,
+    });
   });
 });
