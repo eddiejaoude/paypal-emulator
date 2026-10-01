@@ -115,8 +115,8 @@ landed that way, and the coverage floor they broke went unmeasured for a
 week (#288). If you are on a clone from before that change, `npm install`
 once is the whole migration; `tests/unit/pre-push-hook.test.ts` fails with
 the reason if you have not. Everything else about working in a linked
-worktree here, from sharing `node_modules` to the data directory and the
-ports, is #273's, and is deliberately not restated in this file.
+worktree is under
+[Working in a linked worktree](#working-in-a-linked-worktree).
 
 Those five minutes are now the cost of `git push` itself, which matters to
 anything that runs one on a deadline: a wrapper, an editor integration or an
@@ -247,6 +247,61 @@ couple of seconds. Whole-tree `format:check` and `lint` were taken back out
 of it: they cost seconds on every commit and reported files the commit never
 touched. The expensive run belongs where the code leaves your machine, which
 is the push.
+
+### Working in a linked worktree
+
+Agents work this repository in linked worktrees (`git worktree add`), one
+per branch, and so does anyone with more than one branch checked out. Every
+worktree of a clone shares **one config and one object store**: a config
+change made from any of them, such as `core.bare` or `core.hooksPath`, lands
+in all of them at once. What each one keeps to itself is its working tree: it
+needs its own `npm install`, it has its own `.studio/`, and its `npm run dev`
+wants port 2999 like every other worktree's, so run one at a time.
+`E2E_PORT` moves the e2e suite's port window off another run's.
+
+The hazard is the hook environment. In a linked worktree, git exports
+`GIT_DIR` (and an absolute `GIT_INDEX_FILE` for `pre-commit`) into every
+hook it runs; in a plain checkout it exports no `GIT_DIR`. Both hooks run
+`npm run test:unit`, and an inherited `GIT_DIR` outranks a child's cwd, so a
+`git init` in a temp directory re-initializes the calling worktree's gitdir.
+That happened here: scratch commits landed on the wrong branch, and
+`core.bare=true` was written into the shared config, which broke
+`git status` in every worktree at once. It never reproduces under a bare
+`npm run test:unit`, because only a hook has a `GIT_DIR` to inherit.
+`tests/support/git-sandbox.ts` carries the measured table. So the rules are:
+
+- **A test that shells out to git scrubs `GIT_*` first.** Use
+  `gitSandboxEnv()` from `tests/support/git-sandbox.ts` for every git call,
+  and `initSandboxRepo()` for anything that creates a repository. A script
+  under `scripts/` that a hook runs, and whose git calls should see the
+  checkout rather than whatever the hook exported, wraps them in
+  `scrubGitEnv()` from `scripts/git-env.mjs`, as `scripts/coverage-gate.mjs`
+  does. One that addresses the calling repository on purpose, such as
+  `scripts/populated-data-dir-gate.mjs` adding its throwaway worktree, can
+  inherit the hook's `GIT_DIR`.
+- **Nothing repairs shared `.git` state.** A flipped `core.bare`, a gitdir
+  on the wrong branch, a stray entry under `.git/worktrees`: report it on the
+  issue you are working, with the command output, and let the owner of the
+  clone fix it. A repair run from one worktree lands in all of them.
+
+Remove a worktree once its pull request merges, from any other worktree of
+the clone:
+
+```bash
+git worktree list                 # every worktree and the branch it holds
+git worktree remove <path>        # refuses while it holds untracked or modified files
+git worktree prune                # drops registrations whose directory is already gone
+```
+
+`git worktree remove` deletes ignored files with the directory and does not
+ask, so copy anything you want out of its `.studio/` first. A worktree whose
+branch is merged is not evidence of live work: nothing removes one when its
+pull request merges, so a stale one looks exactly like a busy one. Check the
+pull request's state
+(`gh pr list -R eddiejaoude/paypal-dev-studio --head <branch> --state merged`),
+not `git branch --merged`: a pull request squash merged straight to `main`
+never shows as merged to git, and only the branches that reached `main`
+through an integration branch do.
 
 ## Refreshing the pinned PayPal documents
 
