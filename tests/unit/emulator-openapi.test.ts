@@ -14,12 +14,14 @@
  * Nothing here reaches the database: the gate answers before dispatch, so
  * `specViolations` is the whole surface.
  */
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   ALL_OPERATIONS,
   FAMILY_ISSUES,
   GATED_SPECS,
   VENDORED_SPECS,
+  documentedBody,
   findOperation,
   specValidationFailure,
   specViolations,
@@ -27,6 +29,7 @@ import {
 import {
   bodyViolations,
   compilePattern,
+  documentedOnly,
   DOMAIN_KEYS,
 } from "@/lib/emulator/openapi/schema";
 import type { Schema } from "@/lib/emulator/openapi/schema";
@@ -231,6 +234,89 @@ describe("the vendored slices", () => {
     // router answers it 404, and the gate must not 400 it first.
     expect(findOperation("POST", ["v9", "not", "a", "thing"])).toBeNull();
   });
+
+  it("declare a request field only through properties and allOf", () => {
+    // documentedBody narrows a body to `properties` plus `allOf`. A `oneOf`
+    // (which the slices drop), an `anyOf` outside PayPal's "may not appear"
+    // `not`, or an `additionalProperties` beside `properties` would each
+    // declare a field that narrowing then silently removed. The Explorer
+    // catalog keeps both keywords the slices drop, so it is where a
+    // re-vendor that brought one would show (#378).
+    const breaks = (
+      node: unknown,
+      path: string,
+      underNot: boolean,
+    ): string[] => {
+      if (Array.isArray(node)) {
+        return node.flatMap((member, index) =>
+          breaks(member, `${path}/${index}`, underNot),
+        );
+      }
+      if (!node || typeof node !== "object") return [];
+      const record = node as Record<string, unknown>;
+      const found: string[] = [];
+      if ("oneOf" in record) found.push(`${path} oneOf`);
+      if ("anyOf" in record && !underNot) found.push(`${path} anyOf`);
+      if (
+        "properties" in record &&
+        record.additionalProperties !== undefined &&
+        record.additionalProperties !== false
+      ) {
+        found.push(`${path} additionalProperties`);
+      }
+      for (const [key, value] of Object.entries(record)) {
+        // Example values are data, not schemas.
+        if (key === "example" || key === "examples" || key === "default") {
+          continue;
+        }
+        found.push(
+          ...breaks(value, `${path}/${key}`, underNot || key === "not"),
+        );
+      }
+      return found;
+    };
+
+    let checked = 0;
+    for (const spec of GATED_SPECS) {
+      const catalog = JSON.parse(
+        readFileSync(
+          `lib/explorer/catalog/${spec.source.slice("openapi/".length)}`,
+          "utf8",
+        ),
+      ) as { schemas: Record<string, unknown> };
+      const closure = new Set<string>();
+      const collect = (node: unknown): void => {
+        if (Array.isArray(node)) return node.forEach(collect);
+        if (!node || typeof node !== "object") return;
+        for (const [key, value] of Object.entries(node)) {
+          if (key === "$ref" && typeof value === "string") {
+            const name = value.slice("#/components/schemas/".length);
+            if (closure.has(name)) continue;
+            closure.add(name);
+            collect(spec.components.schemas[name]);
+          } else {
+            collect(value);
+          }
+        }
+      };
+      for (const methods of Object.values(spec.paths)) {
+        for (const operation of Object.values(methods)) {
+          if (operation.requestBody && "schema" in operation.requestBody) {
+            collect(operation.requestBody.schema);
+          }
+        }
+      }
+      for (const name of closure) {
+        expect(catalog.schemas[name], `${spec.source} ${name}`).toBeDefined();
+        expect(
+          breaks(catalog.schemas[name], `${spec.source} ${name}`, false),
+        ).toEqual([]);
+        checked++;
+      }
+    }
+    // A refresh that lost the request bodies would pass the loop above.
+    expect(checked).toBeGreaterThan(200);
+  });
 });
 
 describe("the 400 it answers with", () => {
@@ -275,6 +361,145 @@ describe("the 400 it answers with", () => {
         NO_QUERY,
       ),
     ).toBeNull();
+  });
+});
+
+describe("the body a handler is given", () => {
+  const ORDERS = ["v2", "checkout", "orders"];
+  const PLANS = ["v1", "billing", "plans"];
+  const cycle = {
+    frequency: { interval_unit: "MONTH", interval_count: 1 },
+    tenure_type: "REGULAR",
+    sequence: 1,
+    total_cycles: 0,
+    pricing_scheme: { fixed_price: { value: "10.00", currency_code: "USD" } },
+  };
+  const plan = {
+    product_id: "PROD-1",
+    name: "Plan",
+    billing_cycles: [cycle],
+    payment_preferences: {},
+  };
+
+  it("is the request less every field the document does not declare, at every depth", () => {
+    // Sandbox, measured 2026-10-01 (#378): a `junk` key at the top of an
+    // order and inside its purchase unit is answered 201, and neither the
+    // create nor a read carries it. Accepted, then gone.
+    const sent = {
+      intent: "CAPTURE",
+      junk: "kept?",
+      purchase_units: [
+        {
+          reference_id: "default",
+          amount: { currency_code: "USD", value: "10.00", junk: "kept?" },
+          junk: "kept?",
+        },
+      ],
+    };
+    expect(violations("POST", ORDERS, sent)).toEqual([]);
+    expect(documentedBody("POST", ORDERS, sent)).toEqual({
+      intent: "CAPTURE",
+      purchase_units: [
+        {
+          reference_id: "default",
+          amount: { currency_code: "USD", value: "10.00" },
+        },
+      ],
+    });
+  });
+
+  it("drops one from a billing cycle and its pricing scheme, where the plan stores them", () => {
+    // The defect #378 was filed for: the cycle is stored and served
+    // verbatim, so a key kept here was echoed by every later plan read.
+    const sent = {
+      ...plan,
+      junk: "kept?",
+      billing_cycles: [
+        {
+          ...cycle,
+          junk: "kept?",
+          pricing_scheme: { ...cycle.pricing_scheme, junk: "kept?" },
+        },
+      ],
+    };
+    expect(violations("POST", PLANS, sent)).toEqual([]);
+    expect(documentedBody("POST", PLANS, sent)).toEqual(plan);
+  });
+
+  it("boundary, a free-form object keeps every member: a patch value", () => {
+    // `patch.value` declares no properties, so there is no list to hold its
+    // members to. The operation around it is still narrowed.
+    const path = ["v1", "billing", "plans", "P-1"];
+    const value = { anything: 1, nested: { at: "all" } };
+    expect(
+      documentedBody("PATCH", path, [
+        { op: "replace", path: "/payment_preferences", value, junk: 1 },
+      ] as unknown as Record<string, unknown>),
+    ).toEqual([{ op: "replace", path: "/payment_preferences", value }]);
+  });
+
+  it("boundary, a declared field sent as null is kept, for its handler to read as absent", () => {
+    expect(
+      documentedBody("POST", PLANS, { ...plan, description: null }),
+    ).toEqual({ ...plan, description: null });
+  });
+
+  it("passes the two verbatim fields on as sent, and only on their own operation", () => {
+    // Studio's own offline plan id survives the plan create, and nowhere
+    // else: an order has no such exemption.
+    expect(
+      documentedBody("POST", PLANS, { ...plan, id: "P-OFFLINE-PRO-USD" }),
+    ).toEqual({ ...plan, id: "P-OFFLINE-PRO-USD" });
+    expect(
+      documentedBody("POST", ORDERS, { id: "ORD-MINE", intent: "CAPTURE" }),
+    ).toEqual({ intent: "CAPTURE" });
+
+    // The event under verification is the signed payload: a member the
+    // `event` schema does not declare stays, byte for byte, while the
+    // verification request around it is still narrowed.
+    const webhookEvent = {
+      id: "WH-1",
+      event_type: "PAYMENT.CAPTURE.COMPLETED",
+      zts: 1,
+      links: [{ href: "https://example.com", rel: "self", encType: "x" }],
+      resource: { id: "CAP-1" },
+    };
+    const verification = {
+      auth_algo: "SHA256withRSA",
+      cert_url: "https://example.com/cert.pem",
+      transmission_id: "T1",
+      transmission_sig: "SIG",
+      transmission_time: "2026-10-01T00:00:00Z",
+      webhook_id: "WH-ENDPOINT",
+      webhook_event: webhookEvent,
+    };
+    const verify = ["v1", "notifications", "verify-webhook-signature"];
+    expect(violations("POST", verify, verification)).toEqual([]);
+    const kept = documentedBody("POST", verify, {
+      ...verification,
+      junk: "kept?",
+    });
+    expect(kept).toEqual(verification);
+    expect(JSON.stringify(kept.webhook_event)).toBe(
+      JSON.stringify(webhookEvent),
+    );
+  });
+
+  it("boundary, a route PayPal publishes no body for is passed through untouched", () => {
+    const token = { grant_type: "client_credentials", junk: "kept?" };
+    expect(documentedBody("POST", ["v1", "oauth2", "token"], token)).toBe(
+      token,
+    );
+    // Disputes v1 is vendored with its gate off, so it is not narrowed
+    // either: the gate and the narrowing cover the same requests.
+    const accept = { note: "ok", junk: "kept?" };
+    expect(
+      documentedBody(
+        "POST",
+        ["v1", "customer", "disputes", "PP-D-1", "accept-claim"],
+        accept,
+      ),
+    ).toBe(accept);
   });
 });
 
@@ -1019,5 +1244,50 @@ describe("the walker itself", () => {
     expect(
       bodyViolations(root, {}, schemas, SHAPE_NAMED_ISSUES).map((d) => d.issue),
     ).toEqual(["MISSING_REQUIRED_PARAMETER"]);
+  });
+
+  it("narrows to what properties and allOf declare between them, through $ref", () => {
+    // PayPal composes request types with allOf (`subscriber_request` is
+    // two branches), and one field can be declared by both: the nested
+    // members either branch names survive, the rest go.
+    const composed = {
+      base: {
+        type: "object",
+        properties: {
+          shared: { type: "object", properties: { x: { type: "string" } } },
+          list: { type: "array", items: { $ref: "#/components/schemas/base" } },
+        },
+      } satisfies Schema,
+    };
+    const schema: Schema = {
+      allOf: [
+        { $ref: "#/components/schemas/base" },
+        {
+          properties: {
+            shared: { type: "object", properties: { y: { type: "string" } } },
+            open: { type: "object" },
+          },
+        },
+      ],
+    };
+    expect(
+      documentedOnly(
+        schema,
+        {
+          shared: { x: "1", y: "2", z: "3" },
+          list: [{ shared: { x: "4", y: "5" }, gone: true }],
+          open: { anything: "stays" },
+          gone: true,
+        },
+        composed,
+      ),
+    ).toEqual({
+      // `y` is not declared on `base`, which is all a list member is.
+      shared: { x: "1", y: "2" },
+      list: [{ shared: { x: "4" } }],
+      open: { anything: "stays" },
+    });
+    // A scalar has no members to drop.
+    expect(documentedOnly(schema, "text", composed)).toBe("text");
   });
 });

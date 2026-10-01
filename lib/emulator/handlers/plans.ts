@@ -103,8 +103,10 @@ function unbillablePrice(value: unknown): boolean {
  * 400: a second money vocabulary in one handler would be the drift, not the
  * fix.
  *
- * A field PayPal does not document at all is a different question, and one
- * no layer refuses today: it is stored and echoed. Issue #378.
+ * A field PayPal does not document at all never reaches this far: the
+ * router hands every handler the body with undeclared fields removed
+ * (documentedBody in lib/emulator/openapi, #378), so it is neither stored
+ * nor echoed.
  */
 function storedCycle(cycle: Json, currency: string): Json {
   if (!cycle.pricing_scheme || typeof cycle.pricing_scheme !== "object") {
@@ -400,7 +402,9 @@ export async function handleCreatePlan(body: Json): Promise<EmulatorResponse> {
   // one. The one exception is Studio's OWN reserved namespace: catalog-as-code
   // derives P-OFFLINE-… ids (lib/catalog/ids.ts) precisely so an offline
   // catalog is reproducible across a database reset. Nothing an integration
-  // would send can land in that namespace.
+  // would send can land in that namespace. `id` is the one undeclared field
+  // the router keeps for this operation (VERBATIM_FIELDS in
+  // lib/emulator/openapi), for this check alone.
   const suppliedId =
     typeof body.id === "string" &&
     body.id.trim().startsWith(OFFLINE_PLAN_PREFIX)
