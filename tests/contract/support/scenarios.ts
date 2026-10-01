@@ -479,32 +479,20 @@ const orderSteps: ScenarioStep[] = [
     },
     knownDrift: [
       {
-        field: "links",
-        note:
-          "PREDICTED, not measured: the #418 probe recorded the status, the " +
-          "field and the issue on this row and not the links. Sandbox omits " +
-          "links exactly when the request body failed DESERIALISATION, " +
-          "measured on the plan route's identical body and on the " +
-          "subscription capture's wrong-typed `amount`, and the emulator " +
-          "attaches its `information_link` in every case. This entry is the " +
-          "prediction written down where the first credentialed run of this " +
-          "step will judge it: if sandbox sends a link here the run fails " +
-          "on an entry that matched nothing, which is the outcome that " +
-          "teaches something. Closing it means threading the failure CLASS " +
-          "from the object and array cases in " +
-          "lib/emulator/openapi/schema.ts through to the link decoration, " +
-          "which closes it on every route at once (#264).",
-      },
-      {
         field: "keyPaths",
         note:
-          "The `links` difference one level down (`links[].href`, " +
-          "`links[].method`, `links[].rel`), plus `details[].value`: the " +
-          "emulator echoes the offending member and a deserialisation " +
-          "answer carries no `value`. Recorded separately because the " +
-          "projection compares key paths in their own comparison, so " +
-          "recording the cause alone leaves the run red on its consequence " +
-          "(#264). Predicted on the same evidence as the entry above.",
+          "The emulator echoes the offending member as `details[].value` " +
+          "and sandbox's deserialisation answer carries no `value`, as on " +
+          "the plan route's identical body (measured, #318). This was " +
+          "#418's prediction for this row, made with a `links` entry beside " +
+          "it, and the first credentialed run kept only this half: sandbox " +
+          "sends its `information_link` here, as the emulator does, so on " +
+          "Orders v2 a deserialisation refusal keeps the link where the " +
+          "Subscriptions v1 routes drop it, and the `links` entry is gone. " +
+          "What would close it: no `value` on the emulator's " +
+          "deserialisation refusals, which `detail()` in " +
+          "lib/emulator/openapi/schema.ts attaches to every detail it is " +
+          "handed a value for.",
       },
     ],
   },

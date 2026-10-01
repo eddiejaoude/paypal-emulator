@@ -746,7 +746,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     ungated: null,
     differences: [ORDERS_ONE_UNIT],
     scenarios: [ORDERS],
-    driftFields: ["error.details", "links", "keyPaths"],
+    driftFields: ["error.details", "keyPaths"],
     sandbox: JSON_PATCH_PROBE,
   }),
   row({
