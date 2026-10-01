@@ -160,9 +160,6 @@ test.describe("Disputes API", () => {
 
 test.describe("Disputes page", () => {
   test("lists seeded disputes with honest status chips", async ({ page }) => {
-    if (process.env.PW_PR_EVIDENCE === "1") {
-      await page.setViewportSize({ width: 1440, height: 900 });
-    }
     await page.goto("/dashboard/disputes");
     const openRow = page.locator(`tr[id="${SAMPLE_DISPUTES.needsResponse}"]`);
     const openStatus = openRow.getByRole("button", {
@@ -176,11 +173,6 @@ test.describe("Disputes page", () => {
     await focusByTab(page, openStatus);
     await expect(openStatus).toBeFocused();
     await expect(openStatus).toHaveAttribute("aria-expanded", "true");
-    if (process.env.PW_PR_EVIDENCE === "1") {
-      await page.screenshot({
-        path: "test-results/pr-evidence/after/dispute-status-explanation.png",
-      });
-    }
   });
 
   test("Escape dismisses a dispute form and restores trigger focus", async ({

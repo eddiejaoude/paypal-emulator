@@ -247,9 +247,6 @@ test.describe("Payouts page", () => {
   test("shows and associates a batch explanation for keyboard users", async ({
     page,
   }) => {
-    if (process.env.PW_PR_EVIDENCE === "1") {
-      await page.setViewportSize({ width: 1440, height: 900 });
-    }
     await page.goto("/dashboard/payouts");
     const row = page
       .locator("tbody tr")
@@ -268,11 +265,6 @@ test.describe("Payouts page", () => {
     await expect(explanation).toBeVisible();
     await expect(explanation).toHaveText(BATCH_PENDING);
     await expect(trigger).toBeFocused();
-    if (process.env.PW_PR_EVIDENCE === "1") {
-      await page.screenshot({
-        path: "test-results/pr-evidence/after/payout-status-explanation.png",
-      });
-    }
     await expect(page.getByTitle(BATCH_PENDING)).toHaveCount(0);
 
     await page.keyboard.press("Escape");
