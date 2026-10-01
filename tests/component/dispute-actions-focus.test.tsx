@@ -418,9 +418,15 @@ describe("a settled dispute action after focus moved on (#577)", () => {
         screen.getByRole("button", { name: "Message" }).matches(":disabled"),
       ).toBe(false),
     );
+    expect(document.activeElement).toBe(elsewhere);
+
+    // The destination must be cleared even though it was not taken: once
+    // focus drops to the body, a refreshed render that re-runs the effect
+    // would otherwise revive it and pull the developer back to Message.
+    elsewhere.blur();
     view.rerender(beside({ awaitingSeller: false }));
 
-    expect(document.activeElement).toBe(elsewhere);
+    expect(document.activeElement).toBe(document.body);
   });
 
   it("reopens a failed form without taking focus back", async () => {
