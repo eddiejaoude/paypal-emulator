@@ -240,9 +240,13 @@ export const DOMAIN_KEYS: readonly string[] = [
  * at sandbox), and the walker still refuses them.
  *
  * `String()` spells a number the way JavaScript does, where PayPal keeps
- * the token as sent: `12.50` is `"12.5"` here and `"12.50"` there, because
- * the body was parsed before the gate saw it. Only a number with trailing
- * zeros or an exponent can tell the two apart.
+ * the token as sent, because the body was parsed before the gate saw it.
+ * So the text can differ from PayPal's: trailing zeros go (`12.50` is
+ * `"12.5"` here and `"12.50"` there), an exponent is respelled (`1e3` is
+ * `"1000"`), `-0` is `"0"`, and an integer past 2^53 has already lost
+ * precision in `JSON.parse` (`12345678901234567890` is
+ * `"12345678901234567000"`), so a long numeric reference sent as a number
+ * is stored with different digits from the ones sent.
  */
 function declaredString(value: unknown): unknown {
   return typeof value === "number" || typeof value === "boolean"
