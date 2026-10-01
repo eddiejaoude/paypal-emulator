@@ -10,6 +10,8 @@
  *     STUDIO_OFFLINE pin, and always on that profile's own file;
  *   - the network fence in Studio's PayPal client, which refuses before a
  *     request exists;
+ *   - Health, which runs only the checks that need no PayPal call and sends
+ *     a sync it suggests through Go back online first;
  *   - the issue's file criterion: no sample row and no emulator record
  *     reaches `sandbox.<id>.db`, asserted on that file the way
  *     per-profile-db.test.ts asserts it;
@@ -139,6 +141,37 @@ describe("the network fence", () => {
       }),
     ).rejects.toThrow(/sandbox snapshot/);
     expect(fetchSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe("Health in the snapshot", () => {
+  it("runs no token check, and sends an endpoint sync through Go back online", async () => {
+    // Endpoints never synced for this app, which `enterSandboxSnapshot`
+    // allows (it asks only whether anything synced). The check's way forward
+    // is a sync, and Sync is exactly what the snapshot refuses, so it names
+    // the step before it.
+    await setSource("snapshot");
+    const { getHealthChecks } = await import("@/lib/paypal");
+    const checks = await getHealthChecks();
+
+    expect(checks.map((c) => c.id)).not.toContain("api-auth");
+    expect(checks.find((c) => c.id === "webhook-endpoints")?.detail).toBe(
+      "Click Go back online, then Sync sandbox data to check your registered endpoints.",
+    );
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    // Boundary: online, the same check keeps its one-step sentence. The
+    // token exchange is answered here so nothing reaches the network, and
+    // the call count proves that answer was used rather than left queued.
+    await setSource("real");
+    fetchSpy.mockResolvedValueOnce(
+      new Response(JSON.stringify({ access_token: "t", expires_in: 3600 })),
+    );
+    const online = await getHealthChecks();
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(online.find((c) => c.id === "webhook-endpoints")?.detail).toBe(
+      "Click Sync in the header to check your registered endpoints.",
+    );
   });
 });
 

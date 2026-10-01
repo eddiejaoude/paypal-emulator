@@ -130,6 +130,7 @@ import {
   OFFLINE_PIN_HINT,
   SNAPSHOT_LABEL,
   SWITCH_AND_SYNC_ACTION,
+  SYNC_SANDBOX_ACTION,
 } from "@/lib/mode-copy";
 import { hasStoredCredentials, sandboxSnapshotActive } from "@/lib/state-store";
 import { NO_SANDBOX_CREDENTIALS_MESSAGE } from "@/lib/credential-profiles";
@@ -1670,13 +1671,17 @@ export async function getHealthChecks(): Promise<HealthCheck[]> {
       fixLabel: missing.length > 0 ? "View all event names" : undefined,
     });
   } else {
+    // In the snapshot, Sync is refused, so the way to these endpoints is
+    // leaving first; the same two-step sentence as `emptySyncedDataHint`.
     checks.push({
       id: "webhook-endpoints",
       label: "Webhook endpoints (not synced)",
       description:
         "Sync your PayPal data to verify registered webhook endpoints.",
       status: "warn",
-      detail: "Click Sync in the header to check your registered endpoints.",
+      detail: snapshot
+        ? `Click ${LEAVE_SNAPSHOT_ACTION}, then ${SYNC_SANDBOX_ACTION} to check your registered endpoints.`
+        : "Click Sync in the header to check your registered endpoints.",
     });
   }
 
