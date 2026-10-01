@@ -303,8 +303,8 @@ describe("the contract-scenario column", () => {
         drifted.set(row.operation, fields);
       }
     }
-    // The suite records drift on exactly one operation today, and the matrix
-    // is where a reader looking at that operation would expect to be told.
+    // The suite records drift on several operations, and the matrix is where
+    // a reader looking at one of them would expect to be told.
     expect(drifted.size).toBeGreaterThan(0);
     for (const row of COMPATIBILITY_MATRIX) {
       expect(
@@ -421,48 +421,50 @@ describe("the sandbox comparison column", () => {
   });
 
   it("answers item 7 of issue #283 with rows rather than an absence", () => {
-    // The money path: a card authorize, capture, refund and void have no
-    // real-sandbox comparison, and the reason is Advanced Credit and Debit
-    // Card not being enabled on the contract app. The page states four rows
-    // plus the order capture's partial comparison, so the guard asks for the
-    // same four. A future run that closes this replaces the rows; nobody has
-    // to remember the question.
+    // The money path. Since #624 a card create captures at sandbox, so the
+    // capture, its refund and the tracker routes carry a comparison. The
+    // authorization path does not, because sandbox authorizes a card order
+    // in its create call and the emulator does not (#691), and the page
+    // says those three rows are `not verified` and why. The guard asks for
+    // the same split, so a row that loses its reason, or a run that closes
+    // one without the page being rewritten, fails here.
     const moneyPath = [
-      ["POST", ["v2", "checkout", "orders", "ORDER-1", "authorize"]],
-      ["POST", ["v2", "payments", "captures", "CAP-1", "refund"]],
-      ["POST", ["v2", "payments", "authorizations", "AUTH-1", "capture"]],
-      ["POST", ["v2", "payments", "authorizations", "AUTH-1", "void"]],
+      ["POST", ["v2", "checkout", "orders", "ORDER-1", "authorize"], false],
+      [
+        "POST",
+        ["v2", "payments", "authorizations", "AUTH-1", "capture"],
+        false,
+      ],
+      ["POST", ["v2", "payments", "authorizations", "AUTH-1", "void"], false],
+      ["POST", ["v2", "checkout", "orders", "ORDER-1", "capture"], true],
+      ["POST", ["v2", "payments", "captures", "CAP-1", "refund"], true],
     ] as const;
-    for (const [method, segments] of moneyPath) {
+    for (const [method, segments, compared] of moneyPath) {
       const row = matrixRowFor(method, segments);
       expect(row, `${method} /${segments.join("/")}`).not.toBeNull();
       if (row === null) continue;
+      expect(row.sandbox.kind, row.operation).toBe(
+        compared ? "compared" : "not-verified",
+      );
       const cell = matrixCells(row).at(-1) ?? "";
-      expect(cell, row.operation).toContain(NOT_VERIFIED);
-      expect(cell, row.operation).toContain("Advanced Credit and Debit Card");
+      if (!compared) {
+        expect(cell, row.operation).toContain(NOT_VERIFIED);
+        expect(cell, row.operation).toContain("#691");
+      }
     }
 
     // The other direction, which the first version of this guard left open:
-    // a fifth row carrying the same reason, or one of these four losing it,
-    // both passed the loop above while making the page's "four rows" wrong
-    // (found in review). The KIND is pinned beside each operation for the
-    // same reason: swapping the order capture from compared to not verified
-    // left the set unchanged while turning the page's "four not verified
-    // plus a fifth compared" into five not verified.
+    // a fourth row carrying the authorization reason, or one of these three
+    // losing it, both passed the loop above while making the page's count
+    // wrong (found in review of the first version).
     const naming = COMPATIBILITY_MATRIX.filter((row) =>
-      (matrixCells(row).at(-1) ?? "").includes(
-        "Advanced Credit and Debit Card",
-      ),
+      (matrixCells(row).at(-1) ?? "").includes("#691"),
     ).map((row) => `${row.operation} ${row.sandbox.kind}`);
     expect(naming.sort()).toEqual(
       [
-        // The four that are not verified, and the order capture, whose
-        // compared cell says the same reason for the half it did not reach.
         "POST /v2/checkout/orders/{id}/authorize not-verified",
-        "POST /v2/checkout/orders/{id}/capture compared",
         "POST /v2/payments/authorizations/{id}/capture not-verified",
         "POST /v2/payments/authorizations/{id}/void not-verified",
-        "POST /v2/payments/captures/{id}/refund not-verified",
       ].sort(),
     );
   });
@@ -521,7 +523,7 @@ describe("how every cell reads", () => {
     expect(cells[0]).toBe("POST /v2/checkout/orders");
     expect(cells[1]).toBe("yes");
     expect(cells[2]).toBe("vendored OpenAPI");
-    expect(cells[4]).toBe("Orders v2");
+    expect(cells[4]).toBe("Orders v2. Recorded drift on keyPaths");
   });
 
   it("reads `none` where the guard proved no scenario reaches the operation", () => {
