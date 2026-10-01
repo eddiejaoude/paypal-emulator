@@ -314,6 +314,8 @@ describe("PayPal client boundaries", () => {
     expect(consoleError).toHaveBeenCalledWith({
       event: "paypal_api_error",
       requestId: "request-1",
+      target: "studio",
+      path: "/v2/checkout/orders/ORDER-1/capture",
       status: 422,
       errorName: "UNPROCESSABLE_ENTITY",
       issue: "INSTRUMENT_DECLINED",
@@ -349,6 +351,8 @@ describe("PayPal client boundaries", () => {
     expect(consoleError).toHaveBeenCalledWith({
       event: "paypal_api_error",
       requestId: "request-1",
+      target: "studio",
+      path: "/v1/oauth2/token",
       status: 401,
       errorName: "invalid_client",
       issue: null,

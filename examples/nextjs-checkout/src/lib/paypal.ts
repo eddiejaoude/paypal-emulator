@@ -310,10 +310,13 @@ function retryAfterMs(value: string | null): number {
  * `requestId` is the caller's correlation id, passed down explicitly rather
  * than read from module scope, so two requests in flight at once can never
  * log each other's id. It is the field name the webhook route logs too.
+ * `target` and `path` match `paypal_request_failed`: they name which call
+ * failed, and an order lookup's path carries the order id its page was given.
  */
 function paypalFailureMessage(
   target: CheckoutTarget,
   requestId: string,
+  path: string,
   response: Response,
   value: unknown,
 ): string {
@@ -325,6 +328,8 @@ function paypalFailureMessage(
     console.error({
       event: "paypal_api_error",
       requestId,
+      target,
+      path,
       status: response.status,
       errorName,
       issue,
@@ -416,7 +421,7 @@ async function requestJson(
     if (!response.ok) {
       return {
         ok: false,
-        message: paypalFailureMessage(target, requestId, response, value),
+        message: paypalFailureMessage(target, requestId, path, response, value),
       };
     }
 
