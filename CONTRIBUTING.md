@@ -250,14 +250,14 @@ is the push.
 
 ### Working in a linked worktree
 
-Agents and most contributors work this repository in linked worktrees
-(`git worktree add`), one per branch. Every worktree of a clone shares **one
-config and one object store**: a config change made from any of them, such
-as `core.bare` or `core.hooksPath`, lands in all of them at once. What each
-one keeps to itself is its working tree: it needs its own `npm ci`, it has
-its own `.studio/`, and its `npm run dev` wants port 2999 like every other
-worktree's, so run one at a time. `E2E_PORT` moves the e2e suite's port
-window off another run's.
+Agents work this repository in linked worktrees (`git worktree add`), one
+per branch, and so does anyone with more than one branch checked out. Every
+worktree of a clone shares **one config and one object store**: a config
+change made from any of them, such as `core.bare` or `core.hooksPath`, lands
+in all of them at once. What each one keeps to itself is its working tree: it
+needs its own `npm install`, it has its own `.studio/`, and its `npm run dev`
+wants port 2999 like every other worktree's, so run one at a time.
+`E2E_PORT` moves the e2e suite's port window off another run's.
 
 The hazard is the hook environment. In a linked worktree, git exports
 `GIT_DIR` (and an absolute `GIT_INDEX_FILE` for `pre-commit`) into every
@@ -273,7 +273,12 @@ That happened here: scratch commits landed on the wrong branch, and
 - **A test that shells out to git scrubs `GIT_*` first.** Use
   `gitSandboxEnv()` from `tests/support/git-sandbox.ts` for every git call,
   and `initSandboxRepo()` for anything that creates a repository. A script
-  under `scripts/` uses `scrubGitEnv()` from `scripts/git-env.mjs`.
+  under `scripts/` that a hook runs, and whose git calls should see the
+  checkout rather than whatever the hook exported, wraps them in
+  `scrubGitEnv()` from `scripts/git-env.mjs`, as `scripts/coverage-gate.mjs`
+  does. One that addresses the calling repository on purpose, such as
+  `scripts/populated-data-dir-gate.mjs` adding its throwaway worktree, can
+  inherit the hook's `GIT_DIR`.
 - **Nothing repairs shared `.git` state.** A flipped `core.bare`, a gitdir
   on the wrong branch, a stray entry under `.git/worktrees`: report it on the
   issue you are working, with the command output, and let the owner of the
@@ -292,7 +297,11 @@ git worktree prune                # drops registrations whose directory is alrea
 ask, so copy anything you want out of its `.studio/` first. A worktree whose
 branch is merged is not evidence of live work: nothing removes one when its
 pull request merges, so a stale one looks exactly like a busy one. Check the
-pull request's state rather than the directory's existence.
+pull request's state
+(`gh pr list -R eddiejaoude/paypal-dev-studio --head <branch> --state merged`),
+not `git branch --merged`: a pull request squash merged straight to `main`
+never shows as merged to git, and only the branches that reached `main`
+through an integration branch do.
 
 ## Refreshing the pinned PayPal documents
 
