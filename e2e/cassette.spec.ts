@@ -82,24 +82,31 @@ async function answer(
 }
 
 /**
- * Wait for the server to persist a cassette mode, registered BEFORE the pick
- * that fires it. Resolves once updateCassetteMode has answered 200.
+ * Wait for the server to answer a cassette mode pick, registered BEFORE the
+ * pick that fires it. Resolves once updateCassetteMode has answered 200.
+ *
+ * Answered is not accepted: a refusal answers 200 too (`fail(...)` in
+ * app/actions/cassette.ts is a returned result, not a throw), and the panel
+ * then rolls the radio back. So every caller still checks the group is
+ * enabled again with the picked radio checked; that check, after this
+ * answer, is what proves the mode is stored.
  *
  * The radio is checked optimistically, so neither checked nor a re-enabled
- * group proves the write happened: a click that lands before React owns the
- * page checks the native radio and fires no updateCassetteMode at all, and
- * then nothing is ever disabled for an "enabled again" wait to wait on. The
- * proof is the Server Action's own answer, which Next sends only after the
- * action has run (executeActionAndPrepareForRender in next/dist/server/
- * app-render/action-handler.js awaits it before rendering the reply). Same
- * method as e2e/search.spec.ts `paletteAction` (#398): the POST is identified
- * by `next-action` on the page's own path, narrowed here to the one whose
- * argument is this mode, so no other action on the page can satisfy it.
+ * group on its own proves the action ran: a click that lands before React
+ * owns the page checks the native radio and fires no updateCassetteMode at
+ * all, and then nothing is ever disabled for an "enabled again" wait to wait
+ * on. The proof the action ran is its own answer, which Next sends only
+ * after the action has run (executeActionAndPrepareForRender in next/dist/
+ * server/app-render/action-handler.js awaits it before rendering the reply).
+ * Same method as e2e/search.spec.ts `paletteAction` (#398): the POST is
+ * identified by `next-action` on the page's own path, narrowed here to the
+ * one whose argument is this mode, so no other action on the page can
+ * satisfy it.
  * Without it, the serial tests after a pick fire proxied calls at a Studio
  * still in the previous mode and report "create was not served from the
  * cassette" with no hint of why (#477, #499).
  */
-function modePersisted(page: Page, mode: CassetteMode) {
+function modeAnswered(page: Page, mode: CassetteMode) {
   const { pathname } = new URL(page.url());
   const argument = JSON.stringify(mode);
   const answered = page.waitForResponse(
@@ -131,7 +138,8 @@ const MODE_OF_LABEL = {
 
 /**
  * Pick a cassette mode on a Settings page that is already open, and return
- * once the server has persisted it (modePersisted above).
+ * once the server has answered the pick (modeAnswered above). The caller
+ * still checks the pick was accepted rather than rolled back.
  *
  * `data-hydrated` on the header's search trigger first, because a pick
  * swallowed before hydration would otherwise surface only as that waiter's
@@ -146,11 +154,11 @@ async function chooseMode(
     "data-hydrated",
     "true",
   );
-  const persisted = modePersisted(page, MODE_OF_LABEL[label]);
+  const answered = modeAnswered(page, MODE_OF_LABEL[label]);
   await page
     .getByRole("radio", { name: new RegExp(`^${label}`) })
     .check({ force: true });
-  await persisted();
+  await answered();
 }
 
 /**
@@ -320,11 +328,11 @@ test.describe("Replaying it offline", () => {
     await expect(page.getByRole("radio", { name: /^Record/ })).toBeDisabled();
     await expect(page.getByText("4 exchanges")).toBeVisible();
     const replayRadio = page.getByRole("radio", { name: /^Replay/ });
-    // chooseMode returns once updateCassetteMode has answered, so the mode is
-    // stored before the serial tests below fire a proxied call (#477, #499).
-    // A refusal answers 200 too, and the panel then puts the previous mode
-    // back once the group re-enables, so enabled and still checked is what
-    // proves the pick was accepted rather than rolled back.
+    // chooseMode returns once updateCassetteMode has answered. A refusal
+    // answers 200 too, and the panel then puts the previous mode back once
+    // the group re-enables, so enabled and still checked is what proves the
+    // pick was accepted: together they mean the mode is stored before the
+    // serial tests below fire a proxied call (#477, #499).
     await chooseMode(page, "Replay");
     await expect(replayRadio).toBeEnabled();
     await expect(replayRadio).toBeChecked();
@@ -668,19 +676,21 @@ test.describe("Ordered replay", () => {
     const offRadio = page.getByRole("radio", { name: /^Off/ });
     const replayRadio = page.getByRole("radio", { name: /^Replay/ });
     await chooseMode(page, "Off");
-    // chooseMode has waited for the server's answer, so Off is stored. The
-    // group still has to finish its settle render (it disables itself for
-    // the round trip, settings-cassette.tsx), and enabled again is what
-    // keeps the next pick off a disabled input.
+    // chooseMode has waited for the server's answer. The group still has to
+    // finish its settle render (it disables itself for the round trip,
+    // settings-cassette.tsx), and enabled again with Off still checked is
+    // what proves Off was accepted and keeps the next pick off a disabled
+    // input.
     await expect(replayRadio).toBeEnabled();
+    await expect(offRadio).toBeChecked();
     // #430: the pick above left focus on Off, the disable took it away, and
     // the panel gave it back, so the second mode change is made from the
     // keyboard rather than after hunting for the group with Tab. ArrowDown
     // skips Record, which is disabled offline.
     await expect(offRadio).toBeFocused();
-    const replayPersisted = modePersisted(page, "replay");
+    const replayAnswered = modeAnswered(page, "replay");
     await offRadio.press("ArrowDown");
-    await replayPersisted();
+    await replayAnswered();
     await expect(replayRadio).toBeChecked();
     await expect(replayRadio).toBeEnabled();
     await expect(replayRadio).toBeFocused();
