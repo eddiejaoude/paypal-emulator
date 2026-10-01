@@ -10,11 +10,13 @@
 import { describe, expect, it } from "vitest";
 import {
   advanceRun,
+  beginAdvance,
   createRun,
   matrixCapability,
   parityNote,
   resumeRun,
   retryRun,
+  settleStaleRun,
   type OutgoingRequest,
   type RunnerPorts,
   type SendResult,
@@ -825,5 +827,48 @@ describe("transitions", () => {
       ok: false,
       error: expect.stringMatching(/Only a failed run/),
     });
+  });
+
+  it("reads a run nothing can still be advancing as failed, so it can be retried", () => {
+    const run = start();
+    beginAdvance(run, 0, 1_000);
+    // Within the longest wait the advance could still be in: still running.
+    expect(settleStaleRun(run, 1_000)).toBe(run);
+
+    const stale = settleStaleRun(run, 10 * 60_000);
+    expect(stale).toMatchObject({
+      status: "failed",
+      firstFailure: { index: 0, stepName: "Create order", check: "Studio" },
+    });
+    expect(stale.firstFailure?.observed).toMatch(/new PayPal-Request-Id/);
+    expect(stale.steps[0]).toMatchObject({ status: "failed", attempts: 1 });
+    expect(stale.staleAfter).toBeUndefined();
+    expect(retryRun(stale, "t")).toMatchObject({ ok: true });
+
+    // A run that is not running is never settled, whatever the clock says.
+    const paused = { ...start(), status: "paused" as const };
+    expect(settleStaleRun(paused, Number.MAX_SAFE_INTEGER)).toBe(paused);
+  });
+
+  it("waits out a step's webhook windows before calling its run stale", () => {
+    const run = start();
+    run.nextStep = 2; // the capture, which waits for its webhook
+    run.requestIds["2"] = "key-2";
+    beginAdvance(run, 0, 1_000);
+    const capture = run.definition.steps[2];
+    const window =
+      capture?.kind === "request"
+        ? capture.assert.reduce(
+            (sum, a) => sum + (a.kind === "webhook" ? a.withinMs : 0),
+            0,
+          )
+        : 0;
+    expect(window).toBeGreaterThan(0);
+    expect(settleStaleRun(run, 2_000 + window).status).toBe("running");
+
+    const stale = settleStaleRun(run, 2_000 + window + 10 * 60_000);
+    expect(stale.firstFailure).toMatchObject({ index: 2, check: "Studio" });
+    // The key this step saved is resent, and the failure says so.
+    expect(stale.firstFailure?.observed).toMatch(/resends this step's/);
   });
 });

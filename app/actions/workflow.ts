@@ -63,6 +63,7 @@ import {
 } from "@/lib/workflow";
 import {
   advanceRun,
+  beginAdvance,
   createRun,
   matrixCapability,
   resumeRun,
@@ -566,13 +567,16 @@ async function studioPorts(): Promise<RunnerPorts> {
 
 /**
  * Advance a run and store it. A throw from the runner (a store that could not
- * answer mid-run) is recorded ON the run as its failure, so the run page never
- * shows a run stuck at "running" that nothing is running.
+ * answer mid-run) is recorded ON the run as its failure. A Studio that stops
+ * mid-advance cannot record anything, so the run is saved with the instant
+ * past which that advance cannot still be going, and a read after it settles
+ * the run as failed (settleStaleRun) rather than leaving it running forever.
  */
 async function advanceAndSave(
   run: WorkflowRun,
   ports: RunnerPorts,
 ): Promise<RunActionResult> {
+  beginAdvance(run, Date.now(), LOOPBACK_TIMEOUT_MS);
   await saveRun(run);
   try {
     await advanceRun(run, ports);
@@ -589,6 +593,7 @@ async function advanceAndSave(
     };
     run.updatedAt = nowIso();
     run.finishedAt = run.updatedAt;
+    delete run.staleAfter;
   }
   await saveRun(run);
   refreshDashboard({

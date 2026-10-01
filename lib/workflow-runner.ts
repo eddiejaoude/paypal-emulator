@@ -121,6 +121,11 @@ export interface WorkflowRun {
   updatedAt: string;
   finishedAt?: string;
   definition: WorkflowDefinition;
+  /**
+   * While running: when the advance that set it can no longer be going
+   * (`beginAdvance`). Absent in every other state.
+   */
+  staleAfter?: string;
   variables: Record<string, string>;
   /** Keyed by step index, as a string: the key each mutating step sends. */
   requestIds: Record<string, string>;
@@ -703,6 +708,7 @@ export async function advanceRun(
       record.status = "paused";
       run.status = "paused";
       run.updatedAt = ports.nowIso();
+      delete run.staleAfter;
       return run;
     }
 
@@ -717,7 +723,92 @@ function finish(run: WorkflowRun, ports: RunnerPorts): WorkflowRun {
   run.status = run.firstFailure ? "failed" : "passed";
   run.updatedAt = ports.nowIso();
   run.finishedAt = run.updatedAt;
+  delete run.staleAfter;
   return run;
+}
+
+/**
+ * Slack on top of the waits an advance can make: the store writes around
+ * it, and a webhook poll that overshoots its window by one interval.
+ */
+const STALE_MARGIN_MS = 30_000;
+
+/**
+ * Mark a run as about to advance, and when that advance can no longer be
+ * going: from `nextStep` to the next approval or the end, each request step
+ * waits at most `requestTimeoutMs` for its answer and then each webhook
+ * assertion for its window. A run still marked running after that was left
+ * by a Studio that stopped mid-run (`settleStaleRun`).
+ */
+export function beginAdvance(
+  run: WorkflowRun,
+  nowMs: number,
+  requestTimeoutMs: number,
+): void {
+  let longest = STALE_MARGIN_MS;
+  for (const step of run.definition.steps.slice(run.nextStep)) {
+    if (step.kind === "approval") break;
+    longest += requestTimeoutMs;
+    for (const assertion of step.assert) {
+      if (assertion.kind === "webhook") longest += assertion.withinMs;
+    }
+  }
+  run.status = "running";
+  run.staleAfter = new Date(nowMs + longest).toISOString();
+}
+
+/**
+ * A run as it should be read. One stored as running past its `staleAfter`
+ * is not running: the process advancing it stopped (Studio restarted or was
+ * closed mid-wait) before it could save an outcome, and nothing will. It
+ * reads as failed on the step it was on, with check `Studio`, so it can be
+ * retried instead of answering "already running" forever. The key that
+ * step minted was never saved, so the failure says whether a retry resends
+ * one.
+ */
+export function settleStaleRun(run: WorkflowRun, nowMs: number): WorkflowRun {
+  if (
+    run.status !== "running" ||
+    run.staleAfter === undefined ||
+    Date.parse(run.staleAfter) > nowMs
+  ) {
+    return run;
+  }
+  const index = run.nextStep;
+  const step = run.definition.steps[index];
+  const keyKept = run.requestIds[String(index)] !== undefined;
+  const observed =
+    "Studio stopped while this step was running (it was restarted or " +
+    "closed), so its answer was never recorded. " +
+    (keyKept
+      ? "A retry resends this step's PayPal-Request-Id, so PayPal answers it " +
+        "with the first call's result if that call arrived."
+      : "The call may have reached PayPal: check API Requests for it before " +
+        "you retry, because a retry sends a new PayPal-Request-Id.");
+  const settled: WorkflowRun = {
+    ...run,
+    status: "failed",
+    updatedAt: run.staleAfter,
+    finishedAt: run.staleAfter,
+    steps: run.steps.map((record, i) =>
+      i === index && step
+        ? {
+            ...notRun(step),
+            attempts: record.attempts + 1,
+            status: "failed",
+            error: observed,
+          }
+        : record,
+    ),
+    firstFailure: run.firstFailure ?? {
+      index,
+      stepName: step?.name ?? `Step ${index + 1}`,
+      check: "Studio",
+      observed,
+    },
+  };
+  delete settled.staleAfter;
+  return settled;
 }
 
 export type TransitionResult =

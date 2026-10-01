@@ -211,6 +211,38 @@ describe("workflow runs", () => {
     expect(await store.latestRuns([])).toEqual({});
   });
 
+  it("reads a run left running past its staleAfter as failed, whole and in lists", async () => {
+    const live = run(
+      "wr-c00000000001",
+      "wf-cccccccccccc",
+      "2026-09-12T00:00:00.000Z",
+    );
+    live.staleAfter = "2999-01-01T00:00:00.000Z";
+    const left = run(
+      "wr-c00000000002",
+      "wf-cccccccccccc",
+      "2026-09-12T00:00:01.000Z",
+    );
+    left.staleAfter = "2026-09-12T00:01:00.000Z";
+    await store.saveRun(live);
+    await store.saveRun(left);
+
+    expect((await store.getRun(live.id))?.status).toBe("running");
+    expect(await store.getRun(left.id)).toMatchObject({
+      status: "failed",
+      firstFailure: { check: "Studio" },
+    });
+    expect(
+      (await store.listRuns("wf-cccccccccccc")).map((r) => [r.id, r.status]),
+    ).toEqual([
+      [left.id, "failed"],
+      [live.id, "running"],
+    ]);
+    expect(
+      (await store.latestRuns(["wf-cccccccccccc"]))["wf-cccccccccccc"]?.status,
+    ).toBe("failed");
+  });
+
   it("deletes a workflow's file and this mode's runs of it", async () => {
     expect(await store.deleteWorkflow("wf-aaaaaaaaaaaa")).toBe(true);
     expect(existsSync(join(dir, "workflows", "wf-aaaaaaaaaaaa.json"))).toBe(

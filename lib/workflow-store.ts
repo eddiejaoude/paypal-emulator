@@ -38,7 +38,11 @@ import {
   type StoredWorkflow,
   type WorkflowDefinition,
 } from "@/lib/workflow";
-import type { RunStatus, WorkflowRun } from "@/lib/workflow-runner";
+import {
+  settleStaleRun,
+  type RunStatus,
+  type WorkflowRun,
+} from "@/lib/workflow-runner";
 
 /**
  * How many workflows the directory may hold. Far past a developer's own
@@ -248,12 +252,20 @@ const RUN_STATUSES: readonly RunStatus[] = [
   "failed",
 ];
 
-/** The columns a list reads, as a summary. */
+/**
+ * The columns a list reads, as a summary. `stale_after` is the run's
+ * `staleAfter`, so a run left running by a Studio that stopped reads as
+ * failed in a list too, the way settleStaleRun reads it whole.
+ */
 function rowToSummary(row: Row): RunSummary {
+  const status = parseEnum(row.status, RUN_STATUSES, "failed");
+  const staleAfter =
+    typeof row.stale_after === "string" ? Date.parse(row.stale_after) : NaN;
   return {
     id: String(row.id),
     workflowId: String(row.workflow_id),
-    status: parseEnum(row.status, RUN_STATUSES, "failed"),
+    status:
+      status === "running" && staleAfter <= Date.now() ? "failed" : status,
     startedAt: String(row.started_at),
     updatedAt: String(row.updated_at),
   };
@@ -299,7 +311,11 @@ export async function saveRun(run: WorkflowRun): Promise<void> {
   );
 }
 
-/** One run, whole, or undefined when this environment has no such run. */
+/**
+ * One run, whole, or undefined when this environment has no such run. Read
+ * through settleStaleRun, so a run nothing is advancing never reads as
+ * running.
+ */
 export async function getRun(id: string): Promise<WorkflowRun | undefined> {
   const db = await getDb();
   const result = await db.execute({
@@ -309,7 +325,7 @@ export async function getRun(id: string): Promise<WorkflowRun | undefined> {
   const row = result.rows[0];
   if (!row) return undefined;
   const run = parseJson<WorkflowRun | null>(row.run, null);
-  return run ?? undefined;
+  return run ? settleStaleRun(run, Date.now()) : undefined;
 }
 
 /** A workflow's runs in this environment, newest first, columns only. */
@@ -319,7 +335,8 @@ export async function listRuns(
 ): Promise<RunSummary[]> {
   const db = await getDb();
   const result = await db.execute({
-    sql: `SELECT id, workflow_id, status, started_at, updated_at
+    sql: `SELECT id, workflow_id, status, started_at, updated_at,
+                 json_extract(run, '$.staleAfter') AS stale_after
             FROM workflow_runs
            WHERE workflow_id = ?
            ORDER BY started_at DESC, id DESC
@@ -340,8 +357,9 @@ export async function latestRuns(
   const db = await getDb();
   const placeholders = workflowIds.map(() => "?").join(", ");
   const result = await db.execute({
-    sql: `SELECT id, workflow_id, status, started_at, updated_at FROM (
+    sql: `SELECT id, workflow_id, status, started_at, updated_at, stale_after FROM (
             SELECT id, workflow_id, status, started_at, updated_at,
+                   json_extract(run, '$.staleAfter') AS stale_after,
                    ROW_NUMBER() OVER (
                      PARTITION BY workflow_id
                      ORDER BY started_at DESC, id DESC
