@@ -22,6 +22,10 @@ export const METHOD_STYLES: Record<ExplorerMethod, string> = {
 /**
  * The paint for a recorded call, whose method is whatever the log stored. One
  * outside the table gets GET's neutral paint rather than no paint at all.
+ *
+ * A function rather than the inline `?? fallback` that `TARGET_STYLES` takes
+ * beside it, because `METHOD_STYLES` is keyed by `ExplorerMethod` and refuses
+ * a `string` index, which is what keeps the Explorer's table exhaustive.
  */
 export function methodStyle(method: string): string {
   return isExplorerMethod(method) ? METHOD_STYLES[method] : METHOD_STYLES.GET;
