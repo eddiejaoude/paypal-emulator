@@ -159,11 +159,18 @@ export default async function CustomersPage({
 
                       {/* Total spend — one amount per currency, never summed.
                           "None" rather than a dash: a lone dash in a cell reads
-                          as nothing at all to assistive tech (#578). */}
+                          as nothing at all to assistive tech (#578). Sans,
+                          muted and normal weight like the plan cell's "None",
+                          so a scan down the column does not read the word as
+                          a figure. */}
                       <MoneyCell>
-                        {customer.spend.length > 0
-                          ? fmtCurrencyList(customer.spend)
-                          : "None"}
+                        {customer.spend.length > 0 ? (
+                          fmtCurrencyList(customer.spend)
+                        ) : (
+                          <span className="font-sans font-normal text-zinc-400">
+                            None
+                          </span>
+                        )}
                       </MoneyCell>
 
                       {/* Last active */}
