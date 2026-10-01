@@ -326,7 +326,13 @@ export async function getApiLogs(limit = 100): Promise<ApiLogEntry[]> {
  */
 export type ApiLogFilter =
   | { by: "resource"; value: string; kind?: ResourceKind }
-  | { by: "requestId"; value: string };
+  | { by: "requestId"; value: string }
+  /**
+   * One recorded call, by Studio's own row id: the link a workflow run
+   * (#361) gives each step, which the proxy names in `x-studio-log-id`. A
+   * primary-key read, and zero rows once the 500-row cap has pruned it.
+   */
+  | { by: "log"; value: string };
 
 export interface ApiLogPage {
   logs: ApiLogEntry[];
@@ -419,6 +425,16 @@ export async function getApiLogPage(
       countApiLogsForResource(filter.value, filter.kind),
     ]);
     return { logs: result.rows.map(rowToEntry), total };
+  }
+
+  if (filter.by === "log") {
+    // Offset past the one row is an empty page, the same answer a pager
+    // gets past the end of any other filter.
+    const entry = await getApiLogById(filter.value);
+    return {
+      logs: entry && offset === 0 && limit > 0 ? [entry] : [],
+      total: entry ? 1 : 0,
+    };
   }
 
   const [result, count] = await Promise.all([
