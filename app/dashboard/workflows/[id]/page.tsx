@@ -33,8 +33,10 @@ interface PageProps {
  * than a 404, because runs belong to the mode they ran in and a link copied
  * before a mode switch is not a broken page.
  *
- * A definition file that exists but does not parse is shown as text with the
- * reason, so the editor can repair it; a missing one is a 404.
+ * A definition file that exists but does not parse shows the reason and the
+ * file to fix or delete by hand, with no editor: the editor and
+ * saveWorkflowDefinition both start from a definition Studio can read. A
+ * missing file is a 404.
  */
 export default async function WorkflowPage({
   params,
