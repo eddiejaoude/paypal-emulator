@@ -100,7 +100,7 @@ The **sandbox snapshot** shows the selected sandbox app's last-synced data and m
 
 **Opening it.** On the PayPal sandbox target, open the sync menu (top-right) and click **Browse offline snapshot**, or run the same verb from ⌘K. It is refused while the webhook tunnel or poll mode is running, because each keeps talking to PayPal (stop it in the header first), and when nothing has been synced for that app yet, because a snapshot of nothing would read as an empty account.
 
-**What you see.** An amber strip above every page names the app, says it is a snapshot and when it was last synced. The sidebar's API target reads **Sandbox snapshot** and is locked, and the sync chip reads **Snapshot**. The Overview's balance card says balances are fetched live and shows none, the Catalog page shows your catalog without the comparison against PayPal, and Health runs only the checks that need no PayPal call.
+**What you see.** An amber strip above every page names the app, says it is a snapshot and when it was last synced. The sidebar's API target reads **Sandbox snapshot** and is locked, and the sync chip reads **Snapshot**. The Overview's balance card says balances are fetched live and shows none, the Catalog page shows your products and plans without the comparison against PayPal and with Apply off, and Health runs only the checks that need no PayPal call.
 
 **What is refused.** Every action that would call PayPal or change data refuses with a message naming the snapshot, rather than failing on the network:
 

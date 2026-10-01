@@ -8,7 +8,6 @@
 import "server-only";
 
 import { getMode, type StudioMode } from "@/lib/env";
-import { snapshotRefusal } from "@/lib/mode-copy";
 import { sandboxSnapshotActive } from "@/lib/state-store";
 import {
   normalizeCatalog,
@@ -44,7 +43,14 @@ export type CatalogStatus =
    * "Couldn't read what the offline emulator currently has", which would be
    * a wrong sentence for a variable the developer has to fix (#371).
    */
-  | "misconfigured";
+  | "misconfigured"
+  /**
+   * The sandbox snapshot (#292): the catalog is shown, the comparison is not
+   * made, because it reads the live catalog from PayPal and the snapshot makes
+   * no calls. Not `error`: nothing failed, and that status hides the catalog
+   * and says Studio could not read PayPal.
+   */
+  | "snapshot";
 
 export interface CatalogView {
   mode: StudioMode;
@@ -127,12 +133,7 @@ export async function loadCatalogView(): Promise<CatalogView> {
   // sandbox snapshot (#292) never does. The catalog itself still renders;
   // only the diff, and with it Apply, waits for the snapshot to end.
   if (sandboxSnapshotActive()) {
-    return {
-      ...base,
-      status: "error",
-      normalized,
-      error: snapshotRefusal("Comparing the catalog with PayPal"),
-    };
+    return { ...base, status: "snapshot", normalized };
   }
 
   // Reading sandbox state hits the real API — a network/credential failure

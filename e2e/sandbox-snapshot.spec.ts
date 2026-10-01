@@ -1,4 +1,5 @@
 import { type APIRequestContext, type Page } from "@playwright/test";
+import { catalogApplyLabel } from "@/lib/catalog/present";
 import {
   ENTER_SNAPSHOT_ACTION,
   LEAVE_SNAPSHOT_ACTION,
@@ -145,8 +146,30 @@ test.describe("Sandbox snapshot", () => {
       page.getByText(/Balances are fetched live rather than synced/),
     ).toBeVisible();
     expect(await paypalCalls(request)).toBe(before);
-
     await expectNoSeriousA11yViolations(page, "/dashboard in the snapshot");
+
+    // The Catalog page shows the catalog itself, not a failure: the plans
+    // render, the banner names the snapshot, and Apply is not offered,
+    // because the comparison it acts on needs PayPal. The loop above only
+    // proved the strip, which a page showing nothing but an error also has.
+    await page.goto("/dashboard/catalog");
+    await expect(
+      page.getByRole("heading", { name: "Plans in your catalog" }),
+    ).toBeVisible();
+    await expect(
+      page.getByText(
+        `${SNAPSHOT_LABEL}: your catalog is shown without comparing it with your PayPal sandbox`,
+      ),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: catalogApplyLabel("sandbox") }),
+    ).toHaveCount(0);
+    expect(await paypalCalls(request)).toBe(before);
+
+    await expectNoSeriousA11yViolations(
+      page,
+      "/dashboard/catalog in the snapshot",
+    );
   });
 
   test("refuses a mutation in words that name the snapshot", async ({
