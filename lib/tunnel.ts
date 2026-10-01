@@ -235,8 +235,11 @@ function handoverNeeded(change: ProfileActivation): boolean {
  * managed to do, so forgetting it made Studio blind twice over: its
  * deliveries were verified against whatever replaced it and filed against
  * whatever was active, and the record that it is Studio's to remove was gone
- * from tunnel state. The owned-list entry survives too
- * (`unregisterTunnelWebhook` only drops it once PayPal confirms), and
+ * from tunnel state.
+ *
+ * The owned-list entry survives too. `unregisterTunnelWebhook` drops it only
+ * when PayPal confirms the delete, or when the owner is no longer a stored
+ * profile and nothing in Studio could ever confirm one. And
  * `registerTunnelWebhook` ADOPTS an owned endpoint that still points at the
  * current tunnel URL rather than trying to create a second one for it — which
  * PayPal refuses as a duplicate. That is what makes the retry real rather
