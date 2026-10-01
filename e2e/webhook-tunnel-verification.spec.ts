@@ -436,7 +436,10 @@ test.describe("Tunnel deliveries with a registered webhook", () => {
       `Delivery, transmission tx1-${eventId}`,
       `Delivery, transmission tx2-${eventId}`,
     ]);
-    await expect(dialog.getByText("retries recorded")).toBeVisible();
+    const retries = dialog
+      .getByText("Retries", { exact: true })
+      .locator("xpath=following-sibling::p");
+    await expect(retries).toHaveText(["0", "retries recorded"]);
   });
 
   test("a handler that never answers is reported inside PayPal's window", async ({
