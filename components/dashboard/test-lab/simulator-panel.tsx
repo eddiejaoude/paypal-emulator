@@ -128,7 +128,7 @@ const DELIVERY_HINTS: Record<DeliveryMode, string> = {
   dropped:
     "Studio records the event and sends nothing, as if PayPal never delivered it. Studio's data still moves, so your app has to notice the missing event and read the resource.",
   "receiver-timeout":
-    "Studio waits only this long for your app to answer, then aborts the request and records a timeout. Resend in the Webhooks feed delivers the same event id again, as PayPal does.",
+    "Studio waits only this long for your app to answer, then aborts the request and records a timeout. Retry forward, in the event's drawer on the Webhooks page, delivers the same event id again, as PayPal does.",
   "stale-timestamp":
     "A valid signature, over a transmission time one hour before the delivery. Only a handler that checks PAYPAL-TRANSMISSION-TIME refuses it.",
   "tampered-body":

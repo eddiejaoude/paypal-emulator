@@ -228,10 +228,11 @@ export const FAULT_CASES: Record<FaultCase, FaultCaseInfo> = {
   dropped: {
     label: "dropped",
     detail:
-      "Studio recorded this event and " +
-      "attempted no HTTP delivery, as if PayPal never sent it. Studio's " +
-      "stored data moved anyway, so your app has to notice the missing " +
-      "event and read the resource to recover.",
+      "When this test was fired, Studio recorded the event and sent " +
+      "nothing, as if PayPal never delivered it. Studio's stored data " +
+      "moved anyway, so your app has to notice the missing event and read " +
+      "the resource to recover. Retry forward, in this event's drawer on " +
+      "the Webhooks page, is an ordinary delivery of the same event id.",
     testsRefusal: false,
   },
   "receiver-timeout": {
@@ -240,7 +241,8 @@ export const FAULT_CASES: Record<FaultCase, FaultCaseInfo> = {
       "Studio gave your app the " +
       "deadline chosen in the Test Lab and recorded what it observed. PayPal " +
       "treats a delivery it gets no answer to as failed and delivers the " +
-      "same event again; Resend does that here.",
+      "same event again. Retry forward, in this event's drawer on the " +
+      "Webhooks page, delivers the same event id again.",
     testsRefusal: false,
   },
   "stale-timestamp": {

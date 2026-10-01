@@ -659,8 +659,8 @@ async function fireFaultCase(
           `${heading} Your app did not answer within ` +
           `${outcome.timeoutSeconds}s, so Studio stopped waiting and ` +
           "recorded the delivery as failed. PayPal delivers an event it got " +
-          "no answer to again, with the same id: Resend in the Webhooks " +
-          "feed does that here.",
+          "no answer to again, with the same id: Retry forward, in the " +
+          "event's drawer on the Webhooks page, does that here.",
       },
     };
   }

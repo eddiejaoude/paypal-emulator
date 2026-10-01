@@ -187,7 +187,11 @@ export function EventFeed({
                       <StatusCell
                         status={event.status}
                         explanation={
-                          event.faultCase === "dropped"
+                          // Only while nothing has been sent: Retry forward
+                          // turns a dropped row into an ordinary delivery,
+                          // and its status tooltip is then the usual one.
+                          event.faultCase === "dropped" &&
+                          event.status === "PENDING"
                             ? DROPPED_TOOLTIP
                             : undefined
                         }

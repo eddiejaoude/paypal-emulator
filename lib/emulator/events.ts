@@ -964,8 +964,8 @@ function tamperedBody(envelope: WebhookEnvelope): string {
  * Whether it may be sent is the forward policy's call (decideFaultForward),
  * not this function's: only the two cases that test the refusal itself send
  * what the policy refuses. Each case is one event under one id, because
- * PayPal would have sent one; a redelivery of the same id is what Resend is
- * for.
+ * PayPal would have sent one; a redelivery of the same id is what Retry
+ * forward in the Webhooks drawer is for.
  */
 export async function deliverFaultCase(
   forwardUrl: string,
