@@ -47,7 +47,7 @@ export default async function PayoutsPage({
         <h1 className="text-xl font-semibold text-zinc-50">Payouts</h1>
         <p className="mt-1 text-sm text-zinc-400">
           {total === 0
-            ? "Payouts v1, emulated offline — create a batch, then walk it through PROCESSING to SUCCESS."
+            ? "Payouts v1, emulated offline: create a batch, then walk it through PROCESSING to SUCCESS."
             : `${pending} of ${total} batches still in flight, ${fmtCurrency(paidOut, currency)} actually paid out.`}
         </p>
       </div>
@@ -91,7 +91,7 @@ export default async function PayoutsPage({
                   hint={
                     offline
                       ? "POST /api/mock/v1/payments/payouts to create one, or load sample data in Settings."
-                      : "Payouts are emulated offline — switch to offline mode to explore them."
+                      : "Payouts are emulated offline. Switch to offline mode to explore them."
                   }
                 />
               )}

@@ -328,7 +328,7 @@ describe("actionMessage", () => {
       actionMessage("Renewal fired", {
         firedEvent: "PAYMENT.SALE.COMPLETED",
       }),
-    ).toBe("Renewal fired — PAYMENT.SALE.COMPLETED sent");
+    ).toBe("Renewal fired: PAYMENT.SALE.COMPLETED sent");
   });
 
   it("names the event and the new billing date together", () => {
@@ -338,7 +338,7 @@ describe("actionMessage", () => {
         nextBillingDate: "2025-08-14",
       }),
     ).toBe(
-      "Renewal fired — PAYMENT.SALE.COMPLETED sent, next billing Aug 14, 2025",
+      "Renewal fired: PAYMENT.SALE.COMPLETED sent, next billing Aug 14, 2025",
     );
   });
 

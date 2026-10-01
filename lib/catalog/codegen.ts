@@ -69,7 +69,7 @@ export function catalogToCode(input: CatalogInput): string {
     .map(([k, p]) => planBlock(k, p))
     .join("\n");
 
-  return `// paypal.catalog.ts — your products and plans as code.
+  return `// paypal.catalog.ts: your products and plans as code.
 // Edit here or in the Studio dashboard, then: npm run catalog:apply -- offline
 import { defineCatalog } from "@/lib/catalog/schema";
 

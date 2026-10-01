@@ -258,7 +258,7 @@ export function EventDrawer({
             </Button>
           </div>
           <p className="p-5 text-sm text-zinc-400">
-            This event could not be loaded — it may have been removed by a sync
+            This event could not be loaded: it may have been removed by a sync
             or data reset.
           </p>
         </aside>
@@ -441,7 +441,7 @@ export function EventDrawer({
               </Button>
               <p className="mt-2 text-center text-xs text-zinc-400">
                 {reverifyMessage ||
-                  "Asks PayPal's verify-webhook-signature about this delivery again. Forwarding stays off until PayPal answers — a manual retry can never stand in for verification."}
+                  "Asks PayPal's verify-webhook-signature about this delivery again. Forwarding stays off until PayPal answers. A manual retry can never stand in for verification."}
               </p>
             </>
           ) : (

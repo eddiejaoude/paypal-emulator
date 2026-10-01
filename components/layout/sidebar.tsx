@@ -137,7 +137,7 @@ function NavRow({
     <li>
       <Link
         href={item.href}
-        title={`Go to ${item.label} — press g then ${item.shortcut}`}
+        title={`Go to ${item.label}: press g then ${item.shortcut}`}
         // The marker below slides to whichever row carries this flag, so
         // the position the rail claims is the position it draws (#523).
         data-nav-active={isActive}

@@ -101,7 +101,7 @@ function sampleEvent(opts: {
       resourceType: opts.resourceType,
       resource: opts.resource,
       createTime: opts.receivedAt,
-      summary: `${opts.type} — mock event from PayPal Studio`,
+      summary: `${opts.type}: mock event from PayPal Studio`,
     }),
   );
   return {

@@ -120,7 +120,7 @@ export function SyncSettingsForm({ currentDays, hasSyncedData }: Props) {
           </div>
         </div>
         <p className="mt-2 text-[10px] text-zinc-400">
-          Maximum 31 days — PayPal&apos;s Transaction Search API rejects longer
+          Maximum 31 days: PayPal&apos;s Transaction Search API rejects longer
           date ranges. Note: transaction data can lag up to ~3 hours behind real
           time.
         </p>
@@ -183,7 +183,7 @@ export function SyncSettingsForm({ currentDays, hasSyncedData }: Props) {
               <p className="mt-0.5 text-xs text-zinc-400">
                 {hasSyncedData
                   ? `Switch to the ${MODE_LABEL.offline.toLowerCase()} and show its sample data. Your synced data is kept.`
-                  : "No synced data — the dashboard is already showing sample data."}
+                  : "No synced data. The dashboard is already showing sample data."}
               </p>
             </div>
             <Button

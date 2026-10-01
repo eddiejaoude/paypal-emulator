@@ -127,7 +127,7 @@ export function OrdersSection({
       {/* Step 1: Create */}
       <div>
         <SectionLabel as="p" className="mb-3 text-[10px]">
-          Step 1 — Create order
+          Step 1: Create order
         </SectionLabel>
         <form onSubmit={handleCreate} className="flex flex-col gap-3">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -170,10 +170,10 @@ export function OrdersSection({
               }
             >
               <option value="CAPTURE">
-                CAPTURE — charge immediately on approval
+                CAPTURE: charge immediately on approval
               </option>
               <option value="AUTHORIZE">
-                AUTHORIZE — reserve funds, capture later
+                AUTHORIZE: reserve funds, capture later
               </option>
             </Select>
           </div>
@@ -210,8 +210,8 @@ export function OrdersSection({
       <div>
         <SectionLabel as="p" className="mb-3 text-[10px]">
           {createdIntent === "AUTHORIZE"
-            ? "Step 2 — Authorize order"
-            : "Step 2 — Capture order"}
+            ? "Step 2: Authorize order"
+            : "Step 2: Capture order"}
         </SectionLabel>
         <form
           onSubmit={
@@ -272,7 +272,7 @@ export function OrdersSection({
           <p className="mt-2 text-xs text-amber-500">
             {captureResult.statusCode === 422
               ? "The order must be in APPROVED status. Make sure your sandbox buyer has approved the order first."
-              : "The call failed — see the response for details."}
+              : "The call failed. See the response for details."}
           </p>
         )}
       </div>
@@ -283,7 +283,7 @@ export function OrdersSection({
           <div className="border-t border-zinc-800/60" />
           <div>
             <SectionLabel as="p" className="mb-3 text-[10px]">
-              Step 3 — Capture or void the authorization
+              Step 3: Capture or void the authorization
             </SectionLabel>
             <div className="flex flex-col gap-3">
               <div>

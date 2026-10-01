@@ -107,7 +107,7 @@ function TokenInspector({ exchanges }: { exchanges: TokenExchange[] }) {
         <p className="mt-1 text-xs text-zinc-400">
           No token exchanges recorded yet. Point your app at the recording proxy
           (<span className="font-mono">/api/paypal</span>) or press{" "}
-          <span className="font-mono">Test credentials</span> below — every
+          <span className="font-mono">Test credentials</span> below. Every
           exchange is stored with its scopes and expiry, never with the token.
         </p>
       </div>
@@ -230,7 +230,7 @@ function TestCredentialsPanel({ mode }: { mode: string }) {
           <p className="text-xs font-medium text-zinc-300">Test credentials</p>
           <p className="mt-0.5 text-xs text-zinc-400">
             Exchanges the active profile&apos;s credentials for a token against
-            the {mode} API base, right now — no cache.
+            the {mode} API base, right now: no cache.
           </p>
         </div>
         <Button
@@ -260,7 +260,7 @@ function TestCredentialsPanel({ mode }: { mode: string }) {
       {result && !result.success && (
         <div className="mt-3 rounded-md border border-red-900/50 bg-red-950/20 px-3 py-2.5">
           <p className="text-xs font-medium text-red-300">
-            {result.status ? `${result.status} — ` : ""}
+            {result.status ? `${result.status}: ` : ""}
             {result.error}
           </p>
           {result.explanation && (
@@ -444,7 +444,7 @@ function ProfileRow({ profile }: { profile: CredentialProfileSummary }) {
               className="mt-0.5 flex-shrink-0 accent-red-500"
             />
             <span className="text-xs text-red-300/80">
-              Also delete its data ({`sandbox.${profile.id}.db`}) — synced
+              Also delete its data ({`sandbox.${profile.id}.db`}): synced
               records, subscribers and webhook events. Kept by default, and
               cannot be undone.
             </span>

@@ -76,8 +76,8 @@ export default function GlobalError({
             Studio could not render at all
           </h2>
           <p style={{ marginTop: "0.5rem", fontSize: "0.875rem" }}>
-            The failure is above every page — in Studio&apos;s own document
-            shell — so no dashboard chrome is available to return to.
+            The failure is above every page (in Studio&apos;s own document
+            shell), so no dashboard chrome is available to return to.
           </p>
           <pre
             style={{

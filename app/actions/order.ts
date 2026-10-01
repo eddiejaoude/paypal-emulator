@@ -80,12 +80,12 @@ function paymentLink(orderId: string): { href: string; hrefLabel: string } {
 }
 
 const OFFLINE_ONLY =
-  "Order actions are offline-only — they drive Studio's emulator, whose " +
+  "Order actions are offline-only: they drive Studio's emulator, whose " +
   "capture and authorization ids are derived from the order id and mean " +
   "nothing to real PayPal. Manage real payments from your PayPal account.";
 
 const NOT_AN_ID =
-  "That is not a payment id — ids are letters, digits, hyphens and " +
+  "That is not a payment id: ids are letters, digits, hyphens and " +
   "underscores. Open the payment from the Payments table and try again.";
 
 /**
@@ -116,7 +116,7 @@ async function requireOrder(
     return {
       error:
         `${id} is a Transaction Search reporting row, not an Orders v2 order. ` +
-        `Its id is a transaction_id — not necessarily a capture id — so Studio ` +
+        `Its id is a transaction_id (not necessarily a capture id), so Studio ` +
         `won't call order or capture endpoints with it. Manage the underlying ` +
         `payment from your PayPal account.`,
     };
@@ -244,7 +244,7 @@ export async function settleCaptureAction(
   const order = guard.order;
   try {
     if (order.status !== "PENDING_SETTLEMENT") {
-      return fail(`Nothing to settle — status is ${order.status}`);
+      return fail(`Nothing to settle: status is ${order.status}`);
     }
 
     const resource = {

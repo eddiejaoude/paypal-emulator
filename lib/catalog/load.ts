@@ -90,7 +90,7 @@ function evaluate(source: string): Evaluated {
     return {
       catalog: null,
       error:
-        "the file evaluated but produced no catalog — it must " +
+        "the file evaluated but produced no catalog: it must " +
         "`export default defineCatalog({ products, plans })`",
     };
   } catch (err) {

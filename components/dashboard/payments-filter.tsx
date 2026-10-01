@@ -285,7 +285,7 @@ function SyncFilters({
         {isPending ? "Saving…" : "Save sync filters"}
       </Button>
       <p className="w-full text-[11px] text-zinc-400">
-        Sent to PayPal&apos;s Transaction Search on the next sync — they narrow
+        Sent to PayPal&apos;s Transaction Search on the next sync: they narrow
         what Studio fetches, not what this table shows. Next sync:{" "}
         <span className="font-mono">
           {describeTransactionFilters(saved ?? { status, type, currency })}
