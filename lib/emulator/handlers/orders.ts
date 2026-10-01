@@ -483,7 +483,9 @@ export async function handleCreateOrder(body: Json): Promise<EmulatorResponse> {
     kind: "order",
     id,
     status: instrumentPresent ? "APPROVED" : "PENDING",
-    amount: parseFloat(value) || 0,
+    // purchaseUnitDetails refused anything but a finite money string through
+    // moneyValue (lib/emulator/validate.ts), so this parse cannot miss.
+    amount: Number(value),
     currency,
     customer: source?.paypal?.email ?? "buyer@personal.example.com",
     createdAt: nowIso(),
@@ -1218,7 +1220,8 @@ export async function handlePatchOrder(
 
   const amount = asObject(draft.unit.amount);
   await setOrderDetails(id, {
-    amount: parseFloat(String(amount.value)) || 0,
+    // Validated by purchaseUnitDetails above, like the create (#526).
+    amount: Number(amount.value),
     currency: String(amount.currency_code),
     customer: draft.payerEmail,
   });

@@ -343,6 +343,8 @@ Four places answer "is my handler working?" — the Overview **Handler Acceptanc
 - "Recent" is the last 30 real deliveries, everywhere.
 - With no real delivery to measure there is no percentage: every surface reads **No real deliveries yet**, and the health check passes rather than blaming your handler for fixture data.
 
+For how that changes over time, the Health page's **Integration behavior** section counts every forward attempt by the class of your handler's answer, and every settled delivery by its verdict, for the last hour, 24 hours or 7 days against the span before, with each count linked to the deliveries behind it. The same seeded samples are left out. See [Health over time](/docs/api-proxy#health-over-time).
+
 ## Endpoint management
 
 Endpoints can be created from Studio (the **New endpoint** form, subscribed to the tracked catalogue), listed, edited in place — which events one receives, via `PATCH`, keeping the webhook id every stored delivery refers to — and deleted (two-step confirm; the active tunnel endpoint is protected). The emulator serves the same Webhooks v1 management surface — `POST`/`GET`/`PATCH`/`DELETE /v1/notifications/webhooks` — so integrations that register endpoints programmatically work offline too.

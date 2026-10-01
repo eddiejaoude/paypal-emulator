@@ -351,7 +351,7 @@ By area:
 - **Webhooks**: Cloudflare tunnel with auto-registration, poll mode, fail-closed forwarding, real signature verification offline, handler coverage, the event feed and payload tools, resend, endpoint management, and the scripted scenarios
 - **Your integration, observed**: the overview dashboard, payments with timelines, orders and reporting transactions kept distinct, customers, the recording API proxy and its request inspector, recorded journeys, `Cmd+K` search, and pagination
 - **Tooling & automation**: the MCP server, the Connect wizard, the mode-aware Test Lab, the API Explorer over PayPal's published operation catalog, test cards and sandbox accounts, and these docs served locally
-- **Environments & operations**: environment switching, a local database per environment, sync and sync history, per-mode health checks, the redacted diagnostic bundle, and reset
+- **Environments & operations**: environment switching, a local database per environment, sync and sync history, per-mode health checks with 14 days of API and webhook behavior history, the redacted diagnostic bundle, and reset
 
 ---
 
@@ -409,7 +409,7 @@ studio/
 │       ├── explorer/            # API Explorer: any published PayPal operation, as a form
 │       ├── catalog/             # Catalog-as-code browser, editor and apply
 │       ├── accounts/            # Sandbox buyer/seller accounts, test cards
-│       ├── health/              # Integration health checks (mode-aware)
+│       ├── health/              # Readiness checks (mode-aware) and behavior history
 │       ├── logs/                # Sync run history
 │       ├── studio-throw/        # The same throw, inside the dashboard layout
 │       └── settings/            # Credentials, sync controls, chaos, cassettes, data management

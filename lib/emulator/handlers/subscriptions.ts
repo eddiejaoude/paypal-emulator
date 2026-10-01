@@ -53,6 +53,7 @@ import {
 import { WEBHOOK_EVENTS } from "@/types";
 import type { Subscriber, SubscriptionOverrides } from "@/types";
 import { nowIso } from "@/lib/now";
+import { roundMinorUnits } from "@/lib/money";
 import { documentedBody } from "@/lib/emulator/openapi";
 
 /**
@@ -445,7 +446,7 @@ export async function handleCaptureSubscription(
     );
   }
 
-  const charge = Math.round(Number(amountObj.value) * 100) / 100;
+  const charge = roundMinorUnits(Number(amountObj.value));
   // A hundredth of a cent of tolerance, like the refund path: the value
   // arrives as a decimal string, and "29.00" must not exceed 29.
   if (charge > outstanding + 0.001) {
@@ -457,7 +458,7 @@ export async function handleCaptureSubscription(
     );
   }
 
-  const remaining = Math.round((outstanding - charge) * 100) / 100;
+  const remaining = roundMinorUnits(outstanding - charge);
   await setSubscriberOutstandingBalance(id, remaining);
 
   // The charge IS a subscription payment, so it arrives the way every other
