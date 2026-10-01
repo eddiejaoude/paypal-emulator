@@ -293,6 +293,38 @@ When drift is real, the refresh is a reviewed change, because a newly
    rule. That suite needs credentials and creates sandbox resources, so it
    stays a deliberate, separate step: see PayPal sandbox contract suite below.
 
+### The PayPal Server SDK model
+
+The **TypeScript SDK** tab of **Show code** generates calls to
+`@paypal/paypal-server-sdk` from a second pinned artifact,
+`lib/sdk-code/paypal-server-sdk.json`, which `scripts/vendor-paypal-sdk.mjs`
+writes from one release of the SDK. `SDK_VERSION` names that release and
+`SDK_INTEGRITY` is its npm `dist.integrity`, checked against the downloaded
+tarball before anything is parsed. The SDK is not a dependency of Studio, so
+nothing tells you a new release shipped: a bump starts from
+`npm view @paypal/paypal-server-sdk version`. What a developer sees of this
+is described in "The request as code" in `app/docs/api-explorer/page.mdx`.
+
+`npm run paypal:vendor-sdk -- --check` downloads the pinned release and fails
+when the committed model is not what it generates. It never writes.
+
+A bump is a reviewed change, because a renamed property, a removed enum
+member or a newly required field changes what every snippet says:
+
+1. Bump `SDK_VERSION` and `SDK_INTEGRITY` in `scripts/vendor-paypal-sdk.mjs`
+   together. `npm view @paypal/paypal-server-sdk@<version> dist.integrity`
+   prints the integrity; a version bumped alone fails the integrity check.
+2. `npm run paypal:vendor-sdk`, then read the diff of
+   `lib/sdk-code/paypal-server-sdk.json`.
+3. Type-check the generated code against the new release before the bump
+   lands. In a scratch project outside the repository, install that release
+   and TypeScript with `strict` on, write the `lib/paypal.ts` setup snippet
+   and the snippet the generator produces for every Explorer example the SDK
+   covers, and run `tsc --noEmit`. No gate here can do it, because the SDK is
+   not installed; the pull request for #362 records the run for 2.5.0.
+4. `npx vitest run tests/unit/sdk-code.test.ts tests/unit/vendor-paypal-sdk.test.ts`,
+   then the offline gates (`.husky/pre-push` covers them).
+
 ## Indexed reads (`noUncheckedIndexedAccess`)
 
 `tsconfig.json` runs `strict` plus `noUncheckedIndexedAccess`, so `array[i]`,

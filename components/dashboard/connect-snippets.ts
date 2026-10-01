@@ -10,16 +10,24 @@
  * strings themselves carry no markup.
  */
 
-export const sdkInit = `// lib/paypal.ts — the official PayPal server SDK, pointed at the sandbox
+import { SDK_CLIENT_EXPORT, SDK_CLIENT_FILE } from "@/lib/sdk-code/setup";
+
+/**
+ * The one SDK client an app constructs. Also the setup every generated SDK
+ * call imports (#362), so it is shown beside those calls verbatim.
+ */
+export const sdkClient = `// ${SDK_CLIENT_FILE}: the official PayPal server SDK, pointed at the sandbox
 import { Client, Environment } from "@paypal/paypal-server-sdk";
 
-export const paypal = new Client({
+export const ${SDK_CLIENT_EXPORT} = new Client({
   clientCredentialsAuthCredentials: {
     oAuthClientId: process.env.PAYPAL_CLIENT_ID!,
     oAuthClientSecret: process.env.PAYPAL_CLIENT_SECRET!,
   },
   environment: Environment.Sandbox,
-});
+});`;
+
+export const sdkInit = `${sdkClient}
 
 // The SDK talks to PayPal's own hosts. For offline development against the
 // emulator, use the Fetch client tab: the same Orders/Subscriptions calls,
