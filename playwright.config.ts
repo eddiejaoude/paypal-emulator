@@ -23,6 +23,11 @@ import {
   VISUAL_PORT,
 } from "./e2e/support/ports";
 import {
+  EVIDENCE_SERVER_ENV,
+  PR_EVIDENCE,
+  evidenceUse,
+} from "./e2e/support/pr-evidence";
+import {
   readTestSelection,
   selectWebServers,
   webServersOf,
@@ -230,6 +235,10 @@ function studioServer({ name, port, dataDir, profile, env }: StudioServerSpec) {
       // forget what it never types.
       STUDIO_DATA_DIR: dataDir,
       STUDIO_CATALOG_LOCKFILE: `${dataDir}/paypal.catalog.lock.json`,
+      // PW_PR_EVIDENCE=1 freezes this server's clock and timezone for a
+      // comparable before and after pair (e2e/support/pr-evidence.ts, #498).
+      // Ahead of `env`, so a server that pins its own (visual) keeps them.
+      ...(PR_EVIDENCE ? EVIDENCE_SERVER_ENV : {}),
       ...env,
       // Each server writes its dump to its own sub-dir so they don't clobber.
       ...(COVERAGE ? { NODE_V8_COVERAGE: `.coverage/e2e-v8/${name}` } : {}),
@@ -921,5 +930,20 @@ if (selectedWebServers.length < allWebServers.length) {
   );
 }
 
-const config = { ...suite, webServer: selectedWebServers };
+/**
+ * PW_PR_EVIDENCE=1 layers the evidence pins over every project's `use`
+ * (e2e/support/pr-evidence.ts, #498). Over the project rather than the
+ * top-level `use`, because every project spreads a device descriptor and a
+ * project's `use` wins over the top level. Retries, reporters and the project
+ * list are the same in both modes; without the flag `suite.projects` is
+ * handed over untouched.
+ */
+const projects = PR_EVIDENCE
+  ? suite.projects?.map((project) => ({
+      ...project,
+      use: evidenceUse(project.use),
+    }))
+  : suite.projects;
+
+const config = { ...suite, projects, webServer: selectedWebServers };
 export default config;
