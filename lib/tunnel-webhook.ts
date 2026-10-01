@@ -153,11 +153,18 @@ export async function registerTunnelWebhook(
  * the owner, and the endpoint held one of the owner's ten webhook slots until
  * then. An owned entry with no recorded profile predates that bookkeeping and
  * is asked about as the active profile, which is all the old code ever did.
+ *
+ * Offline this does nothing and keeps the entry. The endpoint lives in a
+ * sandbox app, but offline every request goes to the emulator, which answers
+ * a delete for an id it never minted with a 404 that the delete reads as
+ * "already gone". That forgot an endpoint still live in the sandbox app, and
+ * got there by exchanging the owner's real sandbox pair at the emulator's
+ * token endpoint. The next online start's sweep retries it instead.
  */
 export async function unregisterTunnelWebhook(
   webhookId: string,
 ): Promise<void> {
-  if (!hasStoredCredentials()) return;
+  if (!hasStoredCredentials() || (await isOffline())) return;
   const owner = (await getOwnedTunnelWebhooks()).find(
     (entry) => entry.id === webhookId,
   )?.profileId;

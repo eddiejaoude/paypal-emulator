@@ -240,9 +240,9 @@ function handoverNeeded(change: ProfileActivation): boolean {
  * `registerTunnelWebhook` ADOPTS an owned endpoint that still points at the
  * current tunnel URL rather than trying to create a second one for it — which
  * PayPal refuses as a duplicate. That is what makes the retry real rather
- * than a comment: switching back to the app that holds it re-adopts it, a
- * stop deletes it with the owner's token from whichever profile is active,
- * and a later start sweeps it.
+ * than a comment: switching back to the app that holds it re-adopts it, an
+ * online stop deletes it with the owner's token from whichever profile is
+ * active, and a later start sweeps it.
  */
 async function releaseTunnelWebhook(): Promise<{
   url: string | null;

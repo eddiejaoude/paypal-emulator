@@ -469,6 +469,22 @@ describe("unregisterTunnelWebhook", () => {
     expect(await ownedIds()).toEqual([]);
   });
 
+  it("keeps the entry and sends nothing while offline", async () => {
+    // Started online, switched to the emulator, then stopped. Offline every
+    // request goes to the emulator, which answers a delete for a sandbox id
+    // with a 404 the delete reads as "already gone": that forgot an endpoint
+    // still live in the sandbox app, after sending the owner's real sandbox
+    // pair to the emulator's token endpoint.
+    await addOwnedTunnelWebhook("WH-LIVE", SECOND_PROFILE_ID);
+    stubPayPal([]);
+    env.offline = true;
+
+    await unregisterTunnelWebhook("WH-LIVE");
+
+    expect(calls).toEqual([]);
+    expect(await ownedIds()).toEqual(["WH-LIVE"]);
+  });
+
   it("does nothing at all without a stored profile", async () => {
     // Nothing to authenticate as. A token exchange here would throw where
     // the caller expects a quiet no-op on the way out of a session.
