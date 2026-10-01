@@ -505,19 +505,22 @@ describe("extractDebugId", () => {
  * This is the half of the suite that cannot be checked by running it: a
  * credentialed run needs credentials, and the interesting case is the one
  * where nothing fails, so nobody reads its output looking for a bug. The
- * `knownDrift` entry on the capture endpoint's negative-amount step exists to
- * collect one datum — sandbox's own `field` for INVALID_CAPTURE_AMOUNT, which
- * the emulator cannot invent — and a reporter that printed only the field
- * NAMES would drop it while looking like it worked (#228 review).
+ * `knownDrift` entry on the capture endpoint's negative-amount step was
+ * written to collect one datum, sandbox's own `field` for
+ * INVALID_CAPTURE_AMOUNT, which the emulator cannot invent, and a reporter
+ * that printed only the field NAMES would have dropped it while looking like
+ * it worked (#228 review). Printing the values is how it arrived: the run for
+ * #318 measured `/amount/value`, and the entry now records that pair until
+ * the emulator emits it (#611).
  */
 describe("assertNoDrift", () => {
   /** The measured capture-endpoint pair: sandbox sends one detail more. */
   const CAPTURE_AMOUNT: KnownDrift[] = [
     {
       field: "error.details",
-      sandbox: "only sandbox: field=/amount issue=INVALID_CAPTURE_AMOUNT",
+      sandbox: "only sandbox: field=/amount/value issue=INVALID_CAPTURE_AMOUNT",
       emulator: "only emulator: (nothing extra)",
-      note: "Waiting for sandbox's own field.",
+      note: "Measured (#318); the emulator emits it in #611.",
     },
   ];
   const sandboxAnswer = exchange("sandbox", 400, {
@@ -525,7 +528,7 @@ describe("assertNoDrift", () => {
     message: "…",
     details: [
       { field: "/amount/value", issue: "INVALID_PARAMETER_VALUE" },
-      { field: "/amount", issue: "INVALID_CAPTURE_AMOUNT" },
+      { field: "/amount/value", issue: "INVALID_CAPTURE_AMOUNT" },
     ],
   });
   const emulatorAnswer = exchange("emulator", 400, {
@@ -557,13 +560,17 @@ describe("assertNoDrift", () => {
     expect(warning).toBeDefined();
     expect(warning).toContain("Billing → capture");
     expect(warning).toContain("error.details");
-    // The datum the entry exists to collect, from sandbox's side of the pair.
+    // The datum the entry was written to collect, from sandbox's side.
     expect(warning).toContain("INVALID_CAPTURE_AMOUNT");
-    expect(warning).toContain("field=/amount issue=INVALID_CAPTURE_AMOUNT");
+    expect(warning).toContain(
+      "field=/amount/value issue=INVALID_CAPTURE_AMOUNT",
+    );
     // And which surface it came from, or it cannot be acted on.
     expect(warning).toContain("sandbox");
     expect(warning).toContain("emulator");
-    expect(warning).toContain("Waiting for sandbox's own field.");
+    expect(warning).toContain(
+      "Measured (#318); the emulator emits it in #611.",
+    );
   });
 
   it("says nothing when the surfaces agree", () => {

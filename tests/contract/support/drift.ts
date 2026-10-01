@@ -384,11 +384,12 @@ export function formatDrift(
  *
  * Printing the field names alone was the bug this exists to fix (#228): a
  * `knownDrift` entry is chosen over a code comment precisely because a RUN
- * can carry a datum a comment cannot, and the entry that motivated it is
- * waiting for one — sandbox's own `field=… issue=INVALID_CAPTURE_AMOUNT`
- * pair, which the emulator cannot emit without inventing a field. An entry
- * that records "error.details differ" and drops what they are is the comment
- * with extra steps.
+ * can carry a datum a comment cannot. The entry that motivated it was waiting
+ * for one, sandbox's own `field` for INVALID_CAPTURE_AMOUNT, and the first
+ * run that printed the values supplied it: `field=/amount/value
+ * issue=INVALID_CAPTURE_AMOUNT` (#318). The entry now records that pair until
+ * the emulator emits it (#611). An entry that records "error.details differ"
+ * and drops what they are is the comment with extra steps.
  *
  * Deliberately not `formatDrift`: that message is a FAILURE, down to its
  * "Fix the emulator" footer and both normalised bodies, and a green run has
