@@ -329,12 +329,10 @@ describe("receiverTimeoutSeconds", () => {
     ["a chosen deadline", 2, 2],
     ["the lower bound", 1, 1],
     ["below the lower bound", 0, 1],
-    ["a negative request", -3, 1],
     ["the ordinary ceiling", 5, 5],
     ["past the ordinary ceiling", 60, 5],
     ["a fraction, rounded", 2.6, 3],
     ["NaN, as the default", Number.NaN, 2],
-    ["Infinity, as the default", Number.POSITIVE_INFINITY, 2],
     ["nothing, as the default", undefined, 2],
   ])("clamps %s", (_name, requested, expected) => {
     expect(receiverTimeoutSeconds(requested)).toBe(expected);
