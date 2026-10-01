@@ -27,6 +27,7 @@ import {
 } from "@/lib/emulator/wire";
 import {
   applyScenario,
+  changedScenarioValues,
   CREATE_ORDER_OPERATION,
   MOCK_OPERATION_EXPLORER_ID,
   MOCK_RESPONSE_HEADER,
@@ -268,6 +269,108 @@ describe("applyScenario", () => {
       },
     });
     expect(card.headers).toEqual({ "PayPal-Request-Id": "studio-1" });
+  });
+});
+
+describe("changedScenarioValues", () => {
+  const seeded = {
+    intent: "",
+    purchase_units: [{ amount: { currency_code: "", value: "" } }],
+  };
+
+  it("finds nothing changed in every scenario's own insertion, nor beside it", () => {
+    for (const entry of SANDBOX_SCENARIOS) {
+      const inserted = applyScenario(entry, { body: seeded, headers: {} });
+      expect(changedScenarioValues(entry, inserted), entry.id).toEqual([]);
+    }
+
+    // Additions and fill-ins are the developer's: a billing address beside
+    // the card, another amount, an idempotency key, a reformatted header.
+    const decline = scenario("decline-CCREJECT-IF");
+    const inserted = applyScenario(decline, { body: seeded, headers: {} });
+    const body = asObject(inserted.body);
+    const card = asObject(asObject(body.payment_source).card);
+    expect(
+      changedScenarioValues(decline, {
+        body: {
+          ...body,
+          purchase_units: [{ amount: { currency_code: "EUR", value: "1.00" } }],
+          payment_source: {
+            card: { ...card, billing_address: { country_code: "US" } },
+          },
+        },
+        headers: { "PayPal-Request-Id": "studio-1" },
+      }),
+    ).toEqual([]);
+    expect(
+      changedScenarioValues(scenario("mock-INSTRUMENT_DECLINED"), {
+        body: undefined,
+        headers: {
+          "paypal-mock-response":
+            '{ "mock_application_codes": "INSTRUMENT_DECLINED" }',
+        },
+      }),
+    ).toEqual([]);
+  });
+
+  it("names an inserted body value that was edited, removed, or replaced by another body", () => {
+    const decline = scenario("decline-CCREJECT-IF");
+    const inserted = applyScenario(decline, { body: seeded, headers: {} });
+    const body = asObject(inserted.body);
+    const card = asObject(asObject(body.payment_source).card);
+
+    expect(
+      changedScenarioValues(decline, {
+        body: { ...body, payment_source: { card: { ...card, name: "Ada" } } },
+        headers: {},
+      }),
+    ).toEqual(["payment_source.card.name"]);
+    const noIntent = Object.fromEntries(
+      Object.entries(body).filter(([key]) => key !== "intent"),
+    );
+    expect(
+      changedScenarioValues(decline, { body: noIntent, headers: {} }),
+    ).toEqual(["intent"]);
+    // Load example replaces the whole body; an emptied textarea has none.
+    for (const replaced of [seeded, undefined, "not an object"]) {
+      expect(
+        changedScenarioValues(decline, { body: replaced, headers: {} }),
+      ).toEqual([
+        "intent",
+        "payment_source.card.number",
+        "payment_source.card.expiry",
+        "payment_source.card.name",
+      ]);
+    }
+  });
+
+  it("names the mock header when it was cleared, changed, or added to a scenario that sends none", () => {
+    const mocked = scenario("mock-INSTRUMENT_DECLINED");
+    const cleared: Record<string, string>[] = [
+      {},
+      { [MOCK_RESPONSE_HEADER]: "" },
+      { [MOCK_RESPONSE_HEADER]: '{"mock_application_codes":"PAYMENT_DENIED"}' },
+      { [MOCK_RESPONSE_HEADER]: "INSTRUMENT_DECLINED" },
+    ];
+    for (const headers of cleared) {
+      expect(
+        changedScenarioValues(mocked, { body: undefined, headers }),
+        JSON.stringify(headers),
+      ).toEqual([MOCK_RESPONSE_HEADER]);
+    }
+
+    // A mocked error answers before the card is read, so a decline that
+    // carries one no longer tests the decline.
+    const decline = scenario("decline-CCREJECT-IF");
+    const inserted = applyScenario(decline, { body: seeded, headers: {} });
+    expect(
+      changedScenarioValues(decline, {
+        body: inserted.body,
+        headers: {
+          "paypal-mock-response": '{"mock_application_codes":"PAYMENT_DENIED"}',
+        },
+      }),
+    ).toEqual([MOCK_RESPONSE_HEADER]);
   });
 });
 

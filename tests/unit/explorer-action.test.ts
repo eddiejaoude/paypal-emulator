@@ -298,6 +298,38 @@ describe("sendExplorerRequest", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it("refuses a test scenario whose inserted values were edited away, before sending", async () => {
+    const declineDraft = (name: string) =>
+      draft("POST /v2/checkout/orders", {
+        body: JSON.stringify({
+          intent: "CAPTURE",
+          purchase_units: [
+            { amount: { currency_code: "USD", value: "10.00" } },
+          ],
+          payment_source: {
+            card: {
+              number: "4012888888881881",
+              expiry: `${new Date().getUTCFullYear() + 3}-12`,
+              name,
+            },
+          },
+        }),
+        scenarioId: "decline-CCREJECT-IF",
+      });
+
+    const edited = await explorer.sendExplorerRequest(declineDraft("Ada"));
+    expect(edited.success).toBe(false);
+    expect(edited.error).toContain("(payment_source.card.name)");
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    // The same draft with the trigger still in place is sent, scenario and all.
+    const kept = await explorer.sendExplorerRequest(
+      declineDraft("CCREJECT-IF"),
+    );
+    expect(kept.success).toBe(true);
+    expect(headerOf("x-studio-scenario")).toBe("decline-CCREJECT-IF");
+  });
+
   it("refuses a draft that breaks the published contract, before sending", async () => {
     const result = await explorer.sendExplorerRequest(
       draft("POST /v2/checkout/orders", { body: JSON.stringify({}) }),

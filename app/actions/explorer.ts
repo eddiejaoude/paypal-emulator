@@ -63,7 +63,11 @@ import {
   type ValidationDetail,
 } from "@/lib/emulator/validate";
 import { resolveTestLabMode, type TestLabTarget } from "@/lib/test-lab";
-import { SCENARIO_HEADER, scenarioForOperation } from "@/lib/sandbox-scenarios";
+import {
+  changedScenarioValues,
+  SCENARIO_HEADER,
+  scenarioForOperation,
+} from "@/lib/sandbox-scenarios";
 
 /**
  * An operation id is a key into a fixed table of 102 entries, and the longest
@@ -185,10 +189,11 @@ export async function sendExplorerRequest(
   // that was never run, and sending it without one would hide that the
   // pairing was wrong. The picker offers no such pairing, so this is the
   // gate for anything that posts here directly (#351).
-  if (
-    draft.scenarioId !== undefined &&
-    !scenarioForOperation(draft.scenarioId, operation.id)
-  ) {
+  const scenario =
+    draft.scenarioId === undefined
+      ? null
+      : scenarioForOperation(draft.scenarioId, operation.id);
+  if (draft.scenarioId !== undefined && !scenario) {
     return fail(
       `PayPal does not document that test scenario for ${operation.id}, so ` +
         "the request was not sent. Pick a scenario from the list for this " +
@@ -248,6 +253,26 @@ export async function sendExplorerRequest(
       "This operation requires a JSON body, so the request was not sent. " +
         "Add a body and send again.",
     );
+  }
+
+  // The pairing above is all the proxy can check, so the values are checked
+  // here: a scenario still attached after its card name, its body or its
+  // mock header was edited away would be recorded against a test the
+  // request no longer runs. Read off what is sent, the built headers and
+  // the parsed body, not off the draft as typed.
+  if (scenario) {
+    const changed = changedScenarioValues(scenario, {
+      body: parsedBody,
+      headers: request.headers,
+    });
+    if (changed.length > 0) {
+      return fail(
+        `The values the test scenario ${scenario.label} inserted were ` +
+          `changed (${changed.join(", ")}), so the request was not sent: ` +
+          "it would be recorded as a test it no longer runs. Insert the " +
+          "values again, or detach the scenario and send the request as it is.",
+      );
+    }
   }
 
   // Same BY_ID table `catalogOperation` just answered from, so this is the

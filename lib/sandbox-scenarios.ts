@@ -26,6 +26,7 @@
 
 import {
   MOCK_CODES,
+  mockApplicationCode,
   mockCodeStatus,
   type MockOperation,
 } from "@/lib/emulator/mock-codes";
@@ -456,4 +457,71 @@ export function scenarioValues(scenario: SandboxScenario): ScenarioValue[] {
         ]
       : []),
   ];
+}
+
+/**
+ * The leaves of `expected` that `actual` does not carry with the same value,
+ * named as `leaves` names them. A subset test, not equality: whatever
+ * `actual` holds beside them is not asked about.
+ */
+function missingLeaves(
+  prefix: string,
+  expected: unknown,
+  actual: unknown,
+): string[] {
+  if (expected === null || typeof expected !== "object") {
+    return Object.is(expected, actual) ? [] : [prefix];
+  }
+  const here =
+    actual !== null &&
+    typeof actual === "object" &&
+    Array.isArray(actual) === Array.isArray(expected)
+      ? (actual as Record<string, unknown>)
+      : {};
+  return Object.entries(expected).flatMap(([key, child]) =>
+    missingLeaves(
+      Array.isArray(expected) ? `${prefix}[${key}]` : `${prefix}.${key}`,
+      child,
+      Object.hasOwn(here, key) ? here[key] : undefined,
+    ),
+  );
+}
+
+/**
+ * The values inserting `scenario` wrote that `draft` no longer carries,
+ * named as `scenarioValues` lists them; empty while the request still runs
+ * the scenario.
+ *
+ * `body` members and the mock header are what make the request this
+ * scenario, so each must still be there unchanged: a card name edited away
+ * from its trigger, a body replaced by an example, or a cleared
+ * `PayPal-Mock-Response` would otherwise be recorded as a test that was
+ * never run. `fill` is the developer's to change, and so is anything they
+ * add beside the inserted values. A scenario that sends no mock header is
+ * changed by one, for the reason `applyScenario` removes it: PayPal answers
+ * the mocked error ahead of the body. The header is read as the emulator
+ * reads it, so a value it would ignore counts as absent.
+ */
+export function changedScenarioValues(
+  scenario: SandboxScenario,
+  draft: { body: unknown; headers: Readonly<Record<string, string>> },
+): string[] {
+  const current =
+    draft.body && typeof draft.body === "object" && !Array.isArray(draft.body)
+      ? (draft.body as Record<string, unknown>)
+      : {};
+  const changed = Object.entries(scenario.body ?? {}).flatMap(([key, value]) =>
+    missingLeaves(
+      key,
+      value,
+      Object.hasOwn(current, key) ? current[key] : undefined,
+    ),
+  );
+  const header = Object.entries(draft.headers).find(
+    ([name]) => name.toLowerCase() === MOCK_RESPONSE_HEADER.toLowerCase(),
+  )?.[1];
+  if (mockApplicationCode(header) !== (scenario.mockCode ?? null)) {
+    changed.push(MOCK_RESPONSE_HEADER);
+  }
+  return changed;
 }
