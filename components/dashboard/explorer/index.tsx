@@ -43,10 +43,7 @@ import {
   OperationPicker,
 } from "@/components/dashboard/explorer/operation-picker";
 import { RequestPreview } from "@/components/dashboard/explorer/request-preview";
-import {
-  AddToWorkflow,
-  type WorkflowChoice,
-} from "@/components/dashboard/workflows/add-to-workflow";
+import { AddToWorkflow } from "@/components/dashboard/workflows/add-to-workflow";
 import {
   ResponsePane,
   type ExplorerAnswer,
@@ -103,16 +100,9 @@ interface Props {
   target: TestLabTarget;
   /** The operation named by `?op=`, already validated against the catalog. */
   initialOperationId?: string;
-  /** The saved workflows a draft can be added to as a step (#361). */
-  workflows: WorkflowChoice[];
 }
 
-export function ExplorerClient({
-  index,
-  target,
-  initialOperationId,
-  workflows,
-}: Props) {
+export function ExplorerClient({ index, target, initialOperationId }: Props) {
   const searchParams = useSearchParams();
 
   // The selection IS `?op=`, not a copy of it: `window.history.pushState`
@@ -139,6 +129,7 @@ export function ExplorerClient({
   const [jsonError, setJsonError] = useState<string | null>(null);
   const [bodyView, setBodyView] = useState<"form" | "json">("form");
   const [exampleName, setExampleName] = useState("");
+  const [savingStep, setSavingStep] = useState(false);
   const [violations, setViolations] = useState<ExplorerViolation[]>([]);
   const [answer, setAnswer] = useState<ExplorerAnswer | null>(null);
   /**
@@ -451,17 +442,26 @@ export function ExplorerClient({
         {build && <RequestPreview build={build} />}
         {/* The draft as a reusable step: the same draft Send would send,
             re-built on the server by addStepToWorkflow (#361). Collapsed,
-            so the sticky rail stays the request and its answer. */}
+            so the sticky rail stays the request and its answer, and the
+            form is mounted only while open, so the saved workflows are read
+            when the developer asks to save rather than on every edit that
+            makes the draft buildable. Controlled, so a draft that stops
+            building and builds again keeps it open. */}
         {build?.ok && (
-          <details className="rounded-lg border border-zinc-800 bg-zinc-900 px-5 py-3">
+          <details
+            open={savingStep}
+            onToggle={(event) => setSavingStep(event.currentTarget.open)}
+            className="rounded-lg border border-zinc-800 bg-zinc-900 px-5 py-3"
+          >
             <summary className="cursor-pointer text-sm font-medium text-zinc-200">
               Save as a workflow step
             </summary>
-            <AddToWorkflow
-              source={{ kind: "explorer", draft }}
-              workflows={workflows}
-              className="mt-3"
-            />
+            {savingStep && (
+              <AddToWorkflow
+                source={{ kind: "explorer", draft }}
+                className="mt-3"
+              />
+            )}
           </details>
         )}
         <ResponsePane answer={answer} pending={sending.isPending} />

@@ -71,7 +71,6 @@ function table(logs: ApiLogEntry[]) {
       page={1}
       pageSize={20}
       total={logs.length}
-      workflows={[]}
     />,
   );
 }
@@ -115,7 +114,6 @@ describe("arrival highlight", () => {
         page={1}
         pageSize={20}
         total={3}
-        workflows={[]}
       />,
     );
 
@@ -136,7 +134,6 @@ describe("arrival highlight", () => {
         page={1}
         pageSize={20}
         total={2}
-        workflows={[]}
       />,
     );
     expect(rowFor("new").className).toContain(ARRIVAL);
@@ -162,7 +159,6 @@ describe("arrival highlight", () => {
         page={1}
         pageSize={20}
         total={1}
-        workflows={[]}
       />,
     );
 
@@ -183,7 +179,6 @@ describe("arrival highlight", () => {
         page={1}
         pageSize={20}
         total={2}
-        workflows={[]}
       />,
     );
 

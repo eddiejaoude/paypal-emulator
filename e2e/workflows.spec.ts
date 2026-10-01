@@ -27,6 +27,7 @@ import { WORKFLOW_FORMAT, WORKFLOW_VERSION } from "@/lib/workflow";
  * @action runWorkflow
  * @action resumeWorkflowRun
  * @action retryWorkflowRun
+ * @route /api/studio/workflows
  */
 
 /** The run summary card: its heading names the run, its chip the state. */

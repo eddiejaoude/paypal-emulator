@@ -37,10 +37,7 @@ import { IconChevron } from "@/components/ui/icons";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { CopyButton } from "@/components/ui/copy-button";
 import { EmptyRow } from "@/components/ui/empty-state";
-import {
-  AddToWorkflow,
-  type WorkflowChoice,
-} from "@/components/dashboard/workflows/add-to-workflow";
+import { AddToWorkflow } from "@/components/dashboard/workflows/add-to-workflow";
 import { FIELD_CLASS, Input } from "@/components/ui/input";
 import { JsonBlock } from "@/components/ui/json-view";
 import { RovingRow, RovingRowsProvider } from "@/components/ui/roving-rows";
@@ -532,7 +529,6 @@ export function RequestsClient({
   page,
   pageSize,
   total,
-  workflows,
 }: {
   logs: ApiLogEntry[];
   /** Studio's version, stamped into the HAR's `creator` block. */
@@ -553,8 +549,6 @@ export function RequestsClient({
   pageSize: number;
   /** Matches in the whole table while filtered; rows on screen otherwise. */
   total: number;
-  /** The saved workflows a row can be added to as a step (#361). */
-  workflows: WorkflowChoice[];
 }) {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [replayingId, setReplayingId] = useState<string | null>(null);
@@ -890,7 +884,6 @@ export function RequestsClient({
                             {addingId === log.id && (
                               <AddToWorkflow
                                 source={{ kind: "recorded", logId: log.id }}
-                                workflows={workflows}
                                 className="rounded-lg border border-zinc-800 bg-zinc-950 p-3"
                               />
                             )}

@@ -10,7 +10,6 @@ import { resolveTestLabMode } from "@/lib/test-lab";
 import { navLabel } from "@/components/layout/nav-items";
 import { TargetIndicator } from "@/components/dashboard/target-indicator";
 import { ExplorerClient } from "@/components/dashboard/explorer";
-import { listWorkflows } from "@/lib/workflow-store";
 
 export const metadata: Metadata = { title: navLabel("explorer") };
 
@@ -96,10 +95,6 @@ export default async function ExplorerPage({
           index={CATALOG_INDEX}
           target={target}
           {...(initialOperationId ? { initialOperationId } : {})}
-          workflows={listWorkflows().workflows.map(({ id, name }) => ({
-            id,
-            name,
-          }))}
         />
       </Suspense>
     </div>

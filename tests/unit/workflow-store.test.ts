@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import type * as Store from "@/lib/workflow-store";
 import { checkoutExampleWorkflow } from "@/lib/workflow";
+import { TRACKED_EVENT_TYPES } from "@/lib/webhook-subscriptions";
 import { createRun, type WorkflowRun } from "@/lib/workflow-runner";
 import { tempDataDir } from "../support/temp-data-dir";
 
@@ -114,6 +115,34 @@ describe("workflow definitions on disk", () => {
     ]);
     expect(listing.workflows.map((w) => w.id)).not.toContain("notes");
     expect(store.getWorkflow("wf-cccccccccccc").kind).toBe("unreadable");
+  });
+
+  it("lists for the Add to workflow picker only what adding to would accept", async () => {
+    // A definition is readable or not depending on the event types Studio
+    // tracks, so the picker's route must parse with them, the way
+    // addStepToWorkflow does, or it offers a workflow adding to refuses.
+    const text = JSON.stringify({
+      ...checkoutExampleWorkflow(),
+      name: "Untracked event",
+      createdAt: "2026-09-03T00:00:00.000Z",
+      updatedAt: "2026-09-03T00:00:00.000Z",
+    }).replace("PAYMENT.CAPTURE.COMPLETED", "PAYMENT.NOT.TRACKED");
+    writeFileSync(join(dir, "workflows", "wf-eeeeeeeeeeee.json"), text);
+    expect(store.listWorkflows().workflows.map((w) => w.id)).toContain(
+      "wf-eeeeeeeeeeee",
+    );
+
+    // Deferred like the store above: the route reaches lib/db, which must
+    // first read the temporary data dir.
+    const { GET } = await import("@/app/api/studio/workflows/route");
+    const choices = (await GET().json()) as Array<{ id: string; name: string }>;
+    expect(choices.map((c) => c.id)).not.toContain("wf-eeeeeeeeeeee");
+    expect(choices.length).toBeGreaterThan(0);
+    expect(choices).toEqual(
+      store
+        .listWorkflows({ eventTypes: TRACKED_EVENT_TYPES })
+        .workflows.map(({ id, name }) => ({ id, name })),
+    );
   });
 
   it("refuses to write under an id it did not mint", () => {

@@ -30,7 +30,6 @@ import { resolveTimelineRowKeys } from "@/lib/paypal";
 import { CopyButton } from "@/components/ui/copy-button";
 import { RequestsClient } from "@/components/dashboard/requests-client";
 import { SeenMarker } from "@/components/dashboard/seen-marker";
-import { listWorkflows } from "@/lib/workflow-store";
 import pkg from "@/package.json";
 
 import type { Metadata } from "next";
@@ -413,10 +412,6 @@ export default async function RequestsPage({
         page={page}
         pageSize={FILTERED_PAGE_SIZE}
         total={total}
-        workflows={listWorkflows().workflows.map(({ id, name }) => ({
-          id,
-          name,
-        }))}
       />
     </div>
   );
