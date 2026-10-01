@@ -9,6 +9,17 @@ import {
   type ApprovalReturnParams,
 } from "@/lib/approval-return";
 import { isOffline } from "@/lib/env";
+import { isLocalOrigin } from "@/lib/request-origin";
+import { SDK_SHIM_ID, SDK_SHIM_PARAMS } from "@/lib/sdk-shim/protocol";
+
+/**
+ * The two parameters Studio's v6 SDK shim adds when it opens this page as its
+ * checkout popup (#620, lib/sdk-shim/protocol.ts).
+ */
+type ApprovePageParams = ApprovalReturnParams & {
+  [SDK_SHIM_PARAMS.shim]?: string;
+  [SDK_SHIM_PARAMS.openerOrigin]?: string;
+};
 
 /**
  * The buyer approval interstitial — what the emulator's approve link opens in
@@ -28,24 +39,39 @@ import { isOffline } from "@/lib/env";
  * the emulator flow; RealApprovalCard then fetches the resource and shows its
  * real status. Offline never reaches that branch, so no PayPal call is ever
  * made from the offline server.
+ *
+ * Opened by Studio's v6 SDK shim, the page also tells the app's window when
+ * the buyer has chosen, so the shim can fire onApprove or onCancel. It only
+ * ever tells a loopback origin: Studio is a local tool, and the shim's page
+ * is the developer's app on this machine.
  */
 export default async function ApprovePage({
   searchParams,
 }: {
-  searchParams: Promise<ApprovalReturnParams>;
+  searchParams: Promise<ApprovePageParams>;
 }) {
   const params = await searchParams;
   const offline = await isOffline();
   const ret = offline
     ? ({ kind: "emulator" } as const)
     : classifyApprovalReturn(params);
+  const opener = params[SDK_SHIM_PARAMS.openerOrigin];
+  const shimOpenerOrigin =
+    params[SDK_SHIM_PARAMS.shim] === SDK_SHIM_ID &&
+    opener !== undefined &&
+    isLocalOrigin(opener)
+      ? new URL(opener).origin
+      : undefined;
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-zinc-950 p-6">
       <div className="w-full max-w-md">
         <ApprovalChrome>
           {ret.kind === "emulator" ? (
-            <ApprovalCard token={params.token} />
+            <ApprovalCard
+              token={params.token}
+              shimOpenerOrigin={shimOpenerOrigin}
+            />
           ) : (
             <RealApprovalCard ret={ret} />
           )}

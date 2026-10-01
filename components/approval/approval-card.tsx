@@ -7,6 +7,7 @@ import {
 import { getApprovalContext } from "@/lib/emulator/approval-context";
 import { getPendingRevise } from "@/lib/emulator/revise-context";
 import { fmtCurrency } from "@/lib/format";
+import { getVaultTokenById } from "@/lib/vault-store";
 import { ApproveButtons } from "@/components/approval/approve-buttons";
 import { SectionLabel } from "@/components/ui/section-label";
 
@@ -33,7 +34,17 @@ export function ApprovalChrome({ children }: { children: React.ReactNode }) {
   );
 }
 
-export async function ApprovalCard({ token }: { token?: string }) {
+export async function ApprovalCard({
+  token,
+  shimOpenerOrigin,
+}: {
+  token?: string;
+  /**
+   * The app window's origin when Studio's v6 SDK shim opened this page as its
+   * checkout popup (#620); app/approve/page.tsx has already checked it.
+   */
+  shimOpenerOrigin?: string;
+}) {
   if (!(await isOffline())) {
     return (
       <p className="text-sm text-zinc-300">
@@ -49,6 +60,59 @@ export async function ApprovalCard({ token }: { token?: string }) {
         Missing token. Open this page via an order&apos;s{" "}
         <code className="font-mono text-zinc-400">approve</code> link.
       </p>
+    );
+  }
+
+  // Payment Method Tokens v3: a setup token waiting on the buyer is a
+  // request to save their PayPal (or a card facing 3D Secure). Approving it
+  // vaults nothing yet: the merchant exchanges it afterwards, and that is
+  // what fires VAULT.PAYMENT-TOKEN.CREATED (lib/emulator/handlers/vault.ts).
+  const setup = await getVaultTokenById(token);
+  if (setup?.kind === "SETUP") {
+    return (
+      <>
+        <SectionLabel as="p" className="font-normal">
+          Save a payment method with merchant@business.example.com
+        </SectionLabel>
+        <p className="mt-2 text-3xl font-semibold text-zinc-50">
+          {setup.sourceType === "PAYPAL"
+            ? "PayPal"
+            : `${setup.cardBrand ?? "Card"} ending ${setup.cardLastDigits ?? ""}`}
+        </p>
+        <p className="mt-1 text-xs text-zinc-400">
+          No payment now: approving lets the merchant charge it later without
+          you present.
+        </p>
+        <div className="mt-4 space-y-1.5 border-t border-zinc-800 pt-4 text-xs">
+          <div className="flex justify-between">
+            <span className="text-zinc-400">Setup token</span>
+            <span className="font-mono text-zinc-300">{setup.id}</span>
+          </div>
+          {setup.usageType && (
+            <div className="flex justify-between">
+              <span className="text-zinc-400">Usage</span>
+              <span className="font-mono text-zinc-300">{setup.usageType}</span>
+            </div>
+          )}
+        </div>
+        <div className="mt-5">
+          {setup.status === "PAYER_ACTION_REQUIRED" ? (
+            <ApproveButtons
+              token={setup.id}
+              kind="setup-token"
+              hasReturnUrl={false}
+              shimOpenerOrigin={shimOpenerOrigin}
+            />
+          ) : (
+            <div className="rounded-md border border-zinc-700 bg-zinc-800/60 px-4 py-3">
+              <p className="text-sm text-zinc-300">
+                Already approved: your server can exchange this setup token for
+                a payment token now.
+              </p>
+            </div>
+          )}
+        </div>
+      </>
     );
   }
 
@@ -110,6 +174,7 @@ export async function ApprovalCard({ token }: { token?: string }) {
               kind="plan-change"
               cancelUrl={subContext.cancelUrl}
               hasReturnUrl={!!subContext.returnUrl}
+              shimOpenerOrigin={shimOpenerOrigin}
             />
           </div>
         </>
@@ -152,6 +217,7 @@ export async function ApprovalCard({ token }: { token?: string }) {
               kind="subscription"
               cancelUrl={subContext.cancelUrl}
               hasReturnUrl={!!subContext.returnUrl}
+              shimOpenerOrigin={shimOpenerOrigin}
             />
           ) : (
             <div className="rounded-md border border-zinc-700 bg-zinc-800/60 px-4 py-3">
@@ -213,6 +279,7 @@ export async function ApprovalCard({ token }: { token?: string }) {
             token={order.id}
             cancelUrl={context.cancelUrl}
             hasReturnUrl={!!context.returnUrl}
+            shimOpenerOrigin={shimOpenerOrigin}
           />
         ) : (
           <div className="rounded-md border border-zinc-700 bg-zinc-800/60 px-4 py-3">
