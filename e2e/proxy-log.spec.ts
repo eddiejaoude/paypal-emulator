@@ -570,8 +570,21 @@ test.describe("Correlating calls with a resource", () => {
         page.getByRole("link", { name: `Open the timeline for ${id}` }),
       ).toHaveAttribute("href", `/dashboard/payments/${reportingRowKey}`);
 
+      // A SOFT navigation: the panel above only opens once the page has
+      // hydrated, so Enter is the router's. app/dashboard/loading.tsx lets
+      // the router commit the URL with its skeleton before the server has
+      // rendered the page, so waitForURL resolves on "Loading", and the 5s
+      // the content assertion below gets was also paying for that render.
+      // On a loaded full gate it did not cover it (#508). The skeleton
+      // leaving is the soft navigation's equivalent of a hard one's `load`
+      // event, and waitFor holds no budget of its own (the action timeout,
+      // unset here, as waitForURL's navigation timeout is), so the
+      // assertions below measure the page, not the machine.
       await timeline.press("Enter");
       await page.waitForURL(`**/dashboard/payments/${reportingRowKey}`);
+      await page
+        .getByTestId("dashboard-loading")
+        .waitFor({ state: "detached" });
       // The reporting row, told from the order by what only it shows.
       await expect(
         page.getByText("PayPal transaction ID", { exact: true }),
