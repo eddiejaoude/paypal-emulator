@@ -106,9 +106,11 @@ export default async function WorkflowPage({
         <RunWorkflowButton workflowId={workflow.id} />
         <p className="max-w-2xl text-xs text-zinc-400">
           A run stops at the first failed step unless that step says to
-          continue, pauses at each buyer approval until you resume it, and keeps
-          each step&apos;s PayPal-Request-Id when you retry it, so a retried
-          capture cannot charge twice.
+          continue, and pauses at each buyer approval until you resume it. A
+          retry resends the PayPal-Request-Id of each step PayPal documents one
+          for, so a retried capture returns the capture already made instead of
+          charging twice. That replay answers 200, and a status assertion of 201
+          accepts it.
         </p>
       </Card>
 

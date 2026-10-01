@@ -282,6 +282,53 @@ describe("idempotency keys", () => {
     expect(run.steps[2]).toMatchObject({ attempts: 2, requestId: "key-2" });
   });
 
+  it("accepts the 200 a replayed key answers on a retry, and only there", async () => {
+    // The capture reached PayPal and answered 201, but a later assertion on
+    // it failed. The retry resends the key, and PayPal answers the replay
+    // with 200 and the capture's current state.
+    let attempt = 0;
+    const { ports } = fake({
+      answer: () => {
+        attempt += 1;
+        return attempt === 1
+          ? json(201, { status: "PENDING" })
+          : json(200, { status: "COMPLETED" });
+      },
+    });
+    const run = await advanceRun(
+      start(
+        oneStep({
+          assert: [
+            { kind: "status", equals: 201 },
+            { kind: "field", pointer: "/status", equals: "COMPLETED" },
+          ],
+        }),
+      ),
+      ports,
+    );
+    expect(run.firstFailure).toMatchObject({ check: "Field /status" });
+
+    retryRun(run, "t2");
+    await advanceRun(run, ports);
+    expect(run.status).toBe("passed");
+    expect(run.steps[0]?.assertions[0]).toMatchObject({
+      label: "HTTP status",
+      passed: true,
+      observed: expect.stringMatching(/^200 \(a replay/),
+    });
+
+    // A first attempt that answers 200 sent no earlier key: no replay.
+    const first = await advanceRun(
+      start(oneStep({ assert: [{ kind: "status", equals: 201 }] })),
+      fake({ answer: () => json(200, {}) }).ports,
+    );
+    expect(first.firstFailure).toMatchObject({
+      check: "HTTP status",
+      expected: "201",
+      observed: "200",
+    });
+  });
+
   it("sends none for a GET or an operation PayPal documents no key for", async () => {
     const { ports, sent } = fake({
       supportsRequestId: (method) => method === "POST",

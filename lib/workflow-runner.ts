@@ -426,6 +426,11 @@ async function runRequestStep(
   step: RequestStep,
   ports: RunnerPorts,
 ): Promise<boolean> {
+  // The key an earlier attempt of this step sent, read before this attempt
+  // replaces its record: a minted key lives on the run, an author's explicit
+  // one on the previous record.
+  const earlierKey =
+    run.requestIds[String(index)] ?? run.steps[index]?.requestId;
   const record: StepRecord = {
     ...notRun(step),
     attempts: (run.steps[index]?.attempts ?? 0) + 1,
@@ -488,6 +493,15 @@ async function runRequestStep(
     ([name]) => name.toLowerCase() === REQUEST_ID_HEADER.toLowerCase(),
   )?.[1];
   if (sentKey) record.requestId = sentKey;
+  // A retry that resends an earlier attempt's key is a replay if that
+  // attempt reached PayPal, and a replay of a create, capture or refund
+  // answers 200 where the first call answered 201 (lib/emulator/
+  // idempotent-replay.ts, ORDERS_CAPTURE_200 and its siblings; measured on
+  // the sandbox for the order create, see checkoutExampleWorkflow). A 201
+  // assertion on that step would then fail the retry that exists to avoid
+  // a second charge, so it accepts the 200 and says why.
+  const replayed =
+    record.attempts > 1 && sentKey !== undefined && sentKey === earlierKey;
 
   const capability = ports.capability(step.method, path.value);
   record.evidence = evidenceFor(run.target, capability);
@@ -557,7 +571,21 @@ async function runRequestStep(
       run.variables,
     );
     if (sync) {
-      record.assertions.push(sync);
+      record.assertions.push(
+        replayed &&
+          assertion.kind === "status" &&
+          assertion.equals === 201 &&
+          response.status === 200
+          ? {
+              ...sync,
+              passed: true,
+              expected: "201, or 200 for a replay",
+              observed:
+                "200 (a replay: an earlier attempt of this step sent the " +
+                "same PayPal-Request-Id)",
+            }
+          : sync,
+      );
       continue;
     }
     if (assertion.kind === "schema") {
