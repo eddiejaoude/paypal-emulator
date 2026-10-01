@@ -82,37 +82,47 @@ test.describe("Accessibility", () => {
     }
   });
 
-  test("every page route has no serious violations", async ({ page }) => {
-    // One test walking every route in the app, each with a settle and a full
-    // axe pass. It fitted the default budget while the list came from the
-    // rendered nav; deriving it from the filesystem added the pages no menu
-    // links, and under a full parallel suite the run measured 30-32s against
-    // a 30s timeout — failing on three retries while passing in isolation,
-    // which reads as a real violation and is not one. Playwright triples the
-    // budget for a slow test; the alternative, splitting the loop into a
-    // test per route, would multiply the fixture cost by forty.
-    test.slow();
+  // One test per route, not one test walking all of them (#510). The walk
+  // was a single test under test.slow(), and under COVERAGE=1 its cost grew
+  // with the square of the route count. The coverage fixture flushes
+  // Profiler.takePreciseCoverage before every page.goto, and precise
+  // coverage roots every feedback vector the renderer has created
+  // (https://v8.dev/blog/javascript-code-coverage, "Precise coverage"), so
+  // each flush handed back every earlier route's scripts and axe-core copy
+  // again. Measured on one offline dev server with nothing else running:
+  // goto took 155ms on the first route and 1451ms on the 45th, and the walk
+  // took 62s against 25s without coverage. Under the full gate's load the
+  // same walk crossed its 90s budget inside AxeBuilder.analyze, which read
+  // as an axe hang and was not one.
+  //
+  // A test gets its own browser context, so its own renderer and coverage
+  // session: each audit now pays for one navigation, inside the default
+  // budget, with no test.slow(), retry or longer timeout. The describe keeps
+  // the old title, so `--grep "every page route"` still selects the walk.
+  test.describe("every page route has no serious violations", () => {
     for (const route of PAGE_ROUTES) {
       if (AUDITED_ELSEWHERE[route]) continue;
-      await page.goto(route);
-      // Audit the settled page: a route audited mid-stream is an audit of a
-      // skeleton (#99). Every page carries one <main> and one <h1> — the
-      // setup wizard used to have neither, which axe reported as moderate
-      // (landmark-one-main, page-has-heading-one, region), so the structure
-      // is asserted here and not merely printed (#134).
-      await expect(page.locator("main")).toBeVisible();
-      await expect(
-        page.getByRole("heading", { level: 1 }).first(),
-      ).toBeVisible();
-      // The landing page's architecture diagram mounts client-side, so an
-      // audit that ran on arrival would be an audit of the loading
-      // placeholder — and the diagram's `role="img"` label and its
-      // `aria-describedby` caption reference (#178) are exactly the things
-      // axe should be looking at.
-      if (route === "/") {
-        await expect(page.locator(".react-flow")).toBeVisible();
-      }
-      await expectNoSeriousA11yViolations(page, route);
+      test(route, async ({ page }) => {
+        await page.goto(route);
+        // Audit the settled page: a route audited mid-stream is an audit of
+        // a skeleton (#99). Every page carries one <main> and one <h1> — the
+        // setup wizard used to have neither, which axe reported as moderate
+        // (landmark-one-main, page-has-heading-one, region), so the
+        // structure is asserted here and not merely printed (#134).
+        await expect(page.locator("main")).toBeVisible();
+        await expect(
+          page.getByRole("heading", { level: 1 }).first(),
+        ).toBeVisible();
+        // The landing page's architecture diagram mounts client-side, so an
+        // audit that ran on arrival would be an audit of the loading
+        // placeholder — and the diagram's `role="img"` label and its
+        // `aria-describedby` caption reference (#178) are exactly the things
+        // axe should be looking at.
+        if (route === "/") {
+          await expect(page.locator(".react-flow")).toBeVisible();
+        }
+        await expectNoSeriousA11yViolations(page, route);
+      });
     }
   });
 
