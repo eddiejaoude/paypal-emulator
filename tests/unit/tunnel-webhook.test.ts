@@ -414,7 +414,7 @@ describe("unregisterTunnelWebhook", () => {
     await addOwnedTunnelWebhook("WH-LIVE", TEST_PROFILE_ID);
     stubPayPal([endpoint("WH-LIVE", `${TUNNEL}${WEBHOOK_PATH}`)]);
 
-    await unregisterTunnelWebhook("WH-LIVE");
+    await expect(unregisterTunnelWebhook("WH-LIVE")).resolves.toBe(true);
 
     expect(deleted()).toEqual(["WH-LIVE"]);
     expect(await ownedIds()).toEqual([]);
@@ -497,7 +497,8 @@ describe("unregisterTunnelWebhook", () => {
     stubPayPal([]);
     env.offline = true;
 
-    await unregisterTunnelWebhook("WH-LIVE");
+    // False, so a handover keeps routing an endpoint that is still live.
+    await expect(unregisterTunnelWebhook("WH-LIVE")).resolves.toBe(false);
 
     expect(calls).toEqual([]);
     expect(await ownedIds()).toEqual(["WH-LIVE"]);
@@ -509,7 +510,7 @@ describe("unregisterTunnelWebhook", () => {
     await addOwnedTunnelWebhook("WH-ORPHAN", "deleted-sandbox");
     stubPayPal([]);
 
-    await unregisterTunnelWebhook("WH-ORPHAN");
+    await expect(unregisterTunnelWebhook("WH-ORPHAN")).resolves.toBe(true);
 
     expect(calls).toEqual([]);
     expect(await ownedIds()).toEqual([]);
@@ -541,7 +542,7 @@ describe("unregisterTunnelWebhook", () => {
     stubPayPal([]);
     await clearStoredProfiles();
 
-    await unregisterTunnelWebhook("WH-LIVE");
+    await expect(unregisterTunnelWebhook("WH-LIVE")).resolves.toBe(false);
 
     expect(calls).toEqual([]);
     expect(await ownedIds()).toEqual(["WH-LIVE"]);

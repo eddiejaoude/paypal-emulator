@@ -156,6 +156,9 @@ export async function registerTunnelWebhook(
 
 /**
  * Delete a tunnel webhook registration and drop it from the owned list.
+ * Resolves true once the entry is gone, and false when nothing went out
+ * (offline, or no stored sandbox profile to ask as) and the entry stays
+ * owned, so a caller can keep routing an endpoint that is still live.
  * Throws when PayPal is unreachable — callers decide whether that blocks
  * (it never blocks a stop; the id stays owned so the next start's sweep
  * retries the delete).
@@ -174,7 +177,8 @@ export async function registerTunnelWebhook(
  * a delete for an id it never minted with a 404 that the delete reads as
  * "already gone". That forgot an endpoint still live in the sandbox app, and
  * got there by exchanging the owner's real sandbox pair at the emulator's
- * token endpoint. The next online start's sweep retries it instead.
+ * token endpoint. The next online start's sweep retries it instead, and the
+ * false answer tells a handover the endpoint is still there.
  *
  * An entry whose owner is no longer a stored profile is dropped without a
  * request. Studio holds no credentials for that app any more, so no token can
@@ -186,8 +190,8 @@ export async function registerTunnelWebhook(
  */
 export async function unregisterTunnelWebhook(
   webhookId: string,
-): Promise<void> {
-  if (!hasStoredCredentials() || (await isOffline())) return;
+): Promise<boolean> {
+  if (!hasStoredCredentials() || (await isOffline())) return false;
   const owner = (await getOwnedTunnelWebhooks()).find(
     (entry) => entry.id === webhookId,
   )?.profileId;
@@ -197,11 +201,12 @@ export async function unregisterTunnelWebhook(
     !readCredentialProfiles().some((profile) => profile.id === owner)
   ) {
     await removeOwnedTunnelWebhook(webhookId);
-    return;
+    return true;
   }
   const token = owner
     ? await getPayPalTokenForProfile(owner)
     : await getPayPalToken();
   await deletePayPalWebhookEndpoint(token, webhookId);
   await removeOwnedTunnelWebhook(webhookId);
+  return true;
 }

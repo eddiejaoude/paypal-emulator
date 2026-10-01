@@ -192,13 +192,14 @@ export async function withTunnelWebhookHandover<T>(
     // the profile would be gone, the endpoint deleted, and nothing left to
     // re-register it until the developer restarted the tunnel by hand.
     //
-    // Not claimed when the delete FAILED, though. That endpoint is still live
-    // in the other app and still delivering here, so Studio keeps its id and
-    // its routing (releaseTunnelWebhook) and those deliveries stay
-    // verifiable and correctly filed. Registering a second endpoint for the
-    // same URL on top of it would add a leak against the new app's
-    // ten-webhook cap and make the deliveries of one of the two unverifiable
-    // whichever id Studio kept — there is one slot, not two.
+    // Not claimed when the delete FAILED or never went out (offline),
+    // though. That endpoint is still live in the other app and still
+    // delivering here, so Studio keeps its id and its routing
+    // (releaseTunnelWebhook) and those deliveries stay verifiable and
+    // correctly filed. Registering a second endpoint for the same URL on top
+    // of it would add a leak against the new app's ten-webhook cap and make
+    // the deliveries of one of the two unverifiable whichever id Studio kept
+    // — there is one slot, not two.
     if (released.url && released.released) {
       await claimTunnelWebhook(released.url);
     }
@@ -235,7 +236,9 @@ function handoverNeeded(change: ProfileActivation): boolean {
  * managed to do, so forgetting it made Studio blind twice over: its
  * deliveries were verified against whatever replaced it and filed against
  * whatever was active, and the record that it is Studio's to remove was gone
- * from tunnel state.
+ * from tunnel state. A delete that never went out (offline, where only the
+ * emulator answers) keeps them the same way, with no error because nothing
+ * failed: the next online activation releases it as its owner.
  *
  * The owned-list entry survives too. `unregisterTunnelWebhook` drops it only
  * when PayPal confirms the delete, or when the owner is no longer a stored
@@ -256,9 +259,11 @@ async function releaseTunnelWebhook(): Promise<{
   let released = true;
   if (webhookId) {
     try {
-      await unregisterTunnelWebhook(webhookId);
-      g.state.webhookId = null;
-      g.webhookProfileId = null;
+      released = await unregisterTunnelWebhook(webhookId);
+      if (released) {
+        g.state.webhookId = null;
+        g.webhookProfileId = null;
+      }
     } catch (err) {
       released = false;
       setTunnelWebhookError(

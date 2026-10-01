@@ -68,7 +68,8 @@ const hoisted = vi.hoisted(() => {
       id: "WH-NEW",
       profileId: "test",
     })),
-    unregisterTunnelWebhook: vi.fn(async () => undefined),
+    // True: the delete went out and the entry is gone.
+    unregisterTunnelWebhook: vi.fn(async () => true),
   };
 });
 
@@ -388,6 +389,31 @@ describe("moving the registration to another app", () => {
     expect(getTunnelState().webhookError).toMatch(
       /did not register a second endpoint/,
     );
+  });
+
+  it("keeps the registration and its routing when the delete never went out", async () => {
+    await startActive();
+    setTunnelWebhookId("WH-A", "profile-a");
+    // Offline: `unregisterTunnelWebhook` sends nothing and says so, because
+    // only the emulator would have answered.
+    hoisted.unregisterTunnelWebhook.mockResolvedValueOnce(false);
+    hoisted.registerTunnelWebhook.mockClear();
+
+    await withTunnelWebhookHandover(
+      { activating: "profile-b" },
+      async () => undefined,
+    );
+
+    // WH-A is still live in A's app and still delivering to this tunnel.
+    // Clearing it here let the claim register a second endpoint at the same
+    // URL under B, and A's deliveries were then verified with B's id and
+    // token. Kept, the next online activation releases it as A.
+    expect(hoisted.registerTunnelWebhook).not.toHaveBeenCalled();
+    expect(getRegisteredTunnelWebhook()).toEqual({
+      id: "WH-A",
+      profileId: "profile-a",
+    });
+    expect(getTunnelState().webhookError).toBeNull();
   });
 
   it("does nothing at all when the change cannot affect the registration", async () => {
