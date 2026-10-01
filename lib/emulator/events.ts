@@ -51,6 +51,7 @@ import { certificateUrl, EMULATOR_WEBHOOK_ID } from "@/lib/emulator/cert";
 import { getForwardUrl } from "@/lib/env";
 import { isDocumentedSubscriptionStatus } from "@/lib/subscription-status";
 import {
+  asObject,
   authorizationIdFor,
   buildAuthorization,
   buildCapture,
@@ -917,21 +918,24 @@ export interface FaultDeliveryOutcome extends DeliveryOutcome {
  * signing. The amount when the resource carries one, because an amount
  * rewritten in transit is the tampering that costs money; the summary
  * otherwise, so every event type can be tampered with.
+ *
+ * Both money shapes the emulator sends: Payments v2 `{ value,
+ * currency_code }` and the v1 sale and refund `{ total, currency }`
+ * (buildSale, buildSaleRefund in lib/emulator/wire.ts), which every
+ * subscription billing event carries.
  */
 function tamperedBody(envelope: WebhookEnvelope): string {
-  const amount = envelope.resource.amount;
-  if (
-    amount !== null &&
-    typeof amount === "object" &&
-    "value" in amount &&
-    typeof amount.value === "string"
-  ) {
+  const amount = asObject(envelope.resource.amount);
+  const key = (["value", "total"] as const).find(
+    (field) => typeof amount[field] === "string",
+  );
+  if (key) {
     return JSON.stringify({
       ...envelope,
       resource: {
         ...envelope.resource,
         // 25.00 becomes 125.00: still a valid amount, never the signed one.
-        amount: { ...amount, value: `1${amount.value}` },
+        amount: { ...amount, [key]: `1${String(amount[key])}` },
       },
     });
   }

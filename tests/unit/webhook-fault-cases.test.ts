@@ -123,28 +123,46 @@ describe("a forged delivery reaches the handler, fails verification, and a refus
     },
   );
 
-  it("tampers only after signing: the original body still verifies", async () => {
-    const calls = recordFetch(() => new Response(null, { status: 400 }));
-    await fire({ mode: "tampered-body" });
-    const sent = at(calls, 0);
-    const body = JSON.parse(sent.body ?? "{}") as {
-      id: string;
-      resource: { amount: { value: string } };
-    };
-    // Undo the change: the signature was made over exactly this, so the
-    // failure above is the tampering and nothing else.
-    const original = JSON.stringify({
-      ...body,
-      resource: {
-        ...body.resource,
-        amount: {
-          ...body.resource.amount,
-          value: body.resource.amount.value.slice(1),
+  // Both money shapes the emulator sends: the Payments v2 `amount.value` of
+  // a capture, and the v1 `amount.total` every subscription sale carries.
+  it.each([
+    ["value", WEBHOOK_EVENTS.CAPTURE_COMPLETED, undefined],
+    [
+      "total",
+      WEBHOOK_EVENTS.SALE_COMPLETED,
+      {
+        id: "I-TAMPERV1",
+        type: "subscription",
+        amount: 29,
+        currency: "USD",
+      } as const,
+    ],
+  ] as const)(
+    "tampers amount.%s of %s only after signing: the original still verifies",
+    async (field, eventType, resource) => {
+      const calls = recordFetch(() => new Response(null, { status: 400 }));
+      await sandbox.sandboxFireMockWebhook(eventType, resource, {
+        mode: "tampered-body",
+      });
+      const sent = at(calls, 0);
+      const body = JSON.parse(sent.body ?? "{}") as {
+        resource: { amount: Record<string, string> };
+      };
+      const tampered = body.resource.amount[field] ?? "";
+      // The money changed, never the summary: 25.00 became 125.00.
+      expect(tampered).toMatch(/^1\d+\.\d{2}$/);
+      // Undo the change: the signature was made over exactly this, so the
+      // failure above is the tampering and nothing else.
+      const original = JSON.stringify({
+        ...body,
+        resource: {
+          ...body.resource,
+          amount: { ...body.resource.amount, [field]: tampered.slice(1) },
         },
-      },
-    });
-    expect(verifies(sent.headers, original)).toBe(true);
-  });
+      });
+      expect(verifies(sent.headers, original)).toBe(true);
+    },
+  );
 });
 
 describe("stale-timestamp", () => {
