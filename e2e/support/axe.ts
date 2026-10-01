@@ -69,12 +69,14 @@ function report(violations: Violation[]): string {
  *
  * The severity-gated audit below only logs minor and moderate findings, so this
  * pins an advisory that a focused fix cleared (#513). `label` names the surface
- * in the failure report.
+ * in the failure report. `include` narrows the audit to one region, for a
+ * surface where the rule cannot run page-wide (#669).
  */
 export async function expectNoViolationsOfRule(
   page: Page,
   label: string,
   ruleId: string,
+  include?: string,
 ): Promise<void> {
   // A disabled rule would be selected and then switched off, so axe would
   // run nothing and the pin would pass while checking nothing.
@@ -83,10 +85,22 @@ export async function expectNoViolationsOfRule(
       `${ruleId} is disabled in DISABLED_RULES: ${DISABLED_RULES[ruleId]}`,
     );
   }
-  const { violations } = await new AxeBuilder({ page })
+  const audit = new AxeBuilder({ page })
     .withRules(ruleId)
-    .disableRules(Object.keys(DISABLED_RULES))
-    .analyze();
+    .disableRules(Object.keys(DISABLED_RULES));
+  if (include) audit.include(include);
+  const { violations, incomplete } = await audit.analyze();
+  // A rule that throws on one node returns no verdict for any node: axe
+  // files the error under `incomplete` and reports zero violations, so the
+  // pin would pass while checking nothing. Measured on #574: color-contrast
+  // threw on a JSON key in the capture delivery's payload drawer and audited
+  // none of the labels this pin exists for (#669).
+  expect(
+    incomplete.flatMap((result) =>
+      result.error ? [`${result.id}: ${result.error.message}`] : [],
+    ),
+    `${label}: axe could not run ${ruleId}`,
+  ).toEqual([]);
   expect(
     violations.map((violation) => `${violation.impact}: ${violation.id}`),
     `${label}\n${report(violations)}`,
