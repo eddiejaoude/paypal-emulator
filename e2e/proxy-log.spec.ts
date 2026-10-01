@@ -583,8 +583,7 @@ test.describe("Correlating calls with a resource", () => {
       await timeline.press("Enter");
       await page.waitForURL(`**/dashboard/payments/${reportingRowKey}`);
       await page
-        .getByRole("status")
-        .filter({ hasText: "Loading" })
+        .getByTestId("dashboard-loading")
         .waitFor({ state: "detached" });
       // The reporting row, told from the order by what only it shows.
       await expect(
