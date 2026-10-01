@@ -31,7 +31,6 @@ import {
   matches,
   moneyValue,
   required,
-  requiredList,
   SHAPE_NAMED_ISSUES,
   validate,
   type ValidationDetail,
@@ -131,14 +130,13 @@ const ITEM_QUANTITY = /\d+(.\d{1,5})?$/;
  * requires `name`, `quantity` and `unit_amount`, so ABSENCE is the vendored
  * slice's; each rule below is a value the document lets through:
  *
- *   • `name` — `pattern: ^[\S\s]*$` with `minLength: 0`, so `""` and `"   "`
- *     are both names to the schema, and nothing in the slice refuses them.
- *     **Sandbox does not refuse them either**: it answers 201 to a blank
- *     item name and stores it as `" "` (PR #259, credentialed). This rule is
- *     therefore a Studio divergence and not fidelity — kept because
- *     removing it is a behaviour change on a rule that predates #227 and
- *     belongs with a decision about what an offline invoice line should be,
- *     recorded here rather than argued from the document.
+ *   • `name` has NO rule here, and that is the measurement rather than an
+ *     omission. The document's `pattern: ^[\S\s]*$` with `minLength: 0`
+ *     takes `""` and `"   "`, and so does sandbox: 201 to both, stored as
+ *     `" "` (PR #259, credentialed). The `required` that used to sit here
+ *     refused them, and its comment called that fidelity; #265 deleted it.
+ *     An absent name is still the slice's MISSING_REQUIRED_PARAMETER, and
+ *     the "Invoicing v2" contract scenario sends a blank one every run.
  *   • `quantity` — the document types it a STRING matching
  *     `\d+(.\d{1,5})?$`, and sandbox does not enforce the type:
  *     `quantity: 2` is a 201 there, stored as `"2"`. The slice hands the
@@ -161,7 +159,7 @@ function itemDetails(
   const at = `/items/${index}`;
   const unitAmount = asObject(item.unit_amount);
   return [
-    required(`${at}/name`, item.name, "Every invoice item needs a name."),
+    // No `name` rule: sandbox takes a blank one (see the comment above).
     required(
       `${at}/quantity`,
       item.quantity,
@@ -188,6 +186,15 @@ function itemDetails(
 }
 
 /**
+ * `detail.currency_code` in either case, and nothing else. Sandbox answers
+ * 201 to `"usd"` (PR #259, credentialed), so case is not a rule on this
+ * family. A blank, a digit or a symbol has never been sent to it, so those
+ * stay refused: the domain every other family holds, minus the one part
+ * measured false here.
+ */
+const INVOICE_CURRENCY_CODE = /^[A-Za-z]{3}$/;
+
+/**
  * The whole create/update contract in one place: both endpoints take the same
  * invoice body, so a PUT that would be refused by production is refused here
  * for the same reasons.
@@ -198,21 +205,23 @@ function itemDetails(
  * `recipient_info_list` are both `minItems: 0`, and `recipient_info`
  * requires nothing at all.
  *
- * These four are STUDIO's rules, not PayPal's, and this comment used to say
- * otherwise. Measured (PR #259, credentialed): sandbox answers 201 to an
- * invoice with no items and no recipients, and 201 to
- * `detail.currency_code: "usd"`. They predate #227 and are left standing —
- * an offline invoice with nothing on it and nobody to bill teaches nothing —
- * but the reason is Studio's usefulness, and a request they refuse is one
- * sandbox would take.
+ * What is NOT here any more, and why. Measured (PR #259, credentialed):
+ * sandbox answers 201 to an invoice with no `items` and no
+ * `primary_recipients`, and 201 to `detail.currency_code: "usd"`. Two
+ * `requiredList`s and the upper-case half of the currency rule refused all
+ * three, under a comment that first claimed PayPal did and then kept them
+ * for Studio's sake; #265 deleted them. The "Invoicing v2" scenario in
+ * tests/contract/support/scenarios.ts sends each request, so the next
+ * credentialed run measures them again instead of this comment.
+ *
+ * The email rule holds for a recipient who is THERE: with nobody named
+ * there is no address to require. A recipient sent with no address has not
+ * been measured, so that refusal predates the measurement and stands.
  */
 function invoiceBodyDetails(body: Json): Array<ValidationDetail | null> {
   const detail = asObject(body.detail);
-  const recipients = Array.isArray(body.primary_recipients)
-    ? body.primary_recipients
-    : [];
   const items = Array.isArray(body.items) ? body.items : [];
-  const firstRecipient = asObject(asObject(recipients[0]).billing_info);
+  const billing = firstBilling(body);
 
   return [
     currencyCode(
@@ -220,25 +229,55 @@ function invoiceBodyDetails(body: Json): Array<ValidationDetail | null> {
       detail.currency_code,
       'The three-character ISO-4217 currency code, e.g. "USD".',
       SHAPE_NAMED_ISSUES,
+      INVOICE_CURRENCY_CODE,
     ),
-    requiredList(
-      "/items",
-      body.items,
-      "An invoice must carry at least one item.",
-    ),
-    requiredList(
-      "/primary_recipients",
-      body.primary_recipients,
-      "An invoice must name at least one primary recipient.",
-    ),
-    required(
-      "/primary_recipients/0/billing_info/email_address",
-      firstRecipient.email_address,
-      "The recipient's email address is required — it is who the invoice is billed to.",
-    ),
+    billing === null
+      ? null
+      : required(
+          "/primary_recipients/0/billing_info/email_address",
+          billing.email_address,
+          "The recipient's email address is required — it is who the invoice is billed to.",
+        ),
     ...items.flatMap(itemDetails),
   ];
 }
+
+/** The first primary recipient's `billing_info`, or null when none is named. */
+function firstBilling(body: Json): Json | null {
+  const recipients = Array.isArray(body.primary_recipients)
+    ? body.primary_recipients
+    : [];
+  if (recipients.length === 0) return null;
+  return asObject(asObject(recipients[0]).billing_info);
+}
+
+/**
+ * Who a validated body bills, as the row stores it. A body that names nobody
+ * stores `recipient: ""`, the invoices table's own default, and buildInvoice
+ * then leaves `primary_recipients` off rather than echo a recipient nobody
+ * sent.
+ */
+function recipientFrom(
+  body: Json,
+): Pick<Invoice, "recipient" | "recipientName"> {
+  const billing = firstBilling(body);
+  if (billing === null) return { recipient: "" };
+  const name = asObject(billing.name);
+  const fullName =
+    typeof name.full_name === "string" && name.full_name.trim()
+      ? name.full_name.trim()
+      : [name.given_name, name.surname].filter(Boolean).join(" ").trim();
+  return {
+    recipient: String(billing.email_address),
+    ...(fullName ? { recipientName: fullName } : {}),
+  };
+}
+
+/**
+ * What sandbox stores for an item name with nothing in it: `""` and `"   "`
+ * both come back as `" "` (PR #259, credentialed).
+ */
+const BLANK_ITEM_NAME = " ";
 
 /** Read the items out of a validated body, with their money as numbers. */
 function itemsFrom(body: Json): InvoiceItem[] {
@@ -246,8 +285,9 @@ function itemsFrom(body: Json): InvoiceItem[] {
   return raw.map((entry) => {
     const item = asObject(entry);
     const unitAmount = asObject(item.unit_amount);
+    const name = String(item.name);
     return {
-      name: String(item.name),
+      name: name.trim() === "" ? BLANK_ITEM_NAME : name,
       quantity: Math.max(Math.trunc(Number(item.quantity)) || 0, 0),
       unitAmount: Number(unitAmount.value) || 0,
     };
@@ -295,9 +335,6 @@ export async function handleCreateInvoice(
   if (invalid) return invalid;
 
   const detail = asObject(body.detail);
-  const billing = asObject(
-    asObject((body.primary_recipients as unknown[])[0]).billing_info,
-  );
   const items = itemsFrom(body);
   const now = nowIso();
   const invoiceDate =
@@ -318,20 +355,13 @@ export async function handleCreateInvoice(
     typeof detail.invoice_number === "string" && detail.invoice_number.trim()
       ? detail.invoice_number.trim()
       : nextInvoiceNumber(await getHighestInvoiceNumber());
-  const name = asObject(billing.name);
-  const fullName =
-    typeof name.full_name === "string" && name.full_name.trim()
-      ? name.full_name.trim()
-      : [name.given_name, name.surname].filter(Boolean).join(" ").trim();
-
   const invoice: Invoice = {
     // PayPal's own id shape: INV2- plus four dash-separated quads.
     id: `INV2-${randomId(4)}-${randomId(4)}-${randomId(4)}-${randomId(4)}`,
     number,
     status: "DRAFT",
     currency: String(detail.currency_code),
-    recipient: String(billing.email_address),
-    ...(fullName ? { recipientName: fullName } : {}),
+    ...recipientFrom(body),
     items,
     amount: itemTotal(items),
     paidAmount: 0,
@@ -430,18 +460,18 @@ export async function handleUpdateInvoice(
   if (invalid) return invalid;
 
   const detail = asObject(body.detail);
-  const billing = asObject(
-    asObject((body.primary_recipients as unknown[])[0]).billing_info,
-  );
   const items = itemsFrom(body);
+  // The recipient is replaced whole, name included: a PUT that names
+  // somebody else, or nobody, must not leave the old name on the row.
+  const { recipientName: _replaced, ...kept } = existing;
   const updated: Invoice = {
-    ...existing,
+    ...kept,
+    ...recipientFrom(body),
     number:
       typeof detail.invoice_number === "string" && detail.invoice_number.trim()
         ? detail.invoice_number.trim()
         : existing.number,
     currency: String(detail.currency_code),
-    recipient: String(billing.email_address),
     items,
     amount: itemTotal(items),
     ...(typeof detail.note === "string" && detail.note.trim()

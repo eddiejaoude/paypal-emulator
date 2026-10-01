@@ -939,7 +939,10 @@ export interface Invoice {
   number: string;
   status: InvoiceStatus;
   currency: string;
-  /** The recipient's email — the join key the Customers page groups on. */
+  /**
+   * The recipient's email — the join key the Customers page groups on. `""`
+   * when the invoice names nobody, which Invoicing v2 accepts (#265).
+   */
   recipient: string;
   recipientName?: string;
   items: InvoiceItem[];
