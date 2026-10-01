@@ -168,7 +168,7 @@ if (!/(^|\\.)paypal\\.com$/.test(target.hostname)) {
 export function sdkOfflineRun(proxyUrl: string): string {
   return `# Start your app with the preload. PAYPAL_API_BASE goes on the command
 # line because the preload reads it before your framework loads .env.
-# lib/paypal.ts reads the credentials from .env: set PAYPAL_CLIENT_ID and
+# ${SDK_CLIENT_FILE} reads the credentials from .env: set PAYPAL_CLIENT_ID and
 # PAYPAL_CLIENT_SECRET to studio-mock there (Studio accepts any non-empty pair).
 PAYPAL_API_BASE=${proxyUrl} NODE_OPTIONS=--import=./studio-redirect.mjs npm run dev`;
 }
