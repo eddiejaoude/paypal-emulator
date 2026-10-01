@@ -229,6 +229,20 @@ describe("applyScenario", () => {
       headers: {},
     });
     expect(asObject(kept.body).purchase_units).toEqual(typed);
+
+    // One keystroke into the seeded form: the picker lists each leaf as
+    // "only if the request has none yet", so the typed currency stays and
+    // the empty value is filled.
+    const halfBuilt = applyScenario(scenario("card-4012888888881881"), {
+      body: {
+        ...seeded,
+        purchase_units: [{ amount: { currency_code: "EUR", value: "" } }],
+      },
+      headers: {},
+    });
+    expect(asObject(halfBuilt.body).purchase_units).toEqual([
+      { amount: { currency_code: "EUR", value: "10.00" } },
+    ]);
   });
 
   it("sets the negative-testing header as PayPal spells it, and leaves the body alone", () => {

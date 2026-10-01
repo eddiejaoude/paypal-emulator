@@ -73,8 +73,9 @@ export interface SandboxScenario {
   /** Top-level body members the scenario sets, each replaced whole. */
   body?: Readonly<Record<string, unknown>>;
   /**
-   * Top-level body members set only while the draft has no value there yet,
-   * so a request the developer already built keeps its own amount.
+   * Body members filled in leaf by leaf: each leaf is written only while the
+   * draft has no value there yet, so a request the developer already built
+   * keeps its own amount, and a half-built one keeps what was typed.
    */
   fill?: Readonly<Record<string, unknown>>;
   /** The `mock_application_codes` value the scenario sends. */
@@ -335,9 +336,38 @@ function isBlank(value: unknown): boolean {
 }
 
 /**
+ * `fill` written into `current` leaf by leaf, each leaf only where the draft
+ * has nothing yet: a draft with `currency_code` typed and `value` empty keeps
+ * its currency and gains the value, which is what the picker lists. A member
+ * shaped differently from the fill (text where the fill has an object) is the
+ * developer's, and stays as it is.
+ */
+function fillBlanks(current: unknown, fill: unknown): unknown {
+  if (isBlank(current)) return structuredClone(fill);
+  if (Array.isArray(fill)) {
+    if (!Array.isArray(current)) return current;
+    const next: unknown[] = [...current];
+    fill.forEach((value, index) => {
+      next[index] = fillBlanks(current[index], value);
+    });
+    return next;
+  }
+  if (fill !== null && typeof fill === "object") {
+    if (current === null || typeof current !== "object") return current;
+    if (Array.isArray(current)) return current;
+    const next: Record<string, unknown> = { ...current };
+    for (const [key, value] of Object.entries(fill)) {
+      next[key] = fillBlanks(next[key], value);
+    }
+    return next;
+  }
+  return current;
+}
+
+/**
  * The draft with `scenario`'s values written in: its body members replaced,
- * its fill-ins set where the draft had nothing, and the negative-testing
- * header set or removed.
+ * its fill-ins set leaf by leaf where the draft had nothing, and the
+ * negative-testing header set or removed.
  *
  * The header is REMOVED by every scenario that does not send one, because
  * PayPal answers the mocked error ahead of anything in the body: a decline
@@ -367,7 +397,7 @@ export function applyScenario(
       : {};
   const body: Record<string, unknown> = { ...current };
   for (const [key, value] of Object.entries(scenario.fill ?? {})) {
-    if (isBlank(body[key])) body[key] = structuredClone(value);
+    body[key] = fillBlanks(body[key], value);
   }
   for (const [key, value] of Object.entries(scenario.body ?? {})) {
     body[key] = structuredClone(value);
