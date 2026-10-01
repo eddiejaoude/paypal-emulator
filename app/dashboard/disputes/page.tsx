@@ -278,7 +278,7 @@ export default async function DisputesPage({
           label="disputes"
         />
         {/* Its own row rather than the pager's `hint`: beside Prev and Next
-            this sentence squeezes "Page 2 of 2" onto two lines. */}
+            this sentence squeezes "Page 2 of 2" onto two lines (#627). */}
         <p className="border-t border-zinc-800 px-5 py-3 text-xs text-zinc-400">
           Accepting a claim (or a buyer-favor settlement) refunds the capture
           and fires PAYMENT.CAPTURE.REFUNDED + CUSTOMER.DISPUTE.RESOLVED.
