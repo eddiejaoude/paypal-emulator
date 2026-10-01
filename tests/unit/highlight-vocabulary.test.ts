@@ -14,6 +14,7 @@ import {
   sandboxAppEnv,
   sdkInit,
   sdkOfflineRun,
+  sdkShimScriptTag,
   serverAction,
   studioRedirect,
   webhookHandler,
@@ -45,6 +46,10 @@ const SNIPPETS: Record<string, [string, "ts" | "bash"]> = {
   sdkInit: [sdkInit, "ts"],
   studioRedirect: [studioRedirect, "ts"],
   sdkOfflineRun: [sdkOfflineRun("http://localhost:2999/api/paypal"), "bash"],
+  sdkShimScriptTag: [
+    sdkShimScriptTag("http://localhost:2999/api/sdk-shim/v6/1/core"),
+    "ts",
+  ],
   envOffline: [envOffline("http://localhost:2999/api/mock"), "bash"],
   fetchClient: [fetchClient, "ts"],
   serverAction: [serverAction, "ts"],
