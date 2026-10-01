@@ -57,9 +57,29 @@ export interface NormalisedExchange {
 export type DriftField =
   "status" | "keyPaths" | "error.name" | "error.details" | "links";
 
-/** A difference the maintainer has already seen, recorded on the step. */
+/**
+ * A difference the maintainer has already seen, recorded on the step.
+ *
+ * Anchored to the DIFFERENCE, not to the field (#318). An entry that named
+ * only `links` marked whatever the `links` comparison reported as known, so
+ * an answer that moved after the entry was written was absorbed by it
+ * silently: #264's step stayed red only because a second field drifted too.
+ * `sandbox` and `emulator` are the two lines the run prints for the field,
+ * verbatim, so an entry says exactly which difference it accounts for and a
+ * changed answer on that field fails as new, printing what was recorded
+ * beside what arrived.
+ *
+ * The strings rather than a hash, because a reviewer has to be able to read
+ * what an entry pins; and they carry no ids, timestamps or hrefs, because the
+ * projection compares none of those, so the only thing that rewords one is
+ * an answer that changed.
+ */
 export interface KnownDrift {
   field: DriftField;
+  /** The run's `sandbox :` line for this field, verbatim. */
+  sandbox: string;
+  /** The run's `emulator:` line for this field, verbatim. */
+  emulator: string;
   /** Why it differs, and what would have to change to close it. */
   note: string;
 }
@@ -71,6 +91,12 @@ export interface DriftEntry {
   /** True when the step declared this difference, with a reason. */
   known: boolean;
   note?: string;
+  /**
+   * The step's entry for this field when it records a DIFFERENT difference:
+   * the answer moved after the entry was written, so this one is new, and
+   * the failure prints both so the reader can see what changed.
+   */
+  recorded?: KnownDrift;
 }
 
 function objectOf(body: unknown): Record<string, unknown> | null {
@@ -172,13 +198,17 @@ export function driftEntries(
   const entries: DriftEntry[] = [];
 
   const add = (field: DriftField, a: string, b: string): void => {
-    const match = known.find((entry) => entry.field === field);
+    const difference = { field, sandbox: a, emulator: b };
+    const match = known.find((entry) => describes(entry, difference));
+    const recorded =
+      match === undefined
+        ? known.find((entry) => entry.field === field)
+        : undefined;
     entries.push({
-      field,
-      sandbox: a,
-      emulator: b,
+      ...difference,
       known: match !== undefined,
       ...(match ? { note: match.note } : {}),
+      ...(recorded ? { recorded } : {}),
     });
   };
 
@@ -218,6 +248,22 @@ export function driftEntries(
 }
 
 /**
+ * Whether a `knownDrift` entry accounts for one difference: the same field
+ * AND the same two lines. The field alone is not enough (#318), or the entry
+ * absorbs whatever that field reports next.
+ */
+function describes(
+  entry: KnownDrift,
+  difference: Pick<DriftEntry, "field" | "sandbox" | "emulator">,
+): boolean {
+  return (
+    entry.field === difference.field &&
+    entry.sandbox === difference.sandbox &&
+    entry.emulator === difference.emulator
+  );
+}
+
+/**
  * The `knownDrift` entries that no longer describe anything.
  *
  * A recorded difference is a debt, and a debt nobody is told has been paid is
@@ -225,13 +271,17 @@ export function driftEntries(
  * moves), the entry stops matching, and it sits on the step forever telling
  * the next reader the surfaces still disagree. So the absence of a declared
  * difference is a failure too, and the list stays honest by construction.
+ *
+ * An entry whose field still differs, but differently, describes nothing
+ * either, and is stale by the same rule. `assertNoDrift` never gets that far
+ * with one, because the moved difference has already failed as new.
  */
 export function staleKnownDrift(
   entries: readonly DriftEntry[],
   known: readonly KnownDrift[],
 ): DriftField[] {
   return known
-    .filter((entry) => !entries.some((found) => found.field === entry.field))
+    .filter((entry) => !entries.some((found) => describes(entry, found)))
     .map((entry) => entry.field);
 }
 
@@ -299,10 +349,20 @@ export function formatDrift(
     "",
   ];
   for (const entry of entries) {
-    lines.push(`  ${entry.field}${entry.known ? " (known)" : ""}`);
+    const marker = entry.known
+      ? " (known)"
+      : entry.recorded
+        ? " (changed since its knownDrift entry was recorded)"
+        : "";
+    lines.push(`  ${entry.field}${marker}`);
     lines.push(`    sandbox : ${entry.sandbox}`);
     lines.push(`    emulator: ${entry.emulator}`);
     if (entry.note) lines.push(`    note    : ${entry.note}`);
+    if (entry.recorded) {
+      lines.push(`    recorded sandbox : ${entry.recorded.sandbox}`);
+      lines.push(`    recorded emulator: ${entry.recorded.emulator}`);
+      lines.push(`    recorded note    : ${entry.recorded.note}`);
+    }
     lines.push("");
   }
   lines.push(
@@ -313,7 +373,8 @@ export function formatDrift(
     "",
     "  Fix the emulator (lib/emulator/…) so it answers what PayPal answers,",
     "  or — if the difference is deliberate — record it as a knownDrift entry",
-    "  on the step in tests/contract/support/scenarios.ts, with the reason.",
+    "  on the step in tests/contract/support/scenarios.ts: the field, its",
+    "  sandbox and emulator lines above verbatim, and the reason.",
   );
   return lines.join("\n");
 }
