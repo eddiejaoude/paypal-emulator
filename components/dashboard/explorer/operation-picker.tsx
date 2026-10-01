@@ -23,24 +23,17 @@ import type {
 } from "@/lib/explorer/types";
 import { Input } from "@/components/ui/input";
 import { SectionLabel } from "@/components/ui/section-label";
+import { METHOD_STYLES } from "@/components/dashboard/request-styles";
 
 /**
- * Method paint, matched to the API Requests table so one method is one colour
- * across Studio. Never the only carrier of meaning: the chip spells the method
- * out.
+ * Method paint from the API Requests table's own map, so one method is one
+ * color across Studio. Never the only carrier of meaning: the chip spells the
+ * method out.
  */
-export const METHOD_TONE: Record<ExplorerMethod, string> = {
-  GET: "bg-zinc-800 text-zinc-300",
-  POST: "bg-blue-950 text-blue-400",
-  PUT: "bg-amber-950 text-amber-400",
-  PATCH: "bg-amber-950 text-amber-400",
-  DELETE: "bg-red-950 text-red-400",
-};
-
 export function MethodChip({ method }: { method: ExplorerMethod }) {
   return (
     <span
-      className={`flex-shrink-0 rounded px-1.5 py-0.5 font-mono text-[11px] font-semibold ${METHOD_TONE[method]}`}
+      className={`flex-shrink-0 rounded px-1.5 py-0.5 font-mono text-[11px] font-semibold ${METHOD_STYLES[method]}`}
     >
       {method}
     </span>

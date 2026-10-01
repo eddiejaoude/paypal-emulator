@@ -24,7 +24,7 @@ import { explainPayPalError } from "@/lib/paypal-errors";
 import { fmtTimeWithSeconds, httpStatusClass } from "@/lib/format";
 import { ErrorExplanationCard } from "@/components/dashboard/error-explanation-card";
 import {
-  METHOD_STYLES,
+  methodStyle,
   TARGET_STYLES,
 } from "@/components/dashboard/request-styles";
 import { InspectJourneyLink } from "@/components/dashboard/inspect-journey-link";
@@ -801,7 +801,7 @@ export function RequestsClient({
                       </td>
                       <td className="px-4 py-3.5">
                         <span
-                          className={`mr-2 rounded px-1.5 py-0.5 font-mono text-[11px] font-semibold ${METHOD_STYLES[log.method] ?? "bg-zinc-800 text-zinc-300"}`}
+                          className={`mr-2 rounded px-1.5 py-0.5 font-mono text-[11px] font-semibold ${methodStyle(log.method)}`}
                         >
                           {log.method}
                         </span>

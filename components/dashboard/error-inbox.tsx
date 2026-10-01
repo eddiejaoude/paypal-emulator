@@ -1,6 +1,6 @@
 import { ErrorExplanationCard } from "@/components/dashboard/error-explanation-card";
 import {
-  METHOD_STYLES,
+  methodStyle,
   TARGET_STYLES,
 } from "@/components/dashboard/request-styles";
 import { ButtonLink } from "@/components/ui/button";
@@ -168,7 +168,7 @@ function GroupCard({ group }: { group: ErrorGroup }) {
             </span>
             <span className="flex flex-wrap items-center gap-2 text-xs">
               <span
-                className={`rounded px-1.5 py-0.5 font-mono text-[11px] font-semibold ${METHOD_STYLES[group.method] ?? "bg-zinc-800 text-zinc-300"}`}
+                className={`rounded px-1.5 py-0.5 font-mono text-[11px] font-semibold ${methodStyle(group.method)}`}
               >
                 {group.method}
               </span>

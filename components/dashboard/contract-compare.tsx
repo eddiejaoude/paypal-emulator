@@ -25,7 +25,7 @@ import {
   type ResourceRef,
 } from "@/lib/request-correlation";
 import {
-  METHOD_STYLES,
+  methodStyle,
   TARGET_STYLES,
 } from "@/components/dashboard/request-styles";
 import { chipStyles, type ChipHue } from "@/components/ui/badge";
@@ -107,7 +107,7 @@ function Call({ log }: { log: ApiLogEntry }) {
   return (
     <span className="inline-flex min-w-0 flex-wrap items-center gap-2">
       <span
-        className={`rounded px-1.5 py-0.5 font-mono text-[11px] font-semibold ${METHOD_STYLES[log.method] ?? "bg-zinc-800 text-zinc-300"}`}
+        className={`rounded px-1.5 py-0.5 font-mono text-[11px] font-semibold ${methodStyle(log.method)}`}
       >
         {log.method}
       </span>
