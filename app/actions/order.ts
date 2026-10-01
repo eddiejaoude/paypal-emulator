@@ -35,6 +35,7 @@ import {
 } from "@/app/actions/result";
 import { setPaymentStatus, getPaymentById } from "@/lib/sync-store";
 import { isPayPalId, parseMoney } from "@/lib/action-input";
+import { roundMinorUnits } from "@/lib/money";
 import {
   getPayPalToken,
   capturePayPalOrder,
@@ -191,8 +192,9 @@ export async function refundOrderAction(
     // emulator refuses it too (REFUND_AMOUNT_EXCEEDED) — this is what keeps
     // the request off the wire, and it is the only place the ceiling can be
     // named in the developer's own currency.
-    const remaining =
-      Math.round((order.amount - (order.refundedAmount ?? 0)) * 100) / 100;
+    const remaining = roundMinorUnits(
+      order.amount - (order.refundedAmount ?? 0),
+    );
     if (Number(value) > remaining) {
       return fail(
         `A refund of ${value} exceeds the ${remaining.toFixed(2)} ${order.currency} still refundable on ${orderId}.`,

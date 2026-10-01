@@ -51,6 +51,7 @@ import { qrPng } from "@/lib/qr";
 import { WEBHOOK_EVENTS } from "@/types";
 import type { Invoice, InvoiceItem, InvoicePayment } from "@/types";
 import { nowIso } from "@/lib/now";
+import { roundMinorUnits } from "@/lib/money";
 
 /**
  * The invoice number format Studio mints and increments: PayPal's own default
@@ -260,7 +261,7 @@ function itemTotal(items: InvoiceItem[]): number {
     (sum, item) => sum + item.quantity * item.unitAmount,
     0,
   );
-  return Math.round(total * 100) / 100;
+  return roundMinorUnits(total);
 }
 
 // ─── Endpoints ───────────────────────────────────────────────────────────────
@@ -566,11 +567,11 @@ export async function handleRecordInvoicePayment(
     );
   }
 
-  const due = Math.round((invoice.amount - invoice.paidAmount) * 100) / 100;
+  const due = roundMinorUnits(invoice.amount - invoice.paidAmount);
   const amount =
     requested === undefined || requested === null
       ? due
-      : Math.round(Number(requested) * 100) / 100;
+      : roundMinorUnits(Number(requested));
   if (!(amount > 0)) {
     return unprocessable(
       "INVALID_PAYMENT_AMOUNT",
