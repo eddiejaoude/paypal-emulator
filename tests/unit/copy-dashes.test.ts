@@ -88,29 +88,19 @@ const OWNED_ELSEWHERE: ReadonlyArray<{
   text?: string;
   reason: string;
 }> = [
-  ...[
-    "components/dashboard/payments-client.tsx",
-    "lib/mock.ts",
-    "lib/emulator/handlers/subscriptions.ts",
-  ].map((file) => ({
-    file,
-    reason: "#482 (PR #645) rewrites this file's copy",
-  })),
-  ...[
-    "app/dashboard/customers/page.tsx",
-    "app/dashboard/logs/page.tsx",
-    "app/dashboard/page.tsx",
-    "app/dashboard/payouts/[id]/page.tsx",
-    "app/dashboard/settings/page.tsx",
-    "components/dashboard/handler-coverage.tsx",
-    "components/dashboard/settings-credentials.tsx",
-    "lib/format.ts",
-  ].map((file) => ({
-    file,
-    text: "\u2014",
-    reason: "#578 (PR #597) gives this empty value a word",
-  })),
-];
+  "app/dashboard/customers/page.tsx",
+  "app/dashboard/logs/page.tsx",
+  "app/dashboard/page.tsx",
+  "app/dashboard/payouts/[id]/page.tsx",
+  "app/dashboard/settings/page.tsx",
+  "components/dashboard/handler-coverage.tsx",
+  "components/dashboard/settings-credentials.tsx",
+  "lib/format.ts",
+].map((file) => ({
+  file,
+  text: "\u2014",
+  reason: "#578 (PR #597) gives this empty value a word",
+}));
 
 function ownedElsewhere(literal: Literal): boolean {
   return OWNED_ELSEWHERE.some(
