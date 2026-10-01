@@ -197,13 +197,25 @@ export function SyncIndicator({
         // run is in Sync History, and the type stays stale on the chip.
       }
     }
-    void resume();
+    // The mount check waits for the document to finish loading. A sync that
+    // changed rows refreshes the route, and a refresh that lands while the
+    // page is still streaming in competes with its first render: on the
+    // production build that left a second, hidden copy of the page's
+    // content in the DOM. Nothing about an automatic refresh is urgent
+    // enough to race the page the developer just opened.
+    function onLoad() {
+      void resume();
+    }
+    if (document.readyState === "complete") void resume();
+    else window.addEventListener("load", onLoad, { once: true });
     function onVisibilityChange() {
       void resume();
     }
     document.addEventListener("visibilitychange", onVisibilityChange);
-    return () =>
+    return () => {
+      window.removeEventListener("load", onLoad);
       document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
   }, [resumeRefused, fetchStatus]);
 
   // ── Sync handlers ──────────────────────────────────────────────────────────

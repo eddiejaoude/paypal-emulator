@@ -106,6 +106,30 @@ describe("a tab that is visible", () => {
     expect(actions.syncDataType).not.toHaveBeenCalled();
   });
 
+  it("waits for the page to finish loading before it asks", async () => {
+    // A sync that changes rows refreshes the route; one landing while the
+    // page is still streaming in left a hidden duplicate of its content.
+    Object.defineProperty(document, "readyState", {
+      configurable: true,
+      get: () => "interactive",
+    });
+    try {
+      render(<SyncIndicator initialStatus={status({ plans: 10 * MINUTE })} />);
+      await Promise.resolve();
+      expect(actions.syncDueOnResume).not.toHaveBeenCalled();
+
+      act(() => {
+        window.dispatchEvent(new Event("load"));
+      });
+      await waitFor(() =>
+        expect(actions.syncDueOnResume).toHaveBeenCalledTimes(1),
+      );
+    } finally {
+      // The own property shadows jsdom's getter; removing it restores that.
+      Reflect.deleteProperty(document, "readyState");
+    }
+  });
+
   it("asks for overdue webhook endpoints too", async () => {
     render(<SyncIndicator initialStatus={status({ endpoints: DUE_MS })} />);
 
