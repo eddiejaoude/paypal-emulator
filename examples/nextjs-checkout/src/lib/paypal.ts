@@ -151,9 +151,14 @@ type Credentials = {
   clientSecret: string;
 };
 
+type PendingTokenExchange = {
+  request: Promise<PayPalResult<string>>;
+  requestId: string;
+};
+
 const globalForToken = globalThis as unknown as {
   __nextjsCheckoutTokenCache?: Map<string, TokenCacheEntry>;
-  __nextjsCheckoutTokenRequests?: Map<string, Promise<PayPalResult<string>>>;
+  __nextjsCheckoutTokenRequests?: Map<string, PendingTokenExchange>;
 };
 
 function tokenCacheKey(
@@ -306,8 +311,17 @@ function retryAfterMs(value: string | null): number {
   return Math.min(Math.max(retryAt - Date.now(), 0), MAX_RATE_LIMIT_DELAY_MS);
 }
 
+/**
+ * `requestId` is the caller's correlation id, passed down explicitly rather
+ * than read from module scope, so two requests in flight at once can never
+ * log each other's id. It is the field name the webhook route logs too.
+ * `target` and `path` match `paypal_request_failed`: they name which call
+ * failed, and an order lookup's path carries the order id its page was given.
+ */
 function paypalFailureMessage(
   target: CheckoutTarget,
+  requestId: string,
+  path: string,
   response: Response,
   value: unknown,
 ): string {
@@ -318,6 +332,9 @@ function paypalFailureMessage(
   if (debugId) {
     console.error({
       event: "paypal_api_error",
+      requestId,
+      target,
+      path,
       status: response.status,
       errorName,
       issue,
@@ -342,6 +359,7 @@ function paypalFailureMessage(
 
 async function requestJson(
   target: CheckoutTarget,
+  requestId: string,
   path: string,
   init: RequestInit,
 ): Promise<RequestResult> {
@@ -374,6 +392,7 @@ async function requestJson(
       // and the error keeps its cause because it is logged whole.
       console.error({
         event: "paypal_request_failed",
+        requestId,
         target,
         path,
         ...failure,
@@ -407,7 +426,7 @@ async function requestJson(
     if (!response.ok) {
       return {
         ok: false,
-        message: paypalFailureMessage(target, response, value),
+        message: paypalFailureMessage(target, requestId, path, response, value),
       };
     }
 
@@ -417,12 +436,13 @@ async function requestJson(
 
 async function exchangeAccessToken(
   target: CheckoutTarget,
+  requestId: string,
   { clientId, clientSecret }: Credentials,
   cacheKey: string,
 ): Promise<PayPalResult<string>> {
   const copy = CHECKOUT_TARGET_COPY[target];
   const encoded = Buffer.from(`${clientId}:${clientSecret}`).toString("base64");
-  const result = await requestJson(target, "/v1/oauth2/token", {
+  const result = await requestJson(target, requestId, "/v1/oauth2/token", {
     method: "POST",
     headers: {
       Authorization: `Basic ${encoded}`,
@@ -465,6 +485,7 @@ async function exchangeAccessToken(
 
 async function accessToken(
   target: CheckoutTarget,
+  requestId: string,
 ): Promise<PayPalResult<string>> {
   const identity = credentials(target);
   if (!identity.ok) return identity;
@@ -483,18 +504,39 @@ async function accessToken(
   }
   if (cached) tokens.delete(cacheKey);
 
+  // A request that joins a pending exchange shares its outcome, so a failed
+  // exchange is logged once, under the id of the request that started it. The
+  // joiner logs one line about the join, not the PayPal call, so searching its
+  // own id leads to the starter's id and the error logged under it.
   const requests = (globalForToken.__nextjsCheckoutTokenRequests ??= new Map());
   const pending = requests.get(cacheKey);
-  if (pending) return pending;
+  if (pending) {
+    const result = await pending.request;
+    if (!result.ok) {
+      console.warn({
+        event: "paypal_token_exchange_shared",
+        requestId,
+        sharedWith: pending.requestId,
+        target,
+      });
+    }
+    return result;
+  }
 
-  const request = exchangeAccessToken(target, identity.value, cacheKey);
-  requests.set(cacheKey, request);
+  const request = exchangeAccessToken(
+    target,
+    requestId,
+    identity.value,
+    cacheKey,
+  );
+  const exchange = { request, requestId };
+  requests.set(cacheKey, exchange);
   void request.then(
     () => {
-      if (requests.get(cacheKey) === request) requests.delete(cacheKey);
+      if (requests.get(cacheKey) === exchange) requests.delete(cacheKey);
     },
     () => {
-      if (requests.get(cacheKey) === request) requests.delete(cacheKey);
+      if (requests.get(cacheKey) === exchange) requests.delete(cacheKey);
     },
   );
   return request;
@@ -570,13 +612,14 @@ function parseOrder(
 
 async function authorizedRequest(
   target: CheckoutTarget,
+  requestId: string,
   path: string,
   init: RequestInit,
 ): Promise<RequestResult> {
-  const token = await accessToken(target);
+  const token = await accessToken(target, requestId);
   if (!token.ok) return token;
 
-  return requestJson(target, path, {
+  return requestJson(target, requestId, path, {
     ...init,
     headers: {
       ...init.headers,
@@ -602,34 +645,46 @@ export async function createOrder(input: {
   }
 
   const appUrl = demoAppUrl();
-  const result = await authorizedRequest(input.target, "/v2/checkout/orders", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "PayPal-Request-Id": input.requestId,
-    },
-    body: JSON.stringify({
-      intent: "CAPTURE",
-      purchase_units: [
-        {
-          amount: {
-            currency_code: input.currency,
-            value: (input.amountMinor / 100).toFixed(2),
-          },
-        },
-      ],
-      application_context: {
-        return_url: new URL("/checkout/complete", appUrl).toString(),
-        cancel_url: new URL("/checkout/cancel", appUrl).toString(),
+  // The idempotency key doubles as the correlation id: a retry with the same
+  // key is the same operation, so its log lines belong together.
+  const result = await authorizedRequest(
+    input.target,
+    input.requestId,
+    "/v2/checkout/orders",
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "PayPal-Request-Id": input.requestId,
       },
-    }),
-  });
+      body: JSON.stringify({
+        intent: "CAPTURE",
+        purchase_units: [
+          {
+            amount: {
+              currency_code: input.currency,
+              value: (input.amountMinor / 100).toFixed(2),
+            },
+          },
+        ],
+        application_context: {
+          return_url: new URL("/checkout/complete", appUrl).toString(),
+          cancel_url: new URL("/checkout/cancel", appUrl).toString(),
+        },
+      }),
+    },
+  );
 
   return result.ok ? parseOrder(input.target, result.value) : result;
 }
 
+/**
+ * `requestId` only correlates this read's log lines: a GET is safe to repeat,
+ * so it is not sent to PayPal as an idempotency key.
+ */
 export async function getOrder(
   orderId: string,
+  requestId: string,
   target: CheckoutTarget,
 ): Promise<PayPalResult<PayPalOrder>> {
   if (!isValidOrderId(orderId)) {
@@ -638,6 +693,7 @@ export async function getOrder(
 
   const result = await authorizedRequest(
     target,
+    requestId,
     `/v2/checkout/orders/${encodeURIComponent(orderId)}`,
     { method: "GET" },
   );
@@ -661,6 +717,7 @@ export async function captureOrder(
 
   const result = await authorizedRequest(
     target,
+    requestId,
     `/v2/checkout/orders/${encodeURIComponent(orderId)}/capture`,
     {
       method: "POST",
@@ -808,6 +865,7 @@ export function webhookVerificationTarget(headers: Headers): CheckoutTarget {
 export async function verifyWebhookDelivery(input: {
   eventJson: string;
   headers: Headers;
+  requestId: string;
   target: CheckoutTarget;
 }): Promise<PayPalResult<true>> {
   const { values } = webhookSignatureInputs(input.headers);
@@ -821,6 +879,7 @@ export async function verifyWebhookDelivery(input: {
 
   const result = await authorizedRequest(
     input.target,
+    input.requestId,
     "/v1/notifications/verify-webhook-signature",
     {
       method: "POST",

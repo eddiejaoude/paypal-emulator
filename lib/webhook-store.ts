@@ -16,6 +16,14 @@ import { LIKE_ESCAPE, likeContains, likeStartsWith } from "./sql-like";
 import { extractEventRefs } from "./event-mapping";
 import { WEBHOOK_EVENTS } from "@/types";
 import { nowIso } from "@/lib/now";
+import {
+  attemptHealthSample,
+  deliveryHealthSamples,
+  type HandlerOutcome,
+  type HealthSample,
+  type WebhookHealthFilter,
+} from "./health-history";
+import { recordHealthSamples } from "./health-history-store";
 
 /**
  * Webhook event store — backed by the current environment's SQLite file.
@@ -423,10 +431,32 @@ export function eventUpserts(events: ReceivedEvent[]) {
  * Insert a received event, refreshing the stored row when it is already
  * there. Used by the emulator and the sample-data seeder, where re-running
  * intentionally refreshes the fixed-id sample rows.
+ *
+ * The emulator calls this once per event it fires, so that is when the
+ * delivery reaches the health history. The seeder writes through addEvents,
+ * and its fixed-id samples are excluded by id regardless.
  */
 export async function addEvent(event: ReceivedEvent): Promise<void> {
   const db = await getDb();
   await db.execute(eventUpsert(event));
+  await recordHealthSamples(storedDeliverySamples(event));
+}
+
+/**
+ * What a newly stored delivery adds to the health history (#353): its
+ * verdict, once it has one, and any forward attempt it was stored with. A
+ * seeded sample adds nothing, the exclusion lib/webhook-health.ts makes.
+ */
+function storedDeliverySamples(event: ReceivedEvent): HealthSample[] {
+  if (isMockEvent(event)) return [];
+  return [
+    ...deliveryHealthSamples({
+      verification: event.verification ?? "unverified",
+      blocked: Boolean(event.forwardBlockReason),
+      receivedAt: event.receivedAt,
+    }),
+    ...event.attempts.map(attemptHealthSample),
+  ];
 }
 
 /**
@@ -502,6 +532,7 @@ export async function addEventIfNew(event: ReceivedEvent): Promise<boolean> {
     args: eventInsertArgs(event),
   });
   if (result.rowsAffected === 0) return false;
+  await recordHealthSamples(storedDeliverySamples(event));
 
   // Bounded storage for the one surface the internet can reach. Runs only
   // when the row just written is itself prunable, so a verified delivery
@@ -579,6 +610,80 @@ export async function getEventsPage(opts: {
     args,
   });
   return result.rows.map(rowToEventSummary);
+}
+
+/**
+ * The status predicate for one handler class, over an attempt's JSON. The
+ * same split handlerOutcome (lib/health-history.ts) counts by: a fetch
+ * status is always 200 to 599, so "5xx" is everything outside 200 to 499.
+ */
+const HANDLER_STATUS_SQL: Record<HandlerOutcome, string> = {
+  "2xx": "BETWEEN 200 AND 299",
+  "3xx": "BETWEEN 300 AND 399",
+  "4xx": "BETWEEN 400 AND 499",
+  "5xx": "NOT BETWEEN 200 AND 499",
+  "no-answer": "IS NULL",
+};
+
+/**
+ * One page of the stored deliveries a health count came from (#353), newest
+ * first, with how many there are.
+ *
+ * The window is the count's own: a verdict was counted in the bucket of the
+ * moment its delivery arrived, so verdicts filter on `received_at`, while a
+ * handler answer was counted in the bucket of its attempt, so those filter on
+ * the attempt's timestamp and list each delivery with at least one such
+ * attempt. An attempt cannot precede its delivery, so `received_at < to`
+ * bounds the scan the JSON test runs over. Seeded samples are excluded here
+ * as they are from the counts.
+ */
+export async function getEventsForHealth(
+  filter: WebhookHealthFilter,
+  page: { limit: number; offset: number },
+): Promise<{ events: ReceivedEventSummary[]; total: number }> {
+  const db = await getDb();
+  const { from, to } = filter.range;
+  let predicate: string;
+  let args: string[];
+  switch (filter.metric) {
+    case "verification":
+      predicate = `verification = ? AND received_at >= ? AND received_at < ?`;
+      args = [filter.outcome, from, to];
+      break;
+    case "forward-policy":
+      predicate = `verification <> 'verification-pending'
+                   AND forward_block_reason IS ${filter.outcome === "refused" ? "NOT NULL" : "NULL"}
+                   AND received_at >= ? AND received_at < ?`;
+      args = [from, to];
+      break;
+    case "handler":
+      predicate = `received_at < ?
+                   AND EXISTS (
+                     SELECT 1 FROM json_each(webhook_events.attempts) AS attempt
+                      WHERE json_extract(attempt.value, '$.timestamp') >= ?
+                        AND json_extract(attempt.value, '$.timestamp') < ?
+                        AND json_extract(attempt.value, '$.status')
+                            ${HANDLER_STATUS_SQL[filter.outcome]})`;
+      args = [to, from, to];
+      break;
+  }
+  const where = `WHERE id NOT LIKE ? ${LIKE_ESCAPE} AND ${predicate}`;
+  const whereArgs = [likeStartsWith(MOCK_EVENT_ID_PREFIX), ...args];
+  const [result, count] = await Promise.all([
+    db.execute({
+      sql: `SELECT ${EVENT_COLUMNS} FROM webhook_events ${where}
+            ORDER BY received_at DESC, id LIMIT ? OFFSET ?`,
+      args: [...whereArgs, page.limit, page.offset],
+    }),
+    db.execute({
+      sql: `SELECT COUNT(*) AS count FROM webhook_events ${where}`,
+      args: whereArgs,
+    }),
+  ]);
+  return {
+    events: result.rows.map(rowToEventSummary),
+    total: Number(count.rows[0]?.count ?? 0),
+  };
 }
 
 /** Per-event-type delivery aggregate for the handler coverage report. */
@@ -799,13 +904,19 @@ export async function addAttempt(
   const db = await getDb();
   const accepted =
     attempt.status !== null && attempt.status >= 200 && attempt.status < 300;
-  await db.execute({
+  const result = await db.execute({
     sql: `UPDATE webhook_events
              SET attempts = json_insert(attempts, '$[#]', json(?)),
                  forwarded = CASE WHEN ? THEN 1 ELSE forwarded END
            WHERE id = ?`,
     args: [JSON.stringify(attempt), accepted ? 1 : 0, id],
   });
+  // Every attempt is one handler answer in the health history (#353), in the
+  // bucket of the attempt itself: a retry an hour later is evidence about
+  // the handler an hour later.
+  if (result.rowsAffected > 0 && !isMockEvent({ id })) {
+    await recordHealthSamples([attemptHealthSample(attempt)]);
+  }
 }
 
 /**
@@ -976,11 +1087,15 @@ export async function resolvePendingVerification(
   },
 ): Promise<boolean> {
   const db = await getDb();
+  // RETURNING the receipt time: a settled verdict is counted in the bucket
+  // of the moment the delivery arrived (#353), so the Webhooks list a health
+  // count links to, filtered on received_at, holds exactly what it counted.
   const result = next.headers
     ? await db.execute({
         sql: `UPDATE webhook_events
                  SET verification = ?, forward_block_reason = ?, headers = ?
-               WHERE id = ? AND verification = 'verification-pending'`,
+               WHERE id = ? AND verification = 'verification-pending'
+           RETURNING received_at`,
         args: [
           next.verification,
           next.blockReason,
@@ -991,10 +1106,22 @@ export async function resolvePendingVerification(
     : await db.execute({
         sql: `UPDATE webhook_events
                  SET verification = ?, forward_block_reason = ?
-               WHERE id = ? AND verification = 'verification-pending'`,
+               WHERE id = ? AND verification = 'verification-pending'
+           RETURNING received_at`,
         args: [next.verification, next.blockReason, id],
       });
-  return result.rowsAffected > 0;
+  const settled = result.rows[0];
+  if (!settled) return false;
+  if (!isMockEvent({ id })) {
+    await recordHealthSamples(
+      deliveryHealthSamples({
+        verification: next.verification,
+        blocked: next.blockReason !== null,
+        receivedAt: String(settled.received_at),
+      }),
+    );
+  }
+  return true;
 }
 
 /** How many stored deliveries are still waiting on a verification answer. */

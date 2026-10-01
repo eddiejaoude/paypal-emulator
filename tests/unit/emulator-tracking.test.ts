@@ -381,6 +381,33 @@ describe("PATCH /v2/checkout/orders/{id}/trackers/{tracker_id}", () => {
     ]);
   });
 
+  it("drops a field tracker_item does not declare from patched items", async () => {
+    // A patch `value` is free-form, so the handler narrows the items where
+    // the create declares them, `order_tracker_request.items` (#378).
+    const order = await capturedOrder("ORD-TRK020");
+    await call("POST", ["v2", "checkout", "orders", order.id, "track"], {
+      capture_id: "CAP-TRK020",
+      tracking_number: "2020",
+      carrier: "USPS",
+    });
+    const res = await call(
+      "PATCH",
+      ["v2", "checkout", "orders", order.id, "trackers", "CAP-TRK020-2020"],
+      [
+        {
+          op: "replace",
+          path: "/items",
+          value: [{ name: "Mug", quantity: "1", junk: "kept?" }],
+        },
+      ],
+    );
+    expect(res.status).toBe(204);
+    const after = await call("GET", ["v2", "checkout", "orders", order.id]);
+    expect(at(trackers(after), 0).items).toEqual([
+      { name: "Mug", quantity: "1" },
+    ]);
+  });
+
   it("replaces items and notify_payer, and refuses anything else", async () => {
     const order = await capturedOrder("ORD-TRK006");
     await call("POST", ["v2", "checkout", "orders", order.id, "track"], {

@@ -131,7 +131,6 @@ describe("setup tokens", () => {
           usage_type: "MERCHANT",
           usage_pattern: "SUBSCRIPTION_PREPAID",
           description: "Studio subscription",
-          email_address: "buyer@personal.example.com",
         },
       },
     });

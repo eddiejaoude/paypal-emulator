@@ -13,6 +13,7 @@ import "server-only";
 
 import type { Row } from "@libsql/client";
 import { getDb, removeOrphanedEnvDbs } from "./db";
+import { roundMinorUnits } from "./money";
 import { parseEnum, parseJson } from "./row-parse";
 import { LIKE_ESCAPE, likeContains } from "./sql-like";
 import { orderRowKey } from "./payment-key";
@@ -65,27 +66,10 @@ export interface SyncMeta {
 
 // ─── Money ───────────────────────────────────────────────────────────────────
 //
-// Amounts are stored as REAL, so a sum of them is a binary floating point
-// sum: 149.99 + 89.00 + 59.00 lands a fraction of a cent off, and the
-// Overview, the customer profiles and the MCP tools all report those sums
-// verbatim. Every aggregate is therefore rounded to the currency's minor
-// units — in SQL where it is summed, and again here where sums are combined.
-//
-// This is a floor, not a fix for the representation: storing minor units as
-// INTEGER is the real answer, and it is a migration of every amount column
-// and every writer. What this guarantees is narrower and worth having on its
-// own: no unrounded float reaches a caller.
-
-/**
- * Round a money figure to two decimal places — the minor units of every
- * currency Studio handles.
- *
- * The one place that knowledge lives. Every JS-side sum of stored amounts
- * ends here, so a caller can never publish `189.99999999999997`.
- */
-export function roundMinorUnits(value: number): number {
-  return Math.round(value * 100) / 100;
-}
+// Amounts are stored as REAL, so the Overview, the customer profiles and the
+// MCP tools would otherwise report float sums verbatim. Every aggregate is
+// rounded to the currency's minor units: in SQL where it is summed, and again
+// here, through roundMinorUnits (lib/money.ts), where sums are combined.
 
 const PAYMENT_STATUSES: readonly PaymentStatus[] = [
   "COMPLETED",
@@ -628,9 +612,14 @@ export async function getCompletedOrderChoices(
 export interface PaymentFilters {
   /**
    * Substring match against Studio's row key, PayPal's transaction_id,
-   * customer email, and display name. Both ids are searched so pasting a
-   * transaction_id from the PayPal dashboard finds every row reported under
-   * it, not just the one whose row key happens to start with it.
+   * customer email, and display name. A key lib/payment-key.ts derives
+   * starts with the row's transaction_id (see the pre-sync search in
+   * lib/paypal.ts, #364), and a row migrated from the pre-row-key shape
+   * keeps that id as its key (lib/db.ts, migratePaymentsTable), so for those
+   * rows the transaction_id clause adds nothing. It stays because
+   * paymentInsert stores whatever key its caller hands it rather than
+   * deriving one, so a pasted transaction_id is matched against the column
+   * that holds PayPal's own id, not against how a writer keyed the row.
    */
   q?: string;
   /** Inclusive ISO dates (yyyy-mm-dd). */
@@ -2204,6 +2193,7 @@ export async function resetAllStudioData(): Promise<void> {
       `DELETE FROM api_logs`,
       `DELETE FROM api_log_resources`,
       `DELETE FROM journeys`,
+      `DELETE FROM health_buckets`,
     ],
     "write",
   );
