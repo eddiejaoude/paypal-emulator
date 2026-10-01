@@ -33,6 +33,12 @@ import type { EmulatorResponse } from "@/lib/emulator/wire";
 // revalidatePath needs a Next request context these actions never have here.
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
+// The actions refuse a non-local caller (assertLocalRequest, #525), which
+// needs a request context to read a Host from: the dashboard's own loopback.
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers({ host: "127.0.0.1:2999" }),
+}));
+
 // The one seam: offline, lib/paypal-api POSTs to the emulator's HTTP route,
 // and no server is listening in a unit run. The emulator's state changes that
 // normally follow are applied explicitly where a test depends on them.

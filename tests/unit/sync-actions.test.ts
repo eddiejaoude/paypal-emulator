@@ -49,6 +49,12 @@ tempDataDir("sync-actions", {
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
+// The actions refuse a non-local caller (assertLocalRequest, #525), which
+// needs a request context to read a Host from: the dashboard's own loopback.
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers({ host: "127.0.0.1:2999" }),
+}));
+
 // `fetch` stays the seam for every row below; this one export is spied so the
 // ONE case it cannot reach is testable: the token mint throwing a value with
 // no message. `paypalRequest` normalizes every transport failure into a

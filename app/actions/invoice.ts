@@ -12,11 +12,16 @@
  * Each action drives the emulator's own handler rather than re-implementing
  * the transition, so the button and a developer's own POST to /api/mock reach
  * the identical state machine and fire the identical webhook.
+ *
+ * Offline-only gates the mode, not the caller, so every action also goes
+ * through `assertLocalRequest`: a tunnelled or cross-origin caller must not
+ * rewrite the developer's local invoices either (#525).
  */
 
 import { isOffline } from "@/lib/env";
 import {
   type ActionResult,
+  assertLocalRequest,
   fail,
   failThrown,
   refreshDashboard,
@@ -39,6 +44,9 @@ export type InvoiceActionResult = ActionResult<{
   href?: string;
   hrefLabel?: string;
 }>;
+
+/** Names the surface in `assertLocalRequest`'s refusal. */
+const SURFACE = "invoice action";
 
 const OFFLINE_ONLY =
   "Invoice actions are offline-only — they drive Studio's emulator, whose " +
@@ -115,6 +123,7 @@ async function run(
 export async function sendInvoiceAction(
   id: string,
 ): Promise<InvoiceActionResult> {
+  await assertLocalRequest(SURFACE);
   return run(id, undefined, () => handleSendInvoice(id));
 }
 
@@ -167,6 +176,7 @@ export async function recordInvoicePaymentAction(
   id: string,
   amount?: number,
 ): Promise<InvoiceActionResult> {
+  await assertLocalRequest(SURFACE);
   // Parsed here, not `toFixed(2)`-ed into the body: an unchecked NaN reached
   // the handler as the string "NaN", which is a 400 phrased as a schema
   // violation rather than an answer the developer can act on.
@@ -215,6 +225,7 @@ async function overDue(
 export async function cancelInvoiceAction(
   id: string,
 ): Promise<InvoiceActionResult> {
+  await assertLocalRequest(SURFACE);
   return run(id, WEBHOOK_EVENTS.INVOICE_CANCELLED, () =>
     handleCancelInvoice(id),
   );

@@ -5,9 +5,18 @@
  * Dogfoods the emulator's own approve endpoint, then resolves where the
  * "buyer" should be sent next (the order's return_url, if the create-order
  * call supplied one — with ?token=&PayerID= appended like real PayPal).
+ *
+ * Offline-only gates the mode, not the caller, so the action also goes
+ * through `assertLocalRequest`: approving an order is a state change in the
+ * developer's local data (#525).
  */
 
-import { type ActionResult, fail, requireOffline } from "@/app/actions/result";
+import {
+  type ActionResult,
+  assertLocalRequest,
+  fail,
+  requireOffline,
+} from "@/app/actions/result";
 import { handleEmulatorRequest } from "@/lib/emulator/handlers";
 import { getApprovalContext } from "@/lib/emulator/approval-context";
 import { errorBodyMessage } from "@/lib/paypal-errors";
@@ -35,6 +44,7 @@ const APPROVAL_REFUSED =
 export async function approveOrderAction(
   token: string,
 ): Promise<ApproveOrderResult> {
+  await assertLocalRequest("order approval");
   const guard = await requireOffline(
     "The emulator is disabled while Studio shows real PayPal data.",
   );
