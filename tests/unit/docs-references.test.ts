@@ -802,10 +802,12 @@ describe("UI labels the docs quote in bold", () => {
  * carried 141 of them before this guard, which is what remembering the
  * rule produced.
  *
- * Two things are not prose and are skipped:
+ * Three things are not prose and are skipped:
  * - fenced code. A dash in a shell comment, a sample payload or a tree
  *   diagram is bytes a reader copies; rewriting it could change what the
  *   sample means, and code comments are exempt from the rule anyway;
+ * - an inline code span, for the same reason: a quoted sample value such
+ *   as a seeded plan name is bytes a spec may assert exactly;
  * - the block `next dev` writes into AGENTS.md between its own markers
  *   (`node_modules/next/dist/server/lib/generate-agent-files.js`). Editing
  *   it only makes the next dev server rewrite it.
@@ -828,7 +830,7 @@ function bannedDashes(source: string): Array<{ line: number; text: string }> {
       return;
     }
     if (fenced || generated) return;
-    if (/[\u2013\u2014]/.test(line))
+    if (/[\u2013\u2014]/.test(line.replace(/`[^`]*`/g, "")))
       found.push({ line: index + 1, text: line });
   });
 
@@ -841,6 +843,9 @@ describe("dashes the docs write in prose", () => {
     ["Studio is local \u2014 nothing is deployed.", [1]],
     ["Clamped 2000\u201360000.", [1]],
     ["Clamped 2000 to 60000, a hyphen-joined word is fine.", []],
+    // A code span quotes sample bytes; the prose around it is still checked.
+    ["The seeded plan is `Pro \u2014 Monthly`, not a dash in prose.", []],
+    ["The plan `Pro \u2014 Monthly` \u2014 seeded.", [1]],
     // A fence is sample bytes, and the line after it is prose again.
     [
       "```bash\nnpm run dev # local \u2014 no credentials\n```\nOK \u2014 no.",
