@@ -327,7 +327,24 @@ const SLICES = [
     // url sent was the one already stored) and would have masked a type
     // refusal. Sending a fresh url on every call answers 200 to `from: 42`
     // and to `from: ""` (#257, credentialed).
-    handlerOwned: [["patch", "from"]],
+    //
+    // `patch.path` too, since #613. #418 measured `path: 42` here as the
+    // other v1 families' `400 /0/path INVALID_PATCH_PATH`, which the gate
+    // answered through this family's vocabulary. Sandbox no longer does
+    // (credentialed, 2026-10-01, three probe rounds, the same answer every
+    // round): it splits the mistake by JSON type, a scalar or a missing
+    // `path` being the LEGACY `400 INVALID_WEBHOOK_PATCH_REQUEST` with an
+    // empty `details[]`, an envelope this gate cannot send, and a structure
+    // being `400 /0/path MALFORMED_REQUEST_JSON`. The type was the only
+    // keyword `path` carries in this document, so nothing else moves, and
+    // `handlePatchWebhookEndpoint` in lib/emulator/handlers/webhooks.ts
+    // answers both readings. Unlike the Orders v2 entry above, this one
+    // reaches one route: the endpoint patch is the only operation in this
+    // document that vendors `patch_request`.
+    handlerOwned: [
+      ["patch", "from"],
+      ["patch", "path"],
+    ],
     operations: [
       ["post", "/v1/notifications/webhooks"],
       ["get", "/v1/notifications/webhooks"],
