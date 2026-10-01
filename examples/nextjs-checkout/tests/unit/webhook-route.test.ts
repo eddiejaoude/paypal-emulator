@@ -371,4 +371,119 @@ describe("PayPal webhook route diagnostics", () => {
       "https://api-m.sandbox.paypal.com/v1/notifications/verify-webhook-signature",
     ]);
   });
+
+  it("logs the PayPal error of a rejected delivery under the delivery's request id", async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        Response.json({ access_token: "do-not-log-access-token" }),
+      )
+      .mockResolvedValueOnce(
+        Response.json(
+          {
+            name: "VALIDATION_ERROR",
+            debug_id: "debug-1",
+            details: [{ issue: "INVALID_PARAMETER_SYNTAX" }],
+          },
+          { status: 400 },
+        ),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+    vi.spyOn(console, "info").mockImplementation(() => {});
+    const consoleWarn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+
+    const response = await POST(signedWebhookRequest());
+
+    expect(response.status).toBe(401);
+    expect(consoleError).toHaveBeenCalledExactlyOnceWith({
+      event: "paypal_api_error",
+      requestId: requestIds[0],
+      status: 400,
+      errorName: "VALIDATION_ERROR",
+      issue: "INVALID_PARAMETER_SYNTAX",
+      debugId: "debug-1",
+    });
+    expect(consoleWarn).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        event: "paypal_webhook_rejected",
+        stage: "verification",
+        requestId: requestIds[0],
+      }),
+    );
+
+    // The id travels alone: nothing the client sent PayPal comes with it.
+    const logged = JSON.stringify([
+      ...consoleWarn.mock.calls,
+      ...consoleError.mock.calls,
+    ]);
+    expect(logged).not.toContain("private@example.test");
+    expect(logged).not.toContain("do-not-log-signature");
+    expect(logged).not.toContain("do-not-log-webhook-id");
+    expect(logged).not.toContain("do-not-log-access-token");
+    expect(logged).not.toContain("test-secret");
+    expect(logged).not.toContain("Basic ");
+  });
+
+  it("gives two concurrent deliveries one request id each, shared with their own PayPal error", async () => {
+    // The verifier's answer names the delivery it is about, so a line logged
+    // under the other delivery's id cannot pass as this one's.
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockImplementation((input, init) => {
+        if (String(input).endsWith("/v1/oauth2/token")) {
+          return Promise.resolve(Response.json({ access_token: "token" }));
+        }
+        const body: unknown = JSON.parse(String(init?.body));
+        const transmissionId =
+          typeof body === "object" && body !== null && "transmission_id" in body
+            ? String(body.transmission_id)
+            : "unknown";
+        return Promise.resolve(
+          Response.json(
+            { name: "VALIDATION_ERROR", debug_id: `debug-${transmissionId}` },
+            { status: 400 },
+          ),
+        );
+      });
+    vi.stubGlobal("fetch", fetchMock);
+    vi.spyOn(console, "info").mockImplementation(() => {});
+    const consoleWarn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+
+    const responses = await Promise.all([
+      POST(signedWebhookRequest()),
+      POST(
+        signedWebhookRequest(eventBody, {
+          "paypal-transmission-id": "transmission-2",
+        }),
+      ),
+    ]);
+
+    expect(responses.map((response) => response.status)).toEqual([401, 401]);
+    for (const [requestId, transmissionId] of [
+      [requestIds[0], "transmission-1"],
+      [requestIds[1], "transmission-2"],
+    ] as const) {
+      expect(consoleWarn).toHaveBeenCalledWith(
+        expect.objectContaining({
+          event: "paypal_webhook_rejected",
+          requestId,
+          transmissionId,
+        }),
+      );
+      expect(consoleError).toHaveBeenCalledWith(
+        expect.objectContaining({
+          event: "paypal_api_error",
+          requestId,
+          debugId: `debug-${transmissionId}`,
+        }),
+      );
+    }
+    expect(consoleError).toHaveBeenCalledTimes(2);
+  });
 });

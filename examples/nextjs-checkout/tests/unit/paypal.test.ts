@@ -313,10 +313,46 @@ describe("PayPal client boundaries", () => {
     });
     expect(consoleError).toHaveBeenCalledWith({
       event: "paypal_api_error",
+      requestId: "request-1",
       status: 422,
       errorName: "UNPROCESSABLE_ENTITY",
       issue: "INSTRUMENT_DECLINED",
       debugId: "debug-declined",
+    });
+  });
+
+  it("logs a failed shared token exchange once, under the id that started it", async () => {
+    const exchange = Promise.withResolvers<Response>();
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockReturnValueOnce(exchange.promise);
+    vi.stubGlobal("fetch", fetchMock);
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+
+    const first = captureOrder("ORDER-1", "request-1", "studio");
+    const second = captureOrder("ORDER-2", "request-2", "studio");
+    exchange.resolve(
+      jsonResponse({ name: "invalid_client", debug_id: "debug-token" }, 401),
+    );
+    const results = await Promise.all([first, second]);
+
+    // One exchange went to PayPal, so one line describes it, and both callers
+    // still get the failure. The id is the caller's, never the other one's.
+    expect(results).toEqual([
+      expect.objectContaining({ ok: false }),
+      expect.objectContaining({ ok: false }),
+    ]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(consoleError).toHaveBeenCalledTimes(1);
+    expect(consoleError).toHaveBeenCalledWith({
+      event: "paypal_api_error",
+      requestId: "request-1",
+      status: 401,
+      errorName: "invalid_client",
+      issue: null,
+      debugId: "debug-token",
     });
   });
 
@@ -421,6 +457,7 @@ describe("PayPal client boundaries", () => {
       // reports as one sentence is still recoverable.
       expect(consoleError).toHaveBeenCalledWith({
         event: "paypal_request_failed",
+        requestId: "request-1",
         target,
         path: "/v1/oauth2/token",
         address,
@@ -471,6 +508,7 @@ describe("PayPal client boundaries", () => {
           "paypal-transmission-time": "2026-09-10T12:00:00Z",
           "x-studio-webhook-id": "forwarded-webhook",
         }),
+        requestId: "request-1",
         target: "studio",
       }),
     ).resolves.toEqual({ ok: true, value: true });
@@ -553,6 +591,7 @@ describe("PayPal client boundaries", () => {
           "paypal-transmission-time": "2026-09-10T12:00:00Z",
           "x-studio-webhook-id": "forwarded-webhook",
         }),
+        requestId: "request-1",
         target: "studio",
       }),
     ).resolves.toEqual({ ok: true, value: true });
