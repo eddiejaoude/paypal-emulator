@@ -18,6 +18,7 @@ import type * as HandlersModule from "@/lib/emulator/handlers";
 import type * as SyncStoreModule from "@/lib/sync-store";
 import type * as WebhookStoreModule from "@/lib/webhook-store";
 import type { EmulatorResponse } from "@/lib/emulator/wire";
+import { FORWARD_BLOCK_REASONS } from "@/lib/webhook-policy";
 import type { Dispute, Order } from "@/types";
 
 tempDataDir("reads", {
@@ -409,5 +410,129 @@ describe("GET /v1/notifications/webhooks-events/{id}", () => {
     // Says which row, so the malformed body can be found in Studio's feed.
     expect(String(body(res).message)).toContain("WH-MOCK-MALFORMED");
     expect(String(body(res).message)).toContain("not JSON");
+  });
+
+  /**
+   * A stored delivery in the shape the case needs. The body is a real
+   * envelope, so a 200 from the GET is an envelope and a resend that went
+   * through would have something to sign.
+   */
+  async function storedDelivery(
+    id: string,
+    facts: Pick<
+      WebhookStoreModule.ReceivedEvent,
+      "verification" | "origin" | "faultCase"
+    >,
+  ) {
+    const rawBody = JSON.stringify({
+      id,
+      event_type: "PAYMENT.CAPTURE.COMPLETED",
+      resource: { id: "CAP-FAULT", amount: { value: "125.00" } },
+    });
+    await webhooks.addEvent({
+      id,
+      type: "PAYMENT.CAPTURE.COMPLETED",
+      receivedAt: "2026-05-01T09:00:00.000Z",
+      headers: { "paypal-transmission-id": id },
+      rawBody,
+      forwarded: false,
+      attempts: [],
+      processed: false,
+      ...facts,
+    });
+    return rawBody;
+  }
+
+  it("404s a tampered body test, whose body PayPal never sent", async () => {
+    await storedDelivery("WH-MOCK-TAMPERED", {
+      verification: "failed",
+      origin: "local",
+      faultCase: "tampered-body",
+    });
+    const res = await call("GET", [
+      "v1",
+      "notifications",
+      "webhooks-events",
+      "WH-MOCK-TAMPERED",
+    ]);
+    expect(res.status).toBe(404);
+    expect(String(body(res).message)).toContain("tampered body test");
+  });
+
+  it("still serves an invalid signature test, whose body is untouched", async () => {
+    const rawBody = await storedDelivery("WH-MOCK-BADSIG", {
+      verification: "failed",
+      origin: "local",
+      faultCase: "invalid-signature",
+    });
+    const res = await call("GET", [
+      "v1",
+      "notifications",
+      "webhooks-events",
+      "WH-MOCK-BADSIG",
+    ]);
+    expect(res.status).toBe(200);
+    expect(body(res)).toEqual(JSON.parse(rawBody));
+  });
+
+  // The resend signs the stored body again, validly, so it must refuse what
+  // the drawer's Retry forward refuses, with the same reason.
+  it.each([
+    [
+      "a tampered body test",
+      "WH-MOCK-RS-TAMPERED",
+      { verification: "failed", origin: "local", faultCase: "tampered-body" },
+      "signature-failed",
+    ],
+    [
+      "an invalid signature test",
+      "WH-MOCK-RS-BADSIG",
+      {
+        verification: "failed",
+        origin: "local",
+        faultCase: "invalid-signature",
+      },
+      "signature-failed",
+    ],
+    [
+      "a forged delivery off the tunnel",
+      "WH-MOCK-RS-FORGED",
+      { verification: "failed", origin: "tunnel", faultCase: null },
+      "signature-failed",
+    ],
+    [
+      "an unverified delivery off the tunnel",
+      "WH-MOCK-RS-UNVERIFIED",
+      { verification: "unverified", origin: "tunnel", faultCase: null },
+      "unverified-tunnel",
+    ],
+  ] as const)("refuses to resend %s", async (_name, id, facts, reason) => {
+    await storedDelivery(id, facts);
+    const res = await call("POST", [
+      "v1",
+      "notifications",
+      "webhooks-events",
+      id,
+      "resend",
+    ]);
+    expect(res.status).toBe(403);
+    expect(body(res).name).toBe("STUDIO_FORWARD_BLOCKED");
+    expect(body(res).message).toBe(FORWARD_BLOCK_REASONS[reason]);
+  });
+
+  it("resends a stale timestamp test, which is validly signed", async () => {
+    await storedDelivery("WH-MOCK-RS-STALE", {
+      verification: "studio-signed",
+      origin: "local",
+      faultCase: "stale-timestamp",
+    });
+    const res = await call("POST", [
+      "v1",
+      "notifications",
+      "webhooks-events",
+      "WH-MOCK-RS-STALE",
+      "resend",
+    ]);
+    expect(res.status).toBe(202);
   });
 });
