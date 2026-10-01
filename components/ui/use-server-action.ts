@@ -100,8 +100,21 @@ function start<R>(action: () => Promise<R>): Promise<R> {
 }
 
 interface RunHandlers<R> {
-  onSuccess?: (result: R) => void;
+  /** Called with the success member alone, so a split result needs no guard. */
+  onSuccess?: (result: R & { success: true }) => void;
   onError?: (message: string) => void;
+}
+
+/**
+ * `run`'s success check as a type guard. A plain `result.success` does not
+ * narrow a generic `R`, and an action whose result is a union split on
+ * `success` (`ExplorerSendResult`) would hand `onSuccess` its failure member
+ * too, leaving the caller to guard fields the success member always carries.
+ */
+function succeeded<R extends { success: boolean }>(
+  result: R,
+): result is R & { success: true } {
+  return result.success;
 }
 
 /** Options for {@link useServerAction}. */
@@ -141,7 +154,7 @@ export function useServerAction(
       // reader as a failure of an action that succeeded.
       await start(action).then(
         (result) => {
-          if (result.success) handlers.onSuccess?.(result);
+          if (succeeded(result)) handlers.onSuccess?.(result);
           else report(result.error ?? fallbackError);
         },
         (cause: unknown) => {

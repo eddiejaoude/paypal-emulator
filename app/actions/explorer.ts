@@ -135,8 +135,10 @@ export async function loadExplorerOperation(
   return { success: true, detail };
 }
 
-export type ExplorerSendResult = ActionResult<{
-  status?: number;
+/** What an answered send carries: the success member of {@link ExplorerSendResult}. */
+type ExplorerAnswerFields = {
+  /** The HTTP status the target answered with. Every answer has one. */
+  status: number;
   /** What the target answered, as text, redacted and truncated for display. */
   responseBody?: string;
   /** PayPal's debug id, when the answer carried one. */
@@ -145,9 +147,27 @@ export type ExplorerSendResult = ActionResult<{
   /** The idempotency key that was sent, so the UI can deep-link the row. */
   requestId?: string;
   target?: TestLabTarget;
-  /** Populated only on a refusal this gate produced, never on an HTTP answer. */
-  violations?: ExplorerViolation[];
-}>;
+};
+
+/**
+ * Split on `success`, so `status` is required exactly where the action sets
+ * it: every answer reports `res.status`, and a send that could not happen is
+ * `success: false`. A refusal names the answer's fields as `?: undefined`
+ * rather than leaving them out, so a caller can still read `result.status`
+ * before narrowing and gets `number | undefined` instead of a type error.
+ */
+export type ExplorerSendResult =
+  | ActionResult<
+      { success: true; violations?: undefined } & ExplorerAnswerFields
+    >
+  | ActionResult<
+      {
+        success: false;
+        error: string;
+        /** Populated only on a refusal this gate produced, never on an HTTP answer. */
+        violations?: ExplorerViolation[];
+      } & { [K in keyof ExplorerAnswerFields]?: undefined }
+    >;
 
 /**
  * Send one authored request and report what came back.
