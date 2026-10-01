@@ -37,13 +37,18 @@ import {
   renderTemplate,
   REQUEST_ID_HEADER,
   stepPathProblem,
+  templateVariables,
   type Assertion,
   type AssertionResult,
   type RequestStep,
   type StepResponse,
   type WorkflowDefinition,
 } from "@/lib/workflow";
-import { headerProblem, isMutating } from "@/lib/explorer/request";
+import {
+  headerProblem,
+  isMutating,
+  pathParameterProblem,
+} from "@/lib/explorer/request";
 import type { TestLabTarget } from "@/lib/test-lab";
 
 /** How much of each answer a run keeps: enough to read, the log has the rest. */
@@ -454,6 +459,16 @@ async function runRequestStep(
 
   const path = renderTemplate(step.path, run.variables, encodeURIComponent);
   if (!path.ok) return stop("Variables", missingSentence(path.missing));
+  // Each value substituted into the PATH (not the query) is a path
+  // parameter, refused for the reasons the Explorer refuses one
+  // (pathParameterProblem): an empty value collapses a segment, and a value
+  // of only dots survives encodeURIComponent and is resolved away by the URL
+  // parser before the proxy sees it, so the call recorded would not be the
+  // call this record shows.
+  for (const name of templateVariables(step.path.split("?")[0] ?? "")) {
+    const problem = pathParameterProblem(`{{${name}}}`, run.variables[name]);
+    if (problem) return stop("Path", problem);
+  }
   const pathProblem = stepPathProblem(path.value);
   if (pathProblem) return stop("Path", pathProblem);
 

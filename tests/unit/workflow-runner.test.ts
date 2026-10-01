@@ -473,20 +473,58 @@ describe("failures", () => {
     expect(sent).toHaveLength(0);
   });
 
-  it("refuses a value that would turn the path into a traversal", async () => {
-    const { ports, sent } = fake({
-      answer: () => json(201, { id: ".." }),
-    });
+  it("refuses a path value that is empty or only dots before sending it", async () => {
+    // ".." the path check would catch after rendering; "." and "" it would
+    // not, and the URL parser would resolve them into a different call.
+    for (const id of ["..", ".", ""]) {
+      const { ports, sent } = fake({
+        answer: () => json(201, { id }),
+      });
+      const run = await advanceRun(
+        start(
+          oneStep(
+            {
+              extract: [{ variable: "order_id", from: "json", pointer: "/id" }],
+            },
+            [
+              {
+                kind: "request",
+                name: "Read",
+                method: "GET",
+                path: "/v2/checkout/orders/{{order_id}}?fields={{order_id}}",
+                headers: {},
+                extract: [],
+                assert: [],
+                continueOnFailure: false,
+              },
+            ],
+          ),
+        ),
+        ports,
+      );
+      expect(run.firstFailure).toMatchObject({ index: 1, check: "Path" });
+      expect(run.firstFailure?.observed).toMatch(/^\{\{order_id\}\} /);
+      expect(sent).toHaveLength(1);
+    }
+  });
+
+  it("does not judge a value that only fills the query", async () => {
+    const { ports, sent } = fake({ answer: () => json(200, { id: "" }) });
     const run = await advanceRun(
       start(
         oneStep(
-          { extract: [{ variable: "order_id", from: "json", pointer: "/id" }] },
+          {
+            method: "GET",
+            path: "/v1/catalogs/products",
+            body: undefined,
+            extract: [{ variable: "page", from: "json", pointer: "/id" }],
+          },
           [
             {
               kind: "request",
-              name: "Read",
+              name: "List",
               method: "GET",
-              path: "/v2/checkout/orders/{{order_id}}",
+              path: "/v1/catalogs/products?page_token={{page}}",
               headers: {},
               extract: [],
               assert: [],
@@ -497,8 +535,8 @@ describe("failures", () => {
       ),
       ports,
     );
-    expect(run.firstFailure).toMatchObject({ index: 1, check: "Path" });
-    expect(sent).toHaveLength(1);
+    expect(run.status).toBe("passed");
+    expect(sent[1]?.path).toBe("/v1/catalogs/products?page_token=");
   });
 
   it("records a request that could not be sent", async () => {
