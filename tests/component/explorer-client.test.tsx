@@ -1305,6 +1305,34 @@ describe("test scenarios", () => {
     expect(draft.body).toContain('"EUR"');
   });
 
+  it("will not insert over a JSON edit that does not parse yet", async () => {
+    await openScenario(createOrder);
+    fireEvent.change(screen.getByLabelText("Test scenario"), {
+      target: { value: "decline-CCREJECT-IF" },
+    });
+
+    const editor = screen.getByLabelText(
+      "Request body as JSON",
+    ) as HTMLTextAreaElement;
+    const halfTyped = '{ "intent": "CAPTURE", "purchase_units": [';
+    fireEvent.change(editor, { target: { value: halfTyped } });
+
+    const insert = screen.getByRole("button", { name: "Insert values" });
+    expect(insert).toHaveProperty("disabled", true);
+    expect(
+      document.getElementById(insert.getAttribute("aria-describedby") ?? "")
+        ?.textContent,
+    ).toContain("The request body is not valid JSON yet.");
+    fireEvent.click(insert);
+    expect(editor.value).toBe(halfTyped);
+
+    // Once it parses, the values go in over the developer's own body.
+    fireEvent.change(editor, { target: { value: '{ "intent": "CAPTURE" }' } });
+    expect(insert).toHaveProperty("disabled", false);
+    fireEvent.click(insert);
+    expect(editor.value).toContain('"name": "CCREJECT-IF"');
+  });
+
   it("lists only what PayPal documents for the operation", async () => {
     await openScenario(capture, { scenario: "decline-CCREJECT-IF" });
 

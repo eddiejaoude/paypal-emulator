@@ -392,8 +392,13 @@ export function ExplorerClient({
    * visible and editable until Send: the body through the same path a form
    * edit takes, so the form and the JSON view both show them, and the
    * header into its own row.
+   *
+   * Refused while the JSON view holds text that does not parse: `bodyValue`
+   * is then the last value that DID parse, and writing the scenario into it
+   * would replace the developer's edit in progress with that older body.
    */
   function insertScenario() {
+    if (jsonError) return;
     const scenario = scenarioById(shownScenarioId);
     if (!scenario) return;
     const next = applyScenario(scenario, { body: bodyValue, headers });
@@ -738,11 +743,31 @@ export function ExplorerClient({
                     selectedId={shownScenarioId}
                     onSelect={setScenarioChoice}
                     action={(scenario) => (
-                      <Button variant="primary" onClick={insertScenario}>
-                        {appliedScenarioId === scenario.id
-                          ? "Insert values again"
-                          : "Insert values"}
-                      </Button>
+                      <>
+                        <Button
+                          variant="primary"
+                          onClick={insertScenario}
+                          disabled={jsonError !== null}
+                          aria-describedby={
+                            jsonError
+                              ? "explorer-scenario-insert-blocked"
+                              : undefined
+                          }
+                        >
+                          {appliedScenarioId === scenario.id
+                            ? "Insert values again"
+                            : "Insert values"}
+                        </Button>
+                        {jsonError && (
+                          <p
+                            id="explorer-scenario-insert-blocked"
+                            className="text-xs text-red-400"
+                          >
+                            The request body is not valid JSON yet. Fix it in
+                            the JSON view to insert these values.
+                          </p>
+                        )}
+                      </>
                     )}
                   />
                 </div>
