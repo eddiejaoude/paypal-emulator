@@ -18,6 +18,7 @@ import type * as WorkflowActions from "@/app/actions/workflow";
 import type * as ApiLogStore from "@/lib/api-log-store";
 import type * as WorkflowStore from "@/lib/workflow-store";
 import { clearPayPalToken } from "@/lib/paypal-api";
+import { MOCK_REQUEST_ID_PREFIX } from "@/lib/sample-ids";
 import {
   checkoutExampleWorkflow,
   MAX_STEPS,
@@ -252,7 +253,8 @@ describe("adding a request as a step", () => {
   async function recorded(
     over: Partial<ApiLogStore.ApiLogEntry> = {},
   ): Promise<string> {
-    const id = `req-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const id =
+      over.id ?? `req-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     await logs.addApiLog({
       id,
       method: "POST",
@@ -315,6 +317,24 @@ describe("adding a request as a step", () => {
     });
   });
 
+  it("adds a row from the offline sample session, whose ids Studio seeds", async () => {
+    const logId = await recorded({
+      id: `${MOCK_REQUEST_ID_PREFIX}002`,
+      status: 429,
+    });
+    const result = await actions.addStepToWorkflow({
+      source: { kind: "recorded", logId },
+      target: { newName: "From the sample session" },
+    });
+    expect(result).toMatchObject({ success: true, stepNumber: 1 });
+    const read = store.getWorkflow(result.workflowId ?? "");
+    expect(read.kind === "workflow" && read.workflow.steps[0]).toMatchObject({
+      method: "POST",
+      path: "/v2/checkout/orders",
+      assert: [{ kind: "status", equals: 429 }],
+    });
+  });
+
   it("refuses the token exchange, a body that is not JSON, and a row no longer kept", async () => {
     const token = await recorded({ path: "/v1/oauth2/token", requestBody: "" });
     const form = await recorded({
@@ -324,6 +344,7 @@ describe("adding a request as a step", () => {
       [token, /cannot be a step/],
       [form, /recorded body is not JSON/],
       ["req-1-gone", /no longer recorded/],
+      [`${MOCK_REQUEST_ID_PREFIX}999`, /no longer recorded/],
       ["../etc", /not one Studio writes/],
     ] as const) {
       expect(

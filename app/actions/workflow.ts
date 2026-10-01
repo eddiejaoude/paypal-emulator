@@ -41,6 +41,7 @@ import { getPayPalToken } from "@/lib/paypal-api";
 import { MASK } from "@/lib/redact";
 import { isReplayableMethod, normaliseReplayPath } from "@/lib/replay";
 import { sleep } from "@/lib/sleep";
+import { MOCK_REQUEST_ID_PREFIX } from "@/lib/sample-ids";
 import { resolveTestLabMode } from "@/lib/test-lab";
 import { getEventsForResources } from "@/lib/webhook-store";
 import { TRACKED_EVENT_TYPES } from "@/lib/webhook-subscriptions";
@@ -88,8 +89,14 @@ const SURFACE = "workflow runner";
 /** `wr-` plus twelve hex digits: the run ids `runWorkflow` mints. */
 const RUN_ID = /^wr-[0-9a-f]{12}$/;
 
-/** Studio's own row ids: `req-<ms>-<base36>` (the proxy's `record`). */
-const LOG_ID = /^req-[0-9]{1,16}-[0-9a-z]{1,12}$/;
+/**
+ * The row ids Studio writes: `req-<ms>-<base36>` (the proxy's `record`), and
+ * `MOCK-REQ-<n>` for the offline sample session (lib/sample-requests.ts),
+ * which is what API Requests shows a developer first.
+ */
+const LOG_ID = new RegExp(
+  `^(?:req-[0-9]{1,16}-[0-9a-z]{1,12}|${MOCK_REQUEST_ID_PREFIX}[0-9]{1,6})$`,
+);
 
 const PARSE_OPTIONS = { eventTypes: TRACKED_EVENT_TYPES };
 
