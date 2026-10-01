@@ -149,6 +149,15 @@ test("a handler answering 500 counts against the handler, not the API", async ({
       exact: true,
     }),
   ).toBeVisible();
+
+  // Retry the forward: the sink's script has run out, so it answers 200.
+  // The 5xx attempt stays in the history, and the delivery now counts as
+  // accepted, which keeps this shared server's "100% handler acceptance"
+  // true for webhook-forward-policy.spec.ts, which reads it later.
+  const retry = await request.put("/api/webhooks/paypal", {
+    data: { eventId },
+  });
+  expect(retry.ok()).toBe(true);
 });
 
 test("the window selector is keyboard reachable and says which window is shown", async ({
