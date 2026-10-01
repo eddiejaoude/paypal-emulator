@@ -201,14 +201,18 @@ export function SyncIndicator({
    * so the next sync stays the developer's own click. `paypal:synced` is the
    * nudge every other mode switch sends, so the activity feed and this chip
    * re-read the state they render.
+   *
+   * `syncing` clears only after the status is re-read, so the render that
+   * re-enables the buttons is the one that already shows the new state: the
+   * focus restore below then lands on the button that is actually there.
    */
   async function handleSnapshot(enter: boolean) {
+    snapshotPressed.current = true;
     setSyncing("snapshot");
     setBanner(null);
     const result = enter
       ? await enterSandboxSnapshot()
       : await switchToSandbox();
-    setSyncing(null);
     if (!result.success) {
       setBanner({
         tone: "error",
@@ -219,7 +223,27 @@ export function SyncIndicator({
     }
     window.dispatchEvent(new Event("paypal:synced"));
     await fetchStatus();
+    setSyncing(null);
   }
+
+  /**
+   * The snapshot buttons disable themselves while their action runs, and the
+   * browser takes focus off a control the moment it is disabled; entering or
+   * leaving then swaps one button for the other. A keyboard user was left on
+   * `body` either way (measured in the #292 keyboard pass). Same restore as
+   * the cassette panel's (#430): once `syncing` clears, and only when the
+   * disable is what dropped focus, focus goes to whichever snapshot button
+   * the panel now shows, which is the next step from here in both states.
+   */
+  const snapshotPressed = useRef(false);
+  const snapshotButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (syncing || !snapshotPressed.current) return;
+    snapshotPressed.current = false;
+    const active = document.activeElement;
+    if (active !== null && active !== document.body) return;
+    snapshotButton.current?.focus();
+  }, [syncing]);
 
   // ── Chip appearance ────────────────────────────────────────────────────────
 
@@ -349,6 +373,7 @@ export function SyncIndicator({
                 </div>
                 <Button
                   variant="ok"
+                  ref={snapshotButton}
                   onClick={() => void handleSnapshot(false)}
                   disabled={!!syncing}
                   title={`Point Studio back at PayPal's sandbox. Nothing syncs until you click ${SYNC_SANDBOX_ACTION}.`}
@@ -436,6 +461,7 @@ export function SyncIndicator({
                   <div className="mt-3 border-t border-zinc-800 pt-3">
                     <Button
                       size="sm"
+                      ref={snapshotButton}
                       onClick={() => void handleSnapshot(true)}
                       disabled={!!syncing}
                       className="w-full justify-center font-medium"

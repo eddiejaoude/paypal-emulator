@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import { switchToSandbox } from "@/app/actions/sync";
 import { Button } from "@/components/ui/button";
 import { useServerAction } from "@/components/ui/use-server-action";
@@ -23,17 +24,39 @@ export function LeaveSnapshotButton() {
       `the page to see where it is pointed, then try again.`,
   });
 
+  /**
+   * The button disables itself while the action runs, and the browser takes
+   * focus off a control the moment it is disabled. On success the strip goes
+   * away with it; on a failure the strip stays, and a keyboard user found
+   * focus on `body`, a Tab hunt from the top of the page back to the button
+   * the alert is about (measured in the #292 keyboard pass). Same restore as
+   * the cassette panel's (#430): keyed off `isPending` going false, because
+   * `.focus()` on a still-disabled button does nothing, and only when the
+   * disable is what dropped focus.
+   */
+  const button = useRef<HTMLButtonElement>(null);
+  const pressed = useRef(false);
+  useEffect(() => {
+    if (isPending || !pressed.current) return;
+    pressed.current = false;
+    const active = document.activeElement;
+    if (active !== null && active !== document.body) return;
+    button.current?.focus();
+  }, [isPending]);
+
   return (
     <div className="flex flex-shrink-0 flex-col items-end gap-1">
       <Button
+        ref={button}
         size="sm"
         variant="ok"
         disabled={isPending}
-        onClick={() =>
+        onClick={() => {
+          pressed.current = true;
           run(() => switchToSandbox(), {
             onSuccess: () => window.dispatchEvent(new Event("paypal:synced")),
-          })
-        }
+          });
+        }}
         className="font-medium"
       >
         {isPending ? "Going back online…" : LEAVE_SNAPSHOT_ACTION}
