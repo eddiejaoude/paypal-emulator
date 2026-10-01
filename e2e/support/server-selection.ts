@@ -205,6 +205,25 @@ export function projectSelected(
 }
 
 /**
+ * Playwright's RegExp file test (util `createFileMatcher`): the absolute path
+ * as the OS spells it, then, where the separator is `\`, the same path with
+ * `/` separators. That second pass is what lets `e2e/disputes.spec.ts` match
+ * `C:\repo\e2e\disputes.spec.ts` on Windows, so it is mirrored here wherever
+ * Playwright applies it: the command line's filters and a project's
+ * testMatch / testIgnore.
+ */
+function regExpMatchesFile(re: RegExp, absolutePath: string): boolean {
+  const forms =
+    path.sep === "\\"
+      ? [absolutePath, absolutePath.split(path.sep).join("/")]
+      : [absolutePath];
+  return forms.some((form) => {
+    re.lastIndex = 0;
+    return re.test(form);
+  });
+}
+
+/**
  * Playwright's positional test filters (common `createFiltersFromArguments`):
  * a trailing `:line[:column]` is dropped, `/re/flags` is a literal regular
  * expression, and anything else is itself a case-insensitive regular
@@ -221,7 +240,7 @@ export function fileSelected(
     const re = literal
       ? new RegExp(literal[1] ?? "", literal[2])
       : new RegExp(file, "i");
-    return re.test(absolutePath);
+    return regExpMatchesFile(re, absolutePath);
   });
 }
 
@@ -245,11 +264,9 @@ function listTestFiles(dir: string): string[] {
  */
 function patternMatches(pattern: Project["testMatch"], file: string): boolean {
   const patterns = Array.isArray(pattern) ? pattern : [pattern];
-  return patterns.some((p) => {
-    if (!(p instanceof RegExp)) return true;
-    p.lastIndex = 0;
-    return p.test(file);
-  });
+  return patterns.some(
+    (p) => !(p instanceof RegExp) || regExpMatchesFile(p, file),
+  );
 }
 
 function owns(project: Project, file: string): boolean {

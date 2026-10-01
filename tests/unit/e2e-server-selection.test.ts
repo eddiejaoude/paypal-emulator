@@ -1,11 +1,12 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { program } from "playwright/lib/program";
 import config, { CROSS_SERVER_SPECS } from "@/playwright.config";
 import * as ports from "@/e2e/support/ports";
 import {
   TEST_OPTION_ARITY,
+  fileSelected,
   readTestSelection,
   selectWebServers,
   webServersOf,
@@ -131,6 +132,29 @@ describe("e2e web server selection", () => {
   it("starts everything in UI mode, where other projects can be ticked later", () => {
     expect(urlsFor("--ui", "--project=chromium")).toHaveLength(17);
     expect(urlsFor("--project=chromium", "--ui-port=0")).toHaveLength(17);
+  });
+
+  it("matches a /-separated filter on Windows paths, as Playwright does", async () => {
+    expect(
+      fileSelected(["e2e/disputes.spec.ts"], "/repo/e2e/disputes.spec.ts"),
+    ).toBe(true);
+    // Re-imported under a Windows `node:path`, the platform the second pass
+    // exists for: a static import is bound to this host's path module.
+    vi.resetModules();
+    vi.doMock("node:path", async (importOriginal) => {
+      const { win32 } = await importOriginal<typeof path>();
+      return { ...win32, default: win32 };
+    });
+    try {
+      const windows = await import("@/e2e/support/server-selection");
+      const file = "C:\\repo\\e2e\\disputes.spec.ts";
+      expect(windows.fileSelected(["e2e/disputes.spec.ts"], file)).toBe(true);
+      expect(windows.fileSelected(["e2e\\\\disputes"], file)).toBe(true);
+      expect(windows.fileSelected(["e2e/refunds.spec.ts"], file)).toBe(false);
+    } finally {
+      vi.doUnmock("node:path");
+      vi.resetModules();
+    }
   });
 });
 
