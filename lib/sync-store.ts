@@ -628,9 +628,14 @@ export async function getCompletedOrderChoices(
 export interface PaymentFilters {
   /**
    * Substring match against Studio's row key, PayPal's transaction_id,
-   * customer email, and display name. Both ids are searched so pasting a
-   * transaction_id from the PayPal dashboard finds every row reported under
-   * it, not just the one whose row key happens to start with it.
+   * customer email, and display name. A key lib/payment-key.ts derives
+   * starts with the row's transaction_id (see the pre-sync search in
+   * lib/paypal.ts, #364), and a row migrated from the pre-row-key shape
+   * keeps that id as its key (lib/db.ts, migratePaymentsTable), so for those
+   * rows the transaction_id clause adds nothing. It stays because
+   * paymentInsert stores whatever key its caller hands it rather than
+   * deriving one, so a pasted transaction_id is matched against the column
+   * that holds PayPal's own id, not against how a writer keyed the row.
    */
   q?: string;
   /** Inclusive ISO dates (yyyy-mm-dd). */
