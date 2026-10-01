@@ -1,8 +1,17 @@
 "use server";
 
+/**
+ * Test Lab Server Actions: real sandbox orders, authorizations and
+ * subscriptions minted with the stored credentials, plus simulated and mock
+ * webhooks. Every one goes through `assertLocalRequest`, so a tunnelled or
+ * cross-origin caller is refused here rather than left to proxy.ts alone
+ * (#525).
+ */
+
 import { getForwardUrl, getApprovalReturnUrls } from "@/lib/env";
 import {
   type ActionResult,
+  assertLocalRequest,
   refreshDashboard,
   thrownMessage,
 } from "@/app/actions/result";
@@ -80,6 +89,9 @@ const ID_REFUSAL =
 const EVENT_TYPE_REFUSAL =
   "Unknown event type. Pick one of the event types Studio tracks.";
 
+/** Names the surface in `assertLocalRequest`'s refusal. */
+const SURFACE = "Test Lab";
+
 // ─── Orders ───────────────────────────────────────────────────────────────────
 
 export async function sandboxCreateOrder(
@@ -87,6 +99,7 @@ export async function sandboxCreateOrder(
   currency: string,
   intent: "CAPTURE" | "AUTHORIZE",
 ): Promise<SandboxResult> {
+  await assertLocalRequest(SURFACE);
   const endpoint = "/v2/checkout/orders";
   // Parsed, not forwarded: `amount` arrives from a public POST of its own, and
   // this body goes to Orders v2 at PayPal — an unvalidated value would create
@@ -198,6 +211,7 @@ async function sandboxOrderMutation(
 export async function sandboxCaptureOrder(
   orderId: string,
 ): Promise<SandboxResult> {
+  await assertLocalRequest(SURFACE);
   if (!isPayPalId(orderId)) {
     return refuse("/v2/checkout/orders/{id}/capture", ID_REFUSAL);
   }
@@ -216,6 +230,7 @@ export async function sandboxCaptureOrder(
 export async function sandboxAuthorizeOrder(
   orderId: string,
 ): Promise<SandboxResult> {
+  await assertLocalRequest(SURFACE);
   if (!isPayPalId(orderId)) {
     return refuse("/v2/checkout/orders/{id}/authorize", ID_REFUSAL);
   }
@@ -231,6 +246,7 @@ export async function sandboxAuthorizeOrder(
 export async function sandboxCaptureAuthorization(
   authorizationId: string,
 ): Promise<SandboxResult> {
+  await assertLocalRequest(SURFACE);
   if (!isPayPalId(authorizationId)) {
     return refuse("/v2/payments/authorizations/{id}/capture", ID_REFUSAL);
   }
@@ -246,6 +262,7 @@ export async function sandboxCaptureAuthorization(
 export async function sandboxVoidAuthorization(
   authorizationId: string,
 ): Promise<SandboxResult> {
+  await assertLocalRequest(SURFACE);
   if (!isPayPalId(authorizationId)) {
     return refuse("/v2/payments/authorizations/{id}/void", ID_REFUSAL);
   }
@@ -265,6 +282,7 @@ export async function sandboxCreateSubscription(
   givenName: string,
   surname: string,
 ): Promise<SandboxResult> {
+  await assertLocalRequest(SURFACE);
   const endpoint = "/v1/billing/subscriptions";
   if (!isPayPalId(planId)) {
     return refuse(endpoint, `Pick a billing plan. ${ID_REFUSAL}`);
@@ -338,6 +356,7 @@ export async function sandboxSimulateWebhook(
   webhookId: string,
   eventType: string,
 ): Promise<SandboxResult> {
+  await assertLocalRequest(SURFACE);
   const endpoint = "/v1/notifications/simulate-event";
   if (!isPayPalId(webhookId)) {
     return refuse(endpoint, `Pick a registered endpoint. ${ID_REFUSAL}`);
@@ -421,6 +440,7 @@ export async function sandboxFireMockWebhook(
   resource?: SandboxResource,
   delivery?: MockDelivery,
 ): Promise<SandboxResult> {
+  await assertLocalRequest(SURFACE);
   const forwardUrl = getForwardUrl();
   if (!forwardUrl) {
     return {

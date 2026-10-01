@@ -12,11 +12,18 @@
  *             the new status locally (the real webhook also arrives when the
  *             tunnel is up — the update is idempotent). Time-travel is
  *             refused: PayPal bills on real time.
+ *
+ * Every action goes through `assertLocalRequest` before the mode check: online
+ * each one changes a real sandbox subscription with the stored credentials,
+ * offline it rewrites the developer's local data, so a tunnelled or
+ * cross-origin caller is refused here rather than left to proxy.ts alone
+ * (#525).
  */
 
 import { isOffline } from "@/lib/env";
 import {
   type ActionResult,
+  assertLocalRequest,
   fail,
   failThrown,
   refreshDashboard,
@@ -42,6 +49,9 @@ import { SUBSCRIPTION_STATUSES, WEBHOOK_EVENTS } from "@/types";
 import type { Subscriber, SubscriptionStatus } from "@/types";
 import { nowIso } from "@/lib/now";
 import { errorBodyMessage } from "@/lib/paypal-errors";
+
+/** Names the surface in `assertLocalRequest`'s refusal. */
+const SURFACE = "subscription action";
 
 export type SubscriberActionResult = ActionResult<{
   /**
@@ -162,6 +172,7 @@ export async function reviseSubscriber(
   subscriptionId: string,
   planId: string,
 ): Promise<SubscriberActionResult & { approveUrl?: string }> {
+  await assertLocalRequest(SURFACE);
   try {
     if (await isOffline()) {
       const res = await handleEmulatorRequest(
@@ -201,6 +212,7 @@ export async function reviseSubscriber(
 export async function approveSubscriber(
   subscriptionId: string,
 ): Promise<SubscriberActionResult> {
+  await assertLocalRequest(SURFACE);
   if (!(await isOffline())) {
     return fail(
       "Buyer approval happens at PayPal when Studio is online — open the subscription's approve link instead.",
@@ -229,18 +241,21 @@ export async function approveSubscriber(
 export async function suspendSubscriber(
   subscriptionId: string,
 ): Promise<SubscriberActionResult> {
+  await assertLocalRequest(SURFACE);
   return lifecycleAction(subscriptionId, "suspend");
 }
 
 export async function cancelSubscriber(
   subscriptionId: string,
 ): Promise<SubscriberActionResult> {
+  await assertLocalRequest(SURFACE);
   return lifecycleAction(subscriptionId, "cancel");
 }
 
 export async function reactivateSubscriber(
   subscriptionId: string,
 ): Promise<SubscriberActionResult> {
+  await assertLocalRequest(SURFACE);
   return lifecycleAction(subscriptionId, "activate");
 }
 
@@ -339,6 +354,7 @@ async function renewOnce(sub: Subscriber, fromIso: string): Promise<string> {
 export async function fireRenewal(
   subscriptionId: string,
 ): Promise<SubscriberActionResult> {
+  await assertLocalRequest(SURFACE);
   const checked = await requireOfflineSubscriber(
     subscriptionId,
     BILLS,
@@ -371,6 +387,7 @@ export async function advanceCycles(
   subscriptionId: string,
   cycles: number,
 ): Promise<SubscriberActionResult> {
+  await assertLocalRequest(SURFACE);
   const checked = await requireOfflineSubscriber(
     subscriptionId,
     BILLS,
@@ -417,6 +434,7 @@ export async function advanceCycles(
 export async function endTrialNow(
   subscriptionId: string,
 ): Promise<SubscriberActionResult> {
+  await assertLocalRequest(SURFACE);
   const checked = await requireOfflineSubscriber(
     subscriptionId,
     BILLS,
@@ -473,6 +491,7 @@ export async function endTrialNow(
 export async function failNextPayment(
   subscriptionId: string,
 ): Promise<SubscriberActionResult> {
+  await assertLocalRequest(SURFACE);
   const checked = await requireOfflineSubscriber(
     subscriptionId,
     BILLS,
@@ -527,6 +546,7 @@ export async function failNextPayment(
 export async function startBillingNow(
   subscriptionId: string,
 ): Promise<SubscriberActionResult> {
+  await assertLocalRequest(SURFACE);
   const checked = await requireOfflineSubscriber(
     subscriptionId,
     ["APPROVED"],
@@ -570,6 +590,7 @@ export async function startBillingNow(
 export async function expireSubscription(
   subscriptionId: string,
 ): Promise<SubscriberActionResult> {
+  await assertLocalRequest(SURFACE);
   const checked = await requireOfflineSubscriber(
     subscriptionId,
     // A suspended subscription's term still runs out on PayPal's clock.
@@ -679,6 +700,7 @@ async function reverseLastPayment(
 export async function refundLastPayment(
   subscriptionId: string,
 ): Promise<SubscriberActionResult> {
+  await assertLocalRequest(SURFACE);
   return reverseLastPayment(
     subscriptionId,
     WEBHOOK_EVENTS.SALE_REFUNDED,
@@ -693,6 +715,7 @@ export async function refundLastPayment(
 export async function reverseLastPaymentByPayPal(
   subscriptionId: string,
 ): Promise<SubscriberActionResult> {
+  await assertLocalRequest(SURFACE);
   return reverseLastPayment(
     subscriptionId,
     WEBHOOK_EVENTS.SALE_REVERSED,
