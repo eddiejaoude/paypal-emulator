@@ -16,7 +16,7 @@ export function Step0() {
           Welcome to PayPal Studio
         </h1>
         <p className="mt-2 text-sm text-zinc-400">
-          A local developer dashboard for managing your PayPal integration —
+          A local developer dashboard for managing your PayPal integration:
           orders, subscriptions, webhooks, and sandbox tooling, all in one
           place.
         </p>

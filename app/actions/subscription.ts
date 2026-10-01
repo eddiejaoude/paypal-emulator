@@ -217,7 +217,7 @@ export async function approveSubscriber(
   await assertLocalRequest(SURFACE);
   if (!(await isOffline())) {
     return fail(
-      "Buyer approval happens at PayPal when Studio is online — open the subscription's approve link instead.",
+      "Buyer approval happens at PayPal when Studio is online. Open the subscription's approve link instead.",
     );
   }
   try {
@@ -278,14 +278,14 @@ async function requireOfflineSubscriber(
   if (!(await isOffline())) {
     return {
       error:
-        "Time-travel is offline-only — real PayPal bills on real time. " +
+        "Time-travel is offline-only: real PayPal bills on real time. " +
         "Use the webhook simulator in the Test Lab against real sandbox.",
     };
   }
   const sub = await getSubscriberById(subscriptionId);
   if (!sub) return { error: `Subscription ${subscriptionId} not found` };
   if (!allowed.includes(sub.status)) {
-    return { error: `${mismatch} — this one is ${sub.status}.` };
+    return { error: `${mismatch}. This one is ${sub.status}.` };
   }
   return { sub };
 }
@@ -398,7 +398,7 @@ export async function advanceCycles(
 
   if (sub.trialEndsAt) {
     return fail(
-      "This subscription is still in its trial — nothing bills until it ends. Use End trial first.",
+      "This subscription is still in its trial: nothing bills until it ends. Use End trial first.",
     );
   }
   const count = Math.floor(cycles);
@@ -665,7 +665,7 @@ async function reverseLastPayment(
   const sale = await lastRecordedSale(sub.id);
   if (!sale) {
     return fail(
-      "This subscription has no recorded payment yet — run Renew now first, " +
+      "This subscription has no recorded payment yet. Run Renew now first, " +
         "then refund it.",
     );
   }

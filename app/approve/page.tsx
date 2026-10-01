@@ -53,7 +53,7 @@ export default async function ApprovePage({
         {/* zinc-400, not zinc-500: at 12px on zinc-950 the latter is 4.12:1,
             under the 4.5:1 WCAG AA floor the a11y audit enforces (#80). */}
         <p className="mt-4 text-center text-xs text-zinc-400">
-          Simulated buyer approval — no account, no money.{" "}
+          Simulated buyer approval: no account, no money.{" "}
           <Link
             href="/dashboard"
             className="text-zinc-400 underline underline-offset-2 hover:text-zinc-200"

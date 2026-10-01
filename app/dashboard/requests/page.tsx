@@ -242,7 +242,7 @@ export default async function RequestsPage({
       <div>
         <h1 className="text-xl font-semibold text-zinc-50">API Requests</h1>
         <p className="mt-1 text-sm text-zinc-400">
-          Every call your app makes through Studio&apos;s recording proxy —
+          Every call your app makes through Studio&apos;s recording proxy:
           currently forwarding to{" "}
           <span
             className={
@@ -412,7 +412,7 @@ export default async function RequestsPage({
               Point your app at the proxy
             </p>
             <p className="mt-0.5 text-xs text-zinc-400">
-              One base URL for every mode — offline it hits the emulator, with
+              One base URL for every mode: offline it hits the emulator, with
               credentials it forwards to real PayPal. Requests are recorded
               either way; Authorization values are never stored.
             </p>
