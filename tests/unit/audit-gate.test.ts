@@ -10,6 +10,7 @@ import { describe, expect, it } from "vitest";
 import {
   BLOCKING_SEVERITY,
   classifyAdvisories,
+  summarize,
   unavailableReason,
 } from "../../scripts/audit-gate.mjs";
 import { at } from "../support/at";
@@ -103,6 +104,54 @@ describe("audit gate classification", () => {
 
   it("blocks at high and above", () => {
     expect(BLOCKING_SEVERITY).toBe("high");
+  });
+});
+
+describe("audit gate step summary (#460)", () => {
+  // Built directly rather than through `report`, which fills in a range.
+  const summary = summarize(
+    classifyAdvisories({
+      vulnerabilities: {
+        ranged: {
+          name: "ranged",
+          severity: "high",
+          fixAvailable: true,
+          range: "<1.2.3",
+        },
+        absent: { name: "absent", severity: "high", fixAvailable: true },
+        narrowed: {
+          name: "narrowed",
+          severity: "low",
+          fixAvailable: false,
+          range: "",
+        },
+      },
+    }),
+  );
+
+  /** The Vulnerable range cell of the row for `name`. */
+  const rangeCell = (name: string) =>
+    summary
+      .split("\n")
+      .find((line) => line.startsWith(`| \`${name}\` |`))
+      ?.split("|")[3]
+      ?.trim();
+
+  it("prints npm's range as it reports it", () => {
+    expect(rangeCell("ranged")).toBe("<1.2.3");
+  });
+
+  it("names an empty range by its cause rather than printing a dash", () => {
+    // No `range` field: the report did not say.
+    expect(rangeCell("absent")).toBe("unknown");
+    // "": npm narrowed the range over the published versions and none of
+    // them fell inside it (semver's simplifyRange).
+    expect(rangeCell("narrowed")).toBe("no published version");
+  });
+
+  it("carries no em dash or en dash anywhere in the table", () => {
+    expect(summary).toContain("| Vulnerable range |");
+    expect(summary).not.toMatch(/[\u2014\u2013]/);
   });
 });
 

@@ -63,7 +63,8 @@ const hasFix = (fixAvailable) => fixAvailable !== false && fixAvailable != null;
  * @typedef {object} Advisory
  * @property {string} name       package the advisory is against
  * @property {string} severity   npm severity, or "unknown"
- * @property {string} range      vulnerable version range
+ * @property {string | undefined} range  vulnerable version range, as npm
+ *                                        reports it (see rangeLabel)
  * @property {boolean} fix       npm reports a fix is available
  * @property {string} fixHint    the bump that clears it, or why it cannot be
  * @property {string | null} why set when there is no fix: what is missing
@@ -85,7 +86,7 @@ export function classifyAdvisories(report) {
     const entry = {
       name: v.name ?? name,
       severity: String(v.severity ?? "unknown"),
-      range: v.range ?? "",
+      range: v.range,
       fix,
       // `fixAvailable` is `true`, `false`, or the bump that clears it.
       fixHint:
@@ -113,11 +114,36 @@ export function classifyAdvisories(report) {
   };
 }
 
+/**
+ * What the "Vulnerable range" cell says. A dash is never a value (#460), and
+ * an empty cell has two causes that mean different things:
+ *
+ *   - `range` absent: the report did not say, so the range is unknown.
+ *   - `range` is "": npm 11 (@npmcli/arborist lib/vuln.js `simpleRange`)
+ *     narrows the advisory's range with semver's `simplifyRange` over the
+ *     package's published versions, and that answers "" when none of them
+ *     falls inside it (semver ranges/simplify.js; measured with npm 11.19.1:
+ *     `simplify(["1.0.0", "1.1.0"], ">=3.0.0")` is "").
+ *
+ * An advisory that publishes no range at all is not either of these: npm
+ * reads it as `*` (@npmcli/metavuln-calculator lib/advisory.js), which the
+ * cell already prints as itself.
+ *
+ * @param {string | undefined} range
+ * @returns {string}
+ */
+export const rangeLabel = (range) =>
+  range === undefined || range === null
+    ? "unknown"
+    : range === ""
+      ? "no published version"
+      : range;
+
 /** One markdown table row per advisory. */
 const row = (a) =>
-  `| \`${a.name}\` | ${a.severity} | ${a.range || "—"} | ${a.fixHint} |`;
+  `| \`${a.name}\` | ${a.severity} | ${rangeLabel(a.range)} | ${a.fixHint} |`;
 
-function summarize({ blocking, reported }) {
+export function summarize({ blocking, reported }) {
   const lines = [];
   lines.push(`## npm audit (production dependencies)`, "");
   if (!blocking.length && !reported.length) {
@@ -134,13 +160,13 @@ function summarize({ blocking, reported }) {
     if (blocking.length)
       lines.push(
         ...table(
-          `Blocking — fixable, severity >= ${BLOCKING_SEVERITY}`,
+          `Blocking: fixable, severity >= ${BLOCKING_SEVERITY}`,
           blocking,
         ),
       );
     if (reported.length)
       lines.push(
-        ...table("Reported only — no published fix, or below high", reported),
+        ...table("Reported only: no published fix, or below high", reported),
       );
   }
   return lines.join("\n");
@@ -216,13 +242,13 @@ function main() {
   const result = classifyAdvisories(report);
 
   for (const a of result.reported) {
-    const message = `npm audit: ${a.name} ${a.severity} — ${a.fix ? a.fixHint : a.why}; reported, not blocking`;
+    const message = `npm audit: ${a.name} ${a.severity}, ${a.fix ? a.fixHint : a.why}; reported, not blocking`;
     console.log(
       process.env.GITHUB_ACTIONS ? `::warning::${message}` : `  ⚠ ${message}`,
     );
   }
   for (const a of result.blocking) {
-    console.error(`  ✗ ${a.name} ${a.severity} — fix: ${a.fixHint}`);
+    console.error(`  ✗ ${a.name} ${a.severity}, fix: ${a.fixHint}`);
   }
 
   if (process.env.GITHUB_STEP_SUMMARY) {
@@ -231,7 +257,7 @@ function main() {
 
   if (result.blocking.length) {
     console.error(
-      `\n✗ ${result.blocking.length} fixable advisor${result.blocking.length === 1 ? "y" : "ies"} at ${BLOCKING_SEVERITY} or above. Run \`npm audit fix --omit=dev\` (or bump the package) — these are actionable today.\n`,
+      `\n✗ ${result.blocking.length} fixable advisor${result.blocking.length === 1 ? "y" : "ies"} at ${BLOCKING_SEVERITY} or above. Run \`npm audit fix --omit=dev\` (or bump the package): these are actionable today.\n`,
     );
     process.exit(1);
   }
