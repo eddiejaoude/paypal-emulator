@@ -135,7 +135,7 @@ The storefront runs on port `2998`; Studio remains on `2999`. See the [demo READ
 
 ## Run PayPal's v6 web SDK sample against Studio
 
-PayPal's own [v6 web SDK sample](https://github.com/paypal-examples/v6-web-sdk-sample-integration) hard-codes PayPal's sandbox host, so its server cannot be pointed at a base URL. Its server half still runs against the emulator unmodified: two `studio-mock` credentials and `NODE_OPTIONS=--import ../../studio-redirect.mjs` in the sample's root `.env`. Its PayPal button cannot, because PayPal's browser SDK looks the order up on paypal.com. The [docs page](app/docs/examples/paypal-v6-sample/page.mdx) has the recipe, a create, approve and capture walkthrough, and the evidence for the button.
+PayPal's own [v6 web SDK sample](https://github.com/paypal-examples/v6-web-sdk-sample-integration) hard-codes PayPal's sandbox host, so its server cannot be pointed at a base URL. Its server half still runs against the emulator unmodified: two `studio-mock` credentials and `NODE_OPTIONS=--import ../../studio-redirect.mjs` in the sample's root `.env`. Its PayPal button needs one line changed: PayPal's browser SDK looks the order up on paypal.com, so the page's SDK `<script src>` loads Studio's shim from `http://localhost:2999/api/sdk-shim/v6/1/core` instead. The shim covers PayPal one-time payments, subscriptions and saving PayPal, approved on Studio's checkout page, and reports every other payment method ineligible. The [docs page](app/docs/examples/paypal-v6-sample/page.mdx) has the recipe, the script swap and its limits, and a create, approve and capture walkthrough.
 
 ---
 

@@ -1,17 +1,24 @@
 import { SnippetCard } from "@/components/ui/snippet-card";
-import { studioRedirect } from "@/components/dashboard/connect-snippets";
+import {
+  sdkShimScriptTag,
+  studioRedirect,
+} from "@/components/dashboard/connect-snippets";
+import { getStudioOrigin } from "@/lib/env";
+import { SDK_SHIM_CORE_PATH } from "@/lib/sdk-shim/protocol";
 
 # PayPal's v6 web SDK sample, offline
 
-PayPal publishes a sample integration for its v6 web SDK, [paypal-examples/v6-web-sdk-sample-integration](https://github.com/paypal-examples/v6-web-sdk-sample-integration). Its Node server runs against Studio's emulator with no PayPal account, no internet and no edit to PayPal's code: two dummy credentials and one preload file. Its PayPal button does not, and this page says why.
+PayPal publishes a sample integration for its v6 web SDK, [paypal-examples/v6-web-sdk-sample-integration](https://github.com/paypal-examples/v6-web-sdk-sample-integration). Its Node server runs against Studio's emulator with no PayPal account, no internet and no edit to PayPal's code: two dummy credentials and one preload file. Its PayPal button runs too once you change one line in the page, the SDK's script tag, to load Studio's stand-in for PayPal's browser SDK. This page covers both halves, and what the stand-in does not do.
 
 ## What runs offline
 
-| Part of the sample                                                           | Against Studio                | Why                                                                                                                                          |
-| ---------------------------------------------------------------------------- | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| The Node server's PayPal calls: token, orders, capture, vault, subscriptions | Yes                           | The preload sends them to Studio                                                                                                             |
-| `POST /paypal-api/payments/find-eligible-methods`                            | Not yet: Studio answers `404` | The emulator does not serve `POST /v2/payments/find-eligible-methods` yet ([emulator coverage](/docs/emulator)); Studio issue #619 tracks it |
-| The PayPal button in the browser pages                                       | No                            | The v6 web SDK is served by `www.sandbox.paypal.com` and looks the order up there                                                            |
+| Part of the sample                                                             | Against Studio                       | Why                                                                                                                                          |
+| ------------------------------------------------------------------------------ | ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| The Node server's PayPal calls: token, orders, capture, vault, subscriptions   | Yes                                  | The preload sends them to Studio                                                                                                             |
+| `POST /paypal-api/payments/find-eligible-methods`                              | Not yet: Studio answers `404`        | The emulator does not serve `POST /v2/payments/find-eligible-methods` yet ([emulator coverage](/docs/emulator)); Studio issue #619 tracks it |
+| The PayPal button for one-time payments, subscriptions and saving PayPal       | Yes, with the script tag swapped     | Studio's shim stands in for PayPal's SDK and the buyer approves on Studio's checkout page                                                    |
+| Venmo, Pay Later, PayPal Credit, Apple Pay, Google Pay, card fields and others | No: the shim reports them ineligible | Each depends on a third party or on PayPal's data about a real buyer, so an offline version could only pretend                               |
+| The PayPal button with PayPal's own script tag                                 | No                                   | The v6 web SDK is served by `www.sandbox.paypal.com` and looks the order up there                                                            |
 
 ## Run the server against Studio
 
@@ -49,9 +56,50 @@ Start Studio as usual (`npm run dev`, API target **Local emulator**), then:
 
    The log shows `[studio-redirect] PayPal sandbox API calls go to http://localhost:2999/api/paypal`, once for each Node process `tsx --watch` starts.
 
-## Take an order from create to capture
+## Click the PayPal button offline
 
-The sample's pages need the PayPal button, so drive its server routes instead. Every call below goes through the sample's own code.
+Every example page loads PayPal's SDK from one script tag. Change that line, and nothing else, in the page you want to run:
+
+<SnippetCard
+  code={sdkShimScriptTag(`${getStudioOrigin()}${SDK_SHIM_CORE_PATH}`)}
+  label="client/components/paypalPayments/oneTimePayment/html/src/recommended/index.html"
+  lang="ts"
+/>
+
+Open the page (`http://localhost:8080/client/components/paypalPayments/oneTimePayment/html/src/recommended/index.html` for the one above) and click the PayPal button. The sample's own code runs from there: it creates the order through its server, Studio's checkout page opens as a popup, and when you choose **Approve payment** the popup closes and the sample's `onApprove` captures the order. **Cancel and return**, or closing the popup, runs its `onCancel` instead, and the order stays unapproved.
+
+The same swap works for `paypalSubscriptions/html/src/recommended` (the subscription is `ACTIVE` when `onApprove` runs) and `paypalPayments/savePayment/html/src` (`onApprove` receives the approved `vaultSetupToken`, which the sample exchanges for a payment token). Studio's end-to-end suite runs those three pages, copied from PayPal's repository with only this line changed.
+
+Every page the shim serves says so: the browser console prints a notice when it loads, `window.paypal.version` reads `6.0.0-studio.1`, the button reads **Studio offline checkout** under its label, and the script answers with an `x-studio-sdk-shim: v6/1` header. The `1` in the URL is the shim's revision; Studio serves only the current one, so a bug report that quotes the URL says which shim it ran.
+
+### What the shim covers
+
+| In your page                                                                             | Offline                        |
+| ---------------------------------------------------------------------------------------- | ------------------------------ |
+| `createInstance` with `clientId` or `clientToken` (any non-empty value)                  | Yes                            |
+| `findEligibleMethods`, `hydrateEligibleMethods`                                          | Yes: only `paypal` is eligible |
+| `createPayPalOneTimePaymentSession` (`paypal-payments`), `savePayment: true` included    | Yes                            |
+| `createPayPalSavePaymentSession` (`paypal-payments`)                                     | Yes                            |
+| `createPayPalSubscriptionPaymentSession` (`paypal-subscriptions`)                        | Yes                            |
+| `onApprove`, `onCancel`, `onError`, `onComplete`, and a session's `cancel` and `destroy` | Yes                            |
+| `<paypal-button>`, with its `type` and `disabled`                                        | Yes: Studio's own button       |
+| Pay Later and PayPal Credit sessions and buttons                                         | No: reported ineligible        |
+| Every other component and its `create*` method                                           | No: reported ineligible        |
+
+An example that checks eligibility first, which is nearly all of them, renders normally with its button hidden. The few that call a `create*` method without checking (the guest payments, Pay Later messages and SEPA examples) get a `StudioSdkShimError` naming the method, which their own `catch` logs to the console. Test those flows against PayPal's sandbox with PayPal's script tag.
+
+### Where it differs from PayPal's SDK
+
+- `presentationMode` `"auto"`, `"popup"` and `"modal"` all open the same popup, because Studio's pages refuse to be framed. `"redirect"`, `"payment-handler"` and `"direct-app-switch"` are refused: `start()` rejects with a message saying so, before any window opens.
+- `onShippingAddressChange` and `onShippingOptionsChange` are never called: Studio's checkout page offers no shipping choices. The console says so when a session is given one.
+- Eligibility is answered in the page, not by PayPal, and does not depend on the buyer, the amount or the currency.
+- `updateLocale` is accepted and changes nothing: Studio's checkout page is in English.
+- Whether the buyer approved is read from Studio's records when the popup reports back or closes, so `onApprove` fires only for an order, subscription or setup token Studio holds as approved.
+- With Studio's API target on PayPal's sandbox, `createInstance` rejects and says to load PayPal's script instead: the orders are PayPal's then, and only PayPal's checkout can approve them.
+
+## Take an order from create to capture without a browser
+
+Every step also works from a terminal, through the sample's own server routes:
 
 ```bash
 curl -s -X POST http://localhost:8080/paypal-api/checkout/orders/create-order-for-one-time-payment \
@@ -68,20 +116,20 @@ That answers `201` with status `COMPLETED`. Capture the same order again and the
 
 In Studio, **API Requests** lists every call the sample made, tagged `emulator`, and **Payments** shows the order as completed. Capturing fires `PAYMENT.CAPTURE.COMPLETED` at your [webhook handler](/docs/webhooks) when Studio has one to forward to.
 
-## Why the button stays on paypal.com
+## Why PayPal's own button stays on paypal.com
 
 - Every page loads `https://www.sandbox.paypal.com/web-sdk/v6/core`, and the bundle refuses to run from any other origin (`ERR_INIT_USE_WWW_SUBDOMAIN`).
 - When the buyer clicks, the SDK sends the order id to `www.sandbox.paypal.com` before it opens any checkout window. An order the emulator created does not exist at PayPal, so that call fails with `INVALID_RESOURCE_ID` and the page shows PayPal's "Things don't appear to be working at the moment." Every presentation mode fails the same way, redirect included.
 - The preload runs only in the server's Node process. The browser talks to paypal.com directly, so no server setting reaches it.
 
-Clicked the button anyway? The order it created before failing is still in Studio: **Payments** lists it as pending, with an **Approve** action. Approve it there as the buyer, then capture it through the sample's own `/capture` route above, and it completes like any other order.
+That is why the shim is a script swap rather than a setting. Clicked PayPal's button anyway? The order it created before failing is still in Studio: **Payments** lists it as pending, with an **Approve** action. Approve it there as the buyer, then capture it through the sample's own `/capture` route above, and it completes like any other order.
 
-For a checkout you can click through offline, create the order on your server and send the buyer to the order's `approve` link. The [Next.js checkout example](/docs/examples/nextjs-checkout) works that way.
+For a checkout you can click through offline with no SDK at all, create the order on your server and send the buyer to the order's `approve` link. The [Next.js checkout example](/docs/examples/nextjs-checkout) works that way.
 
 ## How the preload works
 
 It wraps three things in the Node process: `https.request`, `https.get` and the global `fetch`. A request to `api-m.sandbox.paypal.com` or `api.sandbox.paypal.com` goes to `PAYPAL_API_BASE` instead, with the same method, path, query, headers and body. A request to any other host goes out unchanged. That covers both ways the sample reaches PayPal: `@paypal/paypal-server-sdk` sends through axios, which calls `https.request`, and the hand-written calls in `server/node/src/customApiEndpoints` use `fetch` against a hard-coded `https://api-m.sandbox.paypal.com`.
 
-`PAYPAL_API_BASE` names the [recording proxy](/docs/api-proxy) rather than `/api/mock`, so every call is recorded and the `PAYPAL_API_BASE` line keeps working when Studio's API target becomes PayPal's sandbox. The credentials do not: the proxy passes the sample's credentials to PayPal unchanged, so `studio-mock` gets PayPal's `401 invalid_client`. When the target moves to the sandbox, put your sandbox app's client id and secret in the two credential lines. When `PAYPAL_API_BASE` names a PayPal host itself, the preload changes nothing. To call PayPal directly, delete the `NODE_OPTIONS` and `PAYPAL_API_BASE` lines and put your sandbox app's credentials in the other two.
+`PAYPAL_API_BASE` names the [recording proxy](/docs/api-proxy) rather than `/api/mock`, so every call is recorded and the `PAYPAL_API_BASE` line keeps working when Studio's API target becomes PayPal's sandbox. The credentials do not: the proxy passes the sample's credentials to PayPal unchanged, so `studio-mock` gets PayPal's `401 invalid_client`. When the target moves to the sandbox, put your sandbox app's client id and secret in the two credential lines, and put PayPal's script tag back. When `PAYPAL_API_BASE` names a PayPal host itself, the preload changes nothing. To call PayPal directly, delete the `NODE_OPTIONS` and `PAYPAL_API_BASE` lines and put your sandbox app's credentials in the other two.
 
 Checked against sample commit `a318bcf`, `@paypal/paypal-server-sdk` 2.5.0 with axios 1.13.5, on Node 26, and with the same SDK in a Next.js 16 route handler under `next dev`. `--import` needs Node 20.6 or later. A future SDK that stops calling `https.request` or `fetch` would bypass the preload: the startup line would still print, and API Requests would stay empty.
