@@ -463,7 +463,7 @@ export function PaymentActions({
       role="group"
       aria-label={`Payment actions for ${paymentId}`}
       tabIndex={-1}
-      className="rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
+      className="rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
     >
       {status === "PENDING" && (
         // The required next step, not a detour: a PENDING order does nothing
