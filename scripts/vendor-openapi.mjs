@@ -385,24 +385,32 @@ const SLICES = [
     // /width INVALID_INTEGER_MIN_VALUE` (PR #259's credentialed run).
     //
     // `qr_config.width`, `qr_config.height` and `item.quantity` keep NO
-    // validation keywords, because the document's types are stricter than
-    // the API. Sandbox answers 200 to `width: "200"` and to `width: 200.5`,
-    // and 201 to `quantity: 2`, storing it as `"2"` — so `type: integer` and
-    // `type: string` here would refuse three requests PayPal accepts, which
-    // is the divergence this gate exists to prevent, pointing the wrong way.
-    // The bounds and the numeric pattern go with the type: without a `type`
+    // validation keywords. On the two dimensions the document's type is
+    // stricter than the API: sandbox answers 200 to `width: "200"` and to
+    // `width: 200.5`, so `type: integer` would refuse two requests PayPal
+    // accepts, which is the divergence this gate exists to prevent,
+    // pointing the wrong way. The bounds go with the type: without a `type`
     // the walker never reaches them, and a keyword that cannot fire is
     // exactly the dead rule the pattern guard below refuses to ship.
     //
-    // What that cost on `item.quantity`, and where the cost is now paid
-    // (#266): the entry took the document's `pattern: \d+(.\d{1,5})?$` and
-    // its `maxLength: 14` with the type, and nothing replaced the pattern,
-    // so `"abc"` was a 201 here where sandbox answers
-    // `/items/0/quantity INVALID_PARAMETER_SYNTAX`. ITEM_QUANTITY in
-    // lib/emulator/handlers/invoicing.ts is that pattern, character for
-    // character, applied to the value's wire text so `quantity: 2` still
-    // passes. `maxLength` is not replaced: nothing has measured a
-    // fifteen-character quantity, so a refusal would be invented.
+    // `item.quantity` is no longer handed over for its type. Sandbox answers
+    // 201 to `quantity: 2`, storing it as `"2"` (PR #259), and since #313
+    // the walker reads a number in a `type: string` field as that same text
+    // (`declaredString` in lib/emulator/openapi/schema.ts), so the type
+    // alone would refuse nothing PayPal takes. What keeps the entry is the
+    // document's `maxLength: 14`: handing the property back restores it,
+    // and nothing has measured a fifteen-character quantity, so
+    // INVALID_STRING_MAX_LENGTH on one would be a refusal invented from the
+    // document alone (#475 records the divergence and the request that
+    // settles it).
+    //
+    // What the entry costs on `item.quantity`, and where the cost is paid
+    // (#266): the entry took the document's `pattern: \d+(.\d{1,5})?$`
+    // with the rest, and nothing replaced it at first, so `"abc"` was a 201
+    // here where sandbox answers `/items/0/quantity INVALID_PARAMETER_SYNTAX`.
+    // ITEM_QUANTITY in lib/emulator/handlers/invoicing.ts is that pattern,
+    // character for character, applied to the value's wire text so
+    // `quantity: 2` still passes.
     //
     // lib/emulator/handlers/invoicing.ts owns all three, and says rule by
     // rule which of these keywords it stands in for.
@@ -1315,13 +1323,16 @@ gate only has to know whether there is a schema to walk.
   divergence in favour of Studio's readable ids, not an oversight. Presence
   and blank values stay with \`lib/emulator/handlers/tracking.ts\`.
 - **\`qr_config.width\`, \`qr_config.height\` and \`item.quantity\`, every
-  keyword.** The document is stricter here than the API it describes.
-  Sandbox answers \`200\` to \`width: "200"\` and to \`width: 200.5\`, and
-  \`201\` to \`quantity: 2\` — storing it as \`"2"\` — where
-  \`type: integer\` and \`type: string\` would all be refusals (PR #259,
-  credentialed). The bounds and the numeric pattern go with the type,
-  because the walker switches on \`type\` and a keyword it cannot reach is a
-  rule that only looks enforced.
+  keyword.** On the two dimensions the document is stricter than the API
+  it describes: sandbox answers \`200\` to \`width: "200"\` and to
+  \`width: 200.5\`, where \`type: integer\` would be a refusal (PR #259,
+  credentialed). The bounds go with the type, because the walker switches
+  on \`type\` and a keyword it cannot reach is a rule that only looks
+  enforced. \`item.quantity\` is not handed over for its type: sandbox
+  answers \`201\` to \`quantity: 2\` and stores \`"2"\`, and the walker reads
+  a number in a string field as that same text (#313). It is handed over
+  for its \`maxLength: 14\`, which no measurement backs (#475); the pattern
+  that went with it is restated in the handler (#266).
   \`lib/emulator/handlers/invoicing.ts\` owns all three.
 - **\`format\`, \`default\`, \`readOnly\`, \`deprecated\`, \`uniqueItems\`.**
   PayPal's \`format\` values are internal type names

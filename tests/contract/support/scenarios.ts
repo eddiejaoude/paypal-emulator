@@ -632,6 +632,30 @@ const billingSteps: ScenarioStep[] = [
     expect: expectRefusal,
   },
   {
+    name: "create a product with a number for its name",
+    request: (context) => ({
+      method: "POST",
+      path: "/v1/catalogs/products",
+      // Sandbox takes a JSON number or boolean where the document says
+      // string and keeps its text: `description: 123` was a 201 that stored
+      // and read back `"123"` (#313, credentialed). A `type` outside its
+      // enum keeps this step a refusal, so a run leaves no product behind:
+      // Catalog Products v1 has no DELETE, and a numeric name cannot carry
+      // the `studio-contract` prefix. The refusal names `/type` alone on
+      // both surfaces, which is the measurement: neither scalar is a
+      // syntax error.
+      json: { name: 313, description: true, type: "STUDIO_CONTRACT" },
+      requestId: context.requestId("product-number-name"),
+    }),
+    expect: (exchange) => {
+      expect(exchange.status).toBe(400);
+      expect(issues(exchange)).toEqual([
+        { field: "/type", issue: "INVALID_PARAMETER_VALUE" },
+      ]);
+      expectDebugId(exchange);
+    },
+  },
+  {
     name: "create a plan",
     request: (context) => ({
       method: "POST",
@@ -712,6 +736,38 @@ const billingSteps: ScenarioStep[] = [
         field: "/billing_cycles",
         issue: "MISSING_REQUIRED_PARAMETER",
       });
+      expectDebugId(exchange);
+    },
+  },
+  {
+    name: "create a plan with a number for its name",
+    request: (context) => ({
+      method: "POST",
+      path: "/v1/billing/plans",
+      // The plan half of #313's measurement: a number for `name` and
+      // `description` is no syntax error on Subscriptions v1 either. The
+      // two missing objects keep it a refusal, so no plan is created.
+      json: {
+        product_id: context.get("productId"),
+        name: 313,
+        description: 313,
+      },
+      requestId: context.requestId("plan-number-name"),
+    }),
+    expect: (exchange) => {
+      expect(exchange.status).toBe(400);
+      // Sandbox lists the two in either order from one request to the next.
+      const named = issues(exchange);
+      expect(named).toHaveLength(2);
+      expect(named).toEqual(
+        expect.arrayContaining([
+          { field: "/billing_cycles", issue: "MISSING_REQUIRED_PARAMETER" },
+          {
+            field: "/payment_preferences",
+            issue: "MISSING_REQUIRED_PARAMETER",
+          },
+        ]),
+      );
       expectDebugId(exchange);
     },
   },
