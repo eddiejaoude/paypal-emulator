@@ -70,6 +70,8 @@ describe("buildCurlCommand", () => {
       headers: { authorization: "Basic ••••••••" },
       body: "grant_type=client_credentials",
     });
+    // Pins today's output, which is known wrong: a Basic credential is
+    // base64(client_id:secret), never the access token (#705).
     expect(cmd).toContain(`-H "Authorization: Basic $PAYPAL_ACCESS_TOKEN"`);
   });
 
