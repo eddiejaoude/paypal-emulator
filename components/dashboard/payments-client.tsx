@@ -18,7 +18,7 @@ import {
 import { paymentTimelineKey, withKeys } from "@/lib/list-keys";
 import { IconChevron } from "@/components/ui/icons";
 import { Button } from "@/components/ui/button";
-import { EmptyRow } from "@/components/ui/empty-state";
+import { EmptyRow, NoActions } from "@/components/ui/empty-state";
 import { MissingRecordNotice } from "@/components/ui/missing-record-notice";
 import { PaymentActions } from "@/components/dashboard/payment-actions";
 import { PaymentsFilter } from "@/components/dashboard/payments-filter";
@@ -202,11 +202,11 @@ export function PaymentsClient({
   const empty: { message: string; hint: React.ReactNode } = rangeReversed
     ? {
         message: "The date range is reversed.",
-        hint: `“From” (${filters.from}) is later than “to” (${filters.to}) — swap the two dates to see results.`,
+        hint: `“From” (${filters.from}) is later than “to” (${filters.to}). Swap the two dates to see results.`,
       }
     : pageOutOfRange
       ? {
-          message: `Page ${page} doesn't exist — there are ${total} ${noun} across ${lastPage} ${lastPage === 1 ? "page" : "pages"}.`,
+          message: `Page ${page} doesn't exist: there are ${total} ${noun} across ${lastPage} ${lastPage === 1 ? "page" : "pages"}.`,
           hint: (
             <Link
               href={firstPageHref}
@@ -276,7 +276,7 @@ export function PaymentsClient({
                 <th className="w-8 px-3 py-3.5" />
                 <th
                   className="px-5 py-3.5 text-left font-medium text-zinc-400"
-                  title="PayPal's id — an order id, or a reporting row's transaction_id. Follow the link for Studio's row key."
+                  title="PayPal's id: an order id, or a reporting row's transaction_id. Follow the link for Studio's row key."
                 >
                   PayPal ID
                 </th>
@@ -362,7 +362,7 @@ export function PaymentsClient({
                             payment.eventCode && (
                               <p
                                 className="mt-0.5 font-mono text-[10px] text-zinc-400"
-                                title={`transaction_event_code ${payment.eventCode} — PayPal's five-digit classification of what this row records. Where a transaction_id covers more than one row, this is what tells them apart.`}
+                                title={`transaction_event_code ${payment.eventCode}: PayPal's five-digit classification of what this row records. Where a transaction_id covers more than one row, this is what tells them apart.`}
                               >
                                 event {payment.eventCode}
                               </p>
@@ -398,7 +398,7 @@ export function PaymentsClient({
                           ) : (
                             <span
                               className="font-mono text-xs text-zinc-400"
-                              title="A Transaction Search reporting row — PayPal reports no intent for one"
+                              title="A Transaction Search reporting row: PayPal reports no intent for one"
                             >
                               Transaction
                             </span>
@@ -451,13 +451,9 @@ export function PaymentsClient({
                               // id is a transaction_id, not necessarily a
                               // capture id, so Studio never sends it to order
                               // or capture endpoints (the server actions
-                              // refuse it too).
-                              <span
-                                className="text-xs text-zinc-400"
-                                title="A Transaction Search reporting row — Studio drives the Orders v2 lifecycle only. Manage this payment from your PayPal account."
-                              >
-                                —
-                              </span>
+                              // refuse it too). The same word every other
+                              // inert row in this column shows, plus why.
+                              <NoActions reason="A Transaction Search reporting row. Studio drives the Orders v2 lifecycle only, so manage this payment from your PayPal account." />
                             )}
                           </td>
                         )}

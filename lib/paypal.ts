@@ -431,9 +431,9 @@ function spendByCurrency(payments: PaymentRecord[]): CustomerSpend[] {
     // lib/sync-store.ts): a refundedAmount above its own amount leaves
     // nothing kept, never negative money that would subtract from another
     // payment in the same currency (#319). This half only ever reads the
-    // sample set, which carries no refundedAmount at all, so the case is
-    // unreachable here: #364 holds whether that dataset should be able to
-    // express it.
+    // sample set, and the shipped one carries no refundedAmount at all, so
+    // tests/unit/paypal-presync-rules.test.ts holds the case with a fixture
+    // row instead (#364).
     if (kept <= 0) continue;
     const entry = totals.get(p.currency) ?? { total: 0, completed: 0 };
     entry.total += kept;
@@ -1242,14 +1242,16 @@ export async function listPaymentsWithTimelinePage(
   if (samples) {
     const q = filters.q?.toLowerCase();
     const filtered = mockPayments.filter((p) => {
-      // Mirrors paymentWhere() in lib/sync-store: Studio's row key AND
-      // PayPal's transaction_id both match, so a search behaves the same
-      // before and after a sync.
-      const paypalId = isPaymentTransaction(p) ? p.transactionId : "";
+      // Matches what paymentWhere() in lib/sync-store matches, so a search
+      // behaves the same before and after a sync. A PayPal transaction_id
+      // needs no clause of its own here: it is alphanumeric and at most 24
+      // characters (Transaction Search, transaction_info.transaction_id),
+      // which slug() keeps verbatim, so every reporting row's key starts
+      // with it (lib/payment-key.ts, transactionRowKey) and the `p.id`
+      // clause answers a transaction_id query too (#364).
       if (
         q &&
         !p.id.toLowerCase().includes(q) &&
-        !paypalId.toLowerCase().includes(q) &&
         !p.customer.toLowerCase().includes(q) &&
         !(p.customerName ?? "").toLowerCase().includes(q)
       ) {
