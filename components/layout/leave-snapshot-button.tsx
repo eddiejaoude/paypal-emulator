@@ -3,7 +3,10 @@
 import { useEffect, useRef } from "react";
 import { switchToSandbox } from "@/app/actions/sync";
 import { Button } from "@/components/ui/button";
-import { useServerAction } from "@/components/ui/use-server-action";
+import {
+  settledFocusIsFree,
+  useServerAction,
+} from "@/components/ui/use-server-action";
 import { LEAVE_SNAPSHOT_ACTION, SNAPSHOT_LABEL } from "@/lib/mode-copy";
 
 /**
@@ -29,19 +32,19 @@ export function LeaveSnapshotButton() {
    * focus off a control the moment it is disabled. On a failure the strip
    * stays, and a keyboard user found focus on `body`, a Tab hunt from the
    * top of the page back to the button the alert is about (measured in the
-   * #292 keyboard pass). Same restore as the cassette panel's (#430): keyed
-   * off `isPending` going false, because `.focus()` on a still-disabled
-   * button does nothing, and only when the disable is what dropped focus.
-   * On success the strip unmounts with this button in it, so that path is
-   * handled in `onSuccess` below instead.
+   * #292 keyboard pass). The restore waits for `isPending` to go false,
+   * because `.focus()` on a still-disabled button does nothing, and takes
+   * focus only when the disable is what dropped it: the rule every action
+   * row shares, `settledFocusIsFree` in use-server-action.ts. On success the
+   * strip unmounts with this button in it, so that path is handled in
+   * `onSuccess` below instead.
    */
   const button = useRef<HTMLButtonElement>(null);
   const pressed = useRef(false);
   useEffect(() => {
     if (isPending || !pressed.current) return;
     pressed.current = false;
-    const active = document.activeElement;
-    if (active !== null && active !== document.body) return;
+    if (!settledFocusIsFree(button.current)) return;
     button.current?.focus();
   }, [isPending]);
 
@@ -62,8 +65,14 @@ export function LeaveSnapshotButton() {
               // the skip link's target and the page's scroll container
               // (app/dashboard/layout.tsx), so it is a real place to stand
               // and does not race the revalidated render, the same landing
-              // as payment-actions.tsx's removed row.
-              document.getElementById("main")?.focus();
+              // as payment-actions.tsx's removed row. Unless the developer
+              // moved on while the switch was pending (#577). This runs
+              // inside the transition, so the button is still mounted and
+              // disabled, and it is passed as `own` for the browsers that
+              // keep focus on a disabled control.
+              if (settledFocusIsFree(button.current)) {
+                document.getElementById("main")?.focus();
+              }
             },
           });
         }}
