@@ -129,7 +129,16 @@ export async function registerTunnelWebhook(
   );
   // An endpoint of this app's, already pointing here and already owned: reuse
   // it. Creating a second one for the same URL is what PayPal refuses.
-  if (adoptable) return { id: adoptable, profileId };
+  //
+  // Recorded under this profile even when the entry predates per-profile
+  // ownership (`profileId: null`): this app's token just listed it, which is
+  // proof the app holds it. Left null, the persisted list would disagree with
+  // the routing returned here, and a later delete would go out as whichever
+  // profile is active then, when only the owner's token can delete it.
+  if (adoptable) {
+    await addOwnedTunnelWebhook(adoptable, profileId);
+    return { id: adoptable, profileId };
+  }
 
   const endpoint = await createPayPalWebhookEndpoint(
     token,
@@ -152,7 +161,8 @@ export async function registerTunnelWebhook(
  * another profile was active could only be retried after switching back to
  * the owner, and the endpoint held one of the owner's ten webhook slots until
  * then. An owned entry with no recorded profile predates that bookkeeping and
- * is asked about as the active profile, which is all the old code ever did.
+ * was never adopted since (adoption records the adopter), so it is asked
+ * about as the active profile, which is all the old code ever did.
  *
  * Offline this does nothing and keeps the entry. The endpoint lives in a
  * sandbox app, but offline every request goes to the emulator, which answers

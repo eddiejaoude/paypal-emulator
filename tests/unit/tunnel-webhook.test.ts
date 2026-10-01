@@ -366,6 +366,23 @@ describe("adoption instead of a duplicate", () => {
     expect(await ownedIds()).toEqual(["WH-HELD"]);
   });
 
+  it("records the adopter on an entry that had no owner", async () => {
+    // An entry from before per-profile ownership, adopted by the second app.
+    // Its token listing the endpoint is proof that app holds it, so the
+    // persisted owner has to say so: a later delete reads the owner from
+    // this list, and a null one goes out as whichever profile is active.
+    await setConfig(ACTIVE_PROFILE_KEY, SECOND_PROFILE_ID);
+    await addOwnedTunnelWebhook("WH-HELD", null);
+    stubPayPal([endpoint("WH-HELD", `${TUNNEL}${WEBHOOK_PATH}`)]);
+
+    const registered = await registerTunnelWebhook(TUNNEL);
+
+    expect(registered).toEqual({ id: "WH-HELD", profileId: SECOND_PROFILE_ID });
+    expect(await getOwnedTunnelWebhooks()).toEqual([
+      { id: "WH-HELD", profileId: SECOND_PROFILE_ID },
+    ]);
+  });
+
   it("registers anyway when the sweep itself fails", async () => {
     // A sweep is housekeeping; a tunnel with no endpoint receives nothing.
     // So a listing that errors must not take the registration down with it.
