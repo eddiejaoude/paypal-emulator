@@ -909,8 +909,6 @@ export interface FaultDeliveryOutcome extends DeliveryOutcome {
   timeoutSeconds: number;
   /** The exact bytes sent (or, for `dropped`, the bytes that were not). */
   wireBody: string;
-  /** The signature verdict Studio recorded for it. */
-  verification: EventVerification;
 }
 
 /**
@@ -1067,7 +1065,6 @@ export async function deliverFaultCase(
     timedOut: result?.timedOut ?? false,
     timeoutSeconds,
     wireBody,
-    verification,
   };
 }
 
