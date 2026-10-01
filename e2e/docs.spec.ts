@@ -25,6 +25,7 @@ const PAGES: Array<[string, string]> = [
   ["/docs/cassettes", "Cassettes — record & replay"],
   ["/docs/mcp", "MCP server"],
   ["/docs/examples/nextjs-checkout", "Next.js checkout example"],
+  ["/docs/examples/paypal-v6-sample", "PayPal's v6 web SDK sample, offline"],
 ];
 
 test.describe("Docs", () => {
