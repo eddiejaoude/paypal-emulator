@@ -292,7 +292,7 @@ test.describe("Recording API proxy", () => {
       page.getByText("No recorded call belongs to this error group now."),
     ).toBeVisible();
     await expect(
-      page.getByRole("link", { name: "See the recurring errors there are" }),
+      page.getByRole("link", { name: "Open recurring errors" }),
     ).toHaveAttribute("href", "/dashboard/requests/errors");
   });
 

@@ -674,7 +674,7 @@ export function RequestsClient({
                       variant="link"
                       className="text-blue-400 hover:text-blue-300"
                     >
-                      See the recurring errors there are
+                      Open recurring errors
                     </ButtonLink>
                   }
                 />
