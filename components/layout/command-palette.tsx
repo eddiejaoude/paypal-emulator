@@ -494,12 +494,14 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
     }
   });
 
+  // Passed straight to the listener, as react.dev's useEffectEvent "event
+  // listener with latest values" example does; the hooks lint rule allows an
+  // Effect Event referenced inside an Effect. An Effect Event's identity
+  // changes every render, so add and remove must use the one this Effect
+  // closed over, which the `[]` deps guarantee.
   useEffect(() => {
-    function onWindowKey(e: KeyboardEvent) {
-      onKey(e);
-    }
-    window.addEventListener("keydown", onWindowKey);
-    return () => window.removeEventListener("keydown", onWindowKey);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
   }, []);
 
   const loading = records === null;
