@@ -526,6 +526,23 @@ describe("POST /v1/billing/subscriptions/{id}/capture", () => {
     ).toEqual({ currency_code: "USD", value: "20.00" });
   });
 
+  it("takes a number on amount.value as the text PayPal keeps of it", async () => {
+    // Sandbox does not refuse `amount.value: 29` on this capture (#313,
+    // credentialed on a malformed id: only the `subscription_id` error came
+    // back, where `value: true` added `/amount/value`). Its deserializer
+    // reads a number into a string field and validates the text, so
+    // `value: 9` charges what `"9"` would, through this family's domain
+    // vocabulary as well as the gate.
+    const id = await subscriptionOwing(29);
+    const res = await capture(id, {
+      ...CHARGE,
+      amount: { currency_code: "USD", value: 9 },
+    });
+    expect(res.status).toBe(202);
+    expect((await store.getSubscriberById(id))?.outstandingBalance).toBe(20);
+    expect(at(await sales.recordedSales(id), 0).amount).toBe(9);
+  });
+
   it("requires note, capture_type and amount", async () => {
     const id = await subscriptionOwing(29);
     const missing = await capture(id, {});
