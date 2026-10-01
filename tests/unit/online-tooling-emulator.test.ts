@@ -357,6 +357,20 @@ describe("PATCH /v1/notifications/webhooks/{id}", () => {
           details: [{ field: "/0/path", issue: "MALFORMED_REQUEST_JSON" }],
         },
       ],
+      // The structure check runs across every member before any is
+      // applied, so a structure after a valid replace still answers first,
+      // at its own index. Member 0 is measured; `/1/path` is the handler's
+      // inference from the deserializer-layer reading (#613).
+      [
+        [
+          { op: "replace", path: "/url", value: "https://example.com/y" },
+          { op: "replace", path: {}, value: url },
+        ],
+        {
+          name: "INVALID_REQUEST",
+          details: [{ field: "/1/path", issue: "MALFORMED_REQUEST_JSON" }],
+        },
+      ],
       // NOT measured: an empty string is a string, so it reaches the
       // unpatchable-field answer, and the detail names `path` rather than
       // sending `field: ""`. Sandbox's answer for a non-pointer string is

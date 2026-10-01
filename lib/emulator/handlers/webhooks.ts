@@ -214,7 +214,10 @@ export async function handlePatchWebhookEndpoint(
   // applied: `{}` and `["/url"]` are `400 INVALID_REQUEST` at `/0/path`,
   // MALFORMED_REQUEST_JSON, the deserializer's refusal, which is the layer
   // the gate stands in for and so the one that answers ahead of a rule
-  // about any single operation. Sandbox echoes no `value` here.
+  // about any single operation. Sandbox echoes no `value` here. Member 0 is
+  // MEASURED; the index for a later member (`/1/path`, ...) is INFERRED from
+  // that deserializer-layer reading, since every probe sent the structure
+  // as the first operation, so the next probe should hold that row open.
   const structured = operations.findIndex((raw) => {
     const path = asObject(raw).path;
     return typeof path === "object" && path !== null;
