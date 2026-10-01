@@ -783,13 +783,14 @@ reading.
 - **A capture after buyer approval, and the authorization path.** Sandbox
   has no headless way to approve an order: the approval leg is a browser flow
   on paypal.com. So a successful `POST /v2/checkout/orders/{id}/capture` or
-  `/authorize` is out of reach, and the one call to them here is a
-  **refusal**: capturing an unapproved order must answer
-  `422 ORDER_NOT_APPROVED`. A card AUTHORIZE order authorizes in its create
-  call at sandbox and the emulator waits for `/authorize` instead (#691), so
-  the authorization capture and void stay emulator-only
-  (`tests/unit/emulator-money-path.test.ts` and the Playwright suite) until
-  that is fixed.
+  `/authorize` is out of reach, and the calls to `/capture` here are
+  **refusals**: capturing the unapproved wallet order must answer
+  `422 ORDER_NOT_APPROVED`, and capturing the card order, which already
+  captured in its create call, must answer `422 ORDER_ALREADY_CAPTURED`. A
+  card AUTHORIZE order authorizes in its create call at sandbox and the
+  emulator waits for `/authorize` instead (#691), so the authorization capture
+  and void stay emulator-only (`tests/unit/emulator-money-path.test.ts` and
+  the Playwright suite) until that is fixed.
 - **Real webhook delivery.** Proving a delivery arrives needs a public URL, so
   the suite contracts endpoint CRUD, the event-type catalogue,
   `simulate-event` and `verify-webhook-signature` (a fabricated signature must
