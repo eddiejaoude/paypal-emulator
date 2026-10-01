@@ -74,7 +74,12 @@ export function ScenarioPicker({
       </div>
 
       {selected && (
-        <div className="flex flex-col gap-3 rounded-lg border border-zinc-800 bg-zinc-950/60 p-4">
+        // `relative` makes this box the containing block of the link's
+        // sr-only text below. Without it that absolutely positioned span
+        // escapes the dashboard's scroll container (which is not
+        // positioned) and stretches the document, so the whole window
+        // scrolls by the panel's depth.
+        <div className="relative flex flex-col gap-3 rounded-lg border border-zinc-800 bg-zinc-950/60 p-4">
           <div>
             <p className="text-xs font-medium text-zinc-300">
               What PayPal answers
@@ -96,7 +101,7 @@ export function ScenarioPicker({
             </p>
             <ul className="mt-1 flex flex-col gap-0.5 text-xs text-zinc-400">
               {scenarioValues(selected).map((value) => (
-                <li key={value.field} className="break-all">
+                <li key={value.field} className="break-words">
                   <span className="font-mono text-zinc-300">{value.field}</span>{" "}
                   <span className="font-mono">{value.value}</span>
                   {value.onlyIfBlank && " (only if the request has none yet)"}
