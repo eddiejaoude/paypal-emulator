@@ -438,10 +438,9 @@ const points = (n) => (hundredths(n) / 100).toFixed(2);
  *
  * The refusal is the only path that sets `process.exitCode` or throws, and it
  * is reached from `pct < floor` alone, exactly as before #442, with the raw
- * figure in its text (#460 swapped its dash for a semicolon): the other two lines are
- * advisory, printed where the old "bump" nudge printed, so neither can refuse
- * a commit. Thrown after the reports are written, so lcov and the summary are
- * still produced.
+ * figure in its text: the other two lines are advisory, printed where the old
+ * "bump" nudge printed, so neither can refuse a commit. Thrown after the
+ * reports are written, so lcov and the summary are still produced.
  *
  * @param {number} pct
  * @param {number} floor
