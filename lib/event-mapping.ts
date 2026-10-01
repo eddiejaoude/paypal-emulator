@@ -4,7 +4,11 @@
  * catalog so the two can never disagree about how an event is presented.
  */
 
-import type { ReceivedEvent, ReceivedEventSummary } from "@/lib/webhook-store";
+import type {
+  ForwardAttempt,
+  ReceivedEvent,
+  ReceivedEventSummary,
+} from "@/lib/webhook-store";
 import { parseJson } from "@/lib/row-parse";
 import type {
   WebhookEvent,
@@ -81,6 +85,20 @@ export function extractEventRefs(rawBody: string): EventRefs {
 }
 
 /**
+ * How many attempts were Studio's Retry forward re-sending the delivery.
+ *
+ * A PayPal redelivery is not counted: since #345 it reaches the handler as
+ * another delivery, and calling it a retry would say Studio re-sent
+ * something it did not. An attempt recorded before attempts carried a
+ * trigger is counted the way it always was, every one after the first.
+ */
+export function retryCount(attempts: readonly ForwardAttempt[]): number {
+  return attempts.filter((a, index) =>
+    a.trigger ? a.trigger === "retry" : index > 0,
+  ).length;
+}
+
+/**
  * Map a stored delivery to the payload-free WebhookEvent shape the lists,
  * feeds and timelines render.
  *
@@ -107,6 +125,8 @@ export function toWebhookEventSummary(
     latencyMs: a.latencyMs,
     url: a.targetUrl,
     error: a.error,
+    ...(a.transmissionId ? { transmissionId: a.transmissionId } : {}),
+    ...(a.trigger ? { trigger: a.trigger } : {}),
   }));
 
   return {
@@ -125,7 +145,7 @@ export function toWebhookEventSummary(
     processed: e.processed ?? null,
     faultCase: e.faultCase ?? null,
     timestamp: e.receivedAt,
-    retries: Math.max(0, e.attempts.length - 1),
+    retries: retryCount(e.attempts),
     attempts,
   };
 }

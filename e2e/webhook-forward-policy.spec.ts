@@ -84,10 +84,11 @@ async function sinkDeliveries(
 }
 
 /**
- * Wait for the sink's inbox to settle on a count. The receive route queues
- * the forward rather than awaiting it (PayPal acknowledges on a ~30s clock
- * that a slow handler must not spend), so "arrived" is asserted by polling
- * and "never arrived" by polling long enough to be a claim.
+ * Wait for the sink's inbox to settle on a count. These deliveries arrive on
+ * loopback, whose forward is queued rather than awaited because nothing
+ * redelivers a loopback delivery (queueForwardStored in
+ * lib/webhook-ingest.ts), so "arrived" is asserted by polling and "never
+ * arrived" by polling long enough to be a claim.
  */
 function expectSinkDeliveries(
   request: APIRequestContext,

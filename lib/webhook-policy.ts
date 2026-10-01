@@ -74,6 +74,14 @@ export type EventVerification =
  */
 export type DeliveryOrigin = "tunnel" | "local" | "unknown";
 
+/**
+ * What sent one forward attempt. "delivery": an arriving delivery was
+ * relayed (PayPal's first attempt or a redelivery, the emulator, a poll, a
+ * loopback caller). "retry": Studio's Retry forward re-sent the stored
+ * delivery, which the handler sees as `x-studio-retry`.
+ */
+export type ForwardTrigger = "delivery" | "retry";
+
 /** Why the policy refused to relay a delivery. */
 export type ForwardBlockReason =
   | "signature-failed"
@@ -104,7 +112,8 @@ export const FORWARD_BLOCK_REASONS: Record<ForwardBlockReason, string> = {
  * Refusals the development bypass may lift. `verification-pending` is not one
  * of them: it is not a verdict to override but a missing answer, and the fix
  * is to get the answer (re-verify, or let PayPal redeliver). Forwarding it
- * would also break the exactly-once guarantee on the later upgrade.
+ * would also send an event on before the one promotion that decides whether
+ * it is genuine (resolvePendingVerification).
  */
 const BYPASSABLE: ReadonlySet<ForwardBlockReason> = new Set([
   "signature-failed",

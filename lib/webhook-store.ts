@@ -9,6 +9,7 @@ import {
   type EventVerification,
   type FaultCase,
   type ForwardBlockReason,
+  type ForwardTrigger,
 } from "./webhook-policy";
 import { isMockEvent } from "./webhook-health";
 import { MOCK_EVENT_ID_PREFIX } from "./sample-ids";
@@ -32,6 +33,18 @@ export interface ForwardAttempt {
   status: number | null;
   latencyMs: number;
   error?: string;
+  /**
+   * The `paypal-transmission-id` this forward carried: which PayPal attempt
+   * it relayed. A PayPal redelivery carries a new one; Studio's retry
+   * re-sends the stored one. Absent when the forward carried none, and on
+   * attempts recorded before #345.
+   */
+  transmissionId?: string;
+  /**
+   * What sent it (see ForwardTrigger). Absent on attempts recorded before
+   * #345.
+   */
+  trigger?: ForwardTrigger;
 }
 
 /**
@@ -72,7 +85,10 @@ export interface ReceivedEventSummary {
    * `processed`.
    */
   forwarded: boolean;
-  /** One entry per forward attempt (initial + any retries triggered from the UI). */
+  /**
+   * One entry per forward attempt, oldest first: the first delivery, each
+   * PayPal redelivery relayed, and each retry from the UI.
+   */
   attempts: ForwardAttempt[];
   /** Signature verification result. Optional on write; defaults to "unverified". */
   verification?: EventVerification;
@@ -790,33 +806,25 @@ export async function getSampleDeliveries(): Promise<ReceivedEvent[]> {
  * Flips `forwarded = true` only when the attempt returned 2xx — the app
  * accepted the event. A 4xx is the handler rejecting it, which must show as
  * a failure. Once delivered, a later failed retry doesn't un-deliver it.
+ *
+ * One UPDATE that appends in SQL, not a read followed by a write: attempts
+ * of one event can land together (a tunnel redelivery relayed while an
+ * earlier attempt is still in flight, #345), and a read-modify-write keeps
+ * only the last of them.
  */
 export async function addAttempt(
   id: string,
   attempt: ForwardAttempt,
 ): Promise<void> {
   const db = await getDb();
-
-  // Load current attempts so we can append
-  const result = await db.execute({
-    sql: `SELECT attempts, forwarded FROM webhook_events WHERE id = ? LIMIT 1`,
-    args: [id],
-  });
-  if (!result.rows[0]) return;
-
-  const current = JSON.parse(
-    String(result.rows[0].attempts),
-  ) as ForwardAttempt[];
-  current.push(attempt);
-
-  const wasForwarded = Number(result.rows[0].forwarded) === 1;
-  const nowForwarded =
-    wasForwarded ||
-    (attempt.status !== null && attempt.status >= 200 && attempt.status < 300);
-
+  const accepted =
+    attempt.status !== null && attempt.status >= 200 && attempt.status < 300;
   await db.execute({
-    sql: `UPDATE webhook_events SET attempts = ?, forwarded = ? WHERE id = ?`,
-    args: [JSON.stringify(current), nowForwarded ? 1 : 0, id],
+    sql: `UPDATE webhook_events
+             SET attempts = json_insert(attempts, '$[#]', json(?)),
+                 forwarded = CASE WHEN ? THEN 1 ELSE forwarded END
+           WHERE id = ?`,
+    args: [JSON.stringify(attempt), accepted ? 1 : 0, id],
   });
 }
 
@@ -967,7 +975,10 @@ export async function getSubscriptionSaleDeliveries(
  * point: two concurrent redeliveries of the same event both verify with
  * PayPal, and both then try to promote the row. SQLite settles it — only the
  * caller whose UPDATE reports a changed row gets `true` and goes on to
- * forward and process, so the app sees the event exactly once.
+ * process the event, so Studio applies it exactly once. Forwarding is per
+ * attempt, not per promotion: every verified attempt, the loser of this
+ * UPDATE included, is relayed to the app (see redelivery in
+ * lib/webhook-ingest.ts), as PayPal would have delivered each of them.
  *
  * `headers` replaces the stored ones when given: for a PayPal REDELIVERY the
  * attempt that verified carries its own transmission id, time and signature,
