@@ -20,14 +20,22 @@ import ts from "typescript";
  *
  * What counts as a literal: a quoted string, a template's static text, and
  * JSX text. A regular expression is a pattern, not copy, so it is not read.
+ *
+ * `scripts/` and `vitest.config.ts` are read too (#460): they are what
+ * `.husky/pre-push` runs, which is CI of record here (#170), so their
+ * refusals, tables and usage text are copy a developer reads. Two of those
+ * scripts write generated files, so a dash there was committed as well as
+ * printed.
  */
 
 /** The two dashes the Voice rule forbids in copy. */
 const DASH = /[\u2014\u2013]/;
 
 const ROOT = join(__dirname, "..", "..");
-const ROOTS = ["app", "lib", "components"];
-const SOURCE = /\.(?:ts|tsx|mts|js|jsx|mjs)$/;
+const ROOTS = ["app", "lib", "components", "scripts"];
+/** Root files that print copy, read alongside the directories above. */
+const ROOT_FILES = ["vitest.config.ts"];
+const SOURCE = /\.(?:ts|tsx|mts|js|jsx|mjs|cjs)$/;
 
 /** One string a reader sees, where it is, and what it says. */
 interface Literal {
@@ -137,13 +145,14 @@ describe("dashes in copy (#485)", () => {
     expect(dashedLiterals("probe.tsx", source)).toEqual([]);
   });
 
-  const literals = ROOTS.flatMap((root) =>
-    sourceFiles(join(ROOT, root)).flatMap((path) =>
-      dashedLiterals(relative(ROOT, path), readFileSync(path, "utf8")),
-    ),
+  const literals = [
+    ...ROOTS.flatMap((root) => sourceFiles(join(ROOT, root))),
+    ...ROOT_FILES.map((file) => join(ROOT, file)),
+  ].flatMap((path) =>
+    dashedLiterals(relative(ROOT, path), readFileSync(path, "utf8")),
   );
 
-  it("has no dash in a string under app, lib or components", () => {
+  it("has no dash in a string under app, lib, components or scripts", () => {
     const offenders = literals
       .filter((literal) => !ownedElsewhere(literal))
       .map(({ file, line, text }) => `  ${file}:${line}  ${text}`);
