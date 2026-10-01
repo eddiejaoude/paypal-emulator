@@ -8,11 +8,12 @@
  * on purpose, so a test measures the colours the classes actually mean rather
  * than re-deriving them from whatever CSS a build happens to emit.
  *
- * It lives here rather than inside one test file because two suites now
+ * It lives here rather than inside one test file because three suites now
  * measure the same palette: tests/unit/badge-contrast.test.ts for the status
- * badges, and tests/unit/diff-row-contrast.test.ts for the code block's diff
- * rows (#402). Two contrast implementations are how two tests come to
- * disagree about what 4.5:1 means.
+ * badges, tests/unit/diff-row-contrast.test.ts for the code block's diff
+ * rows (#402), and tests/component/environment-hues.test.tsx for the
+ * environment chips (#270). Two contrast implementations are how two tests
+ * come to disagree about what 4.5:1 means.
  *
  * The browser-side measurement in e2e/dashboard.spec.ts is deliberately NOT
  * this code: it reads what Chromium painted, composited through the real

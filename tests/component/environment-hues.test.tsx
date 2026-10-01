@@ -139,6 +139,12 @@ describe("environment hues (#270)", () => {
   });
 
   it("never paints live in an outcome hue, so real money reads as neither success nor failure", () => {
+    // Only live is held off the outcome hues. The emulator and the sandbox
+    // paint exactly chipStyles.unknown and chipStyles.settled
+    // (components/ui/badge.tsx), inherited on purpose: violet means offline
+    // everywhere (CONTRIBUTING.md), and green is the sandbox in the sidebar,
+    // the connect wizard and the docs. Widening this loop to every
+    // environment fails on those two by design.
     const outcomes = new Set<string>();
     for (const { badge } of Object.values(hueStyles)) {
       const family = /\btext-([a-z]+)-/.exec(badge)?.[1];
