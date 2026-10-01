@@ -1,33 +1,48 @@
 import type { Metadata } from "next";
-import { countInvoices, getInvoices } from "@/lib/invoice-store";
+import { getInvoicesPage } from "@/lib/invoice-store";
 import { isOffline } from "@/lib/env";
 import { fmtBilledTo, fmtCurrency, fmtDate } from "@/lib/format";
 import { InvoiceActions } from "@/components/dashboard/invoice-actions";
 import { ClickableTr } from "@/components/ui/clickable-tr";
 import { RovingRowsProvider } from "@/components/ui/roving-rows";
 import { EmptyRow } from "@/components/ui/empty-state";
+import { Pagination } from "@/components/ui/pagination";
 import { navLabel } from "@/components/layout/nav-items";
 import { InvoiceStatusChip } from "@/components/dashboard/invoice-status-chip";
 import { MoneyCell } from "@/components/ui/money-cell";
 
 export const metadata: Metadata = { title: navLabel("invoices") };
 
-/** Invoice rows listed at once; the headline figures are SQL counts. */
-const INVOICE_ROWS = 100;
+/**
+ * Invoice rows per page. The headline figures and the pager's total are SQL
+ * counts, so this bounds what is RENDERED without making any figure on the
+ * page depend on it.
+ */
+const PAGE_SIZE = 100;
 
 /**
  * The Invoices page: every emulated Invoicing v2 invoice, with the action its
- * own status allows on each row.
+ * own status allows on each row, a page at a time.
  *
  * The three headline figures come from a COUNT over the whole table, not from
  * the rows on screen — same rule as Disputes — so "outstanding" stays true
- * however few rows are listed.
+ * however few rows are listed, and whichever page is.
  */
-export default async function InvoicesPage() {
-  const [invoices, { total, unpaid, outstanding }, offline] = await Promise.all(
-    [getInvoices(INVOICE_ROWS), countInvoices(), isOffline()],
-  );
-  const currency = invoices[0]?.currency ?? "USD";
+export default async function InvoicesPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ page?: string }>;
+}) {
+  const { page: pageParam } = await searchParams;
+  const requestedPage = Math.max(1, parseInt(pageParam ?? "1", 10) || 1);
+
+  const [{ invoices, total, unpaid, outstanding, currency, page }, offline] =
+    await Promise.all([
+      // Clamped to the last page by the read itself, which is the only place
+      // the total is known before the rows are.
+      getInvoicesPage(requestedPage, PAGE_SIZE),
+      isOffline(),
+    ]);
 
   return (
     <div className="flex flex-col gap-8 p-4 sm:p-6 lg:p-8">
@@ -127,15 +142,14 @@ export default async function InvoicesPage() {
             </tbody>
           </table>
         </div>
-        <div className="border-t border-zinc-800 px-5 py-3">
-          <p className="text-xs text-zinc-400">
-            {invoices.length < total
-              ? `${invoices.length} of ${total} invoices`
-              : `${total} invoices`}{" "}
-            · recording a payment fires INVOICING.INVOICE.PAID, for a partial
-            payment too
-          </p>
-        </div>
+        <Pagination
+          page={page}
+          pageSize={PAGE_SIZE}
+          total={total}
+          basePath="/dashboard/invoices"
+          label="invoices"
+          hint="recording a payment fires INVOICING.INVOICE.PAID, for a partial payment too"
+        />
       </div>
     </div>
   );

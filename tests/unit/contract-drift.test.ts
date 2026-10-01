@@ -218,11 +218,105 @@ describe("driftEntries", () => {
         ...SANDBOX_VALIDATION,
         name: "INVALID_REQUEST",
       }),
-      [{ field: "error.name", note: "the emulator names every 400 the same" }],
+      [
+        {
+          field: "error.name",
+          sandbox: "VALIDATION_ERROR",
+          emulator: "INVALID_REQUEST",
+          note: "the emulator names every 400 the same",
+        },
+      ],
     );
     expect(entries).toHaveLength(1);
     expect(entries[0]?.known).toBe(true);
     expect(entries[0]?.note).toBe("the emulator names every 400 the same");
+  });
+
+  // #318: an entry is anchored to the difference it was written about. Before,
+  // an entry on a field absorbed whatever that field reported next, so an
+  // answer that moved after the entry was recorded read as known.
+  describe("a declared field whose difference has moved", () => {
+    const LINKS_RECORDED: KnownDrift = {
+      field: "links",
+      sandbox: "only sandbox: (nothing extra)",
+      emulator: "only emulator: information_link GET",
+      note: "sandbox omits the link on a deserialisation refusal",
+    };
+    const sandboxNoLinks = exchange("sandbox", 400, {
+      ...SANDBOX_VALIDATION,
+      links: [],
+    });
+
+    it("is known while both values are the recorded ones", () => {
+      const [entry, ...rest] = driftEntries(
+        sandboxNoLinks,
+        exchange("emulator", 400, SANDBOX_VALIDATION),
+        [LINKS_RECORDED],
+      ).filter((one) => one.field === "links");
+      expect(rest).toEqual([]);
+      expect(entry?.known).toBe(true);
+      expect(entry?.recorded).toBeUndefined();
+    });
+
+    it.each([
+      {
+        boundary: "the emulator's side changed, sandbox's did not",
+        emulatorLinks: [
+          { href: "https://example.invalid/y", rel: "information_link" },
+          { href: "https://example.invalid/z", rel: "self" },
+        ],
+      },
+      {
+        boundary: "sandbox's side changed, the emulator's did not",
+        emulatorLinks: [
+          { href: "https://example.invalid/y", rel: "information_link" },
+        ],
+        sandboxLinks: [{ href: "https://example.invalid/z", rel: "up" }],
+      },
+    ])("is NEW when $boundary", ({ emulatorLinks, sandboxLinks }) => {
+      const entries = driftEntries(
+        sandboxLinks === undefined
+          ? sandboxNoLinks
+          : exchange("sandbox", 400, {
+              ...SANDBOX_VALIDATION,
+              links: sandboxLinks,
+            }),
+        exchange("emulator", 400, {
+          ...SANDBOX_VALIDATION,
+          links: emulatorLinks,
+        }),
+        [LINKS_RECORDED],
+      );
+      const links = entries.find((one) => one.field === "links");
+      expect(links?.known).toBe(false);
+      expect(links?.note).toBeUndefined();
+      // The entry it was compared against, so the failure can show both.
+      expect(links?.recorded).toEqual(LINKS_RECORDED);
+    });
+
+    it("fails the step and prints what was recorded beside what arrived", () => {
+      const emulatorMoved = exchange("emulator", 400, {
+        ...SANDBOX_VALIDATION,
+        links: [
+          { href: "https://example.invalid/y", rel: "information_link" },
+          { href: "https://example.invalid/z", rel: "self" },
+        ],
+      });
+      const fail = () =>
+        assertNoDrift(
+          "Billing → patch a plan",
+          [LINKS_RECORDED],
+          sandboxNoLinks,
+          emulatorMoved,
+        );
+      expect(fail).toThrow(/Emulator drift/);
+      expect(fail).toThrow(
+        /emulator: only emulator: information_link GET, self GET/,
+      );
+      expect(fail).toThrow(
+        /recorded emulator: only emulator: information_link GET\n/,
+      );
+    });
   });
 
   it("reports a link the emulator offers and PayPal does not", () => {
@@ -258,6 +352,13 @@ describe("driftEntries", () => {
 });
 
 describe("staleKnownDrift", () => {
+  const NAME_RECORDED: KnownDrift = {
+    field: "error.name",
+    sandbox: "VALIDATION_ERROR",
+    emulator: "INVALID_REQUEST",
+    note: "recorded when they differed",
+  };
+
   it("names a declared difference that no longer happens", () => {
     const agreeing = driftEntries(
       exchange("sandbox", 400, SANDBOX_VALIDATION),
@@ -266,26 +367,31 @@ describe("staleKnownDrift", () => {
     expect(agreeing).toEqual([]);
     // The emulator was fixed (or PayPal moved): the entry has to come out,
     // or it goes on telling the next reader the surfaces disagree.
-    expect(
-      staleKnownDrift(agreeing, [
-        { field: "error.name", note: "recorded when they differed" },
-      ]),
-    ).toEqual(["error.name"]);
+    expect(staleKnownDrift(agreeing, [NAME_RECORDED])).toEqual(["error.name"]);
   });
 
   it("is empty while the difference is still there", () => {
-    const known: KnownDrift[] = [
-      { field: "error.name", note: "still differs" },
-    ];
     const entries = driftEntries(
       exchange("sandbox", 400, SANDBOX_VALIDATION),
       exchange("emulator", 400, {
         ...SANDBOX_VALIDATION,
         name: "INVALID_REQUEST",
       }),
-      known,
+      [NAME_RECORDED],
     );
-    expect(staleKnownDrift(entries, known)).toEqual([]);
+    expect(staleKnownDrift(entries, [NAME_RECORDED])).toEqual([]);
+  });
+
+  it("names an entry whose field still differs, but differently", () => {
+    const entries = driftEntries(
+      exchange("sandbox", 400, SANDBOX_VALIDATION),
+      exchange("emulator", 400, {
+        ...SANDBOX_VALIDATION,
+        name: "UNPROCESSABLE_ENTITY",
+      }),
+      [NAME_RECORDED],
+    );
+    expect(staleKnownDrift(entries, [NAME_RECORDED])).toEqual(["error.name"]);
   });
 });
 
@@ -395,22 +501,30 @@ describe("extractDebugId", () => {
  * This is the half of the suite that cannot be checked by running it: a
  * credentialed run needs credentials, and the interesting case is the one
  * where nothing fails, so nobody reads its output looking for a bug. The
- * `knownDrift` entry on the capture endpoint's negative-amount step exists to
- * collect one datum — sandbox's own `field` for INVALID_CAPTURE_AMOUNT, which
- * the emulator cannot invent — and a reporter that printed only the field
- * NAMES would drop it while looking like it worked (#228 review).
+ * `knownDrift` entry on the capture endpoint's negative-amount step was
+ * written to collect one datum, sandbox's own `field` for
+ * INVALID_CAPTURE_AMOUNT, which the emulator cannot invent, and a reporter
+ * that printed only the field NAMES would have dropped it while looking like
+ * it worked (#228 review). Printing the values is how it arrived: the run for
+ * #318 measured `/amount/value`, and the entry now records that pair until
+ * the emulator emits it (#611).
  */
 describe("assertNoDrift", () => {
   /** The measured capture-endpoint pair: sandbox sends one detail more. */
   const CAPTURE_AMOUNT: KnownDrift[] = [
-    { field: "error.details", note: "Waiting for sandbox's own field." },
+    {
+      field: "error.details",
+      sandbox: "only sandbox: field=/amount/value issue=INVALID_CAPTURE_AMOUNT",
+      emulator: "only emulator: (nothing extra)",
+      note: "Measured (#318); the emulator emits it in #611.",
+    },
   ];
   const sandboxAnswer = exchange("sandbox", 400, {
     name: "VALIDATION_ERROR",
     message: "…",
     details: [
       { field: "/amount/value", issue: "INVALID_PARAMETER_VALUE" },
-      { field: "/amount", issue: "INVALID_CAPTURE_AMOUNT" },
+      { field: "/amount/value", issue: "INVALID_CAPTURE_AMOUNT" },
     ],
   });
   const emulatorAnswer = exchange("emulator", 400, {
@@ -442,13 +556,17 @@ describe("assertNoDrift", () => {
     expect(warning).toBeDefined();
     expect(warning).toContain("Billing → capture");
     expect(warning).toContain("error.details");
-    // The datum the entry exists to collect, from sandbox's side of the pair.
+    // The datum the entry was written to collect, from sandbox's side.
     expect(warning).toContain("INVALID_CAPTURE_AMOUNT");
-    expect(warning).toContain("field=/amount issue=INVALID_CAPTURE_AMOUNT");
+    expect(warning).toContain(
+      "field=/amount/value issue=INVALID_CAPTURE_AMOUNT",
+    );
     // And which surface it came from, or it cannot be acted on.
     expect(warning).toContain("sandbox");
     expect(warning).toContain("emulator");
-    expect(warning).toContain("Waiting for sandbox's own field.");
+    expect(warning).toContain(
+      "Measured (#318); the emulator emits it in #611.",
+    );
   });
 
   it("says nothing when the surfaces agree", () => {
@@ -463,7 +581,14 @@ describe("assertNoDrift", () => {
   it("fails on a declared difference that no longer happens", () => {
     expect(() =>
       record(
-        [{ field: "links", note: "long since fixed" }],
+        [
+          {
+            field: "links",
+            sandbox: "only sandbox: (nothing extra)",
+            emulator: "only emulator: information_link GET",
+            note: "long since fixed",
+          },
+        ],
         emulatorAnswer,
         emulatorAnswer,
       ),

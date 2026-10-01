@@ -1548,14 +1548,22 @@ function rowToSubscriber(row: Row): Subscriber {
   };
 }
 
-/** All subscribers newest-first, optionally capped (LIMIT in SQL). */
-export async function getSubscribers(limit?: number): Promise<Subscriber[]> {
+/**
+ * Subscribers newest-first, optionally capped (LIMIT in SQL). `offset` skips
+ * that many rows first, so a caller pages with `countSubscribers` as the
+ * total, the same pair getCustomerSummariesPage and countCustomers form.
+ */
+export async function getSubscribers(
+  limit?: number,
+  offset = 0,
+): Promise<Subscriber[]> {
   const db = await getDb();
-  // Negative LIMIT = unbounded; see getSyncedPayments.
+  // Negative LIMIT = unbounded; see getSyncedPayments. The id breaks a
+  // created_at tie, so a row can never appear on two pages or on none.
   const result = await db.execute({
     sql: `SELECT ${SUBSCRIBER_COLUMNS} FROM subscribers
-          ORDER BY created_at DESC LIMIT ?`,
-    args: [limit ?? -1],
+          ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`,
+    args: [limit ?? -1, offset],
   });
   return result.rows.map(rowToSubscriber);
 }
