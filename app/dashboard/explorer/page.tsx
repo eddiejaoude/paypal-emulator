@@ -53,8 +53,9 @@ export default async function ExplorerPage({
 
   // The orders an Orders `{id}` can be filled from: the same list the Test
   // Lab's "Known order" picker reads, bounded, and only the two fields the
-  // picker shows.
-  const knownOrders = (await listPayments(KNOWN_ORDERS_READ))
+  // picker shows. Guarded as the Test Lab guards it: a store that cannot
+  // answer costs only this optional picker, never the whole Explorer.
+  const knownOrders = (await listPayments(KNOWN_ORDERS_READ).catch(() => []))
     .filter(isOrder)
     .slice(0, KNOWN_ORDERS_SHOWN)
     .map((order) => ({ id: order.id, status: order.status }));
