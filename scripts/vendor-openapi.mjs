@@ -122,9 +122,10 @@ const SLICES = [
     //     `INVALID_JSON_POINTER_FORMAT`, which is a STATUS a pre-dispatch
     //     400 cannot carry. lib/emulator/handlers/orders.ts already answered
     //     exactly that (`applyOperation`, the non-string `path` branch) and
-    //     the gate's type check was shadowing it. The v1 families answer the
-    //     same mistake `400 /0/path INVALID_PATCH_PATH` from the gate, so
-    //     neither reading is copied onto the other family.
+    //     the gate's type check was shadowing it. The Billing and Catalog v1
+    //     families answer the same mistake `400 /0/path INVALID_PATCH_PATH`
+    //     from the gate, and Webhooks v1 (since #613) from its own handler,
+    //     so no reading is copied onto another family.
     //
     // `path` loses its bounds and its pattern with the type, which is what
     // `handlerOwned` means, and no rule moves with them on the route that
@@ -1007,8 +1008,10 @@ export function sliceOf(doc, slice) {
   // that were right and leaves the rest on the record rather than by
   // omission. Each slice's note above says which keywords its entry
   // deletes and which handler stands in for them, or points at the note
-  // that says it: the Products v1 and Webhooks Management v1 entries defer
-  // to the earlier v1 patch notes rather than repeating them.
+  // that says it: the Products v1 entry defers to the earlier v1 patch
+  // notes rather than repeating them, and so does the Webhooks Management
+  // v1 entry for `patch.from`, while its `patch.path` carries a note of its
+  // own (#613).
   for (const [schemaName, property] of slice.handlerOwned ?? []) {
     const target = declaredProperty(schemas[schemaName], property);
     if (target === undefined || Object.keys(target).length === 0) {

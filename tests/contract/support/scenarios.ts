@@ -405,8 +405,10 @@ const orderSteps: ScenarioStep[] = [
     }),
     expect: (exchange) => {
       // This family's own reading, measured (#418): 422 and the FIELD named
-      // without its index, where the v1 families answer
-      // `400 /0/path INVALID_PATCH_PATH`. The emulator answers it from
+      // without its index, where the Billing and Catalog v1 families answer
+      // `400 /0/path INVALID_PATCH_PATH` from the gate and Webhooks v1
+      // (since #613) answers by the JSON type of the `path` from its own
+      // handler. The emulator answers it from
       // lib/emulator/handlers/orders.ts, which had this refusal written all
       // along and could not reach it while the vendored `patch.path` type
       // made the gate answer a 400 first.

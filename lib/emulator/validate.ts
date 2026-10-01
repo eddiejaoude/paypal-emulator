@@ -242,7 +242,8 @@ export interface IssueVocabulary {
   /**
    * What this family calls a JSON-patch `path` that is not a string — or null
    * where the walker's own shape name stands, which is every family that
-   * publishes no `patch` schema and Orders v2, whose handler owns the field.
+   * publishes no `patch` schema, plus Orders v2 and Webhooks v1, whose
+   * handlers own the field (#418, #613).
    */
   readonly patchPath: ValidationIssue | null;
 }
