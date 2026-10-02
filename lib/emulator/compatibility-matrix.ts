@@ -186,7 +186,16 @@ const SUBSCRIPTION_CAPTURE_RUN_FIVE: SandboxComparison = {
     "the differences on error.details, links and keyPaths printed as known " +
     "rather than matched, and no other difference printed. The steps' " +
     "refusal vocabulary was measured on sandbox in #228 and re-measured in " +
-    "#264",
+    "#264. The `/amount/value` rule was probed by hand for #718 on " +
+    "2026-10-02 (every value twice; #318 recorded the negative pair and " +
+    "#611 re-probed it): a negative, empty, blank or non-numeric value " +
+    "(`-29.00`, `-0`, `-1e3`, `abc`) is 400 with the details " +
+    "INVALID_PARAMETER_VALUE and INVALID_CAPTURE_AMOUNT together, and `0` " +
+    "or `0.00` is INVALID_CAPTURE_AMOUNT alone, all now as the emulator " +
+    "answers; a positive value that is only badly formatted (`29.000`, " +
+    "`1e3`) is INVALID_PARAMETER_VALUE alone. Sandbox's order between the " +
+    "two details is not stable, and the emulator always sends " +
+    "INVALID_PARAMETER_VALUE first",
 };
 
 /**
