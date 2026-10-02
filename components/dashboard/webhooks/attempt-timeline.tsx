@@ -1,3 +1,5 @@
+"use client";
+
 /**
  * Every delivery attempt Studio made for one event, oldest first as stored:
  * status, latency, target, error, and what sent it (a delivery and the
@@ -10,6 +12,12 @@
  * recorded attempt replaces it, and the drawer's retry confirmation says
  * "bottom" (payload-drawer.tsx, #602).
  *
+ * The last row is also the drawer body's scroll edge, and with a few
+ * attempts it sits below the fold. So a retry's rows are brought into view:
+ * the in-flight row when it mounts, then the recorded attempt that takes its
+ * place. Nearest edge, no smooth scroll, so nothing moves that is already
+ * visible and there is no motion to reduce.
+ *
  * Rows mount with a short arrival transition (the `starting:` styles below):
  * keys are derived from attempt content, so a re-fetch that returns the same
  * attempts mounts nothing and animates nothing — only an attempt that is
@@ -18,6 +26,7 @@
  * simply there.
  */
 
+import { useEffect, useRef } from "react";
 import type { WebhookDeliveryAttempt } from "@/types";
 import { fmtTimeWithSeconds, httpStatusClass } from "@/lib/format";
 import { deliveryAttemptKey, withKeys } from "@/lib/list-keys";
@@ -37,11 +46,34 @@ export function AttemptTimeline({
    */
   pending?: boolean;
 }) {
+  const rows = withKeys(attempts, deliveryAttemptKey);
+  const lastKey = rows.at(-1)?.key;
+  /** The newest row on screen: the in-flight one, else the last recorded. */
+  const newest = useRef<HTMLDivElement>(null);
+  /**
+   * Set while a retry's attempt is awaited, holding the key of the last
+   * recorded row when it went in flight: a different last key means the
+   * retry's row has landed.
+   */
+  const awaited = useRef<{ lastKey: string | undefined } | null>(null);
+
+  useEffect(() => {
+    if (pending) {
+      awaited.current ??= { lastKey };
+    } else if (!awaited.current || awaited.current.lastKey === lastKey) {
+      return;
+    } else {
+      awaited.current = null;
+    }
+    newest.current?.scrollIntoView({ block: "nearest" });
+  }, [pending, lastKey]);
+
   return (
     <div className="space-y-3">
-      {withKeys(attempts, deliveryAttemptKey).map(({ key, row: a }, i) => (
+      {rows.map(({ key, row: a }, i) => (
         <div
           key={key}
+          ref={i === rows.length - 1 && !pending ? newest : undefined}
           className="flex items-start gap-3 transition-[opacity,transform] duration-700 ease-out starting:translate-y-1 starting:opacity-0 motion-reduce:transition-none"
         >
           {/* Dot + line */}
@@ -100,6 +132,7 @@ export function AttemptTimeline({
       ))}
       {pending && (
         <div
+          ref={newest}
           className="flex items-start gap-3"
           data-testid="attempt-in-flight"
           aria-live="polite"

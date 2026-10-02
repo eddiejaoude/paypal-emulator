@@ -255,6 +255,44 @@ describe("the attempt timeline", () => {
     expect(screen.queryByTestId("attempt-in-flight")).toBeNull();
   });
 
+  it("brings a retry's rows into view, the in-flight row and then the recorded one in its place, and scrolls for nothing else", () => {
+    // The newest row is the drawer body's scroll edge; jsdom has no layout,
+    // so what is asserted is which row asked to be shown, and when.
+    const scrolled: Element[] = [];
+    const scrollIntoView = vi
+      .spyOn(Element.prototype, "scrollIntoView")
+      .mockImplementation(function (this: Element) {
+        scrolled.push(this);
+      });
+    try {
+      const delivered = [attempt({ trigger: "delivery" })];
+      const view = render(<AttemptTimeline attempts={delivered} />);
+      // Opening the drawer leaves the scroll where it is.
+      expect(scrolled).toEqual([]);
+
+      view.rerender(<AttemptTimeline attempts={delivered} pending />);
+      expect(scrolled).toEqual([screen.getByTestId("attempt-in-flight")]);
+
+      // The PUT answered, the re-fetch has not: nothing new to show yet.
+      view.rerender(<AttemptTimeline attempts={delivered} />);
+      expect(scrolled).toHaveLength(1);
+
+      const recorded = [
+        attempt({ trigger: "delivery" }),
+        attempt({ timestamp: "2026-09-01T12:05:00.000Z", trigger: "retry" }),
+      ];
+      view.rerender(<AttemptTimeline attempts={recorded} />);
+      expect(scrolled).toHaveLength(2);
+      expect(scrolled[1]?.textContent).toContain("Retry forward from Studio");
+
+      // A later re-fetch of the same attempts is not a new arrival.
+      view.rerender(<AttemptTimeline attempts={[...recorded]} />);
+      expect(scrolled).toHaveLength(2);
+    } finally {
+      scrollIntoView.mockRestore();
+    }
+  });
+
   it("mounts every recorded row with the arrival transition and its reduced-motion guard", () => {
     const { container } = render(
       <AttemptTimeline
