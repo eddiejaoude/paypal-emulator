@@ -290,9 +290,12 @@ export async function handlePatchTracker(
   // The refusals run in the order sandbox answers them, each a separate
   // response rather than one more detail on the last: the operation, then
   // the path, then the status value. Measured credentialed on 2026-10-02
-  // (#717): `op: "copy"` with no path is refused at `/op` ahead of the
-  // missing path; a missing path, and an unpatchable one, are refused ahead
-  // of `/status` to SHIPPED whichever member comes first.
+  // (#717): sandbox refuses `op: "copy"` with no path at `/op` (422
+  // UNSUPPORTED_PATCH_PARAMETER_VALUE) ahead of the missing path; the
+  // emulator keeps that order but answers 400 `/0/op` INVALID_PARAMETER_VALUE
+  // through `oneOf` below, a name and status it does not yet copy (#780). A
+  // missing path, and an unpatchable one, are refused ahead of `/status` to
+  // SHIPPED whichever member comes first.
   const malformed = validateOrdersV2([
     // An empty array is refused here, unlike on the order patch, which
     // answers the same `[]` 204 (#418). Measured credentialed on 2026-10-01
