@@ -6,8 +6,9 @@ import { colorLayer, over, ratio, srgb } from "../support/contrast";
 
 /**
  * Every kind pill on a customer's timeline has to stay readable (#674). The
- * webhook pill shipped at 4.23:1, and nothing noticed because the axe audit
- * of the customer page followed the first row, whose timeline has no webhook.
+ * webhook pill shipped at 4.23:1 as axe measured it, and nothing noticed
+ * because the axe audit of the customer page followed the first row, whose
+ * timeline has no webhook.
  *
  * Each case RENDERS the pill and measures the classes it painted, so a
  * recolour fails here rather than passing against a copy of the table.
