@@ -31,6 +31,7 @@ import {
 } from "@/lib/subscription-status";
 import {
   AMOUNT_VALUE,
+  captureAmount,
   currencyCode,
   matches,
   moneyValue,
@@ -294,7 +295,7 @@ export async function handleSubscriptionAction(
       required(
         "/reason",
         body.reason,
-        `The reason for ${action === "suspend" ? "suspending" : "cancelling"} the subscription.`,
+        `The reason for ${action === "suspend" ? "suspending" : "canceling"} the subscription.`,
       ),
     ]);
     if (invalid) return invalid;
@@ -383,10 +384,13 @@ export async function handleSubscriptionAction(
  * both pass it. The presence of `note`, `capture_type` and `amount`, the
  * `OUTSTANDING_BALANCE` enum and the note's length are the schema's now.
  *
- * Both rules below are the shared DOMAIN rules, so this endpoint carries no
- * vocabulary of its own: the `INVALID_PARAMETER_VALUE` sandbox answered here
- * for a code or a value that is not one (#228) is the same name the
- * pre-dispatch gate answers for the same two fields on every other API.
+ * Both money rules are the shared DOMAIN rules: the `INVALID_PARAMETER_VALUE`
+ * sandbox answered here for a code or a value that is not one (#228) is the
+ * same name the pre-dispatch gate answers for the same two fields on every
+ * other API. The one name this endpoint adds is `INVALID_CAPTURE_AMOUNT`,
+ * for every amount that is not greater than zero; `captureAmount` in
+ * lib/emulator/validate.ts says when and why, and why the pre-dispatch gate
+ * runs it too.
  */
 export async function handleCaptureSubscription(
   id: string,
@@ -409,6 +413,9 @@ export async function handleCaptureSubscription(
     // `money.value` needs digits, so its own pattern refuses `""` and
     // `"   "` pre-dispatch; what it does NOT refuse is `-29.00` and
     // `29.000`, which is all this rule is here for.
+    //
+    // `captureAmount` comes after it, so INVALID_PARAMETER_VALUE stays at
+    // `details[0]` when a value earns both, and `0` earns it alone.
     moneyValue(
       "/amount/value",
       amountObj.value,
@@ -416,6 +423,7 @@ export async function handleCaptureSubscription(
       "A money value with at most two decimal places.",
       SUBSCRIPTIONS_V1_ISSUES,
     ),
+    captureAmount(amountObj.value),
   ]);
   if (refusal) return refusal;
 

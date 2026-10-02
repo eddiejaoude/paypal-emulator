@@ -231,7 +231,7 @@ test.describe("Inspecting a journey from a recorded id", () => {
       .first();
     await row.getByRole("button", { name: /Expand request POST/ }).click();
     await page
-      .getByRole("link", { name: `Inspect the journey for ${orderId}` })
+      .getByRole("link", { name: `Inspect journey for ${orderId}` })
       .click();
     await expect(page).toHaveURL(new RegExp(`/dashboard/journeys/${orderId}$`));
     await expect(
@@ -244,7 +244,9 @@ test.describe("Inspecting a journey from a recorded id", () => {
     /* From the payment. The timeline says which calls named this id; the
        journey says what happened, in order. */
     await page.goto(`/dashboard/payments/${orderId}`);
-    await page.getByRole("link", { name: "Inspect the journey" }).click();
+    await page
+      .getByRole("link", { name: `Inspect journey for ${orderId}` })
+      .click();
     await expect(page).toHaveURL(new RegExp(`/dashboard/journeys/${orderId}$`));
     await expect(
       page.getByRole("button", { name: /^Create order, via Studio/ }),
@@ -258,7 +260,7 @@ test.describe("Inspecting a journey from a recorded id", () => {
     await expect(drawer).toBeVisible();
     await expect(drawer).toContainText(captureId);
     await drawer
-      .getByRole("link", { name: `Inspect the journey for ${captureId}` })
+      .getByRole("link", { name: `Inspect journey for ${captureId}` })
       .click();
     await expect(page).toHaveURL(
       new RegExp(`/dashboard/journeys/${captureId}$`),

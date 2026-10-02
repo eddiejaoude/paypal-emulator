@@ -381,6 +381,29 @@ async function focusMoves(act: () => Promise<void>): Promise<Element[]> {
 }
 
 /**
+ * Resolves once the row's money action has settled: the row disables its own
+ * controls while the action's transition is pending, so the named trigger
+ * being enabled again is the observable end of it. The settled row is the
+ * one the server's revalidated render replaces.
+ *
+ * A terminal rerender sent before this point raced the transition (#588):
+ * `useServerAction` runs the action in an async `startTransition`, and a
+ * synchronous `rerender` that landed while React still held that transition
+ * suspended inside `act` ("A component suspended inside an `act` scope"), so
+ * the terminal row had not committed when the test looked for it. On a quiet
+ * machine the transition always finished first; under a loaded full unit run
+ * it sometimes did not.
+ */
+async function settled(trigger: string): Promise<void> {
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: trigger })).toHaveProperty(
+      "disabled",
+      false,
+    ),
+  );
+}
+
+/**
  * The money confirmations (#344). Same flaw as Remove had, and it predates
  * the Remove control: the press that asks the question unmounts the button
  * it came from, so focus fell to <body>, the question was on screen with
@@ -505,6 +528,8 @@ describe("asking before terminal money moves", () => {
     expect(refundOrderAction).toHaveBeenCalledWith("ORD-FAKE-9", 42);
     expect(document.activeElement).toBe(group);
 
+    await settled("Refund");
+    expect(document.activeElement).toBe(group);
     view.rerender(actions("REFUNDED", true));
     expect(screen.getByText("no actions")).toBeTruthy();
     expect(document.activeElement).toBe(group);
@@ -525,6 +550,8 @@ describe("asking before terminal money moves", () => {
     expect(voidAuthorizationAction).toHaveBeenCalledWith("ORD-FAKE-9");
     expect(document.activeElement).toBe(group);
 
+    await settled("Void");
+    expect(document.activeElement).toBe(group);
     view.rerender(actions("VOIDED", true, "AUTHORIZE"));
     expect(screen.getByText("no actions")).toBeTruthy();
     expect(document.activeElement).toBe(group);

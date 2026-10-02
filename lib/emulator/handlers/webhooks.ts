@@ -33,11 +33,13 @@ import { signingMaterial } from "@/lib/emulator/cert";
 import {
   conforms,
   invalid,
+  invalidRequest,
   required,
   requiredList,
   validate,
   validationFailure,
 } from "@/lib/emulator/validate";
+import { MALFORMED_BODY } from "@/lib/emulator/openapi/schema";
 import {
   asObject,
   asString,
@@ -49,6 +51,7 @@ import {
   serverError,
   type EmulatorResponse,
   type Json,
+  type LegacyDetail,
 } from "@/lib/emulator/wire";
 import { nowIso } from "@/lib/now";
 
@@ -155,18 +158,127 @@ export async function handleListWebhookEndpoints(): Promise<EmulatorResponse> {
 }
 
 /**
+ * The six operation names RFC 6902 defines, which is the enum PayPal's
+ * document publishes for `op`. The vendored slice hands the field to this
+ * handler (`handlerOwned` in scripts/vendor-openapi.mjs, #692), so the enum
+ * is re-stated here rather than lost.
+ */
+const PATCH_OPERATIONS: Record<string, true> = {
+  add: true,
+  remove: true,
+  replace: true,
+  move: true,
+  copy: true,
+  test: true,
+};
+
+/** One pointer segment below the root: `/nope`, not `/url/x` or `url`. */
+const TOP_LEVEL_MEMBER = /^\/[^/]+$/;
+
+/**
+ * Studio's own sentence for both no-change answers, an empty array and a
+ * patch whose result equals what is stored. Sandbox says "No change in
+ * webhook" (#613, #692); `legacyRefusal` in lib/emulator/wire.ts says why
+ * the message here is the one that names the next step.
+ */
+const NO_CHANGE_MESSAGE =
+  "The patch request changes nothing on this endpoint. Send a replace or " +
+  "add for /url or /event_types with a value it does not already hold.";
+
+function isStructure(value: unknown): boolean {
+  return typeof value === "object" && value !== null;
+}
+
+/**
+ * Sandbox's answer when applying the patch to the endpoint fails, message
+ * verbatim: the legacy envelope, with an empty `details[]` (#613, #692).
+ */
+function malformedPatch(): EmulatorResponse {
+  return legacyRefusal(
+    400,
+    "INVALID_WEBHOOK_PATCH_REQUEST",
+    "The patch request is malformed",
+  );
+}
+
+/**
+ * The deserializer's refusal of one member: `400 INVALID_REQUEST`,
+ * MALFORMED_REQUEST_JSON, no `value` echoed and `links: []` (#692 measured
+ * the empty `links` for both `op` and a structured `path`), which is
+ * `invalidRequest`'s null decoration.
+ */
+function malformedMember(field: string): EmulatorResponse {
+  return invalidRequest(
+    [invalid("MALFORMED_REQUEST_JSON", field, MALFORMED_BODY)],
+    null,
+  );
+}
+
+/**
+ * Sandbox's `VALIDATION_ERROR` rules for the patched endpoint, in its own
+ * prose and its own order, `event_types` ahead of `url` (#692, measured
+ * credentialed on 2026-10-02). An entry whose `name` is a string is not
+ * checked against PayPal's catalogue here: sandbox refuses an unknown name
+ * `event_types[0].name` "Not a valid event name", and the create route
+ * accepts one offline too, which #760 tracks.
+ */
+function endpointValidation(
+  url: unknown,
+  eventTypes: readonly unknown[],
+): LegacyDetail[] {
+  const details: LegacyDetail[] = [];
+  const detail = (field: string, issue: string): void => {
+    details.push({ field, location: "body", issue });
+  };
+
+  if (eventTypes.length === 0) {
+    detail("event_types", "Minimum one event is required");
+  }
+  eventTypes.forEach((entry, index) => {
+    const name = asObject(entry).name;
+    if (typeof name === "string" && name.trim() !== "") return;
+    const field = `event_types[${index}].name`;
+    detail(field, "Not a valid event name");
+    // A number or a boolean is a name that is wrong but not blank; absent,
+    // `null` and a blank string are both.
+    if (typeof name !== "number" && typeof name !== "boolean") {
+      detail(field, "Required field cannot be blank");
+    }
+  });
+
+  if (typeof url === "string" && url.trim() === "") {
+    detail("url", "Required field cannot be blank");
+    detail("url", "Not a valid webhook URL");
+  } else if (typeof url !== "string" || !isDeliverableUrl(url)) {
+    detail("url", "Not a valid webhook URL");
+  }
+  return details;
+}
+
+/**
  * `PATCH /v1/notifications/webhooks/{id}` — edit a registered endpoint in
  * place, keeping its id.
  * https://developer.paypal.com/docs/api/webhooks/v1/#webhooks_update
  *
- * PayPal's own description of this endpoint is the whole contract: it
- * "supports only the `replace` operation", against `/url` (a string) or
- * `/event_types` (a list of `{ name }`). Anything else is refused here for
- * the reason every emulator refusal exists — an integration must not learn a
- * patch offline that real PayPal answers 400 to.
+ * PayPal's own description says the endpoint "supports only the `replace`
+ * operation", against `/url` (a string) or `/event_types` (a list of
+ * `{ name }`). Sandbox is wider than that sentence, and an integration meets
+ * sandbox, so the rules below are the MEASURED ones (#613 and #692,
+ * credentialed, up to three probe rounds a row, the same answer every
+ * round; the PR for #692 lists each reading):
+ *
+ *   1. every member is deserialized first, so an `op` outside the RFC 6902
+ *      enum or a structured `path` is refused at its own index before any
+ *      member is applied;
+ *   2. the members are applied in order, `add` exactly as `replace`, and a
+ *      member that cannot be applied is the legacy
+ *      INVALID_WEBHOOK_PATCH_REQUEST;
+ *   3. the result is validated, in sandbox's VALIDATION_ERROR envelope;
+ *   4. a result equal to what is stored is WEBHOOK_PATCH_REQUEST_NO_CHANGE.
  *
  * A 200 carrying the updated endpoint, exactly as PayPal answers it: the
- * caller's next list must agree with what it was just handed.
+ * caller's next list must agree with what it was just handed. A JSON Patch
+ * is atomic, so any refusal writes nothing.
  */
 export async function handlePatchWebhookEndpoint(
   id: string,
@@ -191,89 +303,152 @@ export async function handlePatchWebhookEndpoint(
   // `400 INVALID_REQUEST` at `/op`, MISSING_REQUIRED_PARAMETER (#433).
   //
   // The 400 wears this family's LEGACY envelope, where the code is the
-  // `name` and `details[]` is empty. That part is INFERRED and not
-  // measured: the probe recorded the status and the code, and the envelope
-  // position comes from this family's own 404, which was observed sending
-  // exactly that shape (#218 B.2). lib/emulator/wire.ts `legacyRefusal`
-  // carries the split and says what judges it.
+  // `name` and `details[]` is empty. #418 inferred that from this family's
+  // own 404 (#218 B.2), and #613's probe observed it. lib/emulator/wire.ts
+  // `legacyRefusal` carries the split.
   if (operations.length === 0) {
     return legacyRefusal(
       400,
       "WEBHOOK_PATCH_REQUEST_NO_CHANGE",
-      "The patch request asks for no change. Send a replace operation for " +
-        "/url or /event_types.",
+      NO_CHANGE_MESSAGE,
     );
   }
 
-  let url = endpoint.url;
-  let events = endpoint.events;
+  // Rule 1, the deserializer, across every member before any is applied
+  // and in member order: `[{path: "/nope"}, {op: 42}]` is `/1/op`, not the
+  // first member's application failure. Within a member `op` answers ahead
+  // of `path` (`{op: 42, path: {}}` is `/0/op`). `42`, `"banana"` and
+  // `"Replace"` are all MALFORMED_REQUEST_JSON at `/0/op` at sandbox, where
+  // the gate used to say INVALID_PARAMETER_VALUE (#692), and `{}` and
+  // `["/url"]` as a `path` are the same refusal at `/0/path` (#613). The
+  // gate still refuses a member that is not an object (`/0`) and one with
+  // no `op` at all before this handler runs; #760 tracks the second.
+  for (const [index, raw] of operations.entries()) {
+    const member = asObject(raw);
+    const { op } = member;
+    if (typeof op !== "string" || !Object.hasOwn(PATCH_OPERATIONS, op)) {
+      return malformedMember(`/${index}/op`);
+    }
+    if (isStructure(member.path)) return malformedMember(`/${index}/path`);
+  }
+
+  // Rule 2. The working copy is what sandbox would write, still unvalidated:
+  // `url` may hold a number until rule 3 refuses it.
+  let url: unknown = endpoint.url;
+  let eventTypes: readonly unknown[] = endpoint.events.map((name) => ({
+    name,
+  }));
 
   for (const raw of operations) {
-    const op = asObject(raw);
-    if (op.op !== "replace") {
+    const { op, path, value } = asObject(raw);
+
+    // `remove`, `test`, `move` and `copy` keep the refusal this route has
+    // always answered. Sandbox answers them several ways, including a 500
+    // for removing `/url`, and #760 tracks each.
+    if (op !== "add" && op !== "replace") {
       return validationFailure(
         invalid(
           "INVALID_PATCH_OPERATION",
           "op",
-          `The operation cannot be honored: a webhook supports only "replace" (got "${asString(op.op) || String(op.op)}").`,
-          op.op,
+          `The operation cannot be honored: the emulator applies "replace" and "add" to a webhook (got "${String(op)}").`,
+          op,
         ),
       );
     }
 
-    if (op.path === "/url") {
-      const next = asString(op.value);
-      if (!isDeliverableUrl(next)) {
-        return validationFailure(
-          invalid(
-            "INVALID_PARAMETER_SYNTAX",
-            "/url",
-            "The url must be an absolute http(s) URL.",
-            op.value,
-          ),
-        );
-      }
-      url = next;
+    // A scalar, `null`, or no `path` at all (#613), and a `value` that is
+    // `null` or absent whatever the path (#692): `42`, `true`, `null` and an
+    // absent `path` all measured this, and so did a second operation
+    // carrying `path: 42` after a valid first one.
+    if (typeof path !== "string" || value === undefined || value === null) {
+      return malformedPatch();
+    }
+
+    // A number or a boolean reaches validation as the URL it is not
+    // (`Not a valid webhook URL`); an object or an array cannot be read
+    // as a url at all.
+    if (path === "/url") {
+      if (isStructure(value)) return malformedPatch();
+      url = value;
       continue;
     }
 
-    if (op.path === "/event_types") {
-      const list = Array.isArray(op.value) ? op.value : null;
-      const names = (list ?? [])
-        .map((entry) => asString(asObject(entry).name))
-        .filter(Boolean);
-      if (!list || names.length === 0) {
-        return validationFailure(
-          invalid(
-            "INVALID_PARAMETER_VALUE",
-            "/event_types",
-            'event_types must be a non-empty list of { "name": "…" } objects. Use [{ "name": "*" }] for all of them.',
-            op.value,
-          ),
+    // A list of objects or nothing: `42`, a string, one object and `[42]`
+    // all measured malformed, and so did an entry whose `name` is an object.
+    // `[null]` is inferred into the same answer: sandbox fails it with a
+    // plain-text 500 (#760).
+    if (path === "/event_types") {
+      const readable =
+        Array.isArray(value) &&
+        value.every(
+          (entry) =>
+            isStructure(entry) &&
+            !Array.isArray(entry) &&
+            !isStructure(asObject(entry).name),
         );
-      }
-      events = names;
+      if (!readable) return malformedPatch();
+      eventTypes = value;
       continue;
     }
 
-    return validationFailure(
-      invalid(
-        "FIELD_NOT_PATCHABLE",
-        asString(op.path) || "path",
-        `Field cannot be patched: a webhook accepts /url and /event_types (got "${asString(op.path) || String(op.path)}").`,
-        op.path,
-      ),
+    // The id is read, never written: a scalar is dropped, so on its own it
+    // is a no-change; a structure is malformed.
+    if (path === "/id") {
+      if (isStructure(value)) return malformedPatch();
+      continue;
+    }
+
+    // An `add` of an unknown top-level member is dropped the same way
+    // (`/nope` alone is a no-change, beside a url replace it is a 200). A
+    // `replace` of one, a pointer below a member (`/url/x`), and a path
+    // that is not a pointer at all (`url`, `""`) cannot be applied. A
+    // pointer into `/event_types` is a 200 at sandbox, #760 tracks it.
+    if (op === "add" && TOP_LEVEL_MEMBER.test(path)) continue;
+    return malformedPatch();
+  }
+
+  // Rule 3.
+  const details = endpointValidation(url, eventTypes);
+  if (details.length > 0) {
+    return legacyRefusal(
+      400,
+      "VALIDATION_ERROR",
+      "Invalid data provided",
+      details,
+    );
+  }
+
+  // Rule 4. Validation has proved every value a string by now.
+  const nextUrl = asString(url);
+  const nextEvents = eventTypes.map((entry) => asString(asObject(entry).name));
+  const unchanged =
+    nextUrl === endpoint.url &&
+    nextEvents.length === endpoint.events.length &&
+    nextEvents.every((name, index) => name === endpoint.events[index]);
+  if (unchanged) {
+    return legacyRefusal(
+      400,
+      "WEBHOOK_PATCH_REQUEST_NO_CHANGE",
+      NO_CHANGE_MESSAGE,
     );
   }
 
   // Stored by upsert (insertWebhookEndpoint is INSERT OR REPLACE), so the id
   // and create time survive the edit — which is the point of PATCH over
   // delete-and-recreate.
-  await insertWebhookEndpoint({ ...endpoint, url, events });
+  await insertWebhookEndpoint({
+    ...endpoint,
+    url: nextUrl,
+    events: nextEvents,
+  });
 
   return {
     status: 200,
-    body: buildWebhookEndpoint({ id: endpoint.id, url, events }),
+    body: buildWebhookEndpoint({
+      id: endpoint.id,
+      url: nextUrl,
+      events: nextEvents,
+    }),
   };
 }
 

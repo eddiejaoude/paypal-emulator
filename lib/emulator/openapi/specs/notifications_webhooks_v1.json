@@ -233,13 +233,8 @@
       "patch": {
         "type": "object",
         "properties": {
-          "op": {
-            "type": "string",
-            "enum": ["add", "remove", "replace", "move", "copy", "test"]
-          },
-          "path": {
-            "type": "string"
-          },
+          "op": {},
+          "path": {},
           "value": {
             "type": [
               "number",

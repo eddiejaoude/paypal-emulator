@@ -16,7 +16,9 @@
 //      taken (#309).
 //   2. Patch gate — the lines this branch ADDS to lib/app/components (from
 //      `git diff -U0 <base>...HEAD`), intersected with the merged lcov DA lines,
-//      must be >=80% covered. Files with no lcov record are skipped and named.
+//      must be >=80% covered. A changed file the figure cannot count is skipped
+//      and named under its reason: not in the merged report at all, or in it
+//      with no DA entry on any added line (#757).
 //
 // Output: a markdown table to $GITHUB_STEP_SUMMARY, and on a non-fork PR one
 // upserted `gh pr comment` (marker-based, so it edits in place).
@@ -236,7 +238,22 @@ const base = resolveBase();
 let patchFailed = false;
 let patchPct = 100;
 const patchFiles = [];
-const patchSkipped = [];
+// The two reasons a changed file adds nothing to the patch figure, each with
+// its own list and its own label. They used to share one list and one label,
+// "no lcov record", so a file the report covered at 100% whose added lines
+// were all JSX with no DA entry read as a file no suite had measured (#757).
+// `label` heads the file list; `counted` follows a count in the note.
+const PATCH_SKIP_REASONS = {
+  unreported: {
+    label: "not in the merged report",
+    counted: "not in the merged report",
+  },
+  unmeasured: {
+    label: "no executable new lines in the merged report",
+    counted: "in the report with no executable new lines",
+  },
+};
+const patchSkipped = { unreported: [], unmeasured: [] };
 let patchNote = "";
 
 if (!base) {
@@ -261,7 +278,7 @@ if (!base) {
     if (!record) {
       // No lcov record: the file isn't in the merged report at all (e.g. a
       // type-only or never-imported edit). Skip it and say so.
-      patchSkipped.push(file);
+      patchSkipped.unreported.push(file);
       continue;
     }
     let covered = 0;
@@ -272,7 +289,9 @@ if (!base) {
       if (record.da.get(ln) > 0) covered += 1;
     }
     if (measured === 0) {
-      patchSkipped.push(file);
+      // In the report, but every added line is one the report does not count
+      // (JSX, types, blank lines). The file may well be covered: say which.
+      patchSkipped.unmeasured.push(file);
       continue;
     }
     coveredTotal += covered;
@@ -289,8 +308,23 @@ if (!base) {
     patchPct = Math.round((coveredTotal / measuredTotal) * 10000) / 100;
     patchFailed = patchPct < PATCH_TARGET;
   } else {
+    // Say how many changed files were skipped and why, so a passing gate with
+    // no patch table is not read as having measured the new lines (#757).
+    const reasons = Object.entries(patchSkipped)
+      .filter(([, list]) => list.length)
+      .map(([reason, list]) => ({ count: list.length, reason }));
+    const skippedCount = reasons.reduce((sum, { count }) => sum + count, 0);
+    const why = reasons
+      .map(
+        ({ count, reason }) => `${count} ${PATCH_SKIP_REASONS[reason].counted}`,
+      )
+      .join(", ");
     patchNote =
-      "No covered new lines in lib/app/components, so there is nothing to gate.";
+      "No measured new lines in lib/app/components, so there is nothing to gate." +
+      (skippedCount === 0
+        ? ""
+        : ` ${skippedCount === 1 ? "1 changed file was" : `${skippedCount} changed files were`} ` +
+          `skipped (${why}), listed below.`);
   }
 }
 
@@ -318,8 +352,11 @@ if (patchNote) {
   }
   md += `| **overall** | ${""} | ${mark(!patchFailed)} **${pct(patchPct)}** |\n`;
 }
-if (patchSkipped.length) {
-  md += `\n_Skipped (no lcov record): ${patchSkipped.map((f) => `\`${f}\``).join(", ")}_\n`;
+for (const [reason, { label }] of Object.entries(PATCH_SKIP_REASONS)) {
+  const skipped = patchSkipped[reason];
+  if (skipped.length) {
+    md += `\n_Skipped (${label}): ${skipped.map((f) => `\`${f}\``).join(", ")}_\n`;
+  }
 }
 
 console.log(md);

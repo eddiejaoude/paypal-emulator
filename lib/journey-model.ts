@@ -1651,8 +1651,9 @@ function project(input: ProjectInput): Built {
   } else {
     /* The buyer link comes from the recorded create response, and only when
        this source has a buyer screen: "/approve" with no token renders
-       "Missing token", and a Test Lab recording has no buyer at all. With no
-       recorded link, the step offers no action rather than a dead one. */
+       "Missing approval token", and a Test Lab recording has no buyer at all.
+       With no recorded link, the step offers no action rather than a dead
+       one. */
     const approveHref =
       source.hasBuyerScreen && focusCall
         ? approveLinkOf(focusCall.responseBody)

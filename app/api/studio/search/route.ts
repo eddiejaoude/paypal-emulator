@@ -11,6 +11,7 @@ import { mockPayments, mockSubscribers } from "@/lib/mock";
 import { fmtCurrency } from "@/lib/format";
 import { paypalIdFor } from "@/types";
 import { jsonError } from "@/lib/api-error";
+import { subscriberHref } from "@/lib/subscriber-href";
 
 export interface SearchItem {
   /**
@@ -92,8 +93,8 @@ export async function GET(): Promise<NextResponse> {
         id: s.id,
         label: s.email,
         sub: `${s.planName} · ${s.status}`,
-        // Subscriber rows carry id anchors (scroll-mt) for deep links
-        href: `/dashboard/subscriptions#${encodeURIComponent(s.id)}`,
+        // Opens the Subscriptions page that holds this row, scrolled to it
+        href: subscriberHref(s.id),
       })),
     ];
 

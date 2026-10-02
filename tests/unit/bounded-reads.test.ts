@@ -22,9 +22,11 @@ import type {
   Invoice,
   PaymentTransaction,
   PayoutBatch,
+  PayoutItemStatus,
   Subscriber,
 } from "@/types";
 import type { ReceivedEvent } from "@/lib/webhook-store";
+import { fmtCurrencyList } from "@/lib/format";
 import { at } from "../support/at";
 
 tempDataDir("bounded", { environment: "offline", credentials: false });
@@ -364,11 +366,15 @@ describe("the invoices page reads one page of invoices", () => {
       "INV2-BOUND-02",
     ]);
     // The headline is the table's, not the page's: every invoice is unpaid,
-    // and the currency is the newest invoice's even though none on this page
-    // is in it.
+    // and the zero currency is the newest invoice's even though none on this
+    // page is in it. Outstanding is one figure per currency, largest first,
+    // never 120 in either of them (#596).
     expect(result.total).toBe(INVOICES);
     expect(result.unpaid).toBe(INVOICES);
-    expect(result.outstanding).toBe(INVOICES * 10);
+    expect(result.outstanding).toEqual([
+      { currency: "USD", total: (INVOICES - 1) * 10 },
+      { currency: "EUR", total: 10 },
+    ]);
     expect(result.currency).toBe("EUR");
 
     const reads = queriesAgainst("invoices");
@@ -423,6 +429,53 @@ describe("the invoices page reads one page of invoices", () => {
         "INV2-TIE-B",
       ]);
       expect(second.invoices.map((i) => i.id)).toEqual(["INV2-TIE-A"]);
+    } finally {
+      await store.clearInvoices();
+      for (let n = 0; n < INVOICES; n += 1) {
+        await store.insertInvoice(invoice(n));
+      }
+    }
+  });
+
+  // Invoicing v2 stores `detail.currency_code` as sent, and sandbox takes
+  // "usd" (PR #259), so the balance is grouped case-blind. Settled and
+  // cancelled invoices owe nothing, and a table that owes nothing names no
+  // currency at all.
+  it("owes per currency over the unsettled invoices only", async () => {
+    const store = await import("@/lib/invoice-store");
+    await store.clearInvoices();
+    try {
+      const rows: Array<Partial<Invoice>> = [
+        { currency: "USD", amount: 100 },
+        {
+          currency: "usd",
+          amount: 50,
+          status: "PARTIALLY_PAID",
+          paidAmount: 20,
+        },
+        { currency: "EUR", amount: 100 },
+        { currency: "EUR", amount: 70, status: "PAID", paidAmount: 70 },
+        { currency: "GBP", amount: 40, status: "CANCELLED" },
+      ];
+      for (const [n, row] of rows.entries()) {
+        await store.insertInvoice({ ...invoice(n), ...row });
+      }
+      const owing = await store.countInvoices();
+      expect(owing.total).toBe(rows.length);
+      expect(owing.unpaid).toBe(3);
+      expect(owing.outstanding).toEqual([
+        { currency: "USD", total: 130 },
+        { currency: "EUR", total: 100 },
+      ]);
+      // Newest is the cancelled GBP row: it labels nothing owed, here.
+      expect(owing.currency).toBe("GBP");
+
+      for (const id of [invoice(0).id, invoice(1).id, invoice(2).id]) {
+        await store.setInvoiceStatus(id, "CANCELLED");
+      }
+      const settled = await store.countInvoices();
+      expect(settled.unpaid).toBe(0);
+      expect(settled.outstanding).toEqual([]);
     } finally {
       await store.clearInvoices();
       for (let n = 0; n < INVOICES; n += 1) {
@@ -493,10 +546,14 @@ describe("the payouts page reads one page of batches", () => {
     expect(result.batches.map((b) => b.items.length)).toEqual([1, 1, 1, 1, 1]);
     // The headline is every batch's, not the page's: the one in flight is on
     // page 3, and the currency is the newest batch's although none on this
-    // page is in it.
+    // page is in it. Paid out is per currency, never USD and EUR added
+    // together (#608).
     expect(result.total).toBe(BATCHES);
     expect(result.pending).toBe(1);
-    expect(result.paidOut).toBe((BATCHES - 1) * 10);
+    expect(result.paidOut).toEqual([
+      { currency: "USD", total: (BATCHES - 2) * 10 },
+      { currency: "EUR", total: 10 },
+    ]);
     expect(result.currency).toBe("EUR");
 
     const reads = queriesAgainst("payout_batches");
@@ -540,7 +597,84 @@ describe("the payouts page reads one page of batches", () => {
       expect(result.total).toBe(0);
       expect(result.batches).toEqual([]);
       expect(result.currency).toBe("USD");
+      expect(result.paidOut).toEqual([]);
     } finally {
+      for (let n = 0; n < BATCHES; n += 1) {
+        await store.insertPayoutBatch(batch(n));
+      }
+    }
+  });
+
+  // A paid-out SUM across currencies is a number in none of them: a USD and
+  // a EUR item read as one figure labelled with the newest batch's currency
+  // (#608). Each currency keeps its own total, and only SUCCESS items count.
+  it("totals paid-out money per currency and never adds two currencies", async () => {
+    const store = await import("@/lib/payout-store");
+    function paid(
+      batchId: string,
+      currency: string,
+      createdAt: string,
+      items: [PayoutItemStatus, number][],
+    ): PayoutBatch {
+      return {
+        id: batchId,
+        status: "SUCCESS",
+        senderBatchId: batchId,
+        amount: items.reduce((sum, [, amount]) => sum + amount, 0),
+        currency,
+        fees: 0,
+        items: items.map(([status, amount], index) => ({
+          id: `${batchId}-ITEM-${index}`,
+          batchId,
+          status,
+          amount,
+          currency,
+          receiver: `payee${index}@example.com`,
+          recipientType: "EMAIL",
+          senderItemId: `${batchId}-${index}`,
+          createdAt,
+          updatedAt: createdAt,
+        })),
+        createdAt,
+        updatedAt: createdAt,
+      };
+    }
+
+    await store.clearPayouts();
+    try {
+      // One currency: the headline reads exactly as it did. 0.1 + 0.2 is the
+      // REAL sum that drifts off the cent; failed and unclaimed money was
+      // never paid out.
+      await store.insertPayoutBatch(
+        paid("PAYOUT-CUR-USD", "USD", "2026-09-01T04:00:00.000Z", [
+          ["SUCCESS", 0.1],
+          ["SUCCESS", 0.2],
+          ["FAILED", 50],
+          ["UNCLAIMED", 7],
+        ]),
+      );
+      const single = await store.countPayouts();
+      expect(single.paidOut).toEqual([{ currency: "USD", total: 0.3 }]);
+      expect(fmtCurrencyList(single.paidOut, single.currency)).toBe("$0.30");
+
+      // A second currency, newest: each keeps its own total, largest first.
+      await store.insertPayoutBatch(
+        paid("PAYOUT-CUR-EUR", "EUR", "2026-09-02T04:00:00.000Z", [
+          ["SUCCESS", 10],
+          ["RETURNED", 5],
+        ]),
+      );
+      const both = await store.countPayouts();
+      expect(both.currency).toBe("EUR");
+      expect(both.paidOut).toEqual([
+        { currency: "EUR", total: 10 },
+        { currency: "USD", total: 0.3 },
+      ]);
+      expect(fmtCurrencyList(both.paidOut, both.currency)).toBe(
+        "€10.00 + $0.30",
+      );
+    } finally {
+      await store.clearPayouts();
       for (let n = 0; n < BATCHES; n += 1) {
         await store.insertPayoutBatch(batch(n));
       }
