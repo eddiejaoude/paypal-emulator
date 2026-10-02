@@ -88,25 +88,33 @@ export function RequestsFilter({
           <p id="requests-active-filters" className={LABEL}>
             Active filters
           </p>
+          {/* `break-words`, not `break-all`: a chip value is an id or a
+              sentence (the error group names its failure), and `break-all`
+              splits the sentence mid-word. `overflow-wrap: break-word` wraps
+              at spaces and still breaks an id wider than the line, which only
+              happens if every flex box down to the text may shrink below its
+              content, hence `min-w-0` on the list, the chip, and its text,
+              and `shrink-0` on Remove so the text gives way, not the button
+              (the pattern `components/ui/pagination.tsx` uses). */}
           <ul
             aria-labelledby="requests-active-filters"
-            className="flex flex-wrap items-center gap-2"
+            className="flex min-w-0 flex-wrap items-center gap-2"
           >
             {chips.map((chip) => (
               <li
                 key={chip.key}
-                className="flex items-center gap-2 rounded border border-zinc-700 bg-zinc-800 py-0.5 pr-1 pl-2 text-xs text-zinc-200"
+                className="flex min-w-0 items-center gap-2 rounded border border-zinc-700 bg-zinc-800 py-0.5 pr-1 pl-2 text-xs text-zinc-200"
               >
-                <span>
+                <span className="min-w-0 break-words">
                   <span className="text-zinc-400">{chip.label}:</span>{" "}
-                  <span className="font-mono break-all">{chip.value}</span>
+                  <span className="font-mono">{chip.value}</span>
                 </span>
                 <ButtonLink
                   href={chip.removeHref}
                   variant="ghost"
                   size="none"
                   aria-label={`Remove the ${chip.label.toLowerCase()} filter`}
-                  className="min-h-6 min-w-6 rounded px-1"
+                  className="min-h-6 min-w-6 shrink-0 rounded px-1"
                 >
                   Remove
                 </ButtonLink>
