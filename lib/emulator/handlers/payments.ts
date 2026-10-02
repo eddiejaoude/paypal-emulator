@@ -681,9 +681,9 @@ function eligibilityFieldViolations(
 
 /**
  * The name sandbox's validator gives a member, which is not the document's:
- * `eligibility_purchase_unit_requests` for `purchase_units`, and the bare
- * leaf (`currency_code`, `value`, `payment_sources`) for everything below
- * `customer`.
+ * `customer.country_code` whole, `eligibility_purchase_unit_requests` for
+ * `purchase_units`, and the bare leaf (`currency_code`, `value`,
+ * `payment_sources`) for every other member.
  */
 function validatorFieldName(path: string): string {
   if (path === "customer.country_code") return path;
