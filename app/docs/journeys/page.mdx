@@ -100,7 +100,7 @@ The seed is whatever you were looking at, and what it resolves to comes from the
 
 An id nothing recorded is a 404, not a journey with empty regions. "No API calls recorded for this id" is a claim about a resource Studio has seen, and Studio has not seen this one, so there is nothing honest to draw.
 
-Every surface offers the same **Inspect journey** control, and its accessible name carries the id it opens so a screen reader tells the links apart. It is on the surfaces you land on when something looks wrong:
+Every surface offers the same **Inspect journey** control. Its accessible name is the visible label followed by the id it opens, for example `Inspect journey for ORD-4KJ2M9`, so a screen reader tells the links apart and a speech command that says the label still finds it. It is on the surfaces you land on when something looks wrong:
 
 - On **API Requests**, expand a call and its Correlation panel offers it once per id that call named, beside the sentence saying whether the id was in the request path or the response body.
 - On a **payment**, the Recorded API calls panel offers it under the list of calls that named the id.
