@@ -141,3 +141,83 @@ describe("RealApprovalCard in the sandbox snapshot", () => {
     expect(container.textContent ?? "").not.toMatch(/Approved at PayPal/);
   });
 });
+
+describe("RealApprovalCard titles", () => {
+  // #670: the card is the whole of /approve on a PayPal return, so its title
+  // is that page's one <h1>, in every outcome, including the ones that wrote
+  // nothing.
+  const stored: ApprovedOrderSync = {
+    kind: "stored",
+    order: {
+      kind: "order",
+      id: "O-RETURN-1",
+      status: "APPROVED",
+      amount: 42.5,
+      currency: "GBP",
+      customer: "buyer@example.com",
+      createdAt: "2026-02-01T09:00:00Z",
+      intent: "CAPTURE",
+    },
+  };
+  it.each([
+    {
+      outcome: "approved order",
+      ret: { kind: "real-order", id: "O-RETURN-1", cancelled: false },
+      sync: stored,
+      snapshot: false,
+      title: "Payment approved at PayPal",
+    },
+    {
+      outcome: "order PayPal does not have",
+      ret: { kind: "real-order", id: "O-RETURN-1", cancelled: false },
+      sync: { kind: "not-found" },
+      snapshot: false,
+      title: "Order not found",
+    },
+    {
+      outcome: "order with no amount",
+      ret: { kind: "real-order", id: "O-RETURN-1", cancelled: false },
+      sync: { kind: "no-amount" },
+      snapshot: false,
+      title: "No amount reported for this order",
+    },
+    {
+      outcome: "subscription PayPal does not have",
+      ret: { kind: "real-subscription", id: "I-RETURN-1", cancelled: false },
+      sync: stored,
+      snapshot: false,
+      title: "Subscription not found",
+    },
+    {
+      outcome: "cancelled order",
+      ret: { kind: "real-order", id: "O-RETURN-1", cancelled: true },
+      sync: stored,
+      snapshot: false,
+      title: "Checkout cancelled",
+    },
+    {
+      outcome: "cancel landing with no id",
+      ret: { kind: "real-cancelled" },
+      sync: stored,
+      snapshot: false,
+      title: "Checkout cancelled",
+    },
+    {
+      outcome: "approval in the snapshot",
+      ret: { kind: "real-order", id: "O-SNAP-1", cancelled: false },
+      sync: stored,
+      snapshot: true,
+      title: "Approved at PayPal, not shown in Studio yet",
+    },
+  ] as const)(
+    "a $outcome has exactly one h1, its title",
+    async ({ ret, sync, snapshot, title }) => {
+      h.order = sync;
+      h.snapshot = snapshot;
+      render(await RealApprovalCard({ ret }));
+
+      const headings = screen.getAllByRole("heading", { level: 1 });
+      expect(headings.map((el) => el.textContent)).toEqual([title]);
+    },
+  );
+});

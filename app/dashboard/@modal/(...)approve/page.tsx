@@ -21,7 +21,7 @@ export default async function ApproveOverlay({
   return (
     <RouteModal label="Simulated buyer approval">
       <ApprovalChrome>
-        <ApprovalCard token={token} />
+        <ApprovalCard token={token} titleAs="h2" />
       </ApprovalChrome>
       <p className="mt-4 text-center text-xs text-zinc-400">
         Simulated buyer approval: no account, no money. Esc returns to the
