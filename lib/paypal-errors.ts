@@ -170,11 +170,15 @@ const CATALOG: Record<string, CatalogEntry> = {
   // "12.345" is a different one (422 DECIMAL_PRECISION) and "usd" is
   // accepted (201, read back "USD"). The emulator still differs on both: it
   // refuses "12.345" with 400 INVALID_PARAMETER_SYNTAX (#748) and "usd" too
-  // (#741). It also answers an array or object where a string belongs with
-  // this issue (the `string` case of `walk` in lib/emulator/openapi/schema.ts),
-  // where sandbox answers MALFORMED_REQUEST_JSON on the v1 families (#662).
-  // So offline those three still land on this card, and the last one is the
-  // mismatch the INVALID_REQUEST card below names.
+  // (#741), so offline those two still land on this card. An array or object
+  // where a string belongs is not this issue on either side any more:
+  // sandbox answers MALFORMED_REQUEST_JSON in a 400 INVALID_REQUEST, and
+  // since #662 so does the emulator (`bodyVerdict` in
+  // lib/emulator/openapi/schema.ts refuses it before the walker runs), so it
+  // lands on the INVALID_REQUEST card below. The one exception is the capture
+  // refund: its 400 VALIDATION_ERROR (`structureRefusal` in
+  // lib/emulator/openapi/index.ts) names nothing this catalog has, so it gets
+  // the 400 status fallback.
   INVALID_PARAMETER_SYNTAX: {
     meaning: "A field was sent, but not in the format PayPal accepts.",
     cause:
