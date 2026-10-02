@@ -139,6 +139,14 @@ describe("a scalar body", () => {
       "Cannot construct instance of `com.paypal.merchant.payment.model.v2.RefundRequest` (although at least one Creator exists): no double/Double-argument constructor/factory method to deserialize from Number value (1.5)",
     ],
     [
+      "-0.0001",
+      "Cannot construct instance of `com.paypal.merchant.payment.model.v2.RefundRequest` (although at least one Creator exists): no double/Double-argument constructor/factory method to deserialize from Number value (-1.0E-4)",
+    ],
+    [
+      "12345678.5",
+      "Cannot construct instance of `com.paypal.merchant.payment.model.v2.RefundRequest` (although at least one Creator exists): no double/Double-argument constructor/factory method to deserialize from Number value (1.23456785E7)",
+    ],
+    [
       "false",
       "Cannot construct instance of `com.paypal.merchant.payment.model.v2.RefundRequest` (although at least one Creator exists): no boolean/Boolean-argument constructor/factory method to deserialize from boolean value (false)",
     ],

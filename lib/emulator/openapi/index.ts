@@ -499,11 +499,19 @@ function refundIssue(
  * constructor argument it looked for, and the value as it prints it. A
  * number is an `int` when it fits 32 bits, a `long` when it fits 64, a
  * `BigInteger` beyond that, and a `double` when it has a fraction, which
- * Java prints its own way (`Double.toString`: `1.5`, `1.0E-4`).
+ * Java prints its own way (see javaDouble).
  *
- * Measured on the refund (#707), except one thing JSON.parse cannot see:
- * Jackson reads `1.0` and `1e2` as doubles (`1.0`, `100.0`), from the TEXT,
- * and the parsed value is the integer 1 or 100, so those are named int here.
+ * Measured on the refund (#707), except where JSON.parse cannot see the
+ * text Jackson reads, so the emulator answers from the parsed value:
+ *
+ *   • `1.0` and `1e2` are doubles to Jackson (`1.0`, `100.0`, measured)
+ *     and the integers 1 and 100 here, so they are named int.
+ *   • An integer past 2^53 arrives already rounded to a double. Sandbox
+ *     prints the digits sent (`9007199254740993`, and `9223372036854775807`
+ *     as a long, both measured). Here the first prints `9007199254740992`,
+ *     and Long.MAX_VALUE rounds up to 2^63, so it is named BigInteger and
+ *     prints `9223372036854776000` (toLocaleString keeps 17 significant
+ *     digits). The digits below are the double's, not the request's.
  */
 function jacksonScalar(
   sent: unknown,
@@ -530,7 +538,8 @@ function jacksonScalar(
       : sent >= -(2 ** 63) && sent < 2 ** 63
         ? "long/Long"
         : "BigInteger";
-  // Every digit, where String() would switch to `1e+21` past 10^21.
+  // Every digit of the parsed double, where String() would switch to
+  // `1e+21` past 10^21 (exact only up to 2^53, see above).
   const digits = sent.toLocaleString("en-US", { useGrouping: false });
   return { argument, value: `Number value (${digits})` };
 }
@@ -538,9 +547,18 @@ function jacksonScalar(
 /**
  * Java's `Double.toString` for a number with a fraction: plain decimal from
  * 10^-3 up to 10^7, and otherwise its scientific form, which always carries
- * a fraction digit and writes the exponent without a `+` (`1.0E-4`,
- * `1.23456785E7`). Both use the shortest digits that read back as the same
- * double, as JavaScript's do.
+ * a fraction digit and writes the exponent without a `+`. Measured on the
+ * refund (#707): `0.0001` is `1.0E-4`, `-0.0001` is `-1.0E-4`, `12345678.5`
+ * is `1.23456785E7`, `2e-7` is `2.0E-7`, `1e23` is `1.0E23`,
+ * `1.7976931348623157e308` is `1.7976931348623157E308`, and `0.002`, `0.1`
+ * stay plain.
+ *
+ * The digits are JavaScript's shortest round-trip digits, which matched
+ * every value measured; that Java's are the same everywhere is inferred
+ * (only JDK 19 and later guarantee shortest digits, JDK-4511638). One
+ * measured case differs: Java's minimum of two digits picks the closer
+ * two-digit value for Double.MIN_VALUE, so sandbox prints `5e-324` as
+ * `4.9E-324` where this prints `5.0E-324`.
  */
 function javaDouble(value: number): string {
   const magnitude = Math.abs(value);
