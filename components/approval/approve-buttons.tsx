@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState, useSyncExternalStore, useTransition } from "react";
 import {
   approveOrderAction,
   type ApproveOrderResult,
@@ -33,6 +33,9 @@ function withQuery(url: string, params: Record<string, string>): string {
   return `${url}${url.includes("?") ? "&" : "?"}${joined}`;
 }
 
+/** Subscribing to nothing: `window.opener` is fixed for the page's life. */
+const noSubscribe = () => () => {};
+
 /**
  * The buyer's two real choices. Approve drives the emulator's approve
  * endpoint and then follows the order's return_url (with ?token=&PayerID=
@@ -55,9 +58,23 @@ export function ApproveButtons({
   const [state, setState] = useState<State>("idle");
   const [error, setError] = useState("");
   const [isPending, startTransition] = useTransition();
+  // Whether a window opened this one. A shim URL pasted into a tab carries
+  // the opener origin but has no opener, so it falls back to the ordinary
+  // redirect or end state, and the return_url hint below must say so. Read
+  // as an external store, like lib/use-hydrated.ts, so no effect sets state
+  // (react-hooks/set-state-in-effect). The server snapshot assumes the
+  // popup the shim opens: its first client render matches the server HTML,
+  // and only a hand-opened link swaps the hint in after hydration.
+  const hasOpener = useSyncExternalStore(
+    noSubscribe,
+    () => window.opener != null,
+    () => true,
+  );
+  // The origin to tell, only when there is a window to tell it to: the one
+  // fact both returnToShim and the return_url hint key on.
+  const shimTarget = hasOpener ? shimOpenerOrigin : undefined;
   // Whether the shim's window was actually told, which the end states below
-  // say. A shim URL pasted into a tab carries the opener origin but has no
-  // opener, so it falls back to the ordinary redirect or end state.
+  // say.
   const [toldShim, setToldShim] = useState(false);
 
   /**
@@ -89,10 +106,10 @@ export function ApproveButtons({
    * caller carries on as for any other approve page.
    */
   function returnToShim(): boolean {
-    const opener: Window | null = window.opener;
-    if (!shimOpenerOrigin || !opener) return false;
+    if (!shimTarget) return false;
+    const opener: Window = window.opener;
     const message: SdkShimMessage = { source: SDK_SHIM_MESSAGE_SOURCE, token };
-    opener.postMessage(message, shimOpenerOrigin);
+    opener.postMessage(message, shimTarget);
     setToldShim(true);
     window.close();
     return true;
@@ -242,7 +259,7 @@ export function ApproveButtons({
       >
         Cancel and return
       </button>
-      {hasReturnUrl && !shimOpenerOrigin && (
+      {hasReturnUrl && !shimTarget && (
         <p className="text-center text-[11px] text-zinc-400">
           Approving redirects to this order&apos;s return_url
         </p>

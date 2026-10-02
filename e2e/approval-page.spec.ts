@@ -205,11 +205,14 @@ test.describe("Buyer approval page", () => {
     await expect(page.getByText(/Already approved/)).toBeVisible();
   });
 
-  test("an SDK shim link opened by hand, with no window to tell, settles like any other", async ({
+  test("an SDK shim link opened by hand, with no window to tell, follows return_url like any other", async ({
     page,
     request,
+    baseURL,
   }) => {
-    const { id } = await pendingOrder(request);
+    const { id } = await pendingOrder(request, {
+      return_url: `${baseURL}/dashboard/payments?e2e=return`,
+    });
     const query = new URLSearchParams({
       token: id,
       [SDK_SHIM_PARAMS.shim]: SDK_SHIM_ID,
@@ -217,16 +220,15 @@ test.describe("Buyer approval page", () => {
     });
 
     await page.goto(`/approve?${query}`);
-    await clickUntil(page, "Approve payment", async () => {
-      await expect(page.getByText("Order approved")).toBeVisible({
-        timeout: 2_000,
-      });
-    });
+    // The hint and the redirect key on the same fact: no opener, no shim.
     await expect(
-      page.getByText(/With real PayPal the buyer would be redirected/),
+      page.getByText("Approving redirects to this order's return_url"),
     ).toBeVisible();
-    await expect(page.getByText(/Your app's window has been told/)).toHaveCount(
-      0,
-    );
+    await clickUntil(page, "Approve payment", async () => {
+      await page.waitForURL(/e2e=return/, { timeout: 2_000 });
+    });
+    const landed = new URL(page.url());
+    expect(landed.searchParams.get("token")).toBe(id);
+    expect(landed.searchParams.get("PayerID")).toBe("MOCKPAYER123");
   });
 });
