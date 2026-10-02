@@ -17,7 +17,7 @@ The target is the only thing Studio decides. **Your `Authorization` header and b
 
 Every call lands on the **API Requests** page, newest first:
 
-- Method, path + query, colour-coded status, including a distinct **network error** state when the target was unreachable (recorded, and surfaced to your app as a `502`)
+- Method, path + query, color-coded status, including a distinct **network error** state when the target was unreachable (recorded, and surfaced to your app as a `502`)
 - Latency in milliseconds: the round trip to the target, with Studio's own recording left out of it, and zero where Studio answered the call itself (a cassette replay, a strict-replay miss, a body over the size cap, or a poll relay's signature check)
 - A target badge: violet `emulator` or green `sandbox`, so there's never ambiguity about where a response came from
 - **PayPal's `debug_id`**, pulled from the response header or body
@@ -50,7 +50,7 @@ A payment PayPal never reports keeps its row, and two ordinary cases produce one
 
 ## Inline error explainer
 
-Any failed request gets a **"What this error means"** panel under its response body: the matched error code, what it actually means, the likely cause, and the fix, with a PayPal docs link. It decodes the specific `details[].issue` (like `INSTRUMENT_DECLINED` or `ORDER_NOT_APPROVED`), falls back to the top-level error name or OAuth `error`, and when nothing in the body is recognisable it explains the HTTP status class instead. A network-level failure (no response at all) gets its own explanation too. Every business error the emulator can emit is covered, so the unhappy paths you rehearse offline come pre-explained.
+Any failed request gets a **"What this error means"** panel under its response body: the matched error code, what it actually means, the likely cause, and the fix, with a PayPal docs link. It decodes the specific `details[].issue` (like `INSTRUMENT_DECLINED` or `ORDER_NOT_APPROVED`), falls back to the top-level error name or OAuth `error`, and when nothing in the body is recognizable it explains the HTTP status class instead. A network-level failure (no response at all) gets its own explanation too. Every business error the emulator can emit is covered, so the unhappy paths you rehearse offline come pre-explained.
 
 ## Recurring errors
 
@@ -92,7 +92,7 @@ The [Health page](/dashboard/health) runs readiness checks: whether Studio is se
 - **Your webhook handler**: each forward attempt by the class of its answer (2xx, 3xx, 4xx, 5xx, or no answer). A handler answering 500 shows here and nowhere in the API card.
 - **Webhook verification** and **Webhook forwarding**: each real delivery's verdict, and whether the forward policy let it through, counted once the verdict settles, in the bucket of the moment the delivery arrived.
 
-Every percentage states the count it is out of. A window with fewer than 20 samples, or compared against one with fewer, is labelled **Not enough data to compare** rather than reported as better or worse. A rate has to move by 5 percentage points, and p95 by a factor of 1.25, to count as a change.
+Every percentage states the count it is out of. A window with fewer than 20 samples, or compared against one with fewer, is labeled **Not enough data to compare** rather than reported as better or worse. A rate has to move by 5 percentage points, and p95 by a factor of 1.25, to count as a change.
 
 Every count links to what it counted: an API class opens API Requests filtered to that class in that window (`?health=api:<class>&from=&to=`), and a webhook count opens the Webhooks feed filtered the same way.
 

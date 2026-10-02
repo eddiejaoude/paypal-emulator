@@ -67,7 +67,7 @@ const STEPS = [
 
 type Lang = "sdk" | "fetch" | "action";
 
-const FLAVOURS = [
+const FLAVORS = [
   ["sdk", "Official SDK"],
   ["fetch", "Fetch client (offline)"],
   ["action", "Server Action"],
@@ -75,8 +75,8 @@ const FLAVOURS = [
 
 const stepTabId = (id: number) => `connect-step-tab-${id}`;
 const stepPanelId = (id: number) => `connect-step-panel-${id}`;
-const flavourTabId = (value: Lang) => `connect-flavour-tab-${value}`;
-const flavourPanelId = (value: Lang) => `connect-flavour-panel-${value}`;
+const flavorTabId = (value: Lang) => `connect-flavor-tab-${value}`;
+const flavorPanelId = (value: Lang) => `connect-flavor-panel-${value}`;
 
 // The tablist keyboard layer lives in components/ui/tab-keys.ts — the
 // Settings page is the third tablist to need it (#274).
@@ -189,23 +189,23 @@ export function ConnectWizard({
             sub="Use the official SDK for what you ship. To build offline against Studio's emulator, run it with a small preload, or use the Fetch client, which takes one base URL. Neither needs an account."
           />
 
-          {/* Client-flavour sub-tabs */}
+          {/* Client-flavor sub-tabs */}
           <div
             role="tablist"
-            aria-label="Client flavour"
+            aria-label="Client flavor"
             onKeyDown={onTabKeyDown}
             className="flex gap-2"
           >
-            {FLAVOURS.map(([value, label]) => (
+            {FLAVORS.map(([value, label]) => (
               <Button
                 key={value}
                 variant="ghost"
                 size="none"
                 role="tab"
-                id={flavourTabId(value)}
+                id={flavorTabId(value)}
                 aria-selected={lang === value}
                 aria-controls={
-                  lang === value ? flavourPanelId(value) : undefined
+                  lang === value ? flavorPanelId(value) : undefined
                 }
                 tabIndex={lang === value ? 0 : -1}
                 onClick={() => setLang(value)}
@@ -222,8 +222,8 @@ export function ConnectWizard({
 
           <div
             role="tabpanel"
-            id={flavourPanelId(lang)}
-            aria-labelledby={flavourTabId(lang)}
+            id={flavorPanelId(lang)}
+            aria-labelledby={flavorTabId(lang)}
             className="flex flex-col gap-5"
           >
             {lang === "sdk" && (
