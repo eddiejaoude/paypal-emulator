@@ -1598,6 +1598,30 @@ export function matrixCells(row: MatrixRow): readonly string[] {
   ];
 }
 
+/** A run of a cell's text: prose, or code its source marked with backticks. */
+export interface CellSpan {
+  readonly kind: "prose" | "code";
+  readonly text: string;
+}
+
+/**
+ * A cell split at its backticks, the Markdown inline-code mark the evidence
+ * prose uses for field names, pointers and values (`/0/op`, `from: 42`). The
+ * page renders each code span as `<code>`, so no backtick reaches a reader as
+ * text (#725). A backtick with no partner closes nothing and stays in the
+ * prose, where the guard in tests/unit/emulator-compatibility-matrix.test.ts
+ * fails on it, rather than the page guessing where the span was meant to end.
+ */
+export function cellSpans(cell: string): readonly CellSpan[] {
+  const parts = cell.split("`");
+  // An odd number of backticks splits into an even number of parts: the last
+  // backtick has no partner, so it rejoins the prose it split.
+  if (parts.length % 2 === 0) parts.push(parts.splice(-2).join("`"));
+  return parts.flatMap((text, index): CellSpan[] =>
+    text === "" ? [] : [{ kind: index % 2 === 0 ? "prose" : "code", text }],
+  );
+}
+
 /** The numbers the page states about itself, counted rather than typed. */
 export const MATRIX_TALLY = {
   operations: COMPATIBILITY_MATRIX.length,
