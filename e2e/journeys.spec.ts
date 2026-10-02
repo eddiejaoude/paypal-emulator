@@ -121,6 +121,53 @@ test.describe("Journeys", () => {
     await expect(row.getByText("Buyer won")).toBeVisible();
   });
 
+  test("a finished dispute run lists each resource it created, each with its own Inspect link", async ({
+    page,
+  }) => {
+    await gotoScenarios(page);
+    await runJourney(page, "purchase-dispute");
+
+    // The ids this run narrates, read from its own step log so the links
+    // below can only be this run's.
+    const card = page.locator('[data-journey="purchase-dispute"]');
+    const captured = card.locator("p", { hasText: "Order captured" });
+    const orderMatch = /ORD-[\w-]+/.exec(await captured.innerText());
+    expect(orderMatch).not.toBeNull();
+    const orderId = at(orderMatch ?? [], 0);
+    const disputeId = (
+      await card
+        .locator("p", { hasText: "Buyer opened a dispute" })
+        .locator("span")
+        .last()
+        .innerText()
+    ).trim();
+    expect(disputeId).not.toBe("");
+
+    // One list item per resource, each naming its kind and id beside its
+    // link, so two links never run together as "Inspect journeyInspect
+    // journey" with nothing saying which opens which (#690).
+    const items = card.getByRole("listitem");
+    await expect(items).toHaveCount(2);
+    const order = items.nth(0);
+    const dispute = items.nth(1);
+    await expect(order.getByText("Order", { exact: true })).toBeVisible();
+    await expect(order.getByText(orderId, { exact: true })).toBeVisible();
+    await expect(dispute.getByText("Dispute", { exact: true })).toBeVisible();
+    await expect(dispute.getByText(disputeId, { exact: true })).toBeVisible();
+
+    // Each name starts with the visible label (WCAG 2.2 SC 2.5.3 Label in
+    // Name) and ends with the id it opens.
+    await expect(
+      order.getByRole("link", { name: `Inspect journey for ${orderId}` }),
+    ).toHaveAttribute("href", `/dashboard/journeys/${orderId}`);
+    await expect(
+      dispute.getByRole("link", { name: `Inspect journey for ${disputeId}` }),
+    ).toHaveAttribute(
+      "href",
+      `/dashboard/journeys/${encodeURIComponent(disputeId)}`,
+    );
+  });
+
   test("a run is recorded on API Requests: its steps cross the proxy boundary", async ({
     page,
   }) => {
