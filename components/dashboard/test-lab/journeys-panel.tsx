@@ -132,7 +132,7 @@ export function JourneysSection() {
                       {result.resources.map((resource) => (
                         <li
                           key={resourceRefKey(resource.kind, resource.id)}
-                          className="flex flex-wrap items-baseline gap-x-2 text-[11px] text-zinc-400"
+                          className="flex flex-wrap items-baseline gap-x-2 text-[11px]"
                         >
                           <span className="text-zinc-300">
                             {RESOURCE_KIND_LABELS[resource.kind]}
