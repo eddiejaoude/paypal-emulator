@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, render } from "@testing-library/react";
-import { TimelineKindPill } from "@/components/dashboard/timeline-kind-pill";
+import {
+  TimelineKindPill,
+  timelineKindStyles,
+} from "@/components/dashboard/timeline-kind-pill";
 import type { CustomerTimelineEvent } from "@/lib/paypal";
 import { colorLayer, over, ratio, srgb } from "../support/contrast";
 
@@ -11,13 +14,13 @@ import { colorLayer, over, ratio, srgb } from "../support/contrast";
  * timeline has no webhook.
  *
  * Each case RENDERS the pill and measures the classes it painted, so a
- * recolour fails here rather than passing against a copy of the table.
+ * recolour fails here rather than passing against a copy of the table. The
+ * kinds come from the table's own keys, which its `Record` type forces to
+ * cover every kind, so a new kind is measured the moment it can render.
  */
-const KINDS: CustomerTimelineEvent["kind"][] = [
-  "payment",
-  "subscription",
-  "webhook",
-];
+const KINDS = Object.keys(
+  timelineKindStyles,
+) as CustomerTimelineEvent["kind"][];
 
 /** The timeline card every pill sits on (app/dashboard/customers/[slug]). */
 const CARD = "zinc-900";
