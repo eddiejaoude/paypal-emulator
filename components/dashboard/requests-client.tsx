@@ -81,7 +81,9 @@ function proxyOrigin(): string {
 /**
  * Rebuild a recorded request as a runnable curl command against the proxy.
  * The stored Authorization value is redacted, so the command reads the token
- * from $PAYPAL_ACCESS_TOKEN, which the shell expands — safe to paste anywhere.
+ * from $PAYPAL_ACCESS_TOKEN (or, for the token exchange's Basic credential,
+ * $PAYPAL_CLIENT_ID and $PAYPAL_CLIENT_SECRET), which the shell expands —
+ * safe to paste anywhere.
  */
 function curlFor(log: ApiLogEntry): string {
   return buildCurlCommand({
@@ -529,7 +531,7 @@ function ExportToolbar({
           )
         }
         disabled={chosen.length === 0}
-        title="Postman Collection v2.1: runnable once you set PAYPAL_ACCESS_TOKEN"
+        title="Postman Collection v2.1: runnable once you set PAYPAL_ACCESS_TOKEN, or PAYPAL_CLIENT_ID and PAYPAL_CLIENT_SECRET for a token exchange"
       >
         Export Postman
       </Button>

@@ -100,13 +100,22 @@ Counts are kept per environment, so the emulator and each sandbox profile have s
 
 ## Replaying a request: Copy as curl, or edit and resend
 
-Every expanded row has a **Copy as curl** button that rebuilds the recorded request as a runnable command: method, path (query included), forwarded headers, and body. Because the stored `Authorization` value is redacted, the command reads the token from `$PAYPAL_ACCESS_TOKEN` instead, so it's safe to paste into a terminal, a bug report, or a script. Set the variable first (`export PAYPAL_ACCESS_TOKEN=...`) and the shell fills it in. That header is the only double-quoted value; every recorded value stays in single quotes, so the shell expands nothing else:
+Every expanded row has a **Copy as curl** button that rebuilds the recorded request as a runnable command: method, path (query included), forwarded headers, and body. Because the stored `Authorization` value is redacted, the command reads the token from `$PAYPAL_ACCESS_TOKEN` instead, so it's safe to paste into a terminal, a bug report, or a script. Set the variable first (`export PAYPAL_ACCESS_TOKEN=...`) and the shell fills it in. The credential is the only double-quoted value; every recorded value stays in single quotes, so the shell expands nothing else:
 
 ```bash
 curl -X POST 'http://localhost:2999/api/paypal/v2/checkout/orders' \
   -H "Authorization: Bearer $PAYPAL_ACCESS_TOKEN" \
   -H 'content-type: application/json' \
   --data '{"intent":"CAPTURE","purchase_units":[{"amount":{"currency_code":"USD","value":"12.34"}}]}'
+```
+
+The token exchange is the exception. A `POST /v1/oauth2/token` row was sent with a `Basic` credential, which is your client id and secret (`base64(client_id:secret)`), not a token, so its command reads `$PAYPAL_CLIENT_ID` and `$PAYPAL_CLIENT_SECRET` instead and passes them with curl's `-u`, which builds the `Basic` header itself. Set both first (`export PAYPAL_CLIENT_ID=... PAYPAL_CLIENT_SECRET=...`); the emulator accepts any non-empty pair, such as `studio-mock`:
+
+```bash
+curl -X POST 'http://localhost:2999/api/paypal/v1/oauth2/token' \
+  -u "$PAYPAL_CLIENT_ID:$PAYPAL_CLIENT_SECRET" \
+  -H 'content-type: application/x-www-form-urlencoded' \
+  --data 'grant_type=client_credentials'
 ```
 
 Replaying through the proxy records the replay too, which is handy for bisecting a failing call one header at a time.
@@ -128,7 +137,7 @@ One request is refused rather than sent:
 The toolbar above the table exports what you are looking at. Tick rows to export a selection; tick nothing and it exports every row shown.
 
 - **Export HAR** writes a HAR 1.2 log (`paypal-studio-requests-….har`), the format browser devtools, Charles, Fiddler and PayPal support all read. Entries are oldest-first, so the file reads as the session: full URL and query, method, forwarded headers, both bodies, the status, and the round trip in `timings.wait`. Studio's own facts (target, `debug_id`, log id) travel in the spec's `_`-prefixed custom field, so a strict importer ignores them.
-- **Export Postman** writes a Collection v2.1 (`paypal-studio-requests-….postman_collection.json`), the transcript you can re-run. The origin becomes `{{baseUrl}}` and the redacted `Authorization` becomes `Bearer {{PAYPAL_ACCESS_TOKEN}}`, both declared as collection variables with the token left **empty**: an imported request runs as soon as you supply your own token, and never before. Each item's description carries what the recording did (status, latency, `debug_id`), which Postman has no field for.
+- **Export Postman** writes a Collection v2.1 (`paypal-studio-requests-….postman_collection.json`), the transcript you can re-run. The origin becomes `{{baseUrl}}` and the redacted `Authorization` becomes `Bearer {{PAYPAL_ACCESS_TOKEN}}`. A token exchange's redacted `Basic` header becomes Postman's Basic Auth helper instead, with `{{PAYPAL_CLIENT_ID}}` as the username and `{{PAYPAL_CLIENT_SECRET}}` as the password. All of them are declared as collection variables with the credentials left **empty**: an imported request runs as soon as you supply your own, and never before. Each item's description carries what the recording did (status, latency, `debug_id`), which Postman has no field for.
 
 Both files are built in the browser from rows the page already has (no endpoint, no upload), and both put every body back through the same redaction that stored it (`lib/redact.ts`, idempotent) and rewrite every `Authorization` header. A support ticket cannot carry your token by accident.
 
