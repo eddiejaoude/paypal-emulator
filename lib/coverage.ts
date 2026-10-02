@@ -222,7 +222,7 @@ export const TRACKED_EVENTS: readonly TrackedEvent[] = [
   },
   {
     type: WEBHOOK_EVENTS.DISPUTE_RESOLVED,
-    description: "Dispute settled: refund on buyer favour",
+    description: "Dispute settled: refund on buyer favor",
     critical: true,
     simulatable: true,
   },

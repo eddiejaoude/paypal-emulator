@@ -18,9 +18,9 @@ Two processes throughout. Studio on `127.0.0.1:2999`, the storefront on `127.0.0
 ## Part A: setup from a cold clone
 
 ```bash
-nvm use
 git clone https://github.com/eddiejaoude/paypal-dev-studio.git paypal-studio
 cd paypal-studio
+nvm use
 npm install
 npm run tunnel:install                    # only for the sandbox half
 printf 'STUDIO_FORWARD_URL=http://127.0.0.1:2998/api/webhooks/paypal\n' > .env.local
