@@ -165,6 +165,46 @@ test.describe("Buyer approval page", () => {
     expect(((await get.json()) as { status: string }).status).toBe("ACTIVE");
   });
 
+  test("setup token approval page approves it for exchange without the SDK shim", async ({
+    page,
+    request,
+  }) => {
+    const headers = await authed(request);
+    const created = await request.post(`${MOCK}/v3/vault/setup-tokens`, {
+      headers,
+      data: {
+        payment_source: {
+          paypal: {
+            usage_type: "MERCHANT",
+            experience_context: { vault_instruction: "ON_PAYER_APPROVAL" },
+          },
+        },
+      },
+    });
+    expect(created.status()).toBe(201);
+    const id = String((await created.json()).id);
+
+    await page.goto(`/approve?token=${id}`);
+    await clickUntil(page, "Approve payment", async () => {
+      await expect(page.getByText("Payment method approved")).toBeVisible({
+        timeout: 2_000,
+      });
+    });
+    await expect(
+      page.getByText(
+        /Your server can now exchange the setup token.*the setup token's return_url/,
+      ),
+    ).toBeVisible();
+
+    const get = await request.get(`${MOCK}/v3/vault/setup-tokens/${id}`, {
+      headers,
+    });
+    expect(await get.json()).toMatchObject({ status: "APPROVED" });
+
+    await page.reload();
+    await expect(page.getByText(/Already approved/)).toBeVisible();
+  });
+
   test("an SDK shim link opened by hand, with no window to tell, settles like any other", async ({
     page,
     request,
