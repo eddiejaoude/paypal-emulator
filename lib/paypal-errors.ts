@@ -157,7 +157,7 @@ const CATALOG: Record<string, CatalogEntry> = {
   DECIMAL_PRECISION: {
     meaning: "The amount carries more decimal places than the currency allows.",
     cause:
-      'A value with three or more decimal places ("12.345") on an order total, a breakdown part or an item price.',
+      'A value with three or more decimal places ("12.345") on an order total, a breakdown part, an item price or a refund amount.',
     fix: 'Round to two decimal places before sending ("12.35").',
     docsUrl: RESPONSES_DOCS,
   },
