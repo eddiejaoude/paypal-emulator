@@ -1317,10 +1317,12 @@ gate's numbers are the authoritative ones.
 
 New lines this branch adds under `lib/`, `app/` or `components/` must be **≥80%
 covered** by the merged report. The gate reads `git diff <base>...HEAD`,
-intersects the added lines with the lcov `DA:` records, and fails below 80%
-(files with no coverage record are skipped and named). It writes a markdown
-table to `GITHUB_STEP_SUMMARY` and upserts one PR comment when it runs on a
-GitHub runner; locally it prints the same table to the terminal.
+intersects the added lines with the lcov `DA:` records, and fails below 80%.
+A changed file it cannot measure is skipped and named under its reason: not in
+the merged report at all, or in the report with no `DA:` entry on any added line
+(common for JSX-only edits). It writes a markdown table to `GITHUB_STEP_SUMMARY`
+and upserts one PR comment when it runs on a GitHub runner; locally it prints
+the same table to the terminal.
 
 ## Documentation checks
 
