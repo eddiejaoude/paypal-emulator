@@ -20,6 +20,7 @@ import { SectionLabel } from "@/components/ui/section-label";
 import { MoneyCell } from "@/components/ui/money-cell";
 import { nextBillingLabel } from "@/lib/subscription-status";
 import { subscriberRowHref } from "@/lib/subscriber-href";
+import { firstParam } from "@/lib/search-params";
 
 export const metadata: Metadata = { title: navLabel("subscriptions") };
 
@@ -38,9 +39,12 @@ const PAGE_SIZE = 100;
 export default async function SubscriptionsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ page?: string; subscription?: string }>;
+  searchParams: Promise<{ page?: string; subscription?: string | string[] }>;
 }) {
-  const { page: pageParam, subscription } = await searchParams;
+  const { page: pageParam, subscription: rawSubscription } = await searchParams;
+  // A repeated ?subscription= arrives as an array, which a SQL bind rejects
+  // (found in review): firstParam keeps one bounded value.
+  const subscription = firstParam(rawSubscription);
 
   // ?subscription=<id> is a link to one subscriber (subscriberHref): open the
   // page that holds its row and land on it, wherever the list has moved it.

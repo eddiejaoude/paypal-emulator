@@ -1052,4 +1052,18 @@ test.describe("Subscribers list paging", () => {
     );
     await expect(page.locator(`tr[id="${rowId(101)}"]`)).toBeInViewport();
   });
+
+  // Next hands a repeated parameter over as an array, and an array bound into
+  // the position query threw and rendered the error boundary (found in review).
+  test("a repeated subscription parameter opens the first one's row", async ({
+    page,
+  }) => {
+    await page.goto(
+      `/dashboard/subscriptions?subscription=${rowId(TOTAL)}&subscription=${rowId(101)}`,
+    );
+    await expect(page).toHaveURL(
+      `/dashboard/subscriptions?page=2#${rowId(TOTAL)}`,
+    );
+    await expect(page.locator(`tr[id="${rowId(TOTAL)}"]`)).toBeVisible();
+  });
 });
