@@ -38,6 +38,7 @@
  */
 
 import {
+  captureAmount,
   invalidRequest,
   SHAPE_NAMED_ISSUES,
   SUBSCRIPTIONS_V1_ISSUES,
@@ -271,6 +272,24 @@ export function specViolations(
   return operation ? verdictOf(operation, segments, body, query).details : [];
 }
 
+/**
+ * The one operation whose refusal of a field carries a second detail that
+ * no schema rule can name: the subscription capture, where sandbox adds
+ * `/amount/value INVALID_CAPTURE_AMOUNT` to every amount that is not
+ * greater than zero (`captureAmount` in lib/emulator/validate.ts has the
+ * measurements, #718).
+ *
+ * The handler runs that rule on every value the published `money.value`
+ * pattern lets through. The values the pattern refuses (`abc`, `""`,
+ * `"   "`, `-1e3`) never reach it, because this gate answers first, so the
+ * gate runs the same rule beside its own `/amount/value` refusal and the
+ * answer does not depend on which of the two caught the value. Only beside
+ * that refusal: a request this gate refuses for another field alone keeps
+ * the answer it had, because no probe sent a bad amount with a second
+ * broken field.
+ */
+const CAPTURE_SUBSCRIPTION = "POST /v1/billing/subscriptions/{id}/capture";
+
 function verdictOf(
   operation: Operation,
   segments: string[],
@@ -293,6 +312,13 @@ function verdictOf(
     // other field in the body and no path parameter beside it (#264, #662).
     if (verdict.misplaced !== null) return verdict;
     details.push(...verdict.details);
+    if (
+      operation.id === CAPTURE_SUBSCRIPTION &&
+      verdict.details.some((detail) => detail.field === "/amount/value")
+    ) {
+      const amount = captureAmount(asObject(body.amount).value);
+      if (amount) details.push(amount);
+    }
   }
 
   for (const parameter of operation.parameters) {
