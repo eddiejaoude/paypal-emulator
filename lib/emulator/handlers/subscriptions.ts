@@ -497,8 +497,12 @@ export async function handleCaptureSubscription(
  * first, where `details[0]` already was before this rule existed and where
  * a client that branches on the first detail has been reading it.
  *
- * Negative only, by design of this change. The same probe showed sandbox's
- * rule is wider (`0`, `0.00`, `-0`, `abc`, `""` and `"   "` carry
+ * Negative only, by design of this change, and only the negatives the
+ * published `money.value` pattern lets through: one it refuses itself
+ * (`-1e3`, exponent notation) is answered by the pre-dispatch gate in
+ * lib/emulator/openapi/index.ts, never reaches this rule, and still
+ * carries INVALID_PARAMETER_VALUE alone. The same probe showed sandbox's
+ * rule is wider (`0`, `0.00`, `-0`, `-1e3`, `abc`, `""` and `"   "` carry
  * INVALID_CAPTURE_AMOUNT too, and `0` carries nothing else), which #718
  * tracks; `29.000` and `1e3` carry INVALID_PARAMETER_VALUE alone.
  *
