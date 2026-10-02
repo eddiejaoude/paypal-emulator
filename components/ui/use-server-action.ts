@@ -88,7 +88,7 @@ import type { Dispatch, SetStateAction } from "react";
  * clicks Send twice and asserts `toHaveBeenCalledTimes(1)` with no await in
  * between, which fails at 0 when the first click has only queued the call.
  * What stops the second click is separate and unaffected, the
- * `sending.isPending` guard at components/dashboard/explorer/index.tsx:348,
+ * `sending.isPending` guard at components/dashboard/explorer/index.tsx:357,
  * since `useTransition` raises that flag synchronously.
  */
 function start<R>(action: () => Promise<R>): Promise<R> {
@@ -100,8 +100,21 @@ function start<R>(action: () => Promise<R>): Promise<R> {
 }
 
 interface RunHandlers<R> {
-  onSuccess?: (result: R) => void;
+  /** Called with the success member alone, so a split result needs no guard. */
+  onSuccess?: (result: R & { success: true }) => void;
   onError?: (message: string) => void;
+}
+
+/**
+ * `run`'s success check as a type guard. A plain `result.success` does not
+ * narrow a generic `R`, and an action whose result is a union split on
+ * `success` (`ExplorerSendResult`) would hand `onSuccess` its failure member
+ * too, leaving the caller to guard fields the success member always carries.
+ */
+function succeeded<R extends { success: boolean }>(
+  result: R,
+): result is R & { success: true } {
+  return result.success;
 }
 
 /** Options for {@link useServerAction}. */
@@ -141,7 +154,7 @@ export function useServerAction(
       // reader as a failure of an action that succeeded.
       await start(action).then(
         (result) => {
-          if (result.success) handlers.onSuccess?.(result);
+          if (succeeded(result)) handlers.onSuccess?.(result);
           else report(result.error ?? fallbackError);
         },
         (cause: unknown) => {
@@ -169,4 +182,32 @@ export function useServerAction(
   };
 
   return { run, isPending, error, setError };
+}
+
+/**
+ * Whether a control may move focus now that its Server Action has settled.
+ *
+ * The one rule every action row follows (#577): a settle takes focus only
+ * from nowhere. Pressing Send, Yes, or Remove unmounts the control that was
+ * pressed, and every browser drops focus to `<body>` when the focused node
+ * is removed, so the ordinary case finds `document.activeElement` on the
+ * body and the settle restores focus as it always has. Anything else means
+ * the developer moved on during the pending window (each row disables only
+ * its own controls, the rest of the page stays operable), and pulling them
+ * back into the row they left is the bug.
+ *
+ * A control that is only disabled is different: Chrome moves focus off it
+ * to the body, but Firefox and Safari kept focus on the disabled control
+ * until Firefox 151 and WebKit 26.5 (whatwg/html#8392). So a caller whose
+ * pressed control stays mounted at settle passes it as `own`
+ * (settings-cassette.tsx, leave-snapshot-button.tsx and sync-indicator.tsx
+ * do): focus already there is not taken from anyone either. Without it,
+ * those browsers would silently withhold the restoration.
+ *
+ * Call it at the moment of focusing, not when the action was sent: the
+ * pending window is exactly when focus may move.
+ */
+export function settledFocusIsFree(own?: Element | null): boolean {
+  const active = document.activeElement;
+  return active === null || active === document.body || active === own;
 }

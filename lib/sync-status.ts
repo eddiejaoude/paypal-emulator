@@ -13,8 +13,12 @@ import { DEFAULT_SYNC_DAYS, parseSyncDays } from "@/lib/dashboard-metrics";
 import { getMode } from "@/lib/env";
 import { pinnedOfflineByEnv } from "@/lib/env-flags";
 import { fmtDateTimeFull } from "@/lib/format";
-import { SYNC_SANDBOX_ACTION } from "@/lib/mode-copy";
-import { storedProfileCount } from "@/lib/state-store";
+import {
+  LEAVE_SNAPSHOT_ACTION,
+  SNAPSHOT_LABEL,
+  SYNC_SANDBOX_ACTION,
+} from "@/lib/mode-copy";
+import { sandboxSnapshotActive, storedProfileCount } from "@/lib/state-store";
 import { getAllSyncMeta, getConfig } from "@/lib/sync-store";
 import type { SyncMeta, SyncDataType } from "@/lib/sync-store";
 
@@ -42,6 +46,12 @@ export interface SyncStatus {
    * PayPal, the action reloaded samples, and nothing on screen disagreed.
    */
   offlinePinned: boolean;
+  /**
+   * True in the sandbox snapshot (#292). `mode` stays "sandbox", because the
+   * rows are the sandbox app's own; this is what turns the chip's sync
+   * buttons into the way back online, since every sync would be refused.
+   */
+  snapshot: boolean;
 }
 
 // Thresholds (same values used in SyncIndicator for consistent colouring)
@@ -100,6 +110,7 @@ export async function buildSyncStatus(): Promise<SyncStatus> {
       // `envForDataSource` resolves the mode with, so the chip's action and
       // the database file can never disagree about the pin.
       offlinePinned: pinnedOfflineByEnv(),
+      snapshot: sandboxSnapshotActive(),
     };
   } catch {
     return {
@@ -112,6 +123,10 @@ export async function buildSyncStatus(): Promise<SyncStatus> {
       // pin honestly too: claiming a pin that is not set would offer
       // "Reload samples" to someone who could actually switch.
       offlinePinned: pinnedOfflineByEnv(),
+      // Not asked again: state.json is one of the reads that may have
+      // thrown to get here. The layout's strip reads it on its own, and that
+      // strip carries the way out of a snapshot.
+      snapshot: false,
     };
   }
 }
@@ -151,7 +166,11 @@ export async function emptySyncedDataHint(
     // partial sync run does routinely, and it was that wording on the
     // dashboard strip that got reported. All four type names are plural
     // nouns, so one sentence covers every one of them.
-    return `No sync has stored ${type} for this sandbox app yet. ${SYNC_SANDBOX_ACTION} pulls them from your PayPal account.`;
+    // In the sandbox snapshot (#292) the sync is refused, so the next step
+    // is leaving it first.
+    return status.snapshot
+      ? `No sync stored ${type} for this sandbox app before the ${SNAPSHOT_LABEL.toLowerCase()}. Click ${LEAVE_SNAPSHOT_ACTION}, then ${SYNC_SANDBOX_ACTION} to pull them from your PayPal account.`
+      : `No sync has stored ${type} for this sandbox app yet. ${SYNC_SANDBOX_ACTION} pulls them from your PayPal account.`;
   }
   if (row.recordCount > 0) return null;
 

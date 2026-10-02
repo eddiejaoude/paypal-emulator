@@ -1,6 +1,7 @@
 "use client";
 
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import type { ApiLogEntry, ApiLogFilter } from "@/lib/api-log-store";
 import {
   isPaymentRecordKind,
@@ -9,6 +10,7 @@ import {
   PAYMENT_SEARCH_LABEL,
   paymentSearchHref,
   resourceRefKey,
+  compareWithEmulatorHref,
   RESOURCE_KIND_LABELS,
   RESOURCE_SOURCE_LABELS,
   type ResourceRef,
@@ -17,8 +19,13 @@ import { scenarioById, scenarioOperationFor } from "@/lib/sandbox-scenarios";
 import { buildCurlCommand } from "@/lib/curl";
 import { buildHar, exportFileName } from "@/lib/har";
 import { buildPostmanCollection } from "@/lib/postman";
+import { ERROR_INBOX_HREF } from "@/lib/error-groups";
+import { healthFilterParams } from "@/lib/health-history";
 import { explainPayPalError } from "@/lib/paypal-errors";
 import { fmtTimeWithSeconds, httpStatusClass } from "@/lib/format";
+import { ErrorExplanationCard } from "@/components/dashboard/error-explanation-card";
+import { methodStyle } from "@/components/dashboard/request-styles";
+import { EnvironmentChip } from "@/components/ui/environment-chip";
 import { InspectJourneyLink } from "@/components/dashboard/inspect-journey-link";
 import {
   formatHeaderLines,
@@ -41,6 +48,24 @@ import { SectionLabel } from "@/components/ui/section-label";
 import { Pagination } from "@/components/ui/pagination";
 
 /**
+ * Loaded when "Show code" is first pressed on a row: the SDK operation model
+ * it renders from is 29 kB gzipped, and most visits never ask for code.
+ */
+const GeneratedCode = dynamic(
+  () =>
+    import("@/components/dashboard/generated-code").then(
+      (mod) => mod.GeneratedCode,
+    ),
+  {
+    loading: () => (
+      <p role="status" className="text-xs text-zinc-400">
+        Loading the generated code…
+      </p>
+    ),
+  },
+);
+
+/**
  * The origin the recorded paths hang off. `window` is absent during the
  * server render pass, so the dev-port fallback is what a server render would
  * produce — but nothing calls this then: the only caller is `curlFor`, in the
@@ -56,8 +81,10 @@ function proxyOrigin(): string {
 
 /**
  * Rebuild a recorded request as a runnable curl command against the proxy.
- * The stored Authorization value is redacted, so the command substitutes
- * $PAYPAL_ACCESS_TOKEN — safe to paste anywhere.
+ * The stored Authorization value is redacted, so the command reads the token
+ * from $PAYPAL_ACCESS_TOKEN (or, for the token exchange's Basic credential,
+ * $PAYPAL_CLIENT_ID and $PAYPAL_CLIENT_SECRET), which the shell expands —
+ * safe to paste anywhere.
  */
 function curlFor(log: ApiLogEntry): string {
   return buildCurlCommand({
@@ -78,23 +105,6 @@ function download(fileName: string, text: string, type: string): void {
   URL.revokeObjectURL(url);
 }
 
-const METHOD_STYLES: Record<string, string> = {
-  GET: "bg-zinc-800 text-zinc-300",
-  POST: "bg-blue-950 text-blue-400",
-  PUT: "bg-amber-950 text-amber-400",
-  PATCH: "bg-amber-950 text-amber-400",
-  DELETE: "bg-red-950 text-red-400",
-};
-
-const TARGET_STYLES: Record<string, string> = {
-  emulator: "border-violet-900/50 bg-violet-950/40 text-violet-400",
-  sandbox: "border-green-900/50 bg-green-950/40 text-green-400",
-  // A request answered from a recorded cassette rather than a real one
-  // (#44). Teal, so a replayed exchange never reads as one that just
-  // happened against PayPal.
-  cassette: "border-teal-900/50 bg-teal-950/40 text-teal-300",
-};
-
 /**
  * How long a row introduced by a prop update keeps its arrival tint. Reduced
  * motion keeps the same state change without transitioning between colours.
@@ -102,6 +112,24 @@ const TARGET_STYLES: Record<string, string> = {
 
 /** `freshIds` at rest: one shared empty Set, so clearing it never re-renders. */
 const NO_FRESH: ReadonlySet<string> = new Set();
+
+/** The query parameter a filtered list is addressed by, for its links. */
+function filterParams(filter: ApiLogFilter): Record<string, string> {
+  switch (filter.by) {
+    case "resource":
+      return { resource: filter.value };
+    case "requestId":
+      return { requestId: filter.value };
+    case "errorGroup":
+      return { errorGroup: filter.value };
+    case "health":
+      return healthFilterParams({
+        metric: "api",
+        outcome: filter.outcome,
+        range: filter.range,
+      });
+  }
+}
 
 function pretty(text: string): string {
   try {
@@ -127,31 +155,7 @@ function ErrorExplainer({ log }: { log: ApiLogEntry }) {
       </SectionLabel>
       <div className="space-y-2">
         {explanations.map((e) => (
-          <div
-            key={e.code}
-            className="rounded-lg border border-red-900/40 bg-red-950/10 p-4"
-          >
-            <p className="font-mono text-xs font-semibold text-red-400">
-              {e.code}
-            </p>
-            <p className="mt-1.5 text-xs text-zinc-300">{e.meaning}</p>
-            <p className="mt-1 text-xs text-zinc-400">
-              <span className="text-zinc-400">Likely cause:</span> {e.cause}
-            </p>
-            <p className="mt-1 text-xs text-zinc-400">
-              <span className="text-zinc-400">Fix:</span> {e.fix}
-            </p>
-            {e.docsUrl && (
-              <a
-                href={e.docsUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="mt-2 inline-block text-xs text-blue-400 underline underline-offset-2 hover:text-blue-300"
-              >
-                PayPal docs →
-              </a>
-            )}
-          </div>
+          <ErrorExplanationCard key={e.code} explanation={e} />
         ))}
       </div>
     </section>
@@ -396,7 +400,7 @@ function ReplayEditor({ log }: { log: ApiLogEntry }) {
       <SectionLabel as="p">Replay</SectionLabel>
       <p className="mt-1 text-xs text-zinc-400">
         Edit anything and resend through the proxy. Studio mints the bearer
-        token — the recorded one was never stored — and records the replay as a
+        token (the recorded one was never stored) and records the replay as a
         new request.
       </p>
 
@@ -542,7 +546,7 @@ function ExportToolbar({
           )
         }
         disabled={chosen.length === 0}
-        title="HAR 1.2 — imports into browser devtools, Charles or a support ticket"
+        title="HAR 1.2: imports into browser devtools, Charles or a support ticket"
       >
         Export HAR
       </Button>
@@ -553,7 +557,7 @@ function ExportToolbar({
             `${JSON.stringify(
               buildPostmanCollection(chosen, {
                 origin: proxyOrigin(),
-                name: `PayPal Studio — ${chosen.length} recorded requests`,
+                name: `PayPal Studio: ${chosen.length} recorded requests`,
               }),
               null,
               2,
@@ -562,7 +566,7 @@ function ExportToolbar({
           )
         }
         disabled={chosen.length === 0}
-        title="Postman Collection v2.1 — runnable once you set PAYPAL_ACCESS_TOKEN"
+        title="Postman Collection v2.1: runnable once you set PAYPAL_ACCESS_TOKEN, or PAYPAL_CLIENT_ID and PAYPAL_CLIENT_SECRET for a token exchange"
       >
         Export Postman
       </Button>
@@ -607,6 +611,7 @@ export function RequestsClient({
 }) {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [replayingId, setReplayingId] = useState<string | null>(null);
+  const [codeId, setCodeId] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [freshIds, setFreshIds] = useState<ReadonlySet<string>>(NO_FRESH);
   const seenIds = useRef<Set<string> | null>(null);
@@ -652,12 +657,9 @@ export function RequestsClient({
   // draws).
   const lastPage = Math.max(1, Math.ceil(total / pageSize));
   const pageOutOfRange = total > 0 && page > lastPage;
-  const filterHref = filter
-    ? `/dashboard/requests?${new URLSearchParams(
-        filter.by === "resource"
-          ? { resource: filter.value }
-          : { requestId: filter.value },
-      ).toString()}`
+  const filterQuery = filter ? filterParams(filter) : null;
+  const filterHref = filterQuery
+    ? `/dashboard/requests?${new URLSearchParams(filterQuery).toString()}`
     : "/dashboard/requests";
 
   return (
@@ -688,7 +690,18 @@ export function RequestsClient({
                   className="h-3.5 w-3.5 accent-blue-500"
                 />
               </th>
-              <th className="w-8 px-3 py-3.5" />
+              {/* Named for a screen reader only: each row's expand button
+                  carries its own label, so the visible header stays empty,
+                  but an unnamed column is announced as nothing (axe
+                  empty-table-header, #640; payments did the same in #514).
+                  `relative` makes this cell the sr-only label's containing
+                  block, as on the webhooks feed: without it the absolutely
+                  positioned label escapes the overflow-x-auto wrapper, and
+                  only this column's place near the left edge keeps it from
+                  scrolling the whole document sideways on a phone. */}
+              <th className="relative w-8 px-3 py-3.5">
+                <span className="sr-only">Details</span>
+              </th>
               <th className="px-4 py-3.5 text-left font-medium text-zinc-400">
                 Request
               </th>
@@ -714,7 +727,7 @@ export function RequestsClient({
               (pageOutOfRange ? (
                 <EmptyRow
                   colSpan={8}
-                  message={`Page ${page} doesn't exist: this id matched ${total} ${total === 1 ? "call" : "calls"} across ${lastPage} ${lastPage === 1 ? "page" : "pages"}.`}
+                  message={`Page ${page} doesn't exist: this ${filter?.by === "errorGroup" ? "group has" : filter?.by === "health" ? "window has" : "id matched"} ${total} ${total === 1 ? "call" : "calls"} across ${lastPage} ${lastPage === 1 ? "page" : "pages"}.`}
                   hint={
                     <ButtonLink
                       href={filterHref}
@@ -722,6 +735,36 @@ export function RequestsClient({
                       className="text-blue-400 hover:text-blue-300"
                     >
                       Go to page 1
+                    </ButtonLink>
+                  }
+                />
+              ) : filter?.by === "errorGroup" ? (
+                <EmptyRow
+                  colSpan={8}
+                  message="No recorded call belongs to this error group now."
+                  hint={
+                    <ButtonLink
+                      href={ERROR_INBOX_HREF}
+                      variant="link"
+                      className="text-blue-400 hover:text-blue-300"
+                    >
+                      Open recurring errors
+                    </ButtonLink>
+                  }
+                />
+              ) : filter?.by === "health" ? (
+                <EmptyRow
+                  colSpan={8}
+                  // The count outlives the rows: the history keeps fourteen
+                  // days, this log the newest calls only (#353).
+                  message="No retained call matches this count. Studio keeps only the newest recorded calls, so these have been pruned from the log."
+                  hint={
+                    <ButtonLink
+                      href="/dashboard/health"
+                      variant="link"
+                      className="text-blue-400 hover:text-blue-300"
+                    >
+                      Back to health
                     </ButtonLink>
                   }
                 />
@@ -804,7 +847,7 @@ export function RequestsClient({
                       </td>
                       <td className="px-4 py-3.5">
                         <span
-                          className={`mr-2 rounded px-1.5 py-0.5 font-mono text-[11px] font-semibold ${METHOD_STYLES[log.method] ?? "bg-zinc-800 text-zinc-300"}`}
+                          className={`mr-2 rounded px-1.5 py-0.5 font-mono text-[11px] font-semibold ${methodStyle(log.method)}`}
                         >
                           {log.method}
                         </span>
@@ -823,11 +866,9 @@ export function RequestsClient({
                         {log.durationMs}ms
                       </td>
                       <td className="px-4 py-3.5">
-                        <span
-                          className={`rounded border px-1.5 py-0.5 text-[10px] font-medium ${TARGET_STYLES[log.target] ?? TARGET_STYLES.emulator}`}
-                        >
+                        <EnvironmentChip target={log.target}>
                           {log.target}
-                        </span>
+                        </EnvironmentChip>
                       </td>
                       <td className="px-4 py-3.5 font-mono text-[11px] text-zinc-400">
                         {log.debugId ? (
@@ -881,6 +922,19 @@ export function RequestsClient({
                                     text={curlFor(log)}
                                     label="Copy as curl"
                                   />
+                                  <Button
+                                    onClick={() =>
+                                      setCodeId((prev) =>
+                                        prev === log.id ? null : log.id,
+                                      )
+                                    }
+                                    aria-expanded={codeId === log.id}
+                                    aria-controls={`request-code-${log.id}`}
+                                  >
+                                    {codeId === log.id
+                                      ? "Hide code"
+                                      : "Show code"}
+                                  </Button>
                                   {isTokenExchange(log.path) ? (
                                     <span
                                       className="text-xs text-zinc-400"
@@ -902,6 +956,19 @@ export function RequestsClient({
                                         : "Replay"}
                                     </Button>
                                   )}
+                                  {/* A sandbox answer, or a cassette replay
+                                      of one, can be held against the
+                                      emulator's answer to the same
+                                      operation (#358). The page says why
+                                      when this one cannot be. */}
+                                  {(log.target === "sandbox" ||
+                                    log.target === "cassette") && (
+                                    <ButtonLink
+                                      href={compareWithEmulatorHref(log.id)}
+                                    >
+                                      Compare with the emulator
+                                    </ButtonLink>
+                                  )}
                                 </div>
                               </div>
                               <pre className="overflow-x-auto rounded-lg border border-zinc-800 bg-zinc-950 p-3 font-mono text-xs leading-relaxed text-zinc-400">
@@ -910,6 +977,25 @@ export function RequestsClient({
                                   .join("\n") || "(none)"}
                               </pre>
                             </section>
+                            {codeId === log.id && (
+                              <section id={`request-code-${log.id}`}>
+                                <SectionLabel as="p" className="mb-1.5">
+                                  Code
+                                </SectionLabel>
+                                <GeneratedCode
+                                  request={{
+                                    method: log.method,
+                                    path: log.path,
+                                    headers: log.requestHeaders,
+                                    ...(log.requestBody
+                                      ? { body: log.requestBody }
+                                      : {}),
+                                  }}
+                                  curl={curlFor(log)}
+                                  idPrefix={`request-code-${log.id}`}
+                                />
+                              </section>
+                            )}
                             {replayingId === log.id && (
                               <ReplayEditor log={log} />
                             )}
@@ -943,11 +1029,7 @@ export function RequestsClient({
           basePath="/dashboard/requests"
           label="recorded calls"
           hint="click a row for headers, bodies and what it is correlated with"
-          extraParams={
-            filter.by === "resource"
-              ? { resource: filter.value }
-              : { requestId: filter.value }
-          }
+          extraParams={filterParams(filter)}
         />
       ) : (
         <div className="border-t border-zinc-800 px-5 py-3">

@@ -203,6 +203,10 @@ export function mockResponseFailure(
   if (!code) return null;
   const operation = mockOperationFor(method, segments);
   if (!operation) return null;
+  // Own keys only: MOCK_CODES is an object literal, so a header naming
+  // `constructor` or `__proto__` would otherwise find Object's members and
+  // throw on `.operations` instead of being ignored like any unknown code.
+  if (!Object.hasOwn(MOCK_CODES, code)) return null;
   const entry = MOCK_CODES[code];
   if (!entry || !entry.operations.includes(operation)) return null;
   return mockCodeFailure(entry, code);

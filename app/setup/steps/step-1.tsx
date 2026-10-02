@@ -32,7 +32,7 @@ export function Step1() {
           },
           {
             step: "3",
-            text: 'Click Create App — give it a name like "PayPal Studio"',
+            text: 'Click Create App: give it a name like "PayPal Studio"',
           },
           {
             step: "4",

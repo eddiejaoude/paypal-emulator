@@ -88,7 +88,7 @@ export default async function AccountsPage() {
               Testing Tools → Sandbox Accounts
             </strong>{" "}
             in the developer portal to view emails, set passwords, and create
-            new business or personal accounts — then use them at
+            new business or personal accounts. Then use them at
             sandbox.paypal.com.
           </p>
         </div>
@@ -129,7 +129,7 @@ export default async function AccountsPage() {
           >
             <div>
               <p className="text-sm font-medium text-zinc-200">
-                Developer portal — Accounts
+                Developer portal: Accounts
               </p>
               <p className="mt-0.5 text-xs text-zinc-400">
                 View emails, reset passwords, and manage sandbox accounts
@@ -264,7 +264,7 @@ export default async function AccountsPage() {
             "Create an order or subscription in the Test Lab.",
             "Copy the approve URL from the result and open it in a browser.",
             "Log in with the personal (buyer) sandbox account credentials.",
-            "Approve the payment — PayPal will fire a webhook to your registered endpoint.",
+            "Approve the payment. PayPal will fire a webhook to your registered endpoint.",
           ].map((step, i) => (
             <li key={i} className="flex items-start gap-3">
               <span className="flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full border border-zinc-700 bg-zinc-800 font-mono text-xs text-zinc-400">

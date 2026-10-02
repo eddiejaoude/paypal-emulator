@@ -136,10 +136,11 @@ describe("diff row contrast", () => {
 
 describe("the palette these numbers come from", () => {
   it("still matches the installed tailwindcss theme.css", () => {
-    // Both suites measure from the hardcoded copy in tests/support/contrast.ts,
-    // and a comment full of recorded ratios rests on it. A Tailwind bump that
-    // moves a shade is the one way every contrast test here stays green while
-    // the screen changes underneath it, and nothing else would say so.
+    // All three suites measure from the hardcoded copy in
+    // tests/support/contrast.ts, and a comment full of recorded ratios rests
+    // on it. A Tailwind bump that moves a shade is the one way every contrast
+    // test here stays green while the screen changes underneath it, and
+    // nothing else would say so.
     const theme = readFileSync("node_modules/tailwindcss/theme.css", "utf8");
     for (const [shade, triple] of Object.entries(PALETTE)) {
       const declared = theme.match(

@@ -4,11 +4,14 @@
  *
  * HAR is the transcript you hand to support; a collection is the transcript
  * you can RE-RUN. So this export is deliberately not a second HAR: the
- * redacted `Authorization` becomes Postman's `{{PAYPAL_ACCESS_TOKEN}}`
- * variable (the same substitution Copy-as-curl makes with
- * `$PAYPAL_ACCESS_TOKEN`), the origin becomes `{{baseUrl}}`, and both are
- * declared as collection variables — so an imported request runs as soon as
- * the developer fills in their own token, and never before.
+ * redacted `Authorization` becomes a Postman variable (the same substitution
+ * Copy-as-curl makes in the shell), the origin becomes `{{baseUrl}}`, and
+ * every variable is declared on the collection — so an imported request runs
+ * as soon as the developer fills in their own credentials, and never before.
+ * A bearer header reads `{{PAYPAL_ACCESS_TOKEN}}`; a Basic header (the token
+ * exchange) becomes Postman's `basic` auth helper over `{{PAYPAL_CLIENT_ID}}`
+ * and `{{PAYPAL_CLIENT_SECRET}}`, because a Basic credential is
+ * base64(client_id:secret), never the access token (#705).
  *
  * Schema: https://schema.getpostman.com/json/collection/v2.1.0/collection.json
  *
@@ -26,9 +29,27 @@ const POSTMAN_SCHEMA =
 /** The collection variable an imported request reads its bearer token from. */
 export const TOKEN_VARIABLE = "PAYPAL_ACCESS_TOKEN";
 
+/**
+ * The collection variables a Basic-authenticated request (the token exchange)
+ * reads its client credentials from: the names the connect snippets and the
+ * example app already read the pair from.
+ */
+export const CLIENT_ID_VARIABLE = "PAYPAL_CLIENT_ID";
+export const CLIENT_SECRET_VARIABLE = "PAYPAL_CLIENT_SECRET";
+
 export interface PostmanHeader {
   key: string;
   value: string;
+}
+
+/**
+ * Postman's `basic` auth helper (collection v2.1 `auth`, attributes `username`
+ * and `password`). Postman base64-encodes the pair into the Authorization
+ * header itself, which a collection variable alone cannot do.
+ */
+export interface PostmanBasicAuth {
+  type: "basic";
+  basic: Array<{ key: "username" | "password"; value: string; type: "string" }>;
 }
 
 export interface PostmanItem {
@@ -36,6 +57,7 @@ export interface PostmanItem {
   request: {
     method: string;
     header: PostmanHeader[];
+    auth?: PostmanBasicAuth;
     url: {
       raw: string;
       host: string[];
@@ -70,17 +92,19 @@ export interface PostmanOptions {
 }
 
 /**
- * A recorded Authorization value carries no secret (`Bearer ••••••••`), so an
- * imported request would 401 with it. Postman's substitution is the
- * variable — the collection stays runnable AND stays free of credentials.
+ * A Basic credential is base64(client_id ":" secret) (RFC 7617, section 2),
+ * so the access token in its place is answered 401 by PayPal's token
+ * endpoint. The helper builds the header from the two client-credential
+ * variables instead, and the recorded header is dropped so the two cannot
+ * disagree.
  */
-function postmanHeader(name: string, value: string): PostmanHeader {
-  if (name.toLowerCase() === "authorization") {
-    const scheme = value.trim().split(/\s+/)[0] || "Bearer";
-    return { key: name, value: `${scheme} {{${TOKEN_VARIABLE}}}` };
-  }
-  return { key: name, value: maskHeaderValue(name, value) };
-}
+const BASIC_AUTH: PostmanBasicAuth = {
+  type: "basic",
+  basic: [
+    { key: "username", value: `{{${CLIENT_ID_VARIABLE}}}`, type: "string" },
+    { key: "password", value: `{{${CLIENT_SECRET_VARIABLE}}}`, type: "string" },
+  ],
+};
 
 /** One collection `item[]`; `buildPostmanCollection` below is the only caller. */
 function buildPostmanItem(
@@ -97,15 +121,31 @@ function buildPostmanItem(
   const path = url.pathname.split("/").filter(Boolean);
   const rawPath = `${url.pathname}${url.search}`;
 
+  // A recorded Authorization value carries no secret (`Bearer ••••••••`), so
+  // an imported request would 401 with it. Postman's substitution is a
+  // variable instead: the collection stays runnable AND free of credentials.
+  const header: PostmanHeader[] = [];
+  let basicAuth = false;
+  for (const [name, value] of Object.entries(entry.requestHeaders)) {
+    if (!value) continue;
+    if (name.toLowerCase() !== "authorization") {
+      header.push({ key: name, value: maskHeaderValue(name, value) });
+      continue;
+    }
+    const scheme = value.trim().split(/\s+/)[0] || "Bearer";
+    // Auth schemes are case-insensitive (RFC 9110, section 11.1).
+    if (scheme.toLowerCase() === "basic") basicAuth = true;
+    else header.push({ key: name, value: `${scheme} {{${TOKEN_VARIABLE}}}` });
+  }
+
   return {
     // What the row reads as on the page, so a developer recognises the
     // request they exported.
     name: `${entry.method.toUpperCase()} ${entry.path}`,
     request: {
       method: entry.method.toUpperCase(),
-      header: Object.entries(entry.requestHeaders)
-        .filter(([, value]) => value)
-        .map(([name, value]) => postmanHeader(name, value)),
+      header,
+      ...(basicAuth ? { auth: BASIC_AUTH } : {}),
       url: {
         raw: `{{baseUrl}}${rawPath}`,
         host: ["{{baseUrl}}"],
@@ -128,7 +168,7 @@ function buildPostmanItem(
           }
         : {}),
       description:
-        `Recorded by PayPal Studio at ${entry.createdAt} — ` +
+        `Recorded by PayPal Studio at ${entry.createdAt}: ` +
         `${entry.status === 0 ? "network error" : entry.status} in ${entry.durationMs}ms ` +
         `against the ${entry.target}` +
         (entry.debugId ? ` (debug_id ${entry.debugId})` : ""),
@@ -146,9 +186,10 @@ export function buildPostmanCollection(
       name: options.name,
       description:
         "Requests recorded by PayPal Studio's proxy. Credentials were never " +
-        `stored, so every Authorization header reads {{${TOKEN_VARIABLE}}} — ` +
-        "set that variable (and baseUrl, if Studio is not on its default " +
-        "port) before running anything.",
+        `stored, so a bearer Authorization header reads {{${TOKEN_VARIABLE}}} ` +
+        `and the token exchange's Basic auth reads {{${CLIENT_ID_VARIABLE}}} ` +
+        `and {{${CLIENT_SECRET_VARIABLE}}}: set those variables (and baseUrl, ` +
+        "if Studio is not on its default port) before running anything.",
       schema: POSTMAN_SCHEMA,
     },
     // Oldest first, like the HAR: the collection reads as the session.
@@ -157,8 +198,10 @@ export function buildPostmanCollection(
       .map((entry) => buildPostmanItem(entry, options)),
     variable: [
       { key: "baseUrl", value: options.origin, type: "string" },
-      // Empty on purpose: the export carries the mask, never a token.
+      // Empty on purpose: the export carries the mask, never a credential.
       { key: TOKEN_VARIABLE, value: "", type: "string" },
+      { key: CLIENT_ID_VARIABLE, value: "", type: "string" },
+      { key: CLIENT_SECRET_VARIABLE, value: "", type: "string" },
     ],
   };
 }

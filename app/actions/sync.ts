@@ -9,13 +9,20 @@
  * Data flow:
  *   SyncIndicator button → syncAll() → PayPal API → SQLite
  *   lib/paypal.ts functions → check SQLite first → fall back to mock if empty
+ *
+ * Every action goes through `assertLocalRequest`: a sync spends the stored
+ * credentials, and the rest switch the data source or rewrite sync settings,
+ * so a tunnelled or cross-origin caller is refused here rather than left to
+ * proxy.ts alone (#525).
  */
 
 import {
   type ActionResult,
+  assertLocalRequest,
   fail,
   refreshDashboard,
   thrownMessage,
+  refuseInSnapshot,
 } from "@/app/actions/result";
 import {
   getPayPalToken,
@@ -34,6 +41,7 @@ import {
   getTransactionFilters,
   setTransactionFilters,
   addSyncRun,
+  hasSynced,
   getDataSource,
   setDataSource,
   SYNC_DATA_TYPES,
@@ -48,15 +56,20 @@ import {
   MODE_CONTROL_LABEL,
   MODE_LABEL,
   OFFLINE_PIN_HINT,
+  SNAPSHOT_LABEL,
   SYNC_NEXT_STEP,
+  SYNC_SANDBOX_ACTION,
 } from "@/lib/mode-copy";
 import { isOffline } from "@/lib/env";
 import {
+  activeProfileIdSync,
   type DataSource,
   hasStoredCredentials,
   resolveDbEnv,
 } from "@/lib/state-store";
-import { withDbEnv } from "@/lib/db";
+import { envDbExists, withDbEnv } from "@/lib/db";
+import { getTunnelState } from "@/lib/tunnel";
+import { getPollerState } from "@/lib/poller";
 import { emitTransfer } from "@/lib/event-bus";
 import { NO_SANDBOX_CREDENTIALS_MESSAGE } from "@/lib/credential-profiles";
 import { DEFAULT_SYNC_DAYS, parseSyncDays } from "@/lib/dashboard-metrics";
@@ -196,6 +209,9 @@ async function attemptPull(
  * synced data.
  */
 export async function syncAll(): Promise<SyncResult> {
+  await assertLocalRequest("data sync");
+  const frozen = refuseInSnapshot("Syncing");
+  if (frozen) return frozen;
   const runId = `run-${Date.now()}`;
   const startedAt = nowIso();
 
@@ -361,6 +377,9 @@ async function runFullSync(
  * Sync a single data type. Useful when only one section needs refreshing.
  */
 export async function syncDataType(type: SyncDataType): Promise<SyncResult> {
+  await assertLocalRequest("data sync");
+  const frozen = refuseInSnapshot("Syncing");
+  if (frozen) return frozen;
   const runId = `run-${Date.now()}`;
   const startedAt = nowIso();
 
@@ -454,6 +473,9 @@ async function runTypeSync(
  * sample rows into the active profile's database (`sandbox.<profileId>.db`).
  */
 export async function reloadSamples(): Promise<ActionResult> {
+  await assertLocalRequest("sample reload");
+  const frozen = refuseInSnapshot("Reloading samples");
+  if (frozen) return frozen;
   if (!(await isOffline())) {
     return fail(
       `Studio is pointed at PayPal's sandbox, so reseeding here would pour ` +
@@ -478,6 +500,7 @@ export async function reloadSamples(): Promise<ActionResult> {
  * sandbox (with a stored profile) points back at that profile's own file.
  */
 export async function loadMockData(): Promise<void> {
+  await assertLocalRequest("mode switch");
   await setDataSource("mock");
   await ensureOfflineSeed();
   refreshDashboard({ broadcast: true });
@@ -498,11 +521,68 @@ export async function loadMockData(): Promise<void> {
  * operator pinned offline: those used to share one message, which told a
  * developer running with STUDIO_OFFLINE=1 to add credentials they already
  * had. Each refusal now names the thing that actually has to change.
+ *
+ * It is also how the sandbox snapshot is left (#292): "Go back online" is
+ * this action, so leaving is one click and, like every switch here, syncs
+ * nothing. The next sync is the developer's move.
  */
 export async function switchToSandbox(): Promise<SyncResult> {
+  await assertLocalRequest("mode switch");
   if (pinnedOfflineByEnv()) return fail(OFFLINE_PIN_HINT);
   if (!hasStoredCredentials()) return fail(NO_SANDBOX_CREDENTIALS_MESSAGE);
   await setDataSource("real");
+  refreshDashboard({ broadcast: true });
+  return { success: true };
+}
+
+/**
+ * Enter the sandbox snapshot (#292): show the active sandbox app's
+ * last-synced data and make no network calls until the developer leaves.
+ *
+ * Only the data source changes, to "snapshot", which reads the same
+ * `sandbox.<profileId>.db` as "real" (lib/state-store.ts envForDataSource),
+ * so entering is as non-destructive as every other switch here. What the
+ * state refuses is decided per call: lib/paypal-http.ts refuses every PayPal
+ * call, and each mutating Server Action refuses with `refuseInSnapshot`.
+ *
+ * Refused while anything is still talking to PayPal: the tunnel holds a
+ * webhook registered there and the poller asks it for events every few
+ * seconds, and stopping either one is the developer's call, not a side
+ * effect of this one. Refused with nothing synced too, because a snapshot of
+ * nothing would read as "this app has no data" rather than "Studio never
+ * fetched it". Both checks name what to do first.
+ */
+export async function enterSandboxSnapshot(): Promise<ActionResult> {
+  await assertLocalRequest("mode switch");
+  if (pinnedOfflineByEnv()) return fail(OFFLINE_PIN_HINT);
+  const profileId = activeProfileIdSync();
+  if (!profileId) return fail(NO_SANDBOX_CREDENTIALS_MESSAGE);
+
+  const tunnel = getTunnelState();
+  if (tunnel.active || tunnel.reconnecting) {
+    return fail(
+      `The webhook tunnel is running, and it keeps a webhook registered at ` +
+        `PayPal. Stop the tunnel in the header first, then open the ` +
+        `${SNAPSHOT_LABEL.toLowerCase()}.`,
+    );
+  }
+  if (getPollerState().active) {
+    return fail(
+      `Studio is polling PayPal for webhook events. Stop polling in the ` +
+        `header first, then open the ${SNAPSHOT_LABEL.toLowerCase()}.`,
+    );
+  }
+
+  const env = { sandbox: profileId };
+  if (!envDbExists(env) || !(await withDbEnv(env, () => hasSynced()))) {
+    return fail(
+      `Nothing has been synced for this sandbox app yet, so there is no ` +
+        `snapshot to browse. Click ${SYNC_SANDBOX_ACTION} while you are ` +
+        `online first.`,
+    );
+  }
+
+  await setDataSource("snapshot");
   refreshDashboard({ broadcast: true });
   return { success: true };
 }
@@ -520,6 +600,7 @@ export async function switchToSandbox(): Promise<SyncResult> {
  * on screen next to the new setting.
  */
 export async function updateSyncDays(days: number): Promise<void> {
+  await assertLocalRequest("sync setting");
   await setConfig("sync_days", String(parseSyncDays(days)));
   refreshDashboard();
 }
@@ -538,6 +619,7 @@ export async function updateSyncDays(days: number): Promise<void> {
 export async function updateTransactionFilters(
   filters: TransactionSearchFilters,
 ): Promise<ActionResult<{ filters: TransactionSearchFilters }>> {
+  await assertLocalRequest("sync setting");
   // `parseTransactionFilters` trims and upper-cases each field, so a value
   // that is not a string reaches `.trim()` and throws — a Server Action that
   // answers a bad POST with a Next.js digest instead of a reason. Each field

@@ -1,9 +1,5 @@
 import Link from "next/link";
-import {
-  countDisputes,
-  getDisputes,
-  getPendingOfferDisputes,
-} from "@/lib/dispute-store";
+import { getDisputesPage, getPendingOfferDisputes } from "@/lib/dispute-store";
 import { listCompletedOrderChoices } from "@/lib/paypal";
 import { isOffline } from "@/lib/env";
 import { disputeStateFor } from "@/lib/emulator/wire";
@@ -11,6 +7,7 @@ import { fmtCurrency, fmtDateTimeMedium } from "@/lib/format";
 import { DisputeActions } from "@/components/dashboard/dispute-actions";
 import { SimulateDisputeForm } from "@/components/dashboard/simulate-dispute";
 import { EmptyRow } from "@/components/ui/empty-state";
+import { Pagination } from "@/components/ui/pagination";
 import { Explanation } from "@/components/ui/explanation";
 import type { Dispute } from "@/types";
 
@@ -24,7 +21,7 @@ export const metadata: Metadata = { title: navLabel("disputes") };
 const REASON_LABELS: Record<Dispute["reason"], string> = {
   MERCHANDISE_OR_SERVICE_NOT_RECEIVED: "Item not received",
   MERCHANDISE_OR_SERVICE_NOT_AS_DESCRIBED: "Not as described",
-  UNAUTHORISED: "Unauthorised",
+  UNAUTHORISED: "Unauthorized",
   CREDIT_NOT_PROCESSED: "Credit not processed",
   DUPLICATE_TRANSACTION: "Duplicate transaction",
   INCORRECT_AMOUNT: "Incorrect amount",
@@ -100,24 +97,40 @@ function StageChip({ stage }: { stage: Dispute["lifeCycleStage"] }) {
   );
 }
 
-/** Dispute rows listed at once; the headline figures are SQL counts. */
-const DISPUTE_ROWS = 100;
+/**
+ * Dispute rows per page. The headline figures and the pager's total are SQL
+ * counts, so this bounds what is RENDERED without making any figure on the
+ * page depend on it.
+ */
+const PAGE_SIZE = 100;
 /** Orders offered in the simulate picker — a dropdown, not a list. */
 const ORDER_CHOICES = 50;
 
-export default async function DisputesPage() {
+export default async function DisputesPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ page?: string }>;
+}) {
+  const { page: pageParam } = await searchParams;
+  const requestedPage = Math.max(1, parseInt(pageParam ?? "1", 10) || 1);
+
   // Every read is bounded, and the two figures in the header come from a
   // COUNT rather than from the rows: nothing loads a whole table here.
   // The picker asks for ORDERS only — dispute simulation replays an Orders v2
   // capture lifecycle, and simulateDispute refuses a reporting row anyway.
-  const [disputes, { total, open }, orderChoices, offline, pendingOffers] =
-    await Promise.all([
-      getDisputes(DISPUTE_ROWS),
-      countDisputes(),
-      listCompletedOrderChoices(ORDER_CHOICES),
-      isOffline(),
-      getPendingOfferDisputes(),
-    ]);
+  const [
+    { disputes, total, open, page },
+    orderChoices,
+    offline,
+    pendingOffers,
+  ] = await Promise.all([
+    // Clamped to the last page by the read itself, which is the only place
+    // the total is known before the rows are.
+    getDisputesPage(requestedPage, PAGE_SIZE),
+    listCompletedOrderChoices(ORDER_CHOICES),
+    isOffline(),
+    getPendingOfferDisputes(),
+  ]);
 
   const completedOrders = orderChoices.map((o) => ({
     id: o.id,
@@ -130,7 +143,7 @@ export default async function DisputesPage() {
       <div>
         <h1 className="text-xl font-semibold text-zinc-50">Disputes</h1>
         <p className="mt-1 text-sm text-zinc-400">
-          Buyer disputes against captured payments — {open} awaiting a response,{" "}
+          Buyer disputes against captured payments: {open} awaiting a response,{" "}
           {total - open} resolved.
         </p>
       </div>
@@ -199,7 +212,7 @@ export default async function DisputesPage() {
                   hint={
                     offline
                       ? "Capture an amount ending .79, or open one with the form above."
-                      : "Disputes are simulated offline — load sample data to explore."
+                      : "Disputes are simulated offline. Load sample data to explore."
                   }
                 />
               )}
@@ -257,16 +270,19 @@ export default async function DisputesPage() {
             </tbody>
           </table>
         </div>
-        <div className="border-t border-zinc-800 px-5 py-3">
-          <p className="text-xs text-zinc-400">
-            {disputes.length < total
-              ? `${disputes.length} of ${total} disputes`
-              : `${total} disputes`}{" "}
-            · accepting a claim (or a buyer-favour settlement) refunds the
-            capture and fires PAYMENT.CAPTURE.REFUNDED +
-            CUSTOMER.DISPUTE.RESOLVED
-          </p>
-        </div>
+        <Pagination
+          page={page}
+          pageSize={PAGE_SIZE}
+          total={total}
+          basePath="/dashboard/disputes"
+          label="disputes"
+        />
+        {/* Its own row rather than the pager's `hint`: beside Prev and Next
+            this sentence squeezes "Page 2 of 2" onto two lines (#627). */}
+        <p className="border-t border-zinc-800 px-5 py-3 text-xs text-zinc-400">
+          Accepting a claim (or a buyer-favor settlement) refunds the capture
+          and fires PAYMENT.CAPTURE.REFUNDED + CUSTOMER.DISPUTE.RESOLVED.
+        </p>
       </div>
     </div>
   );

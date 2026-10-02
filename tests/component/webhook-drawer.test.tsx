@@ -1,8 +1,11 @@
 /**
  * The webhook drawer's motion contract (#523): a directed pipeline for the
  * four independent delivery states, evidence links for the ids the payload
- * carries, an optimistic row while a retry is in flight, and retry feedback
- * whose geometry cannot move.
+ * carries, an optimistic row while a retry is in flight, retry feedback
+ * whose geometry cannot move, the re-verify button's failure feedback
+ * (#573), a settled re-verify outcome that survives the footer swap
+ * (#651), and focus that stays on the footer button through either action
+ * (#738).
  *
  * jsdom cannot see a media query or play a transition, so what is asserted
  * here is the mechanism, not the pixels: the `starting:` entry styles and
@@ -11,7 +14,8 @@
  * feedback from changing the button's shape.
  *
  * The seams are `getWebhookEventDetail` (the drawer's fetch-on-mount) and
- * `fetch` (the PUT the retry button sends), both mocked at the module edge.
+ * `fetch` (the PUT the retry button sends and the PATCH re-verify sends),
+ * both mocked at the module edge.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -193,21 +197,21 @@ describe("evidence in the meta grid", () => {
     expect(
       screen
         .getByRole("link", {
-          name: "Inspect the journey for ORD-RELATED-1",
+          name: "Inspect journey for ORD-RELATED-1",
         })
         .getAttribute("href"),
     ).toBe("/dashboard/journeys/ORD-RELATED-1");
     expect(
       screen
         .getByRole("link", {
-          name: "Inspect the journey for SUB-RELATED-1",
+          name: "Inspect journey for SUB-RELATED-1",
         })
         .getAttribute("href"),
     ).toBe("/dashboard/journeys/SUB-RELATED-1");
     // And the delivery's own resource keeps its link too.
     expect(
       screen.getByRole("link", {
-        name: "Inspect the journey for CAP-TEST-1",
+        name: "Inspect journey for CAP-TEST-1",
       }),
     ).toBeTruthy();
   });
@@ -222,20 +226,73 @@ describe("evidence in the meta grid", () => {
 });
 
 describe("the attempt timeline", () => {
-  it("shows an optimistic in-flight row while a retry is unrecorded", () => {
-    render(<AttemptTimeline attempts={[attempt()]} pending />);
+  it("shows an optimistic in-flight row last, where the recorded attempt will land", () => {
+    const { container } = render(
+      <AttemptTimeline
+        attempts={[
+          attempt({ timestamp: "2026-09-01T12:00:00.000Z", httpStatus: 500 }),
+          attempt({ timestamp: "2026-09-01T12:01:00.000Z" }),
+        ]}
+        pending
+      />,
+    );
 
     const row = screen.getByTestId("attempt-in-flight");
     expect(row.textContent).toContain("Attempt in flight");
     expect(row.querySelector(".animate-pulse")).toBeTruthy();
-    // The recorded attempt is still there, below it.
-    expect(screen.getByText("HTTP 200")).toBeTruthy();
+    // Oldest first, as stored, and the attempt being made now after them:
+    // the newest is the bottom row both before and after it is recorded.
+    const rows = Array.from(container.firstElementChild?.children ?? []);
+    expect(rows.map((r) => r.querySelector("span")?.textContent)).toEqual([
+      "HTTP 500",
+      "HTTP 200",
+      "Attempt in flight",
+    ]);
+    expect(rows.at(-1)).toBe(row);
   });
 
   it("shows no optimistic row when nothing is in flight", () => {
     render(<AttemptTimeline attempts={[attempt()]} />);
 
     expect(screen.queryByTestId("attempt-in-flight")).toBeNull();
+  });
+
+  it("brings a retry's rows into view, the in-flight row and then the recorded one in its place, and scrolls for nothing else", () => {
+    // With a few attempts the newest row sits below the fold; jsdom has no layout,
+    // so what is asserted is which row asked to be shown, and when.
+    const scrolled: Element[] = [];
+    const scrollIntoView = vi
+      .spyOn(Element.prototype, "scrollIntoView")
+      .mockImplementation(function (this: Element) {
+        scrolled.push(this);
+      });
+    try {
+      const delivered = [attempt({ trigger: "delivery" })];
+      const view = render(<AttemptTimeline attempts={delivered} />);
+      // Opening the drawer leaves the scroll where it is.
+      expect(scrolled).toEqual([]);
+
+      view.rerender(<AttemptTimeline attempts={delivered} pending />);
+      expect(scrolled).toEqual([screen.getByTestId("attempt-in-flight")]);
+
+      // The PUT answered, the re-fetch has not: nothing new to show yet.
+      view.rerender(<AttemptTimeline attempts={delivered} />);
+      expect(scrolled).toHaveLength(1);
+
+      const recorded = [
+        attempt({ trigger: "delivery" }),
+        attempt({ timestamp: "2026-09-01T12:05:00.000Z", trigger: "retry" }),
+      ];
+      view.rerender(<AttemptTimeline attempts={recorded} />);
+      expect(scrolled).toHaveLength(2);
+      expect(scrolled[1]?.textContent).toContain("Retry forward from Studio");
+
+      // A later re-fetch of the same attempts is not a new arrival.
+      view.rerender(<AttemptTimeline attempts={[...recorded]} />);
+      expect(scrolled).toHaveLength(2);
+    } finally {
+      scrollIntoView.mockRestore();
+    }
   });
 
   it("mounts every recorded row with the arrival transition and its reduced-motion guard", () => {
@@ -253,6 +310,40 @@ describe("the attempt timeline", () => {
     for (const row of rows) {
       expect(row.className).toContain("motion-reduce:transition-none");
     }
+  });
+
+  it("says what sent each attempt, and claims nothing for an attempt recorded before that was tracked", () => {
+    render(
+      <AttemptTimeline
+        attempts={[
+          attempt({ timestamp: "2026-09-01T12:00:00.000Z" }),
+          attempt({
+            timestamp: "2026-09-01T12:01:00.000Z",
+            httpStatus: 500,
+            trigger: "delivery",
+            transmissionId: "tx-paypal-1",
+          }),
+          attempt({
+            timestamp: "2026-09-01T12:02:00.000Z",
+            trigger: "delivery",
+            transmissionId: "tx-paypal-2",
+          }),
+          attempt({
+            timestamp: "2026-09-01T12:03:00.000Z",
+            trigger: "retry",
+            transmissionId: "tx-paypal-1",
+          }),
+        ]}
+      />,
+    );
+
+    expect(
+      screen.getAllByTestId("attempt-source").map((row) => row.textContent),
+    ).toEqual([
+      "Delivery, transmission tx-paypal-1",
+      "Delivery, transmission tx-paypal-2",
+      "Retry forward from Studio, transmission tx-paypal-1",
+    ]);
   });
 });
 
@@ -297,7 +388,62 @@ describe("the drawer's copy affordances", () => {
 });
 
 describe("the retry button's fixed feedback", () => {
-  it("shows the in-flight attempt while forwarding, then the recorded one", async () => {
+  it("shows the in-flight attempt while forwarding, then the recorded one in its place", async () => {
+    let resolveForward: (res: Response) => void = () => {};
+    fetchMock.mockImplementation(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolveForward = resolve;
+        }),
+    );
+    await openDrawer(event({ attempts: [attempt({ trigger: "delivery" })] }));
+    // The re-fetch after the retry returns the attempt the store appended.
+    actions.detail.mockResolvedValueOnce(
+      event({
+        retries: 1,
+        attempts: [
+          attempt({ trigger: "delivery" }),
+          attempt({ timestamp: "2026-09-01T12:05:00.000Z", trigger: "retry" }),
+        ],
+      }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Retry forward/ }));
+
+    // While the PUT is unanswered the button says so and the timeline shows
+    // the optimistic row — the list speaks before the attempt is recorded,
+    // at the bottom, after the delivery already there.
+    expect(screen.getByText("Forwarding…")).toBeTruthy();
+    const inFlight = screen.getByTestId("attempt-in-flight");
+    expect(
+      screen.getByTestId("attempt-source").compareDocumentPosition(inFlight) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    await act(async () => {
+      resolveForward(
+        new Response(JSON.stringify({ ok: true }), { status: 200 }),
+      );
+    });
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Forwarded" })).toBeTruthy(),
+    );
+    expect(screen.queryByTestId("attempt-in-flight")).toBeNull();
+    // The drawer's own event is re-fetched so the recorded attempt lands,
+    // in the row the in-flight one held, and the confirmation says where.
+    expect(actions.detail).toHaveBeenCalledTimes(2);
+    expect(routing.refresh).toHaveBeenCalled();
+    await waitFor(() =>
+      expect(
+        screen.getAllByTestId("attempt-source").map((r) => r.textContent),
+      ).toEqual(["Delivery", "Retry forward from Studio"]),
+    );
+    expect(screen.getByRole("status").textContent).toBe(
+      "Recorded. The newest attempt is at the bottom of the timeline.",
+    );
+  });
+
+  it("keeps focus on the busy retry button and sends one forward for two presses", async () => {
     let resolveForward: (res: Response) => void = () => {};
     fetchMock.mockImplementation(
       () =>
@@ -306,26 +452,28 @@ describe("the retry button's fixed feedback", () => {
         }),
     );
     await openDrawer(event());
+    const retry = screen.getByRole("button", { name: /Retry forward/ });
+    retry.focus();
 
-    fireEvent.click(screen.getByRole("button", { name: /Retry forward/ }));
+    fireEvent.click(retry);
 
-    // While the PUT is unanswered the button says so and the timeline shows
-    // the optimistic row — the list speaks before the attempt is recorded.
-    expect(screen.getByText("Forwarding…")).toBeTruthy();
-    expect(screen.getByTestId("attempt-in-flight")).toBeTruthy();
+    expect(retry.textContent).toContain("Forwarding…");
+    // A browser moves focus off a control that turns `disabled` while
+    // focused, out of the dialog (#738), so busy is aria-disabled instead.
+    expect(retry.hasAttribute("disabled")).toBe(false);
+    expect(retry.getAttribute("aria-disabled")).toBe("true");
+    expect(document.activeElement).toBe(retry);
+    fireEvent.click(retry);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
 
     await act(async () => {
       resolveForward(
         new Response(JSON.stringify({ ok: true }), { status: 200 }),
       );
     });
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Forwarded!" })).toBeTruthy(),
-    );
-    expect(screen.queryByTestId("attempt-in-flight")).toBeNull();
-    // The drawer's own event is re-fetched so the recorded attempt lands.
-    expect(actions.detail).toHaveBeenCalledTimes(2);
-    expect(routing.refresh).toHaveBeenCalled();
+    await waitFor(() => expect(retry.textContent).toContain("Forwarded"));
+    expect(retry.getAttribute("aria-disabled")).toBeNull();
+    expect(document.activeElement).toBe(retry);
   });
 
   it("announces the full fallback when a failed route response carries an empty message", async () => {
@@ -399,11 +547,9 @@ describe("the retry button's fixed feedback", () => {
       }),
     );
 
-    expect(
-      screen
-        .getByRole("button", { name: /Retry forward/ })
-        .getAttribute("disabled"),
-    ).not.toBeNull();
+    const retry = screen.getByRole("button", { name: /Retry forward/ });
+    expect(retry.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(retry);
     expect(screen.getByText(/Retry is disabled/)).toBeTruthy();
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -413,5 +559,201 @@ describe("the retry button's fixed feedback", () => {
 
     expect(screen.getByTestId("reverify-button")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Retry forward/ })).toBeNull();
+  });
+});
+
+describe("the re-verify button's failure feedback", () => {
+  const held = () => event({ verification: "verification-pending" });
+
+  /** Open a held delivery and press re-verify; `answer` is what fetch does. */
+  async function reverifyWith(answer: Response | Error) {
+    if (answer instanceof Error) fetchMock.mockRejectedValue(answer);
+    else fetchMock.mockResolvedValue(answer);
+    await openDrawer(held());
+    fireEvent.click(screen.getByTestId("reverify-button"));
+  }
+
+  it("announces a non-empty route message without replacing it", async () => {
+    const message =
+      "Re-verification asks PayPal directly, so it needs a saved sandbox profile and an online mode.";
+    await reverifyWith(
+      new Response(JSON.stringify({ message, detail: "unused" }), {
+        status: 409,
+      }),
+    );
+
+    await waitFor(() =>
+      expect(screen.getByRole("status").textContent).toBe(message),
+    );
+    expect(
+      screen.getByText(/manual retry can never stand in for verification/),
+    ).toBeTruthy();
+  });
+
+  it("announces the actionable fallback when message and detail are empty", async () => {
+    await reverifyWith(
+      new Response(JSON.stringify({ message: "", detail: "" }), {
+        status: 503,
+      }),
+    );
+
+    await waitFor(() =>
+      expect(screen.getByRole("status").textContent).toBe(
+        "PayPal gave no answer about this held webhook event's signature, so it stays held and is not forwarded. Re-verify again, or wait for PayPal to redeliver it.",
+      ),
+    );
+  });
+
+  it("announces the affected verification and next step after a network failure", async () => {
+    await reverifyWith(new Error("synthetic network failure"));
+
+    await waitFor(() =>
+      expect(screen.getByRole("status").textContent).toBe(
+        `Studio could not re-verify this held webhook event's signature. ${DEV_SERVER_NEXT_STEP}`,
+      ),
+    );
+  });
+
+  it("keeps focus on the busy button and asks PayPal once for two presses", async () => {
+    let resolveAnswer: (res: Response) => void = () => {};
+    fetchMock.mockImplementation(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolveAnswer = resolve;
+        }),
+    );
+    await openDrawer(held());
+    const reverify = screen.getByTestId("reverify-button");
+    reverify.focus();
+
+    fireEvent.click(reverify);
+
+    expect(reverify.textContent).toContain("Asking PayPal…");
+    expect(reverify.hasAttribute("disabled")).toBe(false);
+    expect(reverify.getAttribute("aria-disabled")).toBe("true");
+    expect(document.activeElement).toBe(reverify);
+    fireEvent.click(reverify);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      resolveAnswer(new Response(JSON.stringify({}), { status: 503 }));
+    });
+    await waitFor(() =>
+      expect(reverify.textContent).toContain("Re-verify signature"),
+    );
+    expect(reverify.getAttribute("aria-disabled")).toBeNull();
+    expect(document.activeElement).toBe(reverify);
+  });
+});
+
+describe("the re-verify outcome once PayPal settles the delivery", () => {
+  const held = () => event({ verification: "verification-pending" });
+  const detail = "PayPal rejected the verification request itself.";
+
+  // Each row is a settled answer: the reload after re-verify returns an event
+  // that is no longer held, so the footer leaves the re-verify branch (#651).
+  it.each([
+    {
+      settled: "verified and forwarded",
+      answer: { verification: "verified", forwarded: true },
+      reloaded: event({ verification: "verified" }),
+      text: "Verified by PayPal and forwarded to your app.",
+    },
+    {
+      settled: "verified, not forwarded",
+      answer: { verification: "verified", forwarded: false },
+      reloaded: event({ verification: "verified", status: "PENDING" }),
+      text: "Verified by PayPal.",
+    },
+    {
+      settled: "failed",
+      answer: { verification: "failed", blockReason: "signature-failed" },
+      reloaded: event({
+        verification: "failed",
+        status: "BLOCKED",
+        blockReason: "signature-failed",
+      }),
+      text: "PayPal says this signature does NOT verify. Not forwarded.",
+    },
+    {
+      settled: "unverified, with only a detail",
+      answer: { verification: "unverified", detail },
+      reloaded: event({
+        verification: "unverified",
+        status: "BLOCKED",
+        blockReason: "unverified-tunnel",
+      }),
+      text: detail,
+    },
+  ])(
+    "keeps the $settled outcome in the same live region after the footer swaps",
+    async ({ answer, reloaded, text }) => {
+      await openDrawer(held());
+      // The live region exists before the answer does, so the answer is
+      // announced as a change to it.
+      const status = screen.getByRole("status");
+      actions.detail.mockResolvedValue(reloaded);
+      fetchMock.mockResolvedValue(
+        new Response(JSON.stringify(answer), { status: 200 }),
+      );
+      const reverify = screen.getByTestId("reverify-button");
+      reverify.focus();
+
+      fireEvent.click(reverify);
+
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: /Retry forward/ }),
+        ).toBeTruthy(),
+      );
+      expect(actions.detail).toHaveBeenCalledTimes(2);
+      expect(screen.queryByTestId("reverify-button")).toBeNull();
+      expect(screen.getByRole("status")).toBe(status);
+      expect(status.textContent).toBe(text);
+      // The swap keeps the one footer button, focus included: a remount, or
+      // a refused retry that turned `disabled`, would drop it out of the
+      // dialog (#738).
+      const retry = screen.getByRole("button", { name: /Retry forward/ });
+      expect(retry).toBe(reverify);
+      expect(retry.hasAttribute("disabled")).toBe(false);
+      expect(document.activeElement).toBe(retry);
+    },
+  );
+
+  it("does not bring the outcome back once the retry banner resets", async () => {
+    await openDrawer(held());
+    actions.detail.mockResolvedValue(event({ verification: "verified" }));
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ verification: "verified" }), {
+        status: 200,
+      }),
+    );
+    fireEvent.click(screen.getByTestId("reverify-button"));
+    const retry = await screen.findByRole("button", { name: /Retry forward/ });
+    const status = screen.getByRole("status");
+    expect(status.textContent).toBe("Verified by PayPal.");
+
+    // The retry banner resets to idle after 3s. Only then would a re-verify
+    // answer left in state reappear, so the clock has to reach that reset.
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      fetchMock.mockResolvedValueOnce(
+        new Response(JSON.stringify({ ok: true }), { status: 200 }),
+      );
+      fireEvent.click(retry);
+      await waitFor(() =>
+        expect(status.textContent).toBe(
+          "Recorded. The newest attempt is at the bottom of the timeline.",
+        ),
+      );
+
+      await act(() => vi.advanceTimersByTimeAsync(3_000));
+      expect(
+        screen.getByRole("button", { name: /Retry forward/ }),
+      ).toBeTruthy();
+      expect(status.textContent).toBe("");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

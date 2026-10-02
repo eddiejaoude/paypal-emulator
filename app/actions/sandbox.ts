@@ -1,10 +1,20 @@
 "use server";
 
+/**
+ * Test Lab Server Actions: real sandbox orders, authorizations and
+ * subscriptions minted with the stored credentials, plus simulated and mock
+ * webhooks. Every one goes through `assertLocalRequest`, so a tunnelled or
+ * cross-origin caller is refused here rather than left to proxy.ts alone
+ * (#525).
+ */
+
 import { getForwardUrl, getApprovalReturnUrls } from "@/lib/env";
 import {
   type ActionResult,
+  assertLocalRequest,
   refreshDashboard,
   thrownMessage,
+  refuseInSnapshot,
 } from "@/app/actions/result";
 import {
   getPayPalToken,
@@ -25,7 +35,6 @@ import {
 } from "@/lib/emulator/events";
 import { MAX_DELIVERY_DELAY_SECONDS, type DeliveryMode } from "@/lib/forward";
 import {
-  isCurrencyCode,
   isEmail,
   isPayPalId,
   isTrackedEventType,
@@ -33,6 +42,7 @@ import {
   parseMoney,
   parseText,
 } from "@/lib/action-input";
+import { isCurrencyCode } from "@/lib/money";
 
 // ─── Shared result type ───────────────────────────────────────────────────────
 
@@ -73,12 +83,15 @@ function refuse(
 
 /** What the developer is told when an id could not be one. */
 const ID_REFUSAL =
-  "That is not a PayPal id — ids are letters, digits, hyphens and " +
+  "That is not a PayPal id: ids are letters, digits, hyphens and " +
   "underscores. Paste the id from the create response.";
 
 /** What they are told when the event type is not one Studio can fire. */
 const EVENT_TYPE_REFUSAL =
   "Unknown event type. Pick one of the event types Studio tracks.";
+
+/** Names the surface in `assertLocalRequest`'s refusal. */
+const SURFACE = "Test Lab";
 
 // ─── Orders ───────────────────────────────────────────────────────────────────
 
@@ -87,6 +100,9 @@ export async function sandboxCreateOrder(
   currency: string,
   intent: "CAPTURE" | "AUTHORIZE",
 ): Promise<SandboxResult> {
+  await assertLocalRequest(SURFACE);
+  const frozen = refuseInSnapshot("Creating a sandbox order");
+  if (frozen) return refuse("/v2/checkout/orders", frozen.error);
   const endpoint = "/v2/checkout/orders";
   // Parsed, not forwarded: `amount` arrives from a public POST of its own, and
   // this body goes to Orders v2 at PayPal — an unvalidated value would create
@@ -198,6 +214,9 @@ async function sandboxOrderMutation(
 export async function sandboxCaptureOrder(
   orderId: string,
 ): Promise<SandboxResult> {
+  await assertLocalRequest(SURFACE);
+  const frozen = refuseInSnapshot("Capturing a sandbox order");
+  if (frozen) return refuse("/v2/checkout/orders/{id}/capture", frozen.error);
   if (!isPayPalId(orderId)) {
     return refuse("/v2/checkout/orders/{id}/capture", ID_REFUSAL);
   }
@@ -216,6 +235,9 @@ export async function sandboxCaptureOrder(
 export async function sandboxAuthorizeOrder(
   orderId: string,
 ): Promise<SandboxResult> {
+  await assertLocalRequest(SURFACE);
+  const frozen = refuseInSnapshot("Authorizing a sandbox order");
+  if (frozen) return refuse("/v2/checkout/orders/{id}/authorize", frozen.error);
   if (!isPayPalId(orderId)) {
     return refuse("/v2/checkout/orders/{id}/authorize", ID_REFUSAL);
   }
@@ -231,6 +253,11 @@ export async function sandboxAuthorizeOrder(
 export async function sandboxCaptureAuthorization(
   authorizationId: string,
 ): Promise<SandboxResult> {
+  await assertLocalRequest(SURFACE);
+  const frozen = refuseInSnapshot("Capturing an authorization");
+  if (frozen) {
+    return refuse("/v2/payments/authorizations/{id}/capture", frozen.error);
+  }
   if (!isPayPalId(authorizationId)) {
     return refuse("/v2/payments/authorizations/{id}/capture", ID_REFUSAL);
   }
@@ -246,6 +273,11 @@ export async function sandboxCaptureAuthorization(
 export async function sandboxVoidAuthorization(
   authorizationId: string,
 ): Promise<SandboxResult> {
+  await assertLocalRequest(SURFACE);
+  const frozen = refuseInSnapshot("Voiding an authorization");
+  if (frozen) {
+    return refuse("/v2/payments/authorizations/{id}/void", frozen.error);
+  }
   if (!isPayPalId(authorizationId)) {
     return refuse("/v2/payments/authorizations/{id}/void", ID_REFUSAL);
   }
@@ -265,6 +297,9 @@ export async function sandboxCreateSubscription(
   givenName: string,
   surname: string,
 ): Promise<SandboxResult> {
+  await assertLocalRequest(SURFACE);
+  const frozen = refuseInSnapshot("Creating a sandbox subscription");
+  if (frozen) return refuse("/v1/billing/subscriptions", frozen.error);
   const endpoint = "/v1/billing/subscriptions";
   if (!isPayPalId(planId)) {
     return refuse(endpoint, `Pick a billing plan. ${ID_REFUSAL}`);
@@ -338,6 +373,9 @@ export async function sandboxSimulateWebhook(
   webhookId: string,
   eventType: string,
 ): Promise<SandboxResult> {
+  await assertLocalRequest(SURFACE);
+  const frozen = refuseInSnapshot("Simulating a webhook");
+  if (frozen) return refuse("/v1/notifications/simulate-event", frozen.error);
   const endpoint = "/v1/notifications/simulate-event";
   if (!isPayPalId(webhookId)) {
     return refuse(endpoint, `Pick a registered endpoint. ${ID_REFUSAL}`);
@@ -421,6 +459,9 @@ export async function sandboxFireMockWebhook(
   resource?: SandboxResource,
   delivery?: MockDelivery,
 ): Promise<SandboxResult> {
+  await assertLocalRequest(SURFACE);
+  const frozen = refuseInSnapshot("Firing a mock webhook");
+  if (frozen) return refuse(getForwardUrl(), frozen.error);
   const forwardUrl = getForwardUrl();
   if (!forwardUrl) {
     return {
@@ -480,7 +521,7 @@ export async function sandboxFireMockWebhook(
       method: "POST",
       requestBody,
       responseBody: {
-        message: `Queued — delivering in ${seconds}s. Studio's stored data already moved.`,
+        message: `Queued: delivering in ${seconds}s. Studio's stored data already moved.`,
       },
       meta: { delivery: `delayed ${seconds}s`, ...resourceMeta(resource) },
     };
@@ -557,10 +598,10 @@ export async function sandboxFireMockWebhook(
 /** What the response console says about a delivery that succeeded. */
 function deliveredMessage(mode: DeliveryMode, count: number): string {
   if (mode === "duplicate") {
-    return `Delivered to forward URL ${count} times — same event id, so a handler without de-duplication will process it twice.`;
+    return `Delivered to forward URL ${count} times: same event id, so a handler without de-duplication will process it twice.`;
   }
   if (mode === "out-of-order") {
-    return `Delivered ${count} events to forward URL in REVERSE order — the later event arrived first.`;
+    return `Delivered ${count} events to forward URL in REVERSE order: the later event arrived first.`;
   }
   return "Delivered to forward URL.";
 }

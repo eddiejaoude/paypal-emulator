@@ -21,6 +21,7 @@ import {
   assertLocalRequest,
   fail,
   refreshDashboard,
+  refuseInSnapshot,
 } from "@/app/actions/result";
 import { isJourneySourceId } from "@/lib/journey-model";
 import {
@@ -78,6 +79,8 @@ export async function startRecordingAction(
   source: string,
 ): Promise<ActionResult<{ id?: string }>> {
   await assertLocalRequest(SURFACE);
+  const frozen = refuseInSnapshot("Recording a journey");
+  if (frozen) return frozen;
   if (!isJourneySourceId(source)) {
     return fail(
       "Choose where the recording comes from: your application, the example store, or a Test Lab scenario.",
@@ -93,6 +96,8 @@ export async function saveRecordingAction(
   id: string,
 ): Promise<ActionResult<{ id?: string }>> {
   await assertLocalRequest(SURFACE);
+  const frozen = refuseInSnapshot("Saving a journey recording");
+  if (frozen) return frozen;
   const open = await openRecording(id);
   if (!open.ok) return fail(open.error);
   await saveRecording(id);
@@ -105,6 +110,8 @@ export async function discardRecordingAction(
   id: string,
 ): Promise<ActionResult> {
   await assertLocalRequest(SURFACE);
+  const frozen = refuseInSnapshot("Discarding a journey recording");
+  if (frozen) return frozen;
   const open = await openRecording(id);
   if (!open.ok) return fail(open.error);
   await discardRecording(id);
@@ -125,6 +132,8 @@ export async function switchFocusAction(
   orderId: string,
 ): Promise<ActionResult> {
   await assertLocalRequest(SURFACE);
+  const frozen = refuseInSnapshot("Changing a recording's focus");
+  if (frozen) return frozen;
   const open = await openRecording(id);
   if (!open.ok) return fail(open.error);
   const trimmed = orderId.trim();
@@ -156,6 +165,8 @@ export async function keepSeparateAction(
   orderId: string,
 ): Promise<ActionResult> {
   await assertLocalRequest(SURFACE);
+  const frozen = refuseInSnapshot("Changing a recording's focus");
+  if (frozen) return frozen;
   const open = await openRecording(id);
   if (!open.ok) return fail(open.error);
   const trimmed = orderId.trim();

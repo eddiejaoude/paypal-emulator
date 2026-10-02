@@ -161,6 +161,7 @@ test.describe("/api/studio/sync-status", () => {
       // (#298). Kept as an exact key set on purpose: it is what caught the
       // field arriving with no spec change.
       "offlinePinned",
+      "snapshot",
       "syncDays",
     ]);
     expect(status.syncDays).toBeGreaterThanOrEqual(1);

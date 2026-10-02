@@ -31,16 +31,25 @@
  * check runs the script and reads what it PRINTS instead. Each case below
  * builds the sandbox that reaches one of those strings, because a guard over
  * a line the harness never prints cannot fail.
+ *
+ * The unit floor (#442) is held in process instead: `enforceUnitFloor` does
+ * no work at module scope, so its throw and the `process.exitCode` it sets
+ * are observable directly from an import, with no coverage run and no
+ * sandbox. Its note text comes from `FLOOR_NOTES`, the same object the gate
+ * reads, so those cases pin that the unit line uses the shared wording
+ * rather than restating it.
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import {
+  FLOOR_NOTES,
   GATED_METRICS,
   SOURCE_DIRS,
   branchesPct,
+  enforceUnitFloor,
   parseLcov,
 } from "../../scripts/coverage-common.mjs";
 import { scrubGitEnv } from "../../scripts/git-env.mjs";
@@ -274,8 +283,13 @@ type GateOptions = {
   env?: Record<string, string>;
   /** Contents of the global config git finds through a synthetic HOME. */
   globalGitConfig?: string;
-  /** A tracked file rewritten after the base commit. */
-  patch?: { path: string; contents: string };
+  /** Tracked files written after the base commit, in one commit. */
+  patches?: readonly { path: string; contents: string }[];
+  /**
+   * Records added to the report beside the passing default, each written to
+   * disk too so the phantom-key refusal stays out of the way.
+   */
+  report?: Record<string, Measured>;
 };
 
 /** `lib/**` branches a full point clear of its floor: every row passes, `ok`. */
@@ -297,6 +311,7 @@ function runGate(options: GateOptions = {}): GateRun {
         { lines: { hit: 10, of: 10 }, branches: { hit: 10, of: 10 } },
       ]),
     ),
+    ...options.report,
   };
   mkdirSync(join(dir, "coverage", "merged"), { recursive: true });
   for (const path of Object.keys(files)) {
@@ -332,9 +347,12 @@ function runGate(options: GateOptions = {}): GateRun {
     };
     git("add", "--all");
     git("commit", "--quiet", "-m", "base");
-    if (options.patch) {
+    if (options.patches?.length) {
       git("switch", "--quiet", "-c", "topic");
-      writeFileSync(join(dir, options.patch.path), options.patch.contents);
+      for (const { path, contents } of options.patches) {
+        mkdirSync(join(dir, dirname(path)), { recursive: true });
+        writeFileSync(join(dir, path), contents);
+      }
       git("add", "--all");
       git("commit", "--quiet", "-m", "patch");
     }
@@ -503,6 +521,29 @@ describe("the project-floors note", () => {
   }
 });
 
+/**
+ * `components/b.tsx` is in the report with a DA entry on line 1 only, the
+ * shape the merged report gives a TSX file whose JSX it does not count, and
+ * the patch adds lines 2 and 3 to it: the file is covered, none of its new
+ * lines is executable. `lib/types.ts` is new and in no report at all. These
+ * are the two files #757 found printed under one label, "no lcov record".
+ */
+const UNMEASURED = "components/b.tsx";
+const UNREPORTED = "lib/types.ts";
+const SKIPPED_PATCHES = [
+  {
+    path: UNMEASURED,
+    contents:
+      "export const measured = true;\n" +
+      "export const View = () => (\n" +
+      "  <p>new</p>);\n",
+  },
+  { path: UNREPORTED, contents: "export type Added = string;\n" },
+];
+const UNMEASURED_RECORD: Record<string, Measured> = {
+  [UNMEASURED]: { lines: { hit: 1, of: 1 }, branches: { hit: 0, of: 0 } },
+};
+
 /** An em dash or an en dash, the two the Voice rule forbids in copy. */
 const DASH = /[\u2014\u2013]/;
 
@@ -580,11 +621,25 @@ const COPY_CASES: readonly CopyCase[] = [
   },
   {
     surface: "the project-floors refusal when a row is below its floor",
-    source: "noteFor and the exit-code footer",
+    source: "the projectRows note (FLOOR_NOTES.below) and the exit-code footer",
     options: { branches: { hit: 9040, of: 11744 } },
     status: 1,
     // The refused row itself, marked and measured.
     reaches: /\| `lib\/\*\*` \| branches \| 76\.98% \| 77% \| \u274c/,
+  },
+  {
+    surface:
+      "the patch note and skip labels when every changed file is skipped",
+    source:
+      "the measuredTotal === 0 note's skipped count and the PATCH_SKIP_REASONS labels",
+    // One file skipped for each reason (#757), so the note carries its count
+    // clause and both `_Skipped (...)_` labels print.
+    options: { git: true, report: UNMEASURED_RECORD, patches: SKIPPED_PATCHES },
+    status: 0,
+    // The skipped count the sandbox produces, and each skipped file named
+    // back under a label, in any order.
+    reaches:
+      /^(?=[\s\S]*^_.*nothing to gate\. 2\b.*_$)(?=[\s\S]*^_Skipped \(.+\): `components\/b\.tsx`_$)(?=[\s\S]*^_Skipped \(.+\): `lib\/types\.ts`_$)/m,
   },
 ];
 
@@ -602,6 +657,140 @@ describe("the gate's printed copy", () => {
       // The whole line is expected rather than the character, so a failure
       // names the string to fix.
       expect(printed.split("\n").filter((line) => DASH.test(line))).toEqual([]);
+    });
+  }
+});
+
+/** One figure the unit floor is handed, and everything it does with it. */
+type UnitCase = {
+  /** Where this figure sits relative to the floor, for the title. */
+  boundary: string;
+  pct: number;
+  /**
+   * What its stdout line must carry, or null for no line at all (`ok`). The
+   * note itself comes from FLOOR_NOTES, which is the gate's wording: the
+   * cases above pin that text, these pin that the unit line uses it.
+   */
+  printed: readonly string[] | null;
+  /** The error the refusal throws, which is what fails the coverage run. */
+  thrown: string | null;
+  exitCode: number | undefined;
+};
+
+/** The real unit floor at the time of #442, so the arithmetic runs on it. */
+const UNIT_FLOOR = 94;
+
+const UNIT_CASES: readonly UnitCase[] = [
+  {
+    boundary: "exactly on the floor, the ratchet #442 exists to name",
+    pct: 94,
+    printed: ["0.00 points above the floor 94%", FLOOR_NOTES.noHeadroom],
+    thrown: null,
+    exitCode: undefined,
+  },
+  {
+    boundary: "floor + 0.10, a figure with a trailing zero",
+    pct: 94.1,
+    // `linesPct` hands this over as 94.1; the line prints it with two
+    // decimals, like the headroom beside it and the gate's table.
+    printed: [
+      "Unit line coverage 94.10% is 0.10 points above the floor 94%",
+      FLOOR_NOTES.noHeadroom,
+    ],
+    thrown: null,
+    exitCode: undefined,
+  },
+  {
+    boundary: "floor + 0.24, the last figure inside the band",
+    pct: 94.24,
+    printed: ["0.24 points above the floor 94%", FLOOR_NOTES.noHeadroom],
+    thrown: null,
+    exitCode: undefined,
+  },
+  {
+    // Main measured 94.57 at ec29e868, between this row and the 95.24 one,
+    // so today's suite takes this same silent path.
+    boundary: "floor + 0.25, the first figure clear of the band",
+    pct: 94.25,
+    printed: null,
+    thrown: null,
+    exitCode: undefined,
+  },
+  {
+    boundary: "floor + 1.24, whose next integer would sit inside the band",
+    pct: 95.24,
+    printed: null,
+    thrown: null,
+    exitCode: undefined,
+  },
+  {
+    boundary: "floor + 1.25, the first figure whose next integer clears it",
+    pct: 95.25,
+    printed: [`${FLOOR_NOTES.bump} to 95 in coverage-floors.json (unit.lines)`],
+    thrown: null,
+    exitCode: undefined,
+  },
+  {
+    boundary: "floor + 2.10, which names the integer below its own",
+    pct: 96.1,
+    printed: [
+      "Unit line coverage 96.10% clears the floor 94%",
+      `${FLOOR_NOTES.bump} to 95 in coverage-floors.json (unit.lines)`,
+    ],
+    thrown: null,
+    exitCode: undefined,
+  },
+  {
+    boundary: "one hundredth below the floor, the only refusal",
+    pct: 93.99,
+    printed: null,
+    thrown: "unit coverage 93.99% < floor 94%",
+    exitCode: 1,
+  },
+];
+
+describe("the unit floor (#442)", () => {
+  for (const expected of UNIT_CASES) {
+    it(`at ${expected.pct}%, ${expected.boundary}`, () => {
+      const stdout = vi.spyOn(console, "log").mockImplementation(() => {});
+      const stderr = vi.spyOn(console, "error").mockImplementation(() => {});
+      const before = process.exitCode;
+      process.exitCode = undefined;
+      let thrown: string | null = null;
+      let exitCode: typeof process.exitCode;
+      try {
+        try {
+          enforceUnitFloor(expected.pct, UNIT_FLOOR);
+        } catch (error) {
+          thrown = error instanceof Error ? error.message : String(error);
+        }
+        exitCode = process.exitCode;
+      } finally {
+        process.exitCode = before;
+      }
+      const printed = stdout.mock.calls.flat().join("\n");
+      const refusal = stderr.mock.calls.flat().join("\n");
+      stdout.mockRestore();
+      stderr.mockRestore();
+
+      // The pair this issue may not move for any input: only a figure below
+      // the floor sets the exit code or throws, and the advisory lines
+      // never do, so no headroom note can refuse a commit.
+      expect(thrown).toBe(expected.thrown);
+      expect(exitCode).toBe(expected.exitCode);
+      expect(refusal === "", refusal).toBe(expected.thrown === null);
+      // The refusal is copy too: the below-floor line a failing
+      // `npm run test:unit` prints, held to the same rule (#460).
+      expect(refusal).not.toMatch(DASH);
+
+      if (expected.printed === null) {
+        expect(printed).toBe("");
+      } else {
+        for (const part of expected.printed) expect(printed).toContain(part);
+        // Copy a developer reads at the end of every `npm run test:unit`,
+        // held to the same rule as the gate's table.
+        expect(printed).not.toMatch(DASH);
+      }
     });
   }
 });
@@ -637,20 +826,22 @@ describe("the gate's git environment (#243)", () => {
     const run = runGate({
       git: true,
       globalGitConfig: config,
-      patch: {
-        path: "lib/a.ts",
-        contents:
-          "export const measured = true;\n" +
-          "export const one = 1;\n" +
-          "export const two = 2;\n" +
-          "export const three = 3;\n" +
-          "export const four = 4;\n",
-      },
+      patches: [
+        {
+          path: "lib/a.ts",
+          contents:
+            "export const measured = true;\n" +
+            "export const one = 1;\n" +
+            "export const two = 2;\n" +
+            "export const three = 3;\n" +
+            "export const four = 4;\n",
+        },
+      ],
     });
 
     expect(run.status, run.stderr).toBe(0);
     expect(run.stdout).toContain("| `lib/a.ts` | 4 / 4 | 100.00% |");
-    expect(run.stdout).not.toContain("No covered new lines");
+    expect(run.stdout).not.toContain("nothing to gate");
   });
 
   it("ignores an inherited GIT_DIR, and answers the same as the control without one", () => {
@@ -693,9 +884,84 @@ describe("the gate's git environment (#243)", () => {
     const control = runGate({ git: true });
 
     expect(run.status, run.stderr).toBe(0);
-    expect(run.stdout).toContain("No covered new lines");
+    expect(run.stdout).toContain("nothing to gate");
     expect(control.status, control.stderr).toBe(0);
-    expect(control.stdout).toContain("No covered new lines");
+    expect(control.stdout).toContain("nothing to gate");
     expect(run.stdout).toBe(control.stdout);
+  });
+});
+
+/** Each skipped file, keyed to the label of the `_Skipped (label): …_` line naming it. */
+function skippedLabels(stdout: string): Map<string, string> {
+  const labels = new Map<string, string>();
+  for (const line of stdout.split("\n")) {
+    const skipped = line.match(/^_Skipped \((.+?)\): (.+)_$/);
+    if (!skipped) continue;
+    for (const file of (skipped[2] ?? "").matchAll(/`([^`]+)`/g)) {
+      labels.set(file[1] ?? "", skipped[1] ?? "");
+    }
+  }
+  return labels;
+}
+
+describe("the patch section's skipped files (#757)", () => {
+  it.each([
+    {
+      boundary:
+        "with no measured new line, so the note stands in for the table",
+      patches: SKIPPED_PATCHES,
+      table: false,
+    },
+    {
+      boundary: "beside a measured file, so the table prints",
+      patches: [
+        ...SKIPPED_PATCHES,
+        {
+          path: "lib/a.ts",
+          contents:
+            "export const measured = true;\nexport const one = 1;\nexport const two = 2;\n",
+        },
+      ],
+      table: true,
+    },
+  ])(
+    "labels a covered file with no executable new line apart from an unreported one, $boundary",
+    ({ patches, table }) => {
+      const run = runGate({ git: true, report: UNMEASURED_RECORD, patches });
+      const labels = skippedLabels(run.stdout);
+
+      expect(run.status, run.stderr).toBe(0);
+      expect([...labels.keys()].toSorted(), run.stdout).toEqual(
+        [UNMEASURED, UNREPORTED].toSorted(),
+      );
+      // The defect itself: one label for both reasons.
+      expect(labels.get(UNMEASURED)).not.toBe(labels.get(UNREPORTED));
+      // The file with no record is still named as missing from the report, and
+      // the one with a record is not.
+      expect(labels.get(UNREPORTED)).toMatch(/not in the merged report/);
+      expect(labels.get(UNMEASURED)).not.toMatch(/not in/);
+      expect(run.stdout.includes("| `lib/a.ts` | 2 / 2 | 100.00% |")).toBe(
+        table,
+      );
+      // With no table, the note says how many changed files went uncounted, so
+      // an empty patch section is not read as having measured them.
+      const note = run.stdout
+        .split("\n")
+        .find((line) => line.includes("nothing to gate"));
+      if (table) expect(note).toBeUndefined();
+      else expect(note).toMatch(/\b2 changed files\b.*\b1 .*\b1 /);
+    },
+  );
+
+  it("counts one skipped file in the singular", () => {
+    const run = runGate({
+      git: true,
+      report: UNMEASURED_RECORD,
+      patches: SKIPPED_PATCHES.filter(({ path }) => path === UNMEASURED),
+    });
+
+    expect(run.status, run.stderr).toBe(0);
+    expect([...skippedLabels(run.stdout).keys()]).toEqual([UNMEASURED]);
+    expect(run.stdout).toMatch(/nothing to gate\. 1 changed file was skipped/);
   });
 });

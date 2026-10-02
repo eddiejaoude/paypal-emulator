@@ -74,6 +74,14 @@ export type EventVerification =
  */
 export type DeliveryOrigin = "tunnel" | "local" | "unknown";
 
+/**
+ * What sent one forward attempt. "delivery": an arriving delivery was
+ * relayed (PayPal's first attempt or a redelivery, the emulator, a poll, a
+ * loopback caller). "retry": Studio's Retry forward re-sent the stored
+ * delivery, which the handler sees as `x-studio-retry`.
+ */
+export type ForwardTrigger = "delivery" | "retry";
+
 /** Why the policy refused to relay a delivery. */
 export type ForwardBlockReason =
   | "signature-failed"
@@ -84,7 +92,7 @@ export type ForwardBlockReason =
 /** Operator-facing explanation for each refusal. Shown in the UI and logs. */
 export const FORWARD_BLOCK_REASONS: Record<ForwardBlockReason, string> = {
   "signature-failed":
-    "Signature verification returned FAILURE — this payload is forged or was " +
+    "Signature verification returned FAILURE: this payload is forged or was " +
     "modified in transit. Studio stored it for inspection and did not forward it.",
   "unverified-tunnel":
     "Arrived through the public tunnel without a confirmed PayPal signature, " +
@@ -104,7 +112,8 @@ export const FORWARD_BLOCK_REASONS: Record<ForwardBlockReason, string> = {
  * Refusals the development bypass may lift. `verification-pending` is not one
  * of them: it is not a verdict to override but a missing answer, and the fix
  * is to get the answer (re-verify, or let PayPal redeliver). Forwarding it
- * would also break the exactly-once guarantee on the later upgrade.
+ * would also send an event on before the one promotion that decides whether
+ * it is genuine (resolvePendingVerification).
  */
 const BYPASSABLE: ReadonlySet<ForwardBlockReason> = new Set([
   "signature-failed",
@@ -210,7 +219,7 @@ export function resolveUnverifiedForwardOverride(
 export function describeOverride(active: boolean): string {
   if (active) {
     return (
-      `${UNVERIFIED_FORWARD_ENV}=true — deliveries that fail signature ` +
+      `${UNVERIFIED_FORWARD_ENV}=true. Deliveries that fail signature ` +
       `verification ARE being forwarded to your app. Development only: unset ` +
       `it to restore the fail-closed default.`
     );

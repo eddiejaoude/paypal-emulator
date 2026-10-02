@@ -9,6 +9,7 @@ import {
 } from "@/app/actions/invoice";
 import { Button } from "@/components/ui/button";
 import { NoActions } from "@/components/ui/empty-state";
+import { RowActionCell } from "@/components/ui/row-action-cell";
 import { actionLink, actionMessage, useToast } from "@/components/ui/toast";
 import { useServerAction } from "@/components/ui/use-server-action";
 import type { InvoiceStatus } from "@/types";
@@ -25,14 +26,9 @@ interface Props {
  * rules server-side — this only stops the developer being offered a button
  * that would 422.
  *
- * A press here stops at the cell. The Invoices table renders this inside a
- * row that opens the invoice when it is pressed
- * (app/dashboard/invoices/page.tsx), so a bare button ran its action and then
- * navigated away from the table, two things for one press (#346). Enter or
- * Space on a button dispatches a click, so this one guard covers the keyboard
- * half as well: the row opens itself only for keys it received directly
- * (components/ui/roving-rows.tsx). Same wrapper, for the same reason, as
- * components/dashboard/payment-actions.tsx.
+ * The Invoices table renders this inside a row that opens the invoice when it
+ * is pressed (app/dashboard/invoices/page.tsx), so every branch with a button
+ * is a RowActionCell, which keeps a press from opening the row too (#346).
  */
 export function InvoiceActions({ invoiceId, status }: Props) {
   const toast = useToast();
@@ -80,10 +76,7 @@ export function InvoiceActions({ invoiceId, status }: Props) {
 
   if (status === "DRAFT") {
     return (
-      <span
-        className="inline-flex flex-wrap items-center gap-1.5"
-        onClick={(e) => e.stopPropagation()}
-      >
+      <RowActionCell>
         <Button
           onClick={() =>
             run("Invoice sent", () => sendInvoiceAction(invoiceId))
@@ -95,15 +88,13 @@ export function InvoiceActions({ invoiceId, status }: Props) {
         >
           Send
         </Button>
-      </span>
+      </RowActionCell>
     );
   }
 
   if (status === "SENT" || status === "PARTIALLY_PAID") {
     return (
-      <span
-        className="inline-flex flex-wrap items-center gap-1.5"
-        onClick={(e) => e.stopPropagation()}
+      <RowActionCell
         onKeyDown={(event) => {
           if (event.key !== "Escape" || !confirmingCancel) return;
           event.preventDefault();
@@ -163,7 +154,7 @@ export function InvoiceActions({ invoiceId, status }: Props) {
             Cancel
           </Button>
         )}
-      </span>
+      </RowActionCell>
     );
   }
 

@@ -183,6 +183,10 @@ test.describe("Undoing an environment switch", () => {
     page,
   }) => {
     await ensureMode(page, "sandbox");
+    // Installed before the load so the toast's dismiss timer is the fake one:
+    // the window it holds open is asserted below by jumping the page clock
+    // past it, rather than by waiting it out for real (#535).
+    await page.clock.install();
     await page.goto("/dashboard");
 
     const announced = page.getByRole("status", { name: "Action updates" });
@@ -193,10 +197,11 @@ test.describe("Undoing an environment switch", () => {
     await expect(announced).toContainText(label("offline"));
 
     const undo = announced.getByRole("button", { name: "Undo" });
-    // Focus holds the dismiss window open: the success window is 4s, so a
-    // card that still auto-dismissed would take the Undo with it.
+    // Focus holds the dismiss window open: the success window is 4s
+    // (SUCCESS_DISMISS_MS, components/ui/toast.tsx), so a card that still
+    // auto-dismissed would take the Undo with it once the clock passes it.
     await undo.focus();
-    await page.waitForTimeout(5_000);
+    await page.clock.fastForward(5_000);
     await expect(undo).toBeFocused();
 
     // Focus leaving the card starts the window again rather than stranding

@@ -1,5 +1,8 @@
+import { createClient } from "@libsql/client";
 import type { APIRequestContext } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
+import { expectNoSeriousA11yViolations } from "./support/axe";
+import { focusByTab } from "./support/focus";
 import { MOCK, authed } from "./support/api";
 import { SAMPLE_INVOICES, SAMPLE_INVOICE_NUMBERS } from "@/lib/sample-ids";
 
@@ -17,7 +20,7 @@ import { SAMPLE_INVOICES, SAMPLE_INVOICE_NUMBERS } from "@/lib/sample-ids";
  * word ("Sent", "Paid") that also appears in prose and in Next's route
  * announcer, and the title is the sentence only that chip carries.
  */
-const DRAFT_TITLE = "Never sent — nothing is billed to anybody yet";
+const DRAFT_TITLE = "Never sent: nothing is billed to anybody yet";
 const SENT_TITLE = "Sent to the recipient, awaiting payment";
 const PARTLY_PAID_TITLE = "Some money in, a balance still outstanding";
 const PAID_TITLE = "Settled in full";
@@ -274,5 +277,195 @@ test.describe("Invoices page", () => {
     await expect(
       page.getByRole("heading", { name: "Payments recorded" }),
     ).toBeVisible();
+  });
+
+  // Sandbox answers 201 to an invoice with no items and nobody to bill, and
+  // to a blank item name, which it stores as a space (#265). The page says
+  // so in words rather than rendering an empty cell.
+  test("names an invoice that bills nobody and has no lines", async ({
+    page,
+    request,
+  }) => {
+    const res = await request.post(`${MOCK}/v2/invoicing/invoices`, {
+      headers: await authed(request),
+      data: { detail: { currency_code: "USD" } },
+    });
+    expect(res.status()).toBe(201);
+    const invoice = (await res.json()) as WireInvoice;
+
+    await page.goto(`/dashboard/invoices/${encodeURIComponent(invoice.id)}`);
+    await expect(page.getByTitle(DRAFT_TITLE)).toBeVisible();
+    await expect(page.getByText("No recipient")).toBeVisible();
+    await expect(page.getByText("No line items.")).toBeVisible();
+    await expect(
+      page.getByText("PUT the invoice with an items list to add one."),
+    ).toBeVisible();
+
+    // Past DRAFT a PUT is refused, so the page stops suggesting one.
+    await page.getByRole("button", { name: "Send" }).click();
+    await expect(page.getByTitle(SENT_TITLE)).toBeVisible();
+    await expect(page.getByText("No line items.")).toBeVisible();
+    await expect(
+      page.getByText("Only a draft invoice can be changed."),
+    ).toBeVisible();
+    await expect(
+      page.getByText("PUT the invoice with an items list to add one."),
+    ).toHaveCount(0);
+  });
+
+  test("names a line whose item name is blank", async ({ page, request }) => {
+    const res = await request.post(`${MOCK}/v2/invoicing/invoices`, {
+      headers: await authed(request),
+      data: {
+        detail: { currency_code: "USD" },
+        items: [
+          {
+            name: "   ",
+            quantity: "1",
+            unit_amount: { currency_code: "USD", value: "12.00" },
+          },
+        ],
+      },
+    });
+    expect(res.status()).toBe(201);
+    const invoice = (await res.json()) as WireInvoice;
+
+    await page.goto(`/dashboard/invoices/${encodeURIComponent(invoice.id)}`);
+    await expect(
+      page.getByRole("cell", { name: "Unnamed item", exact: true }),
+    ).toBeVisible();
+  });
+});
+
+/**
+ * The list's pager (#531). It used to render the newest 100 and stop, with a
+ * footer that said "100 of 150 invoices" and no way to reach the other 50.
+ *
+ * The rows are written straight to this server's database, the way the
+ * subscribers pager in e2e/subscription-lifecycle.spec.ts seeds its own,
+ * rather than created through the emulator: a hundred creates would mint a
+ * hundred invoice numbers the Invoicing API case above reads the next of.
+ * They are dated in 2001, older than every row the suite makes, so they fill
+ * the list from the bottom and no other spec's invoice moves to page 2. Their
+ * numbers sort below the seeded `INV-0001` form, so the highest number on
+ * file (lib/invoice-store.ts getHighestInvoiceNumber) is never one of these.
+ * PAID, so the rows carry no action buttons and the tab walk stays short.
+ *
+ * Removed in afterEach rather than a `finally`: a timeout abandons the body
+ * mid-await, and 100-odd rows left behind would page the list for every
+ * later spec.
+ */
+test.describe("Invoices list paging", () => {
+  const DB = "file:.studio-e2e/offline.db";
+  const TOTAL = 150;
+  const PAGE_SIZE = 100;
+  const ID_PREFIX = "INV2-PAGER";
+  /** Row `n` of the whole list, counted from the newest. */
+  const rowId = (n: number) => `${ID_PREFIX}${String(n).padStart(5, "0")}`;
+  const rowNumber = (n: number) => `INV-0000-P${String(n).padStart(4, "0")}`;
+
+  test.beforeEach(async () => {
+    const db = createClient({ url: DB });
+    try {
+      const existing = Number(
+        (await db.execute("SELECT COUNT(*) AS n FROM invoices")).rows[0]?.n,
+      );
+      // Every row on page 2 has to be one of these, or "row 101" names
+      // whatever the suite happened to create.
+      expect(existing, "invoices before seeding").toBeLessThanOrEqual(
+        PAGE_SIZE,
+      );
+      const rows = [];
+      for (let n = existing + 1; n <= TOTAL; n += 1) {
+        // One second apart, older as n grows, so newest-first order is row
+        // order.
+        const at = new Date(Date.UTC(2001, 0, 1) - n * 1000).toISOString();
+        rows.push({
+          sql: `INSERT INTO invoices (id, number, status, currency, recipient,
+                  amount, paid_amount, invoice_date, due_date, created_at,
+                  updated_at)
+                VALUES (?, ?, 'PAID', 'USD', ?, 40, 40, '2001-01-01',
+                  '2001-01-31', ?, ?)`,
+          args: [rowId(n), rowNumber(n), `row-${n}@pager.example.com`, at, at],
+        });
+      }
+      await db.batch(rows, "write");
+    } finally {
+      db.close();
+    }
+  });
+
+  test.afterEach(async () => {
+    const db = createClient({ url: DB });
+    try {
+      await db.execute({
+        sql: "DELETE FROM invoices WHERE id LIKE ?",
+        args: [`${ID_PREFIX}%`],
+      });
+    } finally {
+      db.close();
+    }
+  });
+
+  test("walks to page 2 by keyboard and opens a row from it", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/invoices");
+    const pager = page.getByRole("navigation", {
+      name: "invoices pagination",
+    });
+    await expect(pager).toContainText("1 to 100 of 150 invoices");
+
+    // The pager is the last stop on the page, so the walk to it is backwards
+    // from the end rather than forwards through 100 rows.
+    const next = pager.getByRole("link", { name: "Next →" });
+    for (let presses = 0; presses < 5; presses += 1) {
+      if (await next.evaluate((node) => node === document.activeElement)) {
+        break;
+      }
+      await page.keyboard.press("Shift+Tab");
+    }
+    await expect(next).toBeFocused();
+    await page.keyboard.press("Enter");
+
+    await expect(page).toHaveURL(/\/dashboard\/invoices\?page=2$/);
+    await expect(pager).toContainText("101 to 150 of 150 invoices");
+    // Announced, not just drawn: the live region is what a screen reader
+    // hears after Next, because focus has nowhere left to go on the last page.
+    const current = pager.getByText("Page 2 of 2");
+    await expect(current).toHaveAttribute("aria-live", "polite");
+    await expect(page.locator("tbody tr")).toHaveCount(TOTAL - PAGE_SIZE);
+    // The headline is still the whole table's, not the page's.
+    await expect(page.locator("h1 + p")).toContainText("of 150 invoices");
+    const first = page.getByRole("row", {
+      name: `Open invoice ${rowNumber(PAGE_SIZE + 1)}`,
+    });
+    await expect(first).toBeVisible();
+    await expect(
+      page.getByRole("row", { name: `Open invoice ${rowNumber(TOTAL)}` }),
+    ).toBeVisible();
+    await expectNoSeriousA11yViolations(page, "/dashboard/invoices?page=2");
+
+    await focusByTab(page, first);
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(
+      `/dashboard/invoices/${encodeURIComponent(rowId(PAGE_SIZE + 1))}`,
+    );
+    await expect(page.getByTitle(PAID_TITLE)).toBeVisible();
+  });
+
+  test("a page past the end serves the last page, not an empty table", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/invoices?page=99");
+    const pager = page.getByRole("navigation", {
+      name: "invoices pagination",
+    });
+    await expect(pager).toContainText("101 to 150 of 150 invoices");
+    await expect(pager.getByText("Page 2 of 2")).toBeVisible();
+    await expect(
+      page.getByRole("row", { name: `Open invoice ${rowNumber(TOTAL)}` }),
+    ).toBeVisible();
+    await expect(page.getByText("No invoices.")).toHaveCount(0);
   });
 });

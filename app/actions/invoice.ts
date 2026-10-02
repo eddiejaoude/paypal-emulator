@@ -6,20 +6,30 @@
  *
  * Offline-only, and honestly so: invoices only exist in `offline.db` (Studio's
  * sync does not mirror PayPal's Invoicing API), so an action here has nothing
- * to act on in any other mode. Enforced once, in `requireOffline`, because
- * hiding a button is not enforcement.
+ * to act on in any other mode. Enforced once for all three actions, in
+ * `run()` through `requireOffline`, because hiding a button is not
+ * enforcement. The refusal sentence is `INVOICE_OFFLINE_ONLY` in
+ * `lib/mode-copy.ts`, shared with the MCP `create_invoice` tool, which drives
+ * the emulator's handler without a Server Action in between and so asks the
+ * same question itself (#668).
  *
  * Each action drives the emulator's own handler rather than re-implementing
  * the transition, so the button and a developer's own POST to /api/mock reach
  * the identical state machine and fire the identical webhook.
+ *
+ * Offline-only gates the mode, not the caller, so every action also goes
+ * through `assertLocalRequest`: a tunnelled or cross-origin caller must not
+ * rewrite the developer's local invoices either (#525).
  */
 
-import { isOffline } from "@/lib/env";
 import {
   type ActionResult,
+  assertLocalRequest,
   fail,
   failThrown,
   refreshDashboard,
+  refuseInSnapshot,
+  requireOffline,
 } from "@/app/actions/result";
 import {
   handleCancelInvoice,
@@ -28,10 +38,12 @@ import {
 } from "@/lib/emulator/handlers/invoicing";
 import { getInvoiceById } from "@/lib/invoice-store";
 import { isPayPalId, parseMoney } from "@/lib/action-input";
+import { roundMinorUnits } from "@/lib/money";
 import { WEBHOOK_EVENTS } from "@/types";
 import type { Invoice } from "@/types";
 import type { EmulatorResponse, Json } from "@/lib/emulator/wire";
 import { errorBodyMessage } from "@/lib/paypal-errors";
+import { INVOICE_OFFLINE_ONLY } from "@/lib/mode-copy";
 
 export type InvoiceActionResult = ActionResult<{
   /** The webhook this action fired, so the toast can name it. */
@@ -40,13 +52,11 @@ export type InvoiceActionResult = ActionResult<{
   hrefLabel?: string;
 }>;
 
-const OFFLINE_ONLY =
-  "Invoice actions are offline-only — they drive Studio's emulator, whose " +
-  "invoices exist only in the offline database. Manage real invoices from " +
-  "your PayPal account.";
+/** Names the surface in `assertLocalRequest`'s refusal. */
+const SURFACE = "invoice action";
 
 const NOT_AN_ID =
-  "That is not an invoice id — ids are letters, digits, hyphens and " +
+  "That is not an invoice id: ids are letters, digits, hyphens and " +
   "underscores. Open the invoice from the Invoices table and try again.";
 
 /** The invoice's own page, as the toast link. */
@@ -82,7 +92,8 @@ async function run(
    */
   refusal?: () => Promise<string | null>,
 ): Promise<InvoiceActionResult> {
-  if (!(await isOffline())) return fail(OFFLINE_ONLY);
+  const offlineOnly = await requireOffline(INVOICE_OFFLINE_ONLY);
+  if (offlineOnly) return offlineOnly;
   // No path is built here — the handler is called in-process — but the id is
   // echoed into the toast link and into PayPal's own not-found wording, and
   // every lookup past this point assumes it is an id.
@@ -115,6 +126,9 @@ async function run(
 export async function sendInvoiceAction(
   id: string,
 ): Promise<InvoiceActionResult> {
+  await assertLocalRequest(SURFACE);
+  const frozen = refuseInSnapshot("Sending an invoice");
+  if (frozen) return frozen;
   return run(id, undefined, () => handleSendInvoice(id));
 }
 
@@ -167,6 +181,9 @@ export async function recordInvoicePaymentAction(
   id: string,
   amount?: number,
 ): Promise<InvoiceActionResult> {
+  await assertLocalRequest(SURFACE);
+  const frozen = refuseInSnapshot("Recording an invoice payment");
+  if (frozen) return frozen;
   // Parsed here, not `toFixed(2)`-ed into the body: an unchecked NaN reached
   // the handler as the string "NaN", which is a 400 phrased as a schema
   // violation rather than an answer the developer can act on.
@@ -205,7 +222,7 @@ async function overDue(
 ): Promise<string | null> {
   const invoice = await readInvoice();
   if (!invoice) return null;
-  const due = Math.round((invoice.amount - invoice.paidAmount) * 100) / 100;
+  const due = roundMinorUnits(invoice.amount - invoice.paidAmount);
   return Number(value) > due
     ? `A payment of ${value} exceeds the ${due.toFixed(2)} ${invoice.currency} still due on invoice ${id}.`
     : null;
@@ -215,6 +232,9 @@ async function overDue(
 export async function cancelInvoiceAction(
   id: string,
 ): Promise<InvoiceActionResult> {
+  await assertLocalRequest(SURFACE);
+  const frozen = refuseInSnapshot("Canceling an invoice");
+  if (frozen) return frozen;
   return run(id, WEBHOOK_EVENTS.INVOICE_CANCELLED, () =>
     handleCancelInvoice(id),
   );

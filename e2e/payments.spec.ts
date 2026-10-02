@@ -1,6 +1,10 @@
 import { test, expect } from "./support/coverage-fixture";
 import { authed } from "./support/api";
-import { SAMPLE_ORDERS, SAMPLE_TRANSACTIONS } from "@/lib/sample-ids";
+import {
+  SAMPLE_NAMES,
+  SAMPLE_ORDERS,
+  SAMPLE_TRANSACTIONS,
+} from "@/lib/sample-ids";
 
 test.describe("Payments", () => {
   test("the old /dashboard/orders URL permanently redirects here", async ({
@@ -111,6 +115,24 @@ test.describe("Payments", () => {
     await expect(
       row.getByRole("button", { name: /Refund|Capture|Authorize|Void|Settle/ }),
     ).toHaveCount(0);
+    // And the cell says so in words, to a screen reader as well as on
+    // screen: a bare dash here announced as nothing at all (#482). Chromium
+    // joins the visually hidden reason with a space, so the separator is
+    // matched loosely and the words are not.
+    const actions = row.getByRole("cell").last();
+    await expect(actions).toHaveText(/^no actions/);
+    await expect(actions).toHaveAccessibleName(
+      /^no actions\s?\. A Transaction Search reporting row\. Studio drives the Orders v2 lifecycle only/,
+    );
+    // A sighted keyboard user reaches the reason too: Tab from the row's
+    // last link lands on the word, and focus shows the reason as a tooltip,
+    // which a `title` never did.
+    const reason = actions.getByText(/^A Transaction Search reporting row\./);
+    await expect(reason).toHaveCSS("opacity", "0");
+    await row.getByRole("link", { name: SAMPLE_NAMES.syncedBuyer }).focus();
+    await page.keyboard.press("Tab");
+    await expect(actions.locator(":focus")).toHaveText(/^no actions/);
+    await expect(reason).toHaveCSS("opacity", "1");
 
     // The expanded timeline speaks reporting language: status S means the
     // transaction completed successfully, not that it was a capture.
@@ -225,7 +247,7 @@ test.describe("Payments", () => {
     await page.goto("/dashboard/payments?page=99");
     await expect(
       page.getByText(
-        /Page 99 doesn't exist — there are \d+ payments? across \d+ pages?\./,
+        /Page 99 doesn't exist: there are \d+ payments? across \d+ pages?\./,
       ),
     ).toBeVisible();
     await expect(page.getByText("No payments yet.")).toHaveCount(0);

@@ -1,34 +1,34 @@
 # Failure simulation
 
-The unhappy path is the hardest part of a PayPal integration — and the part you can least afford to ship untested. Studio makes it deterministic three ways: **magic amounts** pick a failure from an order's cents, **PayPal's own `PayPal-Mock-Response` header** names a failure explicitly, and **chaos settings** break everything at once. All three work offline, with no PayPal account.
+The unhappy path is the hardest part of a PayPal integration, and the part you can least afford to ship untested. Studio makes it deterministic three ways: **magic amounts** pick a failure from an order's cents, **PayPal's own `PayPal-Mock-Response` header** names a failure explicitly, and **chaos settings** break everything at once. All three work offline, with no PayPal account.
 
 ## Magic amounts
 
 The **cents of an order's amount** select a scenario at the money-moving step (capture, or authorize for AUTHORIZE-intent orders). Any other cents value behaves normally.
 
-| Amount ends in | Scenario               | Behaviour                                                                                                                                                                                                                                                                               |
-| -------------- | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `.19`          | Instrument declined    | Capture **always** fails `422 INSTRUMENT_DECLINED`. The recovery production expects: restart the approval flow so the buyer picks another funding source                                                                                                                                |
-| `.09`          | Capture denied (async) | The capture call is **accepted** (`201`) but `captures[0].status` is `DECLINED`, and `PAYMENT.CAPTURE.DENIED` fires — PayPal's asynchronous denial pattern                                                                                                                              |
-| `.29`          | Rate limited           | The **first** attempt returns `429 RATE_LIMIT_REACHED` with a real `Retry-After` header; the retry succeeds                                                                                                                                                                             |
-| `.59`          | Server error           | The **first** attempt returns `500 INTERNAL_SERVER_ERROR`; the retry succeeds                                                                                                                                                                                                           |
-| `.99`          | Slow response          | Succeeds after an 8-second stall — exercises client timeout/abort handling                                                                                                                                                                                                              |
-| `.79`          | Disputed               | The capture **succeeds**, then the buyer immediately opens a dispute: `CUSTOMER.DISPUTE.CREATED` fires and the dispute appears on the [Disputes page](/docs/disputes)                                                                                                                   |
-| `.49`          | eCheck                 | The capture returns `201` but `captures[0].status` is `PENDING` (`status_details.reason: ECHECK`) and `PAYMENT.CAPTURE.PENDING` fires — do **not** fulfil; settle or bounce it from the Payments row. Refunding before settlement fails `CAPTURE_STATUS_NOT_COMPLETED`, like production |
+| Amount ends in | Scenario               | Behaviour                                                                                                                                                                                                                                                                                  |
+| -------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `.19`          | Instrument declined    | Capture **always** fails `422 INSTRUMENT_DECLINED`. The recovery production expects: restart the approval flow so the buyer picks another funding source                                                                                                                                   |
+| `.09`          | Capture denied (async) | The capture call is **accepted** (`201`) but `captures[0].status` is `DECLINED`, and `PAYMENT.CAPTURE.DENIED` fires: PayPal's asynchronous denial pattern                                                                                                                                  |
+| `.29`          | Rate limited           | The **first** attempt returns `429 RATE_LIMIT_REACHED` with a real `Retry-After` header; the retry succeeds                                                                                                                                                                                |
+| `.59`          | Server error           | The **first** attempt returns `500 INTERNAL_SERVER_ERROR`; the retry succeeds                                                                                                                                                                                                              |
+| `.99`          | Slow response          | Succeeds after an 8-second stall, which exercises client timeout/abort handling                                                                                                                                                                                                            |
+| `.79`          | Disputed               | The capture **succeeds**, then the buyer immediately opens a dispute: `CUSTOMER.DISPUTE.CREATED` fires and the dispute appears on the [Disputes page](/docs/disputes)                                                                                                                      |
+| `.49`          | eCheck                 | The capture returns `201` but `captures[0].status` is `PENDING` (`status_details.reason: ECHECK`) and `PAYMENT.CAPTURE.PENDING` fires, so do **not** fulfill; settle or bounce it from the Payments row. Refunding before settlement fails `CAPTURE_STATUS_NOT_COMPLETED`, like production |
 
-All error bodies are PayPal-shaped — `name`, `details[].issue`, `message`, and a `debug_id` — so your error handling parses the real thing. The transient scenarios (`.29`, `.59`) fail exactly once per order and are tracked in memory: a restart re-arms them, like real transient failures.
+All error bodies are PayPal-shaped (`name`, `details[].issue`, `message`, and a `debug_id`), so your error handling parses the real thing. The transient scenarios (`.29`, `.59`) fail exactly once per order and are tracked in memory: a restart re-arms them, like real transient failures.
 
-The seeded dataset includes two ready-made magic orders (`ORD-MAGIC1` at $10.19, `ORD-MAGIC2` at $10.29) named after what they do — approve and capture them to experience the flows without creating anything.
+The seeded dataset includes two ready-made magic orders (`ORD-MAGIC1` at $10.19, `ORD-MAGIC2` at $10.29) named after what they do. Approve and capture them to experience the flows without creating anything.
 
-## Idempotency — `PayPal-Request-Id`
+## Idempotency: `PayPal-Request-Id`
 
-Send a `PayPal-Request-Id` header on POST and PATCH requests (a PayPal best practice) and the emulator honours it like production:
+Send a `PayPal-Request-Id` header on POST and PATCH requests (a PayPal best practice) and the emulator honors it like production:
 
 - **Retrying with the same id does not run the call again**: no duplicate order, no duplicate webhook. Replays carry an `x-studio-idempotent-replay: 1` header so you can see it worked.
 - **The replay shows the resource as it is now**, exactly as PayPal describes it: retry a create after the buyer approved and the replay reads `APPROVED`, not the `CREATED` the first `201` carried.
 - **The status, the body and the window are per operation.** A capture replays `200 OK`, a void replays `204 No Content`, a vault token is remembered for 3 hours and a payout for 30 days. The [emulator page](/docs/emulator#idempotent-replay) carries the table, and says which rows PayPal documents and which are Studio's approximation.
 - Keys are scoped per method + path, and definitive outcomes (2xx and business 4xx like a `422`) are cached. A replayed refusal is the same refusal: a `422` stays a `422`.
-- **Transient failures are never cached.** Retrying a `.29` capture with the _same_ request id re-executes and succeeds — exactly the retry loop production expects: keep the id across network-level retries, re-execute after transient errors.
+- **Transient failures are never cached.** Retrying a `.29` capture with the _same_ request id re-executes and succeeds. That is exactly the retry loop production expects: keep the id across network-level retries, re-execute after transient errors.
 
 ```bash
 # First call: 429. Same id again: succeeds. Same id a third time: replays the capture as 200 OK.
@@ -38,11 +38,11 @@ curl -i -X POST $BASE/v2/checkout/orders/$ID/capture \
   -H "Authorization: Bearer $TOKEN"
 ```
 
-Together, magic amounts and idempotency let you build — and prove — a fully defensive integration entirely offline: decline recovery, backoff, and retry-safe POSTs. The [failure-recovery scenario](/docs/scenarios) runs the whole gauntlet in one click.
+Together, magic amounts and idempotency let you build (and prove) a fully defensive integration entirely offline: decline recovery, backoff, and retry-safe POSTs. The [failure-recovery scenario](/docs/scenarios) runs the whole gauntlet in one click.
 
 ## PayPal's negative-testing header
 
-Magic amounts are Studio's invention: useful offline, meaningless against the sandbox. PayPal's sandbox has its own switch — a header naming the error code to simulate — and the emulator honours it, so the same request drives the same failure in both modes.
+Magic amounts are Studio's invention: useful offline, meaningless against the sandbox. PayPal's sandbox has its own switch (a header naming the error code to simulate), and the emulator honors it, so the same request drives the same failure in both modes.
 
 ```bash
 curl -X POST $BASE/v2/checkout/orders/$ID/capture \
@@ -52,36 +52,36 @@ curl -X POST $BASE/v2/checkout/orders/$ID/capture \
 ```
 
 - **A code with a magic-amount twin answers identically.** `INSTRUMENT_DECLINED`, `RATE_LIMIT_REACHED` and `INTERNAL_SERVER_ERROR` return byte-for-byte what `.19`, `.29` and `.59` return (bar the `debug_id`), because both triggers read one table in `lib/emulator/failures.ts`. Which codes exist and where PayPal documents them is `lib/emulator/mock-codes.ts`.
-- **The header wins** when a request carries both — it is the explicit instruction, which is what PayPal's docs say too.
-- **Codes are scoped per endpoint**, exactly as PayPal's error catalogue scopes them. `ORDER_ALREADY_CAPTURED` is honoured on capture and ignored on authorize, so a request that simulates here also simulates against the sandbox.
-- **A code with no Studio scenario still returns the documented envelope** — `DUPLICATE_INVOICE_ID`, `PAYER_CANNOT_PAY`, `REFUND_AMOUNT_EXCEEDED` and the rest are error _responses_, not state, so nothing has to be modelled to answer one. The order stays capturable afterwards.
-- The header is honoured on the endpoints PayPal documents it for: Orders v2 create / show / patch / authorize / capture, and Payments v2 authorizations, captures and refunds. Anywhere else it is ignored, as the sandbox ignores it.
+- **The header wins** when a request carries both, because it is the explicit instruction, which is what PayPal's docs say too.
+- **Codes are scoped per endpoint**, exactly as PayPal's error catalog scopes them. `ORDER_ALREADY_CAPTURED` is honored on capture and ignored on authorize, so a request that simulates here also simulates against the sandbox.
+- **A code with no Studio scenario still returns the documented envelope**: `DUPLICATE_INVOICE_ID`, `PAYER_CANNOT_PAY`, `REFUND_AMOUNT_EXCEEDED` and the rest are error _responses_, not state, so nothing has to be modeled to answer one. The order stays capturable afterwards.
+- The header is honored on the endpoints PayPal documents it for: Orders v2 create / show / patch / authorize / capture, and Payments v2 authorizations, captures and refunds. Anywhere else it is ignored, as the sandbox ignores it.
 
 A malformed header is ignored rather than refused: a broken test aid must not hide the response you were testing.
 
 The [recording proxy](/docs/api-proxy) forwards the header on both targets, so an app pointed at `/api/paypal` can use it. The [API Explorer](/docs/api-explorer) lists every code PayPal documents for the operation you have open, with the status it answers, and inserts the header for you.
 
-See [PayPal's negative testing guide](https://developer.paypal.com/tools/sandbox/negative-testing/request-headers/) and the [Orders v2 error catalogue](https://developer.paypal.com/api/orders/v2/error-messages).
+See [PayPal's negative testing guide](https://developer.paypal.com/tools/sandbox/negative-testing/request-headers/) and the [Orders v2 error catalog](https://developer.paypal.com/api/orders/v2/error-messages).
 
-## Chaos — breaking everything at once
+## Chaos: breaking everything at once
 
 Magic amounts and the mock header both fail **one call you already suspected**. The bugs that survive to production are in the calls you did not think to break. The [chaos section of Settings](/dashboard/settings?tab=testing#chaos) is the blunt instrument for that:
 
-| Setting           | Effect                                                                                                |
-| ----------------- | ----------------------------------------------------------------------------------------------------- |
-| **Added latency** | Milliseconds added to every emulated response — exercises timeouts and spinners a fast emulator hides |
-| **Error rate**    | Share of calls answered `500 INTERNAL_SERVER_ERROR`                                                   |
-| **429 rate**      | Share of calls answered `429 RATE_LIMIT_REACHED`, with a real `Retry-After`                           |
-| **Retry-After**   | What a chaos `429` asks callers to wait                                                               |
+| Setting           | Effect                                                                                               |
+| ----------------- | ---------------------------------------------------------------------------------------------------- |
+| **Added latency** | Milliseconds added to every emulated response; exercises timeouts and spinners a fast emulator hides |
+| **Error rate**    | Share of calls answered `500 INTERNAL_SERVER_ERROR`                                                  |
+| **429 rate**      | Share of calls answered `429 RATE_LIMIT_REACHED`, with a real `Retry-After`                          |
+| **Retry-After**   | What a chaos `429` asks callers to wait                                                              |
 
-Chaos applies to **every** emulated call — reads included, which no magic amount can do. The two rates are rolled independently, and the throttle is decided first, because PayPal admits a request before it tries to serve it. The settings persist across restarts and mode switches, so while any of them is on the header shows an amber **Chaos** chip on every dashboard page, linking straight back to the switch that turns it off.
+Chaos applies to **every** emulated call, reads included, which no magic amount can do. The two rates are rolled independently, and the throttle is decided first, because PayPal admits a request before it tries to serve it. The settings persist across restarts and mode switches, so while any of them is on the header shows an amber **Chaos** chip on every dashboard page, linking straight back to the switch that turns it off.
 
 ## Unhappy webhook delivery
 
 PayPal's webhook delivery is at-least-once and unordered. Studio's used to be neither, which made a handler with no de-duplication look exactly like a correct one. The **Delivery** control in the [Test Lab](/dashboard/sandbox) webhook simulator fixes that:
 
-- **Twice — duplicate delivery.** The same event POSTed twice with the **same `id`**. A handler that is not idempotent processes it twice; the [Webhooks page](/dashboard/webhooks) records both attempts against one event, exactly as it would for a PayPal redelivery.
-- **Two events, delivered in reverse.** Both transitions are applied to Studio's data in the order they happened, then delivered last-first — so your handler sees `PAYMENT.CAPTURE.COMPLETED` before the `PAYMENT.CAPTURE.PENDING` that preceded it.
+- **Twice: duplicate delivery.** The same event POSTed twice with the **same `id`**. A handler that is not idempotent processes it twice; the [Webhooks page](/dashboard/webhooks) records both attempts against one event, exactly as it would for a PayPal redelivery.
+- **Two events, delivered in reverse.** Both transitions are applied to Studio's data in the order they happened, then delivered last-first, so your handler sees `PAYMENT.CAPTURE.COMPLETED` before the `PAYMENT.CAPTURE.PENDING` that preceded it.
 - **Delayed by N seconds.** The delivery is queued and fires in the background, arriving long after the API call that caused it returned.
 
 Every delivery is signed with Studio's own certificate and recorded in the feed, so an unhappy delivery is verifiable end to end just like a happy one.

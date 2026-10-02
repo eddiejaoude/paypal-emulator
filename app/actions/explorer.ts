@@ -33,6 +33,7 @@ import {
   LOOPBACK_TIMEOUT_MS,
   refreshDashboard,
   type ActionResult,
+  refuseInSnapshot,
 } from "@/app/actions/result";
 import { isOffline } from "@/lib/env";
 import { getPayPalToken } from "@/lib/paypal-api";
@@ -140,19 +141,54 @@ export async function loadExplorerOperation(
   return { success: true, detail };
 }
 
-export type ExplorerSendResult = ActionResult<{
-  status?: number;
+/**
+ * What an answered send carries: the success member of {@link ExplorerSendResult}.
+ * Required exactly where the action's one success `return` always sets the
+ * field; optional only where it spreads the field in when present.
+ */
+type ExplorerAnswerFields = {
+  /** The HTTP status the target answered with. Every answer has one. */
+  status: number;
   /** What the target answered, as text, redacted and truncated for display. */
-  responseBody?: string;
+  responseBody: string;
   /** PayPal's debug id, when the answer carried one. */
   debugId?: string;
-  durationMs?: number;
+  /** The round trip through the loopback proxy, in milliseconds. */
+  durationMs: number;
   /** The idempotency key that was sent, so the UI can deep-link the row. */
   requestId?: string;
-  target?: TestLabTarget;
-  /** Populated only on a refusal this gate produced, never on an HTTP answer. */
-  violations?: ExplorerViolation[];
-}>;
+  /** Where the proxy forwarded the request, read when the answer came back. */
+  target: TestLabTarget;
+};
+
+/**
+ * Split on `success`, so `status` is required exactly where the action sets
+ * it: every answer reports `res.status`, and a send that could not happen is
+ * `success: false`. Each member names the other's fields as `?: undefined`
+ * rather than leaving them out (the answer's `error`, the refusal's answer
+ * fields), so a caller can still read `result.status` or `result.error`
+ * before narrowing and gets `number | undefined` or `string | undefined`
+ * instead of a type error, while neither member can be built carrying them.
+ *
+ * The members are plain object types, not wrapped in `ActionResult<>`: the
+ * wrapper would add nothing to the refusal, whose `success` and `error` are
+ * already declared more tightly, and would let the answer carry an
+ * `error?: string` that the action's one success `return` never sets. Both
+ * members still satisfy `useServerAction`'s
+ * `{ success: boolean; error?: string }`.
+ */
+export type ExplorerSendResult =
+  | ({
+      success: true;
+      error?: undefined;
+      violations?: undefined;
+    } & ExplorerAnswerFields)
+  | ({
+      success: false;
+      error: string;
+      /** Populated only on a refusal this gate produced, never on an HTTP answer. */
+      violations?: ExplorerViolation[];
+    } & { [K in keyof ExplorerAnswerFields]?: undefined });
 
 /**
  * Send one authored request and report what came back.
@@ -166,6 +202,8 @@ export async function sendExplorerRequest(
   draft: ExplorerDraft,
 ): Promise<ExplorerSendResult> {
   await assertLocalRequest("API Explorer");
+  const frozen = refuseInSnapshot("Sending an API Explorer request");
+  if (frozen) return frozen;
 
   const idProblem = operationIdProblem(draft.operationId);
   if (idProblem) return fail(idProblem);

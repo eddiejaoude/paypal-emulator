@@ -23,8 +23,10 @@ import {
   fail,
   refreshDashboard,
   thrownMessage,
+  refuseInSnapshot,
 } from "@/app/actions/result";
 import { addApiLog } from "@/lib/api-log-store";
+import { CONNECTION_TEST_LOG_ID_PREFIX } from "@/lib/error-groups";
 import { redactForStorage } from "@/lib/redact";
 import {
   addCredentialProfile,
@@ -196,7 +198,9 @@ async function exchangeCredentials(args: {
     responseBody: outcome.rawBody,
   });
   await addApiLog({
-    id: `test-${randomUUID()}`,
+    // The prefix is how the recurring-error inbox says Studio's own check
+    // made this call rather than the developer's app (lib/error-groups.ts).
+    id: `${CONNECTION_TEST_LOG_ID_PREFIX}${randomUUID()}`,
     method: "POST",
     path: "/v1/oauth2/token",
     status: outcome.status,
@@ -227,6 +231,8 @@ async function exchangeCredentials(args: {
  */
 export async function testCredentials(): Promise<TestCredentialsResult> {
   await assertLocalRequest("credential test");
+  const frozen = refuseInSnapshot("Testing credentials");
+  if (frozen) return frozen;
 
   const [credentials, mode, offline] = await Promise.all([
     resolveCredentials(),
@@ -336,6 +342,8 @@ export async function saveCredentialProfile(input: {
   activateAsDataSource?: boolean;
 }): Promise<CredentialProfileResult> {
   await assertLocalRequest("credential profile");
+  const frozen = refuseInSnapshot("Saving a sandbox app");
+  if (frozen) return frozen;
 
   const label = input.label.trim();
   const clientId = input.clientId.trim();
@@ -434,6 +442,8 @@ export async function switchCredentialProfile(
   id: string,
 ): Promise<CredentialProfileResult> {
   await assertLocalRequest("credential profile");
+  const frozen = refuseInSnapshot("Switching sandbox apps");
+  if (frozen) return frozen;
   if (!readCredentialProfilesForWrite().some((p) => p.id === id)) {
     return fail(`No credential profile named "${id}".`);
   }
@@ -500,6 +510,8 @@ export async function removeCredentialProfile(
   options: { deleteData?: boolean } = {},
 ): Promise<CredentialProfileResult> {
   await assertLocalRequest("credential profile");
+  const frozen = refuseInSnapshot("Removing a sandbox app");
+  if (frozen) return frozen;
   const removed = await activateProfile({ removing: id }, async () => {
     const gone = await deleteCredentialProfile(id);
     if (gone && options.deleteData) {

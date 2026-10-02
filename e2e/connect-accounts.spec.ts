@@ -61,12 +61,26 @@ test.describe("Connect wizard", () => {
 
   test("each client flavour shows its own sample", async ({ page }) => {
     await page.goto("/dashboard/connect");
-    const flavours = page.getByRole("tablist", { name: "Client flavour" });
+    const flavours = page.getByRole("tablist", { name: "Client flavor" });
 
     await flavours.getByRole("tab", { name: "Official SDK" }).click();
     await expect(
       page.getByText("lib/paypal.ts", { exact: true }),
     ).toBeVisible();
+    // The SDK has no base URL, so its offline path is the preload (#308):
+    // the file itself, and the start line that aims it at Studio's proxy.
+    await expect(
+      page.getByText("studio-redirect.mjs", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page
+        .locator("div")
+        .filter({
+          has: page.getByText("terminal", { exact: true }),
+          hasText: "npm run dev",
+        })
+        .last(),
+    ).toContainText("/api/paypal NODE_OPTIONS=--import=./studio-redirect.mjs");
 
     await flavours.getByRole("tab", { name: "Fetch client (offline)" }).click();
     await expect(

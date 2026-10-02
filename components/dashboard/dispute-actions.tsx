@@ -20,7 +20,10 @@ import {
 import { Button } from "@/components/ui/button";
 import { NoActions } from "@/components/ui/empty-state";
 import { actionLink, actionMessage, useToast } from "@/components/ui/toast";
-import { useServerAction } from "@/components/ui/use-server-action";
+import {
+  settledFocusIsFree,
+  useServerAction,
+} from "@/components/ui/use-server-action";
 
 interface Props {
   disputeId: string;
@@ -83,8 +86,17 @@ export function DisputeActions({
   const acceptRef = useRef<HTMLButtonElement>(null);
   const terminalRef = useRef<HTMLSpanElement>(null);
   const returnTo = useRef<OpenForm | null>(null);
+  // Set by a failed action that reopens its form, read once by the effect
+  // below. A ref, like returnTo: nothing renders from it.
+  const reopenedBySettle = useRef(false);
 
   useEffect(() => {
+    // A form the developer opened always takes focus: their own press is
+    // what unmounted the trigger. A form a failed action reopened takes it
+    // only if they have not moved on while it was pending.
+    const settled = reopenedBySettle.current;
+    reopenedBySettle.current = false;
+    if (settled && !settledFocusIsFree()) return;
     if (open === "accept") {
       keepRef.current?.focus();
       return;
@@ -125,7 +137,9 @@ export function DisputeActions({
     };
     const target = destinations[successDestination].current;
     if (!target) return;
-    target.focus();
+    // Cleared either way: a destination the developer has left behind must
+    // not be revived by a later render that finds focus on the body.
+    if (settledFocusIsFree()) target.focus();
     setSuccessDestination(null);
   }, [
     // The four props below are never read in this effect: each is the mount
@@ -178,6 +192,7 @@ export function DisputeActions({
         });
       },
       onError: (message) => {
+        if (wasOpen) reopenedBySettle.current = true;
         setOpen(wasOpen);
         toast.error(message);
       },

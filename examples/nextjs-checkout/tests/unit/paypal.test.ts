@@ -234,6 +234,7 @@ describe("PayPal client boundaries", () => {
       )
       .mockReturnValueOnce(exchange.promise);
     vi.stubGlobal("fetch", fetchMock);
+    const consoleWarn = vi.spyOn(console, "warn").mockImplementation(() => {});
 
     const first = captureOrder("ORDER-1", "request-1", "studio");
     const second = captureOrder("ORDER-2", "request-2", "studio");
@@ -251,6 +252,8 @@ describe("PayPal client boundaries", () => {
     expect(
       new Headers(fetchMock.mock.calls[2]?.[1]?.headers).get("Authorization"),
     ).toBe("Bearer shared-token");
+    // Only a failed exchange leaves the joiner a line to follow.
+    expect(consoleWarn).not.toHaveBeenCalled();
   });
 
   it("retries one rate limit with the original operation id", async () => {
@@ -313,10 +316,57 @@ describe("PayPal client boundaries", () => {
     });
     expect(consoleError).toHaveBeenCalledWith({
       event: "paypal_api_error",
+      requestId: "request-1",
+      target: "studio",
+      path: "/v2/checkout/orders/ORDER-1/capture",
       status: 422,
       errorName: "UNPROCESSABLE_ENTITY",
       issue: "INSTRUMENT_DECLINED",
       debugId: "debug-declined",
+    });
+  });
+
+  it("logs a failed shared token exchange once, and points the joiner at its id", async () => {
+    const exchange = Promise.withResolvers<Response>();
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockReturnValueOnce(exchange.promise);
+    vi.stubGlobal("fetch", fetchMock);
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+    const consoleWarn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    const first = captureOrder("ORDER-1", "request-1", "studio");
+    const second = captureOrder("ORDER-2", "request-2", "studio");
+    exchange.resolve(
+      jsonResponse({ name: "invalid_client", debug_id: "debug-token" }, 401),
+    );
+    const results = await Promise.all([first, second]);
+
+    // One exchange went to PayPal, so one line describes it, under the id of
+    // the caller that started it. The caller that joined gets one line about
+    // the join, naming that id, so its own id still leads to the error.
+    expect(results).toEqual([
+      expect.objectContaining({ ok: false }),
+      expect.objectContaining({ ok: false }),
+    ]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(consoleError).toHaveBeenCalledExactlyOnceWith({
+      event: "paypal_api_error",
+      requestId: "request-1",
+      target: "studio",
+      path: "/v1/oauth2/token",
+      status: 401,
+      errorName: "invalid_client",
+      issue: null,
+      debugId: "debug-token",
+    });
+    expect(consoleWarn).toHaveBeenCalledExactlyOnceWith({
+      event: "paypal_token_exchange_shared",
+      requestId: "request-2",
+      sharedWith: "request-1",
+      target: "studio",
     });
   });
 
@@ -421,6 +471,7 @@ describe("PayPal client boundaries", () => {
       // reports as one sentence is still recoverable.
       expect(consoleError).toHaveBeenCalledWith({
         event: "paypal_request_failed",
+        requestId: "request-1",
         target,
         path: "/v1/oauth2/token",
         address,
@@ -471,6 +522,7 @@ describe("PayPal client boundaries", () => {
           "paypal-transmission-time": "2026-09-10T12:00:00Z",
           "x-studio-webhook-id": "forwarded-webhook",
         }),
+        requestId: "request-1",
         target: "studio",
       }),
     ).resolves.toEqual({ ok: true, value: true });
@@ -553,6 +605,7 @@ describe("PayPal client boundaries", () => {
           "paypal-transmission-time": "2026-09-10T12:00:00Z",
           "x-studio-webhook-id": "forwarded-webhook",
         }),
+        requestId: "request-1",
         target: "studio",
       }),
     ).resolves.toEqual({ ok: true, value: true });

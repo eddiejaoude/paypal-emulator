@@ -1,11 +1,8 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { JourneyDetail } from "@/components/dashboard/journey-detail";
-import {
-  buildJourneyFor,
-  buildJourneyForResource,
-  getJourneyRow,
-} from "@/lib/journey-store";
+import { buildJourney } from "@/lib/journey-model";
+import { resolveJourneyEvidence } from "@/lib/journey-store";
 
 export const metadata: Metadata = { title: "Journey" };
 
@@ -40,11 +37,12 @@ export default async function JourneyDetailPage({
   searchParams,
 }: PageProps) {
   const [{ id }, query] = await Promise.all([params, searchParams]);
-  const row = await getJourneyRow(id);
-  if (row && row.status === "discarded") notFound();
-  const journey = row
-    ? await buildJourneyFor(row)
-    : await buildJourneyForResource(id);
-  if (!journey) notFound();
-  return <JourneyDetail journey={journey} arrived={query.saved === "1"} />;
+  const evidence = await resolveJourneyEvidence(id);
+  if (!evidence) notFound();
+  return (
+    <JourneyDetail
+      journey={buildJourney(evidence)}
+      arrived={query.saved === "1"}
+    />
+  );
 }

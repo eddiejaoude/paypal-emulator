@@ -221,6 +221,81 @@ test.describe("Recording API proxy", () => {
     ).toBeVisible();
   });
 
+  test("recurring failures group into one inbox entry that opens exactly its calls", async ({
+    page,
+    request,
+  }) => {
+    // The same PayPal issue on two different orders: one endpoint once the
+    // order id is folded, so one group however many other suites added to it.
+    const ids: string[] = [];
+    for (const amount of ["33.00", "34.00"]) {
+      const { id } = await createOrder(request, { base: PROXY, amount });
+      const capture = await request.post(
+        `${PROXY}/v2/checkout/orders/${id}/capture`,
+        { headers: await authed(request) },
+      );
+      expect(capture.status()).toBe(422);
+      ids.push(id);
+    }
+
+    await page.goto("/dashboard/requests");
+    await page.getByRole("link", { name: "Group recurring errors" }).click();
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Recurring errors" }),
+    ).toBeVisible();
+    await expectNoSeriousA11yViolations(page, "/dashboard/requests/errors");
+
+    const group = page
+      .getByTestId("error-group")
+      .filter({ hasText: "/v2/checkout/orders/{id}/capture" })
+      .filter({ hasText: "ORDER_NOT_APPROVED" })
+      .filter({ hasText: "Recording proxy" });
+    await expect(group).toHaveCount(1);
+    // Keyboard first: the summary is the disclosure's control.
+    await group.locator("summary").focus();
+    await page.keyboard.press("Enter");
+    await expect(group.getByText("Every call in this group")).toBeVisible();
+    for (const id of ids) {
+      await expect(
+        group.getByText(`/v2/checkout/orders/${id}/capture`, { exact: true }),
+      ).toBeVisible();
+    }
+    await expect(
+      group.getByText("ORDER_NOT_APPROVED", { exact: true }).last(),
+    ).toBeVisible();
+    await expect(group.getByText(/Likely cause:/)).toBeVisible();
+
+    const members = await group.locator("tbody tr").count();
+    await group
+      .getByRole("link", { name: /^Show these \d+ calls? in API Requests$/ })
+      .click();
+    await expect(page).toHaveURL(
+      /\/dashboard\/requests\?errorGroup=[0-9a-f]{16}$/,
+    );
+    await expect(page.getByText("Calls in one error group")).toBeVisible();
+    const rows = page
+      .locator("tbody tr")
+      .filter({ hasText: "/v2/checkout/orders/" });
+    await expect(rows).toHaveCount(Math.min(members, 20));
+    for (const id of ids) {
+      await expect(
+        rows.filter({ hasText: `/v2/checkout/orders/${id}/capture` }),
+      ).toHaveCount(1);
+    }
+  });
+
+  test("an error group link that names no group says so and offers the inbox", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/requests?errorGroup=0000000000000000");
+    await expect(
+      page.getByText("No recorded call belongs to this error group now."),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "Open recurring errors" }),
+    ).toHaveAttribute("href", "/dashboard/requests/errors");
+  });
+
   test("the setup callout shows the one-URL config", async ({ page }) => {
     await page.goto("/dashboard/requests");
     await expect(
@@ -495,8 +570,21 @@ test.describe("Correlating calls with a resource", () => {
         page.getByRole("link", { name: `Open the timeline for ${id}` }),
       ).toHaveAttribute("href", `/dashboard/payments/${reportingRowKey}`);
 
+      // A SOFT navigation: the panel above only opens once the page has
+      // hydrated, so Enter is the router's. app/dashboard/loading.tsx lets
+      // the router commit the URL with its skeleton before the server has
+      // rendered the page, so waitForURL resolves on "Loading", and the 5s
+      // the content assertion below gets was also paying for that render.
+      // On a loaded full gate it did not cover it (#508). The skeleton
+      // leaving is the soft navigation's equivalent of a hard one's `load`
+      // event, and waitFor holds no budget of its own (the action timeout,
+      // unset here, as waitForURL's navigation timeout is), so the
+      // assertions below measure the page, not the machine.
       await timeline.press("Enter");
       await page.waitForURL(`**/dashboard/payments/${reportingRowKey}`);
+      await page
+        .getByTestId("dashboard-loading")
+        .waitFor({ state: "detached" });
       // The reporting row, told from the order by what only it shows.
       await expect(
         page.getByText("PayPal transaction ID", { exact: true }),
@@ -713,6 +801,45 @@ test.describe("Edit and resend", () => {
   });
 });
 
+test.describe("Recorded request as code", () => {
+  test("a recorded call is written as an SDK call, and the token exchange says why it is not", async ({
+    page,
+    request,
+  }) => {
+    await createOrder(request, { base: PROXY, amount: "53.53" });
+
+    await page.goto("/dashboard/requests");
+    const row = page
+      .locator("tbody tr")
+      .filter({ hasText: "/v2/checkout/orders" })
+      .first();
+    await row.getByRole("button", { name: /Expand request POST/ }).click();
+    await page.getByRole("button", { name: "Show code", exact: true }).click();
+
+    const sdk = page.getByRole("tabpanel", { name: "TypeScript SDK" });
+    await expect(sdk).toContainText("OrdersController.createOrder");
+    await expect(sdk).toContainText('value: "53.53"');
+    // The recorded Authorization is a mask, and no mask or token is copied
+    // into code a developer pastes.
+    await expect(sdk).not.toContainText("Bearer");
+
+    await request.post(`${PROXY}/v1/oauth2/token?e2e-code=1`, {
+      headers: { Authorization: `Basic ${BASIC}` },
+      form: { grant_type: "client_credentials" },
+    });
+    await page.reload();
+    const token = page
+      .locator("tbody tr")
+      .filter({ hasText: "/v1/oauth2/token?e2e-code=1" })
+      .first();
+    await token.getByRole("button", { name: /Expand request POST/ }).click();
+    await page.getByRole("button", { name: "Show code", exact: true }).click();
+    await expect(
+      page.getByRole("tabpanel", { name: "TypeScript SDK" }),
+    ).toContainText("requests and renews its own access token");
+  });
+});
+
 test.describe("Exports", () => {
   test("Export HAR downloads a HAR 1.2 file that parses, with no credentials", async ({
     page,
@@ -812,11 +939,15 @@ test.describe("Exports", () => {
       key: "authorization",
       value: "Bearer {{PAYPAL_ACCESS_TOKEN}}",
     });
-    // The variable ships EMPTY: the collection is runnable once the developer
-    // supplies their own token, and never before.
-    expect(
-      collection.variable.find((v) => v.key === "PAYPAL_ACCESS_TOKEN")?.value,
-    ).toBe("");
+    // The variables ship EMPTY: the collection is runnable once the developer
+    // supplies their own credentials, and never before.
+    for (const key of [
+      "PAYPAL_ACCESS_TOKEN",
+      "PAYPAL_CLIENT_ID",
+      "PAYPAL_CLIENT_SECRET",
+    ]) {
+      expect(collection.variable.find((v) => v.key === key)?.value).toBe("");
+    }
     expect(saved).not.toContain(token);
   });
 });
