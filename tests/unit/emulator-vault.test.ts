@@ -769,6 +769,39 @@ describe("vaulting through an order", () => {
     expect(all.some((t) => t.orderId === String(body(denied).id))).toBe(false);
   });
 
+  it("authorizes a saved card in the create call for intent AUTHORIZE", async () => {
+    // Not measured on its own: a saved method is an instrument in hand like a
+    // card number, so it follows the card measurement (#691).
+    const saved = await call("POST", ["v3", "vault", "payment-tokens"], {
+      customer: { merchant_customer_id: "authorizer@personal.example.com" },
+      payment_source: { card: PLAIN_CARD },
+    });
+    const created = await call(
+      "POST",
+      ["v2", "checkout", "orders"],
+      orderRequest(
+        { card: { vault_id: String(body(saved).id) } },
+        "66.00",
+        "AUTHORIZE",
+      ),
+    );
+    expect(created.status).toBe(201);
+    expect(body(created).status).toBe("COMPLETED");
+    expect(at(payments(created, "authorizations"), 0).status).toBe("CREATED");
+
+    const again = await call("POST", [
+      "v2",
+      "checkout",
+      "orders",
+      String(body(created).id),
+      "authorize",
+    ]);
+    expect(again.status).toBe(422);
+    expect(at(body(again).details as Array<{ issue: string }>, 0).issue).toBe(
+      "ORDER_ALREADY_AUTHORIZED",
+    );
+  });
+
   it("refuses an order paid with a token that does not exist", async () => {
     const refused = await call(
       "POST",

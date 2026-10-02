@@ -313,6 +313,11 @@ async function resolveVaultedSource(
  * and sandbox refuses exactly that call; the emulator follows the
  * measurement, because that refusal is what an integration meets.
  *
+ * A saved method (`payment_source.card.vault_id`, `payment_source.paypal
+ * .vault_id`, or the `token` shape) is an instrument in hand too, so an
+ * AUTHORIZE order paid with one is authorized here as well. That follows the
+ * card measurement above; no saved method was measured with intent AUTHORIZE.
+ *
  * Three outcomes, the same for both intents:
  *   • a rejection trigger in the card's name → `201 COMPLETED` whose CAPTURE
  *     is DECLINED, or whose AUTHORIZATION is DENIED (measured with

@@ -93,6 +93,13 @@ call. A saved card is charged the same way with
 a `BILLING_AGREEMENT`, which is what a saved PayPal wallet is, so the emulator
 accepts a vault id there too.
 
+With intent `AUTHORIZE`, a saved method is authorized in the create call
+instead: the order comes back `COMPLETED` with a `CREATED` authorization
+inside it, and a later `/v2/checkout/orders/{id}/authorize` is refused with
+`422 ORDER_ALREADY_AUTHORIZED`. This follows what sandbox answered for a card
+number (see [Cards, 3D Secure and declines](#cards-3d-secure-and-declines));
+a saved method with intent `AUTHORIZE` was not measured on its own.
+
 ## Vaulting during a purchase
 
 Add the instruction to the source and the token is minted when the capture
