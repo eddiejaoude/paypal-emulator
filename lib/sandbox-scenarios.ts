@@ -77,6 +77,12 @@ export interface SandboxScenario {
    * Body members filled in leaf by leaf: each leaf is written only while the
    * draft has no value there yet, so a request the developer already built
    * keeps its own amount, and a half-built one keeps what was typed.
+   *
+   * A leaf under a member `body` also sets is the exception: `applyScenario`
+   * writes `body` first, so that leaf lands on the member just replaced and
+   * is written every time, whatever the draft held. That is the card's
+   * expiry: after an insert it is always the scenario's, and the developer's
+   * to change afterwards.
    */
   fill?: Readonly<Record<string, unknown>>;
   /** The `mock_application_codes` value the scenario sends. */
@@ -427,7 +433,11 @@ export interface ScenarioValue {
   /** A body field (`payment_source.card.number`) or a header name. */
   field: string;
   value: string;
-  /** True for a fill-in, written only where the draft has nothing. */
+  /**
+   * True for a fill-in: written only where the draft has nothing, except
+   * under a member `body` replaces, where it is written every time (see
+   * `SandboxScenario.fill`).
+   */
   onlyIfBlank: boolean;
 }
 
