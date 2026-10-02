@@ -746,6 +746,14 @@ describe("UI labels the docs quote in bold", () => {
     ]);
   });
 
+  // An explicit timeout, because this test's cost is CPU, not waiting:
+  // `renderedText()` parses and walks every file in `UI_SOURCES` with the
+  // TypeScript compiler. Measured on an M4 Pro: about 200ms alone, about
+  // 500ms under coverage instrumentation, and 5771ms once inside a full
+  // `COVERAGE=1` run while other suites shared the CPU, which tripped
+  // vitest's default 5s and failed a commit that changed one PNG (#656).
+  // The parse has one caller, so caching it would save nothing; the
+  // timeout only bounds a hang, and 30s is still a hard stop for one.
   it("every label a doc quotes is text the app renders", () => {
     const rendered = renderedText();
     // The population is the one `DOC_FILES` declares, repo docs included.
@@ -775,7 +783,7 @@ describe("UI labels the docs quote in bold", () => {
         `${label.file}:${label.line}: **${label.text}** is on no surface`,
     );
     expect(drifted, drifted.join("\n")).toEqual([]);
-  });
+  }, 30_000);
 
   it("carries no allowlist entry the docs have stopped quoting", () => {
     // Same reasoning as the path allowlist: an entry the docs no longer name
