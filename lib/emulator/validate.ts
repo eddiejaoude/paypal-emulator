@@ -41,7 +41,7 @@ import { CURRENCY_CODE } from "@/lib/money";
  * `PATCH /v2/checkout/orders/{id}`, whose request IS a document edit, so
  * "you cannot patch that field" and "that operation cannot be honored" are
  * schema failures there rather than business ones; `INVALID_PATCH_PATH` is
- * the v1 patch families' (see below).
+ * the Billing and Catalog v1 patch families' (see below).
  *
  * Sources: the 400 examples in PayPal's own specs (`create_400_bad_request`
  * in openapi/checkout_orders_v2.json, `capture_refund_400_invalid_request` in
