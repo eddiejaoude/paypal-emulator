@@ -36,12 +36,15 @@ import { CURRENCY_CODE } from "@/lib/money";
  * (lib/emulator/openapi) — a length, an array bound, or a field the spec
  * refuses outright. `INVALID_CAPTURE_TYPE` is the one name that belongs to a
  * single request TYPE rather than to a shape; TYPE_ISSUES in
- * lib/emulator/openapi/schema.ts says why it is not a handler's. The last
+ * lib/emulator/openapi/schema.ts says why it is not a handler's.
+ * `INVALID_CAPTURE_AMOUNT` is the other capture-only name, and it IS a
+ * handler's: no schema rule can see that a value is negative, so
+ * lib/emulator/handlers/subscriptions.ts adds it. The last
  * four name a JSON-PATCH failure. Three of them belong to
  * `PATCH /v2/checkout/orders/{id}`, whose request IS a document edit, so
  * "you cannot patch that field" and "that operation cannot be honored" are
  * schema failures there rather than business ones; `INVALID_PATCH_PATH` is
- * the v1 patch families' (see below).
+ * the Billing and Catalog v1 patch families' (see below).
  *
  * Sources: the 400 examples in PayPal's own specs (`create_400_bad_request`
  * in openapi/checkout_orders_v2.json, `capture_refund_400_invalid_request` in
@@ -57,18 +60,24 @@ import { CURRENCY_CODE } from "@/lib/money";
  * and a `capture_type` outside its enum is `INVALID_CAPTURE_TYPE` — not the
  * `INVALID_STRING_LENGTH` and `INVALID_PARAMETER_VALUE` the published shapes
  * imply. A measurement of the runtime outranks an example in a document,
- * because the runtime is what an integration meets.
+ * because the runtime is what an integration meets. The same endpoint sends
+ * `/amount/value INVALID_CAPTURE_AMOUNT` beside INVALID_PARAMETER_VALUE for
+ * a negative amount (#318 measured the pair, #611 emits it).
  *
- * `INVALID_PATCH_PATH` is measured too, on the four v1 patch routes (issue
- * #418, credentialed, three probe rounds): a patch `path` that is not a
- * string answers `400 /0/path INVALID_PATCH_PATH` on plans, subscriptions,
- * products and webhook endpoints, where the walker's own shape name would
- * say `INVALID_PARAMETER_SYNTAX`. It is the family's name and not the
- * walker's, so it travels in `IssueVocabulary` below rather than in a table
- * keyed by the vendored type: the same `patch` schema shape is vendored into
- * four documents, and Orders v2 answers that mistake in another vocabulary
- * entirely (422 `path` INVALID_JSON_POINTER_FORMAT, from
- * lib/emulator/handlers/orders.ts).
+ * `INVALID_PATCH_PATH` is measured too, on the v1 patch routes (issue #418,
+ * credentialed, three probe rounds): a patch `path` that is not a string
+ * answers `400 /0/path INVALID_PATCH_PATH` on plans, subscriptions and
+ * products, where the walker's own shape name would say
+ * `INVALID_PARAMETER_SYNTAX`. It is the family's name and not the walker's,
+ * so it travels in `IssueVocabulary` below rather than in a table keyed by
+ * the vendored type: the same `patch` schema shape is vendored into four
+ * documents, and two of them answer that mistake in another vocabulary
+ * entirely. Orders v2 says 422 `path` INVALID_JSON_POINTER_FORMAT, from
+ * lib/emulator/handlers/orders.ts. Webhook endpoints said
+ * INVALID_PATCH_PATH in #418 and no longer do: #613 measured the legacy
+ * `400 INVALID_WEBHOOK_PATCH_REQUEST` for a scalar and
+ * `/0/path MALFORMED_REQUEST_JSON` for a structure, from
+ * lib/emulator/handlers/webhooks.ts.
  */
 export type ValidationIssue =
   | "MISSING_REQUIRED_PARAMETER"
@@ -80,6 +89,7 @@ export type ValidationIssue =
   | "INVALID_ARRAY_MAX_ITEMS"
   | "NOT_SUPPORTED"
   | "INVALID_CAPTURE_TYPE"
+  | "INVALID_CAPTURE_AMOUNT"
   | "FIELD_NOT_PATCHABLE"
   | "INVALID_PATCH_OPERATION"
   | "INVALID_PATCH_PATH"
@@ -238,7 +248,8 @@ export interface IssueVocabulary {
   /**
    * What this family calls a JSON-patch `path` that is not a string — or null
    * where the walker's own shape name stands, which is every family that
-   * publishes no `patch` schema and Orders v2, whose handler owns the field.
+   * publishes no `patch` schema, plus Orders v2 and Webhooks v1, whose
+   * handlers own the field (#418, #613).
    */
   readonly patchPath: ValidationIssue | null;
 }
@@ -255,14 +266,14 @@ export const SUBSCRIPTIONS_V1_ISSUES: IssueVocabulary = {
 };
 
 /**
- * Catalog Products v1 and Webhooks Management v1: shape names for everything
- * #228 measured on Subscriptions v1, because neither was probed on that axis,
- * plus the patch-path name #418 measured on both of them.
+ * Catalog Products v1: shape names for everything #228 measured on
+ * Subscriptions v1, because it was not probed on that axis, plus the
+ * patch-path name #418 measured on it.
  *
- * Two families share one constant because the measurement is the same and a
- * second copy of it would be a second thing to keep true; they are named
- * separately in FAMILY_ISSUES (lib/emulator/openapi/index.ts), which is where
- * a later probe would split them.
+ * Webhooks Management v1 shared this constant until #613 measured its
+ * patch-path answer apart (lib/emulator/handlers/webhooks.ts owns it now),
+ * which left it nothing the shape names do not already say, so it is absent
+ * from FAMILY_ISSUES (lib/emulator/openapi/index.ts).
  */
 export const V1_PATCH_ISSUES: IssueVocabulary = {
   domain: null,
@@ -275,11 +286,13 @@ export const V1_PATCH_ISSUES: IssueVocabulary = {
  * Measured for Orders v2 (above); unmeasured for the rest, which keep the
  * names they have always answered rather than borrowing another family's.
  *
- * `patchPath: null` is Orders v2's measured answer rather than an absence:
- * sandbox refuses a non-string patch `path` there with
- * `422 path INVALID_JSON_POINTER_FORMAT` (#418), a status this gate cannot
- * send, so the field is `handlerOwned` in the slice and
- * lib/emulator/handlers/orders.ts answers it.
+ * `patchPath: null` is a measured answer rather than an absence on the two
+ * families whose handler owns the field: sandbox refuses a non-string patch
+ * `path` on Orders v2 with `422 path INVALID_JSON_POINTER_FORMAT` (#418)
+ * and on Webhooks v1 with the legacy `400 INVALID_WEBHOOK_PATCH_REQUEST`
+ * (#613), envelopes this gate cannot send, so the field is `handlerOwned`
+ * in both slices and lib/emulator/handlers/orders.ts and webhooks.ts answer
+ * it.
  */
 export const SHAPE_NAMED_ISSUES: IssueVocabulary = {
   domain: null,
@@ -415,10 +428,17 @@ export function validationError(
   return invalidRequest(unique, decoration);
 }
 
-/** The envelope itself, around details that are already unique. */
-function invalidRequest(
+/**
+ * The envelope itself, around details that are already unique.
+ *
+ * `decoration: null` sends `links: []`, which is what a v1 family answers
+ * when its request DESERIALIZER refused the body (#264, #662): see
+ * `LinkDecoration` in lib/emulator/wire.ts and `structureRefusal` in
+ * lib/emulator/openapi/index.ts, its one caller with null.
+ */
+export function invalidRequest(
   details: ValidationDetail[],
-  decoration: LinkDecoration,
+  decoration: LinkDecoration | null,
 ): EmulatorResponse {
   return {
     status: 400,
@@ -432,7 +452,10 @@ function invalidRequest(
       // it goes by API FAMILY: Orders v2's 400 sends `encType`, every v1 400
       // sends `method` (issue #218, both runs). `LinkDecoration` in
       // lib/emulator/wire.ts documents the map.
-      links: [informationLink("INVALID_REQUEST", decoration)],
+      links:
+        decoration === null
+          ? []
+          : [informationLink("INVALID_REQUEST", decoration)],
     },
   };
 }
@@ -476,10 +499,11 @@ export function validationFailure(detail: ValidationDetail): EmulatorResponse {
  * will measure them (tests/contract/support/scenarios.ts).
  *
  * Webhooks v1 is deliberately not a caller: it publishes the same `patch`
- * schema but answers its own business refusals in the legacy gateway
- * envelope (`WEBHOOK_PATCH_REQUEST_NO_CHANGE`, measured in #418), and no
- * probe has sent it a `move`. Its handler keeps the refusal it has always
- * answered rather than borrowing a name from a route it was not measured on.
+ * schema but answers its own refusals in the legacy gateway envelope
+ * (`WEBHOOK_PATCH_REQUEST_NO_CHANGE` in #418, `INVALID_WEBHOOK_PATCH_REQUEST`
+ * in #613), and no probe has sent it a `move`. Its handler keeps the
+ * refusal it has always answered rather than borrowing a name from a route
+ * it was not measured on.
  */
 export function unsupportedPatchOperation(
   operations: readonly unknown[],

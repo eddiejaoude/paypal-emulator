@@ -894,7 +894,7 @@ export async function ensureSchema(db: Client): Promise<void> {
         currency         TEXT NOT NULL DEFAULT 'USD',
         customer         TEXT NOT NULL DEFAULT '',
         -- What a resolution refunded (dispute_outcome.amount_refunded).
-        -- NULL until the dispute resolves, and on a seller-favour outcome,
+        -- NULL until the dispute resolves, and on a seller-favor outcome,
         -- where no money moves.
         refunded_amount  REAL,
         created_at       TEXT NOT NULL,

@@ -195,13 +195,17 @@ export async function handleAddTracking(
   };
 }
 
+/** The three tracker fields PayPal lets a patch address. */
+const TRACKER_PATCH_PATHS = ["/status", "/items", "/notify_payer"] as const;
+
 /**
  * Update or cancel a tracker — the `edit` link every tracker carries.
  *
  * A JSON-patch array, of which PayPal supports exactly three paths:
  * `status` (replace, and only to CANCELLED), `items` (replace) and
- * `notify_payer` (replace or add). 204 No Content on success, and 422 when
- * the tracker has already been cancelled.
+ * `notify_payer` (replace or add). 204 No Content on success, 422 when the
+ * tracker has already been cancelled, and 422 NOT_PATCHABLE for any other
+ * path.
  * https://developer.paypal.com/docs/api/orders/v2/#orders_trackers_patch
  */
 export async function handlePatchTracker(
@@ -247,24 +251,15 @@ export async function handlePatchTracker(
         ["replace", "add"],
         "Only the replace and add operations are supported on a tracker.",
       ),
-      // A `path` that is not a string reaches this rule because the
-      // checkout_orders_v2 slice hands `path` to the handlers
-      // (scripts/vendor-openapi.mjs). Sandbox answers `path: 42` here
-      // 500 INTERNAL_SERVICE_ERROR with no details (#433, three runs). That
-      // is a server fault, and copying it would tell a client to retry a
-      // request that can never succeed, so the emulator refuses it like any
-      // other unpatchable path and the compatibility matrix records the
-      // difference. How sandbox names an unpatchable STRING path is #623.
-      oneOf(
-        `/${index}/path`,
-        patch.path,
-        ["/status", "/items", "/notify_payer"],
-        "A tracker patch can address /status, /items or /notify_payer.",
-      ),
+      // `/status` and not `/${index}/value`: sandbox names the tracker's
+      // own field, without the patch index, when a status patch carries
+      // anything but CANCELLED (#623, measured 2026-10-01 on a captured
+      // card order: `value: "SHIPPED"` is 400 INVALID_REQUEST `/status`
+      // INVALID_PARAMETER_VALUE, location body).
       ...(patch.path === "/status"
         ? [
             oneOf(
-              `/${index}/value`,
+              "/status",
               patch.value,
               ["CANCELLED"],
               "Only patching status to CANCELLED is supported.",
@@ -274,6 +269,36 @@ export async function handlePatchTracker(
     ]),
   ]);
   if (invalid) return invalid;
+
+  // A path outside the three is a 422, not one more 400 detail: sandbox
+  // answers `path: "/carrier"` 422 UNPROCESSABLE_ENTITY, field `path`
+  // without the index, issue NOT_PATCHABLE, location body (#623, measured
+  // 2026-10-01). It runs after the 400s above, so a request that is both
+  // malformed and aimed at the wrong field reports the malformation; the
+  // probe sent each mistake alone, so no measurement pins that order.
+  //
+  // A `path` that is not a string takes the same answer. It reaches this
+  // rule because the checkout_orders_v2 slice hands `path` to the handlers
+  // (scripts/vendor-openapi.mjs), and sandbox answers `path: 42` 500
+  // INTERNAL_SERVICE_ERROR with no details (#433, three runs). That is a
+  // server fault, and copying it would tell a client to retry a request
+  // that can never succeed, so the emulator answers it as sandbox answers
+  // an unpatchable string path, and the compatibility matrix records the
+  // difference. An absent `path` is not judged here: what sandbox answers
+  // for one has not been measured (#717).
+  const unpatchable = patches.some(
+    (patch) =>
+      patch.path !== undefined &&
+      !TRACKER_PATCH_PATHS.some((path) => path === patch.path),
+  );
+  if (unpatchable) {
+    return unprocessable(
+      "NOT_PATCHABLE",
+      "Cannot be patched: a tracker patch can address /status, /items or " +
+        "/notify_payer.",
+      { field: "path", location: "body" },
+    );
+  }
 
   const updated: OrderTracker = { ...tracker, updatedAt: nowIso() };
   for (const patch of patches) {

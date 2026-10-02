@@ -117,8 +117,9 @@ const ERROR_DOCS = "https://developer.paypal.com/api/rest/responses/";
  * string. One family, so "by family" is not the axis: what the two share is
  * the LAYER that answered, and the corroboration is that neither reached
  * path-parameter validation (the malformed `subscription_id` detail every
- * other answer to the same request carries is absent). Orders v2 is
- * unmeasured for this class.
+ * other answer to the same request carries is absent). Orders v2 keeps its
+ * link on both deserializer refusals measured there (a patch member that is
+ * not an object, #318; a structure where a string belongs, #662).
  *
  * A refusal from PayPal's validator rather than its deserializer keeps the
  * link: `POST /v1/billing/subscriptions` with `plan_id: 123` answered
@@ -130,28 +131,28 @@ const ERROR_DOCS = "https://developer.paypal.com/api/rest/responses/";
  * lib/emulator/openapi/schema.ts). So sandbox's discriminator is the layer:
  * a structure given a non-structure, or the reverse, fails the
  * deserializer. #662 measured the reverse direction: an array or object
- * where a string belongs answers `MALFORMED_REQUEST_JSON` on the v1
- * families (Catalog Products, Subscriptions, Webhooks), the deserializer's
- * answer. Its `links` were not recorded, so that they are bare like #264's
- * is inferred from the shared layer.
+ * where a string belongs answers `MALFORMED_REQUEST_JSON` with `links: []`
+ * on the v1 families (Catalog Products, Subscriptions, Webhooks), and with
+ * the link KEPT on Orders v2 and Payments v2, so on those two the layer
+ * does not decide the link.
  *
- * The schema walker in lib/emulator/openapi/schema.ts sees the same line
- * from its own side: the `object` and `array` cases push
- * `INVALID_PARAMETER_SYNTAX` for a value that is not one; the `integer`,
- * `number` and `boolean` cases push it for a wrong primitive or for a
- * structure; the `string` case pushes it only for a structure (#662),
- * because a number or boolean has already become its text. So every
- * `INVALID_PARAMETER_SYNTAX` the `string`, `object` and `array` cases
- * push sits on the no-link deserializer side, and only the three
- * primitive cases mix both sides. `detail()` does not carry which case
- * produced it, so the class is known where it is detected and dropped
- * before the envelope is built.
- *
- * The emulator therefore still decorates these, which is the `links` and
- * `keyPaths` drift recorded on the string-amount step in
- * tests/contract/support/scenarios.ts. Closing it means threading that class
- * from those cases to the envelope, not inventing a discriminator, and
- * that is its own change rather than this one.
+ * That direction is now answered as measured for string fields:
+ * `misplacedStructure` in lib/emulator/openapi/schema.ts finds it before
+ * the walker runs, and `structureRefusal` in lib/emulator/openapi/index.ts
+ * sends a v1 family's answer with no link. The same direction on an
+ * `integer`, `number` or `boolean` field (`total_cycles: []`) is
+ * unmeasured and left to the walker, whose scalar cases push
+ * `INVALID_PARAMETER_SYNTAX` with the family's link; `MisplacedStructure`
+ * names that boundary. The first direction is not answered as measured
+ * either: the walker's `object` and `array` cases push
+ * `INVALID_PARAMETER_SYNTAX` for a value that is not one, and `detail()`
+ * does not carry which case produced it, so the class is known where it is
+ * detected and dropped before the envelope is built. The emulator
+ * therefore still decorates those, which is the `links` and `keyPaths`
+ * drift recorded on the string-amount step in
+ * tests/contract/support/scenarios.ts. Closing it means threading that
+ * class from those two cases the way #662 threads its own, not inventing
+ * a discriminator.
  *
  * Named rather than inlined so a reader of any one envelope can see that the
  * difference is PayPal's and not this emulator's.
@@ -223,27 +224,29 @@ export function legacyNotFound(): EmulatorResponse {
 }
 
 /**
- * The same LEGACY v1 envelope at another status, for a Webhooks v1 business
- * refusal that carries its own name.
+ * The same LEGACY v1 envelope at another status, for a Webhooks v1 refusal
+ * that carries its own name.
  *
- * MEASURED on sandbox (#418, credentialed, three probe rounds): the STATUS
- * and the CODE. `PATCH /v1/notifications/webhooks/{webhook_id}` with an
- * empty patch array answers `400 WEBHOOK_PATCH_REQUEST_NO_CHANGE`, where
- * the same body is a `204 No Content` on the plan, subscription and product
- * patches. That is the whole of what the probe recorded here, and #418 and
- * PR #421 both quote it as a status and a code.
+ * MEASURED on sandbox, two codes on `PATCH /v1/notifications/webhooks/{id}`:
  *
- * INFERRED, so that this function had something to answer: that the code
- * sits in the envelope's `name` with an empty `details[]` rather than as a
- * `details[].issue` under `INVALID_REQUEST`. The reasoning is this family's
- * own 404, which was OBSERVED doing exactly that (#218 B.2) and is the
- * reason `legacyNotFound` exists apart from `validationFailure`. It is an
- * inference from another status on the same family, not a second
- * measurement, and the webhook contract scenario's no-op step asserts
- * `name`, so the first credentialed run judges it (review of PR #436).
+ *   • `400 WEBHOOK_PATCH_REQUEST_NO_CHANGE` for an empty patch array, where
+ *     the same body is a `204 No Content` on the plan, subscription and
+ *     product patches (#418, credentialed, three probe rounds; that probe
+ *     recorded the status and the code).
+ *   • `400 INVALID_WEBHOOK_PATCH_REQUEST` for a patch `path` that is a
+ *     scalar, `null` or absent (#613, credentialed, 2026-10-01, three probe
+ *     rounds, the same answer every round), message
+ *     "The patch request is malformed".
  *
- * The MESSAGE is Studio's, and says what to do next rather than only what
- * happened: the probe recorded the code, not the sentence.
+ * The ENVELOPE was an inference from this family's own 404 (#218 B.2) when
+ * #418 landed, and #613's probe observed it for both codes: the code is the
+ * `name`, `details[]` is present and empty, `information_link` is a bare
+ * string, and `links[]` is empty. So a client branches on `name` here, not
+ * on `details[].issue`.
+ *
+ * The MESSAGE is the caller's. The no-op one is Studio's, written before
+ * sandbox's ("No change in webhook") was recorded, and says what to do next;
+ * the malformed-patch one is sandbox's, verbatim.
  */
 export function legacyRefusal(
   status: number,

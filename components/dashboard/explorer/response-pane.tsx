@@ -25,7 +25,8 @@ export interface ExplorerAnswer {
   status: number;
   body: string;
   debugId?: string;
-  durationMs?: number;
+  /** The round trip, in milliseconds. Every answer has one. */
+  durationMs: number;
   /** The `PayPal-Request-Id` that was sent, for the API Requests filter. */
   requestId?: string;
   target: TestLabTarget;
@@ -92,11 +93,9 @@ export function ResponsePane({
             >
               {answer.status}
             </span>
-            {answer.durationMs !== undefined && (
-              <span className="font-mono text-zinc-400">
-                {answer.durationMs}ms
-              </span>
-            )}
+            <span className="font-mono text-zinc-400">
+              {answer.durationMs}ms
+            </span>
             <TargetChip target={answer.target} />
             {answer.debugId && (
               <span className="break-all font-mono text-[11px] text-zinc-400">

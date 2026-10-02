@@ -82,11 +82,14 @@ const RAW = `https://raw.githubusercontent.com/${UPSTREAM_REPO}/${SPEC_COMMIT}/o
  *                           chain reads. Webhooks Management publishes no
  *                           such operation at all — the cert is served from
  *                           PayPal's REST host outside that document.
- *   The five further dispute actions the router serves — provide-evidence,
- *                           send-message, make-offer, accept-offer,
- *                           escalate — are published, but Disputes v1 is
- *                           ungated wholesale (`gate: false` below), so
- *                           vendoring them would buy no validation.
+ *
+ * The five further dispute actions the router serves (provide-evidence,
+ * send-message, make-offer, accept-offer, escalate) ARE listed, in the
+ * Disputes v1 slice below. That slice is ungated wholesale, so vendoring
+ * them buys no validation; what it buys is the Explorer catalog's
+ * `emulated: true`, which `catalogOf` reads from this same list. Leaving
+ * them out told the Explorer the emulator could not serve routes it does
+ * (#695).
  *
  * tests/unit/emulator-openapi.test.ts lists every ungated route one by one,
  * with the reason on each row, so the operation count above cannot imply a
@@ -125,9 +128,10 @@ const SLICES = [
     //     `INVALID_JSON_POINTER_FORMAT`, which is a STATUS a pre-dispatch
     //     400 cannot carry. lib/emulator/handlers/orders.ts already answered
     //     exactly that (`applyOperation`, the non-string `path` branch) and
-    //     the gate's type check was shadowing it. The v1 families answer the
-    //     same mistake `400 /0/path INVALID_PATCH_PATH` from the gate, so
-    //     neither reading is copied onto the other family.
+    //     the gate's type check was shadowing it. The Billing and Catalog v1
+    //     families answer the same mistake `400 /0/path INVALID_PATCH_PATH`
+    //     from the gate, and Webhooks v1 (since #613) from its own handler,
+    //     so no reading is copied onto another family.
     //
     // `path` loses its bounds and its pattern with the type, which is what
     // `handlerOwned` means, and no rule moves with them on the route that
@@ -146,14 +150,16 @@ const SLICES = [
     // `PATCH /v2/checkout/orders/{id}/trackers/{tracker_id}`. Three answers
     // moved on the tracker route as a consequence: a wrong-typed `from` is
     // applied with a 204 (its handler never reads the field either), a
-    // wrong-typed `path` becomes its handler's own
-    // `400 /0/path INVALID_PARAMETER_VALUE` instead of the gate's type
+    // wrong-typed `path` reaches its handler instead of the gate's type
     // name, and a non-object member follows MISMATCH_ISSUES to
     // MALFORMED_REQUEST_JSON. #433 measured all three against sandbox on
     // 2026-10-01: the `from` and the non-object answers match, and sandbox
     // answers the wrong-typed `path` 500 INTERNAL_SERVICE_ERROR, which the
-    // emulator deliberately does not copy. All three are pinned in
-    // tests/unit/emulator-tracking.test.ts.
+    // emulator deliberately does not copy. The handler answers it
+    // `422 UNPROCESSABLE_ENTITY path NOT_PATCHABLE` (#623), the answer
+    // sandbox gives a string `path` outside the three a tracker patch can
+    // address, so a client is told not to retry rather than handed a 500.
+    // All three are pinned in tests/unit/emulator-tracking.test.ts.
     //
     // The alternative was narrowing the strip to the one measured route,
     // and it was rejected: `patch` is one component in PayPal's own
@@ -327,14 +333,23 @@ const SLICES = [
     // lib/emulator/handlers/disputes.ts already does (tests/unit/
     // dispute-store.test.ts asserts it). Gating this slice would put the
     // wrong envelope name on a real API, so dispute requests stay validated
-    // by their handlers and the slice is here for the record — and for the
-    // day PayPal wires `error_400` into these responses.
+    // by their handlers and the slice is here for the record, for the day
+    // PayPal wires `error_400` into these responses, and for the Explorer:
+    // every action the router serves is listed so the catalog marks it
+    // `emulated`, the same list deciding both (#695). provide-evidence and
+    // send-message publish multipart bodies, which an ungated slice may
+    // vendor (see `sliceOf`).
     gate: false,
     operations: [
       ["get", "/v1/customer/disputes"],
       ["get", "/v1/customer/disputes/{id}"],
       ["post", "/v1/customer/disputes/{id}/accept-claim"],
       ["post", "/v1/customer/disputes/{id}/adjudicate"],
+      ["post", "/v1/customer/disputes/{id}/provide-evidence"],
+      ["post", "/v1/customer/disputes/{id}/send-message"],
+      ["post", "/v1/customer/disputes/{id}/make-offer"],
+      ["post", "/v1/customer/disputes/{id}/accept-offer"],
+      ["post", "/v1/customer/disputes/{id}/escalate"],
     ],
   },
   {
@@ -356,7 +371,24 @@ const SLICES = [
     // url sent was the one already stored) and would have masked a type
     // refusal. Sending a fresh url on every call answers 200 to `from: 42`
     // and to `from: ""` (#257, credentialed).
-    handlerOwned: [["patch", "from"]],
+    //
+    // `patch.path` too, since #613. #418 measured `path: 42` here as the
+    // other v1 families' `400 /0/path INVALID_PATCH_PATH`, which the gate
+    // answered through this family's vocabulary. Sandbox no longer does
+    // (credentialed, 2026-10-01, three probe rounds, the same answer every
+    // round): it splits the mistake by JSON type, a scalar or a missing
+    // `path` being the LEGACY `400 INVALID_WEBHOOK_PATCH_REQUEST` with an
+    // empty `details[]`, an envelope this gate cannot send, and a structure
+    // being `400 /0/path MALFORMED_REQUEST_JSON`. The type was the only
+    // keyword `path` carries in this document, so nothing else moves, and
+    // `handlePatchWebhookEndpoint` in lib/emulator/handlers/webhooks.ts
+    // answers both readings. Unlike the Orders v2 entry above, this one
+    // reaches one route: the endpoint patch is the only operation in this
+    // document that vendors `patch_request`.
+    handlerOwned: [
+      ["patch", "from"],
+      ["patch", "path"],
+    ],
     operations: [
       ["post", "/v1/notifications/webhooks"],
       ["get", "/v1/notifications/webhooks"],
@@ -878,11 +910,11 @@ function resolvedRequestBody(doc, operation, id) {
  * `resolvedRequestBody` above owns what `null` means and what throws. What is
  * decided here is the vendored shape: a schema pruned to the gate's keyword
  * set, or the media types themselves for a body PayPal publishes only in
- * another one. Disputes v1 accepts `multipart/form-data` on accept-claim and
- * nothing else, so the slice says "there is a body here and it is not JSON"
- * where it used to say "there is no body". The gate validates JSON, so
- * `sliceOf` refuses that answer on a GATED slice rather than skipping the
- * body quietly.
+ * another one. Disputes v1 accepts `multipart/form-data` and nothing else on
+ * accept-claim, provide-evidence and send-message, so the slice says "there
+ * is a body here and it is not JSON" where it used to say "there is no
+ * body". The gate validates JSON, so `sliceOf` refuses that answer on a
+ * GATED slice rather than skipping the body quietly.
  */
 export function requestBodyOf(doc, operation, needed, id) {
   const resolved = resolvedRequestBody(doc, operation, id);
@@ -984,10 +1016,10 @@ export function sliceOf(doc, slice) {
     // The gate speaks JSON, so a gated operation whose body is published in
     // some other media type would be dispatched with nothing validating it —
     // the same hole a null body was (#257), one media type along. Disputes
-    // v1's accept-claim is the one such operation, and its slice is not
-    // gated; a gated family that grows one fails the refresh here, where a
-    // person decides whether the handler owns that body or the route leaves
-    // the emulated surface.
+    // v1's accept-claim, provide-evidence and send-message are the three such
+    // operations, and their slice is not gated; a gated family that grows
+    // one fails the refresh here, where a person decides whether the handler
+    // owns that body or the route leaves the emulated surface.
     const gated = slice.gate !== false && !ungated.has(`${method} ${template}`);
     if (requestBody?.mediaTypes !== undefined && gated) {
       throw new Error(
@@ -1042,8 +1074,10 @@ export function sliceOf(doc, slice) {
   // that were right and leaves the rest on the record rather than by
   // omission. Each slice's note above says which keywords its entry
   // deletes and which handler stands in for them, or points at the note
-  // that says it: the Products v1 and Webhooks Management v1 entries defer
-  // to the earlier v1 patch notes rather than repeating them.
+  // that says it: the Products v1 entry defers to the earlier v1 patch
+  // notes rather than repeating them, and so does the Webhooks Management
+  // v1 entry for `patch.from`, while its `patch.path` carries a note of its
+  // own (#613).
   for (const [schemaName, property] of slice.handlerOwned ?? []) {
     const target = declaredProperty(schemas[schemaName], property);
     if (target === undefined || Object.keys(target).length === 0) {
@@ -1279,9 +1313,8 @@ The request contracts \`lib/emulator/openapi/\` validates emulated requests
 against, sliced out of PayPal's published OpenAPI documents. Not every
 emulated request meets one: two of the families below are vendored with their
 gate off, one operation is vendored with its own gate off (see Deliberate
-omissions), and some routes the emulator serves have
-no slice here at all, either because PayPal publishes no contract for them or
-because slicing one would buy nothing while their family is ungated.
+omissions), and some routes the emulator serves have no slice here at all,
+because PayPal publishes no contract for them.
 \`tests/unit/emulator-openapi.test.ts\` lists every ungated route with its
 reason.
 
@@ -1323,11 +1356,12 @@ inferred from a missing key: \`null\` when the operation publishes no body at
 all, \`{ schema }\` for the \`application/json\` schema this gate validates
 against, and \`{ mediaTypes }\` for a body PayPal publishes only in some
 other type. The third answer belongs to an ungated slice alone, and
-\`POST /v1/customer/disputes/{id}/accept-claim\` (\`multipart/form-data\`) is
-the only operation with it at this pin: \`npm run paypal:vendor\` fails
-rather than let a gated family vendor a body the gate would skip, and it
-fails the same way on an \`application/json\` entry that carries no schema,
-because a route cannot report as gated while nothing checks its body.
+\`POST /v1/customer/disputes/{id}/accept-claim\`, \`…/provide-evidence\` and
+\`…/send-message\` (\`multipart/form-data\`) are the only operations with it
+at this pin: \`npm run paypal:vendor\` fails rather than let a gated family
+vendor a body the gate would skip, and it fails the same way on an
+\`application/json\` entry that carries no schema, because a route cannot
+report as gated while nothing checks its body.
 
 The API Explorer's catalog records the same fact in its own vocabulary,
 \`requestBody.kind: "json" | "unsupported"\` with the media types named
@@ -1367,8 +1401,9 @@ gate only has to know whether there is a schema to walk.
   was briefly gated on the strength of its 400 responses' *description*
   matching \`error_400\`'s; a description is boilerplate prose and binds
   nothing, and the credentialed run above is what settled it.
-  \`POST /v1/customer/disputes/{id}/accept-claim\` has no body schema here
-  for a second reason: PayPal publishes only \`multipart/form-data\` for it.
+  \`POST /v1/customer/disputes/{id}/accept-claim\`, \`…/provide-evidence\`
+  and \`…/send-message\` have no body schema here for a second reason:
+  PayPal publishes only \`multipart/form-data\` for them.
 - **\`POST /v2/payments/find-eligible-methods\`, on its own.** It sits in
   the gated Payments v2 slice with \`gate: false\` on the operation, so the
   Explorer catalog marks it served while the pre-dispatch gate leaves it to

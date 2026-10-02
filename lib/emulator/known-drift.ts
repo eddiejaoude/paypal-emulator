@@ -71,17 +71,236 @@ export const KNOWN_DRIFT: readonly KnownDriftRecord[] = [
         emulator: "only emulator: details[].value",
         note:
           "The emulator echoes the offending member as `details[].value` " +
-          "and sandbox's deserialisation answer carries no `value`, as on " +
+          "and sandbox's deserialization answer carries no `value`, as on " +
           "the plan route's identical body (measured, #318). This was " +
           "#418's prediction for this row, made with a `links` entry beside " +
           "it, and the first credentialed run kept only this half: sandbox " +
           "sends its `information_link` here, as the emulator does, so on " +
-          "Orders v2 a deserialisation refusal keeps the link where the " +
+          "Orders v2 a deserialization refusal keeps the link where the " +
           "Subscriptions v1 routes drop it, and the `links` entry is gone. " +
           "What would close it: no `value` on the emulator's " +
-          "deserialisation refusals, which `detail()` in " +
+          "deserialization refusals, which `detail()` in " +
           "lib/emulator/openapi/schema.ts attaches to every detail it is " +
           "handed a value for.",
+      },
+    ],
+  },
+  {
+    scenario: ORDERS,
+    step: "create a CAPTURE order paid with a card",
+    operation: "POST /v2/checkout/orders",
+    entries: [
+      {
+        field: "keyPaths",
+        sandbox:
+          "only sandbox: intent, payment_source.card.bin_details, " +
+          "purchase_units[].amount, " +
+          "purchase_units[].amount.currency_code, " +
+          "purchase_units[].amount.value, " +
+          "purchase_units[].payments.captures[].network_transaction_reference, " +
+          "purchase_units[].payments.captures[].network_transaction_reference.id, " +
+          "purchase_units[].payments.captures[].network_transaction_reference.network, " +
+          "purchase_units[].payments.captures[].processor_response, " +
+          "purchase_units[].payments.captures[].processor_response.avs_code, " +
+          "purchase_units[].payments.captures[].processor_response.cvv_code, " +
+          "purchase_units[].payments.captures[].processor_response.response_code, " +
+          "purchase_units[].soft_descriptor, " +
+          "purchase_units[].supplementary_data, " +
+          "purchase_units[].supplementary_data.risk, " +
+          "purchase_units[].supplementary_data.risk.risk_level_indicator",
+        emulator:
+          "only emulator: " +
+          "purchase_units[].payments.captures[].seller_protection.dispute_categories, " +
+          "purchase_units[].payments.captures[].seller_protection.dispute_categories[], " +
+          "purchase_units[].payments.captures[].supplementary_data, " +
+          "purchase_units[].payments.captures[].supplementary_data.related_ids, " +
+          "purchase_units[].payments.captures[].supplementary_data.related_ids.order_id",
+        note:
+          "Measured in four credentialed runs on 2026-10-01 (#624), the " +
+          "same each time and with both cards the runs sent. Not " +
+          "deliberate, and #693 holds the fixes. `chargeInCreateCall` in " +
+          "lib/emulator/handlers/orders.ts builds the order without " +
+          "`intent` and `purchase_units[].amount`, which the wallet " +
+          "create carries. Sandbox puts `network_transaction_reference` " +
+          "and `processor_response` on a successful card capture, where " +
+          "the emulator sends `processor_response` only for a declined " +
+          "card, and answers the capture's seller protection NOT_ELIGIBLE " +
+          "with no `dispute_categories`, where the emulator answers " +
+          "PARTIALLY_ELIGIBLE with them. The capture inside the order " +
+          "carries no `supplementary_data` at sandbox, though the capture " +
+          "read on its own does. `bin_details` (empty here), " +
+          "`soft_descriptor` (the account's) and " +
+          "`supplementary_data.risk` are account and risk-engine output. " +
+          "What would close it: #693.",
+      },
+    ],
+  },
+  {
+    scenario: ORDERS,
+    step: "read the card order back",
+    operation: "GET /v2/checkout/orders/{id}",
+    entries: [
+      {
+        field: "keyPaths",
+        sandbox:
+          "only sandbox: payment_source.card.bin_details, " +
+          "purchase_units[].payments.captures[].network_transaction_reference, " +
+          "purchase_units[].payments.captures[].network_transaction_reference.id, " +
+          "purchase_units[].payments.captures[].network_transaction_reference.network, " +
+          "purchase_units[].payments.captures[].processor_response, " +
+          "purchase_units[].payments.captures[].processor_response.avs_code, " +
+          "purchase_units[].payments.captures[].processor_response.cvv_code, " +
+          "purchase_units[].payments.captures[].processor_response.response_code, " +
+          "purchase_units[].soft_descriptor, " +
+          "purchase_units[].supplementary_data, " +
+          "purchase_units[].supplementary_data.risk, " +
+          "purchase_units[].supplementary_data.risk.risk_level_indicator",
+        emulator:
+          "only emulator: payer, payer.email_address, " +
+          "purchase_units[].payments.captures[].seller_protection.dispute_categories, " +
+          "purchase_units[].payments.captures[].seller_protection.dispute_categories[], " +
+          "purchase_units[].payments.captures[].supplementary_data, " +
+          "purchase_units[].payments.captures[].supplementary_data.related_ids, " +
+          "purchase_units[].payments.captures[].supplementary_data.related_ids.order_id",
+        note:
+          "The create's differences less `intent` and `amount`, which the " +
+          "emulator's read carries (four credentialed runs on 2026-10-01 " +
+          "(#624)). One more: the emulator reports a `payer` on a card " +
+          "order, and sandbox reports none, because no PayPal account " +
+          "paid. What would close it: #693.",
+      },
+    ],
+  },
+  {
+    scenario: ORDERS,
+    step: "read the capture",
+    operation: "GET /v2/payments/captures/{id}",
+    entries: [
+      {
+        field: "keyPaths",
+        sandbox:
+          "only sandbox: network_transaction_reference, " +
+          "network_transaction_reference.id, " +
+          "network_transaction_reference.network, payee, " +
+          "payee.email_address, payee.merchant_id, processor_response, " +
+          "processor_response.avs_code, processor_response.cvv_code, " +
+          "processor_response.response_code",
+        emulator:
+          "only emulator: seller_protection.dispute_categories, " +
+          "seller_protection.dispute_categories[]",
+        note:
+          "Sandbox's capture read carries " +
+          "`network_transaction_reference`, `payee` and " +
+          "`processor_response`, and the emulator's carries " +
+          "`seller_protection.dispute_categories`, which sandbox does not " +
+          "send for a card capture (four credentialed runs on 2026-10-01 " +
+          "(#624)). What would close it: #693.",
+      },
+    ],
+  },
+  {
+    scenario: ORDERS,
+    step: "add a tracker to the captured order",
+    operation: "POST /v2/checkout/orders/{id}/track",
+    entries: [
+      {
+        field: "keyPaths",
+        sandbox:
+          "only sandbox: intent, payment_source, payment_source.card, " +
+          "payment_source.card.bin_details, payment_source.card.brand, " +
+          "payment_source.card.expiry, payment_source.card.last_digits, " +
+          "payment_source.card.name, payment_source.card.type, " +
+          "purchase_units[].amount, " +
+          "purchase_units[].amount.currency_code, " +
+          "purchase_units[].amount.value, " +
+          "purchase_units[].payments.captures[].network_transaction_reference, " +
+          "purchase_units[].payments.captures[].network_transaction_reference.id, " +
+          "purchase_units[].payments.captures[].network_transaction_reference.network, " +
+          "purchase_units[].payments.captures[].processor_response, " +
+          "purchase_units[].payments.captures[].processor_response.avs_code, " +
+          "purchase_units[].payments.captures[].processor_response.cvv_code, " +
+          "purchase_units[].payments.captures[].processor_response.response_code, " +
+          "purchase_units[].shipping.trackers[].notify_payer, " +
+          "purchase_units[].soft_descriptor, " +
+          "purchase_units[].supplementary_data, " +
+          "purchase_units[].supplementary_data.risk, " +
+          "purchase_units[].supplementary_data.risk.risk_level_indicator",
+        emulator:
+          "only emulator: payer, payer.email_address, " +
+          "purchase_units[].payments.captures[].seller_protection.dispute_categories, " +
+          "purchase_units[].payments.captures[].seller_protection.dispute_categories[], " +
+          "purchase_units[].payments.captures[].supplementary_data, " +
+          "purchase_units[].payments.captures[].supplementary_data.related_ids, " +
+          "purchase_units[].payments.captures[].supplementary_data.related_ids.order_id, " +
+          "purchase_units[].shipping.trackers[].create_time, " +
+          "purchase_units[].shipping.trackers[].update_time",
+        note:
+          "The track call answers with the order, and `trackedOrderBody` " +
+          "in lib/emulator/handlers/tracking.ts builds it without " +
+          "`intent`, the amount or `payment_source`, with a `payer` no " +
+          "account approved, and with tracker `create_time` and " +
+          "`update_time` that sandbox does not send there; the capture's " +
+          "differences are the create's (four credentialed runs on " +
+          "2026-10-01 (#624)). What would close it: #693.",
+      },
+    ],
+  },
+  {
+    scenario: ORDERS,
+    step: "patch the tracker's carrier, a path outside the three",
+    operation: "PATCH /v2/checkout/orders/{id}/trackers/{tracker}",
+    entries: [
+      {
+        field: "keyPaths",
+        sandbox: "only sandbox: details[].value",
+        emulator: "only emulator: (nothing extra)",
+        note:
+          "Both surfaces answer 422 UNPROCESSABLE_ENTITY `path` " +
+          "NOT_PATCHABLE, and sandbox's detail echoes the refused path as " +
+          '`value: "/carrier"` (credentialed run on 2026-10-02, #623). Not ' +
+          "deliberate: it is the 422 patch refusals' missing `value` echo " +
+          "#612 tracks on the order, plan and product routes, and " +
+          "`unprocessable` in lib/emulator/wire.ts carries no `value` " +
+          "until that lands. What would close it: #612, extended to the " +
+          "tracker refusal in lib/emulator/handlers/tracking.ts.",
+      },
+    ],
+  },
+  {
+    scenario: ORDERS,
+    step: "read the refund",
+    operation: "GET /v2/payments/refunds/{id}",
+    entries: [
+      {
+        field: "keyPaths",
+        sandbox: "only sandbox: payer, payer.email_address, payer.merchant_id",
+        emulator: "only emulator: (nothing extra)",
+        note:
+          "Sandbox's refund read carries a `payer` block " +
+          "(`email_address`, `merchant_id`) the emulator does not send " +
+          "(four credentialed runs on 2026-10-01 (#624)). What would " +
+          "close it: #693.",
+      },
+    ],
+  },
+  {
+    scenario: ORDERS,
+    step: "refund a capture that is already fully refunded",
+    operation: "POST /v2/payments/captures/{id}/refund",
+    entries: [
+      {
+        field: "keyPaths",
+        sandbox: "only sandbox: (nothing extra)",
+        emulator: "only emulator: links[].method",
+        note:
+          "Both surfaces answer 422 CAPTURE_FULLY_REFUNDED with an " +
+          "`information_link`, and sandbox's link carries no `method` " +
+          "(four credentialed runs on 2026-10-01 (#624)). The `links` " +
+          "projection reads a missing method as GET, so only the key " +
+          "paths differ. What would close it: no `method` on the " +
+          "emulator's `information_link` for this refusal, measured on " +
+          "other refusals first, because the other recorded Orders v2 " +
+          "refusals carry one at sandbox (#693).",
       },
     ],
   },
@@ -116,7 +335,7 @@ export const KNOWN_DRIFT: readonly KnownDriftRecord[] = [
           "`information_link` (#257, measured). This is the discriminator " +
           "the subscription-capture entry below already names, corroborated " +
           "on a route it was not measured on: sandbox omits links exactly " +
-          "when the request body failed DESERIALISATION, and its own answer " +
+          "when the request body failed DESERIALIZATION, and its own answer " +
           "here is MALFORMED_REQUEST_JSON, which is that layer saying so. " +
           "Not closed for the same reason as there, that the emulator drops " +
           "the class before the envelope, and closing it in one place would " +
@@ -132,7 +351,7 @@ export const KNOWN_DRIFT: readonly KnownDriftRecord[] = [
           "The `links` difference one level down (`links[].href`, " +
           "`links[].method`, `links[].rel`), plus `details[].value`: the " +
           "emulator echoes the offending `banana` and sandbox's " +
-          "deserialisation answer carries no `value` at all. Recorded " +
+          "deserialization answer carries no `value` at all. Recorded " +
           "separately because the projection compares key paths in their own " +
           "comparison, so recording the cause alone leaves the run red on " +
           "its consequence (#264).",
@@ -152,7 +371,7 @@ export const KNOWN_DRIFT: readonly KnownDriftRecord[] = [
           "Sandbox sends `links: []` here and the emulator attaches its " +
           "`information_link`, the same discriminator as the enum entry " +
           "above and on the same route: sandbox omits links exactly when " +
-          "the request body failed DESERIALISATION, and its own answer here " +
+          "the request body failed DESERIALIZATION, and its own answer here " +
           "is MALFORMED_REQUEST_JSON, which is that layer saying so. " +
           "Closing it in one place closes it in both.",
       },
@@ -166,7 +385,7 @@ export const KNOWN_DRIFT: readonly KnownDriftRecord[] = [
           "The `links` difference one level down (`links[].href`, " +
           "`links[].method`, `links[].rel`), plus `details[].value`: the " +
           "emulator echoes the offending member and sandbox's " +
-          "deserialisation answer carries no `value` at all. Recorded " +
+          "deserialization answer carries no `value` at all. Recorded " +
           "separately because the projection compares key paths in their " +
           "own comparison, so recording the cause alone leaves the run red " +
           "on its consequence (#264).",
@@ -209,7 +428,7 @@ export const KNOWN_DRIFT: readonly KnownDriftRecord[] = [
           "other errors, two of which are the steps either side of this one. " +
           "The discriminator is the LAYER that answered, not the family and " +
           "not the issue name: sandbox omits links exactly when the request " +
-          "body failed deserialisation, here `amount` as a string and on " +
+          "body failed deserialization, here `amount` as a string and on " +
           "`POST /v1/billing/plans` `billing_cycles` as a string, and in " +
           "neither case did it reach path validation. A validator refusal " +
           "keeps the link: `POST /v1/billing/subscriptions` with " +
@@ -219,11 +438,13 @@ export const KNOWN_DRIFT: readonly KnownDriftRecord[] = [
           "refusal: sandbox reads a number into a string field as its text " +
           "and the id's format rule refused it (`declaredString` in " +
           "lib/emulator/openapi/schema.ts). The rule is a structure given a " +
-          "non-structure, or the reverse (#662). Not closed here because the " +
-          "emulator drops that class before the envelope: the `object`, " +
-          "`array` and `string` cases in lib/emulator/openapi/schema.ts know " +
-          "it and `detail()` does not carry it. What would close it: thread " +
-          "the class from those cases through to the link decoration.",
+          "non-structure, or the reverse. #662 threads the reverse (a " +
+          "structure where a string belongs) through to `links: []`; this " +
+          "step is the first direction, which the emulator still drops " +
+          "before the envelope: the `object` and `array` cases in " +
+          "lib/emulator/openapi/schema.ts know it and `detail()` does not " +
+          "carry it. What would close it: thread the class from those cases " +
+          "through to the link decoration, as `bodyVerdict` does for #662.",
       },
       {
         field: "keyPaths",
@@ -235,29 +456,6 @@ export const KNOWN_DRIFT: readonly KnownDriftRecord[] = [
           "`links[].rel`. Recorded separately because the projection " +
           "compares key paths in their own comparison, so recording the " +
           "cause alone leaves the run red on its consequence (#264).",
-      },
-    ],
-  },
-  {
-    scenario: BILLING,
-    step: "capture a subscription with a negative amount",
-    operation: "POST /v1/billing/subscriptions/{id}/capture",
-    entries: [
-      {
-        field: "error.details",
-        sandbox:
-          "only sandbox: field=/amount/value issue=INVALID_CAPTURE_AMOUNT",
-        emulator: "only emulator: (nothing extra)",
-        note:
-          "Sandbox sends a SECOND detail here, INVALID_CAPTURE_AMOUNT, " +
-          "alongside the INVALID_PARAMETER_VALUE both surfaces agree on " +
-          "(#228, measured). The #228 probe recorded the name but not the " +
-          "`field` it carried, so emitting it then would have traded a " +
-          "missing detail for a guessed one. The first run that printed " +
-          "the pair supplied it: `/amount/value` (#318, measured " +
-          "2026-10-01). What would close it: emit that detail in " +
-          "lib/emulator/handlers/subscriptions.ts and delete this entry " +
-          "(#611); the suite fails if it is left behind.",
       },
     ],
   },

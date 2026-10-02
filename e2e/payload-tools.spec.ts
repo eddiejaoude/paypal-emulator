@@ -100,10 +100,48 @@ test.describe("API Requests inspector", () => {
     const clip = await page.evaluate(() => navigator.clipboard.readText());
     expect(clip).toContain("curl -X POST");
     expect(clip).toContain("/api/paypal/v2/checkout/orders?e2e-curl=1");
-    expect(clip).toContain("Authorization: Bearer $PAYPAL_ACCESS_TOKEN");
+    // Double quotes, so the shell expands the variable (#632).
+    expect(clip).toContain(`-H "Authorization: Bearer $PAYPAL_ACCESS_TOKEN"`);
     expect(clip).toContain('"value":"12.34"');
     // The real (already-redacted) credential never appears
     expect(clip).not.toContain(token);
     expect(clip).not.toContain("••");
+  });
+
+  test("Copy as curl replays the token exchange with the client credentials, never the token", async ({
+    page,
+    request,
+  }) => {
+    // A Basic credential is base64(client_id:secret), so the access token in
+    // its place is answered 401 (#705). The pair is synthetic: offline, the
+    // emulator accepts any non-empty one.
+    const basic = Buffer.from("e2e-curl-client:e2e-curl-secret").toString(
+      "base64",
+    );
+    const res = await request.post("/api/paypal/v1/oauth2/token?e2e-curl=2", {
+      headers: { Authorization: `Basic ${basic}` },
+      form: { grant_type: "client_credentials" },
+    });
+    expect(res.status()).toBe(200);
+
+    await page.goto("/dashboard/requests");
+    await page
+      .getByRole("button", {
+        name: /Expand request POST \/v1\/oauth2\/token\?e2e-curl=2/,
+      })
+      .first()
+      .click();
+
+    await page.getByRole("button", { name: "Copy as curl" }).first().click();
+    await expect(
+      page.getByRole("button", { name: "Copied" }).first(),
+    ).toBeVisible();
+
+    const clip = await page.evaluate(() => navigator.clipboard.readText());
+    expect(clip).toContain("/api/paypal/v1/oauth2/token?e2e-curl=2");
+    expect(clip).toContain(`-u "$PAYPAL_CLIENT_ID:$PAYPAL_CLIENT_SECRET"`);
+    expect(clip).not.toContain("PAYPAL_ACCESS_TOKEN");
+    expect(clip).not.toMatch(/authorization/i);
+    expect(clip).not.toContain(basic);
   });
 });

@@ -40,7 +40,7 @@ not offer.
 | ------ | ---------------------------------------------- | ------------------------------------------------------------------------ |
 | POST   | `/v2/invoicing/generate-next-invoice-number`   | `200` with the next `invoice_number`, so you need no counter of your own |
 | POST   | `/v2/invoicing/invoices`                       | `201` with a `DRAFT` invoice; fires `INVOICING.INVOICE.CREATED`          |
-| GET    | `/v2/invoicing/invoices`                       | `200` list, honouring `page`, `page_size` and `total_required`           |
+| GET    | `/v2/invoicing/invoices`                       | `200` list, honoring `page`, `page_size` and `total_required`            |
 | GET    | `/v2/invoicing/invoices/{id}`                  | `200` with the invoice                                                   |
 | PUT    | `/v2/invoicing/invoices/{id}`                  | Fully update a `DRAFT`; fires `INVOICING.INVOICE.UPDATED`                |
 | POST   | `/v2/invoicing/invoices/{id}/send`             | `200` with a **link**, not the invoice: PayPal's documented body         |

@@ -21,7 +21,7 @@ export const metadata: Metadata = { title: navLabel("disputes") };
 const REASON_LABELS: Record<Dispute["reason"], string> = {
   MERCHANDISE_OR_SERVICE_NOT_RECEIVED: "Item not received",
   MERCHANDISE_OR_SERVICE_NOT_AS_DESCRIBED: "Not as described",
-  UNAUTHORISED: "Unauthorised",
+  UNAUTHORISED: "Unauthorized",
   CREDIT_NOT_PROCESSED: "Credit not processed",
   DUPLICATE_TRANSACTION: "Duplicate transaction",
   INCORRECT_AMOUNT: "Incorrect amount",

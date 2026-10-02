@@ -371,8 +371,6 @@ describe("POST /v2/checkout/orders — request validation", () => {
     // four-character `"true"`, which sandbox answered INVALID_STRING_LENGTH
     // with `value: "true"`.
     ["a number", 29, "INVALID_STRING_LENGTH"],
-    ["an object", { code: "USD" }, "INVALID_PARAMETER_SYNTAX"],
-    ["an array", ["USD"], "INVALID_PARAMETER_SYNTAX"],
     ["a boolean", true, "INVALID_STRING_LENGTH"],
     ["lower case", "usd", "INVALID_PARAMETER_SYNTAX"],
     ["a digit", "us1", "INVALID_PARAMETER_SYNTAX"],
@@ -389,8 +387,6 @@ describe("POST /v2/checkout/orders — request validation", () => {
     ["whitespace", "   ", "INVALID_PARAMETER_SYNTAX"],
     // A number is no refusal at all: sandbox takes `value: 10` as `"10"`
     // (#313), so it is the success test below rather than a row here.
-    ["an object", { value: "29.00" }, "INVALID_PARAMETER_SYNTAX"],
-    ["an array", ["29.00"], "INVALID_PARAMETER_SYNTAX"],
     // `true` is the text `"true"`, which misses the money pattern.
     ["a boolean", true, "INVALID_PARAMETER_SYNTAX"],
     ["three decimals", "29.000", "INVALID_PARAMETER_SYNTAX"],
@@ -418,6 +414,33 @@ describe("POST /v2/checkout/orders — request validation", () => {
       });
     }
   }
+
+  it("answers a structure on either money field as the parser's refusal, by index", async () => {
+    // An object or array where the document says string fails PayPal's
+    // deserializer: Orders v2 answers `/purchase_units/0/amount/currency_code
+    // MALFORMED_REQUEST_JSON` alone, indexed rather than by reference_id
+    // (#662, credentialed).
+    for (const field of ["currency_code", "value"] as const) {
+      for (const structure of [{ code: "USD" }, ["USD"]]) {
+        const res = await create({
+          intent: "CAPTURE",
+          purchase_units: [
+            {
+              amount: {
+                currency_code: "USD",
+                value: "10.00",
+                [field]: structure,
+              },
+            },
+          ],
+        });
+        expect(res.status).toBe(400);
+        expect(details(res).map((d) => [d.field, d.issue])).toEqual([
+          [`/purchase_units/0/amount/${field}`, "MALFORMED_REQUEST_JSON"],
+        ]);
+      }
+    }
+  });
 
   it("takes a number on amount.value as the text PayPal keeps of it", async () => {
     // Sandbox accepts `amount.value: 10` on this create (#313,
@@ -1644,10 +1667,12 @@ describe("PATCH /v2/checkout/orders/{id}", () => {
     // The row that separates this family from the v1 ones: sandbox answers
     // `path: 42` here `422 UNPROCESSABLE_ENTITY`, field `path`, issue
     // `INVALID_JSON_POINTER_FORMAT` (#418, credentialed), where plans,
-    // subscriptions, products and webhooks answer
-    // `400 /0/path INVALID_PATCH_PATH` from the gate. Both readings are in
-    // the tree and neither is copied onto the other: `patch.path` is
-    // `handlerOwned` in this slice, so the handler answers it.
+    // subscriptions and products (Billing and Catalog v1) answer
+    // `400 /0/path INVALID_PATCH_PATH` from the gate, and webhooks (since
+    // #613) answer from their own handler by the JSON type of the `path`.
+    // Each reading is in the tree and none is copied onto another:
+    // `patch.path` is `handlerOwned` in this slice, so the handler answers
+    // it.
     //
     // `42` is the MEASURED type. The object, the array and `null` are this
     // handler's extension of it and nobody has sent them to sandbox, so a
