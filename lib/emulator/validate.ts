@@ -348,10 +348,12 @@ function inDomain(
 /**
  * The ISO-4217 code a money object carries, as a domain.
  *
- * `pattern` defaults to PayPal's upper-case form. A family measured taking
+ * `pattern` defaults to PayPal's upper-case form. A field measured taking
  * another case passes its own, the way `moneyValue` takes the caller's:
- * Invoicing v2 answers 201 to `detail.currency_code: "usd"` (PR #259,
- * credentialed; #265), where Subscriptions v1 refuses the same value.
+ * Invoicing v2's `detail.currency_code` (PR #259, #265) and the Orders v2
+ * amount, breakdown and item money (#741) answer 201 to `"usd"`, where
+ * Subscriptions v1 refuses the same value. Those pass
+ * CURRENCY_CODE_ANY_CASE from lib/money.ts.
  */
 export function currencyCode(
   field: string,

@@ -252,6 +252,25 @@ function firstInUnit(
   return first as Record<string, unknown>;
 }
 
+/**
+ * `purchase_units[0].amount.currency_code`, through guards: a body that
+ * dropped any level of it reads as `undefined` and fails the assertion that
+ * asked for it.
+ */
+function firstUnitCurrency(exchange: ContractExchange): unknown {
+  const units = object(exchange).purchase_units;
+  const unit: unknown = Array.isArray(units) ? units[0] : undefined;
+  const amount: unknown =
+    typeof unit === "object" && unit !== null && "amount" in unit
+      ? unit.amount
+      : undefined;
+  return typeof amount === "object" &&
+    amount !== null &&
+    "currency_code" in amount
+    ? amount.currency_code
+    : undefined;
+}
+
 /** A required string id on a nested entry, or a failure naming where. */
 function idOf(entry: Record<string, unknown>, where: string): string {
   const id = entry.id;
@@ -629,6 +648,48 @@ const orderSteps: ScenarioStep[] = [
         "the offending field must be named, or a client cannot show the user " +
           "which input to fix",
       ).toContainEqual(expect.stringContaining("currency_code"));
+    },
+  },
+  {
+    name: "create an order with a lower-case currency code",
+    request: (context) => ({
+      method: "POST",
+      path: "/v2/checkout/orders",
+      json: {
+        intent: "CAPTURE",
+        purchase_units: [
+          {
+            reference_id: "default",
+            amount: { currency_code: "usd", value: "10.00" },
+          },
+        ],
+      },
+      requestId: context.requestId("order-lower-case-currency"),
+      headers: REPRESENTATION,
+    }),
+    expect: (exchange) => {
+      // 201, where Subscriptions v1 refuses the same value (#228): sandbox
+      // takes the code in either case on Orders v2 and answers it
+      // upper-cased (#741, credentialed). The emulator refused it with
+      // `/amount/currency_code INVALID_PARAMETER_SYNTAX` until #741.
+      expect(exchange.status).toBe(201);
+      expect(text(exchange, "status")).toBe("CREATED");
+      expect(firstUnitCurrency(exchange)).toBe("USD");
+    },
+    capture: (exchange, context) => {
+      context.set("lowerCaseOrderId", text(exchange, "id"));
+    },
+  },
+  {
+    name: "read the lower-case order back",
+    request: (context) => ({
+      method: "GET",
+      path: `/v2/checkout/orders/${context.get("lowerCaseOrderId")}`,
+    }),
+    expect: (exchange) => {
+      // The code is stored upper-cased, not only echoed so by the create.
+      expect(exchange.status).toBe(200);
+      expect(firstUnitCurrency(exchange)).toBe("USD");
     },
   },
   {
