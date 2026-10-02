@@ -288,4 +288,26 @@ describe("redactForStorage — every other path", () => {
       }).requestBody,
     ).toBe(body);
   });
+
+  it("boundary: leaves fields named after keys every object inherits alone", () => {
+    // SECRET_KEYS is an object literal, so a bare index found Object's own
+    // members and masked a field named `constructor` or `__proto__` (#719).
+    // Only the form body carries `__proto__`: the JSON copy in maskJsonValue
+    // drops that field before the lookup can be observed (#777).
+    const json = JSON.stringify({
+      constructor: "c",
+      toString: "t",
+      hasOwnProperty: "h",
+    });
+    const form = "__proto__=p&constructor=c&toString=t&hasOwnProperty=h";
+    for (const requestBody of [json, form]) {
+      expect(
+        redactForStorage({
+          path: "/v2/checkout/orders",
+          requestBody,
+          responseBody: "",
+        }).requestBody,
+      ).toBe(requestBody);
+    }
+  });
 });
