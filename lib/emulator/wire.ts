@@ -112,7 +112,9 @@ const ERROR_DOCS = "https://developer.paypal.com/api/rest/responses/";
  *     and 2026-10-02) and its validator's 400 (#732, which the emulator
  *     still decorates), where the same family's authorization capture and
  *     Orders v2's 422s carry a key. So on Payments v2 the split is by
- *     route, and `handleRefundCapture` sends every 422 it answers bare.
+ *     route: `handleRefundCapture` sends every 422 it answers bare, and so
+ *     does the `PayPal-Mock-Response` simulator on that route
+ *     (mockCodeFailure in lib/emulator/failures.ts).
  *
  * The rule above is by family because #218 probed missing and out-of-range
  * fields. It does NOT hold for a request whose BODY failed deserialisation:

@@ -687,11 +687,27 @@ function mockApplicationCode(headers: Headers): string | null {
   }
 }
 
-/** The response one documented code names, built from its envelope. */
-function mockCodeFailure(entry: MockCode, code: string): EmulatorResponse {
+/**
+ * The response one documented code names, built from its envelope.
+ *
+ * A 422 on the refund route links its `information_link` with no `method`,
+ * as `handleRefundCapture` answers its own (LinkDecoration in
+ * lib/emulator/wire.ts): the measurement is the route's, so a refusal the
+ * header asks for there has the same link as one the store produces.
+ */
+function mockCodeFailure(
+  entry: MockCode,
+  code: string,
+  operation: MockOperation,
+): EmulatorResponse {
   if ("scenario" in entry) return scenarioFailure(entry.scenario);
   if (entry.envelope === "UNPROCESSABLE_ENTITY") {
-    return unprocessable(code, entry.description);
+    return unprocessable(
+      code,
+      entry.description,
+      {},
+      operation === "payments.captures.refund" ? "none" : "method",
+    );
   }
   if (entry.envelope === "INVALID_REQUEST") {
     // The 400 envelope is validate.ts's, so a mocked schema failure is
@@ -742,7 +758,7 @@ export function mockResponseFailure(
   if (!Object.hasOwn(MOCK_CODES, code)) return null;
   const entry = MOCK_CODES[code];
   if (!entry || !entry.operations.includes(operation)) return null;
-  return mockCodeFailure(entry, code);
+  return mockCodeFailure(entry, code, operation);
 }
 
 /** The codes the emulator honours on an operation — the docs page reads this. */
