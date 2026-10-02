@@ -32,6 +32,7 @@
  * the action's own source.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { revalidatePath } from "next/cache";
 import { tempDataDir, TEST_PROFILE_ID } from "../support/temp-data-dir";
 import {
   clearStoredProfiles,
@@ -884,7 +885,7 @@ describe("the run history (#334)", () => {
   });
 });
 
-describe("a run that changed nothing is silent (#334)", () => {
+describe("a run that changed nothing (#334)", () => {
   /** REFRESH_UI broadcasts emitted while `run` runs. */
   async function broadcastsDuring(run: () => Promise<unknown>) {
     let count = 0;
@@ -898,6 +899,13 @@ describe("a run that changed nothing is silent (#334)", () => {
       eventBus.off(REFRESH_UI, onRefresh);
     }
     return count;
+  }
+
+  /** The revalidations made while `run` runs: what re-renders the acting tab. */
+  async function revalidatedDuring(run: () => Promise<unknown>) {
+    vi.mocked(revalidatePath).mockClear();
+    await run();
+    return vi.mocked(revalidatePath).mock.calls;
   }
 
   it("broadcasts exactly once when a full sync changed rows", async () => {
@@ -937,6 +945,30 @@ describe("a run that changed nothing is silent (#334)", () => {
     expect(
       await broadcastsDuring(() => syncDataType("webhook_events", "manual")),
     ).toBe(0);
+  });
+
+  it("still re-renders the tab a manual sync was pressed from", async () => {
+    // Nothing at PayPal changed, but the run is new in Sync History, and the
+    // page it was pressed from has to show it without a reload.
+    stubPayPal();
+    await syncAll("manual");
+
+    expect(await revalidatedDuring(() => syncAll("manual"))).toEqual([
+      ["/dashboard", "layout"],
+    ]);
+    expect(
+      await revalidatedDuring(() => syncDataType("plans", "manual")),
+    ).toEqual([["/dashboard/subscriptions"], ["/dashboard"]]);
+  });
+
+  it("boundary: an automatic run that changed nothing re-renders nothing", async () => {
+    // Nobody pressed anything, so no tab is waiting on it.
+    stubPayPal();
+    await syncAll("manual");
+
+    expect(
+      await revalidatedDuring(() => syncDataType("plans", "auto")),
+    ).toEqual([]);
   });
 });
 

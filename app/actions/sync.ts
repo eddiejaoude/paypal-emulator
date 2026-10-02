@@ -227,20 +227,30 @@ const REFRESH_PATHS: Record<SyncDataType, string[]> = {
 };
 
 /**
- * Re-render what a run changed, and only when it changed something.
+ * Re-render after a run: the acting tab whenever someone pressed something,
+ * the other tabs only when a row changed.
  *
- * Every broadcast becomes a `router.refresh()` in every open tab
- * (components/layout/header/index.tsx), and a refresh while someone is typing
- * is how a half-entered sandbox secret gets discarded (#274). A manual sync
- * that found nothing new used to pay that price for nothing; an automatic one
- * would pay it on a schedule. So a run whose units changed no row stays
- * silent, and one that did broadcasts exactly once (#334). The tab that
- * started a quiet run still re-reads its own chip: the caller fetches the
- * sync status after the action returns.
+ * `refreshDashboard` does two jobs. Its revalidation re-renders the tab the
+ * Server Action was invoked from, which is how a manual run that found
+ * nothing new still appears in Sync History with its Total syncs, Last
+ * synced and per-type times moved; skipping it left the page the developer
+ * pressed Sync on stale. Its broadcast becomes a `router.refresh()` in every
+ * OTHER open tab (components/layout/header/index.tsx), and a refresh while
+ * someone is typing is how a half-entered sandbox secret gets discarded
+ * (#274). A run whose units changed no row gives the other tabs nothing to
+ * show, so it broadcasts nothing, and one that did broadcasts exactly once
+ * (#334). An automatic run (a returning tab's resume) that changed nothing
+ * stays fully silent: nobody pressed anything, and its chip re-reads the
+ * status after the action returns.
  */
-function refreshIfChanged(changed: number, paths?: string[]): void {
-  if (changed === 0) return;
-  refreshDashboard(paths ? { paths, broadcast: true } : { broadcast: true });
+function refreshAfterRun(
+  trigger: SyncTrigger,
+  changed: number,
+  paths?: string[],
+): void {
+  const broadcast = changed > 0;
+  if (trigger === "auto" && !broadcast) return;
+  refreshDashboard({ ...(paths && { paths }), broadcast });
 }
 
 /** One unit's outcome, kept attached to the type it belongs to. */
@@ -355,8 +365,8 @@ function syncProfileId(): string {
 /**
  * Sync all PayPal data types in parallel, INDEPENDENTLY: every type is
  * attempted, whatever the others do, and whatever landed is written and
- * reported. When anything changed, all dashboard pages re-render with the
- * freshly synced data.
+ * reported. A manual run re-renders the tab that asked, and every open tab
+ * re-renders when anything changed (refreshAfterRun).
  *
  * `trigger` says who asked, and lands on the run in Sync History: `manual`
  * for a person or an agent, `auto` when Studio decided to (see
@@ -524,7 +534,7 @@ async function runFullSync(
     kind: "sync",
   });
 
-  refreshIfChanged(changed);
+  refreshAfterRun(run.trigger, changed);
 
   // The typed verdict matches the recorded one (#523): a partial run is
   // failed in history, so it is failed in the pulse too.
@@ -611,7 +621,7 @@ async function runTypeSync(
       counts,
       kind: "sync",
     });
-    refreshIfChanged(changed, REFRESH_PATHS[type]);
+    refreshAfterRun(run.trigger, changed, REFRESH_PATHS[type]);
     emitTransfer({ kind: "sync", direction: "inbound", outcome: "ok" });
     return { success: true, counts };
   } catch (err) {
