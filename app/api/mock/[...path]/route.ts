@@ -724,10 +724,11 @@ async function handle(req: Request): Promise<Response> {
           "The request JSON is not well formed.",
         ),
       ).body;
-      // Malformed input creates nothing and is not cached, so a concurrent
+      // Unparseable input creates nothing and is not cached, so a concurrent
       // duplicate must re-execute rather than be handed this 400: a
       // sequential duplicate of the same request re-executes too, and the two
-      // have to agree. null says exactly that.
+      // have to agree. null says exactly that. A scalar body parses, so its
+      // 400 comes from the router below and is cached like any other (#707).
       settleReservation?.(null);
       return NextResponse.json(malformed, { status: 400 });
     }

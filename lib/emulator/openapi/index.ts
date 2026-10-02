@@ -504,14 +504,19 @@ function refundIssue(
  * Measured on the refund (#707), except where JSON.parse cannot see the
  * text Jackson reads, so the emulator answers from the parsed value:
  *
- *   • `1.0` and `1e2` are doubles to Jackson (`1.0`, `100.0`, measured)
- *     and the integers 1 and 100 here, so they are named int.
+ *   • A whole number Jackson reads as a double from its text is an
+ *     integer to JSON.parse. `1.0` and `1e2` are doubles to Jackson
+ *     (`1.0`, `100.0`, measured) and are named int here; `1e23` and
+ *     `1.7976931348623157e308` are doubles to Jackson (`1.0E23`,
+ *     `1.7976931348623157E308`, measured) and are named BigInteger here,
+ *     printed in full (`100000000000000000000000` and 309 digits).
  *   • An integer past 2^53 arrives already rounded to a double. Sandbox
  *     prints the digits sent (`9007199254740993`, and `9223372036854775807`
  *     as a long, both measured). Here the first prints `9007199254740992`,
  *     and Long.MAX_VALUE rounds up to 2^63, so it is named BigInteger and
- *     prints `9223372036854776000` (toLocaleString keeps 17 significant
- *     digits). The digits below are the double's, not the request's.
+ *     prints `9223372036854776000` (toLocaleString prints the shortest
+ *     round-trip digits and pads with zeros). The digits below are the
+ *     double's, not the request's.
  */
 function jacksonScalar(
   sent: unknown,
@@ -538,8 +543,9 @@ function jacksonScalar(
       : sent >= -(2 ** 63) && sent < 2 ** 63
         ? "long/Long"
         : "BigInteger";
-  // Every digit of the parsed double, where String() would switch to
-  // `1e+21` past 10^21 (exact only up to 2^53, see above).
+  // The parsed double written out in full, where String() would switch to
+  // `1e+21` past 10^21: its shortest round-trip digits padded with zeros
+  // (the request's digits only up to 2^53, see above).
   const digits = sent.toLocaleString("en-US", { useGrouping: false });
   return { argument, value: `Number value (${digits})` };
 }
@@ -549,9 +555,8 @@ function jacksonScalar(
  * 10^-3 up to 10^7, and otherwise its scientific form, which always carries
  * a fraction digit and writes the exponent without a `+`. Measured on the
  * refund (#707): `0.0001` is `1.0E-4`, `-0.0001` is `-1.0E-4`, `12345678.5`
- * is `1.23456785E7`, `2e-7` is `2.0E-7`, `1e23` is `1.0E23`,
- * `1.7976931348623157e308` is `1.7976931348623157E308`, and `0.002`, `0.1`
- * stay plain.
+ * is `1.23456785E7`, `2e-7` is `2.0E-7`, and `0.002`, `0.1` stay plain.
+ * A whole number in scientific form never reaches this (see jacksonScalar).
  *
  * The digits are JavaScript's shortest round-trip digits, which matched
  * every value measured; that Java's are the same everywhere is inferred
