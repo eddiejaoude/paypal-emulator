@@ -317,7 +317,8 @@ const CATALOG: Record<string, CatalogEntry> = {
   },
   INVALID_REQUEST: {
     meaning: "The request body or parameters are malformed.",
-    cause: "Missing required fields, wrong types, or invalid combinations.",
+    cause:
+      "Missing required fields, an object or array where a single value belongs (or the reverse), or invalid combinations.",
     fix: "Compare the request against the endpoint's schema. The details array names the exact field when PayPal can tell.",
     docsUrl: RESPONSES_DOCS,
   },
