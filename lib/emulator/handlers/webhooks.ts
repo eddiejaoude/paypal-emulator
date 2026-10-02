@@ -264,7 +264,8 @@ function endpointValidation(
  * operation", against `/url` (a string) or `/event_types` (a list of
  * `{ name }`). Sandbox is wider than that sentence, and an integration meets
  * sandbox, so the rules below are the MEASURED ones (#613 and #692,
- * credentialed, three probe rounds each, the same answer every round):
+ * credentialed, up to three probe rounds a row, the same answer every
+ * round; the PR for #692 lists each reading):
  *
  *   1. every member is deserialized first, so an `op` outside the RFC 6902
  *      enum or a structured `path` is refused at its own index before any

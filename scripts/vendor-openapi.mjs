@@ -350,7 +350,8 @@ const SLICES = [
     // with an information link; sandbox answers every one of them
     // `400 /0/op MALFORMED_REQUEST_JSON` with `links: []`, the
     // deserializer's refusal, and checks it on every member before applying
-    // any (credentialed, 2026-10-02, three probe rounds). The type and the
+    // any (credentialed, 2026-10-02: `42` in three probe rounds, the two
+    // strings in one, the same answer every time). The type and the
     // enum go, and the handler re-states both. `required: ["op"]` sits on
     // the `patch` object rather than on the property, so it stays, and a
     // member with no `op` is still the gate's `/0/op

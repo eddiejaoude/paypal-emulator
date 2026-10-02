@@ -416,8 +416,9 @@ const WEBHOOK_PATCH_PROBE: SandboxComparison = {
   date: "2026-10-02",
   what:
     "this route's refusals and its `add`, measured credentialed by hand for " +
-    "#692 (against 46f67a5, three probe rounds for every row the emulator " +
-    "now answers, the same answer every round). A member that cannot be " +
+    "#692 (against 46f67a5, three probe rounds for the five rows #692 " +
+    "named and for `/id`, `/event_types` and `path: {}`, one or two for the " +
+    "rest, the same answer every round). A member that cannot be " +
     "applied, such as a `replace` of `/nope` or of the non-pointer `url`, " +
     "is the legacy `400 INVALID_WEBHOOK_PATCH_REQUEST` with an empty " +
     "`details[]`; `add` on `/url` or `/event_types` is a `200` that applies " +
