@@ -147,7 +147,7 @@ test.describe("Webhook endpoint management", () => {
     });
   });
 
-  test("the emulator refuses a patch operation PayPal does not support", async ({
+  test("the emulator refuses a webhook patch the way sandbox does", async ({
     request,
   }) => {
     const create = await request.post(`${MOCK}/v1/notifications/webhooks`, {
@@ -159,31 +159,35 @@ test.describe("Webhook endpoint management", () => {
     });
     const { id } = (await create.json()) as { id: string };
 
-    // PayPal's own words: this endpoint "supports only the `replace`
-    // operation", against /url or /event_types.
-    const wrongOp = await request.patch(
+    // Sandbox's answers, measured credentialed for #692: a pointer the
+    // endpoint does not have cannot be applied, and an id is read, never
+    // written, so replacing it alone changes nothing. Both wear the legacy
+    // v1 envelope, whose code is the `name` and whose `details[]` is empty.
+    const unknownPath = await request.patch(
       `${MOCK}/v1/notifications/webhooks/${id}`,
       {
         headers: await authed(request),
-        data: [{ op: "add", path: "/event_types", value: [] }],
+        data: [{ op: "replace", path: "/nope", value: "x" }],
       },
     );
-    expect(wrongOp.status()).toBe(400);
-    expect((await wrongOp.json()).details[0].issue).toBe(
-      "INVALID_PATCH_OPERATION",
-    );
+    expect(unknownPath.status()).toBe(400);
+    expect(await unknownPath.json()).toMatchObject({
+      name: "INVALID_WEBHOOK_PATCH_REQUEST",
+      details: [],
+    });
 
-    const wrongPath = await request.patch(
+    const idOnly = await request.patch(
       `${MOCK}/v1/notifications/webhooks/${id}`,
       {
         headers: await authed(request),
         data: [{ op: "replace", path: "/id", value: "WH-SOMETHING-ELSE" }],
       },
     );
-    expect(wrongPath.status()).toBe(400);
-    expect((await wrongPath.json()).details[0].issue).toBe(
-      "FIELD_NOT_PATCHABLE",
-    );
+    expect(idOnly.status()).toBe(400);
+    expect(await idOnly.json()).toMatchObject({
+      name: "WEBHOOK_PATCH_REQUEST_NO_CHANGE",
+      details: [],
+    });
 
     const ok = await request.patch(`${MOCK}/v1/notifications/webhooks/${id}`, {
       headers: await authed(request),

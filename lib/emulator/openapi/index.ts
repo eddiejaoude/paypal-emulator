@@ -85,8 +85,9 @@ interface VendoredParameter {
 /**
  * The body an operation publishes: the JSON schema this gate validates
  * against, or the media types PayPal publishes instead when none of them is
- * `application/json` — Disputes v1's accept-claim is `multipart/form-data`,
- * and it is the only one of the vendored operations.
+ * `application/json`. Three vendored operations carry media types at this
+ * pin, all `multipart/form-data` and all in the ungated Disputes v1 slice:
+ * accept-claim, provide-evidence and send-message.
  *
  * `null` is reserved for an operation that publishes NO body. It used to mean
  * that or "the vendoring script could not read the body", which is how two

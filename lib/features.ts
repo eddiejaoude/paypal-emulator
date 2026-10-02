@@ -461,7 +461,7 @@ export const FEATURES: Feature[] = [
   {
     title: "HAR and Postman export",
     summary:
-      "The recorded calls on screen export as a HAR 1.2 log, or as a Postman Collection v2.1 that runs once you supply your own token, with credentials masked in both.",
+      "The recorded calls on screen export as a HAR 1.2 log, or as a Postman Collection v2.1 that runs once you supply your own token or client pair, with credentials masked in both.",
     href: "/docs/api-proxy",
     area: "Your integration, observed",
   },
