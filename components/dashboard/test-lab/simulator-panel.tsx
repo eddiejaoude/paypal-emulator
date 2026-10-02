@@ -86,7 +86,7 @@ function buildResourceOptions(
 
 const DELIVERY_MODES: ReadonlyArray<{ value: DeliveryMode; label: string }> = [
   { value: "normal", label: "Once, immediately (normal)" },
-  { value: "duplicate", label: "Twice — duplicate delivery" },
+  { value: "duplicate", label: "Twice: duplicate delivery" },
   { value: "out-of-order", label: "Two events, delivered in reverse" },
   { value: "delayed", label: "Delayed by N seconds" },
 ];
@@ -118,11 +118,11 @@ const DELAY_CHOICES = [5, 15, 30, 60] as const;
 const TIMEOUT_CHOICES = [1, 2, 3] as const;
 
 const DELIVERY_HINTS: Record<DeliveryMode, string> = {
-  normal: "One delivery, straight away — what a healthy PayPal does.",
+  normal: "One delivery, straight away: what a healthy PayPal does.",
   duplicate:
     "The same event id, POSTed twice. A handler without de-duplication will process it twice; the Webhooks feed records both attempts on one event.",
   "out-of-order":
-    "Both events are applied to Studio's data in order, then delivered in reverse — the second one arrives first, as PayPal's unordered delivery can.",
+    "Both events are applied to Studio's data in order, then delivered in reverse: the second one arrives first, as PayPal's unordered delivery can.",
   delayed:
     "Fires in the background after the delay, so your handler sees it long after the API call that caused it returned.",
   dropped:
@@ -218,7 +218,7 @@ export function WebhookSection({
     <SandboxSection
       id="simulator"
       title="Webhook Simulator"
-      description="Fire a test event seeded with real data from Studio — your handler gets a payload it can actually look up."
+      description="Fire a test event seeded with real data from Studio: your handler gets a payload it can actually look up."
     >
       <form onSubmit={handleMockSubmit} className="flex flex-col gap-3">
         {/* Event type */}
@@ -241,7 +241,7 @@ export function WebhookSection({
         <div>
           <Label htmlFor="sandbox-resource">
             {resourceCategory === "order" ? "Order" : "Subscription"}{" "}
-            <span className="text-zinc-400">— embedded in payload</span>
+            <span className="text-zinc-400">(embedded in payload)</span>
           </Label>
           {resourceOptions.length > 0 ? (
             <>
@@ -268,8 +268,8 @@ export function WebhookSection({
             <div className="mt-1.5 rounded border border-zinc-800 bg-zinc-950/40 px-3 py-2.5">
               <p className="text-xs text-zinc-400">
                 No {resourceCategory === "order" ? "payments" : "subscriptions"}{" "}
-                in Studio yet — a mock resource ID will be used. Sync your
-                PayPal data to pick a real one.
+                in Studio yet. A mock resource ID will be used. Sync your PayPal
+                data to pick a real one.
               </p>
             </div>
           )}
@@ -280,7 +280,7 @@ export function WebhookSection({
           <Label htmlFor="sandbox-delivery-mode">
             Delivery{" "}
             <span className="text-zinc-400">
-              — PayPal is at-least-once and unordered
+              (PayPal is at-least-once and unordered)
             </span>
           </Label>
           <Select
@@ -306,7 +306,7 @@ export function WebhookSection({
             <div className="mt-2">
               <Label htmlFor="sandbox-second-event">
                 Second event{" "}
-                <span className="text-zinc-400">— delivered FIRST</span>
+                <span className="text-zinc-400">(delivered FIRST)</span>
               </Label>
               <Select
                 id="sandbox-second-event"

@@ -12,6 +12,7 @@ import {
 } from "react";
 import Link from "next/link";
 import { fmtDate } from "@/lib/format";
+import { nextBillingTime } from "@/lib/subscription-status";
 
 /**
  * The one action-feedback surface in the dashboard: `ToastProvider` is
@@ -133,7 +134,7 @@ export function useToast(): ToastApi {
   const api = useContext(ToastContext);
   if (!api) {
     throw new Error(
-      "useToast() requires <ToastProvider> — it is mounted in app/dashboard/layout.tsx",
+      "useToast() requires <ToastProvider>. It is mounted in app/dashboard/layout.tsx",
     );
   }
   return api;
@@ -146,7 +147,7 @@ const LINK_LABEL = "View";
 export interface ActionDetail {
   /** The webhook the action fired — the reason the button exists. */
   firedEvent?: string;
-  /** New next-billing date: ISO, empty, or a legacy "—" row. */
+  /** New next-billing date: ISO, or empty when there is none. */
   nextBillingDate?: string;
   /**
    * Where what the action just did now lives: the payment row it captured,
@@ -173,14 +174,18 @@ export function actionMessage(
 ): string {
   const parts: string[] = [];
   if (detail.firedEvent) parts.push(`${detail.firedEvent} sent`);
-  // Absence, however it is spelled, must never reach fmtDate: it throws a
-  // RangeError on an invalid date. "" is the value producers write now
-  // (NEXT_BILLING_UNSET) and is caught by the truthiness test; "—" is what
-  // rows written before #337 still hold and is caught explicitly.
-  if (detail.nextBillingDate && detail.nextBillingDate !== "—") {
-    parts.push(`next billing ${fmtDate(detail.nextBillingDate)}`);
+  // Absence must never reach fmtDate: it throws a RangeError on an invalid
+  // date. nextBillingTime is the one reading of absence every consumer of
+  // this field shares: the empty string producers write, and anything else
+  // that is not a date, which covers rows written by builds before #337.
+  const { nextBillingDate } = detail;
+  if (
+    nextBillingDate !== undefined &&
+    nextBillingTime(nextBillingDate) !== null
+  ) {
+    parts.push(`next billing ${fmtDate(nextBillingDate)}`);
   }
-  return parts.length > 0 ? `${headline} — ${parts.join(", ")}` : headline;
+  return parts.length > 0 ? `${headline}: ${parts.join(", ")}` : headline;
 }
 
 /**

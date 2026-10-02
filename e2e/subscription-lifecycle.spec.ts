@@ -1,5 +1,7 @@
+import { createClient } from "@libsql/client";
 import type { APIRequestContext } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
+import { expectNoSeriousA11yViolations } from "./support/axe";
 import { openSimulateMenu, simulate } from "./support/simulate";
 import { focusByTab } from "./support/focus";
 import {
@@ -9,7 +11,11 @@ import {
   authed,
   createSubscription,
 } from "./support/api";
-import { SAMPLE_PLANS, SAMPLE_SUBSCRIBERS } from "@/lib/sample-ids";
+import {
+  SAMPLE_PLANS,
+  SAMPLE_PLAN_NAMES,
+  SAMPLE_SUBSCRIBERS,
+} from "@/lib/sample-ids";
 import { at } from "@/tests/support/at";
 
 /**
@@ -512,9 +518,6 @@ test.describe("Subscriptions page actions", () => {
   test("cancel announces its question, restores focus, and ends on the result", async ({
     page,
   }) => {
-    if (process.env.PW_PR_EVIDENCE === "1") {
-      await page.setViewportSize({ width: 1440, height: 900 });
-    }
     await page.goto("/dashboard/subscriptions");
     const row = page.locator(SARAH_ROW);
     const cancel = row.getByRole("button", {
@@ -555,11 +558,6 @@ test.describe("Subscriptions page actions", () => {
           ),
         ),
     ).toEqual(columnWidths);
-    if (process.env.PW_PR_EVIDENCE === "1") {
-      await page.screenshot({
-        path: "test-results/pr-evidence/after/subscriber-cancellation-confirmation.png",
-      });
-    }
 
     await page.keyboard.press("Escape");
     await expect(cancel).toBeFocused();
@@ -692,9 +690,6 @@ test.describe("Outstanding balance, transactions and PATCH", () => {
 
     // Fail payment is the only thing that creates an outstanding balance —
     // PayPal carries what it could not collect, and the row says so.
-    if (process.env.PW_PR_EVIDENCE === "1") {
-      await page.setViewportSize({ width: 1440, height: 900 });
-    }
     await page.goto("/dashboard/subscriptions");
     const row = page.locator(`tr[id="${id}"]`);
     await expect(row).toBeVisible();
@@ -704,11 +699,6 @@ test.describe("Outstanding balance, transactions and PATCH", () => {
     await focusByTab(page, outstanding);
     await expect(outstanding).toBeFocused();
     await expect(outstanding).toHaveAttribute("aria-expanded", "true");
-    if (process.env.PW_PR_EVIDENCE === "1") {
-      await page.screenshot({
-        path: "test-results/pr-evidence/after/subscription-outstanding-explanation.png",
-      });
-    }
 
     const owed = await request.get(`${MOCK}/v1/billing/subscriptions/${id}`, {
       headers: await authed(request),
@@ -896,5 +886,198 @@ test.describe("Outstanding balance, transactions and PATCH", () => {
         .getByRole("row", { name: /Inspect PAYMENT\.SALE\.REVERSED/ })
         .first(),
     ).toBeVisible();
+  });
+});
+
+/**
+ * The list pages (#530). It used to render the newest 100 and stop, with a
+ * footer that said "100 of 150" and no way to reach the other 50.
+ *
+ * The rows are written straight to this server's database, the way
+ * e2e/proxy-log.spec.ts seeds its collision, rather than created through
+ * the emulator: every create fires a webhook, and a hundred of those would
+ * push the seeded events off the first page of the feed that
+ * e2e/webhooks.spec.ts reads. They are dated in 2001, older than every row
+ * the suite makes, so they fill the list from the bottom and no other
+ * spec's subscriber moves to page 2.
+ *
+ * Removed in afterEach rather than a `finally`: a timeout abandons the body
+ * mid-await, and 100-odd rows left behind would page the list for every
+ * later spec.
+ */
+test.describe("Subscribers list paging", () => {
+  const DB = "file:.studio-e2e/offline.db";
+  const TOTAL = 150;
+  const PAGE_SIZE = 100;
+  const ID_PREFIX = "I-PAGER";
+  /** Row `n` of the whole list, counted from the newest. */
+  const rowId = (n: number) => `${ID_PREFIX}${String(n).padStart(5, "0")}`;
+  const rowEmail = (n: number) => `row-${n}@pager.example.com`;
+
+  test.beforeEach(async () => {
+    const db = createClient({ url: DB });
+    try {
+      const existing = Number(
+        (await db.execute("SELECT COUNT(*) AS n FROM subscribers")).rows[0]?.n,
+      );
+      // Every row on page 2 has to be one of these, or "row 101" names
+      // whatever the suite happened to create.
+      expect(existing, "subscribers before seeding").toBeLessThanOrEqual(
+        PAGE_SIZE,
+      );
+      const rows = [];
+      for (let n = existing + 1; n <= TOTAL; n += 1) {
+        rows.push({
+          sql: `INSERT INTO subscribers (id, plan_id, plan_name, email, status,
+                  next_billing_date, amount, currency, created_at)
+                VALUES (?, ?, ?, ?, 'ACTIVE', '2026-10-01', 29, 'USD', ?)`,
+          args: [
+            rowId(n),
+            SAMPLE_PLANS.proMonthly,
+            SAMPLE_PLAN_NAMES.proMonthly,
+            rowEmail(n),
+            // One second apart, older as n grows, so newest-first order is
+            // row order.
+            new Date(Date.UTC(2001, 0, 1) - n * 1000).toISOString(),
+          ],
+        });
+      }
+      await db.batch(rows, "write");
+    } finally {
+      db.close();
+    }
+  });
+
+  test.afterEach(async () => {
+    const db = createClient({ url: DB });
+    try {
+      await db.execute({
+        sql: "DELETE FROM subscribers WHERE id LIKE ?",
+        args: [`${ID_PREFIX}%`],
+      });
+    } finally {
+      db.close();
+    }
+  });
+
+  test("walks to page 2 by keyboard and opens a row from it", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/subscriptions");
+    const pager = page.getByRole("navigation", {
+      name: "subscribers pagination",
+    });
+    await expect(pager).toContainText("1 to 100 of 150 subscribers");
+
+    // The pager is the last stop on the page, so the walk to it is backwards
+    // from the end rather than forwards through 100 rows of actions.
+    const next = pager.getByRole("link", { name: "Next →" });
+    for (let presses = 0; presses < 5; presses += 1) {
+      if (await next.evaluate((node) => node === document.activeElement)) {
+        break;
+      }
+      await page.keyboard.press("Shift+Tab");
+    }
+    await expect(next).toBeFocused();
+    await page.keyboard.press("Enter");
+
+    await expect(page).toHaveURL(/\/dashboard\/subscriptions\?page=2$/);
+    await expect(pager).toContainText("101 to 150 of 150 subscribers");
+    // Announced, not just drawn: the live region is what a screen reader
+    // hears after Next, because focus has nowhere left to go on the last page.
+    const current = pager.getByText("Page 2 of 2");
+    await expect(current).toHaveAttribute("aria-live", "polite");
+    await expect(page.locator("tbody tr")).toHaveCount(TOTAL - PAGE_SIZE);
+    await expect(page.locator(`tr[id="${rowId(101)}"]`)).toBeVisible();
+    await expect(page.locator(`tr[id="${rowId(TOTAL)}"]`)).toBeVisible();
+    await expectNoSeriousA11yViolations(
+      page,
+      "/dashboard/subscriptions?page=2",
+    );
+
+    const link = page
+      .locator(`tr[id="${rowId(101)}"]`)
+      .getByRole("link", { name: rowEmail(101) });
+    await focusByTab(page, link);
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(
+      `/dashboard/customers/${encodeURIComponent(rowEmail(101))}`,
+    );
+  });
+
+  test("a page past the end serves the last page, not an empty table", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/subscriptions?page=99");
+    const pager = page.getByRole("navigation", {
+      name: "subscribers pagination",
+    });
+    await expect(pager).toContainText("101 to 150 of 150 subscribers");
+    await expect(pager.getByText("Page 2 of 2")).toBeVisible();
+    await expect(page.locator(`tr[id="${rowId(TOTAL)}"]`)).toBeVisible();
+    await expect(page.getByText("No subscribers yet.")).toHaveCount(0);
+  });
+
+  // A link to one subscriber used to be a bare #<id>, which opened page 1
+  // and found no row for anyone past the first 100 (#586).
+  test("a customer's subscription links open the page that holds the row", async ({
+    page,
+  }) => {
+    await page.goto(
+      `/dashboard/customers/${encodeURIComponent(rowEmail(101))}`,
+    );
+    const link = page.getByRole("link", { name: rowId(101) });
+    await focusByTab(page, link);
+    await page.keyboard.press("Enter");
+
+    await expect(page).toHaveURL(
+      `/dashboard/subscriptions?page=2#${rowId(101)}`,
+    );
+    await expect(
+      page
+        .getByRole("navigation", { name: "subscribers pagination" })
+        .getByText("Page 2 of 2"),
+    ).toBeVisible();
+    await expect(page.locator(`tr[id="${rowId(101)}"]`)).toBeInViewport();
+
+    // The profile's timeline entry for the same subscription goes the same way.
+    await page.goto(
+      `/dashboard/customers/${encodeURIComponent(rowEmail(101))}`,
+    );
+    const entry = page.getByRole("link", { name: "Subscription active" });
+    await focusByTab(page, entry);
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(
+      `/dashboard/subscriptions?page=2#${rowId(101)}`,
+    );
+    await expect(page.locator(`tr[id="${rowId(101)}"]`)).toBeInViewport();
+  });
+
+  // The same link opened as a document (new tab, pasted, bookmarked). The
+  // page streams, so its redirect arrives as a meta tag that Next turns into
+  // a hard location.replace(), and that load ended on the right URL and page
+  // with the window still at the top (#716).
+  test("a subscriber link opened as a document lands on the row", async ({
+    page,
+  }) => {
+    await page.goto(`/dashboard/subscriptions?subscription=${rowId(TOTAL)}`);
+    await expect(page).toHaveURL(
+      `/dashboard/subscriptions?page=2#${rowId(TOTAL)}`,
+    );
+    await expect(page.locator(`tr[id="${rowId(TOTAL)}"]`)).toBeInViewport();
+  });
+
+  // Next hands a repeated parameter over as an array, and an array bound into
+  // the position query threw and rendered the error boundary (found in review).
+  test("a repeated subscription parameter opens the first one's row", async ({
+    page,
+  }) => {
+    await page.goto(
+      `/dashboard/subscriptions?subscription=${rowId(TOTAL)}&subscription=${rowId(101)}`,
+    );
+    await expect(page).toHaveURL(
+      `/dashboard/subscriptions?page=2#${rowId(TOTAL)}`,
+    );
+    await expect(page.locator(`tr[id="${rowId(TOTAL)}"]`)).toBeVisible();
   });
 });

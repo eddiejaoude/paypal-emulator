@@ -19,7 +19,7 @@ const REASONS = [
     value: "MERCHANDISE_OR_SERVICE_NOT_AS_DESCRIBED",
     label: "Not as described",
   },
-  { value: "UNAUTHORISED", label: "Unauthorised transaction" },
+  { value: "UNAUTHORISED", label: "Unauthorized transaction" },
   { value: "CREDIT_NOT_PROCESSED", label: "Credit not processed" },
   { value: "DUPLICATE_TRANSACTION", label: "Duplicate transaction" },
   { value: "INCORRECT_AMOUNT", label: "Incorrect amount" },
@@ -50,7 +50,7 @@ export function SimulateDisputeForm({ orders }: Props) {
   if (orders.length === 0) {
     return (
       <p className="text-xs text-zinc-400">
-        No captured payments to dispute yet — capture an order first (Test Lab,
+        No captured payments to dispute yet. Capture an order first (Test Lab,
         or your own app against the emulator).
       </p>
     );

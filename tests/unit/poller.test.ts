@@ -85,6 +85,7 @@ vi.mock("@/lib/env", () => ({
 // prints comes from — imports them at module load.
 vi.mock("@/lib/state-store", () => ({
   hasStoredCredentials: hoisted.hasStoredCredentials,
+  sandboxSnapshotActive: () => false,
   // Hoisted, not inline: the cursor key and the anchor are per profile, so
   // the switch tests have to be able to change who is active mid-tick.
   activeProfileIdSync: hoisted.activeProfileIdSync,

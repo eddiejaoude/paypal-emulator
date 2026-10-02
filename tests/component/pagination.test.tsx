@@ -25,7 +25,7 @@ describe("Pagination", () => {
   it("names the range, the page and the total on a normal page", () => {
     render(<Pagination page={2} label="orders" {...PAGES} />);
 
-    expect(screen.getByText("11–20 of 60 orders")).toBeTruthy();
+    expect(screen.getByText("11 to 20 of 60 orders")).toBeTruthy();
     expect(screen.getByText("Page 2 of 6")).toBeTruthy();
     expect(pagerHrefs()).toEqual({
       prev: "/dashboard/payments?page=1",
@@ -39,7 +39,7 @@ describe("Pagination", () => {
   it("clamps ?page=0 to the first page and disables Prev", () => {
     render(<Pagination page={0} label="orders" {...PAGES} />);
 
-    expect(screen.getByText("1–10 of 60 orders")).toBeTruthy();
+    expect(screen.getByText("1 to 10 of 60 orders")).toBeTruthy();
     expect(screen.getByText("Page 1 of 6")).toBeTruthy();
     // Prev is a span, not a link, so there is nothing to follow backwards.
     expect(pagerHrefs().prev).toBeUndefined();
@@ -52,7 +52,7 @@ describe("Pagination", () => {
   it("clamps a negative page the same way", () => {
     render(<Pagination page={-5} label="orders" {...PAGES} />);
 
-    expect(screen.getByText("1–10 of 60 orders")).toBeTruthy();
+    expect(screen.getByText("1 to 10 of 60 orders")).toBeTruthy();
     expect(screen.getByText("Page 1 of 6")).toBeTruthy();
   });
 
@@ -62,7 +62,7 @@ describe("Pagination", () => {
     // The rows for page 6 are NOT on screen (the query asked for page 999),
     // so the count line names the total alone rather than "51–60 of 60".
     expect(screen.getByText("60 orders")).toBeTruthy();
-    expect(screen.queryByText("51–60 of 60 orders")).toBeNull();
+    expect(screen.queryByText("51 to 60 of 60 orders")).toBeNull();
     expect(screen.getByText("Page 6 of 6")).toBeTruthy();
     expect(pagerHrefs().prev).toBe("/dashboard/payments?page=5");
     expect(pagerHrefs().next).toBeUndefined();
@@ -74,7 +74,7 @@ describe("Pagination", () => {
   it("still names the range on the last real page", () => {
     render(<Pagination page={6} label="orders" {...PAGES} />);
 
-    expect(screen.getByText("51–60 of 60 orders")).toBeTruthy();
+    expect(screen.getByText("51 to 60 of 60 orders")).toBeTruthy();
     expect(pagerHrefs().next).toBeUndefined();
   });
 
@@ -121,7 +121,7 @@ describe("Pagination", () => {
     );
 
     expect(
-      screen.getByText("1–10 of 60 orders · filtered by status"),
+      screen.getByText("1 to 10 of 60 orders · filtered by status"),
     ).toBeTruthy();
   });
 });

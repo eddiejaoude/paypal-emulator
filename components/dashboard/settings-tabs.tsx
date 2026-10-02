@@ -112,7 +112,7 @@ export function SettingsTabs({ selected, explicit, query, children }: Props) {
             // stays here rather than in the variant.
             //
             // The border is the selected cue, borrowed from the "Client
-            // flavour" sub-tabs in connect-wizard.tsx: `bg-zinc-800` alone is
+            // flavor" sub-tabs in connect-wizard.tsx: `bg-zinc-800` alone is
             // 1.19:1 against the tablist's own `bg-zinc-900` — and is that
             // container's border colour too, so the pill read as part of the
             // frame. `border-zinc-600` measures 2.29:1 against it and adds an

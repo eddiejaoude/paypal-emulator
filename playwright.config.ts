@@ -23,6 +23,11 @@ import {
   VISUAL_PORT,
 } from "./e2e/support/ports";
 import {
+  EVIDENCE_SERVER_ENV,
+  PR_EVIDENCE,
+  evidenceUse,
+} from "./e2e/support/pr-evidence";
+import {
   readTestSelection,
   selectWebServers,
   webServersOf,
@@ -77,9 +82,10 @@ import {
  *     /api/health/forward-target gets proven.
  *
  *   • port 3989 (projects "a11y", "mobile", "webkit"): the surface audits.
- *     They only read, so one offline server serves all three — but not the
- *     shared one, because the /approve audit has to create an order and no
- *     other spec should meet it.
+ *     They mostly read, so one offline server serves all three — but not
+ *     the shared one, because the /approve audit has to create an order and
+ *     the status reason audit a suspended subscription, and no other spec
+ *     should meet them.
  *
  *   • port 3988 (project "visual"): the screenshot server, alone on an
  *     untouched seed and running with a FROZEN clock so the dataset it
@@ -230,6 +236,10 @@ function studioServer({ name, port, dataDir, profile, env }: StudioServerSpec) {
       // forget what it never types.
       STUDIO_DATA_DIR: dataDir,
       STUDIO_CATALOG_LOCKFILE: `${dataDir}/paypal.catalog.lock.json`,
+      // PW_PR_EVIDENCE=1 freezes this server's clock and timezone for a
+      // comparable before and after pair (e2e/support/pr-evidence.ts, #498).
+      // Ahead of `env`, so a server that pins its own (visual) keeps them.
+      ...(PR_EVIDENCE ? EVIDENCE_SERVER_ENV : {}),
       ...env,
       // Each server writes its dump to its own sub-dir so they don't clobber.
       ...(COVERAGE ? { NODE_V8_COVERAGE: `.coverage/e2e-v8/${name}` } : {}),
@@ -251,7 +261,11 @@ const dedicatedProjects = [
   {
     name: "switch",
     port: SWITCH_PORT,
-    testMatch: /env-switch\.spec\.ts/,
+    // contract-compare rides this server because it needs both halves: a
+    // sandbox call (the stored profile, answered by this server's fake) and
+    // an offline one, and this is the server whose API target flips. It runs
+    // first and leaves the toggle on the sandbox, where env-switch starts.
+    testMatch: /(contract-compare|env-switch)\.spec\.ts/,
   },
   {
     name: "setup",
@@ -267,9 +281,11 @@ const dedicatedProjects = [
     // in the feed" when a forward target exists to deliver and record it.
     // journey-handler rides it because the guide's sixth step is the
     // developer's own handler answering, and a server with no target can only
-    // ever report that step unconfigured (#444).
+    // ever report that step unconfigured (#444). health-history rides it for
+    // the same reason: a handler answering 500 is half of what the Health
+    // page's behavior history has to tell apart from an API failure (#353).
     testMatch:
-      /(webhook-forward-policy|webhook-resend|search|journey-handler)\.spec\.ts/,
+      /(webhook-forward-policy|webhook-resend|search|journey-handler|health-history)\.spec\.ts/,
   },
   {
     name: "forward-bypass",
@@ -292,8 +308,11 @@ const dedicatedProjects = [
     // one server on which the write path exists at all (#238).
     // credential-profiles rides it because saving a profile runs a real
     // sandbox token exchange, and this server's fake is what answers it.
+    // sandbox-snapshot rides it too: the snapshot is a state of a Studio
+    // that is ON the sandbox, and "no PayPal call" is only countable at this
+    // server's fake (#292).
     testMatch:
-      /(sandbox-mode|approval-real-return|catalog-lockfile-isolation|credential-profiles)\.spec\.ts/,
+      /(sandbox-mode|sandbox-snapshot|approval-real-return|catalog-lockfile-isolation|credential-profiles)\.spec\.ts/,
   },
   {
     name: "destructive",
@@ -445,23 +464,29 @@ const surfaceProjects = [
       // block IS honoured now, but for a reason that took three tries to get
       // right, which is why the assertion, not the CSS reading, is the proof.
       //
-      // The two keys sit at different depths because Playwright puts them
-      // there. `colorScheme` is a test option in its own right;
-      // `reducedMotion` is only a browser-context option, so in
-      // @playwright/test 1.62 the sole shape `use` accepts is
-      // `contextOptions.reducedMotion` — the form e2e/mcp.spec.ts and
-      // e2e/payment-actions.spec.ts already use.
+      // The two keys sit at different depths for a historical reason, not a
+      // type one. `colorScheme` is a test option in its own right. So is
+      // `reducedMotion` from @playwright/test 1.63
+      // (`PlaywrightTestOptions.reducedMotion`, types/test.d.ts), and its
+      // fixture defaults from `contextOptions.reducedMotion`
+      // (playwright/lib/index.js:251), so both spellings reach the context
+      // on the installed version. The nested form is kept here because it is
+      // what e2e/mcp.spec.ts and e2e/payment-actions.spec.ts use and what the
+      // committed baselines were measured under. Under `PW_PR_EVIDENCE=1`,
+      // `evidenceUse` (e2e/support/pr-evidence.ts) adds the top-level key
+      // with the same `reduce`, which wins over this one
+      // (playwright/lib/index.js:327-328) and asks for the same thing.
       //
       // `satisfies` is load-bearing, not decoration: it is the only thing
       // that excess-property checks this literal, for the reason recorded in
       // this array's comment above (#249). A wrong value here is caught by
       // the clause on the `projects` spread as well; an unknown key is
-      // caught only by this one. With it, tidying `reducedMotion` up one
-      // level is a TS2353 at this line instead of a silent no-op. It is
+      // caught only by this one: a misspelt `reducedMotionX` is a TS2561 at
+      // this line instead of a silent no-op (measured on 1.63.0). It is
       // `PlaywrightTestProject["use"]` and NOT
       // `Partial<PlaywrightTestOptions>` on purpose: the latter rejects
       // worker options that belong here perfectly well — `trace: "on"` is a
-      // TS2353 under it (re-measured on 1.62.1) — which would be a guard
+      // TS2353 under it (re-measured on 1.63.0) — which would be a guard
       // giving a confidently wrong answer. The runtime assertion in
       // e2e/visual.spec.ts stays either way, because no type can tell you
       // whether Playwright actually DELIVERED the option to the context
@@ -820,10 +845,11 @@ const suite = defineConfig({
       dataDir: ".studio-surfaces",
       env: {
         // Offline, on its own seed: the axe audit, the Pixel 7 project and
-        // the WebKit project all read every route, and the /approve audit
-        // creates one order — which is why they are not on the shared
-        // offline server, where that order would appear mid-suite in
-        // somebody else's table.
+        // the WebKit project all read every route, the /approve audit
+        // creates one order, and the status reason audit in
+        // e2e/a11y.spec.ts creates and suspends one subscription. That is
+        // why they are not on the shared offline server, where those
+        // records would appear mid-suite in somebody else's table.
         STUDIO_OFFLINE: "1",
         STUDIO_FORWARD_URL: "",
         STUDIO_MOCK_URL: `http://127.0.0.1:${SURFACES_PORT}/api/mock`,
@@ -839,18 +865,24 @@ const suite = defineConfig({
         STUDIO_FORWARD_URL: "",
         STUDIO_MOCK_URL: `http://127.0.0.1:${VISUAL_PORT}/api/mock`,
         STUDIO_CATALOG_FILE: ".studio-visual/paypal.catalog.generated.ts",
-        // A frozen clock, and the only server that has one: the seed writes
-        // now-relative timestamps and the dashboard renders them as absolute
-        // strings, so without this every screenshot differs from the last by
-        // the width of a changed date — which masking cannot fix, because a
-        // masked table cell still resizes its column (e2e/support/frozen-clock.cjs).
+        // A frozen clock, and the only server that has one in a normal run:
+        // the seed writes now-relative timestamps and the dashboard renders
+        // them as absolute strings, so without this every screenshot differs
+        // from the last by the width of a changed date — which masking cannot
+        // fix, because a masked table cell still resizes its column
+        // (e2e/support/frozen-clock.cjs). Under PW_PR_EVIDENCE=1 every Studio
+        // server is frozen too, at EVIDENCE_NOW (e2e/support/pr-evidence.ts),
+        // and this server keeps FROZEN_NOW because this `env` is spread after
+        // EVIDENCE_SERVER_ENV in studioServer and wins.
         NODE_OPTIONS: "--require ./e2e/support/frozen-clock.cjs",
         // This freezes the SERVER clock only. Its BROWSER half is not a
-        // context option here (no `use.clock` in @playwright/test 1.62,
+        // context option here (no `use.clock` in @playwright/test 1.63,
         // checked against the installed types): the visual spec pins it per
         // page with page.clock.setFixedTime, and to a DIFFERENT, later
-        // instant, because the seed sits after this one. The FROZEN_NOW
-        // comment above has the reasoning (#481).
+        // instant, because the seed sits after this one. Under
+        // PW_PR_EVIDENCE=1 the coverage fixture pins every page to
+        // EVIDENCE_NOW first, and the visual spec's own pin replaces it. The
+        // FROZEN_NOW comment above has the reasoning (#481).
         STUDIO_FROZEN_NOW: FROZEN_NOW,
         // A pinned timezone beside that clock, because the clock fixes the
         // instant and the process still decides the string (#379). This is
@@ -919,5 +951,20 @@ if (selectedWebServers.length < allWebServers.length) {
   );
 }
 
-const config = { ...suite, webServer: selectedWebServers };
+/**
+ * PW_PR_EVIDENCE=1 layers the evidence pins over every project's `use`
+ * (e2e/support/pr-evidence.ts, #498). Over the project rather than the
+ * top-level `use`, because every project spreads a device descriptor and a
+ * project's `use` wins over the top level. Retries, reporters and the project
+ * list are the same in both modes; without the flag `suite.projects` is
+ * handed over untouched.
+ */
+const projects = PR_EVIDENCE
+  ? suite.projects?.map((project) => ({
+      ...project,
+      use: evidenceUse(project.use),
+    }))
+  : suite.projects;
+
+const config = { ...suite, projects, webServer: selectedWebServers };
 export default config;

@@ -320,6 +320,157 @@ export const branchesPct = (files, predicate = () => true) => {
   return Math.round((hit / found) * 10000) / 100;
 };
 
+// ------------------------------------------------------------ floor headroom
+// A passing figure is three states, not one, on both floors this repository
+// enforces. `ok` used to cover everything from "0.00 points clear" to "1.00
+// points clear", and a floor equal to the figure that just set it does not
+// gate its own branch: the patch's own lines join the population on merge, so
+// the deficit lands on whoever pushes (or, for `unit.lines`, commits) next.
+// That is #427, where `lib/**` branches passed at 77.00 against a floor of 77
+// in #423 and the same code measured 76.98 once merged, with `.husky/pre-push`
+// refusing every developer's push.
+//
+// The states and their wording live here rather than in either caller so the
+// merged gate's table and the unit provider's line cannot drift into two
+// sentences for one state (#442). #428 kept the note local to the gate while
+// it had one reader; the unit floor is the second.
+//
+// Advisory by construction (#428): every caller decides pass or refuse from
+// `pct >= floor` alone and passes that in, and no band below is an input to
+// that decision, so no state here can change an exit code.
+
+/**
+ * The merged gate's band: a row within this many points of its floor is named
+ * as having no headroom. 0.25 is the margin #428 chose against the merged
+ * report, where every line margin in the repository was under one point.
+ */
+export const MERGED_HEADROOM_POINTS = 0.25;
+
+/**
+ * The unit floor's band, measured rather than inherited (#442). `unit.lines`
+ * was measured at the last 21 first-parent commits on main that touched
+ * lib/, app/ or components/ (0a7f82e0 to ec29e868): 20 merges, 13 of them
+ * moving it by 0.00, the largest single move a 0.15 drop (#594), and the
+ * deepest run of drops 0.17 (94.63 to 94.46 over three merges). So the unit
+ * figure moves in smaller steps than a fresh integer floor's fractional part,
+ * not bigger ones, and a band has to outlast the worst drawdown seen: 0.25 is
+ * the smallest quarter point that does, with 0.08 to spare. It equals the
+ * merged band by measurement, not by inheritance, and is its own constant so
+ * the next measurement can move one without the other.
+ */
+export const UNIT_HEADROOM_POINTS = 0.25;
+
+/** What each state says, in the gate's table and on the unit run's last line. */
+export const FLOOR_NOTES = {
+  below: "below floor, add tests",
+  noHeadroom: "no headroom for the next merge, add tests",
+  bump: "bump the floor",
+  ok: "ok",
+};
+
+/**
+ * Percentage points as whole hundredths, which is what the headroom
+ * comparisons below are made in. Not a fix for a bug the 0.25 band has: it is
+ * dyadic, a percentage arrives rounded to two decimals from
+ * `linesPct`/`branchesPct`, and every `x.25` subtracts exactly (`77.25 - 77`
+ * answers 0.25), so the raw subtraction would decide 0.25 correctly. It is
+ * what keeps that true of a band that is NOT dyadic: `77.1 - 77` answers
+ * 0.09999999999999432, so a 0.1 or 0.3 band compared by subtraction would sit
+ * on the wrong side of its own boundary, and the next person to pick a band
+ * should not have to know which fractions are safe.
+ *
+ * @param {number} points
+ * @returns {number}
+ */
+const hundredths = (points) => Math.round(points * 100);
+
+/**
+ * The greatest integer floor that leaves at least `band` points clear of
+ * `pct`: its integer part when the fractional part is at least `band`, and one
+ * less otherwise. This is the figure CONTRIBUTING's ratchet rule tells a
+ * developer to take, so a bump the note invites is never one the next run
+ * names as having no headroom.
+ *
+ * @param {number} pct
+ * @param {number} band
+ * @returns {number}
+ */
+export const safeFloorFor = (pct, band) => {
+  const integer = Math.floor(pct);
+  return hundredths(pct) - hundredths(integer) >= hundredths(band)
+    ? integer
+    : integer - 1;
+};
+
+/**
+ * Which of the four states a figure is in. Every state names its own boundary
+ * rather than inheriting whatever is left over from the state before it, so
+ * the three passing ones cannot silently collapse into two. `pass` is passed
+ * in rather than recomputed, so the state can never disagree with the tick or
+ * the exit code the caller derived from the same comparison.
+ *
+ * @param {number} pct
+ * @param {number} floor
+ * @param {boolean} pass
+ * @param {number} band
+ * @returns {keyof typeof FLOOR_NOTES}
+ */
+export const floorState = (pct, floor, pass, band) => {
+  if (!pass) return "below";
+  if (hundredths(pct) - hundredths(floor) < hundredths(band))
+    return "noHeadroom";
+  if (safeFloorFor(pct, band) > floor) return "bump";
+  return "ok";
+};
+
+/**
+ * Points and figures as the unit line prints them: two decimals, the way the
+ * gate's table prints the same number (`coverage-gate.mjs`'s `pct`), so a
+ * `linesPct` of 94.1 reads 94.10% beside a headroom of 0.10, not 94.1%.
+ */
+const points = (n) => (hundredths(n) / 100).toFixed(2);
+
+/**
+ * The unit floor's verdict on one run, called from `vitest.config.ts`'s
+ * `onEnd` with the lcov line figure that run just wrote. Here rather than
+ * inline in the config so a unit test can hold what it does for every input
+ * without a coverage run.
+ *
+ * The refusal is the only path that sets `process.exitCode` or throws, and it
+ * is reached from `pct < floor` alone, exactly as before #442, with the raw
+ * figure in its text: the other two lines are advisory, printed where the old
+ * "bump" nudge printed, so neither can refuse a commit. Thrown after the
+ * reports are written, so lcov and the summary are still produced.
+ *
+ * @param {number} pct
+ * @param {number} floor
+ */
+export const enforceUnitFloor = (pct, floor) => {
+  const pass = pct >= floor;
+  const state = floorState(pct, floor, pass, UNIT_HEADROOM_POINTS);
+  if (state === "below") {
+    console.error(
+      `\n\u2717 Unit line coverage ${pct}% is below the floor ${floor}%.\n` +
+        `  Add tests. Floors only ratchet up; never lower one.\n`,
+    );
+    process.exitCode = 1;
+    throw new Error(`unit coverage ${pct}% < floor ${floor}%`);
+  }
+  if (state === "noHeadroom") {
+    console.log(
+      `\n\u26a0 Unit line coverage ${points(pct)}% is ${points(pct - floor)} points above the floor ${floor}%: ` +
+        `${FLOOR_NOTES.noHeadroom}.\n` +
+        `  Under ${points(UNIT_HEADROOM_POINTS)} points clear, the next change that lands untested lines can be refused at commit.\n`,
+    );
+  }
+  if (state === "bump") {
+    console.log(
+      `\n\u2191 Unit line coverage ${points(pct)}% clears the floor ${floor}% by enough to raise it: ` +
+        `${FLOOR_NOTES.bump} to ${safeFloorFor(pct, UNIT_HEADROOM_POINTS)} in coverage-floors.json (unit.lines).\n`,
+    );
+  }
+};
+
 /**
  * Disk path of an asset the coverage servers serve, for both server (file://)
  * and client (http://host/_next/…) urls. Client assets live under `.next/`

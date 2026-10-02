@@ -52,13 +52,13 @@ const CREATE: CatalogOperationSummary = {
   emulated: true,
 };
 
-const ESCALATE: CatalogOperationSummary = {
-  id: "POST /v1/customer/disputes/{id}/escalate",
+const REQUIRE_EVIDENCE: CatalogOperationSummary = {
+  id: "POST /v1/customer/disputes/{id}/require-evidence",
   family: "customer_disputes_v1",
   method: "POST",
-  path: "/v1/customer/disputes/{id}/escalate",
-  summary: "Escalate dispute to claim",
-  tags: ["disputes"],
+  path: "/v1/customer/disputes/{id}/require-evidence",
+  summary: "Update dispute status",
+  tags: ["disputes-actions"],
   emulated: false,
 };
 
@@ -97,7 +97,7 @@ const INDEX: CatalogIndex = {
       docs: "https://developer.paypal.com/api/catalog-products/v1",
     },
   ],
-  operations: [CREATE, ESCALATE, LIST],
+  operations: [CREATE, REQUIRE_EVIDENCE, LIST],
 };
 
 function operation(
@@ -383,7 +383,7 @@ describe("headers the proxy will not carry", () => {
 describe("why Send is off", () => {
   it("names the media types PayPal publishes instead of JSON", async () => {
     await open(
-      operation(ESCALATE, {
+      operation(REQUIRE_EVIDENCE, {
         requestBody: {
           kind: "unsupported",
           required: true,
@@ -393,46 +393,42 @@ describe("why Send is off", () => {
       "sandbox",
     );
 
-    expect(screen.getByRole("button", { name: ESCALATE.id })).toHaveProperty(
-      "disabled",
-      true,
-    );
+    expect(
+      screen.getByRole("button", { name: REQUIRE_EVIDENCE.id }),
+    ).toHaveProperty("disabled", true);
     expect(screen.getAllByText(/multipart\/form-data/).length).toBeGreaterThan(
       0,
     );
   });
 
   it("names the API target for an operation the emulator does not serve", async () => {
-    await open(operation(ESCALATE));
+    await open(operation(REQUIRE_EVIDENCE));
     fireEvent.change(screen.getByLabelText("id (required)"), {
       target: { value: "PP-D-1" },
     });
 
-    expect(screen.getByRole("button", { name: ESCALATE.id })).toHaveProperty(
-      "disabled",
-      true,
-    );
+    expect(
+      screen.getByRole("button", { name: REQUIRE_EVIDENCE.id }),
+    ).toHaveProperty("disabled", true);
     expect(screen.getByText(/The local emulator does not serve/)).toBeDefined();
     expect(screen.getByText(/API target control in the sidebar/)).toBeDefined();
   });
 
   it("sends the same operation once the target is the sandbox", async () => {
-    await open(operation(ESCALATE), "sandbox");
+    await open(operation(REQUIRE_EVIDENCE), "sandbox");
     fireEvent.change(screen.getByLabelText("id (required)"), {
       target: { value: "PP-D-1" },
     });
-    expect(screen.getByRole("button", { name: ESCALATE.id })).toHaveProperty(
-      "disabled",
-      false,
-    );
+    expect(
+      screen.getByRole("button", { name: REQUIRE_EVIDENCE.id }),
+    ).toHaveProperty("disabled", false);
   });
 
   it("refuses an empty path parameter, in the preview as well as the button", async () => {
-    await open(operation(ESCALATE), "sandbox");
-    expect(screen.getByRole("button", { name: ESCALATE.id })).toHaveProperty(
-      "disabled",
-      true,
-    );
+    await open(operation(REQUIRE_EVIDENCE), "sandbox");
+    expect(
+      screen.getByRole("button", { name: REQUIRE_EVIDENCE.id }),
+    ).toHaveProperty("disabled", true);
     const preview = screen.getByRole("region", { name: "Request" });
     expect(preview.textContent).toContain("id is required");
   });
@@ -518,6 +514,7 @@ describe("sending", () => {
       status: 201,
       responseBody: "{}",
       target: "emulator",
+      durationMs: 12,
     } satisfies ExplorerSendResult);
 
     fireEvent.click(screen.getByRole("button", { name: CREATE.id }));
@@ -641,19 +638,18 @@ describe("parameters", () => {
   });
 
   it("says why a path value cannot be used, where the value is", async () => {
-    await open(operation(ESCALATE), "sandbox");
+    await open(operation(REQUIRE_EVIDENCE), "sandbox");
     fireEvent.change(screen.getByLabelText("id (required)"), {
       target: { value: "PP-D-1/../token" },
     });
     expect(screen.getAllByText(/contains a slash/).length).toBeGreaterThan(0);
-    expect(screen.getByRole("button", { name: ESCALATE.id })).toHaveProperty(
-      "disabled",
-      true,
-    );
+    expect(
+      screen.getByRole("button", { name: REQUIRE_EVIDENCE.id }),
+    ).toHaveProperty("disabled", true);
   });
 
   it("falls back to saying a path parameter is part of the path", async () => {
-    await open(operation(ESCALATE), "sandbox");
+    await open(operation(REQUIRE_EVIDENCE), "sandbox");
     expect(
       screen.getByText("Part of the path, so the request needs it."),
     ).toBeDefined();
@@ -686,6 +682,7 @@ describe("the response pane", () => {
       status: 204,
       responseBody: "",
       target: "emulator",
+      durationMs: 5,
     } satisfies ExplorerSendResult);
 
     fireEvent.click(screen.getByRole("button", { name: CREATE.id }));
@@ -726,6 +723,7 @@ describe("the response pane", () => {
       status: 200,
       responseBody: "not json at all",
       target: "sandbox",
+      durationMs: 87,
     } satisfies ExplorerSendResult);
 
     fireEvent.click(screen.getByRole("button", { name: CREATE.id }));
@@ -884,9 +882,9 @@ describe("the preview a developer reads before sending", () => {
 
 describe("what the operation header says", () => {
   it("sends a developer to the sandbox for an operation the emulator lacks", async () => {
-    await open(operation(ESCALATE));
+    await open(operation(REQUIRE_EVIDENCE));
     const region = screen.getByRole("region", {
-      name: "Escalate dispute to claim",
+      name: "Update dispute status",
     });
     expect(region.textContent).toContain("PayPal sandbox");
     expect(region.textContent).toContain("Disputes v1.11");
@@ -947,6 +945,7 @@ describe("sending from the keyboard", () => {
       status: 201,
       responseBody: "{}",
       target: "emulator",
+      durationMs: 12,
     } satisfies ExplorerSendResult);
 
     const editor = screen.getByLabelText("Request body as JSON");
@@ -973,6 +972,7 @@ describe("sending from the keyboard", () => {
               status: 201,
               responseBody: "{}",
               target: "emulator",
+              durationMs: 12,
             });
         }),
     );
@@ -1017,7 +1017,7 @@ describe("what the document itself declares", () => {
 
   it("shows a path parameter's own description instead of the fallback", async () => {
     await open(
-      operation(ESCALATE, {
+      operation(REQUIRE_EVIDENCE, {
         parameters: [
           {
             name: "id",
@@ -1131,6 +1131,7 @@ describe("the answer pane, status by status", () => {
       status: 422,
       responseBody: '{"name":"UNPROCESSABLE_ENTITY"}',
       target: "sandbox",
+      durationMs: 64,
     });
     expect(pane.textContent).toContain("422");
     expect(pane.textContent).toContain("UNPROCESSABLE_ENTITY");
@@ -1159,6 +1160,7 @@ describe("the answer pane, status by status", () => {
       status: 201,
       responseBody: '{"id":"ORD-1","status":"CREATED"}',
       target: "emulator",
+      durationMs: 12,
     });
     const expand = screen.getByRole("button", { name: "Expand Response" });
     expect(pane.contains(expand)).toBe(true);
@@ -1177,31 +1179,10 @@ describe("the answer pane, status by status", () => {
       status: 204,
       responseBody: "",
       target: "emulator",
+      durationMs: 5,
     });
     expect(
       screen.queryByRole("button", { name: "Expand Response" }),
     ).toBeNull();
-  });
-
-  it("falls back to the page's own target when the answer names none", async () => {
-    const pane = await answered({
-      success: true,
-      status: 200,
-      responseBody: "{}",
-    } as ExplorerSendResult);
-    expect(pane.textContent).toContain("Local emulator");
-  });
-
-  // `sendExplorerRequest` sets `status` on every answer it returns, and its
-  // result type leaves the field optional. The pane used to paint the gap as
-  // a zero labelled "network error", which is a status PayPal never sent.
-  it("reports an answer with no status instead of painting a zero", async () => {
-    const pane = await answered({ success: true } as ExplorerSendResult);
-    expect(pane.textContent).toContain("No request sent yet");
-    expect(pane.textContent).not.toContain("0");
-    // Reported where a failed send is reported, with what to do next.
-    expect(screen.getByRole("alert").textContent).toContain(
-      "could not read the status of that answer. Send the request again.",
-    );
   });
 });

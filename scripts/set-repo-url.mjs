@@ -41,7 +41,7 @@ Current repository.url: ${current}`);
 
 const [, owner, repo] = match;
 if (owner === "OWNER" && repo === "REPO") {
-  console.error("That's the placeholder — pass your real GitHub URL.");
+  console.error("That's the placeholder. Pass your real GitHub URL.");
   process.exit(1);
 }
 const url = `https://github.com/${owner}/${repo}`;

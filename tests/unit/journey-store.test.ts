@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { tempDataDir } from "../support/temp-data-dir";
 import type * as ApiLogStore from "@/lib/api-log-store";
+import { buildJourney } from "@/lib/journey-model";
 import type { JourneyRow } from "@/lib/journey-store";
 import type { ResourceKind } from "@/lib/request-correlation";
 import { SAMPLE_SUBSCRIBERS } from "@/lib/sample-ids";
@@ -48,10 +49,10 @@ tempDataDir("journey-store", {
 const {
   activeRecordingId,
   buildJourneyFor,
-  buildJourneyForResource,
   discardRecording,
   getJourneyRow,
   getRecordingJourney,
+  journeyEvidenceForResource,
   keepSeparate,
   listJourneyRows,
   listJourneySummaries,
@@ -67,6 +68,12 @@ const { addEvent } = await import("@/lib/webhook-store");
 const { getDb } = await import("@/lib/db");
 const { switchFocusAction, keepSeparateAction } =
   await import("@/app/actions/journey-recording");
+
+/** The journey the page draws for a resource id: its evidence, built. */
+async function journeyForResource(id: string) {
+  const evidence = await journeyEvidenceForResource(id);
+  return evidence ? buildJourney(evidence) : null;
+}
 
 /** Every live build's first read, so a test can count the builds a list did. */
 const logReads = vi.mocked(getApiLogsForSession);
@@ -494,7 +501,7 @@ describe("a journey inspected from a record", () => {
       ],
     });
 
-    const journey = await buildJourneyForResource(ORDER_ID);
+    const journey = await journeyForResource(ORDER_ID);
     if (!journey) throw new Error("no journey");
     expect(journey.status).toBe("inspected");
     expect(journey.source).toBe("unknown");
@@ -536,7 +543,7 @@ describe("a journey inspected from a record", () => {
     });
 
     // Opened from the capture, which only ONE of the two calls named.
-    const journey = await buildJourneyForResource(CAPTURE_ID);
+    const journey = await journeyForResource(CAPTURE_ID);
     if (!journey) throw new Error("no journey");
     expect(journey.focusOrderId).toBe(ORDER_ID);
     expect(
@@ -545,9 +552,9 @@ describe("a journey inspected from a record", () => {
   });
 
   it("answers nothing for an id, an empty string or an absurd id with no records", async () => {
-    expect(await buildJourneyForResource("ORD-NEVER-SEEN")).toBeNull();
-    expect(await buildJourneyForResource("")).toBeNull();
-    expect(await buildJourneyForResource("x".repeat(65))).toBeNull();
+    expect(await journeyForResource("ORD-NEVER-SEEN")).toBeNull();
+    expect(await journeyForResource("")).toBeNull();
+    expect(await journeyForResource("x".repeat(65))).toBeNull();
   });
 });
 
@@ -575,7 +582,7 @@ describe("Transaction Search reconciliation", () => {
       "reporting",
     );
 
-    const journey = await buildJourneyForResource(ORDER_ID);
+    const journey = await journeyForResource(ORDER_ID);
     if (!journey) throw new Error("no journey");
     const reported = journey.events.find(
       (event) => event.title === "Reported as a transaction",
@@ -605,7 +612,7 @@ describe("seeds that are not an order", () => {
       refs: [{ id: SUBSCRIPTION_ID, kind: "subscription", source: "response" }],
     });
 
-    const journey = await buildJourneyForResource(SUBSCRIPTION_ID);
+    const journey = await journeyForResource(SUBSCRIPTION_ID);
     if (!journey) throw new Error("no journey");
     expect(journey.root?.kind).toBe("subscription");
     expect(journey.steps).toEqual([]);
@@ -630,7 +637,7 @@ describe("seeds that are not an order", () => {
       resourceId: SUBSCRIPTION_ID,
     });
 
-    const journey = await buildJourneyForResource("WH-STANDALONE");
+    const journey = await journeyForResource("WH-STANDALONE");
     if (!journey) throw new Error("no journey");
     expect(journey.root).toEqual({
       kind: "webhook",
@@ -667,7 +674,7 @@ describe("seeds that are not an order", () => {
       relatedOrderId: ORDER_ID,
     });
 
-    const journey = await buildJourneyForResource("WH-RELATED-ORDER");
+    const journey = await journeyForResource("WH-RELATED-ORDER");
     if (!journey) throw new Error("no journey");
     // The order is the better story, and the delivery is part of it.
     expect(journey.root?.kind).toBe("order");
@@ -695,7 +702,7 @@ describe("seeds that are not an order", () => {
       relatedOrderId: "WH-SELF",
     });
 
-    const journey = await buildJourneyForResource("WH-SELF");
+    const journey = await journeyForResource("WH-SELF");
     if (!journey)
       throw new Error("no journey: a self-naming delivery must not 404");
     expect(journey.root).toEqual({
@@ -730,7 +737,7 @@ describe("seeds that are not an order", () => {
       relatedOrderId: "ORD-NO-EVIDENCE",
     });
 
-    const journey = await buildJourneyForResource("WH-GHOST-ORDER");
+    const journey = await journeyForResource("WH-GHOST-ORDER");
     if (!journey) throw new Error("no journey: a held delivery must not 404");
     expect(journey.root?.kind).toBe("webhook");
     expect(journey.steps).toEqual([]);
@@ -744,7 +751,7 @@ describe("seeds that are not an order", () => {
       refs: [],
     });
 
-    const journey = await buildJourneyForResource("log-token-exchange");
+    const journey = await journeyForResource("log-token-exchange");
     if (!journey) throw new Error("no journey");
     expect(journey.root).toEqual({
       kind: "request",

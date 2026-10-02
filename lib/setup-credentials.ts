@@ -72,10 +72,10 @@ export function credentialShapeHint(
   const credential = value.trim();
   if (credential.length === 0) return null;
   if (/\s/.test(credential)) {
-    return `That contains a space — a PayPal ${FIELD_LABEL[field]} is one unbroken string, so the paste probably picked up extra text.`;
+    return `That contains a space: a PayPal ${FIELD_LABEL[field]} is one unbroken string, so the paste probably picked up extra text.`;
   }
   if (credential.length < MIN_CREDENTIAL_LENGTH) {
-    return `That looks too short — a PayPal ${FIELD_LABEL[field]} is around 80 characters.`;
+    return `That looks too short: a PayPal ${FIELD_LABEL[field]} is around 80 characters.`;
   }
   return null;
 }

@@ -15,6 +15,8 @@ import { TEST_LAB_TARGET_LABELS, type TestLabTarget } from "@/lib/test-lab";
 import { isSafeHttpUrl } from "@/components/dashboard/test-lab/safe-url";
 import { JsonBlock } from "@/components/ui/json-view";
 import { SectionLabel } from "@/components/ui/section-label";
+import { environmentChipStyles } from "@/components/ui/environment-chip";
+import { subscriberHref } from "@/lib/subscriber-href";
 
 /** The last call the page made, whichever section fired it. */
 export interface ConsoleEntry {
@@ -26,12 +28,6 @@ export interface ConsoleEntry {
 /** Hands a section's result to the one shared console. */
 export type Report = (result: SandboxResult) => void;
 
-/** Per-target chip paint, matched to the page's target card. */
-export const CHIP_TONE: Record<TestLabTarget, string> = {
-  emulator: "border-violet-900/50 bg-violet-950/30 text-violet-400",
-  sandbox: "border-amber-900/50 bg-amber-950/30 text-amber-400",
-};
-
 /**
  * The target, next to the console that shows what it answered. The page names
  * it once at the top too; this is the copy that is still on screen when the
@@ -41,7 +37,7 @@ export function TargetChip({ target }: { target: TestLabTarget }) {
   return (
     <span
       data-testid="console-target"
-      className={`flex-shrink-0 rounded border px-2 py-0.5 text-[10px] font-medium ${CHIP_TONE[target]}`}
+      className={`flex-shrink-0 rounded border px-2 py-0.5 text-[10px] font-medium ${environmentChipStyles[target]}`}
     >
       {TEST_LAB_TARGET_LABELS[target]}
     </span>
@@ -157,7 +153,7 @@ export function ResponseConsole({
                     </Link>
                   ) : k === "subscriptionId" ? (
                     <Link
-                      href={`/dashboard/subscriptions#${v}`}
+                      href={subscriberHref(v)}
                       className="font-mono text-blue-400 underline underline-offset-2 hover:text-blue-300"
                     >
                       {v} →

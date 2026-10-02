@@ -155,7 +155,7 @@ test.describe("Dashboard shell & offline mode", () => {
     // Back to step 1, which owns the client-flavour group — the second
     // tablist, wired the same way.
     await stepTabs.nth(1).press("ArrowLeft");
-    const flavours = page.getByRole("tablist", { name: "Client flavour" });
+    const flavours = page.getByRole("tablist", { name: "Client flavor" });
     const flavourTabs = flavours.getByRole("tab");
     await expect(flavourTabs.first()).toHaveAttribute("aria-selected", "true");
     await flavourTabs.first().press("ArrowRight");
@@ -632,6 +632,16 @@ test.describe("Dashboard shell & offline mode", () => {
       if (/Content Security Policy|Refused to/i.test(msg.text()))
         refusals.push(msg.text());
     });
+    // The SSE stream is opened by the header's mount effect, after hydration
+    // (components/layout/header/index.tsx), so its response says both that
+    // the page got that far and that connect-src let the stream through. A
+    // refused stream never gets one, which is why the wait below also ends
+    // on a refusal.
+    let streamOpened = false;
+    page.on("response", (res) => {
+      if (new URL(res.url()).pathname === "/api/studio/stream")
+        streamOpened = true;
+    });
 
     const res = await page.goto("/dashboard");
     expect(res?.headers()["content-security-policy"]).toContain(
@@ -642,8 +652,14 @@ test.describe("Dashboard shell & offline mode", () => {
     await expect(
       page.getByRole("main").getByRole("heading", { name: "Overview" }),
     ).toBeVisible();
-    // Give the SSE connection and hydration a beat to report a refusal.
-    await page.waitForTimeout(1_000);
+    // Positive settle signals instead of a fixed beat (#535): hydration has
+    // run its mount effects once the search trigger reports itself live, and
+    // the stream's response says the connection was allowed.
+    await expect(page.getByRole("button", { name: /Search/ })).toHaveAttribute(
+      "data-hydrated",
+      "true",
+    );
+    await expect.poll(() => streamOpened || refusals.length > 0).toBe(true);
     expect(refusals).toEqual([]);
   });
 

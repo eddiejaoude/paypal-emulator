@@ -26,6 +26,7 @@ export function EventFeed({
   acceptanceRate,
   acceptanceOf,
   seededSamples,
+  filterParams,
   onSelect,
 }: {
   /** One page of events, payload-free — the drawer fetches full details. */
@@ -44,6 +45,11 @@ export function EventFeed({
    * of "no real deliveries yet".
    */
   seededSamples: number;
+  /**
+   * The query a narrowed feed is addressed by (a Health page count, #353),
+   * kept on every page link. Absent for the whole feed.
+   */
+  filterParams?: Record<string, string> | undefined;
   /** Open this event in the payload drawer. */
   onSelect: (id: string) => void;
 }) {
@@ -92,17 +98,38 @@ export function EventFeed({
                 <th className="min-w-[9.5rem] whitespace-nowrap px-5 py-3.5 text-left font-medium text-zinc-400">
                   Timestamp
                 </th>
-                <th className="px-5 py-3.5 text-left font-medium text-zinc-400" />
+                {/* Named for a screen reader only: the chevron is a cue
+                    for the row, which opens the event's drawer, so the
+                    visible header stays empty, but an unnamed column is
+                    announced as nothing (axe empty-table-header, #640).
+                    `relative` makes this cell the sr-only label's
+                    containing block. Without it the absolutely positioned
+                    label escapes the overflow-x-auto wrapper, sits at the
+                    table's right edge, and scrolls the whole document
+                    sideways on a phone. */}
+                <th className="relative px-5 py-3.5 text-left font-medium text-zinc-400">
+                  <span className="sr-only">Details</span>
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-800">
-              {events.length === 0 && (
-                <EmptyRow
-                  colSpan={6}
-                  message="No events received yet."
-                  hint="Start the tunnel or fire a test event from the Test Lab."
-                />
-              )}
+              {events.length === 0 &&
+                (filterParams ? (
+                  <EmptyRow
+                    colSpan={6}
+                    // The count outlives the rows it counted only where
+                    // pruneUnauthenticatedTunnelEvents (lib/webhook-store)
+                    // sweeps them; a factory reset empties the history too.
+                    message="No stored delivery matches this count."
+                    hint="Studio keeps only the newest failed or unverified tunnel deliveries, so these have been pruned."
+                  />
+                ) : (
+                  <EmptyRow
+                    colSpan={6}
+                    message="No events received yet."
+                    hint="Start the tunnel or fire a test event from the Test Lab."
+                  />
+                ))}
               <RovingRowsProvider count={events.length}>
                 {events.map((event, i) => (
                   <RovingRow
@@ -225,6 +252,7 @@ export function EventFeed({
           basePath="/dashboard/webhooks"
           label="events"
           hint="click an event to inspect payload and delivery history"
+          {...(filterParams ? { extraParams: filterParams } : {})}
         />
       </div>
     </section>

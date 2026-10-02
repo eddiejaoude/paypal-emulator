@@ -96,8 +96,14 @@ export type DbEnv = "offline" | { sandbox: string };
  * behaviour even when credentials are present (so loading sample data never
  * fires real API calls); "real" means use the PayPal credentials. Unset
  * falls back to credential-based detection.
+ *
+ * "snapshot" is the sandbox snapshot (#292): the active profile's
+ * `sandbox.<id>.db`, read exactly as "real" reads it, with every PayPal call
+ * and every write to that file refused. It resolves to the SAME database file
+ * as "real" (see envForDataSource), which is the point: the rows on screen
+ * are the last ones a sync wrote, and nothing else may join them.
  */
-export type DataSource = "mock" | "real";
+export type DataSource = "mock" | "real" | "snapshot";
 
 interface StudioState {
   dataSource: DataSource | null;
@@ -281,7 +287,7 @@ function readState(): StudioState {
   const shape = parsed as Partial<StudioState>;
   const ds = shape.dataSource;
   const state: StudioState = {
-    dataSource: ds === "mock" || ds === "real" ? ds : null,
+    dataSource: ds === "mock" || ds === "real" || ds === "snapshot" ? ds : null,
     config:
       shape.config && typeof shape.config === "object"
         ? (shape.config as Record<string, string>)
@@ -371,6 +377,11 @@ function writeState(state: StudioState): void {
  * `activeProfileIdSync` (rather than from the raw stored selection) is what
  * keeps a dangling selection — a deleted profile still named in state.json —
  * pointing at the same file the credential resolver authenticates as.
+ *
+ * "snapshot" takes the same branch as "real" on purpose: the sandbox snapshot
+ * shows that profile's file, and the emulator keeps offline.db to itself.
+ * Which calls and writes the snapshot refuses is decided by
+ * `sandboxSnapshotActive` below, not by pointing it at a third file.
  */
 export function envForDataSource(ds: DataSource | null): DbEnv {
   if (pinnedOfflineByEnv()) return "offline";
@@ -382,6 +393,22 @@ export function envForDataSource(ds: DataSource | null): DbEnv {
 /** The database file the current process should be reading and writing. */
 export function resolveDbEnv(): DbEnv {
   return envForDataSource(readState().dataSource);
+}
+
+/**
+ * True while Studio is showing the sandbox snapshot (#292): the active
+ * profile's last-synced data, with no PayPal call and no write to that file.
+ *
+ * Answered from the same three inputs as `envForDataSource`, so the snapshot
+ * can only be "on" while the resolver really is pointing at a sandbox file:
+ * the pin and an empty profile list both resolve to the emulator, and then
+ * there is no snapshot to protect. Synchronous for the same reason the
+ * resolver is: lib/paypal-http.ts asks it before every outbound request.
+ */
+export function sandboxSnapshotActive(): boolean {
+  if (pinnedOfflineByEnv()) return false;
+  if (readState().dataSource !== "snapshot") return false;
+  return activeProfileIdSync() !== null;
 }
 
 // ─── Data source ────────────────────────────────────────────────────────────

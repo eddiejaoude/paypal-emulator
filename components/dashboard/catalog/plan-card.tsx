@@ -57,7 +57,7 @@ export function PlanCard({
             variant="danger"
             size="sm"
             aria-label={`Remove plan ${planKey}`}
-            title="Remove this plan from the catalog (existing PayPal plans are never deleted — it just becomes unmanaged)"
+            title="Remove this plan from the catalog (existing PayPal plans are never deleted: it just becomes unmanaged)"
             onClick={onRemove}
           >
             Remove

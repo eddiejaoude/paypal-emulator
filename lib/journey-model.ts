@@ -119,6 +119,26 @@ export interface JourneyResource {
   focusEvent: number;
 }
 
+/**
+ * What a call that shares a `PayPal-Request-Id` with another recorded call
+ * says about itself.
+ *
+ * That header is an idempotency key, so the pair is ONE operation and its
+ * retry rather than two operations, and a trace that draws two rows and says
+ * nothing lets a developer read a retried capture as a second charge. #283
+ * stored the header for exactly this pair (#356).
+ *
+ * One sentence, three surfaces: the lane row's own band, the table
+ * equivalent's detail cell, and the evidence drawer's field. The count is
+ * words rather than a tint, because a fact carried by colour alone is not
+ * carried at all.
+ */
+export function retryNote(
+  shares: NonNullable<JourneyEvent["sharesRequestId"]>,
+): string {
+  return `Attempt ${shares.attempt} of ${shares.of} of one idempotent request`;
+}
+
 /* ------------------------------------------------------------------ */
 /* Guide vocabulary                                                    */
 /* ------------------------------------------------------------------ */
@@ -481,6 +501,12 @@ export interface JourneyCall {
   debugId?: string;
   requestId?: string;
   createdAt: string;
+  /**
+   * The forwarded request headers as the proxy stored them, credential
+   * values already masked. The trace never reads them; the debugging session
+   * export (lib/debug-session.ts) carries them beside the bodies.
+   */
+  requestHeaders: Readonly<Record<string, string>>;
   requestBody: string;
   responseBody: string;
   /** The `host` header the application addressed, when it sent one. */
@@ -505,6 +531,11 @@ export interface JourneyDelivery {
   forwardBlockReason?: ForwardBlockReason | null;
   attempts: readonly ForwardAttempt[];
   rawBody: string;
+  /**
+   * The delivery headers as stored. The trace never reads them; the
+   * debugging session export carries the allow-listed ones.
+   */
+  headers: Readonly<Record<string, string>>;
 }
 
 /**
@@ -1620,8 +1651,9 @@ function project(input: ProjectInput): Built {
   } else {
     /* The buyer link comes from the recorded create response, and only when
        this source has a buyer screen: "/approve" with no token renders
-       "Missing token", and a Test Lab recording has no buyer at all. With no
-       recorded link, the step offers no action rather than a dead one. */
+       "Missing approval token", and a Test Lab recording has no buyer at all.
+       With no recorded link, the step offers no action rather than a dead
+       one. */
     const approveHref =
       source.hasBuyerScreen && focusCall
         ? approveLinkOf(focusCall.responseBody)

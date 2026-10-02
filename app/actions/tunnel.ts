@@ -22,7 +22,7 @@ import {
   registerTunnelWebhook,
   unregisterTunnelWebhook,
 } from "@/lib/tunnel-webhook";
-import { assertLocalRequest } from "@/app/actions/result";
+import { assertLocalRequest, refuseInSnapshot } from "@/app/actions/result";
 import { stopPolling } from "@/lib/poller";
 import type { TunnelState } from "@/types";
 import {
@@ -40,6 +40,10 @@ export async function getTunnelStatus(): Promise<TunnelState> {
 
 export async function startTunnel(): Promise<TunnelState> {
   await assertLocalRequest("webhook tunnel");
+  // A Quick Tunnel is a connection to Cloudflare and a webhook registered at
+  // PayPal: both are network, and the snapshot makes none (#292).
+  const frozen = refuseInSnapshot("Starting the webhook tunnel");
+  if (frozen) return { ...getTunnelState(), error: frozen.error };
 
   // Mutual exclusion with poll mode: polling would re-fetch the same events
   // the tunnel pushes, keyed differently — one relay at a time.

@@ -24,6 +24,7 @@ import {
   NEXT_BILLING_ABSENCE,
   NEXT_BILLING_UNSET,
   nextBillingLabel,
+  nextBillingTime,
   parseSubscriptionStatus,
   SUBSCRIPTION_ACTION_ALLOWED_FROM,
   SUBSCRIPTION_STATUS_PRESENTATION,
@@ -323,5 +324,24 @@ describe("nextBillingLabel", () => {
         parseSubscriptionStatus("PAUSED_BY_PAYPAL_2027"),
       ),
     ).toBe("Unknown");
+  });
+});
+
+describe("nextBillingTime", () => {
+  it("reads the value every producer writes for no date as absence", () => {
+    expect(nextBillingTime(NEXT_BILLING_UNSET)).toBeNull();
+    expect(nextBillingTime(undefined)).toBeNull();
+  });
+
+  it("reads a row an earlier build wrote as the same absence, with no sentinel of its own", () => {
+    // #485: the readers used to compare against the retired em dash one by
+    // one. A stored dash must land exactly where the empty string does, or
+    // the writers and the readers disagree about what "no date" is.
+    expect(nextBillingTime("\u2014")).toBe(nextBillingTime(NEXT_BILLING_UNSET));
+    expect(nextBillingTime("not a date")).toBeNull();
+  });
+
+  it("reads a stored date as the instant it names", () => {
+    expect(nextBillingTime("2026-04-01T00:00:00Z")).toBe(Date.UTC(2026, 3, 1));
   });
 });

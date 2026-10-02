@@ -11,10 +11,12 @@
  * Two levels, in PayPal's own order:
  *
  *   1. `amountSyntaxDetails` — the 400 `INVALID_REQUEST` rules: a money value
- *      that is not a money string, a currency code that is not ISO-4217, an
- *      item with no name / quantity / unit_amount.
+ *      that is not a money string, a currency code that is not three
+ *      letters, an item with no name / quantity / unit_amount.
  *   2. `amountIssues` — the 422 `UNPROCESSABLE_ENTITY` rules: the sums, the
- *      precision, the currency consistency.
+ *      precision, the currency consistency. They read a unit that
+ *      `withUpperCaseCurrencies` has passed through, so `usd` and `USD` are
+ *      one currency to them, as they are to sandbox.
  *
  * Both are shared by create and by PATCH, so a breakdown that create refuses
  * is a breakdown PATCH refuses too.
@@ -31,6 +33,7 @@ import {
   SHAPE_NAMED_ISSUES,
   type ValidationDetail,
 } from "@/lib/emulator/validate";
+import { CURRENCY_CODE_ANY_CASE } from "@/lib/money";
 import {
   asObject,
   type Json,
@@ -41,7 +44,9 @@ import {
  * PayPal's money `value` pattern — an optionally signed integer or decimal
  * fraction, with the number of decimals left to the currency. Negative is
  * SYNTACTICALLY valid (a fee reversal uses it); a negative order amount is
- * refused at 422 with CANNOT_BE_NEGATIVE, which is what PayPal does.
+ * refused at 422, as PayPal does: CANNOT_BE_ZERO_OR_NEGATIVE on the unit's
+ * own total, CANNOT_BE_NEGATIVE on a breakdown part or item (`bounded` in
+ * `amountIssues`).
  * https://developer.paypal.com/docs/api/orders/v2/#definition-money
  */
 export const MONEY_VALUE = /^((-?[0-9]+)|(-?([0-9]+)?[.][0-9]+))$/;
@@ -95,13 +100,15 @@ function decimals(money: unknown): number {
 
 /**
  * The 400 rules for one money object: a value that is a money string and a
- * currency code that is ISO-4217. Absent money objects are skipped — whether
+ * currency code of three letters. Absent money objects are skipped — whether
  * a component is required is the caller's rule, not this one's.
  *
  * Both fields are DOMAINS, so each reports once for every way of being
  * wrong: absent is MISSING_REQUIRED_PARAMETER and anything present that is
- * not a member — `""`, `"   "`, `usd`, `USDD`, a number — is
- * INVALID_PARAMETER_VALUE, which is what sandbox answers (#228).
+ * not a member — `""`, `"   "`, `US1`, `USDD`, a number — is refused.
+ * Case is not a rule here: sandbox takes `usd` on every breakdown component
+ * and on an item's `unit_amount` and `tax`, and reads it back upper-cased
+ * (#741, credentialed).
  */
 function moneySyntax(
   field: string,
@@ -122,6 +129,7 @@ function moneySyntax(
       amount.currency_code,
       'The three-character ISO-4217 currency code, e.g. "USD".',
       SHAPE_NAMED_ISSUES,
+      CURRENCY_CODE_ANY_CASE,
     ),
   ];
 }
@@ -177,6 +185,52 @@ export function amountSyntaxDetails(
   return details;
 }
 
+/** A money object with its currency code upper-cased, when it has one. */
+function upperCased(money: unknown): unknown {
+  const code = asObject(money).currency_code;
+  return typeof code === "string"
+    ? { ...asObject(money), currency_code: code.toUpperCase() }
+    : money;
+}
+
+/**
+ * A copy of a purchase unit with the currency code of its amount, every
+ * breakdown component and every item's `unit_amount` and `tax` upper-cased.
+ *
+ * Sandbox takes those codes in either case and reads every one of them back
+ * upper-cased, on create and on a patched amount: `"usd"` and `"Usd"` both
+ * create an order whose GET says `"USD"`, and a unit in `"USD"` beside one
+ * in `"usd"` is one currency, not MULTI_CURRENCY_ORDER (#741, credentialed,
+ * 2026-10-02). So the 422 rules and the stored order read this copy, never
+ * the request. Run it after the 400 rules, so a refusal echoes the value as
+ * it was sent. `shipping.options[].amount` is not touched: sandbox refuses
+ * a lower-case code there (#799).
+ */
+export function withUpperCaseCurrencies(unit: Json): Json {
+  const copy: Json = { ...unit };
+  if (unit.amount !== undefined && unit.amount !== null) {
+    const amount: Json = { ...asObject(upperCased(unit.amount)) };
+    if (amount.breakdown !== undefined && amount.breakdown !== null) {
+      const parts: Json = { ...asObject(amount.breakdown) };
+      for (const name of BREAKDOWN_FIELDS) {
+        if (parts[name] !== undefined) parts[name] = upperCased(parts[name]);
+      }
+      amount.breakdown = parts;
+    }
+    copy.amount = amount;
+  }
+  if (Array.isArray(unit.items)) {
+    copy.items = unit.items.map((raw: unknown) => {
+      const item: Json = { ...asObject(raw) };
+      for (const name of ["unit_amount", "tax"]) {
+        if (item[name] !== undefined) item[name] = upperCased(item[name]);
+      }
+      return item;
+    });
+  }
+  return copy;
+}
+
 /**
  * The 422 `UNPROCESSABLE_ENTITY` rules for a purchase unit's breakdown and
  * items: the sums PayPal recomputes, the two-decimal precision it enforces,
@@ -215,6 +269,13 @@ export function amountIssues(unit: Json, at: string): UnprocessableDetail[] {
   // `zeroAllowed` is false for the unit's own total only: PayPal refuses an
   // order for nothing, but a zero shipping, handling or discount component is
   // exactly what its own PATCH example sends.
+  //
+  // A value below the floor reports that alone, never DECIMAL_PRECISION
+  // beside it, and the floor reads the value as sent, not rounded to cents.
+  // Measured credentialed on 2026-10-02 (#748): the total "-5.001", "0.000"
+  // and "-0.001" each answered CANNOT_BE_ZERO_OR_NEGATIVE alone, a
+  // breakdown discount "-5.001" CANNOT_BE_NEGATIVE alone, and the total
+  // "0.001" DECIMAL_PRECISION.
   const bounded = (
     field: string,
     money: unknown,
@@ -223,17 +284,8 @@ export function amountIssues(unit: Json, at: string): UnprocessableDetail[] {
     if (money === undefined || money === null) return;
     const minor = minorUnits(money);
     if (minor === null) return;
-    if (decimals(money) > 2) {
-      issues.push({
-        field: `${field}/value`,
-        location: "body",
-        issue: "DECIMAL_PRECISION",
-        description:
-          "If the currency supports decimals, only two decimal place " +
-          "precision is supported.",
-      });
-    }
-    if (minor < 0 || (!zeroAllowed && minor === 0)) {
+    const exact = Number(asObject(money).value);
+    if (exact < 0 || (!zeroAllowed && exact === 0)) {
       issues.push({
         field: `${field}/value`,
         location: "body",
@@ -245,6 +297,15 @@ export function amountIssues(unit: Json, at: string): UnprocessableDetail[] {
             "decimals, only two decimal place precision is supported."
           : "Must be greater than zero. If the currency supports decimals, " +
             "only two decimal place precision is supported.",
+      });
+    } else if (decimals(money) > 2) {
+      issues.push({
+        field: `${field}/value`,
+        location: "body",
+        issue: "DECIMAL_PRECISION",
+        description:
+          "If the currency supports decimals, only two decimal place " +
+          "precision is supported.",
       });
     }
     if (Math.abs(minor) > MAX_MINOR_UNITS) {
