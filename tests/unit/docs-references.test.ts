@@ -170,7 +170,11 @@ if (MISSING_DOCS_PAGES.length > 0)
       `${MISSING_DOCS_PAGES.length > 3 ? ", …" : ""})`,
   );
 
-/** Repo docs plus every in-app docs page. */
+/**
+ * Repo docs, the issue templates and every in-app docs page. A template is
+ * a doc too: GitHub pre-fills the issue editor with it, `<!-- -->` hints
+ * included, so a reporter reads every line of it while typing (#745).
+ */
 const DOC_FILES = [
   "README.md",
   "CONTRIBUTING.md",
@@ -178,6 +182,9 @@ const DOC_FILES = [
   "CODE_OF_CONDUCT.md",
   "AGENTS.md",
   "CLAUDE.md",
+  ...[...TRACKED_FILES].filter(
+    (f) => f.startsWith(".github/ISSUE_TEMPLATE/") && f.endsWith(".md"),
+  ),
   ...[...TRACKED_FILES].filter(
     (f) => f.startsWith("app/docs/") && f.endsWith(".mdx"),
   ),
@@ -869,6 +876,9 @@ describe("dashes the docs write in prose", () => {
       `${NEXT_AGENT_BLOCK.start}\nNext's own copy \u2014 regenerated.\n${NEXT_AGENT_BLOCK.end}\nOurs \u2014 not.`,
       [4],
     ],
+    // An HTML comment is not exempt: an issue template's `<!-- -->` hint is
+    // what GitHub pre-fills the editor with, so the reporter reads it.
+    ["<!-- sandbox / live \u2014 the badge in the footer -->", [1]],
   ];
 
   it("finds a dash in prose and nowhere else", () => {
@@ -890,6 +900,63 @@ describe("dashes the docs write in prose", () => {
     expect(
       hits,
       "use a colon, a full stop, a comma or a word instead:\n" +
+        hits.join("\n"),
+    ).toEqual([]);
+  });
+});
+
+/**
+ * An archify spec (`*.architecture.json`, anywhere in the tree, as
+ * `check:docs` reads them) is the source of a rendered diagram: its labels
+ * become the frame labels, `<title>` tooltips and `aria-label`s of the HTML
+ * beside it (#745). JSON has no comments, so every line is checked, and a
+ * `\u2014` escape counts the same as the character it decodes to.
+ *
+ * The rendered HTML is not read. Its labels come from the spec, and the
+ * other dashes in it are archify's own stylesheet and viewer script, which
+ * every regeneration writes again byte for byte.
+ */
+const ARCHITECTURE_SPECS = [...TRACKED_FILES].filter(
+  (f) => f.endsWith(".architecture.json") && existsSync(join(ROOT, f)),
+);
+const JSON_DASH = /[\u2013\u2014]|\\u201[34]/i;
+
+function jsonDashes(source: string): Array<{ line: number; text: string }> {
+  return source
+    .split("\n")
+    .flatMap((text, index) =>
+      JSON_DASH.test(text) ? [{ line: index + 1, text }] : [],
+    );
+}
+
+describe("dashes an architecture diagram renders", () => {
+  it("finds a dash written verbatim or as a JSON escape, and not a hyphen", () => {
+    const source = [
+      "{",
+      '  "label": "Developer workstation \u2014 loopback only",',
+      '  "label": "Public ingress \\u2014 tunnel POST only",',
+      '  "note": "5\\u20136 retries",',
+      '  "label": "loopback-only Studio: registered tunnel POST only"',
+      "}",
+    ].join("\n");
+    expect(jsonDashes(source).map((hit) => hit.line)).toEqual([2, 3, 4]);
+  });
+
+  it("no architecture spec carries an em dash or an en dash", () => {
+    // A list that matches nothing passes vacuously, so hold the input too.
+    expect(ARCHITECTURE_SPECS).toContain(
+      "docs/architecture/paypal-studio-runtime.architecture.json",
+    );
+    const hits = ARCHITECTURE_SPECS.flatMap((file) =>
+      jsonDashes(read(file)).map(
+        ({ line, text }) => `${file}:${line}: ${text.trim().slice(0, 100)}`,
+      ),
+    );
+
+    expect(
+      hits,
+      "use a colon, a full stop, a comma or a word instead, then regenerate " +
+        "the diagram (CONTRIBUTING.md, Architecture diagram citations):\n" +
         hits.join("\n"),
     ).toEqual([]);
   });
