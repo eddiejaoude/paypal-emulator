@@ -113,6 +113,28 @@ test.describe("Docs", () => {
     await expect(heading).toBeInViewport();
   });
 
+  // An in-page `#anchor` used to render with target="_blank", so it opened a
+  // second tab at the top of the page instead of scrolling this one.
+  test("an in-page anchor link scrolls its heading into view in this tab", async ({
+    page,
+    context,
+  }) => {
+    const heading = page.getByRole("heading", {
+      level: 3,
+      name: "Patching an order",
+    });
+
+    await page.goto("/docs/emulator");
+    await expect(heading).not.toBeInViewport();
+    await page
+      .getByRole("article")
+      .getByRole("link", { name: "patching", exact: true })
+      .click();
+    await expect(page).toHaveURL(/\/docs\/emulator#patching-an-order$/);
+    await expect(heading).toBeInViewport();
+    expect(context.pages()).toHaveLength(1);
+  });
+
   test("a link to a heading on another docs page lands on it", async ({
     page,
   }) => {

@@ -17,6 +17,8 @@ import { Highlighted } from "@/components/ui/code-block";
  */
 
 const H3_CLASS = "mt-8 text-base font-semibold text-zinc-200";
+const LINK_CLASS =
+  "text-blue-400 underline underline-offset-2 hover:text-blue-300";
 
 const components: MDXComponents = {
   h1: anchoredHeading(
@@ -37,22 +39,28 @@ const components: MDXComponents = {
   p: (props) => (
     <p className="mt-4 text-sm leading-relaxed text-zinc-400" {...props} />
   ),
-  a: ({ href, ...props }) =>
-    href?.startsWith("/") ? (
-      <Link
-        href={href}
-        className="text-blue-400 underline underline-offset-2 hover:text-blue-300"
-        {...props}
-      />
-    ) : (
+  // Three kinds of target. A route inside Studio goes through `Link` for a
+  // client navigation. An in-page `#anchor` stays a plain same-tab `<a>`: it
+  // used to fall through to the external branch, so it opened a copy of the
+  // page in a new tab instead of scrolling this one (#677). Anything else
+  // leaves Studio, so it gets its own tab.
+  a: ({ href, ...props }) => {
+    if (href?.startsWith("/")) {
+      return <Link href={href} className={LINK_CLASS} {...props} />;
+    }
+    if (href?.startsWith("#")) {
+      return <a href={href} className={LINK_CLASS} {...props} />;
+    }
+    return (
       <a
         href={href}
         target="_blank"
         rel="noopener noreferrer"
-        className="text-blue-400 underline underline-offset-2 hover:text-blue-300"
+        className={LINK_CLASS}
         {...props}
       />
-    ),
+    );
+  },
   ul: (props) => (
     <ul
       className="mt-4 list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-zinc-400"
