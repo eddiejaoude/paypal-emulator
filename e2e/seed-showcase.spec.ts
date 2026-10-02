@@ -150,17 +150,14 @@ test.describe("Seeded showcase data", () => {
   test("sample API requests populate the inspector and demo the explainer", async ({
     page,
   }) => {
-    await page.goto("/dashboard/requests");
-
-    // The seeded session is there: auth, create (429 → 201 retry), captures
-    await expect(page.getByText("/v1/oauth2/token").first()).toBeVisible();
-
     // The unfiltered page is the newest 100 calls, and every spec that ran
     // before this one on the same server proxied calls of its own, so the
     // seeded rows sink past that window as the suite grows (the
     // integration/batch-13 gate had the seeded 422 at 102nd). Each seeded row
     // is reached through the filter a timeline links with instead, which
-    // names it however many calls came after it.
+    // names it however many calls came after it. The seeded token exchange
+    // carries neither a resource nor a PayPal-Request-Id, so no filter names
+    // it and this test does not look for it.
     await page.goto(
       `/dashboard/requests?resource=${SAMPLE_ORDERS.chenCaptured}`,
     );
@@ -180,15 +177,14 @@ test.describe("Seeded showcase data", () => {
       page.getByText("ORDER_NOT_APPROVED", { exact: true }).first(),
     ).toBeVisible();
 
-    // The seeded rate-limit row is also present for the retry story, under
-    // the PayPal-Request-Id it shares with the create that succeeded
+    // The seeded retry story: the 429 and the 201 that retried it share one
+    // PayPal-Request-Id, and that id names exactly the pair
     await page.goto(`/dashboard/requests?requestId=${SAMPLE_RETRY_REQUEST_ID}`);
-    await expect(
-      page
-        .locator("tbody tr")
-        .filter({ hasText: "/v2/checkout/orders" })
-        .filter({ hasText: "429" })
-        .first(),
-    ).toBeVisible();
+    const retryRows = page
+      .locator("tbody tr")
+      .filter({ hasText: "/v2/checkout/orders" });
+    await expect(retryRows).toHaveCount(2);
+    await expect(retryRows.filter({ hasText: "429" })).toHaveCount(1);
+    await expect(retryRows.filter({ hasText: "201" })).toHaveCount(1);
   });
 });
