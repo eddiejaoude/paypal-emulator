@@ -3,15 +3,23 @@
  * "Copy as curl" button. Client-safe and dependency-free.
  *
  * Credentials never leave the log redacted (`Bearer ••••••••`), so the
- * generated command reads the token from `$PAYPAL_ACCESS_TOKEN` instead — the
- * command is safe to paste into a terminal, a bug report, or a script, and it
- * authenticates once that variable is set.
+ * generated command reads them from shell variables instead — the command is
+ * safe to paste into a terminal, a bug report, or a script, and it
+ * authenticates once those variables are set. A bearer header reads
+ * `$PAYPAL_ACCESS_TOKEN`; a Basic one (the token exchange) becomes
+ * `-u "$PAYPAL_CLIENT_ID:$PAYPAL_CLIENT_SECRET"`, because a Basic credential
+ * is base64(client_id:secret), never the access token (#705).
  *
  * Quoting: every recorded value (URL, headers, body) is single-quoted, so the
- * shell expands nothing in it. The token variable is the one deliberate
- * exception, and it sits outside those quotes, in double quotes of its own.
+ * shell expands nothing in it. The credential variables are the one
+ * deliberate exception, and they sit outside those quotes, in double quotes
+ * of their own.
  */
-import { TOKEN_VARIABLE } from "@/lib/postman";
+import {
+  CLIENT_ID_VARIABLE,
+  CLIENT_SECRET_VARIABLE,
+  TOKEN_VARIABLE,
+} from "@/lib/postman";
 import { MASK } from "@/lib/redact";
 
 export interface RecordedRequest {
@@ -29,16 +37,24 @@ function shellQuote(value: string): string {
 }
 
 /**
- * The shell reference the Authorization header reads the token from. Same
- * name the Postman export declares as its collection variable, so the two
- * substitutions cannot drift apart.
+ * The shell references the credentials are read from. Same names the Postman
+ * export declares as its collection variables, so the two substitutions
+ * cannot drift apart.
  */
 const TOKEN_REFERENCE = `$${TOKEN_VARIABLE}`;
 
 /**
+ * curl's `-u user:password` is how curl itself builds a Basic header: it
+ * base64-encodes the pair, splitting at the first colon (RFC 7617, section
+ * 2 forbids a colon in the user id, so that split is the right one). PayPal's
+ * own token example passes the pair the same way.
+ */
+const CLIENT_CREDENTIALS_ARG = `-u "$${CLIENT_ID_VARIABLE}:$${CLIENT_SECRET_VARIABLE}"`;
+
+/**
  * A scheme the shell leaves alone inside double quotes: letters, digits,
- * `-` and `_` (`Bearer`, `Basic`). Anything else came from whatever the
- * client sent, so it stays single-quoted.
+ * `-` and `_` (`Bearer`). Anything else came from whatever the client sent,
+ * so it stays single-quoted.
  */
 const PLAIN_SCHEME = /^[A-Za-z0-9_-]+$/;
 
@@ -67,10 +83,15 @@ export function buildCurlCommand(req: RecordedRequest): string {
   for (const [name, value] of Object.entries(req.headers)) {
     if (!value) continue;
     if (name.toLowerCase() === "authorization" && value.includes(MASK)) {
-      // The log stores "Bearer ••••••••"/"Basic ••••••••" — keep the scheme,
-      // swap the redacted secret for an env var the developer fills in.
+      // The log stores "Bearer ••••••••"/"Basic ••••••••" — swap the
+      // redacted secret for variables the developer fills in.
       const scheme = value.split(" ")[0] || "Bearer";
-      lines.push(`-H ${authorizationArg(scheme)}`);
+      // Auth schemes are case-insensitive (RFC 9110, section 11.1).
+      lines.push(
+        scheme.toLowerCase() === "basic"
+          ? CLIENT_CREDENTIALS_ARG
+          : `-H ${authorizationArg(scheme)}`,
+      );
       continue;
     }
     lines.push(`-H ${shellQuote(`${name}: ${value}`)}`);

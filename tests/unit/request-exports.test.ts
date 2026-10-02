@@ -18,7 +18,12 @@
 import { describe, expect, it } from "vitest";
 import type { ApiLogEntry } from "@/lib/api-log-store";
 import { buildHar, exportFileName } from "@/lib/har";
-import { buildPostmanCollection, TOKEN_VARIABLE } from "@/lib/postman";
+import {
+  buildPostmanCollection,
+  CLIENT_ID_VARIABLE,
+  CLIENT_SECRET_VARIABLE,
+  TOKEN_VARIABLE,
+} from "@/lib/postman";
 import { MASK } from "@/lib/redact";
 import { at } from "../support/at";
 
@@ -190,6 +195,8 @@ describe("buildPostmanCollection — shape", () => {
     expect(collection.variable).toEqual([
       { key: "baseUrl", value: ORIGIN, type: "string" },
       { key: TOKEN_VARIABLE, value: "", type: "string" },
+      { key: CLIENT_ID_VARIABLE, value: "", type: "string" },
+      { key: CLIENT_SECRET_VARIABLE, value: "", type: "string" },
     ]);
 
     const item = at(collection.item, 0);
@@ -230,7 +237,54 @@ describe("buildPostmanCollection — shape", () => {
       key: "paypal-request-id",
       value: "idem-1",
     });
+    // A bearer request is not given the client credentials.
+    expect(item.request.auth).toBeUndefined();
   });
+
+  it.each(["Basic", "basic"])(
+    "replays a redacted %s credential through the basic auth helper, never the token",
+    (scheme) => {
+      // A Basic credential is base64(client_id:secret) (RFC 7617), so the
+      // token variable in its place is answered 401 (#705). Postman's helper
+      // does the base64 itself, which a header variable cannot.
+      const item = at(
+        buildPostmanCollection(
+          [
+            entry({
+              path: "/v1/oauth2/token",
+              requestHeaders: {
+                authorization: `${scheme} ${MASK}`,
+                "content-type": "application/x-www-form-urlencoded",
+              },
+              requestBody: "grant_type=client_credentials",
+            }),
+          ],
+          { origin: ORIGIN, name: "Session" },
+        ).item,
+        0,
+      );
+      expect(item.request.auth).toEqual({
+        type: "basic",
+        basic: [
+          {
+            key: "username",
+            value: `{{${CLIENT_ID_VARIABLE}}}`,
+            type: "string",
+          },
+          {
+            key: "password",
+            value: `{{${CLIENT_SECRET_VARIABLE}}}`,
+            type: "string",
+          },
+        ],
+      });
+      // The recorded header is dropped, so it cannot override the helper.
+      expect(item.request.header).toEqual([
+        { key: "content-type", value: "application/x-www-form-urlencoded" },
+      ]);
+      expect(JSON.stringify(item)).not.toContain(TOKEN_VARIABLE);
+    },
+  );
 
   it("marks a form-encoded body as text, not JSON", () => {
     const item = at(
@@ -284,21 +338,20 @@ describe("exports never carry a credential", () => {
   });
 
   it("masks the same values in a Postman collection", () => {
-    const json = JSON.stringify(
-      buildPostmanCollection(
-        [
-          leaky,
-          entry({
-            id: "req-card",
-            requestBody: JSON.stringify({
-              payment_source: { card: { number: CARD } },
-            }),
+    const collection = buildPostmanCollection(
+      [
+        leaky,
+        entry({
+          id: "req-card",
+          requestBody: JSON.stringify({
+            payment_source: { card: { number: CARD } },
           }),
-          bankEntry(),
-        ],
-        { origin: ORIGIN, name: "Session" },
-      ),
+        }),
+        bankEntry(),
+      ],
+      { origin: ORIGIN, name: "Session" },
     );
+    const json = JSON.stringify(collection);
 
     expect(json).not.toContain(TOKEN);
     expect(json).not.toContain(SECRET);
@@ -306,8 +359,17 @@ describe("exports never carry a credential", () => {
     expect(json).not.toContain(ACCOUNT);
     expect(json).not.toContain(ROUTING);
     expect(json).not.toContain(IBAN);
-    // The Basic credential becomes the variable, scheme intact.
-    expect(json).toContain(`Basic {{${TOKEN_VARIABLE}}}`);
+    // The Basic credential itself, which carries the secret base64-encoded,
+    // becomes the client-credentials helper: never the recorded header and
+    // never the token variable.
+    expect(json).not.toContain(Buffer.from(`id:${SECRET}`).toString("base64"));
+    const token = collection.item.find((item) =>
+      item.name.includes("/v1/oauth2/token"),
+    );
+    expect(token?.request.auth?.type).toBe("basic");
+    expect(token?.request.header).not.toContainEqual(
+      expect.objectContaining({ key: "authorization" }),
+    );
   });
 });
 
