@@ -102,7 +102,8 @@ const CATALOG: Record<string, CatalogEntry> = {
   },
   ORDER_ALREADY_AUTHORIZED: {
     meaning: "This order already has an authorization.",
-    cause: "Authorize called twice on the same AUTHORIZE-intent order.",
+    cause:
+      "Authorize called on an order that already has an authorization: called twice, or called after a card AUTHORIZE create, which authorizes in the create call.",
     fix: "Use the existing authorization id: capture or void it.",
     docsUrl: ORDERS_DOCS,
   },
@@ -116,6 +117,14 @@ const CATALOG: Record<string, CatalogEntry> = {
     meaning: "This authorization was voided: the reserved funds were released.",
     cause: "Capturing after a void, or double-voiding.",
     fix: "A voided authorization is terminal. Create a new order and authorization if you still need to charge.",
+    docsUrl: ORDERS_DOCS,
+  },
+  AUTHORIZATION_DENIED: {
+    meaning:
+      "The card processor denied this authorization, so no funds are reserved.",
+    cause:
+      "Capturing an authorization whose status is DENIED, which a card AUTHORIZE create answers when the processor refuses the card.",
+    fix: "Check the authorization's status and processor_response before capturing. Ask the buyer for another card and create a new order.",
     docsUrl: ORDERS_DOCS,
   },
   PREVIOUSLY_CAPTURED: {

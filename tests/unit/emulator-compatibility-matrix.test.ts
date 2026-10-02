@@ -422,51 +422,28 @@ describe("the sandbox comparison column", () => {
 
   it("answers item 7 of issue #283 with rows rather than an absence", () => {
     // The money path. Since #624 a card create captures at sandbox, so the
-    // capture, its refund and the tracker routes carry a comparison. The
-    // authorization path does not, because sandbox authorizes a card order
-    // in its create call and the emulator does not (#691), and the page
-    // says those three rows are `not verified` and why. The guard asks for
-    // the same split, so a row that loses its reason, or a run that closes
-    // one without the page being rewritten, fails here.
+    // capture, its refund and the tracker routes carry a comparison; since
+    // #691 a card create authorizes there and here alike, so the
+    // authorization's capture, void and read carry one too, and so does the
+    // order's authorize route, through the refusal sandbox answers a card
+    // order that already authorized.
     const moneyPath = [
-      ["POST", ["v2", "checkout", "orders", "ORDER-1", "authorize"], false],
-      [
-        "POST",
-        ["v2", "payments", "authorizations", "AUTH-1", "capture"],
-        false,
-      ],
-      ["POST", ["v2", "payments", "authorizations", "AUTH-1", "void"], false],
-      ["POST", ["v2", "checkout", "orders", "ORDER-1", "capture"], true],
-      ["POST", ["v2", "payments", "captures", "CAP-1", "refund"], true],
+      ["POST", ["v2", "checkout", "orders", "ORDER-1", "authorize"]],
+      ["POST", ["v2", "payments", "authorizations", "AUTH-1", "capture"]],
+      ["POST", ["v2", "payments", "authorizations", "AUTH-1", "void"]],
+      ["GET", ["v2", "payments", "authorizations", "AUTH-1"]],
+      ["POST", ["v2", "checkout", "orders", "ORDER-1", "capture"]],
+      ["POST", ["v2", "payments", "captures", "CAP-1", "refund"]],
     ] as const;
-    for (const [method, segments, compared] of moneyPath) {
+    for (const [method, segments] of moneyPath) {
       const row = matrixRowFor(method, segments);
       expect(row, `${method} /${segments.join("/")}`).not.toBeNull();
       if (row === null) continue;
-      expect(row.sandbox.kind, row.operation).toBe(
-        compared ? "compared" : "not-verified",
+      expect(row.sandbox.kind, row.operation).toBe("compared");
+      expect(matrixCells(row).at(-1), row.operation).not.toContain(
+        NOT_VERIFIED,
       );
-      const cell = matrixCells(row).at(-1) ?? "";
-      if (!compared) {
-        expect(cell, row.operation).toContain(NOT_VERIFIED);
-        expect(cell, row.operation).toContain("#691");
-      }
     }
-
-    // The other direction, which the first version of this guard left open:
-    // a fourth row carrying the authorization reason, or one of these three
-    // losing it, both passed the loop above while making the page's count
-    // wrong (found in review of the first version).
-    const naming = COMPATIBILITY_MATRIX.filter((row) =>
-      (matrixCells(row).at(-1) ?? "").includes("#691"),
-    ).map((row) => `${row.operation} ${row.sandbox.kind}`);
-    expect(naming.sort()).toEqual(
-      [
-        "POST /v2/checkout/orders/{id}/authorize not-verified",
-        "POST /v2/payments/authorizations/{id}/capture not-verified",
-        "POST /v2/payments/authorizations/{id}/void not-verified",
-      ].sort(),
-    );
   });
 });
 
