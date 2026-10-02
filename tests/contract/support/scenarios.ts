@@ -1480,19 +1480,19 @@ const billingSteps: ScenarioStep[] = [
   // What IS reachable is the VALIDATION layer, on both surfaces, because both
   // refuse a malformed body before they look the subscription up. That is how
   // the #228 probe measured this endpoint at all, so the three steps below
-  // send three of the bodies it sent: the one whose name the emulator now
-  // matches, and the two whose names it deliberately does not. A recorded
+  // send three of the bodies it sent: the two whose names the emulator now
+  // matches, and the one whose name it deliberately does not. A recorded
   // difference belongs in the MACHINERY, not in a comment — a `knownDrift`
   // entry prints on every green run and fails the moment the surfaces agree,
-  // where a comment can only rot. The entry for `amount.value` is how the
-  // one datum #228 could not collect arrived: the diff printed sandbox's own
-  // `field=/amount/value issue=INVALID_CAPTURE_AMOUNT` (#318), which the
-  // emulator could not emit before without inventing a field (#611).
+  // where a comment can only rot. The negative-amount step's entry is how
+  // the one datum #228 could not collect arrived: the diff printed sandbox's
+  // own `field=/amount/value issue=INVALID_CAPTURE_AMOUNT` (#318), the
+  // emulator now emits that pair (#611), and the entry is gone.
   //
-  // Neither entry declares `error.name`, and that is measured rather than
-  // hoped: both surfaces answer `INVALID_REQUEST` on this family's 400 (the
-  // plan step above carries the derivation). An entry for it would be stale
-  // on arrival, and a stale entry hard-fails.
+  // The string-amount entry does not declare `error.name`, and that is
+  // measured rather than hoped: both surfaces answer `INVALID_REQUEST` on
+  // this family's 400 (the plan step above carries the derivation). An
+  // entry for it would be stale on arrival, and a stale entry hard-fails.
   //
   // The one thing still recorded in prose, because no step can carry it: the
   // emulator refuses an ABSENT `note`, an absent `capture_type` and
@@ -1574,14 +1574,19 @@ const billingSteps: ScenarioStep[] = [
     }),
     expect: (exchange) => {
       expect(exchange.status).toBe(400);
-      // The name both surfaces agree on, measured (#228). What they do not
-      // agree on is how MANY details, which is the entry below.
+      // Both details sandbox sends, on both surfaces: the name they always
+      // agreed on (#228) and the capture endpoint's own, whose `field` #318
+      // measured. Sandbox sends the two in either order from one request to
+      // the next (#611 probe), so membership is asserted, not position.
       expect(issues(exchange)).toContainEqual({
         field: "/amount/value",
         issue: "INVALID_PARAMETER_VALUE",
       });
+      expect(issues(exchange)).toContainEqual({
+        field: "/amount/value",
+        issue: "INVALID_CAPTURE_AMOUNT",
+      });
     },
-    knownDrift: knownDriftFor("capture a subscription with a negative amount"),
   },
   {
     name: "deactivate the plan",
