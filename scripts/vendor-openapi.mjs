@@ -79,11 +79,14 @@ const RAW = `https://raw.githubusercontent.com/${UPSTREAM_REPO}/${SPEC_COMMIT}/o
  *                           chain reads. Webhooks Management publishes no
  *                           such operation at all — the cert is served from
  *                           PayPal's REST host outside that document.
- *   The five further dispute actions the router serves — provide-evidence,
- *                           send-message, make-offer, accept-offer,
- *                           escalate — are published, but Disputes v1 is
- *                           ungated wholesale (`gate: false` below), so
- *                           vendoring them would buy no validation.
+ *
+ * The five further dispute actions the router serves (provide-evidence,
+ * send-message, make-offer, accept-offer, escalate) ARE listed, in the
+ * Disputes v1 slice below. That slice is ungated wholesale, so vendoring
+ * them buys no validation; what it buys is the Explorer catalog's
+ * `emulated: true`, which `catalogOf` reads from this same list. Leaving
+ * them out told the Explorer the emulator could not serve routes it does
+ * (#695).
  *
  * tests/unit/emulator-openapi.test.ts lists every ungated route one by one,
  * with the reason on each row, so the operation count above cannot imply a
@@ -301,14 +304,23 @@ const SLICES = [
     // lib/emulator/handlers/disputes.ts already does (tests/unit/
     // dispute-store.test.ts asserts it). Gating this slice would put the
     // wrong envelope name on a real API, so dispute requests stay validated
-    // by their handlers and the slice is here for the record — and for the
-    // day PayPal wires `error_400` into these responses.
+    // by their handlers and the slice is here for the record, for the day
+    // PayPal wires `error_400` into these responses, and for the Explorer:
+    // every action the router serves is listed so the catalog marks it
+    // `emulated`, the same list deciding both (#695). provide-evidence and
+    // send-message publish multipart bodies, which an ungated slice may
+    // vendor (see `sliceOf`).
     gate: false,
     operations: [
       ["get", "/v1/customer/disputes"],
       ["get", "/v1/customer/disputes/{id}"],
       ["post", "/v1/customer/disputes/{id}/accept-claim"],
       ["post", "/v1/customer/disputes/{id}/adjudicate"],
+      ["post", "/v1/customer/disputes/{id}/provide-evidence"],
+      ["post", "/v1/customer/disputes/{id}/send-message"],
+      ["post", "/v1/customer/disputes/{id}/make-offer"],
+      ["post", "/v1/customer/disputes/{id}/accept-offer"],
+      ["post", "/v1/customer/disputes/{id}/escalate"],
     ],
   },
   {
@@ -869,11 +881,11 @@ function resolvedRequestBody(doc, operation, id) {
  * `resolvedRequestBody` above owns what `null` means and what throws. What is
  * decided here is the vendored shape: a schema pruned to the gate's keyword
  * set, or the media types themselves for a body PayPal publishes only in
- * another one. Disputes v1 accepts `multipart/form-data` on accept-claim and
- * nothing else, so the slice says "there is a body here and it is not JSON"
- * where it used to say "there is no body". The gate validates JSON, so
- * `sliceOf` refuses that answer on a GATED slice rather than skipping the
- * body quietly.
+ * another one. Disputes v1 accepts `multipart/form-data` and nothing else on
+ * accept-claim, provide-evidence and send-message, so the slice says "there
+ * is a body here and it is not JSON" where it used to say "there is no
+ * body". The gate validates JSON, so `sliceOf` refuses that answer on a
+ * GATED slice rather than skipping the body quietly.
  */
 export function requestBodyOf(doc, operation, needed, id) {
   const resolved = resolvedRequestBody(doc, operation, id);
@@ -954,10 +966,10 @@ export function sliceOf(doc, slice) {
     // The gate speaks JSON, so a gated operation whose body is published in
     // some other media type would be dispatched with nothing validating it —
     // the same hole a null body was (#257), one media type along. Disputes
-    // v1's accept-claim is the one such operation, and its slice is not
-    // gated; a gated family that grows one fails the refresh here, where a
-    // person decides whether the handler owns that body or the route leaves
-    // the emulated surface.
+    // v1's accept-claim, provide-evidence and send-message are the three such
+    // operations, and their slice is not gated; a gated family that grows
+    // one fails the refresh here, where a person decides whether the handler
+    // owns that body or the route leaves the emulated surface.
     if (requestBody?.mediaTypes !== undefined && slice.gate !== false) {
       throw new Error(
         `${id} publishes its body as ${requestBody.mediaTypes.join(", ")} ` +
@@ -1246,8 +1258,7 @@ The request contracts \`lib/emulator/openapi/\` validates emulated requests
 against, sliced out of PayPal's published OpenAPI documents. Not every
 emulated request meets one: two of the families below are vendored with their
 gate off (see Deliberate omissions), and some routes the emulator serves have
-no slice here at all, either because PayPal publishes no contract for them or
-because slicing one would buy nothing while their family is ungated.
+no slice here at all, because PayPal publishes no contract for them.
 \`tests/unit/emulator-openapi.test.ts\` lists every ungated route with its
 reason.
 
@@ -1289,11 +1300,12 @@ inferred from a missing key: \`null\` when the operation publishes no body at
 all, \`{ schema }\` for the \`application/json\` schema this gate validates
 against, and \`{ mediaTypes }\` for a body PayPal publishes only in some
 other type. The third answer belongs to an ungated slice alone, and
-\`POST /v1/customer/disputes/{id}/accept-claim\` (\`multipart/form-data\`) is
-the only operation with it at this pin: \`npm run paypal:vendor\` fails
-rather than let a gated family vendor a body the gate would skip, and it
-fails the same way on an \`application/json\` entry that carries no schema,
-because a route cannot report as gated while nothing checks its body.
+\`POST /v1/customer/disputes/{id}/accept-claim\`, \`…/provide-evidence\` and
+\`…/send-message\` (\`multipart/form-data\`) are the only operations with it
+at this pin: \`npm run paypal:vendor\` fails rather than let a gated family
+vendor a body the gate would skip, and it fails the same way on an
+\`application/json\` entry that carries no schema, because a route cannot
+report as gated while nothing checks its body.
 
 The API Explorer's catalog records the same fact in its own vocabulary,
 \`requestBody.kind: "json" | "unsupported"\` with the media types named
@@ -1333,8 +1345,9 @@ gate only has to know whether there is a schema to walk.
   was briefly gated on the strength of its 400 responses' *description*
   matching \`error_400\`'s; a description is boilerplate prose and binds
   nothing, and the credentialed run above is what settled it.
-  \`POST /v1/customer/disputes/{id}/accept-claim\` has no body schema here
-  for a second reason: PayPal publishes only \`multipart/form-data\` for it.
+  \`POST /v1/customer/disputes/{id}/accept-claim\`, \`…/provide-evidence\`
+  and \`…/send-message\` have no body schema here for a second reason:
+  PayPal publishes only \`multipart/form-data\` for them.
 - **\`order_tracker_request.capture_id\`'s width and prefix.** It keeps
   \`required\` and \`type\` and loses \`minLength: 1\`, \`maxLength: 50\` and
   \`^[a-zA-Z0-9]*$\`, for the reason parameter patterns go: the emulator's
