@@ -154,8 +154,9 @@ machine, by mode" below. Understanding both helps you judge what matters:
   request itself (`400`/`422` for junk signature values), that refusal is
   terminal, so the delivery settles as unverified instead of being held:
   junk wearing signature headers cannot park a queue either. A held delivery
-  is resolved by PayPal's
-  redelivery (matched on the event id in the body) or by the UI's **Re-verify
+  is resolved by PayPal's redelivery (matched on the event id in the body,
+  then on identical body bytes whatever certificate signed it, and checked
+  against its own signature) or by the UI's **Re-verify
   signature** action, never by a manual re-forward, which cannot establish a
   signature. The promotion to verified is a conditional UPDATE, so concurrent
   redeliveries promote and process the event once; a crash between promotion
