@@ -630,13 +630,6 @@ const DISPUTES_ACTION_UNGATED: UngatedValidation = {
     "lib/emulator/handlers/disputes.ts owns every refusal",
 };
 
-const DISPUTES_UNVENDORED_UNGATED: UngatedValidation = {
-  validation: "handwritten",
-  why:
-    "published upstream and not vendored, because the slice's gate would be " +
-    "off anyway, so lib/emulator/handlers/disputes.ts owns every refusal",
-};
-
 const PAYOUTS_ACTION_UNGATED: UngatedValidation = {
   validation: "handwritten",
   why:
@@ -1438,7 +1431,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
   }),
   row({
     operation: "POST /v1/customer/disputes/{id}/provide-evidence",
-    ungated: DISPUTES_UNVENDORED_UNGATED,
+    ungated: DISPUTES_ACTION_UNGATED,
     differences: [DISPUTE_EVIDENCE_BYTES],
     scenarios: [],
     driftFields: [],
@@ -1446,7 +1439,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
   }),
   row({
     operation: "POST /v1/customer/disputes/{id}/send-message",
-    ungated: DISPUTES_UNVENDORED_UNGATED,
+    ungated: DISPUTES_ACTION_UNGATED,
     differences: [],
     scenarios: [],
     driftFields: [],
@@ -1454,7 +1447,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
   }),
   row({
     operation: "POST /v1/customer/disputes/{id}/make-offer",
-    ungated: DISPUTES_UNVENDORED_UNGATED,
+    ungated: DISPUTES_ACTION_UNGATED,
     differences: [],
     scenarios: [],
     driftFields: [],
@@ -1462,7 +1455,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
   }),
   row({
     operation: "POST /v1/customer/disputes/{id}/accept-offer",
-    ungated: DISPUTES_UNVENDORED_UNGATED,
+    ungated: DISPUTES_ACTION_UNGATED,
     differences: [],
     scenarios: [],
     driftFields: [],
@@ -1470,7 +1463,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
   }),
   row({
     operation: "POST /v1/customer/disputes/{id}/escalate",
-    ungated: DISPUTES_UNVENDORED_UNGATED,
+    ungated: DISPUTES_ACTION_UNGATED,
     differences: [],
     scenarios: [],
     driftFields: [],
