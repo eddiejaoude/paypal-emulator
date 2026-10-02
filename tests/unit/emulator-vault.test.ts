@@ -610,6 +610,39 @@ describe("the card money path, as sandbox shapes it (#693)", () => {
       merchant_id: "STUDMERCHANT2",
     });
   });
+
+  it("answers the verdict the capture's status reaches, not the card's name", async () => {
+    // A 3D Secure card is parked before its rejection trigger is read, so
+    // once the buyer authenticates it is captured, and approved.
+    const created = await call(
+      "POST",
+      ["v2", "checkout", "orders"],
+      orderRequest({
+        card: {
+          ...STEP_UP_CARD,
+          name: "CCREJECT-REFUSED",
+          attributes: { verification: { method: "SCA_WHEN_REQUIRED" } },
+        },
+      }),
+    );
+    expect(body(created).status).toBe("PAYER_ACTION_REQUIRED");
+    const orderId = String(body(created).id);
+    await call("GET", ["approve"], {}, new URLSearchParams({ token: orderId }));
+    const captured = await call("POST", [
+      "v2",
+      "checkout",
+      "orders",
+      orderId,
+      "capture",
+    ]);
+    const capture = at(captures(captured), 0);
+    expect(capture.status).toBe("COMPLETED");
+    expect(capture.processor_response).toEqual({
+      cvv_code: "M",
+      response_code: "0000",
+    });
+    expect(capture).toHaveProperty("network_transaction_reference");
+  });
 });
 
 describe("vaulting through an order", () => {

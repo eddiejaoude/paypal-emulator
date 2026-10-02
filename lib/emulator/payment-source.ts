@@ -303,24 +303,35 @@ const APPROVED_CVV_CODE = "M";
 const APPROVED_RESPONSE_CODE = "0000";
 
 /**
- * The `processor_response` a card capture carries.
+ * The `processor_response` a card capture carries, which follows the
+ * capture's status: a DECLINED capture reports a refusal and any other an
+ * approval. The card's rejection trigger is not the verdict by itself,
+ * because a capture can end up either way without it deciding: a 3D Secure
+ * card is parked before the trigger is read and captured once the buyer
+ * authenticates, and a magic amount can decline a card that had none.
  *
  * A refused card: PayPal states that every rejection scenario reports the
  * AVS code as globally unavailable and the CVV code as not processed,
  * whichever trigger was used, and that the response code is the trigger's
- * own.
+ * own. A DECLINED capture with no trigger gets none, since no code was
+ * documented or measured for it.
  * https://developer.paypal.com/tools/sandbox/card-testing/
  *
  * An approved card: the measured codes above, with `avs_code` only when
  * the request carried a billing address to verify (StoredCard).
  */
-export function processorResponseFor(card: StoredCard): Record<string, string> {
-  if (card.rejection) {
-    return {
-      avs_code: REJECTED_AVS_CODE,
-      cvv_code: REJECTED_CVV_CODE,
-      response_code: card.rejection.responseCode,
-    };
+export function processorResponseFor(
+  card: StoredCard,
+  declined: boolean,
+): Record<string, string> | undefined {
+  if (declined) {
+    return card.rejection
+      ? {
+          avs_code: REJECTED_AVS_CODE,
+          cvv_code: REJECTED_CVV_CODE,
+          response_code: card.rejection.responseCode,
+        }
+      : undefined;
   }
   return {
     ...(card.billingAddress ? { avs_code: APPROVED_AVS_CODE } : {}),

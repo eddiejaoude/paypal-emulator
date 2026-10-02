@@ -87,10 +87,11 @@ function networkTransactionIdFor(captureId: string): string {
  * disagreeing.
  *
  * A card capture also carries the processor's verdict
- * (lib/emulator/payment-source.ts), approved or refused, and while it is
- * COMPLETED the network's reference for it; seller protection does not
- * cover it at all. Read from the same place for the same reason: the
- * create response and a later `GET /v2/payments/captures/{id}` must agree.
+ * (processorResponseFor in lib/emulator/payment-source.ts), which follows
+ * `status`, and while it is COMPLETED the network's reference for it; seller
+ * protection does not cover it at all. Read from the same place for the
+ * same reason: the create response and a later
+ * `GET /v2/payments/captures/{id}` must agree.
  */
 export async function captureFor(
   order: Order,
@@ -99,6 +100,8 @@ export async function captureFor(
 ): Promise<Record<string, unknown>> {
   const captureId = captureIdFor(order.id);
   const card = getPaymentSource(order.id)?.card;
+  const declined = status === "DECLINED";
+  const verdict = card ? processorResponseFor(card, declined) : undefined;
   return buildCapture({
     captureId,
     orderId: order.id,
@@ -113,7 +116,7 @@ export async function captureFor(
     ...(card
       ? {
           fundedByCard: true,
-          processorResponse: processorResponseFor(card),
+          ...(verdict ? { processorResponse: verdict } : {}),
           // Sandbox drops the reference once the capture is refunded
           // (measured on REFUNDED; PARTIALLY_REFUNDED is unmeasured and
           // follows it, since the refund is what removes it).
