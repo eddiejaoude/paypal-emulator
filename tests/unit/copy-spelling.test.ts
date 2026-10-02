@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { linesOutsideFences } from "../../scripts/check-docs.mjs";
 import {
@@ -9,6 +10,7 @@ import {
   filesUnder,
   sourceLiterals,
 } from "../support/copy-literals";
+import { gitSandboxEnv } from "../support/git-sandbox";
 import { ukSpellingsIn } from "../support/uk-spellings";
 
 /**
@@ -21,9 +23,11 @@ import { ukSpellingsIn } from "../support/uk-spellings";
  *
  * It reads every string literal, template text and JSX text under `app/`,
  * `lib/`, `components/` and `scripts/` (tests/support/copy-literals.ts, the
- * dash gate's walk), and the prose of every docs page. Code comments are
- * exempt by the rule, and so are a docs page's fenced code blocks: they are
- * code a reader copies, and their comments are code comments.
+ * dash gate's walk), the prose of every docs page, and the prose of every
+ * tracked Markdown file in the repository root (README, CONTRIBUTING, DEMO
+ * and the rest, #744). Code comments are exempt by the rule, and so are a
+ * page's fenced code blocks: they are code a reader copies, and their
+ * comments are code comments.
  *
  * The words are tests/support/uk-spellings.ts, the same list the dispute
  * row's DOM check reads (#562), so the two checks keep one convention.
@@ -41,7 +45,7 @@ interface Finding {
   us: string;
 }
 
-/** Every UK spelling in a docs page's prose, fenced code left out. */
+/** Every UK spelling in a docs page's or Markdown file's prose, fenced code left out. */
 function docFindings(file: string, source: string): Finding[] {
   return linesOutsideFences(source).flatMap((text: string, index: number) =>
     ukSpellingsIn(text).map(({ word, us }) => ({
@@ -51,6 +55,29 @@ function docFindings(file: string, source: string): Finding[] {
       us,
     })),
   );
+}
+
+/**
+ * The Markdown files tracked in the repository root (#744), read through
+ * `git ls-files` so a developer's untracked notes beside them are not
+ * audited, on the scrubbed environment so a hook's inherited `GIT_DIR` or
+ * `GIT_INDEX_FILE` cannot point it at another index
+ * (tests/support/git-sandbox.ts, #233). A file deleted but not yet staged is
+ * still tracked, so it is skipped rather than read.
+ */
+function rootMarkdown(): string[] {
+  return execFileSync("git", ["ls-files", "-z", "--", "*.md"], {
+    cwd: ROOT,
+    encoding: "utf8",
+    env: gitSandboxEnv(),
+  })
+    .split("\0")
+    .filter((path) => path.endsWith(".md") && !path.includes("/"))
+    .filter(
+      (path) =>
+        statSync(join(ROOT, path), { throwIfNoEntry: false })?.isFile() ??
+        false,
+    );
 }
 
 /**
@@ -121,6 +148,14 @@ describe("US spelling in copy (#689)", () => {
     ]);
   });
 
+  const markdown = rootMarkdown();
+
+  it("reads the tracked Markdown in the repository root", () => {
+    expect(markdown).toEqual(
+      expect.arrayContaining(["CONTRIBUTING.md", "DEMO.md", "README.md"]),
+    );
+  });
+
   const findings: Finding[] = [
     ...sourceLiterals(HAS_UK_SPELLING).flatMap(({ file, line, text }) =>
       ukSpellingsIn(text).map(({ word, us }) => ({ file, line, word, us })),
@@ -128,9 +163,12 @@ describe("US spelling in copy (#689)", () => {
     ...filesUnder(join(ROOT, "app", "docs"), /\.mdx$/).flatMap((path) =>
       docFindings(relative(ROOT, path), readFileSync(path, "utf8")),
     ),
+    ...markdown.flatMap((path) =>
+      docFindings(path, readFileSync(join(ROOT, path), "utf8")),
+    ),
   ];
 
-  it("has no UK spelling in a string under app, lib, components or scripts, or in docs prose", () => {
+  it("has no UK spelling in a string under app, lib, components or scripts, or in docs or root Markdown prose", () => {
     const offenders = findings
       .filter(
         (finding) => !OWNED_ELSEWHERE.some(({ uk }) => uk.test(finding.word)),
