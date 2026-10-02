@@ -26,7 +26,8 @@
  *
  * And the rendering rule the issue asked for, which is cheap to state and
  * easy to lose: every cell renders as words. No blank, no dash, missing
- * evidence reads `not verified`, and no backtick prints as text (#725).
+ * evidence reads `not verified`, and no backtick prints as text or marks an
+ * empty span (#725).
  */
 import { execFileSync } from "node:child_process";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -495,15 +496,19 @@ describe("how every cell reads", () => {
     }
   });
 
-  it("leaves no backtick for the page to print as text (#725)", () => {
+  it("leaves no backtick to print as text and no empty code span (#725)", () => {
     // The evidence prose marks code with Markdown backticks and the page draws
     // each pair as `<code>`. A backtick with no partner stays in the prose,
-    // where a reader would see it, so this names the cell that carries one.
+    // where a reader would see it, and an empty pair draws an empty `<code>`
+    // where a word was dropped, so this names the cell that carries either.
     for (const { row, column, text } of CELLS) {
-      const printed = cellSpans(text).map((span) => span.text);
-      expect(printed.join(""), `${row.operation} — ${column}`).not.toContain(
-        "`",
-      );
+      const where = `${row.operation} — ${column}`;
+      const spans = cellSpans(text);
+      expect(spans.map((span) => span.text).join(""), where).not.toContain("`");
+      expect(
+        spans.filter((span) => span.kind === "code" && span.text === ""),
+        where,
+      ).toEqual([]);
     }
   });
 
@@ -588,6 +593,15 @@ describe("how a cell splits into prose and code", () => {
       [
         ["code", "from"],
         ["prose", " then ` alone"],
+      ],
+    ],
+    [
+      "an empty pair stays as an empty code span, for the guard to catch",
+      "a `` b",
+      [
+        ["prose", "a "],
+        ["code", ""],
+        ["prose", " b"],
       ],
     ],
     ["one lone backtick", "`", [["prose", "`"]]],
