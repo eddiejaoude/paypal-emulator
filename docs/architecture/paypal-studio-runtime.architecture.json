@@ -236,7 +236,7 @@
   "boundaries": [
     {
       "kind": "region",
-      "label": "Developer workstation — loopback-only Studio and local app",
+      "label": "Developer workstation: loopback-only Studio and local app",
       "wraps": [
         "webhook-route",
         "verification-policy",
@@ -251,7 +251,7 @@
     },
     {
       "kind": "security-group",
-      "label": "Public ingress trust boundary — registered tunnel POST only",
+      "label": "Public ingress trust boundary: registered tunnel POST only",
       "wraps": ["webhook-route", "verification-policy"],
       "pad": 14
     }

@@ -25,6 +25,7 @@
  */
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import {
+  act,
   render,
   screen,
   fireEvent,
@@ -464,6 +465,10 @@ describe("the cassette panel's focus once an action settles (#430)", () => {
     // already on optimistically, so waiting on that would end the test
     // before the restore could have run at all.
     await waitFor(() => expect(strict.matches(":disabled")).toBe(false));
+    // That commit can reach the DOM before the restore effect on
+    // `isPending` runs (#743). Flush it, so the assertion checks the
+    // effect's decision and not the moment before it.
+    await act(async () => {});
     expect(document.activeElement).toBe(elsewhere);
     expect((strict as HTMLInputElement).checked).toBe(true);
   });

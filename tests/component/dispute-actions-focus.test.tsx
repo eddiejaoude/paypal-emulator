@@ -450,6 +450,9 @@ describe("a settled dispute action after focus moved on (#577)", () => {
     offer.resolve({ success: false, error: "Studio refused that offer." });
 
     const amount = await screen.findByLabelText("Offer amount");
+    // The reopened form is the settled commit; the effect that decides
+    // whether it takes focus runs after it, so flush it first (#743).
+    await act(async () => {});
     expect((amount as HTMLInputElement).value).toBe("5.00");
     expect(document.activeElement).toBe(elsewhere);
   });

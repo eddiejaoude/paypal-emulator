@@ -50,7 +50,7 @@ import { qrPng } from "@/lib/qr";
 import { WEBHOOK_EVENTS } from "@/types";
 import type { Invoice, InvoiceItem, InvoicePayment } from "@/types";
 import { nowIso } from "@/lib/now";
-import { roundMinorUnits } from "@/lib/money";
+import { CURRENCY_CODE_ANY_CASE, roundMinorUnits } from "@/lib/money";
 
 /**
  * The invoice number format Studio mints and increments: PayPal's own default
@@ -190,15 +190,6 @@ function itemDetails(
 }
 
 /**
- * `detail.currency_code` in either case, and nothing else. Sandbox answers
- * 201 to `"usd"` (PR #259, credentialed), so case is not a rule on this
- * family. A blank, a digit or a symbol has never been sent to it, so those
- * stay refused: the domain every other family holds, minus the one part
- * measured false here.
- */
-const INVOICE_CURRENCY_CODE = /^[A-Za-z]{3}$/;
-
-/**
  * The whole create/update contract in one place: both endpoints take the same
  * invoice body, so a PUT that would be refused by production is refused here
  * for the same reasons.
@@ -233,7 +224,10 @@ function invoiceBodyDetails(body: Json): Array<ValidationDetail | null> {
       detail.currency_code,
       'The three-character ISO-4217 currency code, e.g. "USD".',
       SHAPE_NAMED_ISSUES,
-      INVOICE_CURRENCY_CODE,
+      // `detail.currency_code` in either case, and nothing else. Sandbox
+      // answers 201 to `"usd"` (PR #259, credentialed), so case is not a
+      // rule on this field; a blank, a digit or a symbol stays refused.
+      CURRENCY_CODE_ANY_CASE,
     ),
     billing === null
       ? null
