@@ -1,6 +1,7 @@
 import { expect, test } from "./support/coverage-fixture";
 import { FEATURE_AREAS, FEATURES } from "@/lib/features";
 import { HAND_MAINTAINED_ROUTES } from "../tests/support/hand-maintained-routes";
+import { appPageRoutes } from "./support/routes";
 
 /**
  * The built-in MDX docs: every page renders with its own chrome, the nav
@@ -96,6 +97,73 @@ test.describe("Docs", () => {
     await expect(
       page.getByRole("cell", { name: "Covered", exact: true }),
     ).toBeVisible();
+  });
+
+  // A docs heading's id is slugged by the rule check:docs uses to accept a
+  // `#anchor` link (lib/heading-slug.mjs), so a link the gate passes lands.
+  // Before #677 no heading had an id.
+  test("a docs URL with an anchor opens at its heading", async ({ page }) => {
+    const heading = page.getByRole("heading", {
+      level: 3,
+      name: "Patching an order",
+    });
+
+    await page.goto("/docs/emulator#patching-an-order");
+    await expect(heading).toHaveId("patching-an-order");
+    await expect(heading).toBeInViewport();
+  });
+
+  test("a link to a heading on another docs page lands on it", async ({
+    page,
+  }) => {
+    await page.goto("/docs/failure-simulation");
+    await page
+      .getByRole("article")
+      .getByRole("link", { name: "emulator page", exact: true })
+      .click();
+    await expect(page).toHaveURL(/\/docs\/emulator#idempotent-replay$/);
+    await expect(
+      page.getByRole("heading", { level: 3, name: "Idempotent replay" }),
+    ).toBeInViewport();
+  });
+
+  // check:docs proves each anchor against the Markdown source; this proves it
+  // against what /docs actually serves, for every anchor link on every docs
+  // route (the same filesystem walk the gate uses, so a page missing from
+  // PAGES above is still swept).
+  test("every docs anchor link targets an id on the page it names", async ({
+    page,
+  }) => {
+    const docsRoutes = appPageRoutes().filter(
+      (route) => route === "/docs" || route.startsWith("/docs/"),
+    );
+    const idsByPage = new Map<string, Set<string>>();
+    const links: Array<{ from: string; href: string }> = [];
+    for (const path of docsRoutes) {
+      await page.goto(path);
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      const ids = await page
+        .locator("[id]")
+        .evaluateAll((els) => els.map((el) => el.id));
+      idsByPage.set(path, new Set(ids));
+      const hrefs = await page
+        .locator("article a[href]")
+        .evaluateAll((as) => as.map((a) => a.getAttribute("href") ?? ""));
+      for (const href of hrefs) {
+        if (href.startsWith("#") || /^\/docs[^#]*#/.test(href)) {
+          links.push({ from: path, href });
+        }
+      }
+    }
+
+    const broken = links.filter(({ from, href }) => {
+      const [target = "", anchor = ""] = href.split("#");
+      return !idsByPage.get(target || from)?.has(decodeURIComponent(anchor));
+    });
+    expect(broken).toEqual([]);
+    // A sweep that finds no anchor links has stopped looking, not started
+    // passing. The docs carried this many when it was written.
+    expect(links.length).toBeGreaterThanOrEqual(15);
   });
 
   test("a docs code block copies the whole snippet", async ({
