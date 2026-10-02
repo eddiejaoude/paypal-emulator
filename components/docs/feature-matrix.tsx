@@ -8,8 +8,11 @@ import { FEATURES_BY_AREA } from "@/lib/features";
  *
  * The classes mirror the `h2`/`table` mappings in `mdx-components.tsx`: this
  * component sits inside an MDX page, and a raw `<table>` gets none of them.
- * Section ids are set explicitly (nothing generates heading slugs in this MDX
- * pipeline) so the areas are linkable.
+ * Section ids are set explicitly so the areas are linkable: these are JSX
+ * `<h2>`s rendered by a component, which the `h2` mapping in
+ * `mdx-components.tsx` (where Markdown headings get their ids) never sees. The
+ * local `slug` stays rather than `headingSlug`, so ids already served here do
+ * not change.
  */
 export function FeatureMatrix() {
   return (
