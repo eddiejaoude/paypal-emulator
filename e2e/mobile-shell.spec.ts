@@ -381,8 +381,21 @@ test.describe("A long sandbox list on a Pixel 7", () => {
  * that gives way. Before, the controls did: "Page 2 of 2" broke onto three
  * lines and "Next →" stacked its arrow under the word.
  *
- * Seeded straight into this server's database the way invoices.spec.ts seeds
- * its own, so there is a page 2 whatever the surfaces seed holds.
+ * This is a width check, which the header leaves to e2e/responsive.spec.ts,
+ * and it lives here anyway for two reasons. The issue's acceptance criterion
+ * names this project's viewport, the Pixel 7, not a resized desktop window.
+ * And a page 2 needs 150 rows: seeded into the shared offline server
+ * (.studio-e2e) that responsive.spec.ts runs on, they would page every list
+ * for any chromium spec that reads one meanwhile, and the "Invoices list
+ * paging" block in invoices.spec.ts fails when it finds more than 100 there
+ * before it seeds. The surfaces server this project runs on has its own
+ * database, so no chromium spec can see the rows while they exist.
+ *
+ * Seeded straight into that database the way invoices.spec.ts seeds its own,
+ * so there is a page 2 whatever the surfaces seed holds. The numbers take the
+ * same `INV-0000-` form, which sorts below the seeded `INV-0001` numbers, so
+ * the highest number on file (lib/invoice-store.ts getHighestInvoiceNumber)
+ * is never one of these; `M` rather than that block's `P` tells them apart.
  */
 test.describe("The Invoices pager on a Pixel 7", () => {
   const DB = "file:.studio-surfaces/offline.db";
@@ -403,7 +416,13 @@ test.describe("The Invoices pager on a Pixel 7", () => {
                   updated_at)
                 VALUES (?, ?, 'PAID', 'USD', ?, 40, 40, '2001-01-01',
                   '2001-01-31', ?, ?)`,
-          args: [id, `INV-PHONE-${n}`, `row-${n}@pager.example.com`, at, at],
+          args: [
+            id,
+            `INV-0000-M${String(n).padStart(4, "0")}`,
+            `row-${n}@pager.example.com`,
+            at,
+            at,
+          ],
         });
       }
       await db.batch(rows, "write");
