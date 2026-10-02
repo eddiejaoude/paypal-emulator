@@ -804,7 +804,7 @@ describe("the gate's git environment (#243)", () => {
 
     expect(run.status, run.stderr).toBe(0);
     expect(run.stdout).toContain("| `lib/a.ts` | 4 / 4 | 100.00% |");
-    expect(run.stdout).not.toContain("No covered new lines");
+    expect(run.stdout).not.toContain("nothing to gate");
   });
 
   it("ignores an inherited GIT_DIR, and answers the same as the control without one", () => {
@@ -847,9 +847,9 @@ describe("the gate's git environment (#243)", () => {
     const control = runGate({ git: true });
 
     expect(run.status, run.stderr).toBe(0);
-    expect(run.stdout).toContain("No covered new lines");
+    expect(run.stdout).toContain("nothing to gate");
     expect(control.status, control.stderr).toBe(0);
-    expect(control.stdout).toContain("No covered new lines");
+    expect(control.stdout).toContain("nothing to gate");
     expect(run.stdout).toBe(control.stdout);
   });
 });

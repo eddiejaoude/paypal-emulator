@@ -320,7 +320,7 @@ if (!base) {
       )
       .join(", ");
     patchNote =
-      "No covered new lines in lib/app/components, so there is nothing to gate." +
+      "No measured new lines in lib/app/components, so there is nothing to gate." +
       (skippedCount === 0
         ? ""
         : ` ${skippedCount === 1 ? "1 changed file was" : `${skippedCount} changed files were`} ` +
