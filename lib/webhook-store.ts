@@ -733,10 +733,9 @@ export interface CoverageStat {
  * excludes seeded MOCK-RCV-* samples — their pre-baked "deliveries" are
  * fixtures, and coverage must reflect the developer's actual handler, not
  * sample history. Emulator/simulator-fired WH-MOCK-* deliveries are real
- * POSTs to the forward target and count — except a Test Lab fault case,
- * whose tampered body or forged signature a correct handler REFUSES, so
- * counting it would mark a working handler as failing. Same rule as
- * lib/webhook-health.
+ * POSTs to the forward target and count — except a Test Lab fault test
+ * (`fault_case`), because a handler doing the right thing with one would
+ * otherwise read as failing. Same rule as lib/webhook-health.
  */
 export async function getCoverageStats(): Promise<CoverageStat[]> {
   const db = await getDb();
