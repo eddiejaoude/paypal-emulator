@@ -38,6 +38,7 @@ import {
 
 import { PAYPAL_AUTH_ALGO, signCertDelivery } from "@/lib/emulator/signature";
 import { certificateUrl, EMULATOR_WEBHOOK_ID } from "@/lib/emulator/cert";
+import { getPaymentSource } from "@/lib/emulator/payment-source";
 import { getForwardUrl } from "@/lib/env";
 import { isDocumentedSubscriptionStatus } from "@/lib/subscription-status";
 import {
@@ -524,6 +525,9 @@ export function buildResourcePayload(
             ? "PENDING"
             : "COMPLETED",
       ...(isPending ? { statusReason: "ECHECK" } : {}),
+      // A card capture is NOT_ELIGIBLE on every surface (buildCapture in
+      // lib/emulator/wire.ts says which card fields the event carries).
+      ...(getPaymentSource(id)?.card ? { fundedByCard: true } : {}),
       amount,
       currency,
       createTime: now,

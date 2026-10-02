@@ -711,6 +711,13 @@ export interface CaptureInput {
  * event (`view: "payments"`), and the 201 of an authorization's capture
  * (`view: "authorization"`; see CaptureView).
  *
+ * A card order's event resource (buildResourcePayload in
+ * lib/emulator/events.ts) takes one card field from the stored payment
+ * source, `fundedByCard`, so its seller protection agrees with the API on
+ * what a dispute can claim. It carries no `processor_response` and no
+ * `network_transaction_reference`: neither has been measured on a webhook,
+ * so the event keeps the wallet shape there.
+ *
  * Field set: https://developer.paypal.com/docs/api/payments/v2/#captures_get
  * COMPLETED / DECLINED / PENDING samples (the fee breakdown is present on a
  * declined capture and absent on a pending one — PayPal's own callback

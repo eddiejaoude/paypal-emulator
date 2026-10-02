@@ -26,6 +26,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { tempDataDir } from "../support/temp-data-dir";
 import type * as HandlersModule from "@/lib/emulator/handlers";
+import type * as EventsModule from "@/lib/emulator/events";
 import type * as VaultStoreModule from "@/lib/vault-store";
 import type { EmulatorResponse } from "@/lib/emulator/wire";
 import { at } from "../support/at";
@@ -37,11 +38,13 @@ tempDataDir("vault", {
 });
 
 let handlers: typeof HandlersModule;
+let events: typeof EventsModule;
 let vaultStore: typeof VaultStoreModule;
 let token: string;
 
 beforeAll(async () => {
   handlers = await import("@/lib/emulator/handlers");
+  events = await import("@/lib/emulator/events");
   vaultStore = await import("@/lib/vault-store");
   const { issueToken } = await import("@/lib/emulator/auth");
   token = issueToken().accessToken;
@@ -698,6 +701,21 @@ describe("the card money path, as sandbox shapes it (#693)", () => {
     expect(body(captured).status).toBe("DECLINED");
     expect(body(captured)).not.toHaveProperty("processor_response");
     expect(body(captured)).not.toHaveProperty("network_transaction_reference");
+  });
+
+  it("sends a card capture's webhook with the cover the API reports", async () => {
+    const { orderId, capture } = await chargedCard(BILLED_CARD);
+    const { payload } = events.buildResourcePayload(
+      "PAYMENT.CAPTURE.COMPLETED",
+      {
+        id: orderId,
+        type: "order",
+        amount: 10,
+        currency: "USD",
+        captureId: String(capture.id),
+      },
+    );
+    expect(payload.seller_protection).toEqual({ status: "NOT_ELIGIBLE" });
   });
 });
 
