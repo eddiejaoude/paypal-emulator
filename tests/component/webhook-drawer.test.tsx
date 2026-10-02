@@ -571,7 +571,7 @@ describe("the re-verify outcome once PayPal settles the delivery", () => {
     },
   );
 
-  it("clears the outcome once a retry starts, so it never returns as stale", async () => {
+  it("does not bring the outcome back once the retry banner resets", async () => {
     await openDrawer(held());
     actions.detail.mockResolvedValue(event({ verification: "verified" }));
     fetchMock.mockResolvedValueOnce(
@@ -581,14 +581,30 @@ describe("the re-verify outcome once PayPal settles the delivery", () => {
     );
     fireEvent.click(screen.getByTestId("reverify-button"));
     const retry = await screen.findByRole("button", { name: /Retry forward/ });
-    expect(screen.getByRole("status").textContent).toBe("Verified by PayPal.");
+    const status = screen.getByRole("status");
+    expect(status.textContent).toBe("Verified by PayPal.");
 
-    // The retry's PUT never answers: only what the retry starts with shows.
-    fetchMock.mockImplementationOnce(() => new Promise<Response>(() => {}));
-    fireEvent.click(retry);
+    // The retry banner resets to idle after 3s. Only then would a re-verify
+    // answer left in state reappear, so the clock has to reach that reset.
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      fetchMock.mockResolvedValueOnce(
+        new Response(JSON.stringify({ ok: true }), { status: 200 }),
+      );
+      fireEvent.click(retry);
+      await waitFor(() =>
+        expect(status.textContent).toBe(
+          "Recorded. The newest attempt is at the top of the timeline.",
+        ),
+      );
 
-    await waitFor(() =>
-      expect(screen.getByRole("status").textContent).toBe(""),
-    );
+      await act(() => vi.advanceTimersByTimeAsync(3_000));
+      expect(
+        screen.getByRole("button", { name: /Retry forward/ }),
+      ).toBeTruthy();
+      expect(status.textContent).toBe("");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
