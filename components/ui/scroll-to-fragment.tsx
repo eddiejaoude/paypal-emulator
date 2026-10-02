@@ -24,24 +24,25 @@ export function ScrollToFragment() {
   useEffect(() => {
     const fragment = window.location.hash.slice(1);
     if (!fragment) return;
-    // The HTML spec's lookup order for the indicated part: the raw fragment,
-    // then its percent-decoded form. Decoding throws URIError on a stray `%`,
-    // and a throw in an effect reaches app/dashboard/error.tsx, so a mistyped
-    // fragment would replace the whole page (the same bug settings-tabs.tsx
-    // records).
-    const target =
-      document.getElementById(fragment) ??
-      document.getElementById(decodedOrNull(fragment) ?? "");
-    target?.scrollIntoView();
+    fragmentTarget(fragment)?.scrollIntoView();
   }, []);
 
   return null;
 }
 
-function decodedOrNull(fragment: string): string | null {
+/**
+ * The HTML spec's lookup order for the indicated part: the raw fragment, then
+ * its percent-decoded form.
+ */
+function fragmentTarget(fragment: string): Element | null {
+  const raw = document.getElementById(fragment);
+  if (raw) return raw;
   try {
-    return decodeURIComponent(fragment);
+    return document.getElementById(decodeURIComponent(fragment));
   } catch {
+    // URIError on a stray `%`. A throw in an effect reaches
+    // app/dashboard/error.tsx, so a mistyped fragment would replace the whole
+    // page (the same bug settings-tabs.tsx records).
     return null;
   }
 }
