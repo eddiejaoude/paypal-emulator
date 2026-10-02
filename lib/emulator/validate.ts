@@ -37,9 +37,10 @@ import { CURRENCY_CODE } from "@/lib/money";
  * refuses outright. `INVALID_CAPTURE_TYPE` is the one name that belongs to a
  * single request TYPE rather than to a shape; TYPE_ISSUES in
  * lib/emulator/openapi/schema.ts says why it is not a handler's.
- * `INVALID_CAPTURE_AMOUNT` is the other capture-only name, and it IS a
- * handler's: no schema rule can see that a value is negative, so
- * lib/emulator/handlers/subscriptions.ts adds it. The last
+ * `INVALID_CAPTURE_AMOUNT` is the other capture-only name, and its rule is
+ * `captureAmount` below: no schema rule can see that a value is not greater
+ * than zero, so lib/emulator/handlers/subscriptions.ts runs it, and the
+ * pre-dispatch gate runs it beside its own refusal of the field. The last
  * four name a JSON-PATCH failure. Three of them belong to
  * `PATCH /v2/checkout/orders/{id}`, whose request IS a document edit, so
  * "you cannot patch that field" and "that operation cannot be honored" are
@@ -61,8 +62,8 @@ import { CURRENCY_CODE } from "@/lib/money";
  * `INVALID_STRING_LENGTH` and `INVALID_PARAMETER_VALUE` the published shapes
  * imply. A measurement of the runtime outranks an example in a document,
  * because the runtime is what an integration meets. The same endpoint sends
- * `/amount/value INVALID_CAPTURE_AMOUNT` beside INVALID_PARAMETER_VALUE for
- * a negative amount (#318 measured the pair, #611 emits it).
+ * `/amount/value INVALID_CAPTURE_AMOUNT` for every amount that is not
+ * greater than zero (#318 measured it for a negative, #718 for the rest).
  *
  * `INVALID_PATCH_PATH` is measured too, on the v1 patch routes (issue #418,
  * credentialed, three probe rounds): a patch `path` that is not a string
@@ -396,6 +397,58 @@ export function moneyValue(
     description,
     vocabulary,
   );
+}
+
+/**
+ * The subscription capture's own word for an amount it cannot collect:
+ * `/amount/value INVALID_CAPTURE_AMOUNT` for a present value that does not
+ * parse to an amount greater than zero.
+ *
+ * Measured credentialed against sandbox on 2026-10-02, on
+ * `POST /v1/billing/subscriptions/{id}/capture` (#318 recorded the negative
+ * pair, #611 re-probed it, #718 probed the rest; every value twice):
+ *
+ *   `-29.00`, `-0.01`, `-5`, `-.5`,   INVALID_PARAMETER_VALUE and
+ *   `-29.000`, `-0`, `-1e3`, `abc`,   INVALID_CAPTURE_AMOUNT
+ *   `""`, `"   "`
+ *   `0`, `0.00`                       INVALID_CAPTURE_AMOUNT alone
+ *   `29.000`, `1e3`                   INVALID_PARAMETER_VALUE alone
+ *
+ * So the rule is "not greater than zero", and a blank or non-numeric value
+ * is not, while a positive value that is only badly formatted is not this
+ * rule's. `Number` reads `""` and `"   "` as 0 and `abc` as NaN, and
+ * `!(n > 0)` is true for both, which is the measured answer. Each detail
+ * echoes the value. Sandbox's ORDER between the two details is not stable
+ * (the same `-29.00` came back in both orders across six identical
+ * requests), so callers list this rule after the value's own, which keeps
+ * INVALID_PARAMETER_VALUE at `details[0]`, where it was before this rule
+ * existed.
+ *
+ * Two callers, one rule. The handler runs it on every value the published
+ * `money.value` pattern lets through (`0`, `-0`, `-29.00`); the pattern
+ * refuses `abc`, blanks and exponent notation before dispatch, so the gate
+ * runs it too, beside that refusal (CAPTURE_SUBSCRIPTION in
+ * lib/emulator/openapi/index.ts).
+ *
+ * A value that is not a string is left alone: absence is
+ * MISSING_REQUIRED_PARAMETER's, a number arrives as its text (the handler
+ * reads the walker's `declaredString` output in
+ * lib/emulator/openapi/schema.ts, and the gate turns a number into the same
+ * text before calling), and what sandbox pairs with a boolean's text was
+ * not measured.
+ *
+ * The description is Studio's: sandbox sends the message key
+ * `subscription.capture.amount.invalid`, and nothing branches on it.
+ */
+export function captureAmount(value: unknown): ValidationDetail | null {
+  return typeof value === "string" && !(Number(value) > 0)
+    ? invalid(
+        "INVALID_CAPTURE_AMOUNT",
+        "/amount/value",
+        "The capture amount must be greater than zero.",
+        value,
+      )
+    : null;
 }
 
 /**

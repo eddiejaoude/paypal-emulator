@@ -617,22 +617,40 @@ describe("POST /v1/billing/subscriptions/{id}/capture", () => {
     // shared domain vocabulary, so they read identically whether the schema
     // gate or the handler caught the value (#228).
     const id = await subscriptionOwing(29);
-    const tooPrecise = await capture(id, {
-      ...CHARGE,
-      amount: { currency_code: "USD", value: "29.000" },
-    });
-    expect(tooPrecise.status).toBe(400);
-    expect(details(tooPrecise).map((d) => [d.field, d.issue])).toEqual([
-      ["/amount/value", "INVALID_PARAMETER_VALUE"],
-    ]);
+    // A positive value that is only badly formatted carries
+    // INVALID_PARAMETER_VALUE alone at sandbox (#718): `29.000` passes the
+    // published pattern and is the handler's, `1e3` breaks it and is the
+    // gate's.
+    for (const value of ["29.000", "1e3"]) {
+      const res = await capture(id, {
+        ...CHARGE,
+        amount: { currency_code: "USD", value },
+      });
+      expect(res.status, value).toBe(400);
+      expect(
+        details(res).map((d) => [d.field, d.issue, d.value]),
+        value,
+      ).toEqual([["/amount/value", "INVALID_PARAMETER_VALUE", value]]);
+    }
 
-    // A negative amount is the one input that carries a second detail:
-    // sandbox adds INVALID_CAPTURE_AMOUNT on the same field, both echoing
-    // the value (#318 measured the pair, #611 re-probed it). Sandbox sends
-    // the two in either order from one request to the next, so the emulator
-    // keeps INVALID_PARAMETER_VALUE first, where `details[0]` always was.
-    // `-29.000` is wrong both ways and still names each issue once.
-    for (const value of ["-29.00", "-0.01", "-29.000"]) {
+    // Every value that does not parse to an amount greater than zero carries
+    // a second detail: sandbox adds INVALID_CAPTURE_AMOUNT on the same field,
+    // both echoing the value (#318 and #611 measured the negatives, #718 the
+    // rest). Sandbox sends the two in either order from one request to the
+    // next, so the emulator keeps INVALID_PARAMETER_VALUE first, where
+    // `details[0]` always was. The handler catches the first four, which the
+    // published pattern takes; the gate catches the last four, which it
+    // refuses, and answers the same pair.
+    for (const value of [
+      "-29.00",
+      "-0.01",
+      "-29.000",
+      "-0",
+      "-1e3",
+      "abc",
+      "",
+      "   ",
+    ]) {
       const res = await capture(id, {
         ...CHARGE,
         amount: { currency_code: "USD", value },
@@ -646,6 +664,44 @@ describe("POST /v1/billing/subscriptions/{id}/capture", () => {
         ["/amount/value", "INVALID_CAPTURE_AMOUNT", value],
       ]);
     }
+
+    // Zero is a well-formed amount of nothing: INVALID_CAPTURE_AMOUNT alone
+    // at sandbox (#718). It used to be a 202 that charged nothing and still
+    // delivered a PAYMENT.SALE.COMPLETED for 0.
+    for (const value of ["0", "0.00"]) {
+      const res = await capture(id, {
+        ...CHARGE,
+        amount: { currency_code: "USD", value },
+      });
+      expect(res.status, value).toBe(400);
+      expect(
+        details(res).map((d) => [d.field, d.issue, d.value]),
+        value,
+      ).toEqual([["/amount/value", "INVALID_CAPTURE_AMOUNT", value]]);
+    }
+    // No refusal above delivered a sale, which is the webhook a capture sends.
+    expect(await sales.recordedSales(id)).toEqual([]);
+
+    // A JSON number is validated as its text (#313), at the gate and in the
+    // handler alike, so the rule reads the same text from either: `-1e-7`
+    // is "-1e-7", which the pattern refuses and is not greater than zero,
+    // and `0` is "0", which the pattern takes and the handler refuses. Not
+    // measured as numbers at sandbox; the text rows above are.
+    for (const [value, issues] of [
+      [-1e-7, ["INVALID_PARAMETER_VALUE", "INVALID_CAPTURE_AMOUNT"]],
+      [0, ["INVALID_CAPTURE_AMOUNT"]],
+    ] as const) {
+      const res = await capture(id, {
+        ...CHARGE,
+        amount: { currency_code: "USD", value },
+      });
+      expect(res.status, String(value)).toBe(400);
+      expect(
+        details(res).map((d) => [d.field, d.issue]),
+        String(value),
+      ).toEqual(issues.map((issue) => ["/amount/value", issue]));
+    }
+    expect(await sales.recordedSales(id)).toEqual([]);
 
     // The three currency codes the probe sent, and the one answer sandbox
     // gave all three of them. `usd` and `"   "` pass the published schema
@@ -671,12 +727,12 @@ describe("POST /v1/billing/subscriptions/{id}/capture", () => {
   });
 
   // The whole input matrix for the capture body's own fields, end to end.
-  // "I measured it" only covers the inputs measured, and the inputs measured
-  // at sandbox were `""`, `"   "`, `usd`, `USDD`, `-29.00` and `29.000`;
-  // these rows carry the rest — absent, null, a scalar, an object — through
-  // the same route to prove the two gates agree on all of them. #313 since
-  // measured the scalars: `value: 29` is accepted and `value: true` is
-  // refused on `/amount/value`.
+  // "I measured it" only covers the inputs measured, and the measured inputs
+  // are pinned in the test above (#228, #313, #318, #718); these rows carry
+  // the rest (absent, null, a scalar, an object) through the same route to
+  // prove the two gates agree on all of them. #313 since measured the
+  // scalars: `value: 29` is accepted and `value: true` is refused on
+  // `/amount/value`.
   it("answers one name per field for every way of being wrong", async () => {
     const id = await subscriptionOwing(29);
     const cases: Array<[string, Record<string, unknown>, string, string]> = [
@@ -725,18 +781,11 @@ describe("POST /v1/billing/subscriptions/{id}/capture", () => {
         "/amount/value",
         "MISSING_REQUIRED_PARAMETER",
       ],
-      [
-        "blank value",
-        { currency_code: "USD", value: "" },
-        "/amount/value",
-        "INVALID_PARAMETER_VALUE",
-      ],
-      [
-        "whitespace value",
-        { currency_code: "USD", value: "   " },
-        "/amount/value",
-        "INVALID_PARAMETER_VALUE",
-      ],
+      // A blank value is wrong twice, so it is not a row here: it carries
+      // INVALID_CAPTURE_AMOUNT beside INVALID_PARAMETER_VALUE at sandbox
+      // (#718), and the test above pins both blanks with the other values
+      // that are not greater than zero.
+      //
       // A NUMBER is no refusal: sandbox reads `value: 29` as the text
       // `"29"` and passes it on (#313, credentialed), so it is not a row
       // here. A boolean's text, `"true"`, is outside the domain.

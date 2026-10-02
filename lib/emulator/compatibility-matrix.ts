@@ -186,7 +186,16 @@ const SUBSCRIPTION_CAPTURE_RUN_FIVE: SandboxComparison = {
     "the differences on error.details, links and keyPaths printed as known " +
     "rather than matched, and no other difference printed. The steps' " +
     "refusal vocabulary was measured on sandbox in #228 and re-measured in " +
-    "#264",
+    "#264. The `/amount/value` rule was probed by hand for #718 on " +
+    "2026-10-02 (every value twice; #318 recorded the negative pair and " +
+    "#611 re-probed it): a negative, empty, blank or non-numeric value " +
+    "(`-29.00`, `-0`, `-1e3`, `abc`) is 400 with the details " +
+    "INVALID_PARAMETER_VALUE and INVALID_CAPTURE_AMOUNT together, and `0` " +
+    "or `0.00` is INVALID_CAPTURE_AMOUNT alone, all now as the emulator " +
+    "answers; a positive value that is only badly formatted (`29.000`, " +
+    "`1e3`) is INVALID_PARAMETER_VALUE alone. Sandbox's order between the " +
+    "two details is not stable, and the emulator always sends " +
+    "INVALID_PARAMETER_VALUE first",
 };
 
 /**
@@ -641,8 +650,27 @@ const TRACKER_PATCH_RUN_624: SandboxComparison = {
     "changed only this note) repeats the first two " +
     "as steps: both answer as above on both surfaces, and sandbox's " +
     'NOT_PATCHABLE detail also echoes `value: "/carrier"`, which the ' +
-    "emulator does not yet send (known drift, #612). Nothing else about " +
-    "this operation has been compared",
+    "emulator does not yet send (known drift, #612). A member with no " +
+    "`path` was measured by hand for #717 on 2026-10-02, on captured card " +
+    "orders carrying one tracker (four runs; the blank path and the " +
+    "precedence cases three): an absent, empty, `null` or blank `path` is " +
+    "422 UNPROCESSABLE_ENTITY `path` PATCH_PATH_REQUIRED, one detail per " +
+    "member beside any NOT_PATCHABLE one in the order sent, answered ahead " +
+    "of the `/status` 400 and behind the operation's refusal, with nothing " +
+    "applied, all now as the emulator answers; a member with neither " +
+    "`path` nor `value` is 500 INTERNAL_SERVICE_ERROR with no details, " +
+    "which is a recorded difference. The same probe compared the " +
+    "operation and the value (three runs), and three answers differ, " +
+    'which #780 tracks: `[{"op":"copy","value":true}]` is 422 ' +
+    "UNPROCESSABLE_ENTITY `/op` UNSUPPORTED_PATCH_PARAMETER_VALUE at " +
+    "sandbox and 400 INVALID_REQUEST `/0/op` INVALID_PARAMETER_VALUE here; " +
+    "a `remove` passes sandbox's operation check and reaches the path " +
+    "checks (500 INTERNAL_SERVICE_ERROR on `/notify_payer`, 422 " +
+    "NOT_PATCHABLE on `/carrier`, 422 PATCH_PATH_REQUIRED with no `path`), " +
+    "where the emulator refuses it 400 `/0/op`; and a `replace` of " +
+    "`/notify_payer` with no `value` is 500 INTERNAL_SERVICE_ERROR with no " +
+    "details at sandbox, where the emulator answers 204 and stores `false`. " +
+    "Nothing else about this operation has been compared",
 };
 
 // ─── The contract scenarios, by the name they carry ──────────────────────────
@@ -815,6 +843,12 @@ const TRACKER_OP_MISSING_REFUSED =
   "MISSING_REQUIRED_PARAMETER by the vendored gate, where sandbox answers " +
   "500 INTERNAL_SERVICE_ERROR with no details (#623): the patch document " +
   "requires op, and a 500 is a server fault rather than a contract.";
+
+const TRACKER_PATH_AND_VALUE_MISSING_REFUSED =
+  "A tracker patch member with neither path nor value is refused 422 path " +
+  "PATCH_PATH_REQUIRED, the answer sandbox gives a member with no path " +
+  "(#717), where sandbox answers 500 INTERNAL_SERVICE_ERROR with no " +
+  "details: a 500 tells a client to retry a request that can never succeed.";
 
 const INVOICE_NO_HOSTED_PAGE =
   "No reminders, no search, no templates and no accounting synchronization, " +
@@ -1025,6 +1059,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
       TRACKING_ONE_SHIPMENT,
       TRACKER_PATH_TYPE_REFUSED,
       TRACKER_OP_MISSING_REFUSED,
+      TRACKER_PATH_AND_VALUE_MISSING_REFUSED,
     ],
     scenarios: [ORDERS],
     driftFields: ["keyPaths"],
@@ -1669,6 +1704,34 @@ export function matrixCells(row: MatrixRow): readonly string[] {
     coverage,
     sandbox,
   ];
+}
+
+/** A run of a cell's text: prose, or code its source marked with backticks. */
+export interface CellSpan {
+  readonly kind: "prose" | "code";
+  readonly text: string;
+}
+
+/**
+ * A cell split at its backticks, the Markdown inline-code mark the evidence
+ * prose uses for field names, pointers and values (`/0/op`, `from: 42`). The
+ * page renders each code span as `<code>`, so no backtick reaches a reader as
+ * text (#725). Two malformed marks are kept visible for the guard in
+ * tests/unit/emulator-compatibility-matrix.test.ts to fail on, rather than
+ * the page guessing what was meant: a backtick with no partner closes nothing
+ * and stays in the prose, and an empty pair stays as an empty code span.
+ */
+export function cellSpans(cell: string): readonly CellSpan[] {
+  const parts = cell.split("`");
+  // An odd number of backticks splits into an even number of parts: the last
+  // backtick has no partner, so it rejoins the prose it split.
+  if (parts.length % 2 === 0) parts.push(parts.splice(-2).join("`"));
+  return parts.flatMap((text, index): CellSpan[] => {
+    const kind = index % 2 === 0 ? "prose" : "code";
+    // An empty prose part is only the gap before, between or after code. An
+    // empty code part is a typed pair with nothing in it, so it is kept.
+    return kind === "prose" && text === "" ? [] : [{ kind, text }];
+  });
 }
 
 /** The numbers the page states about itself, counted rather than typed. */
