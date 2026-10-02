@@ -42,6 +42,7 @@ import { openDisputeForOrder } from "@/lib/emulator/handlers/open-dispute";
 import {
   amountIssues,
   amountSyntaxDetails,
+  MONEY_VALUE,
   withUpperCaseCurrencies,
 } from "@/lib/emulator/order-amount";
 import {
@@ -58,7 +59,6 @@ import {
   captureStatusFor,
 } from "@/lib/emulator/handlers/payment-objects";
 import {
-  AMOUNT_VALUE,
   currencyCode,
   invalid,
   matches,
@@ -127,11 +127,17 @@ function purchaseUnitDetails(raw: unknown): Array<ValidationDetail | null> {
 
   const amount = asObject(unit.amount);
   return [
+    // PayPal's own money pattern, not the two-decimal AMOUNT_VALUE: sandbox
+    // passes any well-formed decimal through its 400 rules and answers the
+    // value at 422 instead (credentialed, 2026-10-02, #748): "12.345" is
+    // DECIMAL_PRECISION, "-5.00" CANNOT_BE_ZERO_OR_NEGATIVE and ".5" a 201,
+    // while "1,00" and "abc" stay 400 INVALID_PARAMETER_SYNTAX. The 422s
+    // are amountIssues' in lib/emulator/order-amount.ts.
     moneyValue(
       `${at}/amount/value`,
       amount.value,
-      AMOUNT_VALUE,
-      'The order amount, as a numeric string with at most two decimal places, e.g. "25.00".',
+      MONEY_VALUE,
+      'The order amount, as a numeric string, e.g. "25.00".',
       SHAPE_NAMED_ISSUES,
     ),
     // Either case: sandbox creates `"usd"` and `"Usd"` and reads both back

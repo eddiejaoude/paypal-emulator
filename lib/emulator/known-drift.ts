@@ -130,6 +130,29 @@ export const KNOWN_DRIFT: readonly KnownDriftRecord[] = [
   },
   {
     scenario: ORDERS,
+    step: "create an order with a three-decimal amount",
+    operation: "POST /v2/checkout/orders",
+    entries: [
+      {
+        field: "keyPaths",
+        sandbox: "only sandbox: details[].value",
+        emulator: "only emulator: details[].location",
+        note:
+          "Both surfaces answer 422 UNPROCESSABLE_ENTITY " +
+          "`/purchase_units/@reference_id=='default'/amount/value` " +
+          "DECIMAL_PRECISION, and sandbox's detail echoes " +
+          '`value: "12.345"` and carries no `location` (credentialed run ' +
+          "on 2026-10-02, #748). Sandbox answers every Orders v2 amount " +
+          "422 measured that day with the same four keys, while " +
+          "`amountIssues` in lib/emulator/order-amount.ts writes " +
+          '`location: "body"` on each and `unprocessableAll` in ' +
+          "lib/emulator/wire.ts carries no `value`. Not deliberate. What " +
+          "would close it: #810.",
+      },
+    ],
+  },
+  {
+    scenario: ORDERS,
     step: "create a CAPTURE order paid with a card",
     operation: "POST /v2/checkout/orders",
     entries: [

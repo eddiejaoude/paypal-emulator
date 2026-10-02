@@ -319,17 +319,39 @@ describe("POST /v2/checkout/orders — request validation", () => {
     );
   });
 
-  it("refuses a value that is not PayPal's two-decimal money string", async () => {
+  // Every row is sandbox's answer to the same create, credentialed on
+  // 2026-10-02 (#748): a well-formed decimal passes the 400 rules whatever
+  // its places or sign, and the 422 rules answer it, the sign alone when
+  // both apply. ".5" is a 201 there and here.
+  const AMOUNT_422: Array<[string, string]> = [
+    ["12.345", "DECIMAL_PRECISION"],
+    ["12.3456789", "DECIMAL_PRECISION"],
+    ["0.001", "DECIMAL_PRECISION"],
+    ["-5.00", "CANNOT_BE_ZERO_OR_NEGATIVE"],
+    ["-5.001", "CANNOT_BE_ZERO_OR_NEGATIVE"],
+    ["-0.001", "CANNOT_BE_ZERO_OR_NEGATIVE"],
+    ["0.000", "CANNOT_BE_ZERO_OR_NEGATIVE"],
+  ];
+  for (const [value, expected] of AMOUNT_422) {
+    it(`answers amount.value ${value} with 422 ${expected}, as sandbox does`, async () => {
+      const res = await create({
+        intent: "CAPTURE",
+        purchase_units: [{ amount: { currency_code: "USD", value } }],
+      });
+      expect(res.status).toBe(422);
+      expect(body(res).name).toBe("UNPROCESSABLE_ENTITY");
+      expect(details(res).map((d) => [d.field, d.issue])).toEqual([
+        ["/purchase_units/@reference_id=='default'/amount/value", expected],
+      ]);
+    });
+  }
+
+  it("creates an order for a value with no leading digit, as sandbox does", async () => {
     const res = await create({
       intent: "CAPTURE",
-      purchase_units: [{ amount: { currency_code: "USD", value: "12.345" } }],
+      purchase_units: [{ amount: { currency_code: "USD", value: ".5" } }],
     });
-    expect(res.status).toBe(400);
-    expect(details(res)[0]).toMatchObject({
-      field: "/purchase_units/@reference_id=='default'/amount/value",
-      issue: "INVALID_PARAMETER_SYNTAX",
-      value: "12.345",
-    });
+    expect(res.status).toBe(201);
   });
 
   // Sandbox creates `"usd"` and `"Usd"` on every Orders v2 money object it
@@ -529,7 +551,11 @@ describe("POST /v2/checkout/orders — request validation", () => {
     // (#313), so it is the success test below rather than a row here.
     // `true` is the text `"true"`, which misses the money pattern.
     ["a boolean", true, "INVALID_PARAMETER_SYNTAX"],
-    ["three decimals", "29.000", "INVALID_PARAMETER_SYNTAX"],
+    // Not a decimal at all, which sandbox refuses at 400 with this issue
+    // (#663, #748). A decimal with too many places is a 422 instead: see
+    // AMOUNT_422 above.
+    ["a comma", "1,00", "INVALID_PARAMETER_SYNTAX"],
+    ["letters", "abc", "INVALID_PARAMETER_SYNTAX"],
   ];
 
   for (const [field, matrix] of [
@@ -1401,6 +1427,20 @@ describe("POST /v2/checkout/orders — amount breakdown and items", () => {
     const nothing = await create(orderWith({ amount: usd("0.00") }));
     expect(nothing.status).toBe(422);
     expect(issues(nothing)).toEqual(["CANNOT_BE_ZERO_OR_NEGATIVE"]);
+
+    // Below zero AND past two places names the sign alone, as sandbox did
+    // for this discount (credentialed, 2026-10-02, #748).
+    const both = await create(
+      orderWith({
+        amount: {
+          ...usd("10.00"),
+          breakdown: { item_total: usd("15.00"), discount: usd("-5.001") },
+        },
+      }),
+    );
+    expect(both.status).toBe(422);
+    expect(issues(both)).not.toContain("DECIMAL_PRECISION");
+    expect(issues(both)).toContain("CANNOT_BE_NEGATIVE");
   });
 
   it("refuses an item with no name, and a quantity that is not a count", async () => {
