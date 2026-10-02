@@ -78,6 +78,18 @@ describe("normaliseBody", () => {
     );
   });
 
+  it("boundary: keeps an instant under a key every object inherits", () => {
+    // CLOCK_KEYS is an object literal, so a bare index found Object's own
+    // members and flattened these as clock fields (#719). `__proto__` is not
+    // here: the copy in normaliseClock drops that field before the lookup
+    // can be observed (#777).
+    const body =
+      '{"constructor":"2026-03-17T14:23:45Z",' +
+      '"hasOwnProperty":"2026-03-17T14:23:45Z",' +
+      '"toString":"2026-03-17T14:23:45Z"}';
+    expect(normaliseBody(body, "application/json")).toBe(body);
+  });
+
   it("keeps ids — a capture of order A is not a capture of order B", () => {
     expect(normaliseBody('{"id":"ORD-1"}', "application/json")).not.toBe(
       normaliseBody('{"id":"ORD-2"}', "application/json"),

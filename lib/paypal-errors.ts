@@ -430,6 +430,9 @@ export function errorIdentifiers(responseBody: string): string[] {
  * gets a miss it can state, not generic advice dressed as specific.
  */
 export function catalogExplanation(code: string): ErrorExplanation | undefined {
+  // Own keys only: CATALOG is an object literal, so an issue named
+  // `constructor` would find Object's member and pass for an explanation.
+  if (!Object.hasOwn(CATALOG, code)) return undefined;
   const entry = CATALOG[code];
   return entry ? { code, ...entry } : undefined;
 }
