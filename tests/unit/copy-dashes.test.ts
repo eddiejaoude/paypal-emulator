@@ -30,13 +30,13 @@ import ts from "typescript";
  * `eslint.config.mjs` and `paypal.catalog.ts` join them (#678): the lint
  * config's messages print on every failing `npm run lint`, and the catalog's
  * plan names reach PayPal through `npm run catalog apply` and show on the
- * catalog dashboard. Three more files a developer reads are not JS, so the
- * AST cannot read them: the git hooks under `.husky/` (the pre-push one is CI
- * of record), the YAML under `.github/` (the issue chooser's contact links)
- * and `package.json` (its description, shown by npm and GitHub). Those get a
- * text check that keeps the same exemption: a whole-line `#` comment in a
- * hook or YAML file, and a `"//..."` key in `package.json`, which is a
- * comment by convention.
+ * catalog dashboard. Three more kinds of file a developer reads are not JS,
+ * so the AST cannot read them: the git hooks under `.husky/` (the pre-push
+ * one is CI of record), the YAML under `.github/` (the issue chooser's
+ * contact links) and `package.json` (its description, shown by npm and
+ * GitHub). Those get a text check that keeps the same exemption: a
+ * whole-line `#` comment in a hook or YAML file, and a `"//..."` key in
+ * `package.json`, which is a comment by convention.
  */
 
 /** The two dashes the Voice rule forbids in copy. */
@@ -90,6 +90,13 @@ function dashedLiterals(file: string, source: string): Literal[] {
  * Every non-comment line of a shell hook or a YAML file that carries a dash.
  * Only a whole-line `#` comment is exempt: a `#` later on the line is too
  * often part of the code (`$#`, a URL fragment) to cut the line there.
+ *
+ * Known gap: inside a YAML block scalar (`run: |` in a workflow, `value: |`
+ * or `description: |` in a form-style issue template) a whole-line `#` is
+ * content, not a comment, so a dashed markdown heading there is exempted and
+ * gets through. No `.github` YAML has such a line today. Whoever adds a
+ * form-style template under `.github/ISSUE_TEMPLATE/` (#745) should read the
+ * YAML with a parser instead, as `dashedJsonValues` does for JSON.
  */
 function dashedLines(file: string, source: string): Literal[] {
   return source
