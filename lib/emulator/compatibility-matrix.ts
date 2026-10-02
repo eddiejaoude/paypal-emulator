@@ -240,7 +240,11 @@ const ORDERS_RUN_624 = {
  *     risk-engine fields, and the capture read, the refund read and the
  *     second refund failed on their now-stale entries, as the suite is
  *     built to;
- *   • with the entries rewritten, 24 of 25 again, every card step green.
+ *   • with the entries rewritten, 24 of 25 again, every card step green;
+ *   • after main's #691 (1bf9ada) was merged into the branch, bringing the
+ *     card authorization steps, 30 of 31: the card AUTHORIZE create carries
+ *     `intent` and the amount too, and what its steps still print is the
+ *     authorization's own drift, recorded against #791.
  *
  * The one failure in every run is the order patch whose `path` is not a
  * string, on the `details[].value` difference #612 tracks, the same step
@@ -253,7 +257,7 @@ const ORDERS_RUN_693 = {
   run:
     "credentialed Orders v2 runs for #693 (executed on that issue's branch " +
     "and cited at 46f67a5, the main commit it was cut from): green on every " +
-    "step named here, with the remaining differences recorded as deliberate",
+    "step named here, with the remaining differences recorded as known drift",
 } as const;
 
 const ORDERS_CREATE_RUN_693: SandboxComparison = {
@@ -269,7 +273,10 @@ const ORDERS_CREATE_RUN_693: SandboxComparison = {
     "`supplementary_data.risk`), recorded as deliberate known drift. The " +
     "capture inside carries the processor's verdict and the network's " +
     "reference, is NOT_ELIGIBLE for seller protection, and the order names " +
-    "no payer, as at sandbox",
+    "no payer, as at sandbox. The card AUTHORIZE create, sent twice, " +
+    "agrees on status, links (`self` alone), `intent` and the amount; the " +
+    "authorization inside differs on key paths recorded as known drift " +
+    "(#791)",
 };
 
 const ORDERS_CAPTURE_RUN_624: SandboxComparison = {
@@ -530,38 +537,88 @@ const INVOICE_BODY_PROBE: SandboxComparison = {
 };
 
 /**
- * The money-path operations item 7 of issue #283 asked about that no
- * contract step reaches yet. The answer is recorded rather than left as a gap
- * nobody wrote down. Capture and refund left this list in #624, when a card
- * create turned out to capture at sandbox without a buyer; the authorization
- * path stays here because the emulator does not authorize a card order the
- * way sandbox does, and a step has to pass on both surfaces.
+ * The credentialed runs that first reached the authorization path (#691). A
+ * card AUTHORIZE order authorizes in its create call at sandbox, as a card
+ * CAPTURE order captures in its, so once the emulator did the same the
+ * Orders v2 scenario could follow an authorization through a read, a
+ * capture and a void, and send the `/authorize` that sandbox refuses.
+ *
+ * Three runs, all on 2026-10-02, each sending all 29 Orders v2 steps. The
+ * first two ran on the working tree that became #691's first two commits:
+ * the first, before the known-drift entries existed, printed the
+ * differences they now carry, and the second passed 28 of 29 with them.
+ * The third ran at d1ff0eb, the second commit, with a clean tree, and
+ * passed the same 28. The one failing step each time is the order patch
+ * whose `path` is not a string, on the `details[].value` difference #612
+ * tracks, as in #624's runs.
+ *
+ * Cited at 46f67a5, the main commit #691's branch was cut from, for the
+ * reason ORDERS_RUN_624 gives: a branch head does not survive a squash
+ * merge, and the guard needs a commit `main` contains.
  */
-const NO_CARD_AUTHORIZATION =
-  "sandbox authorizes a card AUTHORIZE order in its create call (measured " +
-  "2026-10-01, #624) and the emulator does not, so no contract step can " +
-  "reach an authorization on both surfaces until #691 closes that. The " +
-  "authorization path is covered by tests/unit/emulator-money-path.test.ts " +
-  "and the Playwright suite instead";
+const ORDERS_RUN_691 = {
+  commit: "46f67a5",
+  date: "2026-10-02",
+  run:
+    "credentialed Orders v2 runs for #691 (executed at d1ff0eb, that " +
+    "issue's branch, and cited at 46f67a5, the main commit it was cut " +
+    "from): every Orders v2 step sent to sandbox, the six card " +
+    "authorization steps among them, green on every step named here",
+} as const;
 
-const AUTHORIZATION_PATH: SandboxUnverified = {
-  kind: "not-verified",
-  why: NO_CARD_AUTHORIZATION,
+const ORDER_AUTHORIZE_RUN_691: SandboxComparison = {
+  kind: "compared",
+  commit: ORDERS_RUN_691.commit,
+  date: ORDERS_RUN_691.date,
+  what:
+    `${ORDERS_RUN_691.run}. One refusal, exact: 422 ` +
+    "ORDER_ALREADY_AUTHORIZED on a card order that authorized in its create " +
+    "call, which is the call PayPal's card testing page tells an " +
+    "integration to make. A successful authorize through this route is not " +
+    "compared: it needs the buyer approval sandbox has no headless way to " +
+    "give, and a card order never reaches it because the create call " +
+    "authorizes. Measured by hand the same day: on an order whose card " +
+    "authorization was DENIED this route answers 201 with a new " +
+    "authorization, DENIED again, as the emulator does",
 };
 
-/**
- * The order's own authorize route, which neither flow reaches headless: the
- * wallet flow needs the buyer approval sandbox cannot give, and a card order
- * arrives already authorized.
- */
-const ORDER_AUTHORIZE_UNREACHED: SandboxUnverified = {
-  kind: "not-verified",
-  why:
-    "sandbox has no headless buyer approval, and a card AUTHORIZE order " +
-    "arrives already authorized: sandbox answers this route 422 " +
-    "ORDER_ALREADY_AUTHORIZED on one (measured 2026-10-01, #624), where the " +
-    "emulator authorizes it here (#691). Covered by " +
-    "tests/unit/emulator-money-path.test.ts and the Playwright suite instead",
+const AUTHORIZATION_READ_RUN_691: SandboxComparison = {
+  kind: "compared",
+  commit: ORDERS_RUN_691.commit,
+  date: ORDERS_RUN_691.date,
+  what:
+    `${ORDERS_RUN_691.run}. The authorization a card create made reads ` +
+    "200 CREATED with its `capture` and `void` links on both surfaces. " +
+    "Sandbox also offers `reauthorize`, which Studio does not serve, and " +
+    "carries `network_transaction_reference`, `payee` and " +
+    "`processor_response`: both recorded as known drift (#791)",
+};
+
+const AUTHORIZATION_CAPTURE_RUN_691: SandboxComparison = {
+  kind: "compared",
+  commit: ORDERS_RUN_691.commit,
+  date: ORDERS_RUN_691.date,
+  what:
+    `${ORDERS_RUN_691.run}. Capturing the authorization a card create made ` +
+    "answers 201 COMPLETED with a `refund` link; status and links exact, key " +
+    "paths recorded as known drift (#791), which since #693 is only " +
+    "sandbox's empty `seller_receivable_breakdown.exchange_rate` (the " +
+    "Orders v2 run on #693's branch after #691 merged into it, the same " +
+    "day). Measured by hand the same day: " +
+    "capturing a DENIED card authorization is 422 AUTHORIZATION_DENIED, as " +
+    "the emulator answers",
+};
+
+const AUTHORIZATION_VOID_RUN_691: SandboxComparison = {
+  kind: "compared",
+  commit: ORDERS_RUN_691.commit,
+  date: ORDERS_RUN_691.date,
+  what:
+    `${ORDERS_RUN_691.run}. Voiding a second card authorization answers ` +
+    "204 No Content, exact on both surfaces. Measured by hand the same day: " +
+    "voiding a DENIED card authorization is 400 TRANSACTION_REFUSED in the " +
+    "legacy envelope, which the emulator answers with empty `details` and " +
+    "`links` where sandbox omits both keys",
 };
 
 /** Nothing recorded, and no reason recorded either. */
@@ -957,9 +1014,9 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     operation: "POST /v2/checkout/orders/{id}/authorize",
     ungated: null,
     differences: [STUDIO_APPROVAL],
-    scenarios: [],
+    scenarios: [ORDERS],
     driftFields: [],
-    sandbox: ORDER_AUTHORIZE_UNREACHED,
+    sandbox: ORDER_AUTHORIZE_RUN_691,
   }),
   row({
     operation: "PATCH /v2/checkout/orders/{id}",
@@ -1003,17 +1060,17 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     operation: "POST /v2/payments/authorizations/{id}/capture",
     ungated: null,
     differences: [],
-    scenarios: [],
-    driftFields: [],
-    sandbox: AUTHORIZATION_PATH,
+    scenarios: [ORDERS],
+    driftFields: ["keyPaths"],
+    sandbox: AUTHORIZATION_CAPTURE_RUN_691,
   }),
   row({
     operation: "POST /v2/payments/authorizations/{id}/void",
     ungated: null,
     differences: [],
-    scenarios: [],
+    scenarios: [ORDERS],
     driftFields: [],
-    sandbox: AUTHORIZATION_PATH,
+    sandbox: AUTHORIZATION_VOID_RUN_691,
   }),
   row({
     operation: "GET /v2/payments/captures/{id}",
@@ -1027,9 +1084,9 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     operation: "GET /v2/payments/authorizations/{id}",
     ungated: null,
     differences: [],
-    scenarios: [],
-    driftFields: [],
-    sandbox: UNVERIFIED,
+    scenarios: [ORDERS],
+    driftFields: ["keyPaths", "links"],
+    sandbox: AUTHORIZATION_READ_RUN_691,
   }),
   row({
     operation: "GET /v2/payments/refunds/{id}",

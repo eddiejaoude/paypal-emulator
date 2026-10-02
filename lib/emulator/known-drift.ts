@@ -46,6 +46,46 @@ const CARD_ORDER_ACCOUNT_OUTPUT =
   "purchase_units[].supplementary_data.risk, " +
   "purchase_units[].supplementary_data.risk.risk_level_indicator";
 
+/**
+ * One card AUTHORIZE create, sent by two steps (one authorization is
+ * captured, the other voided), so one copy of what it measured.
+ */
+const CARD_AUTHORIZE_CREATE_DRIFT: readonly KnownDrift[] = [
+  {
+    field: "keyPaths",
+    sandbox:
+      "only sandbox: payment_source.card.bin_details, " +
+      "purchase_units[].payments.authorizations[].network_transaction_reference, " +
+      "purchase_units[].payments.authorizations[].network_transaction_reference.id, " +
+      "purchase_units[].payments.authorizations[].network_transaction_reference.network, " +
+      "purchase_units[].payments.authorizations[].processor_response, " +
+      "purchase_units[].payments.authorizations[].processor_response.avs_code, " +
+      "purchase_units[].payments.authorizations[].processor_response.cvv_code, " +
+      "purchase_units[].payments.authorizations[].processor_response.response_code, " +
+      "purchase_units[].soft_descriptor",
+    emulator:
+      "only emulator: " +
+      "purchase_units[].payments.authorizations[].seller_protection.dispute_categories, " +
+      "purchase_units[].payments.authorizations[].seller_protection.dispute_categories[], " +
+      "purchase_units[].payments.authorizations[].supplementary_data, " +
+      "purchase_units[].payments.authorizations[].supplementary_data.related_ids, " +
+      "purchase_units[].payments.authorizations[].supplementary_data.related_ids.order_id",
+    note:
+      "The card CAPTURE create's old differences, on the authorization: " +
+      "`buildAuthorization` in lib/emulator/wire.ts sends no " +
+      "`network_transaction_reference` or `processor_response` on a " +
+      "successful card (sandbox answers A, M, 0000), answers seller " +
+      "protection PARTIALLY_ELIGIBLE with `dispute_categories` where " +
+      "sandbox answers NOT_ELIGIBLE, and puts the order id in " +
+      "`supplementary_data`, which sandbox's authorization inside the " +
+      "order omits. `bin_details` and `soft_descriptor` are account " +
+      "output, as on the capture create. Measured the same in each create " +
+      "of the credentialed runs of 2026-10-02 (#691); `intent` and the " +
+      "amount, which those runs also found missing, are on the order since " +
+      "#693. Not deliberate. What would close it: #791.",
+  },
+];
+
 export const KNOWN_DRIFT: readonly KnownDriftRecord[] = [
   {
     scenario: ORDERS,
@@ -180,6 +220,75 @@ export const KNOWN_DRIFT: readonly KnownDriftRecord[] = [
           "tracker refusal in lib/emulator/handlers/tracking.ts.",
       },
     ],
+  },
+  {
+    scenario: ORDERS,
+    step: "create an AUTHORIZE order paid with a card",
+    operation: "POST /v2/checkout/orders",
+    entries: CARD_AUTHORIZE_CREATE_DRIFT,
+  },
+  {
+    scenario: ORDERS,
+    step: "read the authorization",
+    operation: "GET /v2/payments/authorizations/{id}",
+    entries: [
+      {
+        field: "links",
+        sandbox: "only sandbox: reauthorize POST",
+        emulator: "only emulator: (nothing extra)",
+        note:
+          "Deliberate: Studio does not serve " +
+          "`POST /v2/payments/authorizations/{id}/reauthorize` (listed as " +
+          "not served on /docs/emulator), and `buildAuthorization` in " +
+          "lib/emulator/wire.ts offers only links to calls the emulator " +
+          "answers. Measured in the credentialed runs of 2026-10-02 (#691). " +
+          "What would close it: serving reauthorize.",
+      },
+      {
+        field: "keyPaths",
+        sandbox:
+          "only sandbox: network_transaction_reference, " +
+          "network_transaction_reference.id, " +
+          "network_transaction_reference.network, payee, " +
+          "payee.email_address, payee.merchant_id, processor_response, " +
+          "processor_response.avs_code, processor_response.cvv_code, " +
+          "processor_response.response_code",
+        emulator:
+          "only emulator: seller_protection.dispute_categories, " +
+          "seller_protection.dispute_categories[]",
+        note:
+          "The capture read's differences on the authorization read: " +
+          "sandbox carries `network_transaction_reference`, `payee` and " +
+          "`processor_response`, and answers seller protection " +
+          "NOT_ELIGIBLE with no `dispute_categories` where " +
+          "`buildAuthorization` answers PARTIALLY_ELIGIBLE with them " +
+          "(credentialed runs of 2026-10-02, #691). Not deliberate. What " +
+          "would close it: #791.",
+      },
+    ],
+  },
+  {
+    scenario: ORDERS,
+    step: "capture the authorization",
+    operation: "POST /v2/payments/authorizations/{id}/capture",
+    entries: [
+      {
+        field: "keyPaths",
+        sandbox: "only sandbox: seller_receivable_breakdown.exchange_rate",
+        emulator: "only emulator: (nothing extra)",
+        note:
+          "Sandbox's capture of a card authorization carries an empty " +
+          "`seller_receivable_breakdown.exchange_rate` (credentialed runs " +
+          "of 2026-10-02, #691). Not deliberate. What would close it: " +
+          "#791.",
+      },
+    ],
+  },
+  {
+    scenario: ORDERS,
+    step: "create a second AUTHORIZE order paid with a card, to void",
+    operation: "POST /v2/checkout/orders",
+    entries: CARD_AUTHORIZE_CREATE_DRIFT,
   },
   {
     scenario: BILLING,

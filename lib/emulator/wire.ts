@@ -801,12 +801,23 @@ export function buildCapture(input: CaptureInput): Record<string, unknown> {
   };
 }
 
+/**
+ * PayPal's authorization statuses, the ones the emulator reaches. DENIED is a
+ * card the processor refused in the create call: sandbox answers a card
+ * AUTHORIZE order carrying a rejection trigger `201 COMPLETED` with its
+ * authorization DENIED (measured 2026-10-02, #691).
+ * https://developer.paypal.com/docs/api/payments/v2/#definition-authorization_status
+ */
+export type AuthorizationStatus = "CREATED" | "VOIDED" | "CAPTURED" | "DENIED";
+
 export interface AuthorizationInput {
   authorizationId: string;
   orderId?: string;
-  status: "CREATED" | "VOIDED" | "CAPTURED";
+  status: AuthorizationStatus;
   amount: number;
   currency: string;
+  /** The card processor's verdict, as on a capture (see CaptureInput). */
+  processorResponse?: Record<string, string>;
   createTime: string;
   updateTime?: string;
   expirationTime?: string;
@@ -833,6 +844,7 @@ export function buildAuthorization(
     status,
     amount,
     currency,
+    processorResponse,
     createTime,
     updateTime = createTime,
     expirationTime = new Date(
@@ -867,6 +879,7 @@ export function buildAuthorization(
     ...(namesOrder
       ? { supplementary_data: { related_ids: { order_id: orderId } } }
       : {}),
+    ...(processorResponse ? { processor_response: processorResponse } : {}),
     expiration_time: expirationTime,
     create_time: createTime,
     update_time: updateTime,

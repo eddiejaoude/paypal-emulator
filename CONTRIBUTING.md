@@ -800,9 +800,12 @@ identifiers are a different matter: neither gate masks `merchant_id` or
   payer identity, by shape). `tests/unit/contract-redaction.test.ts` plants
   real-shaped tokens, card numbers, emails and addresses and asserts none of
   them reach the output.
-- **Sandbox money only.** One order per run is captured with a sandbox test
-  card and refunded in full in the same run (and again in cleanup if the run
-  stopped first). Nothing is paid out, and no sandbox call moves real money.
+- **Sandbox money only.** Two payments per run are captured with a sandbox
+  test card, one in a card create and one through a card authorization, and
+  both are refunded in full in the same run: the first by a step (and again in
+  cleanup if the run stopped first), the second in cleanup. A third card
+  authorization is voided. Nothing is paid out, and no sandbox call moves real
+  money.
 - **Local state is guarded, not trusted.** The runner loads the same policy
   the offline suites do: `tests/setup.ts` plus the anchored guard aliases in
   `vitest.contract.config.ts`. A contract file that reaches the developer's
@@ -821,14 +824,14 @@ identifiers are a different matter: neither gate masks `merchant_id` or
 Every resource is named `studio-contract-<runid>-…` and every
 `PayPal-Request-Id` carries the same run id.
 
-| Resource          | Cleanup                                                                                                                                                                                                                                                                                       |
-| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Webhook endpoint  | **Deleted** (`DELETE /v1/notifications/webhooks/{id}`). PayPal caps an app at ten, so this one matters.                                                                                                                                                                                       |
-| Billing plan      | **Deactivated**, because PayPal has no plan delete.                                                                                                                                                                                                                                           |
-| Subscription      | Cancelled if it ever became ACTIVE; PayPal refuses to cancel an `APPROVAL_PENDING` one, so it stays until PayPal expires it.                                                                                                                                                                  |
-| Catalog product   | **Cannot be removed.** Catalog Products v1 publishes no `DELETE`, so products accumulate (one per run, recognisable by the name prefix). This is the reason for a throwaway account.                                                                                                          |
-| Orders (3)        | **No cleanup API.** Each run creates one CAPTURE and one AUTHORIZE order and leaves both in `CREATED`; Orders v2 publishes no delete, and an unapproved order simply expires on its own. The third is the card order: captured, given one tracker that the run cancels, and refunded in full. |
-| Draft invoice (4) | **Deleted** (`DELETE /v2/invoicing/invoices/{id}`). Each carries the run's name in `detail.note`.                                                                                                                                                                                             |
+| Resource          | Cleanup                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Webhook endpoint  | **Deleted** (`DELETE /v1/notifications/webhooks/{id}`). PayPal caps an app at ten, so this one matters.                                                                                                                                                                                                                                                                                                                        |
+| Billing plan      | **Deactivated**, because PayPal has no plan delete.                                                                                                                                                                                                                                                                                                                                                                            |
+| Subscription      | Cancelled if it ever became ACTIVE; PayPal refuses to cancel an `APPROVAL_PENDING` one, so it stays until PayPal expires it.                                                                                                                                                                                                                                                                                                   |
+| Catalog product   | **Cannot be removed.** Catalog Products v1 publishes no `DELETE`, so products accumulate (one per run, recognisable by the name prefix). This is the reason for a throwaway account.                                                                                                                                                                                                                                           |
+| Orders (5)        | **No cleanup API.** Each run creates one CAPTURE and one AUTHORIZE order and leaves both in `CREATED`; Orders v2 publishes no delete, and an unapproved order simply expires on its own. The third is the card order: captured, given one tracker that the run cancels, and refunded in full. The last two are card AUTHORIZE orders: one authorization is captured and that capture refunded in cleanup, the other is voided. |
+| Draft invoice (4) | **Deleted** (`DELETE /v2/invoicing/invoices/{id}`). Each carries the run's name in `detail.note`.                                                                                                                                                                                                                                                                                                                              |
 
 Cleanup runs in `afterAll`, newest first, and never throws: anything it could
 not undo is printed as a warning instead of masking the failure you are
@@ -836,17 +839,16 @@ reading.
 
 ### What it deliberately does NOT cover
 
-- **A capture after buyer approval, and the authorization path.** Sandbox
-  has no headless way to approve an order: the approval leg is a browser flow
-  on paypal.com. So a successful `POST /v2/checkout/orders/{id}/capture` or
-  `/authorize` is out of reach, and the calls to `/capture` here are
-  **refusals**: capturing the unapproved wallet order must answer
-  `422 ORDER_NOT_APPROVED`, and capturing the card order, which already
-  captured in its create call, must answer `422 ORDER_ALREADY_CAPTURED`. A
-  card AUTHORIZE order authorizes in its create call at sandbox and the
-  emulator waits for `/authorize` instead (#691), so the authorization capture
-  and void stay emulator-only (`tests/unit/emulator-money-path.test.ts` and
-  the Playwright suite) until that is fixed.
+- **A capture or an authorize after buyer approval.** Sandbox has no headless
+  way to approve an order: the approval leg is a browser flow on paypal.com.
+  So a successful `POST /v2/checkout/orders/{id}/capture` or `/authorize` is
+  out of reach, and the calls to those routes here are **refusals**:
+  capturing the unapproved wallet order must answer `422 ORDER_NOT_APPROVED`,
+  capturing the card order, which already captured in its create call, must
+  answer `422 ORDER_ALREADY_CAPTURED`, and authorizing a card AUTHORIZE order,
+  which already authorized in its create call, must answer
+  `422 ORDER_ALREADY_AUTHORIZED`. Their success after approval is covered by
+  `tests/unit/emulator-money-path.test.ts` and the Playwright suite.
 - **Real webhook delivery.** Proving a delivery arrives needs a public URL, so
   the suite contracts endpoint CRUD, the event-type catalogue,
   `simulate-event` and `verify-webhook-signature` (a fabricated signature must
@@ -863,6 +865,14 @@ order and the capture back, refuses a second capture
 the capture in full, reads the refund, and refuses a second refund
 (`422 CAPTURE_FULLY_REFUNDED`).
 
+An AUTHORIZE order that names a card authorizes in its create call the same
+way, answering `201 COMPLETED` with a `CREATED` authorization inside. The
+scenario refuses the `/authorize` PayPal's
+[card testing page](https://developer.paypal.com/tools/sandbox/card-testing/#authorize-payment)
+tells an integration to send next (`422 ORDER_ALREADY_AUTHORIZED`), reads the
+authorization and captures it, then authorizes a second order and voids that
+authorization, because a captured one cannot be voided.
+
 The card is `4012888888881881`, a Visa from PayPal's
 [sandbox test card list](https://developer.paypal.com/tools/sandbox/card-testing/#test-card-numbers),
 expiry `2030-12`, with a US billing address (`CONTRACT_CARD` in
@@ -875,7 +885,9 @@ Checked on **2026-10-01** against the contract app. Three card creates for
 authorize, an authorization capture and a void) used `4111111111111111`, which
 PayPal does not list; six runs of the scenario followed, the last four with the
 card above. Sandbox captured, refunded, authorized and voided as asked every
-time.
+time. Checked again on **2026-10-02** for #691 with the card above: the
+authorization steps, and by hand a card carrying the `CCREJECT-REFUSED`
+trigger, whose authorization sandbox answers `DENIED`.
 
 What that does not settle is why. The API answers the same whether Advanced
 Credit and Debit Card is enabled on the app or sandbox accepts a card without

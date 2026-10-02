@@ -14,6 +14,7 @@ import {
   buildCapture,
   captureIdFor,
   payeeOf,
+  type AuthorizationStatus,
   type CaptureStatus,
   type CaptureView,
 } from "@/lib/emulator/wire";
@@ -27,15 +28,42 @@ import type { Order } from "@/types";
 import { nowIso } from "@/lib/now";
 
 /**
+ * Whether this order's authorization was DENIED in its create call: a card
+ * AUTHORIZE order whose card carried a rejection trigger. Studio's payment
+ * row has one DECLINED status for every refusal, and an AUTHORIZE order also
+ * reaches it when the CAPTURE of its authorization is declined (the magic
+ * amount in lib/emulator/handlers/payments.ts). The rejection trigger is what
+ * tells the two apart: a denied authorization can never be captured, so an
+ * order carrying one never reached that capture.
+ *
+ * That holds only for a card authorized in the create call. A 3D Secure
+ * step-up card is authorized by `/authorize` after the challenge, and that
+ * route does not read the rejection trigger (#775), so its authorization is
+ * CREATED and a declined capture of it must not read back as a denial.
+ * `threeDSecure.challenge` stays set once the challenge is completed, so it
+ * marks exactly the cards the create call never charged.
+ */
+export function authorizationDenied(order: Order): boolean {
+  const card = getPaymentSource(order.id)?.card;
+  return (
+    order.intent === "AUTHORIZE" &&
+    order.status === "DECLINED" &&
+    card?.rejection !== undefined &&
+    card.threeDSecure?.challenge !== true
+  );
+}
+
+/**
  * The status the capture of this order reads, or null when nothing was
  * captured yet.
  *
  * A refund never removes the capture — it moves the CAPTURE's status, which
  * is why a refunded order still reads COMPLETED on the wire with a REFUNDED
- * capture attached.
+ * capture attached. A denied authorization has no capture at all.
  * https://developer.paypal.com/docs/api/payments/v2/#definition-capture_status
  */
 export function captureStatusFor(order: Order): CaptureStatus | null {
+  if (authorizationDenied(order)) return null;
   switch (order.status) {
     case "COMPLETED":
       return "COMPLETED";
@@ -143,12 +171,14 @@ export async function captureFor(
 /**
  * The status this order's authorization reads, or null when it has none.
  * Only an AUTHORIZE-intent order does: open while the order is AUTHORIZED,
- * VOIDED once released, CAPTURED after the authorization was captured.
+ * VOIDED once released, CAPTURED after the authorization was captured, and
+ * DENIED when the card was refused in the create call.
  */
 export function authorizationStatusFor(
   order: Order,
-): "CREATED" | "VOIDED" | "CAPTURED" | null {
+): AuthorizationStatus | null {
   if (order.intent !== "AUTHORIZE") return null;
+  if (authorizationDenied(order)) return "DENIED";
   switch (order.status) {
     case "AUTHORIZED":
       return "CREATED";
@@ -163,17 +193,26 @@ export function authorizationStatusFor(
   }
 }
 
-/** The order's authorization, as every response that carries one shapes it. */
+/**
+ * The order's authorization, as every response that carries one shapes it.
+ * A DENIED one carries the processor's verdict, read from the card the same
+ * way `captureFor` reads it, so the create response and a later
+ * `GET /v2/payments/authorizations/{id}` agree on why.
+ */
 export function authorizationFor(
   order: Order,
-  status: "CREATED" | "VOIDED" | "CAPTURED",
+  status: AuthorizationStatus,
 ): Record<string, unknown> {
+  const card = getPaymentSource(order.id)?.card;
+  const verdict =
+    status === "DENIED" && card ? processorResponseFor(card, true) : undefined;
   return buildAuthorization({
     authorizationId: authorizationIdFor(order.id),
     orderId: order.id,
     status,
     amount: order.amount,
     currency: order.currency,
+    ...(verdict ? { processorResponse: verdict } : {}),
     createTime: order.createdAt,
     updateTime: nowIso(),
   });
