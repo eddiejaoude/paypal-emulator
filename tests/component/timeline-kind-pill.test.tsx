@@ -22,17 +22,6 @@ const KINDS: CustomerTimelineEvent["kind"][] = [
 /** The timeline card every pill sits on (app/dashboard/customers/[slug]). */
 const CARD = "zinc-900";
 
-const COLOUR = /^(?:border|bg|text)-[a-z]+-\d+(?:\/\d+)?$/;
-
-/**
- * One colour layer of the pill. Only colour classes go to `colorLayer`, which
- * takes the first `text-*` it meets, and the pill leads with `text-[9px]`.
- */
-function layer(classes: string, prefix: "bg" | "text") {
-  const colours = classes.split(/\s+/).filter((cls) => COLOUR.test(cls));
-  return colorLayer(colours.join(" "), prefix);
-}
-
 afterEach(cleanup);
 
 describe("customer timeline kind pills (#674)", () => {
@@ -42,9 +31,9 @@ describe("customer timeline kind pills (#674)", () => {
     if (!pill) throw new Error(`${kind}: nothing rendered`);
     expect(pill.textContent).toBe(kind);
 
-    const fill = layer(pill.className, "bg");
+    const fill = colorLayer(pill.className, "bg");
     const bg = over(srgb(fill.shade), srgb(CARD), fill.alpha);
-    const text = layer(pill.className, "text");
+    const text = colorLayer(pill.className, "text");
     const measured = ratio(over(srgb(text.shade), bg, text.alpha), bg);
     expect(
       measured,

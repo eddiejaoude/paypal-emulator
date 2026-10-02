@@ -135,6 +135,9 @@ export interface Layer {
   alpha: number;
 }
 
+/** A palette colour after its prefix: `red-950`, or `red-950/40`. */
+const SHADE = /^[a-z]+-\d+(?:\/\d+)?$/;
+
 /**
  * The `<prefix>-*` colour class inside a class string, or a failure naming
  * what it searched. `bg-red-950/40` reads as `red-950` at alpha 0.4.
@@ -142,15 +145,20 @@ export interface Layer {
  * A class string is the input rather than a bare shade because a class string
  * is what a component holds: a test asks the component what it paints instead
  * of restating it, so a recolour fails the measurement rather than passing a
- * stale one.
+ * stale one. Only `<prefix>-<family>-<step>[/<alpha>]` counts, because a
+ * component's string also carries sizes under the same prefix: `text-sm` and
+ * `text-[9px]` are not a shade.
  */
 export function colorLayer(classes: string, prefix: string): Layer {
+  const start = prefix.length + 1;
   const found = classes
     .split(/\s+/)
-    .find((cls) => cls.startsWith(`${prefix}-`))
-    ?.slice(prefix.length + 1);
+    .find((cls) => cls.startsWith(`${prefix}-`) && SHADE.test(cls.slice(start)))
+    ?.slice(start);
   if (found === undefined) {
-    throw new Error(`Expected a ${prefix}-* class in "${classes}"`);
+    throw new Error(
+      `Expected a ${prefix}-<family>-<step> class in "${classes}"`,
+    );
   }
   const [shade = "", slash] = found.split("/");
   return { shade, alpha: slash === undefined ? 1 : fraction(slash, found) };
