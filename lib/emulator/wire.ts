@@ -97,16 +97,26 @@ const ERROR_DOCS = "https://developer.paypal.com/api/rest/responses/";
 /**
  * How PayPal decorates the `information_link` on an error envelope — its own
  * inconsistency, mapped by two credentialed runs of the contract suite
- * (issue #218). The split is by API FAMILY, not by status:
+ * (issue #218). The split is by API FAMILY, not by status, apart from
+ * Payments v2, which splits by ROUTE (#732):
  *
- *   • `encType` — Orders v2's `400 INVALID_REQUEST`, and only that: it
- *     carries `"encType": "application/json"` and no `method`.
+ *   • `encType` — Orders v2's `400 INVALID_REQUEST`, and Payments v2's on
+ *     the authorization capture (`invoice_id: []`, `final_capture:
+ *     "notbool"`, #732): it carries `"encType": "application/json"` and no
+ *     `method`.
  *   • `method`  — everything else PayPal answered. Orders v2's own 404 and
  *     422, and EVERY v1 error including the 400s from
  *     `POST /v1/catalogs/products`, `POST /v1/billing/plans` and
  *     `POST /v1/billing/subscriptions`, carry `"method": "GET"`.
  *   • `none`    — the gateway's own 401 `AUTHENTICATION_FAILURE`, which
- *     never reaches the REST layer, carries neither.
+ *     never reaches the REST layer, carries neither, and so does Payments
+ *     v2's `400 INVALID_REQUEST` on the capture refund (`amount.value:
+ *     "BOGUS"`, an over-long `invoice_id` or `note_to_payer`, an amount
+ *     with no `currency_code`, #732) and its 404 on every route.
+ *
+ * `ROUTE_DECORATION` in lib/emulator/openapi/index.ts carries the two
+ * Payments v2 400 rows; the rest of that family serves no gated 400, and
+ * its handlers send their 404s with `none`.
  *
  * The rule above is by family because #218 probed missing and out-of-range
  * fields. It does NOT hold for a request whose BODY failed deserialisation:
@@ -178,18 +188,16 @@ export function informationLink(
   };
 }
 
-/** PayPal's own wording when an id names nothing. */
-const INVALID_RESOURCE_ID_DESCRIPTION =
-  "Specified resource ID does not exist. Please check the resource ID and try again.";
-
 /**
  * PayPal-shaped 404. `message` says which id was wrong (more useful than
  * PayPal's generic sentence); `details[].issue` carries the machine-readable
- * INVALID_RESOURCE_ID an integration actually branches on.
+ * INVALID_RESOURCE_ID an integration actually branches on, with PayPal's own
+ * wording when an id names nothing. `decoration` is the family's (see
+ * `LinkDecoration`): Payments v2 sends `none`.
  */
 export function notFound(
   message: string,
-  description: string = INVALID_RESOURCE_ID_DESCRIPTION,
+  decoration: LinkDecoration = "method",
 ): EmulatorResponse {
   return {
     status: 404,
@@ -197,8 +205,14 @@ export function notFound(
       name: "RESOURCE_NOT_FOUND",
       message,
       debug_id: debugId(),
-      details: [{ issue: "INVALID_RESOURCE_ID", description }],
-      links: [informationLink("INVALID_RESOURCE_ID")],
+      details: [
+        {
+          issue: "INVALID_RESOURCE_ID",
+          description:
+            "Specified resource ID does not exist. Please check the resource ID and try again.",
+        },
+      ],
+      links: [informationLink("INVALID_RESOURCE_ID", decoration)],
     },
   };
 }

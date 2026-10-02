@@ -69,7 +69,7 @@ export async function handleCaptureAuthorization(
   const order = await orderForAuthorization(authorizationId);
   // No AUTHORIZED order behind this id → the authorization doesn't exist.
   if (!order || order.status === "PENDING" || order.status === "APPROVED") {
-    return notFound(`Authorization ${authorizationId} not found`);
+    return notFound(`Authorization ${authorizationId} not found`, "none");
   }
   // Measured 2026-10-02 (#691) on a card AUTHORIZE order whose card carried
   // `CCREJECT-REFUSED`: sandbox refuses to capture the DENIED authorization
@@ -150,7 +150,7 @@ export async function handleVoidAuthorization(
 ): Promise<EmulatorResponse> {
   const order = await orderForAuthorization(authorizationId);
   if (!order || order.status === "PENDING" || order.status === "APPROVED") {
-    return notFound(`Authorization ${authorizationId} not found`);
+    return notFound(`Authorization ${authorizationId} not found`, "none");
   }
   // Measured 2026-10-02 (#691): sandbox answers a void of a DENIED
   // authorization `400 TRANSACTION_REFUSED` in the legacy envelope, the code
@@ -211,7 +211,7 @@ export async function handleRefundCapture(
   const order = orderId ? await getOrderById(orderId) : null;
   if (!order) {
     // Real PayPal 404s an unknown capture id rather than faking success.
-    return notFound(`Capture ${captureId} not found`);
+    return notFound(`Capture ${captureId} not found`, "none");
   }
 
   if (order.status === "REFUNDED") {
@@ -229,6 +229,7 @@ export async function handleRefundCapture(
   if (order.status !== "COMPLETED" && order.status !== "PARTIALLY_REFUNDED") {
     return notFound(
       `Capture ${captureId} not found: order ${order.id} is ${order.status}, so nothing was captured.`,
+      "none",
     );
   }
 
@@ -313,7 +314,7 @@ export async function handleGetCapture(
   const order = orderId ? await getOrderById(orderId) : null;
   const status = order ? captureStatusFor(order) : null;
   if (!order || !status) {
-    return notFound(`Capture ${captureId} not found`);
+    return notFound(`Capture ${captureId} not found`, "none");
   }
   return { status: 200, body: await captureFor(order, status) };
 }
@@ -328,7 +329,7 @@ export async function handleGetAuthorization(
   const order = await orderForAuthorization(authorizationId);
   const status = order ? authorizationStatusFor(order) : null;
   if (!order || !status) {
-    return notFound(`Authorization ${authorizationId} not found`);
+    return notFound(`Authorization ${authorizationId} not found`, "none");
   }
   return { status: 200, body: authorizationFor(order, status) };
 }
@@ -349,11 +350,12 @@ export async function handleGetRefund(
 ): Promise<EmulatorResponse> {
   const refund = parseRefundId(refundId);
   const order = refund ? await getOrderById(refund.orderId) : null;
-  if (!refund || !order) return notFound(`Refund ${refundId} not found`);
+  if (!refund || !order)
+    return notFound(`Refund ${refundId} not found`, "none");
 
   // A window the capture never reached is a refund that never happened.
   if ((order.refundedAmount ?? 0) + 0.001 < refund.totalRefunded) {
-    return notFound(`Refund ${refundId} not found`);
+    return notFound(`Refund ${refundId} not found`, "none");
   }
 
   return {

@@ -349,13 +349,13 @@ export function specValidationFailure(
 ): EmulatorResponse | null {
   const operation = findOperation(method, segments);
   if (!operation) return null;
-  // Orders v2's 400 is the one PayPal decorates with `encType`; every v1
-  // family sends `method` (issue #218). See the LinkDecoration comment in
-  // lib/emulator/wire.ts (#264), and `deserializerRefusal` below for the v1
-  // deserializer's `links: []`.
-  const decoration = operation.id.includes("/v2/checkout/orders")
-    ? "encType"
-    : "method";
+  // By family otherwise: Orders v2's 400 is decorated with `encType`, every
+  // v1 family's with `method` (issue #218). See the LinkDecoration comment
+  // in lib/emulator/wire.ts (#264), and `deserializerRefusal` below for the
+  // v1 deserializer's `links: []`.
+  const decoration =
+    ROUTE_DECORATION[operation.id] ??
+    (operation.id.includes("/v2/checkout/orders") ? "encType" : "method");
   const { details, misplaced } = verdictOf(operation, segments, body, query);
   return misplaced === null
     ? validationError(details, decoration)
@@ -364,6 +364,34 @@ export function specValidationFailure(
 
 /** The one Payments v2 route whose deserializer answers in its own envelope. */
 const CAPTURE_REFUND = "POST /v2/payments/captures/{capture_id}/refund";
+
+/**
+ * The decoration on a gated 400's `information_link` where it goes by
+ * ROUTE rather than by family. Payments v2 is split, measured for #732
+ * (credentialed, on ids that name nothing):
+ *
+ *   the authorization     `encType`, like Orders v2: `invoice_id: []`
+ *   capture               (MALFORMED_REQUEST_JSON) and `final_capture:
+ *                         "notbool"` (INVALID_PARAMETER_VALUE).
+ *   the capture refund    no `method` and no `encType`: `amount.value:
+ *                         "BOGUS"` (INVALID_PARAMETER_SYNTAX),
+ *                         `invoice_id` and `note_to_payer` past their
+ *                         length (INVALID_STRING_LENGTH), and an amount
+ *                         with no `currency_code`
+ *                         (MISSING_REQUIRED_PARAMETER).
+ *
+ * The family's other routes cannot earn this 400: the void and the three
+ * reads publish no body and a bare string id, so the gate passes them and
+ * a missing id is `notFound`'s 404. Sandbox's own answer to an
+ * authorization capture's pattern, length and required refusals is a
+ * different layer altogether (`INVALID_ARGUMENT` with Java field names and
+ * no decoration either), which #795 tracks; until then the gate answers
+ * them in the shape that route's deserializer refusals take.
+ */
+const ROUTE_DECORATION: Record<string, LinkDecoration> = {
+  "POST /v2/payments/authorizations/{authorization_id}/capture": "encType",
+  [CAPTURE_REFUND]: "none",
+};
 
 /**
  * The deserializer's refusal of a value it could not read into the declared
@@ -379,7 +407,7 @@ const CAPTURE_REFUND = "POST /v2/payments/captures/{capture_id}/refund";
  *                         `quantity_supported: "notbool"` (#732).
  *   Orders v2, Payments   `400 INVALID_REQUEST` KEEPING its
  *   v2                    `information_link`, measured on both for #662
- *                         and #732, with the family's usual decoration.
+ *                         and #732, with the route's usual decoration.
  *   the capture refund    `400 VALIDATION_ERROR`, verbatim from sandbox for
  *                         `note_to_payer: []`, `custom_id: []`,
  *                         `amount.currency_code: []` and a platform fee's

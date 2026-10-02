@@ -117,9 +117,19 @@ describe("GET /v2/payments/captures/{id}", () => {
     expect(
       (await call("GET", ["v2", "payments", "captures", "CAP-RDCAP2"])).status,
     ).toBe(404);
-    expect(
-      (await call("GET", ["v2", "payments", "captures", "CAP-GHOST1"])).status,
-    ).toBe(404);
+    const ghost = await call("GET", [
+      "v2",
+      "payments",
+      "captures",
+      "CAP-GHOST1",
+    ]);
+    expect(ghost.status).toBe(404);
+    // Sandbox's Payments v2 404 link carries neither `method` nor `encType`
+    // on any of the family's routes (#732, credentialed), where Orders v2's
+    // and every v1 family's carry `method`.
+    expect(links(ghost)).toStrictEqual([
+      { href: expect.any(String), rel: "information_link" },
+    ]);
   });
 });
 
@@ -248,9 +258,16 @@ describe("GET /v1/billing/plans/{id} and /v1/catalogs/products/{id}", () => {
     expect(
       (await call("GET", ["v1", "billing", "plans", "P-GHOST"])).status,
     ).toBe(404);
-    expect(
-      (await call("GET", ["v1", "catalogs", "products", "PROD-GHOST"])).status,
-    ).toBe(404);
+    const product = await call("GET", [
+      "v1",
+      "catalogs",
+      "products",
+      "PROD-GHOST",
+    ]);
+    expect(product.status).toBe(404);
+    expect(links(product)).toMatchObject([
+      { rel: "information_link", method: "GET" },
+    ]);
   });
 });
 

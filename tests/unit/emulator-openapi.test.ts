@@ -549,6 +549,47 @@ describe("a value where a boolean belongs", () => {
   });
 });
 
+describe("the Payments v2 400's information link", () => {
+  it("carries encType on the authorization capture, like Orders v2", () => {
+    // Sandbox, credentialed for #732, on an authorization id that names
+    // nothing: both refusals kept the link, with `encType` and no `method`.
+    for (const sent of [{ final_capture: "notbool" }, { invoice_id: [] }]) {
+      const refusal = specValidationFailure(
+        "POST",
+        ["v2", "payments", "authorizations", "AUTH-1", "capture"],
+        sent,
+        NO_QUERY,
+      );
+      expect(refusal?.status).toBe(400);
+      expect((refusal?.body as { links: unknown }).links).toStrictEqual([
+        {
+          href: expect.any(String),
+          rel: "information_link",
+          encType: "application/json",
+        },
+      ]);
+    }
+  });
+
+  it("carries neither method nor encType on the capture refund", () => {
+    // Sandbox, credentialed for #732: a malformed amount, an over-long
+    // invoice id, and an amount with no currency code all answered a link
+    // with `href` and `rel` alone.
+    const refund = ["v2", "payments", "captures", "CAP-1", "refund"];
+    for (const sent of [
+      { amount: { currency_code: "USD", value: "BOGUS" } },
+      { invoice_id: "x".repeat(200) },
+      { amount: { value: "1.00" } },
+    ]) {
+      const refusal = specValidationFailure("POST", refund, sent, NO_QUERY);
+      expect(refusal?.status).toBe(400);
+      expect((refusal?.body as { links: unknown }).links).toStrictEqual([
+        { href: expect.any(String), rel: "information_link" },
+      ]);
+    }
+  });
+});
+
 describe("the body a handler is given", () => {
   const ORDERS = ["v2", "checkout", "orders"];
   const PLANS = ["v1", "billing", "plans"];

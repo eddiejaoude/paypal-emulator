@@ -450,8 +450,9 @@ export function invalidRequest(
       details,
       // Which decoration the link carries is PayPal's own inconsistency, and
       // it goes by API FAMILY: Orders v2's 400 sends `encType`, every v1 400
-      // sends `method` (issue #218, both runs). `LinkDecoration` in
-      // lib/emulator/wire.ts documents the map.
+      // sends `method` (issue #218, both runs), and Payments v2 splits by
+      // route (#732). `LinkDecoration` in lib/emulator/wire.ts documents the
+      // map.
       links:
         decoration === null
           ? []
@@ -527,9 +528,9 @@ export function unsupportedPatchOperation(
  * the information link with `encType` instead of `method` — including the
  * shipment-tracking routes, which hang off an order.
  *
- * Payments v2 (captures, authorizations, refunds) deliberately stays with
- * `method`: its 400 was never observed, and guessing that `/v2/` alone
- * decides would be inventing a shape.
+ * Payments v2 (captures, authorizations, refunds) is decided per route in
+ * `specValidationFailure` (lib/emulator/openapi/index.ts, #732); its
+ * handlers send no 400 INVALID_REQUEST of their own.
  */
 export function validateOrdersV2(
   details: Array<ValidationDetail | null>,
