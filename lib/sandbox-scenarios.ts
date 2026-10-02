@@ -131,6 +131,11 @@ export const MOCK_OPERATION_EXPLORER_ID: Record<MockOperation, string> = {
  * A future expiry, which is all PayPal asks of a test card ("any future
  * date", card-testing page). Derived rather than a fixed year so the
  * scenarios never age into an expired card.
+ *
+ * It is a fill-in (`CARD_FILL`), never part of a scenario's `body`: any
+ * future month runs the same test, and this value is computed on whichever
+ * clock loaded the module, so a server and a browser that straddle a new
+ * year would otherwise disagree about a request neither of them changed.
  */
 const TEST_EXPIRY = `${new Date().getUTCFullYear() + 3}-12`;
 
@@ -142,6 +147,16 @@ const TEST_EXPIRY = `${new Date().getUTCFullYear() + 3}-12`;
 const DEFAULT_PURCHASE_UNITS = [
   { amount: { currency_code: "USD", value: "10.00" } },
 ];
+
+/**
+ * What every card scenario fills in where the draft has nothing: an amount,
+ * and the expiry the card `body` leaves out. `applyScenario` writes `body`
+ * first, so the expiry always lands on the card it just replaced.
+ */
+const CARD_FILL = {
+  purchase_units: DEFAULT_PURCHASE_UNITS,
+  payment_source: { card: { expiry: TEST_EXPIRY } },
+};
 
 /** The approved card a rejection trigger rides on. */
 const DECLINE_CARD = "4012888888881881";
@@ -158,7 +173,6 @@ function cardBody(card: {
     payment_source: {
       card: {
         number: card.number,
-        expiry: TEST_EXPIRY,
         ...(card.name ? { name: card.name } : {}),
         // PayPal runs 3D Secure when the request asks for it; SCA_ALWAYS is
         // the documented way to reach every test case, frictionless or not.
@@ -197,7 +211,7 @@ const CARD_SCENARIOS: SandboxScenario[] = SUCCESS_TEST_CARDS.map((card) => ({
     "201 with the order COMPLETED and its capture COMPLETED, charged in the create call.",
   source: CARD_TESTING,
   body: cardBody({ number: card.number }),
-  fill: { purchase_units: DEFAULT_PURCHASE_UNITS },
+  fill: CARD_FILL,
 }));
 
 const DECLINE_SCENARIOS: SandboxScenario[] = REJECTION_TRIGGERS.map(
@@ -214,7 +228,7 @@ const DECLINE_SCENARIOS: SandboxScenario[] = REJECTION_TRIGGERS.map(
       (trigger.retryable ? "" : " PayPal says not to retry the same card."),
     source: CARD_TESTING,
     body: cardBody({ number: DECLINE_CARD, name: trigger.trigger }),
-    fill: { purchase_units: DEFAULT_PURCHASE_UNITS },
+    fill: CARD_FILL,
   }),
 );
 
@@ -233,7 +247,7 @@ const THREE_DS_SCENARIOS: SandboxScenario[] = THREE_DS_TEST_CARDS.flatMap(
               : `201 with the card already authenticated: ${authenticationLine(card.threeDSecure)}.`,
             source: THREE_DS_TESTING,
             body: cardBody({ number: card.number, sca: true }),
-            fill: { purchase_units: DEFAULT_PURCHASE_UNITS },
+            fill: CARD_FILL,
           },
         ]
       : [],
@@ -367,8 +381,10 @@ function fillBlanks(current: unknown, fill: unknown): unknown {
 
 /**
  * The draft with `scenario`'s values written in: its body members replaced,
- * its fill-ins set leaf by leaf where the draft had nothing, and the
- * negative-testing header set or removed.
+ * then its fill-ins set leaf by leaf where the draft has nothing, and the
+ * negative-testing header set or removed. Body before fill, so a fill-in
+ * under a replaced member (the card's expiry) lands on the new member
+ * rather than being wiped by it.
  *
  * The header is REMOVED by every scenario that does not send one, because
  * PayPal answers the mocked error ahead of anything in the body: a decline
@@ -397,11 +413,11 @@ export function applyScenario(
       ? (draft.body as Record<string, unknown>)
       : {};
   const body: Record<string, unknown> = { ...current };
-  for (const [key, value] of Object.entries(scenario.fill ?? {})) {
-    body[key] = fillBlanks(body[key], value);
-  }
   for (const [key, value] of Object.entries(scenario.body ?? {})) {
     body[key] = structuredClone(value);
+  }
+  for (const [key, value] of Object.entries(scenario.fill ?? {})) {
+    body[key] = fillBlanks(body[key], value);
   }
   return { body, headers };
 }
@@ -496,11 +512,12 @@ function missingLeaves(
  * scenario, so each must still be there unchanged: a card name edited away
  * from its trigger, a body replaced by an example, or a cleared
  * `PayPal-Mock-Response` would otherwise be recorded as a test that was
- * never run. `fill` is the developer's to change, and so is anything they
- * add beside the inserted values. A scenario that sends no mock header is
- * changed by one, for the reason `applyScenario` removes it: PayPal answers
- * the mocked error ahead of the body. The header is read as the emulator
- * reads it, so a value it would ignore counts as absent.
+ * never run. `fill` is the developer's to change (another amount, another
+ * future expiry), and so is anything they add beside the inserted values.
+ * A scenario that sends no mock header is changed by one, for the reason
+ * `applyScenario` removes it: PayPal answers the mocked error ahead of the
+ * body. The header is read as the emulator reads it, so a value it would
+ * ignore counts as absent.
  */
 export function changedScenarioValues(
   scenario: SandboxScenario,

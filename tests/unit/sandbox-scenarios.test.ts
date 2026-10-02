@@ -36,6 +36,7 @@ import {
   scenarioForOperation,
   scenarioOperationFor,
   scenariosFor,
+  scenarioValues,
   type SandboxScenario,
 } from "@/lib/sandbox-scenarios";
 import {
@@ -215,6 +216,29 @@ describe("applyScenario", () => {
     expect(asObject(decline.body).intent).toBe("CAPTURE");
   });
 
+  it("writes the card's expiry onto the card it replaced, whatever expiry the draft held", () => {
+    // Body before fill: the replace drops the old card, expiry and all, and
+    // the fill-in then finds the expiry blank and writes it.
+    for (const expiry of [undefined, "", "2020-01", "2099-06"]) {
+      const inserted = applyScenario(scenario("card-4012888888881881"), {
+        body: {
+          ...seeded,
+          payment_source: { card: { number: "1", expiry } },
+        },
+        headers: {},
+      });
+      expect(
+        asObject(asObject(asObject(inserted.body).payment_source).card).expiry,
+        String(expiry),
+      ).toMatch(/^\d{4}-12$/);
+    }
+    expect(
+      scenarioValues(scenario("card-4012888888881881")).find(
+        (value) => value.field === "payment_source.card.expiry",
+      )?.onlyIfBlank,
+    ).toBe(true);
+  });
+
   it("fills an amount the draft left blank, and keeps one the developer typed", () => {
     const blank = applyScenario(scenario("card-4012888888881881"), {
       body: seeded,
@@ -313,6 +337,27 @@ describe("changedScenarioValues", () => {
     ).toEqual([]);
   });
 
+  it("does not ask about the expiry: any future month runs the same test, and another clock may compute another year", () => {
+    const decline = scenario("decline-CCREJECT-IF");
+    const inserted = applyScenario(decline, { body: seeded, headers: {} });
+    const body = asObject(inserted.body);
+    const card = asObject(asObject(body.payment_source).card);
+    // A browser that loaded the module a year after the server computes the
+    // next year; a developer may type any other future month.
+    for (const expiry of [
+      "2030-01",
+      `${Number(String(card.expiry).slice(0, 4)) + 1}-12`,
+    ]) {
+      expect(
+        changedScenarioValues(decline, {
+          body: { ...body, payment_source: { card: { ...card, expiry } } },
+          headers: {},
+        }),
+        expiry,
+      ).toEqual([]);
+    }
+  });
+
   it("names an inserted body value that was edited, removed, or replaced by another body", () => {
     const decline = scenario("decline-CCREJECT-IF");
     const inserted = applyScenario(decline, { body: seeded, headers: {} });
@@ -338,7 +383,6 @@ describe("changedScenarioValues", () => {
       ).toEqual([
         "intent",
         "payment_source.card.number",
-        "payment_source.card.expiry",
         "payment_source.card.name",
       ]);
     }
