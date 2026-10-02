@@ -1628,6 +1628,31 @@ export async function getSubscriberById(
   return row ? rowToSubscriber(row) : null;
 }
 
+/**
+ * Where a stored subscriber sits in getSubscribers' order: how many rows sort
+ * before it, so 0 is the newest. null when no row has the id.
+ *
+ * Counted, not listed: "before" is the same `created_at DESC, id DESC` order
+ * getSubscribers pages by, so a row whose created_at ties another's still
+ * gets the position its page shows it at (#586).
+ */
+export async function getSubscriberPosition(
+  id: string,
+): Promise<number | null> {
+  const db = await getDb();
+  const result = await db.execute({
+    sql: `SELECT COUNT(s.id) AS ahead
+          FROM (SELECT created_at, id FROM subscribers WHERE id = ?) AS t
+          LEFT JOIN subscribers AS s
+            ON s.created_at > t.created_at
+            OR (s.created_at = t.created_at AND s.id > t.id)
+          GROUP BY t.id`,
+    args: [id],
+  });
+  const row = result.rows[0];
+  return row ? Number(row.ahead) : null;
+}
+
 export async function hasSubscribers(): Promise<boolean> {
   const db = await getDb();
   const result = await db.execute(`SELECT 1 FROM subscribers LIMIT 1`);

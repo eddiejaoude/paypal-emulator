@@ -1,5 +1,10 @@
 import Link from "next/link";
-import { listPlans, listSubscribersPage } from "@/lib/paypal";
+import { redirect } from "next/navigation";
+import {
+  findSubscriberPage,
+  listPlans,
+  listSubscribersPage,
+} from "@/lib/paypal";
 import { countActiveSubscribersByPlan } from "@/lib/sync-store";
 import { isOffline } from "@/lib/env";
 import { SubscriberActions } from "@/components/dashboard/subscriber-actions";
@@ -14,6 +19,8 @@ import { navLabel } from "@/components/layout/nav-items";
 import { SectionLabel } from "@/components/ui/section-label";
 import { MoneyCell } from "@/components/ui/money-cell";
 import { nextBillingLabel } from "@/lib/subscription-status";
+import { subscriberRowHref } from "@/lib/subscriber-href";
+import { firstParam } from "@/lib/search-params";
 
 export const metadata: Metadata = { title: navLabel("subscriptions") };
 
@@ -32,9 +39,22 @@ const PAGE_SIZE = 100;
 export default async function SubscriptionsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ page?: string }>;
+  searchParams: Promise<{ page?: string; subscription?: string | string[] }>;
 }) {
-  const { page: pageParam } = await searchParams;
+  const { page: pageParam, subscription: rawSubscription } = await searchParams;
+  // A repeated ?subscription= arrives as an array, which a SQL bind rejects
+  // (found in review): firstParam keeps one bounded value.
+  const subscription = firstParam(rawSubscription);
+
+  // ?subscription=<id> is a link to one subscriber (subscriberHref): open the
+  // page that holds its row and land on it, wherever the list has moved it.
+  // An id the list does not hold falls through to the requested page, as the
+  // bare fragment always did.
+  if (subscription) {
+    const holding = await findSubscriberPage(subscription, PAGE_SIZE);
+    if (holding !== null) redirect(subscriberRowHref(subscription, holding));
+  }
+
   const requestedPage = Math.max(1, parseInt(pageParam ?? "1", 10) || 1);
 
   const [plans, { subscribers, total, page }, activeByPlan, offline] =
