@@ -70,6 +70,24 @@ function readBuildFile(path, why) {
 }
 
 /**
+ * Parses build output as JSON, failing with an error that names the file
+ * rather than a bare SyntaxError, so a truncated or reshaped file says which
+ * one it is.
+ *
+ * @param {string} path
+ * @param {string} text
+ * @param {string} why  what is wrong, for the error when it does not parse
+ * @returns {any}
+ */
+function parseBuildJson(path, text, why) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new BuildOutputError(`${path} ${why}`);
+  }
+}
+
+/**
  * The root main files every App Router page loads.
  *
  * @param {string} nextDir
@@ -77,13 +95,15 @@ function readBuildFile(path, why) {
  */
 function rootMainFiles(nextDir) {
   const path = join(nextDir, "build-manifest.json");
-  const manifest = JSON.parse(
+  const manifest = parseBuildJson(
+    path,
     readBuildFile(
       path,
       "run `npm run build` first. This script measures an existing build and never builds one.",
     ),
+    "is not valid JSON: rerun `npm run build`, it may have stopped part way.",
   );
-  if (!Array.isArray(manifest.rootMainFiles)) {
+  if (!Array.isArray(manifest?.rootMainFiles)) {
     throw new BuildOutputError(`${path} has no rootMainFiles list.`);
   }
   return manifest.rootMainFiles;
@@ -120,7 +140,11 @@ function segmentFiles(nextDir, route) {
       `${path} does not assign a manifest object in the shape this script reads.`,
     );
   }
-  const entries = JSON.parse(match[1]).entryJSFiles;
+  const entries = parseBuildJson(
+    path,
+    match[1],
+    "does not assign a JSON manifest object in the shape this script reads.",
+  ).entryJSFiles;
   if (!entries || typeof entries !== "object") {
     throw new BuildOutputError(`${path} has no entryJSFiles map.`);
   }

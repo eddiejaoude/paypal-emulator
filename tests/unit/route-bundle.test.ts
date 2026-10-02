@@ -159,6 +159,31 @@ describe("npm run bundle:routes", () => {
     );
   });
 
+  it("fails naming a client reference manifest whose object is not JSON", () => {
+    const next = seedBuild({});
+    const manifest = join(
+      next,
+      "server/app/x/page_client-reference-manifest.js",
+    );
+    write(
+      manifest,
+      'globalThis.__RSC_MANIFEST["/x/page"] = {entryJSFiles:{}};\n',
+    );
+
+    expect(() => measureRoutes(next, ["/x"])).toThrow(
+      `${manifest} does not assign a JSON manifest object`,
+    );
+  });
+
+  it("fails naming build-manifest.json when a build stopped part way through writing it", () => {
+    const next = seedBuild({});
+    write(join(next, "build-manifest.json"), '{"rootMainFiles": ["static/');
+
+    expect(() => measureRoutes(next, [ROUTE])).toThrow(
+      `${join(next, "build-manifest.json")} is not valid JSON`,
+    );
+  });
+
   it("prints the default journeys routes and exits 0 against a build", () => {
     const next = seedBuild({
       "/dashboard/journeys": {
