@@ -175,6 +175,29 @@ describe("npm run bundle:routes", () => {
     );
   });
 
+  it("fails naming the segment when a manifest lists its files as anything but a list of names", () => {
+    const next = seedBuild({});
+    const manifest = join(
+      next,
+      "server/app/x/page_client-reference-manifest.js",
+    );
+    // A string here would otherwise be read character by character and
+    // silently drop the layout's chunk from First Load JS.
+    write(
+      manifest,
+      `globalThis.__RSC_MANIFEST["/x/page"] = ${JSON.stringify({
+        entryJSFiles: {
+          "[project]/app/layout": c("shared.js"),
+          "[project]/app/x/page": [c("page.js")],
+        },
+      })};\n`,
+    );
+
+    expect(() => measureRoutes(next, ["/x"])).toThrow(
+      `${manifest} has a [project]/app/layout segment that is not a list of file names.`,
+    );
+  });
+
   it("fails naming build-manifest.json when a build stopped part way through writing it", () => {
     const next = seedBuild({});
     write(join(next, "build-manifest.json"), '{"rootMainFiles": ["static/');

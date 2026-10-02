@@ -88,6 +88,16 @@ function parseBuildJson(path, text, why) {
 }
 
 /**
+ * @param {unknown} value
+ * @returns {value is string[]}
+ */
+function isFileList(value) {
+  return (
+    Array.isArray(value) && value.every((file) => typeof file === "string")
+  );
+}
+
+/**
  * The root main files every App Router page loads.
  *
  * @param {string} nextDir
@@ -103,7 +113,7 @@ function rootMainFiles(nextDir) {
     ),
     "is not valid JSON: rerun `npm run build`, it may have stopped part way.",
   );
-  if (!Array.isArray(manifest?.rootMainFiles)) {
+  if (!isFileList(manifest?.rootMainFiles)) {
     throw new BuildOutputError(`${path} has no rootMainFiles list.`);
   }
   return manifest.rootMainFiles;
@@ -147,6 +157,13 @@ function segmentFiles(nextDir, route) {
   ).entryJSFiles;
   if (!entries || typeof entries !== "object") {
     throw new BuildOutputError(`${path} has no entryJSFiles map.`);
+  }
+  for (const [key, files] of Object.entries(entries)) {
+    if (!isFileList(files)) {
+      throw new BuildOutputError(
+        `${path} has a ${key} segment that is not a list of file names.`,
+      );
+    }
   }
   return entries;
 }
