@@ -128,6 +128,35 @@ export async function expectNoViolationsOfRule(
 }
 
 /**
+ * The axe rules that read a page's outline. axe rates all three moderate, so
+ * the severity-gated audit below only logs them, which is how /approve shipped
+ * with no main landmark and no heading while its audit passed (#670).
+ */
+const OUTLINE_RULES = ["landmark-one-main", "page-has-heading-one", "region"];
+
+/**
+ * Assert a page's outline: exactly one main landmark, all content inside a
+ * landmark, and exactly one `<h1>`, whose text is `h1`.
+ *
+ * For a page that stands outside the layouts that supply `<main id="main">`.
+ * The role counts cover what axe does not fail on: a second `<main>` or a
+ * second `<h1>`. `label` names the surface and state in the failure report.
+ */
+export async function expectPageOutline(
+  page: Page,
+  label: string,
+  h1: string | RegExp,
+): Promise<void> {
+  await expect(page.getByRole("main"), `${label}: one main`).toHaveCount(1);
+  const headings = page.getByRole("heading", { level: 1 });
+  await expect(headings, `${label}: one h1`).toHaveCount(1);
+  await expect(headings, `${label}: the h1`).toHaveText(h1);
+  for (const rule of OUTLINE_RULES) {
+    await expectNoViolationsOfRule(page, label, rule);
+  }
+}
+
+/**
  * Audit the page as it currently stands; fail on serious/critical findings,
  * and on any rule that could not run.
  *

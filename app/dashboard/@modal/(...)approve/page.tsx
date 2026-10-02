@@ -22,7 +22,7 @@ export default async function ApproveOverlay({
           is a hard navigation from paypal.com, which the standalone page
           classifies and frames as a sandbox return (#671). */}
       <ApprovalChrome kind="emulator" footerEnd="Esc returns to the dashboard.">
-        <ApprovalCard token={token} />
+        <ApprovalCard token={token} titleAs="h2" />
       </ApprovalChrome>
     </RouteModal>
   );

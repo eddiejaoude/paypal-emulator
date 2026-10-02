@@ -15,11 +15,20 @@ import { SectionLabel } from "@/components/ui/section-label";
  * The buyer approval card — shared by the standalone /approve page and the
  * dashboard's overlay (the intercepted route), so both render the identical
  * consent: same cart, same plan-change framing, same Approve/Cancel choices.
+ *
+ * Every state opens with exactly one title, rendered as `titleAs` (#670). On
+ * the standalone page it is the page's only `<h1>`, the heading a screen
+ * reader user lands on from PayPal's redirect. In the overlay the dashboard
+ * page beneath already has its `<h1>`, so the same title is an `<h2>`.
  */
+
+/** The element a card's title renders as; see above. */
+export type ApprovalTitleTag = "h1" | "h2";
 
 export async function ApprovalCard({
   token,
   shimOpenerOrigin,
+  titleAs,
 }: {
   token?: string;
   /**
@@ -27,22 +36,33 @@ export async function ApprovalCard({
    * checkout popup (#620); app/approve/page.tsx has already checked it.
    */
   shimOpenerOrigin?: string;
+  titleAs: ApprovalTitleTag;
 }) {
   if (!(await isOffline())) {
     return (
-      <p className="text-sm text-zinc-300">
-        Studio is showing real PayPal data, so the offline checkout is disabled.
-        Real orders are approved by a sandbox buyer at PayPal.
-      </p>
+      <>
+        <SectionLabel as={titleAs} className="font-normal">
+          Offline checkout unavailable
+        </SectionLabel>
+        <p className="mt-2 text-sm text-zinc-300">
+          Studio is showing real PayPal data, so the offline checkout is
+          disabled. Real orders are approved by a sandbox buyer at PayPal.
+        </p>
+      </>
     );
   }
 
   if (!token) {
     return (
-      <p className="text-sm text-zinc-300">
-        Missing token. Open this page via an order&apos;s{" "}
-        <code className="font-mono text-zinc-400">approve</code> link.
-      </p>
+      <>
+        <SectionLabel as={titleAs} className="font-normal">
+          Missing approval token
+        </SectionLabel>
+        <p className="mt-2 text-sm text-zinc-300">
+          Open this page via an order&apos;s{" "}
+          <code className="font-mono text-zinc-400">approve</code> link.
+        </p>
+      </>
     );
   }
 
@@ -54,7 +74,7 @@ export async function ApprovalCard({
   if (setup?.kind === "SETUP") {
     return (
       <>
-        <SectionLabel as="p" className="font-normal">
+        <SectionLabel as={titleAs} className="font-normal">
           Save a payment method with merchant@business.example.com
         </SectionLabel>
         <p className="mt-2 text-3xl font-semibold text-zinc-50">
@@ -105,10 +125,16 @@ export async function ApprovalCard({
     const sub = await getSubscriberById(token);
     if (!sub) {
       return (
-        <p className="text-sm text-zinc-300">
-          Subscription <span className="font-mono text-zinc-400">{token}</span>{" "}
-          was not found. It may have been removed by a data reset.
-        </p>
+        <>
+          <SectionLabel as={titleAs} className="font-normal">
+            Subscription not found
+          </SectionLabel>
+          <p className="mt-2 text-sm text-zinc-300">
+            Subscription{" "}
+            <span className="font-mono text-zinc-400">{token}</span> was not
+            found. It may have been removed by a data reset.
+          </p>
+        </>
       );
     }
 
@@ -121,7 +147,7 @@ export async function ApprovalCard({
     if (revise && sub.status === "ACTIVE") {
       return (
         <>
-          <SectionLabel as="p" className="font-normal">
+          <SectionLabel as={titleAs} className="font-normal">
             Change plan with merchant@business.example.com
           </SectionLabel>
           <div className="mt-3 space-y-1.5 text-sm">
@@ -166,7 +192,7 @@ export async function ApprovalCard({
 
     return (
       <>
-        <SectionLabel as="p" className="font-normal">
+        <SectionLabel as={titleAs} className="font-normal">
           Subscribe with merchant@business.example.com
         </SectionLabel>
         <p className="mt-2 font-mono text-3xl font-semibold text-zinc-50">
@@ -219,10 +245,15 @@ export async function ApprovalCard({
   const order = await getOrderById(token);
   if (!order) {
     return (
-      <p className="text-sm text-zinc-300">
-        Order <span className="font-mono text-zinc-400">{token}</span> was not
-        found. It may have been removed by a data reset.
-      </p>
+      <>
+        <SectionLabel as={titleAs} className="font-normal">
+          Order not found
+        </SectionLabel>
+        <p className="mt-2 text-sm text-zinc-300">
+          Order <span className="font-mono text-zinc-400">{token}</span> was not
+          found. It may have been removed by a data reset.
+        </p>
+      </>
     );
   }
 
@@ -231,7 +262,7 @@ export async function ApprovalCard({
   return (
     <>
       {/* The "cart" */}
-      <SectionLabel as="p" className="font-normal">
+      <SectionLabel as={titleAs} className="font-normal">
         Pay merchant@business.example.com
       </SectionLabel>
       <p className="mt-2 font-mono text-3xl font-semibold text-zinc-50">

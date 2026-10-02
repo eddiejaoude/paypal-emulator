@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { test, expect } from "./support/coverage-fixture";
+import { expectPageOutline } from "./support/axe";
 
 /**
  * The buyer-approval page handling a REAL PayPal return (#68).
@@ -63,6 +64,11 @@ test.describe("Buyer approval — real PayPal return", () => {
     await expect(page.getByText(/Approved: status ACTIVE/)).toBeVisible();
     await expect(page.getByText(id)).toBeVisible();
     await expect(page.getByText("$29.00/period")).toBeVisible();
+    await expectPageOutline(
+      page,
+      "approved subscription return",
+      "Subscription approved at PayPal",
+    );
 
     // Follow the card's OWN link rather than navigating by hand: that is what
     // proves the href resolves to a real route (a /dashboard/subscribers typo
@@ -85,6 +91,11 @@ test.describe("Buyer approval — real PayPal return", () => {
     await expect(page.getByText(/Approved: status APPROVED/)).toBeVisible();
     await expect(page.getByText(id)).toBeVisible();
     await expect(page.getByText("$42.00")).toBeVisible();
+    await expectPageOutline(
+      page,
+      "approved order return",
+      "Payment approved at PayPal",
+    );
 
     // A real sandbox return, not the emulator's simulation (#671).
     await expect(
@@ -113,6 +124,11 @@ test.describe("Buyer approval — real PayPal return", () => {
 
     await expect(page.getByText("Checkout cancelled")).toBeVisible();
     await expect(page.getByText(id)).toBeVisible();
+    await expectPageOutline(
+      page,
+      "cancelled subscription return",
+      "Checkout cancelled",
+    );
     // A cancel is not an approval — no capture step is offered.
     await expect(
       page.getByRole("link", { name: /Capture this order/ }),
@@ -127,7 +143,25 @@ test.describe("Buyer approval — real PayPal return", () => {
 
     await expect(page.getByText("Checkout cancelled")).toBeVisible();
     await expect(page.getByText(id)).toBeVisible();
+    await expectPageOutline(
+      page,
+      "cancelled order return",
+      "Checkout cancelled",
+    );
     // A cancel landing came back from PayPal too, so it is framed as one.
+    await expect(
+      page.getByText("PayPal sandbox", { exact: true }),
+    ).toBeVisible();
+    await expect(page.getByText("Offline checkout")).toHaveCount(0);
+  });
+
+  test("a cancel landing PayPal stripped of its ids still has its outline", async ({
+    page,
+  }) => {
+    await page.goto("/approve?cancelled=1");
+    await expect(page.getByText(/The buyer cancelled at PayPal/)).toBeVisible();
+    await expectPageOutline(page, "bare cancel landing", "Checkout cancelled");
+    // Classified real-cancelled, so it wears the sandbox chrome too (#671).
     await expect(
       page.getByText("PayPal sandbox", { exact: true }),
     ).toBeVisible();

@@ -61,8 +61,13 @@ export default async function ApprovePage({
       ? new URL(opener).origin
       : undefined;
 
+  // The one <main> on the page, around everything it shows (#670): /approve
+  // sits outside the dashboard layout that supplies <main id="main">
+  // everywhere else, so without this a screen reader user arriving from
+  // PayPal's redirect has no main region to jump to. The card's title is the
+  // page's <h1>.
   return (
-    <div className="flex min-h-screen items-center justify-center bg-zinc-950 p-6">
+    <main className="flex min-h-screen items-center justify-center bg-zinc-950 p-6">
       <div className="w-full max-w-md">
         <ApprovalChrome
           kind={ret.kind}
@@ -79,12 +84,13 @@ export default async function ApprovePage({
             <ApprovalCard
               token={params.token}
               shimOpenerOrigin={shimOpenerOrigin}
+              titleAs="h1"
             />
           ) : (
             <RealApprovalCard ret={ret} />
           )}
         </ApprovalChrome>
       </div>
-    </div>
+    </main>
   );
 }
