@@ -95,6 +95,7 @@ describe("explainPayPalError", () => {
     const emulatorIssues = [
       "ACTION_DOES_NOT_MATCH_INTENT",
       "AUTHORIZATION_ALREADY_CAPTURED",
+      "AUTHORIZATION_DENIED",
       "AUTHORIZATION_VOIDED",
       "CAPTURE_FULLY_REFUNDED",
       "DISPUTE_ALREADY_RESOLVED",
