@@ -368,12 +368,10 @@ export function ExplorerClient({ index, target, initialOperationId }: Props) {
         onSuccess: (result) => {
           setAnswer({
             status: result.status,
-            body: result.responseBody ?? "",
-            target: result.target ?? target,
+            body: result.responseBody,
+            target: result.target,
+            durationMs: result.durationMs,
             ...(result.debugId ? { debugId: result.debugId } : {}),
-            ...(result.durationMs === undefined
-              ? {}
-              : { durationMs: result.durationMs }),
             ...(result.requestId ? { requestId: result.requestId } : {}),
           });
         },

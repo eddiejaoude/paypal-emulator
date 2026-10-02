@@ -518,6 +518,7 @@ describe("sending", () => {
       status: 201,
       responseBody: "{}",
       target: "emulator",
+      durationMs: 12,
     } satisfies ExplorerSendResult);
 
     fireEvent.click(screen.getByRole("button", { name: CREATE.id }));
@@ -686,6 +687,7 @@ describe("the response pane", () => {
       status: 204,
       responseBody: "",
       target: "emulator",
+      durationMs: 5,
     } satisfies ExplorerSendResult);
 
     fireEvent.click(screen.getByRole("button", { name: CREATE.id }));
@@ -726,6 +728,7 @@ describe("the response pane", () => {
       status: 200,
       responseBody: "not json at all",
       target: "sandbox",
+      durationMs: 87,
     } satisfies ExplorerSendResult);
 
     fireEvent.click(screen.getByRole("button", { name: CREATE.id }));
@@ -947,6 +950,7 @@ describe("sending from the keyboard", () => {
       status: 201,
       responseBody: "{}",
       target: "emulator",
+      durationMs: 12,
     } satisfies ExplorerSendResult);
 
     const editor = screen.getByLabelText("Request body as JSON");
@@ -973,6 +977,7 @@ describe("sending from the keyboard", () => {
               status: 201,
               responseBody: "{}",
               target: "emulator",
+              durationMs: 12,
             });
         }),
     );
@@ -1131,6 +1136,7 @@ describe("the answer pane, status by status", () => {
       status: 422,
       responseBody: '{"name":"UNPROCESSABLE_ENTITY"}',
       target: "sandbox",
+      durationMs: 64,
     });
     expect(pane.textContent).toContain("422");
     expect(pane.textContent).toContain("UNPROCESSABLE_ENTITY");
@@ -1159,6 +1165,7 @@ describe("the answer pane, status by status", () => {
       status: 201,
       responseBody: '{"id":"ORD-1","status":"CREATED"}',
       target: "emulator",
+      durationMs: 12,
     });
     const expand = screen.getByRole("button", { name: "Expand Response" });
     expect(pane.contains(expand)).toBe(true);
@@ -1177,18 +1184,10 @@ describe("the answer pane, status by status", () => {
       status: 204,
       responseBody: "",
       target: "emulator",
+      durationMs: 5,
     });
     expect(
       screen.queryByRole("button", { name: "Expand Response" }),
     ).toBeNull();
-  });
-
-  it("falls back to the page's own target when the answer names none", async () => {
-    const pane = await answered({
-      success: true,
-      status: 200,
-      responseBody: "{}",
-    } as ExplorerSendResult);
-    expect(pane.textContent).toContain("Local emulator");
   });
 });
