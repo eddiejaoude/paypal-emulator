@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { FEATURES_BY_AREA } from "@/lib/features";
+import { headingSlug } from "@/lib/heading-slug.mjs";
 
 /**
  * The full feature matrix, rendered from `lib/features.ts` — the same list the
@@ -8,8 +9,11 @@ import { FEATURES_BY_AREA } from "@/lib/features";
  *
  * The classes mirror the `h2`/`table` mappings in `mdx-components.tsx`: this
  * component sits inside an MDX page, and a raw `<table>` gets none of them.
- * Section ids are set explicitly (nothing generates heading slugs in this MDX
- * pipeline) so the areas are linkable.
+ * Section ids are set explicitly so the areas are linkable: these are JSX
+ * `<h2>`s rendered by a component, which the `h2` mapping in
+ * `mdx-components.tsx` (where Markdown headings get their ids) never sees.
+ * They use the same `headingSlug` rule, so an area id is what a Markdown
+ * heading with that text would get.
  */
 export function FeatureMatrix() {
   return (
@@ -17,7 +21,7 @@ export function FeatureMatrix() {
       {FEATURES_BY_AREA.map(({ area, features }) => (
         <section key={area}>
           <h2
-            id={slug(area)}
+            id={headingSlug(area)}
             className="mt-10 border-b border-zinc-800 pb-2 text-lg font-semibold text-zinc-100"
           >
             {area}
@@ -63,11 +67,4 @@ export function FeatureMatrix() {
       ))}
     </>
   );
-}
-
-function slug(area: string): string {
-  return area
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "");
 }
