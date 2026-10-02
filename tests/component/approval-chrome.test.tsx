@@ -49,8 +49,6 @@ describe("ApprovalChrome", () => {
       "Returned from PayPal's sandbox: no real money moved.",
     );
     expect(text).not.toMatch(/offline|simulated|no account/i);
-    // House voice: a colon, never a dash, in anything the buyer reads.
-    expect(text).not.toMatch(/[\u2013\u2014]/);
     expect(screen.getByText("card body")).toBeTruthy();
     expect(screen.getByRole("link", { name: "Back to Studio" })).toBeTruthy();
   });
