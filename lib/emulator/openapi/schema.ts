@@ -58,14 +58,25 @@ export interface Schema {
 }
 
 /**
- * The description the two refusals that are about the BODY rather than about
- * a field in it carry: app/api/mock/[...path]/route.ts sends this exact text
- * for a body it could not parse, `bodyViolations` sends it for a body that
- * parsed into the wrong JSON type, and the walker sends it for a JSON-patch
- * member that is not an object (MISMATCH_ISSUES). PayPal's own, verbatim from
- * its `MALFORMED_REQUEST_JSON` example. Exported for the one handler that
- * answers the same issue itself: a webhook patch `path` that is a structure
- * (lib/emulator/handlers/webhooks.ts, #613).
+ * The description every `MALFORMED_REQUEST_JSON` refusal carries, PayPal's
+ * own, verbatim from its `MALFORMED_REQUEST_JSON` example. Three places in
+ * the gate send it:
+ *
+ *   app/api/mock/[...path]/route.ts   this exact text, for a body it could
+ *                                     not parse.
+ *   `bodyVerdict`                     for a body that parsed into the wrong
+ *                                     JSON type (`field: "/"`), and for a
+ *                                     structure where a string belongs, at
+ *                                     that field (`/description`,
+ *                                     `/billing_cycles/0/tenure_type`; see
+ *                                     `MisplacedStructure`).
+ *   the walker                        for a JSON-patch member that is not an
+ *                                     object, at that member
+ *                                     (MISMATCH_ISSUES).
+ *
+ * So the refusal can be about the body or about one field in it. Exported
+ * for the one handler that answers the same issue itself: a webhook patch
+ * `path` that is a structure (lib/emulator/handlers/webhooks.ts, #613).
  */
 export const MALFORMED_BODY = "The request JSON is not well formed.";
 
@@ -736,6 +747,13 @@ function walk(
  *
  * A JSON number or boolean is not a structure, it is its text
  * (`declaredString`), and `null` is an absent field.
+ *
+ * The pre-pass covers fields the document declares a string, and only
+ * those. A structure in an `integer`, `number` or `boolean` field (a cycle's
+ * `total_cycles: []`, a plan's `payment_preferences.auto_bill_outstanding:
+ * {}`) is the same direction on a non-string scalar, but it is unmeasured,
+ * so it is still the walker's: `INVALID_PARAMETER_SYNTAX`, the family's
+ * link kept, and the rest of the body reported beside it.
  */
 export interface MisplacedStructure {
   /** The member names and array indexes that reach it, outermost first. */
@@ -745,7 +763,7 @@ export interface MisplacedStructure {
 }
 
 /** The first `MisplacedStructure` in `body`, in its own member order. */
-export function misplacedStructure(
+function misplacedStructure(
   schema: Schema,
   body: unknown,
   schemas: Schemas,

@@ -136,16 +136,20 @@ const ERROR_DOCS = "https://developer.paypal.com/api/rest/responses/";
  * the link KEPT on Orders v2 and Payments v2, so on those two the layer
  * does not decide the link.
  *
- * That direction is now answered as measured: `misplacedStructure` in
- * lib/emulator/openapi/schema.ts finds it before the walker runs, and
- * `structureRefusal` in lib/emulator/openapi/index.ts sends a v1 family's
- * answer with no link. The first direction is not: the walker's `object`
- * and `array` cases push `INVALID_PARAMETER_SYNTAX` for a value that is not
- * one, as the `integer`, `number` and `boolean` cases do for a structure,
- * and `detail()` does not carry which case produced it, so the class is
- * known where it is detected and dropped before the envelope is built.
- * The emulator therefore still decorates those, which is the `links` and
- * `keyPaths` drift recorded on the string-amount step in
+ * That direction is now answered as measured for string fields:
+ * `misplacedStructure` in lib/emulator/openapi/schema.ts finds it before
+ * the walker runs, and `structureRefusal` in lib/emulator/openapi/index.ts
+ * sends a v1 family's answer with no link. The same direction on an
+ * `integer`, `number` or `boolean` field (`total_cycles: []`) is
+ * unmeasured and left to the walker, whose scalar cases push
+ * `INVALID_PARAMETER_SYNTAX` with the family's link; `MisplacedStructure`
+ * names that boundary. The first direction is not answered as measured
+ * either: the walker's `object` and `array` cases push
+ * `INVALID_PARAMETER_SYNTAX` for a value that is not one, and `detail()`
+ * does not carry which case produced it, so the class is known where it is
+ * detected and dropped before the envelope is built. The emulator
+ * therefore still decorates those, which is the `links` and `keyPaths`
+ * drift recorded on the string-amount step in
  * tests/contract/support/scenarios.ts. Closing it means threading that
  * class from those two cases the way #662 threads its own, not inventing
  * a discriminator.
