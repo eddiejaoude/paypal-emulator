@@ -256,7 +256,7 @@ describe("the attempt timeline", () => {
   });
 
   it("brings a retry's rows into view, the in-flight row and then the recorded one in its place, and scrolls for nothing else", () => {
-    // The newest row is the drawer body's scroll edge; jsdom has no layout,
+    // With a few attempts the newest row sits below the fold; jsdom has no layout,
     // so what is asserted is which row asked to be shown, and when.
     const scrolled: Element[] = [];
     const scrollIntoView = vi

@@ -12,11 +12,11 @@
  * recorded attempt replaces it, and the drawer's retry confirmation says
  * "bottom" (payload-drawer.tsx, #602).
  *
- * The last row is also the drawer body's scroll edge, and with a few
- * attempts it sits below the fold. So a retry's rows are brought into view:
- * the in-flight row when it mounts, then the recorded attempt that takes its
- * place. Nearest edge, no smooth scroll, so nothing moves that is already
- * visible and there is no motion to reduce.
+ * The drawer body scrolls and the payload follows the timeline, so with a
+ * few attempts the last row sits below the fold. A retry's rows are
+ * therefore brought into view: the in-flight row when it mounts, then the
+ * recorded attempt that takes its place. Nearest edge, no smooth scroll, so
+ * nothing moves that is already visible and there is no motion to reduce.
  *
  * Rows mount with a short arrival transition (the `starting:` styles below):
  * keys are derived from attempt content, so a re-fetch that returns the same
