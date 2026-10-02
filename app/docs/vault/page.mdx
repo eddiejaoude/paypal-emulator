@@ -120,7 +120,15 @@ method it can charge later now exists.
 A card order is **single-step**: pass `payment_source.card` with intent
 `CAPTURE` and the emulator charges it inside the create call, answering
 `COMPLETED` with the capture in the purchase unit. There is no `approve` link,
-because there is no buyer leg.
+because there is no buyer leg, and no `payer` on the order, because no PayPal
+account paid.
+
+The capture carries what sandbox's processor reports for an approved card:
+`processor_response` with `cvv_code: "M"`, `response_code: "0000"` and, when
+the request sent a `billing_address`, `avs_code: "A"`, plus the network's
+`network_transaction_reference` until the capture is refunded. Its
+`seller_protection` is `NOT_ELIGIBLE`: Seller Protection covers PayPal wallet
+payments, not cards.
 
 Three things can happen instead, all of them PayPal's own behaviour:
 
