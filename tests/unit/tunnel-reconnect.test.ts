@@ -301,7 +301,7 @@ describe("auto-recovery", () => {
  * no path can perform half of it).
  *
  * A webhook endpoint lives inside ONE app, so the delete has to go out under
- * the credentials that created it, while they are still the active ones.
+ * the credentials that created it, before a removal takes them away.
  * Leaving it registered means PayPal keeps delivering to an endpoint the
  * developer has switched away from, it counts against that app's ten-webhook
  * cap with nothing able to remove it, and Studio verifies those deliveries

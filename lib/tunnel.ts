@@ -149,19 +149,27 @@ export type ProfileActivation = { activating: string } | { removing: string };
 
 /**
  * Run a profile change with the tunnel's PayPal registration moved to match
- * it: released while the OLD profile can still authorise the delete,
- * re-registered under the new one once it is active.
+ * it: released before the change, re-registered under the new profile once
+ * it is active.
  *
- * The order is the whole point. A webhook endpoint lives inside ONE PayPal
- * app and only that app's token can delete it, so the teardown has to run
- * while the old profile is still the one Studio authenticates as. A
- * registration left behind belongs to the old app, which keeps delivering to
- * it — and those deliveries are filed against the profile that owns the
- * endpoint (app/api/webhooks/paypal), so the developer would sit in front of
- * a switched Studio watching events land in the file they just switched away
- * from. Worse, verification would then check the OWNER's `webhook_id` with
- * the ACTIVE profile's token, which PayPal can only refuse, so every one of
- * those deliveries is recorded unverified and never forwarded.
+ * The order protects the owner's credentials and the routing, not the token.
+ * The delete goes out as the profile that registered the endpoint, whichever
+ * one is active (`unregisterTunnelWebhook`), but a `removing` change takes
+ * that profile's credentials with it: released after `apply()`, the owner
+ * would no longer be a stored profile, so the entry would be dropped without
+ * a request and Studio would forget an endpoint still live in that app. And a
+ * release that fails or never goes out has to leave the pre-change id and
+ * routing in place, so the claim below can see the endpoint is still there
+ * and register no second one beside it.
+ *
+ * Not handing over at all is worse. A registration left behind belongs to
+ * the old app, which keeps delivering to it — and those deliveries are filed
+ * against the profile that owns the endpoint (app/api/webhooks/paypal), so
+ * the developer would sit in front of a switched Studio watching events land
+ * in the file they just switched away from. Worse, verification would then
+ * check the OWNER's `webhook_id` with the ACTIVE profile's token, which
+ * PayPal can only refuse, so every one of those deliveries is recorded
+ * unverified and never forwarded.
  *
  * This wrapper exists because the pair was open-coded at the call sites, and
  * one of the three forgot it: `saveCredentialProfile` activates the app it
