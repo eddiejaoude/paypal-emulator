@@ -368,24 +368,12 @@ export function ExplorerClient({ index, target, initialOperationId }: Props) {
       },
       {
         onSuccess: (result) => {
-          // `sendExplorerRequest` sets `status` on every answer it returns
-          // and its result type leaves the field optional, so this is the
-          // one shape the pane cannot describe. Reported rather than painted
-          // as a zero, which would read as a status PayPal never sent.
-          if (result.status === undefined) {
-            sending.setError(
-              "Studio could not read the status of that answer. Send the request again.",
-            );
-            return;
-          }
           setAnswer({
             status: result.status,
-            body: result.responseBody ?? "",
-            target: result.target ?? target,
+            body: result.responseBody,
+            target: result.target,
+            durationMs: result.durationMs,
             ...(result.debugId ? { debugId: result.debugId } : {}),
-            ...(result.durationMs === undefined
-              ? {}
-              : { durationMs: result.durationMs }),
             ...(result.requestId ? { requestId: result.requestId } : {}),
           });
         },

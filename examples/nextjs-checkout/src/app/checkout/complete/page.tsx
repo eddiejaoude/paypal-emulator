@@ -31,7 +31,7 @@ export default async function CompletePage({
     );
   }
 
-  const order = await getOrder(orderId, target);
+  const order = await getOrder(orderId, crypto.randomUUID(), target);
   if (!order.ok) {
     return (
       <StatusPage

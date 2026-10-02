@@ -3,8 +3,10 @@
  * dataset that never moves (#80).
  *
  * Preloaded with `NODE_OPTIONS=--require`, before Next loads, by the "visual"
- * webServer entry in playwright.config.ts. It is test support: no product
- * code knows it exists, and no other server runs with it.
+ * webServer entry in playwright.config.ts, and by every Studio server in a
+ * `PW_PR_EVIDENCE=1` run (e2e/support/pr-evidence.ts, #498). It is test
+ * support: no product code knows it exists, and a normal run starts no other
+ * server with it.
  *
  * Why a frozen clock rather than masked timestamps: the offline seed writes
  * timestamps relative to `Date.now()` (lib/mock.ts, lib/sample-events.ts,
@@ -26,7 +28,7 @@ const FROZEN_AT = Date.parse(process.env.STUDIO_FROZEN_NOW ?? "");
 if (Number.isNaN(FROZEN_AT)) {
   throw new Error(
     `frozen-clock: STUDIO_FROZEN_NOW must be an ISO instant, got ${JSON.stringify(process.env.STUDIO_FROZEN_NOW)}. ` +
-      `playwright.config.ts sets it for the "visual" server; nothing else should preload this file.`,
+      `playwright.config.ts sets it for the "visual" server and, under PW_PR_EVIDENCE=1, for every server; nothing else should preload this file.`,
   );
 }
 

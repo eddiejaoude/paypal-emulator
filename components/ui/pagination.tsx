@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { clampPage } from "@/lib/paging";
 
 interface PaginationProps {
   page: number;
@@ -27,7 +28,7 @@ function PagerLink({
     return (
       <span
         aria-disabled="true"
-        className="rounded border border-zinc-800 px-2.5 py-1 text-xs text-zinc-500 select-none"
+        className="rounded border border-zinc-800 px-2.5 py-1 text-xs whitespace-nowrap text-zinc-500 select-none"
       >
         {children}
       </span>
@@ -36,7 +37,7 @@ function PagerLink({
   return (
     <Link
       href={href}
-      className="rounded border border-zinc-700 bg-zinc-800 px-2.5 py-1 text-xs text-zinc-300 transition-colors hover:bg-zinc-700 hover:text-zinc-50"
+      className="rounded border border-zinc-700 bg-zinc-800 px-2.5 py-1 text-xs whitespace-nowrap text-zinc-300 transition-colors hover:bg-zinc-700 hover:text-zinc-50"
     >
       {children}
     </Link>
@@ -57,8 +58,11 @@ export function Pagination({
   hint,
   extraParams = {},
 }: PaginationProps) {
-  const totalPages = Math.max(1, Math.ceil(total / pageSize));
-  const current = Math.min(Math.max(1, page), totalPages);
+  const { page: current, lastPage: totalPages } = clampPage(
+    page,
+    total,
+    pageSize,
+  );
   const start = total === 0 ? 0 : (current - 1) * pageSize + 1;
   const end = Math.min(current * pageSize, total);
   // A ?page= past the last one shows no rows at all, so "51–60 of 60" would
@@ -77,20 +81,47 @@ export function Pagination({
       aria-label={`${label} pagination`}
       className="flex items-center justify-between gap-4 border-t border-zinc-800 px-5 py-3"
     >
-      <p className="text-xs text-zinc-400">
+      {/* The count line is the side that gives way when a long hint and the
+          controls do not fit one row: the controls never shrink and their
+          labels never wrap, so "Page 2 of 2" cannot break into three lines
+          or "Next →" stack its arrow (#627). `min-w-0` and `break-words` let
+          a token longer than the space left (INVOICING.INVOICE.PAID on a
+          phone) break inside the paragraph instead of pushing the controls
+          out of the nav. */}
+      <p className="min-w-0 text-xs break-words text-zinc-400">
         {total === 0
           ? `0 ${label}`
           : showingRange
-            ? `${start}–${end} of ${total} ${label}`
+            ? `${start} to ${end} of ${total} ${label}`
             : `${total} ${label}`}
         {hint ? ` · ${hint}` : ""}
       </p>
       {totalPages > 1 && (
-        <div className="flex items-center gap-2.5">
+        <div className="flex shrink-0 items-center gap-2.5">
           <PagerLink disabled={current <= 1} href={href(current - 1)}>
             ← Prev
           </PagerLink>
-          <span className="text-xs text-zinc-400">
+          {/* Live, so a screen reader hears where a Prev or Next landed. It
+              only works because this node survives a ?page= change and only
+              its text moves, and two things keep it alive: layout-router's
+              segment key ignores search params, and PageTransition keys its
+              <ViewTransition> on usePathname(), which excludes the query.
+              Key either on the search string (say, to animate a page change)
+              and the node remounts, so the announcement silently stops.
+              Atomic, because the text is four nodes and only the number
+              changes.
+              Accepted trade: it also speaks when the total moves under it,
+              not only after Prev or Next. The header's SSE listener calls
+              router.refresh() per burst, so a webhook delivery that crosses
+              a page boundary announces "Page 1 of 4", and a filter change
+              on Payments does the same. Polite and rare. If it proves noisy,
+              wrap only "Page {current}" in the live span and render " of
+              {totalPages}" as a plain sibling. */}
+          <span
+            aria-live="polite"
+            aria-atomic="true"
+            className="text-xs whitespace-nowrap text-zinc-400"
+          >
             Page {current} of {totalPages}
           </span>
           <PagerLink disabled={current >= totalPages} href={href(current + 1)}>

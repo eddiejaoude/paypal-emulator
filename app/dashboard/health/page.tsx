@@ -1,5 +1,8 @@
 import { getHealthChecks } from "@/lib/paypal";
 import { summarizeHealthChecks } from "@/lib/health-summary";
+import { DEFAULT_HEALTH_WINDOW, isHealthWindow } from "@/lib/health-history";
+import { getHealthHistory } from "@/lib/health-history-store";
+import { HealthHistorySection } from "@/components/dashboard/health-history";
 import type { HealthCheck, HealthStatus } from "@/types";
 import { IconExternal, IconWarn } from "@/components/ui/icons";
 
@@ -135,8 +138,22 @@ function CheckCard({ check }: { check: HealthCheck }) {
 
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
-export default async function HealthPage() {
-  const checks = await getHealthChecks();
+export default async function HealthPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ window?: string | string[] }>;
+}) {
+  // The behavior section's window, from the URL so a comparison can be
+  // linked to. Anything that is not one of the windows falls back to the
+  // default rather than being trusted (#353).
+  const { window: windowParam } = await searchParams;
+  const historyWindow = isHealthWindow(windowParam)
+    ? windowParam
+    : DEFAULT_HEALTH_WINDOW;
+  const [checks, history] = await Promise.all([
+    getHealthChecks(),
+    getHealthHistory(historyWindow),
+  ]);
 
   // `unknown` is unreachable from here and still has to be written: the type
   // covers the rail, which can have no verdict at all, while this page always
@@ -153,7 +170,8 @@ export default async function HealthPage() {
         <div>
           <h1 className="text-xl font-semibold text-zinc-50">Health Check</h1>
           <p className="mt-1 text-sm text-zinc-400">
-            Integration readiness checks for your PayPal setup.
+            Readiness checks for your PayPal setup, and below them what your
+            integration actually did over time.
           </p>
         </div>
 
@@ -226,7 +244,7 @@ export default async function HealthPage() {
           {fail + warn === 0 ? (
             <div className="rounded-lg border border-green-900/40 bg-green-950/10 p-5">
               <p className="text-sm text-green-400">
-                Nothing needs attention — every check passes.
+                Nothing needs attention: every check passes.
               </p>
             </div>
           ) : (
@@ -249,7 +267,7 @@ export default async function HealthPage() {
           {pass === 0 ? (
             <div className="rounded-lg border border-zinc-800 bg-zinc-900 p-5">
               <p className="text-sm text-zinc-400">
-                No checks passing yet — work through the list on the left.
+                No checks passing yet. Work through the list on the left.
               </p>
             </div>
           ) : (
@@ -266,9 +284,11 @@ export default async function HealthPage() {
 
       {/* Footer note */}
       <p className="text-xs text-zinc-400">
-        Checks run against your current environment — the offline emulator or
+        Checks run against your current environment: the offline emulator or
         your PayPal sandbox. Re-run by refreshing the page.
       </p>
+
+      <HealthHistorySection history={history} />
     </div>
   );
 }

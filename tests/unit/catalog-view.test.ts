@@ -20,6 +20,7 @@ import type { CatalogInput } from "@/lib/catalog/schema";
 import type { StudioMode } from "@/lib/env";
 import type * as EnvModule from "@/lib/env";
 import type * as SchemaModule from "@/lib/catalog/schema";
+import type * as StateStoreModule from "@/lib/state-store";
 import { CatalogError } from "@/lib/catalog/errors";
 import { catalogToCode } from "@/lib/catalog/codegen";
 import { loadCatalogView } from "@/lib/catalog/view";
@@ -39,11 +40,17 @@ const h = vi.hoisted(() => ({
   plan: null as { mode: StudioMode; diff: CatalogDiff; live: LiveState } | null,
   planError: null as unknown,
   planCalls: { n: 0 },
+  snapshot: false,
 }));
 
 vi.mock("@/lib/env", async (importOriginal) => ({
   ...(await importOriginal<typeof EnvModule>()),
   getMode: async () => h.mode,
+}));
+
+vi.mock("@/lib/state-store", async (importOriginal) => ({
+  ...(await importOriginal<typeof StateStoreModule>()),
+  sandboxSnapshotActive: () => h.snapshot,
 }));
 
 vi.mock("@/lib/catalog/load", () => ({
@@ -116,6 +123,7 @@ beforeEach(() => {
   h.normalizeError = null;
   h.planError = null;
   h.planCalls.n = 0;
+  h.snapshot = false;
   h.plan = {
     mode: "offline",
     diff: diffOf({
@@ -280,6 +288,39 @@ describe("an environment that cannot be read", () => {
     const view = await loadCatalogView();
     expect(view.status).toBe("error");
     expect(view.error).toBe("socket hang up");
+  });
+});
+
+describe("the sandbox snapshot", () => {
+  // #292: the comparison reads the live catalog from PayPal, which the
+  // snapshot never calls. The page still has a catalog to show, so this is
+  // its own status rather than `error`, which hides the catalog and says
+  // PayPal could not be read (app/dashboard/catalog/page.tsx).
+  it("shows the catalog without a comparison, and never asks PayPal", async () => {
+    h.mode = "sandbox";
+    h.snapshot = true;
+
+    const view = await loadCatalogView();
+
+    expect(view.status).toBe("snapshot");
+    expect(view.error).toBeUndefined();
+    expect(view.normalized?.plans).toHaveLength(1);
+    expect(view.diff).toBeUndefined();
+    expect(view.live).toBeUndefined();
+    expect(h.planCalls.n).toBe(0);
+  });
+
+  it("still reports an invalid catalog as invalid", async () => {
+    // Precedence: a catalog that cannot be normalized has nothing to show in
+    // the snapshot either, and its own message is the one to fix.
+    h.mode = "sandbox";
+    h.snapshot = true;
+    h.normalizeError = new CatalogError("bad currency");
+
+    const view = await loadCatalogView();
+
+    expect(view.status).toBe("invalid");
+    expect(view.error).toBe("bad currency");
   });
 });
 

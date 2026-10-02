@@ -13,6 +13,7 @@ import {
 } from "@/app/actions/dispute";
 import { DisputeActions } from "@/components/dashboard/dispute-actions";
 import { ToastProvider } from "@/components/ui/toast";
+import { ukSpellingsIn } from "../support/uk-spellings";
 
 /**
  * #562's rule, held over what the row renders rather than over its source.
@@ -50,32 +51,6 @@ vi.mock("@/app/actions/dispute", () => ({
 /** The two dashes the Voice rule forbids in copy. */
 const DASH = /[\u2014\u2013]/;
 
-/**
- * The spelling classes the Voice rule names, as the pairs that reach payment
- * copy: `-our` for `-or`, `-ise`/`-isation` for `-ize`/`-ization`, `-ce` for
- * `-se`, and the single `-l` participles. A word list rather than a pattern,
- * because `/\w+our\b/` also matches "your", "four" and "hour".
- */
-const UK_SPELLINGS: readonly { uk: RegExp; us: string }[] = [
-  { uk: /\bfulfilment\b/i, us: "fulfillment" },
-  { uk: /\bfavour(s|ed|ing|able|ably)?\b/i, us: "favor" },
-  { uk: /\bbehaviour(s|al)?\b/i, us: "behavior" },
-  { uk: /\bcolour(s|ed|ing)?\b/i, us: "color" },
-  { uk: /\bhonour(s|ed|ing)?\b/i, us: "honor" },
-  { uk: /\blicence(s|d)?\b/i, us: "license" },
-  { uk: /\bdefence\b/i, us: "defense" },
-  { uk: /\bcheque(s)?\b/i, us: "check" },
-  { uk: /\bcatalogue(s|d)?\b/i, us: "catalog" },
-  { uk: /\benrolment\b/i, us: "enrollment" },
-  { uk: /\binstalment(s)?\b/i, us: "installment" },
-  { uk: /\bcancelling\b/i, us: "canceling" },
-  { uk: /\bauthoris(e|es|ed|ing|ation)\b/i, us: "authorize" },
-  { uk: /\bcustomis(e|es|ed|ing|ation)\b/i, us: "customize" },
-  { uk: /\borganis(e|es|ed|ing|ation)\b/i, us: "organize" },
-  { uk: /\bsynchronis(e|es|ed|ing|ation)\b/i, us: "synchronize" },
-  { uk: /\bapologis(e|es|ed|ing)\b/i, us: "apologize" },
-];
-
 /** The attributes a user reads without opening the inspector. */
 const READ_ATTRIBUTES = ["title", "aria-label", "placeholder"] as const;
 
@@ -100,15 +75,21 @@ function userReadCopy(root: HTMLElement): string[] {
   return copy;
 }
 
-/** Judge one state's copy, naming the offending sentence when it fails. */
+/**
+ * Judge one state's copy, naming the offending sentence when it fails. US
+ * spelling is judged against the one word list the source scan also reads
+ * (tests/support/uk-spellings.ts, #689), so the two checks cannot hold two
+ * conventions.
+ */
 function expectHouseVoice(copy: readonly string[]): void {
   expect(copy.filter((sentence) => DASH.test(sentence))).toEqual([]);
-  for (const { uk, us } of UK_SPELLINGS) {
-    expect(
-      copy.filter((sentence) => uk.test(sentence)),
-      `use the US spelling "${us}"`,
-    ).toEqual([]);
-  }
+  expect(
+    copy.flatMap((sentence) =>
+      ukSpellingsIn(sentence).map(
+        ({ word, us }) => `${sentence} ("${word}": use the US "${us}")`,
+      ),
+    ),
+  ).toEqual([]);
 }
 
 const baseProps = {

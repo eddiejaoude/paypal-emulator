@@ -15,6 +15,12 @@
  * in the data directory and drive outbound calls with the developer's
  * credentials attached, so a tunnelled or cross-origin invocation is refused
  * before anything else runs.
+ *
+ * In the sandbox snapshot (#292) the actions that write the database or call
+ * PayPal (run, resume, retry, delete, which drops this environment's runs)
+ * refuse next, before any argument is read. Creating, editing and adding a
+ * step write only the workflow's file outside the database, so a developer
+ * can still author a workflow there and run it once back online.
  */
 
 import { headers } from "next/headers";
@@ -26,6 +32,7 @@ import {
   thrownMessage,
   LOOPBACK_TIMEOUT_MS,
   refreshDashboard,
+  refuseInSnapshot,
   type ActionResult,
 } from "@/app/actions/result";
 import { getApiLogById } from "@/lib/api-log-store";
@@ -239,6 +246,8 @@ export async function deleteWorkflow(
   workflowId: string,
 ): Promise<WorkflowActionResult> {
   await assertLocalRequest(SURFACE);
+  const frozen = refuseInSnapshot("Deleting a workflow");
+  if (frozen) return frozen;
   if (typeof workflowId !== "string" || !isWorkflowId(workflowId)) {
     return fail(NO_WORKFLOW);
   }
@@ -614,6 +623,8 @@ export async function runWorkflow(
   workflowId: string,
 ): Promise<RunActionResult> {
   await assertLocalRequest(SURFACE);
+  const frozen = refuseInSnapshot("Running a workflow");
+  if (frozen) return frozen;
   const current = readable(workflowId);
   if (!current.ok) return current.error;
   const { workflow } = current;
@@ -653,9 +664,12 @@ export async function runWorkflow(
 
 async function transition(
   runId: string,
+  what: string,
   step: (run: WorkflowRun, now: string) => TransitionResult,
 ): Promise<RunActionResult> {
   await assertLocalRequest(SURFACE);
+  const frozen = refuseInSnapshot(what);
+  if (frozen) return frozen;
   if (typeof runId !== "string" || !RUN_ID.test(runId)) return fail(NO_RUN);
   const stored = await getRun(runId);
   if (!stored) return fail(NO_RUN);
@@ -678,7 +692,7 @@ async function transition(
 export async function resumeWorkflowRun(
   runId: string,
 ): Promise<RunActionResult> {
-  return transition(runId, resumeRun);
+  return transition(runId, "Resuming a workflow run", resumeRun);
 }
 
 /**
@@ -688,5 +702,5 @@ export async function resumeWorkflowRun(
 export async function retryWorkflowRun(
   runId: string,
 ): Promise<RunActionResult> {
-  return transition(runId, retryRun);
+  return transition(runId, "Retrying a workflow run", retryRun);
 }

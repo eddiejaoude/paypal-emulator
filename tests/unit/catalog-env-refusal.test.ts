@@ -135,6 +135,7 @@ describe("the CLI", () => {
   it("refuses live locally, before it opens a connection to Studio", () => {
     let status: number | undefined;
     let stderr = "";
+    let stdout = "";
     try {
       execFileSync("node", ["scripts/catalog.mjs", "apply", "live"], {
         cwd: ROOT,
@@ -154,14 +155,24 @@ describe("the CLI", () => {
         },
       });
     } catch (error) {
-      const failure = error as { status?: number; stderr?: string };
+      const failure = error as {
+        status?: number;
+        stderr?: string;
+        stdout?: string;
+      };
       status = failure.status;
       stderr = failure.stderr ?? "";
+      stdout = failure.stdout ?? "";
     }
 
     expect(status).toBe(1);
     expect(stderr).toContain(UNKNOWN_ENV_MESSAGE);
     expect(stderr).not.toContain("fetch");
     expect(stderr).not.toContain("ECONNREFUSED");
+    // Everything the refusal prints, held to the Voice rule the coverage
+    // gate's output is (#460): the sentence on stderr and the usage text the
+    // CLI follows it with on stdout, which carried two em dashes before.
+    expect(stdout).toContain("Usage: npm run catalog:");
+    expect(`${stdout}${stderr}`).not.toMatch(/[\u2014\u2013]/);
   });
 });

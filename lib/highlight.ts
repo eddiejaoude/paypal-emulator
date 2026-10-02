@@ -8,8 +8,9 @@
  * object keys — and dims its punctuation, which is what makes a generated file
  * skimmable. `tokenizeSnippet` reads the hand-written integration samples in
  * the connect wizard and every fenced block in the docs, which need template
- * literals, block comments, class and type names, and a shell dialect that
- * knows a command from its arguments. `tokenizeJson` reads the bodies Studio
+ * literals, block comments, class and type names, a shell dialect that
+ * knows a command from its arguments, and an HTML one for the v6 SDK shim's
+ * script tag swap. `tokenizeJson` reads the bodies Studio
  * shows a developer — an API response, a webhook payload, the diagnostic
  * bundle — where the object key is the thing worth a colour of its own, and
  * where the input is regularly not JSON at all.
@@ -193,7 +194,7 @@ export function tokenizeTs(code: string): Token[] {
 // ─── Snippet dialect ─────────────────────────────────────────────────────────
 
 /** The language a hand-written snippet is in. */
-export type SnippetLang = "ts" | "bash";
+export type SnippetLang = "ts" | "bash" | "html";
 
 /**
  * Split `code` on `re`, typing each match by which capture group fired.
@@ -272,10 +273,35 @@ function tokenizeShell(code: string): Token[] {
   let i = 0;
   // Whether the next word is a command rather than one of its arguments.
   let atCommand = true;
+  // Whether the scanner is still inside a `VAR=` word's value: no gap since
+  // the `=`, so a quoted run or a bare word here is more of that value
+  // (`NODE_OPTIONS="--import ./x.mjs"`), not an argument that closes the
+  // command slot the prefix left open.
+  let inAssignment = false;
 
   while (i < n) {
     const c = code.charAt(i);
     const previous = code.charAt(i - 1);
+
+    // A line continuation: a backslash with nothing after it on the line.
+    // It joins the next line to this command, so it is not a word and
+    // leaves the command slot exactly as it was: after an environment
+    // prefix the command is still to come, after an argument it is not.
+    // A backslash before anything else escapes that character (`\$HOME`)
+    // and is read as a word, as it always was. A backslash glued to the end
+    // of a word (`dev\`) never reaches this branch: the word scanner keeps
+    // it, and the newline rule below still reads the next line as the same
+    // command.
+    if (
+      c === "\\" &&
+      (i + 1 === n ||
+        code.charAt(i + 1) === "\n" ||
+        (code.charAt(i + 1) === "\r" && code.charAt(i + 2) === "\n"))
+    ) {
+      tokens.push({ text: c, type: "plain" });
+      i++;
+      continue;
+    }
 
     // Whitespace runs stay plain. A newline starts a new command unless the
     // line was continued with a backslash, where what follows is still the
@@ -285,6 +311,7 @@ function tokenizeShell(code: string): Token[] {
       while (j < n && /\s/.test(code.charAt(j))) j++;
       const gap = code.slice(i, j);
       if (gap.includes("\n") && previous !== "\\") atCommand = true;
+      inAssignment = false;
       tokens.push({ text: gap, type: "plain" });
       i = j;
       continue;
@@ -302,7 +329,8 @@ function tokenizeShell(code: string): Token[] {
       continue;
     }
 
-    // A quoted argument, escapes included.
+    // A quoted argument, escapes included. Inside an assignment's value it
+    // is the value, and the command slot stays as the prefix left it.
     if (c === '"' || c === "'") {
       let j = i + 1;
       while (j < n) {
@@ -317,7 +345,7 @@ function tokenizeShell(code: string): Token[] {
         j++;
       }
       tokens.push({ text: code.slice(i, j), type: "string" });
-      atCommand = false;
+      if (!inAssignment) atCommand = false;
       i = j;
       continue;
     }
@@ -341,6 +369,7 @@ function tokenizeShell(code: string): Token[] {
         if (SHELL_SEPARATORS.includes(b)) opensCommand = true;
       }
       atCommand = opensCommand;
+      inAssignment = false;
       i = j;
       continue;
     }
@@ -357,6 +386,12 @@ function tokenizeShell(code: string): Token[] {
     const word = code.slice(i, j);
     i = j;
 
+    // The rest of an assignment's value after a quoted run (`A="x"y`).
+    if (inAssignment) {
+      tokens.push({ text: word, type: "plain" });
+      continue;
+    }
+
     // `VAR=value`, wherever it appears: the name is coloured, the value is
     // not, and an environment prefix leaves the command slot open for the
     // command it prefixes (`STUDIO_OFFLINE=1 npm run dev`).
@@ -364,6 +399,7 @@ function tokenizeShell(code: string): Token[] {
     if (name !== undefined) {
       tokens.push({ text: name, type: "type" });
       tokens.push({ text: word.slice(name.length), type: "plain" });
+      inAssignment = true;
       continue;
     }
     if (atCommand) {
@@ -396,17 +432,28 @@ const TS_GROUPS = [
 ] as const;
 
 /**
+ * The HTML a page changes to load Studio's v6 SDK shim (#620): comments and
+ * quoted attribute values, everything else plain. Tag and attribute names
+ * stay plain because the snippet family has no token for them, and a value
+ * is a string only right after its `=`, so an apostrophe in text between
+ * tags opens nothing.
+ */
+const HTML_RE = /(<!--[\s\S]*?-->)|((?<==)(?:"[^"]*"|'[^']*'))/g;
+const HTML_GROUPS = ["comment", "string"] as const;
+
+/**
  * Tokenize a hand-written snippet — the connect wizard's integration samples,
  * the `.env` blocks beside them, and every fenced block in the docs.
  *
  * `lang` picks the dialect: `bash` reads a shell block, command word included
- * ({@link tokenizeShell}); `ts` knows template literals, block comments,
- * numbers, the full keyword set, literals and capitalised types.
+ * ({@link tokenizeShell}); `html` colours comments and attribute values only;
+ * `ts` knows template literals, block comments, numbers, the full keyword
+ * set, literals and capitalised types.
  */
 export function tokenizeSnippet(code: string, lang: SnippetLang): Token[] {
-  return lang === "bash"
-    ? tokenizeShell(code)
-    : splitByRegex(code, TS_RE, TS_GROUPS);
+  if (lang === "bash") return tokenizeShell(code);
+  if (lang === "html") return splitByRegex(code, HTML_RE, HTML_GROUPS);
+  return splitByRegex(code, TS_RE, TS_GROUPS);
 }
 
 // ─── JSON dialect ────────────────────────────────────────────────────────────

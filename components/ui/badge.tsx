@@ -62,12 +62,13 @@ export const hueStyles: Record<BadgeHue, { badge: string; dot: string }> = {
  * The same hues on the CHIP surface: translucent over the row or panel behind
  * them, where a badge is an opaque pill with a dot.
  *
- * Five files hand-rolled their own green/amber/red vocabulary before #188 —
- * the invoice and payout chips, the handler-coverage legend, and two
- * target chips. Every colour below is the one the chip that needed it already
- * wore, to the shade and the opacity: this table collapses the five without
- * repainting anything (tests/unit/status-chip-hues.test.ts pins each one
- * against the literal it replaced).
+ * Three files hand-rolled their own green/amber/red vocabulary before #188:
+ * the invoice and payout chips and the handler-coverage legend. Every colour
+ * below is the one the chip that needed it already wore, to the shade and the
+ * opacity: this table collapses the three without repainting anything
+ * (tests/component/status-chip-hues.test.tsx pins each one against the
+ * literal it replaced). The two target chips #188 also listed colour a PLACE,
+ * not an outcome, and live in components/ui/environment-chip.tsx (#270).
  *
  * Two hues exist only here, because only the chip surface has ever needed
  * them:

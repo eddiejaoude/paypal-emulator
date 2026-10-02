@@ -19,11 +19,15 @@
  * relies on: the status, the shape, the presence of the link it has to follow.
  * Where the two surfaces legitimately differ (or differ today), the step says
  * so — `sandboxOnly` for a call the emulator does not serve at all,
- * `knownDrift` for a projected field whose difference is recorded rather than
- * failed. Everything else is a drift failure with a diff.
+ * `knownDrift` for a projected difference that is recorded rather than
+ * failed, pinned to the values the run printed. Everything else is a drift
+ * failure with a diff.
  */
 
-import type { KnownDrift } from "./drift";
+import {
+  normaliseForPrinting,
+  type KnownDrift,
+} from "@/lib/emulator/contract-drift";
 import {
   describeExchange,
   type ContractClient,
@@ -31,7 +35,6 @@ import {
   type ContractRequest,
   type Surface,
 } from "./exchange";
-import { normaliseForPrinting } from "./drift";
 import { redactBody } from "./redact";
 import { RESOURCE_PREFIX } from "./config";
 
@@ -152,8 +155,12 @@ export interface ScenarioStep {
    * the step's own `expect`, which runs against both surfaces.
    */
   compareSubject?: (body: unknown, context: ScenarioContext) => unknown;
-  /** Projected fields whose difference is already understood. */
-  knownDrift?: KnownDrift[];
+  /**
+   * Projected differences already understood, each with its two values.
+   * Read from lib/emulator/known-drift.ts with `knownDriftFor`, which is
+   * where the entries live so the dashboard's comparison reads the same ones.
+   */
+  knownDrift?: readonly KnownDrift[];
 }
 
 export interface Scenario {

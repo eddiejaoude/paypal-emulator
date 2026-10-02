@@ -240,7 +240,7 @@ test.describe("Relay engine: paging, cursor and backoff", () => {
   }
 
   const runningChip = (page: Page) =>
-    page.getByRole("button", { name: /Polling PayPal|Polling —/ });
+    page.getByRole("button", { name: /Polling PayPal|Polling:/ });
 
   /**
    * Whether a relay is running, once the chip has restored the SERVER's
@@ -396,13 +396,13 @@ test.describe("Relay engine: paging, cursor and backoff", () => {
     // tests/unit/poller.test.ts; what matters here is that it reaches the UI
     // rather than being invisible state.)
     const backingOff = page.getByRole("button", {
-      name: /Polling — retrying in \d+s/,
+      name: /Polling: retrying in \d+s/,
     });
     await expect(backingOff).toBeVisible({ timeout: 30_000 });
 
     await backingOff.click();
     await expect(
-      page.getByText(/backing off after \d+ consecutive failure/),
+      page.getByText(/Backing off after \d+ consecutive failure/),
     ).toBeVisible();
     await expect(page.getByText(/next attempt in \d+s/)).toBeVisible();
     await expect(

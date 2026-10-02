@@ -254,13 +254,13 @@ export const REJECTION_TRIGGERS: readonly RejectionTrigger[] = [
   {
     trigger: "CCREJECT-SF",
     responseCode: "9500",
-    description: "SUSPECTED_FRAUD — do not retry the same card",
+    description: "SUSPECTED_FRAUD: do not retry the same card",
   },
   { trigger: "CCREJECT-EC", responseCode: "5400", description: "EXPIRED_CARD" },
   {
     trigger: "CCREJECT-IRC",
     responseCode: "5180",
-    description: "INVALID_OR_RESTRICTED_CARD — do not retry the same card",
+    description: "INVALID_OR_RESTRICTED_CARD: do not retry the same card",
   },
   {
     trigger: "CCREJECT-IF",
@@ -270,7 +270,7 @@ export const REJECTION_TRIGGERS: readonly RejectionTrigger[] = [
   {
     trigger: "CCREJECT-LS",
     responseCode: "9520",
-    description: "LOST_OR_STOLEN — do not retry the same card",
+    description: "LOST_OR_STOLEN: do not retry the same card",
   },
   {
     trigger: "CCREJECT-IA",

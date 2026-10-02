@@ -22,6 +22,7 @@ import {
 } from "@/lib/emulator/failures";
 import { openDisputeForOrder } from "@/lib/emulator/handlers/open-dispute";
 import {
+  authorizationDenied,
   authorizationFor,
   authorizationStatusFor,
   captureFor,
@@ -31,6 +32,7 @@ import {
   asObject,
   buildRefund,
   captureIdFor,
+  legacyRefusal,
   notFound,
   orderIdForAuthorization,
   orderIdForCapture,
@@ -42,6 +44,7 @@ import {
 } from "@/lib/emulator/wire";
 import { WEBHOOK_EVENTS } from "@/types";
 import { nowIso } from "@/lib/now";
+import { roundMinorUnits } from "@/lib/money";
 import { sleep } from "@/lib/sleep";
 
 /**
@@ -67,6 +70,15 @@ export async function handleCaptureAuthorization(
   // No AUTHORIZED order behind this id → the authorization doesn't exist.
   if (!order || order.status === "PENDING" || order.status === "APPROVED") {
     return notFound(`Authorization ${authorizationId} not found`);
+  }
+  // Measured 2026-10-02 (#691) on a card AUTHORIZE order whose card carried
+  // `CCREJECT-REFUSED`: sandbox refuses to capture the DENIED authorization
+  // with this 422.
+  if (authorizationDenied(order)) {
+    return unprocessable(
+      "AUTHORIZATION_DENIED",
+      `Authorization ${authorizationId} was denied by the card processor, so there is nothing to capture. Ask the buyer for another card and create a new order.`,
+    );
   }
   if (order.status === "VOIDED") {
     return unprocessable(
@@ -140,6 +152,18 @@ export async function handleVoidAuthorization(
   if (!order || order.status === "PENDING" || order.status === "APPROVED") {
     return notFound(`Authorization ${authorizationId} not found`);
   }
+  // Measured 2026-10-02 (#691): sandbox answers a void of a DENIED
+  // authorization `400 TRANSACTION_REFUSED` in the legacy envelope, the code
+  // as `name` and no `details[].issue`. Sandbox's body carries no `details`
+  // or `links` keys at all, where legacyRefusal sends both empty; a client
+  // branching on `name` reads the two the same.
+  if (authorizationDenied(order)) {
+    return legacyRefusal(
+      400,
+      "TRANSACTION_REFUSED",
+      `Authorization ${authorizationId} was denied by the card processor, so no funds are reserved and there is nothing to void.`,
+    );
+  }
   if (order.status === "VOIDED") {
     return unprocessable(
       "AUTHORIZATION_VOIDED",
@@ -204,12 +228,12 @@ export async function handleRefundCapture(
   }
   if (order.status !== "COMPLETED" && order.status !== "PARTIALLY_REFUNDED") {
     return notFound(
-      `Capture ${captureId} not found — order ${order.id} is ${order.status}, so nothing was captured.`,
+      `Capture ${captureId} not found: order ${order.id} is ${order.status}, so nothing was captured.`,
     );
   }
 
   const alreadyRefunded = order.refundedAmount ?? 0;
-  const remaining = Math.round((order.amount - alreadyRefunded) * 100) / 100;
+  const remaining = roundMinorUnits(order.amount - alreadyRefunded);
 
   // No amount in the body = refund the full remaining balance, like PayPal.
   let refundValue = remaining;
@@ -225,7 +249,7 @@ export async function handleRefundCapture(
         "The refund amount must be greater than zero.",
       );
     }
-    refundValue = Math.round(refundValue * 100) / 100;
+    refundValue = roundMinorUnits(refundValue);
     if (refundValue > remaining + 0.001) {
       return unprocessable(
         "REFUND_AMOUNT_EXCEEDED",
@@ -234,7 +258,7 @@ export async function handleRefundCapture(
     }
   }
 
-  const newTotal = Math.round((alreadyRefunded + refundValue) * 100) / 100;
+  const newTotal = roundMinorUnits(alreadyRefunded + refundValue);
   const fullyRefunded = newTotal >= order.amount - 0.001;
   await setPaymentRefund(
     order.id,

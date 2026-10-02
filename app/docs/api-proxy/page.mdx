@@ -1,6 +1,6 @@
 # Recording API proxy
 
-When a real sandbox call fails, the first thing you need is exactly what your SDK sent and exactly what came back — including the `debug_id` PayPal support will ask for. The recording proxy captures all of it.
+When a real sandbox call fails, the first thing you need is exactly what your SDK sent and exactly what came back, including the `debug_id` PayPal support will ask for. The recording proxy captures all of it.
 
 ## One base URL for every mode
 
@@ -9,17 +9,17 @@ When a real sandbox call fails, the first thing you need is exactly what your SD
 PAYPAL_API_BASE=http://localhost:2999/api/paypal
 ```
 
-Studio forwards each request to **Studio's own API target** — the **local emulator** while that is the target, **PayPal's sandbox** once you switch to it. Storing a sandbox app is not what reroutes it; changing the API target is, from the control at the foot of the sidebar or from **Switch to PayPal sandbox & sync** in the header's sync menu.
+Studio forwards each request to **Studio's own API target**: the **local emulator** while that is the target, **PayPal's sandbox** once you switch to it. Storing a sandbox app is not what reroutes it; changing the API target is, from the control at the foot of the sidebar or from **Switch to PayPal sandbox & sync** in the header's sync menu.
 
-The target is the only thing Studio decides. **Your `Authorization` header and body cross unchanged**, so the credential a call authenticates with is always the one your app sent — never the sandbox app selected in the header, which is what Studio uses for its own calls (sync, Health, the Test Lab). Practically: the emulator takes `studio-mock` / `studio-mock`, PayPal's sandbox does not, so moving the target means swapping your app's own client id and secret and minting a real token. The base URL is what stops changing, not the credentials. The emulator's whole surface behaves identically through the proxy, including [idempotent replays](/docs/failure-simulation) (`x-studio-idempotent-replay` passes through).
+The target is the only thing Studio decides. **Your `Authorization` header and body cross unchanged**, so the credential a call authenticates with is always the one your app sent, never the sandbox app selected in the header, which is what Studio uses for its own calls (sync, Health, the Test Lab). Practically: the emulator takes `studio-mock` / `studio-mock`, PayPal's sandbox does not, so moving the target means swapping your app's own client id and secret and minting a real token. The base URL is what stops changing, not the credentials. The emulator's whole surface behaves identically through the proxy, including [idempotent replays](/docs/failure-simulation) (`x-studio-idempotent-replay` passes through).
 
 ## What gets recorded
 
 Every call lands on the **API Requests** page, newest first:
 
-- Method, path + query, colour-coded status — including a distinct **network error** state when the target was unreachable (recorded, and surfaced to your app as a `502`)
+- Method, path + query, color-coded status, including a distinct **network error** state when the target was unreachable (recorded, and surfaced to your app as a `502`)
 - Latency in milliseconds: the round trip to the target, with Studio's own recording left out of it, and zero where Studio answered the call itself (a cassette replay, a strict-replay miss, a body over the size cap, or a poll relay's signature check)
-- A target badge: violet `emulator` or green `sandbox` — so there's never ambiguity about where a response came from
+- A target badge: violet `emulator` or green `sandbox`, so there's never ambiguity about where a response came from
 - **PayPal's `debug_id`**, pulled from the response header or body
 - **The `PayPal-Request-Id` you sent**, when you sent one, stored as a field of its own so the attempt and its retries can be listed together
 - Expandable request/response bodies, pretty-printed, with copy buttons
@@ -50,7 +50,7 @@ A payment PayPal never reports keeps its row, and two ordinary cases produce one
 
 ## Inline error explainer
 
-Any failed request gets a **"What this error means"** panel under its response body: the matched error code, what it actually means, the likely cause, and the fix — with a PayPal docs link. It decodes the specific `details[].issue` (like `INSTRUMENT_DECLINED` or `ORDER_NOT_APPROVED`), falls back to the top-level error name or OAuth `error`, and when nothing in the body is recognisable it explains the HTTP status class instead — a network-level failure (no response at all) gets its own explanation too. Every business error the emulator can emit is covered, so the unhappy paths you rehearse offline come pre-explained.
+Any failed request gets a **"What this error means"** panel under its response body: the matched error code, what it actually means, the likely cause, and the fix, with a PayPal docs link. It decodes the specific `details[].issue` (like `INSTRUMENT_DECLINED` or `ORDER_NOT_APPROVED`), falls back to the top-level error name or OAuth `error`, and when nothing in the body is recognizable it explains the HTTP status class instead. A network-level failure (no response at all) gets its own explanation too. Every business error the emulator can emit is covered, so the unhappy paths you rehearse offline come pre-explained.
 
 ## Recurring errors
 
@@ -67,45 +67,87 @@ Each group names its failure class (network failure, Studio refusal, authenticat
 
 Guidance only ever comes from the same catalog the inline explainer uses. A response that names no identifier stays **unknown** and gets no advice, and an identifier the catalog does not cover says so and links PayPal's error reference, rather than falling back to a generic explanation of the status. The inbox is read-only and shows no headers or bodies; credentials are redacted in the log before anything is stored.
 
-## Replaying a request — Copy as curl, or edit and resend
+## Comparing a sandbox answer with the emulator
 
-Every expanded row has a **Copy as curl** button that rebuilds the recorded request as a runnable command — method, path (query included), forwarded headers, and body. Because the stored `Authorization` value is redacted, the command substitutes `$PAYPAL_ACCESS_TOKEN` instead, so it's safe to paste into a terminal, a bug report, or a script:
+When a call behaves one way offline and another way in the sandbox, **Compare sandbox answers with the emulator**, under the API Requests header, opens [`/dashboard/requests/compare`](/dashboard/requests/compare). An expanded sandbox row offers the same thing as **Compare with the emulator**. Pick a call Studio forwarded to the sandbox (or a cassette replay of one), then a call the emulator answered for the same operation, and Studio lists every field that differs between the two answers: **added** (only the emulator sends it), **removed** (only the sandbox sends it), **type changed** and **value changed**, with the HTTP status first.
+
+It reads two recordings and sends nothing. Studio forwards to one target at a time, and sending a write to both would create state on each that neither can roll back, so the comparison works from what your app already recorded. The page reads both environments' files whichever mode Studio is in. A write is compared only when the two recordings sent the same request body; otherwise the page says so rather than comparing answers to different inputs. A call the emulator does not serve, a call that never reached PayPal, and a body cut at the storage limit each say why they cannot be compared.
+
+Values that differ by construction are normalized first: timestamps, PayPal and Studio resource ids, the host of every link (its path is kept, and the emulator's `/api/mock` prefix is dropped), and `debug_id`. The two answers' ids are listed apart, because a sandbox order and an emulator order are different resources, and Studio never matches one against the other.
+
+Each difference is classified from evidence the repository already holds:
+
+- **Known measured drift**: a difference a credentialed contract run recorded in `lib/emulator/known-drift.ts`. It matches only when the recorded entry describes the same projected field and the same values, the rule the contract suite fails on, and only for the change that carries a member those values name: a key path it adds, removes or retypes, a link's `rel` and `method`, or an error detail's `field` and `issue`. A field name alone never makes a difference known, and a value turning from a string into a number beside a known entry is not known by it. When an entry on that field describes other values, the page shows it beside the new one.
+- **Documented intentional difference**: a decision the [compatibility matrix](/docs/compatibility) documents, matched on the field and on the value the emulator sends by design, such as the approve link pointing at Studio's own approval page.
+- **Unavailable evidence**: no credentialed run has compared the operation with the sandbox, so nothing can say whether the difference is known.
+- **New**: everything else, on an operation a credentialed run has compared.
+
+Under the differences, the evidence for the operation: the vendored PayPal OpenAPI document at its pinned commit, the last contract measurement with its commit and date, the contract scenarios that call it, and the differences the matrix documents for it. Every issue a note cites links to that issue.
+
+## Health over time
+
+The [Health page](/dashboard/health) runs readiness checks: whether Studio is set up to work right now. Under them, **Integration behavior** shows what your integration actually did, for the last hour, the last 24 hours or the last 7 days, beside the same span before it. A passing credential check is not evidence that captures succeed, so the two never share a number.
+
+- **PayPal API calls through the proxy**: the share that succeeded, and each failure in the class the recurring-errors inbox gives it. Latency is p50 and p95 of the round trip the proxy times and records on every row, without Studio's own recording time. Calls Studio answers itself (a cassette, a refusal, a poll-mode signature check) have no round trip and add no latency sample. Percentiles are estimated from a latency histogram.
+- **Your webhook handler**: each forward attempt by the class of its answer (2xx, 3xx, 4xx, 5xx, or no answer). A handler answering 500 shows here and nowhere in the API card.
+- **Webhook verification** and **Webhook forwarding**: each real delivery's verdict, and whether the forward policy let it through, counted once the verdict settles, in the bucket of the moment the delivery arrived.
+
+Every percentage states the count it is out of. A window with fewer than 20 samples, or compared against one with fewer, is labeled **Not enough data to compare** rather than reported as better or worse. A rate has to move by 5 percentage points, and p95 by a factor of 1.25, to count as a change.
+
+Every count links to what it counted: an API class opens API Requests filtered to that class in that window (`?health=api:<class>&from=&to=`), and a webhook count opens the Webhooks feed filtered the same way.
+
+Counts are kept per environment, so the emulator and each sandbox profile have separate histories, in 10-minute buckets for **14 days**; older buckets are deleted on the next write, and a factory reset empties them. Seeded sample data and Studio's own connection test are never counted. The request log keeps only the newest 500 calls (plus every call an open recording or a saved journey depends on), and Studio keeps only the newest 5,000 failed or unverified tunnel deliveries, so an older count can link to fewer calls or deliveries than it counted, and the filtered page says so.
+
+## Replaying a request: Copy as curl, or edit and resend
+
+Every expanded row has a **Copy as curl** button that rebuilds the recorded request as a runnable command: method, path (query included), forwarded headers, and body. Because the stored `Authorization` value is redacted, the command reads the token from `$PAYPAL_ACCESS_TOKEN` instead, so it's safe to paste into a terminal, a bug report, or a script. Set the variable first (`export PAYPAL_ACCESS_TOKEN=...`) and the shell fills it in. The credential is the only double-quoted value; every recorded value stays in single quotes, so the shell expands nothing else:
 
 ```bash
 curl -X POST 'http://localhost:2999/api/paypal/v2/checkout/orders' \
-  -H 'authorization: Bearer $PAYPAL_ACCESS_TOKEN' \
+  -H "Authorization: Bearer $PAYPAL_ACCESS_TOKEN" \
   -H 'content-type: application/json' \
   --data '{"intent":"CAPTURE","purchase_units":[{"amount":{"currency_code":"USD","value":"12.34"}}]}'
 ```
 
-Replaying through the proxy records the replay too — handy for bisecting a failing call one header at a time.
+The token exchange is the exception. A `POST /v1/oauth2/token` row was sent with a `Basic` credential, which is your client id and secret (`base64(client_id:secret)`), not a token, so its command reads `$PAYPAL_CLIENT_ID` and `$PAYPAL_CLIENT_SECRET` instead and passes them with curl's `-u`, which builds the `Basic` header itself. Set both first (`export PAYPAL_CLIENT_ID=... PAYPAL_CLIENT_SECRET=...`); the emulator accepts any non-empty pair, such as `studio-mock`:
+
+```bash
+curl -X POST 'http://localhost:2999/api/paypal/v1/oauth2/token' \
+  -u "$PAYPAL_CLIENT_ID:$PAYPAL_CLIENT_SECRET" \
+  -H 'content-type: application/x-www-form-urlencoded' \
+  --data 'grant_type=client_credentials'
+```
+
+Replaying through the proxy records the replay too, which is handy for bisecting a failing call one header at a time.
+
+**Show code**, beside Copy as curl, writes the recorded request as a call to the official PayPal Server SDK in TypeScript, or says why the SDK cannot send it and offers the curl command instead. [The API Explorer docs](/docs/api-explorer) describe what is translated and what is refused.
 
 ### Edit and resend, in Studio
 
-**Replay**, beside Copy as curl, opens the recorded request in an editor: method, path with its query, the forwarded headers one per line, and the body. Change anything — one header, one field, the amount — and **Send replay** sends it back through the proxy. The answer appears under the editor (status, `debug_id`, body) and the replay itself is recorded, so it lands on the page as a new row beside the original and the two can be compared.
+**Replay**, beside Copy as curl, opens the recorded request in an editor: method, path with its query, the forwarded headers one per line, and the body. Change anything (one header, one field, the amount) and **Send replay** sends it back through the proxy. The answer appears under the editor (status, `debug_id`, body) and the replay itself is recorded, so it lands on the page as a new row beside the original and the two can be compared.
 
-What the editor does about the credential is the whole trick: the recorded `Authorization` is a mask, so it is not shown and never sent. Studio mints a bearer token for the replay the same way it mints its own — through the emulator's token endpoint offline, through PayPal's with your credentials otherwise. A masked value you paste in yourself is dropped rather than forwarded, because `Bearer ••••••••` is not a credential and the 401 it earns would look like your request's fault.
+What the editor does about the credential is the whole trick: the recorded `Authorization` is a mask, so it is not shown and never sent. Studio mints a bearer token for the replay the same way it mints its own: through the emulator's token endpoint offline, through PayPal's with your credentials otherwise. A masked value you paste in yourself is dropped rather than forwarded, because `Bearer ••••••••` is not a credential and the 401 it earns would look like your request's fault.
 
 One request is refused rather than sent:
 
-- **`POST /v1/oauth2/token`** — its credential is a Basic pair Studio never stores, so there is nothing to replay it with. The row says **Not replayable**.
+- **`POST /v1/oauth2/token`**: its credential is a Basic pair Studio never stores, so there is nothing to replay it with. The row says **Not replayable**.
 
-## Exports — HAR and Postman
+## Exports: HAR and Postman
 
 The toolbar above the table exports what you are looking at. Tick rows to export a selection; tick nothing and it exports every row shown.
 
-- **Export HAR** writes a HAR 1.2 log (`paypal-studio-requests-….har`) — the format browser devtools, Charles, Fiddler and PayPal support all read. Entries are oldest-first, so the file reads as the session: full URL and query, method, forwarded headers, both bodies, the status, and the round trip in `timings.wait`. Studio's own facts (target, `debug_id`, log id) travel in the spec's `_`-prefixed custom field, so a strict importer ignores them.
-- **Export Postman** writes a Collection v2.1 (`paypal-studio-requests-….postman_collection.json`) — the transcript you can re-run. The origin becomes `{{baseUrl}}` and the redacted `Authorization` becomes `Bearer {{PAYPAL_ACCESS_TOKEN}}`, both declared as collection variables with the token left **empty**: an imported request runs as soon as you supply your own token, and never before. Each item's description carries what the recording did (status, latency, `debug_id`), which Postman has no field for.
+- **Export HAR** writes a HAR 1.2 log (`paypal-studio-requests-….har`), the format browser devtools, Charles, Fiddler and PayPal support all read. Entries are oldest-first, so the file reads as the session: full URL and query, method, forwarded headers, both bodies, the status, and the round trip in `timings.wait`. Studio's own facts (target, `debug_id`, log id) travel in the spec's `_`-prefixed custom field, so a strict importer ignores them.
+- **Export Postman** writes a Collection v2.1 (`paypal-studio-requests-….postman_collection.json`), the transcript you can re-run. The origin becomes `{{baseUrl}}` and the redacted `Authorization` becomes `Bearer {{PAYPAL_ACCESS_TOKEN}}`. A token exchange's redacted `Basic` header becomes Postman's Basic Auth helper instead, with `{{PAYPAL_CLIENT_ID}}` as the username and `{{PAYPAL_CLIENT_SECRET}}` as the password. All of them are declared as collection variables with the credentials left **empty**: an imported request runs as soon as you supply your own, and never before. Each item's description carries what the recording did (status, latency, `debug_id`), which Postman has no field for.
 
-Both files are built in the browser from rows the page already has — no endpoint, no upload — and both put every body back through the same redaction that stored it (`lib/redact.ts`, idempotent) and rewrite every `Authorization` header. A support ticket cannot carry your token by accident.
+Both files are built in the browser from rows the page already has (no endpoint, no upload), and both put every body back through the same redaction that stored it (`lib/redact.ts`, idempotent) and rewrite every `Authorization` header. A support ticket cannot carry your token by accident.
 
-## Recording a session for later — cassettes
+## Recording a session for later: cassettes
 
 The log answers "what happened". A **cassette** goes further: record a sandbox session to a file and replay it offline, byte-for-byte, so your tests run against your own account's real response shapes with no sandbox in the loop. See [cassettes](/docs/cassettes).
 
 ## What never gets recorded
 
-Your `Authorization` header is **forwarded but never stored** — recorded headers show `Bearer ••••••••`. Bodies are truncated at ingest (10 KB requests / 20 KB responses), only the most recent 500 requests are kept, and a factory reset wipes the log.
+Your `Authorization` header is **forwarded but never stored**: recorded headers show `Bearer ••••••••`. Bodies are truncated at ingest (10 KB requests / 20 KB responses), only the most recent 500 requests are kept, and a factory reset wipes the log.
 
 ## Forwarded headers
 
@@ -114,8 +156,8 @@ Response: `content-type`, `paypal-debug-id`, `retry-after`, `x-studio-idempotent
 
 Every answer the proxy gives also carries `x-studio-log-id`, the id of the row it recorded for that call. `/dashboard/requests?log=<id>` opens exactly that row, which is how a [workflow](/docs/workflows) run links each step to the call it made.
 
-Like everything in Studio, the proxy is localhost-only — the tunnel host gate returns an empty 404 for any non-local request, and a request carrying a non-loopback `Origin` header (i.e. one a browser page sent) gets `403 STUDIO_FORBIDDEN_ORIGIN`. Server-side callers send no `Origin`, so they are unaffected.
+Like everything in Studio, the proxy is localhost-only: the tunnel host gate returns an empty 404 for any non-local request, and a request carrying a non-loopback `Origin` header (i.e. one a browser page sent) gets `403 STUDIO_FORBIDDEN_ORIGIN`. Server-side callers send no `Origin`, so they are unaffected.
 
-> Calls made directly to `/api/mock` skip recording, and that route is emulator-only: point Studio at PayPal's sandbox and it answers `409 STUDIO_EMULATOR_DISABLED` instead of serving sample records. `/api/paypal` is the base URL that keeps working across both targets. Studio's own sync traffic is deliberately not logged either. The API Requests page shows _your app's_ behaviour — plus, on the local emulator, a small pre-seeded sample session (so the page and the error explainer demo themselves), which is swept on your first real sync while your own recorded requests are kept.
+> Calls made directly to `/api/mock` skip recording, and that route is emulator-only: point Studio at PayPal's sandbox and it answers `409 STUDIO_EMULATOR_DISABLED` instead of serving sample records. `/api/paypal` is the base URL that keeps working across both targets. Studio's own sync traffic is deliberately not logged either. The API Requests page shows _your app's_ behaviour, plus, on the local emulator, a small pre-seeded sample session (so the page and the error explainer demo themselves), which is swept on your first real sync while your own recorded requests are kept.
 
 > The proxy is the only thing that records, on either target: offline it forwards to the emulator and writes one row with the `emulator` badge, and the emulator route itself writes nothing. So the request id and the resource links come from calls that went through `/api/paypal`, and a call sent straight to `/api/mock` has neither. Recording in both places would count every offline call twice and would log Studio's own sync traffic as your app's.

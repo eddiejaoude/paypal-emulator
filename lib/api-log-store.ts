@@ -15,11 +15,14 @@ import {
   type ResourceRef,
 } from "./request-correlation";
 import {
+  callOutcome,
+  CONNECTION_TEST_LOG_ID_PREFIX,
   groupFailures,
   isFailedStatus,
   type ErrorGroup,
   type ErrorInbox,
 } from "./error-groups";
+import type { ApiOutcome, TimeRange } from "./health-history";
 
 /**
  * Recorded API requests — everything that flows through the /api/paypal
@@ -81,6 +84,13 @@ const MAX_LOGS = 500;
 
 /** How many inserts pass between trims. */
 const PRUNE_EVERY = 50;
+
+/**
+ * What the recording proxy appends to a body it cut at its storage cap, so a
+ * reader can tell a stored body was truncated before trying to parse it
+ * (the sandbox comparison refuses one by name, lib/emulator/contract-compare.ts).
+ */
+export const TRUNCATED_SUFFIX = "… [truncated]";
 
 function rowToEntry(row: Row): ApiLogEntry {
   return {
@@ -298,7 +308,7 @@ export async function getApiLogs(limit = 100): Promise<ApiLogEntry[]> {
 
 // ─── Correlation ─────────────────────────────────────────────────────────────
 //
-// Three lookups, all paginated on the server because a filtered list is
+// Four lookups, all paginated on the server because a filtered list is
 // still a list (issue #283 item 14). The first two have an index behind them:
 //
 //   • by resource id — idx_alr_resource_kind
@@ -315,11 +325,14 @@ export async function getApiLogs(limit = 100): Promise<ApiLogEntry[]> {
 //     answered from getErrorInbox: the same request-cached read of the
 //     ERROR_INBOX_WINDOW newest rows the inbox page renders. Its member ids
 //     are paged in memory (errorGroupMemberIds), so the page that counted a
-//     group and the page that lists it can never disagree.
+//     group and the page that lists it can never disagree;
+//   • by health outcome in a window (#353) — a range on idx_al_created_at,
+//     then classified in memory for the same reason a group is: the class
+//     reads identifiers inside a failed body (healthMemberIds).
 //
 // Neither id lookup is a scan of api_logs, which is what an unindexed id
 // filter over a table the proxy writes to on every call would be. The group
-// lookup reads the window the table's own cap already bounds.
+// and health lookups read windows the table's own cap already bounds.
 //
 // One more read sits beside these and is deliberately not one of them: the
 // calls one recording session captured (getApiLogsForSession, #444). It
@@ -340,6 +353,9 @@ export async function getApiLogs(limit = 100): Promise<ApiLogEntry[]> {
  *
  * An error group (#355) is named by the handle the recurring-error inbox
  * gave it, and answers with exactly the calls that group counted.
+ *
+ * A health filter (#353) names one outcome the Health page counted in one
+ * window, and answers with the retained proxy calls that had it.
  */
 export type ApiLogFilter =
   | { by: "resource"; value: string; kind?: ResourceKind }
@@ -350,7 +366,8 @@ export type ApiLogFilter =
    * (#361) gives each step, which the proxy names in `x-studio-log-id`. A
    * primary-key read, and zero rows once the 500-row cap has pruned it.
    */
-  | { by: "log"; value: string };
+  | { by: "log"; value: string }
+  | { by: "health"; outcome: ApiOutcome | "all"; range: TimeRange };
 
 export interface ApiLogPage {
   logs: ApiLogEntry[];
@@ -427,8 +444,11 @@ export async function getApiLogPage(
   const db = await getDb();
   const { limit, offset } = window;
 
-  if (filter.by === "errorGroup") {
-    const ids = await errorGroupMemberIds(filter.value);
+  if (filter.by === "errorGroup" || filter.by === "health") {
+    const ids =
+      filter.by === "errorGroup"
+        ? await errorGroupMemberIds(filter.value)
+        : await healthMemberIds(db, filter.outcome, filter.range);
     const pageIds = ids.slice(offset, offset + limit);
     if (pageIds.length === 0) return { logs: [], total: ids.length };
     const result = await db.execute({
@@ -436,8 +456,8 @@ export async function getApiLogPage(
              WHERE id IN (${pageIds.map(() => "?").join(", ")})`,
       args: pageIds,
     });
-    // The group's own order, newest first, rather than a second ORDER BY
-    // that could tie-break differently from the page that counted them.
+    // The member list's own order, newest first, rather than a second ORDER
+    // BY that could tie-break differently from the read that counted them.
     const byId = new Map(result.rows.map((row) => [String(row.id), row]));
     return {
       logs: pageIds.flatMap((id) => {
@@ -498,6 +518,58 @@ export async function getApiLogPage(
     logs: result.rows.map(rowToEntry),
     total: Number(count.rows[0]?.count ?? 0),
   };
+}
+
+/**
+ * The retained proxy calls in a window with one outcome, newest first: the
+ * rows behind a count on the Health page (#353).
+ *
+ * Classified here with the same rule the count was (callOutcome), and in
+ * memory for the reason the error inbox groups in memory: the class reads
+ * the identifiers inside a failed response body, which no column holds. The
+ * window is a range on idx_al_created_at. Studio's own connection test and
+ * the seeded samples are left out, as they are from the counts.
+ *
+ * No LIMIT: the range and the table's own bound (pruneApiLogs) already cap
+ * the read, and a fixed row limit would be smaller than what the table can
+ * hold, because a call an open recording or a saved journey depends on is
+ * exempt from the cap. Cutting the read short would drop retained calls
+ * from the list and undercount it, and the Health page would then blame the
+ * gap on pruning.
+ *
+ * The counts outlive the rows: this table keeps the newest MAX_LOGS calls and
+ * the history keeps fourteen days, so a window can list fewer calls than it
+ * counted. The Health page says so beside every link.
+ */
+async function healthMemberIds(
+  db: Client,
+  outcome: ApiOutcome | "all",
+  range: TimeRange,
+): Promise<string[]> {
+  const result = await db.execute({
+    sql: `SELECT id, status,
+                 CASE WHEN status = 0 OR status >= 400
+                      THEN response_body ELSE '' END AS response_body
+            FROM api_logs
+           WHERE created_at >= ? AND created_at < ?
+             AND id NOT LIKE ? ${LIKE_ESCAPE}
+             AND id NOT LIKE ? ${LIKE_ESCAPE}
+           ORDER BY created_at DESC, id`,
+    args: [
+      range.from,
+      range.to,
+      likeStartsWith(MOCK_REQUEST_ID_PREFIX),
+      likeStartsWith(CONNECTION_TEST_LOG_ID_PREFIX),
+    ],
+  });
+  return result.rows
+    .filter(
+      (row) =>
+        outcome === "all" ||
+        callOutcome(Number(row.status), String(row.response_body ?? "")) ===
+          outcome,
+    )
+    .map((row) => String(row.id));
 }
 
 /** Enough of a recorded call to list it beside the resource it named. */

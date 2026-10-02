@@ -28,6 +28,7 @@ import {
   fail,
   failThrown,
   refreshDashboard,
+  refuseInSnapshot,
 } from "@/app/actions/result";
 import {
   getPayoutBatchById,
@@ -63,7 +64,7 @@ export type PayoutActionResult = ActionResult<{
 const SURFACE = "payout action";
 
 const OFFLINE_ONLY =
-  "Payout actions are offline-only — they advance Studio's emulator, whose " +
+  "Payout actions are offline-only: they advance Studio's emulator, whose " +
   "payout batches exist only in the offline database. Real payouts are " +
   "processed by PayPal on its own clock.";
 
@@ -125,6 +126,8 @@ export async function processPayoutBatchAction(
   id: string,
 ): Promise<PayoutActionResult> {
   await assertLocalRequest(SURFACE);
+  const frozen = refuseInSnapshot("Processing a payout batch");
+  if (frozen) return frozen;
   const guard = await requireBatch(id, "PENDING");
   if (guard.error !== undefined) return fail(guard.error);
   const batch = guard.batch;
@@ -180,6 +183,8 @@ export async function completePayoutBatchAction(
   id: string,
 ): Promise<PayoutActionResult> {
   await assertLocalRequest(SURFACE);
+  const frozen = refuseInSnapshot("Completing a payout batch");
+  if (frozen) return frozen;
   const guard = await requireBatch(id, "PROCESSING");
   if (guard.error !== undefined) return fail(guard.error);
   const batch = guard.batch;
@@ -240,6 +245,8 @@ export async function cancelPayoutItemAction(
   itemId: string,
 ): Promise<PayoutActionResult> {
   await assertLocalRequest(SURFACE);
+  const frozen = refuseInSnapshot("Canceling a payout item");
+  if (frozen) return frozen;
   if (!(await isOffline())) return fail(OFFLINE_ONLY);
   try {
     const item = await getPayoutItemById(itemId);

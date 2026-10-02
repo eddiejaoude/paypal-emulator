@@ -47,27 +47,27 @@ export function verificationChip(event: WebhookEvent): {
 export function verificationDetail(event: WebhookEvent): string {
   switch (event.verification) {
     case "verified":
-      return "Verified — PayPal confirmed this delivery's signature.";
+      return "Verified: PayPal confirmed this delivery's signature.";
     case "studio-signed":
       return (
-        "Studio-signed — signed with Studio\u2019s offline key over this exact " +
+        "Studio-signed: signed with Studio\u2019s offline key over this exact " +
         "body and checked locally, so tampering is caught. Verifiable against " +
         "the emulator; PayPal never delivered it."
       );
     case "polled":
       return (
-        "Polled — fetched from PayPal's API and re-signed with Studio's " +
+        "Polled: fetched from PayPal's API and re-signed with Studio's " +
         "offline key. Verifiable through Studio's proxy/emulator; PayPal " +
         "itself never delivered it, so PayPal cannot verify it."
       );
     case "failed":
       return (
-        "FAILED — the signature did not verify. Treat this payload as " +
+        "FAILED: the signature did not verify. Treat this payload as " +
         "untrusted: Studio did not act on it."
       );
     case "verification-pending":
       return (
-        "Verification pending — Studio could not reach PayPal to check this " +
+        "Verification pending: Studio could not reach PayPal to check this " +
         "signature, so it is being held rather than judged. PayPal was asked " +
         "to deliver it again (Studio answered with a retryable status), and " +
         "you can ask PayPal now with Re-verify. Nothing is forwarded or " +
@@ -75,7 +75,7 @@ export function verificationDetail(event: WebhookEvent): string {
       );
     default:
       return isSyntheticEvent(event.id)
-        ? "Synthetic event (sample or simulator) \u2014 signed with Studio\u2019s offline key; verifiable against the emulator."
-        : "Not verified — needs credentials and an active tunnel-registered webhook.";
+        ? "Synthetic event (sample or simulator): signed with Studio\u2019s offline key; verifiable against the emulator."
+        : "Not verified: needs credentials and an active tunnel-registered webhook.";
   }
 }

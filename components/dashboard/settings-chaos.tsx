@@ -159,8 +159,8 @@ export function ChaosSettingsForm({ initial }: { initial: ChaosSettings }) {
           data-testid="chaos-status"
         >
           {chaosEnabled(saved)
-            ? `Chaos on — ${chaosSummary(saved)}`
-            : "Chaos off — the emulator answers normally."}
+            ? `Chaos on: ${chaosSummary(saved)}`
+            : "Chaos off: the emulator answers normally."}
         </p>
         <div className="flex flex-shrink-0 items-center gap-2">
           {chaosEnabled(saved) && (

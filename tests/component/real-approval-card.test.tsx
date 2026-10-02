@@ -17,18 +17,42 @@
 import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import type { ApprovedOrderSync } from "@/lib/approval-sync";
+import type * as StateStoreModule from "@/lib/state-store";
 import { RealApprovalCard } from "@/components/approval/real-approval-card";
+import { LEAVE_SNAPSHOT_ACTION, SYNC_SANDBOX_ACTION } from "@/lib/mode-copy";
+import { tempDataDir } from "../support/temp-data-dir";
 
-const h = vi.hoisted(() => ({ order: null as unknown }));
+// Studio's PayPal client asks state.json whether the sandbox snapshot
+// is on (#292) before every request, so it needs a data dir to ask.
+tempDataDir("real-approval-card");
+
+const h = vi.hoisted(() => ({
+  order: null as unknown,
+  snapshot: false,
+  syncCalls: { n: 0 },
+}));
 
 vi.mock("@/lib/approval-sync", () => ({
-  syncApprovedOrder: async () => h.order,
-  syncApprovedSubscription: async () => null,
+  syncApprovedOrder: async () => {
+    h.syncCalls.n++;
+    return h.order;
+  },
+  syncApprovedSubscription: async () => {
+    h.syncCalls.n++;
+    return null;
+  },
+}));
+
+vi.mock("@/lib/state-store", async (importOriginal) => ({
+  ...(await importOriginal<typeof StateStoreModule>()),
+  sandboxSnapshotActive: () => h.snapshot,
 }));
 
 /** Render the order half of the card for one sync outcome. */
 async function renderOrderReturn(sync: ApprovedOrderSync) {
   h.order = sync;
+  h.snapshot = false;
+  h.syncCalls.n = 0;
   return render(
     await RealApprovalCard({
       ret: { kind: "real-order", id: "O-RETURN-1", cancelled: false },
@@ -71,4 +95,135 @@ describe("RealApprovalCard, order return", () => {
 
     expect(screen.getByText("£42.50")).toBeTruthy();
   });
+});
+
+describe("RealApprovalCard in the sandbox snapshot", () => {
+  // #292: the buyer approved at PayPal, and the snapshot neither fetches the
+  // resource nor writes it. This page has no Go back online control, so the
+  // card says where that control is and what then shows the resource.
+  it.each([
+    { kind: "real-order", id: "O-SNAP-1", noun: "order" },
+    { kind: "real-subscription", id: "I-SNAP-1", noun: "subscription" },
+  ] as const)(
+    "a $noun approval is at PayPal and syncs after leaving",
+    async ({ kind, id, noun }) => {
+      h.snapshot = true;
+      h.syncCalls.n = 0;
+
+      const { container } = render(
+        await RealApprovalCard({ ret: { kind, id, cancelled: false } }),
+      );
+      const text = container.textContent ?? "";
+
+      expect(text).toMatch(/Approved at PayPal/);
+      expect(text).toContain(`this ${noun} is not on your dashboard yet`);
+      expect(text).toContain(
+        `click ${LEAVE_SNAPSHOT_ACTION}, then ${SYNC_SANDBOX_ACTION}`,
+      );
+      expect(
+        screen.getByRole("link", { name: "dashboard" }).getAttribute("href"),
+      ).toBe("/dashboard");
+      expect(screen.getByText(id)).toBeTruthy();
+      expect(h.syncCalls.n).toBe(0);
+    },
+  );
+
+  it("a cancel landing is still the cancelled card", async () => {
+    // Boundary: a cancel reads nothing from PayPal, so the snapshot changes
+    // nothing about it.
+    h.snapshot = true;
+    const { container } = render(
+      await RealApprovalCard({
+        ret: { kind: "real-order", id: "O-SNAP-2", cancelled: true },
+      }),
+    );
+    expect(container.textContent ?? "").toMatch(/Checkout cancelled/);
+    expect(container.textContent ?? "").not.toMatch(/Approved at PayPal/);
+  });
+});
+
+describe("RealApprovalCard titles", () => {
+  // #670: the card is the whole of /approve on a PayPal return, so its title
+  // is that page's one <h1>, in every outcome, including the ones that wrote
+  // nothing.
+  const stored: ApprovedOrderSync = {
+    kind: "stored",
+    order: {
+      kind: "order",
+      id: "O-RETURN-1",
+      status: "APPROVED",
+      amount: 42.5,
+      currency: "GBP",
+      customer: "buyer@example.com",
+      createdAt: "2026-02-01T09:00:00Z",
+      intent: "CAPTURE",
+    },
+  };
+  // `sync` is the order sync's answer, so only the rows that reach
+  // syncApprovedOrder carry one. A subscription return reads the
+  // subscription mock, which always answers not found; a cancel and a
+  // snapshot return before any sync.
+  it.each<{
+    outcome: string;
+    ret: Parameters<typeof RealApprovalCard>[0]["ret"];
+    sync?: ApprovedOrderSync;
+    snapshot: boolean;
+    title: string;
+  }>([
+    {
+      outcome: "approved order",
+      ret: { kind: "real-order", id: "O-RETURN-1", cancelled: false },
+      sync: stored,
+      snapshot: false,
+      title: "Payment approved at PayPal",
+    },
+    {
+      outcome: "order PayPal does not have",
+      ret: { kind: "real-order", id: "O-RETURN-1", cancelled: false },
+      sync: { kind: "not-found" },
+      snapshot: false,
+      title: "Order not found",
+    },
+    {
+      outcome: "order with no amount",
+      ret: { kind: "real-order", id: "O-RETURN-1", cancelled: false },
+      sync: { kind: "no-amount" },
+      snapshot: false,
+      title: "No amount reported for this order",
+    },
+    {
+      outcome: "subscription PayPal does not have",
+      ret: { kind: "real-subscription", id: "I-RETURN-1", cancelled: false },
+      snapshot: false,
+      title: "Subscription not found",
+    },
+    {
+      outcome: "cancelled order",
+      ret: { kind: "real-order", id: "O-RETURN-1", cancelled: true },
+      snapshot: false,
+      title: "Checkout cancelled",
+    },
+    {
+      outcome: "cancel landing with no id",
+      ret: { kind: "real-cancelled" },
+      snapshot: false,
+      title: "Checkout cancelled",
+    },
+    {
+      outcome: "approval in the snapshot",
+      ret: { kind: "real-order", id: "O-SNAP-1", cancelled: false },
+      snapshot: true,
+      title: "Approved at PayPal, not shown in Studio yet",
+    },
+  ])(
+    "a $outcome has exactly one h1, its title",
+    async ({ ret, sync, snapshot, title }) => {
+      h.order = sync ?? null;
+      h.snapshot = snapshot;
+      render(await RealApprovalCard({ ret }));
+
+      const headings = screen.getAllByRole("heading", { level: 1 });
+      expect(headings.map((el) => el.textContent)).toEqual([title]);
+    },
+  );
 });

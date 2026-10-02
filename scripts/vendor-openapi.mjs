@@ -79,11 +79,14 @@ const RAW = `https://raw.githubusercontent.com/${UPSTREAM_REPO}/${SPEC_COMMIT}/o
  *                           chain reads. Webhooks Management publishes no
  *                           such operation at all — the cert is served from
  *                           PayPal's REST host outside that document.
- *   The five further dispute actions the router serves — provide-evidence,
- *                           send-message, make-offer, accept-offer,
- *                           escalate — are published, but Disputes v1 is
- *                           ungated wholesale (`gate: false` below), so
- *                           vendoring them would buy no validation.
+ *
+ * The five further dispute actions the router serves (provide-evidence,
+ * send-message, make-offer, accept-offer, escalate) ARE listed, in the
+ * Disputes v1 slice below. That slice is ungated wholesale, so vendoring
+ * them buys no validation; what it buys is the Explorer catalog's
+ * `emulated: true`, which `catalogOf` reads from this same list. Leaving
+ * them out told the Explorer the emulator could not serve routes it does
+ * (#695).
  *
  * tests/unit/emulator-openapi.test.ts lists every ungated route one by one,
  * with the reason on each row, so the operation count above cannot imply a
@@ -122,9 +125,10 @@ const SLICES = [
     //     `INVALID_JSON_POINTER_FORMAT`, which is a STATUS a pre-dispatch
     //     400 cannot carry. lib/emulator/handlers/orders.ts already answered
     //     exactly that (`applyOperation`, the non-string `path` branch) and
-    //     the gate's type check was shadowing it. The v1 families answer the
-    //     same mistake `400 /0/path INVALID_PATCH_PATH` from the gate, so
-    //     neither reading is copied onto the other family.
+    //     the gate's type check was shadowing it. The Billing and Catalog v1
+    //     families answer the same mistake `400 /0/path INVALID_PATCH_PATH`
+    //     from the gate, and Webhooks v1 (since #613) from its own handler,
+    //     so no reading is copied onto another family.
     //
     // `path` loses its bounds and its pattern with the type, which is what
     // `handlerOwned` means, and no rule moves with them on the route that
@@ -140,16 +144,19 @@ const SLICES = [
     // COMPONENT, and both operations in this document that vendor
     // `patch_request` reach the same `patch` component: the order patch,
     // which #418 measured, and
-    // `PATCH /v2/checkout/orders/{id}/trackers/{tracker_id}`, which nobody
-    // has. Three answers move on the tracker route as a consequence: a
-    // wrong-typed `from` is applied with a 204 (its handler never reads the
-    // field either), a wrong-typed `path` becomes its handler's own
-    // `400 /0/path INVALID_PARAMETER_VALUE` instead of the gate's type
+    // `PATCH /v2/checkout/orders/{id}/trackers/{tracker_id}`. Three answers
+    // moved on the tracker route as a consequence: a wrong-typed `from` is
+    // applied with a 204 (its handler never reads the field either), a
+    // wrong-typed `path` reaches its handler instead of the gate's type
     // name, and a non-object member follows MISMATCH_ISSUES to
-    // MALFORMED_REQUEST_JSON. All three are pinned in
-    // tests/unit/emulator-tracking.test.ts, labelled there as this change's
-    // consequence rather than as a measurement, and recorded on #433 for
-    // the probe that will settle them.
+    // MALFORMED_REQUEST_JSON. #433 measured all three against sandbox on
+    // 2026-10-01: the `from` and the non-object answers match, and sandbox
+    // answers the wrong-typed `path` 500 INTERNAL_SERVICE_ERROR, which the
+    // emulator deliberately does not copy. The handler answers it
+    // `422 UNPROCESSABLE_ENTITY path NOT_PATCHABLE` (#623), the answer
+    // sandbox gives a string `path` outside the three a tracker patch can
+    // address, so a client is told not to retry rather than handed a 500.
+    // All three are pinned in tests/unit/emulator-tracking.test.ts.
     //
     // The alternative was narrowing the strip to the one measured route,
     // and it was rejected: `patch` is one component in PayPal's own
@@ -297,14 +304,23 @@ const SLICES = [
     // lib/emulator/handlers/disputes.ts already does (tests/unit/
     // dispute-store.test.ts asserts it). Gating this slice would put the
     // wrong envelope name on a real API, so dispute requests stay validated
-    // by their handlers and the slice is here for the record — and for the
-    // day PayPal wires `error_400` into these responses.
+    // by their handlers and the slice is here for the record, for the day
+    // PayPal wires `error_400` into these responses, and for the Explorer:
+    // every action the router serves is listed so the catalog marks it
+    // `emulated`, the same list deciding both (#695). provide-evidence and
+    // send-message publish multipart bodies, which an ungated slice may
+    // vendor (see `sliceOf`).
     gate: false,
     operations: [
       ["get", "/v1/customer/disputes"],
       ["get", "/v1/customer/disputes/{id}"],
       ["post", "/v1/customer/disputes/{id}/accept-claim"],
       ["post", "/v1/customer/disputes/{id}/adjudicate"],
+      ["post", "/v1/customer/disputes/{id}/provide-evidence"],
+      ["post", "/v1/customer/disputes/{id}/send-message"],
+      ["post", "/v1/customer/disputes/{id}/make-offer"],
+      ["post", "/v1/customer/disputes/{id}/accept-offer"],
+      ["post", "/v1/customer/disputes/{id}/escalate"],
     ],
   },
   {
@@ -326,7 +342,38 @@ const SLICES = [
     // url sent was the one already stored) and would have masked a type
     // refusal. Sending a fresh url on every call answers 200 to `from: 42`
     // and to `from: ""` (#257, credentialed).
-    handlerOwned: [["patch", "from"]],
+    //
+    // `patch.path` too, since #613. #418 measured `path: 42` here as the
+    // other v1 families' `400 /0/path INVALID_PATCH_PATH`, which the gate
+    // answered through this family's vocabulary. Sandbox no longer does
+    // (credentialed, 2026-10-01, three probe rounds, the same answer every
+    // round): it splits the mistake by JSON type, a scalar or a missing
+    // `path` being the LEGACY `400 INVALID_WEBHOOK_PATCH_REQUEST` with an
+    // empty `details[]`, an envelope this gate cannot send, and a structure
+    // being `400 /0/path MALFORMED_REQUEST_JSON`. The type was the only
+    // keyword `path` carries in this document, so nothing else moves, and
+    // `handlePatchWebhookEndpoint` in lib/emulator/handlers/webhooks.ts
+    // answers both readings. Unlike the Orders v2 entry above, this one
+    // reaches one route: the endpoint patch is the only operation in this
+    // document that vendors `patch_request`.
+    //
+    // `patch.op` too, since #692. The gate answered an `op` outside the
+    // enum (`42`, `"banana"`, `"Replace"`) `/0/op INVALID_PARAMETER_VALUE`
+    // with an information link; sandbox answers every one of them
+    // `400 /0/op MALFORMED_REQUEST_JSON` with `links: []`, the
+    // deserializer's refusal, and checks it on every member before applying
+    // any (credentialed, 2026-10-02: `42` in three probe rounds, the two
+    // strings in one, the same answer every time). The type and the
+    // enum go, and the handler re-states both. `required: ["op"]` sits on
+    // the `patch` object rather than on the property, so it stays, and a
+    // member with no `op` is still the gate's `/0/op
+    // MISSING_REQUIRED_PARAMETER`, where sandbox answers the legacy
+    // INVALID_WEBHOOK_PATCH_REQUEST: #760 tracks that row.
+    handlerOwned: [
+      ["patch", "from"],
+      ["patch", "path"],
+      ["patch", "op"],
+    ],
     operations: [
       ["post", "/v1/notifications/webhooks"],
       ["get", "/v1/notifications/webhooks"],
@@ -384,24 +431,32 @@ const SLICES = [
     // /width INVALID_INTEGER_MIN_VALUE` (PR #259's credentialed run).
     //
     // `qr_config.width`, `qr_config.height` and `item.quantity` keep NO
-    // validation keywords, because the document's types are stricter than
-    // the API. Sandbox answers 200 to `width: "200"` and to `width: 200.5`,
-    // and 201 to `quantity: 2`, storing it as `"2"` — so `type: integer` and
-    // `type: string` here would refuse three requests PayPal accepts, which
-    // is the divergence this gate exists to prevent, pointing the wrong way.
-    // The bounds and the numeric pattern go with the type: without a `type`
+    // validation keywords. On the two dimensions the document's type is
+    // stricter than the API: sandbox answers 200 to `width: "200"` and to
+    // `width: 200.5`, so `type: integer` would refuse two requests PayPal
+    // accepts, which is the divergence this gate exists to prevent,
+    // pointing the wrong way. The bounds go with the type: without a `type`
     // the walker never reaches them, and a keyword that cannot fire is
     // exactly the dead rule the pattern guard below refuses to ship.
     //
-    // What that cost on `item.quantity`, and where the cost is now paid
-    // (#266): the entry took the document's `pattern: \d+(.\d{1,5})?$` and
-    // its `maxLength: 14` with the type, and nothing replaced the pattern,
-    // so `"abc"` was a 201 here where sandbox answers
-    // `/items/0/quantity INVALID_PARAMETER_SYNTAX`. ITEM_QUANTITY in
-    // lib/emulator/handlers/invoicing.ts is that pattern, character for
-    // character, applied to the value's wire text so `quantity: 2` still
-    // passes. `maxLength` is not replaced: nothing has measured a
-    // fifteen-character quantity, so a refusal would be invented.
+    // `item.quantity` is no longer handed over for its type. Sandbox answers
+    // 201 to `quantity: 2`, storing it as `"2"` (PR #259), and since #313
+    // the walker reads a number in a `type: string` field as that same text
+    // (`declaredString` in lib/emulator/openapi/schema.ts), so the type
+    // alone would refuse nothing PayPal takes. What keeps the entry is the
+    // document's `maxLength: 14`: handing the property back restores it,
+    // and nothing has measured a fifteen-character quantity, so
+    // INVALID_STRING_MAX_LENGTH on one would be a refusal invented from the
+    // document alone (#475 records the divergence and the request that
+    // settles it).
+    //
+    // What the entry costs on `item.quantity`, and where the cost is paid
+    // (#266): the entry took the document's `pattern: \d+(.\d{1,5})?$`
+    // with the rest, and nothing replaced it at first, so `"abc"` was a 201
+    // here where sandbox answers `/items/0/quantity INVALID_PARAMETER_SYNTAX`.
+    // ITEM_QUANTITY in lib/emulator/handlers/invoicing.ts is that pattern,
+    // character for character, applied to the value's wire text so
+    // `quantity: 2` still passes.
     //
     // lib/emulator/handlers/invoicing.ts owns all three, and says rule by
     // rule which of these keywords it stands in for.
@@ -751,7 +806,7 @@ function requestBodyComponent(doc, ref) {
     const target = node.$ref;
     if (!target.startsWith("#/components/requestBodies/")) {
       throw new Error(
-        `unexpected requestBody $ref target: ${target} — a request body is ` +
+        `unexpected requestBody $ref target: ${target}. A request body is ` +
           `either inline on the operation or a pointer into ` +
           `#/components/requestBodies`,
       );
@@ -840,11 +895,11 @@ function resolvedRequestBody(doc, operation, id) {
  * `resolvedRequestBody` above owns what `null` means and what throws. What is
  * decided here is the vendored shape: a schema pruned to the gate's keyword
  * set, or the media types themselves for a body PayPal publishes only in
- * another one. Disputes v1 accepts `multipart/form-data` on accept-claim and
- * nothing else, so the slice says "there is a body here and it is not JSON"
- * where it used to say "there is no body". The gate validates JSON, so
- * `sliceOf` refuses that answer on a GATED slice rather than skipping the
- * body quietly.
+ * another one. Disputes v1 accepts `multipart/form-data` and nothing else on
+ * accept-claim, provide-evidence and send-message, so the slice says "there
+ * is a body here and it is not JSON" where it used to say "there is no
+ * body". The gate validates JSON, so `sliceOf` refuses that answer on a
+ * GATED slice rather than skipping the body quietly.
  */
 export function requestBodyOf(doc, operation, needed, id) {
   const resolved = resolvedRequestBody(doc, operation, id);
@@ -925,14 +980,14 @@ export function sliceOf(doc, slice) {
     // The gate speaks JSON, so a gated operation whose body is published in
     // some other media type would be dispatched with nothing validating it —
     // the same hole a null body was (#257), one media type along. Disputes
-    // v1's accept-claim is the one such operation, and its slice is not
-    // gated; a gated family that grows one fails the refresh here, where a
-    // person decides whether the handler owns that body or the route leaves
-    // the emulated surface.
+    // v1's accept-claim, provide-evidence and send-message are the three such
+    // operations, and their slice is not gated; a gated family that grows
+    // one fails the refresh here, where a person decides whether the handler
+    // owns that body or the route leaves the emulated surface.
     if (requestBody?.mediaTypes !== undefined && slice.gate !== false) {
       throw new Error(
         `${id} publishes its body as ${requestBody.mediaTypes.join(", ")} ` +
-          `and this slice is gated — the pre-dispatch gate validates ` +
+          `and this slice is gated, but the pre-dispatch gate validates ` +
           `application/json, so the route would report as gated with nothing ` +
           `checking its body`,
       );
@@ -981,8 +1036,10 @@ export function sliceOf(doc, slice) {
   // that were right and leaves the rest on the record rather than by
   // omission. Each slice's note above says which keywords its entry
   // deletes and which handler stands in for them, or points at the note
-  // that says it: the Products v1 and Webhooks Management v1 entries defer
-  // to the earlier v1 patch notes rather than repeating them.
+  // that says it: the Products v1 entry defers to the earlier v1 patch
+  // notes rather than repeating them, and so does the Webhooks Management
+  // v1 entry for `patch.from`, while its `patch.path` and `patch.op` carry
+  // notes of their own (#613, #692).
   for (const [schemaName, property] of slice.handlerOwned ?? []) {
     const target = declaredProperty(schemas[schemaName], property);
     if (target === undefined || Object.keys(target).length === 0) {
@@ -1009,10 +1066,10 @@ export function sliceOf(doc, slice) {
       } catch (error) {
         throw new Error(
           `${slice.file}: ${schemaName} carries a pattern JavaScript cannot ` +
-            `compile — ${pattern} (${error.message}). Either teach ` +
+            `compile: ${pattern} (${error.message}). Either teach ` +
             `compilePattern in lib/emulator/openapi/schema.ts to translate ` +
             `it, or hand the property to its handler with handlerOwned and ` +
-            `say why — the emulator must not look like it enforces a rule ` +
+            `say why. The emulator must not look like it enforces a rule ` +
             `it ignores.`,
         );
       }
@@ -1021,7 +1078,7 @@ export function sliceOf(doc, slice) {
 
   return {
     $comment:
-      "Vendored slice of a PayPal OpenAPI document — generated by scripts/vendor-openapi.mjs. Do not hand-edit.",
+      "Vendored slice of a PayPal OpenAPI document. Generated by scripts/vendor-openapi.mjs. Do not hand-edit.",
     source: `openapi/${slice.file}`,
     commit: SPEC_COMMIT,
     title: doc.info?.title ?? slice.out,
@@ -1207,7 +1264,7 @@ function catalogOf(doc, slice) {
 
 const README = (
   rows,
-) => `<!-- Generated by scripts/vendor-openapi.mjs — do not hand-edit. -->
+) => `<!-- Generated by scripts/vendor-openapi.mjs. Do not hand-edit. -->
 
 # Vendored PayPal OpenAPI slices
 
@@ -1215,8 +1272,7 @@ The request contracts \`lib/emulator/openapi/\` validates emulated requests
 against, sliced out of PayPal's published OpenAPI documents. Not every
 emulated request meets one: two of the families below are vendored with their
 gate off (see Deliberate omissions), and some routes the emulator serves have
-no slice here at all, either because PayPal publishes no contract for them or
-because slicing one would buy nothing while their family is ungated.
+no slice here at all, because PayPal publishes no contract for them.
 \`tests/unit/emulator-openapi.test.ts\` lists every ungated route with its
 reason.
 
@@ -1242,7 +1298,7 @@ offline) and "the pin matches upstream" (online) stay two separate claims.
 
 For the operations \`lib/emulator/handlers/router.ts\` serves: the
 \`application/json\` request body schema, the query and path parameters, and
-the transitive \`$ref\` closure of those schemas — copied verbatim from
+the transitive \`$ref\` closure of those schemas, copied verbatim from
 upstream. Responses, prose, examples and unrouted operations are left behind;
 that is the whole 2.4 MB the emulator does not need.
 
@@ -1258,11 +1314,12 @@ inferred from a missing key: \`null\` when the operation publishes no body at
 all, \`{ schema }\` for the \`application/json\` schema this gate validates
 against, and \`{ mediaTypes }\` for a body PayPal publishes only in some
 other type. The third answer belongs to an ungated slice alone, and
-\`POST /v1/customer/disputes/{id}/accept-claim\` (\`multipart/form-data\`) is
-the only operation with it at this pin: \`npm run paypal:vendor\` fails
-rather than let a gated family vendor a body the gate would skip, and it
-fails the same way on an \`application/json\` entry that carries no schema,
-because a route cannot report as gated while nothing checks its body.
+\`POST /v1/customer/disputes/{id}/accept-claim\`, \`…/provide-evidence\` and
+\`…/send-message\` (\`multipart/form-data\`) are the only operations with it
+at this pin: \`npm run paypal:vendor\` fails rather than let a gated family
+vendor a body the gate would skip, and it fails the same way on an
+\`application/json\` entry that carries no schema, because a route cannot
+report as gated while nothing checks its body.
 
 The API Explorer's catalog records the same fact in its own vocabulary,
 \`requestBody.kind: "json" | "unsupported"\` with the media types named
@@ -1275,20 +1332,20 @@ gate only has to know whether there is a schema to walk.
 - **Parameter \`pattern\` and length**, on path and query alike. Orders v2
   declares \`id: ^[A-Z0-9]+$\` and Disputes declares
   \`disputed_transaction_id: ^[0-9A-Z_]+$\`; Studio's ids are \`ORD-4KJ2M9\`
-  and \`CAP-8F3K2P\` — readable, with a dash, on purpose
+  and \`CAP-8F3K2P\`: readable, with a dash, on purpose
   (\`lib/sample-ids.ts\`). Enforcing the patterns would refuse the emulator's
   own ids and teach nobody anything: PayPal's real ids satisfy PayPal's own
   patterns, and a client that passes back an id it was handed cannot get the
   shape wrong. Parameters keep \`required\`, \`type\`, \`enum\` and the
-  numeric bounds — which is what catches \`page_size=abc\`, \`page_size=0\`
+  numeric bounds, which is what catches \`page_size=abc\`, \`page_size=0\`
   and \`anchor_type=BOGUS\`. Request bodies keep every keyword.
 - **Headers.** \`PayPal-Request-Id\`, \`Prefer\`, \`Authorization\` and
   friends are handled by the emulator's HTTP layer and its auth gate, not by
   schema validation.
 - **Customer Disputes v1 and Payouts v1, wholesale.** Both slices carry
   \`invalidRequest: null\`. Every 400 response in either document returns the
-  generic \`error\` schema, whose \`name\` is free text — not the
-  \`error_400\` component the other eight pin \`INVALID_REQUEST\` with — and
+  generic \`error\` schema, whose \`name\` is free text (not the
+  \`error_400\` component the other eight pin \`INVALID_REQUEST\` with), and
   sandbox confirms neither answers \`INVALID_REQUEST\`:
 
   | Family | Sandbox 400 | Measured |
@@ -1302,25 +1359,29 @@ gate only has to know whether there is a schema to walk.
   was briefly gated on the strength of its 400 responses' *description*
   matching \`error_400\`'s; a description is boilerplate prose and binds
   nothing, and the credentialed run above is what settled it.
-  \`POST /v1/customer/disputes/{id}/accept-claim\` has no body schema here
-  for a second reason: PayPal publishes only \`multipart/form-data\` for it.
+  \`POST /v1/customer/disputes/{id}/accept-claim\`, \`…/provide-evidence\`
+  and \`…/send-message\` have no body schema here for a second reason:
+  PayPal publishes only \`multipart/form-data\` for them.
 - **\`order_tracker_request.capture_id\`'s width and prefix.** It keeps
   \`required\` and \`type\` and loses \`minLength: 1\`, \`maxLength: 50\` and
   \`^[a-zA-Z0-9]*$\`, for the reason parameter patterns go: the emulator's
   own capture ids are \`CAP-8F3K2P\`, and a document that refuses the id the
   emulator just minted would make tracking unreachable. Sandbox does enforce
-  it — \`capture_id: "CAP-STUDIO-1"\` is \`INVALID_REQUEST /capture_id
-  INVALID_PARAMETER_SYNTAX\` there (PR #259) — so this is a deliberate
-  divergence in favour of Studio's readable ids, not an oversight. Presence
+  it: \`capture_id: "CAP-STUDIO-1"\` is \`INVALID_REQUEST /capture_id
+  INVALID_PARAMETER_SYNTAX\` there (PR #259). So this is a deliberate
+  divergence in favor of Studio's readable ids, not an oversight. Presence
   and blank values stay with \`lib/emulator/handlers/tracking.ts\`.
 - **\`qr_config.width\`, \`qr_config.height\` and \`item.quantity\`, every
-  keyword.** The document is stricter here than the API it describes.
-  Sandbox answers \`200\` to \`width: "200"\` and to \`width: 200.5\`, and
-  \`201\` to \`quantity: 2\` — storing it as \`"2"\` — where
-  \`type: integer\` and \`type: string\` would all be refusals (PR #259,
-  credentialed). The bounds and the numeric pattern go with the type,
-  because the walker switches on \`type\` and a keyword it cannot reach is a
-  rule that only looks enforced.
+  keyword.** On the two dimensions the document is stricter than the API
+  it describes: sandbox answers \`200\` to \`width: "200"\` and to
+  \`width: 200.5\`, where \`type: integer\` would be a refusal (PR #259,
+  credentialed). The bounds go with the type, because the walker switches
+  on \`type\` and a keyword it cannot reach is a rule that only looks
+  enforced. \`item.quantity\` is not handed over for its type: sandbox
+  answers \`201\` to \`quantity: 2\` and stores \`"2"\`, and the walker reads
+  a number in a string field as that same text (#313). It is handed over
+  for its \`maxLength: 14\`, which no measurement backs (#475); the pattern
+  that went with it is restated in the handler (#266).
   \`lib/emulator/handlers/invoicing.ts\` owns all three.
 - **\`format\`, \`default\`, \`readOnly\`, \`deprecated\`, \`uniqueItems\`.**
   PayPal's \`format\` values are internal type names
@@ -1329,10 +1390,22 @@ gate only has to know whether there is a schema to walk.
   request validity.
 - **\`additionalProperties\`.** No request schema in any of these slices sets
   \`additionalProperties: false\`, and PayPal publishes no 400 issue name for
-  an unrecognised field, so the emulator accepts unknown fields rather than
-  inventing a rejection. Fields PayPal explicitly refuses are refused: the
-  specs express those as \`not: { anyOf: [{ required: [...] }] }\`, which maps
-  to the documented \`NOT_SUPPORTED\` issue.
+  an unrecognized field, so the emulator accepts unknown fields rather than
+  inventing a rejection. It does not keep them either: sandbox answers
+  \`201\` to an undeclared key on a product, a plan, a billing cycle, its
+  \`pricing_scheme\`, an order and a purchase unit, and no response or later
+  read carries it (#378, measured 2026-10-01), so the router hands each
+  handler the body with every field these slices do not declare removed
+  (\`documentedBody\` in \`lib/emulator/openapi/index.ts\`, which passes on
+  as sent only the two top-level fields its \`VERBATIM_FIELDS\` names, each
+  with its reason). That relies on \`properties\` plus \`allOf\` being every
+  way a request schema here declares a field: no request schema at this pin
+  uses \`oneOf\`, \`anyOf\` outside a \`not\`, or \`additionalProperties\` beside
+  \`properties\`, and \`tests/unit/emulator-openapi.test.ts\` fails if a
+  re-vendor brings one.
+  Fields PayPal explicitly refuses are refused: the specs express those as
+  \`not: { anyOf: [{ required: [...] }] }\`, which maps to the documented
+  \`NOT_SUPPORTED\` issue.
 `;
 
 const CATALOG_README = (
@@ -1528,7 +1601,7 @@ export async function main(argv = process.argv) {
       throw new Error(
         `${slice.out}: the catalog still names a live PayPal authority. ` +
           `Only example VALUES are rewritten to the sandbox host, so this one ` +
-          `is somewhere else in the document — find it, and either widen ` +
+          `is somewhere else in the document. Find it, and either widen ` +
           `sandboxed() to cover that position or drop the field, and say which ` +
           `in the generated README.`,
       );
@@ -1555,16 +1628,25 @@ export async function main(argv = process.argv) {
       });
     }
 
+    // The Bytes columns and the log lines count UTF-8 bytes, what `wc -c`
+    // reports for the file on disk. `String#length` counts UTF-16 code units
+    // and undercounts every non-ASCII character a document carries.
+    const vendoredBytes = Buffer.byteLength(vendored, "utf8").toLocaleString(
+      "en-US",
+    );
+    const catalogBytes = Buffer.byteLength(catalogText, "utf8").toLocaleString(
+      "en-US",
+    );
     rows.push(
-      `| \`${slice.out}\` | \`openapi/${slice.file}\` | ${doc.info?.version ?? "?"} | ${slice.operations.length} | ${vendored.length.toLocaleString("en-US")} | \`${sha.slice(0, 16)}…\` |`,
+      `| \`${slice.out}\` | \`openapi/${slice.file}\` | ${doc.info?.version ?? "?"} | ${slice.operations.length} | ${vendoredBytes} | \`${sha.slice(0, 16)}…\` |`,
     );
     const emulated = catalog.operations.filter((one) => one.emulated).length;
     catalogRows.push(
-      `| \`${slice.out}\` | ${catalog.title} | ${catalog.version} | ${catalog.operations.length} | ${emulated} | ${catalogText.length.toLocaleString("en-US")} |`,
+      `| \`${slice.out}\` | ${catalog.title} | ${catalog.version} | ${catalog.operations.length} | ${emulated} | ${catalogBytes} |`,
     );
     console.log(
-      `${check ? "checked" : "wrote"} ${slice.out}.json (${vendored.length.toLocaleString("en-US")} bytes, ${slice.operations.length} operations) ` +
-        `and catalog/${slice.out}.json (${catalogText.length.toLocaleString("en-US")} bytes, ${catalog.operations.length} operations, ${emulated} emulated)`,
+      `${check ? "checked" : "wrote"} ${slice.out}.json (${vendoredBytes} bytes, ${slice.operations.length} operations) ` +
+        `and catalog/${slice.out}.json (${catalogBytes} bytes, ${catalog.operations.length} operations, ${emulated} emulated)`,
     );
   }
 
@@ -1573,8 +1655,8 @@ export async function main(argv = process.argv) {
     .filter((id, index, all) => all.indexOf(id) !== index);
   if (duplicates.length > 0) {
     throw new Error(
-      `two families publish the same operation id: ${duplicates.join(", ")} — ` +
-        `the Explorer addresses an operation by id alone, so they have to be unique`,
+      `two families publish the same operation id: ${duplicates.join(", ")}. ` +
+        `The Explorer addresses an operation by id alone, so they have to be unique`,
     );
   }
   summaries.sort((a, b) => a.id.localeCompare(b.id));
@@ -1586,7 +1668,7 @@ export async function main(argv = process.argv) {
   );
   emit(indexTarget, indexText, "catalog/index.json");
   console.log(
-    `${check ? "checked" : "wrote"} catalog/index.json (${indexText.length.toLocaleString("en-US")} bytes, ${summaries.length} operations)`,
+    `${check ? "checked" : "wrote"} catalog/index.json (${Buffer.byteLength(indexText, "utf8").toLocaleString("en-US")} bytes, ${summaries.length} operations)`,
   );
 
   // ─── The freshness baseline ─────────────────────────────────────────────────
