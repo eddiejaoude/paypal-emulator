@@ -566,8 +566,12 @@ const TRACKER_PATCH_RUN_624: SandboxComparison = {
     "NOT_PATCHABLE, and a status other than CANCELLED is 400 " +
     "INVALID_REQUEST `/status` INVALID_PARAMETER_VALUE, both now as the " +
     "emulator answers; a member with no `op` is 500 INTERNAL_SERVICE_ERROR " +
-    "with no details, which is a recorded difference. Nothing else about " +
-    "this operation has been compared",
+    "with no details, which is a recorded difference. A credentialed " +
+    "contract run on 2026-10-02 (#623) repeats the first two as steps: " +
+    "both answer as above on both surfaces, and sandbox's NOT_PATCHABLE " +
+    'detail also echoes `value: "/carrier"`, which the emulator does not ' +
+    "yet send (known drift, #612). Nothing else about this operation has " +
+    "been compared",
 };
 
 // ─── The contract scenarios, by the name they carry ──────────────────────────
@@ -940,7 +944,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
       TRACKER_OP_MISSING_REFUSED,
     ],
     scenarios: [ORDERS],
-    driftFields: [],
+    driftFields: ["keyPaths"],
     sandbox: TRACKER_PATCH_RUN_624,
   }),
 
