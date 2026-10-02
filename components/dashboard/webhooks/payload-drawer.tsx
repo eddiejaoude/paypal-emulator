@@ -468,7 +468,7 @@ export function EventDrawer({
               }
               size="lg"
               onClick={() => void reverify()}
-              aria-disabled={reverifyState === "pending"}
+              aria-disabled={reverifyState === "pending" || undefined}
               data-testid="reverify-button"
               className="w-full gap-2 rounded-md font-medium"
             >
@@ -496,7 +496,7 @@ export function EventDrawer({
               }
               size="lg"
               onClick={() => void resend()}
-              aria-disabled={retryUnavailable}
+              aria-disabled={retryUnavailable || undefined}
               title={
                 retryRefused
                   ? "Studio refused to forward this delivery because it failed signature verification. Retrying cannot change that."

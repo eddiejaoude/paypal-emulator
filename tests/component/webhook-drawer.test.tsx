@@ -472,7 +472,7 @@ describe("the retry button's fixed feedback", () => {
       );
     });
     await waitFor(() => expect(retry.textContent).toContain("Forwarded"));
-    expect(retry.getAttribute("aria-disabled")).toBe("false");
+    expect(retry.getAttribute("aria-disabled")).toBeNull();
     expect(document.activeElement).toBe(retry);
   });
 
@@ -641,6 +641,7 @@ describe("the re-verify button's failure feedback", () => {
     await waitFor(() =>
       expect(reverify.textContent).toContain("Re-verify signature"),
     );
+    expect(reverify.getAttribute("aria-disabled")).toBeNull();
     expect(document.activeElement).toBe(reverify);
   });
 });
