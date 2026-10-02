@@ -118,10 +118,13 @@ local counterpart:
   Some exact `details[].issue` combinations still differ from sandbox, and
   optional response fields are not exhaustive.
 - The credentialed contract suite compares representative OAuth, Orders,
-  billing, and webhook behavior. Post-approval capture, refund, and void flows
-  are covered by emulator tests rather than a headless sandbox comparison,
-  because sandbox has no headless buyer approval and the contract sandbox app
-  has no Advanced Credit and Debit Card to stand in for one. The
+  billing, and webhook behavior, and the capture, tracking, and refund path a
+  card order reaches without a buyer: a CAPTURE order that names a card
+  captures in its create call, which the contract sandbox app did when it was
+  checked on 2026-10-01. The authorization path and a capture after buyer
+  approval are covered by emulator tests rather than a sandbox comparison,
+  because sandbox has no headless buyer approval and authorizes a card order
+  in its create call where the emulator does not yet. The
   [compatibility evidence matrix](/docs/compatibility) records that as a
   `not verified` row per operation rather than leaving it to this paragraph.
 
