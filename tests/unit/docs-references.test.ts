@@ -746,6 +746,19 @@ describe("UI labels the docs quote in bold", () => {
     ]);
   });
 
+  // An explicit timeout, because this test's cost is CPU, not waiting:
+  // `renderedText()` parses and walks every file in `UI_SOURCES` with the
+  // TypeScript compiler. Measured on an M4 Pro: about 200ms alone, about
+  // 500ms under coverage instrumentation, 629ms to 1974ms across 20 full
+  // `npm run test:unit` runs with other suites sharing the CPU, and 5771ms
+  // once inside a full `COVERAGE=1` run on a loaded machine, which tripped
+  // vitest's default 5s and failed a commit that changed one PNG (#656).
+  // The test is synchronous, and vitest checks the budget only after a
+  // synchronous test returns (`withTimeout` in `@vitest/runner`), so this
+  // cannot stop a hang; it only decides how slow a finished parse may be
+  // before it fails the run. 30s is about 15x the worst full-run time and
+  // 5x the outlier, so a time past it points at a regression, not load.
+  // The parse has one caller, so caching it would save nothing.
   it("every label a doc quotes is text the app renders", () => {
     const rendered = renderedText();
     // The population is the one `DOC_FILES` declares, repo docs included.
@@ -775,7 +788,7 @@ describe("UI labels the docs quote in bold", () => {
         `${label.file}:${label.line}: **${label.text}** is on no surface`,
     );
     expect(drifted, drifted.join("\n")).toEqual([]);
-  });
+  }, 30_000);
 
   it("carries no allowlist entry the docs have stopped quoting", () => {
     // Same reasoning as the path allowlist: an entry the docs no longer name

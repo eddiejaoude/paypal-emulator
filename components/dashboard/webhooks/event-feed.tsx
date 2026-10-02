@@ -97,7 +97,18 @@ export function EventFeed({
                 <th className="min-w-[9.5rem] whitespace-nowrap px-5 py-3.5 text-left font-medium text-zinc-400">
                   Timestamp
                 </th>
-                <th className="px-5 py-3.5 text-left font-medium text-zinc-400" />
+                {/* Named for a screen reader only: the chevron is a cue
+                    for the row, which opens the event's drawer, so the
+                    visible header stays empty, but an unnamed column is
+                    announced as nothing (axe empty-table-header, #640).
+                    `relative` makes this cell the sr-only label's
+                    containing block. Without it the absolutely positioned
+                    label escapes the overflow-x-auto wrapper, sits at the
+                    table's right edge, and scrolls the whole document
+                    sideways on a phone. */}
+                <th className="relative px-5 py-3.5 text-left font-medium text-zinc-400">
+                  <span className="sr-only">Details</span>
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-800">

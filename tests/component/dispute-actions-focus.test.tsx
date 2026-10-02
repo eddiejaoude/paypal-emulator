@@ -1,6 +1,6 @@
 import type { ComponentProps } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
   acceptClaim,
@@ -418,6 +418,12 @@ describe("a settled dispute action after focus moved on (#577)", () => {
         screen.getByRole("button", { name: "Message" }).matches(":disabled"),
       ).toBe(false),
     );
+    // That commit can reach the DOM before its passive effects run: on a
+    // busy machine waitFor resolved first, so the settle effect had not yet
+    // seen focus on Elsewhere, and the rerender below flushed it with focus
+    // on the body instead (#743). Flush it here, while focus is still
+    // Elsewhere, so both assertions check the effect's real decision.
+    await act(async () => {});
     expect(document.activeElement).toBe(elsewhere);
 
     // The destination must be cleared even though it was not taken: once
