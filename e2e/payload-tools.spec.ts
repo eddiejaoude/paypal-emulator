@@ -100,7 +100,8 @@ test.describe("API Requests inspector", () => {
     const clip = await page.evaluate(() => navigator.clipboard.readText());
     expect(clip).toContain("curl -X POST");
     expect(clip).toContain("/api/paypal/v2/checkout/orders?e2e-curl=1");
-    expect(clip).toContain("Authorization: Bearer $PAYPAL_ACCESS_TOKEN");
+    // Double quotes, so the shell expands the variable (#632).
+    expect(clip).toContain(`-H "Authorization: Bearer $PAYPAL_ACCESS_TOKEN"`);
     expect(clip).toContain('"value":"12.34"');
     // The real (already-redacted) credential never appears
     expect(clip).not.toContain(token);

@@ -95,15 +95,31 @@ test.describe("WebKit", () => {
     // "Sep 4, 02:05:38 PM". Both feeds render fmtTimeWithSeconds in their
     // last data column, so this fails in exactly the engine that diverged,
     // even on a React build whose hydration warning is not minified.
-    for (const route of ["/dashboard/webhooks", "/dashboard/requests"]) {
+    //
+    // The cell is found by its column header, not by its text: a path cell
+    // whose random order id ends in "AM" or "PM" (ORD-2UU0PM) matched a
+    // text filter first and failed this test on the path (#607).
+    for (const [route, column] of [
+      ["/dashboard/webhooks", "Timestamp"],
+      ["/dashboard/requests", "Time"],
+    ] as const) {
       await page.goto(route);
 
-      const cell = page
+      const header = page.getByRole("columnheader", {
+        name: column,
+        exact: true,
+      });
+      const table = page.getByRole("table").filter({ has: header });
+      // Every body row has one td per th and no colspan, so the header's
+      // cellIndex is the timestamp cell's index in each row.
+      const columnIndex = await header.evaluate(
+        (th: HTMLTableCellElement) => th.cellIndex,
+      );
+      const cell = table
         .locator("tbody tr")
         .first()
         .locator("td")
-        .filter({ hasText: /(AM|PM)$/ })
-        .first();
+        .nth(columnIndex);
 
       await expect(cell).toHaveText(
         /^[A-Z][a-z]{2} \d{1,2}, \d{2}:\d{2}:\d{2} (AM|PM)$/,

@@ -1017,12 +1017,13 @@ describe("Subscriptions v1", () => {
         .map((operation) => operation.id.split(" ")[1]?.split("/")[2])
         .every((family) => family === "billing"),
     ).toBe(true);
-    // The same, one axis along: the patch-path name belongs to the three v1
-    // slices #418 measured, so exactly the operations of those slices carry
-    // it. Orders v2 publishes a `patch` too and must NOT, because its
-    // measured answer is its handler's 422 (`INVALID_JSON_POINTER_FORMAT`)
-    // and a gate name here would be the v1 answer wearing this family's
-    // badge.
+    // The same, one axis along: the patch-path name belongs to the two v1
+    // slices that still answer it (#418), so exactly the operations of those
+    // slices carry it. Orders v2 and Webhooks v1 publish a `patch` too and
+    // must NOT, because each measured answer is its handler's: Orders v2's
+    // 422 (`INVALID_JSON_POINTER_FORMAT`) and Webhooks v1's legacy
+    // `INVALID_WEBHOOK_PATCH_REQUEST` (#613). A gate name there would be the
+    // Billing and Catalog answer wearing another family's badge.
     expect(
       [
         ...new Set(
@@ -1033,11 +1034,16 @@ describe("Subscriptions v1", () => {
           ),
         ),
       ].sort(),
-    ).toEqual(["v1/billing", "v1/catalogs", "v1/notifications"]);
-    expect(
-      findOperation("PATCH", ["v2", "checkout", "orders", "ORD-1"])?.issues
-        .patchPath,
-    ).toBeNull();
+    ).toEqual(["v1/billing", "v1/catalogs"]);
+    for (const segments of [
+      ["v2", "checkout", "orders", "ORD-1"],
+      ["v1", "notifications", "webhooks", "WH-1"],
+    ]) {
+      expect(
+        findOperation("PATCH", segments)?.issues.patchPath,
+        segments.join("/"),
+      ).toBeNull();
+    }
   });
 
   it("gates the transaction list without taking over its window rules", () => {

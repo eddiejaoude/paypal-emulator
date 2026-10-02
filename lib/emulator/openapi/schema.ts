@@ -63,9 +63,11 @@ export interface Schema {
  * for a body it could not parse, `bodyViolations` sends it for a body that
  * parsed into the wrong JSON type, and the walker sends it for a JSON-patch
  * member that is not an object (MISMATCH_ISSUES). PayPal's own, verbatim from
- * its `MALFORMED_REQUEST_JSON` example.
+ * its `MALFORMED_REQUEST_JSON` example. Exported for the one handler that
+ * answers the same issue itself: a webhook patch `path` that is a structure
+ * (lib/emulator/handlers/webhooks.ts, #613).
  */
-const MALFORMED_BODY = "The request JSON is not well formed.";
+export const MALFORMED_BODY = "The request JSON is not well formed.";
 
 /**
  * PayPal's descriptions for the issues a schema violation can raise, verbatim
@@ -182,10 +184,11 @@ const MISMATCH_ISSUES: Record<string, ValidationIssue> = {
 /**
  * The one wrong-typed value whose name is the FAMILY's rather than the
  * type's, so it comes from `IssueVocabulary.patchPath` instead of the table
- * above: a patch `path` that is not a string. The four v1 patch families
- * answer `400 /0/path INVALID_PATCH_PATH` and Orders v2 answers
- * `422 path INVALID_JSON_POINTER_FORMAT` from its handler (#418, measured);
- * lib/emulator/validate.ts carries both readings.
+ * above: a patch `path` that is not a string. The Billing and Catalog v1
+ * patch routes answer `400 /0/path INVALID_PATCH_PATH` (#418, measured).
+ * Orders v2 answers `422 path INVALID_JSON_POINTER_FORMAT` and Webhooks v1
+ * the legacy `400 INVALID_WEBHOOK_PATCH_REQUEST` (#418 and #613, measured),
+ * both from their handlers; lib/emulator/validate.ts carries the readings.
  */
 const PATCH_PATH_TYPE = "patch/path";
 

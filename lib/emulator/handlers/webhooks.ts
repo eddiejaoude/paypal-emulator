@@ -38,6 +38,7 @@ import {
   validate,
   validationFailure,
 } from "@/lib/emulator/validate";
+import { MALFORMED_BODY } from "@/lib/emulator/openapi/schema";
 import {
   asObject,
   asString,
@@ -191,17 +192,39 @@ export async function handlePatchWebhookEndpoint(
   // `400 INVALID_REQUEST` at `/op`, MISSING_REQUIRED_PARAMETER (#433).
   //
   // The 400 wears this family's LEGACY envelope, where the code is the
-  // `name` and `details[]` is empty. That part is INFERRED and not
-  // measured: the probe recorded the status and the code, and the envelope
-  // position comes from this family's own 404, which was observed sending
-  // exactly that shape (#218 B.2). lib/emulator/wire.ts `legacyRefusal`
-  // carries the split and says what judges it.
+  // `name` and `details[]` is empty. #418 inferred that from this family's
+  // own 404 (#218 B.2), and #613's probe observed it. lib/emulator/wire.ts
+  // `legacyRefusal` carries the split.
   if (operations.length === 0) {
     return legacyRefusal(
       400,
       "WEBHOOK_PATCH_REQUEST_NO_CHANGE",
       "The patch request asks for no change. Send a replace operation for " +
         "/url or /event_types.",
+    );
+  }
+
+  // A `path` that is not a string, which sandbox splits by its JSON TYPE
+  // (#613, credentialed, 2026-10-01, three probe rounds, the same answer
+  // every round). The slice hands `patch.path` to this handler
+  // (`handlerOwned` in scripts/vendor-openapi.mjs) because neither answer is
+  // the gate's to give.
+  //
+  // A structure first, and across every member before any of them is
+  // applied: `{}` and `["/url"]` are `400 INVALID_REQUEST` at `/0/path`,
+  // MALFORMED_REQUEST_JSON, the deserializer's refusal, which is the layer
+  // the gate stands in for and so the one that answers ahead of a rule
+  // about any single operation. Sandbox echoes no `value` here. Member 0 is
+  // MEASURED; the index for a later member (`/1/path`, ...) is INFERRED from
+  // that deserializer-layer reading, since every probe sent the structure
+  // as the first operation, so the next probe should hold that row open.
+  const structured = operations.findIndex((raw) => {
+    const path = asObject(raw).path;
+    return typeof path === "object" && path !== null;
+  });
+  if (structured !== -1) {
+    return validationFailure(
+      invalid("MALFORMED_REQUEST_JSON", `/${structured}/path`, MALFORMED_BODY),
     );
   }
 
@@ -218,6 +241,19 @@ export async function handlePatchWebhookEndpoint(
           `The operation cannot be honored: a webhook supports only "replace" (got "${asString(op.op) || String(op.op)}").`,
           op.op,
         ),
+      );
+    }
+
+    // A scalar, `null`, or no `path` at all: the LEGACY envelope, as the
+    // no-op above, with an empty `details[]`, so a client branches on
+    // `name`. `42`, `true`, `null` and an absent `path` all measured this,
+    // and so did a second operation carrying `path: 42` after a valid
+    // first one. The message is sandbox's, verbatim.
+    if (typeof op.path !== "string") {
+      return legacyRefusal(
+        400,
+        "INVALID_WEBHOOK_PATCH_REQUEST",
+        "The patch request is malformed",
       );
     }
 
@@ -259,8 +295,10 @@ export async function handlePatchWebhookEndpoint(
     return validationFailure(
       invalid(
         "FIELD_NOT_PATCHABLE",
-        asString(op.path) || "path",
-        `Field cannot be patched: a webhook accepts /url and /event_types (got "${asString(op.path) || String(op.path)}").`,
+        // `|| "path"` keeps an empty `path` from going out as `field: ""`.
+        // What sandbox answers for a non-pointer string is #692's to measure.
+        op.path || "path",
+        `Field cannot be patched: a webhook accepts /url and /event_types (got "${op.path}").`,
         op.path,
       ),
     );
