@@ -2,8 +2,9 @@
  * The webhook drawer's motion contract (#523): a directed pipeline for the
  * four independent delivery states, evidence links for the ids the payload
  * carries, an optimistic row while a retry is in flight, retry feedback
- * whose geometry cannot move, and the re-verify button's failure feedback
- * (#573).
+ * whose geometry cannot move, the re-verify button's failure feedback
+ * (#573), and a settled re-verify outcome that survives the footer swap
+ * (#651).
  *
  * jsdom cannot see a media query or play a transition, so what is asserted
  * here is the mechanism, not the pixels: the `starting:` entry styles and
@@ -480,19 +481,6 @@ describe("the re-verify button's failure feedback", () => {
     ).toBeTruthy();
   });
 
-  it("announces a settled detail when the answer has no message", async () => {
-    const detail = "PayPal rejected the verification request itself.";
-    await reverifyWith(
-      new Response(JSON.stringify({ verification: "unverified", detail }), {
-        status: 200,
-      }),
-    );
-
-    await waitFor(() =>
-      expect(screen.getByRole("status").textContent).toBe(detail),
-    );
-  });
-
   it("announces the actionable fallback when message and detail are empty", async () => {
     await reverifyWith(
       new Response(JSON.stringify({ message: "", detail: "" }), {
@@ -515,5 +503,108 @@ describe("the re-verify button's failure feedback", () => {
         `Studio could not re-verify this held webhook event's signature. ${DEV_SERVER_NEXT_STEP}`,
       ),
     );
+  });
+});
+
+describe("the re-verify outcome once PayPal settles the delivery", () => {
+  const held = () => event({ verification: "verification-pending" });
+  const detail = "PayPal rejected the verification request itself.";
+
+  // Each row is a settled answer: the reload after re-verify returns an event
+  // that is no longer held, so the footer leaves the re-verify branch (#651).
+  it.each([
+    {
+      settled: "verified and forwarded",
+      answer: { verification: "verified", forwarded: true },
+      reloaded: event({ verification: "verified" }),
+      text: "Verified by PayPal and forwarded to your app.",
+    },
+    {
+      settled: "verified, not forwarded",
+      answer: { verification: "verified", forwarded: false },
+      reloaded: event({ verification: "verified", status: "PENDING" }),
+      text: "Verified by PayPal.",
+    },
+    {
+      settled: "failed",
+      answer: { verification: "failed", blockReason: "signature-failed" },
+      reloaded: event({
+        verification: "failed",
+        status: "BLOCKED",
+        blockReason: "signature-failed",
+      }),
+      text: "PayPal says this signature does NOT verify. Not forwarded.",
+    },
+    {
+      settled: "unverified, with only a detail",
+      answer: { verification: "unverified", detail },
+      reloaded: event({
+        verification: "unverified",
+        status: "BLOCKED",
+        blockReason: "unverified-tunnel",
+      }),
+      text: detail,
+    },
+  ])(
+    "keeps the $settled outcome in the same live region after the footer swaps",
+    async ({ answer, reloaded, text }) => {
+      await openDrawer(held());
+      // The live region exists before the answer does, so the answer is
+      // announced as a change to it.
+      const status = screen.getByRole("status");
+      actions.detail.mockResolvedValue(reloaded);
+      fetchMock.mockResolvedValue(
+        new Response(JSON.stringify(answer), { status: 200 }),
+      );
+
+      fireEvent.click(screen.getByTestId("reverify-button"));
+
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: /Retry forward/ }),
+        ).toBeTruthy(),
+      );
+      expect(actions.detail).toHaveBeenCalledTimes(2);
+      expect(screen.queryByTestId("reverify-button")).toBeNull();
+      expect(screen.getByRole("status")).toBe(status);
+      expect(status.textContent).toBe(text);
+    },
+  );
+
+  it("does not bring the outcome back once the retry banner resets", async () => {
+    await openDrawer(held());
+    actions.detail.mockResolvedValue(event({ verification: "verified" }));
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ verification: "verified" }), {
+        status: 200,
+      }),
+    );
+    fireEvent.click(screen.getByTestId("reverify-button"));
+    const retry = await screen.findByRole("button", { name: /Retry forward/ });
+    const status = screen.getByRole("status");
+    expect(status.textContent).toBe("Verified by PayPal.");
+
+    // The retry banner resets to idle after 3s. Only then would a re-verify
+    // answer left in state reappear, so the clock has to reach that reset.
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      fetchMock.mockResolvedValueOnce(
+        new Response(JSON.stringify({ ok: true }), { status: 200 }),
+      );
+      fireEvent.click(retry);
+      await waitFor(() =>
+        expect(status.textContent).toBe(
+          "Recorded. The newest attempt is at the top of the timeline.",
+        ),
+      );
+
+      await act(() => vi.advanceTimersByTimeAsync(3_000));
+      expect(
+        screen.getByRole("button", { name: /Retry forward/ }),
+      ).toBeTruthy();
+      expect(status.textContent).toBe("");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
