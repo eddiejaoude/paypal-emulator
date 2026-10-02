@@ -283,8 +283,13 @@ type GateOptions = {
   env?: Record<string, string>;
   /** Contents of the global config git finds through a synthetic HOME. */
   globalGitConfig?: string;
-  /** A tracked file rewritten after the base commit. */
-  patch?: { path: string; contents: string };
+  /** Tracked files written after the base commit, in one commit. */
+  patches?: readonly { path: string; contents: string }[];
+  /**
+   * Records added to the report beside the passing default, each written to
+   * disk too so the phantom-key refusal stays out of the way.
+   */
+  report?: Record<string, Measured>;
 };
 
 /** `lib/**` branches a full point clear of its floor: every row passes, `ok`. */
@@ -306,6 +311,7 @@ function runGate(options: GateOptions = {}): GateRun {
         { lines: { hit: 10, of: 10 }, branches: { hit: 10, of: 10 } },
       ]),
     ),
+    ...options.report,
   };
   mkdirSync(join(dir, "coverage", "merged"), { recursive: true });
   for (const path of Object.keys(files)) {
@@ -341,9 +347,12 @@ function runGate(options: GateOptions = {}): GateRun {
     };
     git("add", "--all");
     git("commit", "--quiet", "-m", "base");
-    if (options.patch) {
+    if (options.patches?.length) {
       git("switch", "--quiet", "-c", "topic");
-      writeFileSync(join(dir, options.patch.path), options.patch.contents);
+      for (const { path, contents } of options.patches) {
+        mkdirSync(join(dir, dirname(path)), { recursive: true });
+        writeFileSync(join(dir, path), contents);
+      }
       git("add", "--all");
       git("commit", "--quiet", "-m", "patch");
     }
@@ -780,15 +789,17 @@ describe("the gate's git environment (#243)", () => {
     const run = runGate({
       git: true,
       globalGitConfig: config,
-      patch: {
-        path: "lib/a.ts",
-        contents:
-          "export const measured = true;\n" +
-          "export const one = 1;\n" +
-          "export const two = 2;\n" +
-          "export const three = 3;\n" +
-          "export const four = 4;\n",
-      },
+      patches: [
+        {
+          path: "lib/a.ts",
+          contents:
+            "export const measured = true;\n" +
+            "export const one = 1;\n" +
+            "export const two = 2;\n" +
+            "export const three = 3;\n" +
+            "export const four = 4;\n",
+        },
+      ],
     });
 
     expect(run.status, run.stderr).toBe(0);
@@ -840,5 +851,103 @@ describe("the gate's git environment (#243)", () => {
     expect(control.status, control.stderr).toBe(0);
     expect(control.stdout).toContain("No covered new lines");
     expect(run.stdout).toBe(control.stdout);
+  });
+});
+
+/**
+ * `components/b.tsx` is in the report with a DA entry on line 1 only, the
+ * shape the merged report gives a TSX file whose JSX it does not count, and
+ * the patch adds lines 2 and 3 to it: the file is covered, none of its new
+ * lines is executable. `lib/types.ts` is new and in no report at all. These
+ * are the two files #757 found printed under one label, "no lcov record".
+ */
+const UNMEASURED = "components/b.tsx";
+const UNREPORTED = "lib/types.ts";
+const SKIPPED_PATCHES = [
+  {
+    path: UNMEASURED,
+    contents:
+      "export const measured = true;\n" +
+      "export const View = () => (\n" +
+      "  <p>new</p>);\n",
+  },
+  { path: UNREPORTED, contents: "export type Added = string;\n" },
+];
+const UNMEASURED_RECORD: Record<string, Measured> = {
+  [UNMEASURED]: { lines: { hit: 1, of: 1 }, branches: { hit: 0, of: 0 } },
+};
+
+/** Each skipped file, keyed to the label of the `_Skipped (label): …_` line naming it. */
+function skippedLabels(stdout: string): Map<string, string> {
+  const labels = new Map<string, string>();
+  for (const line of stdout.split("\n")) {
+    const skipped = line.match(/^_Skipped \((.+?)\): (.+)_$/);
+    if (!skipped) continue;
+    for (const file of (skipped[2] ?? "").matchAll(/`([^`]+)`/g)) {
+      labels.set(file[1] ?? "", skipped[1] ?? "");
+    }
+  }
+  return labels;
+}
+
+describe("the patch section's skipped files (#757)", () => {
+  it.each([
+    {
+      boundary:
+        "with no measured new line, so the note stands in for the table",
+      patches: SKIPPED_PATCHES,
+      table: false,
+    },
+    {
+      boundary: "beside a measured file, so the table prints",
+      patches: [
+        ...SKIPPED_PATCHES,
+        {
+          path: "lib/a.ts",
+          contents:
+            "export const measured = true;\nexport const one = 1;\nexport const two = 2;\n",
+        },
+      ],
+      table: true,
+    },
+  ])(
+    "labels a covered file with no executable new line apart from an unreported one, $boundary",
+    ({ patches, table }) => {
+      const run = runGate({ git: true, report: UNMEASURED_RECORD, patches });
+      const labels = skippedLabels(run.stdout);
+
+      expect(run.status, run.stderr).toBe(0);
+      expect([...labels.keys()].toSorted(), run.stdout).toEqual(
+        [UNMEASURED, UNREPORTED].toSorted(),
+      );
+      // The defect itself: one label for both reasons.
+      expect(labels.get(UNMEASURED)).not.toBe(labels.get(UNREPORTED));
+      // The file with no record is still named as missing from the report, and
+      // the one with a record is not.
+      expect(labels.get(UNREPORTED)).toMatch(/not in the merged report/);
+      expect(labels.get(UNMEASURED)).not.toMatch(/not in|no lcov record/);
+      expect(run.stdout.includes("| `lib/a.ts` | 2 / 2 | 100.00% |")).toBe(
+        table,
+      );
+      // With no table, the note says how many changed files went uncounted, so
+      // an empty patch section is not read as having measured them.
+      const note = run.stdout
+        .split("\n")
+        .find((line) => line.includes("nothing to gate"));
+      if (table) expect(note).toBeUndefined();
+      else expect(note).toMatch(/\b2 changed files\b.*\b1 .*\b1 /);
+    },
+  );
+
+  it("counts one skipped file in the singular", () => {
+    const run = runGate({
+      git: true,
+      report: UNMEASURED_RECORD,
+      patches: SKIPPED_PATCHES.filter(({ path }) => path === UNMEASURED),
+    });
+
+    expect(run.status, run.stderr).toBe(0);
+    expect([...skippedLabels(run.stdout).keys()]).toEqual([UNMEASURED]);
+    expect(run.stdout).toMatch(/nothing to gate\. 1 changed file was skipped/);
   });
 });
