@@ -273,10 +273,32 @@ function tokenizeShell(code: string): Token[] {
   let i = 0;
   // Whether the next word is a command rather than one of its arguments.
   let atCommand = true;
+  // Whether the scanner is still inside a `VAR=` word's value: no gap since
+  // the `=`, so a quoted run or a bare word here is more of that value
+  // (`NODE_OPTIONS="--import ./x.mjs"`), not an argument that closes the
+  // command slot the prefix left open.
+  let inAssignment = false;
 
   while (i < n) {
     const c = code.charAt(i);
     const previous = code.charAt(i - 1);
+
+    // A line continuation: a backslash with nothing after it on the line.
+    // It joins the next line to this command, so it is not a word and
+    // leaves the command slot exactly as it was: after an environment
+    // prefix the command is still to come, after an argument it is not.
+    // A backslash before anything else escapes that character (`\$HOME`)
+    // and is read as a word, as it always was.
+    if (
+      c === "\\" &&
+      (i + 1 === n ||
+        code.charAt(i + 1) === "\n" ||
+        (code.charAt(i + 1) === "\r" && code.charAt(i + 2) === "\n"))
+    ) {
+      tokens.push({ text: c, type: "plain" });
+      i++;
+      continue;
+    }
 
     // Whitespace runs stay plain. A newline starts a new command unless the
     // line was continued with a backslash, where what follows is still the
@@ -286,6 +308,7 @@ function tokenizeShell(code: string): Token[] {
       while (j < n && /\s/.test(code.charAt(j))) j++;
       const gap = code.slice(i, j);
       if (gap.includes("\n") && previous !== "\\") atCommand = true;
+      inAssignment = false;
       tokens.push({ text: gap, type: "plain" });
       i = j;
       continue;
@@ -303,7 +326,8 @@ function tokenizeShell(code: string): Token[] {
       continue;
     }
 
-    // A quoted argument, escapes included.
+    // A quoted argument, escapes included. Inside an assignment's value it
+    // is the value, and the command slot stays as the prefix left it.
     if (c === '"' || c === "'") {
       let j = i + 1;
       while (j < n) {
@@ -318,7 +342,7 @@ function tokenizeShell(code: string): Token[] {
         j++;
       }
       tokens.push({ text: code.slice(i, j), type: "string" });
-      atCommand = false;
+      if (!inAssignment) atCommand = false;
       i = j;
       continue;
     }
@@ -342,6 +366,7 @@ function tokenizeShell(code: string): Token[] {
         if (SHELL_SEPARATORS.includes(b)) opensCommand = true;
       }
       atCommand = opensCommand;
+      inAssignment = false;
       i = j;
       continue;
     }
@@ -358,6 +383,12 @@ function tokenizeShell(code: string): Token[] {
     const word = code.slice(i, j);
     i = j;
 
+    // The rest of an assignment's value after a quoted run (`A="x"y`).
+    if (inAssignment) {
+      tokens.push({ text: word, type: "plain" });
+      continue;
+    }
+
     // `VAR=value`, wherever it appears: the name is coloured, the value is
     // not, and an environment prefix leaves the command slot open for the
     // command it prefixes (`STUDIO_OFFLINE=1 npm run dev`).
@@ -365,6 +396,7 @@ function tokenizeShell(code: string): Token[] {
     if (name !== undefined) {
       tokens.push({ text: name, type: "type" });
       tokens.push({ text: word.slice(name.length), type: "plain" });
+      inAssignment = true;
       continue;
     }
     if (atCommand) {
