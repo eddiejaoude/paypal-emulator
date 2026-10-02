@@ -819,6 +819,10 @@ function firstMisplaced(
 ): Pick<MisplacedValue, "sent" | "value"> | null {
   if (value === null || value === undefined) return null;
   const branches = candidates.flatMap((schema) => branchesOf(schema, schemas));
+  if (declaresString(branches)) {
+    if (typeof value !== "object") return null;
+    return { sent: Array.isArray(value) ? "array" : "object", value };
+  }
   if (branches.some((branch) => branch.type === "boolean")) {
     if (readAsBoolean(value) !== undefined) return null;
     const sent = Array.isArray(value)
@@ -831,8 +835,6 @@ function firstMisplaced(
     return { sent, value };
   }
   if (typeof value !== "object") return null;
-  if (declaresString(branches))
-    return { sent: Array.isArray(value) ? "array" : "object", value };
 
   if (Array.isArray(value)) {
     const items = branches.flatMap((branch) =>
@@ -998,8 +1000,10 @@ function branchesOf(schema: Schema, schemas: Schemas): Schema[] {
 
 /**
  * Whether a value lands in a string field: one answer for the coercion of a
- * scalar (`declaredOnly`) and the refusal of a structure (`firstMisplaced`),
- * so the two cannot disagree about which fields are strings.
+ * scalar (`declaredOnly`) and the refusal of a value (`firstMisplaced`), so
+ * the two cannot disagree about which fields are strings. Both ask it
+ * before they ask whether the field is a boolean, so a field declaring
+ * both is read as text by each.
  */
 function declaresString(branches: Schema[]): boolean {
   return branches.some((branch) => branch.type === "string");

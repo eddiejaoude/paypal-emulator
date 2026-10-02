@@ -396,9 +396,10 @@ const ROUTE_DECORATION: Record<string, LinkDecoration> = {
 /**
  * The deserializer's refusal of a value it could not read into the declared
  * type, in the envelope each family answers it with. `details` is its one
- * detail, MALFORMED_REQUEST_JSON for a structure or INVALID_PARAMETER_VALUE
- * for a value no boolean is read from; `MisplacedValue` in
- * lib/emulator/openapi/schema.ts has the measurements behind both.
+ * detail, MALFORMED_REQUEST_JSON for a structure or a fraction where a
+ * boolean belongs, or INVALID_PARAMETER_VALUE for text no boolean is read
+ * from; `MisplacedValue` in lib/emulator/openapi/schema.ts has the
+ * measurements behind all three.
  *
  *   v1 families           `400 INVALID_REQUEST` with `links: []`, on every
  *                         probe for #662 (Catalog Products, Subscriptions,
