@@ -2,6 +2,7 @@ import { test, expect } from "./support/coverage-fixture";
 import {
   expectNoSeriousA11yViolations,
   expectNoViolationsOfRule,
+  fitToViewport,
 } from "./support/axe";
 import { SETTINGS_TABS, settingsUrl } from "./support/settings";
 import { MOCK, approvedSubscription, authed, createOrder } from "./support/api";
@@ -171,10 +172,15 @@ test.describe("Accessibility", () => {
     }
   });
 
-  // Both surfaces below render their labels only when the data carries the
-  // field, so a route audit over a fixture without it passes while checking
-  // nothing (#574). Each audit first proves the conditional field is on
-  // screen, then runs the contrast rule alone so the failure names it.
+  // Both contrast pins below, the drawer's and the subscription status
+  // reason's, audit labels rendered only when the data carries the field, so
+  // a route audit over a fixture without it passes while checking nothing
+  // (#574). Each first proves the conditional field is on screen, then runs
+  // the contrast rule alone so the failure names it. The describe also holds
+  // the page-wide audit of the open drawer, which runs every rule and proves
+  // no conditional field. It lives under reduced motion for the reason
+  // inside: since #669 contrast actually runs on that audit, and in motion
+  // it fails on the fading rows axe catches mid-fade, not on the drawer.
   test.describe("webhook drawer under reduced motion", () => {
     // Audit the drawer at rest. In motion axe measures in-flight color: it
     // read the fading attempt rows at 1.8:1. Reduced motion stops the slide
@@ -182,7 +188,7 @@ test.describe("Accessibility", () => {
     // motion-reduce, so each run audits the same settled grid.
     test.use({ contextOptions: { reducedMotion: "reduce" } });
 
-    test("webhook resource tiles and the retries caption meet text contrast", async ({
+    test("the webhook drawer, resource tiles and retries caption included, meets text contrast", async ({
       page,
     }) => {
       // Capture events tie back to their order and sale events to their
@@ -203,15 +209,44 @@ test.describe("Accessibility", () => {
           drawer.getByRole("button", { name: delivery.tile }),
         ).toBeVisible();
         await expect(drawer.getByText("retries recorded")).toBeVisible();
-        // Scoped to the meta grid: page-wide, the contrast rule throws on the
-        // capture payload's JSON and checks nothing (#669).
-        await expectNoViolationsOfRule(
+        // Workaround for an axe-core defect (#669): at this project's 1280 by
+        // 720 the payload <pre> runs past the fold inside the scrolling
+        // drawer body, and color-contrast throws instead of checking it.
+        // Upstream and the measurement are on fitToViewport.
+        await fitToViewport(page, drawer);
+        const { passes } = await expectNoViolationsOfRule(
           page,
-          `webhook drawer resource tiles for ${delivery.id}`,
+          `webhook drawer for ${delivery.id}`,
           "color-contrast",
-          '[data-testid="webhook-event-meta"]',
+          '[role="dialog"]',
         );
+        // No error and no violation is also what a rule with nothing to
+        // check returns, so the drawer's text has to be in the passes.
+        expect(
+          passes.flatMap((result) => result.nodes).length,
+          `color-contrast checked text in the drawer for ${delivery.id}`,
+        ).toBeGreaterThan(0);
       }
+    });
+
+    test("the webhook payload drawer has no serious violations while it is open", async ({
+      page,
+    }) => {
+      // The ?event= deep link, not a row click: it opens the same drawer on a
+      // named seeded delivery, so the audit is of one known payload.
+      await page.goto(
+        `/dashboard/webhooks?event=${SAMPLE_EVENTS.captureCompleted}`,
+      );
+
+      const drawer = page.getByRole("dialog", { name: /Webhook event/ });
+      await expect(drawer).toBeVisible();
+      await expect(drawer).toContainText(SAMPLE_EVENTS.captureCompleted);
+      // The same axe-core workaround as the test above (#669).
+      await fitToViewport(page, drawer);
+      await expectNoSeriousA11yViolations(
+        page,
+        "/dashboard/webhooks with the payload drawer open",
+      );
     });
   });
 
@@ -463,6 +498,12 @@ test.describe("Accessibility", () => {
       - text: /Removed:\\s+name:\\s+"Studio Pro",\\s+Added:\\s+name:\\s+"Studio Pro Edited",/
     `);
 
+    // Workaround for an axe-core defect (#669): the diff's code block, a
+    // scroll region inside the scrolling <main>, sits past the fold at this
+    // project's 1280 by 720, and color-contrast threw on its first comment
+    // instead of checking the page. Upstream and the measurement are on
+    // fitToViewport.
+    await fitToViewport(page, page.getByRole("main"));
     await expectNoSeriousA11yViolations(
       page,
       "/dashboard/catalog with unsaved edits",
@@ -533,24 +574,6 @@ test.describe("Accessibility", () => {
       page.getByRole("button", { name: /Approve/ }).first(),
     ).toBeVisible();
     await expectNoSeriousA11yViolations(page, "/approve");
-  });
-
-  test("the webhook payload drawer has no serious violations while it is open", async ({
-    page,
-  }) => {
-    // The ?event= deep link, not a row click: it opens the same drawer on a
-    // named seeded delivery, so the audit is of one known payload.
-    await page.goto(
-      `/dashboard/webhooks?event=${SAMPLE_EVENTS.captureCompleted}`,
-    );
-
-    const drawer = page.getByRole("dialog", { name: /Webhook event/ });
-    await expect(drawer).toBeVisible();
-    await expect(drawer).toContainText(SAMPLE_EVENTS.captureCompleted);
-    await expectNoSeriousA11yViolations(
-      page,
-      "/dashboard/webhooks with the payload drawer open",
-    );
   });
 
   test("the keyboard help overlay and the command palette have no serious violations", async ({

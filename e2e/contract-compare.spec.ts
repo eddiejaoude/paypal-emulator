@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { authed, createOrder, PROXY } from "./support/api";
-import { expectNoSeriousA11yViolations } from "./support/axe";
+import { expectNoSeriousA11yViolations, fitToViewport } from "./support/axe";
 import { MODE_LABEL } from "@/lib/mode-copy";
 
 /**
@@ -182,6 +182,12 @@ test.describe("Compare a sandbox answer with the emulator", () => {
       /^\d{4}-\d{2}-\d{2}$/,
     );
 
+    // Workaround for an axe-core defect (#669): the differences table's
+    // overflow-x-auto wrapper, a scroll region inside the scrolling <main>,
+    // sits past the fold at this project's 1280 by 720, and color-contrast
+    // threw on its first header instead of checking the page. Upstream and
+    // the measurement are on fitToViewport.
+    await fitToViewport(page, page.getByRole("main"));
     await expectNoSeriousA11yViolations(page, "/dashboard/requests/compare");
   });
 });

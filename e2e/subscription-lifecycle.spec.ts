@@ -1017,4 +1017,53 @@ test.describe("Subscribers list paging", () => {
     await expect(page.locator(`tr[id="${rowId(TOTAL)}"]`)).toBeVisible();
     await expect(page.getByText("No subscribers yet.")).toHaveCount(0);
   });
+
+  // A link to one subscriber used to be a bare #<id>, which opened page 1
+  // and found no row for anyone past the first 100 (#586).
+  test("a customer's subscription links open the page that holds the row", async ({
+    page,
+  }) => {
+    await page.goto(
+      `/dashboard/customers/${encodeURIComponent(rowEmail(101))}`,
+    );
+    const link = page.getByRole("link", { name: rowId(101) });
+    await focusByTab(page, link);
+    await page.keyboard.press("Enter");
+
+    await expect(page).toHaveURL(
+      `/dashboard/subscriptions?page=2#${rowId(101)}`,
+    );
+    await expect(
+      page
+        .getByRole("navigation", { name: "subscribers pagination" })
+        .getByText("Page 2 of 2"),
+    ).toBeVisible();
+    await expect(page.locator(`tr[id="${rowId(101)}"]`)).toBeInViewport();
+
+    // The profile's timeline entry for the same subscription goes the same way.
+    await page.goto(
+      `/dashboard/customers/${encodeURIComponent(rowEmail(101))}`,
+    );
+    const entry = page.getByRole("link", { name: "Subscription active" });
+    await focusByTab(page, entry);
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(
+      `/dashboard/subscriptions?page=2#${rowId(101)}`,
+    );
+    await expect(page.locator(`tr[id="${rowId(101)}"]`)).toBeInViewport();
+  });
+
+  // Next hands a repeated parameter over as an array, and an array bound into
+  // the position query threw and rendered the error boundary (found in review).
+  test("a repeated subscription parameter opens the first one's row", async ({
+    page,
+  }) => {
+    await page.goto(
+      `/dashboard/subscriptions?subscription=${rowId(TOTAL)}&subscription=${rowId(101)}`,
+    );
+    await expect(page).toHaveURL(
+      `/dashboard/subscriptions?page=2#${rowId(TOTAL)}`,
+    );
+    await expect(page.locator(`tr[id="${rowId(TOTAL)}"]`)).toBeVisible();
+  });
 });
