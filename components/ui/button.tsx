@@ -54,8 +54,11 @@ interface ButtonStyleProps {
   className?: string;
 }
 
+// `aria-disabled` looks exactly like `disabled`: a button that has to keep
+// focus while it is unavailable (the webhook drawer's footer, #738) uses the
+// attribute instead of the property, and must not read as clickable.
 const BASE =
-  "inline-flex items-center justify-center gap-1.5 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500 disabled:cursor-wait disabled:opacity-50";
+  "inline-flex items-center justify-center gap-1.5 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500 disabled:cursor-wait disabled:opacity-50 aria-disabled:cursor-wait aria-disabled:opacity-50";
 
 const SIZES: Record<ButtonSize, string> = {
   sm: "px-2 py-1 text-[11px]",
