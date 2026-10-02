@@ -483,9 +483,10 @@ describe("GET /v1/notifications/webhooks-events/{id}", () => {
   });
 
   // The resend signs the stored body again, validly, so it must refuse what
-  // the drawer's Retry forward refuses, with the same reason. The handler
-  // reaches two refusals: a failed signature (every forged test lands here)
-  // and an unverified tunnel delivery.
+  // the drawer's Retry forward refuses, with the same reason. These are two of
+  // the four refusals forwardBlockReason can return, enough to show the
+  // handler refuses with the policy's reason; the branches themselves are
+  // pinned in webhook-policy.test.ts.
   it.each([
     [
       "an invalid signature test",
