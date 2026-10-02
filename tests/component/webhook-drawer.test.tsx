@@ -386,7 +386,7 @@ describe("the retry button's fixed feedback", () => {
       );
     });
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Forwarded!" })).toBeTruthy(),
+      expect(screen.getByRole("button", { name: "Forwarded" })).toBeTruthy(),
     );
     expect(screen.queryByTestId("attempt-in-flight")).toBeNull();
     // The drawer's own event is re-fetched so the recorded attempt lands,

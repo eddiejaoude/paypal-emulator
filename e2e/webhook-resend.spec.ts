@@ -173,9 +173,9 @@ test.describe("Retry forward", () => {
     await retry.click();
 
     // The button reports the app's answer, not an optimistic label.
-    await expect(
-      dialog.getByRole("button", { name: "Forwarded!" }),
-    ).toBeVisible({ timeout: 15_000 });
+    await expect(dialog.getByRole("button", { name: "Forwarded" })).toBeVisible(
+      { timeout: 15_000 },
+    );
 
     await expect
       .poll(async () => (await deliveriesFor(request, id)).length, {
