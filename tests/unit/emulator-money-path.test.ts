@@ -425,32 +425,64 @@ describe("POST /v2/checkout/orders — request validation", () => {
     expect(twoUnits.status).toBe(201);
   });
 
-  it("still refuses a code with a digit, a symbol or a blank in any money field", async () => {
-    for (const code of ["us1", "US$", "U D", "   "]) {
-      const res = await create({
-        intent: "CAPTURE",
-        purchase_units: [
-          {
-            amount: {
-              currency_code: "USD",
-              value: "1.00",
-              breakdown: { item_total: { currency_code: code, value: "1.00" } },
+  type Money = { currency_code: string; value: string };
+  type MoneyUnit = {
+    amount: Money & { breakdown: { item_total: Money; tax_total: Money } };
+    items: [{ name: string; quantity: string; unit_amount: Money; tax: Money }];
+  };
+
+  // Each money object this change widens, by the path the 400 names it and a
+  // setter that puts the bad code on it in an otherwise valid unit.
+  const WIDENED_FIELDS: Array<
+    [string, (unit: MoneyUnit, code: string) => void]
+  > = [
+    ["amount", (u, code) => (u.amount.currency_code = code)],
+    [
+      "amount/breakdown/item_total",
+      (u, code) => (u.amount.breakdown.item_total.currency_code = code),
+    ],
+    [
+      "items/0/unit_amount",
+      (u, code) => (u.items[0].unit_amount.currency_code = code),
+    ],
+    ["items/0/tax", (u, code) => (u.items[0].tax.currency_code = code)],
+  ];
+
+  for (const [path, setCode] of WIDENED_FIELDS) {
+    it(`still refuses a code with a digit, a symbol or a blank on ${path}`, async () => {
+      for (const code of ["us1", "US$", "U D", "   "]) {
+        const unit: MoneyUnit = {
+          amount: {
+            currency_code: "USD",
+            value: "1.10",
+            breakdown: {
+              item_total: { currency_code: "USD", value: "1.00" },
+              tax_total: { currency_code: "USD", value: "0.10" },
             },
           },
-        ],
-      });
-      expect(res.status, code).toBe(400);
-      expect(details(res), code).toMatchObject([
-        {
-          field:
-            "/purchase_units/@reference_id=='default'/amount/breakdown/item_total/currency_code",
-          issue: "INVALID_PARAMETER_SYNTAX",
-          // Echoed as sent: the upper-casing runs after the 400 rules.
-          value: code,
-        },
-      ]);
-    }
-  });
+          items: [
+            {
+              name: "Sticker",
+              quantity: "1",
+              unit_amount: { currency_code: "USD", value: "1.00" },
+              tax: { currency_code: "USD", value: "0.10" },
+            },
+          ],
+        };
+        setCode(unit, code);
+        const res = await create({ intent: "CAPTURE", purchase_units: [unit] });
+        expect(res.status, code).toBe(400);
+        expect(details(res), code).toMatchObject([
+          {
+            field: `/purchase_units/@reference_id=='default'/${path}/currency_code`,
+            issue: "INVALID_PARAMETER_SYNTAX",
+            // Echoed as sent: the upper-casing runs after the 400 rules.
+            value: code,
+          },
+        ]);
+      }
+    });
+  }
 
   // The whole input matrix for the two money fields, end to end through the
   // route rather than through either gate alone — because which gate answers
