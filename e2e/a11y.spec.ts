@@ -2,10 +2,17 @@ import { test, expect } from "./support/coverage-fixture";
 import {
   expectNoSeriousA11yViolations,
   expectNoViolationsOfRule,
+  expectPageOutline,
   fitToViewport,
 } from "./support/axe";
 import { SETTINGS_TABS, settingsUrl } from "./support/settings";
-import { MOCK, approvedSubscription, authed, createOrder } from "./support/api";
+import {
+  MOCK,
+  approvedSubscription,
+  authed,
+  createOrder,
+  createSubscription,
+} from "./support/api";
 import {
   SAMPLE_DISPUTES,
   SAMPLE_EMAILS,
@@ -561,7 +568,7 @@ test.describe("Accessibility", () => {
     await expectNoSeriousA11yViolations(page, page.url());
   });
 
-  test("the buyer approval interstitial has no serious violations", async ({
+  test("the buyer approval interstitial has no serious violations, one main and one h1", async ({
     page,
     request,
   }) => {
@@ -574,6 +581,38 @@ test.describe("Accessibility", () => {
       page.getByRole("button", { name: /Approve/ }).first(),
     ).toBeVisible();
     await expectNoSeriousA11yViolations(page, "/approve");
+    // /approve sits outside the dashboard layout's <main>, so its outline is
+    // its own (#670). Every state the card can open in has a title, so each
+    // is pinned: a state that lost its heading would pass the audit above.
+    await expectPageOutline(
+      page,
+      "/approve for an order",
+      "Pay merchant@business.example.com",
+    );
+
+    const subscription = await createSubscription(request, {
+      email: "a11y-approve@test.example.com",
+    });
+    await page.goto(`/approve?token=${subscription.id}`);
+    await expectPageOutline(
+      page,
+      "/approve for a subscription",
+      "Subscribe with merchant@business.example.com",
+    );
+
+    await page.goto("/approve?token=ORD-A11Y-UNKNOWN");
+    await expectPageOutline(
+      page,
+      "/approve for an unknown order",
+      "Order not found",
+    );
+
+    await page.goto("/approve");
+    await expectPageOutline(
+      page,
+      "/approve with no token",
+      "Missing approval token",
+    );
   });
 
   test("the keyboard help overlay and the command palette have no serious violations", async ({

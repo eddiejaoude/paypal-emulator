@@ -9,7 +9,10 @@ import {
 } from "@/lib/mode-copy";
 import { test, expect } from "./support/coverage-fixture";
 import { SANDBOX_FAKE_PAYPAL_URL } from "./support/ports";
-import { expectNoSeriousA11yViolations } from "./support/axe";
+import {
+  expectNoSeriousA11yViolations,
+  expectPageOutline,
+} from "./support/axe";
 import { SEEDED_PROFILE_LABEL } from "./support/seeded-profile.mjs";
 
 /**
@@ -197,6 +200,24 @@ test.describe("Sandbox snapshot", () => {
       page.getByRole("button", { name: SYNC_SANDBOX_ACTION }),
     ).toHaveCount(0);
 
+    expect(await paypalCalls(request)).toBe(before);
+  });
+
+  test("a buyer's PayPal return lands on a page with one main and one h1", async ({
+    page,
+    request,
+  }) => {
+    const before = await paypalCalls(request);
+    await page.goto("/approve?token=5O1REALORDER0003&PayerID=REALPAYER99");
+    await expect(
+      page.getByText(`Studio is showing the ${SNAPSHOT_LABEL.toLowerCase()}`),
+    ).toBeVisible();
+    // /approve sits outside the dashboard layout's <main> (#670).
+    await expectPageOutline(
+      page,
+      "/approve in the snapshot",
+      "Approved at PayPal, not shown in Studio yet",
+    );
     expect(await paypalCalls(request)).toBe(before);
   });
 

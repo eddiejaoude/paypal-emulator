@@ -78,7 +78,7 @@ export const FEATURES: Feature[] = [
   {
     title: "Partial refunds",
     summary:
-      "Refund a capture in instalments; the emulator tracks the running refunded total and refuses to over-refund with PayPal's own 422.",
+      "Refund a capture in installments; the emulator tracks the running refunded total and refuses to over-refund with PayPal's own 422.",
     href: "/docs/emulator",
     area: "The offline emulator",
   },
@@ -112,7 +112,7 @@ export const FEATURES: Feature[] = [
     landing: {
       order: 9,
       title: "Idempotency, disputes & more",
-      desc: "PayPal-Request-Id honoured like production, authorize → capture → void, a disputes surface, and a dashboard over all of it, synced into local SQLite.",
+      desc: "PayPal-Request-Id honored like production, authorize → capture → void, a disputes surface, and a dashboard over all of it, synced into local SQLite.",
       href: "/docs",
     },
   },
@@ -145,7 +145,7 @@ export const FEATURES: Feature[] = [
   {
     title: "Chaos settings and PayPal-Mock-Response",
     summary:
-      "Chaos in Settings adds latency, 500s, and 429s with Retry-After across the emulator, which also honours PayPal's own PayPal-Mock-Response header where PayPal documents it.",
+      "Chaos in Settings adds latency, 500s, and 429s with Retry-After across the emulator, which also honors PayPal's own PayPal-Mock-Response header where PayPal documents it.",
     href: "/docs/failure-simulation",
     area: "The offline emulator",
   },
@@ -440,7 +440,7 @@ export const FEATURES: Feature[] = [
   {
     title: "Cassette record & replay",
     summary:
-      "Record a sandbox session through the proxy to a file, then replay it offline byte-for-byte: matched on method, path and normalised body, with credentials masked before the file is written and a strict mode that fails an unrecorded call instead of falling through.",
+      "Record a sandbox session through the proxy to a file, then replay it offline byte-for-byte: matched on method, path and normalized body, with credentials masked before the file is written and a strict mode that fails an unrecorded call instead of falling through.",
     href: "/docs/cassettes",
     area: "Your integration, observed",
   },

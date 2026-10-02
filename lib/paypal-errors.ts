@@ -159,11 +159,31 @@ const CATALOG: Record<string, CatalogEntry> = {
     fix: "The details entry names the field. Send it; every required field must be present even when it looks optional in your SDK's types.",
     docsUrl: RESPONSES_DOCS,
   },
+  // Every example in `cause` is a measured sandbox refusal with this issue
+  // (credentialed, 2026-10-02, #663): `amount.value: "1,00"` on
+  // POST /v2/checkout/orders, `plan_id: "123"` on POST
+  // /v1/billing/subscriptions, and `items[].quantity: "abc"` on Invoicing v2
+  // (#266). A JSON number in a string field is NOT one: sandbox reads it as
+  // its text (`description: 123` stored "123", `amount.value: 10` was a 201,
+  // #313), and `plan_id: 123` fails only because "123" is not a plan id.
+  // Two causes this used to name are not this issue at sandbox on Orders v2:
+  // "12.345" is a different one (422 DECIMAL_PRECISION) and "usd" is
+  // accepted (201, read back "USD"). The emulator still differs on both: it
+  // refuses "12.345" with 400 INVALID_PARAMETER_SYNTAX (#748) and "usd" too
+  // (#741), so offline those two still land on this card. An array or object
+  // where a string belongs is not this issue on either side any more:
+  // sandbox answers MALFORMED_REQUEST_JSON in a 400 INVALID_REQUEST, and
+  // since #662 so does the emulator (`bodyVerdict` in
+  // lib/emulator/openapi/schema.ts refuses it before the walker runs), so it
+  // lands on the INVALID_REQUEST card below. The one exception is the capture
+  // refund: its 400 VALIDATION_ERROR (`structureRefusal` in
+  // lib/emulator/openapi/index.ts) names nothing this catalog has, so it gets
+  // the 400 status fallback.
   INVALID_PARAMETER_SYNTAX: {
     meaning: "A field was sent, but not in the format PayPal accepts.",
     cause:
-      "A number where a string is required, an amount with too many decimals, or a currency code that isn't three letters.",
-    fix: 'Match the schema\'s format exactly: amounts are strings like "25.00", currency codes are three upper-case letters.',
+      'The value\'s text breaks the field\'s format: an amount written with a comma ("1,00"), an id that is not in PayPal\'s shape (plan_id "123"), or a quantity with letters in it ("abc"). A number sent where a string is declared is read as its text, so the type alone does not cause this.',
+    fix: 'The details entry names the field and echoes the value PayPal read. Write amounts as plain decimals with a dot ("25.00"), and send ids exactly as PayPal returned them.',
     docsUrl: RESPONSES_DOCS,
   },
   CAPTURE_FULLY_REFUNDED: {
@@ -305,7 +325,8 @@ const CATALOG: Record<string, CatalogEntry> = {
   },
   INVALID_REQUEST: {
     meaning: "The request body or parameters are malformed.",
-    cause: "Missing required fields, wrong types, or invalid combinations.",
+    cause:
+      "Missing required fields, an object or array where a single value belongs (or the reverse), or invalid combinations.",
     fix: "Compare the request against the endpoint's schema. The details array names the exact field when PayPal can tell.",
     docsUrl: RESPONSES_DOCS,
   },
@@ -449,7 +470,7 @@ export function explainPayPalError(
       STATUS_FALLBACKS[key] ??
       ({
         meaning: "The request failed.",
-        cause: "An error status without a recognisable PayPal error body.",
+        cause: "An error status without a recognizable PayPal error body.",
         fix: "Inspect the response body above; the docs cover PayPal's error format.",
         docsUrl: RESPONSES_DOCS,
       } satisfies CatalogEntry);
