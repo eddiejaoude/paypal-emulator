@@ -143,9 +143,10 @@ describe("GET approval: CORS", () => {
     const res = await approval.GET(askApproval("ORD-NOPE"), ctx());
     expect(res.status).toBe(404);
     expect(res.headers.get("access-control-allow-origin")).toBe(APP);
-    expect(((await res.json()) as { message: string }).message).toContain(
-      "ORD-NOPE",
-    );
+    expect(await res.json()).toMatchObject({
+      name: "STUDIO_TOKEN_NOT_FOUND",
+      message: expect.stringContaining("ORD-NOPE"),
+    });
   });
 
   it("answers a loopback preflight with GET only, and refuses any other", async () => {
@@ -165,7 +166,7 @@ describe("GET approval: CORS", () => {
 });
 
 describe("GET approval: what counts as approved", () => {
-  it("an order: CREATED is not, APPROVED after the buyer approves is", async () => {
+  it("an order: not approved until the buyer approves it", async () => {
     const created = await emulator("POST", ["v2", "checkout", "orders"], {
       intent: "CAPTURE",
       purchase_units: [{ amount: { currency_code: "USD", value: "12.00" } }],
@@ -179,14 +180,13 @@ describe("GET approval: what counts as approved", () => {
     expect(await read()).toEqual({
       token: id,
       kind: "order",
-      status: "PENDING",
       approved: false,
     });
     await buyerApproves(id);
-    expect(await read()).toMatchObject({ status: "APPROVED", approved: true });
+    expect(await read()).toEqual({ token: id, kind: "order", approved: true });
   });
 
-  it("a PayPal setup token: PAYER_ACTION_REQUIRED is not, APPROVED is", async () => {
+  it("a PayPal setup token: not approved until the buyer approves it", async () => {
     const created = await emulator("POST", ["v3", "vault", "setup-tokens"], {
       payment_source: {
         paypal: {
@@ -201,13 +201,17 @@ describe("GET approval: what counts as approved", () => {
         await approval.GET(askApproval(id), ctx())
       ).json()) as SdkShimApproval;
 
-    expect(await read()).toMatchObject({
+    expect(await read()).toEqual({
+      token: id,
       kind: "setup-token",
-      status: "PAYER_ACTION_REQUIRED",
       approved: false,
     });
     await buyerApproves(id);
-    expect(await read()).toMatchObject({ status: "APPROVED", approved: true });
+    expect(await read()).toEqual({
+      token: id,
+      kind: "setup-token",
+      approved: true,
+    });
   });
 
   it.each([
@@ -216,6 +220,7 @@ describe("GET approval: what counts as approved", () => {
   ])("refuses %s with a 400", async (_, token) => {
     const res = await approval.GET(askApproval(token), ctx());
     expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ name: "STUDIO_MISSING_TOKEN" });
   });
 
   it("answers a revision it does not serve with a 404", async () => {

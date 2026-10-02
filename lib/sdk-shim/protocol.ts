@@ -60,14 +60,15 @@ export interface SdkShimMessage {
 }
 
 /**
- * What the approval endpoint answers for a token: which resource it is, the
- * status Studio holds for it, and whether that status means the buyer
- * approved. `approved` is decided on the server so the shim carries no copy
- * of Studio's status vocabulary.
+ * What the approval endpoint answers for a token: which resource it is and
+ * whether the buyer approved it. `approved` is decided on the server so the
+ * shim carries no copy of Studio's status vocabulary. The status itself is
+ * left out on purpose: Studio's store holds a fresh order as PENDING while
+ * the Orders API presents it as CREATED, and a developer's page should not
+ * see a status its own GET of the order never shows.
  */
 export interface SdkShimApproval {
   token: string;
   kind: "order" | "subscription" | "setup-token";
-  status: string;
   approved: boolean;
 }

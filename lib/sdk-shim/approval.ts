@@ -29,7 +29,6 @@ export async function readShimApproval(
     return {
       token,
       kind: "setup-token",
-      status: setup.status,
       approved: setup.status === "APPROVED",
     };
   }
@@ -39,7 +38,6 @@ export async function readShimApproval(
     return {
       token,
       kind: "subscription",
-      status: sub.status,
       approved: sub.status === "ACTIVE" || sub.status === "APPROVED",
     };
   }
@@ -48,7 +46,6 @@ export async function readShimApproval(
   return {
     token,
     kind: "order",
-    status: order.status,
     approved: order.status === "APPROVED",
   };
 }

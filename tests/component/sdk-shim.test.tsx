@@ -337,7 +337,7 @@ describe("the approval round trip", () => {
   ] as const)(
     "%s: onApprove gets the id back once Studio says the buyer approved it",
     async (_, factory, field, id) => {
-      const fetched = studioSays({ approved: true, status: "APPROVED" });
+      const fetched = studioSays({ approved: true });
       const popup = popupWindow();
       const onApprove = vi.fn();
       const onComplete = vi.fn();
@@ -368,7 +368,7 @@ describe("the approval round trip", () => {
   );
 
   it("runs onCancel, not onApprove, when Studio says the buyer did not approve", async () => {
-    studioSays({ approved: false, status: "PENDING" });
+    studioSays({ approved: false });
     popupWindow();
     const onApprove = vi.fn();
     const onCancel = vi.fn();
@@ -397,7 +397,7 @@ describe("the approval round trip", () => {
   });
 
   it("asks Studio when the buyer closes the popup without choosing", async () => {
-    studioSays({ approved: false, status: "PENDING" });
+    studioSays({ approved: false });
     const popup = popupWindow();
     let closed = false;
     Object.defineProperty(popup, "closed", { get: () => closed });
@@ -416,7 +416,7 @@ describe("the approval round trip", () => {
   });
 
   it("ignores a message from another origin, another window, or about another token", async () => {
-    const fetched = studioSays({ approved: true, status: "APPROVED" });
+    const fetched = studioSays({ approved: true });
     const popup = popupWindow();
     const onApprove = vi.fn();
     const listening = vi.spyOn(window, "addEventListener");
@@ -455,7 +455,7 @@ describe("the approval round trip", () => {
   });
 
   it("hands an onApprove failure to onError, and Studio's refusal too", async () => {
-    studioSays({ approved: true, status: "APPROVED" });
+    studioSays({ approved: true });
     let popup = popupWindow();
     const captureFailed = new Error("Order capture failed");
     const onError = vi.fn();
@@ -523,7 +523,7 @@ describe("the approval round trip", () => {
   });
 
   it("refuses a second start() while the popup is open, and brings it forward", async () => {
-    studioSays({ approved: false, status: "PENDING" });
+    studioSays({ approved: false });
     const popup = popupWindow();
     const focus = vi.spyOn(popup, "focus").mockImplementation(() => undefined);
     const listening = vi.spyOn(window, "addEventListener");
