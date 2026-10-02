@@ -159,7 +159,17 @@ describe("RealApprovalCard titles", () => {
       intent: "CAPTURE",
     },
   };
-  it.each([
+  // `sync` is the order sync's answer, so only the rows that reach
+  // syncApprovedOrder carry one. A subscription return reads the
+  // subscription mock, which always answers not found; a cancel and a
+  // snapshot return before any sync.
+  it.each<{
+    outcome: string;
+    ret: Parameters<typeof RealApprovalCard>[0]["ret"];
+    sync?: ApprovedOrderSync;
+    snapshot: boolean;
+    title: string;
+  }>([
     {
       outcome: "approved order",
       ret: { kind: "real-order", id: "O-RETURN-1", cancelled: false },
@@ -184,35 +194,31 @@ describe("RealApprovalCard titles", () => {
     {
       outcome: "subscription PayPal does not have",
       ret: { kind: "real-subscription", id: "I-RETURN-1", cancelled: false },
-      sync: stored,
       snapshot: false,
       title: "Subscription not found",
     },
     {
       outcome: "cancelled order",
       ret: { kind: "real-order", id: "O-RETURN-1", cancelled: true },
-      sync: stored,
       snapshot: false,
       title: "Checkout cancelled",
     },
     {
       outcome: "cancel landing with no id",
       ret: { kind: "real-cancelled" },
-      sync: stored,
       snapshot: false,
       title: "Checkout cancelled",
     },
     {
       outcome: "approval in the snapshot",
       ret: { kind: "real-order", id: "O-SNAP-1", cancelled: false },
-      sync: stored,
       snapshot: true,
       title: "Approved at PayPal, not shown in Studio yet",
     },
-  ] as const)(
+  ])(
     "a $outcome has exactly one h1, its title",
     async ({ ret, sync, snapshot, title }) => {
-      h.order = sync;
+      h.order = sync ?? null;
       h.snapshot = snapshot;
       render(await RealApprovalCard({ ret }));
 
