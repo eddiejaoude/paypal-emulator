@@ -176,10 +176,10 @@ const CATALOG: Record<string, CatalogEntry> = {
   // its text (`description: 123` stored "123", `amount.value: 10` was a 201,
   // #313), and `plan_id: 123` fails only because "123" is not a plan id.
   // Two causes this used to name are not this issue at sandbox on Orders v2:
-  // "12.345" is a different one (422 DECIMAL_PRECISION) and "usd" is
-  // accepted (201, read back "USD"). The emulator still differs on both: it
-  // refuses "12.345" with 400 INVALID_PARAMETER_SYNTAX (#748) and "usd" too
-  // (#741), so offline those two still land on this card. An array or object
+  // "12.345" is a different one (422 DECIMAL_PRECISION, which the emulator
+  // answers too since #748) and "usd" is accepted (201, read back "USD").
+  // The emulator still refuses "usd" (#741), so offline that one still
+  // lands on this card. An array or object
   // where a string belongs is not this issue on either side any more:
   // sandbox answers MALFORMED_REQUEST_JSON in a 400 INVALID_REQUEST, and
   // since #662 so does the emulator (`bodyVerdict` in

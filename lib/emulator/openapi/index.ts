@@ -24,8 +24,11 @@
  *
  *   • `amount.value` — the schema's pattern is
  *     `^((-?[0-9]+)|(-?([0-9]+)?[.][0-9]+))$`, which accepts `-5` and
- *     `12.345`. PayPal takes neither: money is non-negative with at most two
- *     decimals for USD-like currencies.
+ *     `12.345`. Orders v2 lets both through its 400 rules too and refuses
+ *     them at 422 (#748); the handlers that check a value against the
+ *     two-decimal, non-negative AMOUNT_VALUE in lib/emulator/validate.ts
+ *     (Subscriptions v1, Invoicing v2, Payouts v1, Disputes v1) refuse
+ *     them at 400.
  *   • `amount.currency_code` — the schema is `minLength: 3, maxLength: 3`
  *     with the catch-all pattern `^[\S\s]*$`, so `usd` and `€€€` pass it.
  *     PayPal wants the ISO-4217 code, upper case, everywhere but Invoicing
