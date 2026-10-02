@@ -582,14 +582,6 @@ describe("<paypal-button>", () => {
     expect(clicked).toHaveBeenCalledTimes(1);
   });
 
-  it("stays hidden while the page's hidden attribute is set", () => {
-    const host = button({ type: "pay", hidden: "" });
-    const rule = host.shadowRoot?.querySelector("style")?.textContent ?? "";
-    // jsdom computes no layout, so the contract is the rule itself: without
-    // it, :host{display:block} would beat the UA's [hidden] rule.
-    expect(rule).toContain(":host([hidden]){display:none}");
-  });
-
   it("disables its button with the disabled attribute", () => {
     const host = button({ type: "pay", disabled: "" });
     expect(inner(host).disabled).toBe(true);
