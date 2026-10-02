@@ -316,7 +316,14 @@ function verdictOf(
       operation.id === CAPTURE_SUBSCRIPTION &&
       verdict.details.some((detail) => detail.field === "/amount/value")
     ) {
-      const amount = captureAmount(asObject(body.amount).value);
+      // The walker validated a JSON number as its text (`declaredString` in
+      // ./schema.ts), so this rule reads that same text: `-1e-7` is refused
+      // by the pattern as "-1e-7" and is not greater than zero either.
+      // Numbers only; a boolean's pairing was never measured.
+      const value = asObject(body.amount).value;
+      const amount = captureAmount(
+        typeof value === "number" ? String(value) : value,
+      );
       if (amount) details.push(amount);
     }
   }

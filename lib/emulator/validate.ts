@@ -431,9 +431,11 @@ export function moneyValue(
  * lib/emulator/openapi/index.ts).
  *
  * A value that is not a string is left alone: absence is
- * MISSING_REQUIRED_PARAMETER's, a number arrives as its text
- * (`declaredString` in lib/emulator/openapi/schema.ts), and what sandbox
- * pairs with a boolean's text was not measured.
+ * MISSING_REQUIRED_PARAMETER's, a number arrives as its text (the handler
+ * reads the walker's `declaredString` output in
+ * lib/emulator/openapi/schema.ts, and the gate turns a number into the same
+ * text before calling), and what sandbox pairs with a boolean's text was
+ * not measured.
  *
  * The description is Studio's: sandbox sends the message key
  * `subscription.capture.amount.invalid`, and nothing branches on it.
