@@ -913,9 +913,6 @@ const orderSteps: ScenarioStep[] = [
       );
       expectDebugId(exchange);
     },
-    knownDrift: knownDriftFor(
-      "refund a capture that is already fully refunded",
-    ),
   },
   // ── The authorization path a card reaches without a buyer (#691) ─────────
   //

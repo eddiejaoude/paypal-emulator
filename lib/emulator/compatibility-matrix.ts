@@ -264,10 +264,11 @@ const MONEY_PATH_RUN_624: SandboxComparison = {
     "refund, the refund read and a second refund refused 422 " +
     "CAPTURE_FULLY_REFUNDED. Status, error " +
     "name, details and links compared exact on every step, and the refund " +
-    "itself exact on key paths too. The reads and the second refund differ " +
-    "on key paths recorded as known drift (#693): sandbox's capture carries " +
-    "`payee`, `processor_response` and `network_transaction_reference`, its " +
-    "refund a `payer`, and its `information_link` no `method`",
+    "itself exact on key paths too. The reads differ on key paths recorded " +
+    "as known drift (#693): sandbox's capture carries `payee`, " +
+    "`processor_response` and `network_transaction_reference`, and its " +
+    "refund a `payer`. The second refund's `information_link` carries no " +
+    "`method` at sandbox, and the emulator's has matched since #732",
 };
 
 const TRACK_RUN_624: SandboxComparison = {
@@ -1026,7 +1027,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     ungated: null,
     differences: [],
     scenarios: [ORDERS],
-    driftFields: ["keyPaths"],
+    driftFields: [],
     sandbox: MONEY_PATH_RUN_624,
   }),
   row({

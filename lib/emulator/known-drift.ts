@@ -328,27 +328,6 @@ export const KNOWN_DRIFT: readonly KnownDriftRecord[] = [
   },
   {
     scenario: ORDERS,
-    step: "refund a capture that is already fully refunded",
-    operation: "POST /v2/payments/captures/{id}/refund",
-    entries: [
-      {
-        field: "keyPaths",
-        sandbox: "only sandbox: (nothing extra)",
-        emulator: "only emulator: links[].method",
-        note:
-          "Both surfaces answer 422 CAPTURE_FULLY_REFUNDED with an " +
-          "`information_link`, and sandbox's link carries no `method` " +
-          "(four credentialed runs on 2026-10-01 (#624)). The `links` " +
-          "projection reads a missing method as GET, so only the key " +
-          "paths differ. What would close it: no `method` on the " +
-          "emulator's `information_link` for this refusal, measured on " +
-          "other refusals first, because the other recorded Orders v2 " +
-          "refusals carry one at sandbox (#693).",
-      },
-    ],
-  },
-  {
-    scenario: ORDERS,
     step: "create an AUTHORIZE order paid with a card",
     operation: "POST /v2/checkout/orders",
     entries: CARD_AUTHORIZE_CREATE_DRIFT,

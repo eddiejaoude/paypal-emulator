@@ -100,23 +100,32 @@ const ERROR_DOCS = "https://developer.paypal.com/api/rest/responses/";
  * (issue #218). The split is by API FAMILY, not by status, apart from
  * Payments v2, which splits by ROUTE (#732):
  *
- *   • `encType` — Orders v2's `400 INVALID_REQUEST`, and Payments v2's on
- *     the authorization capture (`invoice_id: []`, `final_capture:
- *     "notbool"`, #732): it carries `"encType": "application/json"` and no
- *     `method`.
+ *   • `encType` — Orders v2's `400 INVALID_REQUEST`, and everything
+ *     Payments v2's authorization capture refuses with a body: its 400
+ *     (`invoice_id: []`, `final_capture: "notbool"`) and its 422s
+ *     (`AUTHORIZATION_ALREADY_CAPTURED`, `AUTHORIZATION_VOIDED`), #732. It
+ *     carries `"encType": "application/json"` and no `method`.
  *   • `method`  — everything else PayPal answered. Orders v2's own 404 and
  *     422, and EVERY v1 error including the 400s from
  *     `POST /v1/catalogs/products`, `POST /v1/billing/plans` and
  *     `POST /v1/billing/subscriptions`, carry `"method": "GET"`.
  *   • `none`    — the gateway's own 401 `AUTHENTICATION_FAILURE`, which
- *     never reaches the REST layer, carries neither, and so does Payments
- *     v2's `400 INVALID_REQUEST` on the capture refund (`amount.value:
+ *     never reaches the REST layer, carries neither, and so does the rest
+ *     of Payments v2 (#732): the capture refund's 400 (`amount.value:
  *     "BOGUS"`, an over-long `invoice_id` or `note_to_payer`, an amount
- *     with no `currency_code`, #732) and its 404 on every route.
+ *     with no `currency_code`) and its 422s (`REFUND_AMOUNT_EXCEEDED`,
+ *     `CANNOT_BE_ZERO_OR_NEGATIVE`, `CAPTURE_FULLY_REFUNDED`, which #624
+ *     first recorded), the void's 422s (`PREVIOUSLY_CAPTURED`,
+ *     `PREVIOUSLY_VOIDED`), and the family's 404 on every route.
  *
  * `ROUTE_DECORATION` in lib/emulator/openapi/index.ts carries the two
  * Payments v2 400 rows; the rest of that family serves no gated 400, and
- * its handlers send their 404s with `none`.
+ * lib/emulator/handlers/payments.ts sends its 404s and 422s with the
+ * route's decoration. Each Payments v2 422 above was measured
+ * credentialed on 2026-10-02 on a card order sandbox created for the
+ * probe; the authorization capture's `AUTHORIZATION_DENIED` (#691) and the
+ * refund's `CAPTURE_STATUS_NOT_COMPLETED` were not, and take their route's
+ * decoration by inference.
  *
  * The rule above is by family because #218 probed missing and out-of-range
  * fields. It does NOT hold for a request whose BODY failed deserialisation:
@@ -299,10 +308,12 @@ export interface UnprocessableDetail {
  * PayPal-shaped 422 carrying EVERY failing rule, with one `information_link`
  * per issue — how PayPal answers an order whose breakdown and whose item
  * totals are both wrong. An emulator that reported one at a time would make
- * an integration round-trip once per line of its cart.
+ * an integration round-trip once per line of its cart. `decoration` is the
+ * family's, or on Payments v2 the route's (see `LinkDecoration`).
  */
 export function unprocessableAll(
   details: UnprocessableDetail[],
+  decoration: LinkDecoration = "method",
 ): EmulatorResponse {
   return {
     status: 422,
@@ -317,7 +328,7 @@ export function unprocessableAll(
       message:
         "The requested action could not be performed, semantically incorrect, or failed business validation.",
       debug_id: debugId(),
-      links: details.map((detail) => informationLink(detail.issue)),
+      links: details.map((detail) => informationLink(detail.issue, decoration)),
     },
   };
 }
@@ -327,8 +338,9 @@ export function unprocessable(
   issue: string,
   description: string,
   attribution: { field?: string; location?: "body" | "path" | "query" } = {},
+  decoration: LinkDecoration = "method",
 ): EmulatorResponse {
-  return unprocessableAll([{ ...attribution, issue, description }]);
+  return unprocessableAll([{ ...attribution, issue, description }], decoration);
 }
 
 /**

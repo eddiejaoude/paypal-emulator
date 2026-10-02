@@ -69,6 +69,19 @@ function issue(res: EmulatorResponse): string | undefined {
   return details(res)[0]?.issue;
 }
 
+/**
+ * What a refusal's one `information_link` carries besides its href. Sandbox
+ * decorates Payments v2's by route (#732, credentialed): `encType` on the
+ * authorization capture's 422s, neither key on the void's or the refund's.
+ */
+function linkShape(res: EmulatorResponse): Record<string, unknown> {
+  const links = (body(res).links ?? []) as Array<Record<string, unknown>>;
+  expect(links).toHaveLength(1);
+  return Object.fromEntries(
+    Object.entries(at(links, 0)).filter(([name]) => name !== "href"),
+  );
+}
+
 /** `purchase_units[0].payments.captures[0]` of a capture response. */
 function firstCapture(res: EmulatorResponse): Record<string, unknown> {
   const units = body(res).purchase_units as Array<{
@@ -765,6 +778,7 @@ describe("POST /v2/payments/captures/{id}/refund", () => {
     expect(res.status).toBe(422);
     expect(issue(res)).toBe("REFUND_AMOUNT_EXCEEDED");
     expect(at(details(res), 0).description).toContain("5.00 USD");
+    expect(linkShape(res)).toStrictEqual({ rel: "information_link" });
   });
 
   it("refuses a refund once the capture is fully refunded", async () => {
@@ -774,6 +788,7 @@ describe("POST /v2/payments/captures/{id}/refund", () => {
     const res = await refund(captureId);
     expect(res.status).toBe(422);
     expect(issue(res)).toBe("CAPTURE_FULLY_REFUNDED");
+    expect(linkShape(res)).toStrictEqual({ rel: "information_link" });
   });
 
   it("refuses a zero or negative refund amount", async () => {
@@ -782,6 +797,7 @@ describe("POST /v2/payments/captures/{id}/refund", () => {
       const res = await refund(captureId, { currency_code: "USD", value });
       expect(res.status).toBe(422);
       expect(issue(res)).toBe("CANNOT_BE_ZERO_OR_NEGATIVE");
+      expect(linkShape(res)).toStrictEqual({ rel: "information_link" });
     }
   });
 
@@ -924,6 +940,10 @@ describe("the AUTHORIZE flow", () => {
     const res = await captureAuthorization(authId);
     expect(res.status).toBe(422);
     expect(issue(res)).toBe("AUTHORIZATION_ALREADY_CAPTURED");
+    expect(linkShape(res)).toStrictEqual({
+      rel: "information_link",
+      encType: "application/json",
+    });
   });
 
   it("voids an authorization with 204 and no body, releasing the funds", async () => {
@@ -945,10 +965,15 @@ describe("the AUTHORIZE flow", () => {
     const captureAfterVoid = await captureAuthorization(authId);
     expect(captureAfterVoid.status).toBe(422);
     expect(issue(captureAfterVoid)).toBe("AUTHORIZATION_VOIDED");
+    expect(linkShape(captureAfterVoid)).toStrictEqual({
+      rel: "information_link",
+      encType: "application/json",
+    });
 
     const voidAgain = await voidAuthorization(authId);
     expect(voidAgain.status).toBe(422);
     expect(issue(voidAgain)).toBe("AUTHORIZATION_VOIDED");
+    expect(linkShape(voidAgain)).toStrictEqual({ rel: "information_link" });
   });
 
   it("refuses to void an authorization that has already been captured", async () => {
@@ -960,6 +985,7 @@ describe("the AUTHORIZE flow", () => {
     const res = await voidAuthorization(authId);
     expect(res.status).toBe(422);
     expect(issue(res)).toBe("PREVIOUSLY_CAPTURED");
+    expect(linkShape(res)).toStrictEqual({ rel: "information_link" });
   });
 
   it("404s an authorization id with no authorized order behind it", async () => {

@@ -71,6 +71,9 @@ export async function handleCaptureAuthorization(
   if (!order || order.status === "PENDING" || order.status === "APPROVED") {
     return notFound(`Authorization ${authorizationId} not found`, "none");
   }
+  // Each 422 on this route carries its link with `encType`, as its 400 does
+  // (`LinkDecoration` in lib/emulator/wire.ts, measured for #732).
+  //
   // Measured 2026-10-02 (#691) on a card AUTHORIZE order whose card carried
   // `CCREJECT-REFUSED`: sandbox refuses to capture the DENIED authorization
   // with this 422.
@@ -78,18 +81,24 @@ export async function handleCaptureAuthorization(
     return unprocessable(
       "AUTHORIZATION_DENIED",
       `Authorization ${authorizationId} was denied by the card processor, so there is nothing to capture. Ask the buyer for another card and create a new order.`,
+      {},
+      "encType",
     );
   }
   if (order.status === "VOIDED") {
     return unprocessable(
       "AUTHORIZATION_VOIDED",
       `Authorization ${authorizationId} has been voided and can no longer be captured.`,
+      {},
+      "encType",
     );
   }
   if (order.status !== "AUTHORIZED") {
     return unprocessable(
       "AUTHORIZATION_ALREADY_CAPTURED",
       `Authorization ${authorizationId} has already been captured.`,
+      {},
+      "encType",
     );
   }
 
@@ -164,16 +173,22 @@ export async function handleVoidAuthorization(
       `Authorization ${authorizationId} was denied by the card processor, so no funds are reserved and there is nothing to void.`,
     );
   }
+  // This route's 422s carry their link with neither `method` nor `encType`
+  // (`LinkDecoration` in lib/emulator/wire.ts, measured for #732).
   if (order.status === "VOIDED") {
     return unprocessable(
       "AUTHORIZATION_VOIDED",
       `Authorization ${authorizationId} has already been voided.`,
+      {},
+      "none",
     );
   }
   if (order.status !== "AUTHORIZED") {
     return unprocessable(
       "PREVIOUSLY_CAPTURED",
       `Authorization ${authorizationId} has been captured and can no longer be voided.`,
+      {},
+      "none",
     );
   }
 
@@ -214,16 +229,22 @@ export async function handleRefundCapture(
     return notFound(`Capture ${captureId} not found`, "none");
   }
 
+  // This route's 422s carry their link with neither `method` nor `encType`
+  // (`LinkDecoration` in lib/emulator/wire.ts, measured for #624 and #732).
   if (order.status === "REFUNDED") {
     return unprocessable(
       "CAPTURE_FULLY_REFUNDED",
       `Capture ${captureId} has already been fully refunded.`,
+      {},
+      "none",
     );
   }
   if (order.status === "PENDING_SETTLEMENT") {
     return unprocessable(
       "CAPTURE_STATUS_NOT_COMPLETED",
       `Cannot initiate a refund as capture ${captureId} is pending settlement (eCheck). Settle it first, then refund.`,
+      {},
+      "none",
     );
   }
   if (order.status !== "COMPLETED" && order.status !== "PARTIALLY_REFUNDED") {
@@ -248,6 +269,8 @@ export async function handleRefundCapture(
       return unprocessable(
         "CANNOT_BE_ZERO_OR_NEGATIVE",
         "The refund amount must be greater than zero.",
+        {},
+        "none",
       );
     }
     refundValue = roundMinorUnits(refundValue);
@@ -255,6 +278,8 @@ export async function handleRefundCapture(
       return unprocessable(
         "REFUND_AMOUNT_EXCEEDED",
         `The refund amount must be less than or equal to the capture amount that has not yet been refunded. Remaining: ${remaining.toFixed(2)} ${order.currency}.`,
+        {},
+        "none",
       );
     }
   }
