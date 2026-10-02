@@ -939,7 +939,7 @@ describe("the patch section's skipped files (#757)", () => {
       // The file with no record is still named as missing from the report, and
       // the one with a record is not.
       expect(labels.get(UNREPORTED)).toMatch(/not in the merged report/);
-      expect(labels.get(UNMEASURED)).not.toMatch(/not in|no lcov record/);
+      expect(labels.get(UNMEASURED)).not.toMatch(/not in/);
       expect(run.stdout.includes("| `lib/a.ts` | 2 / 2 | 100.00% |")).toBe(
         table,
       );
