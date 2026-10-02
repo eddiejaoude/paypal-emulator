@@ -2,7 +2,7 @@
  * Payments v2 `POST /v2/payments/find-eligible-methods`, offline.
  *
  * Every refusal asserted here was measured on api-m.sandbox.paypal.com on
- * 2026-10-01 (#619, and again in PR #699's review), and so was the order
+ * 2026-10-01 (#619, PR #699's review, and #706), and so was the order
  * between the layers. Each is pinned with sandbox's own envelope, field name
  * and issue, because the route is ungated: the gate in lib/emulator/openapi
  * would answer each of them INVALID_REQUEST with a JSON pointer, which is the
@@ -564,4 +564,346 @@ describe("find-eligible-methods refuses one layer at a time", () => {
       }
     },
   );
+});
+
+describe("find-eligible-methods with include_account_details: true", () => {
+  // Sandbox's other path, measured on 2026-10-01 in #706: the same layers,
+  // but the field rules answer INVALID_REQUEST under full dotted paths, and
+  // the answer's PayPal entry carries two more flags and no buyer country.
+  const ACCOUNT_PAYPAL = {
+    can_be_vaulted: true,
+    eligible_in_paypal_network: false,
+    recommended: false,
+  };
+
+  function withAccountDetails(
+    payload: Record<string, unknown>,
+    constraint?: unknown,
+  ): Record<string, unknown> {
+    return {
+      ...payload,
+      preferences: {
+        include_account_details: true,
+        ...(constraint === undefined
+          ? {}
+          : { payment_source_constraint: constraint }),
+      },
+    };
+  }
+
+  /** One detail as sandbox writes it on this path. */
+  function detail(field: string, issue: string, description?: string) {
+    return {
+      field,
+      location: "body",
+      issue,
+      ...(description === undefined ? {} : { description }),
+      links: [],
+    };
+  }
+
+  const SYNTAX =
+    "The value of a field does not conform to the expected format.";
+  const LENGTH = "The value of a field is either too short or too long.";
+  const ITEMS =
+    "The number of items in an array parameter is too small or too large.";
+
+  it.each([
+    ["the sample body", SAMPLE],
+    ["a body with no country", { purchase_units: SAMPLE.purchase_units }],
+    ["an otherwise empty body", {}],
+    [
+      "C2, which the flag-off path refuses",
+      { customer: { country_code: "C2" } },
+    ],
+  ])(
+    "adds the account flags to PayPal and leaves out the buyer country: %s",
+    async (_name, payload) => {
+      const res = await find(withAccountDetails(payload));
+      expect(res.status).toBe(200);
+      expect(body(res)).toEqual({
+        eligible_methods: { paypal: ACCOUNT_PAYPAL },
+      });
+    },
+  );
+
+  it.each([
+    ["INCLUDE naming PayPal and Venmo", "INCLUDE", ["PAYPAL", "VENMO"], true],
+    ["INCLUDE leaving PayPal out", "INCLUDE", ["VENMO"], false],
+    ["EXCLUDE naming PayPal", "EXCLUDE", ["PAYPAL"], false],
+    ["EXCLUDE leaving PayPal in", "EXCLUDE", ["VENMO"], true],
+  ])(
+    "honours a payment-source constraint: %s",
+    async (_name, constraint_type, payment_sources, eligible) => {
+      const res = await find(
+        withAccountDetails(SAMPLE, { constraint_type, payment_sources }),
+      );
+      expect(res.status).toBe(200);
+      expect(body(res)).toEqual({
+        eligible_methods: eligible ? { paypal: ACCOUNT_PAYPAL } : {},
+      });
+    },
+  );
+
+  it("refuses a constraint with no type in sandbox's INVALID_REQUEST envelope", async () => {
+    const res = await find(
+      withAccountDetails(SAMPLE, { payment_sources: ["PAYPAL"] }),
+    );
+    expect(res.status).toBe(400);
+    expect(body(res)).toEqual({
+      name: "INVALID_REQUEST",
+      message:
+        "Request is not well-formed, syntactically incorrect, or violates schema.",
+      details: [
+        detail(
+          "preferences.payment_source_constraint.constraint_type",
+          "MISSING_REQUIRED_PARAMETER",
+        ),
+      ],
+      debug_id: expect.stringMatching(/^mock-/),
+    });
+  });
+
+  it.each([
+    [
+      "a constraint whose type is null, read as missing",
+      withAccountDetails(SAMPLE, {
+        constraint_type: null,
+        payment_sources: ["PAYPAL"],
+      }),
+      [
+        detail(
+          "preferences.payment_source_constraint.constraint_type",
+          "MISSING_REQUIRED_PARAMETER",
+        ),
+      ],
+    ],
+    [
+      "a constraint with no payment sources",
+      withAccountDetails(SAMPLE, { constraint_type: "INCLUDE" }),
+      [
+        detail(
+          "preferences.payment_source_constraint.payment_sources",
+          "MISSING_REQUIRED_PARAMETER",
+        ),
+      ],
+    ],
+    [
+      "a constraint with an empty payment-source list",
+      withAccountDetails(SAMPLE, {
+        constraint_type: "INCLUDE",
+        payment_sources: [],
+      }),
+      [
+        detail(
+          "preferences.payment_source_constraint.payment_sources",
+          "INVALID_ARRAY_LENGTH",
+          ITEMS,
+        ),
+      ],
+    ],
+    [
+      "a lower-case country",
+      withAccountDetails({ customer: { country_code: "us" } }),
+      [detail("customer.country_code", "INVALID_PARAMETER_SYNTAX", SYNTAX)],
+    ],
+    [
+      "no purchase units",
+      withAccountDetails({ purchase_units: [] }),
+      [detail("purchase_units", "INVALID_ARRAY_LENGTH", ITEMS)],
+    ],
+    [
+      "eleven purchase units",
+      withAccountDetails({
+        purchase_units: Array.from({ length: 11 }, () => ({})),
+      }),
+      [detail("purchase_units", "INVALID_ARRAY_LENGTH", ITEMS)],
+    ],
+    [
+      "a currency that is null, read as missing",
+      withAccountDetails({
+        purchase_units: [{ amount: { currency_code: null, value: "1.00" } }],
+      }),
+      [
+        detail(
+          "purchase_units[0].amount.currency_code",
+          "MISSING_REQUIRED_PARAMETER",
+        ),
+      ],
+    ],
+    [
+      "a two-letter currency in the second unit",
+      withAccountDetails({
+        purchase_units: [
+          { amount: { currency_code: "USD", value: "1.00" } },
+          { amount: { currency_code: "US", value: "1.00" } },
+        ],
+      }),
+      [
+        detail(
+          "purchase_units[1].amount.currency_code",
+          "INVALID_STRING_LENGTH",
+          LENGTH,
+        ),
+      ],
+    ],
+    [
+      "a value that is not a number",
+      withAccountDetails({
+        purchase_units: [{ amount: { currency_code: "USD", value: "abc" } }],
+      }),
+      [
+        detail(
+          "purchase_units[0].amount.value",
+          "INVALID_PARAMETER_SYNTAX",
+          SYNTAX,
+        ),
+      ],
+    ],
+  ])("400 INVALID_REQUEST for %s", async (_name, payload, details) => {
+    const res = await find(payload);
+    expect(res.status).toBe(400);
+    expect(body(res).name).toBe("INVALID_REQUEST");
+    expect(body(res).details).toEqual(details);
+  });
+
+  it("names every purchase unit missing a currency, by its index", async () => {
+    // The flag-off path answers these as one detail with no index.
+    const res = await find(
+      withAccountDetails({
+        purchase_units: [
+          { amount: { value: "1" } },
+          { amount: { value: "1" } },
+        ],
+      }),
+    );
+    expect(body(res).details).toEqual(
+      expect.arrayContaining([
+        detail(
+          "purchase_units[0].amount.currency_code",
+          "MISSING_REQUIRED_PARAMETER",
+        ),
+        detail(
+          "purchase_units[1].amount.currency_code",
+          "MISSING_REQUIRED_PARAMETER",
+        ),
+      ]),
+    );
+    expect(body(res).details).toHaveLength(2);
+  });
+
+  it("answers every failing rule at once", async () => {
+    // The row #706 opened with. Sandbox's order between the three details
+    // changes from one request to the next, so only the set is pinned.
+    const res = await find(
+      withAccountDetails(
+        { ...SAMPLE, customer: { country_code: "USA" } },
+        { payment_sources: ["PAYPAL"] },
+      ),
+    );
+    expect(body(res).name).toBe("INVALID_REQUEST");
+    expect(body(res).details).toHaveLength(3);
+    expect(body(res).details).toEqual(
+      expect.arrayContaining([
+        detail(
+          "preferences.payment_source_constraint.constraint_type",
+          "MISSING_REQUIRED_PARAMETER",
+        ),
+        detail("customer.country_code", "INVALID_STRING_LENGTH", LENGTH),
+        detail("customer.country_code", "INVALID_PARAMETER_SYNTAX", SYNTAX),
+      ]),
+    );
+  });
+
+  it("boundary, accepts a hundred payment sources and refuses a hundred and one", async () => {
+    const sources = (length: number) => ({
+      constraint_type: "INCLUDE",
+      payment_sources: Array.from({ length }, () => "PAYPAL"),
+    });
+    expect((await find(withAccountDetails(SAMPLE, sources(100)))).status).toBe(
+      200,
+    );
+    const refused = await find(withAccountDetails(SAMPLE, sources(101)));
+    expect(body(refused).details).toEqual([
+      detail(
+        "preferences.payment_source_constraint.payment_sources",
+        "INVALID_ARRAY_LENGTH",
+        ITEMS,
+      ),
+    ]);
+  });
+
+  it.each([
+    [
+      "a field rule before a currency",
+      { purchase_units: [{ amount: { currency_code: "usd", value: "abc" } }] },
+      undefined,
+      "INVALID_REQUEST",
+    ],
+    [
+      "a currency on its own",
+      { purchase_units: [{ amount: { currency_code: "usd", value: "1" } }] },
+      undefined,
+      "UNPROCESSABLE_ENTITY",
+    ],
+    [
+      "a currency before an unknown constraint type",
+      { purchase_units: [{ amount: { currency_code: "usd", value: "1" } }] },
+      { constraint_type: "BOGUS", payment_sources: ["PAYPAL"] },
+      "UNPROCESSABLE_ENTITY",
+    ],
+    [
+      "a field rule before an unknown constraint type",
+      { ...SAMPLE, customer: { country_code: "USA" } },
+      { constraint_type: "BOGUS", payment_sources: ["PAYPAL"] },
+      "INVALID_REQUEST",
+    ],
+  ])(
+    "refuses one layer at a time, as sandbox does: %s",
+    async (_name, payload, constraint, name) => {
+      const res = await find(withAccountDetails(payload, constraint));
+      expect(body(res).name).toBe(name);
+      if (name === "INVALID_REQUEST") {
+        expect(body(res).details).not.toContainEqual(
+          expect.objectContaining({ issue: "INVALID_PARAMETER_VALUE" }),
+        );
+      }
+    },
+  );
+
+  it("answers an unknown constraint value beside C2 with that value's refusal", async () => {
+    const res = await find(
+      withAccountDetails(
+        { ...SAMPLE, customer: { country_code: "C2" } },
+        { constraint_type: "INCLUDE", payment_sources: ["BOGUS"] },
+      ),
+    );
+    expect(res.status).toBe(400);
+    expect(body(res).details).toEqual([
+      expect.objectContaining({
+        field: "preferences/payment_sources/0",
+        issue: "INVALID_PARAMETER_VALUE",
+      }),
+    ]);
+  });
+
+  it("answers a false flag as an absent one", async () => {
+    const answer = await find(
+      withPreferences({ include_account_details: false }),
+    );
+    expect(body(answer)).toEqual({
+      eligible_methods: { paypal: { can_be_vaulted: true } },
+      supplementary_data: { buyer_country_code: "US" },
+    });
+    const refusal = await find(
+      withPreferences({
+        include_account_details: false,
+        payment_source_constraint: { payment_sources: ["PAYPAL"] },
+      }),
+    );
+    expect(body(refusal).name).toBe("VALIDATION_ERROR");
+    expect(body(refusal).details).toEqual([
+      { field: "constraint_type", issue: "MISSING_REQUIRED_PARAMETER" },
+    ]);
+  });
 });
