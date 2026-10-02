@@ -52,13 +52,13 @@ const CREATE: CatalogOperationSummary = {
   emulated: true,
 };
 
-const ESCALATE: CatalogOperationSummary = {
-  id: "POST /v1/customer/disputes/{id}/escalate",
+const REQUIRE_EVIDENCE: CatalogOperationSummary = {
+  id: "POST /v1/customer/disputes/{id}/require-evidence",
   family: "customer_disputes_v1",
   method: "POST",
-  path: "/v1/customer/disputes/{id}/escalate",
-  summary: "Escalate dispute to claim",
-  tags: ["disputes"],
+  path: "/v1/customer/disputes/{id}/require-evidence",
+  summary: "Update dispute status",
+  tags: ["disputes-actions"],
   emulated: false,
 };
 
@@ -97,7 +97,7 @@ const INDEX: CatalogIndex = {
       docs: "https://developer.paypal.com/api/catalog-products/v1",
     },
   ],
-  operations: [CREATE, ESCALATE, LIST],
+  operations: [CREATE, REQUIRE_EVIDENCE, LIST],
 };
 
 function operation(
@@ -383,7 +383,7 @@ describe("headers the proxy will not carry", () => {
 describe("why Send is off", () => {
   it("names the media types PayPal publishes instead of JSON", async () => {
     await open(
-      operation(ESCALATE, {
+      operation(REQUIRE_EVIDENCE, {
         requestBody: {
           kind: "unsupported",
           required: true,
@@ -393,46 +393,42 @@ describe("why Send is off", () => {
       "sandbox",
     );
 
-    expect(screen.getByRole("button", { name: ESCALATE.id })).toHaveProperty(
-      "disabled",
-      true,
-    );
+    expect(
+      screen.getByRole("button", { name: REQUIRE_EVIDENCE.id }),
+    ).toHaveProperty("disabled", true);
     expect(screen.getAllByText(/multipart\/form-data/).length).toBeGreaterThan(
       0,
     );
   });
 
   it("names the API target for an operation the emulator does not serve", async () => {
-    await open(operation(ESCALATE));
+    await open(operation(REQUIRE_EVIDENCE));
     fireEvent.change(screen.getByLabelText("id (required)"), {
       target: { value: "PP-D-1" },
     });
 
-    expect(screen.getByRole("button", { name: ESCALATE.id })).toHaveProperty(
-      "disabled",
-      true,
-    );
+    expect(
+      screen.getByRole("button", { name: REQUIRE_EVIDENCE.id }),
+    ).toHaveProperty("disabled", true);
     expect(screen.getByText(/The local emulator does not serve/)).toBeDefined();
     expect(screen.getByText(/API target control in the sidebar/)).toBeDefined();
   });
 
   it("sends the same operation once the target is the sandbox", async () => {
-    await open(operation(ESCALATE), "sandbox");
+    await open(operation(REQUIRE_EVIDENCE), "sandbox");
     fireEvent.change(screen.getByLabelText("id (required)"), {
       target: { value: "PP-D-1" },
     });
-    expect(screen.getByRole("button", { name: ESCALATE.id })).toHaveProperty(
-      "disabled",
-      false,
-    );
+    expect(
+      screen.getByRole("button", { name: REQUIRE_EVIDENCE.id }),
+    ).toHaveProperty("disabled", false);
   });
 
   it("refuses an empty path parameter, in the preview as well as the button", async () => {
-    await open(operation(ESCALATE), "sandbox");
-    expect(screen.getByRole("button", { name: ESCALATE.id })).toHaveProperty(
-      "disabled",
-      true,
-    );
+    await open(operation(REQUIRE_EVIDENCE), "sandbox");
+    expect(
+      screen.getByRole("button", { name: REQUIRE_EVIDENCE.id }),
+    ).toHaveProperty("disabled", true);
     const preview = screen.getByRole("region", { name: "Request" });
     expect(preview.textContent).toContain("id is required");
   });
@@ -642,19 +638,18 @@ describe("parameters", () => {
   });
 
   it("says why a path value cannot be used, where the value is", async () => {
-    await open(operation(ESCALATE), "sandbox");
+    await open(operation(REQUIRE_EVIDENCE), "sandbox");
     fireEvent.change(screen.getByLabelText("id (required)"), {
       target: { value: "PP-D-1/../token" },
     });
     expect(screen.getAllByText(/contains a slash/).length).toBeGreaterThan(0);
-    expect(screen.getByRole("button", { name: ESCALATE.id })).toHaveProperty(
-      "disabled",
-      true,
-    );
+    expect(
+      screen.getByRole("button", { name: REQUIRE_EVIDENCE.id }),
+    ).toHaveProperty("disabled", true);
   });
 
   it("falls back to saying a path parameter is part of the path", async () => {
-    await open(operation(ESCALATE), "sandbox");
+    await open(operation(REQUIRE_EVIDENCE), "sandbox");
     expect(
       screen.getByText("Part of the path, so the request needs it."),
     ).toBeDefined();
@@ -887,9 +882,9 @@ describe("the preview a developer reads before sending", () => {
 
 describe("what the operation header says", () => {
   it("sends a developer to the sandbox for an operation the emulator lacks", async () => {
-    await open(operation(ESCALATE));
+    await open(operation(REQUIRE_EVIDENCE));
     const region = screen.getByRole("region", {
-      name: "Escalate dispute to claim",
+      name: "Update dispute status",
     });
     expect(region.textContent).toContain("PayPal sandbox");
     expect(region.textContent).toContain("Disputes v1.11");
@@ -1022,7 +1017,7 @@ describe("what the document itself declares", () => {
 
   it("shows a path parameter's own description instead of the fallback", async () => {
     await open(
-      operation(ESCALATE, {
+      operation(REQUIRE_EVIDENCE, {
         parameters: [
           {
             name: "id",

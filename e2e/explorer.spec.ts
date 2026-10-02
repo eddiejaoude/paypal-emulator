@@ -1,5 +1,5 @@
 import { test, expect } from "./support/coverage-fixture";
-import { createOrder } from "./support/api";
+import { MOCK, authed, createOrder, disputedCapture } from "./support/api";
 import { MODE_LABEL } from "@/lib/mode-copy";
 import { NO_CALLS_FOR_ID } from "@/lib/request-correlation";
 
@@ -388,20 +388,54 @@ test.describe("API Explorer", () => {
     ).toHaveCount(0);
   });
 
+  test("sends a dispute action the emulator serves, escalate included", async ({
+    page,
+    request,
+  }) => {
+    // The router serves the merchant's dispute responses, so the catalog has
+    // to say so: Send stays on and the call reaches the emulator (#695). A
+    // .79 capture disputes itself, which gives escalate an inquiry to act on.
+    const { disputeId } = await disputedCapture(request, { amount: "25.79" });
+
+    const escalate = "POST /v1/customer/disputes/{id}/escalate";
+    await page.goto(permalink(escalate));
+    await expect(
+      page.getByText("The local emulator serves this operation"),
+    ).toBeVisible();
+    await page.getByLabel("id (required)", { exact: true }).fill(disputeId);
+    await page.getByRole("tab", { name: "JSON" }).click();
+    await page
+      .getByLabel("Request body as JSON")
+      .fill(JSON.stringify({ note: "The buyer has not responded." }));
+
+    await page.getByRole("button", { name: escalate }).click();
+    const response = page.getByRole("region", { name: "Response" });
+    await expect(response).toContainText("200", { timeout: 15_000 });
+    await expect(response).toContainText(MODE_LABEL.offline);
+
+    // The emulator acted on it: the inquiry is now a claim.
+    const detail = await request.get(
+      `${MOCK}/v1/customer/disputes/${disputeId}`,
+      { headers: await authed(request) },
+    );
+    expect(await detail.json()).toMatchObject({
+      dispute_life_cycle_stage: "CHARGEBACK",
+    });
+  });
+
   test("keeps an operation the emulator does not serve, and says why Send is off", async ({
     page,
   }) => {
-    await page.goto(permalink("POST /v1/customer/disputes/{id}/escalate"));
+    // require-evidence is published and takes a JSON body, so the emulator
+    // not serving it is the one reason Send is off.
+    const requireEvidence = "POST /v1/customer/disputes/{id}/require-evidence";
+    await page.goto(permalink(requireEvidence));
     await page.getByLabel("id (required)", { exact: true }).fill("PP-D-1");
 
-    const send = page.getByRole("button", {
-      name: "POST /v1/customer/disputes/{id}/escalate",
-    });
+    const send = page.getByRole("button", { name: requireEvidence });
     await expect(send).toBeDisabled();
     await expect(
-      page.getByText(
-        `The local emulator does not serve POST /v1/customer/disputes/{id}/escalate`,
-      ),
+      page.getByText(`The local emulator does not serve ${requireEvidence}`),
     ).toBeVisible();
     await expect(page.getByText(MODE_LABEL.sandbox).first()).toBeVisible();
   });
