@@ -6,8 +6,12 @@
  *
  * Offline-only, and honestly so: invoices only exist in `offline.db` (Studio's
  * sync does not mirror PayPal's Invoicing API), so an action here has nothing
- * to act on in any other mode. Enforced once, in `requireOffline`, because
- * hiding a button is not enforcement.
+ * to act on in any other mode. Enforced once for all three actions, in
+ * `run()` through `requireOffline`, because hiding a button is not
+ * enforcement. The refusal sentence is `INVOICE_OFFLINE_ONLY` in
+ * `lib/mode-copy.ts`, shared with the MCP `create_invoice` tool, which drives
+ * the emulator's handler without a Server Action in between and so asks the
+ * same question itself (#668).
  *
  * Each action drives the emulator's own handler rather than re-implementing
  * the transition, so the button and a developer's own POST to /api/mock reach
@@ -18,7 +22,6 @@
  * rewrite the developer's local invoices either (#525).
  */
 
-import { isOffline } from "@/lib/env";
 import {
   type ActionResult,
   assertLocalRequest,
@@ -26,6 +29,7 @@ import {
   failThrown,
   refreshDashboard,
   refuseInSnapshot,
+  requireOffline,
 } from "@/app/actions/result";
 import {
   handleCancelInvoice,
@@ -88,7 +92,8 @@ async function run(
    */
   refusal?: () => Promise<string | null>,
 ): Promise<InvoiceActionResult> {
-  if (!(await isOffline())) return fail(INVOICE_OFFLINE_ONLY);
+  const offlineOnly = await requireOffline(INVOICE_OFFLINE_ONLY);
+  if (offlineOnly) return offlineOnly;
   // No path is built here — the handler is called in-process — but the id is
   // echoed into the toast link and into PayPal's own not-found wording, and
   // every lookup past this point assumes it is an id.
