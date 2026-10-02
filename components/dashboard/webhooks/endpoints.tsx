@@ -116,7 +116,7 @@ function AddEndpointForm() {
           </p>
         )}
         <p className="text-[11px] text-zinc-400">
-          Subscribes to Studio&apos;s tracked event catalogue
+          Subscribes to Studio&apos;s tracked event catalog
         </p>
       </div>
       <Button

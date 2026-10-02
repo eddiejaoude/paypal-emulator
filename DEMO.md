@@ -18,9 +18,9 @@ Two processes throughout. Studio on `127.0.0.1:2999`, the storefront on `127.0.0
 ## Part A: setup from a cold clone
 
 ```bash
-nvm use
 git clone https://github.com/eddiejaoude/paypal-dev-studio.git paypal-studio
 cd paypal-studio
+nvm use
 npm install
 npm run tunnel:install                    # only for the sandbox half
 printf 'STUDIO_FORWARD_URL=http://127.0.0.1:2998/api/webhooks/paypal\n' > .env.local
@@ -45,7 +45,7 @@ Say why the storefront exists while it boots: separate Next.js application, own 
 
 1. **Point an app at Studio.** [Connect](http://localhost:2999/dashboard/connect) prints the three environment lines an integration needs. One base URL, no account, no internet.
 2. **Buy something.** In the storefront, press **Continue to PayPal** on the $48.00 item. That server action mints a token with `POST /v1/oauth2/token`, creates the order with `POST /v2/checkout/orders` under a per-attempt `PayPal-Request-Id`, stores the order id in an `httpOnly` cookie, and redirects to the order's own approve link.
-3. **Approve as the buyer.** Studio's local buyer page offers **Approve payment** and **Cancel and return**. Mention that cancelling lands on the storefront's `cancel_url`, the branch most integrations never rehearse.
+3. **Approve as the buyer.** Studio's local buyer page offers **Approve payment** and **Cancel and return**. Mention that canceling lands on the storefront's `cancel_url`, the branch most integrations never rehearse.
 4. **Capture.** Back on the storefront the capture button appears only for an `APPROVED` order whose id matches the cookie. Press **Capture payment**. The success page names the capture reference.
 5. **Show the exchange in Studio.**
    - [API Requests](http://localhost:2999/dashboard/requests): every call with method, path, status, latency and both bodies. Credentials are forwarded but masked on the way in, never stored.

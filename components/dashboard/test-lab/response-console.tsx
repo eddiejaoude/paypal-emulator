@@ -16,6 +16,7 @@ import { isSafeHttpUrl } from "@/components/dashboard/test-lab/safe-url";
 import { JsonBlock } from "@/components/ui/json-view";
 import { SectionLabel } from "@/components/ui/section-label";
 import { environmentChipStyles } from "@/components/ui/environment-chip";
+import { subscriberHref } from "@/lib/subscriber-href";
 
 /** The last call the page made, whichever section fired it. */
 export interface ConsoleEntry {
@@ -152,7 +153,7 @@ export function ResponseConsole({
                     </Link>
                   ) : k === "subscriptionId" ? (
                     <Link
-                      href={`/dashboard/subscriptions#${v}`}
+                      href={subscriberHref(v)}
                       className="font-mono text-blue-400 underline underline-offset-2 hover:text-blue-300"
                     >
                       {v} →

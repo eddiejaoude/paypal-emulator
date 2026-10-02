@@ -61,7 +61,7 @@ test.describe("Connect wizard", () => {
 
   test("each client flavour shows its own sample", async ({ page }) => {
     await page.goto("/dashboard/connect");
-    const flavours = page.getByRole("tablist", { name: "Client flavour" });
+    const flavours = page.getByRole("tablist", { name: "Client flavor" });
 
     await flavours.getByRole("tab", { name: "Official SDK" }).click();
     await expect(

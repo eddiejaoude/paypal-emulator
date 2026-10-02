@@ -612,7 +612,7 @@ async function purchaseDispute(run: JourneyRun): Promise<void> {
   );
   if (accept.status !== 200) throw stepFailure("Accepting the claim", accept);
   log("Claim accepted: capture refunded", "PAYMENT.CAPTURE.REFUNDED");
-  log("Dispute resolved buyer-favour", "CUSTOMER.DISPUTE.RESOLVED");
+  log("Dispute resolved buyer-favor", "CUSTOMER.DISPUTE.RESOLVED");
 }
 
 /**
@@ -697,7 +697,7 @@ async function inquiryEvidenceResolved(run: JourneyRun): Promise<void> {
   if (evidence.status !== 200) {
     throw stepFailure("The evidence upload", evidence);
   }
-  log("Proof of fulfilment filed", "UNDER_REVIEW · PayPal is deciding");
+  log("Proof of fulfillment filed", "UNDER_REVIEW · PayPal is deciding");
 
   const settled = await api.call(
     "POST",
@@ -706,7 +706,7 @@ async function inquiryEvidenceResolved(run: JourneyRun): Promise<void> {
   );
   if (settled.status !== 200) throw stepFailure("The adjudication", settled);
   log(
-    "Resolved in your favour: no refund",
+    "Resolved in your favor: no refund",
     "CUSTOMER.DISPUTE.RESOLVED · RESOLVED_SELLER_FAVOUR",
   );
 }

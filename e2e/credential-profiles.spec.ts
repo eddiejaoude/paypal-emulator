@@ -661,6 +661,31 @@ test.describe("Sandbox apps", () => {
       const ghostRow = menu.locator('[data-profile-id="ghost"]');
       await expect(ghostRow).toBeVisible();
 
+      // The panel settled before the click (#636). Clicked mid-entry, the row
+      // is "not stable" while the panel slides in, and Playwright's retries
+      // then force-scroll it into view. At 1280x720 the rail makes the
+      // document taller than the window, so that scroll moved the document to
+      // its end and carried the header, and the refusal pinned under it, out
+      // of the viewport: a scroll no developer's click makes. The poll lists
+      // the running animations by name, so a timeout says which one held the
+      // panel rather than how many.
+      await expect
+        .poll(() =>
+          page.getByTestId("sandbox-menu").evaluate((panel) =>
+            panel
+              .getAnimations({ subtree: true })
+              .filter((animation) => animation.playState === "running")
+              .map((animation) =>
+                animation instanceof CSSAnimation
+                  ? animation.animationName
+                  : animation instanceof CSSTransition
+                    ? animation.transitionProperty
+                    : animation.id,
+              ),
+          ),
+        )
+        .toEqual([]);
+
       // Gone from disk, still on screen.
       writeStoredProfiles(storedProfiles().filter((p) => p.id !== "ghost"));
       await ghostRow.getByRole("menuitemradio").click();

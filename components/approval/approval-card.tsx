@@ -7,6 +7,7 @@ import {
 import { getApprovalContext } from "@/lib/emulator/approval-context";
 import { getPendingRevise } from "@/lib/emulator/revise-context";
 import { fmtCurrency } from "@/lib/format";
+import { getVaultTokenById } from "@/lib/vault-store";
 import { ApproveButtons } from "@/components/approval/approve-buttons";
 import { SectionLabel } from "@/components/ui/section-label";
 
@@ -14,41 +15,107 @@ import { SectionLabel } from "@/components/ui/section-label";
  * The buyer approval card — shared by the standalone /approve page and the
  * dashboard's overlay (the intercepted route), so both render the identical
  * consent: same cart, same plan-change framing, same Approve/Cancel choices.
+ *
+ * Every state opens with exactly one title, rendered as `titleAs` (#670). On
+ * the standalone page it is the page's only `<h1>`, the heading a screen
+ * reader user lands on from PayPal's redirect. In the overlay the dashboard
+ * page beneath already has its `<h1>`, so the same title is an `<h2>`.
  */
 
-/** The "PayPal Studio · Offline checkout" header plus the card box. */
-export function ApprovalChrome({ children }: { children: React.ReactNode }) {
-  return (
-    <>
-      <div className="mb-4 flex items-center justify-center gap-2">
-        <span className="font-semibold text-zinc-200">PayPal Studio</span>
-        <span className="rounded border border-violet-900/50 bg-violet-950/30 px-2 py-0.5 text-[10px] font-medium text-violet-400">
-          Offline checkout
-        </span>
-      </div>
-      <div className="rounded-xl border border-zinc-800 bg-zinc-900 p-6">
-        {children}
-      </div>
-    </>
-  );
-}
+/** The element a card's title renders as; see above. */
+export type ApprovalTitleTag = "h1" | "h2";
 
-export async function ApprovalCard({ token }: { token?: string }) {
+export async function ApprovalCard({
+  token,
+  shimOpenerOrigin,
+  titleAs,
+}: {
+  token?: string;
+  /**
+   * The app window's origin when Studio's v6 SDK shim opened this page as its
+   * checkout popup (#620); app/approve/page.tsx has already checked it.
+   */
+  shimOpenerOrigin?: string;
+  titleAs: ApprovalTitleTag;
+}) {
   if (!(await isOffline())) {
     return (
-      <p className="text-sm text-zinc-300">
-        Studio is showing real PayPal data, so the offline checkout is disabled.
-        Real orders are approved by a sandbox buyer at PayPal.
-      </p>
+      <>
+        <SectionLabel as={titleAs} className="font-normal">
+          Offline checkout unavailable
+        </SectionLabel>
+        <p className="mt-2 text-sm text-zinc-300">
+          Studio is showing real PayPal data, so the offline checkout is
+          disabled. Real orders are approved by a sandbox buyer at PayPal.
+        </p>
+      </>
     );
   }
 
   if (!token) {
     return (
-      <p className="text-sm text-zinc-300">
-        Missing token. Open this page via an order&apos;s{" "}
-        <code className="font-mono text-zinc-400">approve</code> link.
-      </p>
+      <>
+        <SectionLabel as={titleAs} className="font-normal">
+          Missing approval token
+        </SectionLabel>
+        <p className="mt-2 text-sm text-zinc-300">
+          Open this page via an order&apos;s{" "}
+          <code className="font-mono text-zinc-400">approve</code> link.
+        </p>
+      </>
+    );
+  }
+
+  // Payment Method Tokens v3: a setup token waiting on the buyer is a
+  // request to save their PayPal (or a card facing 3D Secure). Approving it
+  // vaults nothing yet: the merchant exchanges it afterwards, and that is
+  // what fires VAULT.PAYMENT-TOKEN.CREATED (lib/emulator/handlers/vault.ts).
+  const setup = await getVaultTokenById(token);
+  if (setup?.kind === "SETUP") {
+    return (
+      <>
+        <SectionLabel as={titleAs} className="font-normal">
+          Save a payment method with merchant@business.example.com
+        </SectionLabel>
+        <p className="mt-2 text-3xl font-semibold text-zinc-50">
+          {setup.sourceType === "PAYPAL"
+            ? "PayPal"
+            : `${setup.cardBrand ?? "Card"} ending ${setup.cardLastDigits ?? ""}`}
+        </p>
+        <p className="mt-1 text-xs text-zinc-400">
+          No payment now: approving lets the merchant charge it later without
+          you present.
+        </p>
+        <div className="mt-4 space-y-1.5 border-t border-zinc-800 pt-4 text-xs">
+          <div className="flex justify-between">
+            <span className="text-zinc-400">Setup token</span>
+            <span className="font-mono text-zinc-300">{setup.id}</span>
+          </div>
+          {setup.usageType && (
+            <div className="flex justify-between">
+              <span className="text-zinc-400">Usage</span>
+              <span className="font-mono text-zinc-300">{setup.usageType}</span>
+            </div>
+          )}
+        </div>
+        <div className="mt-5">
+          {setup.status === "PAYER_ACTION_REQUIRED" ? (
+            <ApproveButtons
+              token={setup.id}
+              kind="setup-token"
+              hasReturnUrl={false}
+              shimOpenerOrigin={shimOpenerOrigin}
+            />
+          ) : (
+            <div className="rounded-md border border-zinc-700 bg-zinc-800/60 px-4 py-3">
+              <p className="text-sm text-zinc-300">
+                Already approved: your server can exchange this setup token for
+                a payment token now.
+              </p>
+            </div>
+          )}
+        </div>
+      </>
     );
   }
 
@@ -58,10 +125,16 @@ export async function ApprovalCard({ token }: { token?: string }) {
     const sub = await getSubscriberById(token);
     if (!sub) {
       return (
-        <p className="text-sm text-zinc-300">
-          Subscription <span className="font-mono text-zinc-400">{token}</span>{" "}
-          was not found. It may have been removed by a data reset.
-        </p>
+        <>
+          <SectionLabel as={titleAs} className="font-normal">
+            Subscription not found
+          </SectionLabel>
+          <p className="mt-2 text-sm text-zinc-300">
+            Subscription{" "}
+            <span className="font-mono text-zinc-400">{token}</span> was not
+            found. It may have been removed by a data reset.
+          </p>
+        </>
       );
     }
 
@@ -74,7 +147,7 @@ export async function ApprovalCard({ token }: { token?: string }) {
     if (revise && sub.status === "ACTIVE") {
       return (
         <>
-          <SectionLabel as="p" className="font-normal">
+          <SectionLabel as={titleAs} className="font-normal">
             Change plan with merchant@business.example.com
           </SectionLabel>
           <div className="mt-3 space-y-1.5 text-sm">
@@ -110,6 +183,7 @@ export async function ApprovalCard({ token }: { token?: string }) {
               kind="plan-change"
               cancelUrl={subContext.cancelUrl}
               hasReturnUrl={!!subContext.returnUrl}
+              shimOpenerOrigin={shimOpenerOrigin}
             />
           </div>
         </>
@@ -118,7 +192,7 @@ export async function ApprovalCard({ token }: { token?: string }) {
 
     return (
       <>
-        <SectionLabel as="p" className="font-normal">
+        <SectionLabel as={titleAs} className="font-normal">
           Subscribe with merchant@business.example.com
         </SectionLabel>
         <p className="mt-2 font-mono text-3xl font-semibold text-zinc-50">
@@ -152,6 +226,7 @@ export async function ApprovalCard({ token }: { token?: string }) {
               kind="subscription"
               cancelUrl={subContext.cancelUrl}
               hasReturnUrl={!!subContext.returnUrl}
+              shimOpenerOrigin={shimOpenerOrigin}
             />
           ) : (
             <div className="rounded-md border border-zinc-700 bg-zinc-800/60 px-4 py-3">
@@ -170,10 +245,15 @@ export async function ApprovalCard({ token }: { token?: string }) {
   const order = await getOrderById(token);
   if (!order) {
     return (
-      <p className="text-sm text-zinc-300">
-        Order <span className="font-mono text-zinc-400">{token}</span> was not
-        found. It may have been removed by a data reset.
-      </p>
+      <>
+        <SectionLabel as={titleAs} className="font-normal">
+          Order not found
+        </SectionLabel>
+        <p className="mt-2 text-sm text-zinc-300">
+          Order <span className="font-mono text-zinc-400">{token}</span> was not
+          found. It may have been removed by a data reset.
+        </p>
+      </>
     );
   }
 
@@ -182,7 +262,7 @@ export async function ApprovalCard({ token }: { token?: string }) {
   return (
     <>
       {/* The "cart" */}
-      <SectionLabel as="p" className="font-normal">
+      <SectionLabel as={titleAs} className="font-normal">
         Pay merchant@business.example.com
       </SectionLabel>
       <p className="mt-2 font-mono text-3xl font-semibold text-zinc-50">
@@ -213,6 +293,7 @@ export async function ApprovalCard({ token }: { token?: string }) {
             token={order.id}
             cancelUrl={context.cancelUrl}
             hasReturnUrl={!!context.returnUrl}
+            shimOpenerOrigin={shimOpenerOrigin}
           />
         ) : (
           <div className="rounded-md border border-zinc-700 bg-zinc-800/60 px-4 py-3">

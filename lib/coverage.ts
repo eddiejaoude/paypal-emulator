@@ -82,14 +82,14 @@ export type TrackedEvent = {
 export const TRACKED_EVENTS: readonly TrackedEvent[] = [
   {
     type: WEBHOOK_EVENTS.CAPTURE_COMPLETED,
-    description: "Money moved: fulfil the order",
+    description: "Money moved: fulfill the order",
     critical: true,
     simulatable: true,
   },
   {
     type: WEBHOOK_EVENTS.CAPTURE_DENIED,
     description:
-      "Capture failed after approval: don't fulfil, notify the buyer",
+      "Capture failed after approval: don't fulfill, notify the buyer",
     critical: true,
     simulatable: true,
   },
@@ -119,7 +119,7 @@ export const TRACKED_EVENTS: readonly TrackedEvent[] = [
   },
   {
     type: WEBHOOK_EVENTS.CAPTURE_PENDING,
-    description: "Money not settled yet (eCheck): do NOT fulfil on the 201",
+    description: "Money not settled yet (eCheck): do NOT fulfill on the 201",
     critical: true,
     simulatable: true,
   },
@@ -131,7 +131,7 @@ export const TRACKED_EVENTS: readonly TrackedEvent[] = [
   },
   {
     type: WEBHOOK_EVENTS.PAYMENT_APPROVAL_REVERSED,
-    description: "Approval undone before capture: never fulfil this order",
+    description: "Approval undone before capture: never fulfill this order",
     critical: true,
     simulatable: false,
     hint: "PayPal reverses the buyer's approval. No API call fires it",
@@ -222,7 +222,7 @@ export const TRACKED_EVENTS: readonly TrackedEvent[] = [
   },
   {
     type: WEBHOOK_EVENTS.DISPUTE_RESOLVED,
-    description: "Dispute settled: refund on buyer favour",
+    description: "Dispute settled: refund on buyer favor",
     critical: true,
     simulatable: true,
   },
@@ -411,7 +411,7 @@ export async function getCoverageReport(): Promise<CoverageReport> {
     .filter((s) => !trackedTypes.has(s.type))
     .map((s) => ({
       type: s.type,
-      description: "Observed event type outside Studio's tracked catalogue",
+      description: "Observed event type outside Studio's tracked catalog",
       critical: false,
       simulatable: false,
       hint: null,

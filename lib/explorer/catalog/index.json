@@ -612,7 +612,7 @@
       "path": "/v1/customer/disputes/{id}/accept-offer",
       "summary": "Accept offer to resolve dispute",
       "tags": ["disputes-actions"],
-      "emulated": false
+      "emulated": true
     },
     {
       "id": "POST /v1/customer/disputes/{id}/acknowledge-return-item",
@@ -657,7 +657,7 @@
       "path": "/v1/customer/disputes/{id}/escalate",
       "summary": "Escalate dispute to claim",
       "tags": ["disputes-actions"],
-      "emulated": false
+      "emulated": true
     },
     {
       "id": "POST /v1/customer/disputes/{id}/make-offer",
@@ -666,7 +666,7 @@
       "path": "/v1/customer/disputes/{id}/make-offer",
       "summary": "Make offer to resolve dispute",
       "tags": ["disputes-actions"],
-      "emulated": false
+      "emulated": true
     },
     {
       "id": "POST /v1/customer/disputes/{id}/provide-evidence",
@@ -675,7 +675,7 @@
       "path": "/v1/customer/disputes/{id}/provide-evidence",
       "summary": "Provide evidence",
       "tags": ["disputes-actions"],
-      "emulated": false
+      "emulated": true
     },
     {
       "id": "POST /v1/customer/disputes/{id}/provide-supporting-info",
@@ -702,7 +702,7 @@
       "path": "/v1/customer/disputes/{id}/send-message",
       "summary": "Send message about dispute to other party",
       "tags": ["disputes-actions"],
-      "emulated": false
+      "emulated": true
     },
     {
       "id": "POST /v1/notifications/simulate-event",

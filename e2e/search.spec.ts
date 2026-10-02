@@ -1,6 +1,12 @@
 import { existsSync } from "node:fs";
 import { MISSING_CLOUDFLARED_BIN } from "./support/cloudflared";
-import { type APIRequestContext, type Page } from "@playwright/test";
+import {
+  errors,
+  type APIRequestContext,
+  type Page,
+  type Request,
+  type Response,
+} from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { SINK_URL } from "./support/ports";
 import { FOCUSABLE_SELECTOR } from "@/lib/focus-trap";
@@ -71,6 +77,9 @@ async function runCommand(page: Page, query: string, first: string) {
   await page.keyboard.press("Enter");
 }
 
+/** paletteAction's budget; its timeout messages are worded from it too. */
+const ACTION_TIMEOUT_MS = 15_000;
+
 /**
  * A waiter for the Server Action POST an Action result fires, to be
  * registered BEFORE the keystroke that fires it.
@@ -100,20 +109,47 @@ async function runCommand(page: Page, query: string, first: string) {
  *
  * 15s, short of the test's 30s budget deliberately: a waiter that dies with
  * the test reports `Test timeout of 30000ms exceeded` and names nothing.
+ *
+ * And when it does time out, it says which half failed and for which
+ * command, because the bare `page.waitForResponse: Timeout 15000ms
+ * exceeded` it used to throw got misread (#628). That failure came from the
+ * tunnel describe's afterEach, its Stop command, but a gate log prints the
+ * TEST's title for a hook failure, so it was filed against the refusal
+ * waiter in the test body. And "no response" is two bugs: the POST never
+ * left the page, so Enter ran nothing (#628 was that one, the stale key
+ * listener #609 fixed, for #486), or it left and the server never answered.
+ * A request listener registered in the same tick as the waiter tells them
+ * apart. Only a timeout gets that verdict: any other rejection (the page
+ * closed under an afterEach, say) is rethrown as it is.
  */
-function paletteAction(page: Page) {
+function paletteAction(page: Page, command: string): Promise<Response> {
   const { pathname } = new URL(page.url());
-  return page.waitForResponse(
-    (response) => {
-      const request = response.request();
-      return (
-        new URL(response.url()).pathname === pathname &&
-        request.method() === "POST" &&
-        request.headers()["next-action"] !== undefined
+  const isAction = (request: Request) =>
+    new URL(request.url()).pathname === pathname &&
+    request.method() === "POST" &&
+    request.headers()["next-action"] !== undefined;
+  let sent = false;
+  const onRequest = (request: Request) => {
+    if (isAction(request)) sent = true;
+  };
+  page.on("request", onRequest);
+  return page
+    .waitForResponse((response) => isAction(response.request()), {
+      timeout: ACTION_TIMEOUT_MS,
+    })
+    .catch((error: unknown) => {
+      if (!(error instanceof errors.TimeoutError)) throw error;
+      const within = `within ${ACTION_TIMEOUT_MS / 1000}s`;
+      throw new Error(
+        sent
+          ? `"${command}": its Server Action POST to ${pathname} was sent ` +
+              `but not answered ${within}, so the server half failed.`
+          : `"${command}": no Server Action POST left ${pathname} ${within}, ` +
+              `so Enter did not run the action (the client half).`,
+        { cause: error },
       );
-    },
-    { timeout: 15_000 },
-  );
+    })
+    .finally(() => page.off("request", onRequest));
 }
 
 /**
@@ -221,7 +257,7 @@ test.describe("Command palette", () => {
     // because of the dismiss timer: `Fired …` is a success card armed with
     // SUCCESS_DISMISS_MS (components/ui/toast.tsx), but that timer starts
     // when the card is pushed and this assertion is already polling by then.
-    const fired = paletteAction(page);
+    const fired = paletteAction(page, `Fire event: ${EVENT}`);
     await runCommand(page, "capture completed", `Fire event: ${EVENT}`);
     expect((await fired).status()).toBe(200);
 
@@ -260,6 +296,57 @@ test.describe("Command palette", () => {
     ).toContainText(id);
   });
 
+  // The race behind #486 and #628, pinned. The mode and the records load on
+  // separate fetches, so an action can be listed by a commit that lands
+  // AFTER the query was typed. The palette read keys from a window listener
+  // re-subscribed in a passive effect, which runs after that commit, so an
+  // Enter between the two read the previous render's results: a record that
+  // was no longer first (#486), or, for a query no record matches, nothing at
+  // all. That second case is #628: the tunnel describe's afterEach pressed
+  // Enter on "Stop webhook tunnel", no POST left the page, and its waiter
+  // timed out in a full gate run. #609 reads keys through useEffectEvent,
+  // which React updates during the commit. This test holds the mode back so
+  // the action arrives in a commit of its own, then presses Enter from a
+  // MutationObserver, which runs in that commit's task, before any passive
+  // effect. That rests on React deferring passive effects for a default-lane
+  // update (the fetch().then(setMode) here) to a later scheduler task: if it
+  // ever flushed them synchronously at the end of that commit, this test
+  // would keep passing but stop catching the old listener. Against the
+  // re-subscribed listener it fails with "no Server Action POST left
+  // /dashboard"; a full suite only hits that window by chance.
+  test("Enter runs an action listed by the commit it lands in", async ({
+    page,
+  }) => {
+    const mode = Promise.withResolvers<void>();
+    await page.route("**/api/studio/sync-status", async (route) => {
+      await mode.promise;
+      await route.continue();
+    });
+    await page.goto("/dashboard");
+    await openPalette(page);
+    await page
+      .getByRole("combobox", { name: /Search pages/ })
+      .fill("stop webhook tunnel");
+    // Records loaded and matched nothing, and no actions without the mode:
+    // the list is empty, so the action's commit is the one that lists it.
+    await expect(page.getByText(/No results for/)).toBeVisible();
+
+    await page.evaluate(() => {
+      const observer = new MutationObserver(() => {
+        const first = document.querySelector('[role="option"]');
+        if (!first?.textContent?.includes("Stop webhook tunnel")) return;
+        observer.disconnect();
+        document.activeElement?.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+        );
+      });
+      observer.observe(document.body, { childList: true, subtree: true });
+    });
+    const stopped = paletteAction(page, "Stop webhook tunnel");
+    mode.resolve();
+    expect((await stopped).status()).toBe(200);
+  });
+
   test.describe("tunnel action", () => {
     test.beforeAll(() => {
       expect(existsSync(MISSING_CLOUDFLARED_BIN)).toBe(false);
@@ -271,7 +358,7 @@ test.describe("Command palette", () => {
     test.afterEach(async ({ page }) => {
       await page.goto("/dashboard");
       await openPalette(page);
-      const stopped = paletteAction(page);
+      const stopped = paletteAction(page, "Stop webhook tunnel");
       await runCommand(page, "stop webhook tunnel", "Stop webhook tunnel");
       expect((await stopped).status()).toBe(200);
       // Proven, not assumed, and not through the "Webhook tunnel stopped."
@@ -307,7 +394,7 @@ test.describe("Command palette", () => {
       // build) — while the server has already refused. Measured, and the old
       // nested getByText reported all of that as "element(s) not found" after
       // 30s, naming neither half. It answers in 12-30ms when nothing is wrong.
-      const refusal = paletteAction(page);
+      const refusal = paletteAction(page, "Enable webhook tunnel");
       await runCommand(page, "tunnel", "Enable webhook tunnel");
       expect((await refusal).status()).toBe(200);
 

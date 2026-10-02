@@ -62,6 +62,7 @@ import { join, resolve, dirname, relative, extname, basename } from "node:path";
 import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
+import { headingSlug } from "../lib/heading-slug.mjs";
 
 // ─── Configuration ──────────────────────────────────────────────────────────
 
@@ -206,7 +207,7 @@ const ALLOWLIST = {
     NEXT_RUNTIME:
       "Set by Next.js per bundle, not by the user (instrumentation.ts skips the Edge instances, which have no process to exit).",
     NO_COLOR:
-      "Cross-tool convention honoured by scripts/catalog.mjs output, not a Studio setting.",
+      "Cross-tool convention honored by scripts/catalog.mjs output, not a Studio setting.",
     GITHUB_STEP_SUMMARY: "GitHub Actions runner variable (coverage gate).",
     GITHUB_ACTIONS:
       "GitHub Actions runner variable (audit gate: switches warnings to ::warning:: annotations).",
@@ -666,7 +667,7 @@ function envUsesAtModuleLoad(root) {
 }
 
 /** Lines with fenced code blocks blanked out, so examples are never parsed. */
-function linesOutsideFences(source) {
+export function linesOutsideFences(source) {
   let fence = null;
   return source.split("\n").map((line) => {
     const marker = line.match(/^\s*(```+|~~~+)/);
@@ -778,21 +779,6 @@ function placeholderScanLines(source, isDoc) {
   );
 }
 
-/**
- * GitHub's heading-anchor slug: drop inline markup, lowercase, drop
- * punctuation, spaces to hyphens.
- */
-function slugify(heading) {
-  return heading
-    .replace(/`([^`]*)`/g, "$1")
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/[*_~]/g, "")
-    .trim()
-    .toLowerCase()
-    .replace(/[^\w\- ]+/g, "")
-    .replace(/ +/g, "-");
-}
-
 /** `./SECURITY.md#supported-versions` -> ["./SECURITY.md", "supported-versions"]. */
 function splitAnchor(target) {
   const hash = target.indexOf("#");
@@ -806,7 +792,7 @@ function anchorsOf(absFile) {
   const anchors = new Set();
   for (const line of linesOutsideFences(source)) {
     const heading = line.match(/^\s{0,3}#{1,6}\s+(.+?)\s*#*\s*$/);
-    if (heading) anchors.add(slugify(heading[1]));
+    if (heading) anchors.add(headingSlug(heading[1]));
     for (const m of line.matchAll(/\bid=["']([^"']+)["']/g)) anchors.add(m[1]);
     for (const m of line.matchAll(/<a\s+name=["']([^"']+)["']/g))
       anchors.add(m[1]);
@@ -1352,7 +1338,7 @@ export function checkDocs({ root = process.cwd() } = {}) {
       const key = `${id}\0${label}`;
       if (seen.has(key)) {
         problem(
-          `"${id}" has two citations labelled "${label}". Labels key the match strings, so each must be unique within a component.`,
+          `"${id}" has two citations labeled "${label}". Labels key the match strings, so each must be unique within a component.`,
         );
         continue;
       }

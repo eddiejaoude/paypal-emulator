@@ -939,11 +939,15 @@ test.describe("Exports", () => {
       key: "authorization",
       value: "Bearer {{PAYPAL_ACCESS_TOKEN}}",
     });
-    // The variable ships EMPTY: the collection is runnable once the developer
-    // supplies their own token, and never before.
-    expect(
-      collection.variable.find((v) => v.key === "PAYPAL_ACCESS_TOKEN")?.value,
-    ).toBe("");
+    // The variables ship EMPTY: the collection is runnable once the developer
+    // supplies their own credentials, and never before.
+    for (const key of [
+      "PAYPAL_ACCESS_TOKEN",
+      "PAYPAL_CLIENT_ID",
+      "PAYPAL_CLIENT_SECRET",
+    ]) {
+      expect(collection.variable.find((v) => v.key === key)?.value).toBe("");
+    }
     expect(saved).not.toContain(token);
   });
 });

@@ -58,6 +58,35 @@ async function deliveriesFor(
   );
 }
 
+/** Store a Studio-signed capture delivery under `id`, which passes the policy. */
+async function storeDelivery(
+  request: APIRequestContext,
+  id: string,
+): Promise<void> {
+  const raw = JSON.stringify({
+    id,
+    event_type: "PAYMENT.CAPTURE.COMPLETED",
+    resource_type: "capture",
+    resource: {
+      id: `CAP-${id}`,
+      status: "COMPLETED",
+      amount: { value: "12.00", currency_code: "USD" },
+    },
+  });
+  const time = new Date().toISOString();
+  const res = await request.post(ROUTE, {
+    headers: {
+      "content-type": "application/json",
+      "paypal-transmission-id": id,
+      "paypal-transmission-time": time,
+      "paypal-auth-algo": "SHA256withRSA",
+      "paypal-transmission-sig": sign(id, time, raw),
+    },
+    data: raw,
+  });
+  expect(res.status()).toBe(200);
+}
+
 // Offline Studio seeds its sample dataset on the first dashboard render, and
 // that seed RESETS the event store — so touch the dashboard before storing
 // anything of our own.
@@ -72,29 +101,7 @@ test.describe("Retry forward", () => {
     request,
   }) => {
     const id = `WH-RESEND-${Date.now()}`;
-    const body = {
-      id,
-      event_type: "PAYMENT.CAPTURE.COMPLETED",
-      resource_type: "capture",
-      resource: {
-        id: `CAP-${id}`,
-        status: "COMPLETED",
-        amount: { value: "12.00", currency_code: "USD" },
-      },
-    };
-    const raw = JSON.stringify(body);
-    const time = new Date().toISOString();
-    const res = await request.post(ROUTE, {
-      headers: {
-        "content-type": "application/json",
-        "paypal-transmission-id": id,
-        "paypal-transmission-time": time,
-        "paypal-auth-algo": "SHA256withRSA",
-        "paypal-transmission-sig": sign(id, time, raw),
-      },
-      data: raw,
-    });
-    expect(res.status()).toBe(200);
+    await storeDelivery(request, id);
 
     // The delivery itself is forwarded on receipt (Studio-signed passes the
     // policy). That is the baseline the retry has to move by exactly one.
@@ -173,9 +180,9 @@ test.describe("Retry forward", () => {
     await retry.click();
 
     // The button reports the app's answer, not an optimistic label.
-    await expect(
-      dialog.getByRole("button", { name: "Forwarded!" }),
-    ).toBeVisible({ timeout: 15_000 });
+    await expect(dialog.getByRole("button", { name: "Forwarded" })).toBeVisible(
+      { timeout: 15_000 },
+    );
 
     await expect
       .poll(async () => (await deliveriesFor(request, id)).length, {
@@ -220,6 +227,57 @@ test.describe("Retry forward", () => {
     // The re-forward is the SAME payload, byte for byte — a re-serialised
     // body would break the developer's signature check.
     expect(at(settled, 1).body).toBe(at(settled, 0).body);
+  });
+
+  test("keeps keyboard focus on the button through the forward", async ({
+    page,
+    request,
+  }) => {
+    // Enter on Retry forward must leave focus inside the modal, while the
+    // forward is in flight and once it answers (#738). The PUT is held until
+    // the busy state has been read, so the in-flight focus is asserted, not
+    // raced, and a second Enter in that window must send nothing.
+    const id = `WH-RESEND-KEYS-${Date.now()}`;
+    await storeDelivery(request, id);
+
+    const retries: string[] = [];
+    page.on("request", (req) => {
+      if (req.method() === "PUT" && new URL(req.url()).pathname === ROUTE)
+        retries.push(req.url());
+    });
+    let answer = () => {};
+    const answered = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    await page.route(
+      (url) => url.pathname === ROUTE,
+      async (route) => {
+        if (route.request().method() === "PUT") await answered;
+        await route.fallback();
+      },
+    );
+
+    await page.goto(`/dashboard/webhooks?event=${encodeURIComponent(id)}`);
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("button", { name: /Retry forward/ }).focus();
+    await page.keyboard.press("Enter");
+
+    const busy = dialog.getByRole("button", { name: "Forwarding…" });
+    await expect(busy).toBeFocused();
+    await expect(busy).toBeDisabled();
+    await page.keyboard.press("Enter");
+    answer();
+
+    await expect(dialog.getByRole("button", { name: "Forwarded" })).toBeFocused(
+      { timeout: 15_000 },
+    );
+    expect(retries).toHaveLength(1);
+    await page.keyboard.press("Tab");
+    expect(
+      await page.evaluate(
+        () => document.activeElement?.closest('[role="dialog"]') != null,
+      ),
+    ).toBe(true);
   });
 });
 

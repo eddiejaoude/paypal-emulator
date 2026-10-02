@@ -681,7 +681,7 @@ export const TOOLS: McpTool[] = [
     description:
       "Create a DRAFT invoice against the emulator (POST " +
       "/v2/invoicing/invoices) and fire INVOICING.INVOICE.CREATED. A draft " +
-      "is not billed to anybody until `send_invoice`.",
+      "is not billed to anybody until `send_invoice`. Offline only.",
     inputSchema: object(
       {
         recipientEmail: {
@@ -708,13 +708,22 @@ export const TOOLS: McpTool[] = [
     ),
     handler: async (args) => {
       // The one tool that drives an emulator handler for a WRITE without a
-      // Server Action in between, so the sandbox snapshot's refusal (#292)
-      // has to be asked here: the handler writes through whichever database
-      // is current, and in the snapshot that is the sandbox app's own file.
+      // Server Action in between, so the invoice actions' gates have to be
+      // asked here: the handler writes through whichever database is
+      // current, and outside the emulator that is the sandbox app's own file.
+      // The snapshot's refusal (#292) first, because it names the one way
+      // out of that state; then the actions' offline-only refusal (#668),
+      // because Studio's sync does not mirror PayPal's Invoicing API and an
+      // emulator draft in that file is an invoice PayPal never held.
       const { sandboxSnapshotActive } = await import("@/lib/state-store");
       if (sandboxSnapshotActive()) {
         const { snapshotRefusal } = await import("@/lib/mode-copy");
         throw new Error(snapshotRefusal("Creating an invoice"));
+      }
+      const { isOffline } = await import("@/lib/env");
+      if (!(await isOffline())) {
+        const { INVOICE_OFFLINE_ONLY } = await import("@/lib/mode-copy");
+        throw new Error(INVOICE_OFFLINE_ONLY);
       }
       const { handleCreateInvoice } =
         await import("@/lib/emulator/handlers/invoicing");

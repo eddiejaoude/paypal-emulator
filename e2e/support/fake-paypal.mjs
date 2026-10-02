@@ -526,9 +526,11 @@ createServer((req, res) => {
       return json(res, 200, { reportedOrders: reportedOrders.length });
     }
 
-    // PATCH /v1/notifications/webhooks/{id} — PayPal supports only `replace`
-    // against /url and /event_types, and answers with the updated webhook
-    // (#49). Anything else earns the 400 real PayPal sends.
+    // PATCH /v1/notifications/webhooks/{id} — answers a `replace` of /url or
+    // /event_types with the updated webhook (#49). Refusing every other op is
+    // this double's own simplification, not sandbox's answer: sandbox applies
+    // `add` too and refuses each mistake its own way (#692). The page only
+    // ever sends `replace`, so the shortcut never reaches a test.
     if (
       req.method === "PATCH" &&
       /^\/v1\/notifications\/webhooks\/[^/]+$/.test(url)

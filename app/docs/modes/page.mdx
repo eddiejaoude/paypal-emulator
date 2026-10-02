@@ -68,7 +68,7 @@ A **✓** means PayPal handed Studio a token for that exact pair _at some point_
 - **?**: credentials not verified yet. No exchange has ever been recorded, so it only shows for an app something other than Studio's add flow put into `state.json`.
 - **✗**: credentials refused by PayPal. That app cannot serve a single call until you paste its current secret.
 
-The sidebar badge reports the same three states for whichever app is selected, in the same three colours and from the same table: `sandbox ✓`, `sandbox ?`, `sandbox ✗`. With nothing stored it reads `no sandbox` in neutral zinc. Its tooltip says which of the two questions it is answering, because that changes with the API target: on PayPal's sandbox it opens "Authenticating as …", and on the local emulator it says the app is selected for sandbox mode and is not authenticating anything right now.
+The sidebar badge reports the same three states for whichever app is selected, in the same three colors and from the same table: `sandbox ✓`, `sandbox ?`, `sandbox ✗`. With nothing stored it reads `no sandbox` in neutral zinc. Its tooltip says which of the two questions it is answering, because that changes with the API target: on PayPal's sandbox it opens "Authenticating as …", and on the local emulator it says the app is selected for sandbox mode and is not authenticating anything right now.
 
 ### Choosing an app while the emulator is the target
 
@@ -235,12 +235,12 @@ A `transaction_id` does not identify one row. PayPal's Transaction Search refere
 
 Two consequences are visible on the Payments page:
 
-- **Fee and hold rows appear.** The sync asks for them with `balance_affecting_records_only=N`; the parameter defaults to `Y`, which returns balance-affecting rows only and would hide the second row of PayPal's own example. So a payment fee (`T0107`), a hold or a pending authorisation lands as an ordinary reporting **Transaction** row beside the payment it belongs to, each with its own event code. These are the rows your PayPal account statement shows too.
+- **Fee and hold rows appear.** The sync asks for them with `balance_affecting_records_only=N`; the parameter defaults to `Y`, which returns balance-affecting rows only and would hide the second row of PayPal's own example. So a payment fee (`T0107`), a hold or a pending authorization lands as an ordinary reporting **Transaction** row beside the payment it belongs to, each with its own event code. These are the rows your PayPal account statement shows too.
 - **The initiation date is stored in UTC.** PayPal reports it in the time zone of the account, and Studio sorts, ranges and date-filters that column as text, where an offset timestamp would order by its wall clock instead of its instant. The key still hashes the string PayPal sent, so a link saved before that change resolves to the same row.
 
 On screen you still see PayPal's `transaction_id`; the row key lives in Studio's URLs and database, and the Payments table, the detail header and search each label which id is whose. A link carrying only a `transaction_id` resolves while exactly one row answers to it; when several do, Studio lists them instead of guessing.
 
-A reporting record's relationship to another PayPal resource is the pair PayPal actually sends: `paypal_reference_id` and `paypal_reference_id_type`. Studio keeps both verbatim and calls the reference an **order** only when the type is `ODR`; the same id with type `TXN`, `SUB`, or `PAP` points at a transaction, a subscription, or a pre-approved payment, and is labelled as such.
+A reporting record's relationship to another PayPal resource is the pair PayPal actually sends: `paypal_reference_id` and `paypal_reference_id_type`. Studio keeps both verbatim and calls the reference an **order** only when the type is `ODR`; the same id with type `TXN`, `SUB`, or `PAP` points at a transaction, a subscription, or a pre-approved payment, and is labeled as such.
 
 ## Emulator → sandbox: the same code
 

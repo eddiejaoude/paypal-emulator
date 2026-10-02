@@ -173,6 +173,20 @@ export function sdkOfflineRun(proxyUrl: string): string {
 PAYPAL_API_BASE=${proxyUrl} NODE_OPTIONS=--import=./studio-redirect.mjs npm run dev`;
 }
 
+/**
+ * The one line a page changes to run PayPal's v6 web SDK button offline: the
+ * SDK `<script src>`, swapped for Studio's shim (#620). Shown as the before
+ * and after pair, because the way back to the sandbox is the same line.
+ * Highlighted with the `html` snippet dialect (lib/highlight.ts).
+ */
+export function sdkShimScriptTag(shimUrl: string): string {
+  return `<!-- Before: the v6 web SDK from PayPal, which only runs against paypal.com -->
+<script async src="https://www.sandbox.paypal.com/web-sdk/v6/core" onload="onPayPalWebSdkLoaded()"></script>
+
+<!-- After: the offline shim from Studio. Swap back to test against the sandbox. -->
+<script async src="${shimUrl}" onload="onPayPalWebSdkLoaded()"></script>`;
+}
+
 export function envOffline(mockUrl: string): string {
   return `# .env: point the fetch client at Studio's emulator (no account needed)
 PAYPAL_API_BASE=${mockUrl}

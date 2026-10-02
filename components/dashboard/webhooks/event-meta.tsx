@@ -200,7 +200,7 @@ function DeliveryPipeline({ event }: { event: WebhookEvent }) {
 
 export function EventMeta({ event }: { event: WebhookEvent }) {
   return (
-    <div className="grid grid-cols-2 gap-3" data-testid="webhook-event-meta">
+    <div className="grid grid-cols-2 gap-3">
       <DeliveryPipeline event={event} />
 
       <div className="col-span-2 grid gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(10rem,1fr)]">
