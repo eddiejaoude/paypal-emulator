@@ -41,7 +41,9 @@ import {
  * PayPal's money `value` pattern — an optionally signed integer or decimal
  * fraction, with the number of decimals left to the currency. Negative is
  * SYNTACTICALLY valid (a fee reversal uses it); a negative order amount is
- * refused at 422 with CANNOT_BE_NEGATIVE, which is what PayPal does.
+ * refused at 422, as PayPal does: CANNOT_BE_ZERO_OR_NEGATIVE on the unit's
+ * own total, CANNOT_BE_NEGATIVE on a breakdown part or item (`bounded` in
+ * `amountIssues`).
  * https://developer.paypal.com/docs/api/orders/v2/#definition-money
  */
 export const MONEY_VALUE = /^((-?[0-9]+)|(-?([0-9]+)?[.][0-9]+))$/;
