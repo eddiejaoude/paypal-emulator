@@ -935,13 +935,17 @@ in `scripts/check-docs.mjs`, the same walk over `app/` the docs check uses, so
 a page added under `app/` is audited whether or not anything links to it. Each
 route runs as its own test named after the route, so a failure says which page
 broke. Routes in `AUDITED_ELSEWHERE` in `e2e/a11y.spec.ts` are skipped by that
-loop because they need state it cannot set up, and each entry names the test
-that audits the route instead. Dynamic routes (a segment such as `[id]`) are
-not in the list at all: dedicated tests in the same spec open them on seeded
-sample records, following a row where that is how a user arrives. The spec
-also audits the interactive states axe can only see while they are open: the
-webhook payload drawer, keyboard help, the ⌘K palette, the sandbox switcher,
-and the confirmation dialogs.
+loop because the loop cannot open them as shipped (`/approve` needs an order
+to exist; the two `studio-throw` routes 404 unless the server sets
+`STUDIO_E2E`), and each entry says where the route is audited instead.
+Dynamic routes (a segment such as `[id]`) are not in the list at all:
+dedicated tests in the same spec open them on seeded sample records,
+following a row where that is how a user arrives. The spec also audits the
+interactive states axe can only see while they are open, each opened and
+asserted visible before the audit runs: among them the webhook payload
+drawer, keyboard help, the ⌘K palette, the sandbox switcher, and the
+confirmation dialogs. The header comment of `e2e/a11y.spec.ts` is the list
+of record for the query-parameter and interaction states it covers.
 
 **Serious and critical violations fail the build.** Minor and moderate
 findings are printed to the run log instead: they are advisory, and a gate
