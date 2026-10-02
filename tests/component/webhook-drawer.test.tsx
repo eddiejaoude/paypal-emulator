@@ -196,21 +196,21 @@ describe("evidence in the meta grid", () => {
     expect(
       screen
         .getByRole("link", {
-          name: "Inspect the journey for ORD-RELATED-1",
+          name: "Inspect journey for ORD-RELATED-1",
         })
         .getAttribute("href"),
     ).toBe("/dashboard/journeys/ORD-RELATED-1");
     expect(
       screen
         .getByRole("link", {
-          name: "Inspect the journey for SUB-RELATED-1",
+          name: "Inspect journey for SUB-RELATED-1",
         })
         .getAttribute("href"),
     ).toBe("/dashboard/journeys/SUB-RELATED-1");
     // And the delivery's own resource keeps its link too.
     expect(
       screen.getByRole("link", {
-        name: "Inspect the journey for CAP-TEST-1",
+        name: "Inspect journey for CAP-TEST-1",
       }),
     ).toBeTruthy();
   });
