@@ -567,8 +567,9 @@ const TRACKER_PATCH_RUN_624: SandboxComparison = {
     "INVALID_REQUEST `/status` INVALID_PARAMETER_VALUE, both now as the " +
     "emulator answers; a member with no `op` is 500 INTERNAL_SERVICE_ERROR " +
     "with no details, which is a recorded difference. A credentialed " +
-    "contract run on 2026-10-02 (#623, PR #726, executed at 0dfb3a1, that " +
-    "PR's head, whose tree the passing run measured) repeats the first two " +
+    "contract run on 2026-10-02 (#623, PR #726, executed at 0dfb3a1, after " +
+    "that branch had merged integration/batch-9; the PR's one later commit " +
+    "changed only this note) repeats the first two " +
     "as steps: both answer as above on both surfaces, and sandbox's " +
     'NOT_PATCHABLE detail also echoes `value: "/carrier"`, which the ' +
     "emulator does not yet send (known drift, #612). Nothing else about " +
