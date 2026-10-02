@@ -177,6 +177,41 @@ export async function capturedOrder(
   return id;
 }
 
+/**
+ * A captured order that disputes itself: the emulator's .79 amounts do. The
+ * dispute is opened asynchronously, so the list is polled until it carries
+ * one naming this capture.
+ */
+export async function disputedCapture(
+  request: APIRequestContext,
+  options: { amount: string },
+): Promise<{ orderId: string; captureId: string; disputeId: string }> {
+  const orderId = await capturedOrder(request, { amount: options.amount });
+  const captureId = orderId.replace(/^ORD-/, "CAP-");
+
+  let disputeId = "";
+  await expect(async () => {
+    const list = await request.get(`${MOCK}/v1/customer/disputes`, {
+      headers: await authed(request),
+    });
+    const { items } = (await list.json()) as {
+      items: Array<{
+        dispute_id: string;
+        disputed_transactions: Array<{ seller_transaction_id: string }>;
+      }>;
+    };
+    const found = items.find((d) =>
+      d.disputed_transactions.some(
+        (t) => t.seller_transaction_id === captureId,
+      ),
+    );
+    expect(found).toBeTruthy();
+    disputeId = found?.dispute_id ?? "";
+  }).toPass({ timeout: 5_000 });
+
+  return { orderId, captureId, disputeId };
+}
+
 export interface CreateSubscriptionOptions {
   planId?: string;
   email?: string;

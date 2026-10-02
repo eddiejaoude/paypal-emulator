@@ -25,8 +25,9 @@
  *    operation the dashboard's sandbox comparison cites.
  *
  * And the rendering rule the issue asked for, which is cheap to state and
- * easy to lose: every cell renders as words. No blank, no dash, and missing
- * evidence reads `not verified`.
+ * easy to lose: every cell renders as words. No blank, no dash, missing
+ * evidence reads `not verified`, and no backtick prints as text or marks an
+ * empty span (#725).
  */
 import { execFileSync } from "node:child_process";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -38,6 +39,7 @@ import {
   MATRIX_FAMILIES,
   MATRIX_TALLY,
   NOT_VERIFIED,
+  cellSpans,
   matrixCells,
   matrixRowFor,
   type MatrixRow,
@@ -471,6 +473,22 @@ describe("how every cell reads", () => {
     }
   });
 
+  it("leaves no backtick to print as text and no empty code span (#725)", () => {
+    // The evidence prose marks code with Markdown backticks and the page draws
+    // each pair as `<code>`. A backtick with no partner stays in the prose,
+    // where a reader would see it, and an empty pair draws an empty `<code>`
+    // where a word was dropped, so this names the cell that carries either.
+    for (const { row, column, text } of CELLS) {
+      const where = `${row.operation} — ${column}`;
+      const spans = cellSpans(text);
+      expect(spans.map((span) => span.text).join(""), where).not.toContain("`");
+      expect(
+        spans.filter((span) => span.kind === "code" && span.text === ""),
+        where,
+      ).toEqual([]);
+    }
+  });
+
   it("opens a cell with `not verified` exactly where the evidence is missing", () => {
     const unverified = CELLS.filter(({ text }) =>
       text.startsWith(NOT_VERIFIED),
@@ -518,5 +536,56 @@ describe("how every cell reads", () => {
       if (row.scenarios.length === 0) continue;
       expect(matrixCells(row)[4], row.operation).not.toBe("none");
     }
+  });
+});
+
+describe("how a cell splits into prose and code", () => {
+  it.each([
+    [
+      "no backtick: one prose span",
+      "204 No Content",
+      [["prose", "204 No Content"]],
+    ],
+    [
+      "a pair inside prose",
+      "a `replace` of it",
+      [
+        ["prose", "a "],
+        ["code", "replace"],
+        ["prose", " of it"],
+      ],
+    ],
+    [
+      "code at both ends: no empty prose span",
+      "`/op` to `/0/op`",
+      [
+        ["code", "/op"],
+        ["prose", " to "],
+        ["code", "/0/op"],
+      ],
+    ],
+    [
+      "an unpaired backtick stays in the prose, for the guard to catch",
+      "`from` then ` alone",
+      [
+        ["code", "from"],
+        ["prose", " then ` alone"],
+      ],
+    ],
+    [
+      "an empty pair stays as an empty code span, for the guard to catch",
+      "a `` b",
+      [
+        ["prose", "a "],
+        ["code", ""],
+        ["prose", " b"],
+      ],
+    ],
+    ["one lone backtick", "`", [["prose", "`"]]],
+    ["the empty string", "", []],
+  ])("%s", (_, cell, spans) => {
+    expect(cellSpans(cell).map(({ kind, text }) => [kind, text])).toEqual(
+      spans,
+    );
   });
 });

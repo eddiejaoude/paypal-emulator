@@ -92,10 +92,12 @@ machine, by mode" below. Understanding both helps you judge what matters:
   from the stored rows and put every body through `redactForStorage()`
   again (it is idempotent, so re-running it cannot disagree with what was
   stored) and rewrite every `Authorization` header to its scheme plus
-  `••••••••` (Postman substitutes the `{{PAYPAL_ACCESS_TOKEN}}` variable, so
-  an imported request is runnable once YOU supply the token). Unit tests
-  plant a real-looking bearer token and client secret in a recorded exchange
-  and assert neither survives into either export.
+  `••••••••` (Postman substitutes the `{{PAYPAL_ACCESS_TOKEN}}` variable, or
+  Basic Auth over `{{PAYPAL_CLIENT_ID}}` and `{{PAYPAL_CLIENT_SECRET}}` for
+  the token exchange, so an imported request is runnable once YOU supply the
+  credentials). Unit tests plant a real-looking bearer token and client
+  secret in a recorded exchange and assert neither survives into either
+  export.
 - **The diagnostic bundle is allow-listed, and you approve it before it
   exists as a file.** Settings → **Diagnostic bundle** exports Studio's
   version and mode, a `true`/`false` presence flag per environment variable

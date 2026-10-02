@@ -16,14 +16,14 @@ headers and responses those slices drop. `lib/explorer/catalog.ts` loads it,
 | `payments_payment_v2`       | Payments              | 2.12        |          8 |        6 |  71,009 |
 | `billing_subscriptions_v1`  | Subscriptions         | 1.8         |         16 |       16 |  97,898 |
 | `catalogs_products_v1`      | Catalog Products      | 1.0         |          4 |        4 |  28,873 |
-| `customer_disputes_v1`      | Disputes              | 1.11        |         15 |        4 |  54,793 |
+| `customer_disputes_v1`      | Disputes              | 1.11        |         15 |        9 |  54,788 |
 | `notifications_webhooks_v1` | Webhooks Management   | 1.11        |         16 |        8 |  36,587 |
 | `vault_payment_tokens_v3`   | Payment Method Tokens | 3.4         |          6 |        6 |  51,831 |
 | `reporting_transactions_v1` | Transaction Search    | 1.9         |          2 |        1 |  13,811 |
 | `invoicing_v2`              | Invoices              | 2.6         |         22 |        9 | 118,068 |
 | `payments_payouts_batch_v1` | Payouts               | 1.9         |          4 |        4 |  24,236 |
 
-102 operations in total, 65 of them served by the local
+102 operations in total, 70 of them served by the local
 emulator. The rest need the PayPal sandbox: the Explorer keeps them selectable
 and says so rather than hiding them, because a missing operation reads as
 "PayPal does not publish this".

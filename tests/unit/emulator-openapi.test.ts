@@ -1022,7 +1022,8 @@ describe("Subscriptions v1", () => {
     // rows are the recorded divergences:
     //
     //   `capture_type: ""`    INVALID_CAPTURE_TYPE — measured
-    //   `value: ""`, `"   "`  INVALID_PARAMETER_VALUE — measured for `""`
+    //   `value: ""`, `"   "`  INVALID_PARAMETER_VALUE and, beside it,
+    //                         INVALID_CAPTURE_AMOUNT — both measured (#718)
     //   `amount: ""`          sandbox: INVALID_PARAMETER_VALUE
     //   `amount: "29.00"`     sandbox: MALFORMED_REQUEST_JSON
     //   `note: "   "`         three characters, `^.*$`: taken by both
@@ -1042,11 +1043,17 @@ describe("Subscriptions v1", () => {
       [{ capture_type: "" }, [["/capture_type", "INVALID_CAPTURE_TYPE"]]],
       [
         { amount: { currency_code: "USD", value: "" } },
-        [["/amount/value", "INVALID_PARAMETER_VALUE"]],
+        [
+          ["/amount/value", "INVALID_PARAMETER_VALUE"],
+          ["/amount/value", "INVALID_CAPTURE_AMOUNT"],
+        ],
       ],
       [
         { amount: { currency_code: "USD", value: "   " } },
-        [["/amount/value", "INVALID_PARAMETER_VALUE"]],
+        [
+          ["/amount/value", "INVALID_PARAMETER_VALUE"],
+          ["/amount/value", "INVALID_CAPTURE_AMOUNT"],
+        ],
       ],
       [{ amount: "" }, [["/amount", "INVALID_PARAMETER_SYNTAX"]]],
       [{ amount: "29.00" }, [["/amount", "INVALID_PARAMETER_SYNTAX"]]],

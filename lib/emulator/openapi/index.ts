@@ -39,6 +39,7 @@
  */
 
 import {
+  captureAmount,
   invalidRequest,
   SHAPE_NAMED_ISSUES,
   SUBSCRIPTIONS_V1_ISSUES,
@@ -86,8 +87,9 @@ interface VendoredParameter {
 /**
  * The body an operation publishes: the JSON schema this gate validates
  * against, or the media types PayPal publishes instead when none of them is
- * `application/json` — Disputes v1's accept-claim is `multipart/form-data`,
- * and it is the only one of the vendored operations.
+ * `application/json`. Three vendored operations carry media types at this
+ * pin, all `multipart/form-data` and all in the ungated Disputes v1 slice:
+ * accept-claim, provide-evidence and send-message.
  *
  * `null` is reserved for an operation that publishes NO body. It used to mean
  * that or "the vendoring script could not read the body", which is how two
@@ -272,6 +274,24 @@ export function specViolations(
   return operation ? verdictOf(operation, segments, body, query).details : [];
 }
 
+/**
+ * The one operation whose refusal of a field carries a second detail that
+ * no schema rule can name: the subscription capture, where sandbox adds
+ * `/amount/value INVALID_CAPTURE_AMOUNT` to every amount that is not
+ * greater than zero (`captureAmount` in lib/emulator/validate.ts has the
+ * measurements, #718).
+ *
+ * The handler runs that rule on every value the published `money.value`
+ * pattern lets through. The values the pattern refuses (`abc`, `""`,
+ * `"   "`, `-1e3`) never reach it, because this gate answers first, so the
+ * gate runs the same rule beside its own `/amount/value` refusal and the
+ * answer does not depend on which of the two caught the value. Only beside
+ * that refusal: a request this gate refuses for another field alone keeps
+ * the answer it had, because no probe sent a bad amount with a second
+ * broken field.
+ */
+const CAPTURE_SUBSCRIPTION = "POST /v1/billing/subscriptions/{id}/capture";
+
 function verdictOf(
   operation: Operation,
   segments: string[],
@@ -294,6 +314,20 @@ function verdictOf(
     // other field in the body and no path parameter beside it (#264, #662).
     if (verdict.misplaced !== null) return verdict;
     details.push(...verdict.details);
+    if (
+      operation.id === CAPTURE_SUBSCRIPTION &&
+      verdict.details.some((detail) => detail.field === "/amount/value")
+    ) {
+      // The walker validated a JSON number as its text (`declaredString` in
+      // ./schema.ts), so this rule reads that same text: `-1e-7` is refused
+      // by the pattern as "-1e-7" and is not greater than zero either.
+      // Numbers only; a boolean's pairing was never measured.
+      const value = asObject(body.amount).value;
+      const amount = captureAmount(
+        typeof value === "number" ? String(value) : value,
+      );
+      if (amount) details.push(amount);
+    }
   }
 
   for (const parameter of operation.parameters) {
