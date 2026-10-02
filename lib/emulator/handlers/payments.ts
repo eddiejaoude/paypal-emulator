@@ -551,6 +551,20 @@ function eligibilityStructureFailure(body: unknown): EmulatorResponse | null {
   if (sources !== undefined && !Array.isArray(sources)) {
     return malformed("preferences.payment_source_constraint.payment_sources");
   }
+  // Not measured: a structure where the deserializer met the text of
+  // `constraint_type` or of a payment source, which every measured member of
+  // this body answers MALFORMED_REQUEST_JSON (`country_code: {}`,
+  // `value: []`, `currency_code: {}`). The constraint layer sees only text,
+  // so an unknown name is still its INVALID_PARAMETER_VALUE, and so is a
+  // null source, which is measured.
+  if (typeof constraint.constraint_type === "object") {
+    return malformed("preferences.payment_source_constraint.constraint_type");
+  }
+  if (
+    sources?.some((source) => typeof source === "object" && source !== null)
+  ) {
+    return malformed("preferences.payment_source_constraint.payment_sources");
+  }
   return null;
 }
 
