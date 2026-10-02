@@ -20,6 +20,7 @@ import "server-only";
 import { cache } from "react";
 
 import { SUBSCRIPTION_STATUS_PRESENTATION } from "@/lib/subscription-status";
+import { subscriberHref } from "@/lib/subscriber-href";
 import { resourceRefKey } from "@/lib/request-correlation";
 import type { PaymentRecordRef } from "@/lib/request-correlation";
 import { isOrder, isPaymentTransaction, paypalIdFor } from "@/types";
@@ -713,7 +714,7 @@ export async function getCustomerTimeline(
       detail: `${sub.planName} · ${fmtCurrency(sub.amount, sub.currency)}/period · ${sub.id}`,
       timestamp: sub.createdAt,
       color,
-      href: "/dashboard/subscriptions",
+      href: subscriberHref(sub.id),
     });
   }
 

@@ -1020,7 +1020,7 @@ test.describe("Subscribers list paging", () => {
 
   // A link to one subscriber used to be a bare #<id>, which opened page 1
   // and found no row for anyone past the first 100 (#586).
-  test("a customer's subscription link opens the page that holds the row", async ({
+  test("a customer's subscription links open the page that holds the row", async ({
     page,
   }) => {
     await page.goto(
@@ -1038,6 +1038,18 @@ test.describe("Subscribers list paging", () => {
         .getByRole("navigation", { name: "subscribers pagination" })
         .getByText("Page 2 of 2"),
     ).toBeVisible();
+    await expect(page.locator(`tr[id="${rowId(101)}"]`)).toBeInViewport();
+
+    // The profile's timeline entry for the same subscription goes the same way.
+    await page.goto(
+      `/dashboard/customers/${encodeURIComponent(rowEmail(101))}`,
+    );
+    const entry = page.getByRole("link", { name: "Subscription active" });
+    await focusByTab(page, entry);
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(
+      `/dashboard/subscriptions?page=2#${rowId(101)}`,
+    );
     await expect(page.locator(`tr[id="${rowId(101)}"]`)).toBeInViewport();
   });
 });
