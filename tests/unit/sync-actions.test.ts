@@ -972,6 +972,11 @@ describe("a run that changed nothing (#334)", () => {
     expect(
       await revalidatedDuring(() => syncDataType("plans", "manual")),
     ).toEqual([["/dashboard/subscriptions"], ["/dashboard"]]);
+    // Boundary: a count-only type changes no row any page lists, so the run
+    // row is all it has to show.
+    expect(
+      await revalidatedDuring(() => syncDataType("webhook_events", "manual")),
+    ).toEqual([["/dashboard/logs"]]);
   });
 
   it("boundary: an automatic run that changed nothing re-renders nothing", async () => {

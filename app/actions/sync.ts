@@ -222,9 +222,11 @@ const REFRESH_PATHS: Record<SyncDataType, string[]> = {
   transactions: ["/dashboard/payments", "/dashboard"],
   plans: ["/dashboard/subscriptions", "/dashboard"],
   webhook_endpoints: ["/dashboard/webhooks"],
-  // Nothing renders PayPal-side deliveries: their count reaches the sync
-  // menu through that menu's own fetch.
-  webhook_events: [],
+  // Nothing renders PayPal-side deliveries (their count reaches the sync
+  // menu through that menu's own fetch), so the run row on Sync History is
+  // the one thing on screen this sync changes. Without a path a manual run
+  // revalidates nothing and the tab it was pressed from never shows it.
+  webhook_events: ["/dashboard/logs"],
 };
 
 /**
