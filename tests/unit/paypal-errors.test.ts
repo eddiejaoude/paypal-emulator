@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { errorBodyMessage, explainPayPalError } from "@/lib/paypal-errors";
+import {
+  catalogExplanation,
+  errorBodyMessage,
+  explainPayPalError,
+} from "@/lib/paypal-errors";
 import { at } from "../support/at";
 
 const body = (obj: unknown) => JSON.stringify(obj);
@@ -120,6 +124,37 @@ describe("explainPayPalError", () => {
       expect(at(out, 0).code, name).toBe(name);
     }
   });
+});
+
+/**
+ * The catalog is an object literal, so a bare index found Object's own
+ * members: an issue named "constructor" came back as `{ code: "constructor" }`
+ * with no meaning, cause or fix, and the inbox trusted it as an explanation
+ * (#719).
+ */
+describe("catalogExplanation", () => {
+  const INHERITED = ["constructor", "toString", "__proto__", "hasOwnProperty"];
+
+  it("explains a code the catalog holds", () => {
+    expect(catalogExplanation("INSTRUMENT_DECLINED")?.code).toBe(
+      "INSTRUMENT_DECLINED",
+    );
+  });
+
+  it.each(INHERITED)(
+    "boundary: %s, a key every object inherits, has no explanation",
+    (code) => {
+      expect(catalogExplanation(code)).toBeUndefined();
+    },
+  );
+
+  it.each(INHERITED)(
+    "boundary: an issue named %s falls back to the HTTP status",
+    (issue) => {
+      const out = explainPayPalError(422, body({ details: [{ issue }] }));
+      expect(out.map((e) => e.code)).toEqual(["HTTP 422"]);
+    },
+  );
 });
 
 /**

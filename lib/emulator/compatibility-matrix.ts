@@ -572,8 +572,27 @@ const TRACKER_PATCH_RUN_624: SandboxComparison = {
     "changed only this note) repeats the first two " +
     "as steps: both answer as above on both surfaces, and sandbox's " +
     'NOT_PATCHABLE detail also echoes `value: "/carrier"`, which the ' +
-    "emulator does not yet send (known drift, #612). Nothing else about " +
-    "this operation has been compared",
+    "emulator does not yet send (known drift, #612). A member with no " +
+    "`path` was measured by hand for #717 on 2026-10-02, on captured card " +
+    "orders carrying one tracker (four runs; the blank path and the " +
+    "precedence cases three): an absent, empty, `null` or blank `path` is " +
+    "422 UNPROCESSABLE_ENTITY `path` PATCH_PATH_REQUIRED, one detail per " +
+    "member beside any NOT_PATCHABLE one in the order sent, answered ahead " +
+    "of the `/status` 400 and behind the operation's refusal, with nothing " +
+    "applied, all now as the emulator answers; a member with neither " +
+    "`path` nor `value` is 500 INTERNAL_SERVICE_ERROR with no details, " +
+    "which is a recorded difference. The same probe compared the " +
+    "operation and the value (three runs), and three answers differ, " +
+    'which #780 tracks: `[{"op":"copy","value":true}]` is 422 ' +
+    "UNPROCESSABLE_ENTITY `/op` UNSUPPORTED_PATCH_PARAMETER_VALUE at " +
+    "sandbox and 400 INVALID_REQUEST `/0/op` INVALID_PARAMETER_VALUE here; " +
+    "a `remove` passes sandbox's operation check and reaches the path " +
+    "checks (500 INTERNAL_SERVICE_ERROR on `/notify_payer`, 422 " +
+    "NOT_PATCHABLE on `/carrier`, 422 PATCH_PATH_REQUIRED with no `path`), " +
+    "where the emulator refuses it 400 `/0/op`; and a `replace` of " +
+    "`/notify_payer` with no `value` is 500 INTERNAL_SERVICE_ERROR with no " +
+    "details at sandbox, where the emulator answers 204 and stores `false`. " +
+    "Nothing else about this operation has been compared",
 };
 
 // ─── The contract scenarios, by the name they carry ──────────────────────────
@@ -743,6 +762,12 @@ const TRACKER_OP_MISSING_REFUSED =
   "MISSING_REQUIRED_PARAMETER by the vendored gate, where sandbox answers " +
   "500 INTERNAL_SERVICE_ERROR with no details (#623): the patch document " +
   "requires op, and a 500 is a server fault rather than a contract.";
+
+const TRACKER_PATH_AND_VALUE_MISSING_REFUSED =
+  "A tracker patch member with neither path nor value is refused 422 path " +
+  "PATCH_PATH_REQUIRED, the answer sandbox gives a member with no path " +
+  "(#717), where sandbox answers 500 INTERNAL_SERVICE_ERROR with no " +
+  "details: a 500 tells a client to retry a request that can never succeed.";
 
 const INVOICE_NO_HOSTED_PAGE =
   "No reminders, no search, no templates and no accounting synchronization, " +
@@ -953,6 +978,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
       TRACKING_ONE_SHIPMENT,
       TRACKER_PATH_TYPE_REFUSED,
       TRACKER_OP_MISSING_REFUSED,
+      TRACKER_PATH_AND_VALUE_MISSING_REFUSED,
     ],
     scenarios: [ORDERS],
     driftFields: ["keyPaths"],
