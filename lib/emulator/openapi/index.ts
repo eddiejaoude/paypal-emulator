@@ -38,6 +38,7 @@
  */
 
 import {
+  invalidRequest,
   SHAPE_NAMED_ISSUES,
   SUBSCRIPTIONS_V1_ISSUES,
   V1_PATCH_ISSUES,
@@ -46,15 +47,22 @@ import {
   type ValidationDetail,
 } from "@/lib/emulator/validate";
 import {
-  bodyViolations,
+  bodyVerdict,
   documentedOnly,
   parameterViolations,
 } from "@/lib/emulator/openapi/schema";
-import type { Schema, Schemas } from "@/lib/emulator/openapi/schema";
+import type {
+  BodyVerdict,
+  MisplacedStructure,
+  Schema,
+  Schemas,
+} from "@/lib/emulator/openapi/schema";
 import {
   asObject,
+  debugId,
   type EmulatorResponse,
   type Json,
+  type LinkDecoration,
 } from "@/lib/emulator/wire";
 import ordersV2 from "@/lib/emulator/openapi/specs/checkout_orders_v2.json";
 import paymentsV2 from "@/lib/emulator/openapi/specs/payments_payment_v2.json";
@@ -260,22 +268,31 @@ export function specViolations(
   query: URLSearchParams,
 ): ValidationDetail[] {
   const operation = findOperation(method, segments);
-  if (!operation) return [];
+  return operation ? verdictOf(operation, segments, body, query).details : [];
+}
 
+function verdictOf(
+  operation: Operation,
+  segments: string[],
+  body: Json,
+  query: URLSearchParams,
+): BodyVerdict {
   const details: ValidationDetail[] = [];
 
   // A body published in some other media type carries no schema to walk. Only
   // an ungated slice can hold one, so this branch is not a silent skip: see
   // VendoredBody.
   if (operation.requestBody && "schema" in operation.requestBody) {
-    details.push(
-      ...bodyViolations(
-        operation.requestBody.schema,
-        body,
-        operation.schemas,
-        operation.issues,
-      ),
+    const verdict = bodyVerdict(
+      operation.requestBody.schema,
+      body,
+      operation.schemas,
+      operation.issues,
     );
+    // The deserializer's refusal is the whole answer: sandbox reports no
+    // other field in the body and no path parameter beside it (#264, #662).
+    if (verdict.misplaced !== null) return verdict;
+    details.push(...verdict.details);
   }
 
   for (const parameter of operation.parameters) {
@@ -316,7 +333,7 @@ export function specViolations(
     );
   }
 
-  return details;
+  return { details, misplaced: null };
 }
 
 /**
@@ -330,19 +347,93 @@ export function specValidationFailure(
   body: Json,
   query: URLSearchParams,
 ): EmulatorResponse | null {
+  const operation = findOperation(method, segments);
+  if (!operation) return null;
   // Orders v2's 400 is the one PayPal decorates with `encType`; every v1
   // family sends `method` (issue #218). The matched operation names the
   // family, so nothing here has to guess.
   //
-  // One measured exception this does NOT reproduce: PayPal sends no link at
-  // all when the request body failed deserialisation (a structure given a
-  // non-structure). See the LinkDecoration comment in lib/emulator/wire.ts
-  // for the measurement and what closing it would take (#264).
-  const operation = findOperation(method, segments);
-  const ordersV2 = operation?.id.includes("/v2/checkout/orders") === true;
-  return validationError(
-    specViolations(method, segments, body, query),
-    ordersV2 ? "encType" : "method",
+  // One measured exception reproduced for one class only: PayPal sends no
+  // link at all when the request body failed deserialisation. The class is
+  // threaded from the walker for a structure where a string belongs
+  // (`structureRefusal`, #662), and not yet for the reverse direction. See
+  // the LinkDecoration comment in lib/emulator/wire.ts (#264).
+  const decoration = operation.id.includes("/v2/checkout/orders")
+    ? "encType"
+    : "method";
+  const { details, misplaced } = verdictOf(operation, segments, body, query);
+  return misplaced === null
+    ? validationError(details, decoration)
+    : structureRefusal(operation, misplaced, details, decoration);
+}
+
+/** The one Payments v2 route whose deserializer answers in its own envelope. */
+const CAPTURE_REFUND = "POST /v2/payments/captures/{capture_id}/refund";
+
+/**
+ * The deserializer's refusal of a structure where a string belongs, in the
+ * envelope each family answers it with. `details` is its one
+ * MALFORMED_REQUEST_JSON detail; `MisplacedStructure` in
+ * lib/emulator/openapi/schema.ts has the measurements behind the name.
+ *
+ *   v1 families           `400 INVALID_REQUEST` with `links: []`, on every
+ *                         probe for #662 (Catalog Products, Subscriptions,
+ *                         Webhooks), as #264 measured on the deserializer's
+ *                         other refusals.
+ *   Orders v2, Payments   `400 INVALID_REQUEST` KEEPING its
+ *   v2                    `information_link`, measured on both for #662.
+ *                         The decoration is the family's usual one here;
+ *                         sandbox's Payments v2 link carries `encType`
+ *                         where this gate sends `method` on every Payments
+ *                         v2 400, which #732 tracks.
+ *   the capture refund    `400 VALIDATION_ERROR`, verbatim from sandbox for
+ *                         `note_to_payer: []`, `custom_id: []`,
+ *                         `amount.currency_code: []` and a platform fee's
+ *                         `currency_code: {}` (#662): Jackson's own message,
+ *                         the field as a dotted path with an array index
+ *                         spelled `null`
+ *                         (`payment_instruction.platform_fees.null.amount.currency_code`),
+ *                         and a bare-string `information_link`. The
+ *                         authorization capture on the same family answers
+ *                         the INVALID_REQUEST above, so this is the route's
+ *                         and not the family's.
+ *
+ * Invoicing v2 and Vault v3 refuse the sandbox account 403 before
+ * validation; they keep their link by inference from the other v2 family.
+ */
+function structureRefusal(
+  operation: Operation,
+  misplaced: MisplacedStructure,
+  details: ValidationDetail[],
+  decoration: LinkDecoration,
+): EmulatorResponse {
+  if (operation.id === CAPTURE_REFUND) {
+    const token =
+      misplaced.sent === "array"
+        ? "Array value (token `JsonToken.START_ARRAY`)"
+        : "Object value (token `JsonToken.START_OBJECT`)";
+    return {
+      status: 400,
+      body: {
+        name: "VALIDATION_ERROR",
+        details: [
+          {
+            field: misplaced.path
+              .map((step) => (typeof step === "number" ? "null" : step))
+              .join("."),
+            issue: `Cannot deserialize value of type \`java.lang.String\` from ${token}`,
+          },
+        ],
+        message: "Invalid request. See details.",
+        information_link:
+          "https://developer.paypal.com/docs/api/payments/#errors",
+        debug_id: debugId(),
+      },
+    };
+  }
+  return invalidRequest(
+    details,
+    operation.template[0] === "v1" ? null : decoration,
   );
 }
 

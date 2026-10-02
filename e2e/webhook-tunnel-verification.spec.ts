@@ -683,6 +683,31 @@ test.describe("What the Webhooks page shows", () => {
       dialog.getByText(/manual retry can never stand in for verification/),
     ).toBeVisible();
   });
+
+  test("keeps PayPal's answer on screen after re-verify settles a held delivery", async ({
+    request,
+    page,
+  }) => {
+    // Settling reloads the event as no longer held, which swaps the footer
+    // from re-verify to retry; the answer has to survive that swap (#651).
+    await setPayPalMode(request, "ERROR");
+    const heldId = `WH-UI-SETTLE-${Date.now()}`;
+    await request.post(ROUTE, delivery(heldId, `tx-${heldId}`));
+    await setPayPalMode(request, "SUCCESS");
+
+    await page.goto(`/dashboard/webhooks?event=tx-${heldId}`);
+    const dialog = page.getByRole("dialog");
+    await dialog.getByTestId("reverify-button").click();
+
+    await expect(
+      dialog.getByRole("button", { name: /Retry forward/ }),
+    ).toBeVisible();
+    await expect(dialog.getByTestId("reverify-button")).toHaveCount(0);
+    await expect(dialog.getByRole("status")).toHaveText(
+      "Verified by PayPal and forwarded to your app.",
+    );
+    await expectSinkDeliveriesFor(request, heldId).toBe(1);
+  });
 });
 
 test.describe("Poll mode against the same server", () => {

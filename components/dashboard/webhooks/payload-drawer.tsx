@@ -47,8 +47,9 @@ export function EventDrawer({
   const [resendState, setResendState] = useState<ResendState>("idle");
   const [resendError, setResendError] = useState("");
   const [reverifyState, setReverifyState] = useState<ResendState>("idle");
-  // The re-verify outcome outlives the button's 4s state, so its tone is
-  // kept beside the text rather than read back from `reverifyState`.
+  // The re-verify outcome outlives the button's 4s state, and the footer swap
+  // when PayPal settles the delivery (#651), so its tone is kept beside the
+  // text rather than read back from `reverifyState`.
   const [reverifyOutcome, setReverifyOutcome] = useState<{
     tone: "ok" | "error";
     text: string;
@@ -142,6 +143,9 @@ export function EventDrawer({
   async function resend() {
     setResendState("pending");
     setResendError("");
+    // A retry's own outcome takes the status line; a re-verify answer left on
+    // it would otherwise come back once the retry banner resets.
+    setReverifyOutcome(null);
     try {
       const res = await fetch("/api/webhooks/paypal", {
         method: "PUT",
@@ -244,6 +248,21 @@ export function EventDrawer({
   const retryRefused = !!event?.blockReason && !overrideActive;
   // A held delivery gets a different action entirely.
   const awaitingVerification = event?.verification === "verification-pending";
+  // One status line for both footers. A re-verify that settles the delivery
+  // reloads it as no longer held, which swaps the footer to retry; the answer
+  // stays here, in the same live region, until a retry has its own to say.
+  // One chain decides both tone and text, so they cannot disagree.
+  const status: { tone: "ok" | "error"; text: string } | null =
+    resendState === "error"
+      ? { tone: "error", text: resendError }
+      : resendState === "success"
+        ? {
+            tone: "ok",
+            text: "Recorded. The newest attempt is at the bottom of the timeline.",
+          }
+        : resendState === "pending"
+          ? null
+          : reverifyOutcome;
 
   if (loadFailed) {
     return (
@@ -430,108 +449,93 @@ export function EventDrawer({
         {/* Footer actions */}
         <div className="border-t border-zinc-800 px-5 py-4">
           {awaitingVerification ? (
-            <>
-              <Button
-                variant={
-                  reverifyState === "success"
-                    ? "ok"
-                    : reverifyState === "error"
-                      ? "danger"
-                      : "warn"
-                }
-                size="lg"
-                onClick={() => void reverify()}
-                disabled={reverifyState === "pending"}
-                data-testid="reverify-button"
-                className="w-full gap-2 rounded-md font-medium"
-              >
-                <IconShield />
-                {/* Fixed-width label slot: the state word swaps in place, so
-                    the button's geometry and the shield beside it never
-                    move when the answer comes back. */}
-                <span className="inline-block w-36 text-center">
-                  {reverifyState === "pending"
-                    ? "Asking PayPal…"
-                    : "Re-verify signature"}
-                </span>
-              </Button>
-              {/* Same reserved, announced status line as the retry footer
-                  below: the outcome lands here, the explanation stays put. */}
-              <p
-                role="status"
-                className={`mt-2 min-h-4 text-center font-mono text-[11px] ${
-                  reverifyOutcome?.tone === "error"
-                    ? "text-red-400"
-                    : "text-green-400"
-                }`}
-              >
-                {reverifyOutcome?.text ?? ""}
-              </p>
-              <p className="mt-1 text-center text-xs text-zinc-400">
+            <Button
+              variant={
+                reverifyState === "success"
+                  ? "ok"
+                  : reverifyState === "error"
+                    ? "danger"
+                    : "warn"
+              }
+              size="lg"
+              onClick={() => void reverify()}
+              disabled={reverifyState === "pending"}
+              data-testid="reverify-button"
+              className="w-full gap-2 rounded-md font-medium"
+            >
+              <IconShield />
+              {/* Fixed-width label slot: the state word swaps in place, so
+                  the button's geometry and the shield beside it never
+                  move when the answer comes back. */}
+              <span className="inline-block w-36 text-center">
+                {reverifyState === "pending"
+                  ? "Asking PayPal…"
+                  : "Re-verify signature"}
+              </span>
+            </Button>
+          ) : (
+            <Button
+              variant={
+                resendState === "success"
+                  ? "ok"
+                  : resendState === "error"
+                    ? "danger"
+                    : "default"
+              }
+              size="lg"
+              onClick={() => void resend()}
+              disabled={resendState === "pending" || retryRefused}
+              title={
+                retryRefused
+                  ? "Studio refused to forward this delivery because it failed signature verification. Retrying cannot change that."
+                  : undefined
+              }
+              className="w-full gap-2 rounded-md font-medium"
+            >
+              <IconRefresh />
+              {/* Fixed-width label slot: "Retry forward" → "Forwarding…" →
+                  "Forwarded" / "Retry failed" all occupy the same span,
+                  so the button's geometry and the icon beside it never
+                  move between states. The DETAIL lives on the status line
+                  below — an error sentence in the button used to wrap the
+                  whole control taller. */}
+              <span className="inline-block w-28 text-center">
+                {resendState === "success"
+                  ? "Forwarded"
+                  : resendState === "error"
+                    ? "Retry failed"
+                    : resendState === "pending"
+                      ? "Forwarding…"
+                      : "Retry forward"}
+              </span>
+            </Button>
+          )}
+          {/* The outcome, on a line whose height is reserved whether or not
+              it has anything to say, so the footer never jumps when an error
+              lands or clears. It sits outside the branch above so the swap
+              from re-verify to retry cannot unmount it: role=status
+              announces the answer, and it stays readable afterwards. */}
+          <p
+            role="status"
+            className={`mt-2 min-h-4 text-center font-mono text-[11px] ${
+              status?.tone === "error" ? "text-red-400" : "text-green-400"
+            }`}
+          >
+            {status?.text ?? ""}
+          </p>
+          <p className="mt-1 text-center text-xs text-zinc-400">
+            {awaitingVerification ? (
+              <>
                 Asks PayPal&apos;s verify-webhook-signature about this delivery
                 again. Forwarding stays off until PayPal answers. A manual retry
                 can never stand in for verification.
-              </p>
-            </>
-          ) : (
-            <>
-              <Button
-                variant={
-                  resendState === "success"
-                    ? "ok"
-                    : resendState === "error"
-                      ? "danger"
-                      : "default"
-                }
-                size="lg"
-                onClick={() => void resend()}
-                disabled={resendState === "pending" || retryRefused}
-                title={
-                  retryRefused
-                    ? "Studio refused to forward this delivery because it failed signature verification. Retrying cannot change that."
-                    : undefined
-                }
-                className="w-full gap-2 rounded-md font-medium"
-              >
-                <IconRefresh />
-                {/* Fixed-width label slot: "Retry forward" → "Forwarding…" →
-                    "Forwarded" / "Retry failed" all occupy the same span,
-                    so the button's geometry and the icon beside it never
-                    move between states. The DETAIL lives on the status line
-                    below — an error sentence in the button used to wrap the
-                    whole control taller. */}
-                <span className="inline-block w-28 text-center">
-                  {resendState === "success"
-                    ? "Forwarded"
-                    : resendState === "error"
-                      ? "Retry failed"
-                      : resendState === "pending"
-                        ? "Forwarding…"
-                        : "Retry forward"}
-                </span>
-              </Button>
-              {/* The outcome, on a line whose height is reserved whether or
-                  not it has anything to say — the footer never jumps when an
-                  error lands or clears. role=status announces it. */}
-              <p
-                role="status"
-                className={`mt-2 min-h-4 text-center font-mono text-[11px] ${
-                  resendState === "error" ? "text-red-400" : "text-green-400"
-                }`}
-              >
-                {resendState === "error"
-                  ? resendError
-                  : resendState === "success"
-                    ? "Recorded. The newest attempt is at the bottom of the timeline."
-                    : ""}
-              </p>
-              <p className="mt-1 text-center text-xs text-zinc-400">
-                {retryRefused
-                  ? "Retry is disabled: this delivery failed signature verification, so Studio will not send it to your app."
-                  : "Re-sends the raw payload to your configured forward target (STUDIO_FORWARD_URL)."}
-              </p>
-            </>
-          )}
+              </>
+            ) : retryRefused ? (
+              "Retry is disabled: this delivery failed signature verification, so Studio will not send it to your app."
+            ) : (
+              "Re-sends the raw payload to your configured forward target (STUDIO_FORWARD_URL)."
+            )}
+          </p>
         </div>
       </aside>
     </>
