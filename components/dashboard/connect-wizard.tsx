@@ -13,6 +13,7 @@ import {
   sandboxAppEnv,
   sdkInit,
   sdkOfflineRun,
+  sdkShimScriptTag,
   serverAction,
   studioRedirect,
   webhookHandler,
@@ -27,6 +28,8 @@ interface Props {
   mockUrl: string;
   /** Studio's recording proxy, where the SDK preload sends PayPal calls. */
   proxyUrl: string;
+  /** Studio's v6 web SDK shim, the script a page swaps in to click PayPal's button offline. */
+  sdkShimUrl: string;
   forwardUrl: string;
   /** PayPal webhook id of the tunnel's auto-registered endpoint, if active. */
   tunnelWebhookId: string | null;
@@ -82,6 +85,7 @@ export function ConnectWizard({
   mode,
   mockUrl,
   proxyUrl,
+  sdkShimUrl,
   forwardUrl,
   tunnelWebhookId,
 }: Props) {
@@ -247,6 +251,27 @@ export function ConnectWizard({
                   label="terminal"
                   lang="bash"
                 />
+                <div className="rounded-lg border border-zinc-800 bg-zinc-900 p-4 text-xs text-zinc-400">
+                  <p className="font-medium text-zinc-200">
+                    Click PayPal&apos;s button offline
+                  </p>
+                  <p className="mt-1.5">
+                    PayPal&apos;s v6 web SDK only runs from paypal.com, so its
+                    button cannot approve an order Studio created. Change one
+                    line, the SDK&apos;s script tag, and Studio&apos;s shim
+                    stands in: the PayPal button opens Studio&apos;s checkout
+                    page and your <code className="font-mono">onApprove</code>{" "}
+                    runs. It covers PayPal one-time payments, subscriptions and
+                    saving PayPal. Every other payment method, Venmo, Pay Later,
+                    Apple Pay, Google Pay and card fields among them, reports
+                    ineligible, so test those against PayPal&apos;s sandbox.
+                  </p>
+                </div>
+                <SnippetCard
+                  code={sdkShimScriptTag(sdkShimUrl)}
+                  label="your checkout page"
+                  lang="html"
+                />
                 <p className="text-xs text-zinc-400">
                   Running PayPal&apos;s own v6 web SDK sample? The{" "}
                   <Link
@@ -256,8 +281,8 @@ export function ConnectWizard({
                     v6 sample recipe
                   </Link>{" "}
                   puts the same preload in the sample&apos;s{" "}
-                  <code className="font-mono text-zinc-300">.env</code>, and
-                  says why its PayPal button still needs paypal.com. Prefer no
+                  <code className="font-mono text-zinc-300">.env</code>, swaps
+                  the script, and lists what the shim does not do. Prefer no
                   preload? Use the{" "}
                   <Button
                     variant="link"

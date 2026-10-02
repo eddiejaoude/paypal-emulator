@@ -90,6 +90,13 @@ export const FEATURES: Feature[] = [
     area: "The offline emulator",
   },
   {
+    title: "v6 web SDK shim",
+    summary:
+      "Swap one script tag and PayPal's v6 web SDK button runs offline: PayPal one-time payments, subscriptions and saving PayPal open Studio's checkout page as the popup and call your onApprove or onCancel, while every other payment method reports ineligible.",
+    href: "/docs/examples/paypal-v6-sample",
+    area: "The offline emulator",
+  },
+  {
     title: "OAuth token exchange",
     summary:
       "POST /v1/oauth2/token mints the bearer token every other emulator route requires, so your SDK's credential plumbing runs offline instead of first failing on sandbox.",
