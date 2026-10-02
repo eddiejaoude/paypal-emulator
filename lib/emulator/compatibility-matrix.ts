@@ -275,10 +275,11 @@ const JSON_PATCH_PROBE: SandboxComparison = {
     "sent, and the `links` array on the refusals. The orders step's `links` " +
     "entry was a prediction, and the credentialed run of 2026-10-01 (#318) " +
     "judged it wrong: sandbox sends `information_link` there, as the " +
-    "emulator does, so the entry is gone. On the webhook route this is " +
-    "the later of two records: credentialed " +
-    "contract run five (f6a31c0, 2026-09-13, 34 of 34) compared the " +
-    "successful url replace there and every field it compared still matched",
+    "emulator does, so the entry is gone. On the webhook route this was " +
+    "the later of two records until #613 re-measured the wrong-typed " +
+    "`path` (2026-10-01); contract run five (f6a31c0, 2026-09-13, 34 of " +
+    "34) compared the successful url replace there and every field it " +
+    "compared still matched",
 };
 
 /**
