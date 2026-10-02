@@ -479,7 +479,7 @@ describe("the approval round trip", () => {
     vi.restoreAllMocks();
     vi.spyOn(console, "info").mockImplementation(() => undefined);
     studioSays(
-      { name: "RESOURCE_NOT_FOUND", message: "Studio holds no ORD-6." },
+      { name: "STUDIO_TOKEN_NOT_FOUND", message: "Studio holds no ORD-6." },
       404,
     );
     popup = popupWindow();

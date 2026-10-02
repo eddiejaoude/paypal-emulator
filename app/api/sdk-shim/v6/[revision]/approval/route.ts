@@ -69,7 +69,7 @@ export async function GET(req: Request, ctx: Ctx): Promise<Response> {
   if (!token) {
     return jsonError(
       400,
-      "INVALID_REQUEST",
+      "STUDIO_MISSING_TOKEN",
       "Name the token: ?token=<order, subscription or setup token id>.",
       undefined,
       { headers },
@@ -94,7 +94,7 @@ export async function GET(req: Request, ctx: Ctx): Promise<Response> {
     if (!approval) {
       return jsonError(
         404,
-        "RESOURCE_NOT_FOUND",
+        "STUDIO_TOKEN_NOT_FOUND",
         `Studio holds no order, subscription or setup token ${token}. It ` +
           "may have been removed by a data reset: create it again.",
         undefined,
