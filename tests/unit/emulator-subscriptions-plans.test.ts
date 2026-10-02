@@ -682,6 +682,27 @@ describe("POST /v1/billing/subscriptions/{id}/capture", () => {
     // No refusal above delivered a sale, which is the webhook a capture sends.
     expect(await sales.recordedSales(id)).toEqual([]);
 
+    // A JSON number is validated as its text (#313), at the gate and in the
+    // handler alike, so the rule reads the same text from either: `-1e-7`
+    // is "-1e-7", which the pattern refuses and is not greater than zero,
+    // and `0` is "0", which the pattern takes and the handler refuses. Not
+    // measured as numbers at sandbox; the text rows above are.
+    for (const [value, issues] of [
+      [-1e-7, ["INVALID_PARAMETER_VALUE", "INVALID_CAPTURE_AMOUNT"]],
+      [0, ["INVALID_CAPTURE_AMOUNT"]],
+    ] as const) {
+      const res = await capture(id, {
+        ...CHARGE,
+        amount: { currency_code: "USD", value },
+      });
+      expect(res.status, String(value)).toBe(400);
+      expect(
+        details(res).map((d) => [d.field, d.issue]),
+        String(value),
+      ).toEqual(issues.map((issue) => ["/amount/value", issue]));
+    }
+    expect(await sales.recordedSales(id)).toEqual([]);
+
     // The three currency codes the probe sent, and the one answer sandbox
     // gave all three of them. `usd` and `"   "` pass the published schema
     // (three characters, catch-all pattern) and are the handler's; `USDD`
@@ -706,12 +727,12 @@ describe("POST /v1/billing/subscriptions/{id}/capture", () => {
   });
 
   // The whole input matrix for the capture body's own fields, end to end.
-  // "I measured it" only covers the inputs measured, and the inputs measured
-  // at sandbox were `""`, `"   "`, `usd`, `USDD`, `-29.00` and `29.000`;
-  // these rows carry the rest — absent, null, a scalar, an object — through
-  // the same route to prove the two gates agree on all of them. #313 since
-  // measured the scalars: `value: 29` is accepted and `value: true` is
-  // refused on `/amount/value`.
+  // "I measured it" only covers the inputs measured, and the measured inputs
+  // are pinned in the test above (#228, #313, #318, #718); these rows carry
+  // the rest (absent, null, a scalar, an object) through the same route to
+  // prove the two gates agree on all of them. #313 since measured the
+  // scalars: `value: 29` is accepted and `value: true` is refused on
+  // `/amount/value`.
   it("answers one name per field for every way of being wrong", async () => {
     const id = await subscriptionOwing(29);
     const cases: Array<[string, Record<string, unknown>, string, string]> = [
