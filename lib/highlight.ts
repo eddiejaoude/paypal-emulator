@@ -288,7 +288,10 @@ function tokenizeShell(code: string): Token[] {
     // leaves the command slot exactly as it was: after an environment
     // prefix the command is still to come, after an argument it is not.
     // A backslash before anything else escapes that character (`\$HOME`)
-    // and is read as a word, as it always was.
+    // and is read as a word, as it always was. A backslash glued to the end
+    // of a word (`dev\`) never reaches this branch: the word scanner keeps
+    // it, and the newline rule below still reads the next line as the same
+    // command.
     if (
       c === "\\" &&
       (i + 1 === n ||
