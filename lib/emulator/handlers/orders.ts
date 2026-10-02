@@ -320,7 +320,11 @@ async function resolveVaultedSource(
  *     response code. An integration that reads only the order status ships
  *     the goods for a payment that never happened.
  *   • a magic amount ending .19 → `422 INSTRUMENT_DECLINED`, Studio's
- *     deterministic decline (lib/emulator/failures.ts). Nothing exists.
+ *     deterministic decline (lib/emulator/failures.ts). No capture or
+ *     authorization exists. A CAPTURE order's row records the decline; an
+ *     AUTHORIZE order stays APPROVED, as handleCreateOrder inserted it, so
+ *     its authorization 404s on every Payments v2 route and a retried
+ *     `/authorize` meets the same decline.
  *   • anything else → `201 COMPLETED` with a COMPLETED capture or a CREATED
  *     authorization inside.
  */
@@ -330,11 +334,15 @@ async function chargeInCreateCall(
   unit: PurchaseUnitDetail,
 ): Promise<EmulatorResponse> {
   const rejection = source.card?.rejection;
+  const authorize = order.intent === "AUTHORIZE";
   if (
     !rejection &&
     failureScenarioFor(order.amount) === "instrument_declined"
   ) {
-    await setPaymentStatus(order.id, "DECLINED");
+    // An AUTHORIZE order keeps its APPROVED row: every reader of one
+    // (authorizationStatusFor, the Payments v2 handlers, /authorize) takes
+    // DECLINED to mean a money step ran, and none did.
+    if (!authorize) await setPaymentStatus(order.id, "DECLINED");
     return unprocessable(
       "INSTRUMENT_DECLINED",
       `The instrument presented was either declined by the processor or bank, or it can't be used for this payment. (Simulated: amounts ending .19 always decline.) Ask the buyer for another card.`,
@@ -342,7 +350,6 @@ async function chargeInCreateCall(
   }
 
   const declined = rejection !== undefined;
-  const authorize = order.intent === "AUTHORIZE";
   const status: Order["status"] = declined
     ? "DECLINED"
     : authorize
@@ -524,6 +531,9 @@ export async function handleCreateOrder(body: Json): Promise<EmulatorResponse> {
   const order: Order = {
     kind: "order",
     id,
+    // chargeInCreateCall moves an instrument-present row on, except for an
+    // AUTHORIZE order refused with the .19 decline, which stays APPROVED so
+    // a retried /authorize meets that decline again.
     status: instrumentPresent ? "APPROVED" : "PENDING",
     // purchaseUnitDetails refused anything but a finite money string through
     // moneyValue (lib/emulator/validate.ts), so this parse cannot miss.

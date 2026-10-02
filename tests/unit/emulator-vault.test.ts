@@ -28,6 +28,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { tempDataDir } from "../support/temp-data-dir";
 import type * as HandlersModule from "@/lib/emulator/handlers";
 import type * as VaultStoreModule from "@/lib/vault-store";
+import type * as SyncStoreModule from "@/lib/sync-store";
 import type { EmulatorResponse } from "@/lib/emulator/wire";
 import { at } from "../support/at";
 
@@ -39,11 +40,13 @@ tempDataDir("vault", {
 
 let handlers: typeof HandlersModule;
 let vaultStore: typeof VaultStoreModule;
+let syncStore: typeof SyncStoreModule;
 let token: string;
 
 beforeAll(async () => {
   handlers = await import("@/lib/emulator/handlers");
   vaultStore = await import("@/lib/vault-store");
+  syncStore = await import("@/lib/sync-store");
   const { issueToken } = await import("@/lib/emulator/auth");
   token = issueToken().accessToken;
 });
@@ -546,9 +549,32 @@ describe("AUTHORIZE orders funded by a card", () => {
   });
 
   it("refuses a card AUTHORIZE order whose amount always declines", async () => {
-    const { created } = await authorizeWithCard(PLAIN_CARD, "10.19");
+    const { created } = await authorizeWithCard(PLAIN_CARD, "64.19");
     expect(created.status).toBe(422);
     expect(at(body(created).details as Array<{ issue: string }>, 0).issue).toBe(
+      "INSTRUMENT_DECLINED",
+    );
+
+    // The 422 names no order, so find the row the create inserted. Nothing
+    // was authorized, so every Payments v2 route agrees the authorization
+    // does not exist, and a retried /authorize meets the same decline.
+    const orderId = String(
+      (await syncStore.getPaymentsPage(100, 0)).find((p) => p.amount === 64.19)
+        ?.id,
+    );
+    expect(orderId).toMatch(/^ORD-/);
+    const authId = orderId.replace(/^ORD-/, "AUTH-");
+    for (const [method, action] of [
+      ["GET", []],
+      ["POST", ["capture"]],
+      ["POST", ["void"]],
+    ] as const) {
+      const res = await call(method, [...AUTHORIZATIONS, authId, ...action]);
+      expect(res.status).toBe(404);
+    }
+    const retry = await call("POST", [...ORDERS, orderId, "authorize"]);
+    expect(retry.status).toBe(422);
+    expect(at(body(retry).details as Array<{ issue: string }>, 0).issue).toBe(
       "INSTRUMENT_DECLINED",
     );
   });
