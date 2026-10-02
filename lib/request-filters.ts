@@ -364,8 +364,15 @@ export interface ActiveFilter {
  * Every applied filter except the lookup (idLookupKeys, which the page
  * describes in its own header), in FILTER_KEYS order, each with the link that
  * removes it, its companions with it, and keeps the rest.
+ *
+ * `values` replaces a chip's value where the page knows more than the URL
+ * does: an error group handle is a hash, and only a read of the inbox can
+ * say which failure it stands for.
  */
-export function activeFilters(filter: ApiLogFilter): ActiveFilter[] {
+export function activeFilters(
+  filter: ApiLogFilter,
+  values: Partial<Record<ApiLogFilterKey, string>> = {},
+): ActiveFilter[] {
   const lookup = idLookupKeys(filter);
   return FILTER_KEYS.flatMap((key) => {
     const value = filter[key];
@@ -383,7 +390,7 @@ export function activeFilters(filter: ApiLogFilter): ActiveFilter[] {
       {
         key,
         label: FILTER_LABELS[key],
-        value: displayValue(filter, key, value),
+        value: values[key] ?? displayValue(filter, key, value),
         removeHref: apiLogFilterHref(compact(without)),
       },
     ];

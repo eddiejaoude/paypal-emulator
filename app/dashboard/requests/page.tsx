@@ -19,12 +19,14 @@ import {
   REQUESTS_PATH,
   withoutIdFilters,
   type ApiLogFilter,
+  type ApiLogFilterKey,
 } from "@/lib/request-filters";
 import { getSavedRequestViews } from "@/lib/request-view-store";
 import {
   ERROR_INBOX_HREF,
   errorGroupOutcome,
   FAILURE_CLASS_LABELS,
+  type ErrorGroup,
 } from "@/lib/error-groups";
 import { getMode } from "@/lib/env";
 import {
@@ -153,11 +155,20 @@ export default async function RequestsPage({
     filter.resource
       ? resourceKindsForId(filter.resource, filter.kind)
       : Promise.resolve<ResourceKind[]>([]),
-    lookup === "errorGroup" && filter.errorGroup
+    // Whenever a group is filtered on, not only when it is the header: as a
+    // chip beside an id it still needs the failure it stands for, because
+    // its handle is a hash nobody can read (review of #354). getErrorInbox is
+    // request-cached, so getApiLogPage's read already paid for this one.
+    filter.errorGroup
       ? getErrorGroup(filter.errorGroup)
       : Promise.resolve(undefined),
   ]);
   const health = apiHealthFilter(filter);
+  // What the chip row says where the URL alone cannot: the group's failure,
+  // or its handle when the group is gone and there is nothing else to say.
+  const chipValues: Partial<Record<ApiLogFilterKey, string>> = group
+    ? { errorGroup: errorGroupDescription(group) }
+    : {};
   const filteredKind: ResourceKind | undefined =
     filteredKinds.length === 1 ? filteredKinds[0] : undefined;
   // The id header's call count is the list's own total only when the id is
@@ -287,7 +298,11 @@ export default async function RequestsPage({
         </div>
       </Card>
 
-      <RequestsFilter filter={filter} savedViews={savedViews} />
+      <RequestsFilter
+        filter={filter}
+        chipValues={chipValues}
+        savedViews={savedViews}
+      />
 
       {lookup && (
         <Card>
@@ -453,4 +468,13 @@ function callCount(total: number, idOnly: boolean): string {
   return total === 1
     ? "1 call that matches every active filter"
     : `${total} calls that match every active filter`;
+}
+
+/**
+ * "Not found. GET /v2/checkout/orders/{id} on the emulator: HTTP 404
+ * RESOURCE_NOT_FOUND": the failure a group stands for, in the header's words,
+ * for the chip that names the group when an id holds the header.
+ */
+function errorGroupDescription(group: ErrorGroup): string {
+  return `${FAILURE_CLASS_LABELS[group.failureClass]}. ${group.method} ${group.endpoint} on the ${group.target}: ${errorGroupOutcome(group)}`;
 }

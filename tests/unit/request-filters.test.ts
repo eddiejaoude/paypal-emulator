@@ -181,6 +181,17 @@ describe("the active filter chips", () => {
     expect(chips[0]?.removeHref).toBe("/dashboard/requests?requestId=R-1");
   });
 
+  it("names an error group chip by its failure when the page knows it", () => {
+    const chips = activeFilters(
+      { requestId: "R-1", errorGroup: "0123456789abcdef", status: "failed" },
+      { errorGroup: "Not found. GET /v2/checkout/orders/{id}" },
+    );
+    expect(chips.map((chip) => [chip.label, chip.value])).toEqual([
+      ["Status", "Failed (any error)"],
+      ["Error group", "Not found. GET /v2/checkout/orders/{id}"],
+    ]);
+  });
+
   it("describes a Health count in the header alone, and as one chip beside an id", () => {
     const count = { health: "api:not-found", ...WINDOW } as const;
     expect(activeFilters(count)).toEqual([]);

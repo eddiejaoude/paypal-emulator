@@ -59,13 +59,16 @@ const TEXT_FIELDS: ReadonlyArray<{
  */
 export function RequestsFilter({
   filter,
+  chipValues,
   savedViews,
 }: {
   filter: ApiLogFilter;
+  /** What a chip says where the URL alone cannot (activeFilters). */
+  chipValues?: Partial<Record<ApiLogFilterKey, string>>;
   savedViews: RequestView[];
 }) {
   const query = apiLogFilterQuery(filter);
-  const chips = activeFilters(filter);
+  const chips = activeFilters(filter, chipValues);
 
   return (
     <section

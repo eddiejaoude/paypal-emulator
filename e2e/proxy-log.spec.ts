@@ -284,6 +284,22 @@ test.describe("Recording API proxy", () => {
         rows.filter({ hasText: `/v2/checkout/orders/${id}/capture` }),
       ).toHaveCount(1);
     }
+
+    // Beside an id the header names the id and the group is a chip, named by
+    // the failure it stands for rather than by its handle, a hash nobody can
+    // read.
+    const handle = new URL(page.url()).searchParams.get("errorGroup") ?? "";
+    await page.goto(
+      `/dashboard/requests?resource=${ids[0]}&errorGroup=${handle}`,
+    );
+    await expect(page.getByText("Calls that named one resource")).toBeVisible();
+    const chips = page.getByRole("list", { name: "Active filters" });
+    await expect(
+      chips.getByText(
+        /POST \/v2\/checkout\/orders\/\{id\}\/capture on the .+: HTTP 422 ORDER_NOT_APPROVED/,
+      ),
+    ).toBeVisible();
+    await expect(chips).not.toContainText(handle);
   });
 
   test("an error group link that names no group says so and offers the inbox", async ({
