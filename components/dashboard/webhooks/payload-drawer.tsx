@@ -522,7 +522,7 @@ export function EventDrawer({
                 {resendState === "error"
                   ? resendError
                   : resendState === "success"
-                    ? "Recorded. The newest attempt is at the top of the timeline."
+                    ? "Recorded. The newest attempt is at the bottom of the timeline."
                     : ""}
               </p>
               <p className="mt-1 text-center text-xs text-zinc-400">

@@ -5,6 +5,11 @@
  * PayPal redelivery is told apart from the original and from a retry.
  * Presentational — the drawer fetches the event that owns them.
  *
+ * The newest attempt is therefore the LAST row, and everything that points
+ * at it agrees: the optimistic in-flight row sits at the end, where the
+ * recorded attempt replaces it, and the drawer's retry confirmation says
+ * "bottom" (payload-drawer.tsx, #602).
+ *
  * Rows mount with a short arrival transition (the `starting:` styles below):
  * keys are derived from attempt content, so a re-fetch that returns the same
  * attempts mounts nothing and animates nothing — only an attempt that is
@@ -26,39 +31,14 @@ export function AttemptTimeline({
   attempts: WebhookDeliveryAttempt[];
   /**
    * A retry is in flight and its attempt is not recorded yet. Shown as an
-   * optimistic top row so the list already says what the button is doing;
-   * the real attempt replaces it when the drawer re-fetches.
+   * optimistic last row, in the place the recorded attempt will take, so the
+   * list already says what the button is doing; the real attempt replaces
+   * it when the drawer re-fetches.
    */
   pending?: boolean;
 }) {
   return (
     <div className="space-y-3">
-      {pending && (
-        <div
-          className="flex items-start gap-3"
-          data-testid="attempt-in-flight"
-          aria-live="polite"
-        >
-          <div className="flex flex-col items-center">
-            <div className="h-2 w-2 rounded-full mt-0.5 bg-amber-400 animate-pulse motion-reduce:animate-none" />
-            {attempts.length > 0 && (
-              <div className="w-px flex-1 bg-zinc-800 mt-1 min-h-[20px]" />
-            )}
-          </div>
-          <div className="flex-1 min-w-0 pb-2">
-            <div className="flex items-center justify-between">
-              <span className="font-mono text-xs font-semibold text-amber-400">
-                Attempt in flight
-              </span>
-              <span className="font-mono text-xs text-zinc-400">…</span>
-            </div>
-            <p className="mt-0.5 text-xs text-zinc-400">
-              Studio is forwarding the delivery now; the attempt lands here when
-              your endpoint answers.
-            </p>
-          </div>
-        </div>
-      )}
       {withKeys(attempts, deliveryAttemptKey).map(({ key, row: a }, i) => (
         <div
           key={key}
@@ -73,7 +53,7 @@ export function AttemptTimeline({
                   : "bg-red-400"
               }`}
             />
-            {i < attempts.length - 1 && (
+            {(i < attempts.length - 1 || pending) && (
               <div className="w-px flex-1 bg-zinc-800 mt-1 min-h-[20px]" />
             )}
           </div>
@@ -118,6 +98,29 @@ export function AttemptTimeline({
           </div>
         </div>
       ))}
+      {pending && (
+        <div
+          className="flex items-start gap-3"
+          data-testid="attempt-in-flight"
+          aria-live="polite"
+        >
+          <div className="flex flex-col items-center">
+            <div className="h-2 w-2 rounded-full mt-0.5 bg-amber-400 animate-pulse motion-reduce:animate-none" />
+          </div>
+          <div className="flex-1 min-w-0 pb-2">
+            <div className="flex items-center justify-between">
+              <span className="font-mono text-xs font-semibold text-amber-400">
+                Attempt in flight
+              </span>
+              <span className="font-mono text-xs text-zinc-400">…</span>
+            </div>
+            <p className="mt-0.5 text-xs text-zinc-400">
+              Studio is forwarding the delivery now; the attempt lands here when
+              your endpoint answers.
+            </p>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
