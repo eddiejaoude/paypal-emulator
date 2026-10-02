@@ -3,7 +3,6 @@ import {
   sdkShimScriptTag,
   studioRedirect,
 } from "@/components/dashboard/connect-snippets";
-import { getStudioOrigin } from "@/lib/env";
 import { SDK_SHIM_CORE_PATH } from "@/lib/sdk-shim/protocol";
 
 # PayPal's v6 web SDK sample, offline
@@ -61,7 +60,7 @@ Start Studio as usual (`npm run dev`, API target **Local emulator**), then:
 Every example page loads PayPal's SDK from one script tag. Change that line, and nothing else, in the page you want to run:
 
 <SnippetCard
-  code={sdkShimScriptTag(`${getStudioOrigin()}${SDK_SHIM_CORE_PATH}`)}
+  code={sdkShimScriptTag(`http://localhost:2999${SDK_SHIM_CORE_PATH}`)}
   label="client/components/paypalPayments/oneTimePayment/html/src/recommended/index.html"
   lang="ts"
 />
