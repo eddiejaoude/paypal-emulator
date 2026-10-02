@@ -796,6 +796,59 @@ const orderSteps: ScenarioStep[] = [
       expect(exchange.body).toBeNull();
     },
   },
+  // The two refusals #623 measured by hand, between the notify_payer patch
+  // and the cancel because the tracker is still SHIPPED here: a cancelled
+  // tracker answers 422 CANNOT_PATCH_CANCELLED_TRACKER ahead of either.
+  {
+    name: "patch the tracker's carrier, a path outside the three",
+    request: (context) => ({
+      method: "PATCH",
+      path:
+        `/v2/checkout/orders/${context.get("cardOrderId")}/trackers/` +
+        context.get("cardTrackerId"),
+      json: [{ op: "replace", path: "/carrier", value: "DHL" }],
+      requestId: context.requestId("order-card-tracker-carrier"),
+    }),
+    expect: (exchange) => {
+      // A tracker patch addresses `/status`, `/items` and `/notify_payer`
+      // alone. Anything else is a 422 that names the FIELD without its
+      // index (#623), the order patch's shape for a path it will not
+      // patch, not one more 400 detail at `/0/path`.
+      expect(exchange.status).toBe(422);
+      expect(text(exchange, "name")).toBe("UNPROCESSABLE_ENTITY");
+      expect(issues(exchange)).toContainEqual({
+        field: "path",
+        issue: "NOT_PATCHABLE",
+      });
+      expectDebugId(exchange);
+    },
+    knownDrift: knownDriftFor(
+      "patch the tracker's carrier, a path outside the three",
+    ),
+  },
+  {
+    name: "patch the tracker's status to SHIPPED",
+    request: (context) => ({
+      method: "PATCH",
+      path:
+        `/v2/checkout/orders/${context.get("cardOrderId")}/trackers/` +
+        context.get("cardTrackerId"),
+      json: [{ op: "replace", path: "/status", value: "SHIPPED" }],
+      requestId: context.requestId("order-card-tracker-shipped"),
+    }),
+    expect: (exchange) => {
+      // CANCELLED is the one status a patch may set. Anything else is a 400
+      // at the tracker's own `/status`, not at the member's `/0/value`
+      // (#623).
+      expect(exchange.status).toBe(400);
+      expect(text(exchange, "name")).toBe("INVALID_REQUEST");
+      expect(issues(exchange)).toContainEqual({
+        field: "/status",
+        issue: "INVALID_PARAMETER_VALUE",
+      });
+      expectDebugId(exchange);
+    },
+  },
   {
     name: "cancel the tracker",
     request: (context) => ({
