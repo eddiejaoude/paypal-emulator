@@ -196,7 +196,7 @@ export function CredentialProfileForm({
         />
         <FieldHint>
           Yours to choose. PayPal cannot tell Studio the app&apos;s name, so
-          this is how you will recognise it in the switcher.
+          this is how you will recognize it in the switcher.
         </FieldHint>
       </div>
 

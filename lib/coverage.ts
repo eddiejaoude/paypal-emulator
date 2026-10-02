@@ -411,7 +411,7 @@ export async function getCoverageReport(): Promise<CoverageReport> {
     .filter((s) => !trackedTypes.has(s.type))
     .map((s) => ({
       type: s.type,
-      description: "Observed event type outside Studio's tracked catalogue",
+      description: "Observed event type outside Studio's tracked catalog",
       critical: false,
       simulatable: false,
       hint: null,

@@ -296,7 +296,7 @@ export async function handleSubscriptionAction(
       required(
         "/reason",
         body.reason,
-        `The reason for ${action === "suspend" ? "suspending" : "cancelling"} the subscription.`,
+        `The reason for ${action === "suspend" ? "suspending" : "canceling"} the subscription.`,
       ),
     ]);
     if (invalid) return invalid;

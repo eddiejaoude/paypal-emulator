@@ -19,7 +19,7 @@ const REASONS = [
     value: "MERCHANDISE_OR_SERVICE_NOT_AS_DESCRIBED",
     label: "Not as described",
   },
-  { value: "UNAUTHORISED", label: "Unauthorised transaction" },
+  { value: "UNAUTHORISED", label: "Unauthorized transaction" },
   { value: "CREDIT_NOT_PROCESSED", label: "Credit not processed" },
   { value: "DUPLICATE_TRANSACTION", label: "Duplicate transaction" },
   { value: "INCORRECT_AMOUNT", label: "Incorrect amount" },

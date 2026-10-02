@@ -80,7 +80,7 @@ export function chaosFailure(
       retryAfter: settings.retryAfterSeconds,
       reason:
         `(Simulated: Studio's chaos settings throttle ` +
-        `${settings.rateLimitRate}% of emulated calls: honour Retry-After ` +
+        `${settings.rateLimitRate}% of emulated calls: honor Retry-After ` +
         `and retry, or turn chaos off in Settings.)`,
     });
   }

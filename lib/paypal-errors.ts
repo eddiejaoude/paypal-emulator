@@ -449,7 +449,7 @@ export function explainPayPalError(
       STATUS_FALLBACKS[key] ??
       ({
         meaning: "The request failed.",
-        cause: "An error status without a recognisable PayPal error body.",
+        cause: "An error status without a recognizable PayPal error body.",
         fix: "Inspect the response body above; the docs cover PayPal's error format.",
         docsUrl: RESPONSES_DOCS,
       } satisfies CatalogEntry);

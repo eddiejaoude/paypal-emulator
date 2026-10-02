@@ -71,15 +71,15 @@ export const KNOWN_DRIFT: readonly KnownDriftRecord[] = [
         emulator: "only emulator: details[].value",
         note:
           "The emulator echoes the offending member as `details[].value` " +
-          "and sandbox's deserialisation answer carries no `value`, as on " +
+          "and sandbox's deserialization answer carries no `value`, as on " +
           "the plan route's identical body (measured, #318). This was " +
           "#418's prediction for this row, made with a `links` entry beside " +
           "it, and the first credentialed run kept only this half: sandbox " +
           "sends its `information_link` here, as the emulator does, so on " +
-          "Orders v2 a deserialisation refusal keeps the link where the " +
+          "Orders v2 a deserialization refusal keeps the link where the " +
           "Subscriptions v1 routes drop it, and the `links` entry is gone. " +
           "What would close it: no `value` on the emulator's " +
-          "deserialisation refusals, which `detail()` in " +
+          "deserialization refusals, which `detail()` in " +
           "lib/emulator/openapi/schema.ts attaches to every detail it is " +
           "handed a value for.",
       },
@@ -335,7 +335,7 @@ export const KNOWN_DRIFT: readonly KnownDriftRecord[] = [
           "`information_link` (#257, measured). This is the discriminator " +
           "the subscription-capture entry below already names, corroborated " +
           "on a route it was not measured on: sandbox omits links exactly " +
-          "when the request body failed DESERIALISATION, and its own answer " +
+          "when the request body failed DESERIALIZATION, and its own answer " +
           "here is MALFORMED_REQUEST_JSON, which is that layer saying so. " +
           "Not closed for the same reason as there, that the emulator drops " +
           "the class before the envelope, and closing it in one place would " +
@@ -351,7 +351,7 @@ export const KNOWN_DRIFT: readonly KnownDriftRecord[] = [
           "The `links` difference one level down (`links[].href`, " +
           "`links[].method`, `links[].rel`), plus `details[].value`: the " +
           "emulator echoes the offending `banana` and sandbox's " +
-          "deserialisation answer carries no `value` at all. Recorded " +
+          "deserialization answer carries no `value` at all. Recorded " +
           "separately because the projection compares key paths in their own " +
           "comparison, so recording the cause alone leaves the run red on " +
           "its consequence (#264).",
@@ -371,7 +371,7 @@ export const KNOWN_DRIFT: readonly KnownDriftRecord[] = [
           "Sandbox sends `links: []` here and the emulator attaches its " +
           "`information_link`, the same discriminator as the enum entry " +
           "above and on the same route: sandbox omits links exactly when " +
-          "the request body failed DESERIALISATION, and its own answer here " +
+          "the request body failed DESERIALIZATION, and its own answer here " +
           "is MALFORMED_REQUEST_JSON, which is that layer saying so. " +
           "Closing it in one place closes it in both.",
       },
@@ -385,7 +385,7 @@ export const KNOWN_DRIFT: readonly KnownDriftRecord[] = [
           "The `links` difference one level down (`links[].href`, " +
           "`links[].method`, `links[].rel`), plus `details[].value`: the " +
           "emulator echoes the offending member and sandbox's " +
-          "deserialisation answer carries no `value` at all. Recorded " +
+          "deserialization answer carries no `value` at all. Recorded " +
           "separately because the projection compares key paths in their " +
           "own comparison, so recording the cause alone leaves the run red " +
           "on its consequence (#264).",
@@ -428,7 +428,7 @@ export const KNOWN_DRIFT: readonly KnownDriftRecord[] = [
           "other errors, two of which are the steps either side of this one. " +
           "The discriminator is the LAYER that answered, not the family and " +
           "not the issue name: sandbox omits links exactly when the request " +
-          "body failed deserialisation, here `amount` as a string and on " +
+          "body failed deserialization, here `amount` as a string and on " +
           "`POST /v1/billing/plans` `billing_cycles` as a string, and in " +
           "neither case did it reach path validation. A validator refusal " +
           "keeps the link: `POST /v1/billing/subscriptions` with " +

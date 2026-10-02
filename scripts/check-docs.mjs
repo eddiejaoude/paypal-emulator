@@ -206,7 +206,7 @@ const ALLOWLIST = {
     NEXT_RUNTIME:
       "Set by Next.js per bundle, not by the user (instrumentation.ts skips the Edge instances, which have no process to exit).",
     NO_COLOR:
-      "Cross-tool convention honoured by scripts/catalog.mjs output, not a Studio setting.",
+      "Cross-tool convention honored by scripts/catalog.mjs output, not a Studio setting.",
     GITHUB_STEP_SUMMARY: "GitHub Actions runner variable (coverage gate).",
     GITHUB_ACTIONS:
       "GitHub Actions runner variable (audit gate: switches warnings to ::warning:: annotations).",
@@ -1352,7 +1352,7 @@ export function checkDocs({ root = process.cwd() } = {}) {
       const key = `${id}\0${label}`;
       if (seen.has(key)) {
         problem(
-          `"${id}" has two citations labelled "${label}". Labels key the match strings, so each must be unique within a component.`,
+          `"${id}" has two citations labeled "${label}". Labels key the match strings, so each must be unique within a component.`,
         );
         continue;
       }
