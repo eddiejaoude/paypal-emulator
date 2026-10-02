@@ -342,7 +342,7 @@ Without a `STUDIO_FORWARD_URL` there is nowhere to deliver, so the report says t
 
 Four places answer "is my handler working?": the Overview **Handler Acceptance** card, the Webhooks page's event-feed rate, this report, and the **Recent webhook deliveries** health check. They all read the same function (`lib/webhook-health.ts`), so they cannot disagree:
 
-- Seeded sample events (`MOCK-RCV-…`) never count. Their outcomes are fixtures; measuring them measures the seeder. Deliveries you fire from the Test Lab simulator (`WH-MOCK-…`) are real POSTs to your forward target and do count.
+- Seeded sample events (`MOCK-RCV-…`) never count. Their outcomes are fixtures; measuring them measures the seeder. Deliveries you fire from the Test Lab simulator (`WH-MOCK-…`) are real POSTs to your forward target and do count, except a [fault test](/docs/failure-simulation#fault-tests): a handler doing the right thing with one would otherwise read as failing.
 - Success means Studio forwarded the delivery **and** your handler answered 2xx.
 - The rate covers only deliveries Studio actually offered to your handler. One it refused (failed verification), or one it had nowhere to send, is evidence neither for nor against your handler.
 - "Recent" is the last 30 real deliveries, everywhere.

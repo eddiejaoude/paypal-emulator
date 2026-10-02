@@ -167,7 +167,9 @@ export { MOCK_EVENT_ID_PREFIX, isMockEvent };
  * Envelope id prefix for events fired by the emulator / Sandbox simulator
  * (see buildWebhookEnvelope). Distinct from MOCK_EVENT_ID_PREFIX: these are
  * synthetic deliveries the developer triggered, not seeded samples, and they
- * count as real deliveries everywhere.
+ * count as real deliveries, except a Test Lab fault test (`fault_case`):
+ * the acceptance rate and coverage leave it out, because a handler doing
+ * the right thing with one would otherwise read as failing.
  */
 export const MOCK_DELIVERY_ID_PREFIX = "WH-MOCK-";
 
