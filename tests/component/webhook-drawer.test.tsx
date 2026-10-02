@@ -224,20 +224,73 @@ describe("evidence in the meta grid", () => {
 });
 
 describe("the attempt timeline", () => {
-  it("shows an optimistic in-flight row while a retry is unrecorded", () => {
-    render(<AttemptTimeline attempts={[attempt()]} pending />);
+  it("shows an optimistic in-flight row last, where the recorded attempt will land", () => {
+    const { container } = render(
+      <AttemptTimeline
+        attempts={[
+          attempt({ timestamp: "2026-09-01T12:00:00.000Z", httpStatus: 500 }),
+          attempt({ timestamp: "2026-09-01T12:01:00.000Z" }),
+        ]}
+        pending
+      />,
+    );
 
     const row = screen.getByTestId("attempt-in-flight");
     expect(row.textContent).toContain("Attempt in flight");
     expect(row.querySelector(".animate-pulse")).toBeTruthy();
-    // The recorded attempt is still there, below it.
-    expect(screen.getByText("HTTP 200")).toBeTruthy();
+    // Oldest first, as stored, and the attempt being made now after them:
+    // the newest is the bottom row both before and after it is recorded.
+    const rows = Array.from(container.firstElementChild?.children ?? []);
+    expect(rows.map((r) => r.querySelector("span")?.textContent)).toEqual([
+      "HTTP 500",
+      "HTTP 200",
+      "Attempt in flight",
+    ]);
+    expect(rows.at(-1)).toBe(row);
   });
 
   it("shows no optimistic row when nothing is in flight", () => {
     render(<AttemptTimeline attempts={[attempt()]} />);
 
     expect(screen.queryByTestId("attempt-in-flight")).toBeNull();
+  });
+
+  it("brings a retry's rows into view, the in-flight row and then the recorded one in its place, and scrolls for nothing else", () => {
+    // With a few attempts the newest row sits below the fold; jsdom has no layout,
+    // so what is asserted is which row asked to be shown, and when.
+    const scrolled: Element[] = [];
+    const scrollIntoView = vi
+      .spyOn(Element.prototype, "scrollIntoView")
+      .mockImplementation(function (this: Element) {
+        scrolled.push(this);
+      });
+    try {
+      const delivered = [attempt({ trigger: "delivery" })];
+      const view = render(<AttemptTimeline attempts={delivered} />);
+      // Opening the drawer leaves the scroll where it is.
+      expect(scrolled).toEqual([]);
+
+      view.rerender(<AttemptTimeline attempts={delivered} pending />);
+      expect(scrolled).toEqual([screen.getByTestId("attempt-in-flight")]);
+
+      // The PUT answered, the re-fetch has not: nothing new to show yet.
+      view.rerender(<AttemptTimeline attempts={delivered} />);
+      expect(scrolled).toHaveLength(1);
+
+      const recorded = [
+        attempt({ trigger: "delivery" }),
+        attempt({ timestamp: "2026-09-01T12:05:00.000Z", trigger: "retry" }),
+      ];
+      view.rerender(<AttemptTimeline attempts={recorded} />);
+      expect(scrolled).toHaveLength(2);
+      expect(scrolled[1]?.textContent).toContain("Retry forward from Studio");
+
+      // A later re-fetch of the same attempts is not a new arrival.
+      view.rerender(<AttemptTimeline attempts={[...recorded]} />);
+      expect(scrolled).toHaveLength(2);
+    } finally {
+      scrollIntoView.mockRestore();
+    }
   });
 
   it("mounts every recorded row with the arrival transition and its reduced-motion guard", () => {
@@ -333,7 +386,7 @@ describe("the drawer's copy affordances", () => {
 });
 
 describe("the retry button's fixed feedback", () => {
-  it("shows the in-flight attempt while forwarding, then the recorded one", async () => {
+  it("shows the in-flight attempt while forwarding, then the recorded one in its place", async () => {
     let resolveForward: (res: Response) => void = () => {};
     fetchMock.mockImplementation(
       () =>
@@ -341,14 +394,29 @@ describe("the retry button's fixed feedback", () => {
           resolveForward = resolve;
         }),
     );
-    await openDrawer(event());
+    await openDrawer(event({ attempts: [attempt({ trigger: "delivery" })] }));
+    // The re-fetch after the retry returns the attempt the store appended.
+    actions.detail.mockResolvedValueOnce(
+      event({
+        retries: 1,
+        attempts: [
+          attempt({ trigger: "delivery" }),
+          attempt({ timestamp: "2026-09-01T12:05:00.000Z", trigger: "retry" }),
+        ],
+      }),
+    );
 
     fireEvent.click(screen.getByRole("button", { name: /Retry forward/ }));
 
     // While the PUT is unanswered the button says so and the timeline shows
-    // the optimistic row — the list speaks before the attempt is recorded.
+    // the optimistic row — the list speaks before the attempt is recorded,
+    // at the bottom, after the delivery already there.
     expect(screen.getByText("Forwarding…")).toBeTruthy();
-    expect(screen.getByTestId("attempt-in-flight")).toBeTruthy();
+    const inFlight = screen.getByTestId("attempt-in-flight");
+    expect(
+      screen.getByTestId("attempt-source").compareDocumentPosition(inFlight) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
 
     await act(async () => {
       resolveForward(
@@ -356,12 +424,21 @@ describe("the retry button's fixed feedback", () => {
       );
     });
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Forwarded!" })).toBeTruthy(),
+      expect(screen.getByRole("button", { name: "Forwarded" })).toBeTruthy(),
     );
     expect(screen.queryByTestId("attempt-in-flight")).toBeNull();
-    // The drawer's own event is re-fetched so the recorded attempt lands.
+    // The drawer's own event is re-fetched so the recorded attempt lands,
+    // in the row the in-flight one held, and the confirmation says where.
     expect(actions.detail).toHaveBeenCalledTimes(2);
     expect(routing.refresh).toHaveBeenCalled();
+    await waitFor(() =>
+      expect(
+        screen.getAllByTestId("attempt-source").map((r) => r.textContent),
+      ).toEqual(["Delivery", "Retry forward from Studio"]),
+    );
+    expect(screen.getByRole("status").textContent).toBe(
+      "Recorded. The newest attempt is at the bottom of the timeline.",
+    );
   });
 
   it("announces the full fallback when a failed route response carries an empty message", async () => {

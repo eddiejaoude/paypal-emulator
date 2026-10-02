@@ -247,6 +247,27 @@ export const KNOWN_DRIFT: readonly KnownDriftRecord[] = [
   },
   {
     scenario: ORDERS,
+    step: "patch the tracker's carrier, a path outside the three",
+    operation: "PATCH /v2/checkout/orders/{id}/trackers/{tracker}",
+    entries: [
+      {
+        field: "keyPaths",
+        sandbox: "only sandbox: details[].value",
+        emulator: "only emulator: (nothing extra)",
+        note:
+          "Both surfaces answer 422 UNPROCESSABLE_ENTITY `path` " +
+          "NOT_PATCHABLE, and sandbox's detail echoes the refused path as " +
+          '`value: "/carrier"` (credentialed run on 2026-10-02, #623). Not ' +
+          "deliberate: it is the 422 patch refusals' missing `value` echo " +
+          "#612 tracks on the order, plan and product routes, and " +
+          "`unprocessable` in lib/emulator/wire.ts carries no `value` " +
+          "until that lands. What would close it: #612, extended to the " +
+          "tracker refusal in lib/emulator/handlers/tracking.ts.",
+      },
+    ],
+  },
+  {
+    scenario: ORDERS,
     step: "read the refund",
     operation: "GET /v2/payments/refunds/{id}",
     entries: [
@@ -433,29 +454,6 @@ export const KNOWN_DRIFT: readonly KnownDriftRecord[] = [
           "`links[].rel`. Recorded separately because the projection " +
           "compares key paths in their own comparison, so recording the " +
           "cause alone leaves the run red on its consequence (#264).",
-      },
-    ],
-  },
-  {
-    scenario: BILLING,
-    step: "capture a subscription with a negative amount",
-    operation: "POST /v1/billing/subscriptions/{id}/capture",
-    entries: [
-      {
-        field: "error.details",
-        sandbox:
-          "only sandbox: field=/amount/value issue=INVALID_CAPTURE_AMOUNT",
-        emulator: "only emulator: (nothing extra)",
-        note:
-          "Sandbox sends a SECOND detail here, INVALID_CAPTURE_AMOUNT, " +
-          "alongside the INVALID_PARAMETER_VALUE both surfaces agree on " +
-          "(#228, measured). The #228 probe recorded the name but not the " +
-          "`field` it carried, so emitting it then would have traded a " +
-          "missing detail for a guessed one. The first run that printed " +
-          "the pair supplied it: `/amount/value` (#318, measured " +
-          "2026-10-01). What would close it: emit that detail in " +
-          "lib/emulator/handlers/subscriptions.ts and delete this entry " +
-          "(#611); the suite fails if it is left behind.",
       },
     ],
   },

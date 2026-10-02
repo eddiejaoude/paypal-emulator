@@ -28,7 +28,7 @@ function PagerLink({
     return (
       <span
         aria-disabled="true"
-        className="rounded border border-zinc-800 px-2.5 py-1 text-xs text-zinc-500 select-none"
+        className="rounded border border-zinc-800 px-2.5 py-1 text-xs whitespace-nowrap text-zinc-500 select-none"
       >
         {children}
       </span>
@@ -37,7 +37,7 @@ function PagerLink({
   return (
     <Link
       href={href}
-      className="rounded border border-zinc-700 bg-zinc-800 px-2.5 py-1 text-xs text-zinc-300 transition-colors hover:bg-zinc-700 hover:text-zinc-50"
+      className="rounded border border-zinc-700 bg-zinc-800 px-2.5 py-1 text-xs whitespace-nowrap text-zinc-300 transition-colors hover:bg-zinc-700 hover:text-zinc-50"
     >
       {children}
     </Link>
@@ -81,7 +81,14 @@ export function Pagination({
       aria-label={`${label} pagination`}
       className="flex items-center justify-between gap-4 border-t border-zinc-800 px-5 py-3"
     >
-      <p className="text-xs text-zinc-400">
+      {/* The count line is the side that gives way when a long hint and the
+          controls do not fit one row: the controls never shrink and their
+          labels never wrap, so "Page 2 of 2" cannot break into three lines
+          or "Next →" stack its arrow (#627). `min-w-0` and `break-words` let
+          a token longer than the space left (INVOICING.INVOICE.PAID on a
+          phone) break inside the paragraph instead of pushing the controls
+          out of the nav. */}
+      <p className="min-w-0 text-xs break-words text-zinc-400">
         {total === 0
           ? `0 ${label}`
           : showingRange
@@ -90,7 +97,7 @@ export function Pagination({
         {hint ? ` · ${hint}` : ""}
       </p>
       {totalPages > 1 && (
-        <div className="flex items-center gap-2.5">
+        <div className="flex shrink-0 items-center gap-2.5">
           <PagerLink disabled={current <= 1} href={href(current - 1)}>
             ← Prev
           </PagerLink>
@@ -113,7 +120,7 @@ export function Pagination({
           <span
             aria-live="polite"
             aria-atomic="true"
-            className="text-xs text-zinc-400"
+            className="text-xs whitespace-nowrap text-zinc-400"
           >
             Page {current} of {totalPages}
           </span>

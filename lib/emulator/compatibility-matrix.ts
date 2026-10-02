@@ -560,8 +560,20 @@ const TRACKER_PATCH_RUN_624: SandboxComparison = {
     "not an object is `400 /0 MALFORMED_REQUEST_JSON`, both as the emulator " +
     "answers; and a `path` that is not a string is 500 " +
     "INTERNAL_SERVICE_ERROR, which is a recorded difference. The third probe " +
-    "run also found three refusals named differently from sandbox, which " +
-    "#623 tracks. Nothing else about this operation has been compared",
+    "run also found three refusals named differently from sandbox, measured " +
+    "for #623 on a captured card order carrying one tracker: a `path` " +
+    'outside the three ("/carrier") is 422 UNPROCESSABLE_ENTITY `path` ' +
+    "NOT_PATCHABLE, and a status other than CANCELLED is 400 " +
+    "INVALID_REQUEST `/status` INVALID_PARAMETER_VALUE, both now as the " +
+    "emulator answers; a member with no `op` is 500 INTERNAL_SERVICE_ERROR " +
+    "with no details, which is a recorded difference. A credentialed " +
+    "contract run on 2026-10-02 (#623, PR #726, executed at 0dfb3a1, after " +
+    "that branch had merged integration/batch-9; the PR's one later commit " +
+    "changed only this note) repeats the first two " +
+    "as steps: both answer as above on both surfaces, and sandbox's " +
+    'NOT_PATCHABLE detail also echoes `value: "/carrier"`, which the ' +
+    "emulator does not yet send (known drift, #612). Nothing else about " +
+    "this operation has been compared",
 };
 
 // ─── The contract scenarios, by the name they carry ──────────────────────────
@@ -712,10 +724,16 @@ const TRACKING_ONE_SHIPMENT =
   "not served.";
 
 const TRACKER_PATH_TYPE_REFUSED =
-  "A tracker patch whose path is not a string is refused 400 /0/path " +
-  "INVALID_PARAMETER_VALUE, where sandbox answers 500 " +
-  "INTERNAL_SERVICE_ERROR (#433): a 500 tells a client to retry a request " +
-  "that can never succeed.";
+  "A tracker patch whose path is not a string is refused 422 path " +
+  "NOT_PATCHABLE, the answer sandbox gives an unpatchable string path " +
+  "(#623), where sandbox answers 500 INTERNAL_SERVICE_ERROR (#433): a 500 " +
+  "tells a client to retry a request that can never succeed.";
+
+const TRACKER_OP_MISSING_REFUSED =
+  "A tracker patch member with no op is refused 400 INVALID_REQUEST /0/op " +
+  "MISSING_REQUIRED_PARAMETER by the vendored gate, where sandbox answers " +
+  "500 INTERNAL_SERVICE_ERROR with no details (#623): the patch document " +
+  "requires op, and a 500 is a server fault rather than a contract.";
 
 const INVOICE_NO_HOSTED_PAGE =
   "No reminders, no search, no templates and no accounting synchronization, " +
@@ -922,9 +940,13 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
   row({
     operation: "PATCH /v2/checkout/orders/{id}/trackers/{tracker}",
     ungated: null,
-    differences: [TRACKING_ONE_SHIPMENT, TRACKER_PATH_TYPE_REFUSED],
+    differences: [
+      TRACKING_ONE_SHIPMENT,
+      TRACKER_PATH_TYPE_REFUSED,
+      TRACKER_OP_MISSING_REFUSED,
+    ],
     scenarios: [ORDERS],
-    driftFields: [],
+    driftFields: ["keyPaths"],
     sandbox: TRACKER_PATCH_RUN_624,
   }),
 

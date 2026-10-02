@@ -101,6 +101,16 @@ describe("the header itself", () => {
     ).toBe(null);
   });
 
+  // The code table is an object literal, so these name properties every
+  // object inherits. PayPal documents none of them, so they are just unknown
+  // codes: the call gets its normal answer rather than a thrown TypeError.
+  it.each(["constructor", "toString", "__proto__", "hasOwnProperty"])(
+    "ignores %s, a key every object inherits",
+    (code) => {
+      expect(mockResponseFailure("POST", CAPTURE, mockHeader(code))).toBe(null);
+    },
+  );
+
   it("ignores a real code on an endpoint PayPal does not document it for", () => {
     // ORDER_ALREADY_CAPTURED is a capture-only failure; authorize has its own.
     const authorize = ["v2", "checkout", "orders", "ORD-1", "authorize"];
