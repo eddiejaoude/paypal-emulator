@@ -671,8 +671,8 @@ const SYNCED_TRANSACTIONS_COLUMNS = `
         -- exactly as they did.
         source                   TEXT NOT NULL DEFAULT 'reporting',
         -- When STUDIO first stored this row, as opposed to when PayPal says
-        -- the transaction began. created_at is PayPal's clock — a reporting
-        -- row's transaction_initiation_date — so a sync of a month of
+        -- the transaction began. created_at is PayPal's clock (a reporting
+        -- row's transaction_initiation_date), so a sync of a month of
         -- history writes 300 rows all dated in the past, and the sample
         -- re-base moves it forward wholesale (lib/sample-freshness.ts).
         -- Neither answers the question the Activity badge asks, which is
@@ -703,13 +703,13 @@ export async function ensureSchema(db: Client): Promise<void> {
         -- delivery is still received and inspectable (lib/webhook-policy.ts).
         forward_block_reason TEXT,
         -- 'tunnel' | 'local'. NULL means the row predates origin tracking,
-        -- which the policy reads as the strict 'unknown' origin — the retry
+        -- which the policy reads as the strict 'unknown' origin: the retry
         -- decision is recomputed from verification + origin, never from a
         -- stored verdict alone.
         delivery_origin TEXT,
         -- Whether Studio applied this event to its own tables: 1 applied,
         -- 0 not applied, NULL unknown (the row predates this column, and the
-        -- code that wrote it swallowed processing errors — success cannot be
+        -- code that wrote it swallowed processing errors: success cannot be
         -- proven retroactively, so it is never claimed).
         processed_state INTEGER,
         -- The webhook endpoint id PayPal delivered to, kept so a delivery
@@ -720,7 +720,7 @@ export async function ensureSchema(db: Client): Promise<void> {
         -- PayPal's own event id, read out of the body at insert time. This is
         -- the identifier PayPal documents for deduplication and the only one
         -- stable across delivery attempts (the id above is the per-attempt
-        -- PayPal-Transmission-Id). NULL when the body carries no id — a
+        -- PayPal-Transmission-Id). NULL when the body carries no id: a
         -- malformed delivery, or a legacy row written before this column
         -- existed. SQLite treats NULLs as DISTINCT in a UNIQUE index, so
         -- such rows never dedupe against each other, which is exactly right:
@@ -732,11 +732,11 @@ export async function ensureSchema(db: Client): Promise<void> {
         -- lets those reads skip raw_body entirely instead of JSON.parse-ing
         -- every body on every render. NULL when the body carries no such
         -- field, or is not JSON at all.
-        --   resource_id/_type      — resource.id / resource_type
-        --   related_order_id       — resource.supplementary_data
+        --   resource_id/_type:      resource.id / resource_type
+        --   related_order_id:       resource.supplementary_data
         --                              .related_ids.order_id, the only way a
         --                              capture event ties back to its order
-        --   related_subscription_id — resource.billing_agreement_id, the same
+        --   related_subscription_id: resource.billing_agreement_id, the same
         --                              for a subscription payment
         resource_id TEXT,
         resource_type TEXT,
@@ -848,9 +848,9 @@ export async function ensureSchema(db: Client): Promise<void> {
         -- overstating it: subscriberUpsert always lists this column, so the
         -- default never fires there, and CREATE TABLE IF NOT EXISTS does not
         -- alter an existing table, so a database created before #337 keeps
-        -- DEFAULT '—' until the table is rebuilt. Neither matters, because
+        -- the em dash DEFAULT until the table is rebuilt. Neither matters, because
         -- nextBillingLabel treats any unparseable value as absence and the
-        -- legacy '—' is covered by its own boundary test.
+        -- legacy em dash value is covered by its own boundary test.
         next_billing_date TEXT NOT NULL DEFAULT '',
         amount            REAL NOT NULL DEFAULT 0,
         currency          TEXT NOT NULL DEFAULT 'USD',
@@ -871,7 +871,7 @@ export async function ensureSchema(db: Client): Promise<void> {
         created_at        TEXT NOT NULL,
         raw               TEXT NOT NULL DEFAULT '{}',
         -- When Studio first stored this subscriber. created_at comes off the
-        -- webhook resource — PayPal's clock again — and a status change
+        -- webhook resource (PayPal's clock again) and a status change
         -- re-upserts the row, so neither is "when this arrived". The
         -- upsert's SET list excludes this column, so it survives every later
         -- update. NULL only on a row migrated in from before it existed.
@@ -894,7 +894,7 @@ export async function ensureSchema(db: Client): Promise<void> {
         currency         TEXT NOT NULL DEFAULT 'USD',
         customer         TEXT NOT NULL DEFAULT '',
         -- What a resolution refunded (dispute_outcome.amount_refunded).
-        -- NULL until the dispute resolves, and on a seller-favour outcome,
+        -- NULL until the dispute resolves, and on a seller-favor outcome,
         -- where no money moves.
         refunded_amount  REAL,
         created_at       TEXT NOT NULL,

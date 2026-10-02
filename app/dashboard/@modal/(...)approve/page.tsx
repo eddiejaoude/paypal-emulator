@@ -1,8 +1,6 @@
 import { RouteModal } from "@/components/ui/route-modal";
-import {
-  ApprovalCard,
-  ApprovalChrome,
-} from "@/components/approval/approval-card";
+import { ApprovalCard } from "@/components/approval/approval-card";
+import { ApprovalChrome } from "@/components/approval/approval-chrome";
 
 /**
  * Intercepts /approve when navigated to from inside the dashboard: the same
@@ -20,13 +18,12 @@ export default async function ApproveOverlay({
 
   return (
     <RouteModal label="Simulated buyer approval">
-      <ApprovalChrome>
-        <ApprovalCard token={token} />
+      {/* The overlay only renders the emulator's card. A real PayPal return
+          is a hard navigation from paypal.com, which the standalone page
+          classifies and frames as a sandbox return (#671). */}
+      <ApprovalChrome kind="emulator" footerEnd="Esc returns to the dashboard.">
+        <ApprovalCard token={token} titleAs="h2" />
       </ApprovalChrome>
-      <p className="mt-4 text-center text-xs text-zinc-400">
-        Simulated buyer approval — no account, no money. Esc returns to the
-        dashboard.
-      </p>
     </RouteModal>
   );
 }

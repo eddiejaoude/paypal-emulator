@@ -64,7 +64,8 @@ import { sampleReceivedEvents } from "@/lib/sample-events";
 import { buildSampleApiLogs } from "@/lib/sample-requests";
 import { eventBus, REFRESH_UI } from "@/lib/event-bus";
 import { isOffline } from "@/lib/env";
-import { firstRunUnanswered } from "@/lib/state-store";
+import { snapshotRefusal } from "@/lib/mode-copy";
+import { firstRunUnanswered, sandboxSnapshotActive } from "@/lib/state-store";
 import { nowIso } from "@/lib/now";
 
 // ─── Seeding ─────────────────────────────────────────────────────────────────
@@ -73,8 +74,17 @@ import { nowIso } from "@/lib/now";
  * Populate every table with the sample dataset and mark each data type as
  * synced so the dashboard reads from the tables (not the static fallback),
  * letting emulator-created records appear alongside the samples.
+ *
+ * Its callers gate it on the mode, and the sandbox snapshot (#292) is gated
+ * here as well, because there the current database is the sandbox app's own
+ * file: sample rows mixed into webhook-only subscriber rows could never be
+ * told apart again (PayPal has no list-subscribers API). A refusal at the
+ * one writer holds whichever caller forgets.
  */
 export async function seedOfflineData(): Promise<void> {
+  if (sandboxSnapshotActive()) {
+    throw new Error(snapshotRefusal("Loading sample data"));
+  }
   const startedAt = nowIso();
 
   // "Reload samples" genuinely means everything, orders the developer
@@ -246,7 +256,7 @@ async function seedSampleInvoices(dayMs: number): Promise<void> {
     recipient: SAMPLE_EMAILS.acme,
     recipientName: SAMPLE_NAMES.acme,
     items: [
-      { name: "Platform integration — March", quantity: 12, unitAmount: 150 },
+      { name: "Platform integration: March", quantity: 12, unitAmount: 150 },
     ],
     amount: 1800,
     paidAmount: 0,
@@ -333,7 +343,7 @@ async function seedSampleInvoices(dayMs: number): Promise<void> {
     amount: 120,
     paidAmount: 0,
     payments: [],
-    note: `Withdrawn — the engagement was scoped into ${SAMPLE_INVOICE_NUMBERS.draft} instead.`,
+    note: `Withdrawn: the engagement was scoped into ${SAMPLE_INVOICE_NUMBERS.draft} instead.`,
     invoiceDate: dateDaysAgo(18, dayMs),
     dueDate: dateDaysAgo(-12, dayMs),
     createdAt: at(18),

@@ -4,9 +4,9 @@ import { useEffect, useState, type ReactNode } from "react";
 import {
   formatElapsed,
   JourneyTrace,
-  StatusChip,
   Storefront,
 } from "@/components/dashboard/journey-visuals";
+import { StatusChip } from "@/components/dashboard/journey-status-chip";
 import {
   attentionStep,
   completedCount,
@@ -42,6 +42,7 @@ import {
 } from "@/components/dashboard/journey-shell";
 import { ButtonLink } from "@/components/ui/button";
 import { fmtIsoLondon } from "@/lib/format";
+import { DebugSessionExport } from "@/components/dashboard/debug-session-export";
 
 /** Controls and scope copy shown only for a static illustrative reference. */
 export interface IllustrativeJourneyPresentation {
@@ -568,6 +569,7 @@ function GuidedJourney({
           )}
         </div>
       </div>
+      {illustrative ? null : <DebugSessionExport journeyId={journey.id} />}
     </JourneyPage>
   );
 }
@@ -786,6 +788,7 @@ function InspectedJourney({
           />
         ) : null}
       </div>
+      {illustrative ? null : <DebugSessionExport journeyId={journey.id} />}
     </JourneyPage>
   );
 }

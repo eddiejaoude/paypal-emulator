@@ -89,7 +89,7 @@ if (!realm.__studioUnitFloorArmed && !process.env.VITEST_WORKER_ID) {
     console.warn(
       `\n[vitest] No coverage was generated, so the ${floors.unit.lines}% unit line floor ` +
         "was NOT checked by this run, and this run did not touch coverage/unit.\n" +
-        "          Coverage is opt-in (COVERAGE=1) — `npm run test:unit` sets it, " +
+        "          Coverage is opt-in (COVERAGE=1). `npm run test:unit` sets it, " +
         "and its report is the one `npm run coverage:merge` reads.\n",
     );
   });

@@ -112,7 +112,7 @@ const APPROVE_PATH = "/approve";
  * when one is set (it is loopback-fenced above and names the port Studio is
  * actually served on), otherwise the dev default.
  */
-function getStudioOrigin(): string {
+export function getStudioOrigin(): string {
   const override = getMockUrlOverride();
   if (override) {
     try {
@@ -203,7 +203,7 @@ export function getApiBaseOverride(): string | null {
   }
   warnOnce(
     "api-base-override",
-    `[studio] STUDIO_PAYPAL_API_BASE=${raw} — PayPal API calls (including ` +
+    `[studio] STUDIO_PAYPAL_API_BASE=${raw}: PayPal API calls (including ` +
       "webhook signature verification) go to that local stand-in, not to " +
       "PayPal. For testing only.",
   );

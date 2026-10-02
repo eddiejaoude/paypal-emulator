@@ -26,7 +26,7 @@ export function ThrowOnRender({ label }: { label: string }) {
     window.sessionStorage.getItem(key) !== "disarmed";
 
   if (armed) {
-    throw new Error(`Forced ${label} failure — Studio test route.`);
+    throw new Error(`Forced ${label} failure: Studio test route.`);
   }
 
   return (

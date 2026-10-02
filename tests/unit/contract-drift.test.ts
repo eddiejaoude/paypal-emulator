@@ -9,15 +9,14 @@
  * healthy emulator produces no diff to look at.
  */
 import { describe, expect, it } from "vitest";
+import { assertNoDrift, formatDrift } from "../contract/support/drift";
 import {
-  assertNoDrift,
   driftEntries,
-  formatDrift,
   normaliseExchange,
   normaliseForPrinting,
   staleKnownDrift,
-} from "../contract/support/drift";
-import type { KnownDrift } from "../contract/support/drift";
+} from "@/lib/emulator/contract-drift";
+import type { KnownDrift } from "@/lib/emulator/contract-drift";
 import { extractDebugId } from "../contract/support/exchange";
 import type { ContractExchange } from "../contract/support/exchange";
 
@@ -506,8 +505,9 @@ describe("extractDebugId", () => {
  * INVALID_CAPTURE_AMOUNT, which the emulator cannot invent, and a reporter
  * that printed only the field NAMES would have dropped it while looking like
  * it worked (#228 review). Printing the values is how it arrived: the run for
- * #318 measured `/amount/value`, and the entry now records that pair until
- * the emulator emits it (#611).
+ * #318 measured `/amount/value`, and the emulator emits that pair since #611.
+ * The pair stays the fixture here because it is the case this reporter was
+ * built for.
  */
 describe("assertNoDrift", () => {
   /** The measured capture-endpoint pair: sandbox sends one detail more. */

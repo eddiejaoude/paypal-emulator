@@ -20,6 +20,7 @@ import "server-only";
 import { cache } from "react";
 
 import { SUBSCRIPTION_STATUS_PRESENTATION } from "@/lib/subscription-status";
+import { subscriberHref } from "@/lib/subscriber-href";
 import { resourceRefKey } from "@/lib/request-correlation";
 import type { PaymentRecordRef } from "@/lib/request-correlation";
 import { isOrder, isPaymentTransaction, paypalIdFor } from "@/types";
@@ -69,6 +70,7 @@ import {
   hasSubscribers,
   getSubscribers,
   countSubscribers,
+  getSubscriberPosition,
   getCustomerSummariesPage,
   countCustomers,
   getCustomerRecords,
@@ -124,12 +126,15 @@ import {
 } from "@/lib/env";
 import { pinnedOfflineByEnv } from "@/lib/env-flags";
 import {
+  LEAVE_SNAPSHOT_ACTION,
   MODE_CONTROL_LABEL,
   MODE_LABEL,
   OFFLINE_PIN_HINT,
+  SNAPSHOT_LABEL,
   SWITCH_AND_SYNC_ACTION,
+  SYNC_SANDBOX_ACTION,
 } from "@/lib/mode-copy";
-import { hasStoredCredentials } from "@/lib/state-store";
+import { hasStoredCredentials, sandboxSnapshotActive } from "@/lib/state-store";
 import { NO_SANDBOX_CREDENTIALS_MESSAGE } from "@/lib/credential-profiles";
 import { fmtCurrency } from "@/lib/format";
 import { clampPage } from "@/lib/paging";
@@ -412,6 +417,33 @@ export async function listSubscribersPage(
   };
 }
 
+/**
+ * The listSubscribersPage page that holds one subscriber, or null when the
+ * list does not hold it at all, so a link to a single subscriber can open the
+ * page its row is on rather than page 1 (#586).
+ *
+ * Same source as the list: a stored row is found by its position in the
+ * stored order, and a sample by its place in the sample set, but only while
+ * the samples are what the list shows (no stored rows, samples standing in).
+ * The stored lookup runs first because finding the row already proves stored
+ * rows exist, so the common case is one read.
+ */
+export async function findSubscriberPage(
+  id: string,
+  pageSize: number,
+): Promise<number | null> {
+  let position = await getSubscriberPosition(id);
+  if (
+    position === null &&
+    !(await hasSubscribers()) &&
+    (await samplesStandIn(hasSynced))
+  ) {
+    const index = mockSubscribers.findIndex((s) => s.id === id);
+    position = index === -1 ? null : index;
+  }
+  return position === null ? null : Math.floor(position / pageSize) + 1;
+}
+
 // ─── Customers ───────────────────────────────────────────────────────────────
 
 /** COMPLETED payment totals per currency, largest first — never cross-summed. */
@@ -431,9 +463,9 @@ function spendByCurrency(payments: PaymentRecord[]): CustomerSpend[] {
     // lib/sync-store.ts): a refundedAmount above its own amount leaves
     // nothing kept, never negative money that would subtract from another
     // payment in the same currency (#319). This half only ever reads the
-    // sample set, which carries no refundedAmount at all, so the case is
-    // unreachable here: #364 holds whether that dataset should be able to
-    // express it.
+    // sample set, and the shipped one carries no refundedAmount at all, so
+    // tests/unit/paypal-presync-rules.test.ts holds the case with a fixture
+    // row instead (#364).
     if (kept <= 0) continue;
     const entry = totals.get(p.currency) ?? { total: 0, completed: 0 };
     entry.total += kept;
@@ -648,9 +680,9 @@ export async function getCustomerTimeline(
               : payment.status === "VOIDED"
                 ? "Authorization voided"
                 : payment.status === "APPROVED"
-                  ? "Order approved — awaiting capture"
+                  ? "Order approved: awaiting capture"
                   : payment.status === "AUTHORIZED"
-                    ? "Payment authorized — awaiting capture or void"
+                    ? "Payment authorized: awaiting capture or void"
                     : order
                       ? "Order pending approval"
                       : "Transaction pending";
@@ -682,7 +714,7 @@ export async function getCustomerTimeline(
       detail: `${sub.planName} · ${fmtCurrency(sub.amount, sub.currency)}/period · ${sub.id}`,
       timestamp: sub.createdAt,
       color,
-      href: "/dashboard/subscriptions",
+      href: subscriberHref(sub.id),
     });
   }
 
@@ -723,7 +755,7 @@ export async function getCustomerTimeline(
         : we.status === "FAILED"
           ? "Delivery failed"
           : we.status === "BLOCKED"
-            ? "Blocked by Studio — signature not verified, never forwarded"
+            ? "Blocked by Studio: signature not verified, never forwarded"
             : "Not forwarded";
 
     events.push({
@@ -992,6 +1024,21 @@ const globalForBalances = globalThis as unknown as {
  * the whole page waiting.
  */
 export async function getBalanceCard(): Promise<BalanceCard> {
+  // Balances are fetched per render rather than synced, so the sandbox
+  // snapshot (#292) has none stored to show, and it fetches nothing. Said
+  // on the card, ahead of the cache: a figure cached from before the
+  // snapshot would read as part of it.
+  if (sandboxSnapshotActive()) {
+    return {
+      balances: [],
+      lastRefreshTime: null,
+      error:
+        `Balances are fetched live rather than synced, so the ` +
+        `${SNAPSHOT_LABEL.toLowerCase()} has none to show. Click ` +
+        `${LEAVE_SNAPSHOT_ACTION} to fetch them.`,
+      offline: false,
+    };
+  }
   const [mode, apiBase] = await Promise.all([getMode(), getApiBase()]);
   const cached = globalForBalances.__studioBalanceCache;
   if (
@@ -1159,7 +1206,7 @@ function buildTimeline(
     events.push({
       label: "Capture pending settlement",
       detail:
-        "Accepted (201) but the funds have not settled — eCheck-style. Do not fulfil until PAYMENT.CAPTURE.COMPLETED arrives.",
+        "Accepted (201) but the funds have not settled (eCheck-style). Do not fulfill until PAYMENT.CAPTURE.COMPLETED arrives.",
       timestamp: payment.createdAt,
       type: "info",
     });
@@ -1180,7 +1227,7 @@ function buildTimeline(
   } else if (payment.status === "AUTHORIZED") {
     events.push({
       label: "Payment authorized",
-      detail: "Funds reserved — capture or void the authorization",
+      detail: "Funds reserved: capture or void the authorization",
       timestamp: payment.createdAt,
       type: "info",
     });
@@ -1242,14 +1289,16 @@ export async function listPaymentsWithTimelinePage(
   if (samples) {
     const q = filters.q?.toLowerCase();
     const filtered = mockPayments.filter((p) => {
-      // Mirrors paymentWhere() in lib/sync-store: Studio's row key AND
-      // PayPal's transaction_id both match, so a search behaves the same
-      // before and after a sync.
-      const paypalId = isPaymentTransaction(p) ? p.transactionId : "";
+      // Matches what paymentWhere() in lib/sync-store matches, so a search
+      // behaves the same before and after a sync. A PayPal transaction_id
+      // needs no clause of its own here: it is alphanumeric and at most 24
+      // characters (Transaction Search, transaction_info.transaction_id),
+      // which slug() keeps verbatim, so every reporting row's key starts
+      // with it (lib/payment-key.ts, transactionRowKey) and the `p.id`
+      // clause answers a transaction_id query too (#364).
       if (
         q &&
         !p.id.toLowerCase().includes(q) &&
-        !paypalId.toLowerCase().includes(q) &&
         !p.customer.toLowerCase().includes(q) &&
         !(p.customerName ?? "").toLowerCase().includes(q)
       ) {
@@ -1328,7 +1377,7 @@ async function recentDeliveriesCheck(): Promise<HealthCheck | null> {
     detail = `No forward attempts in the last ${health.considered} real deliveries${refused}`;
   } else {
     detail =
-      `${NO_REAL_DELIVERIES} — the ${health.skippedSeeded} seeded sample ` +
+      `${NO_REAL_DELIVERIES}: the ${health.skippedSeeded} seeded sample ` +
       "events don't count. Capture an order from the Test Lab to measure " +
       "your handler.";
   }
@@ -1339,7 +1388,7 @@ async function recentDeliveriesCheck(): Promise<HealthCheck | null> {
     label: "Recent webhook deliveries",
     description:
       `Of your last ${WEBHOOK_HEALTH_WINDOW} real deliveries, how many your ` +
-      "handler accepted — and how many Studio refused to forward. Seeded " +
+      "handler accepted, and how many Studio refused to forward. Seeded " +
       "sample events are never counted.",
     status,
     detail,
@@ -1390,7 +1439,7 @@ async function forwardPolicyCheck(): Promise<HealthCheck> {
   if (overrideActive) {
     return {
       id: "webhook-forward-policy",
-      label: "Webhook forward policy — BYPASSED",
+      label: "Webhook forward policy: BYPASSED",
       description:
         "By default Studio never forwards a delivery that fails signature " +
         "verification. An environment variable is currently lifting that.",
@@ -1464,7 +1513,7 @@ export async function getHealthChecks(): Promise<HealthCheck[]> {
       detail: pinnedOfflineByEnv()
         ? OFFLINE_PIN_HINT
         : !credOk
-          ? "No sandbox app saved — the emulator is the default"
+          ? "No sandbox app saved: the emulator is the default"
           : `A sandbox app is saved but not in use. Switch with ${MODE_CONTROL_LABEL} in the sidebar, or open the sync menu and click “${SWITCH_AND_SYNC_ACTION}”.`,
     });
 
@@ -1502,7 +1551,7 @@ export async function getHealthChecks(): Promise<HealthCheck[]> {
       status: emulatorOk ? "pass" : "fail",
       detail: emulatorOk
         ? `Token endpoint responded in ${emulatorLatency}ms`
-        : "The emulator did not respond — restart Studio and reload this page.",
+        : "The emulator did not respond. Restart Studio and reload this page.",
       fixUrl: emulatorOk ? undefined : "/dashboard/connect",
       fixLabel: emulatorOk ? undefined : "Open Connect",
     });
@@ -1514,7 +1563,7 @@ export async function getHealthChecks(): Promise<HealthCheck[]> {
         ? "Sandbox app saved (not in use by the emulator)"
         : "No sandbox app (not needed by the emulator)",
       description:
-        "Normal emulator work needs no PayPal account. A saved sandbox app only authenticates once the API target is PayPal's sandbox — though SAVING one does verify it with PayPal, in either mode.",
+        "Normal emulator work needs no PayPal account. A saved sandbox app only authenticates once the API target is PayPal's sandbox, though SAVING one does verify it with PayPal, in either mode.",
       status: credOk ? "pass" : "warn",
       // Under the pin neither of those controls will move: `switchToSandbox`
       // refuses and the sync menu offers "Reload samples". Name the variable
@@ -1551,44 +1600,61 @@ export async function getHealthChecks(): Promise<HealthCheck[]> {
     fixLabel: credOk ? undefined : "Open Settings",
   });
 
-  // 2. Environment
-  checks.push({
-    id: "environment",
-    label: "Sandbox environment active",
-    description:
-      "Confirms you are running against the sandbox API — safe for development.",
-    status: "pass",
-    detail: "PayPal sandbox · Safe for development",
-  });
+  // 2. Environment. The sandbox snapshot (#292) is the sandbox's own file,
+  // read with no network, so it says which of the two it is, and the token
+  // check below is not run at all: a pass would be a cached token and a fail
+  // would be the snapshot's own refusal, and neither is about credentials.
+  const snapshot = sandboxSnapshotActive();
+  checks.push(
+    snapshot
+      ? {
+          id: "environment",
+          label: `${SNAPSHOT_LABEL} active`,
+          description:
+            "Studio is showing this sandbox app's last-synced data and makes no PayPal calls, so the checks that need PayPal are not run.",
+          status: "pass",
+          detail: `Click ${LEAVE_SNAPSHOT_ACTION} to check the PayPal API again.`,
+        }
+      : {
+          id: "environment",
+          label: "Sandbox environment active",
+          description:
+            "Confirms you are running against the sandbox API: safe for development.",
+          status: "pass",
+          detail: "PayPal sandbox · Safe for development",
+        },
+  );
 
   if (!credOk) return checks; // nothing else can be verified without a profile
 
   // 3. OAuth token / API reachability
-  let tokenOk = false;
-  let tokenLatency = 0;
-  try {
-    const start = Date.now();
-    await getPayPalToken();
-    tokenLatency = Date.now() - start;
-    tokenOk = true;
-  } catch {
-    // failed — detail below
-  }
+  if (!snapshot) {
+    let tokenOk = false;
+    let tokenLatency = 0;
+    try {
+      const start = Date.now();
+      await getPayPalToken();
+      tokenLatency = Date.now() - start;
+      tokenOk = true;
+    } catch {
+      // failed — detail below
+    }
 
-  checks.push({
-    id: "api-auth",
-    label: "PayPal API authentication",
-    description:
-      "Verifies that your credentials can obtain a valid OAuth access token.",
-    status: tokenOk ? "pass" : "fail",
-    detail: tokenOk
-      ? `Token exchange succeeded in ${tokenLatency}ms`
-      : "Token exchange failed — check your Client ID and Secret are correct.",
-    fixUrl: tokenOk
-      ? undefined
-      : "https://developer.paypal.com/api/rest/#link-getclientidandclientsecret",
-    fixLabel: tokenOk ? undefined : "PayPal credentials guide",
-  });
+    checks.push({
+      id: "api-auth",
+      label: "PayPal API authentication",
+      description:
+        "Verifies that your credentials can obtain a valid OAuth access token.",
+      status: tokenOk ? "pass" : "fail",
+      detail: tokenOk
+        ? `Token exchange succeeded in ${tokenLatency}ms`
+        : "Token exchange failed. Check your Client ID and Secret are correct.",
+      fixUrl: tokenOk
+        ? undefined
+        : "https://developer.paypal.com/api/rest/#link-getclientidandclientsecret",
+      fixLabel: tokenOk ? undefined : "PayPal credentials guide",
+    });
+  }
 
   // 4. Webhook endpoints (requires prior sync)
   const hasEndpoints = await hasSyncedWebhookEndpoints().catch(() => false);
@@ -1634,13 +1700,17 @@ export async function getHealthChecks(): Promise<HealthCheck[]> {
       fixLabel: missing.length > 0 ? "View all event names" : undefined,
     });
   } else {
+    // In the snapshot, Sync is refused, so the way to these endpoints is
+    // leaving first; the same two-step sentence as `emptySyncedDataHint`.
     checks.push({
       id: "webhook-endpoints",
       label: "Webhook endpoints (not synced)",
       description:
         "Sync your PayPal data to verify registered webhook endpoints.",
       status: "warn",
-      detail: "Click Sync in the header to check your registered endpoints.",
+      detail: snapshot
+        ? `Click ${LEAVE_SNAPSHOT_ACTION}, then ${SYNC_SANDBOX_ACTION} to check your registered endpoints.`
+        : "Click Sync in the header to check your registered endpoints.",
     });
   }
 

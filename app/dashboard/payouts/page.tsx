@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { getPayoutBatchesPage } from "@/lib/payout-store";
 import { isOffline } from "@/lib/env";
-import { fmtCurrency, fmtDateTimeMedium } from "@/lib/format";
+import { fmtCurrency, fmtCurrencyList, fmtDateTimeMedium } from "@/lib/format";
 import { PayoutBatchActions } from "@/components/dashboard/payout-actions";
 import { PayoutBatchStatusChip } from "@/components/dashboard/payout-status-chip";
 import { ClickableTr } from "@/components/ui/clickable-tr";
@@ -47,8 +47,8 @@ export default async function PayoutsPage({
         <h1 className="text-xl font-semibold text-zinc-50">Payouts</h1>
         <p className="mt-1 text-sm text-zinc-400">
           {total === 0
-            ? "Payouts v1, emulated offline — create a batch, then walk it through PROCESSING to SUCCESS."
-            : `${pending} of ${total} batches still in flight, ${fmtCurrency(paidOut, currency)} actually paid out.`}
+            ? "Payouts v1, emulated offline: create a batch, then walk it through PROCESSING to SUCCESS."
+            : `${pending} of ${total} batches still in flight, ${fmtCurrencyList(paidOut, currency)} actually paid out.`}
         </p>
       </div>
 
@@ -91,7 +91,7 @@ export default async function PayoutsPage({
                   hint={
                     offline
                       ? "POST /api/mock/v1/payments/payouts to create one, or load sample data in Settings."
-                      : "Payouts are emulated offline — switch to offline mode to explore them."
+                      : "Payouts are emulated offline. Switch to offline mode to explore them."
                   }
                 />
               )}

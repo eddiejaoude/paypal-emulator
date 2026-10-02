@@ -16,6 +16,7 @@ import {
   type ActionResult,
   assertLocalRequest,
   refreshDashboard,
+  refuseInSnapshot,
 } from "@/app/actions/result";
 import { applyCatalog } from "@/lib/catalog/apply";
 import { saveCatalog } from "@/lib/catalog/save";
@@ -31,6 +32,8 @@ export type CatalogApplyActionResult = ActionResult<{
 
 export async function applyCatalogAction(): Promise<CatalogApplyActionResult> {
   await assertLocalRequest("catalog apply");
+  const frozen = refuseInSnapshot("Applying the catalog");
+  if (frozen) return frozen;
   try {
     const { applied, blocked } = await applyCatalog();
     refreshDashboard();

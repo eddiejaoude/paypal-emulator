@@ -20,7 +20,7 @@ import { SAMPLE_INVOICES, SAMPLE_INVOICE_NUMBERS } from "@/lib/sample-ids";
  * word ("Sent", "Paid") that also appears in prose and in Next's route
  * announcer, and the title is the sentence only that chip carries.
  */
-const DRAFT_TITLE = "Never sent — nothing is billed to anybody yet";
+const DRAFT_TITLE = "Never sent: nothing is billed to anybody yet";
 const SENT_TITLE = "Sent to the recipient, awaiting payment";
 const PARTLY_PAID_TITLE = "Some money in, a balance still outstanding";
 const PAID_TITLE = "Settled in full";
@@ -278,6 +278,63 @@ test.describe("Invoices page", () => {
       page.getByRole("heading", { name: "Payments recorded" }),
     ).toBeVisible();
   });
+
+  // Sandbox answers 201 to an invoice with no items and nobody to bill, and
+  // to a blank item name, which it stores as a space (#265). The page says
+  // so in words rather than rendering an empty cell.
+  test("names an invoice that bills nobody and has no lines", async ({
+    page,
+    request,
+  }) => {
+    const res = await request.post(`${MOCK}/v2/invoicing/invoices`, {
+      headers: await authed(request),
+      data: { detail: { currency_code: "USD" } },
+    });
+    expect(res.status()).toBe(201);
+    const invoice = (await res.json()) as WireInvoice;
+
+    await page.goto(`/dashboard/invoices/${encodeURIComponent(invoice.id)}`);
+    await expect(page.getByTitle(DRAFT_TITLE)).toBeVisible();
+    await expect(page.getByText("No recipient")).toBeVisible();
+    await expect(page.getByText("No line items.")).toBeVisible();
+    await expect(
+      page.getByText("PUT the invoice with an items list to add one."),
+    ).toBeVisible();
+
+    // Past DRAFT a PUT is refused, so the page stops suggesting one.
+    await page.getByRole("button", { name: "Send" }).click();
+    await expect(page.getByTitle(SENT_TITLE)).toBeVisible();
+    await expect(page.getByText("No line items.")).toBeVisible();
+    await expect(
+      page.getByText("Only a draft invoice can be changed."),
+    ).toBeVisible();
+    await expect(
+      page.getByText("PUT the invoice with an items list to add one."),
+    ).toHaveCount(0);
+  });
+
+  test("names a line whose item name is blank", async ({ page, request }) => {
+    const res = await request.post(`${MOCK}/v2/invoicing/invoices`, {
+      headers: await authed(request),
+      data: {
+        detail: { currency_code: "USD" },
+        items: [
+          {
+            name: "   ",
+            quantity: "1",
+            unit_amount: { currency_code: "USD", value: "12.00" },
+          },
+        ],
+      },
+    });
+    expect(res.status()).toBe(201);
+    const invoice = (await res.json()) as WireInvoice;
+
+    await page.goto(`/dashboard/invoices/${encodeURIComponent(invoice.id)}`);
+    await expect(
+      page.getByRole("cell", { name: "Unnamed item", exact: true }),
+    ).toBeVisible();
+  });
 });
 
 /**
@@ -357,7 +414,7 @@ test.describe("Invoices list paging", () => {
     const pager = page.getByRole("navigation", {
       name: "invoices pagination",
     });
-    await expect(pager).toContainText("1–100 of 150 invoices");
+    await expect(pager).toContainText("1 to 100 of 150 invoices");
 
     // The pager is the last stop on the page, so the walk to it is backwards
     // from the end rather than forwards through 100 rows.
@@ -372,7 +429,7 @@ test.describe("Invoices list paging", () => {
     await page.keyboard.press("Enter");
 
     await expect(page).toHaveURL(/\/dashboard\/invoices\?page=2$/);
-    await expect(pager).toContainText("101–150 of 150 invoices");
+    await expect(pager).toContainText("101 to 150 of 150 invoices");
     // Announced, not just drawn: the live region is what a screen reader
     // hears after Next, because focus has nowhere left to go on the last page.
     const current = pager.getByText("Page 2 of 2");
@@ -404,7 +461,7 @@ test.describe("Invoices list paging", () => {
     const pager = page.getByRole("navigation", {
       name: "invoices pagination",
     });
-    await expect(pager).toContainText("101–150 of 150 invoices");
+    await expect(pager).toContainText("101 to 150 of 150 invoices");
     await expect(pager.getByText("Page 2 of 2")).toBeVisible();
     await expect(
       page.getByRole("row", { name: `Open invoice ${rowNumber(TOTAL)}` }),

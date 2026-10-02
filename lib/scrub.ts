@@ -50,11 +50,38 @@ const AUTH_SCHEME = /\b(?:bearer|basic|digest)[ \t]+[\w.~+/=-]+/gi;
  * every other key is — this gate also runs over text that never went through
  * lib/redact.ts, where the same two keys are masked by key (issue #218).
  */
-const SECRET_PAIR =
-  /["']?\b(?:client[_-]?secret|client[_-]?id|access[_-]?token|refresh[_-]?token|id[_-]?token|api[_-]?key|auth[_-]?token|authorization|cookie|set-cookie|secret|token|password|passwd|pwd|security[_-]?code|cvv|cvc|card[_-]?number|account[_-]?number|pan|address|address[_-]?line[_-]?\d|line[12]|postal[_-]?code|admin[_-]?area[_-]?\d|phone|phone[_-]?number|business[_-]?phone|national[_-]?number|given[_-]?name|surname|full[_-]?name)\b["']?[ \t]*[=:][ \t]*(?:"[^"]*"|'[^']*'|[^\s&;,"'}\])]+)/gi;
+const SENSITIVE_KEYS =
+  "(?:client[_-]?secret|client[_-]?id|access[_-]?token|refresh[_-]?token|id[_-]?token|api[_-]?key|auth[_-]?token|authorization|cookie|set-cookie|secret|token|password|passwd|pwd|security[_-]?code|cvv|cvc|card[_-]?number|account[_-]?number|pan|address|address[_-]?line[_-]?\\d|line[12]|postal[_-]?code|admin[_-]?area[_-]?\\d|phone|phone[_-]?number|business[_-]?phone|national[_-]?number|given[_-]?name|surname|full[_-]?name)";
 
-/** Any address that identifies a person. Never useful for debugging Studio. */
-const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
+const SECRET_PAIR = new RegExp(
+  `["']?\\b${SENSITIVE_KEYS}\\b["']?[ \\t]*[=:][ \\t]*(?:"[^"]*"|'[^']*'|[^\\s&;,"'}\\])]+)`,
+  "gi",
+);
+
+/** The same key list, matched against one whole object key or header name. */
+const SENSITIVE_KEY = new RegExp(`^${SENSITIVE_KEYS}$`, "i");
+
+/**
+ * Whether a JSON key or header name is one SECRET_PAIR removes beside its
+ * value. Exported for the debugging session export (lib/debug-session.ts),
+ * which walks parsed payloads: there the key survives and only the value is
+ * replaced, so the JSON stays parseable, but which keys count is this list
+ * and no second copy of it.
+ */
+export function isSensitiveKey(key: string): boolean {
+  return SENSITIVE_KEY.test(key);
+}
+
+/**
+ * Any address that identifies a person. Never useful for debugging Studio.
+ *
+ * The lookbehind starts a match only where a local part can start. Without
+ * it a long run of local-part characters with no `@` (a 200 kB webhook
+ * field) is rescanned from every one of its positions, which is quadratic:
+ * the debugging session export measured minutes on one such payload.
+ */
+const EMAIL =
+  /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
 
 /** 13–19 digits, optionally grouped — a card number's shape. */
 const PAN = /\b(?:\d[ -]?){13,19}\b/g;
@@ -74,11 +101,36 @@ const LONG_OPAQUE = /[A-Za-z0-9+/=_-]{40,}/g;
  * through the whole bundle, so a rule can be pinned to the shape it defends.
  */
 export function scrub(value: string): string {
+  return scrubShapes(value).replace(LONG_OPAQUE, REDACTED);
+}
+
+/**
+ * `scrub()`, with the long-opaque rule applied to each `/`-separated segment
+ * rather than to the whole string.
+ *
+ * LONG_OPAQUE counts `/` as part of a run, so a REST path or a HATEOAS link
+ * whose segments add up past 40 characters
+ * (`com/v2/checkout/orders/5O190127TN364715T` is exactly 40) reads as one
+ * opaque token and is removed whole. The debugging session export is a
+ * transcript of those paths, so it scrubs segment by segment: a JWT or a
+ * minted token is still one segment and still goes. What this gives up is a
+ * standard-base64 secret that happens to contain `/` under a key no rule
+ * names; the key-based masks in lib/redact.ts and `isSensitiveKey` are the
+ * gate for those.
+ */
+export function scrubPathAware(value: string): string {
+  return scrubShapes(value)
+    .split("/")
+    .map((segment) => segment.replace(LONG_OPAQUE, REDACTED))
+    .join("/");
+}
+
+/** Every rule except the long-opaque one, in the order `scrub` applies them. */
+function scrubShapes(value: string): string {
   return value
     .replace(URL_USERINFO, `$1${REDACTED}@`)
     .replace(AUTH_SCHEME, REDACTED)
     .replace(SECRET_PAIR, REDACTED)
     .replace(EMAIL, REDACTED)
-    .replace(PAN, REDACTED)
-    .replace(LONG_OPAQUE, REDACTED);
+    .replace(PAN, REDACTED);
 }

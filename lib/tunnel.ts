@@ -501,7 +501,7 @@ export async function startCloudflared(): Promise<string> {
 
   if (!existsSync(bin)) {
     const message =
-      "cloudflared binary not installed — the download is opt-in. Run " +
+      "cloudflared binary not installed: the download is opt-in. Run " +
       "`npm run tunnel:install` in the studio directory (downloads the " +
       "pinned cloudflared release from GitHub), then start the tunnel again.";
     g.state = { ...emptyState(), error: message };

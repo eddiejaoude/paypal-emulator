@@ -34,7 +34,7 @@ It serves [127.0.0.1:2998](http://127.0.0.1:2998). Both `npm run dev` and `npm r
 | Buyer captures                        | `POST /v2/checkout/orders/{id}/capture`, reusing the same request id                                                  | The capture on the order, and `PAYMENT.CAPTURE.COMPLETED` fired |
 | Studio forwards that event            | `/api/webhooks/paypal` verifies it with `POST /v1/notifications/verify-webhook-signature`, answering `204` or `401`   | The delivery and the handler's status on **Webhooks**           |
 
-Cancelling instead of approving lands on `/checkout/cancel`, so the `cancel_url` path is testable too. It is the branch most integrations never rehearse.
+Canceling instead of approving lands on `/checkout/cancel`, so the `cancel_url` path is testable too. It is the branch most integrations never rehearse.
 
 ## How it talks to Studio
 

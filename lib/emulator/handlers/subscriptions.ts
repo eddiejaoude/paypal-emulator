@@ -26,10 +26,12 @@ import { getMockPublicUrl } from "@/lib/env";
 import {
   canPatchSubscription,
   NEXT_BILLING_UNSET,
+  nextBillingTime,
   SUBSCRIPTION_ACTION_ALLOWED_FROM,
 } from "@/lib/subscription-status";
 import {
   AMOUNT_VALUE,
+  captureAmount,
   currencyCode,
   matches,
   moneyValue,
@@ -102,11 +104,10 @@ function subscriptionWire(
 ): Record<string, unknown> {
   // The row keeps a date ("2026-04-01") or NEXT_BILLING_UNSET for "not
   // scheduled"; PayPal's next_billing_time is a timestamp, and absent when
-  // there is none.
-  const nextBilling = Date.parse(sub.nextBillingDate);
-  const scheduled = Number.isFinite(nextBilling)
-    ? new Date(nextBilling).toISOString()
-    : null;
+  // there is none. nextBillingTime is the one reading of absence, so a row
+  // an earlier build left holding a dash is unscheduled here too.
+  const startsAt = nextBillingTime(sub.nextBillingDate);
+  const scheduled = startsAt === null ? null : new Date(startsAt).toISOString();
   // Billing has not begun yet, so that scheduled date IS the subscription's
   // start_time — a create carrying a future start_time (#5) echoes it, and a
   // later GET of the same subscription reports the same value. Once billing
@@ -294,7 +295,7 @@ export async function handleSubscriptionAction(
       required(
         "/reason",
         body.reason,
-        `The reason for ${action === "suspend" ? "suspending" : "cancelling"} the subscription.`,
+        `The reason for ${action === "suspend" ? "suspending" : "canceling"} the subscription.`,
       ),
     ]);
     if (invalid) return invalid;
@@ -383,10 +384,13 @@ export async function handleSubscriptionAction(
  * both pass it. The presence of `note`, `capture_type` and `amount`, the
  * `OUTSTANDING_BALANCE` enum and the note's length are the schema's now.
  *
- * Both rules below are the shared DOMAIN rules, so this endpoint carries no
- * vocabulary of its own: the `INVALID_PARAMETER_VALUE` sandbox answered here
- * for a code or a value that is not one (#228) is the same name the
- * pre-dispatch gate answers for the same two fields on every other API.
+ * Both money rules are the shared DOMAIN rules: the `INVALID_PARAMETER_VALUE`
+ * sandbox answered here for a code or a value that is not one (#228) is the
+ * same name the pre-dispatch gate answers for the same two fields on every
+ * other API. The one name this endpoint adds is `INVALID_CAPTURE_AMOUNT`,
+ * for every amount that is not greater than zero; `captureAmount` in
+ * lib/emulator/validate.ts says when and why, and why the pre-dispatch gate
+ * runs it too.
  */
 export async function handleCaptureSubscription(
   id: string,
@@ -409,6 +413,9 @@ export async function handleCaptureSubscription(
     // `money.value` needs digits, so its own pattern refuses `""` and
     // `"   "` pre-dispatch; what it does NOT refuse is `-29.00` and
     // `29.000`, which is all this rule is here for.
+    //
+    // `captureAmount` comes after it, so INVALID_PARAMETER_VALUE stays at
+    // `details[0]` when a value earns both, and `0` earns it alone.
     moneyValue(
       "/amount/value",
       amountObj.value,
@@ -416,6 +423,7 @@ export async function handleCaptureSubscription(
       "A money value with at most two decimal places.",
       SUBSCRIPTIONS_V1_ISSUES,
     ),
+    captureAmount(amountObj.value),
   ]);
   if (refusal) return refusal;
 
@@ -641,7 +649,7 @@ export async function handlePatchSubscription(
     if (!patchable) {
       return unprocessable(
         "INVALID_PATCH_PATH",
-        `Path "${path}" is not patchable on a subscription — Studio's ` +
+        `Path "${path}" is not patchable on a subscription. Studio's ` +
           "emulator accepts /quantity, /shipping_amount, /custom_id and " +
           "/subscriber/shipping_address.",
       );
@@ -649,7 +657,7 @@ export async function handlePatchSubscription(
     if (!(patchable as readonly string[]).includes(String(op.op))) {
       return unprocessable(
         "INVALID_PARAMETER_VALUE",
-        `Operation "${String(op.op)}" is not allowed on "${path}" — PayPal ` +
+        `Operation "${String(op.op)}" is not allowed on "${path}". PayPal ` +
           `accepts ${patchable.join(" and ")} there.`,
       );
     }

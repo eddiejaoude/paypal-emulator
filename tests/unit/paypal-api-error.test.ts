@@ -36,11 +36,11 @@ describe("the sentence a failed call carries", () => {
         status: 200,
         body: { id: "ORD-1" },
         debugId: null,
-        detail: "unexpected response shape — no id",
+        detail: "unexpected response shape: no id",
       }),
       expected:
         "PayPal POST /v2/checkout/orders failed (200): " +
-        "unexpected response shape — no id",
+        "unexpected response shape: no id",
     },
     {
       // The `??` boundary. An empty detail is still a detail: promoting the

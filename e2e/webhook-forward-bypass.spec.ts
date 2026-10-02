@@ -153,7 +153,7 @@ test.describe("STUDIO_FORWARD_UNVERIFIED bypass", () => {
   test("the health check reports the policy as bypassed", async ({ page }) => {
     await page.goto("/dashboard/health");
     await expect(
-      page.getByText(/Webhook forward policy — BYPASSED/),
+      page.getByText(/Webhook forward policy: BYPASSED/),
     ).toBeVisible();
     await expect(page.getByText(/Development only/)).toBeVisible();
   });

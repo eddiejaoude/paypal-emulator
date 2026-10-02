@@ -31,7 +31,10 @@ import type { SubscriptionStatus } from "@/types";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { actionLink, actionMessage, useToast } from "@/components/ui/toast";
 import { useOutsideClick } from "@/lib/use-outside-click";
-import { useServerAction } from "@/components/ui/use-server-action";
+import {
+  settledFocusIsFree,
+  useServerAction,
+} from "@/components/ui/use-server-action";
 
 interface PlanOption {
   id: string;
@@ -268,7 +271,9 @@ export function SubscriberActions({
             ? terminalRef.current
             : document.getElementById("main");
       if (target) {
-        target.focus();
+        // Cleared either way, so a later render cannot revive a
+        // destination the developer has already left behind.
+        if (settledFocusIsFree()) target.focus();
         setSuccessDestination(null);
       }
       return;

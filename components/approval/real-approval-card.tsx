@@ -5,6 +5,12 @@ import {
   syncApprovedSubscription,
 } from "@/lib/approval-sync";
 import type { ApprovalReturn } from "@/lib/approval-return";
+import {
+  LEAVE_SNAPSHOT_ACTION,
+  SNAPSHOT_LABEL,
+  SYNC_SANDBOX_ACTION,
+} from "@/lib/mode-copy";
+import { sandboxSnapshotActive } from "@/lib/state-store";
 import type { Order, Subscriber } from "@/types";
 import { SectionLabel } from "@/components/ui/section-label";
 
@@ -12,10 +18,15 @@ import { SectionLabel } from "@/components/ui/section-label";
  * The buyer-approval card for a REAL PayPal sandbox return. A buyer who
  * approved on paypal.com is redirected back to Studio's /approve route; this
  * fetches the single resource, upserts it so the dashboard shows it, and
- * renders the real status in the same chrome the emulator flow uses.
+ * renders the real status in the emulator flow's chrome, which labels it a
+ * PayPal sandbox return rather than a simulation (ApprovalChrome, #671).
  *
  * Rendered only when Studio is not offline — the page guards that — so no
  * PayPal call is ever made from the offline server.
+ *
+ * Only the standalone /approve page renders this card (the dashboard overlay
+ * never sees a PayPal return), so every state's title is that page's one
+ * `<h1>` (#670).
  */
 
 /** The green "approved" panel, shared by the subscription and order states. */
@@ -54,11 +65,16 @@ function NotFound({
   kind: "order" | "subscription";
 }) {
   return (
-    <p className="text-sm text-zinc-300">
-      {kind === "subscription" ? "Subscription" : "Order"}{" "}
-      <span className="font-mono text-zinc-400">{id}</span> was not found at
-      PayPal. It may not exist, or it may belong to a different account.
-    </p>
+    <>
+      <SectionLabel as="h1" className="font-normal">
+        {kind === "subscription" ? "Subscription" : "Order"} not found
+      </SectionLabel>
+      <p className="mt-2 text-sm text-zinc-300">
+        {kind === "subscription" ? "Subscription" : "Order"}{" "}
+        <span className="font-mono text-zinc-400">{id}</span> was not found at
+        PayPal. It may not exist, or it may belong to a different account.
+      </p>
+    </>
   );
 }
 
@@ -72,9 +88,9 @@ function NoAmountReported({ id }: { id: string }) {
   return (
     <>
       <div className="rounded-md border border-amber-900/50 bg-amber-950/30 px-4 py-3">
-        <p className="text-sm font-medium text-amber-400">
+        <h1 className="text-sm font-medium text-amber-400">
           No amount reported for this order
-        </p>
+        </h1>
         <p className="mt-1 text-xs text-zinc-400">
           PayPal described this order without an amount, which is what a create
           answers unless your app asked for the full representation. Studio will
@@ -110,7 +126,9 @@ function CancelledPanel({
   return (
     <>
       <div className="rounded-md border border-amber-900/50 bg-amber-950/30 px-4 py-3">
-        <p className="text-sm font-medium text-amber-400">Checkout cancelled</p>
+        <h1 className="text-sm font-medium text-amber-400">
+          Checkout cancelled
+        </h1>
         <p className="mt-1 text-xs text-zinc-400">
           {kind === "subscription"
             ? "The subscription was not approved, so nothing bills, and the buyer could return later. "
@@ -134,10 +152,54 @@ function CancelledPanel({
   );
 }
 
+/**
+ * The sandbox snapshot (#292) on the buyer's return. The approval happened at
+ * PayPal; what the snapshot refuses is fetching the resource and writing it
+ * into the file it is showing. This page has no "Go back online" control of
+ * its own (the dashboard strip, the sync menu and ⌘K do), so it says where
+ * that control is rather than reusing the pressed-action refusal.
+ */
+function SnapshotReturn({
+  id,
+  kind,
+}: {
+  id: string;
+  kind: "order" | "subscription";
+}) {
+  return (
+    <>
+      <div className="rounded-md border border-amber-900/50 bg-amber-950/30 px-4 py-3">
+        <h1 className="text-sm font-medium text-amber-400">
+          Approved at PayPal, not shown in Studio yet
+        </h1>
+        <p className="mt-1 text-xs text-zinc-400">
+          Studio is showing the {SNAPSHOT_LABEL.toLowerCase()}, which makes no
+          PayPal calls and no changes, so this {kind} is not on your dashboard
+          yet. Open the{" "}
+          <Link
+            href="/dashboard"
+            className="text-zinc-300 underline underline-offset-2 hover:text-zinc-100"
+          >
+            dashboard
+          </Link>
+          , click {LEAVE_SNAPSHOT_ACTION}, then {SYNC_SANDBOX_ACTION}, and it
+          appears.
+        </p>
+      </div>
+      <div className="mt-4 border-t border-zinc-800 pt-4 text-xs">
+        <DetailRow
+          label={kind === "subscription" ? "Subscription" : "Order"}
+          value={id}
+        />
+      </div>
+    </>
+  );
+}
+
 function SubscriptionApproved({ sub }: { sub: Subscriber }) {
   return (
     <>
-      <SectionLabel as="p" className="font-normal">
+      <SectionLabel as="h1" className="font-normal">
         Subscription approved at PayPal
       </SectionLabel>
       <p className="mt-2 font-mono text-3xl font-semibold text-zinc-50">
@@ -176,7 +238,7 @@ function OrderApproved({ order }: { order: Order }) {
   const captureNext = order.status === "APPROVED";
   return (
     <>
-      <SectionLabel as="p" className="font-normal">
+      <SectionLabel as="h1" className="font-normal">
         Payment approved at PayPal
       </SectionLabel>
       <p className="mt-2 font-mono text-3xl font-semibold text-zinc-50">
@@ -225,17 +287,24 @@ export async function RealApprovalCard({
   ret: Exclude<ApprovalReturn, { kind: "emulator" }>;
 }) {
   if (ret.kind === "real-cancelled") return <CancelledPanel />;
+  const kind = ret.kind === "real-subscription" ? "subscription" : "order";
+  // A cancel landing reads nothing from PayPal, so it is the same card in the
+  // snapshot as anywhere else.
+  if (ret.cancelled) return <CancelledPanel id={ret.id} kind={kind} />;
+
+  // The sandbox snapshot (#292): both branches below fetch the resource from
+  // PayPal and write it into the snapshot's database, and the snapshot does
+  // neither. The resource is still at PayPal; it lands on the next sync.
+  if (sandboxSnapshotActive())
+    return <SnapshotReturn id={ret.id} kind={kind} />;
 
   if (ret.kind === "real-subscription") {
-    if (ret.cancelled)
-      return <CancelledPanel id={ret.id} kind="subscription" />;
     const sub = await syncApprovedSubscription(ret.id);
     if (!sub) return <NotFound id={ret.id} kind="subscription" />;
     return <SubscriptionApproved sub={sub} />;
   }
 
   // real-order
-  if (ret.cancelled) return <CancelledPanel id={ret.id} kind="order" />;
   const sync = await syncApprovedOrder(ret.id);
   if (sync.kind === "not-found") return <NotFound id={ret.id} kind="order" />;
   if (sync.kind === "no-amount") return <NoAmountReported id={ret.id} />;

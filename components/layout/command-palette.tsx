@@ -27,7 +27,12 @@ import {
 import { useToast } from "@/components/ui/toast";
 import { startTunnel, stopTunnel } from "@/app/actions/tunnel";
 import { startPollingAction, stopPollingAction } from "@/app/actions/poller";
-import { syncAll, switchToSandbox, loadMockData } from "@/app/actions/sync";
+import {
+  enterSandboxSnapshot,
+  loadMockData,
+  switchToSandbox,
+  syncAll,
+} from "@/app/actions/sync";
 import {
   sandboxCreateOrder,
   sandboxFireMockWebhook,
@@ -260,6 +265,11 @@ async function runCommandAction(
         kind: "sync",
         result: await switchToSandbox(),
       });
+    case "enterSandboxSnapshot":
+      return commandOutcome(def, {
+        kind: "sync",
+        result: await enterSandboxSnapshot(),
+      });
     case "loadMockData":
       await loadMockData();
       return commandOutcome(def, { kind: "void" });
@@ -341,7 +351,10 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
     fetch("/api/studio/sync-status")
       .then((res) => res.json() as Promise<SyncStatus>)
       .then((status) => {
-        if (!cancelled) setMode(status.mode);
+        // The sandbox snapshot (#292) is offered only the verb that leaves
+        // it, so it is its own mode here although the status calls it
+        // "sandbox" (the rows are the sandbox app's).
+        if (!cancelled) setMode(status.snapshot ? "snapshot" : status.mode);
       })
       .catch(() => {
         // Leave mode null — actions stay hidden rather than guess a mode and
@@ -560,7 +573,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
             role="status"
             className="border-b border-zinc-800 px-4 py-2 text-xs text-amber-400"
           >
-            Search unavailable — pages and actions only.
+            Search unavailable: pages and actions only.
           </p>
         )}
 

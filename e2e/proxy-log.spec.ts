@@ -570,8 +570,21 @@ test.describe("Correlating calls with a resource", () => {
         page.getByRole("link", { name: `Open the timeline for ${id}` }),
       ).toHaveAttribute("href", `/dashboard/payments/${reportingRowKey}`);
 
+      // A SOFT navigation: the panel above only opens once the page has
+      // hydrated, so Enter is the router's. app/dashboard/loading.tsx lets
+      // the router commit the URL with its skeleton before the server has
+      // rendered the page, so waitForURL resolves on "Loading", and the 5s
+      // the content assertion below gets was also paying for that render.
+      // On a loaded full gate it did not cover it (#508). The skeleton
+      // leaving is the soft navigation's equivalent of a hard one's `load`
+      // event, and waitFor holds no budget of its own (the action timeout,
+      // unset here, as waitForURL's navigation timeout is), so the
+      // assertions below measure the page, not the machine.
       await timeline.press("Enter");
       await page.waitForURL(`**/dashboard/payments/${reportingRowKey}`);
+      await page
+        .getByTestId("dashboard-loading")
+        .waitFor({ state: "detached" });
       // The reporting row, told from the order by what only it shows.
       await expect(
         page.getByText("PayPal transaction ID", { exact: true }),
@@ -788,6 +801,45 @@ test.describe("Edit and resend", () => {
   });
 });
 
+test.describe("Recorded request as code", () => {
+  test("a recorded call is written as an SDK call, and the token exchange says why it is not", async ({
+    page,
+    request,
+  }) => {
+    await createOrder(request, { base: PROXY, amount: "53.53" });
+
+    await page.goto("/dashboard/requests");
+    const row = page
+      .locator("tbody tr")
+      .filter({ hasText: "/v2/checkout/orders" })
+      .first();
+    await row.getByRole("button", { name: /Expand request POST/ }).click();
+    await page.getByRole("button", { name: "Show code", exact: true }).click();
+
+    const sdk = page.getByRole("tabpanel", { name: "TypeScript SDK" });
+    await expect(sdk).toContainText("OrdersController.createOrder");
+    await expect(sdk).toContainText('value: "53.53"');
+    // The recorded Authorization is a mask, and no mask or token is copied
+    // into code a developer pastes.
+    await expect(sdk).not.toContainText("Bearer");
+
+    await request.post(`${PROXY}/v1/oauth2/token?e2e-code=1`, {
+      headers: { Authorization: `Basic ${BASIC}` },
+      form: { grant_type: "client_credentials" },
+    });
+    await page.reload();
+    const token = page
+      .locator("tbody tr")
+      .filter({ hasText: "/v1/oauth2/token?e2e-code=1" })
+      .first();
+    await token.getByRole("button", { name: /Expand request POST/ }).click();
+    await page.getByRole("button", { name: "Show code", exact: true }).click();
+    await expect(
+      page.getByRole("tabpanel", { name: "TypeScript SDK" }),
+    ).toContainText("requests and renews its own access token");
+  });
+});
+
 test.describe("Exports", () => {
   test("Export HAR downloads a HAR 1.2 file that parses, with no credentials", async ({
     page,
@@ -887,11 +939,15 @@ test.describe("Exports", () => {
       key: "authorization",
       value: "Bearer {{PAYPAL_ACCESS_TOKEN}}",
     });
-    // The variable ships EMPTY: the collection is runnable once the developer
-    // supplies their own token, and never before.
-    expect(
-      collection.variable.find((v) => v.key === "PAYPAL_ACCESS_TOKEN")?.value,
-    ).toBe("");
+    // The variables ship EMPTY: the collection is runnable once the developer
+    // supplies their own credentials, and never before.
+    for (const key of [
+      "PAYPAL_ACCESS_TOKEN",
+      "PAYPAL_CLIENT_ID",
+      "PAYPAL_CLIENT_SECRET",
+    ]) {
+      expect(collection.variable.find((v) => v.key === key)?.value).toBe("");
+    }
     expect(saved).not.toContain(token);
   });
 });

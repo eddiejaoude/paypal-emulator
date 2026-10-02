@@ -192,7 +192,7 @@ function payoutItemDetails(
     required(
       `${at}/receiver`,
       item.receiver,
-      "Every payout item needs a receiver — who the money goes to.",
+      "Every payout item needs a receiver: who the money goes to.",
     ),
     moneyValue(
       `${at}/amount/value`,
@@ -245,7 +245,7 @@ function duplicateBatch(
           description:
             `A payout with sender_batch_id ${senderBatchId} already exists ` +
             `(${original.id}). PayPal completes a payment only once for a ` +
-            `sender_batch_id used within 30 days — follow the link below ` +
+            `sender_batch_id used within 30 days. Follow the link below ` +
             `rather than retrying.`,
         },
       ],
@@ -285,7 +285,7 @@ export async function handleCreatePayout(
     required(
       "/sender_batch_header/sender_batch_id",
       header.sender_batch_id,
-      "A sender_batch_id is required — it is what makes a payout request idempotent for 30 days.",
+      "A sender_batch_id is required: it is what makes a payout request idempotent for 30 days.",
     ),
     requiredList(
       "/items",

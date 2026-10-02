@@ -18,12 +18,15 @@ import { tempDataDir } from "../support/temp-data-dir";
 import type { Client, InStatement } from "@libsql/client";
 import type * as LibSql from "@libsql/client";
 import type {
+  Dispute,
   Invoice,
   PaymentTransaction,
   PayoutBatch,
+  PayoutItemStatus,
   Subscriber,
 } from "@/types";
 import type { ReceivedEvent } from "@/lib/webhook-store";
+import { fmtCurrencyList } from "@/lib/format";
 import { at } from "../support/at";
 
 tempDataDir("bounded", { environment: "offline", credentials: false });
@@ -363,11 +366,15 @@ describe("the invoices page reads one page of invoices", () => {
       "INV2-BOUND-02",
     ]);
     // The headline is the table's, not the page's: every invoice is unpaid,
-    // and the currency is the newest invoice's even though none on this page
-    // is in it.
+    // and the zero currency is the newest invoice's even though none on this
+    // page is in it. Outstanding is one figure per currency, largest first,
+    // never 120 in either of them (#596).
     expect(result.total).toBe(INVOICES);
     expect(result.unpaid).toBe(INVOICES);
-    expect(result.outstanding).toBe(INVOICES * 10);
+    expect(result.outstanding).toEqual([
+      { currency: "USD", total: (INVOICES - 1) * 10 },
+      { currency: "EUR", total: 10 },
+    ]);
     expect(result.currency).toBe("EUR");
 
     const reads = queriesAgainst("invoices");
@@ -422,6 +429,53 @@ describe("the invoices page reads one page of invoices", () => {
         "INV2-TIE-B",
       ]);
       expect(second.invoices.map((i) => i.id)).toEqual(["INV2-TIE-A"]);
+    } finally {
+      await store.clearInvoices();
+      for (let n = 0; n < INVOICES; n += 1) {
+        await store.insertInvoice(invoice(n));
+      }
+    }
+  });
+
+  // Invoicing v2 stores `detail.currency_code` as sent, and sandbox takes
+  // "usd" (PR #259), so the balance is grouped case-blind. Settled and
+  // cancelled invoices owe nothing, and a table that owes nothing names no
+  // currency at all.
+  it("owes per currency over the unsettled invoices only", async () => {
+    const store = await import("@/lib/invoice-store");
+    await store.clearInvoices();
+    try {
+      const rows: Array<Partial<Invoice>> = [
+        { currency: "USD", amount: 100 },
+        {
+          currency: "usd",
+          amount: 50,
+          status: "PARTIALLY_PAID",
+          paidAmount: 20,
+        },
+        { currency: "EUR", amount: 100 },
+        { currency: "EUR", amount: 70, status: "PAID", paidAmount: 70 },
+        { currency: "GBP", amount: 40, status: "CANCELLED" },
+      ];
+      for (const [n, row] of rows.entries()) {
+        await store.insertInvoice({ ...invoice(n), ...row });
+      }
+      const owing = await store.countInvoices();
+      expect(owing.total).toBe(rows.length);
+      expect(owing.unpaid).toBe(3);
+      expect(owing.outstanding).toEqual([
+        { currency: "USD", total: 130 },
+        { currency: "EUR", total: 100 },
+      ]);
+      // Newest is the cancelled GBP row: it labels nothing owed, here.
+      expect(owing.currency).toBe("GBP");
+
+      for (const id of [invoice(0).id, invoice(1).id, invoice(2).id]) {
+        await store.setInvoiceStatus(id, "CANCELLED");
+      }
+      const settled = await store.countInvoices();
+      expect(settled.unpaid).toBe(0);
+      expect(settled.outstanding).toEqual([]);
     } finally {
       await store.clearInvoices();
       for (let n = 0; n < INVOICES; n += 1) {
@@ -492,10 +546,14 @@ describe("the payouts page reads one page of batches", () => {
     expect(result.batches.map((b) => b.items.length)).toEqual([1, 1, 1, 1, 1]);
     // The headline is every batch's, not the page's: the one in flight is on
     // page 3, and the currency is the newest batch's although none on this
-    // page is in it.
+    // page is in it. Paid out is per currency, never USD and EUR added
+    // together (#608).
     expect(result.total).toBe(BATCHES);
     expect(result.pending).toBe(1);
-    expect(result.paidOut).toBe((BATCHES - 1) * 10);
+    expect(result.paidOut).toEqual([
+      { currency: "USD", total: (BATCHES - 2) * 10 },
+      { currency: "EUR", total: 10 },
+    ]);
     expect(result.currency).toBe("EUR");
 
     const reads = queriesAgainst("payout_batches");
@@ -539,7 +597,84 @@ describe("the payouts page reads one page of batches", () => {
       expect(result.total).toBe(0);
       expect(result.batches).toEqual([]);
       expect(result.currency).toBe("USD");
+      expect(result.paidOut).toEqual([]);
     } finally {
+      for (let n = 0; n < BATCHES; n += 1) {
+        await store.insertPayoutBatch(batch(n));
+      }
+    }
+  });
+
+  // A paid-out SUM across currencies is a number in none of them: a USD and
+  // a EUR item read as one figure labelled with the newest batch's currency
+  // (#608). Each currency keeps its own total, and only SUCCESS items count.
+  it("totals paid-out money per currency and never adds two currencies", async () => {
+    const store = await import("@/lib/payout-store");
+    function paid(
+      batchId: string,
+      currency: string,
+      createdAt: string,
+      items: [PayoutItemStatus, number][],
+    ): PayoutBatch {
+      return {
+        id: batchId,
+        status: "SUCCESS",
+        senderBatchId: batchId,
+        amount: items.reduce((sum, [, amount]) => sum + amount, 0),
+        currency,
+        fees: 0,
+        items: items.map(([status, amount], index) => ({
+          id: `${batchId}-ITEM-${index}`,
+          batchId,
+          status,
+          amount,
+          currency,
+          receiver: `payee${index}@example.com`,
+          recipientType: "EMAIL",
+          senderItemId: `${batchId}-${index}`,
+          createdAt,
+          updatedAt: createdAt,
+        })),
+        createdAt,
+        updatedAt: createdAt,
+      };
+    }
+
+    await store.clearPayouts();
+    try {
+      // One currency: the headline reads exactly as it did. 0.1 + 0.2 is the
+      // REAL sum that drifts off the cent; failed and unclaimed money was
+      // never paid out.
+      await store.insertPayoutBatch(
+        paid("PAYOUT-CUR-USD", "USD", "2026-09-01T04:00:00.000Z", [
+          ["SUCCESS", 0.1],
+          ["SUCCESS", 0.2],
+          ["FAILED", 50],
+          ["UNCLAIMED", 7],
+        ]),
+      );
+      const single = await store.countPayouts();
+      expect(single.paidOut).toEqual([{ currency: "USD", total: 0.3 }]);
+      expect(fmtCurrencyList(single.paidOut, single.currency)).toBe("$0.30");
+
+      // A second currency, newest: each keeps its own total, largest first.
+      await store.insertPayoutBatch(
+        paid("PAYOUT-CUR-EUR", "EUR", "2026-09-02T04:00:00.000Z", [
+          ["SUCCESS", 10],
+          ["RETURNED", 5],
+        ]),
+      );
+      const both = await store.countPayouts();
+      expect(both.currency).toBe("EUR");
+      expect(both.paidOut).toEqual([
+        { currency: "EUR", total: 10 },
+        { currency: "USD", total: 0.3 },
+      ]);
+      expect(fmtCurrencyList(both.paidOut, both.currency)).toBe(
+        "€10.00 + $0.30",
+      );
+    } finally {
+      await store.clearPayouts();
       for (let n = 0; n < BATCHES; n += 1) {
         await store.insertPayoutBatch(batch(n));
       }
@@ -645,5 +780,123 @@ describe("a customer's own history is bounded", () => {
       REPEAT_EMAIL,
       store.CUSTOMER_HISTORY_LIMIT,
     ]);
+  });
+});
+
+// The Disputes page listed the 100 most recently updated and stopped, with a
+// footer counting rows it gave no way to reach (#533). Each page is its own
+// LIMIT/OFFSET read, and the headline beside it is counted over the whole
+// table, never over the page.
+describe("the disputes page reads one page of disputes", () => {
+  const DISPUTES = 12;
+  const PAGE_SIZE = 5;
+  const id = (n: number) => `PP-D-BOUND-${String(n).padStart(2, "0")}`;
+  /** Dispute `n`, counted from the least recently updated; the oldest is open. */
+  function dispute(n: number): Dispute {
+    const at = `2026-08-${String(n + 1).padStart(2, "0")}T05:00:00.000Z`;
+    const open = n === 0;
+    return {
+      id: id(n),
+      transactionId: `CAP-BOUND-${n}`,
+      orderId: `ORD-BOUND-${n}`,
+      reason: "OTHER",
+      status: open ? "WAITING_FOR_SELLER_RESPONSE" : "RESOLVED",
+      lifeCycleStage: "INQUIRY",
+      ...(open ? {} : { outcome: "RESOLVED_SELLER_FAVOUR" as const }),
+      amount: 10,
+      currency: "USD",
+      customer: `buyer${n}@example.com`,
+      createdAt: at,
+      updatedAt: at,
+    };
+  }
+
+  async function seed(): Promise<void> {
+    const store = await import("@/lib/dispute-store");
+    await store.clearDisputes();
+    for (let n = 0; n < DISPUTES; n += 1) {
+      await store.insertDispute(dispute(n));
+    }
+  }
+
+  beforeAll(seed);
+
+  it("reads a later page with LIMIT and OFFSET, and counts the whole table", async () => {
+    const { getDisputesPage } = await import("@/lib/dispute-store");
+    executed = [];
+    const result = await getDisputesPage(2, PAGE_SIZE);
+
+    expect(result.page).toBe(2);
+    // Most recently updated first, so page 2 of 5 is the sixth to tenth.
+    expect(result.disputes.map((d) => d.id)).toEqual([6, 5, 4, 3, 2].map(id));
+    // The headline is the table's, not the page's: the one open dispute is
+    // on page 3.
+    expect(result.total).toBe(DISPUTES);
+    expect(result.open).toBe(1);
+
+    const reads = queriesAgainst("disputes");
+    expect(reads).toHaveLength(2);
+    const listed = reads.filter((read) =>
+      read.sql.includes("LIMIT ? OFFSET ?"),
+    );
+    expect(listed).toHaveLength(1);
+    expect(at(listed, 0).args).toEqual([PAGE_SIZE, PAGE_SIZE]);
+    // The total is an aggregate, never the length of a bigger read.
+    for (const read of reads) expect(read.sql).toMatch(/LIMIT|COUNT\(\*\)/);
+  });
+
+  it("clamps a page past the end to the last one instead of an empty read", async () => {
+    const { getDisputesPage } = await import("@/lib/dispute-store");
+    executed = [];
+    const result = await getDisputesPage(99, PAGE_SIZE);
+
+    expect(result.page).toBe(3);
+    expect(result.total).toBe(DISPUTES);
+    expect(result.disputes.map((d) => d.id)).toEqual([id(1), id(0)]);
+    const listed = queriesAgainst("disputes").filter((read) =>
+      read.sql.includes("LIMIT ? OFFSET ?"),
+    );
+    expect(at(listed, 0).args).toEqual([PAGE_SIZE, 2 * PAGE_SIZE]);
+  });
+
+  it("serves page 1 of an empty table rather than page 0", async () => {
+    const store = await import("@/lib/dispute-store");
+    await store.clearDisputes();
+    try {
+      const result = await store.getDisputesPage(4, PAGE_SIZE);
+      expect(result.page).toBe(1);
+      expect(result).toMatchObject({ total: 0, open: 0, disputes: [] });
+    } finally {
+      await seed();
+    }
+  });
+
+  // Acting on a dispute stamps updated_at with a millisecond clock, so two
+  // can share one. Inserted A, B, C, the index alone yields them in insertion
+  // order; only the id tie-break makes the pages C, B then A, each row on
+  // exactly one page.
+  it("breaks an updated_at tie on the id so no row lands on two pages", async () => {
+    const store = await import("@/lib/dispute-store");
+    const tie = "2026-09-01T05:00:00.000Z";
+    await store.clearDisputes();
+    try {
+      for (const [n, letter] of ["A", "B", "C"].entries()) {
+        await store.insertDispute({
+          ...dispute(n),
+          id: `PP-D-TIE-${letter}`,
+          createdAt: tie,
+          updatedAt: tie,
+        });
+      }
+      const first = await store.getDisputesPage(1, 2);
+      const second = await store.getDisputesPage(2, 2);
+      expect(first.disputes.map((d) => d.id)).toEqual([
+        "PP-D-TIE-C",
+        "PP-D-TIE-B",
+      ]);
+      expect(second.disputes.map((d) => d.id)).toEqual(["PP-D-TIE-A"]);
+    } finally {
+      await seed();
+    }
   });
 });

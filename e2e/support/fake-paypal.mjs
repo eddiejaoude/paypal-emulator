@@ -22,6 +22,11 @@
  *   GET  /_mode                                      → read it (readiness probe)
  *   GET  /_tokens                                    → how many token
  *                                                      exchanges arrived
+ *   GET  /_requests                                  → how many PayPal API
+ *                                                      requests arrived, of
+ *                                                      any kind (#292: the
+ *                                                      sandbox snapshot's
+ *                                                      "no network calls")
  *
  * A second instance of this server (a different FAKE_PAYPAL_PORT) stands in
  * for PayPal in the "sandbox" project, where the point is a REAL sync rather
@@ -116,6 +121,8 @@ let webhookEvents = [
 const webhookPatches = [];
 /** Token exchanges received, readable at /_tokens — the outbound call COUNT. */
 let tokenRequests = 0;
+/** Every request to a PayPal path (anything but this fake's own `/_` controls). */
+let apiRequests = 0;
 /** Authorizations handed out by /authorize, and which of them are voided. */
 const authorizations = new Map();
 /** Captures handed out by /capture, and which of them are refunded. */
@@ -374,6 +381,7 @@ function readBody(req) {
 
 createServer((req, res) => {
   const url = (req.url ?? "/").split("?")[0];
+  if (!url.startsWith("/_")) apiRequests++;
 
   if (req.method === "GET" && url === "/_mode") {
     return json(res, 200, { mode, verifications: verifications.length });
@@ -400,6 +408,10 @@ createServer((req, res) => {
   // render), and this is the only place it can be counted (#229).
   if (req.method === "GET" && url === "/_tokens") {
     return json(res, 200, { count: tokenRequests });
+  }
+  // Every PayPal call of any kind, so a spec can prove a state made none.
+  if (req.method === "GET" && url === "/_requests") {
+    return json(res, 200, { count: apiRequests });
   }
   // ── Canned sync answers (the "sandbox" project) ──────────────────────────
   if (req.method === "GET" && url === "/v1/reporting/transactions") {
@@ -514,9 +526,11 @@ createServer((req, res) => {
       return json(res, 200, { reportedOrders: reportedOrders.length });
     }
 
-    // PATCH /v1/notifications/webhooks/{id} — PayPal supports only `replace`
-    // against /url and /event_types, and answers with the updated webhook
-    // (#49). Anything else earns the 400 real PayPal sends.
+    // PATCH /v1/notifications/webhooks/{id} — answers a `replace` of /url or
+    // /event_types with the updated webhook (#49). Refusing every other op is
+    // this double's own simplification, not sandbox's answer: sandbox applies
+    // `add` too and refuses each mistake its own way (#692). The page only
+    // ever sends `replace`, so the shortcut never reaches a test.
     if (
       req.method === "PATCH" &&
       /^\/v1\/notifications\/webhooks\/[^/]+$/.test(url)

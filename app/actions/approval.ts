@@ -16,6 +16,7 @@ import {
   assertLocalRequest,
   fail,
   requireOffline,
+  refuseInSnapshot,
 } from "@/app/actions/result";
 import { handleEmulatorRequest } from "@/lib/emulator/handlers";
 import { getApprovalContext } from "@/lib/emulator/approval-context";
@@ -45,6 +46,8 @@ export async function approveOrderAction(
   token: string,
 ): Promise<ApproveOrderResult> {
   await assertLocalRequest("order approval");
+  const frozen = refuseInSnapshot("Approving an order");
+  if (frozen) return frozen;
   const guard = await requireOffline(
     "The emulator is disabled while Studio shows real PayPal data.",
   );

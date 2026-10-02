@@ -59,13 +59,13 @@ export const FEATURES: Feature[] = [
   {
     title: "Orders v2 lifecycle",
     summary:
-      "Create, approve, capture, and refund orders against a stateful emulator that enforces production's guards — capturing an unapproved order returns the same 422 ORDER_NOT_APPROVED PayPal sends.",
+      "Create, approve, capture, and refund orders against a stateful emulator that enforces production's guards: capturing an unapproved order returns the same 422 ORDER_NOT_APPROVED PayPal sends.",
     href: "/docs/emulator",
     area: "The offline emulator",
     landing: {
       order: 1,
       title: "Stateful PayPal emulator",
-      desc: "Orders v2 end-to-end — create, buyer approve, capture, refund — with production's real guards: capture an unapproved order and get the same 422 PayPal sends.",
+      desc: "Orders v2 end-to-end (create, buyer approve, capture, refund) with production's real guards: capture an unapproved order and get the same 422 PayPal sends.",
     },
   },
   {
@@ -78,15 +78,22 @@ export const FEATURES: Feature[] = [
   {
     title: "Partial refunds",
     summary:
-      "Refund a capture in instalments; the emulator tracks the running refunded total and refuses to over-refund with PayPal's own 422.",
+      "Refund a capture in installments; the emulator tracks the running refunded total and refuses to over-refund with PayPal's own 422.",
     href: "/docs/emulator",
     area: "The offline emulator",
   },
   {
     title: "Buyer approval page",
     summary:
-      "An order's approve link opens a mini checkout where the buyer can approve or cancel, redirecting to your return_url or cancel_url — so your onCancel path is testable offline.",
+      "An order's approve link opens a mini checkout where the buyer can approve or cancel, redirecting to your return_url or cancel_url, so your onCancel path is testable offline.",
     href: "/docs/emulator",
+    area: "The offline emulator",
+  },
+  {
+    title: "v6 web SDK shim",
+    summary:
+      "Swap one script tag and PayPal's v6 web SDK button runs offline: PayPal one-time payments, subscriptions and saving PayPal open Studio's checkout page as the popup and call your onApprove or onCancel, while every other payment method reports ineligible.",
+    href: "/docs/examples/paypal-v6-sample",
     area: "The offline emulator",
   },
   {
@@ -105,7 +112,7 @@ export const FEATURES: Feature[] = [
     landing: {
       order: 9,
       title: "Idempotency, disputes & more",
-      desc: "PayPal-Request-Id honoured like production, authorize → capture → void, a disputes surface, and a dashboard over all of it — synced into local SQLite.",
+      desc: "PayPal-Request-Id honored like production, authorize → capture → void, a disputes surface, and a dashboard over all of it, synced into local SQLite.",
       href: "/docs",
     },
   },
@@ -138,21 +145,21 @@ export const FEATURES: Feature[] = [
   {
     title: "Chaos settings and PayPal-Mock-Response",
     summary:
-      "Chaos in Settings adds latency, 500s, and 429s with Retry-After across the emulator, which also honours PayPal's own PayPal-Mock-Response header where PayPal documents it.",
+      "Chaos in Settings adds latency, 500s, and 429s with Retry-After across the emulator, which also honors PayPal's own PayPal-Mock-Response header where PayPal documents it.",
     href: "/docs/failure-simulation",
     area: "The offline emulator",
   },
   {
     title: "Disputes",
     summary:
-      "The whole Customer Disputes v1 response surface: list with its filters and paging, evidence (multipart), messages, offers and their acceptance, escalation from INQUIRY to CHARGEBACK, accept-claim and the sandbox-only adjudicate — each transition firing CUSTOMER.DISPUTE.UPDATED with the documented resource.",
+      "The whole Customer Disputes v1 response surface: list with its filters and paging, evidence (multipart), messages, offers and their acceptance, escalation from INQUIRY to CHARGEBACK, accept-claim and the sandbox-only adjudicate, each transition firing CUSTOMER.DISPUTE.UPDATED with the documented resource.",
     href: "/docs/disputes",
     area: "The offline emulator",
   },
   {
     title: "Shipment tracking and seller protection",
     summary:
-      "POST /v2/checkout/orders/{id}/track adds a tracker to a capture, idempotent on capture id + tracking number, and moves the capture's seller_protection from PARTIALLY_ELIGIBLE to ELIGIBLE — the proof of shipment an Item Not Received claim needs.",
+      "POST /v2/checkout/orders/{id}/track adds a tracker to a capture, idempotent on capture id + tracking number, and moves the capture's seller_protection from PARTIALLY_ELIGIBLE to ELIGIBLE: the proof of shipment an Item Not Received claim needs.",
     href: "/docs/disputes",
     area: "The offline emulator",
   },
@@ -173,7 +180,7 @@ export const FEATURES: Feature[] = [
   {
     title: "Vault (Payment Method Tokens v3)",
     summary:
-      "Setup tokens, payment tokens and a customer's whole vault, with PayPal's own two-step consent enforced — exchanging an unapproved setup token is the documented 422 INVALID_SETUP_TOKEN — plus store_in_vault on an order's capture and VAULT.PAYMENT-TOKEN.CREATED / DELETED.",
+      "Setup tokens, payment tokens and a customer's whole vault, with PayPal's own two-step consent enforced (exchanging an unapproved setup token is the documented 422 INVALID_SETUP_TOKEN), plus store_in_vault on an order's capture and VAULT.PAYMENT-TOKEN.CREATED / DELETED.",
     href: "/docs/vault",
     area: "The offline emulator",
   },
@@ -187,7 +194,7 @@ export const FEATURES: Feature[] = [
   {
     title: "Seeded sample dataset",
     summary:
-      "First run fills every page with a coherent dataset built to demonstrate each feature — magic-amount orders, a suspended subscriber, all three dispute outcomes — resettable from Settings.",
+      "First run fills every page with a coherent dataset built to demonstrate each feature (magic-amount orders, a suspended subscriber, all three dispute outcomes), resettable from Settings.",
     href: "/docs",
     area: "The offline emulator",
   },
@@ -210,13 +217,13 @@ export const FEATURES: Feature[] = [
   {
     title: "Subscription time-travel",
     summary:
-      "Renew now, renew three cycles, fail a payment, end a trial, start a future-dated subscription, or run its term out — the lifecycle events production only produces on calendar time.",
+      "Renew now, renew three cycles, fail a payment, end a trial, start a future-dated subscription, or run its term out: the lifecycle events production only produces on calendar time.",
     href: "/docs/subscriptions",
     area: "Subscriptions & billing",
     landing: {
       order: 3,
       title: "Subscription time-travel",
-      desc: "Renew now, renew ×3, fail a payment, end a trial, change plans — the lifecycle events production only produces on real calendar time, in one click.",
+      desc: "Renew now, renew ×3, fail a payment, end a trial, change plans: the lifecycle events production only produces on real calendar time, in one click.",
     },
   },
   {
@@ -229,21 +236,21 @@ export const FEATURES: Feature[] = [
   {
     title: "Dunning: outstanding balance and capture",
     summary:
-      "A failed cycle leaves an outstanding balance on the subscription, and POST /v1/billing/subscriptions/{id}/capture collects it — fully or partially — answering 202 and delivering the money as PAYMENT.SALE.COMPLETED, with PayPal's own refusals for nothing owed, the wrong currency, or too much.",
+      "A failed cycle leaves an outstanding balance on the subscription, and POST /v1/billing/subscriptions/{id}/capture collects it (fully or partially), answering 202 and delivering the money as PAYMENT.SALE.COMPLETED, with PayPal's own refusals for nothing owed, the wrong currency, or too much.",
     href: "/docs/subscriptions",
     area: "Subscriptions & billing",
   },
   {
     title: "Subscription transactions, with fees",
     summary:
-      "GET /v1/billing/subscriptions/{id}/transactions lists every recorded renewal with its amount_with_breakdown — gross, PayPal's fee and the net that landed — and reports a refunded cycle as REFUNDED; start_time and end_time are required, exactly like production.",
+      "GET /v1/billing/subscriptions/{id}/transactions lists every recorded renewal with its amount_with_breakdown (gross, PayPal's fee and the net that landed) and reports a refunded cycle as REFUNDED; start_time and end_time are required, exactly like production.",
     href: "/docs/subscriptions",
     area: "Subscriptions & billing",
   },
   {
     title: "Refunded and reversed renewals",
     summary:
-      "PAYMENT.SALE.REFUNDED and PAYMENT.SALE.REVERSED fire from the subscriber row, each carrying the v1 refund of the sale whose only id is sale_id — so a handler must resolve the sale, as production forces it to.",
+      "PAYMENT.SALE.REFUNDED and PAYMENT.SALE.REVERSED fire from the subscriber row, each carrying the v1 refund of the sale whose only id is sale_id, so a handler must resolve the sale, as production forces it to.",
     href: "/docs/subscriptions",
     area: "Subscriptions & billing",
   },
@@ -264,13 +271,13 @@ export const FEATURES: Feature[] = [
   {
     title: "Catalog-as-code",
     summary:
-      "Products and plans declared in a TypeScript file, then diffed and applied like a migration — offline or against your real sandbox.",
+      "Products and plans declared in a TypeScript file, then diffed and applied like a migration: offline or against your real sandbox.",
     href: "/docs/catalog",
     area: "Subscriptions & billing",
     landing: {
       order: 8,
       title: "Catalog-as-code",
-      desc: "Products and plans defined in a TypeScript file, then diffed and applied like a migration — offline or against the real sandbox.",
+      desc: "Products and plans defined in a TypeScript file, then diffed and applied like a migration: offline or against the real sandbox.",
     },
   },
 
@@ -304,13 +311,13 @@ export const FEATURES: Feature[] = [
   {
     title: "Real signature verification",
     summary:
-      "Every offline delivery is HMAC-signed over the exact body, and the emulator's verify endpoint recomputes it rather than answering SUCCESS blindly — a tampered payload gets FAILURE.",
+      "Every offline delivery is HMAC-signed over the exact body, and the emulator's verify endpoint recomputes it rather than answering SUCCESS blindly: a tampered payload gets FAILURE.",
     href: "/docs/webhooks",
     area: "Webhooks",
     landing: {
       order: 5,
       title: "Real signature verification",
-      desc: "Every offline delivery is HMAC-signed and the emulator recomputes it on verify — tamper with a payload and get FAILURE, exactly like production.",
+      desc: "Every offline delivery is HMAC-signed and the emulator recomputes it on verify: tamper with a payload and get FAILURE, exactly like production.",
     },
   },
   {
@@ -344,7 +351,7 @@ export const FEATURES: Feature[] = [
   {
     title: "Fixture library export",
     summary:
-      "One click saves a zip of every tracked event type as a signed fixture — envelope and delivery headers — plus a generated fixtures/index.ts and a README for your handler tests.",
+      "One click saves a zip of every tracked event type as a signed fixture (envelope and delivery headers) plus a generated fixtures/index.ts and a README for your handler tests.",
     href: "/docs/webhooks",
     area: "Webhooks",
   },
@@ -358,20 +365,20 @@ export const FEATURES: Feature[] = [
   {
     title: "Endpoint management",
     summary:
-      "Create, inspect, and delete the webhook endpoints registered with your PayPal app without leaving Studio — and edit which events one is subscribed to in place, which keeps the webhook id every stored delivery refers to.",
+      "Create, inspect, and delete the webhook endpoints registered with your PayPal app without leaving Studio, and edit which events one is subscribed to in place, which keeps the webhook id every stored delivery refers to.",
     href: "/dashboard/webhooks",
     area: "Webhooks",
   },
   {
     title: "Scripted scenarios",
     summary:
-      "One click generates a coherent multi-step history — a subscriber's first quarter, a chargeback, a decline-retry gauntlet — with correctly ordered webhooks fired at your handler.",
+      "One click generates a coherent multi-step history (a subscriber's first quarter, a chargeback, a decline-retry gauntlet) with correctly ordered webhooks fired at your handler.",
     href: "/docs/scenarios",
     area: "Webhooks",
     landing: {
       order: 7,
       title: "Journeys",
-      desc: "One click generates a coherent story — a subscriber's first quarter, a chargeback, a decline-retry gauntlet — with correctly ordered webhooks fired at your handler.",
+      desc: "One click generates a coherent story (a subscriber's first quarter, a chargeback, a decline-retry gauntlet) with correctly ordered webhooks fired at your handler.",
     },
   },
 
@@ -413,7 +420,7 @@ export const FEATURES: Feature[] = [
     landing: {
       order: 6,
       title: "Recording API proxy",
-      desc: "One base URL that forwards to the emulator offline and to real PayPal with credentials — while logging every call: status, latency, bodies, debug_id.",
+      desc: "One base URL that forwards to the emulator offline and to real PayPal with credentials, while logging every call: status, latency, bodies, debug_id.",
     },
   },
   {
@@ -424,16 +431,23 @@ export const FEATURES: Feature[] = [
     area: "Your integration, observed",
   },
   {
+    title: "Debugging session export",
+    summary:
+      "Any journey, or a single request, delivery or resource, exports as one redacted zip a teammate or PayPal support can open without Studio: the trace, requests and responses, webhook headers and payloads, forwarding attempts, error explanations and your notes, each labeled by source, previewed file by file before it is saved, and never uploaded.",
+    href: "/docs/journeys",
+    area: "Your integration, observed",
+  },
+  {
     title: "Cassette record & replay",
     summary:
-      "Record a sandbox session through the proxy to a file, then replay it offline byte-for-byte — matched on method, path and normalised body, with credentials masked before the file is written and a strict mode that fails an unrecorded call instead of falling through.",
+      "Record a sandbox session through the proxy to a file, then replay it offline byte-for-byte: matched on method, path and normalized body, with credentials masked before the file is written and a strict mode that fails an unrecorded call instead of falling through.",
     href: "/docs/cassettes",
     area: "Your integration, observed",
   },
   {
     title: "API requests inspector",
     summary:
-      "Every recorded call, with copy-as-curl replay and an inline explainer naming the cause and the fix for a failure — credential-bearing values masked before storage.",
+      "Every recorded call, with copy-as-curl replay and an inline explainer naming the cause and the fix for a failure. Credential-bearing values are masked before storage.",
     href: "/dashboard/requests",
     area: "Your integration, observed",
   },
@@ -447,7 +461,7 @@ export const FEATURES: Feature[] = [
   {
     title: "HAR and Postman export",
     summary:
-      "The recorded calls on screen export as a HAR 1.2 log, or as a Postman Collection v2.1 that runs once you supply your own token, with credentials masked in both.",
+      "The recorded calls on screen export as a HAR 1.2 log, or as a Postman Collection v2.1 that runs once you supply your own token or client pair, with credentials masked in both.",
     href: "/docs/api-proxy",
     area: "Your integration, observed",
   },
@@ -461,7 +475,7 @@ export const FEATURES: Feature[] = [
   {
     title: "Activity feed",
     summary:
-      "Payments, webhook deliveries and subscribers in one newest-first feed — in the sidebar in miniature and in full on its own page, with an unseen count on that one nav row measured from when Studio ingested each row, not from PayPal's own timestamps.",
+      "Payments, webhook deliveries and subscribers in one newest-first feed: in the sidebar in miniature and in full on its own page, with an unseen count on that one nav row measured from when Studio ingested each row, not from PayPal's own timestamps.",
     href: "/dashboard/activity",
     area: "Your integration, observed",
   },
@@ -477,7 +491,7 @@ export const FEATURES: Feature[] = [
   {
     title: "MCP server",
     summary:
-      "An off-by-default Model Context Protocol endpoint at /api/mcp that lets an AI agent drive the same tools you drive — sync, set_mode, start_tunnel, order and subscription actions — and read back what your integration did.",
+      "An off-by-default Model Context Protocol endpoint at /api/mcp that lets an AI agent drive the same tools you drive (sync, set_mode, start_tunnel, order and subscription actions) and read back what your integration did.",
     href: "/docs/mcp",
     area: "Tooling & automation",
   },
@@ -491,7 +505,7 @@ export const FEATURES: Feature[] = [
   {
     title: "Test Lab",
     summary:
-      "Fire API calls by hand — create orders, create subscriptions, run journeys, and simulate webhook events seeded with your own resource data. It names its target (offline emulator or PayPal sandbox) before you press anything.",
+      "Fire API calls by hand: create orders, create subscriptions, run journeys, and simulate webhook events seeded with your own resource data. It names its target (offline emulator or PayPal sandbox) before you press anything.",
     href: "/dashboard/sandbox",
     area: "Tooling & automation",
   },
@@ -499,6 +513,13 @@ export const FEATURES: Feature[] = [
     title: "API Explorer",
     summary:
       "Author and send any request in PayPal's published API catalog from inside Studio: the fields are built from the operation's own OpenAPI schema, the call leaves through the recording proxy at whichever API target you are on, and it lands in the request log redacted like every other call.",
+    href: "/docs/api-explorer",
+    area: "Tooling & automation",
+  },
+  {
+    title: "Request as SDK code",
+    summary:
+      "Any Explorer request or recorded call written as TypeScript for the official @paypal/paypal-server-sdk, with the client setup kept separate and the package version named; a request the SDK cannot send exactly says why and offers cURL instead.",
     href: "/docs/api-explorer",
     area: "Tooling & automation",
   },
@@ -512,7 +533,7 @@ export const FEATURES: Feature[] = [
   {
     title: "Keyboard shortcuts",
     summary:
-      "Every dashboard page has a g-then-letter shortcut, the record tables carry a j/k row cursor with Enter and Esc, and ? shows the list — none of it firing while you type.",
+      "Every dashboard page has a g-then-letter shortcut, the record tables carry a j/k row cursor with Enter and Esc, and ? shows the list. None of it fires while you type.",
     href: "/docs/keyboard",
     area: "Tooling & automation",
   },
@@ -542,7 +563,7 @@ export const FEATURES: Feature[] = [
   {
     title: "A local database per environment",
     summary:
-      "Each mode keeps its own SQLite file in the data directory, so switching modes switches files instead of destroying data — and the database is local in every mode, with no external database and no cloud sync.",
+      "Each mode keeps its own SQLite file in the data directory, so switching modes switches files instead of destroying data. The database is local in every mode, with no external database and no cloud sync.",
     href: "/docs/modes",
     area: "Environments & operations",
   },
@@ -584,14 +605,14 @@ export const FEATURES: Feature[] = [
   {
     title: "Redacted diagnostic bundle",
     summary:
-      "Export an allow-listed JSON snapshot of Studio's version, config presence flags, recent syncs, health checks, API request metadata, and webhook delivery outcomes — previewed in full before it is saved, and never uploaded.",
+      "Export an allow-listed JSON snapshot of Studio's version, config presence flags, recent syncs, health checks, API request metadata, and webhook delivery outcomes, previewed in full before it is saved, and never uploaded.",
     href: "/dashboard/settings?tab=maintenance",
     area: "Environments & operations",
   },
   {
     title: "Sandbox profiles & token inspector",
     summary:
-      "Sandbox credentials live in the dashboard, not in a file the process has to restart to read: add a sandbox and PayPal's own token exchange proves the pair before it is stored, then switch between several sandbox apps from the header. Settings lists what the last exchanges granted — app_id, scopes and a running expiry countdown, never the token — and explains a failure.",
+      "Sandbox credentials live in the dashboard, not in a file the process has to restart to read: add a sandbox and PayPal's own token exchange proves the pair before it is stored, then switch between several sandbox apps from the header. Settings lists what the last exchanges granted (app_id, scopes and a running expiry countdown, never the token) and explains a failure.",
     href: "/dashboard/settings?tab=sandbox",
     area: "Environments & operations",
   },

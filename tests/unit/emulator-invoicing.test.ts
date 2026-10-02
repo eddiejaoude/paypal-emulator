@@ -112,10 +112,10 @@ describe("POST /v2/invoicing/invoices", () => {
     expect(rels(created)).toEqual(["self", "send"]);
   });
 
-  it("refuses an under-specified invoice with one detail per problem", async () => {
+  it("refuses an invoice with no detail, and nothing the document does not", async () => {
     // `invoice` requires exactly one field, so this is all the vendored
     // slice has to say about `{}` (#227) — and it says it before the
-    // handler runs.
+    // handler runs. Measured the same at sandbox (PR #259).
     const empty = await call("POST", ["v2", "invoicing", "invoices"], {});
     expect(empty.status).toBe(400);
     expect(body(empty).name).toBe("INVALID_REQUEST");
@@ -134,40 +134,77 @@ describe("POST /v2/invoicing/invoices", () => {
         (d) => [d.field, d.issue],
       ),
     ).toEqual([["/detail/currency_code", "MISSING_REQUIRED_PARAMETER"]]);
+  });
 
-    // And then the four rules that are still this handler's, because the
-    // document permits an invoice with no items, nobody to bill, and a
-    // lower-case currency code (`minLength: 3, maxLength: 3`, no pattern).
-    const permitted = await call("POST", ["v2", "invoicing", "invoices"], {
-      detail: { currency_code: "usd" },
-      items: [],
-      primary_recipients: [],
-    });
-    expect(permitted.status).toBe(400);
-    expect(
-      (body(permitted).details as Array<{ field: string; issue: string }>).map(
-        (d) => [d.field, d.issue],
-      ),
-    ).toEqual([
-      ["/detail/currency_code", "INVALID_PARAMETER_SYNTAX"],
-      ["/items", "MISSING_REQUIRED_PARAMETER"],
-      ["/primary_recipients", "MISSING_REQUIRED_PARAMETER"],
-      [
-        "/primary_recipients/0/billing_info/email_address",
-        "MISSING_REQUIRED_PARAMETER",
-      ],
+  it("takes no items, nobody to bill and a lower-case currency, as sandbox does", async () => {
+    // All three are 201 at sandbox (PR #259, credentialed) and were
+    // Studio-only refusals until #265: `item_list` and
+    // `recipient_info_list` are `minItems: 0`, and `currency_code` is
+    // `minLength: 3, maxLength: 3` with no case.
+    for (const payload of [
+      { detail: { currency_code: "USD" } },
+      { detail: { currency_code: "USD" }, items: [], primary_recipients: [] },
+    ]) {
+      const bare = await call("POST", ["v2", "invoicing", "invoices"], payload);
+      expect(bare.status, JSON.stringify(payload)).toBe(201);
+      const invoice = body(bare);
+      expect(invoice.status).toBe("DRAFT");
+      expect(invoice.items).toEqual([]);
+      expect(invoice.amount).toMatchObject({ value: "0.00" });
+      // Nobody was named, so nobody is echoed back.
+      expect(invoice).not.toHaveProperty("primary_recipients");
+      expect((await store.getInvoiceById(String(invoice.id)))?.recipient).toBe(
+        "",
+      );
+    }
+
+    const lower = await call(
+      "POST",
+      ["v2", "invoicing", "invoices"],
+      createBody({ detail: { currency_code: "usd" } }),
+    );
+    expect(lower.status).toBe(201);
+  });
+
+  it("still refuses a currency code that is not three letters, and a named recipient with no address", async () => {
+    // The boundary of #265's relaxation. Only the CASE was measured, so a
+    // three-character code with a digit or a blank in it is refused as
+    // before, and so is a recipient who is there but has no address.
+    for (const code of ["U5D", "   "]) {
+      const refused = await call(
+        "POST",
+        ["v2", "invoicing", "invoices"],
+        createBody({ detail: { currency_code: code } }),
+      );
+      expect(refused.status, JSON.stringify(code)).toBe(400);
+      expect(
+        body(refused).details as Array<{ field: string; issue: string }>,
+        JSON.stringify(code),
+      ).toMatchObject([
+        { field: "/detail/currency_code", issue: "INVALID_PARAMETER_SYNTAX" },
+      ]);
+    }
+
+    const noAddress = await call(
+      "POST",
+      ["v2", "invoicing", "invoices"],
+      createBody({ primary_recipients: [{ billing_info: {} }] }),
+    );
+    expect(noAddress.status).toBe(400);
+    expect(body(noAddress).details).toMatchObject([
+      {
+        field: "/primary_recipients/0/billing_info/email_address",
+        issue: "MISSING_REQUIRED_PARAMETER",
+      },
     ]);
   });
 
-  it("refuses a blank item name, which the document's own pattern allows", async () => {
-    // `item.name` is `pattern: ^[\S\s]*$` with `minLength: 0`, so the gate
-    // has nothing to say about `""` or `"   "` — the trap PR #224 hit, and
-    // the reason a handler rule stands here at all. `quantity` is the case
-    // below, and it arrives the other way round: the document has a pattern
-    // for it, `handlerOwned` hands the whole property over so the gate never
-    // sees one, and the handler applies it.
+  it("takes a blank item name and stores it as a space, but not an absent one", async () => {
+    // `item.name` is `pattern: ^[\S\s]*$` with `minLength: 0`, and sandbox
+    // agrees with the document: `""` and `"   "` are 201 there, stored as
+    // `" "` (PR #259, credentialed). Studio refused both until #265.
     for (const blank of ["", "   "]) {
-      const refused = await call("POST", ["v2", "invoicing", "invoices"], {
+      const taken = await call("POST", ["v2", "invoicing", "invoices"], {
         ...createBody(),
         items: [
           {
@@ -177,14 +214,29 @@ describe("POST /v2/invoicing/invoices", () => {
           },
         ],
       });
-      expect(refused.status, JSON.stringify(blank)).toBe(400);
+      expect(taken.status, JSON.stringify(blank)).toBe(201);
       expect(
-        body(refused).details as Array<{ field: string; issue: string }>,
+        at(body(taken).items as Array<{ name: string }>, 0).name,
         JSON.stringify(blank),
-      ).toMatchObject([
-        { field: "/items/0/name", issue: "MISSING_REQUIRED_PARAMETER" },
-      ]);
+      ).toBe(" ");
     }
+
+    // `item` requires `name`, so an ABSENT one is still the gate's refusal:
+    // the control that keeps "takes a blank name" from meaning "takes any
+    // item at all".
+    const absent = await call("POST", ["v2", "invoicing", "invoices"], {
+      ...createBody(),
+      items: [
+        {
+          quantity: "1",
+          unit_amount: { currency_code: "USD", value: "1.00" },
+        },
+      ],
+    });
+    expect(absent.status).toBe(400);
+    expect(body(absent).details).toMatchObject([
+      { field: "/items/0/name", issue: "MISSING_REQUIRED_PARAMETER" },
+    ]);
   });
 
   it("enforces the document's quantity pattern, and keeps the forms sandbox takes", async () => {
@@ -538,6 +590,31 @@ describe("the invoice lifecycle", () => {
       createBody(),
     );
     expect(afterSend.status).toBe(422);
+  });
+
+  it("replaces the recipient whole on an update, down to nobody", async () => {
+    const id = await draft({
+      primary_recipients: [
+        {
+          billing_info: {
+            email_address: "client@example.com",
+            name: { full_name: "Client Ltd" },
+          },
+        },
+      ],
+    });
+    expect((await store.getInvoiceById(id))?.recipientName).toBe("Client Ltd");
+
+    // A PUT that names nobody leaves nobody: no address, and no name left
+    // over from the draft it replaced, on the wire or on the row.
+    const cleared = await call("PUT", ["v2", "invoicing", "invoices", id], {
+      detail: { currency_code: "USD" },
+    });
+    expect(cleared.status).toBe(200);
+    expect(body(cleared)).not.toHaveProperty("primary_recipients");
+    const row = await store.getInvoiceById(id);
+    expect(row?.recipient).toBe("");
+    expect(row?.recipientName).toBeUndefined();
   });
 });
 
