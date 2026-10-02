@@ -1017,4 +1017,27 @@ test.describe("Subscribers list paging", () => {
     await expect(page.locator(`tr[id="${rowId(TOTAL)}"]`)).toBeVisible();
     await expect(page.getByText("No subscribers yet.")).toHaveCount(0);
   });
+
+  // A link to one subscriber used to be a bare #<id>, which opened page 1
+  // and found no row for anyone past the first 100 (#586).
+  test("a customer's subscription link opens the page that holds the row", async ({
+    page,
+  }) => {
+    await page.goto(
+      `/dashboard/customers/${encodeURIComponent(rowEmail(101))}`,
+    );
+    const link = page.getByRole("link", { name: rowId(101) });
+    await focusByTab(page, link);
+    await page.keyboard.press("Enter");
+
+    await expect(page).toHaveURL(
+      `/dashboard/subscriptions?page=2#${rowId(101)}`,
+    );
+    await expect(
+      page
+        .getByRole("navigation", { name: "subscribers pagination" })
+        .getByText("Page 2 of 2"),
+    ).toBeVisible();
+    await expect(page.locator(`tr[id="${rowId(101)}"]`)).toBeInViewport();
+  });
 });
