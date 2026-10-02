@@ -62,6 +62,7 @@ import { join, resolve, dirname, relative, extname, basename } from "node:path";
 import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
+import { headingSlug } from "../lib/heading-slug.mjs";
 
 // ─── Configuration ──────────────────────────────────────────────────────────
 
@@ -778,21 +779,6 @@ function placeholderScanLines(source, isDoc) {
   );
 }
 
-/**
- * GitHub's heading-anchor slug: drop inline markup, lowercase, drop
- * punctuation, spaces to hyphens.
- */
-function slugify(heading) {
-  return heading
-    .replace(/`([^`]*)`/g, "$1")
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/[*_~]/g, "")
-    .trim()
-    .toLowerCase()
-    .replace(/[^\w\- ]+/g, "")
-    .replace(/ +/g, "-");
-}
-
 /** `./SECURITY.md#supported-versions` -> ["./SECURITY.md", "supported-versions"]. */
 function splitAnchor(target) {
   const hash = target.indexOf("#");
@@ -806,7 +792,7 @@ function anchorsOf(absFile) {
   const anchors = new Set();
   for (const line of linesOutsideFences(source)) {
     const heading = line.match(/^\s{0,3}#{1,6}\s+(.+?)\s*#*\s*$/);
-    if (heading) anchors.add(slugify(heading[1]));
+    if (heading) anchors.add(headingSlug(heading[1]));
     for (const m of line.matchAll(/\bid=["']([^"']+)["']/g)) anchors.add(m[1]);
     for (const m of line.matchAll(/<a\s+name=["']([^"']+)["']/g))
       anchors.add(m[1]);

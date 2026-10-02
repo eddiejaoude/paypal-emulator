@@ -136,18 +136,24 @@ export async function loadExplorerOperation(
   return { success: true, detail };
 }
 
-/** What an answered send carries: the success member of {@link ExplorerSendResult}. */
+/**
+ * What an answered send carries: the success member of {@link ExplorerSendResult}.
+ * Required exactly where the action's one success `return` always sets the
+ * field; optional only where it spreads the field in when present.
+ */
 type ExplorerAnswerFields = {
   /** The HTTP status the target answered with. Every answer has one. */
   status: number;
   /** What the target answered, as text, redacted and truncated for display. */
-  responseBody?: string;
+  responseBody: string;
   /** PayPal's debug id, when the answer carried one. */
   debugId?: string;
-  durationMs?: number;
+  /** The round trip through the loopback proxy, in milliseconds. */
+  durationMs: number;
   /** The idempotency key that was sent, so the UI can deep-link the row. */
   requestId?: string;
-  target?: TestLabTarget;
+  /** Where the proxy forwarded the request, read when the answer came back. */
+  target: TestLabTarget;
 };
 
 /**
