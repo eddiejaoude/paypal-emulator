@@ -433,8 +433,11 @@ export function validationError(
  *
  * `decoration: null` sends `links: []`, which is what a v1 family answers
  * when its request DESERIALIZER refused the body (#264, #662): see
- * `LinkDecoration` in lib/emulator/wire.ts and `structureRefusal` in
- * lib/emulator/openapi/index.ts, its one caller with null.
+ * `LinkDecoration` in lib/emulator/wire.ts. Two callers pass null, both
+ * standing in for that deserializer: `structureRefusal` in
+ * lib/emulator/openapi/index.ts for the slice's own checks, and
+ * `malformedMember` in lib/emulator/handlers/webhooks.ts for the webhook
+ * patch fields the slice hands to the handler (#692).
  */
 export function invalidRequest(
   details: ValidationDetail[],

@@ -257,10 +257,13 @@ export interface LegacyDetail {
  *     three whose `details[]` is not empty: see `LegacyDetail`.
  *
  * The ENVELOPE was an inference from this family's own 404 (#218 B.2) when
- * #418 landed, and #613's probe observed it for both codes: the code is the
- * `name`, `details[]` is present and empty, `information_link` is a bare
- * string, and `links[]` is empty. So a client branches on `name` here, not
- * on `details[].issue`.
+ * #418 landed, and #613's probe observed it for the two older codes: the
+ * code is the `name`, `details[]` is present and empty, `information_link`
+ * is a bare string, and `links[]` is empty. So a client branches on `name`
+ * here, not on `details[].issue`. VALIDATION_ERROR (#692) is the same
+ * envelope with a non-empty `details[]`: a client still branches on
+ * `name`, then reads `details[].field` and the prose beside it, never an
+ * issue code, because sandbox sends none.
  *
  * The MESSAGE is the caller's. The no-change one is Studio's, written before
  * sandbox's ("No change in webhook") was recorded, and says what to do next;
