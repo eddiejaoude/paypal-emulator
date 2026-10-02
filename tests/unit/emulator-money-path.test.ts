@@ -1644,10 +1644,12 @@ describe("PATCH /v2/checkout/orders/{id}", () => {
     // The row that separates this family from the v1 ones: sandbox answers
     // `path: 42` here `422 UNPROCESSABLE_ENTITY`, field `path`, issue
     // `INVALID_JSON_POINTER_FORMAT` (#418, credentialed), where plans,
-    // subscriptions, products and webhooks answer
-    // `400 /0/path INVALID_PATCH_PATH` from the gate. Both readings are in
-    // the tree and neither is copied onto the other: `patch.path` is
-    // `handlerOwned` in this slice, so the handler answers it.
+    // subscriptions and products (Billing and Catalog v1) answer
+    // `400 /0/path INVALID_PATCH_PATH` from the gate, and webhooks (since
+    // #613) answer from their own handler by the JSON type of the `path`.
+    // Each reading is in the tree and none is copied onto another:
+    // `patch.path` is `handlerOwned` in this slice, so the handler answers
+    // it.
     //
     // `42` is the MEASURED type. The object, the array and `null` are this
     // handler's extension of it and nobody has sent them to sandbox, so a

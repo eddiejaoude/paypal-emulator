@@ -405,8 +405,10 @@ const orderSteps: ScenarioStep[] = [
     }),
     expect: (exchange) => {
       // This family's own reading, measured (#418): 422 and the FIELD named
-      // without its index, where the v1 families answer
-      // `400 /0/path INVALID_PATCH_PATH`. The emulator answers it from
+      // without its index, where the Billing and Catalog v1 families answer
+      // `400 /0/path INVALID_PATCH_PATH` from the gate and Webhooks v1
+      // (since #613) answers by the JSON type of the `path` from its own
+      // handler. The emulator answers it from
       // lib/emulator/handlers/orders.ts, which had this refusal written all
       // along and could not reach it while the vendored `patch.path` type
       // made the gate answer a 400 first.
@@ -1444,11 +1446,11 @@ const webhookSteps: ScenarioStep[] = [
       // those three accept one, and a shared rule would have flattened this
       // route with them: it is the boundary that keeps the change honest.
       //
-      // MEASURED here: the status and the code. INFERRED: that the code
-      // sits in the envelope's `name` with an empty `details[]`, which is
-      // why the assertion reads `name` rather than `issues()`. The
-      // reasoning is this family's own 404, observed doing exactly that
-      // (#218 B.2); this step is what judges it.
+      // The code sits in the envelope's `name` with an empty `details[]`,
+      // which is why the assertion reads `name` rather than `issues()`.
+      // #418 measured the status and the code and inferred the envelope
+      // from this family's own 404 (#218 B.2); #613's probe observed it,
+      // `details: []` in all three rounds.
       expect(exchange.status).toBe(400);
       expect(text(exchange, "name")).toBe("WEBHOOK_PATCH_REQUEST_NO_CHANGE");
       expectDebugId(exchange);
@@ -1462,16 +1464,19 @@ const webhookSteps: ScenarioStep[] = [
       json: [{ op: "replace", path: 42, value: "https://example.com/x" }],
     }),
     expect: (exchange) => {
-      // The fourth v1 patch family on #418's item 4. The probe measured
-      // `400 /0/path INVALID_PATCH_PATH` on the v1 families and the suite
-      // was pinning three of them, so this step is what turns the webhook
-      // route from a probe recollection into a comparison (review of PR
-      // #436).
+      // The fourth v1 patch family on #418's item 4, which measured it as
+      // the other three's `400 /0/path INVALID_PATCH_PATH`. Sandbox no
+      // longer answers that here: on 2026-10-01 this step failed on the
+      // sandbox side before any comparison, and #613's probe (credentialed,
+      // three rounds, the same answer every round) measured a scalar `path`
+      // as the LEGACY envelope, `400 INVALID_WEBHOOK_PATCH_REQUEST` with an
+      // empty `details[]`, the same shape as the no-op step above. So the
+      // assertion reads `name`, and `details[]` being empty is part of what
+      // an integration meets: a handler that reads `details[0].issue` here
+      // finds nothing.
       expect(exchange.status).toBe(400);
-      expect(issues(exchange)).toContainEqual({
-        field: "/0/path",
-        issue: "INVALID_PATCH_PATH",
-      });
+      expect(text(exchange, "name")).toBe("INVALID_WEBHOOK_PATCH_REQUEST");
+      expect(object(exchange).details).toEqual([]);
       expectDebugId(exchange);
     },
   },

@@ -237,9 +237,7 @@
             "type": "string",
             "enum": ["add", "remove", "replace", "move", "copy", "test"]
           },
-          "path": {
-            "type": "string"
-          },
+          "path": {},
           "value": {
             "type": [
               "number",

@@ -278,13 +278,10 @@ describe("PATCH /v1/notifications/webhooks/{id}", () => {
     // CODE. Sandbox answers `[]` here `400 WEBHOOK_PATCH_REQUEST_NO_CHANGE`
     // and answers the other three `204 No Content`.
     //
-    // INFERRED, and asserted below because the emulator has to answer
-    // something: that the code sits in the envelope's `name` with an empty
-    // `details[]`. The probe recorded the code, not the envelope. The
-    // reasoning is this family's own 404, which does exactly that (#218 B.2,
-    // observed), so a handler branches on `name` here and on
-    // `details[].issue` elsewhere. The contract step for this route asserts
-    // `name`, so the first credentialed run judges the inference.
+    // The ENVELOPE, inferred when #418 landed from this family's own 404
+    // (#218 B.2), and observed by #613's probe in all three rounds: the code
+    // sits in `name` with an empty `details[]`, so a handler branches on
+    // `name` here and on `details[].issue` elsewhere.
     const empty = await call(
       "PATCH",
       ["v1", "notifications", "webhooks", created.id],
@@ -316,20 +313,82 @@ describe("PATCH /v1/notifications/webhooks/{id}", () => {
     expect(missing.status).toBe(404);
   });
 
-  it("boundary, names a wrong-typed path and a non-object member as this family does", async () => {
-    // The fourth v1 patch family's side of #418's item 4, which nothing on
-    // this route asserted (review of PR #436): `FAMILY_ISSUES` gives
-    // Webhooks Management v1 the same `patchPath` name as the Billing and
-    // Catalog slices, and `MISMATCH_ISSUES` names the `patch` type for every
-    // slice, so both answers changed here and only the wiring was held.
-    // Both were INVALID_PARAMETER_SYNTAX before.
+  it("boundary, refuses a `path` that is not a string as sandbox does, by its JSON type", async () => {
+    // MEASURED credentialed on 2026-10-01 (#613, three probe rounds, the
+    // same answer every round). This route no longer answers a wrong-typed
+    // `path` with #418's `400 /0/path INVALID_PATCH_PATH`: it splits the
+    // mistake by the JSON TYPE that was sent.
+    //
+    //   • a scalar or nothing at all (`42`, `true`, `null`, absent) is the
+    //     LEGACY envelope, `400 INVALID_WEBHOOK_PATCH_REQUEST` with an empty
+    //     `details[]`, so a client branches on `name` here;
+    //   • a structure (`{}`, `["/url"]`) is `400 INVALID_REQUEST` at
+    //     `/0/path`, MALFORMED_REQUEST_JSON, the deserializer's answer.
+    //
+    // A non-object MEMBER is unchanged, `/0 MALFORMED_REQUEST_JSON`, and is
+    // held here so the split above cannot take it with it.
     const created = await endpoint();
+    const url = "https://example.com/x";
+    const legacy = { name: "INVALID_WEBHOOK_PATCH_REQUEST", details: [] };
     for (const [operations, expected] of [
+      [[{ op: "replace", path: 42, value: url }], legacy],
+      [[{ op: "replace", path: true, value: url }], legacy],
+      [[{ op: "replace", path: null, value: url }], legacy],
+      [[{ op: "replace", value: url }], legacy],
+      // A JSON Patch is atomic: the valid first operation is not applied.
       [
-        [{ op: "replace", path: 42, value: "x" }],
-        { field: "/0/path", issue: "INVALID_PATCH_PATH" },
+        [
+          { op: "replace", path: "/url", value: "https://example.com/y" },
+          { op: "replace", path: 42, value: url },
+        ],
+        legacy,
       ],
-      [["not an object"], { field: "/0", issue: "MALFORMED_REQUEST_JSON" }],
+      [
+        [{ op: "replace", path: {}, value: url }],
+        {
+          name: "INVALID_REQUEST",
+          details: [{ field: "/0/path", issue: "MALFORMED_REQUEST_JSON" }],
+        },
+      ],
+      [
+        [{ op: "replace", path: ["/url"], value: url }],
+        {
+          name: "INVALID_REQUEST",
+          details: [{ field: "/0/path", issue: "MALFORMED_REQUEST_JSON" }],
+        },
+      ],
+      // The structure check runs across every member before any is
+      // applied, so a structure after a valid replace still answers first,
+      // at its own index. Member 0 is measured; `/1/path` is the handler's
+      // inference from the deserializer-layer reading (#613).
+      [
+        [
+          { op: "replace", path: "/url", value: "https://example.com/y" },
+          { op: "replace", path: {}, value: url },
+        ],
+        {
+          name: "INVALID_REQUEST",
+          details: [{ field: "/1/path", issue: "MALFORMED_REQUEST_JSON" }],
+        },
+      ],
+      // NOT measured: an empty string is a string, so it reaches the
+      // unpatchable-field answer, and the detail names `path` rather than
+      // sending `field: ""`. Sandbox's answer for a non-pointer string is
+      // #692's to measure and replace.
+      [
+        [{ op: "replace", path: "", value: url }],
+        {
+          name: "INVALID_REQUEST",
+          details: [{ field: "path", issue: "FIELD_NOT_PATCHABLE" }],
+        },
+      ],
+      [
+        ["not an object"],
+        {
+          name: "INVALID_REQUEST",
+          details: [{ field: "/0", issue: "MALFORMED_REQUEST_JSON" }],
+        },
+      ],
     ] as const) {
       const res = await call(
         "PATCH",
@@ -337,12 +396,9 @@ describe("PATCH /v1/notifications/webhooks/{id}", () => {
         operations,
       );
       expect(res.status, JSON.stringify(operations)).toBe(400);
-      expect(
-        at((res.body as { details: Array<Record<string, string>> }).details, 0),
-        JSON.stringify(operations),
-      ).toMatchObject(expected);
+      expect(res.body, JSON.stringify(operations)).toMatchObject(expected);
     }
-    // Neither was applied.
+    // None was applied.
     const stored = await store.getSyncedWebhookEndpoints();
     expect(stored.find((e) => e.id === created.id)?.url).toBe(
       "https://patch-me.example.com/hooks",

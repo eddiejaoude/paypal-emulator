@@ -153,14 +153,16 @@ export interface Operation {
  * is not merely unprobed — for Orders v2 it is probed and disagrees, and for
  * the rest the shape names are what they have always answered.
  *
- * On the PATCH-PATH axis, the three slices that publish a `patch` schema and
+ * On the PATCH-PATH axis, the slices that publish a `patch` schema and
  * answer `400 /0/path INVALID_PATCH_PATH` (#418, credentialed): the two
  * Billing v1 patch routes live in billing_subscriptions_v1.json and are
- * carried by the row that was already here, and Catalog Products v1 and
- * Webhooks Management v1 need rows of their own, which is what they have.
- * Orders v2 publishes the fourth `patch` schema and is absent for the same
- * reason as above: it is probed and answers something this gate cannot send
- * (422 `path` INVALID_JSON_POINTER_FORMAT), so its handler owns the field.
+ * carried by the row that was already here, and Catalog Products v1 needs a
+ * row of its own, which is what it has. Orders v2 and Webhooks Management
+ * v1 publish a `patch` too and are absent for the reason above: each is
+ * probed and answers something this gate cannot send, Orders v2 a 422
+ * `path` INVALID_JSON_POINTER_FORMAT (#418) and Webhooks v1 the legacy
+ * `400 INVALID_WEBHOOK_PATCH_REQUEST` (#613, where #418 had measured
+ * INVALID_PATCH_PATH), so each handler owns the field.
  *
  * Invoicing v2 arrived here gated (#227) and is absent for that second
  * reason: nobody has probed it on the issue-name axis, and the shape names
@@ -174,7 +176,6 @@ export interface Operation {
 export const FAMILY_ISSUES: Record<string, IssueVocabulary> = {
   "openapi/billing_subscriptions_v1.json": SUBSCRIPTIONS_V1_ISSUES,
   "openapi/catalogs_products_v1.json": V1_PATCH_ISSUES,
-  "openapi/notifications_webhooks_v1.json": V1_PATCH_ISSUES,
 };
 
 /**

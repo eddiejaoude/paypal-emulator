@@ -244,11 +244,11 @@ const PLAN_PATCH_RUN_SIX: SandboxComparison = {
  * The JSON-patch probe behind #418: the same credentialed rounds that landed
  * #257, sent to a plan, a subscription, a product, a webhook endpoint and an
  * order the probe created itself, about rules the HANDLERS own rather than
- * the schema. Cited by the product and webhook patch rows, whose latest
- * evidence it is. The two Billing v1 rows carry it inside their own run
- * records above and below, and the Orders v2 row inside the later run below
- * it, because those routes have contract-run evidence about other steps too
- * and a row cites one run.
+ * the schema. Cited by the product patch row, whose latest evidence it is.
+ * The two Billing v1 rows carry it inside their own run records above and
+ * below, the Orders v2 row inside the later run below it, and the webhook
+ * patch row inside #613's re-measurement below, because those routes have
+ * later evidence too and a row cites one run.
  */
 const JSON_PATCH_PROBE: SandboxComparison = {
   kind: "compared",
@@ -275,10 +275,11 @@ const JSON_PATCH_PROBE: SandboxComparison = {
     "sent, and the `links` array on the refusals. The orders step's `links` " +
     "entry was a prediction, and the credentialed run of 2026-10-01 (#318) " +
     "judged it wrong: sandbox sends `information_link` there, as the " +
-    "emulator does, so the entry is gone. On the webhook route this is " +
-    "the later of two records: credentialed " +
-    "contract run five (f6a31c0, 2026-09-13, 34 of 34) compared the " +
-    "successful url replace there and every field it compared still matched",
+    "emulator does, so the entry is gone. On the webhook route this was " +
+    "the later of two records until #613 re-measured the wrong-typed " +
+    "`path` (2026-10-01); contract run five (f6a31c0, 2026-09-13, 34 of " +
+    "34) compared the successful url replace there and every field it " +
+    "compared still matched",
 };
 
 /**
@@ -311,6 +312,35 @@ const ORDERS_PATCH_RUN_318: SandboxComparison = {
     "difference this run is the first to show: sandbox now echoes " +
     "`details[].value` there and the emulator does not (#612). The #418 " +
     "probe's other readings for this route (c2971cc, 2026-09-15) still hold",
+};
+
+/**
+ * The webhook patch's non-string `path`, re-measured after the credentialed
+ * run of 2026-10-01 for #318 failed that step on the SANDBOX side: #418's
+ * `/0/path INVALID_PATCH_PATH` was no longer what sandbox answered. Cited by
+ * the webhook patch row, whose latest evidence it is. The commit is the
+ * emulator tree the probe found disagreeing, which is the one #613's branch
+ * was cut from.
+ */
+const WEBHOOK_PATCH_PATH_PROBE: SandboxComparison = {
+  kind: "compared",
+  commit: "0ac8d11",
+  date: "2026-10-01",
+  what:
+    "this route's wrong-typed `path`, measured credentialed by hand in three " +
+    "probe rounds (#613, against 0ac8d11, the same answer every round). A " +
+    "number, a boolean, `null` or a missing `path` is the legacy `400 " +
+    "INVALID_WEBHOOK_PATCH_REQUEST` with an empty `details[]`, and so is " +
+    "`path: 42` on a second operation after a valid first one; an object or " +
+    "an array is `400 INVALID_REQUEST /0/path MALFORMED_REQUEST_JSON`. The " +
+    "emulator now answers every one of those, and the contract step that " +
+    "sends `path: 42` passed a credentialed run on #613's branch, with every " +
+    "webhook step after it run and green. The same probe also observed the " +
+    "empty patch array's envelope, which #418 had inferred: the code in " +
+    "`name` and `details[]` empty, as the emulator sends it. It found five " +
+    "other answers on this route that differ, which #692 tracks. Contract " +
+    "run five (f6a31c0, 2026-09-13) compared the successful url replace and " +
+    "#418's probe (c2971cc, 2026-09-15) the no-op code; both still hold",
 };
 
 const SUBSCRIPTION_PATCH_RUN_SIX: SandboxComparison = {
@@ -1049,12 +1079,11 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     differences: [WEBHOOK_NO_DELIVERY],
     scenarios: [WEBHOOKS],
     driftFields: [],
-    // The later run of the two that touched this route: contract run five
-    // compared the successful url replace (2026-09-13, 34 of 34) and the
-    // #418 probe measured its no-op refusal two days after. Both readings
-    // are in the record below, which is why it is cited rather than run
-    // five.
-    sandbox: JSON_PATCH_PROBE,
+    // The latest of three readings: contract run five compared the
+    // successful url replace (2026-09-13, 34 of 34), the #418 probe measured
+    // its no-op refusal two days after, and #613 re-measured its wrong-typed
+    // `path`. The record below names the other two.
+    sandbox: WEBHOOK_PATCH_PATH_PROBE,
   }),
   row({
     operation: "DELETE /v1/notifications/webhooks/{id}",
