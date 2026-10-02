@@ -650,6 +650,15 @@ const ORDERS_ONE_UNIT =
   "Exactly one purchase unit per order, so multiple purchase units and " +
   "PayPal's hosted buyer experience are out of reach offline.";
 
+const ORDERS_FREE_TEXT_STRUCTURE =
+  "An array or object in a purchase unit's description, soft_descriptor or " +
+  "item name is refused 400 MALFORMED_REQUEST_JSON at that field, as every " +
+  "other string field in the order is at sandbox. Sandbox reads those " +
+  "three without refusing them, loses the purchase unit's members after " +
+  "the structure, and answers what is then missing (/purchase_units/0/" +
+  "amount MISSING_REQUIRED_PARAMETER, measured for #662), which names a " +
+  "field the request did send.";
+
 export const STUDIO_APPROVAL =
   "Buyer approval is Studio's own checkout, not paypal.com: approve, cancel, " +
   "the return and cancel redirects and the supported 3D Secure outcomes are " +
@@ -874,7 +883,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
   row({
     operation: "POST /v2/checkout/orders",
     ungated: null,
-    differences: [ORDERS_ONE_UNIT],
+    differences: [ORDERS_ONE_UNIT, ORDERS_FREE_TEXT_STRUCTURE],
     scenarios: [ORDERS],
     driftFields: ["keyPaths"],
     sandbox: ORDERS_CREATE_RUN_624,

@@ -686,11 +686,14 @@ describe("POST /v1/billing/subscriptions/{id}/capture", () => {
         "/amount/currency_code",
         "INVALID_PARAMETER_VALUE",
       ],
+      // A structure is no value at all: the deserializer refuses it with
+      // MALFORMED_REQUEST_JSON before the family's domain name applies
+      // (#662, measured on this endpoint).
       [
         "object code",
         { currency_code: { code: "USD" }, value: "29.00" },
         "/amount/currency_code",
-        "INVALID_PARAMETER_VALUE",
+        "MALFORMED_REQUEST_JSON",
       ],
       [
         "absent value",
@@ -729,7 +732,7 @@ describe("POST /v1/billing/subscriptions/{id}/capture", () => {
         "object value",
         { currency_code: "USD", value: { amount: "29.00" } },
         "/amount/value",
-        "INVALID_PARAMETER_VALUE",
+        "MALFORMED_REQUEST_JSON",
       ],
     ];
 

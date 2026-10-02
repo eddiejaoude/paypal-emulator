@@ -417,11 +417,13 @@ export const KNOWN_DRIFT: readonly KnownDriftRecord[] = [
           "refusal: sandbox reads a number into a string field as its text " +
           "and the id's format rule refused it (`declaredString` in " +
           "lib/emulator/openapi/schema.ts). The rule is a structure given a " +
-          "non-structure, or the reverse (#662). Not closed here because the " +
-          "emulator drops that class before the envelope: the `object`, " +
-          "`array` and `string` cases in lib/emulator/openapi/schema.ts know " +
-          "it and `detail()` does not carry it. What would close it: thread " +
-          "the class from those cases through to the link decoration.",
+          "non-structure, or the reverse. #662 threads the reverse (a " +
+          "structure where a string belongs) through to `links: []`; this " +
+          "step is the first direction, which the emulator still drops " +
+          "before the envelope: the `object` and `array` cases in " +
+          "lib/emulator/openapi/schema.ts know it and `detail()` does not " +
+          "carry it. What would close it: thread the class from those cases " +
+          "through to the link decoration, as `bodyVerdict` does for #662.",
       },
       {
         field: "keyPaths",
