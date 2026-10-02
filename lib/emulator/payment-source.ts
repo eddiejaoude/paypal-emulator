@@ -65,6 +65,13 @@ export interface StoredCard {
   challengePending?: boolean;
   /** The rejection trigger the request carried, if any. */
   rejection?: RejectionTrigger;
+  /**
+   * True when the request sent `card.billing_address`, which is what an
+   * address verification (AVS) result needs: sandbox reports an `avs_code`
+   * for a card sent with one and none for the same card sent without
+   * (#693, measured 2026-10-02).
+   */
+  billingAddress?: true;
   /** Set when the order is paid with a SAVED card rather than a number. */
   vaultId?: string;
 }
@@ -156,6 +163,7 @@ export function readPaymentSource(body: Json): StoredPaymentSource | null {
     const threeDSecure =
       known?.threeDSecure ??
       (method === SCA_ALWAYS && !vaultId ? FORCED_STEP_UP : undefined);
+    const billingAddress = card.billing_address !== undefined;
 
     return {
       type: "CARD",
@@ -167,6 +175,7 @@ export function readPaymentSource(body: Json): StoredPaymentSource | null {
         ...(threeDSecure ? { threeDSecure } : {}),
         ...(threeDSecure?.challenge ? { challengePending: true } : {}),
         ...(rejection ? { rejection } : {}),
+        ...(billingAddress ? { billingAddress: true as const } : {}),
         ...(vaultId ? { vaultId } : {}),
       },
       ...vaultInstruction(vault, customer),
@@ -282,19 +291,41 @@ export function paymentSourceWire(
 }
 
 /**
- * The `processor_response` a refused card carries. PayPal states that every
- * rejection scenario reports the AVS code as globally unavailable and the CVV
- * code as not processed, whichever trigger was used, and that the response
- * code is the trigger's own.
- * https://developer.paypal.com/tools/sandbox/card-testing/
+ * What sandbox's processor answered for an approved card, measured on the
+ * contract card `4012888888881881` (and on `4111111111111111` before it)
+ * in every credentialed run for #624 and #693: AVS `A`, CVV `M` and
+ * response code `0000`, whatever the security code (the contract card
+ * sends none). PayPal publishes no table for an approved card, so these
+ * are the measurement, not a lookup.
  */
-export function processorResponseFor(
-  rejection: RejectionTrigger,
-): Record<string, string> {
+const APPROVED_AVS_CODE = "A";
+const APPROVED_CVV_CODE = "M";
+const APPROVED_RESPONSE_CODE = "0000";
+
+/**
+ * The `processor_response` a card capture carries.
+ *
+ * A refused card: PayPal states that every rejection scenario reports the
+ * AVS code as globally unavailable and the CVV code as not processed,
+ * whichever trigger was used, and that the response code is the trigger's
+ * own.
+ * https://developer.paypal.com/tools/sandbox/card-testing/
+ *
+ * An approved card: the measured codes above, with `avs_code` only when
+ * the request carried a billing address to verify (StoredCard).
+ */
+export function processorResponseFor(card: StoredCard): Record<string, string> {
+  if (card.rejection) {
+    return {
+      avs_code: REJECTED_AVS_CODE,
+      cvv_code: REJECTED_CVV_CODE,
+      response_code: card.rejection.responseCode,
+    };
+  }
   return {
-    avs_code: REJECTED_AVS_CODE,
-    cvv_code: REJECTED_CVV_CODE,
-    response_code: rejection.responseCode,
+    ...(card.billingAddress ? { avs_code: APPROVED_AVS_CODE } : {}),
+    cvv_code: APPROVED_CVV_CODE,
+    response_code: APPROVED_RESPONSE_CODE,
   };
 }
 

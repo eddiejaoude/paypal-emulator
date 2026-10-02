@@ -349,17 +349,24 @@ async function chargeInCreateCall(
     },
   );
 
+  // The order a wallet create and every read report, intent and amount
+  // included: sandbox's single-step card create carries both (#693,
+  // measured 2026-10-01).
   return {
     status: 201,
     body: buildOrder({
       id: order.id,
       status: "COMPLETED",
+      intent: order.intent,
+      amount: order.amount,
       currency: order.currency,
       createTime: order.createdAt,
       updateTime: nowIso(),
       unit,
       paymentSource: paymentSourceWire(vaulted),
-      captures: [await captureFor(order, declined ? "DECLINED" : "COMPLETED")],
+      captures: [
+        await captureFor(order, declined ? "DECLINED" : "COMPLETED", "order"),
+      ],
     }),
   };
 }
@@ -530,6 +537,19 @@ export async function handleCreateOrder(body: Json): Promise<EmulatorResponse> {
 }
 
 /**
+ * The email an order reports as its `payer`, or none for an order a card
+ * paid. `payer` is the PayPal account that approved and paid, and sandbox
+ * reports none on a card order, in its create, its read or its track
+ * response (#693, measured 2026-10-01): no account was involved. The
+ * emulator still stores a buyer email on every order, for the dashboard.
+ */
+function payerEmailOf(order: Order): string | undefined {
+  return getPaymentSource(order.id)?.type === "CARD"
+    ? undefined
+    : order.customer;
+}
+
+/**
  * The 201 a capture answers with: PayPal returns the ORDER, with the capture
  * inside its purchase unit and the order-level links reduced to `self`.
  * https://developer.paypal.com/docs/api/orders/v2/#orders_capture
@@ -539,13 +559,14 @@ function capturedOrderResponse(
   capture: Record<string, unknown>,
   source?: StoredPaymentSource | null,
 ): EmulatorResponse {
+  const payerEmail = payerEmailOf(order);
   return {
     status: 201,
     body: buildOrder({
       id: order.id,
       status: "COMPLETED",
       currency: order.currency,
-      payerEmail: order.customer,
+      ...(payerEmail ? { payerEmail } : {}),
       createTime: order.createdAt,
       updateTime: nowIso(),
       captures: [capture],
@@ -557,7 +578,19 @@ function capturedOrderResponse(
 export async function handleGetOrder(id: string): Promise<EmulatorResponse> {
   const order = await getOrderById(id);
   if (!order) return notFound(`Order ${id} not found`);
+  return { status: 200, body: await orderReadBody(order) };
+}
 
+/**
+ * The order as a read reports it: `GET /v2/checkout/orders/{id}`, and the
+ * track call, which answers with the same full order and the tracker it
+ * added inside (handlers/tracking.ts). Sandbox's track response is its read
+ * plus the tracker, field for field (#693, measured 2026-10-01), which is
+ * why there is one builder for both.
+ */
+export async function orderReadBody(
+  order: Order,
+): Promise<Record<string, unknown>> {
   // The card an order was created with, when it was created with one: the
   // 3D Secure result an integration polls this endpoint for lives on it
   // (lib/emulator/payment-source.ts).
@@ -598,45 +631,43 @@ export async function handleGetOrder(id: string): Promise<EmulatorResponse> {
   // when they approve, and stamps an update time when something happens
   // (issue #218 C). The emulator knows the buyer's email from the moment the
   // order is created (offline there is no paypal.com to learn it at), so
-  // withholding it until approval is what keeps the read honest.
+  // withholding it until approval is what keeps the read honest. A card
+  // order never has one (payerEmailOf).
   const changed = wireStatus !== "CREATED";
+  const payerEmail = changed ? payerEmailOf(order) : undefined;
 
-  return {
-    status: 200,
-    body: buildOrder({
-      id: order.id,
-      status: wireStatus,
-      intent: order.intent,
-      amount: order.amount,
-      currency: order.currency,
-      ...(changed ? { payerEmail: order.customer } : {}),
-      createTime: order.createdAt,
-      // The emulator keeps no per-order change clock — Studio's payment row
-      // has one column for a time and it holds the create — so the read
-      // reports "now" for an order that HAS changed. The shape is right and
-      // the instant is not; a client must not compare two reads' update
-      // times, which PayPal does not promise either.
-      ...(changed ? { updateTime: nowIso() } : {}),
-      unit: getPurchaseUnit(order.id),
-      ...(source ? { paymentSource: paymentSourceWire(source) } : {}),
-      ...(captureStatus
-        ? { captures: [await captureFor(order, captureStatus)] }
-        : {}),
-      trackers: trackers.map((tracker) =>
-        buildTracker({
-          id: tracker.id,
-          orderId: tracker.orderId,
-          status: tracker.status,
-          items: tracker.items,
-          createTime: tracker.createdAt,
-          updateTime: tracker.updatedAt,
-        }),
-      ),
-      ...(authorizationStatus
-        ? { authorizations: [authorizationFor(order, authorizationStatus)] }
-        : {}),
-    }),
-  };
+  return buildOrder({
+    id: order.id,
+    status: wireStatus,
+    intent: order.intent,
+    amount: order.amount,
+    currency: order.currency,
+    ...(payerEmail ? { payerEmail } : {}),
+    createTime: order.createdAt,
+    // The emulator keeps no per-order change clock — Studio's payment row
+    // has one column for a time and it holds the create — so the read
+    // reports "now" for an order that HAS changed. The shape is right and
+    // the instant is not; a client must not compare two reads' update
+    // times, which PayPal does not promise either.
+    ...(changed ? { updateTime: nowIso() } : {}),
+    unit: getPurchaseUnit(order.id),
+    ...(source ? { paymentSource: paymentSourceWire(source) } : {}),
+    ...(captureStatus
+      ? { captures: [await captureFor(order, captureStatus, "order")] }
+      : {}),
+    trackers: trackers.map((tracker) =>
+      buildTracker({
+        id: tracker.id,
+        orderId: tracker.orderId,
+        status: tracker.status,
+        items: tracker.items,
+        notifyPayer: tracker.notifyPayer,
+      }),
+    ),
+    ...(authorizationStatus
+      ? { authorizations: [authorizationFor(order, authorizationStatus)] }
+      : {}),
+  });
 }
 
 // ─── PATCH /v2/checkout/orders/{id} ──────────────────────────────────────────
@@ -1320,7 +1351,10 @@ export async function handleCaptureOrder(
       captureId,
     });
 
-    return capturedOrderResponse(order, await captureFor(order, "DECLINED"));
+    return capturedOrderResponse(
+      order,
+      await captureFor(order, "DECLINED", "order"),
+    );
   }
 
   if (scenario === "echeck") {
@@ -1338,7 +1372,10 @@ export async function handleCaptureOrder(
       captureId,
     });
 
-    return capturedOrderResponse(order, await captureFor(order, "PENDING"));
+    return capturedOrderResponse(
+      order,
+      await captureFor(order, "PENDING", "order"),
+    );
   }
 
   await setPaymentStatus(id, "COMPLETED");
@@ -1372,7 +1409,7 @@ export async function handleCaptureOrder(
 
   return capturedOrderResponse(
     order,
-    await captureFor(order, "COMPLETED"),
+    await captureFor(order, "COMPLETED", "order"),
     vaulted,
   );
 }
@@ -1441,13 +1478,14 @@ export async function handleAuthorizeOrder(
     customer: order.customer,
   });
 
+  const payerEmail = payerEmailOf(order);
   return {
     status: 201,
     body: buildOrder({
       id: order.id,
       status: "COMPLETED",
       currency: order.currency,
-      payerEmail: order.customer,
+      ...(payerEmail ? { payerEmail } : {}),
       createTime: order.createdAt,
       updateTime: nowIso(),
       authorizations: [

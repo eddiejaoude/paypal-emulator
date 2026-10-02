@@ -362,6 +362,8 @@ describe("orders funded by a card", () => {
     ]);
     expect(captured.status).toBe(201);
     expect(at(captures(captured), 0).status).toBe("COMPLETED");
+    // A card paid, so no PayPal account is the payer.
+    expect(body(captured).payer).toBeUndefined();
   });
 
   it("declines the capture — not the order — for a rejection trigger", async () => {
@@ -435,6 +437,178 @@ describe("orders funded by a card", () => {
       "authorize",
     ]);
     expect(authorized.status).toBe(201);
+  });
+});
+
+describe("the card money path, as sandbox shapes it (#693)", () => {
+  const BILLED_CARD = {
+    ...PLAIN_CARD,
+    billing_address: {
+      address_line_1: "1 Main St",
+      admin_area_2: "San Jose",
+      admin_area_1: "CA",
+      postal_code: "95131",
+      country_code: "US",
+    },
+  };
+
+  async function chargedCard(cardInput: Record<string, unknown>) {
+    const created = await call(
+      "POST",
+      ["v2", "checkout", "orders"],
+      orderRequest({ card: cardInput }, "10.00"),
+    );
+    const capture = at(captures(created), 0);
+    return { created, orderId: String(body(created).id), capture };
+  }
+
+  it("reports the order, the processor's verdict and no payer or cover", async () => {
+    const { created, orderId, capture } = await chargedCard(BILLED_CARD);
+
+    expect(body(created).intent).toBe("CAPTURE");
+    const unit = at(
+      body(created).purchase_units as Array<Record<string, unknown>>,
+      0,
+    );
+    expect(unit.amount).toEqual({ currency_code: "USD", value: "10.00" });
+    expect(body(created).payer).toBeUndefined();
+
+    expect(capture.processor_response).toEqual({
+      avs_code: "A",
+      cvv_code: "M",
+      response_code: "0000",
+    });
+    const reference = capture.network_transaction_reference as {
+      id: string;
+      network: string;
+    };
+    expect(reference.network).toBe("VISA");
+    expect(reference.id).toMatch(/^\d{15}$/);
+    // Seller protection covers PayPal-wallet payments, not cards.
+    expect(capture.seller_protection).toEqual({ status: "NOT_ELIGIBLE" });
+    // Orders v2's nested capture names neither its order nor the payee.
+    expect(capture).not.toHaveProperty("supplementary_data");
+    expect(capture).not.toHaveProperty("payee");
+
+    const read = await call("GET", ["v2", "checkout", "orders", orderId]);
+    expect(body(read).payer).toBeUndefined();
+    expect(at(captures(read), 0).network_transaction_reference).toEqual(
+      reference,
+    );
+
+    // The capture on its own is Payments v2's, which adds both.
+    const alone = await call("GET", [
+      "v2",
+      "payments",
+      "captures",
+      String(capture.id),
+    ]);
+    expect(body(alone).supplementary_data).toEqual({
+      related_ids: { order_id: orderId },
+    });
+    expect(body(alone).payee).toEqual({
+      email_address: "merchant@business.example.com",
+      merchant_id: "STUDMERCHANT2",
+    });
+    expect(body(alone).network_transaction_reference).toEqual(reference);
+  });
+
+  it("reports no AVS code for a card sent without a billing address", async () => {
+    const { capture } = await chargedCard(PLAIN_CARD);
+    expect(capture.processor_response).toEqual({
+      cvv_code: "M",
+      response_code: "0000",
+    });
+  });
+
+  it("keeps the card NOT_ELIGIBLE and answers the track call with the read", async () => {
+    const { orderId, capture } = await chargedCard(BILLED_CARD);
+    const tracked = await call(
+      "POST",
+      ["v2", "checkout", "orders", orderId, "track"],
+      {
+        capture_id: capture.id,
+        tracking_number: "STUDIO693TRACK",
+        carrier: "FEDEX",
+      },
+    );
+    expect(tracked.status).toBe(201);
+    expect(body(tracked).intent).toBe("CAPTURE");
+    expect(card(tracked).last_digits).toBe("1881");
+    expect(body(tracked).payer).toBeUndefined();
+    expect(at(captures(tracked), 0).seller_protection).toEqual({
+      status: "NOT_ELIGIBLE",
+    });
+
+    const unit = at(
+      body(tracked).purchase_units as Array<Record<string, unknown>>,
+      0,
+    );
+    expect(unit.amount).toEqual({ currency_code: "USD", value: "10.00" });
+    const shipping = unit.shipping as {
+      trackers: Array<Record<string, unknown>>;
+    };
+    const tracker = at(shipping.trackers, 0);
+    expect(tracker.notify_payer).toBe(false);
+    expect(tracker).not.toHaveProperty("create_time");
+    expect(tracker).not.toHaveProperty("update_time");
+  });
+
+  it("drops the network reference once refunded and bills the refund to the merchant", async () => {
+    const { capture } = await chargedCard(BILLED_CARD);
+    const captureId = String(capture.id);
+
+    const exceeded = await call(
+      "POST",
+      ["v2", "payments", "captures", captureId, "refund"],
+      { amount: { currency_code: "USD", value: "999.00" } },
+    );
+    expect(exceeded.status).toBe(422);
+    // This route's refusals link with neither `method` nor `encType`.
+    expect(body(exceeded).links).toEqual([
+      {
+        href: expect.stringContaining("#error-REFUND_AMOUNT_EXCEEDED"),
+        rel: "information_link",
+      },
+    ]);
+
+    const refunded = await call(
+      "POST",
+      ["v2", "payments", "captures", captureId, "refund"],
+      {},
+    );
+    expect(refunded.status).toBe(201);
+    // The refund's own 201 carries no payer; its read does.
+    expect(body(refunded).payer).toBeUndefined();
+
+    const again = await call(
+      "POST",
+      ["v2", "payments", "captures", captureId, "refund"],
+      {},
+    );
+    expect(again.status).toBe(422);
+    expect(body(again).links).toEqual([
+      {
+        href: expect.stringContaining("#error-CAPTURE_FULLY_REFUNDED"),
+        rel: "information_link",
+      },
+    ]);
+
+    const read = await call("GET", ["v2", "payments", "captures", captureId]);
+    expect(body(read).status).toBe("REFUNDED");
+    expect(body(read)).not.toHaveProperty("network_transaction_reference");
+    expect(body(read).processor_response).toEqual(capture.processor_response);
+
+    const refund = await call("GET", [
+      "v2",
+      "payments",
+      "refunds",
+      String(body(refunded).id),
+    ]);
+    expect(body(refund).payer).toEqual({
+      email_address: "merchant@business.example.com",
+      merchant_id: "STUDMERCHANT2",
+    });
   });
 });
 
