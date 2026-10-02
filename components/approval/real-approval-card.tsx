@@ -18,7 +18,8 @@ import { SectionLabel } from "@/components/ui/section-label";
  * The buyer-approval card for a REAL PayPal sandbox return. A buyer who
  * approved on paypal.com is redirected back to Studio's /approve route; this
  * fetches the single resource, upserts it so the dashboard shows it, and
- * renders the real status in the same chrome the emulator flow uses.
+ * renders the real status in the emulator flow's chrome, which labels it a
+ * PayPal sandbox return rather than a simulation (ApprovalChrome, #671).
  *
  * Rendered only when Studio is not offline — the page guards that — so no
  * PayPal call is ever made from the offline server.

@@ -97,6 +97,16 @@ test.describe("Buyer approval — real PayPal return", () => {
       "Payment approved at PayPal",
     );
 
+    // A real sandbox return, not the emulator's simulation (#671).
+    await expect(
+      page.getByText("PayPal sandbox", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByText(/Returned from PayPal's sandbox/),
+    ).toBeVisible();
+    await expect(page.getByText("Offline checkout")).toHaveCount(0);
+    await expect(page.getByText(/Simulated buyer approval/)).toHaveCount(0);
+
     // The capture next step is offered — a CTA to the payment detail page
     // where the real capture action lives. (The payments list itself stays
     // sample-backed until a transactions sync, so the CTA, not the list, is
@@ -138,6 +148,11 @@ test.describe("Buyer approval — real PayPal return", () => {
       "cancelled order return",
       "Checkout cancelled",
     );
+    // A cancel landing came back from PayPal too, so it is framed as one.
+    await expect(
+      page.getByText("PayPal sandbox", { exact: true }),
+    ).toBeVisible();
+    await expect(page.getByText("Offline checkout")).toHaveCount(0);
   });
 
   test("a cancel landing PayPal stripped of its ids still has its outline", async ({
@@ -146,5 +161,10 @@ test.describe("Buyer approval — real PayPal return", () => {
     await page.goto("/approve?cancelled=1");
     await expect(page.getByText(/The buyer cancelled at PayPal/)).toBeVisible();
     await expectPageOutline(page, "bare cancel landing", "Checkout cancelled");
+    // Classified real-cancelled, so it wears the sandbox chrome too (#671).
+    await expect(
+      page.getByText("PayPal sandbox", { exact: true }),
+    ).toBeVisible();
+    await expect(page.getByText("Offline checkout")).toHaveCount(0);
   });
 });
