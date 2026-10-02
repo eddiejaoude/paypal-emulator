@@ -75,6 +75,7 @@ import {
   type DataSource,
   hasStoredCredentials,
   resolveDbEnv,
+  sandboxSnapshotActive,
 } from "@/lib/state-store";
 import { envDbExists, withDbEnv } from "@/lib/db";
 import { getTunnelState } from "@/lib/tunnel";
@@ -649,6 +650,28 @@ function typeSyncError(result: SyncResult, type: SyncDataType): string | null {
 }
 
 /**
+ * What a resume type answers when the sandbox app or the API target moved
+ * while it waited in the guard: it ran nothing, and the resume stops there.
+ */
+const RESUME_TARGET_MOVED =
+  "Nothing synced: the sandbox app or the API target changed while this " +
+  "automatic sync waited for another run.";
+
+/**
+ * Whether Studio has no business calling PayPal on its own right now: the
+ * emulator is answering (by choice or by STUDIO_OFFLINE=1), no sandbox
+ * profile is stored, or the sandbox snapshot (#292) refuses every sync.
+ */
+async function resumeRefused(): Promise<boolean> {
+  return (
+    pinnedOfflineByEnv() ||
+    sandboxSnapshotActive() ||
+    !hasStoredCredentials() ||
+    (await isOffline())
+  );
+}
+
+/**
  * Refresh the types that are due, because a tab came back into view.
  *
  * The header chip calls this on `visibilitychange` to visible (and once when
@@ -668,7 +691,9 @@ function typeSyncError(result: SyncResult, type: SyncDataType): string | null {
  * It refuses, quietly and without a PayPal call, in every case where Studio
  * has no business calling PayPal on its own: the emulator is answering
  * (offline by choice or by STUDIO_OFFLINE=1) or no sandbox profile is
- * stored. Nothing here flips the data source, since an automatic call must
+ * stored. Those are checked again once the guard lets each type start, and
+ * a type whose sandbox app is no longer the active one stops the resume.
+ * Nothing here flips the data source, since an automatic call must
  * never be the thing that moves Studio off the emulator. The sandbox
  * snapshot (#292) refuses it out loud, as it refuses every sync, though the
  * chip does not ask there.
@@ -677,10 +702,11 @@ export async function syncDueOnResume(): Promise<ResumeSyncResult> {
   await assertLocalRequest("data sync");
   const frozen = refuseInSnapshot("Syncing");
   if (frozen) return { ...frozen, synced: [] };
-  if (pinnedOfflineByEnv() || !hasStoredCredentials() || (await isOffline())) {
-    return { success: true, synced: [] };
-  }
+  if (await resumeRefused()) return { success: true, synced: [] };
 
+  // The app whose timestamps say what is due, read in the same instant as
+  // its id. Each type's run resolves its own file again, after the guard.
+  const profileId = syncProfileId();
   const env = resolveDbEnv();
   const dueNow = async () =>
     dueResumeTypes(
@@ -691,7 +717,6 @@ export async function syncDueOnResume(): Promise<ResumeSyncResult> {
   const due = await dueNow();
   if (due.length === 0) return { success: true, synced: [] };
 
-  const profileId = syncProfileId();
   const synced: ResumeSyncType[] = [];
   const failures: SyncTypeFailure[] = [];
   // One after another, not in parallel: the guard holds one run per sandbox
@@ -699,17 +724,32 @@ export async function syncDueOnResume(): Promise<ResumeSyncResult> {
   // it.
   for (const [index, type] of due.entries()) {
     if (index > 0 && !(await dueNow()).includes(type)) continue;
-    const result = await singleFlight(profileId, type, () =>
-      withDbEnv(env, () =>
+    const result = await singleFlight(profileId, type, async () => {
+      // Checked again here, after any wait in the guard, and the file is
+      // resolved here too, as syncAll and syncDataType resolve theirs. The
+      // wait can last a whole running sync, and getPayPalToken and
+      // getApiBase resolve the ACTIVE profile and mode when they are called:
+      // a Use on another app, or a switch to the emulator, in that window
+      // would write that app's (or the samples') answer into this app's file
+      // and stamp it fresh. The status the tab acted on belongs to an app
+      // Studio is no longer pointed at, so nothing more runs.
+      if (syncProfileId() !== profileId || (await resumeRefused())) {
+        return fail(RESUME_TARGET_MOVED);
+      }
+      const env = resolveDbEnv();
+      return withDbEnv(env, () =>
         runTypeSync(
           type,
           { id: mintSyncRunId("run"), startedAt: nowIso(), trigger: "auto" },
-          // Never "mock" here (isOffline() refused that above), so a failure
-          // has no data source to put back.
+          // Never "mock" here (resumeRefused() said so just now), so a
+          // failure has no data source to put back.
           null,
         ),
-      ),
-    );
+      );
+    });
+    // A joined result carries the same sentence, so a second tab's resume
+    // stops here too.
+    if (result.error === RESUME_TARGET_MOVED) break;
     const error = typeSyncError(result, type);
     if (error === null) synced.push(type);
     else failures.push({ type, error });

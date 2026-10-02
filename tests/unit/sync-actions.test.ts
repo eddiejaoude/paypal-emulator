@@ -37,10 +37,14 @@ import { tempDataDir, TEST_PROFILE_ID } from "../support/temp-data-dir";
 import {
   clearStoredProfiles,
   restoreStoredProfile,
+  setStoredProfiles,
+  testProfile,
 } from "../support/credential-profiles";
 import { json, recordFetch } from "../support/fetch-recorder";
+import { dueResumeTypes } from "@/lib/sync-data-types";
 import type { SyncDataType, SyncRun } from "@/lib/sync-store";
 import type * as PayPalApi from "@/lib/paypal-api";
+import type * as SyncDataTypes from "@/lib/sync-data-types";
 
 tempDataDir("sync-actions", {
   environment: null,
@@ -64,6 +68,14 @@ vi.mock("next/headers", () => ({
 vi.mock("@/lib/paypal-api", async (importOriginal) => {
   const actual = await importOriginal<typeof PayPalApi>();
   return { ...actual, getPayPalToken: vi.fn(actual.getPayPalToken) };
+});
+
+// Spied and left genuine, so a test can tell when a returning tab's resume
+// has read what is due: after its own refusal checks, and on its way into the
+// single-flight guard.
+vi.mock("@/lib/sync-data-types", async (importOriginal) => {
+  const actual = await importOriginal<typeof SyncDataTypes>();
+  return { ...actual, dueResumeTypes: vi.fn(actual.dueResumeTypes) };
 });
 
 // Deferred so tempDataDir() has set STUDIO_DATA_DIR before these modules
@@ -93,7 +105,8 @@ const {
   setTransactionFilters,
   SYNC_DATA_TYPES,
 } = await import("@/lib/sync-store");
-const { getDataSource, setDataSource } = await import("@/lib/state-store");
+const { ACTIVE_PROFILE_KEY, getDataSource, setDataSource } =
+  await import("@/lib/state-store");
 const { getDb, withDbEnv } = await import("@/lib/db");
 const { eventBus, REFRESH_UI } = await import("@/lib/event-bus");
 const { NO_SANDBOX_CREDENTIALS_MESSAGE } =
@@ -1137,6 +1150,56 @@ describe("syncDueOnResume (#334)", () => {
     expect(await syncDueOnResume()).toEqual({ success: true, synced: [] });
     expect((await sandboxRuns()).length).toBe(runs);
   });
+
+  it.each([
+    [
+      "Studio switched to the emulator",
+      async () => {
+        await setDataSource("mock");
+      },
+    ],
+    [
+      "another sandbox app became the active one",
+      async () => {
+        await setStoredProfiles([
+          testProfile(),
+          testProfile({ id: "second-sandbox", label: "Second sandbox" }),
+        ]);
+        await setConfig(ACTIVE_PROFILE_KEY, "second-sandbox");
+      },
+    ],
+  ])(
+    "boundary: runs nothing when %s while it waited for another run",
+    async (_name, move) => {
+      // getPayPalToken and getApiBase resolve the active app and mode when
+      // they are called, so a resume that pinned its file before the wait
+      // wrote the new app's (or the samples') plans into this app's file.
+      const { release, calls } = stubPayPalHeld();
+      const runs = (await sandboxRuns()).length;
+      const plansSince = await sandboxMeta("plans");
+      const reads = vi.mocked(dueResumeTypes).mock.calls.length;
+
+      const endpoints = syncDataType("webhook_endpoints", "manual");
+      await vi.waitFor(() => expect(tokenExchanges(calls)).toBe(1));
+      const resume = syncDueOnResume();
+      // Plans is due and waits behind the endpoints run, which is held.
+      await vi.waitFor(() =>
+        expect(vi.mocked(dueResumeTypes).mock.calls.length).toBe(reads + 1),
+      );
+      await move();
+      release();
+      await endpoints;
+
+      expect(await resume).toEqual({ success: true, synced: [] });
+      expect(await sandboxMeta("plans")).toBe(plansSince);
+      const added = (await sandboxRuns()).slice(
+        0,
+        (await sandboxRuns()).length - runs,
+      );
+      expect(added.map((run) => run.trigger)).toEqual(["manual"]);
+      await setConfig(ACTIVE_PROFILE_KEY, TEST_PROFILE_ID);
+    },
+  );
 
   it("does not move Studio off the emulator", async () => {
     await setDataSource("mock");
