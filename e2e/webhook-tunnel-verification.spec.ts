@@ -710,6 +710,64 @@ test.describe("What the Webhooks page shows", () => {
   });
 });
 
+test.describe("Keyboard focus through re-verify", () => {
+  // Enter on the footer button must leave focus inside the modal: while
+  // PayPal is being asked, and after the answer settles the delivery and the
+  // footer swaps from re-verify to retry (#738). A FAILURE verdict swaps to
+  // a refused retry, which is the state a native `disabled` would drop focus
+  // from, so both verdicts are walked.
+  for (const { mode, verdict } of [
+    { mode: "SUCCESS", verdict: "verified" },
+    { mode: "FAILURE", verdict: "failed" },
+  ] as const) {
+    test(`keeps focus in the drawer when PayPal's answer is ${verdict}`, async ({
+      request,
+      page,
+    }) => {
+      await setPayPalMode(request, "ERROR");
+      const heldId = `WH-UI-KEYS-${verdict.toUpperCase()}-${Date.now()}`;
+      await request.post(ROUTE, delivery(heldId, `tx-${heldId}`));
+      await setPayPalMode(request, mode);
+
+      // The re-verify request is held until the busy state has been read,
+      // so the in-flight focus is asserted, not raced.
+      let answer = () => {};
+      const answered = new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+      await page.route(
+        (url) => url.pathname === ROUTE,
+        async (route) => {
+          if (route.request().method() === "PATCH") await answered;
+          await route.fallback();
+        },
+      );
+
+      await page.goto(`/dashboard/webhooks?event=tx-${heldId}`);
+      const dialog = page.getByRole("dialog");
+      const reverify = dialog.getByTestId("reverify-button");
+      await reverify.focus();
+      await page.keyboard.press("Enter");
+
+      await expect(reverify).toContainText("Asking PayPal");
+      await expect(reverify).toBeFocused();
+      await expect(reverify).toBeDisabled();
+      answer();
+
+      const retry = dialog.getByRole("button", { name: /Retry forward/ });
+      await expect(retry).toBeVisible();
+      await expect(retry).toBeFocused();
+      await page.keyboard.press("Tab");
+      expect(
+        await page.evaluate(
+          () => document.activeElement?.closest('[role="dialog"]') != null,
+        ),
+      ).toBe(true);
+      await setPayPalMode(request, "SUCCESS");
+    });
+  }
+});
+
 test.describe("Poll mode against the same server", () => {
   test("a polled event is stored, Studio-signed and forwarded once", async ({
     request,
