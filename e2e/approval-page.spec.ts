@@ -1,6 +1,7 @@
 import type { APIRequestContext, Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { MOCK, authed, createOrder, createSubscription } from "./support/api";
+import { SDK_SHIM_ID, SDK_SHIM_PARAMS } from "@/lib/sdk-shim/protocol";
 import { at } from "@/tests/support/at";
 
 /**
@@ -162,5 +163,30 @@ test.describe("Buyer approval page", () => {
       headers: await authed(request),
     });
     expect(((await get.json()) as { status: string }).status).toBe("ACTIVE");
+  });
+
+  test("an SDK shim link opened by hand, with no window to tell, settles like any other", async ({
+    page,
+    request,
+  }) => {
+    const { id } = await pendingOrder(request);
+    const query = new URLSearchParams({
+      token: id,
+      [SDK_SHIM_PARAMS.shim]: SDK_SHIM_ID,
+      [SDK_SHIM_PARAMS.openerOrigin]: "http://localhost:8080",
+    });
+
+    await page.goto(`/approve?${query}`);
+    await clickUntil(page, "Approve payment", async () => {
+      await expect(page.getByText("Order approved")).toBeVisible({
+        timeout: 2_000,
+      });
+    });
+    await expect(
+      page.getByText(/With real PayPal the buyer would be redirected/),
+    ).toBeVisible();
+    await expect(page.getByText(/Your app's window has been told/)).toHaveCount(
+      0,
+    );
   });
 });

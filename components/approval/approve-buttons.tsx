@@ -55,6 +55,10 @@ export function ApproveButtons({
   const [state, setState] = useState<State>("idle");
   const [error, setError] = useState("");
   const [isPending, startTransition] = useTransition();
+  // Whether the shim's window was actually told, which the end states below
+  // say. A shim URL pasted into a tab carries the opener origin but has no
+  // opener, so it falls back to the ordinary redirect or end state.
+  const [toldShim, setToldShim] = useState(false);
 
   /**
    * What the reader pressed approve on, as the sentence names it.
@@ -80,13 +84,16 @@ export function ApproveButtons({
   /**
    * Tell the shim's page the buyer chose, then close like PayPal's popup.
    * Only the origin app/approve/page.tsx vetted can receive it, and the
-   * message says nothing about WHICH choice: the shim asks Studio.
+   * message says nothing about WHICH choice: the shim asks Studio. With no
+   * window to tell (the URL was opened by hand), this does nothing and the
+   * caller carries on as for any other approve page.
    */
   function returnToShim(): boolean {
-    if (!shimOpenerOrigin) return false;
     const opener: Window | null = window.opener;
+    if (!shimOpenerOrigin || !opener) return false;
     const message: SdkShimMessage = { source: SDK_SHIM_MESSAGE_SOURCE, token };
-    opener?.postMessage(message, shimOpenerOrigin);
+    opener.postMessage(message, shimOpenerOrigin);
+    setToldShim(true);
     window.close();
     return true;
   }
@@ -152,7 +159,7 @@ export function ApproveButtons({
               : kind === "setup-token"
                 ? "Your server can now exchange the setup token for a payment token. "
                 : "Your server can now capture it. "}
-          {shimOpenerOrigin ? (
+          {toldShim ? (
             "Your app's window has been told and runs its onApprove next. You can close this window."
           ) : kind === "setup-token" ? (
             "With real PayPal the buyer would return to the setup token's return_url."
@@ -184,7 +191,7 @@ export function ApproveButtons({
               : kind === "setup-token"
                 ? "The setup token stays PAYER_ACTION_REQUIRED: nothing was saved, and the buyer could return later. "
                 : "The order stays PENDING: nothing was approved or charged, and the buyer could return later. "}
-          {shimOpenerOrigin ? (
+          {toldShim ? (
             "Your app's window has been told and runs its onCancel next. You can close this window."
           ) : kind === "setup-token" ? (
             "With real PayPal the buyer would land on the setup token's cancel_url."
