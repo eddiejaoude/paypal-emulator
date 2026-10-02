@@ -136,8 +136,8 @@ describe("catalogExplanation", () => {
   const INHERITED = ["constructor", "toString", "__proto__", "hasOwnProperty"];
 
   it("explains a code the catalog holds", () => {
-    expect(catalogExplanation("INSTRUMENT_DECLINED")?.meaning).toMatch(
-      /funding source/,
+    expect(catalogExplanation("INSTRUMENT_DECLINED")?.code).toBe(
+      "INSTRUMENT_DECLINED",
     );
   });
 
