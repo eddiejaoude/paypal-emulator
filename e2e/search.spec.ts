@@ -1,6 +1,11 @@
 import { existsSync } from "node:fs";
 import { MISSING_CLOUDFLARED_BIN } from "./support/cloudflared";
-import { type APIRequestContext, type Page } from "@playwright/test";
+import {
+  type APIRequestContext,
+  type Page,
+  type Request,
+  type Response,
+} from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { SINK_URL } from "./support/ports";
 import { FOCUSABLE_SELECTOR } from "@/lib/focus-trap";
@@ -100,20 +105,43 @@ async function runCommand(page: Page, query: string, first: string) {
  *
  * 15s, short of the test's 30s budget deliberately: a waiter that dies with
  * the test reports `Test timeout of 30000ms exceeded` and names nothing.
+ *
+ * And when it does time out, it says which half failed and for which
+ * command, because the bare `page.waitForResponse: Timeout 15000ms
+ * exceeded` it used to throw got misread (#628). That failure came from the
+ * tunnel describe's afterEach, its Stop command, but a gate log prints the
+ * TEST's title for a hook failure, so it was filed against the refusal
+ * waiter in the test body. And "no response" is two bugs: the POST never
+ * left the page, so Enter ran nothing (#628 was that one, the stale key
+ * listener #486 fixed), or it left and the server never answered. A request
+ * listener registered in the same tick as the waiter tells them apart.
  */
-function paletteAction(page: Page) {
+function paletteAction(page: Page, command: string): Promise<Response> {
   const { pathname } = new URL(page.url());
-  return page.waitForResponse(
-    (response) => {
-      const request = response.request();
-      return (
-        new URL(response.url()).pathname === pathname &&
-        request.method() === "POST" &&
-        request.headers()["next-action"] !== undefined
+  const isAction = (request: Request) =>
+    new URL(request.url()).pathname === pathname &&
+    request.method() === "POST" &&
+    request.headers()["next-action"] !== undefined;
+  let sent = false;
+  const onRequest = (request: Request) => {
+    if (isAction(request)) sent = true;
+  };
+  page.on("request", onRequest);
+  return page
+    .waitForResponse((response) => isAction(response.request()), {
+      timeout: 15_000,
+    })
+    .catch((error: unknown) => {
+      throw new Error(
+        sent
+          ? `"${command}": its Server Action POST to ${pathname} was sent ` +
+              `but not answered within 15s, so the server half failed.`
+          : `"${command}": no Server Action POST left ${pathname} within ` +
+              `15s, so Enter did not run the action (the client half).`,
+        { cause: error },
       );
-    },
-    { timeout: 15_000 },
-  );
+    })
+    .finally(() => page.off("request", onRequest));
 }
 
 /**
@@ -221,7 +249,7 @@ test.describe("Command palette", () => {
     // because of the dismiss timer: `Fired …` is a success card armed with
     // SUCCESS_DISMISS_MS (components/ui/toast.tsx), but that timer starts
     // when the card is pushed and this assertion is already polling by then.
-    const fired = paletteAction(page);
+    const fired = paletteAction(page, `Fire event: ${EVENT}`);
     await runCommand(page, "capture completed", `Fire event: ${EVENT}`);
     expect((await fired).status()).toBe(200);
 
@@ -271,7 +299,7 @@ test.describe("Command palette", () => {
     test.afterEach(async ({ page }) => {
       await page.goto("/dashboard");
       await openPalette(page);
-      const stopped = paletteAction(page);
+      const stopped = paletteAction(page, "Stop webhook tunnel");
       await runCommand(page, "stop webhook tunnel", "Stop webhook tunnel");
       expect((await stopped).status()).toBe(200);
       // Proven, not assumed, and not through the "Webhook tunnel stopped."
@@ -307,7 +335,7 @@ test.describe("Command palette", () => {
       // build) — while the server has already refused. Measured, and the old
       // nested getByText reported all of that as "element(s) not found" after
       // 30s, naming neither half. It answers in 12-30ms when nothing is wrong.
-      const refusal = paletteAction(page);
+      const refusal = paletteAction(page, "Enable webhook tunnel");
       await runCommand(page, "tunnel", "Enable webhook tunnel");
       expect((await refusal).status()).toBe(200);
 
