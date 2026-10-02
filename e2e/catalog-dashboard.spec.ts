@@ -60,9 +60,15 @@ test.describe("Catalog dashboard", () => {
     await expect(
       page.getByRole("heading", { name: "Catalog", exact: true }),
     ).toBeVisible();
-    // Plans from the sample catalog render.
-    await expect(page.getByText("Pro monthly").first()).toBeVisible();
-    await expect(page.getByText("Pro annual").first()).toBeVisible();
+    // Plans from the sample catalog render. Exact, because the emulator's
+    // seeded plans ("Pro Monthly", "Pro Monthly (14-day trial)") also show on
+    // this page and a substring match would find them instead.
+    await expect(
+      page.getByText("Pro monthly", { exact: true }).first(),
+    ).toBeVisible();
+    await expect(
+      page.getByText("Pro annual", { exact: true }).first(),
+    ).toBeVisible();
     // The generated source is shown.
     await expect(page.getByText("defineCatalog({").first()).toBeVisible();
   });
@@ -217,8 +223,11 @@ export default defineCatalog({ products: {}, plans: {} }) satisfies unknown;
           /Showing the compiled catalog\. paypal\.catalog\.ts could not be evaluated:/,
         ),
       ).toBeVisible();
-      // The committed catalog is what's shown, and it still works.
-      await expect(page.getByText("Pro monthly").first()).toBeVisible();
+      // The committed catalog is what's shown, and it still works. Exact, so
+      // the emulator's seeded "Pro Monthly" rows cannot stand in for it.
+      await expect(
+        page.getByText("Pro monthly", { exact: true }).first(),
+      ).toBeVisible();
     } finally {
       if (original === null) rmSync(CATALOG_FILE, { force: true });
       else writeFileSync(CATALOG_FILE, original);
