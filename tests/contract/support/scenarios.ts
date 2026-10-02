@@ -944,6 +944,29 @@ const billingSteps: ScenarioStep[] = [
     },
   },
   {
+    name: "create a product with an array for its name",
+    request: (context) => ({
+      method: "POST",
+      path: "/v1/catalogs/products",
+      // The other direction from the step above: an array where the
+      // document says string fails PayPal's deserializer, which answers
+      // `/name MALFORMED_REQUEST_JSON` alone, with no `value` and
+      // `links: []` (#662, credentialed). The `type` outside its enum is
+      // the second mistake that answer hides, and it keeps the step a
+      // refusal if the deserializer ever lets the array through, so a run
+      // leaves no product behind either way.
+      json: { name: [], type: "STUDIO_CONTRACT" },
+      requestId: context.requestId("product-array-name"),
+    }),
+    expect: (exchange) => {
+      expect(exchange.status).toBe(400);
+      expect(issues(exchange)).toEqual([
+        { field: "/name", issue: "MALFORMED_REQUEST_JSON" },
+      ]);
+      expectDebugId(exchange);
+    },
+  },
+  {
     name: "create a plan",
     request: (context) => ({
       method: "POST",
