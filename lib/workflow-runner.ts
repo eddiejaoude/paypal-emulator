@@ -806,6 +806,10 @@ export function settleStaleRun(run: WorkflowRun, nowMs: number): WorkflowRun {
   }
 
   const minted = run.requestIds[String(index)];
+  // The key the in-flight call carried: a minted one lives on the run, an
+  // author's explicit one on the record saved before the call went out. Kept
+  // on the settled record so a retry that resends it reads as a replay.
+  const sentKey = minted ?? run.steps[index]?.requestId;
   const explicit =
     step.kind === "request" &&
     Object.keys(step.headers).some(
@@ -840,7 +844,7 @@ export function settleStaleRun(run: WorkflowRun, nowMs: number): WorkflowRun {
             ...notRun(step),
             // Counted when it was saved going out, so not counted again.
             attempts: stored.attempts,
-            ...(minted === undefined ? {} : { requestId: minted }),
+            ...(sentKey === undefined ? {} : { requestId: sentKey }),
             status: "failed",
             error: observed,
           }
@@ -851,7 +855,7 @@ export function settleStaleRun(run: WorkflowRun, nowMs: number): WorkflowRun {
       stepName: step.name,
       check: "Studio",
       observed,
-      ...(minted === undefined ? {} : { requestId: minted }),
+      ...(sentKey === undefined ? {} : { requestId: sentKey }),
     },
   };
   delete settled.staleAfter;

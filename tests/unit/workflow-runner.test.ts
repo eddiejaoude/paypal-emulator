@@ -888,6 +888,48 @@ describe("transitions", () => {
     expect(sent[0]?.headers["PayPal-Request-Id"]).toBe("key-1");
   });
 
+  it("keeps an author-set key through a stop mid-call, so the retry is a replay", async () => {
+    // The step sets PayPal-Request-Id itself, so nothing is minted: the key
+    // lives only on the record saved before the call went out.
+    const definition = oneStep({
+      headers: { "PayPal-Request-Id": "author-key" },
+      assert: [{ kind: "status", equals: 201 }],
+    });
+    const run = start(definition);
+    beginAdvance(run, 0, 1_000);
+    const stopped = fake({
+      answer: () => {
+        throw new Error("Studio stopped");
+      },
+    });
+    await expect(advanceRun(run, stopped.ports)).rejects.toThrow();
+
+    const left = stopped.saved.at(-1);
+    if (!left) throw new Error("nothing was stored");
+    expect(left.requestIds).toEqual({});
+    const stale = settleStaleRun(left, 10 * 60_000);
+    expect(stale.steps[0]).toMatchObject({ requestId: "author-key" });
+    expect(stale.firstFailure).toMatchObject({
+      check: "Studio",
+      requestId: "author-key",
+      observed: expect.stringMatching(
+        /PayPal-Request-Id this step's definition sets/,
+      ),
+    });
+
+    // The first call did arrive, so PayPal answers the resent key with 200.
+    const retried = retryRun(stale, "t");
+    if (!retried.ok) throw new Error(retried.error);
+    const { ports, sent } = fake({ answer: () => json(200, {}) });
+    const done = await advanceRun(retried.run, ports);
+    expect(sent[0]?.headers["PayPal-Request-Id"]).toBe("author-key");
+    expect(done.status).toBe("passed");
+    expect(done.steps[0]?.assertions[0]).toMatchObject({
+      passed: true,
+      observed: expect.stringMatching(/^200 \(a replay/),
+    });
+  });
+
   it("names the step in flight, not the first step of the advance", async () => {
     const { ports } = fake();
     const run = await advanceRun(start(), ports);
