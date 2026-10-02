@@ -550,9 +550,9 @@ export function validationFailure(detail: ValidationDetail): EmulatorResponse {
  * rest of a document that will not be applied.
  *
  * The detail echoes the refused operation as `value` (`"move"`, `"copy"`):
- * the credentialed run of 2026-10-01 (at 3e2daec, #612) showed sandbox
- * sending it on the plan's `move` and `copy` and the product's `move`, where
- * earlier runs compared clean without it.
+ * the credentialed run of 2026-10-01 (at 3e2daec, the #318 run that #612
+ * records) showed sandbox sending it on the plan's `move` and `copy` and the
+ * product's `move`, where earlier runs compared clean without it.
  *
  * Shared by the plan, subscription and product handlers because the name is
  * the FAMILY's and those three publish the same `patch` schema in two
