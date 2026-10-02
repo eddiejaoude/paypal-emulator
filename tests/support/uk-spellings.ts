@@ -19,7 +19,7 @@
  * `modelled`, for the same reason.
  */
 export const UK_SPELLINGS: readonly { uk: RegExp; us: string }[] = [
-  { uk: /\bfulfilment\b/i, us: "fulfillment" },
+  { uk: /\bfulfil(s|ment)?\b/i, us: "fulfill" },
   { uk: /\bfavour(s|ed|ing|able|ably)?\b/i, us: "favor" },
   { uk: /\bbehaviour(s|al)?\b/i, us: "behavior" },
   { uk: /\bcolour(s|ed|ing)?\b/i, us: "color" },
