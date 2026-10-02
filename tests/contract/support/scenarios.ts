@@ -632,6 +632,36 @@ const orderSteps: ScenarioStep[] = [
     },
   },
   {
+    name: "create an order with a three-decimal amount",
+    request: (context) => ({
+      method: "POST",
+      path: "/v2/checkout/orders",
+      json: {
+        intent: "CAPTURE",
+        purchase_units: [
+          {
+            reference_id: "default",
+            amount: { currency_code: "USD", value: "12.345" },
+          },
+        ],
+      },
+      requestId: context.requestId("order-three-decimals"),
+    }),
+    expect: (exchange) => {
+      // A well-formed decimal is past the 400 rules on Orders v2, so the
+      // places are a business refusal: 422 DECIMAL_PRECISION on the value,
+      // not 400 INVALID_PARAMETER_SYNTAX (credentialed, 2026-10-02, #748).
+      expect(exchange.status).toBe(422);
+      expect(text(exchange, "name")).toBe("UNPROCESSABLE_ENTITY");
+      expect(issues(exchange)).toContainEqual({
+        field: "/purchase_units/@reference_id=='default'/amount/value",
+        issue: "DECIMAL_PRECISION",
+      });
+      expectDebugId(exchange);
+    },
+    knownDrift: knownDriftFor("create an order with a three-decimal amount"),
+  },
+  {
     name: "read an order id PayPal never issued",
     request: () => ({
       method: "GET",
