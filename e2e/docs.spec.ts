@@ -1,6 +1,7 @@
 import { expect, test } from "./support/coverage-fixture";
 import { FEATURE_AREAS, FEATURES } from "@/lib/features";
 import { HAND_MAINTAINED_ROUTES } from "../tests/support/hand-maintained-routes";
+import { appPageRoutes } from "./support/routes";
 
 /**
  * The built-in MDX docs: every page renders with its own chrome, the nav
@@ -96,6 +97,108 @@ test.describe("Docs", () => {
     await expect(
       page.getByRole("cell", { name: "Covered", exact: true }),
     ).toBeVisible();
+  });
+
+  // A docs heading's id is slugged by the rule check:docs uses to accept a
+  // `#anchor` link (lib/heading-slug.mjs), so a link the gate passes lands.
+  // Before #677 no heading had an id.
+  test("a docs URL with an anchor opens at its heading", async ({ page }) => {
+    const heading = page.getByRole("heading", {
+      level: 3,
+      name: "Patching an order",
+    });
+
+    await page.goto("/docs/emulator#patching-an-order");
+    await expect(heading).toHaveId("patching-an-order");
+    await expect(heading).toBeInViewport();
+  });
+
+  // An in-page `#anchor` used to render with target="_blank", so it opened a
+  // second tab at the top of the page instead of scrolling this one.
+  test("an in-page anchor link scrolls its heading into view in this tab", async ({
+    page,
+    context,
+  }) => {
+    const heading = page.getByRole("heading", {
+      level: 3,
+      name: "Patching an order",
+    });
+
+    await page.goto("/docs/emulator");
+    await expect(heading).not.toBeInViewport();
+    await page
+      .getByRole("article")
+      .getByRole("link", { name: "patching", exact: true })
+      .click();
+    await expect(page).toHaveURL(/\/docs\/emulator#patching-an-order$/);
+    await expect(heading).toBeInViewport();
+    expect(context.pages()).toHaveLength(1);
+  });
+
+  test("a link to a heading on another docs page lands on it", async ({
+    page,
+  }) => {
+    await page.goto("/docs/failure-simulation");
+    await page
+      .getByRole("article")
+      .getByRole("link", { name: "emulator page", exact: true })
+      .click();
+    await expect(page).toHaveURL(/\/docs\/emulator#idempotent-replay$/);
+    await expect(
+      page.getByRole("heading", { level: 3, name: "Idempotent replay" }),
+    ).toBeInViewport();
+  });
+
+  // check:docs proves each anchor against the Markdown source; this proves it
+  // against what /docs actually serves, for every anchor link on every docs
+  // route (the same filesystem walk the gate uses, so a page missing from
+  // PAGES above is still swept).
+  test("every docs anchor link targets an id on its page, and heading ids are unique", async ({
+    page,
+  }) => {
+    const docsRoutes = appPageRoutes().filter(
+      (route) => route === "/docs" || route.startsWith("/docs/"),
+    );
+    const idsByPage = new Map<string, Set<string>>();
+    const links: Array<{ from: string; href: string }> = [];
+    // A heading id is a slug of its text, so two headings with the same text
+    // on one page share an id and an anchor lands on the first. Neither
+    // check:docs (a Set of slugs) nor the `has` check below would notice.
+    const duplicateIds: Array<{ page: string; id: string }> = [];
+    for (const path of docsRoutes) {
+      await page.goto(path);
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      const ids = await page
+        .locator("[id]")
+        .evaluateAll((els) => els.map((el) => el.id));
+      idsByPage.set(path, new Set(ids));
+      const headingIds = await page
+        .locator("article :is(h1, h2, h3, h4, h5, h6)[id]")
+        .evaluateAll((els) => els.map((el) => el.id));
+      for (const [index, id] of headingIds.entries()) {
+        if (headingIds.indexOf(id) !== index) {
+          duplicateIds.push({ page: path, id });
+        }
+      }
+      const hrefs = await page
+        .locator("article a[href]")
+        .evaluateAll((as) => as.map((a) => a.getAttribute("href") ?? ""));
+      for (const href of hrefs) {
+        if (href.startsWith("#") || /^\/docs[^#]*#/.test(href)) {
+          links.push({ from: path, href });
+        }
+      }
+    }
+
+    const broken = links.filter(({ from, href }) => {
+      const [target = "", anchor = ""] = href.split("#");
+      return !idsByPage.get(target || from)?.has(decodeURIComponent(anchor));
+    });
+    expect(broken).toEqual([]);
+    expect(duplicateIds).toEqual([]);
+    // A sweep that finds no anchor links has stopped looking, not started
+    // passing.
+    expect(links.length).toBeGreaterThan(0);
   });
 
   test("a docs code block copies the whole snippet", async ({
@@ -225,19 +328,18 @@ test.describe("Docs", () => {
     ).toEqual([]);
     expect(cells.filter((cell) => /[\u2014\u2013]/.test(cell))).toEqual([]);
 
-    // The evidence the page exists to show: the part of the money path no
-    // contract step reaches carries the words and the reason, not a blank.
-    // Item 7 of #283; the reason moved to the card authorization gap in #624.
+    // The evidence the page exists to show, on the part of the money path
+    // the contract steps reached last: the void row names the run that
+    // compared it, not a blank. Item 7 of #283; a card authorization reached
+    // it in #691.
     const voidRow = article.getByRole("row").filter({
       has: page.getByRole("rowheader", {
         name: "POST /v2/payments/authorizations/{id}/void",
       }),
     });
     await expect(voidRow).toHaveCount(1);
-    await expect(voidRow).toContainText(
-      "not verified: sandbox authorizes a card AUTHORIZE order in its create call",
-    );
-    await expect(voidRow).toContainText("#691");
+    await expect(voidRow).toContainText("46f67a5 on 2026-10-02");
+    await expect(voidRow).toContainText("credentialed Orders v2 runs for #691");
   });
 
   // The example lives in its own nav section and is linked from the index, so

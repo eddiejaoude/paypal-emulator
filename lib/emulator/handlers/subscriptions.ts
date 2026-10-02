@@ -31,15 +31,14 @@ import {
 } from "@/lib/subscription-status";
 import {
   AMOUNT_VALUE,
+  captureAmount,
   currencyCode,
-  invalid,
   matches,
   moneyValue,
   required,
   SUBSCRIPTIONS_V1_ISSUES,
   unsupportedPatchOperation,
   validate,
-  type ValidationDetail,
 } from "@/lib/emulator/validate";
 import {
   asObject,
@@ -296,7 +295,7 @@ export async function handleSubscriptionAction(
       required(
         "/reason",
         body.reason,
-        `The reason for ${action === "suspend" ? "suspending" : "cancelling"} the subscription.`,
+        `The reason for ${action === "suspend" ? "suspending" : "canceling"} the subscription.`,
       ),
     ]);
     if (invalid) return invalid;
@@ -389,7 +388,9 @@ export async function handleSubscriptionAction(
  * sandbox answered here for a code or a value that is not one (#228) is the
  * same name the pre-dispatch gate answers for the same two fields on every
  * other API. The one name this endpoint adds is `INVALID_CAPTURE_AMOUNT`,
- * which `captureAmount` below says when and why.
+ * for every amount that is not greater than zero; `captureAmount` in
+ * lib/emulator/validate.ts says when and why, and why the pre-dispatch gate
+ * runs it too.
  */
 export async function handleCaptureSubscription(
   id: string,
@@ -412,6 +413,9 @@ export async function handleCaptureSubscription(
     // `money.value` needs digits, so its own pattern refuses `""` and
     // `"   "` pre-dispatch; what it does NOT refuse is `-29.00` and
     // `29.000`, which is all this rule is here for.
+    //
+    // `captureAmount` comes after it, so INVALID_PARAMETER_VALUE stays at
+    // `details[0]` when a value earns both, and `0` earns it alone.
     moneyValue(
       "/amount/value",
       amountObj.value,
@@ -482,42 +486,6 @@ export async function handleCaptureSubscription(
   // 202 Accepted with no body: PayPal accepts the charge for processing
   // rather than answering with its result.
   return { status: 202, body: null };
-}
-
-/**
- * The capture endpoint's own word for an amount it cannot collect.
- *
- * Measured credentialed against sandbox (#318 recorded the pair; #611
- * re-probed it on 2026-10-02 with `-29.00`, `-0.01`, `-5`, `-.5`,
- * `-29.000` and `-1e3`): every negative value answers 400 with TWO details
- * on `/amount/value`, INVALID_PARAMETER_VALUE and INVALID_CAPTURE_AMOUNT,
- * each echoing the value. Sandbox's ORDER between the two is not stable: the
- * same `-29.00` came back in both orders across six identical requests,
- * so there is no order to copy. This one keeps INVALID_PARAMETER_VALUE
- * first, where `details[0]` already was before this rule existed and where
- * a client that branches on the first detail has been reading it.
- *
- * Negative only, by design of this change, and only the negatives the
- * published `money.value` pattern lets through: one it refuses itself
- * (`-1e3`, exponent notation) is answered by the pre-dispatch gate in
- * lib/emulator/openapi/index.ts, never reaches this rule, and still
- * carries INVALID_PARAMETER_VALUE alone. The same probe showed sandbox's
- * rule is wider (`0`, `0.00`, `-0`, `-1e3`, `abc`, `""` and `"   "` carry
- * INVALID_CAPTURE_AMOUNT too, and `0` carries nothing else), which #718
- * tracks; `29.000` and `1e3` carry INVALID_PARAMETER_VALUE alone.
- *
- * The description is Studio's: sandbox sends the message key
- * `subscription.capture.amount.invalid`, and nothing branches on it.
- */
-function captureAmount(value: unknown): ValidationDetail | null {
-  return typeof value === "string" && Number(value) < 0
-    ? invalid(
-        "INVALID_CAPTURE_AMOUNT",
-        "/amount/value",
-        "The capture amount must be greater than zero.",
-        value,
-      )
-    : null;
 }
 
 /**

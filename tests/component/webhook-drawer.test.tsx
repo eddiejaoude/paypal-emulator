@@ -2,8 +2,10 @@
  * The webhook drawer's motion contract (#523): a directed pipeline for the
  * four independent delivery states, evidence links for the ids the payload
  * carries, an optimistic row while a retry is in flight, retry feedback
- * whose geometry cannot move, and the re-verify button's failure feedback
- * (#573).
+ * whose geometry cannot move, the re-verify button's failure feedback
+ * (#573), a settled re-verify outcome that survives the footer swap
+ * (#651), and focus that stays on the footer button through either action
+ * (#738).
  *
  * jsdom cannot see a media query or play a transition, so what is asserted
  * here is the mechanism, not the pixels: the `starting:` entry styles and
@@ -195,21 +197,21 @@ describe("evidence in the meta grid", () => {
     expect(
       screen
         .getByRole("link", {
-          name: "Inspect the journey for ORD-RELATED-1",
+          name: "Inspect journey for ORD-RELATED-1",
         })
         .getAttribute("href"),
     ).toBe("/dashboard/journeys/ORD-RELATED-1");
     expect(
       screen
         .getByRole("link", {
-          name: "Inspect the journey for SUB-RELATED-1",
+          name: "Inspect journey for SUB-RELATED-1",
         })
         .getAttribute("href"),
     ).toBe("/dashboard/journeys/SUB-RELATED-1");
     // And the delivery's own resource keeps its link too.
     expect(
       screen.getByRole("link", {
-        name: "Inspect the journey for CAP-TEST-1",
+        name: "Inspect journey for CAP-TEST-1",
       }),
     ).toBeTruthy();
   });
@@ -441,6 +443,39 @@ describe("the retry button's fixed feedback", () => {
     );
   });
 
+  it("keeps focus on the busy retry button and sends one forward for two presses", async () => {
+    let resolveForward: (res: Response) => void = () => {};
+    fetchMock.mockImplementation(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolveForward = resolve;
+        }),
+    );
+    await openDrawer(event());
+    const retry = screen.getByRole("button", { name: /Retry forward/ });
+    retry.focus();
+
+    fireEvent.click(retry);
+
+    expect(retry.textContent).toContain("Forwarding…");
+    // A browser moves focus off a control that turns `disabled` while
+    // focused, out of the dialog (#738), so busy is aria-disabled instead.
+    expect(retry.hasAttribute("disabled")).toBe(false);
+    expect(retry.getAttribute("aria-disabled")).toBe("true");
+    expect(document.activeElement).toBe(retry);
+    fireEvent.click(retry);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      resolveForward(
+        new Response(JSON.stringify({ ok: true }), { status: 200 }),
+      );
+    });
+    await waitFor(() => expect(retry.textContent).toContain("Forwarded"));
+    expect(retry.getAttribute("aria-disabled")).toBeNull();
+    expect(document.activeElement).toBe(retry);
+  });
+
   it("announces the full fallback when a failed route response carries an empty message", async () => {
     fetchMock.mockResolvedValue(
       new Response(JSON.stringify({ message: "" }), { status: 500 }),
@@ -512,11 +547,9 @@ describe("the retry button's fixed feedback", () => {
       }),
     );
 
-    expect(
-      screen
-        .getByRole("button", { name: /Retry forward/ })
-        .getAttribute("disabled"),
-    ).not.toBeNull();
+    const retry = screen.getByRole("button", { name: /Retry forward/ });
+    expect(retry.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(retry);
     expect(screen.getByText(/Retry is disabled/)).toBeTruthy();
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -557,19 +590,6 @@ describe("the re-verify button's failure feedback", () => {
     ).toBeTruthy();
   });
 
-  it("announces a settled detail when the answer has no message", async () => {
-    const detail = "PayPal rejected the verification request itself.";
-    await reverifyWith(
-      new Response(JSON.stringify({ verification: "unverified", detail }), {
-        status: 200,
-      }),
-    );
-
-    await waitFor(() =>
-      expect(screen.getByRole("status").textContent).toBe(detail),
-    );
-  });
-
   it("announces the actionable fallback when message and detail are empty", async () => {
     await reverifyWith(
       new Response(JSON.stringify({ message: "", detail: "" }), {
@@ -592,5 +612,148 @@ describe("the re-verify button's failure feedback", () => {
         `Studio could not re-verify this held webhook event's signature. ${DEV_SERVER_NEXT_STEP}`,
       ),
     );
+  });
+
+  it("keeps focus on the busy button and asks PayPal once for two presses", async () => {
+    let resolveAnswer: (res: Response) => void = () => {};
+    fetchMock.mockImplementation(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolveAnswer = resolve;
+        }),
+    );
+    await openDrawer(held());
+    const reverify = screen.getByTestId("reverify-button");
+    reverify.focus();
+
+    fireEvent.click(reverify);
+
+    expect(reverify.textContent).toContain("Asking PayPal…");
+    expect(reverify.hasAttribute("disabled")).toBe(false);
+    expect(reverify.getAttribute("aria-disabled")).toBe("true");
+    expect(document.activeElement).toBe(reverify);
+    fireEvent.click(reverify);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      resolveAnswer(new Response(JSON.stringify({}), { status: 503 }));
+    });
+    await waitFor(() =>
+      expect(reverify.textContent).toContain("Re-verify signature"),
+    );
+    expect(reverify.getAttribute("aria-disabled")).toBeNull();
+    expect(document.activeElement).toBe(reverify);
+  });
+});
+
+describe("the re-verify outcome once PayPal settles the delivery", () => {
+  const held = () => event({ verification: "verification-pending" });
+  const detail = "PayPal rejected the verification request itself.";
+
+  // Each row is a settled answer: the reload after re-verify returns an event
+  // that is no longer held, so the footer leaves the re-verify branch (#651).
+  it.each([
+    {
+      settled: "verified and forwarded",
+      answer: { verification: "verified", forwarded: true },
+      reloaded: event({ verification: "verified" }),
+      text: "Verified by PayPal and forwarded to your app.",
+    },
+    {
+      settled: "verified, not forwarded",
+      answer: { verification: "verified", forwarded: false },
+      reloaded: event({ verification: "verified", status: "PENDING" }),
+      text: "Verified by PayPal.",
+    },
+    {
+      settled: "failed",
+      answer: { verification: "failed", blockReason: "signature-failed" },
+      reloaded: event({
+        verification: "failed",
+        status: "BLOCKED",
+        blockReason: "signature-failed",
+      }),
+      text: "PayPal says this signature does NOT verify. Not forwarded.",
+    },
+    {
+      settled: "unverified, with only a detail",
+      answer: { verification: "unverified", detail },
+      reloaded: event({
+        verification: "unverified",
+        status: "BLOCKED",
+        blockReason: "unverified-tunnel",
+      }),
+      text: detail,
+    },
+  ])(
+    "keeps the $settled outcome in the same live region after the footer swaps",
+    async ({ answer, reloaded, text }) => {
+      await openDrawer(held());
+      // The live region exists before the answer does, so the answer is
+      // announced as a change to it.
+      const status = screen.getByRole("status");
+      actions.detail.mockResolvedValue(reloaded);
+      fetchMock.mockResolvedValue(
+        new Response(JSON.stringify(answer), { status: 200 }),
+      );
+      const reverify = screen.getByTestId("reverify-button");
+      reverify.focus();
+
+      fireEvent.click(reverify);
+
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: /Retry forward/ }),
+        ).toBeTruthy(),
+      );
+      expect(actions.detail).toHaveBeenCalledTimes(2);
+      expect(screen.queryByTestId("reverify-button")).toBeNull();
+      expect(screen.getByRole("status")).toBe(status);
+      expect(status.textContent).toBe(text);
+      // The swap keeps the one footer button, focus included: a remount, or
+      // a refused retry that turned `disabled`, would drop it out of the
+      // dialog (#738).
+      const retry = screen.getByRole("button", { name: /Retry forward/ });
+      expect(retry).toBe(reverify);
+      expect(retry.hasAttribute("disabled")).toBe(false);
+      expect(document.activeElement).toBe(retry);
+    },
+  );
+
+  it("does not bring the outcome back once the retry banner resets", async () => {
+    await openDrawer(held());
+    actions.detail.mockResolvedValue(event({ verification: "verified" }));
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ verification: "verified" }), {
+        status: 200,
+      }),
+    );
+    fireEvent.click(screen.getByTestId("reverify-button"));
+    const retry = await screen.findByRole("button", { name: /Retry forward/ });
+    const status = screen.getByRole("status");
+    expect(status.textContent).toBe("Verified by PayPal.");
+
+    // The retry banner resets to idle after 3s. Only then would a re-verify
+    // answer left in state reappear, so the clock has to reach that reset.
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      fetchMock.mockResolvedValueOnce(
+        new Response(JSON.stringify({ ok: true }), { status: 200 }),
+      );
+      fireEvent.click(retry);
+      await waitFor(() =>
+        expect(status.textContent).toBe(
+          "Recorded. The newest attempt is at the bottom of the timeline.",
+        ),
+      );
+
+      await act(() => vi.advanceTimersByTimeAsync(3_000));
+      expect(
+        screen.getByRole("button", { name: /Retry forward/ }),
+      ).toBeTruthy();
+      expect(status.textContent).toBe("");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -1,6 +1,5 @@
-import { type APIRequestContext } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
-import { authed, capturedOrder, MOCK } from "./support/api";
+import { authed, disputedCapture, MOCK } from "./support/api";
 
 /**
  * The two adjudication buttons on the Disputes page — `adjudicateDispute`,
@@ -12,43 +11,14 @@ import { authed, capturedOrder, MOCK } from "./support/api";
  * @action adjudicateDispute
  */
 
-/** A captured order that disputes itself: the emulator's .79 amounts do. */
-async function disputedCapture(
-  request: APIRequestContext,
-  amount: string,
-): Promise<{ orderId: string; captureId: string; disputeId: string }> {
-  const orderId = await capturedOrder(request, { amount });
-  const captureId = orderId.replace(/^ORD-/, "CAP-");
-
-  let disputeId = "";
-  await expect(async () => {
-    const list = await request.get(`${MOCK}/v1/customer/disputes`, {
-      headers: await authed(request),
-    });
-    const { items } = (await list.json()) as {
-      items: Array<{
-        dispute_id: string;
-        disputed_transactions: Array<{ seller_transaction_id: string }>;
-      }>;
-    };
-    const found = items.find((d) =>
-      d.disputed_transactions.some(
-        (t) => t.seller_transaction_id === captureId,
-      ),
-    );
-    expect(found).toBeTruthy();
-    disputeId = found?.dispute_id ?? "";
-  }).toPass({ timeout: 5_000 });
-
-  return { orderId, captureId, disputeId };
-}
-
 test.describe("Dispute adjudication from the dashboard", () => {
   test("Win as seller settles the dispute and leaves the money captured", async ({
     page,
     request,
   }) => {
-    const { captureId, disputeId } = await disputedCapture(request, "24.79");
+    const { captureId, disputeId } = await disputedCapture(request, {
+      amount: "24.79",
+    });
 
     await page.goto("/dashboard/disputes");
     const row = page.locator(`tr[id="${disputeId}"]`);
@@ -74,10 +44,9 @@ test.describe("Dispute adjudication from the dashboard", () => {
     page,
     request,
   }) => {
-    const { orderId, captureId, disputeId } = await disputedCapture(
-      request,
-      "25.79",
-    );
+    const { orderId, captureId, disputeId } = await disputedCapture(request, {
+      amount: "25.79",
+    });
 
     await page.goto("/dashboard/disputes");
     const row = page.locator(`tr[id="${disputeId}"]`);

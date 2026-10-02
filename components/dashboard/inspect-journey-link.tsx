@@ -13,6 +13,12 @@ import { cn } from "@/lib/cn";
  * app/ and components/, so a label moved into a lib module would read as
  * documented but unrendered.
  *
+ * The accessible name STARTS with the visible label and ends with the id
+ * (#690): WCAG 2.2 SC 2.5.3 Label in Name, so a speech user who says "click
+ * Inspect journey" matches the name, while a screen reader still tells the
+ * links apart by the id. The old "Inspect the journey for <id>" split the
+ * label with "the", so the name never contained what the link shows.
+ *
  * `className` carries the one difference between the sites: the link size
  * (text-xs or text-[11px]) and the odd margin, so everything else stays here.
  */
@@ -28,7 +34,7 @@ export function InspectJourneyLink({
       href={`/dashboard/journeys/${encodeURIComponent(id)}`}
       variant="link"
       className={cn("text-blue-400 hover:text-blue-300", className)}
-      aria-label={`Inspect the journey for ${id}`}
+      aria-label={`Inspect journey for ${id}`}
     >
       Inspect journey
     </ButtonLink>

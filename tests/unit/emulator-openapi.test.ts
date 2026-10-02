@@ -362,6 +362,111 @@ describe("the 400 it answers with", () => {
       ),
     ).toBeNull();
   });
+
+  it("answers a structure where a string belongs alone, first in body order, with no value or link on a v1 family", () => {
+    // Sandbox, credentialed for #662: the deserializer's refusal is the only
+    // detail (the bad `type` goes unreported), the first structure in the
+    // BODY's order wins, and the v1 envelope carries `links: []`.
+    const refusal = specValidationFailure(
+      "POST",
+      ["v1", "catalogs", "products"],
+      { type: "BOGUS", description: [], name: {} },
+      NO_QUERY,
+    );
+    expect(refusal?.status).toBe(400);
+    // `toStrictEqual`, so a `value` echo on the detail fails it.
+    expect(refusal?.body).toStrictEqual({
+      name: "INVALID_REQUEST",
+      message:
+        "Request is not well-formed, syntactically incorrect, or violates schema.",
+      debug_id: expect.stringMatching(/^mock-/),
+      details: [
+        {
+          field: "/description",
+          location: "body",
+          issue: "MALFORMED_REQUEST_JSON",
+          description: "The request JSON is not well formed.",
+        },
+      ],
+      links: [],
+    });
+  });
+
+  it("points at an array member by index, where the walker addresses it by identity", () => {
+    // `/billing_cycles/0/tenure_type` at sandbox (#662), where the walker's
+    // own pointer for that cycle is `@sequence==1`.
+    expect(
+      violations("POST", ["v1", "billing", "plans"], {
+        product_id: "PROD-1",
+        name: "Plan",
+        billing_cycles: [
+          {
+            frequency: { interval_unit: "MONTH", interval_count: 1 },
+            tenure_type: [],
+            sequence: 1,
+            total_cycles: 0,
+          },
+        ],
+        payment_preferences: {},
+      }).map((d) => [d.field, d.issue]),
+    ).toEqual([["/billing_cycles/0/tenure_type", "MALFORMED_REQUEST_JSON"]]);
+  });
+
+  it("keeps the information link on Orders v2's answer to the same mistake", () => {
+    const refusal = specValidationFailure(
+      "POST",
+      ["v2", "checkout", "orders"],
+      { intent: [], purchase_units: [] },
+      NO_QUERY,
+    );
+    const body = refusal?.body as {
+      details: ValidationDetail[];
+      links: Array<{ rel: string; encType?: string }>;
+    };
+    expect(body.details.map((d) => [d.field, d.issue])).toEqual([
+      ["/intent", "MALFORMED_REQUEST_JSON"],
+    ]);
+    expect(body.links).toEqual([
+      expect.objectContaining({
+        rel: "information_link",
+        encType: "application/json",
+      }),
+    ]);
+  });
+
+  it("answers it on the capture refund in that route's VALIDATION_ERROR envelope", () => {
+    // Verbatim from sandbox for a platform fee's `currency_code: {}` (#662):
+    // Jackson's message, a dotted field with the array index spelled `null`.
+    const refusal = specValidationFailure(
+      "POST",
+      ["v2", "payments", "captures", "CAP-1", "refund"],
+      {
+        payment_instruction: {
+          platform_fees: [
+            { amount: { currency_code: "USD", value: "1.00" } },
+            { amount: { currency_code: {}, value: "1.00" } },
+          ],
+        },
+        amount: { currency_code: "USD", value: "BOGUS" },
+      },
+      NO_QUERY,
+    );
+    expect(refusal?.status).toBe(400);
+    expect(refusal?.body).toEqual({
+      name: "VALIDATION_ERROR",
+      details: [
+        {
+          field: "payment_instruction.platform_fees.null.amount.currency_code",
+          issue:
+            "Cannot deserialize value of type `java.lang.String` from Object value (token `JsonToken.START_OBJECT`)",
+        },
+      ],
+      message: "Invalid request. See details.",
+      information_link:
+        "https://developer.paypal.com/docs/api/payments/#errors",
+      debug_id: expect.stringMatching(/^mock-/),
+    });
+  });
 });
 
 describe("the body a handler is given", () => {
@@ -601,7 +706,7 @@ describe("Orders v2", () => {
     ]);
   });
 
-  it("reads a number or boolean where PayPal wants a string as its text, and a structure as a syntax error", () => {
+  it("reads a number or boolean where PayPal wants a string as its text, and refuses a structure", () => {
     // Sandbox coerces the scalar and validates the text (#313,
     // credentialed): `amount.value: 10` is accepted, and
     // `currency_code: true` answers INVALID_STRING_LENGTH with
@@ -620,11 +725,7 @@ describe("Orders v2", () => {
       ],
     ]);
     expect(order({ currency_code: "USD", value: ["25.00"] })).toEqual([
-      [
-        "/purchase_units/@reference_id=='default'/amount/value",
-        "INVALID_PARAMETER_SYNTAX",
-        '["25.00"]',
-      ],
+      ["/purchase_units/0/amount/value", "MALFORMED_REQUEST_JSON", undefined],
     ]);
   });
 
@@ -921,7 +1022,8 @@ describe("Subscriptions v1", () => {
     // rows are the recorded divergences:
     //
     //   `capture_type: ""`    INVALID_CAPTURE_TYPE — measured
-    //   `value: ""`, `"   "`  INVALID_PARAMETER_VALUE — measured for `""`
+    //   `value: ""`, `"   "`  INVALID_PARAMETER_VALUE and, beside it,
+    //                         INVALID_CAPTURE_AMOUNT — both measured (#718)
     //   `amount: ""`          sandbox: INVALID_PARAMETER_VALUE
     //   `amount: "29.00"`     sandbox: MALFORMED_REQUEST_JSON
     //   `note: "   "`         three characters, `^.*$`: taken by both
@@ -941,11 +1043,17 @@ describe("Subscriptions v1", () => {
       [{ capture_type: "" }, [["/capture_type", "INVALID_CAPTURE_TYPE"]]],
       [
         { amount: { currency_code: "USD", value: "" } },
-        [["/amount/value", "INVALID_PARAMETER_VALUE"]],
+        [
+          ["/amount/value", "INVALID_PARAMETER_VALUE"],
+          ["/amount/value", "INVALID_CAPTURE_AMOUNT"],
+        ],
       ],
       [
         { amount: { currency_code: "USD", value: "   " } },
-        [["/amount/value", "INVALID_PARAMETER_VALUE"]],
+        [
+          ["/amount/value", "INVALID_PARAMETER_VALUE"],
+          ["/amount/value", "INVALID_CAPTURE_AMOUNT"],
+        ],
       ],
       [{ amount: "" }, [["/amount", "INVALID_PARAMETER_SYNTAX"]]],
       [{ amount: "29.00" }, [["/amount", "INVALID_PARAMETER_SYNTAX"]]],
@@ -1237,7 +1345,7 @@ describe("the walker itself", () => {
         schemas,
         SHAPE_NAMED_ISSUES,
       ).map((d) => [d.field, d.issue]),
-    ).toEqual([["/tags/0", "INVALID_PARAMETER_SYNTAX"]]);
+    ).toEqual([["/tags/0", "MALFORMED_REQUEST_JSON"]]);
   });
 
   it("treats an explicit null as absent, the way PayPal's required check does", () => {

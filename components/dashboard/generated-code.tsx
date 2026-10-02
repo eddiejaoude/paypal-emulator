@@ -139,9 +139,10 @@ export function GeneratedCode({
         >
           <p className="text-xs text-zinc-400">
             Sends the call through Studio&apos;s proxy, which forwards it to the
-            current API target and records it on API Requests. The Authorization
-            header names PAYPAL_ACCESS_TOKEN where Studio holds only a mask of
-            the token.
+            current API target and records it on API Requests. Studio holds only
+            a mask of the credential, so the command reads it from your shell:
+            PAYPAL_ACCESS_TOKEN for a bearer call, or PAYPAL_CLIENT_ID and
+            PAYPAL_CLIENT_SECRET for a token exchange.
           </p>
           {curlCard}
         </div>

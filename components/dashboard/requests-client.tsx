@@ -81,7 +81,9 @@ function proxyOrigin(): string {
 /**
  * Rebuild a recorded request as a runnable curl command against the proxy.
  * The stored Authorization value is redacted, so the command reads the token
- * from $PAYPAL_ACCESS_TOKEN, which the shell expands — safe to paste anywhere.
+ * from $PAYPAL_ACCESS_TOKEN (or, for the token exchange's Basic credential,
+ * $PAYPAL_CLIENT_ID and $PAYPAL_CLIENT_SECRET), which the shell expands —
+ * safe to paste anywhere.
  */
 function curlFor(log: ApiLogEntry): string {
   return buildCurlCommand({
@@ -529,7 +531,7 @@ function ExportToolbar({
           )
         }
         disabled={chosen.length === 0}
-        title="Postman Collection v2.1: runnable once you set PAYPAL_ACCESS_TOKEN"
+        title="Postman Collection v2.1: runnable once you set PAYPAL_ACCESS_TOKEN, or PAYPAL_CLIENT_ID and PAYPAL_CLIENT_SECRET for a token exchange"
       >
         Export Postman
       </Button>
@@ -653,7 +655,18 @@ export function RequestsClient({
                   className="h-3.5 w-3.5 accent-blue-500"
                 />
               </th>
-              <th className="w-8 px-3 py-3.5" />
+              {/* Named for a screen reader only: each row's expand button
+                  carries its own label, so the visible header stays empty,
+                  but an unnamed column is announced as nothing (axe
+                  empty-table-header, #640; payments did the same in #514).
+                  `relative` makes this cell the sr-only label's containing
+                  block, as on the webhooks feed: without it the absolutely
+                  positioned label escapes the overflow-x-auto wrapper, and
+                  only this column's place near the left edge keeps it from
+                  scrolling the whole document sideways on a phone. */}
+              <th className="relative w-8 px-3 py-3.5">
+                <span className="sr-only">Details</span>
+              </th>
               <th className="px-4 py-3.5 text-left font-medium text-zinc-400">
                 Request
               </th>

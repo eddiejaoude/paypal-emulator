@@ -6,8 +6,7 @@ The request contracts `lib/emulator/openapi/` validates emulated requests
 against, sliced out of PayPal's published OpenAPI documents. Not every
 emulated request meets one: two of the families below are vendored with their
 gate off (see Deliberate omissions), and some routes the emulator serves have
-no slice here at all, either because PayPal publishes no contract for them or
-because slicing one would buy nothing while their family is ungated.
+no slice here at all, because PayPal publishes no contract for them.
 `tests/unit/emulator-openapi.test.ts` lists every ungated route with its
 reason.
 
@@ -20,8 +19,8 @@ reason.
 | `payments_payment_v2`       | `openapi/payments_payment_v2.json`       | 2.12        |          6 |   9,445 | `ecd8bc60e133bd4b…` |
 | `billing_subscriptions_v1`  | `openapi/billing_subscriptions_v1.json`  | 1.8         |         16 |  33,297 | `ef9d5dd5d81fba9d…` |
 | `catalogs_products_v1`      | `openapi/catalogs_products_v1.json`      | 1.0         |          4 |  20,057 | `32a729f6373cf2f2…` |
-| `customer_disputes_v1`      | `openapi/customer_disputes_v1.json`      | 1.11        |          4 |   3,114 | `a72134c1a48d800f…` |
-| `notifications_webhooks_v1` | `openapi/notifications_webhooks_v1.json` | 1.11        |          8 |   8,429 | `4702a4c2601a087c…` |
+| `customer_disputes_v1`      | `openapi/customer_disputes_v1.json`      | 1.11        |          9 |   9,279 | `a72134c1a48d800f…` |
+| `notifications_webhooks_v1` | `openapi/notifications_webhooks_v1.json` | 1.11        |          8 |   8,315 | `4702a4c2601a087c…` |
 | `vault_payment_tokens_v3`   | `openapi/vault_payment_tokens_v3.json`   | 3.4         |          6 |  22,125 | `acac6fb026868e36…` |
 | `reporting_transactions_v1` | `openapi/reporting_transactions_v1.json` | 1.9         |          1 |     930 | `40f2af0c02c204dd…` |
 | `invoicing_v2`              | `openapi/invoicing_v2.json`              | 2.6         |          9 |  31,731 | `b38ec179b0a904ee…` |
@@ -58,11 +57,12 @@ inferred from a missing key: `null` when the operation publishes no body at
 all, `{ schema }` for the `application/json` schema this gate validates
 against, and `{ mediaTypes }` for a body PayPal publishes only in some
 other type. The third answer belongs to an ungated slice alone, and
-`POST /v1/customer/disputes/{id}/accept-claim` (`multipart/form-data`) is
-the only operation with it at this pin: `npm run paypal:vendor` fails
-rather than let a gated family vendor a body the gate would skip, and it
-fails the same way on an `application/json` entry that carries no schema,
-because a route cannot report as gated while nothing checks its body.
+`POST /v1/customer/disputes/{id}/accept-claim`, `…/provide-evidence` and
+`…/send-message` (`multipart/form-data`) are the only operations with it
+at this pin: `npm run paypal:vendor` fails rather than let a gated family
+vendor a body the gate would skip, and it fails the same way on an
+`application/json` entry that carries no schema, because a route cannot
+report as gated while nothing checks its body.
 
 The API Explorer's catalog records the same fact in its own vocabulary,
 `requestBody.kind: "json" | "unsupported"` with the media types named
@@ -102,8 +102,9 @@ gate only has to know whether there is a schema to walk.
   was briefly gated on the strength of its 400 responses' _description_
   matching `error_400`'s; a description is boilerplate prose and binds
   nothing, and the credentialed run above is what settled it.
-  `POST /v1/customer/disputes/{id}/accept-claim` has no body schema here
-  for a second reason: PayPal publishes only `multipart/form-data` for it.
+  `POST /v1/customer/disputes/{id}/accept-claim`, `…/provide-evidence`
+  and `…/send-message` have no body schema here for a second reason:
+  PayPal publishes only `multipart/form-data` for them.
 
 - **`order_tracker_request.capture_id`'s width and prefix.** It keeps
   `required` and `type` and loses `minLength: 1`, `maxLength: 50` and

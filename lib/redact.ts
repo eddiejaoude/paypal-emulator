@@ -77,7 +77,9 @@ const TOKEN_RESPONSE_VISIBLE_KEYS: Record<string, true> = {
  */
 function isSecretKey(key: string, parentKey: string | null): boolean {
   const name = key.toLowerCase();
-  if (SECRET_KEYS[name]) return true;
+  // Own keys only: SECRET_KEYS is an object literal, so a field named
+  // `constructor` would find Object's member and be masked as a credential.
+  if (Object.hasOwn(SECRET_KEYS, name)) return true;
   return name === "number" && parentKey?.toLowerCase() === "card";
 }
 

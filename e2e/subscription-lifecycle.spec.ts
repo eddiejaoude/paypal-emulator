@@ -1053,6 +1053,20 @@ test.describe("Subscribers list paging", () => {
     await expect(page.locator(`tr[id="${rowId(101)}"]`)).toBeInViewport();
   });
 
+  // The same link opened as a document (new tab, pasted, bookmarked). The
+  // page streams, so its redirect arrives as a meta tag that Next turns into
+  // a hard location.replace(), and that load ended on the right URL and page
+  // with the window still at the top (#716).
+  test("a subscriber link opened as a document lands on the row", async ({
+    page,
+  }) => {
+    await page.goto(`/dashboard/subscriptions?subscription=${rowId(TOTAL)}`);
+    await expect(page).toHaveURL(
+      `/dashboard/subscriptions?page=2#${rowId(TOTAL)}`,
+    );
+    await expect(page.locator(`tr[id="${rowId(TOTAL)}"]`)).toBeInViewport();
+  });
+
   // Next hands a repeated parameter over as an array, and an array bound into
   // the position query threw and rendered the error boundary (found in review).
   test("a repeated subscription parameter opens the first one's row", async ({

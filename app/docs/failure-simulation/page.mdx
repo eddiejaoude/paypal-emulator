@@ -6,15 +6,15 @@ The unhappy path is the hardest part of a PayPal integration, and the part you c
 
 The **cents of an order's amount** select a scenario at the money-moving step (capture, or authorize for AUTHORIZE-intent orders). Any other cents value behaves normally.
 
-| Amount ends in | Scenario               | Behaviour                                                                                                                                                                                                                                                                                 |
-| -------------- | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `.19`          | Instrument declined    | Capture **always** fails `422 INSTRUMENT_DECLINED`. The recovery production expects: restart the approval flow so the buyer picks another funding source                                                                                                                                  |
-| `.09`          | Capture denied (async) | The capture call is **accepted** (`201`) but `captures[0].status` is `DECLINED`, and `PAYMENT.CAPTURE.DENIED` fires: PayPal's asynchronous denial pattern                                                                                                                                 |
-| `.29`          | Rate limited           | The **first** attempt returns `429 RATE_LIMIT_REACHED` with a real `Retry-After` header; the retry succeeds                                                                                                                                                                               |
-| `.59`          | Server error           | The **first** attempt returns `500 INTERNAL_SERVER_ERROR`; the retry succeeds                                                                                                                                                                                                             |
-| `.99`          | Slow response          | Succeeds after an 8-second stall, which exercises client timeout/abort handling                                                                                                                                                                                                           |
-| `.79`          | Disputed               | The capture **succeeds**, then the buyer immediately opens a dispute: `CUSTOMER.DISPUTE.CREATED` fires and the dispute appears on the [Disputes page](/docs/disputes)                                                                                                                     |
-| `.49`          | eCheck                 | The capture returns `201` but `captures[0].status` is `PENDING` (`status_details.reason: ECHECK`) and `PAYMENT.CAPTURE.PENDING` fires, so do **not** fulfil; settle or bounce it from the Payments row. Refunding before settlement fails `CAPTURE_STATUS_NOT_COMPLETED`, like production |
+| Amount ends in | Scenario               | Behaviour                                                                                                                                                                                                                                                                                  |
+| -------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `.19`          | Instrument declined    | Capture **always** fails `422 INSTRUMENT_DECLINED`. The recovery production expects: restart the approval flow so the buyer picks another funding source                                                                                                                                   |
+| `.09`          | Capture denied (async) | The capture call is **accepted** (`201`) but `captures[0].status` is `DECLINED`, and `PAYMENT.CAPTURE.DENIED` fires: PayPal's asynchronous denial pattern                                                                                                                                  |
+| `.29`          | Rate limited           | The **first** attempt returns `429 RATE_LIMIT_REACHED` with a real `Retry-After` header; the retry succeeds                                                                                                                                                                                |
+| `.59`          | Server error           | The **first** attempt returns `500 INTERNAL_SERVER_ERROR`; the retry succeeds                                                                                                                                                                                                              |
+| `.99`          | Slow response          | Succeeds after an 8-second stall, which exercises client timeout/abort handling                                                                                                                                                                                                            |
+| `.79`          | Disputed               | The capture **succeeds**, then the buyer immediately opens a dispute: `CUSTOMER.DISPUTE.CREATED` fires and the dispute appears on the [Disputes page](/docs/disputes)                                                                                                                      |
+| `.49`          | eCheck                 | The capture returns `201` but `captures[0].status` is `PENDING` (`status_details.reason: ECHECK`) and `PAYMENT.CAPTURE.PENDING` fires, so do **not** fulfill; settle or bounce it from the Payments row. Refunding before settlement fails `CAPTURE_STATUS_NOT_COMPLETED`, like production |
 
 All error bodies are PayPal-shaped (`name`, `details[].issue`, `message`, and a `debug_id`), so your error handling parses the real thing. The transient scenarios (`.29`, `.59`) fail exactly once per order and are tracked in memory: a restart re-arms them, like real transient failures.
 
@@ -22,7 +22,7 @@ The seeded dataset includes two ready-made magic orders (`ORD-MAGIC1` at $10.19,
 
 ## Idempotency: `PayPal-Request-Id`
 
-Send a `PayPal-Request-Id` header on POST and PATCH requests (a PayPal best practice) and the emulator honours it like production:
+Send a `PayPal-Request-Id` header on POST and PATCH requests (a PayPal best practice) and the emulator honors it like production:
 
 - **Retrying with the same id does not run the call again**: no duplicate order, no duplicate webhook. Replays carry an `x-studio-idempotent-replay: 1` header so you can see it worked.
 - **The replay shows the resource as it is now**, exactly as PayPal describes it: retry a create after the buyer approved and the replay reads `APPROVED`, not the `CREATED` the first `201` carried.
@@ -42,7 +42,7 @@ Together, magic amounts and idempotency let you build (and prove) a fully defens
 
 ## PayPal's negative-testing header
 
-Magic amounts are Studio's invention: useful offline, meaningless against the sandbox. PayPal's sandbox has its own switch (a header naming the error code to simulate), and the emulator honours it, so the same request drives the same failure in both modes.
+Magic amounts are Studio's invention: useful offline, meaningless against the sandbox. PayPal's sandbox has its own switch (a header naming the error code to simulate), and the emulator honors it, so the same request drives the same failure in both modes.
 
 ```bash
 curl -X POST $BASE/v2/checkout/orders/$ID/capture \
@@ -53,13 +53,13 @@ curl -X POST $BASE/v2/checkout/orders/$ID/capture \
 
 - **A code with a magic-amount twin answers identically.** `INSTRUMENT_DECLINED`, `RATE_LIMIT_REACHED` and `INTERNAL_SERVER_ERROR` return byte-for-byte what `.19`, `.29` and `.59` return (bar the `debug_id`), because both triggers read one table in `lib/emulator/failures.ts`.
 - **The header wins** when a request carries both, because it is the explicit instruction, which is what PayPal's docs say too.
-- **Codes are scoped per endpoint**, exactly as PayPal's error catalogue scopes them. `ORDER_ALREADY_CAPTURED` is honoured on capture and ignored on authorize, so a request that simulates here also simulates against the sandbox.
-- **A code with no Studio scenario still returns the documented envelope**: `DUPLICATE_INVOICE_ID`, `PAYER_CANNOT_PAY`, `REFUND_AMOUNT_EXCEEDED` and the rest are error _responses_, not state, so nothing has to be modelled to answer one. The order stays capturable afterwards.
-- The header is honoured on the endpoints PayPal documents it for: Orders v2 create / show / patch / authorize / capture, and Payments v2 authorizations, captures and refunds. Anywhere else it is ignored, as the sandbox ignores it.
+- **Codes are scoped per endpoint**, exactly as PayPal's error catalog scopes them. `ORDER_ALREADY_CAPTURED` is honored on capture and ignored on authorize, so a request that simulates here also simulates against the sandbox.
+- **A code with no Studio scenario still returns the documented envelope**: `DUPLICATE_INVOICE_ID`, `PAYER_CANNOT_PAY`, `REFUND_AMOUNT_EXCEEDED` and the rest are error _responses_, not state, so nothing has to be modeled to answer one. The order stays capturable afterwards.
+- The header is honored on the endpoints PayPal documents it for: Orders v2 create / show / patch / authorize / capture, and Payments v2 authorizations, captures and refunds. Anywhere else it is ignored, as the sandbox ignores it.
 
 A malformed header is ignored rather than refused: a broken test aid must not hide the response you were testing.
 
-See [PayPal's negative testing guide](https://developer.paypal.com/tools/sandbox/negative-testing/request-headers/) and the [Orders v2 error catalogue](https://developer.paypal.com/api/orders/v2/error-messages).
+See [PayPal's negative testing guide](https://developer.paypal.com/tools/sandbox/negative-testing/request-headers/) and the [Orders v2 error catalog](https://developer.paypal.com/api/orders/v2/error-messages).
 
 ## Chaos: breaking everything at once
 
