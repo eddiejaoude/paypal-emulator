@@ -690,7 +690,7 @@ const ELIGIBILITY_PROBE: SandboxComparison = {
     "this route was not yet served: the answer's shape (eligibility by " +
     "presence, PayPal with can_be_vaulted, supplementary_data with the " +
     "buyer's country), the INCLUDE and EXCLUDE constraint, and the envelope, " +
-    "field and issue of every refusal the handler answers. A fourth round " +
+    "field and issue of the refusals the handler answers. A fourth round " +
     "(PR #699's review, 27 requests) measured a structure, a null, a number " +
     "and a boolean in each scalar member of customer and amount, the " +
     "currency's 422, and bodies that break two layers at once, which is " +
@@ -703,8 +703,13 @@ const ELIGIBILITY_PROBE: SandboxComparison = {
     "refusals (#706). Each refusal is pinned in " +
     "tests/unit/emulator-find-eligible-methods.test.ts. Not compared: the " +
     "`links` decoration on the INVALID_REQUEST refusals, the email, phone " +
-    "and channel rules, and which well-formed currency codes sandbox " +
-    "supports (#703)",
+    "and channel rules, which well-formed currency codes sandbox supports " +
+    "(#703), and the three structural refusals under " +
+    "payment_source_constraint that no round sent (the constraint that is " +
+    "not an object, payment_sources that is not an array, and a " +
+    "constraint_type or payment source that is an object or array), which " +
+    "follow the measured MALFORMED_REQUEST_JSON answers and are marked " +
+    '"Not measured" in the handler',
 };
 
 // ─── The contract scenarios, by the name they carry ──────────────────────────
