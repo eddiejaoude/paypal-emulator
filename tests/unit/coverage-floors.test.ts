@@ -521,6 +521,29 @@ describe("the project-floors note", () => {
   }
 });
 
+/**
+ * `components/b.tsx` is in the report with a DA entry on line 1 only, the
+ * shape the merged report gives a TSX file whose JSX it does not count, and
+ * the patch adds lines 2 and 3 to it: the file is covered, none of its new
+ * lines is executable. `lib/types.ts` is new and in no report at all. These
+ * are the two files #757 found printed under one label, "no lcov record".
+ */
+const UNMEASURED = "components/b.tsx";
+const UNREPORTED = "lib/types.ts";
+const SKIPPED_PATCHES = [
+  {
+    path: UNMEASURED,
+    contents:
+      "export const measured = true;\n" +
+      "export const View = () => (\n" +
+      "  <p>new</p>);\n",
+  },
+  { path: UNREPORTED, contents: "export type Added = string;\n" },
+];
+const UNMEASURED_RECORD: Record<string, Measured> = {
+  [UNMEASURED]: { lines: { hit: 1, of: 1 }, branches: { hit: 0, of: 0 } },
+};
+
 /** An em dash or an en dash, the two the Voice rule forbids in copy. */
 const DASH = /[\u2014\u2013]/;
 
@@ -603,6 +626,20 @@ const COPY_CASES: readonly CopyCase[] = [
     status: 1,
     // The refused row itself, marked and measured.
     reaches: /\| `lib\/\*\*` \| branches \| 76\.98% \| 77% \| \u274c/,
+  },
+  {
+    surface:
+      "the patch note and skip labels when every changed file is skipped",
+    source:
+      "the measuredTotal === 0 note's skipped count and the PATCH_SKIP_REASONS labels",
+    // One file skipped for each reason (#757), so the note carries its count
+    // clause and both `_Skipped (...)_` labels print.
+    options: { git: true, report: UNMEASURED_RECORD, patches: SKIPPED_PATCHES },
+    status: 0,
+    // The skipped count the sandbox produces, and each skipped file named
+    // back under a label, in any order.
+    reaches:
+      /^(?=[\s\S]*^_.*nothing to gate\. 2\b.*_$)(?=[\s\S]*^_Skipped \(.+\): `components\/b\.tsx`_$)(?=[\s\S]*^_Skipped \(.+\): `lib\/types\.ts`_$)/m,
   },
 ];
 
@@ -853,29 +890,6 @@ describe("the gate's git environment (#243)", () => {
     expect(run.stdout).toBe(control.stdout);
   });
 });
-
-/**
- * `components/b.tsx` is in the report with a DA entry on line 1 only, the
- * shape the merged report gives a TSX file whose JSX it does not count, and
- * the patch adds lines 2 and 3 to it: the file is covered, none of its new
- * lines is executable. `lib/types.ts` is new and in no report at all. These
- * are the two files #757 found printed under one label, "no lcov record".
- */
-const UNMEASURED = "components/b.tsx";
-const UNREPORTED = "lib/types.ts";
-const SKIPPED_PATCHES = [
-  {
-    path: UNMEASURED,
-    contents:
-      "export const measured = true;\n" +
-      "export const View = () => (\n" +
-      "  <p>new</p>);\n",
-  },
-  { path: UNREPORTED, contents: "export type Added = string;\n" },
-];
-const UNMEASURED_RECORD: Record<string, Measured> = {
-  [UNMEASURED]: { lines: { hit: 1, of: 1 }, branches: { hit: 0, of: 0 } },
-};
 
 /** Each skipped file, keyed to the label of the `_Skipped (label): …_` line naming it. */
 function skippedLabels(stdout: string): Map<string, string> {
