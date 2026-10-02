@@ -288,6 +288,54 @@ test.describe("Command palette", () => {
     ).toContainText(id);
   });
 
+  // The race behind #486 and #628, pinned. The mode and the records load on
+  // separate fetches, so an action can be listed by a commit that lands
+  // AFTER the query was typed. The palette read keys from a window listener
+  // re-subscribed in a passive effect, which runs after that commit, so an
+  // Enter between the two read the previous render's results: a record that
+  // was no longer first (#486), or, for a query no record matches, nothing at
+  // all. That second case is #628: the tunnel describe's afterEach pressed
+  // Enter on "Stop webhook tunnel", no POST left the page, and its waiter
+  // timed out in a full gate run. #609 reads keys through useEffectEvent,
+  // which React updates during the commit. This test holds the mode back so
+  // the action arrives in a commit of its own, then presses Enter from a
+  // MutationObserver, which runs in that commit's task, before any passive
+  // effect. Against the re-subscribed listener it fails with "no Server
+  // Action POST left /dashboard"; a full suite only hits that window by
+  // chance.
+  test("Enter runs an action listed by the commit it lands in", async ({
+    page,
+  }) => {
+    const mode = Promise.withResolvers<void>();
+    await page.route("**/api/studio/sync-status", async (route) => {
+      await mode.promise;
+      await route.continue();
+    });
+    await page.goto("/dashboard");
+    await openPalette(page);
+    await page
+      .getByRole("combobox", { name: /Search pages/ })
+      .fill("stop webhook tunnel");
+    // Records loaded and matched nothing, and no actions without the mode:
+    // the list is empty, so the action's commit is the one that lists it.
+    await expect(page.getByText(/No results for/)).toBeVisible();
+
+    await page.evaluate(() => {
+      const observer = new MutationObserver(() => {
+        const first = document.querySelector('[role="option"]');
+        if (!first?.textContent?.includes("Stop webhook tunnel")) return;
+        observer.disconnect();
+        document.activeElement?.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+        );
+      });
+      observer.observe(document.body, { childList: true, subtree: true });
+    });
+    const stopped = paletteAction(page, "Stop webhook tunnel");
+    mode.resolve();
+    expect((await stopped).status()).toBe(200);
+  });
+
   test.describe("tunnel action", () => {
     test.beforeAll(() => {
       expect(existsSync(MISSING_CLOUDFLARED_BIN)).toBe(false);
