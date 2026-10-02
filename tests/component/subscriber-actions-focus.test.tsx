@@ -11,7 +11,7 @@
  */
 import type { ComponentProps } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
   cancelSubscriber,
@@ -93,6 +93,10 @@ describe("subscriber action focus at settle (#577)", () => {
     revise.resolve({ success: true, approveUrl: APPROVE_URL });
 
     await screen.findByRole("link", { name: /Approve change/ });
+    // The link mounts in the settled commit, which can reach the DOM before
+    // the effect that consumes the success destination runs (#743). Flush
+    // it, so the assertion checks that effect's decision.
+    await act(async () => {});
     expect(document.activeElement).toBe(elsewhere);
   });
 

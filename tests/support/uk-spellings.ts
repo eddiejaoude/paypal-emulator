@@ -2,7 +2,8 @@
  * The Voice rule's "US English everywhere", as the one word list both of its
  * checks read: the DOM check over the dispute row
  * (tests/component/dispute-actions-copy.test.tsx, #562) and the source scan
- * over every string and docs page (tests/unit/copy-spelling.test.ts, #689).
+ * over every string, docs page and tracked root Markdown file
+ * (tests/unit/copy-spelling.test.ts, #689, #744).
  * One list, so the two cannot drift into two conventions.
  *
  * The spelling classes, as the pairs that reach Studio's copy: `-our` for

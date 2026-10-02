@@ -637,7 +637,7 @@ because a red test feels like proof.
   above prints the same path in both `+` and `-` with different hashes, which
   only an in-place rewrite of a pre-existing file can produce, so the artefact
   tells a good seed from a bad one without anyone's account of what they ran.
-  That defence came out of review rather than from the author, and it was
+  That defense came out of review rather than from the author, and it was
   already sitting in output the author had produced and not read as evidence,
   which is the recoverable version of this mistake. A hang is failure output
   too: a seed that took four minutes instead of going red was read as a
@@ -829,7 +829,7 @@ Every resource is named `studio-contract-<runid>-…` and every
 | Webhook endpoint  | **Deleted** (`DELETE /v1/notifications/webhooks/{id}`). PayPal caps an app at ten, so this one matters.                                                                                                                                                                                                                                                                                                                        |
 | Billing plan      | **Deactivated**, because PayPal has no plan delete.                                                                                                                                                                                                                                                                                                                                                                            |
 | Subscription      | Cancelled if it ever became ACTIVE; PayPal refuses to cancel an `APPROVAL_PENDING` one, so it stays until PayPal expires it.                                                                                                                                                                                                                                                                                                   |
-| Catalog product   | **Cannot be removed.** Catalog Products v1 publishes no `DELETE`, so products accumulate (one per run, recognisable by the name prefix). This is the reason for a throwaway account.                                                                                                                                                                                                                                           |
+| Catalog product   | **Cannot be removed.** Catalog Products v1 publishes no `DELETE`, so products accumulate (one per run, recognizable by the name prefix). This is the reason for a throwaway account.                                                                                                                                                                                                                                           |
 | Orders (5)        | **No cleanup API.** Each run creates one CAPTURE and one AUTHORIZE order and leaves both in `CREATED`; Orders v2 publishes no delete, and an unapproved order simply expires on its own. The third is the card order: captured, given one tracker that the run cancels, and refunded in full. The last two are card AUTHORIZE orders: one authorization is captured and that capture refunded in cleanup, the other is voided. |
 | Draft invoice (4) | **Deleted** (`DELETE /v2/invoicing/invoices/{id}`). Each carries the run's name in `detail.note`.                                                                                                                                                                                                                                                                                                                              |
 
@@ -850,7 +850,7 @@ reading.
   `422 ORDER_ALREADY_AUTHORIZED`. Their success after approval is covered by
   `tests/unit/emulator-money-path.test.ts` and the Playwright suite.
 - **Real webhook delivery.** Proving a delivery arrives needs a public URL, so
-  the suite contracts endpoint CRUD, the event-type catalogue,
+  the suite contracts endpoint CRUD, the event-type catalog,
   `simulate-event` and `verify-webhook-signature` (a fabricated signature must
   answer `FAILURE`), and registers a deliberately unreachable
   `https://example.com/studio-contract/<runid>`.
@@ -899,7 +899,7 @@ Card on the app in the developer dashboard is the first thing to try.
 ### Reading a drift failure
 
 A failure names the surface, the field and both values, and prints both bodies
-with ids, timestamps and hrefs normalised:
+with ids, timestamps and hrefs normalized:
 
 ```text
 Emulator drift — Orders v2 → create a CAPTURE order
@@ -913,7 +913,7 @@ Only five projected fields are compared: status, the response's key PATHS
 and their elements unioned), `error.name`,
 the `details[].field`/`issue` set and the `links[].rel`/`method` set, because
 those are what an integration branches on. Ids, timestamps, amounts and hrefs
-differ by construction and are normalised, not compared.
+differ by construction and are normalized, not compared.
 
 The two list steps are the exception: sandbox returns every plan and endpoint
 the account holds, so those steps narrow the comparison (`compareSubject`) to
