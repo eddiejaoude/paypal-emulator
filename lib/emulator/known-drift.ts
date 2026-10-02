@@ -436,29 +436,6 @@ export const KNOWN_DRIFT: readonly KnownDriftRecord[] = [
       },
     ],
   },
-  {
-    scenario: BILLING,
-    step: "capture a subscription with a negative amount",
-    operation: "POST /v1/billing/subscriptions/{id}/capture",
-    entries: [
-      {
-        field: "error.details",
-        sandbox:
-          "only sandbox: field=/amount/value issue=INVALID_CAPTURE_AMOUNT",
-        emulator: "only emulator: (nothing extra)",
-        note:
-          "Sandbox sends a SECOND detail here, INVALID_CAPTURE_AMOUNT, " +
-          "alongside the INVALID_PARAMETER_VALUE both surfaces agree on " +
-          "(#228, measured). The #228 probe recorded the name but not the " +
-          "`field` it carried, so emitting it then would have traded a " +
-          "missing detail for a guessed one. The first run that printed " +
-          "the pair supplied it: `/amount/value` (#318, measured " +
-          "2026-10-01). What would close it: emit that detail in " +
-          "lib/emulator/handlers/subscriptions.ts and delete this entry " +
-          "(#611); the suite fails if it is left behind.",
-      },
-    ],
-  },
 ];
 
 /**
