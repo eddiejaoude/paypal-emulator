@@ -7,13 +7,14 @@
  * holds the row (findSubscriberPage in lib/paypal.ts) and redirects to
  * `subscriberRowHref` for it (#586).
  *
- * Pure and dependency-free: the search route, the customer profile and the
- * Test Lab's client-side response console all build the same link.
+ * Pure and dependency-free: the search route, the customer profile and its
+ * timeline, the activity feed and the Test Lab's client-side response
+ * console all build the same link.
  */
 
 /** The Subscriptions page, asked to open whichever page holds `id`. */
 export function subscriberHref(id: string): string {
-  return `/dashboard/subscriptions?${new URLSearchParams({ subscription: id }).toString()}`;
+  return `/dashboard/subscriptions?subscription=${encodeURIComponent(id)}`;
 }
 
 /** One page of the Subscriptions list, scrolled to `id`'s row on it. */
