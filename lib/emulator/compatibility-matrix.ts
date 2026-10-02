@@ -505,6 +505,15 @@ const INVOICE_BODY_PROBE: SandboxComparison = {
  * Orders v2 scenario could follow an authorization through a read, a
  * capture and a void, and send the `/authorize` that sandbox refuses.
  *
+ * Three runs, all on 2026-10-02, each sending all 29 Orders v2 steps. The
+ * first two ran on the working tree that became #691's first two commits:
+ * the first, before the known-drift entries existed, printed the
+ * differences they now carry, and the second passed 28 of 29 with them.
+ * The third ran at d1ff0eb, the second commit, with a clean tree, and
+ * passed the same 28. The one failing step each time is the order patch
+ * whose `path` is not a string, on the `details[].value` difference #612
+ * tracks, as in #624's runs.
+ *
  * Cited at 46f67a5, the main commit #691's branch was cut from, for the
  * reason ORDERS_RUN_624 gives: a branch head does not survive a squash
  * merge, and the guard needs a commit `main` contains.
@@ -513,10 +522,10 @@ const ORDERS_RUN_691 = {
   commit: "46f67a5",
   date: "2026-10-02",
   run:
-    "credentialed Orders v2 runs for #691 (on that issue's branch, cited at " +
-    "46f67a5, the main commit it was cut from): every Orders v2 step sent " +
-    "to sandbox, the six card authorization steps among them, green on " +
-    "every step named here",
+    "credentialed Orders v2 runs for #691 (executed at d1ff0eb, that " +
+    "issue's branch, and cited at 46f67a5, the main commit it was cut " +
+    "from): every Orders v2 step sent to sandbox, the six card " +
+    "authorization steps among them, green on every step named here",
 } as const;
 
 const ORDERS_CREATE_RUN_691: SandboxComparison = {
