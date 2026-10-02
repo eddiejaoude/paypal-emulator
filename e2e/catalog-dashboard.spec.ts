@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { authed } from "./support/api";
@@ -54,21 +54,32 @@ async function ensureApplied(page: Page): Promise<void> {
   await expect(inSync).toBeVisible({ timeout: APPLY_TIMEOUT });
 }
 
+/**
+ * The "Plans in your catalog" section: one card per committed plan. The page
+ * also lists the emulator's plans under "Currently in offline", seeded ones
+ * ("Pro Monthly", "Pro Monthly (14-day trial)") and, once applied, the
+ * catalog's own, whose cells can read exactly a plan name. Asserting inside
+ * this section means only the catalog cards can satisfy a plan-name match.
+ */
+function planCards(page: Page): Locator {
+  return page.locator("section", {
+    has: page.getByRole("heading", {
+      name: "Plans in your catalog",
+      exact: true,
+    }),
+  });
+}
+
 test.describe("Catalog dashboard", () => {
   test("browses the catalog and shows the generated code", async ({ page }) => {
     await page.goto("/dashboard/catalog");
     await expect(
       page.getByRole("heading", { name: "Catalog", exact: true }),
     ).toBeVisible();
-    // Plans from the sample catalog render. Exact, because the emulator's
-    // seeded plans ("Pro Monthly", "Pro Monthly (14-day trial)") also show on
-    // this page and a substring match would find them instead.
-    await expect(
-      page.getByText("Pro monthly", { exact: true }).first(),
-    ).toBeVisible();
-    await expect(
-      page.getByText("Pro annual", { exact: true }).first(),
-    ).toBeVisible();
+    // Plans from the sample catalog render as catalog cards.
+    const plans = planCards(page);
+    await expect(plans.getByText("Pro monthly", { exact: true })).toBeVisible();
+    await expect(plans.getByText("Pro annual", { exact: true })).toBeVisible();
     // The generated source is shown.
     await expect(page.getByText("defineCatalog({").first()).toBeVisible();
   });
@@ -223,10 +234,10 @@ export default defineCatalog({ products: {}, plans: {} }) satisfies unknown;
           /Showing the compiled catalog\. paypal\.catalog\.ts could not be evaluated:/,
         ),
       ).toBeVisible();
-      // The committed catalog is what's shown, and it still works. Exact, so
-      // the emulator's seeded "Pro Monthly" rows cannot stand in for it.
+      // The committed catalog is what's shown, and it still works. Scoped to
+      // the catalog cards, so no emulator row can stand in for it.
       await expect(
-        page.getByText("Pro monthly", { exact: true }).first(),
+        planCards(page).getByText("Pro monthly", { exact: true }),
       ).toBeVisible();
     } finally {
       if (original === null) rmSync(CATALOG_FILE, { force: true });
