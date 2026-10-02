@@ -243,6 +243,43 @@ describe("workflow runs", () => {
     ).toBe("failed");
   });
 
+  it("reads a stale run whose every step finished the same in lists as opened", async () => {
+    // Stopped after the last step's outcome was saved, before the run's own:
+    // passed with no failure recorded, failed with one.
+    const finished = (id: string, startedAt: string) => {
+      const each = run(id, "wf-dddddddddddd", startedAt);
+      each.nextStep = each.definition.steps.length;
+      each.staleAfter = "2026-09-13T00:01:00.000Z";
+      return each;
+    };
+    const failing = finished("wr-d00000000001", "2026-09-13T00:00:00.000Z");
+    const clean = finished("wr-d00000000002", "2026-09-13T00:00:01.000Z");
+    failing.firstFailure = {
+      index: 0,
+      stepName: "Create order",
+      check: "HTTP status",
+      observed: "500",
+    };
+    await store.saveRun(failing);
+    await store.saveRun(clean);
+
+    for (const [id, status] of [
+      [clean.id, "passed"],
+      [failing.id, "failed"],
+    ] as const) {
+      expect((await store.getRun(id))?.status).toBe(status);
+    }
+    expect(
+      (await store.listRuns("wf-dddddddddddd")).map((r) => [r.id, r.status]),
+    ).toEqual([
+      [clean.id, "passed"],
+      [failing.id, "failed"],
+    ]);
+    expect(
+      (await store.latestRuns(["wf-dddddddddddd"]))["wf-dddddddddddd"],
+    ).toMatchObject({ id: clean.id, status: "passed" });
+  });
+
   it("deletes a workflow's file and this mode's runs of it", async () => {
     expect(await store.deleteWorkflow("wf-aaaaaaaaaaaa")).toBe(true);
     expect(existsSync(join(dir, "workflows", "wf-aaaaaaaaaaaa.json"))).toBe(

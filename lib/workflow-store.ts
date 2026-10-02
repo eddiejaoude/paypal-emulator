@@ -236,7 +236,7 @@ export async function deleteWorkflow(id: string): Promise<boolean> {
 
 // ─── Runs ────────────────────────────────────────────────────────────────────
 
-/** A run in a list: the columns, never the JSON. */
+/** A run in a list: the columns, and the JSON only of a run still running. */
 export interface RunSummary {
   id: string;
   workflowId: string;
@@ -253,19 +253,21 @@ const RUN_STATUSES: readonly RunStatus[] = [
 ];
 
 /**
- * The columns a list reads, as a summary. `stale_after` is the run's
- * `staleAfter`, so a run left running by a Studio that stopped reads as
- * failed in a list too, the way settleStaleRun reads it whole.
+ * The columns a list reads, as a summary. A row stored as running carries
+ * its `run` JSON (the queries select it for those rows only) and is read
+ * through settleStaleRun, the rule getRun applies, so a run left running by
+ * a Studio that stopped reads the same in a list as it does opened: failed
+ * on the step in flight, or passed when every step's outcome was saved and
+ * only the run's own was not.
  */
 function rowToSummary(row: Row): RunSummary {
   const status = parseEnum(row.status, RUN_STATUSES, "failed");
-  const staleAfter =
-    typeof row.stale_after === "string" ? Date.parse(row.stale_after) : NaN;
+  const running =
+    status === "running" ? parseJson<WorkflowRun | null>(row.run, null) : null;
   return {
     id: String(row.id),
     workflowId: String(row.workflow_id),
-    status:
-      status === "running" && staleAfter <= Date.now() ? "failed" : status,
+    status: running ? settleStaleRun(running, Date.now()).status : status,
     startedAt: String(row.started_at),
     updatedAt: String(row.updated_at),
   };
@@ -336,7 +338,7 @@ export async function listRuns(
   const db = await getDb();
   const result = await db.execute({
     sql: `SELECT id, workflow_id, status, started_at, updated_at,
-                 json_extract(run, '$.staleAfter') AS stale_after
+                 CASE WHEN status = 'running' THEN run END AS run
             FROM workflow_runs
            WHERE workflow_id = ?
            ORDER BY started_at DESC, id DESC
@@ -357,9 +359,9 @@ export async function latestRuns(
   const db = await getDb();
   const placeholders = workflowIds.map(() => "?").join(", ");
   const result = await db.execute({
-    sql: `SELECT id, workflow_id, status, started_at, updated_at, stale_after FROM (
+    sql: `SELECT id, workflow_id, status, started_at, updated_at, run FROM (
             SELECT id, workflow_id, status, started_at, updated_at,
-                   json_extract(run, '$.staleAfter') AS stale_after,
+                   CASE WHEN status = 'running' THEN run END AS run,
                    ROW_NUMBER() OVER (
                      PARTITION BY workflow_id
                      ORDER BY started_at DESC, id DESC
