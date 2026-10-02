@@ -160,7 +160,10 @@ export interface InvoiceCounts {
   /**
    * What the unsettled invoices still owe, one entry per currency, largest
    * first: never cross-summed, the same rule `spendByCurrency` in
-   * lib/paypal.ts holds for a customer (#596). Empty when nothing is owed.
+   * lib/paypal.ts holds for a customer (#596). Ties are broken by currency
+   * code only because SQLite promises no order for GROUP BY output, so two
+   * equal balances would otherwise swap places between renders. Empty when
+   * nothing is owed.
    */
   outstanding: CurrencyTotal[];
   /**
