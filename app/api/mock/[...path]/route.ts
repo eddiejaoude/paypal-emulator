@@ -413,17 +413,22 @@ function jsonObject(text: string): Record<string, unknown> {
  * declared type — because that is all a dispute response shows and all
  * Studio has any business keeping.
  *
- * `body` is null when the request DECLARED JSON and sent something that is
- * not: unparseable text, or a scalar where PayPal's schema has an object or
- * an array. A JSON Patch body is an array, and an array is handed through as
- * it arrived.
+ * `body` is whatever JSON value the request parsed into. An object is the
+ * usual case, a JSON Patch body is an array, and a scalar (`"x"`, `1`,
+ * `true`) is handed through too: it is the request DESERIALIZER that
+ * refuses one, so the gate answers it in the family's own envelope (see
+ * `MistypedBody` in lib/emulator/openapi/schema.ts).
  */
 interface ParsedRequest {
-  body: Record<string, unknown> | null;
+  body: unknown;
   documents: DisputeDocument[];
 }
 
-async function readBody(req: Request, path: string): Promise<ParsedRequest> {
+/** The request's body, or null when it DECLARED JSON and is not JSON. */
+async function readBody(
+  req: Request,
+  path: string,
+): Promise<ParsedRequest | null> {
   if (req.method === "GET" || req.method === "HEAD") {
     return { body: {}, documents: [] };
   }
@@ -451,22 +456,17 @@ async function readBody(req: Request, path: string): Promise<ParsedRequest> {
   }
 
   if (!isJsonContentType(contentType)) return { body: {}, documents: [] };
-  // A declared JSON body that is not JSON — or is a scalar where PayPal's
-  // schema has an object or an array — reads as null, which the caller
-  // answers with PayPal's 400 MALFORMED_REQUEST_JSON.
   try {
     const text = await req.text();
-    if (!text.trim()) return { body: {}, documents: [] };
-    const parsed: unknown = JSON.parse(text);
-    return {
-      body:
-        parsed && typeof parsed === "object"
-          ? (parsed as Record<string, unknown>)
-          : null,
-      documents: [],
-    };
+    const parsed: unknown = text.trim() ? JSON.parse(text) : null;
+    // No body at all reads as `{}`, and so does a `null` one: sandbox
+    // answers `null` exactly as it answers an empty body, measured for #707
+    // on Orders v2 (create, capture, authorize, PATCH), the capture refund,
+    // the authorization capture, Catalog Products, Billing plans and
+    // subscriptions, Webhooks and Payouts.
+    return { body: parsed ?? {}, documents: [] };
   } catch {
-    return { body: null, documents: [] };
+    return null;
   }
 }
 
@@ -566,7 +566,7 @@ async function routerAnswer(
   req: Request,
   path: string,
   segments: string[],
-  body: Record<string, unknown>,
+  body: unknown,
   documents: DisputeDocument[],
 ): Promise<EmulatorResponse> {
   try {
@@ -711,12 +711,12 @@ async function handle(req: Request): Promise<Response> {
   }
 
   try {
-    const { body, documents } = await readBody(req, path);
+    const parsed = await readBody(req, path);
     // PayPal answers a body it cannot parse with 400 INVALID_REQUEST /
     // MALFORMED_REQUEST_JSON. The emulator used to read one as `{}` and then
     // report every required field as missing, which turns a one-character
     // client bug into a schema hunt.
-    if (body === null) {
+    if (parsed === null) {
       const malformed = validationFailure(
         invalid(
           "MALFORMED_REQUEST_JSON",
@@ -735,7 +735,7 @@ async function handle(req: Request): Promise<Response> {
       status,
       body: payload,
       headers,
-    } = await routerAnswer(req, path, segments, body, documents);
+    } = await routerAnswer(req, path, segments, parsed.body, parsed.documents);
 
     // Hand the result to a waiting duplicate before shaping our own reply, so
     // it answers from exactly what we produced. Only an outcome the cache

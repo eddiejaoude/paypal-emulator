@@ -241,6 +241,8 @@ Business-rule refusals use PayPal's other envelopes: a wrong intent for the endp
 
 A body the emulator cannot parse is `400 INVALID_REQUEST` with `MALFORMED_REQUEST_JSON`. It is never read as `{}`, so a truncated payload says so instead of turning into a hunt for missing fields.
 
+A body that parses into the wrong JSON type is refused the same way, against the body itself (`field: "/"`): a string, number or boolean where the request is an object, an array where it is an object, or an object where a JSON Patch array belongs. The envelope follows the family, as sandbox's does: Orders v2 and Payments v2 keep their `information_link`, the v1 families send `links: []`, and the capture refund answers `400 VALIDATION_ERROR` with the deserializer's own message. A JSON `null` body is not refused: sandbox answers it exactly as a request with no body, and so does the emulator. All of this is measured against sandbox.
+
 ### Amounts: breakdowns and items
 
 `amount.breakdown` sums that don't match `items[]` are the most common 422 a real Orders v2 integration hits, so the emulator recomputes them exactly as PayPal does, on **create** and again after every **PATCH**. Each failure is a `422 UNPROCESSABLE_ENTITY` whose `details[]` carry PayPal's own issue name, the field it belongs to, and an `information_link`; a request that breaks several rules gets several details, not one at a time:

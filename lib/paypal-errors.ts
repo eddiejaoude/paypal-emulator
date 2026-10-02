@@ -176,7 +176,7 @@ const CATALOG: Record<string, CatalogEntry> = {
   // since #662 so does the emulator (`bodyVerdict` in
   // lib/emulator/openapi/schema.ts refuses it before the walker runs), so it
   // lands on the INVALID_REQUEST card below. The one exception is the capture
-  // refund: its 400 VALIDATION_ERROR (`structureRefusal` in
+  // refund: its 400 VALIDATION_ERROR (`deserializerRefusal` in
   // lib/emulator/openapi/index.ts) names nothing this catalog has, so it gets
   // the 400 status fallback.
   INVALID_PARAMETER_SYNTAX: {

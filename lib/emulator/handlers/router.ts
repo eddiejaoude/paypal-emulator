@@ -18,12 +18,10 @@ import {
   tokenIsValid,
 } from "@/lib/emulator/auth";
 import { CERT_PATH } from "@/lib/emulator/cert";
-import {
-  notFound,
-  type EmulatorResponse,
-  type Json,
-} from "@/lib/emulator/wire";
+import { asObject, notFound, type EmulatorResponse } from "@/lib/emulator/wire";
 import { documentedBody, specValidationFailure } from "@/lib/emulator/openapi";
+import { MALFORMED_BODY } from "@/lib/emulator/openapi/schema";
+import { invalid, validationFailure } from "@/lib/emulator/validate";
 import { mockResponseFailure } from "@/lib/emulator/failures";
 import { handleToken } from "@/lib/emulator/handlers/oauth";
 import {
@@ -204,13 +202,14 @@ function hasSegments<N extends number>(
 
 /**
  * Route an emulator request. `segments` is the path after /api/mock,
- * e.g. ["v2","checkout","orders"]. `query` carries the URL's search params
- * (used by the buyer-approval redirect).
+ * e.g. ["v2","checkout","orders"]. `sent` is the parsed JSON body, whatever
+ * JSON type it parsed into. `query` carries the URL's search params (used by
+ * the buyer-approval redirect).
  */
 export async function handleEmulatorRequest(
   method: string,
   segments: string[],
-  sent: Json,
+  sent: unknown,
   query: URLSearchParams = new URLSearchParams(),
   options: EmulatorRequestOptions = {},
 ): Promise<EmulatorResponse> {
@@ -229,8 +228,22 @@ export async function handleEmulatorRequest(
   // OpenAPI document for this operation before any handler runs, exactly
   // where production validates it. Routes PayPal publishes no contract for
   // (the token exchange, the approve leg) pass through untouched.
-  const invalid = specValidationFailure(method, segments, sent, query);
-  if (invalid) return invalid;
+  const refused = specValidationFailure(method, segments, sent, query);
+  if (refused) return refused;
+  // A JSON scalar as the whole body (`"x"`, `1`, `true`) is the request
+  // deserializer's refusal: `400 INVALID_REQUEST` with
+  // `/ MALFORMED_REQUEST_JSON`, on every family sandbox was asked (#707).
+  // The gate above answers it in its family's envelope wherever it holds
+  // the route's body schema; a route it does not gate answers it here, at
+  // the same pointer, rather than handing a handler a string it would read
+  // as an empty object. Payouts v1 was measured too and answers the same
+  // detail in its own VALIDATION_ERROR envelope, which every Payouts
+  // refusal here already differs on.
+  if (sent === null || typeof sent !== "object") {
+    return validationFailure(
+      invalid("MALFORMED_REQUEST_JSON", "/", MALFORMED_BODY),
+    );
+  }
   // What the handlers see of an accepted body: the fields PayPal's document
   // declares, and no others, because sandbox accepts an undocumented field
   // and keeps none of it (#378). Every handler below reads `body`, never
@@ -238,7 +251,7 @@ export async function handleEmulatorRequest(
   // object from one narrow it the same way where they write it (see
   // documentedBody). None of them can store or echo a key PayPal would not
   // answer.
-  const body = documentedBody(method, segments, sent);
+  const body = documentedBody(method, segments, asObject(sent));
 
   // Negative-testing gate — PayPal's own `PayPal-Mock-Response` header, which
   // names the error to simulate. It sits AFTER the spec gate so a malformed
