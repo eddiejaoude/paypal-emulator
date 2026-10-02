@@ -1,7 +1,7 @@
 import { createHash, createHmac } from "node:crypto";
 import { type APIRequestContext, type Request } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
-import { expectNoSeriousA11yViolations } from "./support/axe";
+import { expectNoSeriousA11yViolations, fitToViewport } from "./support/axe";
 import { SINK_PORT, SINK_URL } from "./support/ports";
 import { at } from "@/tests/support/at";
 
@@ -509,13 +509,12 @@ test.describe("Fault tests", () => {
     await expect(dialog).toContainText(
       "Retry is disabled: this test was sent once",
     );
+    // The same axe-core workaround as the a11y spec's drawer audit (#669):
+    // without it color-contrast throws on a payload key and checks nothing.
+    await fitToViewport(page, dialog);
     await expectNoSeriousA11yViolations(
       page,
       "/dashboard/webhooks with a tampered body fault test's drawer open",
-      // #574 tracks the drawer's zinc-500 resource labels and retries
-      // caption (3.7 to 4.0:1). Carved out until it lands, so this audit
-      // still fails on anything the fault panel or the footer gets wrong.
-      '[role="dialog"] .bg-zinc-950\\/60 > p.text-zinc-500, [role="dialog"] p.mt-1.text-zinc-500',
     );
   });
 
