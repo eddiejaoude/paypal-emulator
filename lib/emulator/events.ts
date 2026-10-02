@@ -608,7 +608,7 @@ export function buildWebhookEnvelope(
     resourceType,
     resource: payload,
     createTime: nowIso(),
-    summary: `${eventType} — mock event from PayPal Studio`,
+    summary: `${eventType}: mock event from PayPal Studio`,
   });
 }
 

@@ -271,7 +271,7 @@ export default async function SettingsPage({
           <span className="mt-0.5 h-2 w-2 flex-shrink-0 rounded-full bg-violet-400" />
           <div>
             <p className="text-xs font-medium text-violet-300">
-              {MODE_LABEL.offline} — no sandbox app needed
+              {MODE_LABEL.offline}: no sandbox app needed
             </p>
             <p className="mt-0.5 text-xs text-zinc-400">
               Studio is answering every PayPal call from the built-in emulator.{" "}
@@ -486,7 +486,7 @@ export default async function SettingsPage({
                       <p className="mt-0.5 text-xs text-zinc-400">
                         {forwardSet
                           ? "STUDIO_FORWARD_URL in .env.local"
-                          : "Not configured — events are stored but not forwarded"}
+                          : "Not configured: events are stored but not forwarded"}
                       </p>
                     </div>
                     {forwardSet ? (
@@ -506,7 +506,7 @@ export default async function SettingsPage({
                   {/* Info note */}
                   <div className="px-4 py-3">
                     <p className="text-xs text-zinc-400">
-                      Studio stores every event regardless — use the{" "}
+                      Studio stores every event regardless. Use the{" "}
                       <Link
                         href="/dashboard/webhooks"
                         className="text-zinc-400 hover:text-zinc-300 underline underline-offset-2"
@@ -534,7 +534,7 @@ export default async function SettingsPage({
                     note={
                       forwardSet
                         ? "Studio proxies received webhooks to this address"
-                        : "Optional — set to forward webhooks to your local app"
+                        : "Optional: set to forward webhooks to your local app"
                     }
                     neutralWhenMissing
                   />
@@ -614,7 +614,7 @@ export default async function SettingsPage({
                     `variables are set (never their values), the last ` +
                     `${SYNC_RUN_LIMIT} syncs, the health checks, ` +
                     `${API_REQUEST_LIMIT} API requests and ` +
-                    `${WEBHOOK_DELIVERY_LIMIT} webhook deliveries — metadata ` +
+                    `${WEBHOOK_DELIVERY_LIMIT} webhook deliveries: metadata ` +
                     `only, no bodies or headers.`
                   }
                 />

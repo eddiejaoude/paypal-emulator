@@ -477,7 +477,7 @@ export function logForwardDecision(
   if (overridden) {
     console.warn(
       `[studio] FORWARDING REJECTED WEBHOOK ${what}: ${FORWARD_BLOCK_REASONS[reason]} ` +
-        `Relayed anyway because ${UNVERIFIED_FORWARD_ENV}=true — development only.`,
+        `Relayed anyway because ${UNVERIFIED_FORWARD_ENV}=true. Development only.`,
     );
     return;
   }
@@ -1091,7 +1091,7 @@ export async function reverifyDelivery(eventId: string): Promise<NextResponse> {
     503,
     "STUDIO_VERIFICATION_UNAVAILABLE",
     "PayPal still could not be reached to verify this delivery. It is " +
-      "held, not rejected — try again, or wait for PayPal to redeliver.",
+      "held, not rejected. Try again, or wait for PayPal to redeliver.",
     { verification: "verification-pending" },
     { headers: { "Retry-After": "60" } },
   );

@@ -164,6 +164,7 @@ test.describe("/api/studio/sync-status", () => {
       // How old plans and webhook endpoints may get before a returning tab
       // re-syncs them, so the chip and the server read one number (#334).
       "resumeDueMs",
+      "snapshot",
       "syncDays",
     ]);
     expect(status.syncDays).toBeGreaterThanOrEqual(1);

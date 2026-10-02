@@ -40,6 +40,7 @@ function status(
     mode?: SyncStatus["mode"];
     hasProfiles?: boolean;
     offlinePinned?: boolean;
+    snapshot?: boolean;
   } = {},
 ): SyncStatus {
   return {
@@ -49,6 +50,7 @@ function status(
     offlinePinned: opts.offlinePinned ?? false,
     syncDays: 7,
     resumeDueMs: DUE_MS,
+    snapshot: opts.snapshot ?? false,
     meta: [
       { dataType: "transactions", lastSynced: ago(MINUTE), recordCount: 1 },
       {
@@ -238,6 +240,8 @@ describe("where Studio must not call PayPal on its own", () => {
       "with no sandbox app stored",
       { mode: "offline" as const, hasProfiles: false },
     ],
+    // Every sync is refused there (#292); the stored timestamps keep aging.
+    ["in the sandbox snapshot", { snapshot: true }],
   ])("asks nothing %s, on mount or on return", async (_name, opts) => {
     render(
       <SyncIndicator initialStatus={status({ plans: 10 * MINUTE, ...opts })} />,

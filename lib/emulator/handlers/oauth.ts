@@ -38,7 +38,7 @@ export function handleToken(body: Json, headers: Headers): EmulatorResponse {
       401,
       "invalid_client",
       "Client Authentication failed. Send your client id and secret as an " +
-        "Authorization: Basic <base64(client_id:secret)> header — offline, " +
+        "Authorization: Basic <base64(client_id:secret)> header. Offline, " +
         "any non-empty pair is accepted.",
     );
   }
@@ -51,7 +51,7 @@ export function handleToken(body: Json, headers: Headers): EmulatorResponse {
     return oauthError(
       400,
       "unsupported_grant_type",
-      `Grant type ${grantType} is not supported — send ` +
+      `Grant type ${grantType} is not supported. Send ` +
         "grant_type=client_credentials.",
     );
   }

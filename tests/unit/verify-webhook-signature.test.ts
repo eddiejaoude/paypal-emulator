@@ -37,6 +37,11 @@ vi.mock("@/lib/env", () => ({
 }));
 
 import { verifyPayPalWebhookSignature } from "@/lib/paypal-api";
+import { tempDataDir } from "../support/temp-data-dir";
+
+// Studio's PayPal client asks state.json whether the sandbox snapshot
+// is on (#292) before every request, so it needs a data dir to ask.
+tempDataDir("verify-webhook-signature");
 
 const VERIFY_PATH = "/v1/notifications/verify-webhook-signature";
 const TOKEN = "A21AAtest-token";

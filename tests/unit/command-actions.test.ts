@@ -57,7 +57,7 @@ function serverActionNames(): Set<string> {
   return names;
 }
 
-const MODES: readonly StudioMode[] = ["offline", "sandbox"];
+const MODES: readonly StudioMode[] = ["offline", "sandbox", "snapshot"];
 
 describe("command action registry", () => {
   it("is non-trivial", () => {
@@ -117,14 +117,22 @@ describe("commandActionsForMode gating", () => {
     expect(ids("sandbox")).not.toContain("mode-sandbox");
   });
 
-  it("offers the tunnel and a fire-event in every mode", () => {
-    for (const mode of MODES) {
+  it("offers the tunnel and a fire-event on both API targets", () => {
+    for (const mode of ["offline", "sandbox"] as const) {
       const defs = commandActionsForMode(mode);
       expect(defs.some((d) => d.action === "startTunnel")).toBe(true);
       expect(defs.some((d) => d.action === "sandboxFireMockWebhook")).toBe(
         true,
       );
     }
+  });
+
+  it("offers the sandbox snapshot only its way out, and its way in only on the sandbox (#292)", () => {
+    const ids = (mode: StudioMode) =>
+      commandActionsForMode(mode).map((d) => d.id);
+    expect(ids("snapshot")).toEqual(["snapshot-leave"]);
+    expect(ids("sandbox")).toContain("snapshot-enter");
+    expect(ids("offline")).not.toContain("snapshot-enter");
   });
 });
 

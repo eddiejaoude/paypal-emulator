@@ -14,12 +14,14 @@
  * Nothing here reaches the database: the gate answers before dispatch, so
  * `specViolations` is the whole surface.
  */
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   ALL_OPERATIONS,
   FAMILY_ISSUES,
   GATED_SPECS,
   VENDORED_SPECS,
+  documentedBody,
   findOperation,
   specValidationFailure,
   specViolations,
@@ -27,6 +29,7 @@ import {
 import {
   bodyViolations,
   compilePattern,
+  documentedOnly,
   DOMAIN_KEYS,
 } from "@/lib/emulator/openapi/schema";
 import type { Schema } from "@/lib/emulator/openapi/schema";
@@ -231,6 +234,89 @@ describe("the vendored slices", () => {
     // router answers it 404, and the gate must not 400 it first.
     expect(findOperation("POST", ["v9", "not", "a", "thing"])).toBeNull();
   });
+
+  it("declare a request field only through properties and allOf", () => {
+    // documentedBody narrows a body to `properties` plus `allOf`. A `oneOf`
+    // (which the slices drop), an `anyOf` outside PayPal's "may not appear"
+    // `not`, or an `additionalProperties` beside `properties` would each
+    // declare a field that narrowing then silently removed. The Explorer
+    // catalog keeps both keywords the slices drop, so it is where a
+    // re-vendor that brought one would show (#378).
+    const breaks = (
+      node: unknown,
+      path: string,
+      underNot: boolean,
+    ): string[] => {
+      if (Array.isArray(node)) {
+        return node.flatMap((member, index) =>
+          breaks(member, `${path}/${index}`, underNot),
+        );
+      }
+      if (!node || typeof node !== "object") return [];
+      const record = node as Record<string, unknown>;
+      const found: string[] = [];
+      if ("oneOf" in record) found.push(`${path} oneOf`);
+      if ("anyOf" in record && !underNot) found.push(`${path} anyOf`);
+      if (
+        "properties" in record &&
+        record.additionalProperties !== undefined &&
+        record.additionalProperties !== false
+      ) {
+        found.push(`${path} additionalProperties`);
+      }
+      for (const [key, value] of Object.entries(record)) {
+        // Example values are data, not schemas.
+        if (key === "example" || key === "examples" || key === "default") {
+          continue;
+        }
+        found.push(
+          ...breaks(value, `${path}/${key}`, underNot || key === "not"),
+        );
+      }
+      return found;
+    };
+
+    let checked = 0;
+    for (const spec of GATED_SPECS) {
+      const catalog = JSON.parse(
+        readFileSync(
+          `lib/explorer/catalog/${spec.source.slice("openapi/".length)}`,
+          "utf8",
+        ),
+      ) as { schemas: Record<string, unknown> };
+      const closure = new Set<string>();
+      const collect = (node: unknown): void => {
+        if (Array.isArray(node)) return node.forEach(collect);
+        if (!node || typeof node !== "object") return;
+        for (const [key, value] of Object.entries(node)) {
+          if (key === "$ref" && typeof value === "string") {
+            const name = value.slice("#/components/schemas/".length);
+            if (closure.has(name)) continue;
+            closure.add(name);
+            collect(spec.components.schemas[name]);
+          } else {
+            collect(value);
+          }
+        }
+      };
+      for (const methods of Object.values(spec.paths)) {
+        for (const operation of Object.values(methods)) {
+          if (operation.requestBody && "schema" in operation.requestBody) {
+            collect(operation.requestBody.schema);
+          }
+        }
+      }
+      for (const name of closure) {
+        expect(catalog.schemas[name], `${spec.source} ${name}`).toBeDefined();
+        expect(
+          breaks(catalog.schemas[name], `${spec.source} ${name}`, false),
+        ).toEqual([]);
+        checked++;
+      }
+    }
+    // A refresh that lost the request bodies would pass the loop above.
+    expect(checked).toBeGreaterThan(200);
+  });
 });
 
 describe("the 400 it answers with", () => {
@@ -275,6 +361,263 @@ describe("the 400 it answers with", () => {
         NO_QUERY,
       ),
     ).toBeNull();
+  });
+
+  it("answers a structure where a string belongs alone, first in body order, with no value or link on a v1 family", () => {
+    // Sandbox, credentialed for #662: the deserializer's refusal is the only
+    // detail (the bad `type` goes unreported), the first structure in the
+    // BODY's order wins, and the v1 envelope carries `links: []`.
+    const refusal = specValidationFailure(
+      "POST",
+      ["v1", "catalogs", "products"],
+      { type: "BOGUS", description: [], name: {} },
+      NO_QUERY,
+    );
+    expect(refusal?.status).toBe(400);
+    // `toStrictEqual`, so a `value` echo on the detail fails it.
+    expect(refusal?.body).toStrictEqual({
+      name: "INVALID_REQUEST",
+      message:
+        "Request is not well-formed, syntactically incorrect, or violates schema.",
+      debug_id: expect.stringMatching(/^mock-/),
+      details: [
+        {
+          field: "/description",
+          location: "body",
+          issue: "MALFORMED_REQUEST_JSON",
+          description: "The request JSON is not well formed.",
+        },
+      ],
+      links: [],
+    });
+  });
+
+  it("points at an array member by index, where the walker addresses it by identity", () => {
+    // `/billing_cycles/0/tenure_type` at sandbox (#662), where the walker's
+    // own pointer for that cycle is `@sequence==1`.
+    expect(
+      violations("POST", ["v1", "billing", "plans"], {
+        product_id: "PROD-1",
+        name: "Plan",
+        billing_cycles: [
+          {
+            frequency: { interval_unit: "MONTH", interval_count: 1 },
+            tenure_type: [],
+            sequence: 1,
+            total_cycles: 0,
+          },
+        ],
+        payment_preferences: {},
+      }).map((d) => [d.field, d.issue]),
+    ).toEqual([["/billing_cycles/0/tenure_type", "MALFORMED_REQUEST_JSON"]]);
+  });
+
+  it("keeps the information link on Orders v2's answer to the same mistake", () => {
+    const refusal = specValidationFailure(
+      "POST",
+      ["v2", "checkout", "orders"],
+      { intent: [], purchase_units: [] },
+      NO_QUERY,
+    );
+    const body = refusal?.body as {
+      details: ValidationDetail[];
+      links: Array<{ rel: string; encType?: string }>;
+    };
+    expect(body.details.map((d) => [d.field, d.issue])).toEqual([
+      ["/intent", "MALFORMED_REQUEST_JSON"],
+    ]);
+    expect(body.links).toEqual([
+      expect.objectContaining({
+        rel: "information_link",
+        encType: "application/json",
+      }),
+    ]);
+  });
+
+  it("answers it on the capture refund in that route's VALIDATION_ERROR envelope", () => {
+    // Verbatim from sandbox for a platform fee's `currency_code: {}` (#662):
+    // Jackson's message, a dotted field with the array index spelled `null`.
+    const refusal = specValidationFailure(
+      "POST",
+      ["v2", "payments", "captures", "CAP-1", "refund"],
+      {
+        payment_instruction: {
+          platform_fees: [
+            { amount: { currency_code: "USD", value: "1.00" } },
+            { amount: { currency_code: {}, value: "1.00" } },
+          ],
+        },
+        amount: { currency_code: "USD", value: "BOGUS" },
+      },
+      NO_QUERY,
+    );
+    expect(refusal?.status).toBe(400);
+    expect(refusal?.body).toEqual({
+      name: "VALIDATION_ERROR",
+      details: [
+        {
+          field: "payment_instruction.platform_fees.null.amount.currency_code",
+          issue:
+            "Cannot deserialize value of type `java.lang.String` from Object value (token `JsonToken.START_OBJECT`)",
+        },
+      ],
+      message: "Invalid request. See details.",
+      information_link:
+        "https://developer.paypal.com/docs/api/payments/#errors",
+      debug_id: expect.stringMatching(/^mock-/),
+    });
+  });
+});
+
+describe("the body a handler is given", () => {
+  const ORDERS = ["v2", "checkout", "orders"];
+  const PLANS = ["v1", "billing", "plans"];
+  const cycle = {
+    frequency: { interval_unit: "MONTH", interval_count: 1 },
+    tenure_type: "REGULAR",
+    sequence: 1,
+    total_cycles: 0,
+    pricing_scheme: { fixed_price: { value: "10.00", currency_code: "USD" } },
+  };
+  const plan = {
+    product_id: "PROD-1",
+    name: "Plan",
+    billing_cycles: [cycle],
+    payment_preferences: {},
+  };
+
+  it("is the request less every field the document does not declare, at every depth", () => {
+    // Sandbox, measured 2026-10-01 (#378): a `junk` key at the top of an
+    // order and inside its purchase unit is answered 201, and neither the
+    // create nor a read carries it. Accepted, then gone.
+    const sent = {
+      intent: "CAPTURE",
+      junk: "kept?",
+      purchase_units: [
+        {
+          reference_id: "default",
+          amount: { currency_code: "USD", value: "10.00", junk: "kept?" },
+          junk: "kept?",
+        },
+      ],
+    };
+    expect(violations("POST", ORDERS, sent)).toEqual([]);
+    expect(documentedBody("POST", ORDERS, sent)).toEqual({
+      intent: "CAPTURE",
+      purchase_units: [
+        {
+          reference_id: "default",
+          amount: { currency_code: "USD", value: "10.00" },
+        },
+      ],
+    });
+  });
+
+  it("drops one from a billing cycle and its pricing scheme, where the plan stores them", () => {
+    // The defect #378 was filed for: the cycle is stored and served
+    // verbatim, so a key kept here was echoed by every later plan read.
+    const sent = {
+      ...plan,
+      junk: "kept?",
+      billing_cycles: [
+        {
+          ...cycle,
+          junk: "kept?",
+          pricing_scheme: { ...cycle.pricing_scheme, junk: "kept?" },
+        },
+      ],
+    };
+    expect(violations("POST", PLANS, sent)).toEqual([]);
+    expect(documentedBody("POST", PLANS, sent)).toEqual(plan);
+  });
+
+  it("boundary, a free-form object keeps every member: a patch value", () => {
+    // `patch.value` declares no properties, so there is no list to hold its
+    // members to. The operation around it is still narrowed.
+    const path = ["v1", "billing", "plans", "P-1"];
+    const value = { anything: 1, nested: { at: "all" } };
+    expect(
+      documentedBody("PATCH", path, [
+        { op: "replace", path: "/payment_preferences", value, junk: 1 },
+      ] as unknown as Record<string, unknown>),
+    ).toEqual([{ op: "replace", path: "/payment_preferences", value }]);
+  });
+
+  it("boundary, a declared field sent as null is kept, for its handler to read as absent", () => {
+    expect(
+      documentedBody("POST", PLANS, { ...plan, description: null }),
+    ).toEqual({ ...plan, description: null });
+  });
+
+  it("hands a handler the text of a number or boolean sent where the document says string", () => {
+    // What sandbox stores (#313, credentialed): `description: 123` on a
+    // product create was a 201 that read back `"description": "123"`. The
+    // integers in the billing cycle are declared integers and stay numbers.
+    const sent = { ...plan, name: 313, description: true };
+    expect(violations("POST", PLANS, sent)).toEqual([]);
+    expect(documentedBody("POST", PLANS, sent)).toEqual({
+      ...plan,
+      name: "313",
+      description: "true",
+    });
+  });
+
+  it("passes the two verbatim fields on as sent, and only on their own operation", () => {
+    // Studio's own offline plan id survives the plan create, and nowhere
+    // else: an order has no such exemption.
+    expect(
+      documentedBody("POST", PLANS, { ...plan, id: "P-OFFLINE-PRO-USD" }),
+    ).toEqual({ ...plan, id: "P-OFFLINE-PRO-USD" });
+    expect(
+      documentedBody("POST", ORDERS, { id: "ORD-MINE", intent: "CAPTURE" }),
+    ).toEqual({ intent: "CAPTURE" });
+
+    // The event under verification is the signed payload: a member the
+    // `event` schema does not declare stays, byte for byte, while the
+    // verification request around it is still narrowed.
+    const webhookEvent = {
+      id: "WH-1",
+      event_type: "PAYMENT.CAPTURE.COMPLETED",
+      zts: 1,
+      links: [{ href: "https://example.com", rel: "self", encType: "x" }],
+      resource: { id: "CAP-1" },
+    };
+    const verification = {
+      auth_algo: "SHA256withRSA",
+      cert_url: "https://example.com/cert.pem",
+      transmission_id: "T1",
+      transmission_sig: "SIG",
+      transmission_time: "2026-10-01T00:00:00Z",
+      webhook_id: "WH-ENDPOINT",
+      webhook_event: webhookEvent,
+    };
+    const verify = ["v1", "notifications", "verify-webhook-signature"];
+    expect(violations("POST", verify, verification)).toEqual([]);
+    const kept = documentedBody("POST", verify, {
+      ...verification,
+      junk: "kept?",
+    });
+    expect(kept).toEqual(verification);
+    expect(JSON.stringify(kept.webhook_event)).toBe(
+      JSON.stringify(webhookEvent),
+    );
+  });
+
+  it("boundary, a route PayPal publishes no body for is passed through untouched", () => {
+    const token = { grant_type: "client_credentials", junk: "kept?" };
+    expect(documentedBody("POST", ["v1", "oauth2", "token"], token)).toBe(
+      token,
+    );
+    // Disputes v1 is vendored with its gate off, so it is not narrowed
+    // either: the gate and the narrowing cover the same requests.
+    const accept = { note: "ok", junk: "kept?" };
+    expect(
+      documentedBody(
+        "POST",
+        ["v1", "customer", "disputes", "PP-D-1", "accept-claim"],
+        accept,
+      ),
+    ).toBe(accept);
   });
 });
 
@@ -363,17 +706,26 @@ describe("Orders v2", () => {
     ]);
   });
 
-  it("reads a number where PayPal wants a string as a syntax error", () => {
-    expect(
+  it("reads a number or boolean where PayPal wants a string as its text, and refuses a structure", () => {
+    // Sandbox coerces the scalar and validates the text (#313,
+    // credentialed): `amount.value: 10` is accepted, and
+    // `currency_code: true` answers INVALID_STRING_LENGTH with
+    // `value: "true"`, exactly what the string `"true"` answers.
+    const order = (amount: Record<string, unknown>) =>
       violations("POST", ["v2", "checkout", "orders"], {
         intent: "CAPTURE",
-        purchase_units: [{ amount: { currency_code: "USD", value: 25 } }],
-      }).map((d) => [d.field, d.issue]),
-    ).toEqual([
+        purchase_units: [{ amount }],
+      }).map((d) => [d.field, d.issue, d.value]);
+    expect(order({ currency_code: "USD", value: 25 })).toEqual([]);
+    expect(order({ currency_code: true, value: "25.00" })).toEqual([
       [
-        "/purchase_units/@reference_id=='default'/amount/value",
-        "INVALID_PARAMETER_SYNTAX",
+        "/purchase_units/@reference_id=='default'/amount/currency_code",
+        "INVALID_STRING_LENGTH",
+        "true",
       ],
+    ]);
+    expect(order({ currency_code: "USD", value: ["25.00"] })).toEqual([
+      ["/purchase_units/0/amount/value", "MALFORMED_REQUEST_JSON", undefined],
     ]);
   });
 
@@ -670,7 +1022,8 @@ describe("Subscriptions v1", () => {
     // rows are the recorded divergences:
     //
     //   `capture_type: ""`    INVALID_CAPTURE_TYPE — measured
-    //   `value: ""`, `"   "`  INVALID_PARAMETER_VALUE — measured for `""`
+    //   `value: ""`, `"   "`  INVALID_PARAMETER_VALUE and, beside it,
+    //                         INVALID_CAPTURE_AMOUNT — both measured (#718)
     //   `amount: ""`          sandbox: INVALID_PARAMETER_VALUE
     //   `amount: "29.00"`     sandbox: MALFORMED_REQUEST_JSON
     //   `note: "   "`         three characters, `^.*$`: taken by both
@@ -690,11 +1043,17 @@ describe("Subscriptions v1", () => {
       [{ capture_type: "" }, [["/capture_type", "INVALID_CAPTURE_TYPE"]]],
       [
         { amount: { currency_code: "USD", value: "" } },
-        [["/amount/value", "INVALID_PARAMETER_VALUE"]],
+        [
+          ["/amount/value", "INVALID_PARAMETER_VALUE"],
+          ["/amount/value", "INVALID_CAPTURE_AMOUNT"],
+        ],
       ],
       [
         { amount: { currency_code: "USD", value: "   " } },
-        [["/amount/value", "INVALID_PARAMETER_VALUE"]],
+        [
+          ["/amount/value", "INVALID_PARAMETER_VALUE"],
+          ["/amount/value", "INVALID_CAPTURE_AMOUNT"],
+        ],
       ],
       [{ amount: "" }, [["/amount", "INVALID_PARAMETER_SYNTAX"]]],
       [{ amount: "29.00" }, [["/amount", "INVALID_PARAMETER_SYNTAX"]]],
@@ -766,12 +1125,13 @@ describe("Subscriptions v1", () => {
         .map((operation) => operation.id.split(" ")[1]?.split("/")[2])
         .every((family) => family === "billing"),
     ).toBe(true);
-    // The same, one axis along: the patch-path name belongs to the three v1
-    // slices #418 measured, so exactly the operations of those slices carry
-    // it. Orders v2 publishes a `patch` too and must NOT, because its
-    // measured answer is its handler's 422 (`INVALID_JSON_POINTER_FORMAT`)
-    // and a gate name here would be the v1 answer wearing this family's
-    // badge.
+    // The same, one axis along: the patch-path name belongs to the two v1
+    // slices that still answer it (#418), so exactly the operations of those
+    // slices carry it. Orders v2 and Webhooks v1 publish a `patch` too and
+    // must NOT, because each measured answer is its handler's: Orders v2's
+    // 422 (`INVALID_JSON_POINTER_FORMAT`) and Webhooks v1's legacy
+    // `INVALID_WEBHOOK_PATCH_REQUEST` (#613). A gate name there would be the
+    // Billing and Catalog answer wearing another family's badge.
     expect(
       [
         ...new Set(
@@ -782,11 +1142,16 @@ describe("Subscriptions v1", () => {
           ),
         ),
       ].sort(),
-    ).toEqual(["v1/billing", "v1/catalogs", "v1/notifications"]);
-    expect(
-      findOperation("PATCH", ["v2", "checkout", "orders", "ORD-1"])?.issues
-        .patchPath,
-    ).toBeNull();
+    ).toEqual(["v1/billing", "v1/catalogs"]);
+    for (const segments of [
+      ["v2", "checkout", "orders", "ORD-1"],
+      ["v1", "notifications", "webhooks", "WH-1"],
+    ]) {
+      expect(
+        findOperation("PATCH", segments)?.issues.patchPath,
+        segments.join("/"),
+      ).toBeNull();
+    }
   });
 
   it("gates the transaction list without taking over its window rules", () => {
@@ -976,11 +1341,11 @@ describe("the walker itself", () => {
     expect(
       bodyViolations(
         root,
-        { name: "ok", tags: [1] },
+        { name: "ok", tags: [{}] },
         schemas,
         SHAPE_NAMED_ISSUES,
       ).map((d) => [d.field, d.issue]),
-    ).toEqual([["/tags/0", "INVALID_PARAMETER_SYNTAX"]]);
+    ).toEqual([["/tags/0", "MALFORMED_REQUEST_JSON"]]);
   });
 
   it("treats an explicit null as absent, the way PayPal's required check does", () => {
@@ -1019,5 +1384,50 @@ describe("the walker itself", () => {
     expect(
       bodyViolations(root, {}, schemas, SHAPE_NAMED_ISSUES).map((d) => d.issue),
     ).toEqual(["MISSING_REQUIRED_PARAMETER"]);
+  });
+
+  it("narrows to what properties and allOf declare between them, through $ref", () => {
+    // PayPal composes request types with allOf (`subscriber_request` is
+    // two branches), and one field can be declared by both: the nested
+    // members either branch names survive, the rest go.
+    const composed = {
+      base: {
+        type: "object",
+        properties: {
+          shared: { type: "object", properties: { x: { type: "string" } } },
+          list: { type: "array", items: { $ref: "#/components/schemas/base" } },
+        },
+      } satisfies Schema,
+    };
+    const schema: Schema = {
+      allOf: [
+        { $ref: "#/components/schemas/base" },
+        {
+          properties: {
+            shared: { type: "object", properties: { y: { type: "string" } } },
+            open: { type: "object" },
+          },
+        },
+      ],
+    };
+    expect(
+      documentedOnly(
+        schema,
+        {
+          shared: { x: "1", y: "2", z: "3" },
+          list: [{ shared: { x: "4", y: "5" }, gone: true }],
+          open: { anything: "stays" },
+          gone: true,
+        },
+        composed,
+      ),
+    ).toEqual({
+      // `y` is not declared on `base`, which is all a list member is.
+      shared: { x: "1", y: "2" },
+      list: [{ shared: { x: "4" } }],
+      open: { anything: "stays" },
+    });
+    // A scalar has no members to drop.
+    expect(documentedOnly(schema, "text", composed)).toBe("text");
   });
 });

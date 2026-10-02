@@ -106,7 +106,7 @@ function RunRow({ run }: { run: SyncRun }) {
             {removed > 0 && (
               <span
                 className="rounded border border-amber-900/50 bg-amber-950/40 px-2 py-0.5 font-mono text-xs text-amber-400"
-                title="Stored payment rows this sync deleted and did not write back — usually because the sync window no longer covers them."
+                title="Stored payment rows this sync deleted and did not write back: usually because the sync window no longer covers them."
               >
                 {COUNT_LABELS.removed}: {removed}
               </span>
@@ -159,7 +159,7 @@ export default async function SyncHistoryPage() {
       <div>
         <h1 className="text-xl font-semibold text-zinc-50">Sync History</h1>
         <p className="mt-1 text-sm text-zinc-400">
-          A log of every sync run — when it happened, what was fetched, and
+          A log of every sync run: when it happened, what was fetched, and
           whether it succeeded. {syncWindowNote(scope)}
         </p>
       </div>
@@ -170,7 +170,7 @@ export default async function SyncHistoryPage() {
           label="Total syncs"
           value={totals.total.toLocaleString()}
           sub={syncRunTotalLabel(totals, RUNS_LISTED)}
-          definition={`Every sync run ever recorded — counted in SQL over the whole sync_runs table, not off the ${RUNS_LISTED} rows listed below.`}
+          definition={`Every sync run ever recorded: counted in SQL over the whole sync_runs table, not off the ${RUNS_LISTED} rows listed below.`}
         />
         <StatCard
           label="Successful"

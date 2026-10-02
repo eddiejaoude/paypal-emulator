@@ -4,7 +4,7 @@
  *
  *   npm run check:docs
  *
- * Nine deterministic, repository-local checks. No network, no crawler, no
+ * Ten deterministic, repository-local checks. No network, no crawler, no
  * deployment: everything is answered from the files in the working tree, so it
  * runs in CI and in a pre-push loop identically.
  *
@@ -33,6 +33,10 @@
  *                file or a directory as the tree draws it.
  *   counts       Every number a doc states about the tree ("23 Server Action
  *                modules") is the number the tree actually holds.
+ *   architecture Every source range an architecture diagram cites (any
+ *                `*.architecture.json` in the tree, not only under `docs/`)
+ *                is inside an existing file and still contains the string
+ *                its sibling `*.citations.json` names for it (#540).
  *
  * Failures print as `file:line: message` so the fix is one jump away.
  *
@@ -58,6 +62,7 @@ import { join, resolve, dirname, relative, extname, basename } from "node:path";
 import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
+import { headingSlug } from "../lib/heading-slug.mjs";
 
 // ─── Configuration ──────────────────────────────────────────────────────────
 
@@ -164,6 +169,19 @@ const PUBLISH_SURFACE = [
 
 const PLACEHOLDERS = ["OWNER/REPO", "<your-repo-url>", "<repo-url>"];
 
+/**
+ * Architecture diagram sources (check: architecture). Each
+ * `<name>.architecture.json` is an archify spec whose `components[].sources[]`
+ * cite line ranges in the repository; the sibling `<name>.citations.json`
+ * holds, per component id and source label, a string that range must
+ * contain. A sidecar rather than a `match` field on the source itself because
+ * archify's schema closes every source object (`additionalProperties: false`
+ * in its architecture.schema.json), so a field it does not define stops the
+ * diagram rendering at all (#540).
+ */
+const ARCHITECTURE_SPEC = /\.architecture\.json$/;
+const CITATIONS_SUFFIX = ".citations.json";
+
 /** Studio's own dev origins — a path here is one of our routes. */
 const SELF_ORIGINS = [
   "http://localhost:2999",
@@ -189,10 +207,10 @@ const ALLOWLIST = {
     NEXT_RUNTIME:
       "Set by Next.js per bundle, not by the user (instrumentation.ts skips the Edge instances, which have no process to exit).",
     NO_COLOR:
-      "Cross-tool convention honoured by scripts/catalog.mjs output, not a Studio setting.",
+      "Cross-tool convention honored by scripts/catalog.mjs output, not a Studio setting.",
     GITHUB_STEP_SUMMARY: "GitHub Actions runner variable (coverage gate).",
     GITHUB_ACTIONS:
-      "GitHub Actions runner variable (audit gate — switches warnings to ::warning:: annotations).",
+      "GitHub Actions runner variable (audit gate: switches warnings to ::warning:: annotations).",
     GITHUB_BASE_REF: "GitHub Actions runner variable (coverage patch gate).",
     GITHUB_EVENT_NAME: "GitHub Actions runner variable (coverage gate).",
     GITHUB_EVENT_PATH: "GitHub Actions runner variable (coverage gate).",
@@ -202,7 +220,7 @@ const ALLOWLIST = {
     VITEST_WORKER_ID:
       "Set by vitest inside a test worker; vitest.config.ts reads it so the notice for a run with no coverage (and so no unit floor) is armed in the main process only.",
     COVERAGE:
-      "Set by the coverage npm scripts, never by a user — next.config.ts, vitest.config.ts and the e2e fixture branch on it.",
+      "Set by the coverage npm scripts, never by a user; next.config.ts, vitest.config.ts and the e2e fixture branch on it.",
     FAKE_PAYPAL_PORT:
       "Passed to the loopback PayPal stand-in by playwright.config.ts; derived from E2E_PORT.",
     FAKE_PAYPAL_MODE:
@@ -252,6 +270,8 @@ const ALLOWLIST = {
       "Exported for a test run; playwright.config.ts reads the shell, not .env.local.",
     PW_PR_EVIDENCE:
       "Exported only for focused Playwright evidence capture; e2e specs read the shell, not .env.local.",
+    PW_PR_EVIDENCE_PHASE:
+      "Exported only beside PW_PR_EVIDENCE for focused Playwright evidence capture; e2e specs read the shell, not .env.local.",
     PAYPAL_CONTRACT_CLIENT_ID:
       "The contract suite's own credentials, documented in CONTRIBUTING and read from .env.contract.local.",
     PAYPAL_CONTRACT_CLIENT_SECRET:
@@ -308,6 +328,36 @@ function walk(root, out = []) {
     }
   }
   return out;
+}
+
+/** The parsed value, or the Error that says why the text is not JSON. */
+function parseJson(text) {
+  try {
+    return JSON.parse(text);
+  } catch (err) {
+    return err instanceof Error ? err : new Error(String(err));
+  }
+}
+
+function isPlainObject(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * The 1-based line of the last of `needles`, each searched for after the one
+ * before it, or 1 when one is missing. How a JSON value is pointed at by
+ * `file:line` when JSON.parse keeps no positions: `["\"components\"",
+ * "\"forwarder\"", "\"sources\"", "\"Forward request\""]` walks down to
+ * that citation's label.
+ */
+function lineOf(text, needles) {
+  let at = 0;
+  for (const needle of needles) {
+    const found = text.indexOf(needle, at);
+    if (found === -1) return 1;
+    at = found;
+  }
+  return text.slice(0, at).split("\n").length;
 }
 
 /** Every file under a root, which may itself be a file (like proxy.ts). */
@@ -617,7 +667,7 @@ function envUsesAtModuleLoad(root) {
 }
 
 /** Lines with fenced code blocks blanked out, so examples are never parsed. */
-function linesOutsideFences(source) {
+export function linesOutsideFences(source) {
   let fence = null;
   return source.split("\n").map((line) => {
     const marker = line.match(/^\s*(```+|~~~+)/);
@@ -729,21 +779,6 @@ function placeholderScanLines(source, isDoc) {
   );
 }
 
-/**
- * GitHub's heading-anchor slug: drop inline markup, lowercase, drop
- * punctuation, spaces to hyphens.
- */
-function slugify(heading) {
-  return heading
-    .replace(/`([^`]*)`/g, "$1")
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/[*_~]/g, "")
-    .trim()
-    .toLowerCase()
-    .replace(/[^\w\- ]+/g, "")
-    .replace(/ +/g, "-");
-}
-
 /** `./SECURITY.md#supported-versions` -> ["./SECURITY.md", "supported-versions"]. */
 function splitAnchor(target) {
   const hash = target.indexOf("#");
@@ -757,7 +792,7 @@ function anchorsOf(absFile) {
   const anchors = new Set();
   for (const line of linesOutsideFences(source)) {
     const heading = line.match(/^\s{0,3}#{1,6}\s+(.+?)\s*#*\s*$/);
-    if (heading) anchors.add(slugify(heading[1]));
+    if (heading) anchors.add(headingSlug(heading[1]));
     for (const m of line.matchAll(/\bid=["']([^"']+)["']/g)) anchors.add(m[1]);
     for (const m of line.matchAll(/<a\s+name=["']([^"']+)["']/g))
       anchors.add(m[1]);
@@ -880,7 +915,8 @@ export function checkDocs({ root = process.cwd() } = {}) {
   const fail = (check, abs, line, message) =>
     problems.push({ check, file: rel(abs), line, message });
 
-  const docFiles = walk(root).filter((f) => DOC_EXT.has(extname(f)));
+  const files = walk(root);
+  const docFiles = files.filter((f) => DOC_EXT.has(extname(f)));
   const routes = routeTable(root);
   const anchorCache = new Map();
   const anchorsFor = (abs) => {
@@ -920,7 +956,7 @@ export function checkDocs({ root = process.cwd() } = {}) {
         "env",
         where.file,
         where.line,
-        `${name} is read here but missing from the README Configuration table — document it or allowlist it in scripts/check-docs.mjs with a reason.`,
+        `${name} is read here but missing from the README Configuration table. Document it or allowlist it in scripts/check-docs.mjs with a reason.`,
       );
     }
   }
@@ -930,7 +966,7 @@ export function checkDocs({ root = process.cwd() } = {}) {
         "env",
         readmePath,
         line,
-        `${name} is documented in the Configuration table but never read under ${ENV_SURFACE} — stale row?`,
+        `${name} is documented in the Configuration table but never read under ${ENV_SURFACE}. Is the row stale?`,
       );
     }
   }
@@ -957,7 +993,7 @@ export function checkDocs({ root = process.cwd() } = {}) {
       "env-lazy",
       finding.file,
       finding.line,
-      `${subject} — read it inside the function that needs it, or allowlist \`${key}\` in scripts/check-docs.mjs with the reason it cannot change within the process.`,
+      `${subject}. Read it inside the function that needs it, or allowlist \`${key}\` in scripts/check-docs.mjs with the reason it cannot change within the process.`,
     );
   }
 
@@ -986,7 +1022,7 @@ export function checkDocs({ root = process.cwd() } = {}) {
         "env-example",
         readmePath,
         line,
-        `${name} is in the Configuration table but not in .env.example — offer it there (commented out is fine) or allowlist it in scripts/check-docs.mjs with a reason.`,
+        `${name} is in the Configuration table but not in .env.example. Offer it there (commented out is fine) or allowlist it in scripts/check-docs.mjs with a reason.`,
       );
     }
     for (const [name, line] of offered) {
@@ -1078,7 +1114,7 @@ export function checkDocs({ root = process.cwd() } = {}) {
           "routes",
           abs,
           lineNo,
-          `${pathPart} is not a route — no page or route handler under app/ answers it.`,
+          `${pathPart} is not a route: no page or route handler under app/ answers it.`,
         );
         return;
       }
@@ -1088,7 +1124,7 @@ export function checkDocs({ root = process.cwd() } = {}) {
             "anchors",
             abs,
             lineNo,
-            `${pathPart}#${anchor} — ${rel(match.file)} has no such heading.`,
+            `${pathPart}#${anchor}: ${rel(match.file)} has no such heading.`,
           );
       }
       return;
@@ -1113,7 +1149,7 @@ export function checkDocs({ root = process.cwd() } = {}) {
           "anchors",
           abs,
           lineNo,
-          `${pathPart}#${anchor} — ${rel(resolved)} has no such heading.`,
+          `${pathPart}#${anchor}: ${rel(resolved)} has no such heading.`,
         );
     }
   }
@@ -1138,7 +1174,7 @@ export function checkDocs({ root = process.cwd() } = {}) {
             "placeholders",
             abs,
             i + 1,
-            `unstamped placeholder ${text} — run \`npm run set-repo-url -- <url>\` or write the real value.`,
+            `unstamped placeholder ${text}. Run \`npm run set-repo-url -- <url>\` or write the real value.`,
           );
         }
       },
@@ -1170,7 +1206,7 @@ export function checkDocs({ root = process.cwd() } = {}) {
             "tree",
             abs,
             line,
-            `${path} is drawn in the project tree but is not in the repository — regenerate the tree, or exempt the tree's \`${treeRoot}\` root in scripts/check-docs.mjs with a reason.`,
+            `${path} is drawn in the project tree but is not in the repository. Regenerate the tree, or exempt the tree's \`${treeRoot}\` root in scripts/check-docs.mjs with a reason.`,
           );
           continue;
         }
@@ -1181,7 +1217,7 @@ export function checkDocs({ root = process.cwd() } = {}) {
             line,
             isDir
               ? `${path} is a file, but the tree draws it as a directory.`
-              : `${path} is a directory — the tree draws it without a trailing slash.`,
+              : `${path} is a directory, but the tree draws it without a trailing slash.`,
           );
       }
     }
@@ -1206,13 +1242,198 @@ export function checkDocs({ root = process.cwd() } = {}) {
             "counts",
             abs,
             i + 1,
-            `the docs say ${m[1]} ${claim.what}; there are ${actual} — update the number, or write it without one.`,
+            `the docs say ${m[1]} ${claim.what}; there are ${actual}. Update the number, or write it without one.`,
           );
         });
     }
     if (!stated)
       warnings.push(
-        `stale count: nothing states the number of ${claim.what} any more — drop the entry from COUNTED_CLAIMS in scripts/check-docs.mjs.`,
+        `stale count: nothing states the number of ${claim.what} any more. Drop the entry from COUNTED_CLAIMS in scripts/check-docs.mjs.`,
+      );
+  }
+
+  // ── architecture: the source ranges a diagram cites ──────────────────────
+  // A diagram that says "the sandbox base is lib/env.ts:129-139" is a claim
+  // about the tree like any other, and two of them had drifted onto unrelated
+  // code without anything noticing (#540). A range that merely still EXISTS
+  // proves nothing, so each one names a string it must still contain.
+  let citationCount = 0;
+  for (const specAbs of files.filter((f) => ARCHITECTURE_SPEC.test(f))) {
+    const citationsAbs = specAbs.replace(ARCHITECTURE_SPEC, CITATIONS_SUFFIX);
+    const specText = readFileSync(specAbs, "utf8");
+    const spec = parseJson(specText);
+    if (spec instanceof Error) {
+      fail("architecture", specAbs, 1, `is not valid JSON: ${spec.message}`);
+      continue;
+    }
+    const cited = (Array.isArray(spec.components) ? spec.components : [])
+      .flatMap((c) =>
+        (Array.isArray(c?.sources) ? c.sources : []).map((s) => ({ c, s })),
+      )
+      .filter(({ s }) => s && typeof s === "object");
+    if (cited.length === 0) continue;
+    citationCount += cited.length;
+
+    if (!existsSync(citationsAbs)) {
+      fail(
+        "architecture",
+        specAbs,
+        1,
+        `cites ${cited.length} source range(s), but ${rel(citationsAbs)} does not exist. Create it with the string each cited range must contain.`,
+      );
+      continue;
+    }
+    const citationsText = readFileSync(citationsAbs, "utf8");
+    const matches = parseJson(citationsText);
+    if (matches instanceof Error || !isPlainObject(matches)) {
+      fail(
+        "architecture",
+        citationsAbs,
+        1,
+        matches instanceof Error
+          ? `is not valid JSON: ${matches.message}`
+          : "must be an object of component ids, each an object of source label to match string.",
+      );
+      continue;
+    }
+    // A component id mapped to anything but an object is one fault on one
+    // sidecar line, not a "no match string" per citation under it.
+    const misshapen = new Set();
+    const unmatched = new Map(); // "id\0label" -> [id, label]
+    for (const [id, byLabel] of Object.entries(matches)) {
+      if (!isPlainObject(byLabel)) {
+        misshapen.add(id);
+        fail(
+          "architecture",
+          citationsAbs,
+          lineOf(citationsText, [JSON.stringify(id)]),
+          `"${id}" must be an object of source label to match string.`,
+        );
+        continue;
+      }
+      for (const label of Object.keys(byLabel))
+        unmatched.set(`${id}\0${label}`, [id, label]);
+    }
+
+    const seen = new Set();
+    for (const { c, s } of cited) {
+      const id = String(c.id);
+      const { path, label } = s;
+      const specLine = lineOf(specText, [
+        '"components"',
+        JSON.stringify(id),
+        '"sources"',
+        JSON.stringify(typeof label === "string" ? label : path),
+      ]);
+      const where = `"${id}" cites ${path}`;
+      const problem = (message) =>
+        fail("architecture", specAbs, specLine, message);
+
+      if (typeof label !== "string" || !label) {
+        problem(
+          `${where} with no label. Every citation needs one: its match string in ${rel(citationsAbs)} is keyed by it.`,
+        );
+        continue;
+      }
+      const key = `${id}\0${label}`;
+      if (seen.has(key)) {
+        problem(
+          `"${id}" has two citations labeled "${label}". Labels key the match strings, so each must be unique within a component.`,
+        );
+        continue;
+      }
+      seen.add(key);
+      unmatched.delete(key);
+
+      const target = typeof path === "string" ? join(root, path) : "";
+      if (!target || !existsSync(target) || !statSync(target).isFile()) {
+        problem(
+          `${where} ("${label}"), which is not a file in the repository.`,
+        );
+        continue;
+      }
+      // archify makes `line` optional, but a path-only source spans the whole
+      // file: its string proves only that the text exists somewhere, so the
+      // citation could never drift.
+      if (s.line === undefined) {
+        problem(
+          `${where} ("${label}") with no line. A whole-file citation cannot drift: set line (and end_line) to the code the label describes.`,
+        );
+        continue;
+      }
+      const text = readFileSync(target, "utf8");
+      const lines = text.split("\n");
+      if (lines.at(-1) === "") lines.pop();
+      const start = s.line;
+      const end = s.end_line ?? s.line;
+      const range = start === end ? `${start}` : `${start}-${end}`;
+      if (!Number.isInteger(start) || !Number.isInteger(end) || start < 1) {
+        problem(
+          `${where}:${range} ("${label}"). line and end_line must be whole numbers from 1.`,
+        );
+        continue;
+      }
+      if (start > end) {
+        problem(`${where}:${range} ("${label}"), which ends before it starts.`);
+        continue;
+      }
+      if (end > lines.length) {
+        problem(
+          `${where}:${range} ("${label}"), but ${path} has ${lines.length} lines.`,
+        );
+        continue;
+      }
+
+      if (misshapen.has(id)) continue;
+      const byLabel = Object.hasOwn(matches, id) ? matches[id] : {};
+      const match = Object.hasOwn(byLabel, label) ? byLabel[label] : undefined;
+      const matchLine = lineOf(citationsText, [
+        JSON.stringify(id),
+        JSON.stringify(label),
+      ]);
+      if (match === undefined) {
+        problem(
+          `${where}:${range} ("${label}") with no match string. Add the text that range must contain to ${rel(citationsAbs)} under "${id}" > "${label}".`,
+        );
+        continue;
+      }
+      if (typeof match !== "string" || !match.trim()) {
+        fail(
+          "architecture",
+          citationsAbs,
+          matchLine,
+          `the match string for "${id}" > "${label}" must be non-empty text.`,
+        );
+        continue;
+      }
+      if (
+        lines
+          .slice(start - 1, end)
+          .join("\n")
+          .includes(match)
+      )
+        continue;
+
+      const now = [];
+      for (let at = text.indexOf(match); at !== -1 && now.length < 3;) {
+        now.push(text.slice(0, at).split("\n").length);
+        at = text.indexOf(match, at + 1);
+      }
+      problem(
+        `${where}:${range} ("${label}"), which no longer contains ${JSON.stringify(match)}; ` +
+          (now.length
+            ? `${path} has it at line ${now.join(", ")}. `
+            : `${path} no longer has it anywhere. `) +
+          "Point line and end_line at the code the label describes, set meta.repository.revision to a commit that has it, and regenerate the diagram.",
+      );
+    }
+
+    for (const [id, label] of unmatched.values())
+      fail(
+        "architecture",
+        citationsAbs,
+        lineOf(citationsText, [JSON.stringify(id), JSON.stringify(label)]),
+        `the match string for "${id}" > "${label}" belongs to no citation in ${rel(specAbs)}. Remove it, or fix the component id or label it is filed under.`,
       );
   }
 
@@ -1220,32 +1441,32 @@ export function checkDocs({ root = process.cwd() } = {}) {
   for (const name of Object.keys(ALLOWLIST.env))
     if (!used.env.has(name))
       warnings.push(
-        `stale allowlist: env ${name} is no longer read anywhere — drop it from scripts/check-docs.mjs.`,
+        `stale allowlist: env ${name} is no longer read anywhere. Drop it from scripts/check-docs.mjs.`,
       );
   for (const key of Object.keys(ALLOWLIST.envAtLoad))
     if (!used.envAtLoad.has(key))
       warnings.push(
-        `stale allowlist: env-at-load ${key} is no longer captured at module load — drop it from scripts/check-docs.mjs.`,
+        `stale allowlist: env-at-load ${key} is no longer captured at module load. Drop it from scripts/check-docs.mjs.`,
       );
   for (const name of Object.keys(ALLOWLIST.envExample))
     if (!used.envExample.has(name))
       warnings.push(
-        `stale allowlist: env-example ${name} no longer needs an exception (it is either in both places or in neither) — drop it from scripts/check-docs.mjs.`,
+        `stale allowlist: env-example ${name} no longer needs an exception (it is either in both places or in neither). Drop it from scripts/check-docs.mjs.`,
       );
   for (const e of ALLOWLIST.tree)
     if (!used.tree.has(`${e.file}|${e.root}`))
       warnings.push(
-        `stale allowlist: tree ${e.root} is gone from ${e.file} — drop the exception.`,
+        `stale allowlist: tree ${e.root} is gone from ${e.file}. Drop the exception.`,
       );
   for (const e of ALLOWLIST.placeholders)
     if (!used.placeholders.has(`${e.file}|${e.text}`))
       warnings.push(
-        `stale allowlist: placeholder ${e.text} is gone from ${e.file} — drop the exception.`,
+        `stale allowlist: placeholder ${e.text} is gone from ${e.file}. Drop the exception.`,
       );
   for (const e of ALLOWLIST.links)
     if (!used.links.has(`${e.file}|${e.target}`))
       warnings.push(
-        `stale allowlist: link ${e.target} is gone from ${e.file} — drop the exception.`,
+        `stale allowlist: link ${e.target} is gone from ${e.file}. Drop the exception.`,
       );
 
   problems.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line || 0);
@@ -1258,6 +1479,7 @@ export function checkDocs({ root = process.cwd() } = {}) {
       env: reads.size,
       envAtLoad: envAtLoad.length,
       tree: treeCount,
+      citations: citationCount,
     },
   };
 }
@@ -1293,7 +1515,7 @@ function main() {
 
   if (problems.length === 0) {
     console.log(
-      `  ✓ check:docs — ${counts.env} env reads (${counts.envAtLoad} at module load, each with a reason), ${counts.docs} doc files, ${counts.routes} routes, ${counts.tree} tree paths; no drift.`,
+      `  ✓ check:docs: ${counts.env} env reads (${counts.envAtLoad} at module load, each with a reason), ${counts.docs} doc files, ${counts.routes} routes, ${counts.tree} tree paths, ${counts.citations} architecture citations; no drift.`,
     );
     return 0;
   }
@@ -1308,7 +1530,7 @@ function main() {
     for (const p of list) console.error(`  ${p.file}:${p.line}: ${p.message}`);
   }
   console.error(
-    `\ncheck:docs failed — ${problems.length} problem(s). Fix the file, or add an explicit exception with a reason in scripts/check-docs.mjs.`,
+    `\ncheck:docs failed: ${problems.length} problem(s). Fix the file, or add an explicit exception with a reason in scripts/check-docs.mjs.`,
   );
   return 1;
 }

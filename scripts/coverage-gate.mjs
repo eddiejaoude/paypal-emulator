@@ -16,7 +16,9 @@
 //      taken (#309).
 //   2. Patch gate — the lines this branch ADDS to lib/app/components (from
 //      `git diff -U0 <base>...HEAD`), intersected with the merged lcov DA lines,
-//      must be >=80% covered. Files with no lcov record are skipped and named.
+//      must be >=80% covered. A changed file the figure cannot count is skipped
+//      and named under its reason: not in the merged report at all, or in it
+//      with no DA entry on any added line (#757).
 //
 // Output: a markdown table to $GITHUB_STEP_SUMMARY, and on a non-fork PR one
 // upserted `gh pr comment` (marker-based, so it edits in place).
@@ -36,7 +38,10 @@ import {
   branchesPct,
   isMeasuredSource,
   unresolvedSources,
+  floorState,
+  FLOOR_NOTES,
   GATED_METRICS,
+  MERGED_HEADROOM_POINTS,
   SOURCE_DIRS,
 } from "./coverage-common.mjs";
 import { scrubGitEnv } from "./git-env.mjs";
@@ -180,54 +185,18 @@ const projectChecks = METRICS.flatMap(({ key, label: metric, measure }) =>
 
 let projectFailed = false;
 
-// The passing half of the range is three states, not one. `ok` used to cover
-// everything from "0.00 points clear" to "1.00 points clear", and a floor
-// equal to the figure that just set it does not gate its own branch: the
-// patch's own lines join the merged population on merge, so the deficit lands
-// on whoever pushes next. That is #427, where `lib/**` branches passed at
-// 77.00 against a floor of 77 in #423 and the same code measured 76.98 once
-// merged, with `.husky/pre-push` refusing every developer's push.
-//
-// Advisory by construction (#428): `pass` is the only input to
-// `projectFailed`, and no threshold below is an input to `pass`.
-const HEADROOM_POINTS = 0.25;
-
-/**
- * Percentage points as whole hundredths, which is what the headroom
- * comparisons below are made in. Not a fix for a bug the threshold has today:
- * it is dyadic, a percentage arrives rounded to two decimals from
- * `linesPct`/`branchesPct`, and every `x.25` subtracts exactly (`77.25 - 77`
- * answers 0.25), so the raw subtraction would decide 0.25 correctly. It is
- * what keeps that true of a threshold that is NOT dyadic: `77.1 - 77` answers
- * 0.09999999999999432, so a 0.1 or 0.3 band compared by subtraction would sit
- * on the wrong side of its own boundary, and the next person to pick a
- * threshold should not have to know which fractions are safe.
- */
-const hundredths = (points) => Math.round(points * 100);
-
-/**
- * The note for one row. Every state names its own boundary rather than
- * inheriting whatever is left over from the state before it, so the three
- * cannot silently collapse into two. `pass` is passed in rather than
- * recomputed, so the note can never disagree with the tick or the exit code.
- */
-const noteFor = (pct, floor, pass) => {
-  const headroom = hundredths(pct) - hundredths(floor);
-  if (!pass) return "below floor, add tests";
-  if (headroom < hundredths(HEADROOM_POINTS))
-    return "no headroom for the next merge, add tests";
-  const nextFloor = Math.floor(pct);
-  const nextHeadroom = hundredths(pct) - hundredths(nextFloor);
-  const safeFloor =
-    nextHeadroom >= hundredths(HEADROOM_POINTS) ? nextFloor : nextFloor - 1;
-  if (safeFloor > floor) return "bump the floor";
-  return "ok";
-};
-
+// The passing half of the range is three states, not one (#427, #428): `ok`,
+// `no headroom` and `bump the floor`, decided and worded in
+// scripts/coverage-common.mjs so the unit floor in vitest.config.ts names the
+// same states in the same words (#442). `pass` is the only input to
+// `projectFailed`, and it is handed to the state rather than recomputed, so
+// the note can never disagree with the tick or the exit code.
 const projectRows = projectChecks.map(({ label, metric, pct, floor }) => {
   const pass = pct >= floor;
   if (!pass) projectFailed = true;
-  return { label, metric, pct, floor, pass, note: noteFor(pct, floor, pass) };
+  const note =
+    FLOOR_NOTES[floorState(pct, floor, pass, MERGED_HEADROOM_POINTS)];
+  return { label, metric, pct, floor, pass, note };
 });
 
 // ------------------------------------------------------------------ patch gate
@@ -269,7 +238,22 @@ const base = resolveBase();
 let patchFailed = false;
 let patchPct = 100;
 const patchFiles = [];
-const patchSkipped = [];
+// The two reasons a changed file adds nothing to the patch figure, each with
+// its own list and its own label. They used to share one list and one label,
+// "no lcov record", so a file the report covered at 100% whose added lines
+// were all JSX with no DA entry read as a file no suite had measured (#757).
+// `label` heads the file list; `counted` follows a count in the note.
+const PATCH_SKIP_REASONS = {
+  unreported: {
+    label: "not in the merged report",
+    counted: "not in the merged report",
+  },
+  unmeasured: {
+    label: "no executable new lines in the merged report",
+    counted: "in the report with no executable new lines",
+  },
+};
+const patchSkipped = { unreported: [], unmeasured: [] };
 let patchNote = "";
 
 if (!base) {
@@ -294,7 +278,7 @@ if (!base) {
     if (!record) {
       // No lcov record: the file isn't in the merged report at all (e.g. a
       // type-only or never-imported edit). Skip it and say so.
-      patchSkipped.push(file);
+      patchSkipped.unreported.push(file);
       continue;
     }
     let covered = 0;
@@ -305,7 +289,9 @@ if (!base) {
       if (record.da.get(ln) > 0) covered += 1;
     }
     if (measured === 0) {
-      patchSkipped.push(file);
+      // In the report, but every added line is one the report does not count
+      // (JSX, types, blank lines). The file may well be covered: say which.
+      patchSkipped.unmeasured.push(file);
       continue;
     }
     coveredTotal += covered;
@@ -322,8 +308,23 @@ if (!base) {
     patchPct = Math.round((coveredTotal / measuredTotal) * 10000) / 100;
     patchFailed = patchPct < PATCH_TARGET;
   } else {
+    // Say how many changed files were skipped and why, so a passing gate with
+    // no patch table is not read as having measured the new lines (#757).
+    const reasons = Object.entries(patchSkipped)
+      .filter(([, list]) => list.length)
+      .map(([reason, list]) => ({ count: list.length, reason }));
+    const skippedCount = reasons.reduce((sum, { count }) => sum + count, 0);
+    const why = reasons
+      .map(
+        ({ count, reason }) => `${count} ${PATCH_SKIP_REASONS[reason].counted}`,
+      )
+      .join(", ");
     patchNote =
-      "No covered new lines in lib/app/components, so there is nothing to gate.";
+      "No measured new lines in lib/app/components, so there is nothing to gate." +
+      (skippedCount === 0
+        ? ""
+        : ` ${skippedCount === 1 ? "1 changed file was" : `${skippedCount} changed files were`} ` +
+          `skipped (${why}), listed below.`);
   }
 }
 
@@ -351,8 +352,11 @@ if (patchNote) {
   }
   md += `| **overall** | ${""} | ${mark(!patchFailed)} **${pct(patchPct)}** |\n`;
 }
-if (patchSkipped.length) {
-  md += `\n_Skipped (no lcov record): ${patchSkipped.map((f) => `\`${f}\``).join(", ")}_\n`;
+for (const [reason, { label }] of Object.entries(PATCH_SKIP_REASONS)) {
+  const skipped = patchSkipped[reason];
+  if (skipped.length) {
+    md += `\n_Skipped (${label}): ${skipped.map((f) => `\`${f}\``).join(", ")}_\n`;
+  }
 }
 
 console.log(md);

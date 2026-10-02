@@ -1,19 +1,29 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState, useSyncExternalStore, useTransition } from "react";
 import {
   approveOrderAction,
   type ApproveOrderResult,
 } from "@/app/actions/approval";
+import {
+  SDK_SHIM_MESSAGE_SOURCE,
+  type SdkShimMessage,
+} from "@/lib/sdk-shim/protocol";
 
 interface Props {
   token: string;
   /** What the buyer is approving — adjusts the end-state copy. */
-  kind?: "order" | "subscription" | "plan-change";
+  kind?: "order" | "subscription" | "plan-change" | "setup-token";
   /** The order's cancel_url from application_context, if one was supplied. */
   cancelUrl?: string;
   /** Whether a return_url exists — shown in the post-approve explainer. */
   hasReturnUrl: boolean;
+  /**
+   * Set when Studio's v6 SDK shim opened this page as its checkout popup: the
+   * app window's (loopback) origin, which hears about the buyer's choice
+   * instead of being redirected (#620).
+   */
+  shimOpenerOrigin?: string;
 }
 
 type State = "idle" | "approved" | "cancelled" | "error";
@@ -23,22 +33,49 @@ function withQuery(url: string, params: Record<string, string>): string {
   return `${url}${url.includes("?") ? "&" : "?"}${joined}`;
 }
 
+/** Subscribing to nothing: `window.opener` is fixed for the page's life. */
+const noSubscribe = () => () => {};
+
 /**
  * The buyer's two real choices. Approve drives the emulator's approve
  * endpoint and then follows the order's return_url (with ?token=&PayerID=
  * appended, like production); Cancel follows cancel_url with ?token= — the
  * exact redirect an app's onCancel handling must survive. Without
  * application_context URLs, both settle into an explanatory end state.
+ *
+ * In the SDK shim's popup there is no redirect, as in PayPal's own popup:
+ * the page tells the window that opened it and closes, and the shim reads
+ * the outcome from Studio and calls onApprove or onCancel. If the browser
+ * keeps the window open, it settles into the same end states.
  */
 export function ApproveButtons({
   token,
   kind = "order",
   cancelUrl,
   hasReturnUrl,
+  shimOpenerOrigin,
 }: Props) {
   const [state, setState] = useState<State>("idle");
   const [error, setError] = useState("");
   const [isPending, startTransition] = useTransition();
+  // Whether a window opened this one. A shim URL pasted into a tab carries
+  // the opener origin but has no opener, so it falls back to the ordinary
+  // redirect or end state, and the return_url hint below must say so. Read
+  // as an external store, like lib/use-hydrated.ts, so no effect sets state
+  // (react-hooks/set-state-in-effect). The server snapshot assumes the
+  // popup the shim opens: its first client render matches the server HTML,
+  // and only a hand-opened link swaps the hint in after hydration.
+  const hasOpener = useSyncExternalStore(
+    noSubscribe,
+    () => window.opener != null,
+    () => true,
+  );
+  // The origin to tell, only when there is a window to tell it to: the one
+  // fact both returnToShim and the return_url hint key on.
+  const shimTarget = hasOpener ? shimOpenerOrigin : undefined;
+  // Whether the shim's window was actually told, which the end states below
+  // say.
+  const [toldShim, setToldShim] = useState(false);
 
   /**
    * What the reader pressed approve on, as the sentence names it.
@@ -57,7 +94,26 @@ export function ApproveButtons({
       ? "that plan change"
       : kind === "subscription"
         ? "that subscription"
-        : "that order";
+        : kind === "setup-token"
+          ? "that payment method"
+          : "that order";
+
+  /**
+   * Tell the shim's page the buyer chose, then close like PayPal's popup.
+   * Only the origin app/approve/page.tsx vetted can receive it, and the
+   * message says nothing about WHICH choice: the shim asks Studio. With no
+   * window to tell (the URL was opened by hand), this does nothing and the
+   * caller carries on as for any other approve page.
+   */
+  function returnToShim(): boolean {
+    if (!shimTarget) return false;
+    const opener: Window = window.opener;
+    const message: SdkShimMessage = { source: SDK_SHIM_MESSAGE_SOURCE, token };
+    opener.postMessage(message, shimTarget);
+    setToldShim(true);
+    window.close();
+    return true;
+  }
 
   function handleApprove() {
     startTransition(async () => {
@@ -74,6 +130,10 @@ export function ApproveButtons({
         setState("error");
         return;
       }
+      if (returnToShim()) {
+        setState("approved");
+        return;
+      }
       if (result.returnUrl) {
         window.location.assign(result.returnUrl);
         return;
@@ -85,6 +145,10 @@ export function ApproveButtons({
   function handleCancel() {
     // Cancelling changes nothing server-side — the order stays PENDING and
     // the buyer could come back, exactly like closing real PayPal's popup.
+    if (returnToShim()) {
+      setState("cancelled");
+      return;
+    }
     if (cancelUrl) {
       window.location.assign(withQuery(cancelUrl, { token }));
       return;
@@ -100,19 +164,33 @@ export function ApproveButtons({
             ? "Plan change approved"
             : kind === "subscription"
               ? "Subscription approved"
-              : "Order approved"}
+              : kind === "setup-token"
+                ? "Payment method approved"
+                : "Order approved"}
         </p>
         <p className="mt-1 text-xs text-zinc-400">
           {kind === "plan-change"
             ? "The subscription is on its new plan and BILLING.SUBSCRIPTION.UPDATED fired. "
             : kind === "subscription"
               ? "It is now ACTIVE and BILLING.SUBSCRIPTION.ACTIVATED fired. "
-              : "Your server can now capture it. "}
-          With real PayPal the buyer would be redirected to your{" "}
-          <code className="font-mono text-zinc-300">return_url</code> with{" "}
-          <code className="font-mono text-zinc-300">?token=&amp;PayerID=</code>{" "}
-          — pass <code className="font-mono">application_context</code> on
-          create to test that redirect here too.
+              : kind === "setup-token"
+                ? "Your server can now exchange the setup token for a payment token. "
+                : "Your server can now capture it. "}
+          {toldShim ? (
+            "Your app's window has been told and runs its onApprove next. You can close this window."
+          ) : kind === "setup-token" ? (
+            "With real PayPal the buyer would return to the setup token's return_url."
+          ) : (
+            <>
+              With real PayPal the buyer would be redirected to your{" "}
+              <code className="font-mono text-zinc-300">return_url</code> with{" "}
+              <code className="font-mono text-zinc-300">
+                ?token=&amp;PayerID=
+              </code>
+              . Pass <code className="font-mono">application_context</code> on
+              create to test that redirect here too.
+            </>
+          )}
         </p>
       </div>
     );
@@ -124,15 +202,25 @@ export function ApproveButtons({
         <p className="text-sm font-medium text-amber-400">Checkout cancelled</p>
         <p className="mt-1 text-xs text-zinc-400">
           {kind === "plan-change"
-            ? "The subscription stays on its CURRENT plan — nothing changed, and the buyer could return later. "
+            ? "The subscription stays on its CURRENT plan: nothing changed, and the buyer could return later. "
             : kind === "subscription"
-              ? "The subscription stays APPROVAL_PENDING — nothing was approved, and the buyer could return later. "
-              : "The order stays PENDING — nothing was approved or charged, and the buyer could return later. "}
-          With real PayPal the buyer would land on your{" "}
-          <code className="font-mono text-zinc-300">cancel_url</code> (your
-          onCancel path). Pass{" "}
-          <code className="font-mono">application_context.cancel_url</code> on
-          create to test that redirect here.
+              ? "The subscription stays APPROVAL_PENDING: nothing was approved, and the buyer could return later. "
+              : kind === "setup-token"
+                ? "The setup token stays PAYER_ACTION_REQUIRED: nothing was saved, and the buyer could return later. "
+                : "The order stays PENDING: nothing was approved or charged, and the buyer could return later. "}
+          {toldShim ? (
+            "Your app's window has been told and runs its onCancel next. You can close this window."
+          ) : kind === "setup-token" ? (
+            "With real PayPal the buyer would land on the setup token's cancel_url."
+          ) : (
+            <>
+              With real PayPal the buyer would land on your{" "}
+              <code className="font-mono text-zinc-300">cancel_url</code> (your
+              onCancel path). Pass{" "}
+              <code className="font-mono">application_context.cancel_url</code>{" "}
+              on create to test that redirect here.
+            </>
+          )}
         </p>
       </div>
     );
@@ -171,7 +259,7 @@ export function ApproveButtons({
       >
         Cancel and return
       </button>
-      {hasReturnUrl && (
+      {hasReturnUrl && !shimTarget && (
         <p className="text-center text-[11px] text-zinc-400">
           Approving redirects to this order&apos;s return_url
         </p>

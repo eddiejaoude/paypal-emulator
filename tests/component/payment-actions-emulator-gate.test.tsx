@@ -23,7 +23,7 @@
  * component offers, not what any of them would do.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { PaymentActions } from "@/components/dashboard/payment-actions";
 import { ToastProvider } from "@/components/ui/toast";
@@ -325,6 +325,40 @@ describe("removing an observation", () => {
     expect(document.activeElement).toBe(main);
     main.remove();
   });
+
+  it("leaves focus where the developer moved it while the removal ran (#577)", async () => {
+    // The row disables only its own controls, so the rest of the page is
+    // still a Tab away during the removal. A settle that sends focus to the
+    // main region from there pulls the developer back from where they went.
+    const main = document.createElement("main");
+    main.id = "main";
+    main.tabIndex = 0;
+    document.body.appendChild(main);
+    const removal = Promise.withResolvers<{ success: boolean }>();
+    removeObservedPayment.mockReturnValueOnce(removal.promise);
+    const user = userEvent.setup();
+    render(
+      <>
+        <button type="button">Elsewhere</button>
+        {actions("COMPLETED", false, "CAPTURE", "proxy")}
+      </>,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Remove" }));
+    await user.click(screen.getByRole("button", { name: "Yes, remove" }));
+    const elsewhere = screen.getByRole("button", { name: "Elsewhere" });
+    elsewhere.focus();
+
+    removal.resolve({ success: true });
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole("status", { name: "Action updates" }).textContent,
+      ).toContain("Observation removed"),
+    );
+    expect(document.activeElement).toBe(elsewhere);
+    main.remove();
+  });
 });
 
 /**
@@ -344,6 +378,29 @@ async function focusMoves(act: () => Promise<void>): Promise<Element[]> {
     document.removeEventListener("focusin", record);
   }
   return moves;
+}
+
+/**
+ * Resolves once the row's money action has settled: the row disables its own
+ * controls while the action's transition is pending, so the named trigger
+ * being enabled again is the observable end of it. The settled row is the
+ * one the server's revalidated render replaces.
+ *
+ * A terminal rerender sent before this point raced the transition (#588):
+ * `useServerAction` runs the action in an async `startTransition`, and a
+ * synchronous `rerender` that landed while React still held that transition
+ * suspended inside `act` ("A component suspended inside an `act` scope"), so
+ * the terminal row had not committed when the test looked for it. On a quiet
+ * machine the transition always finished first; under a loaded full unit run
+ * it sometimes did not.
+ */
+async function settled(trigger: string): Promise<void> {
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: trigger })).toHaveProperty(
+      "disabled",
+      false,
+    ),
+  );
 }
 
 /**
@@ -471,6 +528,8 @@ describe("asking before terminal money moves", () => {
     expect(refundOrderAction).toHaveBeenCalledWith("ORD-FAKE-9", 42);
     expect(document.activeElement).toBe(group);
 
+    await settled("Refund");
+    expect(document.activeElement).toBe(group);
     view.rerender(actions("REFUNDED", true));
     expect(screen.getByText("no actions")).toBeTruthy();
     expect(document.activeElement).toBe(group);
@@ -491,6 +550,8 @@ describe("asking before terminal money moves", () => {
     expect(voidAuthorizationAction).toHaveBeenCalledWith("ORD-FAKE-9");
     expect(document.activeElement).toBe(group);
 
+    await settled("Void");
+    expect(document.activeElement).toBe(group);
     view.rerender(actions("VOIDED", true, "AUTHORIZE"));
     expect(screen.getByText("no actions")).toBeTruthy();
     expect(document.activeElement).toBe(group);

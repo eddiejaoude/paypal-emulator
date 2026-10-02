@@ -2,11 +2,20 @@ import { test, expect } from "./support/coverage-fixture";
 import {
   expectNoSeriousA11yViolations,
   expectNoViolationsOfRule,
+  expectPageOutline,
+  fitToViewport,
 } from "./support/axe";
 import { SETTINGS_TABS, settingsUrl } from "./support/settings";
-import { createOrder } from "./support/api";
+import {
+  MOCK,
+  approvedSubscription,
+  authed,
+  createOrder,
+  createSubscription,
+} from "./support/api";
 import {
   SAMPLE_DISPUTES,
+  SAMPLE_EMAILS,
   SAMPLE_EVENTS,
   SAMPLE_INVOICES,
   SAMPLE_ORDERS,
@@ -82,37 +91,58 @@ test.describe("Accessibility", () => {
     }
   });
 
-  test("every page route has no serious violations", async ({ page }) => {
-    // One test walking every route in the app, each with a settle and a full
-    // axe pass. It fitted the default budget while the list came from the
-    // rendered nav; deriving it from the filesystem added the pages no menu
-    // links, and under a full parallel suite the run measured 30-32s against
-    // a 30s timeout — failing on three retries while passing in isolation,
-    // which reads as a real violation and is not one. Playwright triples the
-    // budget for a slow test; the alternative, splitting the loop into a
-    // test per route, would multiply the fixture cost by forty.
-    test.slow();
+  // One test per route, not one test walking all of them (#510). The walk
+  // was a single test under test.slow(), and under COVERAGE=1 its cost grew
+  // with the square of the route count. Measured on one offline dev server
+  // with nothing else running: goto took 155ms on the first route and
+  // 1451ms on the 45th, and the walk took 62s against 25s without coverage.
+  // Under the full gate's load the same walk crossed its 90s budget inside
+  // AxeBuilder.analyze, which read as an axe hang and was not one.
+  //
+  // Why it grew is inferred, not measured: only goto time was timed, never
+  // the flush payload. The coverage fixture flushes
+  // Profiler.takePreciseCoverage before every page.goto, and precise
+  // coverage roots every feedback vector the renderer has created
+  // (https://v8.dev/blog/javascript-code-coverage, "Precise coverage"), so
+  // by the V8 doc each flush should keep returning entries for every earlier
+  // route's scripts and axe-core copy. That agrees with
+  // e2e/support/coverage-fixture.ts: the entries persist across a document
+  // swap, the dead document's counts do not.
+  //
+  // A test gets its own browser context, so its own renderer and coverage
+  // session: each audit now pays for one navigation, inside the default
+  // budget, with no test.slow(), retry or longer timeout. The old objection
+  // to splitting, that it "would multiply the fixture cost by forty", does
+  // not survive measurement: at 7eea9cb0, on the same kind of dev server
+  // under COVERAGE=1 (repeatEach: 20, --workers=1), each route test averaged
+  // 0.88s with a 1.7s maximum, about 40s for the 45 routes against 62s for
+  // the walk.
+  // The describe keeps the old title, so `--grep "every page route"` and the
+  // repro command in #510 still select the per-route audits.
+  test.describe("every page route has no serious violations", () => {
     for (const route of PAGE_ROUTES) {
       if (AUDITED_ELSEWHERE[route]) continue;
-      await page.goto(route);
-      // Audit the settled page: a route audited mid-stream is an audit of a
-      // skeleton (#99). Every page carries one <main> and one <h1> — the
-      // setup wizard used to have neither, which axe reported as moderate
-      // (landmark-one-main, page-has-heading-one, region), so the structure
-      // is asserted here and not merely printed (#134).
-      await expect(page.locator("main")).toBeVisible();
-      await expect(
-        page.getByRole("heading", { level: 1 }).first(),
-      ).toBeVisible();
-      // The landing page's architecture diagram mounts client-side, so an
-      // audit that ran on arrival would be an audit of the loading
-      // placeholder — and the diagram's `role="img"` label and its
-      // `aria-describedby` caption reference (#178) are exactly the things
-      // axe should be looking at.
-      if (route === "/") {
-        await expect(page.locator(".react-flow")).toBeVisible();
-      }
-      await expectNoSeriousA11yViolations(page, route);
+      test(route, async ({ page }) => {
+        await page.goto(route);
+        // Audit the settled page: a route audited mid-stream is an audit of
+        // a skeleton (#99). Every page carries one <main> and one <h1> — the
+        // setup wizard used to have neither, which axe reported as moderate
+        // (landmark-one-main, page-has-heading-one, region), so the
+        // structure is asserted here and not merely printed (#134).
+        await expect(page.locator("main")).toBeVisible();
+        await expect(
+          page.getByRole("heading", { level: 1 }).first(),
+        ).toBeVisible();
+        // The landing page's architecture diagram mounts client-side, so an
+        // audit that ran on arrival would be an audit of the loading
+        // placeholder — and the diagram's `role="img"` label and its
+        // `aria-describedby` caption reference (#178) are exactly the things
+        // axe should be looking at.
+        if (route === "/") {
+          await expect(page.locator(".react-flow")).toBeVisible();
+        }
+        await expectNoSeriousA11yViolations(page, route);
+      });
     }
   });
 
@@ -147,6 +177,114 @@ test.describe("Accessibility", () => {
       await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
       await expectNoViolationsOfRule(page, detail.label, "color-contrast");
     }
+  });
+
+  // Both contrast pins below, the drawer's and the subscription status
+  // reason's, audit labels rendered only when the data carries the field, so
+  // a route audit over a fixture without it passes while checking nothing
+  // (#574). Each first proves the conditional field is on screen, then runs
+  // the contrast rule alone so the failure names it. The describe also holds
+  // the page-wide audit of the open drawer, which runs every rule and proves
+  // no conditional field. It lives under reduced motion for the reason
+  // inside: since #669 contrast actually runs on that audit, and in motion
+  // it fails on the fading rows axe catches mid-fade, not on the drawer.
+  test.describe("webhook drawer under reduced motion", () => {
+    // Audit the drawer at rest. In motion axe measures in-flight color: it
+    // read the fading attempt rows at 1.8:1. Reduced motion stops the slide
+    // (app/globals.css) and every fade and pulse that honors
+    // motion-reduce, so each run audits the same settled grid.
+    test.use({ contextOptions: { reducedMotion: "reduce" } });
+
+    test("the webhook drawer, resource tiles and retries caption included, meets text contrast", async ({
+      page,
+    }) => {
+      // Capture events tie back to their order and sale events to their
+      // subscription, so these two seeded deliveries render all three tiles.
+      const deliveries = [
+        { id: SAMPLE_EVENTS.captureCompleted, tile: "Copy order ID" },
+        { id: SAMPLE_EVENTS.saleCompleted, tile: "Copy subscription ID" },
+      ];
+
+      for (const delivery of deliveries) {
+        await page.goto(`/dashboard/webhooks?event=${delivery.id}`);
+        const drawer = page.getByRole("dialog", { name: /Webhook event/ });
+        await expect(drawer).toContainText(delivery.id);
+        await expect(
+          drawer.getByRole("button", { name: "Copy resource ID" }),
+        ).toBeVisible();
+        await expect(
+          drawer.getByRole("button", { name: delivery.tile }),
+        ).toBeVisible();
+        await expect(drawer.getByText("retries recorded")).toBeVisible();
+        // Workaround for an axe-core defect (#669): at this project's 1280 by
+        // 720 the payload <pre> runs past the fold inside the scrolling
+        // drawer body, and color-contrast throws instead of checking it.
+        // Upstream and the measurement are on fitToViewport.
+        await fitToViewport(page, drawer);
+        const { passes } = await expectNoViolationsOfRule(
+          page,
+          `webhook drawer for ${delivery.id}`,
+          "color-contrast",
+          '[role="dialog"]',
+        );
+        // No error and no violation is also what a rule with nothing to
+        // check returns, so the drawer's text has to be in the passes.
+        expect(
+          passes.flatMap((result) => result.nodes).length,
+          `color-contrast checked text in the drawer for ${delivery.id}`,
+        ).toBeGreaterThan(0);
+      }
+    });
+
+    test("the webhook payload drawer has no serious violations while it is open", async ({
+      page,
+    }) => {
+      // The ?event= deep link, not a row click: it opens the same drawer on a
+      // named seeded delivery, so the audit is of one known payload.
+      await page.goto(
+        `/dashboard/webhooks?event=${SAMPLE_EVENTS.captureCompleted}`,
+      );
+
+      const drawer = page.getByRole("dialog", { name: /Webhook event/ });
+      await expect(drawer).toBeVisible();
+      await expect(drawer).toContainText(SAMPLE_EVENTS.captureCompleted);
+      // The same axe-core workaround as the test above (#669).
+      await fitToViewport(page, drawer);
+      await expectNoSeriousA11yViolations(
+        page,
+        "/dashboard/webhooks with the payload drawer open",
+      );
+    });
+  });
+
+  test("a subscription status reason meets text contrast", async ({
+    page,
+    request,
+  }) => {
+    // No seeded subscriber carries a reason: PayPal records one only on
+    // suspend or cancel, so this spec makes one through the emulator. It
+    // goes to the customer first seen longest ago, so the Customers list
+    // keeps its order: the customer-detail audit below follows the first
+    // row, and a new customer there would surface #674 instead.
+    const reason = "Paused for a billing review";
+    const id = await approvedSubscription(request, {
+      email: SAMPLE_EMAILS.chen,
+    });
+    const suspended = await request.post(
+      `${MOCK}/v1/billing/subscriptions/${id}/suspend`,
+      { headers: await authed(request), data: { reason } },
+    );
+    expect(suspended.status()).toBe(204);
+
+    await page.goto("/dashboard/subscriptions");
+    await expect(
+      page.locator(`tr[id="${id}"]`).getByText(reason, { exact: true }),
+    ).toBeVisible();
+    await expectNoViolationsOfRule(
+      page,
+      "subscriptions with a status reason",
+      "color-contrast",
+    );
   });
 
   test("status explanations on webhooks and payouts have no serious violations", async ({
@@ -329,6 +467,9 @@ test.describe("Accessibility", () => {
         exact: true,
       }),
     ).toBeVisible();
+    // The timeline expander column was an empty <th> (#514): a minor
+    // finding, which the severity-gated audit below only logs.
+    await expectNoViolationsOfRule(page, url, "empty-table-header");
     await expectNoSeriousA11yViolations(page, url);
   });
 
@@ -364,6 +505,12 @@ test.describe("Accessibility", () => {
       - text: /Removed:\\s+name:\\s+"Studio Pro",\\s+Added:\\s+name:\\s+"Studio Pro Edited",/
     `);
 
+    // Workaround for an axe-core defect (#669): the diff's code block, a
+    // scroll region inside the scrolling <main>, sits past the fold at this
+    // project's 1280 by 720, and color-contrast threw on its first comment
+    // instead of checking the page. Upstream and the measurement are on
+    // fitToViewport.
+    await fitToViewport(page, page.getByRole("main"));
     await expectNoSeriousA11yViolations(
       page,
       "/dashboard/catalog with unsaved edits",
@@ -406,25 +553,22 @@ test.describe("Accessibility", () => {
   }) => {
     // Both are reached the way a user reaches them — by following a row —
     // which is a SOFT navigation: the new document title arrives with the
-    // route's metadata, a moment after the heading paints. Auditing in that
-    // gap reports `document-title` (serious) against a page that is simply
-    // mid-navigation, so wait for the URL and the title first.
+    // route's metadata, a moment after the heading paints. The audit helper
+    // waits for that title itself (e2e/support/axe.ts, #508).
     await page.goto("/dashboard/payments");
     await page.locator('a[href^="/dashboard/payments/"]').first().click();
     await page.waitForURL(/\/dashboard\/payments\/.+/);
     await expect(page.locator("h1").first()).toBeVisible();
-    await expect(page).toHaveTitle(/\S/);
     await expectNoSeriousA11yViolations(page, page.url());
 
     await page.goto("/dashboard/customers");
     await page.locator('a[href^="/dashboard/customers/"]').first().click();
     await page.waitForURL(/\/dashboard\/customers\/.+/);
     await expect(page.locator("h1").first()).toBeVisible();
-    await expect(page).toHaveTitle(/\S/);
     await expectNoSeriousA11yViolations(page, page.url());
   });
 
-  test("the buyer approval interstitial has no serious violations", async ({
+  test("the buyer approval interstitial has no serious violations, one main and one h1", async ({
     page,
     request,
   }) => {
@@ -437,23 +581,37 @@ test.describe("Accessibility", () => {
       page.getByRole("button", { name: /Approve/ }).first(),
     ).toBeVisible();
     await expectNoSeriousA11yViolations(page, "/approve");
-  });
-
-  test("the webhook payload drawer has no serious violations while it is open", async ({
-    page,
-  }) => {
-    // The ?event= deep link, not a row click: it opens the same drawer on a
-    // named seeded delivery, so the audit is of one known payload.
-    await page.goto(
-      `/dashboard/webhooks?event=${SAMPLE_EVENTS.captureCompleted}`,
+    // /approve sits outside the dashboard layout's <main>, so its outline is
+    // its own (#670). Every state the card can open in has a title, so each
+    // is pinned: a state that lost its heading would pass the audit above.
+    await expectPageOutline(
+      page,
+      "/approve for an order",
+      "Pay merchant@business.example.com",
     );
 
-    const drawer = page.getByRole("dialog", { name: /Webhook event/ });
-    await expect(drawer).toBeVisible();
-    await expect(drawer).toContainText(SAMPLE_EVENTS.captureCompleted);
-    await expectNoSeriousA11yViolations(
+    const subscription = await createSubscription(request, {
+      email: "a11y-approve@test.example.com",
+    });
+    await page.goto(`/approve?token=${subscription.id}`);
+    await expectPageOutline(
       page,
-      "/dashboard/webhooks with the payload drawer open",
+      "/approve for a subscription",
+      "Subscribe with merchant@business.example.com",
+    );
+
+    await page.goto("/approve?token=ORD-A11Y-UNKNOWN");
+    await expectPageOutline(
+      page,
+      "/approve for an unknown order",
+      "Order not found",
+    );
+
+    await page.goto("/approve");
+    await expectPageOutline(
+      page,
+      "/approve with no token",
+      "Missing approval token",
     );
   });
 

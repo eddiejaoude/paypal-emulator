@@ -11,6 +11,7 @@ import {
   assertLocalRequest,
   fail,
   refreshDashboard,
+  refuseInSnapshot,
 } from "@/app/actions/result";
 import { isPayPalId } from "@/lib/action-input";
 import { OBSERVED_PAYMENT_SOURCES, type PaymentSource } from "@/types";
@@ -42,12 +43,19 @@ import { OBSERVED_PAYMENT_SOURCES, type PaymentSource } from "@/types";
  * The delete has no undo, so the request has to be this machine's own:
  * `assertLocalRequest` refuses a tunnelled or cross-origin invocation rather
  * than leaving that to proxy.ts alone (#24).
+ *
+ * Returns a result rather than nothing since #292: the sandbox snapshot
+ * refuses a reset, and a refusal that only throws would reach the Settings
+ * card as the generic fallback instead of the sentence naming the snapshot.
  */
-export async function resetAllData(): Promise<void> {
+export async function resetAllData(): Promise<ActionResult> {
   await assertLocalRequest("data reset");
+  const frozen = refuseInSnapshot("Resetting Studio's data");
+  if (frozen) return frozen;
   await resetAllStudioData();
   await ensureOfflineSeed();
   refreshDashboard({ broadcast: true });
+  return { success: true };
 }
 
 /**
@@ -100,6 +108,8 @@ export async function removeObservedPayment(
   paymentId: string,
 ): Promise<ActionResult> {
   await assertLocalRequest("payment removal");
+  const frozen = refuseInSnapshot("Removing an observed payment");
+  if (frozen) return frozen;
   // Before the lookup: this id reaches a query, and a malformed one is a
   // mistake worth naming rather than a silent "not found".
   if (!isPayPalId(paymentId)) return fail(NOT_A_PAYMENT_ID);

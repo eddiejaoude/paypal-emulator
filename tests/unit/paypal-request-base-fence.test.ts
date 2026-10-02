@@ -47,6 +47,11 @@ vi.mock("@/lib/env", () => ({
 }));
 
 import { paypalRequest, PayPalApiError } from "@/lib/paypal-http";
+import { tempDataDir } from "../support/temp-data-dir";
+
+// Studio's PayPal client asks state.json whether the sandbox snapshot
+// is on (#292) before every request, so it needs a data dir to ask.
+tempDataDir("paypal-request-base-fence");
 
 const SANDBOX_BASE = "https://api-m.sandbox.paypal.com";
 /** The emulator's base — the one that carries a path of its own. */

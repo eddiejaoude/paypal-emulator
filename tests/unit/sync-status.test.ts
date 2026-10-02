@@ -39,6 +39,7 @@ const h = vi.hoisted(() => ({
 // data dir per use, so the hoisted static import does not freeze it.
 vi.mock("@/lib/state-store", () => ({
   storedProfileCount: (): number => h.profileCount,
+  sandboxSnapshotActive: (): boolean => false,
 }));
 vi.mock("@/lib/env", () => ({
   getMode: async (): Promise<"offline" | "sandbox"> => h.mode,
@@ -206,6 +207,7 @@ describe("whether a sandbox profile is saved", () => {
       "mode",
       "offlinePinned",
       "resumeDueMs",
+      "snapshot",
       "syncDays",
     ]);
   });
@@ -223,6 +225,7 @@ describe("a database that has no tables yet", () => {
       hasProfiles: false,
       offlinePinned: false,
       resumeDueMs: DEFAULT_RESUME_SYNC_DUE_MS,
+      snapshot: false,
     });
   });
 });

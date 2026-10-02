@@ -9,6 +9,7 @@ import {
 } from "@/app/actions/payout";
 import { Button } from "@/components/ui/button";
 import { NoActions } from "@/components/ui/empty-state";
+import { RowActionCell } from "@/components/ui/row-action-cell";
 import { actionLink, actionMessage, useToast } from "@/components/ui/toast";
 import { useServerAction } from "@/components/ui/use-server-action";
 import type { PayoutBatchStatus } from "@/types";
@@ -18,13 +19,9 @@ import type { PayoutBatchStatus } from "@/types";
  * step the batch's current status allows is offered — a SUCCESS or DENIED
  * batch is finished and offers nothing.
  *
- * A press here stops at the cell. The Payouts table renders this inside a row
- * that opens the batch when it is pressed (app/dashboard/payouts/page.tsx),
- * so a bare button ran its action and then navigated away from the table, two
- * things for one press (#346). Enter or Space on a button dispatches a click,
- * so this one guard covers the keyboard half as well: the row opens itself
- * only for keys it received directly (components/ui/roving-rows.tsx). Same
- * wrapper, for the same reason, as components/dashboard/payment-actions.tsx.
+ * The Payouts table renders this inside a row that opens the batch when it is
+ * pressed (app/dashboard/payouts/page.tsx), so every branch with a button is
+ * a RowActionCell, which keeps a press from opening the row too (#346).
  */
 export function PayoutBatchActions({
   batchId,
@@ -54,10 +51,7 @@ export function PayoutBatchActions({
 
   if (status === "PENDING") {
     return (
-      <span
-        className="inline-flex flex-wrap items-center gap-1.5"
-        onClick={(e) => e.stopPropagation()}
-      >
+      <RowActionCell>
         <Button
           onClick={() =>
             run("Batch processing", () => processPayoutBatchAction(batchId))
@@ -69,16 +63,13 @@ export function PayoutBatchActions({
         >
           Process batch
         </Button>
-      </span>
+      </RowActionCell>
     );
   }
 
   if (status === "PROCESSING") {
     return (
-      <span
-        className="inline-flex flex-wrap items-center gap-1.5"
-        onClick={(e) => e.stopPropagation()}
-      >
+      <RowActionCell>
         <Button
           onClick={() =>
             run("Batch complete", () => completePayoutBatchAction(batchId))
@@ -90,7 +81,7 @@ export function PayoutBatchActions({
         >
           Complete batch
         </Button>
-      </span>
+      </RowActionCell>
     );
   }
 
@@ -102,10 +93,10 @@ export function PayoutBatchActions({
  * returns the money to the sender. Every other item state is terminal — a
  * succeeded payout is in someone else's account.
  *
- * No propagation guard, unlike the batch cell above: the items table is a
- * plain one whose rows open nothing (app/dashboard/payouts/[id]/page.tsx),
- * so a press here has no row handler to reach. Give those rows a click and
- * this cell needs the same wrapper the batch cell has.
+ * No RowActionCell, unlike the batch cell above: the items table is a plain
+ * one whose rows open nothing (app/dashboard/payouts/[id]/page.tsx), so a
+ * press here has no row handler to reach. Give those rows a press and this
+ * cell renders RowActionCell like the batch cell does.
  */
 export function PayoutItemActions({
   itemId,
