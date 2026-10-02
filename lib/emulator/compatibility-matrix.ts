@@ -214,7 +214,7 @@ const SUBSCRIPTION_CAPTURE_RUN_FIVE: SandboxComparison = {
  * with a clean tree, after review moved the capture and tracker id checks
  * into the steps' assertions: 22 of 23 again, the same one failing. That
  * one is the order patch whose `path` is not a string, on the
- * `details[].value` difference #612 tracks.
+ * `details[].value` difference #612 closed.
  *
  * 713fb39 is the executed head and is named in the prose, as the header
  * comment above describes for PR #315. It is not the cited commit, because
@@ -303,9 +303,9 @@ const TRACK_RUN_624: SandboxComparison = {
  * three rows can cite; the records they cited before (run six for the plan,
  * the #418 probe for the product, the #318 run for the order) are folded
  * into the three records below as the history those rows carry. The run
- * failed two steps on other routes, both already open: the webhook patch
- * with a non-string `path` (#613) and the invoice
- * create, which the contract app has no scope for (#416).
+ * failed two steps on other routes, both open at the time: the webhook
+ * patch with a non-string `path` (#613, since closed through #704) and the
+ * invoice create, which the contract app has no scope for (#416).
  *
  * 35c974e is the executed head and is named in the prose, as
  * ORDERS_RUN_624 does for 713fb39. It is not the cited commit, because a
@@ -511,7 +511,7 @@ const INVOICE_BODY_PROBE: SandboxComparison = {
  * The third ran at d1ff0eb, the second commit, with a clean tree, and
  * passed the same 28. The one failing step each time is the order patch
  * whose `path` is not a string, on the `details[].value` difference #612
- * tracks, as in #624's runs.
+ * closed, as in #624's runs.
  *
  * Cited at 46f67a5, the main commit #691's branch was cut from, for the
  * reason ORDERS_RUN_624 gives: a branch head does not survive a squash
