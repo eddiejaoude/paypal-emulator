@@ -5,6 +5,7 @@ import {
   tokenizeJson,
   tokenizeSnippet,
   tokenizeTs,
+  type SnippetLang,
   type TokenType,
 } from "@/lib/highlight";
 import {
@@ -42,13 +43,13 @@ import {
  * would keep passing after the originals changed.
  */
 
-const SNIPPETS: Record<string, [string, "ts" | "bash"]> = {
+const SNIPPETS: Record<string, [string, SnippetLang]> = {
   sdkInit: [sdkInit, "ts"],
   studioRedirect: [studioRedirect, "ts"],
   sdkOfflineRun: [sdkOfflineRun("http://localhost:2999/api/paypal"), "bash"],
   sdkShimScriptTag: [
     sdkShimScriptTag("http://localhost:2999/api/sdk-shim/v6/1/core"),
-    "ts",
+    "html",
   ],
   envOffline: [envOffline("http://localhost:2999/api/mock"), "bash"],
   fetchClient: [fetchClient, "ts"],
@@ -123,10 +124,10 @@ describe("one token vocabulary, three dialects (#188, #400)", () => {
     for (const [name, [code, lang]] of Object.entries(SNIPPETS)) {
       const types = typesIn(tokenizeSnippet(code, lang));
       expect(types, name).not.toContain("punct");
-      // `fn` is the shell dialect's command word. The TypeScript snippets
-      // must never emit it; the shell ones may, and since #308 one does:
-      // the preload's start line runs `npm`.
-      if (lang === "ts") expect(types, name).not.toContain("fn");
+      // `fn` is the shell dialect's command word. The TypeScript and HTML
+      // snippets must never emit it; the shell ones may, and since #308 one
+      // does: the preload's start line runs `npm`.
+      if (lang !== "bash") expect(types, name).not.toContain("fn");
       for (const t of types) seen.add(t);
     }
     // …and the corpus really was scanned. Measured, not assumed: the
@@ -246,6 +247,34 @@ describe("one token vocabulary, three dialects (#188, #400)", () => {
       '"{\\"intent\\":\\"CAPTURE\\"}"',
     );
     expect(tokens.filter((t) => t.type === "string")).toHaveLength(1);
+  });
+
+  it("reads the shim's script tag swap as HTML: comments whole, attribute values quoted", () => {
+    // Under the TypeScript dialect the prose in the two HTML comments lit up
+    // as code (`from` a keyword, `PayPal` a type) and an apostrophe in either
+    // would open a string to the end of the line (#708 review).
+    const tag = sdkShimScriptTag(
+      "http://localhost:2999/api/sdk-shim/v6/1/core",
+    );
+    const tokens = tokenizeSnippet(tag, "html");
+    expect(
+      tokens.filter((t) => t.type === "comment").map((t) => t.text),
+    ).toEqual([
+      "<!-- Before: the v6 web SDK from PayPal, which only runs against paypal.com -->",
+      "<!-- After: the offline shim from Studio. Swap back to test against the sandbox. -->",
+    ]);
+    expect(
+      tokens.filter((t) => t.type === "string").map((t) => t.text),
+    ).toEqual([
+      '"https://www.sandbox.paypal.com/web-sdk/v6/core"',
+      '"onPayPalWebSdkLoaded()"',
+      '"http://localhost:2999/api/sdk-shim/v6/1/core"',
+      '"onPayPalWebSdkLoaded()"',
+    ]);
+    // A quote in text between tags is not an attribute value.
+    expect(typesIn(tokenizeSnippet("<p>Studio's page</p>", "html"))).toEqual([
+      "plain",
+    ]);
   });
 });
 

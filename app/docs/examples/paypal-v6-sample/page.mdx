@@ -62,7 +62,7 @@ Every example page loads PayPal's SDK from one script tag. Change that line, and
 <SnippetCard
   code={sdkShimScriptTag(`http://localhost:2999${SDK_SHIM_CORE_PATH}`)}
   label="client/components/paypalPayments/oneTimePayment/html/src/recommended/index.html"
-  lang="ts"
+  lang="html"
 />
 
 Open the page (`http://localhost:8080/client/components/paypalPayments/oneTimePayment/html/src/recommended/index.html` for the one above) and click the PayPal button. The sample's own code runs from there: it creates the order through its server, Studio's checkout page opens as a popup, and when you choose **Approve payment** the popup closes and the sample's `onApprove` captures the order. **Cancel and return**, or closing the popup, runs its `onCancel` instead, and the order stays unapproved.

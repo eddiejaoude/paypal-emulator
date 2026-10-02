@@ -270,7 +270,7 @@ export function ConnectWizard({
                 <SnippetCard
                   code={sdkShimScriptTag(sdkShimUrl)}
                   label="your checkout page"
-                  lang="ts"
+                  lang="html"
                 />
                 <p className="text-xs text-zinc-400">
                   Running PayPal&apos;s own v6 web SDK sample? The{" "}

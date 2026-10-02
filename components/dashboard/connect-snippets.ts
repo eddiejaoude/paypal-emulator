@@ -176,9 +176,8 @@ PAYPAL_API_BASE=${proxyUrl} NODE_OPTIONS=--import=./studio-redirect.mjs npm run 
 /**
  * The one line a page changes to run PayPal's v6 web SDK button offline: the
  * SDK `<script src>`, swapped for Studio's shim (#620). Shown as the before
- * and after pair, because the way back to the sandbox is the same line. The
- * comments carry no apostrophe: the card highlights it as `ts`, where one
- * would open a string that runs to the end of the line.
+ * and after pair, because the way back to the sandbox is the same line.
+ * Highlighted with the `html` snippet dialect (lib/highlight.ts).
  */
 export function sdkShimScriptTag(shimUrl: string): string {
   return `<!-- Before: the v6 web SDK from PayPal, which only runs against paypal.com -->
