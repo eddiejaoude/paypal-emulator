@@ -86,7 +86,7 @@ describe("find-eligible-methods answers", () => {
     ["EXCLUDE naming PayPal", "EXCLUDE", ["PAYPAL"], false],
     ["EXCLUDE leaving PayPal in", "EXCLUDE", ["VENMO"], true],
   ])(
-    "honours a payment-source constraint: %s",
+    "honors a payment-source constraint: %s",
     async (_name, constraint_type, payment_sources, eligible) => {
       const res = await find(
         withPreferences({
@@ -633,7 +633,7 @@ describe("find-eligible-methods with include_account_details: true", () => {
     ["EXCLUDE naming PayPal", "EXCLUDE", ["PAYPAL"], false],
     ["EXCLUDE leaving PayPal in", "EXCLUDE", ["VENMO"], true],
   ])(
-    "honours a payment-source constraint: %s",
+    "honors a payment-source constraint: %s",
     async (_name, constraint_type, payment_sources, eligible) => {
       const res = await find(
         withAccountDetails(SAMPLE, { constraint_type, payment_sources }),
