@@ -433,8 +433,11 @@ export function validationError(
  *
  * `decoration: null` sends `links: []`, which is what a v1 family answers
  * when its request DESERIALIZER refused the body (#264, #662, #707): see
- * `LinkDecoration` in lib/emulator/wire.ts and `deserializerRefusal` in
- * lib/emulator/openapi/index.ts, its one caller with null.
+ * `LinkDecoration` in lib/emulator/wire.ts. Two callers pass null, both
+ * standing in for that deserializer: `deserializerRefusal` in
+ * lib/emulator/openapi/index.ts for the slice's own checks, and
+ * `malformedMember` in lib/emulator/handlers/webhooks.ts for the webhook
+ * patch fields the slice hands to the handler (#692).
  */
 export function invalidRequest(
   details: ValidationDetail[],
@@ -501,9 +504,11 @@ export function validationFailure(detail: ValidationDetail): EmulatorResponse {
  * Webhooks v1 is deliberately not a caller: it publishes the same `patch`
  * schema but answers its own refusals in the legacy gateway envelope
  * (`WEBHOOK_PATCH_REQUEST_NO_CHANGE` in #418, `INVALID_WEBHOOK_PATCH_REQUEST`
- * in #613), and no probe has sent it a `move`. Its handler keeps the
- * refusal it has always answered rather than borrowing a name from a route
- * it was not measured on.
+ * in #613), and #692's probe found it APPLYING `move` and `copy` rather
+ * than refusing them by name: a `move` of `/url` onto itself is a
+ * no-change there. Its handler keeps the refusal it has always answered
+ * until #760 decides those rows, rather than borrowing this name from a
+ * route that answers them differently.
  */
 export function unsupportedPatchOperation(
   operations: readonly unknown[],

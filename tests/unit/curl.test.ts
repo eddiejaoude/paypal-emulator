@@ -63,16 +63,54 @@ describe("buildCurlCommand", () => {
     expect(cmd).not.toContain("••");
   });
 
-  it("keeps the Basic scheme when that was redacted", () => {
-    const cmd = buildCurlCommand({
-      method: "POST",
-      url: "http://localhost:2999/api/paypal/v1/oauth2/token",
-      headers: { authorization: "Basic ••••••••" },
-      body: "grant_type=client_credentials",
-    });
-    // Pins today's output, which is known wrong: a Basic credential is
-    // base64(client_id:secret), never the access token (#705).
-    expect(cmd).toContain(`-H "Authorization: Basic $PAYPAL_ACCESS_TOKEN"`);
+  it.each(["Basic", "basic", "BASIC"])(
+    "replays a redacted %s credential as the client credentials, never the token",
+    (scheme) => {
+      // A Basic credential is base64(client_id:secret) (RFC 7617), so the
+      // access token in its place is answered 401 (#705). Schemes are
+      // case-insensitive, so every spelling gets the same treatment.
+      const cmd = buildCurlCommand({
+        method: "POST",
+        url: "http://localhost:2999/api/paypal/v1/oauth2/token",
+        headers: { authorization: `${scheme} ••••••••` },
+        body: "grant_type=client_credentials",
+      });
+      expect(cmd).toContain(`-u "$PAYPAL_CLIENT_ID:$PAYPAL_CLIENT_SECRET"`);
+      expect(cmd).not.toContain("PAYPAL_ACCESS_TOKEN");
+      expect(cmd).not.toMatch(/authorization/i);
+    },
+  );
+
+  it("hands curl client_id:secret for a Basic credential, and the token nowhere", () => {
+    // The secret carries a colon and shell syntax: curl splits -u at the
+    // FIRST colon, and a variable's value is never expanded a second time.
+    const args = argsCurlReceives(
+      {
+        method: "POST",
+        url: "http://localhost:2999/api/paypal/v1/oauth2/token",
+        headers: {
+          authorization: "Basic ••••••••",
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        body: "grant_type=client_credentials",
+      },
+      {
+        PAYPAL_CLIENT_ID: "client-id",
+        PAYPAL_CLIENT_SECRET: "se:cret-$HOME",
+        PAYPAL_ACCESS_TOKEN: "A21AAtoken",
+      },
+    );
+    expect(args).toEqual([
+      "-X",
+      "POST",
+      "http://localhost:2999/api/paypal/v1/oauth2/token",
+      "-u",
+      "client-id:se:cret-$HOME",
+      "-H",
+      "content-type: application/x-www-form-urlencoded",
+      "--data",
+      "grant_type=client_credentials",
+    ]);
   });
 
   it("hands curl the token's value, and every recorded value verbatim", () => {
