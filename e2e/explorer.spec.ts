@@ -1,5 +1,5 @@
 import { test, expect } from "./support/coverage-fixture";
-import { MOCK, authed, capturedOrder, createOrder } from "./support/api";
+import { MOCK, authed, createOrder, disputedCapture } from "./support/api";
 import { MODE_LABEL } from "@/lib/mode-copy";
 import { NO_CALLS_FOR_ID } from "@/lib/request-correlation";
 
@@ -395,29 +395,7 @@ test.describe("API Explorer", () => {
     // The router serves the merchant's dispute responses, so the catalog has
     // to say so: Send stays on and the call reaches the emulator (#695). A
     // .79 capture disputes itself, which gives escalate an inquiry to act on.
-    const orderId = await capturedOrder(request, { amount: "25.79" });
-    const captureId = orderId.replace(/^ORD-/, "CAP-");
-    let disputeId = "";
-    await expect(async () => {
-      const list = await request.get(`${MOCK}/v1/customer/disputes`, {
-        headers: await authed(request),
-      });
-      // The emulator's own list answer, read only for the two fields this
-      // lookup needs.
-      const listed: {
-        items: Array<{
-          dispute_id: string;
-          disputed_transactions: Array<{ seller_transaction_id: string }>;
-        }>;
-      } = await list.json();
-      disputeId =
-        listed.items.find((dispute) =>
-          dispute.disputed_transactions.some(
-            (transaction) => transaction.seller_transaction_id === captureId,
-          ),
-        )?.dispute_id ?? "";
-      expect(disputeId).not.toBe("");
-    }).toPass({ timeout: 5_000 });
+    const { disputeId } = await disputedCapture(request, { amount: "25.79" });
 
     const escalate = "POST /v1/customer/disputes/{id}/escalate";
     await page.goto(permalink(escalate));
