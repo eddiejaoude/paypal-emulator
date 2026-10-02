@@ -179,17 +179,20 @@ export async function expectNoSeriousA11yViolations(
  * <body>), then locates a scroll region nested in another by the inner
  * region's UNCLIPPED midpoint (getRectStack in axe-core's axe.js). When that
  * midpoint is below the clipped grid, color-contrast throws "Element midpoint
- * exceeds the grid bounds" and checks nothing on the page. Measured at 1440
- * by 900: the webhook drawer's payload <pre> ran from y=614 to y=1832 inside
- * the scrolling drawer body, and 12 of the 13 seeded deliveries threw; the
- * catalog diff's code block inside the scrolling <main> threw the same way.
+ * exceeds the grid bounds" and checks nothing on the page. Measured at 1280
+ * by 720, the a11y project's Desktop Chrome viewport: the capture delivery's
+ * payload <pre> ran from y=614 to y=1832 inside the scrolling drawer body,
+ * and 12 of the 13 seeded deliveries threw; the catalog diff's code block
+ * inside the scrolling <main> threw the same way.
  * A ten-line page with nothing from Studio reproduces it, and it passes with
  * <body> not clipped. Upstream: the same assertion was fixed for text rects
  * in dequelabs/axe-core#4253, and dequelabs/axe-core#4799 (open) is the
  * scroll-region grid placement it rests on; neither covers this path.
  *
- * A region capped by its own max-height keeps scrolling: it is left alone,
- * because once its parent no longer scrolls its midpoint is on screen.
+ * A region capped by its own height (a max-height, or a fixed height) keeps
+ * scrolling: it is left alone, because once its parent no longer scrolls its
+ * midpoint is on screen. Capped means its clientHeight did not change when
+ * the viewport grew, which no computed style says on its own.
  */
 export async function fitToViewport(
   page: Page,
@@ -200,23 +203,37 @@ export async function fitToViewport(
   let height = viewport.height;
   // Bounded: each pass grows by the largest overflow, and a region taller
   // than its content stops overflowing, so two passes settle a nested pair.
-  for (let pass = 0; pass < 4; pass++) {
-    const overflow = await region.evaluate((root) =>
-      Math.max(
-        0,
-        ...[root, ...root.querySelectorAll("*")]
-          .filter((element) => {
-            const style = getComputedStyle(element);
-            return (
-              /auto|scroll/.test(style.overflowY) && style.maxHeight === "none"
-            );
-          })
-          .map((element) => element.scrollHeight - element.clientHeight),
-      ),
-    );
-    if (overflow === 0) return;
-    height += overflow;
+  for (let pass = 0; ; pass++) {
+    const overflowing = await region.evaluate((root, pass) => {
+      // Each region's clientHeight at the previous pass, kept in the page
+      // so a region is followed by identity rather than by DOM position.
+      const state = window as Window & {
+        fitToViewportHeights?: WeakMap<Element, number>;
+      };
+      if (pass === 0 || !state.fitToViewportHeights) {
+        state.fitToViewportHeights = new WeakMap();
+      }
+      const heights = state.fitToViewportHeights;
+      return [root, ...root.querySelectorAll("*")].flatMap((element) => {
+        if (!/auto|scroll/.test(getComputedStyle(element).overflowY)) {
+          return [];
+        }
+        const capped = heights.get(element) === element.clientHeight;
+        heights.set(element, element.clientHeight);
+        const overflow = element.scrollHeight - element.clientHeight;
+        if (capped || overflow <= 0) return [];
+        const name = [element.localName, ...element.classList].join(".");
+        return [{ name, overflow }];
+      });
+    }, pass);
+    if (overflowing.length === 0) return;
+    if (pass === 4) {
+      throw new Error(
+        `fitToViewport: ${overflowing.map((r) => r.name).join(", ")} ` +
+          `still overflows at ${height}px tall`,
+      );
+    }
+    height += Math.max(...overflowing.map((r) => r.overflow));
     await page.setViewportSize({ width: viewport.width, height });
   }
-  throw new Error(`a scroll region still overflows at ${height}px tall`);
 }
