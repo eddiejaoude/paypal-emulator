@@ -666,7 +666,7 @@ function envUsesAtModuleLoad(root) {
 }
 
 /** Lines with fenced code blocks blanked out, so examples are never parsed. */
-function linesOutsideFences(source) {
+export function linesOutsideFences(source) {
   let fence = null;
   return source.split("\n").map((line) => {
     const marker = line.match(/^\s*(```+|~~~+)/);
