@@ -202,8 +202,13 @@ export async function withTunnelWebhookHandover<T>(
     // the new app and no error to say so. Still offline, it keeps them again
     // and sends nothing. A delete that FAILED is not retried: PayPal already
     // answered, and its `webhookError` tells the developer what to do.
+    //
+    // Activations only. A removal cannot bring Studio online, and after
+    // `apply()` its owner is no longer a stored profile, so a retry would
+    // drop the entry without a request (the release-before-removal reason
+    // above) and forget an endpoint still live in that app.
     const released =
-      before.url && before.outcome === "kept"
+      before.url && before.outcome === "kept" && "activating" in change
         ? await releaseTunnelWebhook()
         : before;
     // Claimed in a finally, so a refused switch or a failing data delete puts

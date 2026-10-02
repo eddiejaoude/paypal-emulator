@@ -444,6 +444,32 @@ describe("moving the registration to another app", () => {
     expect(getTunnelState().webhookError).toBeNull();
   });
 
+  it("boundary: never retries the delete for a removal, whose owner is gone after it", async () => {
+    await startActive();
+    setTunnelWebhookId("WH-A", "profile-a");
+    hoisted.registerTunnelWebhook.mockClear();
+    // Offline when the removal starts, so the release keeps the entry. After
+    // `apply()` profile-a is no longer stored, and the answer modelled here
+    // is the orphan branch of `unregisterTunnelWebhook`: the entry dropped
+    // with no request. That holds whichever of its guards runs first, so the
+    // handover cannot lean on their order.
+    let removed = false;
+    hoisted.unregisterTunnelWebhook.mockImplementation(async () => removed);
+
+    await withTunnelWebhookHandover({ removing: "profile-a" }, async () => {
+      removed = true;
+    });
+
+    // One attempt, before the change. A retry after it would forget an
+    // endpoint still live in A's app and register a second one beside it.
+    expect(hoisted.unregisterTunnelWebhook).toHaveBeenCalledTimes(1);
+    expect(hoisted.registerTunnelWebhook).not.toHaveBeenCalled();
+    expect(getRegisteredTunnelWebhook()).toEqual({
+      id: "WH-A",
+      profileId: "profile-a",
+    });
+  });
+
   it("does nothing at all when the change cannot affect the registration", async () => {
     await startActive();
     setTunnelWebhookId("WH-A", "profile-a");
