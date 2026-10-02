@@ -61,8 +61,8 @@ test.describe("Catalog dashboard", () => {
       page.getByRole("heading", { name: "Catalog", exact: true }),
     ).toBeVisible();
     // Plans from the sample catalog render.
-    await expect(page.getByText("Pro — Monthly").first()).toBeVisible();
-    await expect(page.getByText("Pro — Annual").first()).toBeVisible();
+    await expect(page.getByText("Pro monthly").first()).toBeVisible();
+    await expect(page.getByText("Pro annual").first()).toBeVisible();
     // The generated source is shown.
     await expect(page.getByText("defineCatalog({").first()).toBeVisible();
   });
@@ -218,7 +218,7 @@ export default defineCatalog({ products: {}, plans: {} }) satisfies unknown;
         ),
       ).toBeVisible();
       // The committed catalog is what's shown, and it still works.
-      await expect(page.getByText("Pro — Monthly").first()).toBeVisible();
+      await expect(page.getByText("Pro monthly").first()).toBeVisible();
     } finally {
       if (original === null) rmSync(CATALOG_FILE, { force: true });
       else writeFileSync(CATALOG_FILE, original);
