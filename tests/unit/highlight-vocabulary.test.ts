@@ -490,6 +490,7 @@ describe("the shell dialect (#400)", () => {
       "",
       "   \n\t ",
       "|| && ; () <>",
+      'A="x"y \\\r\nnpm run dev \\',
     ]) {
       expect(
         tokenizeSnippet(code, "bash")
@@ -507,6 +508,64 @@ describe("the shell dialect (#400)", () => {
     expect(shellType(code, "STUDIO_OFFLINE")).toBe("type");
     expect(shellType(code, "STUDIO_FORWARD_URL")).toBe("type");
     expect(shellType(code, "npm")).toBe("fn");
+  });
+
+  it("finds the command after a continued environment prefix (#621)", () => {
+    // The shape a docs fence takes when an env-prefixed command is split
+    // over lines. The backslash is a continuation, not a word: painting it
+    // as the command left `npm` plain.
+    const code =
+      "PAYPAL_API_BASE=http://localhost:2999/api/paypal \\\n" +
+      'NODE_OPTIONS="--import ./studio-redirect.mjs" \\\n' +
+      "npm run dev";
+    const tokens = tokenizeSnippet(code, "bash");
+    expect(tokens.filter((t) => t.type === "fn").map((t) => t.text)).toEqual([
+      "npm",
+    ]);
+    expect(tokens.filter((t) => t.text === "\\").map((t) => t.type)).toEqual([
+      "plain",
+      "plain",
+    ]);
+    expect(shellType(code, '"--import ./studio-redirect.mjs"')).toBe("string");
+    // Windows line endings continue a line too.
+    expect(shellType(code.replaceAll("\n", "\r\n"), "npm")).toBe("fn");
+  });
+
+  it("keeps a continued argument list free of commands (#621)", () => {
+    // The other side of the same rule: after an argument the slot is
+    // already closed, and the continuation must not reopen it.
+    const code = "npm run dev \\\n  --port 3000";
+    expect(
+      typesIn(tokenizeSnippet(code, "bash").filter((t) => t.text !== "npm")),
+    ).not.toContain("fn");
+    expect(shellType(code, "\\")).toBe("plain");
+    expect(shellType(code, "--port")).toBe("literal");
+    // A backslash that ends the block continues nothing and is not a word.
+    expect(shellType("FOO=1 \\", "\\")).toBe("plain");
+    // One that escapes a character is still part of a word.
+    expect(shellType("echo \\$HOME", "\\$HOME")).toBe("plain");
+  });
+
+  it("leaves the command slot open after a quoted environment value (#621)", () => {
+    // A quoted run right after `VAR=` is that assignment's value, not the
+    // first argument of a command that has not started yet.
+    for (const code of [
+      'NODE_OPTIONS="--import ./x.mjs" npm run dev',
+      "NODE_OPTIONS='--import ./x.mjs' npm run dev",
+      'A="x"y B=1 npm run dev',
+    ]) {
+      expect(
+        tokenizeSnippet(code, "bash")
+          .filter((t) => t.type === "fn")
+          .map((t) => t.text),
+        code,
+      ).toEqual(["npm"]);
+    }
+    // After a gap a quoted run is an argument again: it is the command
+    // word's job to close the slot, and a lone quoted word does. In both
+    // shapes the quote is the only thing between an open slot and `npm`.
+    expect(shellType('"./run me.sh" npm', "npm")).toBe("plain");
+    expect(shellType('FOO=1 "./run me.sh" npm', "npm")).toBe("plain");
   });
 });
 

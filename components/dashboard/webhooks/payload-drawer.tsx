@@ -258,7 +258,7 @@ export function EventDrawer({
       : resendState === "success"
         ? {
             tone: "ok",
-            text: "Recorded. The newest attempt is at the top of the timeline.",
+            text: "Recorded. The newest attempt is at the bottom of the timeline.",
           }
         : resendState === "pending"
           ? null
@@ -494,14 +494,14 @@ export function EventDrawer({
             >
               <IconRefresh />
               {/* Fixed-width label slot: "Retry forward" → "Forwarding…" →
-                  "Forwarded!" / "Retry failed" all occupy the same span,
+                  "Forwarded" / "Retry failed" all occupy the same span,
                   so the button's geometry and the icon beside it never
                   move between states. The DETAIL lives on the status line
                   below — an error sentence in the button used to wrap the
                   whole control taller. */}
               <span className="inline-block w-28 text-center">
                 {resendState === "success"
-                  ? "Forwarded!"
+                  ? "Forwarded"
                   : resendState === "error"
                     ? "Retry failed"
                     : resendState === "pending"

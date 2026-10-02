@@ -36,7 +36,10 @@ import { CURRENCY_CODE } from "@/lib/money";
  * (lib/emulator/openapi) — a length, an array bound, or a field the spec
  * refuses outright. `INVALID_CAPTURE_TYPE` is the one name that belongs to a
  * single request TYPE rather than to a shape; TYPE_ISSUES in
- * lib/emulator/openapi/schema.ts says why it is not a handler's. The last
+ * lib/emulator/openapi/schema.ts says why it is not a handler's.
+ * `INVALID_CAPTURE_AMOUNT` is the other capture-only name, and it IS a
+ * handler's: no schema rule can see that a value is negative, so
+ * lib/emulator/handlers/subscriptions.ts adds it. The last
  * four name a JSON-PATCH failure. Three of them belong to
  * `PATCH /v2/checkout/orders/{id}`, whose request IS a document edit, so
  * "you cannot patch that field" and "that operation cannot be honored" are
@@ -57,7 +60,9 @@ import { CURRENCY_CODE } from "@/lib/money";
  * and a `capture_type` outside its enum is `INVALID_CAPTURE_TYPE` — not the
  * `INVALID_STRING_LENGTH` and `INVALID_PARAMETER_VALUE` the published shapes
  * imply. A measurement of the runtime outranks an example in a document,
- * because the runtime is what an integration meets.
+ * because the runtime is what an integration meets. The same endpoint sends
+ * `/amount/value INVALID_CAPTURE_AMOUNT` beside INVALID_PARAMETER_VALUE for
+ * a negative amount (#318 measured the pair, #611 emits it).
  *
  * `INVALID_PATCH_PATH` is measured too, on the v1 patch routes (issue #418,
  * credentialed, three probe rounds): a patch `path` that is not a string
@@ -84,6 +89,7 @@ export type ValidationIssue =
   | "INVALID_ARRAY_MAX_ITEMS"
   | "NOT_SUPPORTED"
   | "INVALID_CAPTURE_TYPE"
+  | "INVALID_CAPTURE_AMOUNT"
   | "FIELD_NOT_PATCHABLE"
   | "INVALID_PATCH_OPERATION"
   | "INVALID_PATCH_PATH"

@@ -144,14 +144,16 @@ const SLICES = [
     // `PATCH /v2/checkout/orders/{id}/trackers/{tracker_id}`. Three answers
     // moved on the tracker route as a consequence: a wrong-typed `from` is
     // applied with a 204 (its handler never reads the field either), a
-    // wrong-typed `path` becomes its handler's own
-    // `400 /0/path INVALID_PARAMETER_VALUE` instead of the gate's type
+    // wrong-typed `path` reaches its handler instead of the gate's type
     // name, and a non-object member follows MISMATCH_ISSUES to
     // MALFORMED_REQUEST_JSON. #433 measured all three against sandbox on
     // 2026-10-01: the `from` and the non-object answers match, and sandbox
     // answers the wrong-typed `path` 500 INTERNAL_SERVICE_ERROR, which the
-    // emulator deliberately does not copy. All three are pinned in
-    // tests/unit/emulator-tracking.test.ts.
+    // emulator deliberately does not copy. The handler answers it
+    // `422 UNPROCESSABLE_ENTITY path NOT_PATCHABLE` (#623), the answer
+    // sandbox gives a string `path` outside the three a tracker patch can
+    // address, so a client is told not to retry rather than handed a 500.
+    // All three are pinned in tests/unit/emulator-tracking.test.ts.
     //
     // The alternative was narrowing the strip to the one measured route,
     // and it was rejected: `patch` is one component in PayPal's own

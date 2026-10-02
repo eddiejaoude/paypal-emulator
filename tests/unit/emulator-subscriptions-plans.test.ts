@@ -617,16 +617,34 @@ describe("POST /v1/billing/subscriptions/{id}/capture", () => {
     // shared domain vocabulary, so they read identically whether the schema
     // gate or the handler caught the value (#228).
     const id = await subscriptionOwing(29);
-    for (const value of ["29.000", "-29.00"]) {
+    const tooPrecise = await capture(id, {
+      ...CHARGE,
+      amount: { currency_code: "USD", value: "29.000" },
+    });
+    expect(tooPrecise.status).toBe(400);
+    expect(details(tooPrecise).map((d) => [d.field, d.issue])).toEqual([
+      ["/amount/value", "INVALID_PARAMETER_VALUE"],
+    ]);
+
+    // A negative amount is the one input that carries a second detail:
+    // sandbox adds INVALID_CAPTURE_AMOUNT on the same field, both echoing
+    // the value (#318 measured the pair, #611 re-probed it). Sandbox sends
+    // the two in either order from one request to the next, so the emulator
+    // keeps INVALID_PARAMETER_VALUE first, where `details[0]` always was.
+    // `-29.000` is wrong both ways and still names each issue once.
+    for (const value of ["-29.00", "-0.01", "-29.000"]) {
       const res = await capture(id, {
         ...CHARGE,
         amount: { currency_code: "USD", value },
       });
-      expect(res.status).toBe(400);
-      expect(details(res)[0]).toMatchObject({
-        field: "/amount/value",
-        issue: "INVALID_PARAMETER_VALUE",
-      });
+      expect(res.status, value).toBe(400);
+      expect(
+        details(res).map((d) => [d.field, d.issue, d.value]),
+        value,
+      ).toEqual([
+        ["/amount/value", "INVALID_PARAMETER_VALUE", value],
+        ["/amount/value", "INVALID_CAPTURE_AMOUNT", value],
+      ]);
     }
 
     // The three currency codes the probe sent, and the one answer sandbox

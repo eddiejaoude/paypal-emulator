@@ -5,6 +5,7 @@ import { getDb } from "./db";
 import { parseEnum } from "./row-parse";
 import { clampPage } from "./paging";
 import type {
+  CurrencyTotal,
   PayoutBatch,
   PayoutBatchStatus,
   PayoutItem,
@@ -268,12 +269,17 @@ export interface PayoutCounts {
   total: number;
   /** Batches still PENDING or PROCESSING. */
   pending: number;
-  /** The sum of every SUCCESS item, across every batch. */
-  paidOut: number;
   /**
-   * The newest batch's currency, which the headline labels "paid out" with;
-   * USD on an empty table. Read here rather than from the first row listed,
-   * because on page 2 that row is the 101st newest (#532).
+   * Every SUCCESS item's amount, totalled per currency across every batch,
+   * largest first. A currency with nothing paid out has no entry, and two
+   * currencies are never added together (#608).
+   */
+  paidOut: CurrencyTotal[];
+  /**
+   * The newest batch's currency, which labels the zero the headline shows
+   * while nothing has been paid out; USD on an empty table. Read here rather
+   * than from the first row listed, because on page 2 that row is the 101st
+   * newest (#532).
    */
   currency: string;
 }
@@ -293,16 +299,25 @@ export async function countPayouts(): Promise<PayoutCounts> {
                 ORDER BY created_at DESC LIMIT 1) AS currency
          FROM payout_batches`,
     ),
+    // One row per currency: a SUM across currencies is a number in none of
+    // them (#608). Rounded to the cent because REAL sums drift, the same as
+    // getPaymentAggregates in lib/sync-store.ts.
     db.execute(
-      `SELECT COALESCE(SUM(CASE WHEN status = 'SUCCESS' THEN amount END), 0) AS paid
-         FROM payout_items`,
+      `SELECT currency, ROUND(SUM(amount), 2) AS paid
+         FROM payout_items
+        WHERE status = 'SUCCESS'
+        GROUP BY currency
+        ORDER BY paid DESC, currency`,
     ),
   ]);
   const row = batches.rows[0];
   return {
     total: Number(row?.total ?? 0),
     pending: Number(row?.pending ?? 0),
-    paidOut: Number(items.rows[0]?.paid ?? 0),
+    paidOut: items.rows.map((paid) => ({
+      currency: String(paid.currency),
+      total: Number(paid.paid ?? 0),
+    })),
     currency: typeof row?.currency === "string" ? row.currency : "USD",
   };
 }

@@ -796,6 +796,59 @@ const orderSteps: ScenarioStep[] = [
       expect(exchange.body).toBeNull();
     },
   },
+  // The two refusals #623 measured by hand, between the notify_payer patch
+  // and the cancel because the tracker is still SHIPPED here: a cancelled
+  // tracker answers 422 CANNOT_PATCH_CANCELLED_TRACKER ahead of either.
+  {
+    name: "patch the tracker's carrier, a path outside the three",
+    request: (context) => ({
+      method: "PATCH",
+      path:
+        `/v2/checkout/orders/${context.get("cardOrderId")}/trackers/` +
+        context.get("cardTrackerId"),
+      json: [{ op: "replace", path: "/carrier", value: "DHL" }],
+      requestId: context.requestId("order-card-tracker-carrier"),
+    }),
+    expect: (exchange) => {
+      // A tracker patch addresses `/status`, `/items` and `/notify_payer`
+      // alone. Anything else is a 422 that names the FIELD without its
+      // index (#623), the order patch's shape for a path it will not
+      // patch, not one more 400 detail at `/0/path`.
+      expect(exchange.status).toBe(422);
+      expect(text(exchange, "name")).toBe("UNPROCESSABLE_ENTITY");
+      expect(issues(exchange)).toContainEqual({
+        field: "path",
+        issue: "NOT_PATCHABLE",
+      });
+      expectDebugId(exchange);
+    },
+    knownDrift: knownDriftFor(
+      "patch the tracker's carrier, a path outside the three",
+    ),
+  },
+  {
+    name: "patch the tracker's status to SHIPPED",
+    request: (context) => ({
+      method: "PATCH",
+      path:
+        `/v2/checkout/orders/${context.get("cardOrderId")}/trackers/` +
+        context.get("cardTrackerId"),
+      json: [{ op: "replace", path: "/status", value: "SHIPPED" }],
+      requestId: context.requestId("order-card-tracker-shipped"),
+    }),
+    expect: (exchange) => {
+      // CANCELLED is the one status a patch may set. Anything else is a 400
+      // at the tracker's own `/status`, not at the member's `/0/value`
+      // (#623).
+      expect(exchange.status).toBe(400);
+      expect(text(exchange, "name")).toBe("INVALID_REQUEST");
+      expect(issues(exchange)).toContainEqual({
+        field: "/status",
+        issue: "INVALID_PARAMETER_VALUE",
+      });
+      expectDebugId(exchange);
+    },
+  },
   {
     name: "cancel the tracker",
     request: (context) => ({
@@ -1503,19 +1556,19 @@ const billingSteps: ScenarioStep[] = [
   // What IS reachable is the VALIDATION layer, on both surfaces, because both
   // refuse a malformed body before they look the subscription up. That is how
   // the #228 probe measured this endpoint at all, so the three steps below
-  // send three of the bodies it sent: the one whose name the emulator now
-  // matches, and the two whose names it deliberately does not. A recorded
+  // send three of the bodies it sent: the two whose names the emulator now
+  // matches, and the one whose name it deliberately does not. A recorded
   // difference belongs in the MACHINERY, not in a comment — a `knownDrift`
   // entry prints on every green run and fails the moment the surfaces agree,
-  // where a comment can only rot. The entry for `amount.value` is how the
-  // one datum #228 could not collect arrived: the diff printed sandbox's own
-  // `field=/amount/value issue=INVALID_CAPTURE_AMOUNT` (#318), which the
-  // emulator could not emit before without inventing a field (#611).
+  // where a comment can only rot. The negative-amount step's entry is how
+  // the one datum #228 could not collect arrived: the diff printed sandbox's
+  // own `field=/amount/value issue=INVALID_CAPTURE_AMOUNT` (#318), the
+  // emulator now emits that pair (#611), and the entry is gone.
   //
-  // Neither entry declares `error.name`, and that is measured rather than
-  // hoped: both surfaces answer `INVALID_REQUEST` on this family's 400 (the
-  // plan step above carries the derivation). An entry for it would be stale
-  // on arrival, and a stale entry hard-fails.
+  // The string-amount entry does not declare `error.name`, and that is
+  // measured rather than hoped: both surfaces answer `INVALID_REQUEST` on
+  // this family's 400 (the plan step above carries the derivation). An
+  // entry for it would be stale on arrival, and a stale entry hard-fails.
   //
   // The one thing still recorded in prose, because no step can carry it: the
   // emulator refuses an ABSENT `note`, an absent `capture_type` and
@@ -1597,14 +1650,19 @@ const billingSteps: ScenarioStep[] = [
     }),
     expect: (exchange) => {
       expect(exchange.status).toBe(400);
-      // The name both surfaces agree on, measured (#228). What they do not
-      // agree on is how MANY details, which is the entry below.
+      // Both details sandbox sends, on both surfaces: the name they always
+      // agreed on (#228) and the capture endpoint's own, whose `field` #318
+      // measured. Sandbox sends the two in either order from one request to
+      // the next (#611 probe), so membership is asserted, not position.
       expect(issues(exchange)).toContainEqual({
         field: "/amount/value",
         issue: "INVALID_PARAMETER_VALUE",
       });
+      expect(issues(exchange)).toContainEqual({
+        field: "/amount/value",
+        issue: "INVALID_CAPTURE_AMOUNT",
+      });
     },
-    knownDrift: knownDriftFor("capture a subscription with a negative amount"),
   },
   {
     name: "deactivate the plan",

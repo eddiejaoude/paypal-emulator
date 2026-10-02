@@ -445,16 +445,50 @@ describe("PATCH /v2/checkout/orders/{id}/trackers/{tracker_id}", () => {
     const after = await call("GET", ["v2", "checkout", "orders", order.id]);
     expect(at(trackers(after), 0).items).toEqual([{ name: "Mug" }]);
 
-    // Only CANCELLED is a supported status patch.
+    // The three refusals measured credentialed on 2026-10-01 (#623), on a
+    // captured card order carrying one tracker, each sent alone:
+    //   /status to SHIPPED  sandbox 400 INVALID_REQUEST `/status`
+    //                       INVALID_PARAMETER_VALUE, the emulator the same
+    //   /carrier            sandbox 422 UNPROCESSABLE_ENTITY `path`
+    //                       NOT_PATCHABLE, the emulator the same
+    //   [{}]                sandbox 500 INTERNAL_SERVICE_ERROR, no details;
+    //                       emulator 400 `/0/op` MISSING_REQUIRED_PARAMETER
+    //                       from the vendored gate, a recorded difference
     const badStatus = await call("PATCH", trackerPath, [
       { op: "replace", path: "/status", value: "SHIPPED" },
     ]);
     expect(badStatus.status).toBe(400);
+    expect(body(badStatus).name).toBe("INVALID_REQUEST");
+    expect(body(badStatus).details).toMatchObject([
+      {
+        field: "/status",
+        issue: "INVALID_PARAMETER_VALUE",
+        location: "body",
+      },
+    ]);
 
     const badPath = await call("PATCH", trackerPath, [
       { op: "replace", path: "/carrier", value: "DHL" },
     ]);
-    expect(badPath.status).toBe(400);
+    expect(badPath.status).toBe(422);
+    expect(body(badPath).name).toBe("UNPROCESSABLE_ENTITY");
+    expect(body(badPath).details).toMatchObject([
+      { field: "path", issue: "NOT_PATCHABLE", location: "body" },
+    ]);
+
+    const noOp = await call("PATCH", trackerPath, [{}]);
+    expect(noOp.status).toBe(400);
+    expect(body(noOp).name).toBe("INVALID_REQUEST");
+    expect(body(noOp).details).toMatchObject([
+      { field: "/0/op", issue: "MISSING_REQUIRED_PARAMETER" },
+    ]);
+
+    // None of the refusals touched the tracker.
+    const unchanged = await call("GET", ["v2", "checkout", "orders", order.id]);
+    expect(at(trackers(unchanged), 0)).toMatchObject({
+      status: "SHIPPED",
+      items: [{ name: "Mug" }],
+    });
 
     // An empty array is refused on this route, at `/op`: the answer sandbox
     // gave on 2026-10-01 (#433), where the order patch takes the same `[]`
@@ -484,8 +518,9 @@ describe("PATCH /v2/checkout/orders/{id}/trackers/{tracker_id}", () => {
     // orders, against what this file pins:
     //   from: 42           sandbox 204, applied        emulator the same
     //   path: 42           sandbox 500 INTERNAL_SERVICE_ERROR, no details;
-    //                      emulator 400 /0/path INVALID_PARAMETER_VALUE, a
-    //                      recorded difference (a 500 tells a client to
+    //                      emulator 422 `path` NOT_PATCHABLE, the answer
+    //                      sandbox gives an unpatchable string path (#623),
+    //                      a recorded difference (a 500 tells a client to
     //                      retry a request that cannot succeed)
     //   ["not an object"]  sandbox 400 /0 MALFORMED_REQUEST_JSON, the
     //                      emulator the same
@@ -516,14 +551,14 @@ describe("PATCH /v2/checkout/orders/{id}/trackers/{tracker_id}", () => {
     const after = await call("GET", ["v2", "checkout", "orders", order.id]);
     expect(at(trackers(after), 0).items).toEqual([{ name: "Patched" }]);
 
-    // A wrong-typed `path` reaches the handler, which refuses it with its
-    // own patchable-path rule. Sandbox answers 500 here; see above.
+    // A wrong-typed `path` reaches the handler, which refuses it as it
+    // refuses any path outside the three. Sandbox answers 500; see above.
     const wrongTypedPath = await call("PATCH", trackerPath, [
       { op: "replace", path: 42, value: true },
     ]);
-    expect(wrongTypedPath.status).toBe(400);
+    expect(wrongTypedPath.status).toBe(422);
     expect(body(wrongTypedPath).details).toMatchObject([
-      { field: "/0/path", issue: "INVALID_PARAMETER_VALUE" },
+      { field: "path", issue: "NOT_PATCHABLE", location: "body" },
     ]);
 
     // And the type-keyed name, which sandbox gives this route as well.
