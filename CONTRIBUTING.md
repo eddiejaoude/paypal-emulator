@@ -710,11 +710,13 @@ side and the diff.
    and switch to **Sandbox**.
 2. Create a **new sandbox business account** and a **new REST app** on it,
    used for nothing else. The suite creates resources; a throwaway app keeps
-   that residue away from the account you demo Studio with. Advanced Credit
-   and Debit Card is **not** needed. **Invoicing** is: the app's token must
-   carry the `https://uri.paypal.com/services/invoicing` scope, or the first
-   step of the Invoicing v2 scenario answers `403 NOT_AUTHORIZED` and the run
-   stops there.
+   that residue away from the account you demo Studio with. The app must
+   accept a card `payment_source`: the Orders v2 scenario captures and refunds
+   an order paid with a card (see "The money path" below), and an app that
+   refuses the card stops that scenario at its card step. **Invoicing** is
+   needed too: the app's token must carry the
+   `https://uri.paypal.com/services/invoicing` scope, or the first step of the
+   Invoicing v2 scenario answers `403 NOT_AUTHORIZED` and the run stops there.
 3. Put the app's credentials in `.env.contract.local` in the repo root
    (gitignored):
 
@@ -798,8 +800,9 @@ identifiers are a different matter: neither gate masks `merchant_id` or
   payer identity, by shape). `tests/unit/contract-redaction.test.ts` plants
   real-shaped tokens, card numbers, emails and addresses and asserts none of
   them reach the output.
-- **No money moves.** Every call is pre-approval; nothing is captured,
-  refunded or paid out.
+- **Sandbox money only.** One order per run is captured with a sandbox test
+  card and refunded in full in the same run (and again in cleanup if the run
+  stopped first). Nothing is paid out, and no sandbox call moves real money.
 - **Local state is guarded, not trusted.** The runner loads the same policy
   the offline suites do: `tests/setup.ts` plus the anchored guard aliases in
   `vitest.contract.config.ts`. A contract file that reaches the developer's
@@ -818,14 +821,14 @@ identifiers are a different matter: neither gate masks `merchant_id` or
 Every resource is named `studio-contract-<runid>-…` and every
 `PayPal-Request-Id` carries the same run id.
 
-| Resource          | Cleanup                                                                                                                                                                                  |
-| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Webhook endpoint  | **Deleted** (`DELETE /v1/notifications/webhooks/{id}`). PayPal caps an app at ten, so this one matters.                                                                                  |
-| Billing plan      | **Deactivated**, because PayPal has no plan delete.                                                                                                                                      |
-| Subscription      | Cancelled if it ever became ACTIVE; PayPal refuses to cancel an `APPROVAL_PENDING` one, so it stays until PayPal expires it.                                                             |
-| Catalog product   | **Cannot be removed.** Catalog Products v1 publishes no `DELETE`, so products accumulate (one per run, recognisable by the name prefix). This is the reason for a throwaway account.     |
-| Orders (2)        | **No cleanup API.** Each run creates one CAPTURE and one AUTHORIZE order and leaves both in `CREATED`. Orders v2 publishes no delete, and an unapproved order simply expires on its own. |
-| Draft invoice (4) | **Deleted** (`DELETE /v2/invoicing/invoices/{id}`). Each carries the run's name in `detail.note`.                                                                                        |
+| Resource          | Cleanup                                                                                                                                                                                                                                                                                       |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Webhook endpoint  | **Deleted** (`DELETE /v1/notifications/webhooks/{id}`). PayPal caps an app at ten, so this one matters.                                                                                                                                                                                       |
+| Billing plan      | **Deactivated**, because PayPal has no plan delete.                                                                                                                                                                                                                                           |
+| Subscription      | Cancelled if it ever became ACTIVE; PayPal refuses to cancel an `APPROVAL_PENDING` one, so it stays until PayPal expires it.                                                                                                                                                                  |
+| Catalog product   | **Cannot be removed.** Catalog Products v1 publishes no `DELETE`, so products accumulate (one per run, recognisable by the name prefix). This is the reason for a throwaway account.                                                                                                          |
+| Orders (3)        | **No cleanup API.** Each run creates one CAPTURE and one AUTHORIZE order and leaves both in `CREATED`; Orders v2 publishes no delete, and an unapproved order simply expires on its own. The third is the card order: captured, given one tracker that the run cancels, and refunded in full. |
+| Draft invoice (4) | **Deleted** (`DELETE /v2/invoicing/invoices/{id}`). Each carries the run's name in `detail.note`.                                                                                                                                                                                             |
 
 Cleanup runs in `afterAll`, newest first, and never throws: anything it could
 not undo is printed as a warning instead of masking the failure you are
@@ -833,19 +836,53 @@ reading.
 
 ### What it deliberately does NOT cover
 
-- **Capture, refund and void against sandbox.** All three need buyer approval,
-  and sandbox has no headless way to give it: the approval leg is a browser
-  flow on paypal.com. Card `payment_source` would sidestep it but needs
-  Advanced Credit and Debit Card enabled on the app, which a throwaway app
-  does not have. So the money path stays emulator-only
-  (`tests/unit/emulator-money-path.test.ts` and the Playwright suite), and the
-  one post-create call here is the **refusal**: capturing an unapproved order
-  must answer `422 ORDER_NOT_APPROVED`. Revisit if ACDC is ever enabled.
+- **A capture after buyer approval, and the authorization path.** Sandbox
+  has no headless way to approve an order: the approval leg is a browser flow
+  on paypal.com. So a successful `POST /v2/checkout/orders/{id}/capture` or
+  `/authorize` is out of reach, and the calls to `/capture` here are
+  **refusals**: capturing the unapproved wallet order must answer
+  `422 ORDER_NOT_APPROVED`, and capturing the card order, which already
+  captured in its create call, must answer `422 ORDER_ALREADY_CAPTURED`. A
+  card AUTHORIZE order authorizes in its create call at sandbox and the
+  emulator waits for `/authorize` instead (#691), so the authorization capture
+  and void stay emulator-only (`tests/unit/emulator-money-path.test.ts` and
+  the Playwright suite) until that is fixed.
 - **Real webhook delivery.** Proving a delivery arrives needs a public URL, so
   the suite contracts endpoint CRUD, the event-type catalogue,
   `simulate-event` and `verify-webhook-signature` (a fabricated signature must
   answer `FAILURE`), and registers a deliberately unreachable
   `https://example.com/studio-contract/<runid>`.
+
+### The money path
+
+Sandbox has no headless buyer approval, but a CAPTURE order that names a card
+`payment_source` captures in its create call and answers `201 COMPLETED` with
+the capture inside. The Orders v2 scenario follows that capture: it reads the
+order and the capture back, refuses a second capture
+(`422 ORDER_ALREADY_CAPTURED`), adds a tracker, patches and cancels it, refunds
+the capture in full, reads the refund, and refuses a second refund
+(`422 CAPTURE_FULLY_REFUNDED`).
+
+The card is `4012888888881881`, a Visa from PayPal's
+[sandbox test card list](https://developer.paypal.com/tools/sandbox/card-testing/#test-card-numbers),
+expiry `2030-12`, with a US billing address (`CONTRACT_CARD` in
+`tests/contract/support/scenarios.ts`). It is the first approved card in
+`lib/test-cards.ts`, so the emulator treats it as a plain card: no 3D Secure
+case and no rejection trigger.
+
+Checked on **2026-10-01** against the contract app. Three card creates for
+#433 and the requests sent by hand for #624 (a capture, a refund, a card
+authorize, an authorization capture and a void) used `4111111111111111`, which
+PayPal does not list; six runs of the scenario followed, the last four with the
+card above. Sandbox captured, refunded, authorized and voided as asked every
+time.
+
+What that does not settle is why. The API answers the same whether Advanced
+Credit and Debit Card is enabled on the app or sandbox accepts a card without
+it, and the app's dashboard settings were not read when it was checked. A
+contributor's own throwaway app that refuses the card stops the scenario at
+"create a CAPTURE order paid with a card"; enabling Advanced Credit and Debit
+Card on the app in the developer dashboard is the first thing to try.
 
 ### Reading a drift failure
 

@@ -2,14 +2,20 @@
  * The contracts themselves — every call this suite makes, and what must be
  * true of the answer on BOTH surfaces.
  *
- * Scope is the maintainer's, recorded on issue #1: everything a merchant's
- * server does BEFORE the buyer approves. Capture, refund and void are
- * deliberately absent — sandbox has no headless buyer approval, and a card
- * `payment_source` needs Advanced Credit and Debit Card on the app, so those
- * flows stay emulator-only (they are covered by tests/unit/emulator-*.test.ts
- * and the Playwright suite). The one post-create money call here is the
- * REFUSAL: capturing an order the buyer has not approved, which is reachable
- * and is the 422 an integration must handle.
+ * Scope was the maintainer's, recorded on issue #1: everything a merchant's
+ * server does BEFORE the buyer approves, because sandbox has no headless
+ * buyer approval. #624 widened it to the money path a card reaches without
+ * one: on 2026-10-01 the contract app answered a card `payment_source` with
+ * `201 COMPLETED` and a captured payment (three creates for #433, then a
+ * capture, refund, card authorize, authorization capture and void probed for
+ * #624), so the Orders v2 scenario now captures an order through a card,
+ * tracks it and refunds it. Whether that rests on Advanced Credit and Debit
+ * Card being enabled on the app or on sandbox accepting a card without it,
+ * the API cannot tell; the dashboard can, and nobody has read it yet.
+ * What is still absent: a successful `/capture` or `/authorize` on an
+ * order, which needs the buyer approval sandbox cannot give, and the
+ * authorization path, because sandbox authorizes a card AUTHORIZE order in
+ * its create call and the emulator does not (#691).
  *
  * Two rules for writing a step's `expect`:
  *
@@ -190,6 +196,69 @@ function orderBody(intent: "CAPTURE" | "AUTHORIZE"): Record<string, unknown> {
       },
     ],
   };
+}
+
+/**
+ * The card both surfaces charge in the money-path steps: a Visa from
+ * PayPal's own sandbox test card list, the first approved card in
+ * lib/test-cards.ts, so the emulator treats it as a plain card (no 3D Secure
+ * case, and no rejection trigger in the name). #433's creates and #624's
+ * probes used 4111111111111111, which sandbox also captures but PayPal does
+ * not list; the contract steps send a card PayPal documents. A sandbox card
+ * moves no money, and the redaction gate masks the number in everything the
+ * suite prints (tests/contract/support/redact.ts).
+ * https://developer.paypal.com/tools/sandbox/card-testing/#test-card-numbers
+ */
+const CONTRACT_CARD = {
+  number: "4012888888881881",
+  expiry: "2030-12",
+  name: "Studio Contract",
+  billing_address: {
+    address_line_1: "1 Main St",
+    admin_area_2: "San Jose",
+    admin_area_1: "CA",
+    postal_code: "95131",
+    country_code: "US",
+  },
+};
+
+/**
+ * The first entry of a list inside the order's first purchase unit
+ * (`payments.captures`, `shipping.trackers`), or a failure that says what was
+ * there instead.
+ */
+function firstInUnit(
+  exchange: ContractExchange,
+  parent: "payments" | "shipping",
+  list: "captures" | "trackers",
+): Record<string, unknown> {
+  const units = object(exchange).purchase_units;
+  const unit: unknown = Array.isArray(units) ? units[0] : undefined;
+  const container: unknown =
+    typeof unit === "object" && unit !== null && parent in unit
+      ? (unit as Record<string, unknown>)[parent]
+      : undefined;
+  const entries: unknown =
+    typeof container === "object" && container !== null && list in container
+      ? (container as Record<string, unknown>)[list]
+      : undefined;
+  const first: unknown = Array.isArray(entries) ? entries[0] : undefined;
+  if (typeof first !== "object" || first === null) {
+    throw new Error(
+      `Expected purchase_units[0].${parent}.${list}[0], got ` +
+        `${JSON.stringify(container)?.slice(0, 120)}`,
+    );
+  }
+  return first as Record<string, unknown>;
+}
+
+/** A required string id on a nested entry, or a failure naming where. */
+function idOf(entry: Record<string, unknown>, where: string): string {
+  const id = entry.id;
+  if (typeof id !== "string" || id === "") {
+    throw new Error(`Expected a non-empty ${where}.id, got ${String(id)}`);
+  }
+  return id;
 }
 
 /**
@@ -575,6 +644,223 @@ const orderSteps: ScenarioStep[] = [
       );
       expectDebugId(exchange);
     },
+  },
+  // ── The money path a card reaches without a buyer (#624) ─────────────────
+  //
+  // Sandbox captures a CAPTURE order that names a card in its create call
+  // and answers `201 COMPLETED` with the capture inside, so no approval leg
+  // is needed. Measured on 2026-10-01 against the contract app. Everything
+  // after the create hangs off its capture: the capture read, a tracker on
+  // the order, and a full refund with the refusal of a second one.
+  {
+    name: "create a CAPTURE order paid with a card",
+    request: (context) => ({
+      method: "POST",
+      path: "/v2/checkout/orders",
+      json: {
+        ...orderBody("CAPTURE"),
+        payment_source: { card: CONTRACT_CARD },
+      },
+      requestId: context.requestId("order-card-capture-create"),
+      headers: REPRESENTATION,
+    }),
+    expect: (exchange) => {
+      expect(exchange.status).toBe(201);
+      // The order is COMPLETED and so is the capture inside it. An
+      // integration that reads only the order status ships goods for a
+      // declined card, so the capture's own status is what it branches on.
+      expect(text(exchange, "status")).toBe("COMPLETED");
+      const capture = firstInUnit(exchange, "payments", "captures");
+      expect(capture.status).toBe("COMPLETED");
+      // Every later step addresses the capture by this id, so its absence
+      // fails here, with the response printed, rather than in `capture`.
+      expect(idOf(capture, "captures[0]")).not.toBe("");
+      expect(linkRels(exchange)).toContain("self");
+      expect(linkRels(exchange)).not.toContain("approve");
+    },
+    capture: (exchange, context) => {
+      context.set("cardOrderId", text(exchange, "id"));
+      const captureId = idOf(
+        firstInUnit(exchange, "payments", "captures"),
+        "captures[0]",
+      );
+      context.set("cardCaptureId", captureId);
+      // A run that stops before the refund step leaves a captured order
+      // behind, so refund it on the way out. After the step's own refund
+      // this answers 422 CAPTURE_FULLY_REFUNDED, the normal outcome.
+      context.cleanup.push({
+        description: "refund the card capture",
+        request: {
+          method: "POST",
+          path: `/v2/payments/captures/${captureId}/refund`,
+          json: {},
+          requestId: context.requestId("cleanup-card-refund"),
+        },
+        tolerate: [422],
+      });
+    },
+    knownDrift: knownDriftFor("create a CAPTURE order paid with a card"),
+  },
+  {
+    name: "read the card order back",
+    request: (context) => ({
+      method: "GET",
+      path: `/v2/checkout/orders/${context.get("cardOrderId")}`,
+    }),
+    expect: (exchange, context) => {
+      expect(exchange.status).toBe(200);
+      expect(text(exchange, "status")).toBe("COMPLETED");
+      expect(firstInUnit(exchange, "payments", "captures").id).toBe(
+        context.get("cardCaptureId"),
+      );
+    },
+    knownDrift: knownDriftFor("read the card order back"),
+  },
+  {
+    name: "capture an order the card has already paid for",
+    request: (context) => ({
+      method: "POST",
+      path: `/v2/checkout/orders/${context.get("cardOrderId")}/capture`,
+      json: {},
+      requestId: context.requestId("order-card-capture-again"),
+    }),
+    expect: (exchange) => {
+      // The refusal an integration meets when it treats a card create like
+      // the wallet flow and captures again: the money already moved.
+      expect(exchange.status).toBe(422);
+      expect(text(exchange, "name")).toBe("UNPROCESSABLE_ENTITY");
+      expect(issues(exchange).map((detail) => detail.issue)).toContain(
+        "ORDER_ALREADY_CAPTURED",
+      );
+      expectDebugId(exchange);
+    },
+  },
+  {
+    name: "read the capture",
+    request: (context) => ({
+      method: "GET",
+      path: `/v2/payments/captures/${context.get("cardCaptureId")}`,
+    }),
+    expect: (exchange, context) => {
+      expect(exchange.status).toBe(200);
+      expect(text(exchange, "id")).toBe(context.get("cardCaptureId"));
+      expect(text(exchange, "status")).toBe("COMPLETED");
+      // The link a refund follows.
+      expect(linkRels(exchange)).toContain("refund");
+    },
+    knownDrift: knownDriftFor("read the capture"),
+  },
+  {
+    name: "add a tracker to the captured order",
+    request: (context) => ({
+      method: "POST",
+      path: `/v2/checkout/orders/${context.get("cardOrderId")}/track`,
+      json: {
+        capture_id: context.get("cardCaptureId"),
+        tracking_number: `STUDIO${context.runId.toUpperCase()}`,
+        carrier: "FEDEX",
+      },
+      requestId: context.requestId("order-card-track"),
+    }),
+    expect: (exchange, context) => {
+      expect(exchange.status).toBe(201);
+      expect(text(exchange, "id")).toBe(context.get("cardOrderId"));
+      // The tracker's id is what its own PATCH addresses, so the order the
+      // track call answers with has to carry it.
+      const tracker = firstInUnit(exchange, "shipping", "trackers");
+      expect(idOf(tracker, "trackers[0]")).not.toBe("");
+      expect(tracker.status).toBe("SHIPPED");
+    },
+    capture: (exchange, context) => {
+      context.set(
+        "cardTrackerId",
+        idOf(firstInUnit(exchange, "shipping", "trackers"), "trackers[0]"),
+      );
+    },
+    knownDrift: knownDriftFor("add a tracker to the captured order"),
+  },
+  {
+    name: "patch the tracker's notify_payer",
+    request: (context) => ({
+      method: "PATCH",
+      path:
+        `/v2/checkout/orders/${context.get("cardOrderId")}/trackers/` +
+        context.get("cardTrackerId"),
+      json: [{ op: "replace", path: "/notify_payer", value: true }],
+      requestId: context.requestId("order-card-tracker-notify"),
+    }),
+    expect: (exchange) => {
+      expect(exchange.status).toBe(204);
+      expect(exchange.body).toBeNull();
+    },
+  },
+  {
+    name: "cancel the tracker",
+    request: (context) => ({
+      method: "PATCH",
+      path:
+        `/v2/checkout/orders/${context.get("cardOrderId")}/trackers/` +
+        context.get("cardTrackerId"),
+      json: [{ op: "replace", path: "/status", value: "CANCELLED" }],
+      requestId: context.requestId("order-card-tracker-cancel"),
+    }),
+    expect: (exchange) => {
+      expect(exchange.status).toBe(204);
+      expect(exchange.body).toBeNull();
+    },
+  },
+  {
+    name: "refund the capture in full",
+    request: (context) => ({
+      method: "POST",
+      path: `/v2/payments/captures/${context.get("cardCaptureId")}/refund`,
+      json: {},
+      requestId: context.requestId("order-card-refund"),
+      headers: REPRESENTATION,
+    }),
+    expect: (exchange) => {
+      expect(exchange.status).toBe(201);
+      expect(text(exchange, "id")).not.toBe("");
+      expect(text(exchange, "status")).toBe("COMPLETED");
+    },
+    capture: (exchange, context) => {
+      context.set("cardRefundId", text(exchange, "id"));
+    },
+  },
+  {
+    name: "read the refund",
+    request: (context) => ({
+      method: "GET",
+      path: `/v2/payments/refunds/${context.get("cardRefundId")}`,
+    }),
+    expect: (exchange, context) => {
+      expect(exchange.status).toBe(200);
+      expect(text(exchange, "id")).toBe(context.get("cardRefundId"));
+      expect(text(exchange, "status")).toBe("COMPLETED");
+    },
+    knownDrift: knownDriftFor("read the refund"),
+  },
+  {
+    name: "refund a capture that is already fully refunded",
+    request: (context) => ({
+      method: "POST",
+      path: `/v2/payments/captures/${context.get("cardCaptureId")}/refund`,
+      json: {},
+      // A request id of its own: reusing the refund's would replay that
+      // 201 rather than ask again.
+      requestId: context.requestId("order-card-refund-again"),
+    }),
+    expect: (exchange) => {
+      expect(exchange.status).toBe(422);
+      expect(text(exchange, "name")).toBe("UNPROCESSABLE_ENTITY");
+      expect(issues(exchange).map((detail) => detail.issue)).toContain(
+        "CAPTURE_FULLY_REFUNDED",
+      );
+      expectDebugId(exchange);
+    },
+    knownDrift: knownDriftFor(
+      "refund a capture that is already fully refunded",
+    ),
   },
 ];
 

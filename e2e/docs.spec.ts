@@ -225,8 +225,9 @@ test.describe("Docs", () => {
     ).toEqual([]);
     expect(cells.filter((cell) => /[\u2014\u2013]/.test(cell))).toEqual([]);
 
-    // The evidence the page exists to show: the money path carries the words
-    // and the reason, not a blank. Item 7 of #283.
+    // The evidence the page exists to show: the part of the money path no
+    // contract step reaches carries the words and the reason, not a blank.
+    // Item 7 of #283; the reason moved to the card authorization gap in #624.
     const voidRow = article.getByRole("row").filter({
       has: page.getByRole("rowheader", {
         name: "POST /v2/payments/authorizations/{id}/void",
@@ -234,9 +235,9 @@ test.describe("Docs", () => {
     });
     await expect(voidRow).toHaveCount(1);
     await expect(voidRow).toContainText(
-      "not verified: sandbox has no headless buyer approval",
+      "not verified: sandbox authorizes a card AUTHORIZE order in its create call",
     );
-    await expect(voidRow).toContainText("Advanced Credit and Debit Card");
+    await expect(voidRow).toContainText("#691");
   });
 
   // The example lives in its own nav section and is linked from the index, so

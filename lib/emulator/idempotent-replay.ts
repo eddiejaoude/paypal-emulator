@@ -92,9 +92,11 @@
  *    replay test here replays immediately, and the one credentialed sandbox
  *    comparison (tests/contract/support/scenarios.ts) replays an order create
  *    before anything happens to the order. The current-state decision rests on
- *    the guideline sentence quoted above and on nothing else. It cannot be
- *    measured against the sandbox either: that needs buyer approval, and
- *    "sandbox has no headless way to give it" (CONTRIBUTING.md).
+ *    the guideline sentence quoted above and on nothing else. It used to be
+ *    out of reach because changing an order needed buyer approval; since
+ *    #624 a card create captures without one ("The money path" in
+ *    CONTRIBUTING.md), so replaying a card create after its refund would
+ *    measure it. Nobody has sent that request yet.
  *
  * Retention is per-API because PayPal says it is: "To determine whether your
  * API supports it and for information about how long the server stores the ID,
