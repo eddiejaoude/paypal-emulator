@@ -86,6 +86,16 @@ test.describe("Buyer approval — real PayPal return", () => {
     await expect(page.getByText(id)).toBeVisible();
     await expect(page.getByText("$42.00")).toBeVisible();
 
+    // A real sandbox return, not the emulator's simulation (#671).
+    await expect(
+      page.getByText("PayPal sandbox", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByText(/Returned from PayPal's sandbox/),
+    ).toBeVisible();
+    await expect(page.getByText("Offline checkout")).toHaveCount(0);
+    await expect(page.getByText(/Simulated buyer approval/)).toHaveCount(0);
+
     // The capture next step is offered — a CTA to the payment detail page
     // where the real capture action lives. (The payments list itself stays
     // sample-backed until a transactions sync, so the CTA, not the list, is
@@ -117,5 +127,10 @@ test.describe("Buyer approval — real PayPal return", () => {
 
     await expect(page.getByText("Checkout cancelled")).toBeVisible();
     await expect(page.getByText(id)).toBeVisible();
+    // A cancel landing came back from PayPal too, so it is framed as one.
+    await expect(
+      page.getByText("PayPal sandbox", { exact: true }),
+    ).toBeVisible();
+    await expect(page.getByText("Offline checkout")).toHaveCount(0);
   });
 });

@@ -17,23 +17,6 @@ import { SectionLabel } from "@/components/ui/section-label";
  * consent: same cart, same plan-change framing, same Approve/Cancel choices.
  */
 
-/** The "PayPal Studio · Offline checkout" header plus the card box. */
-export function ApprovalChrome({ children }: { children: React.ReactNode }) {
-  return (
-    <>
-      <div className="mb-4 flex items-center justify-center gap-2">
-        <span className="font-semibold text-zinc-200">PayPal Studio</span>
-        <span className="rounded border border-violet-900/50 bg-violet-950/30 px-2 py-0.5 text-[10px] font-medium text-violet-400">
-          Offline checkout
-        </span>
-      </div>
-      <div className="rounded-xl border border-zinc-800 bg-zinc-900 p-6">
-        {children}
-      </div>
-    </>
-  );
-}
-
 export async function ApprovalCard({
   token,
   shimOpenerOrigin,
