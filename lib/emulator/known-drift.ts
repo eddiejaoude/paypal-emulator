@@ -324,7 +324,12 @@ export const KNOWN_DRIFT: readonly KnownDriftRecord[] = [
           "family's vocabulary, not a wrong answer, and renaming it globally " +
           "would break the family that is already right. What would close " +
           "it: a per-family name for an enum violation, measured on more " +
-          "than one enum per family.",
+          "than one enum per family. #692 is a second v1 reading of the " +
+          "same `op` enum: the webhook patch route answers `/0/op " +
+          "MALFORMED_REQUEST_JSON` with `links: []` too. #692 answers it " +
+          "per route, in the webhook handler (`patch.op` is `handlerOwned` " +
+          "in the Webhooks v1 slice), not in the gate: it is still the one " +
+          "enum, so the gate still says INVALID_PARAMETER_VALUE here.",
       },
       {
         field: "links",

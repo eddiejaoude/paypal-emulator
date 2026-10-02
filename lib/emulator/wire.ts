@@ -224,34 +224,56 @@ export function legacyNotFound(): EmulatorResponse {
 }
 
 /**
+ * One `details[]` entry of the legacy envelope, as sandbox writes it on a
+ * Webhooks v1 VALIDATION_ERROR: the `issue` is PROSE ("Not a valid webhook
+ * URL"), the `field` is a property path without a slash (`url`,
+ * `event_types[0].name`), and there is no `description` (#692).
+ */
+export interface LegacyDetail {
+  field: string;
+  location: "body";
+  issue: string;
+}
+
+/**
  * The same LEGACY v1 envelope at another status, for a Webhooks v1 refusal
  * that carries its own name.
  *
- * MEASURED on sandbox, two codes on `PATCH /v1/notifications/webhooks/{id}`:
+ * MEASURED on sandbox, three codes on `PATCH /v1/notifications/webhooks/{id}`:
  *
  *   • `400 WEBHOOK_PATCH_REQUEST_NO_CHANGE` for an empty patch array, where
  *     the same body is a `204 No Content` on the plan, subscription and
  *     product patches (#418, credentialed, three probe rounds; that probe
- *     recorded the status and the code).
+ *     recorded the status and the code), and for a patch whose result is
+ *     what is already stored (#692).
  *   • `400 INVALID_WEBHOOK_PATCH_REQUEST` for a patch `path` that is a
  *     scalar, `null` or absent (#613, credentialed, 2026-10-01, three probe
  *     rounds, the same answer every round), message
- *     "The patch request is malformed".
+ *     "The patch request is malformed", and for every other member that
+ *     cannot be applied, such as a `replace` of `/nope` (#692).
+ *   • `400 VALIDATION_ERROR`, message "Invalid data provided", for a
+ *     patched url or event type list sandbox will not store (#692,
+ *     credentialed, 2026-10-02, three probe rounds). The only one of the
+ *     three whose `details[]` is not empty: see `LegacyDetail`.
  *
  * The ENVELOPE was an inference from this family's own 404 (#218 B.2) when
- * #418 landed, and #613's probe observed it for both codes: the code is the
- * `name`, `details[]` is present and empty, `information_link` is a bare
- * string, and `links[]` is empty. So a client branches on `name` here, not
- * on `details[].issue`.
+ * #418 landed, and #613's probe observed it for the two older codes: the
+ * code is the `name`, `details[]` is present and empty, `information_link`
+ * is a bare string, and `links[]` is empty. So a client branches on `name`
+ * here, not on `details[].issue`. VALIDATION_ERROR (#692) is the same
+ * envelope with a non-empty `details[]`: a client still branches on
+ * `name`, then reads `details[].field` and the prose beside it, never an
+ * issue code, because sandbox sends none.
  *
- * The MESSAGE is the caller's. The no-op one is Studio's, written before
+ * The MESSAGE is the caller's. The no-change one is Studio's, written before
  * sandbox's ("No change in webhook") was recorded, and says what to do next;
- * the malformed-patch one is sandbox's, verbatim.
+ * the other two are sandbox's, verbatim.
  */
 export function legacyRefusal(
   status: number,
   name: string,
   message: string,
+  details: readonly LegacyDetail[] = [],
 ): EmulatorResponse {
   return {
     status,
@@ -260,7 +282,7 @@ export function legacyRefusal(
       message,
       debug_id: debugId(),
       information_link: informationLink(name).href,
-      details: [],
+      details,
       links: [],
     },
   };
