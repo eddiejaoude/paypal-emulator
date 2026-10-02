@@ -562,11 +562,7 @@ export async function handleCreateOrder(body: Json): Promise<EmulatorResponse> {
     status: 201,
     body: buildOrder({
       id,
-      status: challengePending
-        ? "PAYER_ACTION_REQUIRED"
-        : instrumentPresent
-          ? "APPROVED"
-          : "CREATED",
+      status: challengePending ? "PAYER_ACTION_REQUIRED" : "CREATED",
       intent,
       amount: order.amount,
       currency,
