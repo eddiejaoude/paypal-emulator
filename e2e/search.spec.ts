@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { MISSING_CLOUDFLARED_BIN } from "./support/cloudflared";
 import {
+  errors,
   type APIRequestContext,
   type Page,
   type Request,
@@ -76,6 +77,9 @@ async function runCommand(page: Page, query: string, first: string) {
   await page.keyboard.press("Enter");
 }
 
+/** paletteAction's budget; its timeout messages are worded from it too. */
+const ACTION_TIMEOUT_MS = 15_000;
+
 /**
  * A waiter for the Server Action POST an Action result fires, to be
  * registered BEFORE the keystroke that fires it.
@@ -113,8 +117,10 @@ async function runCommand(page: Page, query: string, first: string) {
  * TEST's title for a hook failure, so it was filed against the refusal
  * waiter in the test body. And "no response" is two bugs: the POST never
  * left the page, so Enter ran nothing (#628 was that one, the stale key
- * listener #486 fixed), or it left and the server never answered. A request
- * listener registered in the same tick as the waiter tells them apart.
+ * listener #609 fixed, for #486), or it left and the server never answered.
+ * A request listener registered in the same tick as the waiter tells them
+ * apart. Only a timeout gets that verdict: any other rejection (the page
+ * closed under an afterEach, say) is rethrown as it is.
  */
 function paletteAction(page: Page, command: string): Promise<Response> {
   const { pathname } = new URL(page.url());
@@ -129,15 +135,17 @@ function paletteAction(page: Page, command: string): Promise<Response> {
   page.on("request", onRequest);
   return page
     .waitForResponse((response) => isAction(response.request()), {
-      timeout: 15_000,
+      timeout: ACTION_TIMEOUT_MS,
     })
     .catch((error: unknown) => {
+      if (!(error instanceof errors.TimeoutError)) throw error;
+      const within = `within ${ACTION_TIMEOUT_MS / 1000}s`;
       throw new Error(
         sent
           ? `"${command}": its Server Action POST to ${pathname} was sent ` +
-              `but not answered within 15s, so the server half failed.`
-          : `"${command}": no Server Action POST left ${pathname} within ` +
-              `15s, so Enter did not run the action (the client half).`,
+              `but not answered ${within}, so the server half failed.`
+          : `"${command}": no Server Action POST left ${pathname} ${within}, ` +
+              `so Enter did not run the action (the client half).`,
         { cause: error },
       );
     })
@@ -300,9 +308,12 @@ test.describe("Command palette", () => {
   // which React updates during the commit. This test holds the mode back so
   // the action arrives in a commit of its own, then presses Enter from a
   // MutationObserver, which runs in that commit's task, before any passive
-  // effect. Against the re-subscribed listener it fails with "no Server
-  // Action POST left /dashboard"; a full suite only hits that window by
-  // chance.
+  // effect. That rests on React deferring passive effects for a default-lane
+  // update (the fetch().then(setMode) here) to a later scheduler task: if it
+  // ever flushed them synchronously at the end of that commit, this test
+  // would keep passing but stop catching the old listener. Against the
+  // re-subscribed listener it fails with "no Server Action POST left
+  // /dashboard"; a full suite only hits that window by chance.
   test("Enter runs an action listed by the commit it lands in", async ({
     page,
   }) => {
