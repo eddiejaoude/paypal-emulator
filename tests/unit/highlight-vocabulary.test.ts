@@ -562,8 +562,9 @@ describe("the shell dialect (#400)", () => {
       ).toEqual(["npm"]);
     }
     // After a gap a quoted run is an argument again: it is the command
-    // word's job to close the slot, and a lone quoted word does.
-    expect(shellType('echo "x" npm', "npm")).toBe("plain");
+    // word's job to close the slot, and a lone quoted word does. In both
+    // shapes the quote is the only thing between an open slot and `npm`.
+    expect(shellType('"./run me.sh" npm', "npm")).toBe("plain");
     expect(shellType('FOO=1 "./run me.sh" npm', "npm")).toBe("plain");
   });
 });
