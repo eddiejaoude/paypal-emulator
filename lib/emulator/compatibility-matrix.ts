@@ -621,7 +621,7 @@ const TRACKER_PATCH_RUN_624: SandboxComparison = {
     "changed only this note) repeats the first two " +
     "as steps: both answer as above on both surfaces, and sandbox's " +
     'NOT_PATCHABLE detail also echoes `value: "/carrier"`, which the ' +
-    "emulator does not yet send (known drift, #612). A member with no " +
+    "emulator does not yet send (known drift, #819). A member with no " +
     "`path` was measured by hand for #717 on 2026-10-02, on captured card " +
     "orders carrying one tracker (four runs; the blank path and the " +
     "precedence cases three): an absent, empty, `null` or blank `path` is " +
