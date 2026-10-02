@@ -166,8 +166,11 @@ const CATALOG: Record<string, CatalogEntry> = {
   // (#266). A JSON number in a string field is NOT one: sandbox reads it as
   // its text (`description: 123` stored "123", `amount.value: 10` was a 201,
   // #313), and `plan_id: 123` fails only because "123" is not a plan id.
-  // Two causes this used to name are other issues on Orders v2: "12.345" is
-  // 422 DECIMAL_PRECISION, and "usd" is a 201 (#741).
+  // Two causes this used to name are not this issue at sandbox on Orders v2:
+  // "12.345" is a different one (422 DECIMAL_PRECISION) and "usd" is
+  // accepted (201, read back "USD"). The emulator still differs on both: it
+  // refuses "12.345" with 400 INVALID_PARAMETER_SYNTAX (#748) and "usd" too
+  // (#741), so offline those two still land on this card.
   INVALID_PARAMETER_SYNTAX: {
     meaning: "A field was sent, but not in the format PayPal accepts.",
     cause:
