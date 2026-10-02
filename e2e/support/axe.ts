@@ -128,7 +128,8 @@ export async function expectNoViolationsOfRule(
 }
 
 /**
- * Audit the page as it currently stands; fail on serious/critical findings.
+ * Audit the page as it currently stands; fail on serious/critical findings,
+ * and on any rule that could not run.
  *
  * `label` is what the failure message calls the surface: a route, or a route
  * plus the state it was put in, since axe sees only what is on screen when it
@@ -144,7 +145,10 @@ export async function expectNoSeriousA11yViolations(
   await expect(page, `${label} has a document title`).toHaveTitle(/\S/);
   const audit = auditOf(page);
   if (exclude) audit.exclude(exclude);
-  const { violations } = await audit.analyze();
+  const { violations, incomplete } = await audit.analyze();
+  // Before the severity check: a rule that threw reported no violations, so
+  // an empty list below would say nothing about it (see ruleErrors).
+  expect(ruleErrors(incomplete), `${label}: axe could not run`).toEqual([]);
   const failing = violations.filter(
     (violation) => violation.impact && FAILING_IMPACTS.has(violation.impact),
   );
