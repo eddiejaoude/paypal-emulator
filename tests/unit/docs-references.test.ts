@@ -322,7 +322,7 @@ describe("file paths the docs write in backticks", () => {
     ).toEqual([]);
   });
 
-  it("reads the docs it claims to: the doc list is not empty and covers app/docs", () => {
+  it("reads the docs it claims to: the doc list is not empty and covers app/docs and the issue templates", () => {
     // A regex that matches nothing passes vacuously, so hold the inputs too.
     expect(DOC_FILES).toContain("README.md");
     expect(DOC_FILES.filter((f) => f.startsWith("app/docs/")).length).toBe(
@@ -330,6 +330,10 @@ describe("file paths the docs write in backticks", () => {
         (f) => f.startsWith("app/docs/") && f.endsWith(".mdx"),
       ).length,
     );
+    // The template filter keys on `.md`: if the templates move to YAML
+    // issue forms, this fails and the scan has to move with them (#745).
+    expect(DOC_FILES).toContain(".github/ISSUE_TEMPLATE/bug_report.md");
+    expect(DOC_FILES).toContain(".github/ISSUE_TEMPLATE/feature_request.md");
     expect(
       DOC_FILES.every((file) => existsSync(join(ROOT, file))),
       "a doc surface named here no longer exists",
