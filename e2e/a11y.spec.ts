@@ -172,10 +172,15 @@ test.describe("Accessibility", () => {
     }
   });
 
-  // Both surfaces below render their labels only when the data carries the
-  // field, so a route audit over a fixture without it passes while checking
-  // nothing (#574). Each audit first proves the conditional field is on
-  // screen, then runs the contrast rule alone so the failure names it.
+  // Both contrast pins below, the drawer's and the subscription status
+  // reason's, audit labels rendered only when the data carries the field, so
+  // a route audit over a fixture without it passes while checking nothing
+  // (#574). Each first proves the conditional field is on screen, then runs
+  // the contrast rule alone so the failure names it. The describe also holds
+  // the page-wide audit of the open drawer, which runs every rule and proves
+  // no conditional field. It lives under reduced motion for the reason
+  // inside: since #669 contrast actually runs on that audit, and in motion
+  // it fails on the fading rows axe catches mid-fade, not on the drawer.
   test.describe("webhook drawer under reduced motion", () => {
     // Audit the drawer at rest. In motion axe measures in-flight color: it
     // read the fading attempt rows at 1.8:1. Reduced motion stops the slide
@@ -204,10 +209,10 @@ test.describe("Accessibility", () => {
           drawer.getByRole("button", { name: delivery.tile }),
         ).toBeVisible();
         await expect(drawer.getByText("retries recorded")).toBeVisible();
-        // Workaround for an axe-core defect (#669): at 1440 by 900 the
-        // payload <pre> runs past the fold inside the scrolling drawer body,
-        // and color-contrast throws instead of checking it. Upstream and the
-        // measurement are on fitToViewport.
+        // Workaround for an axe-core defect (#669): at this project's 1280 by
+        // 720 the payload <pre> runs past the fold inside the scrolling
+        // drawer body, and color-contrast throws instead of checking it.
+        // Upstream and the measurement are on fitToViewport.
         await fitToViewport(page, drawer);
         const { passes } = await expectNoViolationsOfRule(
           page,
@@ -494,9 +499,10 @@ test.describe("Accessibility", () => {
     `);
 
     // Workaround for an axe-core defect (#669): the diff's code block, a
-    // scroll region inside the scrolling <main>, sits past the fold at 1440
-    // by 900, and color-contrast threw on its first comment instead of
-    // checking the page. Upstream and the measurement are on fitToViewport.
+    // scroll region inside the scrolling <main>, sits past the fold at this
+    // project's 1280 by 720, and color-contrast threw on its first comment
+    // instead of checking the page. Upstream and the measurement are on
+    // fitToViewport.
     await fitToViewport(page, page.getByRole("main"));
     await expectNoSeriousA11yViolations(
       page,
