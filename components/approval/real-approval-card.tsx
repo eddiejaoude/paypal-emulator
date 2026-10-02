@@ -18,10 +18,15 @@ import { SectionLabel } from "@/components/ui/section-label";
  * The buyer-approval card for a REAL PayPal sandbox return. A buyer who
  * approved on paypal.com is redirected back to Studio's /approve route; this
  * fetches the single resource, upserts it so the dashboard shows it, and
- * renders the real status in the same chrome the emulator flow uses.
+ * renders the real status in the emulator flow's chrome, which labels it a
+ * PayPal sandbox return rather than a simulation (ApprovalChrome, #671).
  *
  * Rendered only when Studio is not offline — the page guards that — so no
  * PayPal call is ever made from the offline server.
+ *
+ * Only the standalone /approve page renders this card (the dashboard overlay
+ * never sees a PayPal return), so every state's title is that page's one
+ * `<h1>` (#670).
  */
 
 /** The green "approved" panel, shared by the subscription and order states. */
@@ -60,11 +65,16 @@ function NotFound({
   kind: "order" | "subscription";
 }) {
   return (
-    <p className="text-sm text-zinc-300">
-      {kind === "subscription" ? "Subscription" : "Order"}{" "}
-      <span className="font-mono text-zinc-400">{id}</span> was not found at
-      PayPal. It may not exist, or it may belong to a different account.
-    </p>
+    <>
+      <SectionLabel as="h1" className="font-normal">
+        {kind === "subscription" ? "Subscription" : "Order"} not found
+      </SectionLabel>
+      <p className="mt-2 text-sm text-zinc-300">
+        {kind === "subscription" ? "Subscription" : "Order"}{" "}
+        <span className="font-mono text-zinc-400">{id}</span> was not found at
+        PayPal. It may not exist, or it may belong to a different account.
+      </p>
+    </>
   );
 }
 
@@ -78,9 +88,9 @@ function NoAmountReported({ id }: { id: string }) {
   return (
     <>
       <div className="rounded-md border border-amber-900/50 bg-amber-950/30 px-4 py-3">
-        <p className="text-sm font-medium text-amber-400">
+        <h1 className="text-sm font-medium text-amber-400">
           No amount reported for this order
-        </p>
+        </h1>
         <p className="mt-1 text-xs text-zinc-400">
           PayPal described this order without an amount, which is what a create
           answers unless your app asked for the full representation. Studio will
@@ -116,7 +126,9 @@ function CancelledPanel({
   return (
     <>
       <div className="rounded-md border border-amber-900/50 bg-amber-950/30 px-4 py-3">
-        <p className="text-sm font-medium text-amber-400">Checkout cancelled</p>
+        <h1 className="text-sm font-medium text-amber-400">
+          Checkout cancelled
+        </h1>
         <p className="mt-1 text-xs text-zinc-400">
           {kind === "subscription"
             ? "The subscription was not approved, so nothing bills, and the buyer could return later. "
@@ -157,9 +169,9 @@ function SnapshotReturn({
   return (
     <>
       <div className="rounded-md border border-amber-900/50 bg-amber-950/30 px-4 py-3">
-        <p className="text-sm font-medium text-amber-400">
+        <h1 className="text-sm font-medium text-amber-400">
           Approved at PayPal, not shown in Studio yet
-        </p>
+        </h1>
         <p className="mt-1 text-xs text-zinc-400">
           Studio is showing the {SNAPSHOT_LABEL.toLowerCase()}, which makes no
           PayPal calls and no changes, so this {kind} is not on your dashboard
@@ -187,7 +199,7 @@ function SnapshotReturn({
 function SubscriptionApproved({ sub }: { sub: Subscriber }) {
   return (
     <>
-      <SectionLabel as="p" className="font-normal">
+      <SectionLabel as="h1" className="font-normal">
         Subscription approved at PayPal
       </SectionLabel>
       <p className="mt-2 font-mono text-3xl font-semibold text-zinc-50">
@@ -226,7 +238,7 @@ function OrderApproved({ order }: { order: Order }) {
   const captureNext = order.status === "APPROVED";
   return (
     <>
-      <SectionLabel as="p" className="font-normal">
+      <SectionLabel as="h1" className="font-normal">
         Payment approved at PayPal
       </SectionLabel>
       <p className="mt-2 font-mono text-3xl font-semibold text-zinc-50">

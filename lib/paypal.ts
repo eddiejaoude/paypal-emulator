@@ -1206,7 +1206,7 @@ function buildTimeline(
     events.push({
       label: "Capture pending settlement",
       detail:
-        "Accepted (201) but the funds have not settled (eCheck-style). Do not fulfil until PAYMENT.CAPTURE.COMPLETED arrives.",
+        "Accepted (201) but the funds have not settled (eCheck-style). Do not fulfill until PAYMENT.CAPTURE.COMPLETED arrives.",
       timestamp: payment.createdAt,
       type: "info",
     });

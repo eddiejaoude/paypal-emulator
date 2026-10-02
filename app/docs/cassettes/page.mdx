@@ -12,7 +12,7 @@ Set them under **Settings → Testing → Cassette record & replay**:
 | **Record** | sandbox   | Forwards to PayPal, then appends the exchange to the session's cassette.                                               |
 | **Replay** | offline   | Answers from the recorded cassettes; anything unrecorded falls through to the emulator (or is refused in strict mode). |
 
-Recording needs a real target, because a recording of the emulator is just the emulator. Replay needs offline, because that is the mode whose target is the emulator, the thing a cassette miss falls back to. Both rules are enforced server-side, not just by a greyed-out radio.
+Recording needs a real target, because a recording of the emulator is just the emulator. Replay needs offline, because that is the mode whose target is the emulator, the thing a cassette miss falls back to. Both rules are enforced server-side, not just by a grayed-out radio.
 
 ## Where cassettes live
 
@@ -54,12 +54,12 @@ Request headers are not recorded at all. They are not part of the match either (
 
 ## What counts as the same call
 
-The match key is **method + path + normalised body**, and it is written into the file so you can read (and grep) it:
+The match key is **method + path + normalized body**, and it is written into the file so you can read (and grep) it:
 
 - **Query parameters** are sorted by name, values kept: `?a=1&b=2` and `?b=2&a=1` are one call.
-- **JSON bodies** are re-serialised with object keys sorted at every depth. Array order is kept: `purchase_units[0]` is not `purchase_units[1]`.
+- **JSON bodies** are re-serialized with object keys sorted at every depth. Array order is kept: `purchase_units[0]` is not `purchase_units[1]`.
 - **Form bodies** have their pairs sorted.
-- **Timestamps** are normalised only where they carry the clock rather than a decision: `create_time`, `update_time`, `request_time`, `transmission_time`, `time_stamp`. A `start_time` you chose, or an invoice date, stays in the key.
+- **Timestamps** are normalized only where they carry the clock rather than a decision: `create_time`, `update_time`, `request_time`, `transmission_time`, `time_stamp`. A `start_time` you chose, or an invoice date, stays in the key.
 - **Ids and amounts stay in the key.** A capture of order A never replays as the answer recorded for order B, and a $10.00 order never replays a $99.00 one.
 - **Headers are not in the key.** The `Authorization` value and `PayPal-Request-Id` change on every run, so keying on them would make every replay a miss.
 - The key is computed from the **redacted** body on both sides, so masking cannot make a recorded call unmatchable.

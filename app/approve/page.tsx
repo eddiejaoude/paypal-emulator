@@ -1,8 +1,6 @@
 import Link from "next/link";
-import {
-  ApprovalCard,
-  ApprovalChrome,
-} from "@/components/approval/approval-card";
+import { ApprovalCard } from "@/components/approval/approval-card";
+import { ApprovalChrome } from "@/components/approval/approval-chrome";
 import { RealApprovalCard } from "@/components/approval/real-approval-card";
 import {
   classifyApprovalReturn,
@@ -63,31 +61,36 @@ export default async function ApprovePage({
       ? new URL(opener).origin
       : undefined;
 
+  // The one <main> on the page, around everything it shows (#670): /approve
+  // sits outside the dashboard layout that supplies <main id="main">
+  // everywhere else, so without this a screen reader user arriving from
+  // PayPal's redirect has no main region to jump to. The card's title is the
+  // page's <h1>.
   return (
-    <div className="flex min-h-screen items-center justify-center bg-zinc-950 p-6">
+    <main className="flex min-h-screen items-center justify-center bg-zinc-950 p-6">
       <div className="w-full max-w-md">
-        <ApprovalChrome>
+        <ApprovalChrome
+          kind={ret.kind}
+          footerEnd={
+            <Link
+              href="/dashboard"
+              className="text-zinc-400 underline underline-offset-2 hover:text-zinc-200"
+            >
+              Back to Studio
+            </Link>
+          }
+        >
           {ret.kind === "emulator" ? (
             <ApprovalCard
               token={params.token}
               shimOpenerOrigin={shimOpenerOrigin}
+              titleAs="h1"
             />
           ) : (
             <RealApprovalCard ret={ret} />
           )}
         </ApprovalChrome>
-        {/* zinc-400, not zinc-500: at 12px on zinc-950 the latter is 4.12:1,
-            under the 4.5:1 WCAG AA floor the a11y audit enforces (#80). */}
-        <p className="mt-4 text-center text-xs text-zinc-400">
-          Simulated buyer approval: no account, no money.{" "}
-          <Link
-            href="/dashboard"
-            className="text-zinc-400 underline underline-offset-2 hover:text-zinc-200"
-          >
-            Back to Studio
-          </Link>
-        </p>
       </div>
-    </div>
+    </main>
   );
 }

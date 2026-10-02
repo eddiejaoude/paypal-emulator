@@ -155,7 +155,7 @@ test.describe("Dashboard shell & offline mode", () => {
     // Back to step 1, which owns the client-flavour group — the second
     // tablist, wired the same way.
     await stepTabs.nth(1).press("ArrowLeft");
-    const flavours = page.getByRole("tablist", { name: "Client flavour" });
+    const flavours = page.getByRole("tablist", { name: "Client flavor" });
     const flavourTabs = flavours.getByRole("tab");
     await expect(flavourTabs.first()).toHaveAttribute("aria-selected", "true");
     await flavourTabs.first().press("ArrowRight");
