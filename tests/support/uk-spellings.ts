@@ -41,7 +41,7 @@ const ceToSe = swap(/ce(?=s?$|d$)/i, "se");
 const doubleL = swap(/l(?=ment|s?$)/i, "ll");
 const singleL = swap(/ll/i, "l");
 
-export const UK_SPELLINGS: readonly {
+const UK_SPELLINGS: readonly {
   uk: RegExp;
   toUs: (word: string) => string;
 }[] = [
