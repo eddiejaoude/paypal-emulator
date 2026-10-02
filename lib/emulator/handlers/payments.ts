@@ -72,7 +72,9 @@ export async function handleCaptureAuthorization(
     return notFound(`Authorization ${authorizationId} not found`, "none");
   }
   // Each 422 on this route carries its link with `encType`, as its 400 does
-  // (`LinkDecoration` in lib/emulator/wire.ts, measured for #732).
+  // (`LinkDecoration` in lib/emulator/wire.ts): measured for #732 on
+  // `AUTHORIZATION_VOIDED` and `AUTHORIZATION_ALREADY_CAPTURED`;
+  // `AUTHORIZATION_DENIED` takes the route's decoration by inference.
   //
   // Measured 2026-10-02 (#691) on a card AUTHORIZE order whose card carried
   // `CCREJECT-REFUSED`: sandbox refuses to capture the DENIED authorization
@@ -174,7 +176,9 @@ export async function handleVoidAuthorization(
     );
   }
   // This route's 422s carry their link with neither `method` nor `encType`
-  // (`LinkDecoration` in lib/emulator/wire.ts, measured for #732).
+  // (`LinkDecoration` in lib/emulator/wire.ts, measured for #732). Sandbox
+  // names the second void `PREVIOUSLY_VOIDED`; it is sent here as
+  // `AUTHORIZATION_VOIDED` until #769.
   if (order.status === "VOIDED") {
     return unprocessable(
       "AUTHORIZATION_VOIDED",
@@ -230,7 +234,10 @@ export async function handleRefundCapture(
   }
 
   // This route's 422s carry their link with neither `method` nor `encType`
-  // (`LinkDecoration` in lib/emulator/wire.ts, measured for #624 and #732).
+  // (`LinkDecoration` in lib/emulator/wire.ts): measured for #624 and #732
+  // on `CAPTURE_FULLY_REFUNDED`, `CANNOT_BE_ZERO_OR_NEGATIVE` and
+  // `REFUND_AMOUNT_EXCEEDED`; `CAPTURE_STATUS_NOT_COMPLETED` takes the
+  // route's decoration by inference.
   if (order.status === "REFUNDED") {
     return unprocessable(
       "CAPTURE_FULLY_REFUNDED",

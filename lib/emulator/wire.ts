@@ -115,8 +115,10 @@ const ERROR_DOCS = "https://developer.paypal.com/api/rest/responses/";
  *     "BOGUS"`, an over-long `invoice_id` or `note_to_payer`, an amount
  *     with no `currency_code`) and its 422s (`REFUND_AMOUNT_EXCEEDED`,
  *     `CANNOT_BE_ZERO_OR_NEGATIVE`, `CAPTURE_FULLY_REFUNDED`, which #624
- *     first recorded), the void's 422s (`PREVIOUSLY_CAPTURED`,
- *     `PREVIOUSLY_VOIDED`), and the family's 404 on every route.
+ *     first recorded), the void's 422s (`PREVIOUSLY_CAPTURED`, and
+ *     `PREVIOUSLY_VOIDED`, which the emulator still sends as
+ *     `AUTHORIZATION_VOIDED` until #769), and the family's 404 on every
+ *     route.
  *
  * `ROUTE_DECORATION` in lib/emulator/openapi/index.ts carries the two
  * Payments v2 400 rows; the rest of that family serves no gated 400, and
