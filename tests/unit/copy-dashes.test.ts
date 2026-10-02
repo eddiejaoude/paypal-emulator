@@ -26,6 +26,17 @@ import ts from "typescript";
  * refusals, tables and usage text are copy a developer reads. Two of those
  * scripts write generated files, so a dash there was committed as well as
  * printed.
+ *
+ * `eslint.config.mjs` and `paypal.catalog.ts` join them (#678): the lint
+ * config's messages print on every failing `npm run lint`, and the catalog's
+ * plan names reach PayPal through `npm run catalog apply` and show on the
+ * catalog dashboard. Three more files a developer reads are not JS, so the
+ * AST cannot read them: the git hooks under `.husky/` (the pre-push one is CI
+ * of record), the YAML under `.github/` (the issue chooser's contact links)
+ * and `package.json` (its description, shown by npm and GitHub). Those get a
+ * text check that keeps the same exemption: a whole-line `#` comment in a
+ * hook or YAML file, and a `"//..."` key in `package.json`, which is a
+ * comment by convention.
  */
 
 /** The two dashes the Voice rule forbids in copy. */
@@ -34,7 +45,11 @@ const DASH = /[\u2014\u2013]/;
 const ROOT = join(__dirname, "..", "..");
 const ROOTS = ["app", "lib", "components", "scripts"];
 /** Root files that print copy, read alongside the directories above. */
-const ROOT_FILES = ["vitest.config.ts"];
+const ROOT_FILES = [
+  "vitest.config.ts",
+  "eslint.config.mjs",
+  "paypal.catalog.ts",
+];
 const SOURCE = /\.(?:ts|tsx|mts|js|jsx|mjs|cjs)$/;
 
 /** One string a reader sees, where it is, and what it says. */
@@ -69,6 +84,66 @@ function dashedLiterals(file: string, source: string): Literal[] {
   };
   visit(sf);
   return found;
+}
+
+/**
+ * Every non-comment line of a shell hook or a YAML file that carries a dash.
+ * Only a whole-line `#` comment is exempt: a `#` later on the line is too
+ * often part of the code (`$#`, a URL fragment) to cut the line there.
+ */
+function dashedLines(file: string, source: string): Literal[] {
+  return source
+    .split("\n")
+    .flatMap((text, i) =>
+      !text.trimStart().startsWith("#") && DASH.test(text)
+        ? [{ file, line: i + 1, text: text.trim() }]
+        : [],
+    );
+}
+
+/**
+ * Every string value in a JSON document that carries a dash, named by its
+ * key path. A key starting with `//` is a comment by convention, so its value
+ * is skipped.
+ */
+function dashedJsonValues(file: string, source: string): Literal[] {
+  const lines = source.split("\n");
+  const found: Literal[] = [];
+  const visit = (value: unknown, path: string): void => {
+    if (typeof value === "string") {
+      if (!DASH.test(value)) return;
+      // 0 when the file escapes the dash and so never holds it verbatim.
+      const quoted = JSON.stringify(value);
+      const line = lines.findIndex((text) => text.includes(quoted)) + 1;
+      found.push({ file, line, text: `${path}: ${value}` });
+    } else if (value !== null && typeof value === "object") {
+      for (const [key, inner] of Object.entries(value)) {
+        if (!key.startsWith("//")) visit(inner, path ? `${path}.${key}` : key);
+      }
+    }
+  };
+  visit(JSON.parse(source), "");
+  return found;
+}
+
+/**
+ * The git hooks: the files directly under `.husky/`. Not its `_/` directory,
+ * which an older husky install leaves behind untracked in some checkouts.
+ */
+function hookFiles(): string[] {
+  return readdirSync(join(ROOT, ".husky"), { withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => join(ROOT, ".husky", entry.name));
+}
+
+/** Every YAML file under `.github/`. */
+function githubYamlFiles(): string[] {
+  return readdirSync(join(ROOT, ".github"), {
+    recursive: true,
+    encoding: "utf8",
+  })
+    .filter((entry) => /\.ya?ml$/.test(entry))
+    .map((entry) => join(ROOT, ".github", entry));
 }
 
 function sourceFiles(dir: string): string[] {
@@ -145,14 +220,68 @@ describe("dashes in copy (#485)", () => {
     expect(dashedLiterals("probe.tsx", source)).toEqual([]);
   });
 
-  const literals = [
-    ...ROOTS.flatMap((root) => sourceFiles(join(ROOT, root))),
-    ...ROOT_FILES.map((file) => join(ROOT, file)),
-  ].flatMap((path) =>
-    dashedLiterals(relative(ROOT, path), readFileSync(path, "utf8")),
-  );
+  it("reads every non-comment line of a hook or YAML file, and no comment line", () => {
+    const em = "\u2014";
+    const en = "\u2013";
+    const source = [
+      `# a comment ${em} exempt by the rule`,
+      `\t\t# an indented comment ${en} exempt too`,
+      `printf 'Nothing to prove ${em} allowing the push.\\n'`,
+      `    about: Report it privately ${en} see SECURITY.md.`,
+      `echo "$#" # a trailing comment ${em} is still on a code line`,
+      "echo fine",
+    ].join("\n");
+    expect(dashedLines("probe", source).map(({ line }) => line)).toEqual([
+      3, 4, 5,
+    ]);
+  });
 
-  it("has no dash in a string under app, lib, components or scripts", () => {
+  it("reads every JSON string value at any depth, and skips a // key", () => {
+    const em = "\u2014";
+    const source = JSON.stringify(
+      {
+        description: `Dashboard ${em} inspect orders`,
+        scripts: { lint: "eslint", build: `next build ${em} fast` },
+        files: ["a", `b ${em} c`],
+        "//policy": `a comment ${em} by convention`,
+        "//nested": { inner: `also ${em} a comment` },
+        version: "0.1.0",
+      },
+      null,
+      2,
+    );
+    expect(dashedJsonValues("probe.json", source)).toEqual([
+      {
+        file: "probe.json",
+        line: 2,
+        text: `description: Dashboard ${em} inspect orders`,
+      },
+      {
+        file: "probe.json",
+        line: 5,
+        text: `scripts.build: next build ${em} fast`,
+      },
+      { file: "probe.json", line: 9, text: `files.1: b ${em} c` },
+    ]);
+  });
+
+  const literals = [
+    ...[
+      ...ROOTS.flatMap((root) => sourceFiles(join(ROOT, root))),
+      ...ROOT_FILES.map((file) => join(ROOT, file)),
+    ].flatMap((path) =>
+      dashedLiterals(relative(ROOT, path), readFileSync(path, "utf8")),
+    ),
+    ...[...hookFiles(), ...githubYamlFiles()].flatMap((path) =>
+      dashedLines(relative(ROOT, path), readFileSync(path, "utf8")),
+    ),
+    ...dashedJsonValues(
+      "package.json",
+      readFileSync(join(ROOT, "package.json"), "utf8"),
+    ),
+  ];
+
+  it("has no dash in copy: app, lib, components, scripts, root configs, hooks, .github YAML, package.json", () => {
     const offenders = literals
       .filter((literal) => !ownedElsewhere(literal))
       .map(({ file, line, text }) => `  ${file}:${line}  ${text}`);
