@@ -31,12 +31,21 @@ import { nowIso } from "@/lib/now";
  * amount in lib/emulator/handlers/payments.ts). The rejection trigger is what
  * tells the two apart: a denied authorization can never be captured, so an
  * order carrying one never reached that capture.
+ *
+ * That holds only for a card authorized in the create call. A 3D Secure
+ * step-up card is authorized by `/authorize` after the challenge, and that
+ * route does not read the rejection trigger (#775), so its authorization is
+ * CREATED and a declined capture of it must not read back as a denial.
+ * `threeDSecure.challenge` stays set once the challenge is completed, so it
+ * marks exactly the cards the create call never charged.
  */
 export function authorizationDenied(order: Order): boolean {
+  const card = getPaymentSource(order.id)?.card;
   return (
     order.intent === "AUTHORIZE" &&
     order.status === "DECLINED" &&
-    getPaymentSource(order.id)?.card?.rejection !== undefined
+    card?.rejection !== undefined &&
+    card.threeDSecure?.challenge !== true
   );
 }
 

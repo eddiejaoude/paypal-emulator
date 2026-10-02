@@ -596,6 +596,36 @@ describe("AUTHORIZE orders funded by a card", () => {
       "CREATED",
     );
   });
+
+  it("keeps a declined capture visible after a step-up card's challenge", async () => {
+    // The create call never charges a step-up card, and `/authorize` after
+    // the challenge does not read the rejection trigger (#775), so this
+    // authorization is CREATED. A declined capture of it (.09) must read
+    // back as that capture, not as a denied authorization.
+    const { orderId } = await authorizeWithCard(
+      {
+        ...STEP_UP_CARD,
+        name: "CCREJECT-REFUSED",
+        attributes: { verification: { method: "SCA_WHEN_REQUIRED" } },
+      },
+      "65.09",
+    );
+    await call("GET", ["approve"], {}, new URLSearchParams({ token: orderId }));
+    const authorized = await call("POST", [...ORDERS, orderId, "authorize"]);
+    const authId = String(at(payments(authorized, "authorizations"), 0).id);
+    const capture = await call("POST", [...AUTHORIZATIONS, authId, "capture"]);
+    expect(body(capture).status).toBe("DECLINED");
+
+    const read = await call("GET", [...ORDERS, orderId]);
+    expect(at(payments(read, "captures"), 0).status).toBe("DECLINED");
+    expect(
+      payments(read, "authorizations").map((auth) => auth.status),
+    ).not.toContain("DENIED");
+    const again = await call("POST", [...AUTHORIZATIONS, authId, "capture"]);
+    expect(at(body(again).details as Array<{ issue: string }>, 0).issue).toBe(
+      "AUTHORIZATION_ALREADY_CAPTURED",
+    );
+  });
 });
 
 describe("vaulting through an order", () => {
