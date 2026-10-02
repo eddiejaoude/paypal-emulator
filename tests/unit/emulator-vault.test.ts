@@ -643,6 +643,62 @@ describe("the card money path, as sandbox shapes it (#693)", () => {
     });
     expect(capture).toHaveProperty("network_transaction_reference");
   });
+
+  async function authorizedCard(value: string) {
+    const created = await call(
+      "POST",
+      ["v2", "checkout", "orders"],
+      orderRequest({ card: BILLED_CARD }, value, "AUTHORIZE"),
+    );
+    const orderId = String(body(created).id);
+    const authorized = await call("POST", [
+      "v2",
+      "checkout",
+      "orders",
+      orderId,
+      "authorize",
+    ]);
+    const unit = at(
+      body(authorized).purchase_units as Array<Record<string, unknown>>,
+      0,
+    );
+    const payments = unit.payments as {
+      authorizations: Array<Record<string, unknown>>;
+    };
+    const authorizationId = String(at(payments.authorizations, 0).id);
+    return call("POST", [
+      "v2",
+      "payments",
+      "authorizations",
+      authorizationId,
+      "capture",
+    ]);
+  }
+
+  it("captures a card authorization in the shape sandbox answers", async () => {
+    const captured = await authorizedCard("12.00");
+    expect(captured.status).toBe(201);
+    expect(body(captured).status).toBe("COMPLETED");
+    // Measured for #691: no order id, no payee, and no processor verdict,
+    // which the authorization carries.
+    expect(body(captured)).not.toHaveProperty("supplementary_data");
+    expect(body(captured)).not.toHaveProperty("payee");
+    expect(body(captured)).not.toHaveProperty("processor_response");
+    expect(body(captured).seller_protection).toEqual({
+      status: "NOT_ELIGIBLE",
+    });
+    expect(
+      (body(captured).network_transaction_reference as { id: string }).id,
+    ).toMatch(/^\d{15}$/);
+  });
+
+  it("reports no approval on a card capture a magic amount declined", async () => {
+    const captured = await authorizedCard("12.09");
+    expect(captured.status).toBe(201);
+    expect(body(captured).status).toBe("DECLINED");
+    expect(body(captured)).not.toHaveProperty("processor_response");
+    expect(body(captured)).not.toHaveProperty("network_transaction_reference");
+  });
 });
 
 describe("vaulting through an order", () => {

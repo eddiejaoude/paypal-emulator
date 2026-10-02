@@ -109,7 +109,7 @@ export async function handleCaptureAuthorization(
     });
     return {
       status: 201,
-      body: await captureFor(order, "DECLINED", "payments"),
+      body: await captureFor(order, "DECLINED", "authorization"),
     };
   }
 
@@ -133,7 +133,7 @@ export async function handleCaptureAuthorization(
 
   return {
     status: 201,
-    body: await captureFor(order, "COMPLETED", "payments"),
+    body: await captureFor(order, "COMPLETED", "authorization"),
   };
 }
 

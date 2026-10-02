@@ -644,13 +644,21 @@ export type CaptureStatus =
  * order's `purchase_units[].payments.captures[]`, and its schema has no
  * `supplementary_data` and no `payee`: the order around it is the parent
  * and the purchase unit names the payee. Payments v2 answers a `capture-2`
- * on its own (`GET /v2/payments/captures/{id}`, an authorization's capture,
- * a webhook resource), which adds both. Sandbox agrees with the documents:
- * a card capture inside the order carries neither, and the same capture
- * read on its own carries both (#693, measured 2026-10-01).
+ * on its own (`GET /v2/payments/captures/{id}`, a webhook resource), which
+ * adds both. Sandbox agrees with the documents: a card capture inside the
+ * order carries neither, and the same capture read on its own carries both
+ * (#693, measured 2026-10-01).
+ *
+ * `"authorization"` is the 201 of `POST /v2/payments/authorizations/{id}/
+ * capture`, which the document types as a `capture-2` but sandbox answers
+ * with neither field, and with no `processor_response` on an approved
+ * card: the card was verified when it was authorized, and the
+ * authorization carries that verdict (#691's three credentialed runs on
+ * 2026-10-02, recorded on #693). So it is shaped like the capture inside
+ * the order, and captureFor leaves out the approval.
  * https://developer.paypal.com/docs/api/payments/v2/#captures_get
  */
-export type CaptureView = "order" | "payments";
+export type CaptureView = "order" | "payments" | "authorization";
 
 export interface CaptureInput {
   captureId: string;
@@ -698,9 +706,10 @@ export interface CaptureInput {
 
 /**
  * A capture — the object in `purchase_units[].payments.captures[]` of an
- * order (`view: "order"`), the body of `GET /v2/payments/captures/{id}`, and
+ * order (`view: "order"`), the body of `GET /v2/payments/captures/{id}` and
  * the `resource` of every PAYMENT.CAPTURE.COMPLETED / DECLINED / PENDING
- * event (`view: "payments"`, see CaptureView).
+ * event (`view: "payments"`), and the 201 of an authorization's capture
+ * (`view: "authorization"`; see CaptureView).
  *
  * Field set: https://developer.paypal.com/docs/api/payments/v2/#captures_get
  * COMPLETED / DECLINED / PENDING samples (the fee breakdown is present on a

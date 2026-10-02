@@ -75,8 +75,9 @@ function networkTransactionIdFor(captureId: string): string {
 
 /**
  * The order's capture, as every response that carries one shapes it, in the
- * document `view` names (wire.ts, CaptureView): inside the order, or on its
- * own with `supplementary_data` and `payee`.
+ * document `view` names (wire.ts, CaptureView): inside the order, on its
+ * own with `supplementary_data` and `payee`, or as an authorization's
+ * capture answers.
  *
  * Async because the capture's `seller_protection` depends on whether the
  * shipment was ever tracked: PayPal's Item Not Received cover needs proof of
@@ -91,7 +92,8 @@ function networkTransactionIdFor(captureId: string): string {
  * `status`, and while it is COMPLETED the network's reference for it; seller
  * protection does not cover it at all. Read from the same place for the
  * same reason: the create response and a later
- * `GET /v2/payments/captures/{id}` must agree.
+ * `GET /v2/payments/captures/{id}` must agree. An authorization's capture
+ * leaves out an approval, which belongs to the authorization (CaptureView).
  */
 export async function captureFor(
   order: Order,
@@ -101,7 +103,10 @@ export async function captureFor(
   const captureId = captureIdFor(order.id);
   const card = getPaymentSource(order.id)?.card;
   const declined = status === "DECLINED";
-  const verdict = card ? processorResponseFor(card, declined) : undefined;
+  const verdict =
+    card && (declined || view !== "authorization")
+      ? processorResponseFor(card, declined)
+      : undefined;
   return buildCapture({
     captureId,
     orderId: order.id,

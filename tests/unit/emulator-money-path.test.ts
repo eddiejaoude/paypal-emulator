@@ -909,9 +909,15 @@ describe("the AUTHORIZE flow", () => {
     expect(body(res).id).toBe(`CAP-${id.slice(4)}`);
     expect(body(res).status).toBe("COMPLETED");
     expect(body(res).final_capture).toBe(true);
-    expect(body(res).supplementary_data).toEqual({
-      related_ids: { order_id: id },
-    });
+    // It names its order through the `up` link, not `supplementary_data`,
+    // which sandbox leaves off this response (#691's runs, recorded on #693).
+    expect(body(res)).not.toHaveProperty("supplementary_data");
+    expect(body(res).links).toContainEqual(
+      expect.objectContaining({
+        rel: "up",
+        href: expect.stringContaining(`/v2/checkout/orders/${id}`),
+      }),
+    );
     expect((await store.getOrderById(id))?.status).toBe("COMPLETED");
   });
 
