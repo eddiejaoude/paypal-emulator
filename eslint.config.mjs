@@ -116,6 +116,9 @@ const eslintConfig = defineConfig([
     "test-results/**",
     // The checkout demo is an independent project with its own lint config.
     "examples/nextjs-checkout/**",
+    // PayPal's v6 sample pages, copied verbatim for e2e/sdk-shim.spec.ts
+    // (#620): PayPal's code, held to PayPal's own lint, not ours.
+    "e2e/fixtures/paypal-v6-sample/**",
   ]),
 ]);
 

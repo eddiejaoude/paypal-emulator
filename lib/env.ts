@@ -112,7 +112,7 @@ const APPROVE_PATH = "/approve";
  * when one is set (it is loopback-fenced above and names the port Studio is
  * actually served on), otherwise the dev default.
  */
-function getStudioOrigin(): string {
+export function getStudioOrigin(): string {
   const override = getMockUrlOverride();
   if (override) {
     try {

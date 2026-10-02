@@ -882,9 +882,11 @@ function resolveTarget(
  * where sandbox answers `422 path INVALID_JSON_POINTER_FORMAT` (credentialed,
  * three probe rounds), a status no pre-dispatch 400 can carry. So
  * `patch.path` is `handlerOwned` in the checkout_orders_v2 slice, beside
- * `patch.from`, and the refusal below is the measured one. The v1 patch
- * families answer that mistake `400 /0/path INVALID_PATCH_PATH` from the
- * gate: two vocabularies, two answers, neither copied onto the other.
+ * `patch.from`, and the refusal below is the measured one. The Billing and
+ * Catalog v1 patch families answer that mistake `400 /0/path
+ * INVALID_PATCH_PATH` from the gate, and Webhooks v1 (since #613) answers it
+ * from lib/emulator/handlers/webhooks.ts by the JSON type of the `path`:
+ * three vocabularies, three answers, none copied onto another.
  */
 function applyOperation(
   draft: PatchDraft,

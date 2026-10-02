@@ -241,6 +241,17 @@ NOTHING`, so the gate is one atomic statement: two redeliveries arriving at
   without a preflight that Studio's CORS-header-free answer fails.
 - **The emulator (`/api/mock`) is server-to-server only.** Beyond the Origin
   gate above, it is unreachable through the tunnel.
+- **One read-only endpoint answers cross-origin reads, and only to loopback
+  pages.** Studio's v6 web SDK shim runs on the developer's own page, a
+  different port, and asks `/api/sdk-shim/v6/<revision>/approval?token=<id>`
+  whether the buyer approved. That route echoes a loopback `Origin` in
+  `Access-Control-Allow-Origin` (never `*`, with `Vary: Origin`), refuses any
+  other `Origin` with the same 403, allows GET only without credentials, and
+  returns the token, which kind of resource it is and whether the buyer
+  approved it, nothing else. The approve page posts its "the buyer chose"
+  message only to a loopback opener origin, and the message carries no
+  outcome: the shim reads that from this endpoint. The shim script itself
+  (`/api/sdk-shim/v6/<revision>/core`) carries no data.
 - **Local data lives in the data directory**: one SQLite file per
   environment: `.studio/offline.db`, plus one `.studio/sandbox.<profileId>.db`
   for every stored sandbox profile. This is the case in every mode; there is

@@ -111,7 +111,7 @@ Every replayed answer carries `x-studio-cassette: replay`, and its row on the **
 ```bash
 # 1. Studio in Sandbox mode, Settings → Testing → Cassette mode → Record
 curl -X POST localhost:2999/api/paypal/v2/checkout/orders \
-  -H 'authorization: Bearer $PAYPAL_ACCESS_TOKEN' \
+  -H "authorization: Bearer $PAYPAL_ACCESS_TOKEN" \
   -H 'content-type: application/json' \
   --data '{"intent":"CAPTURE","purchase_units":[{"amount":{"currency_code":"USD","value":"42.00"}}]}'
 # …capture it, refund it, then Settings → Testing → Cassette mode → Off

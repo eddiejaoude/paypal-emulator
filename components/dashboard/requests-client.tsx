@@ -80,8 +80,8 @@ function proxyOrigin(): string {
 
 /**
  * Rebuild a recorded request as a runnable curl command against the proxy.
- * The stored Authorization value is redacted, so the command substitutes
- * $PAYPAL_ACCESS_TOKEN — safe to paste anywhere.
+ * The stored Authorization value is redacted, so the command reads the token
+ * from $PAYPAL_ACCESS_TOKEN, which the shell expands — safe to paste anywhere.
  */
 function curlFor(log: ApiLogEntry): string {
   return buildCurlCommand({

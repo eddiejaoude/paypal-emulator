@@ -122,9 +122,10 @@ const SLICES = [
     //     `INVALID_JSON_POINTER_FORMAT`, which is a STATUS a pre-dispatch
     //     400 cannot carry. lib/emulator/handlers/orders.ts already answered
     //     exactly that (`applyOperation`, the non-string `path` branch) and
-    //     the gate's type check was shadowing it. The v1 families answer the
-    //     same mistake `400 /0/path INVALID_PATCH_PATH` from the gate, so
-    //     neither reading is copied onto the other family.
+    //     the gate's type check was shadowing it. The Billing and Catalog v1
+    //     families answer the same mistake `400 /0/path INVALID_PATCH_PATH`
+    //     from the gate, and Webhooks v1 (since #613) from its own handler,
+    //     so no reading is copied onto another family.
     //
     // `path` loses its bounds and its pattern with the type, which is what
     // `handlerOwned` means, and no rule moves with them on the route that
@@ -327,7 +328,24 @@ const SLICES = [
     // url sent was the one already stored) and would have masked a type
     // refusal. Sending a fresh url on every call answers 200 to `from: 42`
     // and to `from: ""` (#257, credentialed).
-    handlerOwned: [["patch", "from"]],
+    //
+    // `patch.path` too, since #613. #418 measured `path: 42` here as the
+    // other v1 families' `400 /0/path INVALID_PATCH_PATH`, which the gate
+    // answered through this family's vocabulary. Sandbox no longer does
+    // (credentialed, 2026-10-01, three probe rounds, the same answer every
+    // round): it splits the mistake by JSON type, a scalar or a missing
+    // `path` being the LEGACY `400 INVALID_WEBHOOK_PATCH_REQUEST` with an
+    // empty `details[]`, an envelope this gate cannot send, and a structure
+    // being `400 /0/path MALFORMED_REQUEST_JSON`. The type was the only
+    // keyword `path` carries in this document, so nothing else moves, and
+    // `handlePatchWebhookEndpoint` in lib/emulator/handlers/webhooks.ts
+    // answers both readings. Unlike the Orders v2 entry above, this one
+    // reaches one route: the endpoint patch is the only operation in this
+    // document that vendors `patch_request`.
+    handlerOwned: [
+      ["patch", "from"],
+      ["patch", "path"],
+    ],
     operations: [
       ["post", "/v1/notifications/webhooks"],
       ["get", "/v1/notifications/webhooks"],
@@ -990,8 +1008,10 @@ export function sliceOf(doc, slice) {
   // that were right and leaves the rest on the record rather than by
   // omission. Each slice's note above says which keywords its entry
   // deletes and which handler stands in for them, or points at the note
-  // that says it: the Products v1 and Webhooks Management v1 entries defer
-  // to the earlier v1 patch notes rather than repeating them.
+  // that says it: the Products v1 entry defers to the earlier v1 patch
+  // notes rather than repeating them, and so does the Webhooks Management
+  // v1 entry for `patch.from`, while its `patch.path` carries a note of its
+  // own (#613).
   for (const [schemaName, property] of slice.handlerOwned ?? []) {
     const target = declaredProperty(schemas[schemaName], property);
     if (target === undefined || Object.keys(target).length === 0) {

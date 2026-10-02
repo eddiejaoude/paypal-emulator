@@ -37,7 +37,17 @@ export function SnippetCard({
           {...(copyAriaLabel ? { ariaLabel: copyAriaLabel } : {})}
         />
       </div>
-      <pre className="overflow-x-auto p-3.5 text-xs leading-relaxed text-zinc-300">
+      {/*
+        tabIndex 0: a long snippet scrolls sideways, and a scrollable region
+        that cannot take focus cannot be scrolled from the keyboard at all
+        (axe: scrollable-region-focusable, serious), as in mdx-components.tsx.
+        The ring is drawn inside, because the card's overflow-hidden would
+        clip one drawn outside.
+      */}
+      <pre
+        tabIndex={0}
+        className="overflow-x-auto p-3.5 text-xs leading-relaxed text-zinc-300 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-500"
+      >
         <code>
           <Highlighted tokens={tokenizeSnippet(code, lang)} />
         </code>

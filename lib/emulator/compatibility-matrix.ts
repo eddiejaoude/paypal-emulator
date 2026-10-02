@@ -189,17 +189,102 @@ const SUBSCRIPTION_CAPTURE_RUN_FIVE: SandboxComparison = {
     "#264",
 };
 
-const ORDERS_CAPTURE_REFUSAL: SandboxComparison = {
+/**
+ * The credentialed runs that first reached the money path (#624). A CAPTURE
+ * order paid with a card captures in its create call at sandbox, so the
+ * Orders v2 scenario now follows that capture through a read, a tracker and
+ * a refund. Each run sent all 23 Orders v2 steps to sandbox.
+ *
+ * Six runs, all on #624's branch and all on 2026-10-01 (UTC, as the date
+ * guard reads it). Four on the working tree that became the branch's first
+ * commit, 2ef74a40 (its steps and known-drift entries were committed as
+ * run; only prose changed after): the first two, before the known-drift
+ * entries existed, printed the differences the entries now carry, identical
+ * in both; the last two, with the entries and the card the steps now send,
+ * passed 22 of 23. Two more at 23:14 and 23:15 UTC, executed at 713fb39
+ * with a clean tree, after review moved the capture and tracker id checks
+ * into the steps' assertions: 22 of 23 again, the same one failing. That
+ * one is the order patch whose `path` is not a string, on the
+ * `details[].value` difference #612 tracks.
+ *
+ * 713fb39 is the executed head and is named in the prose, as the header
+ * comment above describes for PR #315. It is not the cited commit, because
+ * a branch head does not survive a squash merge and the guard needs a
+ * commit `main` contains. The citation is 0ac8d11, the main commit the
+ * branch was cut from: the nearest commit `main` is sure to contain, though
+ * it carries none of the steps the runs measured. The run-five records took
+ * the other route (cite the head, merge with a merge commit, #391); that
+ * choice belongs to the merge, not to this record.
+ */
+const ORDERS_RUN_624 = {
+  commit: "0ac8d11",
+  date: "2026-10-01",
+  run:
+    "credentialed Orders v2 runs for #624 (executed at 713fb39, that " +
+    "issue's branch head, and cited at 0ac8d11, the main commit it was cut " +
+    "from): two consecutive runs, green on every step named here, after " +
+    "four earlier the same day that measured the known drift",
+} as const;
+
+const ORDERS_CREATE_RUN_624: SandboxComparison = {
   kind: "compared",
-  commit: "f6a31c0",
-  date: "2026-09-13",
+  commit: ORDERS_RUN_624.commit,
+  date: ORDERS_RUN_624.date,
   what:
-    "the 422 ORDER_NOT_APPROVED refusal only, re-executed in credentialed " +
-    "contract run five (PR #389, at f6a31c0), which ran every step run four " +
-    "compared. A successful capture is not verified against sandbox: " +
-    "sandbox has no headless buyer approval, and the contract sandbox app " +
-    "has no Advanced Credit and Debit Card to stand in for one " +
-    "(CONTRIBUTING.md)",
+    `${ORDERS_RUN_624.run}. The wallet create, its replay and its read ` +
+    "compared exact, as they did in run five (f6a31c0, 2026-09-13). The " +
+    "card create and its read, the first steps to send a card " +
+    "`payment_source`, agree on status, links and the 201 COMPLETED order " +
+    "with a COMPLETED capture inside, and differ on key paths recorded as " +
+    "known drift: sandbox's `intent`, amount, `network_transaction_reference` " +
+    "and `processor_response` among them (#693)",
+};
+
+const ORDERS_CAPTURE_RUN_624: SandboxComparison = {
+  kind: "compared",
+  commit: ORDERS_RUN_624.commit,
+  date: ORDERS_RUN_624.date,
+  what:
+    `${ORDERS_RUN_624.run}. Two refusals, both exact: 422 ` +
+    "ORDER_NOT_APPROVED on an order nobody approved, and 422 " +
+    "ORDER_ALREADY_CAPTURED on a card order that captured in its create " +
+    "call. A successful capture through this route is not compared: it " +
+    "needs the buyer approval sandbox has no headless way to give, and a " +
+    "card order never reaches it because the create call captures",
+};
+
+const MONEY_PATH_RUN_624: SandboxComparison = {
+  kind: "compared",
+  commit: ORDERS_RUN_624.commit,
+  date: ORDERS_RUN_624.date,
+  what:
+    `${ORDERS_RUN_624.run}. On a capture made by a card create (the Visa ` +
+    "`4012888888881881` from PayPal's sandbox test card list, as " +
+    'CONTRIBUTING.md "The money path" says): the capture read, a full ' +
+    "refund, the refund read and a second refund refused 422 " +
+    "CAPTURE_FULLY_REFUNDED. Status, error " +
+    "name, details and links compared exact on every step, and the refund " +
+    "itself exact on key paths too. The reads and the second refund differ " +
+    "on key paths recorded as known drift (#693): sandbox's capture carries " +
+    "`payee`, `processor_response` and `network_transaction_reference`, its " +
+    "refund a `payer`, and its `information_link` no `method`",
+};
+
+const TRACK_RUN_624: SandboxComparison = {
+  kind: "compared",
+  commit: ORDERS_RUN_624.commit,
+  date: ORDERS_RUN_624.date,
+  what:
+    `${ORDERS_RUN_624.run}. A tracker added to a capture made by a card ` +
+    "create answers 201 with the order and the tracker under " +
+    "`purchase_units[].shipping.trackers[]` on both surfaces. The order " +
+    "around it differs on key paths recorded as known drift (#693): the " +
+    "emulator's lacks `intent`, the amount and `payment_source`, and adds a " +
+    "`payer`. The capture_id rule measured for PR #259 (7ae0cf7, " +
+    '2026-09-06) still holds: sandbox refuses capture_id "CAP-STUDIO-1" ' +
+    "with INVALID_REQUEST /capture_id INVALID_PARAMETER_SYNTAX, and the " +
+    "vendored slice drops that pattern on purpose so the emulator's own " +
+    "readable capture ids stay trackable (lib/emulator/openapi/specs/README.md)",
 };
 
 const PLAN_PATCH_RUN_SIX: SandboxComparison = {
@@ -244,11 +329,11 @@ const PLAN_PATCH_RUN_SIX: SandboxComparison = {
  * The JSON-patch probe behind #418: the same credentialed rounds that landed
  * #257, sent to a plan, a subscription, a product, a webhook endpoint and an
  * order the probe created itself, about rules the HANDLERS own rather than
- * the schema. Cited by the product and webhook patch rows, whose latest
- * evidence it is. The two Billing v1 rows carry it inside their own run
- * records above and below, and the Orders v2 row inside the later run below
- * it, because those routes have contract-run evidence about other steps too
- * and a row cites one run.
+ * the schema. Cited by the product patch row, whose latest evidence it is.
+ * The two Billing v1 rows carry it inside their own run records above and
+ * below, the Orders v2 row inside the later run below it, and the webhook
+ * patch row inside #613's re-measurement below, because those routes have
+ * later evidence too and a row cites one run.
  */
 const JSON_PATCH_PROBE: SandboxComparison = {
   kind: "compared",
@@ -275,10 +360,11 @@ const JSON_PATCH_PROBE: SandboxComparison = {
     "sent, and the `links` array on the refusals. The orders step's `links` " +
     "entry was a prediction, and the credentialed run of 2026-10-01 (#318) " +
     "judged it wrong: sandbox sends `information_link` there, as the " +
-    "emulator does, so the entry is gone. On the webhook route this is " +
-    "the later of two records: credentialed " +
-    "contract run five (f6a31c0, 2026-09-13, 34 of 34) compared the " +
-    "successful url replace there and every field it compared still matched",
+    "emulator does, so the entry is gone. On the webhook route this was " +
+    "the later of two records until #613 re-measured the wrong-typed " +
+    "`path` (2026-10-01); contract run five (f6a31c0, 2026-09-13, 34 of " +
+    "34) compared the successful url replace there and every field it " +
+    "compared still matched",
 };
 
 /**
@@ -310,7 +396,38 @@ const ORDERS_PATCH_RUN_318: SandboxComparison = {
     "and failed on a " +
     "difference this run is the first to show: sandbox now echoes " +
     "`details[].value` there and the emulator does not (#612). The #418 " +
-    "probe's other readings for this route (c2971cc, 2026-09-15) still hold",
+    "probe's other readings for this route (c2971cc, 2026-09-15) still " +
+    "hold, and #624's credentialed runs on 2026-10-01 sent all five steps " +
+    "again and printed the same answers",
+};
+
+/**
+ * The webhook patch's non-string `path`, re-measured after the credentialed
+ * run of 2026-10-01 for #318 failed that step on the SANDBOX side: #418's
+ * `/0/path INVALID_PATCH_PATH` was no longer what sandbox answered. Cited by
+ * the webhook patch row, whose latest evidence it is. The commit is the
+ * emulator tree the probe found disagreeing, which is the one #613's branch
+ * was cut from.
+ */
+const WEBHOOK_PATCH_PATH_PROBE: SandboxComparison = {
+  kind: "compared",
+  commit: "0ac8d11",
+  date: "2026-10-01",
+  what:
+    "this route's wrong-typed `path`, measured credentialed by hand in three " +
+    "probe rounds (#613, against 0ac8d11, the same answer every round). A " +
+    "number, a boolean, `null` or a missing `path` is the legacy `400 " +
+    "INVALID_WEBHOOK_PATCH_REQUEST` with an empty `details[]`, and so is " +
+    "`path: 42` on a second operation after a valid first one; an object or " +
+    "an array is `400 INVALID_REQUEST /0/path MALFORMED_REQUEST_JSON`. The " +
+    "emulator now answers every one of those, and the contract step that " +
+    "sends `path: 42` passed a credentialed run on #613's branch, with every " +
+    "webhook step after it run and green. The same probe also observed the " +
+    "empty patch array's envelope, which #418 had inferred: the code in " +
+    "`name` and `details[]` empty, as the emulator sends it. It found five " +
+    "other answers on this route that differ, which #692 tracks. Contract " +
+    "run five (f6a31c0, 2026-09-13) compared the successful url replace and " +
+    "#418's probe (c2971cc, 2026-09-15) the no-op code; both still hold",
 };
 
 const SUBSCRIPTION_PATCH_RUN_SIX: SandboxComparison = {
@@ -381,63 +498,70 @@ const INVOICE_BODY_PROBE: SandboxComparison = {
     "(lib/emulator/handlers/invoicing.ts)",
 };
 
-const TRACKING_CAPTURE_ID_PROBE: SandboxComparison = {
-  kind: "compared",
-  commit: "7ae0cf7",
-  date: "2026-09-06",
-  what:
-    "the capture_id rule only, measured credentialed (PR #259): sandbox " +
-    'refuses capture_id "CAP-STUDIO-1" with INVALID_REQUEST /capture_id ' +
-    "INVALID_PARAMETER_SYNTAX, and the vendored slice drops that width and " +
-    "pattern on purpose so the emulator's own readable capture ids stay " +
-    "trackable (lib/emulator/openapi/specs/README.md). Nothing else about " +
-    "this operation has been compared",
+/**
+ * The money-path operations item 7 of issue #283 asked about that no
+ * contract step reaches yet. The answer is recorded rather than left as a gap
+ * nobody wrote down. Capture and refund left this list in #624, when a card
+ * create turned out to capture at sandbox without a buyer; the authorization
+ * path stays here because the emulator does not authorize a card order the
+ * way sandbox does, and a step has to pass on both surfaces.
+ */
+const NO_CARD_AUTHORIZATION =
+  "sandbox authorizes a card AUTHORIZE order in its create call (measured " +
+  "2026-10-01, #624) and the emulator does not, so no contract step can " +
+  "reach an authorization on both surfaces until #691 closes that. The " +
+  "authorization path is covered by tests/unit/emulator-money-path.test.ts " +
+  "and the Playwright suite instead";
+
+const AUTHORIZATION_PATH: SandboxUnverified = {
+  kind: "not-verified",
+  why: NO_CARD_AUTHORIZATION,
 };
 
 /**
- * The four money-path operations item 7 of issue #283 asked about. The answer
- * is recorded rather than left as a gap nobody wrote down.
+ * The order's own authorize route, which neither flow reaches headless: the
+ * wallet flow needs the buyer approval sandbox cannot give, and a card order
+ * arrives already authorized.
  */
-const NO_HEADLESS_APPROVAL =
-  "sandbox has no headless buyer approval, and the contract sandbox app has " +
-  "no Advanced Credit and Debit Card, so a card payment_source cannot stand " +
-  "in for one (CONTRIBUTING.md, and the header of " +
-  "tests/contract/support/scenarios.ts). The money path is covered by " +
-  "tests/unit/emulator-money-path.test.ts and the Playwright suite instead";
-
-const MONEY_PATH: SandboxUnverified = {
+const ORDER_AUTHORIZE_UNREACHED: SandboxUnverified = {
   kind: "not-verified",
-  why: NO_HEADLESS_APPROVAL,
+  why:
+    "sandbox has no headless buyer approval, and a card AUTHORIZE order " +
+    "arrives already authorized: sandbox answers this route 422 " +
+    "ORDER_ALREADY_AUTHORIZED on one (measured 2026-10-01, #624), where the " +
+    "emulator authorizes it here (#691). Covered by " +
+    "tests/unit/emulator-money-path.test.ts and the Playwright suite instead",
 };
 
 /** Nothing recorded, and no reason recorded either. */
 const UNVERIFIED: SandboxUnverified = { kind: "not-verified", why: null };
 
 /**
- * The tracker patch route's body layer, probed by hand because reaching it
- * needs a CAPTURED order. Three of the answers it compares moved in PR #436
- * as a consequence of the order patch's `handlerOwned` entry rather than
- * from a measurement (scripts/vendor-openapi.mjs), and this is the run that
- * measured them. The commit is the emulator tree the run was compared with.
+ * The tracker patch route: two successful patches in #624's contract run,
+ * and the body layer probed by hand for #433 the same day, at 3e2daec, on
+ * three orders captured with a card. Three of the answers that probe
+ * compares moved in PR #436 as a consequence of the order patch's
+ * `handlerOwned` entry rather than from a measurement
+ * (scripts/vendor-openapi.mjs), and the probe is what measured them.
  */
-const TRACKER_PATCH_PROBE: SandboxComparison = {
+const TRACKER_PATCH_RUN_624: SandboxComparison = {
   kind: "compared",
-  commit: "3e2daec",
-  date: "2026-10-01",
+  commit: ORDERS_RUN_624.commit,
+  date: ORDERS_RUN_624.date,
   what:
-    "this route's JSON-patch body layer only, measured credentialed by hand " +
-    "(#433, three runs, each on an order captured with a card " +
-    "payment_source and given one tracker). An empty patch array is 400 " +
-    "INVALID_REQUEST `/op` MISSING_REQUIRED_PARAMETER, so the refusal " +
-    "stays and now names `/op` where it named `/`; a cancelled tracker " +
-    "answers 422 CANNOT_PATCH_CANCELLED_TRACKER ahead of that refusal (the " +
-    "third run), as here; a `replace` carrying `from: 42` is 204 and " +
-    "applied, and a member that is not an object is `400 /0 " +
-    "MALFORMED_REQUEST_JSON`, both as the emulator answers; and a `path` " +
-    "that is not a string is 500 INTERNAL_SERVICE_ERROR, which is a " +
-    "recorded difference. The third run also found three refusals named " +
-    "differently from sandbox, which #623 tracks. Nothing else about this " +
-    "operation has been compared",
+    `${ORDERS_RUN_624.run}. A \`replace\` of \`/notify_payer\` and a ` +
+    "cancel (`/status` to CANCELLED), both 204 and exact on both surfaces. " +
+    "The body layer was measured by hand for #433 (3e2daec, three runs): an " +
+    "empty patch array is 400 INVALID_REQUEST `/op` " +
+    "MISSING_REQUIRED_PARAMETER, so the refusal stays and names `/op` where " +
+    "it named `/`; a cancelled tracker answers 422 " +
+    "CANNOT_PATCH_CANCELLED_TRACKER ahead of that refusal, as here; a " +
+    "`replace` carrying `from: 42` is 204 and applied, and a member that is " +
+    "not an object is `400 /0 MALFORMED_REQUEST_JSON`, both as the emulator " +
+    "answers; and a `path` that is not a string is 500 " +
+    "INTERNAL_SERVICE_ERROR, which is a recorded difference. The third probe " +
+    "run also found three refusals named differently from sandbox, which " +
+    "#623 tracks. Nothing else about this operation has been compared",
 };
 
 // ─── The contract scenarios, by the name they carry ──────────────────────────
@@ -752,16 +876,16 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     ungated: null,
     differences: [ORDERS_ONE_UNIT],
     scenarios: [ORDERS],
-    driftFields: [],
-    sandbox: CONTRACT_RUN_FIVE,
+    driftFields: ["keyPaths"],
+    sandbox: ORDERS_CREATE_RUN_624,
   }),
   row({
     operation: "GET /v2/checkout/orders/{id}",
     ungated: null,
     differences: [ORDERS_ONE_UNIT],
     scenarios: [OAUTH, ORDERS],
-    driftFields: [],
-    sandbox: CONTRACT_RUN_FIVE,
+    driftFields: ["keyPaths"],
+    sandbox: ORDERS_CREATE_RUN_624,
   }),
   row({
     operation: "POST /v2/checkout/orders/{id}/capture",
@@ -769,7 +893,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     differences: [STUDIO_APPROVAL],
     scenarios: [ORDERS],
     driftFields: [],
-    sandbox: ORDERS_CAPTURE_REFUSAL,
+    sandbox: ORDERS_CAPTURE_RUN_624,
   }),
   row({
     operation: "POST /v2/checkout/orders/{id}/authorize",
@@ -777,7 +901,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     differences: [STUDIO_APPROVAL],
     scenarios: [],
     driftFields: [],
-    sandbox: MONEY_PATH,
+    sandbox: ORDER_AUTHORIZE_UNREACHED,
   }),
   row({
     operation: "PATCH /v2/checkout/orders/{id}",
@@ -791,17 +915,17 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     operation: "POST /v2/checkout/orders/{id}/track",
     ungated: null,
     differences: [TRACKING_ONE_SHIPMENT, TRACKING_CAPTURE_ID_WIDER],
-    scenarios: [],
-    driftFields: [],
-    sandbox: TRACKING_CAPTURE_ID_PROBE,
+    scenarios: [ORDERS],
+    driftFields: ["keyPaths"],
+    sandbox: TRACK_RUN_624,
   }),
   row({
     operation: "PATCH /v2/checkout/orders/{id}/trackers/{tracker}",
     ungated: null,
     differences: [TRACKING_ONE_SHIPMENT, TRACKER_PATH_TYPE_REFUSED],
-    scenarios: [],
+    scenarios: [ORDERS],
     driftFields: [],
-    sandbox: TRACKER_PATCH_PROBE,
+    sandbox: TRACKER_PATCH_RUN_624,
   }),
 
   // ── Payments v2 ────────────────────────────────────────────────────────
@@ -809,9 +933,9 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     operation: "POST /v2/payments/captures/{id}/refund",
     ungated: null,
     differences: [],
-    scenarios: [],
-    driftFields: [],
-    sandbox: MONEY_PATH,
+    scenarios: [ORDERS],
+    driftFields: ["keyPaths"],
+    sandbox: MONEY_PATH_RUN_624,
   }),
   row({
     operation: "POST /v2/payments/authorizations/{id}/capture",
@@ -819,7 +943,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     differences: [],
     scenarios: [],
     driftFields: [],
-    sandbox: MONEY_PATH,
+    sandbox: AUTHORIZATION_PATH,
   }),
   row({
     operation: "POST /v2/payments/authorizations/{id}/void",
@@ -827,15 +951,15 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     differences: [],
     scenarios: [],
     driftFields: [],
-    sandbox: MONEY_PATH,
+    sandbox: AUTHORIZATION_PATH,
   }),
   row({
     operation: "GET /v2/payments/captures/{id}",
     ungated: null,
     differences: [],
-    scenarios: [],
-    driftFields: [],
-    sandbox: UNVERIFIED,
+    scenarios: [ORDERS],
+    driftFields: ["keyPaths"],
+    sandbox: MONEY_PATH_RUN_624,
   }),
   row({
     operation: "GET /v2/payments/authorizations/{id}",
@@ -849,9 +973,9 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     operation: "GET /v2/payments/refunds/{id}",
     ungated: null,
     differences: [],
-    scenarios: [],
-    driftFields: [],
-    sandbox: UNVERIFIED,
+    scenarios: [ORDERS],
+    driftFields: ["keyPaths"],
+    sandbox: MONEY_PATH_RUN_624,
   }),
 
   // ── Subscriptions v1 ───────────────────────────────────────────────────
@@ -1049,12 +1173,11 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     differences: [WEBHOOK_NO_DELIVERY],
     scenarios: [WEBHOOKS],
     driftFields: [],
-    // The later run of the two that touched this route: contract run five
-    // compared the successful url replace (2026-09-13, 34 of 34) and the
-    // #418 probe measured its no-op refusal two days after. Both readings
-    // are in the record below, which is why it is cited rather than run
-    // five.
-    sandbox: JSON_PATCH_PROBE,
+    // The latest of three readings: contract run five compared the
+    // successful url replace (2026-09-13, 34 of 34), the #418 probe measured
+    // its no-op refusal two days after, and #613 re-measured its wrong-typed
+    // `path`. The record below names the other two.
+    sandbox: WEBHOOK_PATCH_PATH_PROBE,
   }),
   row({
     operation: "DELETE /v1/notifications/webhooks/{id}",

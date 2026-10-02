@@ -8,8 +8,9 @@
  * object keys — and dims its punctuation, which is what makes a generated file
  * skimmable. `tokenizeSnippet` reads the hand-written integration samples in
  * the connect wizard and every fenced block in the docs, which need template
- * literals, block comments, class and type names, and a shell dialect that
- * knows a command from its arguments. `tokenizeJson` reads the bodies Studio
+ * literals, block comments, class and type names, a shell dialect that
+ * knows a command from its arguments, and an HTML one for the v6 SDK shim's
+ * script tag swap. `tokenizeJson` reads the bodies Studio
  * shows a developer — an API response, a webhook payload, the diagnostic
  * bundle — where the object key is the thing worth a colour of its own, and
  * where the input is regularly not JSON at all.
@@ -193,7 +194,7 @@ export function tokenizeTs(code: string): Token[] {
 // ─── Snippet dialect ─────────────────────────────────────────────────────────
 
 /** The language a hand-written snippet is in. */
-export type SnippetLang = "ts" | "bash";
+export type SnippetLang = "ts" | "bash" | "html";
 
 /**
  * Split `code` on `re`, typing each match by which capture group fired.
@@ -396,17 +397,28 @@ const TS_GROUPS = [
 ] as const;
 
 /**
+ * The HTML a page changes to load Studio's v6 SDK shim (#620): comments and
+ * quoted attribute values, everything else plain. Tag and attribute names
+ * stay plain because the snippet family has no token for them, and a value
+ * is a string only right after its `=`, so an apostrophe in text between
+ * tags opens nothing.
+ */
+const HTML_RE = /(<!--[\s\S]*?-->)|((?<==)(?:"[^"]*"|'[^']*'))/g;
+const HTML_GROUPS = ["comment", "string"] as const;
+
+/**
  * Tokenize a hand-written snippet — the connect wizard's integration samples,
  * the `.env` blocks beside them, and every fenced block in the docs.
  *
  * `lang` picks the dialect: `bash` reads a shell block, command word included
- * ({@link tokenizeShell}); `ts` knows template literals, block comments,
- * numbers, the full keyword set, literals and capitalised types.
+ * ({@link tokenizeShell}); `html` colours comments and attribute values only;
+ * `ts` knows template literals, block comments, numbers, the full keyword
+ * set, literals and capitalised types.
  */
 export function tokenizeSnippet(code: string, lang: SnippetLang): Token[] {
-  return lang === "bash"
-    ? tokenizeShell(code)
-    : splitByRegex(code, TS_RE, TS_GROUPS);
+  if (lang === "bash") return tokenizeShell(code);
+  if (lang === "html") return splitByRegex(code, HTML_RE, HTML_GROUPS);
+  return splitByRegex(code, TS_RE, TS_GROUPS);
 }
 
 // ─── JSON dialect ────────────────────────────────────────────────────────────
