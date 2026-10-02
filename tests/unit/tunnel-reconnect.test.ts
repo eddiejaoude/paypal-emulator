@@ -122,6 +122,7 @@ beforeEach(() => {
     id: "WH-NEW",
     profileId: "test",
   });
+  hoisted.unregisterTunnelWebhook.mockResolvedValue(true);
   hoisted.spawned.length = 0;
   // The receive route's testing seam. Left set (a developer's shell can
   // export it), `getRegisteredTunnelWebhook` would report an endpoint this
@@ -394,9 +395,9 @@ describe("moving the registration to another app", () => {
   it("keeps the registration and its routing when the delete never went out", async () => {
     await startActive();
     setTunnelWebhookId("WH-A", "profile-a");
-    // Offline: `unregisterTunnelWebhook` sends nothing and says so, because
-    // only the emulator would have answered.
-    hoisted.unregisterTunnelWebhook.mockResolvedValueOnce(false);
+    // Offline before and after the change: `unregisterTunnelWebhook` sends
+    // nothing and says so, because only the emulator would have answered.
+    hoisted.unregisterTunnelWebhook.mockResolvedValue(false);
     hoisted.registerTunnelWebhook.mockClear();
 
     await withTunnelWebhookHandover(
@@ -407,11 +408,38 @@ describe("moving the registration to another app", () => {
     // WH-A is still live in A's app and still delivering to this tunnel.
     // Clearing it here let the claim register a second endpoint at the same
     // URL under B, and A's deliveries were then verified with B's id and
-    // token. Kept, the next online activation releases it as A.
+    // token.
     expect(hoisted.registerTunnelWebhook).not.toHaveBeenCalled();
     expect(getRegisteredTunnelWebhook()).toEqual({
       id: "WH-A",
       profileId: "profile-a",
+    });
+    expect(getTunnelState().webhookError).toBeNull();
+  });
+
+  it("moves the registration when the activation itself brings Studio online", async () => {
+    await startActive();
+    setTunnelWebhookId("WH-A", "profile-a");
+    hoisted.registerTunnelWebhook.mockResolvedValueOnce({
+      id: "WH-B",
+      profileId: "profile-b",
+    });
+    // Offline when the handover starts; the change (saving a profile with
+    // `activateAsDataSource`) is what flips the data source to real.
+    let online = false;
+    hoisted.unregisterTunnelWebhook.mockImplementation(async () => online);
+
+    await withTunnelWebhookHandover({ activating: "profile-b" }, async () => {
+      online = true;
+    });
+
+    // Released as A once online, then claimed under B. Kept as it was, the
+    // developer sat online under B with A's endpoint still registered,
+    // nothing in B's app and no error, so B's events never arrived.
+    expect(hoisted.unregisterTunnelWebhook).toHaveBeenLastCalledWith("WH-A");
+    expect(getRegisteredTunnelWebhook()).toEqual({
+      id: "WH-B",
+      profileId: "profile-b",
     });
     expect(getTunnelState().webhookError).toBeNull();
   });

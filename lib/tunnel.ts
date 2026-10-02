@@ -189,12 +189,23 @@ export async function withTunnelWebhookHandover<T>(
   change: ProfileActivation,
   apply: () => Promise<T>,
 ): Promise<T> {
-  const released = handoverNeeded(change)
+  const before: TunnelWebhookRelease = handoverNeeded(change)
     ? await releaseTunnelWebhook()
-    : { url: null, released: false };
+    : { url: null, outcome: "kept" };
   try {
     return await apply();
   } finally {
+    // A delete that never went out is tried once more now the change has
+    // run: an activation that itself brings Studio online (saving a profile
+    // with `activateAsDataSource`) released while still offline, and
+    // without this it left the old app's endpoint registered, nothing in
+    // the new app and no error to say so. Still offline, it keeps them again
+    // and sends nothing. A delete that FAILED is not retried: PayPal already
+    // answered, and its `webhookError` tells the developer what to do.
+    const released =
+      before.url && before.outcome === "kept"
+        ? await releaseTunnelWebhook()
+        : before;
     // Claimed in a finally, so a refused switch or a failing data delete puts
     // the registration back instead of leaving the tunnel registered nowhere:
     // the profile would be gone, the endpoint deleted, and nothing left to
@@ -208,7 +219,7 @@ export async function withTunnelWebhookHandover<T>(
     // of it would add a leak against the new app's ten-webhook cap and make
     // the deliveries of one of the two unverifiable whichever id Studio kept
     // — there is one slot, not two.
-    if (released.url && released.released) {
+    if (released.url && released.outcome === "released") {
       await claimTunnelWebhook(released.url);
     }
   }
@@ -234,7 +245,17 @@ function handoverNeeded(change: ProfileActivation): boolean {
 }
 
 /**
- * Delete the tunnel's PayPal registration and report whether it went, plus
+ * What `releaseTunnelWebhook` did with the registration: deleted it (or there
+ * was none), kept it because no delete went out, or kept it because PayPal
+ * refused the delete. The handover retries the second and never the third.
+ */
+type TunnelWebhookRelease = {
+  url: string | null;
+  outcome: "released" | "kept" | "failed";
+};
+
+/**
+ * Delete the tunnel's PayPal registration and report what happened, plus
  * the live tunnel URL so the caller knows there is a tunnel to re-register at
  * all (null when none is up). The first half of
  * `withTunnelWebhookHandover`, which is the only thing that should call it.
@@ -246,7 +267,8 @@ function handoverNeeded(change: ProfileActivation): boolean {
  * whatever was active, and the record that it is Studio's to remove was gone
  * from tunnel state. A delete that never went out (offline, where only the
  * emulator answers) keeps them the same way, with no error because nothing
- * failed: the next online activation releases it as its owner.
+ * failed: the handover asks again once the change has run, which releases it
+ * as its owner when that change brought Studio online.
  *
  * The owned-list entry survives too. `unregisterTunnelWebhook` drops it only
  * when PayPal confirms the delete, or when the owner is no longer a stored
@@ -258,22 +280,20 @@ function handoverNeeded(change: ProfileActivation): boolean {
  * online stop deletes it with the owner's token from whichever profile is
  * active, and a later start sweeps it.
  */
-async function releaseTunnelWebhook(): Promise<{
-  url: string | null;
-  released: boolean;
-}> {
+async function releaseTunnelWebhook(): Promise<TunnelWebhookRelease> {
   const g = getGlobal();
   const { webhookId, url, active } = g.state;
-  let released = true;
+  let outcome: TunnelWebhookRelease["outcome"] = "released";
   if (webhookId) {
     try {
-      released = await unregisterTunnelWebhook(webhookId);
-      if (released) {
+      if (await unregisterTunnelWebhook(webhookId)) {
         g.state.webhookId = null;
         g.webhookProfileId = null;
+      } else {
+        outcome = "kept";
       }
     } catch (err) {
-      released = false;
+      outcome = "failed";
       setTunnelWebhookError(
         `PayPal webhook ${webhookId} could not be removed from the ` +
           `previous sandbox app${refusalReason(err)}. It is still live, so ` +
@@ -283,7 +303,7 @@ async function releaseTunnelWebhook(): Promise<{
       );
     }
   }
-  return { url: active ? url : null, released };
+  return { url: active ? url : null, outcome };
 }
 
 /**
