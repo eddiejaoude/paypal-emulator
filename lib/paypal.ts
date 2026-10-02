@@ -69,6 +69,7 @@ import {
   hasSubscribers,
   getSubscribers,
   countSubscribers,
+  getSubscriberPosition,
   getCustomerSummariesPage,
   countCustomers,
   getCustomerRecords,
@@ -413,6 +414,33 @@ export async function listSubscribersPage(
     total,
     page: served,
   };
+}
+
+/**
+ * The listSubscribersPage page that holds one subscriber, or null when the
+ * list does not hold it at all, so a link to a single subscriber can open the
+ * page its row is on rather than page 1 (#586).
+ *
+ * Same source as the list: a stored row is found by its position in the
+ * stored order, and a sample by its place in the sample set, but only while
+ * the samples are what the list shows (no stored rows, samples standing in).
+ * The stored lookup runs first because finding the row already proves stored
+ * rows exist, so the common case is one read.
+ */
+export async function findSubscriberPage(
+  id: string,
+  pageSize: number,
+): Promise<number | null> {
+  let position = await getSubscriberPosition(id);
+  if (
+    position === null &&
+    !(await hasSubscribers()) &&
+    (await samplesStandIn(hasSynced))
+  ) {
+    const index = mockSubscribers.findIndex((s) => s.id === id);
+    position = index === -1 ? null : index;
+  }
+  return position === null ? null : Math.floor(position / pageSize) + 1;
 }
 
 // ─── Customers ───────────────────────────────────────────────────────────────
