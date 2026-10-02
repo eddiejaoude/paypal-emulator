@@ -11,11 +11,11 @@
  * Both halves are asserted on what a developer would observe: the files the
  * Invoices page reads, and the webhook the emulator fires.
  */
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { tempDataDir, TEST_PROFILE_ID } from "../support/temp-data-dir";
 import type * as EmulatorEvents from "@/lib/emulator/events";
-import type { DbEnv } from "@/lib/state-store";
-import { INVOICE_OFFLINE_ONLY } from "@/lib/mode-copy";
+import type { DataSource, DbEnv } from "@/lib/state-store";
+import { INVOICE_OFFLINE_ONLY, snapshotRefusal } from "@/lib/mode-copy";
 import { WEBHOOK_EVENTS } from "@/types";
 
 tempDataDir("mcp-create-invoice-mode", {
@@ -58,17 +58,31 @@ async function invoiceIds(env: DbEnv): Promise<string[]> {
   return invoices.map((invoice) => invoice.id).sort();
 }
 
-async function setSource(value: "real" | "mock"): Promise<void> {
+async function setSource(value: DataSource): Promise<void> {
   const { setDataSource } = await import("@/lib/state-store");
   await setDataSource(value);
 }
 
-const fetchSpy = vi.spyOn(globalThis, "fetch");
+/**
+ * Any network call means a gate failed: a regressed refusal runs the handler
+ * to completion and its webhook delivery reaches fetch. Throwing, not passing
+ * through, so the test cannot touch the network on its way to failing (the
+ * same trap tests/unit/action-offline-guards.test.ts sets).
+ */
+const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
+  throw new Error(
+    "network call reached fetch: the create_invoice gate did not fire",
+  );
+});
 
 afterEach(async () => {
   const events = await import("@/lib/emulator/events");
   vi.mocked(events.fireWebhook).mockClear();
   fetchSpy.mockClear();
+});
+
+afterAll(() => {
+  fetchSpy.mockRestore();
 });
 
 describe("create_invoice", () => {
@@ -85,6 +99,31 @@ describe("create_invoice", () => {
     // An agent must not read a refusal as a success, so it REJECTS, with
     // the sentence the invoice Server Actions refuse with.
     await expect(tool.handler(ARGS)).rejects.toThrow(INVOICE_OFFLINE_ONLY);
+
+    expect(await invoiceIds(SANDBOX)).toEqual(sandboxBefore);
+    expect(await invoiceIds("offline")).toEqual(offlineBefore);
+    const events = await import("@/lib/emulator/events");
+    expect(events.fireWebhook).not.toHaveBeenCalled();
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("precedence: in the sandbox snapshot, refuses with the snapshot sentence, not the offline-only one", async () => {
+    await setSource("snapshot");
+    const { getMode } = await import("@/lib/env");
+    const { sandboxSnapshotActive } = await import("@/lib/state-store");
+    // Both gates would refuse here; the snapshot's sentence has to win
+    // because it names the one way out of that state.
+    expect(sandboxSnapshotActive()).toBe(true);
+    expect(await getMode()).not.toBe("offline");
+    const sandboxBefore = await invoiceIds(SANDBOX);
+    const offlineBefore = await invoiceIds("offline");
+
+    const tool = await createInvoiceTool();
+    const refusal = tool.handler(ARGS);
+    await expect(refusal).rejects.toThrow(
+      snapshotRefusal("Creating an invoice"),
+    );
+    await expect(refusal).rejects.not.toThrow(INVOICE_OFFLINE_ONLY);
 
     expect(await invoiceIds(SANDBOX)).toEqual(sandboxBefore);
     expect(await invoiceIds("offline")).toEqual(offlineBefore);
