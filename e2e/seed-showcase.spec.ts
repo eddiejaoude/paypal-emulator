@@ -8,6 +8,7 @@ import {
   SAMPLE_NAMES,
   SAMPLE_ORDERS,
   SAMPLE_PLAN_NAMES,
+  SAMPLE_RETRY_REQUEST_ID,
   SAMPLE_SUBSCRIBERS,
 } from "@/lib/sample-ids";
 import { at } from "@/tests/support/at";
@@ -153,6 +154,16 @@ test.describe("Seeded showcase data", () => {
 
     // The seeded session is there: auth, create (429 → 201 retry), captures
     await expect(page.getByText("/v1/oauth2/token").first()).toBeVisible();
+
+    // The unfiltered page is the newest 100 calls, and every spec that ran
+    // before this one on the same server proxied calls of its own, so the
+    // seeded rows sink past that window as the suite grows (the
+    // integration/batch-13 gate had the seeded 422 at 102nd). Each seeded row
+    // is reached through the filter a timeline links with instead, which
+    // names it however many calls came after it.
+    await page.goto(
+      `/dashboard/requests?resource=${SAMPLE_ORDERS.chenCaptured}`,
+    );
     const row422 = page
       .locator("tbody tr")
       .filter({
@@ -169,7 +180,9 @@ test.describe("Seeded showcase data", () => {
       page.getByText("ORDER_NOT_APPROVED", { exact: true }).first(),
     ).toBeVisible();
 
-    // The seeded rate-limit row is also present for the retry story
+    // The seeded rate-limit row is also present for the retry story, under
+    // the PayPal-Request-Id it shares with the create that succeeded
+    await page.goto(`/dashboard/requests?requestId=${SAMPLE_RETRY_REQUEST_ID}`);
     await expect(
       page
         .locator("tbody tr")
