@@ -1,7 +1,8 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
+import { createClient } from "@libsql/client";
 import { test, expect } from "./support/coverage-fixture";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 /**
  * The dashboard shell on a real phone — the `mobile` project, which runs
@@ -370,5 +371,101 @@ test.describe("A long sandbox list on a Pixel 7", () => {
       { timeout: 15_000 },
     );
     await expect(menu).toHaveCount(0);
+  });
+});
+
+/**
+ * The shared pager on a phone, on the page whose hint is the longest unbroken
+ * text any pager carries: INVOICING.INVOICE.PAID (#627). At 412px the hint and
+ * the controls cannot share one row, and the count line has to be the side
+ * that gives way. Before, the controls did: "Page 2 of 2" broke onto three
+ * lines and "Next →" stacked its arrow under the word.
+ *
+ * Seeded straight into this server's database the way invoices.spec.ts seeds
+ * its own, so there is a page 2 whatever the surfaces seed holds.
+ */
+test.describe("The Invoices pager on a Pixel 7", () => {
+  const DB = "file:.studio-surfaces/offline.db";
+  const ID_PREFIX = "INV2-PHONEPAGER";
+  /** Enough rows past the 100-row page size for a page 2 on any seed. */
+  const SEEDED = 150;
+
+  test.beforeEach(async () => {
+    const db = createClient({ url: DB });
+    try {
+      const rows = [];
+      for (let n = 1; n <= SEEDED; n += 1) {
+        const id = `${ID_PREFIX}${String(n).padStart(5, "0")}`;
+        const at = new Date(Date.UTC(2001, 0, 1) - n * 1000).toISOString();
+        rows.push({
+          sql: `INSERT INTO invoices (id, number, status, currency, recipient,
+                  amount, paid_amount, invoice_date, due_date, created_at,
+                  updated_at)
+                VALUES (?, ?, 'PAID', 'USD', ?, 40, 40, '2001-01-01',
+                  '2001-01-31', ?, ?)`,
+          args: [id, `INV-PHONE-${n}`, `row-${n}@pager.example.com`, at, at],
+        });
+      }
+      await db.batch(rows, "write");
+    } finally {
+      db.close();
+    }
+  });
+
+  test.afterEach(async () => {
+    const db = createClient({ url: DB });
+    try {
+      await db.execute({
+        sql: "DELETE FROM invoices WHERE id LIKE ?",
+        args: [`${ID_PREFIX}%`],
+      });
+    } finally {
+      db.close();
+    }
+  });
+
+  /** How many rendered lines an element's text occupies. */
+  const renderedLines = (target: Locator) =>
+    target.evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const tops = [...range.getClientRects()]
+        .filter((rect) => rect.width > 0)
+        .map((rect) => Math.round(rect.top));
+      return new Set(tops).size;
+    });
+
+  test("the count line wraps and the controls stay on one line each", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/invoices?page=2");
+    const pager = page.getByRole("navigation", {
+      name: "invoices pagination",
+    });
+    const count = pager.getByText("INVOICING.INVOICE.PAID");
+    const current = pager.getByText(/^Page 2 of \d+$/);
+    const prev = pager.getByRole("link", { name: "← Prev" });
+    const next = pager.getByText("Next →");
+    await expect(current).toBeVisible();
+
+    expect(await renderedLines(current), "Page 2 of N").toBe(1);
+    expect(await renderedLines(prev), "← Prev").toBe(1);
+    expect(await renderedLines(next), "Next →").toBe(1);
+    // The squeeze went to the count line instead…
+    expect(await renderedLines(count), "count line").toBeGreaterThan(1);
+
+    // …and neither side overflows: the long token breaks inside the count
+    // line's own box, and the controls end inside the nav's padding.
+    const countOverflow = await count.evaluate(
+      (p) => p.scrollWidth - p.clientWidth,
+    );
+    expect(countOverflow, "count line overflow").toBeLessThanOrEqual(0);
+    const contentRight = await pager.evaluate(
+      (nav) =>
+        nav.getBoundingClientRect().right -
+        parseFloat(getComputedStyle(nav).paddingRight),
+    );
+    const nextBox = (await next.boundingBox())!;
+    expect(nextBox.x + nextBox.width).toBeLessThanOrEqual(contentRight + 0.5);
   });
 });
