@@ -39,6 +39,7 @@ import { WEBHOOK_EVENTS } from "@/types";
 import type { Invoice } from "@/types";
 import type { EmulatorResponse, Json } from "@/lib/emulator/wire";
 import { errorBodyMessage } from "@/lib/paypal-errors";
+import { INVOICE_OFFLINE_ONLY } from "@/lib/mode-copy";
 
 export type InvoiceActionResult = ActionResult<{
   /** The webhook this action fired, so the toast can name it. */
@@ -49,11 +50,6 @@ export type InvoiceActionResult = ActionResult<{
 
 /** Names the surface in `assertLocalRequest`'s refusal. */
 const SURFACE = "invoice action";
-
-const OFFLINE_ONLY =
-  "Invoice actions are offline-only: they drive Studio's emulator, whose " +
-  "invoices exist only in the offline database. Manage real invoices from " +
-  "your PayPal account.";
 
 const NOT_AN_ID =
   "That is not an invoice id: ids are letters, digits, hyphens and " +
@@ -92,7 +88,7 @@ async function run(
    */
   refusal?: () => Promise<string | null>,
 ): Promise<InvoiceActionResult> {
-  if (!(await isOffline())) return fail(OFFLINE_ONLY);
+  if (!(await isOffline())) return fail(INVOICE_OFFLINE_ONLY);
   // No path is built here — the handler is called in-process — but the id is
   // echoed into the toast link and into PayPal's own not-found wording, and
   // every lookup past this point assumes it is an id.
