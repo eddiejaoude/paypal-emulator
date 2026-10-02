@@ -718,17 +718,16 @@ const TRACKING_ONE_SHIPMENT =
   "not served.";
 
 const TRACKER_PATH_TYPE_REFUSED =
-  "A tracker patch whose path is not a string is refused 422 `path` " +
+  "A tracker patch whose path is not a string is refused 422 path " +
   "NOT_PATCHABLE, the answer sandbox gives an unpatchable string path " +
   "(#623), where sandbox answers 500 INTERNAL_SERVICE_ERROR (#433): a 500 " +
   "tells a client to retry a request that can never succeed.";
 
 const TRACKER_OP_MISSING_REFUSED =
-  "A tracker patch member with no `op` is refused 400 INVALID_REQUEST " +
-  "`/0/op` MISSING_REQUIRED_PARAMETER by the vendored gate, where sandbox " +
-  "answers 500 INTERNAL_SERVICE_ERROR with no details (#623): the patch " +
-  "document requires `op`, and a 500 is a server fault rather than a " +
-  "contract.";
+  "A tracker patch member with no op is refused 400 INVALID_REQUEST /0/op " +
+  "MISSING_REQUIRED_PARAMETER by the vendored gate, where sandbox answers " +
+  "500 INTERNAL_SERVICE_ERROR with no details (#623): the patch document " +
+  "requires op, and a 500 is a server fault rather than a contract.";
 
 const INVOICE_NO_HOSTED_PAGE =
   "No reminders, no search, no templates and no accounting synchronization, " +
