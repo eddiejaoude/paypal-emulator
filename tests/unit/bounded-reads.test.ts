@@ -364,11 +364,15 @@ describe("the invoices page reads one page of invoices", () => {
       "INV2-BOUND-02",
     ]);
     // The headline is the table's, not the page's: every invoice is unpaid,
-    // and the currency is the newest invoice's even though none on this page
-    // is in it.
+    // and the zero currency is the newest invoice's even though none on this
+    // page is in it. Outstanding is one figure per currency, largest first,
+    // never 120 in either of them (#596).
     expect(result.total).toBe(INVOICES);
     expect(result.unpaid).toBe(INVOICES);
-    expect(result.outstanding).toBe(INVOICES * 10);
+    expect(result.outstanding).toEqual([
+      { currency: "USD", total: (INVOICES - 1) * 10 },
+      { currency: "EUR", total: 10 },
+    ]);
     expect(result.currency).toBe("EUR");
 
     const reads = queriesAgainst("invoices");
@@ -423,6 +427,53 @@ describe("the invoices page reads one page of invoices", () => {
         "INV2-TIE-B",
       ]);
       expect(second.invoices.map((i) => i.id)).toEqual(["INV2-TIE-A"]);
+    } finally {
+      await store.clearInvoices();
+      for (let n = 0; n < INVOICES; n += 1) {
+        await store.insertInvoice(invoice(n));
+      }
+    }
+  });
+
+  // Invoicing v2 stores `detail.currency_code` as sent, and sandbox takes
+  // "usd" (PR #259), so the balance is grouped case-blind. Settled and
+  // cancelled invoices owe nothing, and a table that owes nothing names no
+  // currency at all.
+  it("owes per currency over the unsettled invoices only", async () => {
+    const store = await import("@/lib/invoice-store");
+    await store.clearInvoices();
+    try {
+      const rows: Array<Partial<Invoice>> = [
+        { currency: "USD", amount: 100 },
+        {
+          currency: "usd",
+          amount: 50,
+          status: "PARTIALLY_PAID",
+          paidAmount: 20,
+        },
+        { currency: "EUR", amount: 100 },
+        { currency: "EUR", amount: 70, status: "PAID", paidAmount: 70 },
+        { currency: "GBP", amount: 40, status: "CANCELLED" },
+      ];
+      for (const [n, row] of rows.entries()) {
+        await store.insertInvoice({ ...invoice(n), ...row });
+      }
+      const owing = await store.countInvoices();
+      expect(owing.total).toBe(rows.length);
+      expect(owing.unpaid).toBe(3);
+      expect(owing.outstanding).toEqual([
+        { currency: "USD", total: 130 },
+        { currency: "EUR", total: 100 },
+      ]);
+      // Newest is the cancelled GBP row: it labels nothing owed, here.
+      expect(owing.currency).toBe("GBP");
+
+      for (const id of [invoice(0).id, invoice(1).id, invoice(2).id]) {
+        await store.setInvoiceStatus(id, "CANCELLED");
+      }
+      const settled = await store.countInvoices();
+      expect(settled.unpaid).toBe(0);
+      expect(settled.outstanding).toEqual([]);
     } finally {
       await store.clearInvoices();
       for (let n = 0; n < INVOICES; n += 1) {
