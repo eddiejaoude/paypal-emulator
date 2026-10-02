@@ -6,6 +6,7 @@ import { roundMinorUnits } from "./money";
 import { parseEnum, parseJson } from "./row-parse";
 import { clampPage } from "./paging";
 import type {
+  CurrencyTotal,
   Invoice,
   InvoiceItem,
   InvoicePayment,
@@ -156,42 +157,68 @@ export async function getInvoiceById(id: string): Promise<Invoice | null> {
 export interface InvoiceCounts {
   total: number;
   unpaid: number;
-  outstanding: number;
   /**
-   * The newest invoice's currency, which the headline labels "outstanding"
-   * with; USD on an empty table. Read here rather than from the first row
-   * listed, because on page 2 that row is the 101st newest (#531).
+   * What the unsettled invoices still owe, one entry per currency, largest
+   * first: never cross-summed, the same rule `spendByCurrency` in
+   * lib/paypal.ts holds for a customer (#596). Empty when nothing is owed.
+   */
+  outstanding: CurrencyTotal[];
+  /**
+   * The newest invoice's currency, which a zero outstanding is shown in;
+   * USD on an empty table. Read here rather than from the first row listed,
+   * because on page 2 that row is the 101st newest (#531).
    */
   currency: string;
 }
 
 /**
  * How many invoices are on file, how many are still awaiting payment, and how
- * much is outstanding — counted over the WHOLE table, so the headline stays
- * right however few rows the page lists.
+ * much is outstanding in each currency, counted over the WHOLE table, so the
+ * headline stays right however few rows the page lists.
  *
  * "Outstanding" is deliberately amount − paid on the unsettled statuses only:
  * a cancelled invoice is not money the merchant is waiting for.
+ *
+ * One aggregate read grouped by currency, and every figure is derived from
+ * its groups: the counts are their sum, and the newest currency is the group
+ * with the latest created_at. Grouped on UPPER(currency) because Invoicing v2
+ * stores `detail.currency_code` as sent and sandbox accepts "usd" (PR #259),
+ * so "usd" and "USD" are one balance, not two.
  */
 export async function countInvoices(): Promise<InvoiceCounts> {
   const db = await getDb();
   const result = await db.execute(
-    `SELECT COUNT(*) AS total,
+    `SELECT UPPER(currency) AS currency,
+            COUNT(*) AS total,
             COUNT(CASE WHEN status IN ('SENT','PARTIALLY_PAID')
                        THEN 1 END) AS unpaid,
             COALESCE(SUM(CASE WHEN status IN ('SENT','PARTIALLY_PAID')
                               THEN amount - paid_amount END), 0) AS outstanding,
-            (SELECT currency FROM invoices
-              ORDER BY created_at DESC LIMIT 1) AS currency
-       FROM invoices`,
+            MAX(created_at) AS newest
+       FROM invoices
+      GROUP BY UPPER(currency)`,
   );
-  const row = result.rows[0];
-  return {
-    total: Number(row?.total ?? 0),
-    unpaid: Number(row?.unpaid ?? 0),
-    outstanding: Number(row?.outstanding ?? 0),
-    currency: typeof row?.currency === "string" ? row.currency : "USD",
-  };
+  let total = 0;
+  let unpaid = 0;
+  let currency = "USD";
+  let newest = "";
+  const outstanding: CurrencyTotal[] = [];
+  for (const row of result.rows) {
+    const code = String(row.currency);
+    total += Number(row.total ?? 0);
+    unpaid += Number(row.unpaid ?? 0);
+    const owed = roundMinorUnits(Number(row.outstanding ?? 0));
+    if (owed > 0) outstanding.push({ currency: code, total: owed });
+    const created = String(row.newest ?? "");
+    if (created > newest) {
+      newest = created;
+      currency = code;
+    }
+  }
+  outstanding.sort(
+    (a, b) => b.total - a.total || a.currency.localeCompare(b.currency),
+  );
+  return { total, unpaid, outstanding, currency };
 }
 
 /**
