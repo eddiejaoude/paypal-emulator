@@ -653,7 +653,13 @@ export function RequestsClient({
                   className="h-3.5 w-3.5 accent-blue-500"
                 />
               </th>
-              <th className="w-8 px-3 py-3.5" />
+              {/* Named for a screen reader only: each row's expand button
+                  carries its own label, so the visible header stays empty,
+                  but an unnamed column is announced as nothing (axe
+                  empty-table-header, #640; payments did the same in #514). */}
+              <th className="w-8 px-3 py-3.5">
+                <span className="sr-only">Details</span>
+              </th>
               <th className="px-4 py-3.5 text-left font-medium text-zinc-400">
                 Request
               </th>
