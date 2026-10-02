@@ -295,7 +295,9 @@ export async function handlePatchTracker(
   // emulator keeps that order but answers 400 `/0/op` INVALID_PARAMETER_VALUE
   // through `oneOf` below, a name and status it does not yet copy (#780). A
   // missing path, and an unpatchable one, are refused ahead of `/status` to
-  // SHIPPED whichever member comes first.
+  // SHIPPED whichever member comes first. An operation refusal beside a bad
+  // status was not sent, so operation ahead of status follows from those two
+  // measurements rather than from one of its own.
   const malformed = validateOrdersV2([
     // An empty array is refused here, unlike on the order patch, which
     // answers the same `[]` 204 (#418). Measured credentialed on 2026-10-01
