@@ -298,24 +298,31 @@ const TRACK_RUN_624: SandboxComparison = {
 
 /**
  * The credentialed contract run that closed #612, executed at 35c974e, that
- * issue's fix commit. The repository contains it once the branch lands by
- * merge commit, which is how an integration branch takes a pull request and
- * how the integration branch reaches main. It re-executed every patch step
- * on the plan, product and order routes, so it is the latest run each of
- * those three rows can cite; the records they cited before (run six for the
- * plan, the #418 probe for the product, the #318 run for the order) are
- * folded into the three records below as the history those rows carry. The
- * run failed two steps on other routes, both already open: the webhook patch
- * with a non-string `path` (#613) and the invoice create, which the contract
- * app has no scope for (#416).
+ * issue's fix commit, with a clean tree. It re-executed every patch step on
+ * the plan, product and order routes, so it is the latest run each of those
+ * three rows can cite; the records they cited before (run six for the plan,
+ * the #418 probe for the product, the #318 run for the order) are folded
+ * into the three records below as the history those rows carry. The run
+ * failed two steps on other routes, both already open: the webhook patch
+ * with a non-string `path` (#613) and the invoice
+ * create, which the contract app has no scope for (#416).
+ *
+ * 35c974e is the executed head and is named in the prose, as
+ * ORDERS_RUN_624 does for 713fb39. It is not the cited commit, because a
+ * branch head does not survive a squash merge and the guard needs a commit
+ * `main` contains. The citation is 0ac8d11, the main commit the branch was
+ * cut from and 35c974e's parent: the nearest commit `main` is sure to
+ * contain, though it carries none of the fix the run measured.
  */
 const PLAN_PATCH_RUN_612: SandboxComparison = {
   kind: "compared",
-  commit: "35c974e",
+  commit: "0ac8d11",
   date: "2026-10-01",
   what:
     "this route's seven patch steps, run credentialed for #612 (executed at " +
-    "35c974e). `move` and `copy` are `422 UNPROCESSABLE_ENTITY /0/op " +
+    "35c974e, that issue's fix commit, and cited at 0ac8d11, the main " +
+    "commit its branch was cut from). `move` and `copy` are `422 " +
+    "UNPROCESSABLE_ENTITY /0/op " +
     "UNSUPPORTED_PATCH_OPERATION` on both surfaces and now compare exact: " +
     "sandbox echoes the refused op as `details[].value` (`move`, `copy`), " +
     "which the run of 2026-10-01 at 3e2daec was the first to show and the " +
@@ -334,11 +341,13 @@ const PLAN_PATCH_RUN_612: SandboxComparison = {
 
 const PRODUCT_PATCH_RUN_612: SandboxComparison = {
   kind: "compared",
-  commit: "35c974e",
+  commit: "0ac8d11",
   date: "2026-10-01",
   what:
     "this route's three patch steps, run credentialed for #612 (executed at " +
-    "35c974e), all exact with no difference printed. A `replace` of the " +
+    "35c974e, that issue's fix commit, and cited at 0ac8d11, the main " +
+    "commit its branch was cut from), all exact with no difference " +
+    "printed. A `replace` of the " +
     "description and an empty patch array are `204` on both surfaces, and " +
     "`move` is `422 UNPROCESSABLE_ENTITY /0/op " +
     "UNSUPPORTED_PATCH_OPERATION` on both with the refused op echoed as " +
@@ -358,11 +367,13 @@ const PRODUCT_PATCH_RUN_612: SandboxComparison = {
  */
 const ORDERS_PATCH_RUN_612: SandboxComparison = {
   kind: "compared",
-  commit: "35c974e",
+  commit: "0ac8d11",
   date: "2026-10-01",
   what:
     "this route's five patch steps, run credentialed for #612 (executed at " +
-    "35c974e). A `path` that is not a string is `422 UNPROCESSABLE_ENTITY " +
+    "35c974e, that issue's fix commit, and cited at 0ac8d11, the main " +
+    "commit its branch was cut from). A `path` that is not a string is " +
+    "`422 UNPROCESSABLE_ENTITY " +
     "path INVALID_JSON_POINTER_FORMAT` on both surfaces and now compares " +
     'exact: sandbox echoes the offending input as `details[].value` ("42" ' +
     "for `path: 42`), which the #318 run (3e2daec, the same day) was the " +
