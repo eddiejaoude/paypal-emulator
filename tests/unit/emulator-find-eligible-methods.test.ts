@@ -185,6 +185,11 @@ describe("find-eligible-methods refuses a malformed structure", () => {
       "purchase_units",
     ],
     [
+      "a purchase unit that is null",
+      { purchase_units: [null] },
+      "purchase_units",
+    ],
+    [
       "an amount that is not an object",
       { purchase_units: [{ amount: "x" }] },
       "purchase_units.amount",
