@@ -9,9 +9,11 @@
  *
  * Tracking is not cosmetic here. PayPal's Seller Protection covers an Item
  * Not Received claim only when the merchant can show proof of shipment or
- * delivery, so adding a tracker moves the capture's `seller_protection` from
- * PARTIALLY_ELIGIBLE (unauthorised transactions only) to ELIGIBLE — the
- * difference between winning and losing the dispute a .79 capture opens.
+ * delivery, so adding a tracker moves a PayPal wallet capture's
+ * `seller_protection` from PARTIALLY_ELIGIBLE (unauthorised transactions
+ * only) to ELIGIBLE — the difference between winning and losing the dispute
+ * a .79 capture opens. A card capture is NOT_ELIGIBLE before and after a
+ * tracker (sellerProtection in lib/emulator/wire.ts, #693).
  */
 
 import { getOrderById } from "@/lib/sync-store";

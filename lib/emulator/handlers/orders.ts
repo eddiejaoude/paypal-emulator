@@ -542,6 +542,12 @@ export async function handleCreateOrder(body: Json): Promise<EmulatorResponse> {
  * reports none on a card order, in its create, its read or its track
  * response (#693, measured 2026-10-01): no account was involved. The
  * emulator still stores a buyer email on every order, for the dashboard.
+ *
+ * "Paid by a card" is read from the in-memory payment source store
+ * (lib/emulator/payment-source.ts), the same boundary the read's
+ * `payment_source` has: after a restart, or once the store has evicted the
+ * order, a card order reads with a `payer` again, in the same read that
+ * loses its `payment_source` and the capture's card fields.
  */
 function payerEmailOf(order: Order): string | undefined {
   return getPaymentSource(order.id)?.type === "CARD"
