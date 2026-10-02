@@ -545,6 +545,8 @@ describe("AUTHORIZE orders funded by a card", () => {
     const retry = await call("POST", [...ORDERS, orderId, "authorize"]);
     expect(retry.status).toBe(201);
     expect(body(retry).status).toBe("COMPLETED");
+    expect(body(retry).create_time).toBe(body(created).create_time);
+    expect(typeof body(retry).update_time).toBe("string");
     expect(at(payments(retry, "authorizations"), 0).status).toBe("DENIED");
   });
 
