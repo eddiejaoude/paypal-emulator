@@ -251,20 +251,18 @@ export function EventDrawer({
   // One status line for both footers. A re-verify that settles the delivery
   // reloads it as no longer held, which swaps the footer to retry; the answer
   // stays here, in the same live region, until a retry has its own to say.
-  const statusTone =
-    resendState === "idle"
-      ? reverifyOutcome?.tone
-      : resendState === "error"
-        ? "error"
-        : "ok";
-  const statusText =
+  // One chain decides both tone and text, so they cannot disagree.
+  const status: { tone: "ok" | "error"; text: string } | null =
     resendState === "error"
-      ? resendError
+      ? { tone: "error", text: resendError }
       : resendState === "success"
-        ? "Recorded. The newest attempt is at the top of the timeline."
+        ? {
+            tone: "ok",
+            text: "Recorded. The newest attempt is at the top of the timeline.",
+          }
         : resendState === "pending"
-          ? ""
-          : (reverifyOutcome?.text ?? "");
+          ? null
+          : reverifyOutcome;
 
   if (loadFailed) {
     return (
@@ -520,10 +518,10 @@ export function EventDrawer({
           <p
             role="status"
             className={`mt-2 min-h-4 text-center font-mono text-[11px] ${
-              statusTone === "error" ? "text-red-400" : "text-green-400"
+              status?.tone === "error" ? "text-red-400" : "text-green-400"
             }`}
           >
-            {statusText}
+            {status?.text ?? ""}
           </p>
           <p className="mt-1 text-center text-xs text-zinc-400">
             {awaitingVerification ? (
