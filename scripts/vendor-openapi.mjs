@@ -344,9 +344,22 @@ const SLICES = [
     // answers both readings. Unlike the Orders v2 entry above, this one
     // reaches one route: the endpoint patch is the only operation in this
     // document that vendors `patch_request`.
+    //
+    // `patch.op` too, since #692. The gate answered an `op` outside the
+    // enum (`42`, `"banana"`, `"Replace"`) `/0/op INVALID_PARAMETER_VALUE`
+    // with an information link; sandbox answers every one of them
+    // `400 /0/op MALFORMED_REQUEST_JSON` with `links: []`, the
+    // deserializer's refusal, and checks it on every member before applying
+    // any (credentialed, 2026-10-02, three probe rounds). The type and the
+    // enum go, and the handler re-states both. `required: ["op"]` sits on
+    // the `patch` object rather than on the property, so it stays, and a
+    // member with no `op` is still the gate's `/0/op
+    // MISSING_REQUIRED_PARAMETER`, where sandbox answers the legacy
+    // INVALID_WEBHOOK_PATCH_REQUEST: #760 tracks that row.
     handlerOwned: [
       ["patch", "from"],
       ["patch", "path"],
+      ["patch", "op"],
     ],
     operations: [
       ["post", "/v1/notifications/webhooks"],
@@ -1012,8 +1025,8 @@ export function sliceOf(doc, slice) {
   // deletes and which handler stands in for them, or points at the note
   // that says it: the Products v1 entry defers to the earlier v1 patch
   // notes rather than repeating them, and so does the Webhooks Management
-  // v1 entry for `patch.from`, while its `patch.path` carries a note of its
-  // own (#613).
+  // v1 entry for `patch.from`, while its `patch.path` and `patch.op` carry
+  // notes of their own (#613, #692).
   for (const [schemaName, property] of slice.handlerOwned ?? []) {
     const target = declaredProperty(schemas[schemaName], property);
     if (target === undefined || Object.keys(target).length === 0) {
