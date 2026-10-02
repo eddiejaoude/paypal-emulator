@@ -59,9 +59,9 @@ function docFindings(file: string, source: string): Finding[] {
  * change lands, which is the prompt to delete the entry (and so put the word
  * under this gate) rather than let the table outlive its reason.
  */
-const OWNED_ELSEWHERE: ReadonlyArray<{ us: string; reason: string }> = [
+const OWNED_ELSEWHERE: ReadonlyArray<{ uk: RegExp; reason: string }> = [
   {
-    us: "behavior",
+    uk: /^behaviour(s|al)?$/i,
     reason:
       "#489 settles `behaviour`, including its open question about test " +
       "titles, and brings it under this gate when it lands",
@@ -93,6 +93,21 @@ describe("US spelling in copy (#689)", () => {
     expect(copyLiterals("probe.tsx", source, HAS_UK_SPELLING)).toEqual([]);
   });
 
+  it.each([
+    ["Unauthorised transaction", "Unauthorized"],
+    ["failed DESERIALISATION", "DESERIALIZATION"],
+    ["Retry-After is honoured", "honored"],
+    ["the event catalogued", "cataloged"],
+    ["don't fulfil, notify", "fulfill"],
+    ["two instalments", "installments"],
+    ["Cancelling changes nothing", "Canceling"],
+    ["a greyed button", "grayed"],
+    ["a licenced seller", "licensed"],
+    ["paid by cheque", "check"],
+  ])("suggests the US word for %j", (text, us) => {
+    expect(ukSpellingsIn(text).map((found) => found.us)).toEqual([us]);
+  });
+
   it("reads docs prose and skips fenced code", () => {
     const page = [
       "Retry-After is honoured.",
@@ -102,7 +117,7 @@ describe("US spelling in copy (#689)", () => {
       "The `UNAUTHORISED` reason.",
     ].join("\n");
     expect(docFindings("page.mdx", page)).toEqual([
-      { file: "page.mdx", line: 1, word: "honoured", us: "honor" },
+      { file: "page.mdx", line: 1, word: "honoured", us: "honored" },
     ]);
   });
 
@@ -118,19 +133,19 @@ describe("US spelling in copy (#689)", () => {
   it("has no UK spelling in a string under app, lib, components or scripts, or in docs prose", () => {
     const offenders = findings
       .filter(
-        (finding) => !OWNED_ELSEWHERE.some((entry) => entry.us === finding.us),
+        (finding) => !OWNED_ELSEWHERE.some(({ uk }) => uk.test(finding.word)),
       )
       .map(({ file, line, word, us }) => `  ${file}:${line}  ${word} (${us})`);
     expect(
       offenders,
-      `Use the US spelling in brackets:\n${offenders.join("\n")}`,
+      `Use the US spelling in parentheses:\n${offenders.join("\n")}`,
     ).toEqual([]);
   });
 
   it("keeps no exception the owning change has already landed", () => {
     const stale = OWNED_ELSEWHERE.filter(
-      (entry) => !findings.some((finding) => finding.us === entry.us),
-    ).map(({ us, reason }) => `  ${us} (${reason})`);
+      ({ uk }) => !findings.some((finding) => uk.test(finding.word)),
+    ).map(({ uk, reason }) => `  ${uk.source} (${reason})`);
     expect(
       stale,
       `No string spells these the UK way any more; delete the entry from ` +

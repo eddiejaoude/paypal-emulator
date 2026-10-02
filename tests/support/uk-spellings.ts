@@ -7,8 +7,9 @@
  *
  * The spelling classes, as the pairs that reach Studio's copy: `-our` for
  * `-or`, `-ise`/`-isation` for `-ize`/`-ization`, `-ce` for `-se`, `-ogue`
- * for `-og`, `grey` for `gray`, and the single `-l` forms. A word list rather
- * than a pattern, because `/\w+our\b/` also matches "your", "four" and "hour".
+ * for `-og`, `grey` for `gray`, and the `-l`/`-ll` pairs (`fulfil` for
+ * `fulfill`, `labelled` for `labeled`). A word list rather than a pattern,
+ * because `/\w+our\b/` also matches "your", "four" and "hour".
  *
  * Two `cancel` forms are deliberately absent. `cancelled` is a US spelling
  * (Merriam-Webster lists it beside `canceled`), and PayPal's own values spell
@@ -18,35 +19,60 @@
  * has no PayPal value behind it, so it is banned, and so are `labelled` and
  * `modelled`, for the same reason.
  */
-export const UK_SPELLINGS: readonly { uk: RegExp; us: string }[] = [
-  { uk: /\bfulfil(s|ment)?\b/i, us: "fulfill" },
-  { uk: /\bfavour(s|ed|ing|able|ably)?\b/i, us: "favor" },
-  { uk: /\bbehaviour(s|al)?\b/i, us: "behavior" },
-  { uk: /\bcolour(s|ed|ing)?\b/i, us: "color" },
-  { uk: /\bflavour(s|ed)?\b/i, us: "flavor" },
-  { uk: /\bhonour(s|ed|ing)?\b/i, us: "honor" },
-  { uk: /\blicence(s|d)?\b/i, us: "license" },
-  { uk: /\bdefence\b/i, us: "defense" },
-  { uk: /\bcheque(s)?\b/i, us: "check" },
-  { uk: /\bcatalogue(s|d)?\b/i, us: "catalog" },
-  { uk: /\benrolment\b/i, us: "enrollment" },
-  { uk: /\binstalment(s)?\b/i, us: "installment" },
-  { uk: /\bcancelling\b/i, us: "canceling" },
-  { uk: /\blabell(ed|ing)\b/i, us: "labeled" },
-  { uk: /\bmodell(ed|ing)\b/i, us: "modeled" },
-  { uk: /\bgrey(s|ed|ing)?\b/i, us: "gray" },
-  { uk: /\b(un)?authoris(e|es|ed|ing|ation)\b/i, us: "authorize" },
-  { uk: /\bcustomis(e|es|ed|ing|ation)\b/i, us: "customize" },
-  { uk: /\borganis(e|es|ed|ing|ation)\b/i, us: "organize" },
-  { uk: /\bsynchronis(e|es|ed|ing|ation)\b/i, us: "synchronize" },
-  { uk: /\bapologis(e|es|ed|ing)\b/i, us: "apologize" },
-  { uk: /\brecognis(e|es|ed|ing|able|ably)\b/i, us: "recognize" },
-  { uk: /\bnormalis(e|es|ed|ing|ation)\b/i, us: "normalize" },
-  { uk: /\b(de)?serialis(e|es|ed|ing|ation)\b/i, us: "serialize" },
-  { uk: /\bhumanis(e|es|ed|ing)\b/i, us: "humanize" },
+
+/**
+ * Replaces the UK part of a matched word with the US one, keeping the rest
+ * of the word (prefix, inflection, capitals) as written, so a finding names
+ * the exact word to type: `Unauthorised` gives `Unauthorized`, `honoured`
+ * gives `honored`, `DESERIALISATION` gives `DESERIALIZATION`. The replaced
+ * part is never a word's first letter, so it is upper case only when the
+ * whole word is.
+ */
+function swap(ukPart: RegExp, usPart: string): (word: string) => string {
+  return (word) =>
+    word.replace(ukPart, (part) =>
+      part !== part.toLowerCase() ? usPart.toUpperCase() : usPart,
+    );
+}
+
+const ourToOr = swap(/our/i, "or");
+const isToIz = swap(/is(?=(e|es|ed|ing|ation|able|ably)$)/i, "iz");
+const ceToSe = swap(/ce(?=s?$|d$)/i, "se");
+const doubleL = swap(/l(?=ment|s?$)/i, "ll");
+const singleL = swap(/ll/i, "l");
+
+export const UK_SPELLINGS: readonly {
+  uk: RegExp;
+  toUs: (word: string) => string;
+}[] = [
+  { uk: /\bfulfil(s|ment)?\b/i, toUs: doubleL },
+  { uk: /\bfavour(s|ed|ing|able|ably)?\b/i, toUs: ourToOr },
+  { uk: /\bbehaviour(s|al)?\b/i, toUs: ourToOr },
+  { uk: /\bcolour(s|ed|ing)?\b/i, toUs: ourToOr },
+  { uk: /\bflavour(s|ed)?\b/i, toUs: ourToOr },
+  { uk: /\bhonour(s|ed|ing)?\b/i, toUs: ourToOr },
+  { uk: /\blicence(s|d)?\b/i, toUs: ceToSe },
+  { uk: /\bdefence\b/i, toUs: ceToSe },
+  { uk: /\bcheque(s)?\b/i, toUs: swap(/que/i, "ck") },
+  { uk: /\bcatalogue(s|d)?\b/i, toUs: swap(/ue(?=s?$)|u(?=ed$)/i, "") },
+  { uk: /\benrolment\b/i, toUs: doubleL },
+  { uk: /\binstalment(s)?\b/i, toUs: doubleL },
+  { uk: /\bcancelling\b/i, toUs: singleL },
+  { uk: /\blabell(ed|ing)\b/i, toUs: singleL },
+  { uk: /\bmodell(ed|ing)\b/i, toUs: singleL },
+  { uk: /\bgrey(s|ed|ing)?\b/i, toUs: swap(/ey/i, "ay") },
+  { uk: /\b(un)?authoris(e|es|ed|ing|ation)\b/i, toUs: isToIz },
+  { uk: /\bcustomis(e|es|ed|ing|ation)\b/i, toUs: isToIz },
+  { uk: /\borganis(e|es|ed|ing|ation)\b/i, toUs: isToIz },
+  { uk: /\bsynchronis(e|es|ed|ing|ation)\b/i, toUs: isToIz },
+  { uk: /\bapologis(e|es|ed|ing)\b/i, toUs: isToIz },
+  { uk: /\brecognis(e|es|ed|ing|able|ably)\b/i, toUs: isToIz },
+  { uk: /\bnormalis(e|es|ed|ing|ation)\b/i, toUs: isToIz },
+  { uk: /\b(de)?serialis(e|es|ed|ing|ation)\b/i, toUs: isToIz },
+  { uk: /\bhumanis(e|es|ed|ing)\b/i, toUs: isToIz },
 ];
 
-/** One UK spelling found in a string, and the US form that replaces it. */
+/** One UK spelling found in a string, and the US word that replaces it. */
 export interface UkSpelling {
   word: string;
   us: string;
@@ -66,9 +92,9 @@ const PAYPAL_VALUES: Record<string, true> = { UNAUTHORISED: true };
 /** Every UK spelling in `text`, PayPal's own values left alone. */
 export function ukSpellingsIn(text: string): UkSpelling[] {
   const found: UkSpelling[] = [];
-  for (const { uk, us } of UK_SPELLINGS) {
+  for (const { uk, toUs } of UK_SPELLINGS) {
     for (const [word] of text.matchAll(new RegExp(uk.source, "gi"))) {
-      if (PAYPAL_VALUES[word] !== true) found.push({ word, us });
+      if (PAYPAL_VALUES[word] !== true) found.push({ word, us: toUs(word) });
     }
   }
   return found;
