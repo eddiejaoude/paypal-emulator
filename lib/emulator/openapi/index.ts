@@ -53,7 +53,7 @@ import {
 } from "@/lib/emulator/openapi/schema";
 import type {
   BodyVerdict,
-  MisplacedStructure,
+  MisplacedValue,
   Schema,
   Schemas,
 } from "@/lib/emulator/openapi/schema";
@@ -350,42 +350,36 @@ export function specValidationFailure(
   const operation = findOperation(method, segments);
   if (!operation) return null;
   // Orders v2's 400 is the one PayPal decorates with `encType`; every v1
-  // family sends `method` (issue #218). The matched operation names the
-  // family, so nothing here has to guess.
-  //
-  // One measured exception reproduced for one class only: PayPal sends no
-  // link at all when the request body failed deserialisation. The class is
-  // threaded from the walker for a structure where a string belongs
-  // (`structureRefusal`, #662), and not yet for the reverse direction. See
-  // the LinkDecoration comment in lib/emulator/wire.ts (#264).
+  // family sends `method` (issue #218). See the LinkDecoration comment in
+  // lib/emulator/wire.ts (#264), and `deserializerRefusal` below for the v1
+  // deserializer's `links: []`.
   const decoration = operation.id.includes("/v2/checkout/orders")
     ? "encType"
     : "method";
   const { details, misplaced } = verdictOf(operation, segments, body, query);
   return misplaced === null
     ? validationError(details, decoration)
-    : structureRefusal(operation, misplaced, details, decoration);
+    : deserializerRefusal(operation, misplaced, details, decoration);
 }
 
 /** The one Payments v2 route whose deserializer answers in its own envelope. */
 const CAPTURE_REFUND = "POST /v2/payments/captures/{capture_id}/refund";
 
 /**
- * The deserializer's refusal of a structure where a string belongs, in the
- * envelope each family answers it with. `details` is its one
- * MALFORMED_REQUEST_JSON detail; `MisplacedStructure` in
- * lib/emulator/openapi/schema.ts has the measurements behind the name.
+ * The deserializer's refusal of a value it could not read into the declared
+ * type, in the envelope each family answers it with. `details` is its one
+ * detail, MALFORMED_REQUEST_JSON for a structure or INVALID_PARAMETER_VALUE
+ * for a value no boolean is read from; `MisplacedValue` in
+ * lib/emulator/openapi/schema.ts has the measurements behind both.
  *
  *   v1 families           `400 INVALID_REQUEST` with `links: []`, on every
  *                         probe for #662 (Catalog Products, Subscriptions,
  *                         Webhooks), as #264 measured on the deserializer's
- *                         other refusals.
+ *                         other refusals, and for a plan's
+ *                         `quantity_supported: "notbool"` (#732).
  *   Orders v2, Payments   `400 INVALID_REQUEST` KEEPING its
- *   v2                    `information_link`, measured on both for #662.
- *                         The decoration is the family's usual one here;
- *                         sandbox's Payments v2 link carries `encType`
- *                         where this gate sends `method` on every Payments
- *                         v2 400, which #732 tracks.
+ *   v2                    `information_link`, measured on both for #662
+ *                         and #732, with the family's usual decoration.
  *   the capture refund    `400 VALIDATION_ERROR`, verbatim from sandbox for
  *                         `note_to_payer: []`, `custom_id: []`,
  *                         `amount.currency_code: []` and a platform fee's
@@ -396,18 +390,22 @@ const CAPTURE_REFUND = "POST /v2/payments/captures/{capture_id}/refund";
  *                         and a bare-string `information_link`. The
  *                         authorization capture on the same family answers
  *                         the INVALID_REQUEST above, so this is the route's
- *                         and not the family's.
+ *                         and not the family's. The refund declares no
+ *                         boolean, so a structure is all it can refuse here.
  *
  * Invoicing v2 and Vault v3 refuse the sandbox account 403 before
  * validation; they keep their link by inference from the other v2 family.
  */
-function structureRefusal(
+function deserializerRefusal(
   operation: Operation,
-  misplaced: MisplacedStructure,
+  misplaced: MisplacedValue,
   details: ValidationDetail[],
   decoration: LinkDecoration,
 ): EmulatorResponse {
-  if (operation.id === CAPTURE_REFUND) {
+  if (
+    operation.id === CAPTURE_REFUND &&
+    (misplaced.sent === "array" || misplaced.sent === "object")
+  ) {
     const token =
       misplaced.sent === "array"
         ? "Array value (token `JsonToken.START_ARRAY`)"

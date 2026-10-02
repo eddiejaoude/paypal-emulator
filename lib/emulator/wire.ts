@@ -134,17 +134,19 @@ const ERROR_DOCS = "https://developer.paypal.com/api/rest/responses/";
  * where a string belongs answers `MALFORMED_REQUEST_JSON` with `links: []`
  * on the v1 families (Catalog Products, Subscriptions, Webhooks), and with
  * the link KEPT on Orders v2 and Payments v2, so on those two the layer
- * does not decide the link.
+ * does not decide the link. #732 measured the same of a boolean field: a
+ * structure, a fraction or a string no boolean is read from
+ * (`quantity_supported: "notbool"`) is refused alone, with `links: []` on
+ * Subscriptions v1 and the link kept on Orders v2 and Payments v2.
  *
- * That direction is now answered as measured for string fields:
- * `misplacedStructure` in lib/emulator/openapi/schema.ts finds it before
- * the walker runs, and `structureRefusal` in lib/emulator/openapi/index.ts
- * sends a v1 family's answer with no link. The same direction on an
- * `integer`, `number` or `boolean` field (`total_cycles: []`) is
- * unmeasured and left to the walker, whose scalar cases push
- * `INVALID_PARAMETER_SYNTAX` with the family's link; `MisplacedStructure`
- * names that boundary. The first direction is not answered as measured
- * either: the walker's `object` and `array` cases push
+ * Both are now answered as measured: `misplacedValue` in
+ * lib/emulator/openapi/schema.ts finds them before the walker runs, and
+ * `deserializerRefusal` in lib/emulator/openapi/index.ts sends a v1
+ * family's answer with no link. The same direction on an `integer` or
+ * `number` field (`total_cycles: []`) is unmeasured and left to the walker,
+ * whose scalar cases push `INVALID_PARAMETER_SYNTAX` with the family's
+ * link; `MisplacedValue` names that boundary. The first direction is not
+ * answered as measured either: the walker's `object` and `array` cases push
  * `INVALID_PARAMETER_SYNTAX` for a value that is not one, and `detail()`
  * does not carry which case produced it, so the class is known where it is
  * detected and dropped before the envelope is built. The emulator

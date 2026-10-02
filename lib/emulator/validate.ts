@@ -432,8 +432,8 @@ export function validationError(
  * The envelope itself, around details that are already unique.
  *
  * `decoration: null` sends `links: []`, which is what a v1 family answers
- * when its request DESERIALIZER refused the body (#264, #662): see
- * `LinkDecoration` in lib/emulator/wire.ts and `structureRefusal` in
+ * when its request DESERIALIZER refused the body (#264, #662, #732): see
+ * `LinkDecoration` in lib/emulator/wire.ts and `deserializerRefusal` in
  * lib/emulator/openapi/index.ts, its one caller with null.
  */
 export function invalidRequest(

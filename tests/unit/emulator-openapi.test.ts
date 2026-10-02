@@ -469,6 +469,86 @@ describe("the 400 it answers with", () => {
   });
 });
 
+describe("a value where a boolean belongs", () => {
+  const capture = ["v2", "payments", "authorizations", "AUTH-1", "capture"];
+
+  it("is refused alone as a bad value, its value echoed, with no link on a v1 family", () => {
+    // Sandbox, credentialed for #732: the plan's missing billing cycles and
+    // payment preferences went unreported, and the v1 envelope carried
+    // `links: []`, as it does for a structure where a string belongs.
+    const refusal = specValidationFailure(
+      "POST",
+      ["v1", "billing", "plans"],
+      { product_id: "PROD-1", name: "Plan", quantity_supported: "notbool" },
+      NO_QUERY,
+    );
+    expect(refusal?.status).toBe(400);
+    expect(refusal?.body).toStrictEqual({
+      name: "INVALID_REQUEST",
+      message:
+        "Request is not well-formed, syntactically incorrect, or violates schema.",
+      debug_id: expect.stringMatching(/^mock-/),
+      details: [
+        {
+          field: "/quantity_supported",
+          value: "notbool",
+          location: "body",
+          issue: "INVALID_PARAMETER_VALUE",
+          description: "The value of a field is invalid.",
+        },
+      ],
+      links: [],
+    });
+  });
+
+  it("answers with a structure where a string belongs in body order, whichever comes first", () => {
+    const plans = ["v1", "billing", "plans"];
+    expect(
+      violations("POST", plans, { quantity_supported: "notbool", name: [] }),
+    ).toEqual([expect.objectContaining({ field: "/quantity_supported" })]);
+    expect(
+      violations("POST", plans, { name: [], quantity_supported: "notbool" }),
+    ).toEqual([
+      expect.objectContaining({
+        field: "/name",
+        issue: "MALFORMED_REQUEST_JSON",
+      }),
+    ]);
+  });
+
+  it("reads text and integers the way sandbox's deserializer does", () => {
+    // `final_capture` probes, #732: text no boolean is read from is a bad
+    // value; a fraction or a structure is malformed JSON with no `value`.
+    for (const sent of ["notbool", "tRuE", "yes", "1"]) {
+      expect(violations("POST", capture, { final_capture: sent })).toEqual([
+        {
+          field: "/final_capture",
+          value: sent,
+          location: "body",
+          issue: "INVALID_PARAMETER_VALUE",
+          description: "The value of a field is invalid.",
+        },
+      ]);
+    }
+    for (const sent of [1.5, [], {}]) {
+      expect(violations("POST", capture, { final_capture: sent })).toEqual([
+        {
+          field: "/final_capture",
+          location: "body",
+          issue: "MALFORMED_REQUEST_JSON",
+          description: "The request JSON is not well formed.",
+        },
+      ]);
+    }
+    for (const sent of [true, "TRUE", " true", "False", "", "null", 0, -1]) {
+      expect(
+        violations("POST", capture, { final_capture: sent }),
+        JSON.stringify(sent),
+      ).toEqual([]);
+    }
+  });
+});
+
 describe("the body a handler is given", () => {
   const ORDERS = ["v2", "checkout", "orders"];
   const PLANS = ["v1", "billing", "plans"];
@@ -560,6 +640,27 @@ describe("the body a handler is given", () => {
       name: "313",
       description: "true",
     });
+  });
+
+  it("hands a handler the boolean sandbox reads from text or an integer where the document says boolean", () => {
+    // Sandbox accepted each of these on `quantity_supported` and
+    // `final_capture` (#732, credentialed): Jackson trims the text, reads
+    // three spellings of each word, an integer as zero or not, and `""` as
+    // nothing at all.
+    for (const [sent, read] of [
+      [" TRUE", true],
+      ["False", false],
+      [2, true],
+      [0, false],
+      ["", null],
+    ] as const) {
+      const request = { ...plan, quantity_supported: sent };
+      expect(violations("POST", PLANS, request), String(sent)).toEqual([]);
+      expect(documentedBody("POST", PLANS, request)).toEqual({
+        ...plan,
+        quantity_supported: read,
+      });
+    }
   });
 
   it("passes the two verbatim fields on as sent, and only on their own operation", () => {
@@ -941,6 +1042,8 @@ describe("Subscriptions v1", () => {
           "The value of a field does not conform to the expected format.",
       },
     ]);
+    // Sandbox names a boolean that is not one a bad value, not a bad
+    // format (#732, credentialed, `total_required=notbool` on this route).
     expect(
       violations(
         "GET",
@@ -948,7 +1051,7 @@ describe("Subscriptions v1", () => {
         {},
         new URLSearchParams({ total_required: "maybe" }),
       ).map((d) => [d.field, d.issue]),
-    ).toEqual([["total_required", "INVALID_PARAMETER_SYNTAX"]]);
+    ).toEqual([["total_required", "INVALID_PARAMETER_VALUE"]]);
     // A filter spelled out but left blank is a filter that was not applied.
     expect(
       violations("GET", plans, {}, new URLSearchParams({ page_size: "" })),
