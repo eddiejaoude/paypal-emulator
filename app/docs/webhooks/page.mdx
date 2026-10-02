@@ -129,7 +129,9 @@ Three guards keep this from becoming a denial-of-service surface:
   differ: PayPal signs each attempt afresh, and a certificate rotation between
   two attempts of one event must not make the second look like a new delivery.
   Its own signature is still verified before anything is relayed or promoted.
-  Any other body is judged on its own merits and leaves the held row untouched.
+  Any other body wearing that id is acknowledged as a duplicate and dropped,
+  never stored or forwarded, and the held row is untouched: the database keeps
+  one stored delivery per event id.
 
 **One honest limit:** the promotion happens once under concurrency, not across a
 crash. If Studio dies between promoting an event to verified and forwarding it,
