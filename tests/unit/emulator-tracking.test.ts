@@ -508,6 +508,92 @@ describe("PATCH /v2/checkout/orders/{id}/trackers/{tracker_id}", () => {
     expect(unknown.status).toBe(404);
   });
 
+  it("refuses a member with no path instead of answering 204 and changing nothing", async () => {
+    // Measured credentialed on 2026-10-02 (#717), on captured card orders
+    // each carrying one tracker. Sandbox answers a missing, empty, null and
+    // blank `path` alike: 422 UNPROCESSABLE_ENTITY `path`
+    // PATCH_PATH_REQUIRED, location body, and applies nothing, not even a
+    // valid member sent beside it. Before the fix the emulator answered 204.
+    const order = await capturedOrder("ORD-TRK021");
+    await call("POST", ["v2", "checkout", "orders", order.id, "track"], {
+      capture_id: "CAP-TRK021",
+      tracking_number: "2121",
+      carrier: "USPS",
+      items: [{ name: "Mug" }],
+    });
+    const trackerPath = [
+      "v2",
+      "checkout",
+      "orders",
+      order.id,
+      "trackers",
+      "CAP-TRK021-2121",
+    ];
+    const pathRequired = {
+      field: "path",
+      issue: "PATCH_PATH_REQUIRED",
+      location: "body",
+    };
+
+    for (const member of [
+      { op: "replace", value: "CANCELLED" },
+      { op: "replace", path: "", value: "CANCELLED" },
+      { op: "replace", path: null, value: "CANCELLED" },
+      { op: "replace", path: "   ", value: "CANCELLED" },
+    ]) {
+      const res = await call("PATCH", trackerPath, [member]);
+      expect(res.status, JSON.stringify(member)).toBe(422);
+      expect(body(res).name).toBe("UNPROCESSABLE_ENTITY");
+      expect(body(res).details).toEqual([
+        expect.objectContaining(pathRequired),
+      ]);
+    }
+
+    // One refusal per member, in the order sent: a valid member beside the
+    // pathless one is not applied, and an unpatchable path is reported
+    // next to the missing one.
+    const withValid = await call("PATCH", trackerPath, [
+      { op: "replace", value: true },
+      { op: "replace", path: "/items", value: [{ name: "Plate" }] },
+    ]);
+    expect(withValid.status).toBe(422);
+    expect(body(withValid).details).toEqual([
+      expect.objectContaining(pathRequired),
+    ]);
+    const both = await call("PATCH", trackerPath, [
+      { op: "replace", path: "/carrier", value: "DHL" },
+      { op: "replace", value: true },
+    ]);
+    expect(body(both).details).toEqual([
+      expect.objectContaining({ field: "path", issue: "NOT_PATCHABLE" }),
+      expect.objectContaining(pathRequired),
+    ]);
+
+    // Precedence, as sandbox orders it: the missing path is refused ahead
+    // of a status other than CANCELLED in another member, and an
+    // unsupported operation is refused ahead of the missing path.
+    const withBadStatus = await call("PATCH", trackerPath, [
+      { op: "replace", path: "/status", value: "SHIPPED" },
+      { op: "replace", value: true },
+    ]);
+    expect(withBadStatus.status).toBe(422);
+    expect(body(withBadStatus).details).toEqual([
+      expect.objectContaining(pathRequired),
+    ]);
+    const badOp = await call("PATCH", trackerPath, [
+      { op: "copy", value: true },
+    ]);
+    expect(badOp.status).toBe(400);
+    expect(body(badOp).details).toMatchObject([{ field: "/0/op" }]);
+
+    // Nothing was applied: still shipped, still the original items.
+    const unchanged = await call("GET", ["v2", "checkout", "orders", order.id]);
+    expect(at(trackers(unchanged), 0)).toMatchObject({
+      status: "SHIPPED",
+      items: [{ name: "Mug" }],
+    });
+  });
+
   it("boundary, the three answers that moved with the Orders v2 handlerOwned entry", async () => {
     // These three moved in PR #436 as a consequence of
     // `handlerOwned: [["patch", "from"], ["patch", "path"]]` in
