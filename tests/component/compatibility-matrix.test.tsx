@@ -32,7 +32,10 @@ describe("the rendered compatibility matrix", () => {
       .closest("tr");
     expect(row).not.toBeNull();
     if (row === null) return;
-    // The sandbox cell's "A `replace` of `/notify_payer` ..." from #725.
-    expect(within(row).getByText("/notify_payer").tagName).toBe("CODE");
+    // The sandbox cell's "A `replace` of `/notify_payer` ..." from #725. The
+    // row's evidence names the pointer more than once, so every match counts:
+    // a cell printed as one plain string matches none and fails the query.
+    const spans = within(row).getAllByText("/notify_payer");
+    expect(spans.map((span) => span.tagName)).toEqual(spans.map(() => "CODE"));
   });
 });
