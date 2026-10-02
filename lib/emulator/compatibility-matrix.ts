@@ -472,9 +472,12 @@ const ELIGIBILITY_PROBE: SandboxComparison = {
     "field rule with its full path, location and description, the order " +
     "between its layers, its payment_sources cap (100, found by bisection " +
     "on both paths: #758), C2, and repeated bodies, whose detail order " +
-    "changes between requests on both paths. Each refusal is pinned in " +
+    "changes between requests on both paths. Every body it measured " +
+    "answered eligible_in_paypal_network and recommended false, and none " +
+    "named a buyer's email or phone. Each refusal is pinned in " +
     "tests/unit/emulator-find-eligible-methods.test.ts. Not compared: the " +
-    "`links` decoration on the INVALID_REQUEST refusals, the email, phone " +
+    "`links` decoration on the structure layer's MALFORMED_REQUEST_JSON and " +
+    "the constraint's INVALID_PARAMETER_VALUE refusals, the email, phone " +
     "and channel rules, and which well-formed currency codes sandbox " +
     "supports (#703)",
 };
@@ -679,12 +682,11 @@ const ELIGIBILITY_NO_BUYER_COUNTRY =
   "from the request.";
 
 const ELIGIBILITY_NO_ACCOUNT_DETAILS =
-  "include_vault_tokens is accepted and adds nothing: there is no vaulted " +
-  "token to return. include_account_details: true answers as sandbox's " +
-  "account-details path does, with eligible_in_paypal_network and " +
-  "recommended always false: there is no buyer account to recognize. " +
-  "Sandbox answered both false on every body measured, none of which named " +
-  "a buyer's email or phone.";
+  "A buyer sandbox may recognize by email or phone is never recognized " +
+  "offline: with include_account_details: true, eligible_in_paypal_network " +
+  "and recommended are always false, as there is no buyer account to " +
+  "recognize. include_vault_tokens is accepted and adds nothing: there is " +
+  "no vaulted token to return.";
 
 const ELIGIBILITY_NULL_UNIT =
   "A purchase unit that is null is refused 400 purchase_units " +
