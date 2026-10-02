@@ -581,8 +581,18 @@ const TRACKER_PATCH_RUN_624: SandboxComparison = {
     "of the `/status` 400 and behind the operation's refusal, with nothing " +
     "applied, all now as the emulator answers; a member with neither " +
     "`path` nor `value` is 500 INTERNAL_SERVICE_ERROR with no details, " +
-    "which is a recorded difference. Nothing else about this operation has " +
-    "been compared",
+    "which is a recorded difference. The same probe compared the " +
+    "operation and the value (three runs), and three answers differ, " +
+    'which #780 tracks: `[{"op":"copy","value":true}]` is 422 ' +
+    "UNPROCESSABLE_ENTITY `/op` UNSUPPORTED_PATCH_PARAMETER_VALUE at " +
+    "sandbox and 400 INVALID_REQUEST `/0/op` INVALID_PARAMETER_VALUE here; " +
+    "a `remove` passes sandbox's operation check and reaches the path " +
+    "checks (500 INTERNAL_SERVICE_ERROR on `/notify_payer`, 422 " +
+    "NOT_PATCHABLE on `/carrier`, 422 PATCH_PATH_REQUIRED with no `path`), " +
+    "where the emulator refuses it 400 `/0/op`; and a `replace` of " +
+    "`/notify_payer` with no `value` is 500 INTERNAL_SERVICE_ERROR with no " +
+    "details at sandbox, where the emulator answers 204 and stores `false`. " +
+    "Nothing else about this operation has been compared",
 };
 
 // ─── The contract scenarios, by the name they carry ──────────────────────────
