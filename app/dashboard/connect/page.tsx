@@ -1,4 +1,11 @@
-import { getMode, getMockPublicUrl, getForwardUrl } from "@/lib/env";
+import {
+  getMode,
+  getMockPublicUrl,
+  getForwardUrl,
+  getProxyBaseUrl,
+  getStudioOrigin,
+} from "@/lib/env";
+import { SDK_SHIM_CORE_PATH } from "@/lib/sdk-shim/protocol";
 import { getTunnelState } from "@/lib/tunnel";
 import { ConnectWizard } from "@/components/dashboard/connect-wizard";
 
@@ -26,6 +33,8 @@ export default async function ConnectPage() {
       <ConnectWizard
         mode={await getMode()}
         mockUrl={getMockPublicUrl()}
+        proxyUrl={getProxyBaseUrl()}
+        sdkShimUrl={`${getStudioOrigin()}${SDK_SHIM_CORE_PATH}`}
         forwardUrl={getForwardUrl()}
         tunnelWebhookId={getTunnelState().webhookId}
       />

@@ -87,7 +87,7 @@ export function TunnelDetails({
         </div>
         {syncError && (
           <p className="text-xs text-amber-400 break-words">
-            Auto-sync failed: {syncError} — the dashboard may be showing stale
+            Auto-sync failed: {syncError}. The dashboard may be showing stale
             data. Use the Sync button to retry.
           </p>
         )}

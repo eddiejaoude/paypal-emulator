@@ -3,17 +3,17 @@
 import { useId, type ReactNode } from "react";
 import {
   CrossIcon,
-  retryNote,
   StatusChip,
-} from "@/components/dashboard/journey-visuals";
-import type {
-  ChipState,
-  JourneyEvent,
-  Snippet,
-  StepEvidence,
-  StepHelp,
-  StepState,
-  Tone,
+} from "@/components/dashboard/journey-status-chip";
+import {
+  retryNote,
+  type ChipState,
+  type JourneyEvent,
+  type Snippet,
+  type StepEvidence,
+  type StepHelp,
+  type StepState,
+  type Tone,
 } from "@/lib/journey-model";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { CopyButton } from "@/components/ui/copy-button";

@@ -1,33 +1,45 @@
 import type { Metadata } from "next";
-import { countPayouts, getPayoutBatches } from "@/lib/payout-store";
+import { getPayoutBatchesPage } from "@/lib/payout-store";
 import { isOffline } from "@/lib/env";
-import { fmtCurrency, fmtDateTimeMedium } from "@/lib/format";
+import { fmtCurrency, fmtCurrencyList, fmtDateTimeMedium } from "@/lib/format";
 import { PayoutBatchActions } from "@/components/dashboard/payout-actions";
 import { PayoutBatchStatusChip } from "@/components/dashboard/payout-status-chip";
 import { ClickableTr } from "@/components/ui/clickable-tr";
 import { RovingRowsProvider } from "@/components/ui/roving-rows";
 import { EmptyRow } from "@/components/ui/empty-state";
+import { Pagination } from "@/components/ui/pagination";
 import { navLabel } from "@/components/layout/nav-items";
 import { MoneyCell } from "@/components/ui/money-cell";
 
 export const metadata: Metadata = { title: navLabel("payouts") };
 
-/** Batches listed at once; the headline figures are SQL counts. */
-const BATCH_ROWS = 100;
+/**
+ * Batches per page. The headline figures and the pager's total are SQL
+ * counts, so this bounds what is RENDERED without making any figure on the
+ * page depend on it.
+ */
+const PAGE_SIZE = 100;
 
 /**
  * The Payouts page: every emulated Payouts v1 batch, with the time-travel
- * step its status allows. The batch is where the lifecycle lives; the items
- * (and their own outcomes) are on the batch's page.
+ * step its status allows, a page at a time. The batch is where the lifecycle
+ * lives; the items (and their own outcomes) are on the batch's page.
  */
-export default async function PayoutsPage() {
-  const [batches, { batches: total, pending, paidOut }, offline] =
+export default async function PayoutsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ page?: string }>;
+}) {
+  const { page: pageParam } = await searchParams;
+  const requestedPage = Math.max(1, parseInt(pageParam ?? "1", 10) || 1);
+
+  const [{ batches, total, pending, paidOut, currency, page }, offline] =
     await Promise.all([
-      getPayoutBatches(BATCH_ROWS),
-      countPayouts(),
+      // Clamped to the last page by the read itself, which is the only place
+      // the total is known before the rows are.
+      getPayoutBatchesPage(requestedPage, PAGE_SIZE),
       isOffline(),
     ]);
-  const currency = batches[0]?.currency ?? "USD";
 
   return (
     <div className="flex flex-col gap-8 p-4 sm:p-6 lg:p-8">
@@ -35,8 +47,8 @@ export default async function PayoutsPage() {
         <h1 className="text-xl font-semibold text-zinc-50">Payouts</h1>
         <p className="mt-1 text-sm text-zinc-400">
           {total === 0
-            ? "Payouts v1, emulated offline — create a batch, then walk it through PROCESSING to SUCCESS."
-            : `${pending} of ${total} batches still in flight, ${fmtCurrency(paidOut, currency)} actually paid out.`}
+            ? "Payouts v1, emulated offline: create a batch, then walk it through PROCESSING to SUCCESS."
+            : `${pending} of ${total} batches still in flight, ${fmtCurrencyList(paidOut, currency)} actually paid out.`}
         </p>
       </div>
 
@@ -79,7 +91,7 @@ export default async function PayoutsPage() {
                   hint={
                     offline
                       ? "POST /api/mock/v1/payments/payouts to create one, or load sample data in Settings."
-                      : "Payouts are emulated offline — switch to offline mode to explore them."
+                      : "Payouts are emulated offline. Switch to offline mode to explore them."
                   }
                 />
               )}
@@ -125,12 +137,14 @@ export default async function PayoutsPage() {
             </tbody>
           </table>
         </div>
-        <div className="border-t border-zinc-800 px-5 py-3">
-          <p className="text-xs text-zinc-400">
-            {total} batches · completing a batch settles every item and fires
-            each item&apos;s event before PAYMENT.PAYOUTSBATCH.SUCCESS
-          </p>
-        </div>
+        <Pagination
+          page={page}
+          pageSize={PAGE_SIZE}
+          total={total}
+          basePath="/dashboard/payouts"
+          label="payout batches"
+          hint="completing a batch settles every item and fires each item's event before PAYMENT.PAYOUTSBATCH.SUCCESS"
+        />
       </div>
     </div>
   );

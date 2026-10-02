@@ -19,6 +19,7 @@ import {
 } from "@/lib/activity-store";
 import { listPayments, listWebhookEvents, listSubscribers } from "@/lib/paypal";
 import { SUBSCRIPTION_STATUS_PRESENTATION } from "@/lib/subscription-status";
+import { subscriberHref } from "@/lib/subscriber-href";
 import { paypalIdFor } from "@/types";
 import type { ActivityItem, ActivityStatus } from "@/types";
 
@@ -112,7 +113,7 @@ export async function getActivityItems(
       sub: e.status === "BLOCKED" ? `blocked · ${e.resourceId}` : e.resourceId,
       title:
         e.status === "BLOCKED"
-          ? "Studio refused to forward this delivery — its signature did not verify. It was never sent to your app."
+          ? "Studio refused to forward this delivery: its signature did not verify. It was never sent to your app."
           : undefined,
       href: "/dashboard/webhooks",
       timestamp: e.timestamp,
@@ -130,7 +131,7 @@ export async function getActivityItems(
       kind: "subscriber",
       label: s.email.split("@")[0] ?? s.email,
       sub: s.planName,
-      href: "/dashboard/subscriptions",
+      href: subscriberHref(s.id),
       timestamp: s.createdAt,
       status:
         SUBSCRIBER_STATUS[SUBSCRIPTION_STATUS_PRESENTATION[s.status].color],

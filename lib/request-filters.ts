@@ -17,7 +17,15 @@
 
 import { REPLAY_METHODS, type ReplayMethod } from "@/lib/replay";
 import { isErrorGroupId } from "@/lib/error-groups";
+import { fmtIsoLondon } from "@/lib/format";
+import {
+  healthFilterLabel,
+  parseHealthFilter,
+  type ApiOutcome,
+  type HealthFilter,
+} from "@/lib/health-history";
 import { isResourceKind, type ResourceKind } from "@/lib/request-correlation";
+import { firstParam } from "@/lib/search-params";
 
 /** Where the proxy forwarded a call (app/api/paypal/[...path]/route.ts). */
 export const REQUEST_TARGETS = ["emulator", "sandbox", "cassette"] as const;
@@ -113,7 +121,36 @@ export interface ApiLogFilter {
    * that group counted. A hash of the group's key, not an id a call carries.
    */
   errorGroup?: string;
+  /**
+   * One outcome the Health page counted (#353), as `api:<outcome>`, with the
+   * window it was counted in as `from` and `to`. The three keys arrive and
+   * leave together: the parser drops a partial or malformed set whole, and
+   * the chip and the header remove all three at once.
+   */
+  health?: ApiHealthParam;
+  /** Where the counted window starts, an ISO instant. Only with `health`. */
+  from?: string;
+  /** Where the counted window ends, exclusive. Only with `health`. */
+  to?: string;
   since?: SinceWindow;
+}
+
+/** The Health page's name for one counted API outcome (lib/health-history.ts). */
+export type ApiHealthParam = `api:${ApiOutcome | "all"}`;
+
+/** The Health filter a filter's `health`, `from` and `to` name together. */
+export type ApiHealthFilter = Extract<HealthFilter, { metric: "api" }>;
+
+/**
+ * The Health filter these keys name, or undefined. Read through the Health
+ * page's own parser, so a filter built by hand is held to the same rule as
+ * one read from a URL.
+ */
+export function apiHealthFilter(
+  filter: ApiLogFilter,
+): ApiHealthFilter | undefined {
+  const health = parseHealthFilter(filter);
+  return health?.metric === "api" ? health : undefined;
 }
 
 export type ApiLogFilterKey = keyof ApiLogFilter;
@@ -135,40 +172,26 @@ export const FILTER_KEYS = [
   "kind",
   "requestId",
   "errorGroup",
+  "health",
+  "from",
+  "to",
   "since",
 ] as const satisfies readonly ApiLogFilterKey[];
 
 /**
- * The longest filter value read from the URL.
- *
- * No id Studio stores approaches it (an order id is 17 characters, the
- * column caps at 64), so slicing here cannot turn one id into another: a
- * value this long matches nothing before and after the slice. What it stops
- * is an arbitrarily large query string travelling into a query.
+ * Keys that only mean something beside another key and leave with it: an id
+ * string is only unique within a kind, and a counted outcome only within its
+ * window. None is ever a filter, or a chip, on its own.
  */
-export const MAX_FILTER_VALUE = 256;
+const COMPANIONS: Partial<Record<ApiLogFilterKey, readonly ApiLogFilterKey[]>> =
+  {
+    resource: ["kind"],
+    health: ["from", "to"],
+  };
+const COMPANION_KEYS: readonly ApiLogFilterKey[] =
+  Object.values(COMPANIONS).flat();
 
 export type SearchParamsRecord = Record<string, string | string[] | undefined>;
-
-/**
- * One value from a query parameter that may legally arrive repeated.
- *
- * Next types a search parameter `string | string[] | undefined`, and
- * `?resource=a&resource=b` really does arrive as an array: reading it as a
- * string threw a TypeError and rendered the error boundary blaming a
- * corrupted data file (found in review). The first value wins, because a
- * list is one question asked twice. Blank is absent: an empty `?resource=`
- * is not a filter on the empty string, which would match nothing and then
- * say so as though a real id had come up dry.
- */
-export function firstParam(
-  value: string | string[] | undefined,
-): string | undefined {
-  const raw = Array.isArray(value) ? value[0] : value;
-  const trimmed = raw?.trim();
-  if (!trimmed) return undefined;
-  return trimmed.slice(0, MAX_FILTER_VALUE);
-}
 
 function oneOf<T extends string>(
   allowed: readonly T[],
@@ -181,13 +204,23 @@ function oneOf<T extends string>(
  * The filter a URL asks for. A value this build does not recognise (a method
  * the proxy never records, a status group or window that does not exist) is
  * dropped rather than trusted, because it arrived in a URL; the chips then
- * show exactly what was applied.
+ * show exactly what was applied. A blank parameter is no filter (firstParam):
+ * an empty `?resource=` is not a filter on the empty string, which would
+ * match nothing and then say so as though a real id had come up dry.
  */
 export function parseApiLogFilter(params: SearchParamsRecord): ApiLogFilter {
   const text = (key: ApiLogFilterKey) => firstParam(params[key]);
   const resource = text("resource");
   const kind = text("kind");
   const errorGroup = text("errorGroup");
+  // Only an API outcome is this page's to answer; a webhook one is the
+  // Webhooks page's, and is dropped here like any malformed filter.
+  const parsed = parseHealthFilter({
+    health: text("health"),
+    from: text("from"),
+    to: text("to"),
+  });
+  const health = parsed?.metric === "api" ? parsed : undefined;
   return compact({
     q: text("q"),
     method: oneOf(REPLAY_METHODS, text("method")?.toUpperCase()),
@@ -203,6 +236,9 @@ export function parseApiLogFilter(params: SearchParamsRecord): ApiLogFilter {
     // up, the same as an unknown kind.
     errorGroup:
       errorGroup && isErrorGroupId(errorGroup) ? errorGroup : undefined,
+    health: health && `api:${health.outcome}`,
+    from: health?.range.from,
+    to: health?.range.to,
     since: oneOf(SINCE_OPTIONS, text("since")),
   });
 }
@@ -249,13 +285,14 @@ export function hasApiLogFilter(filter: ApiLogFilter): boolean {
 }
 
 /**
- * The id lookup the page describes in its own header, with the links that
- * belong to an id, rather than as a chip: the one id a payment timeline, a
- * journey, a Correlation panel or the recurring-error inbox links here with.
- * A resource (with its kind) when there is one, else a request id, else an
- * error group.
+ * The lookup the page describes in its own header, with the links that belong
+ * to it, rather than as a chip: the one id a payment timeline, a journey, a
+ * Correlation panel or the recurring-error inbox links here with, or the one
+ * count the Health page links here with. A resource (with its kind) when
+ * there is one, else a request id, else an error group, else a health count
+ * (with its window).
  *
- * Exactly one id, never two: with `?resource=` and `?requestId=` together the
+ * Exactly one, never two: with `?resource=` and `?requestId=` together the
  * header names the resource, so the request id is an ordinary chip the reader
  * can see and remove. Hiding it too left a narrower list than the header
  * claimed, with no way to drop the second id but Show all requests (review of
@@ -263,18 +300,18 @@ export function hasApiLogFilter(filter: ApiLogFilter): boolean {
  */
 export function idLookup(
   filter: ApiLogFilter,
-): "resource" | "requestId" | "errorGroup" | undefined {
+): "resource" | "requestId" | "errorGroup" | "health" | undefined {
   if (filter.resource !== undefined) return "resource";
   if (filter.requestId !== undefined) return "requestId";
   if (filter.errorGroup !== undefined) return "errorGroup";
+  if (filter.health !== undefined) return "health";
   return undefined;
 }
 
-/** The keys the header describes: a resource carries its kind with it. */
+/** The keys the header describes: the lookup and its companions. */
 function idLookupKeys(filter: ApiLogFilter): readonly ApiLogFilterKey[] {
   const lookup = idLookup(filter);
-  if (lookup === "resource") return ["resource", "kind"];
-  return lookup ? [lookup] : [];
+  return lookup ? [lookup, ...(COMPANIONS[lookup] ?? [])] : [];
 }
 
 /**
@@ -308,6 +345,9 @@ export const FILTER_LABELS: Record<ApiLogFilterKey, string> = {
   kind: "Resource kind",
   requestId: "PayPal-Request-Id",
   errorGroup: "Error group",
+  health: "Health count",
+  from: "From",
+  to: "To",
   since: "Time",
 };
 
@@ -321,32 +361,56 @@ export interface ActiveFilter {
 }
 
 /**
- * Every applied filter except the id lookup (idLookupKeys, which the page
+ * Every applied filter except the lookup (idLookupKeys, which the page
  * describes in its own header), in FILTER_KEYS order, each with the link that
- * removes it and keeps the rest.
+ * removes it, its companions with it, and keeps the rest.
  */
 export function activeFilters(filter: ApiLogFilter): ActiveFilter[] {
   const lookup = idLookupKeys(filter);
   return FILTER_KEYS.flatMap((key) => {
     const value = filter[key];
-    if (value === undefined || lookup.includes(key)) return [];
+    if (
+      value === undefined ||
+      lookup.includes(key) ||
+      COMPANION_KEYS.includes(key)
+    ) {
+      return [];
+    }
+    const without: LooseFilter = { ...filter, [key]: undefined };
+    for (const companion of COMPANIONS[key] ?? [])
+      without[companion] = undefined;
     return [
       {
         key,
         label: FILTER_LABELS[key],
-        value: displayValue(key, value),
-        removeHref: apiLogFilterHref(compact({ ...filter, [key]: undefined })),
+        value: displayValue(filter, key, value),
+        removeHref: apiLogFilterHref(compact(without)),
       },
     ];
   });
 }
 
-function displayValue(key: ApiLogFilterKey, value: string): string {
+function displayValue(
+  filter: ApiLogFilter,
+  key: ApiLogFilterKey,
+  value: string,
+): string {
   const status = key === "status" ? oneOf(STATUS_FILTERS, value) : undefined;
   if (status) return STATUS_FILTER_LABELS[status];
   const since = key === "since" ? oneOf(SINCE_OPTIONS, value) : undefined;
   if (since) return SINCE_LABELS[since];
+  const health = key === "health" ? apiHealthFilter(filter) : undefined;
+  if (health) return healthCountLabel(health);
   return value;
+}
+
+/**
+ * "Not found, 2026-10-01 10:00 to 2026-10-01 11:00 (Europe/London)":
+ * one Health count with the window it was counted in, for the chip and the
+ * header alike.
+ */
+export function healthCountLabel(health: ApiHealthFilter): string {
+  return `${healthFilterLabel(health)}, ${fmtIsoLondon(health.range.from)} to ${fmtIsoLondon(health.range.to)} (Europe/London)`;
 }
 
 // ─── Saved views ─────────────────────────────────────────────────────────────

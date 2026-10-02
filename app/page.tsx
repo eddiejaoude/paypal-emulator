@@ -7,10 +7,9 @@ import { LANDING_CARDS } from "@/lib/features";
 import { FAILURE_SCENARIO_COUNT } from "@/lib/emulator/scenario-cents";
 
 export const metadata: Metadata = {
-  title:
-    "PayPal Studio — the local developer dashboard for PayPal integrations",
+  title: "PayPal Studio: the local developer dashboard for PayPal integrations",
   description:
-    "Open-source local dashboard for your PayPal integration: inspect payments, subscriptions, and webhooks, fire real API calls, and rehearse every failure — fully offline, with no PayPal account.",
+    "Open-source local dashboard for your PayPal integration: inspect payments, subscriptions, and webhooks, fire real API calls, and rehearse every failure, fully offline, with no PayPal account.",
 };
 
 /**
@@ -73,22 +72,22 @@ const DATA_FLOW: Array<{ mode: string; detail: string }> = [
   {
     mode: "Local emulator",
     detail:
-      "No PayPal account, and no call from the dashboard, the emulator or your integration reaches PayPal — it all answers on your machine. Saving a sandbox app is the one exception: Studio verifies the pair with PayPal before storing it.",
+      "No PayPal account, and no call from the dashboard, the emulator or your integration reaches PayPal. It all answers on your machine. Saving a sandbox app is the one exception: Studio verifies the pair with PayPal before storing it.",
   },
   {
     mode: "PayPal sandbox",
     detail:
-      "Your API calls go to PayPal's sandbox as the sandbox app you selected, like any integration — simulated money, never real. Poll mode, which needs this target, calls PayPal on an interval.",
+      "Your API calls go to PayPal's sandbox as the sandbox app you selected, like any integration: simulated money, never real. Poll mode, which needs this target, calls PayPal on an interval.",
   },
   {
     mode: "Tunnel",
     detail:
-      "Webhook traffic reaches you through a Cloudflare tunnel — one route, and only while it runs.",
+      "Webhook traffic reaches you through a Cloudflare tunnel: one route, and only while it runs.",
   },
   {
     mode: "Every mode",
     detail:
-      "The database is a local SQLite file, and your sandbox credentials live in .studio/state.json — plaintext, 0600, on your machine only. There is no .env.local credential path.",
+      "The database is a local SQLite file, and your sandbox credentials live in .studio/state.json: plaintext, 0600, on your machine only. There is no .env.local credential path.",
   },
 ];
 
@@ -99,7 +98,7 @@ const RESULTS: Array<{ title: string; desc: string }> = [
   },
   {
     title: "An unhappy path you've already survived",
-    desc: "Declines, retries, disputes, and failed renewals rehearsed deterministically — not discovered by your first real customer.",
+    desc: "Declines, retries, disputes, and failed renewals rehearsed deterministically, not discovered by your first real customer.",
   },
   {
     title: "A webhook handler you trust",
@@ -110,7 +109,7 @@ const RESULTS: Array<{ title: string; desc: string }> = [
   },
   {
     title: "Onboarding that's just git clone",
-    desc: "Everyone who clones your repo gets the same offline PayPal with seeded data — no shared sandbox credentials, no flaky first day.",
+    desc: "Everyone who clones your repo gets the same offline PayPal with seeded data: no shared sandbox credentials, no flaky first day.",
   },
 ];
 
@@ -188,7 +187,7 @@ export default function Home() {
           <p className="mt-5 max-w-2xl text-base leading-relaxed text-zinc-400 sm:text-lg">
             Think Prisma Studio, but for payments: run Studio beside your app to
             inspect orders, subscriptions, and webhooks, fire real API calls,
-            and rehearse every failure —{" "}
+            and rehearse every failure,{" "}
             <span className="text-zinc-200">
               fully offline, with no PayPal account
             </span>
@@ -220,7 +219,7 @@ export default function Home() {
               install{"\n"}
               <span className="text-zinc-500">$</span> npm run dev{"  "}
               <span className="text-zinc-400">
-                # boots offline with sample data — no credentials needed
+                # boots offline with sample data: no credentials needed
               </span>
             </code>
           </pre>
@@ -262,7 +261,7 @@ export default function Home() {
           <p className="mt-2 max-w-2xl text-sm leading-relaxed text-zinc-400">
             Studio runs on your machine and binds to{" "}
             <code className="font-mono text-zinc-300">127.0.0.1</code>. What
-            talks to the outside world depends on the mode you are in — and
+            talks to the outside world depends on the mode you are in, and
             nothing but PayPal and the tunnel you start ever does.
           </p>
           <dl className="mt-6 grid gap-px overflow-hidden rounded-xl border border-zinc-800 bg-zinc-800 sm:grid-cols-2">

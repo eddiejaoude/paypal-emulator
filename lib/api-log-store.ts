@@ -10,6 +10,7 @@ import {
   SINCE_WINDOWS_MS,
   type ApiLogFilter,
   type StatusFilter,
+  apiHealthFilter,
 } from "./request-filters";
 import { MOCK_REQUEST_ID_PREFIX } from "./sample-ids";
 import {
@@ -20,11 +21,14 @@ import {
   type ResourceRef,
 } from "./request-correlation";
 import {
+  callOutcome,
+  CONNECTION_TEST_LOG_ID_PREFIX,
   groupFailures,
   isFailedStatus,
   type ErrorGroup,
   type ErrorInbox,
 } from "./error-groups";
+import type { ApiOutcome, TimeRange } from "./health-history";
 
 /**
  * Recorded API requests — everything that flows through the /api/paypal
@@ -86,6 +90,13 @@ const MAX_LOGS = 500;
 
 /** How many inserts pass between trims. */
 const PRUNE_EVERY = 50;
+
+/**
+ * What the recording proxy appends to a body it cut at its storage cap, so a
+ * reader can tell a stored body was truncated before trying to parse it
+ * (the sandbox comparison refuses one by name, lib/emulator/contract-compare.ts).
+ */
+export const TRUNCATED_SUFFIX = "… [truncated]";
 
 function rowToEntry(row: Row): ApiLogEntry {
   return {
@@ -331,12 +342,20 @@ export async function getApiLogs(limit = 100): Promise<ApiLogEntry[]> {
 // substring and JSON predicates no b-tree can answer; they are bounded by the
 // same cap.
 //
-// The error group (#355) has no column at all: its handle is a hash of the
-// group's key, so it is resolved first from getErrorInbox, the same
-// request-cached read of the ERROR_INBOX_WINDOW newest rows the inbox page
-// renders, and enters the WHERE as the primary keys that group counted. The
-// page that counted a group and the page that lists it therefore read the
-// same rows, and the other filters narrow that group like any other list.
+// Two filters have no column at all, and are resolved to primary keys before
+// the WHERE is built:
+//
+//   • the error group (#355): its handle is a hash of the group's key, so it
+//     is resolved from getErrorInbox, the same request-cached read of the
+//     ERROR_INBOX_WINDOW newest rows the inbox page renders
+//     (errorGroupMemberIds). The page that counted a group and the page that
+//     lists it therefore read the same rows;
+//   • the health count (#353): a range on idx_al_created_at, then classified
+//     in memory by the rule the count used, because the class reads
+//     identifiers inside a failed body (healthMemberIds).
+//
+// Each enters the WHERE as `id IN (...)`, so the other filters narrow a group
+// or a count like any other list.
 //
 // A second read sits beside this one and is deliberately not one of its
 // filters: the calls one recording session captured (getApiLogsForSession,
@@ -395,14 +414,15 @@ const ERROR_CODE_SQL = `(CASE WHEN response_body LIKE ? ${LIKE_ESCAPE}
  * and a store that silently dropped a blank value would answer an id lookup
  * with the whole table.
  *
- * `groupMembers` is what `filter.errorGroup` resolved to (errorGroupMemberIds),
- * passed in because that lookup is a read and this function is not. The
- * caller answers an empty group itself: `id IN ()` is not SQL.
+ * `members` is what `filter.errorGroup` and the health count resolved to
+ * (errorGroupMemberIds, healthMemberIds), one id list each, passed in
+ * because those lookups are reads and this function is not. The caller
+ * answers an empty list itself: `id IN ()` is not SQL.
  */
 function filterWhere(
   filter: ApiLogFilter,
   now: string,
-  groupMembers?: readonly string[],
+  members: readonly (readonly string[])[],
 ): { sql: string; args: InValue[] } {
   const clauses: string[] = [];
   const args: InValue[] = [];
@@ -465,9 +485,9 @@ function filterWhere(
     clauses.push("request_id = ?");
     args.push(filter.requestId);
   }
-  if (groupMembers !== undefined) {
-    clauses.push(`id IN (${groupMembers.map(() => "?").join(", ")})`);
-    args.push(...groupMembers);
+  for (const ids of members) {
+    clauses.push(`id IN (${ids.map(() => "?").join(", ")})`);
+    args.push(...ids);
   }
   if (filter.since !== undefined) {
     clauses.push("created_at >= ?");
@@ -547,15 +567,23 @@ export async function getApiLogPage(
   window: { limit: number; offset: number },
 ): Promise<ApiLogPage> {
   const db = await getDb();
-  // An error group is resolved to the calls it counted before the WHERE is
-  // built: its handle is a hash no column holds. A group that is gone (aged
-  // out, or a handle from another Studio) matches nothing, whatever else is
-  // filtered on.
-  const members =
+  // An error group and a health count are resolved to the calls they counted
+  // before the WHERE is built: neither is a column. One that matches nothing
+  // (a group aged out, a handle from another Studio, a window pruned away)
+  // matches nothing whatever else is filtered on.
+  const health = apiHealthFilter(filter);
+  const [groupMembers, healthMembers] = await Promise.all([
     filter.errorGroup === undefined
       ? undefined
-      : await errorGroupMemberIds(filter.errorGroup);
-  if (members?.length === 0) return { logs: [], total: 0 };
+      : errorGroupMemberIds(filter.errorGroup),
+    health === undefined
+      ? undefined
+      : healthMemberIds(db, health.outcome, health.range),
+  ]);
+  const members = [groupMembers, healthMembers].filter(
+    (ids) => ids !== undefined,
+  );
+  if (members.some((ids) => ids.length === 0)) return { logs: [], total: 0 };
   const where = filterWhere(filter, nowIso(), members);
   const [result, count] = await Promise.all([
     db.execute({
@@ -573,6 +601,58 @@ export async function getApiLogPage(
     logs: result.rows.map(rowToEntry),
     total: Number(count.rows[0]?.count ?? 0),
   };
+}
+
+/**
+ * The retained proxy calls in a window with one outcome, newest first: the
+ * rows behind a count on the Health page (#353).
+ *
+ * Classified here with the same rule the count was (callOutcome), and in
+ * memory for the reason the error inbox groups in memory: the class reads
+ * the identifiers inside a failed response body, which no column holds. The
+ * window is a range on idx_al_created_at. Studio's own connection test and
+ * the seeded samples are left out, as they are from the counts.
+ *
+ * No LIMIT: the range and the table's own bound (pruneApiLogs) already cap
+ * the read, and a fixed row limit would be smaller than what the table can
+ * hold, because a call an open recording or a saved journey depends on is
+ * exempt from the cap. Cutting the read short would drop retained calls
+ * from the list and undercount it, and the Health page would then blame the
+ * gap on pruning.
+ *
+ * The counts outlive the rows: this table keeps the newest MAX_LOGS calls and
+ * the history keeps fourteen days, so a window can list fewer calls than it
+ * counted. The Health page says so beside every link.
+ */
+async function healthMemberIds(
+  db: Client,
+  outcome: ApiOutcome | "all",
+  range: TimeRange,
+): Promise<string[]> {
+  const result = await db.execute({
+    sql: `SELECT id, status,
+                 CASE WHEN status = 0 OR status >= 400
+                      THEN response_body ELSE '' END AS response_body
+            FROM api_logs
+           WHERE created_at >= ? AND created_at < ?
+             AND id NOT LIKE ? ${LIKE_ESCAPE}
+             AND id NOT LIKE ? ${LIKE_ESCAPE}
+           ORDER BY created_at DESC, id`,
+    args: [
+      range.from,
+      range.to,
+      likeStartsWith(MOCK_REQUEST_ID_PREFIX),
+      likeStartsWith(CONNECTION_TEST_LOG_ID_PREFIX),
+    ],
+  });
+  return result.rows
+    .filter(
+      (row) =>
+        outcome === "all" ||
+        callOutcome(Number(row.status), String(row.response_body ?? "")) ===
+          outcome,
+    )
+    .map((row) => String(row.id));
 }
 
 /** Enough of a recorded call to list it beside the resource it named. */

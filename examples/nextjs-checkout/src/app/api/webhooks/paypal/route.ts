@@ -126,6 +126,7 @@ export async function POST(request: Request): Promise<Response> {
     verification = await verifyWebhookDelivery({
       eventJson: rawBody,
       headers: request.headers,
+      requestId,
       target: webhookVerificationTarget(request.headers),
     });
   } catch (error: unknown) {

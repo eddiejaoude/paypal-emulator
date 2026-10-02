@@ -47,9 +47,6 @@ test.describe("Webhooks page", () => {
   test("shows and associates a delivery explanation for keyboard users", async ({
     page,
   }) => {
-    if (process.env.PW_PR_EVIDENCE === "1") {
-      await page.setViewportSize({ width: 1440, height: 900 });
-    }
     await page.goto("/dashboard/webhooks");
     const trigger = page
       .locator("tbody")
@@ -65,11 +62,6 @@ test.describe("Webhooks page", () => {
     await expect(explanation).toBeVisible();
     await expect(explanation).not.toBeEmpty();
     await expect(trigger).toBeFocused();
-    if (process.env.PW_PR_EVIDENCE === "1") {
-      await page.screenshot({
-        path: "test-results/pr-evidence/after/webhook-status-explanation.png",
-      });
-    }
     await expect(trigger).not.toHaveAttribute("title", /.+/);
 
     await page.keyboard.press("Escape");

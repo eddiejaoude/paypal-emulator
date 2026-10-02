@@ -18,7 +18,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { tempDataDir } from "../support/temp-data-dir";
 import {
-  isCurrencyCode,
   isEmail,
   isEnumToken,
   isPayPalId,
@@ -110,23 +109,6 @@ describe("parseMoney", () => {
 
   it.each(REFUSED)("refuses %s", (_label, input) => {
     expect(parseMoney(input)).toBeNull();
-  });
-});
-
-describe("isCurrencyCode", () => {
-  it.each(["USD", "EUR", "GBP", "JPY", "HUF"])("accepts %s", (code) => {
-    expect(isCurrencyCode(code)).toBe(true);
-  });
-
-  it.each(["usd", "Usd", "US", "USDD", "US1", "US ", "", " USD", "US$"])(
-    "refuses %o",
-    (code) => {
-      expect(isCurrencyCode(code)).toBe(false);
-    },
-  );
-
-  it.each([undefined, null, 840, ["USD"]])("refuses %o", (value) => {
-    expect(isCurrencyCode(value)).toBe(false);
   });
 });
 

@@ -196,6 +196,24 @@ function failureClass(status: number, identifiers: string[]): FailureClass {
 }
 
 /**
+ * What one recorded call came to: success, or the failure class the inbox
+ * would file it under. The same rule the inbox groups by, so the health
+ * history (#353) counts a failed call in exactly the class its error group
+ * names. `responseBody` is the stored copy: classifying anything longer would
+ * let the count and a later read of the same row disagree.
+ */
+export function callOutcome(
+  status: number,
+  responseBody: string,
+): "success" | FailureClass {
+  if (!isFailedStatus(status)) return "success";
+  return failureClass(
+    status,
+    status === 0 ? [] : errorIdentifiers(responseBody),
+  );
+}
+
+/**
  * A short, stable name for a group key: two 32-bit FNV-1a passes with
  * different offset bases, as 16 hex characters. Not a security boundary, only
  * a URL-sized handle; the key it names is recomputed on every read, so a

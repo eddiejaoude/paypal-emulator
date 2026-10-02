@@ -21,7 +21,9 @@ export default async function SuccessPage({ searchParams }: SuccessPageProps) {
   const tokenValue = (await searchParams).token;
   const orderId = typeof tokenValue === "string" ? tokenValue : "";
   const target = await checkoutOrderTarget(orderId);
-  const order = target ? await getOrder(orderId, target) : null;
+  const order = target
+    ? await getOrder(orderId, crypto.randomUUID(), target)
+    : null;
   // No session means no order to name a target for: the shop's default is
   // what a returning visitor will be running.
   const copy = CHECKOUT_TARGET_COPY[target ?? DEFAULT_CHECKOUT_TARGET];

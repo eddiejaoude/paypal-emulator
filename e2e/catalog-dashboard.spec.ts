@@ -152,7 +152,7 @@ test.describe("Catalog dashboard", () => {
     // The page now reports drift…
     await page.goto("/dashboard/catalog");
     await expect(
-      page.getByText(/Drifted from the offline emulator —/),
+      page.getByText(/Drifted from the offline emulator:/),
     ).toBeVisible();
     await expect(
       page.getByText("update price of pro-monthly@USD"),
@@ -214,7 +214,7 @@ export default defineCatalog({ products: {}, plans: {} }) satisfies unknown;
       await page.goto("/dashboard/catalog");
       await expect(
         page.getByText(
-          /Showing the compiled catalog — paypal\.catalog\.ts could not be evaluated:/,
+          /Showing the compiled catalog\. paypal\.catalog\.ts could not be evaluated:/,
         ),
       ).toBeVisible();
       // The committed catalog is what's shown, and it still works.

@@ -1,5 +1,6 @@
 import { ButtonLink } from "@/components/ui/button";
 import {
+  ERROR_INBOX_WINDOW,
   getApiLogPage,
   getApiLogs,
   getErrorGroup,
@@ -8,9 +9,10 @@ import {
   type ApiLogEntry,
 } from "@/lib/api-log-store";
 import {
+  apiHealthFilter,
   apiLogFilterHref,
-  firstParam,
   hasApiLogFilter,
+  healthCountLabel,
   idLookup,
   isIdOnlyFilter,
   parseApiLogFilter,
@@ -26,6 +28,7 @@ import {
 } from "@/lib/error-groups";
 import { getMode } from "@/lib/env";
 import {
+  COMPARE_WITH_EMULATOR_HREF,
   isPaymentRecordKind,
   NO_TIMELINE_FOR_ID,
   PAYMENT_SEARCH_LABEL,
@@ -41,6 +44,7 @@ import { RequestsClient } from "@/components/dashboard/requests-client";
 import { RequestsFilter } from "@/components/dashboard/requests-filter";
 import { SeenMarker } from "@/components/dashboard/seen-marker";
 import pkg from "@/package.json";
+import { firstParam } from "@/lib/search-params";
 
 import type { Metadata } from "next";
 import { navLabel } from "@/components/layout/nav-items";
@@ -82,7 +86,7 @@ function pageParam(value: string | string[] | undefined): number {
  *
  * Every filter lives in the URL (lib/request-filters.ts says which keys
  * exist) and is answered in SQL over every retained call, one page at a
- * time (getApiLogPage in lib/api-log-store.ts). Three of them are how other
+ * time (getApiLogPage in lib/api-log-store.ts). Four of them are how other
  * pages link here, and the header card describes whichever one is present:
  *
  *   ?resource=<id>   the calls that named a PayPal resource, which is how a
@@ -96,7 +100,12 @@ function pageParam(value: string | string[] | undefined): number {
  *                    carries, so no index answers it: the group is resolved
  *                    from the in-memory inbox (bounded by
  *                    ERROR_INBOX_WINDOW, cached per request) and its member
- *                    ids enter the query as primary keys.
+ *                    ids enter the query as primary keys;
+ *   ?health=api:<outcome>&from=<iso>&to=<iso>
+ *                    the retained calls behind one count on the Health page
+ *                    (#353): a created_at range, classified in JS by the
+ *                    rule the count used (lib/health-history.ts), whose ids
+ *                    enter the query the same way.
  *
  * Visiting is what clears the rail's unseen count for this page:
  * <SeenMarker surface="requests" /> moves the watermark, because a render
@@ -148,6 +157,7 @@ export default async function RequestsPage({
       ? getErrorGroup(filter.errorGroup)
       : Promise.resolve(undefined),
   ]);
+  const health = apiHealthFilter(filter);
   const filteredKind: ResourceKind | undefined =
     filteredKinds.length === 1 ? filteredKinds[0] : undefined;
   // The id header's call count is the list's own total only when the id is
@@ -198,7 +208,7 @@ export default async function RequestsPage({
       <div>
         <h1 className="text-xl font-semibold text-zinc-50">API Requests</h1>
         <p className="mt-1 text-sm text-zinc-400">
-          Every call your app makes through Studio&apos;s recording proxy —
+          Every call your app makes through Studio&apos;s recording proxy:
           currently forwarding to{" "}
           <span
             className={
@@ -236,6 +246,20 @@ export default async function RequestsPage({
             </ButtonLink>
           </p>
         )}
+        {/* The comparison reads both environments' files whatever mode this
+            page is in, so it is offered either way (#358). */}
+        {!filtered && (
+          <p className="mt-1 text-sm text-zinc-400">
+            Seeing different behavior offline and in the sandbox?{" "}
+            <ButtonLink
+              href={COMPARE_WITH_EMULATOR_HREF}
+              variant="link"
+              className="text-blue-400 hover:text-blue-300"
+            >
+              Compare sandbox answers with the emulator
+            </ButtonLink>
+          </p>
+        )}
       </div>
 
       {/* Setup callout */}
@@ -246,7 +270,7 @@ export default async function RequestsPage({
               Point your app at the proxy
             </p>
             <p className="mt-0.5 text-xs text-zinc-400">
-              One base URL for every mode. Offline it hits the emulator; with
+              One base URL for every mode: offline it hits the emulator, with
               credentials it forwards to real PayPal. Requests are recorded
               either way; Authorization values are never stored.
             </p>
@@ -274,7 +298,9 @@ export default async function RequestsPage({
                   ? "Calls that named one resource"
                   : lookup === "requestId"
                     ? "Calls that carried one request id"
-                    : "Calls in one error group"}
+                    : lookup === "errorGroup"
+                      ? "Calls in one error group"
+                      : "Calls behind one health count"}
               </p>
               <p className="mt-0.5 text-xs text-zinc-400">
                 {filter.resource ? (
@@ -304,6 +330,13 @@ export default async function RequestsPage({
                     , sent with {callCount(total, idOnly)}. More than one means
                     an attempt and its retries.
                   </>
+                ) : lookup === "health" && health ? (
+                  <>
+                    {healthCountLabel(health)}: {callCount(total, idOnly)},
+                    newest first. Studio keeps the newest {ERROR_INBOX_WINDOW}{" "}
+                    calls, so the Health page can count more than are listed
+                    here.
+                  </>
                 ) : group ? (
                   <>
                     {FAILURE_CLASS_LABELS[group.failureClass]}.{" "}
@@ -332,9 +365,9 @@ export default async function RequestsPage({
                   Payments page filtered to this id lists every row that
                   answers to it, which is where a transaction_id covering
                   several reporting rows was resolved by hand before. */}
-              {filter.resource && headerRef.length > 0 && !headerRowKey && (
+              {headerRef[0] && !headerRowKey && (
                 <ButtonLink
-                  href={paymentSearchHref(filter.resource)}
+                  href={paymentSearchHref(headerRef[0].id)}
                   variant="link"
                   className="text-xs text-blue-400 hover:text-blue-300"
                 >
@@ -350,6 +383,15 @@ export default async function RequestsPage({
                   Back to recurring errors
                 </ButtonLink>
               )}
+              {lookup === "health" && (
+                <ButtonLink
+                  href="/dashboard/health"
+                  variant="link"
+                  className="text-xs text-blue-400 hover:text-blue-300"
+                >
+                  Back to health
+                </ButtonLink>
+              )}
               {/* With other filters beside the id, the id alone can be
                   dropped: the chips above remove the others one by one. */}
               {!idOnly && (
@@ -360,7 +402,9 @@ export default async function RequestsPage({
                 >
                   {lookup === "errorGroup"
                     ? "Remove the group filter"
-                    : "Remove the id filter"}
+                    : lookup === "health"
+                      ? "Remove the health filter"
+                      : "Remove the id filter"}
                 </ButtonLink>
               )}
               <ButtonLink

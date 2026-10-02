@@ -170,7 +170,13 @@ if (MISSING_DOCS_PAGES.length > 0)
       `${MISSING_DOCS_PAGES.length > 3 ? ", …" : ""})`,
   );
 
-/** Repo docs plus every in-app docs page. */
+/**
+ * Repo docs, the issue templates and every in-app docs page. A template is
+ * a doc too: GitHub pre-fills the issue editor with it, `<!-- -->` hints
+ * included, so a reporter reads every line of it while typing (#745). The
+ * chooser's `config.yml` counts the same way: its `about:` line is the copy
+ * a reporter reads beside the templates on the new-issue page.
+ */
 const DOC_FILES = [
   "README.md",
   "CONTRIBUTING.md",
@@ -178,6 +184,11 @@ const DOC_FILES = [
   "CODE_OF_CONDUCT.md",
   "AGENTS.md",
   "CLAUDE.md",
+  ...[...TRACKED_FILES].filter(
+    (f) =>
+      f.startsWith(".github/ISSUE_TEMPLATE/") &&
+      (f.endsWith(".md") || f.endsWith(".yml")),
+  ),
   ...[...TRACKED_FILES].filter(
     (f) => f.startsWith("app/docs/") && f.endsWith(".mdx"),
   ),
@@ -213,6 +224,12 @@ const PATH_ALLOWLIST: Record<string, string> = {
   // worktree found nothing there and ran no gates (#288). The point of the
   // reference is that the tree does not answer for it.
   ".husky/_": "husky's generated directory, absent by design since #288",
+  // The throwaway evidence spec CONTRIBUTING tells a contributor to write
+  // and delete before committing. Nothing in the tree answers for it: left
+  // in `e2e/`, every un-narrowed run picks it up and `captureEvidence` fails
+  // outside evidence mode, and the pre-push hook only warns about untracked
+  // files (#498).
+  "e2e/pr-evidence.spec.ts": "throwaway evidence spec, never committed (#498)",
 };
 
 /** `` `lib/db.ts` `` — inline code spans, which is how docs write a path. */
@@ -309,7 +326,7 @@ describe("file paths the docs write in backticks", () => {
     ).toEqual([]);
   });
 
-  it("reads the docs it claims to: the doc list is not empty and covers app/docs", () => {
+  it("reads the docs it claims to: the doc list is not empty and covers app/docs and the issue templates", () => {
     // A regex that matches nothing passes vacuously, so hold the inputs too.
     expect(DOC_FILES).toContain("README.md");
     expect(DOC_FILES.filter((f) => f.startsWith("app/docs/")).length).toBe(
@@ -317,6 +334,12 @@ describe("file paths the docs write in backticks", () => {
         (f) => f.startsWith("app/docs/") && f.endsWith(".mdx"),
       ).length,
     );
+    // The template filter keys on `.md` and `.yml`: if the templates move
+    // to another format, this fails and the scan has to move with them
+    // (#745). `config.yml` is the chooser's own copy, not a template.
+    expect(DOC_FILES).toContain(".github/ISSUE_TEMPLATE/bug_report.md");
+    expect(DOC_FILES).toContain(".github/ISSUE_TEMPLATE/feature_request.md");
+    expect(DOC_FILES).toContain(".github/ISSUE_TEMPLATE/config.yml");
     expect(
       DOC_FILES.every((file) => existsSync(join(ROOT, file))),
       "a doc surface named here no longer exists",
@@ -422,6 +445,7 @@ const PALETTE_DOC_PHRASES: Record<CommandActionName, string> = {
   stopPollingAction: "start/stop poll mode",
   syncAll: "sync real PayPal data",
   switchToSandbox: "switch between Sandbox and offline",
+  enterSandboxSnapshot: "browse offline snapshot",
   loadMockData: "reload the sample dataset",
   sandboxCreateOrder: "Create order",
   sandboxFireMockWebhook: "Fire a simulated event",
@@ -739,6 +763,19 @@ describe("UI labels the docs quote in bold", () => {
     ]);
   });
 
+  // An explicit timeout, because this test's cost is CPU, not waiting:
+  // `renderedText()` parses and walks every file in `UI_SOURCES` with the
+  // TypeScript compiler. Measured on an M4 Pro: about 200ms alone, about
+  // 500ms under coverage instrumentation, 629ms to 1974ms across 20 full
+  // `npm run test:unit` runs with other suites sharing the CPU, and 5771ms
+  // once inside a full `COVERAGE=1` run on a loaded machine, which tripped
+  // vitest's default 5s and failed a commit that changed one PNG (#656).
+  // The test is synchronous, and vitest checks the budget only after a
+  // synchronous test returns (`withTimeout` in `@vitest/runner`), so this
+  // cannot stop a hang; it only decides how slow a finished parse may be
+  // before it fails the run. 30s is about 15x the worst full-run time and
+  // 5x the outlier, so a time past it points at a regression, not load.
+  // The parse has one caller, so caching it would save nothing.
   it("every label a doc quotes is text the app renders", () => {
     const rendered = renderedText();
     // The population is the one `DOC_FILES` declares, repo docs included.
@@ -768,7 +805,7 @@ describe("UI labels the docs quote in bold", () => {
         `${label.file}:${label.line}: **${label.text}** is on no surface`,
     );
     expect(drifted, drifted.join("\n")).toEqual([]);
-  });
+  }, 30_000);
 
   it("carries no allowlist entry the docs have stopped quoting", () => {
     // Same reasoning as the path allowlist: an entry the docs no longer name
@@ -786,6 +823,151 @@ describe("UI labels the docs quote in bold", () => {
     expect(
       stale,
       `allowlisted but no longer quoted by any doc: ${stale.join(", ")}`,
+    ).toEqual([]);
+  });
+});
+
+/**
+ * The house voice bans the em dash (U+2014) and the en dash (U+2013) in
+ * anything a reader reads, docs prose included (#473). README.md alone
+ * carried 141 of them before this guard, which is what remembering the
+ * rule produced.
+ *
+ * Three things are not prose and are skipped:
+ * - fenced code. A dash in a shell comment, a sample payload or a tree
+ *   diagram is bytes a reader copies; rewriting it could change what the
+ *   sample means, and code comments are exempt from the rule anyway;
+ * - an inline code span, for the same reason: a quoted sample value such
+ *   as a seeded plan name is bytes a spec may assert exactly;
+ * - the block `next dev` writes into AGENTS.md between its own markers
+ *   (`node_modules/next/dist/server/lib/generate-agent-files.js`). Editing
+ *   it only makes the next dev server rewrite it.
+ */
+const NEXT_AGENT_BLOCK = {
+  start: "<!-- BEGIN:nextjs-agent-rules -->",
+  end: "<!-- END:nextjs-agent-rules -->",
+};
+
+function bannedDashes(source: string): Array<{ line: number; text: string }> {
+  const found: Array<{ line: number; text: string }> = [];
+  let fenced = false;
+  let generated = false;
+
+  source.split("\n").forEach((line, index) => {
+    if (line.trim() === NEXT_AGENT_BLOCK.start) generated = true;
+    if (line.trim() === NEXT_AGENT_BLOCK.end) generated = false;
+    if (line.trimStart().startsWith("```")) {
+      fenced = !fenced;
+      return;
+    }
+    if (fenced || generated) return;
+    if (/[\u2013\u2014]/.test(line.replace(/`[^`]*`/g, "")))
+      found.push({ line: index + 1, text: line });
+  });
+
+  return found;
+}
+
+describe("dashes the docs write in prose", () => {
+  /** Source, and the lines a reader would find a banned dash on. */
+  const CASES: Array<[string, number[]]> = [
+    ["Studio is local \u2014 nothing is deployed.", [1]],
+    ["Clamped 2000\u201360000.", [1]],
+    ["Clamped 2000 to 60000, a hyphen-joined word is fine.", []],
+    // A code span quotes sample bytes; the prose around it is still checked.
+    ["The seeded plan is `Pro \u2014 Monthly`, not a dash in prose.", []],
+    ["The plan `Pro \u2014 Monthly` \u2014 seeded.", [1]],
+    // A fence is sample bytes, and the line after it is prose again.
+    [
+      "```bash\nnpm run dev # local \u2014 no credentials\n```\nOK \u2014 no.",
+      [4],
+    ],
+    [
+      `${NEXT_AGENT_BLOCK.start}\nNext's own copy \u2014 regenerated.\n${NEXT_AGENT_BLOCK.end}\nOurs \u2014 not.`,
+      [4],
+    ],
+    // An HTML comment is not exempt: an issue template's `<!-- -->` hint is
+    // what GitHub pre-fills the editor with, so the reporter reads it.
+    ["<!-- sandbox / live \u2014 the badge in the footer -->", [1]],
+  ];
+
+  it("finds a dash in prose and nowhere else", () => {
+    for (const [source, expected] of CASES) {
+      expect(
+        bannedDashes(source).map((hit) => hit.line),
+        source,
+      ).toEqual(expected);
+    }
+  });
+
+  it("no doc uses an em dash or an en dash outside code", () => {
+    const hits = DOC_FILES.flatMap((file) =>
+      bannedDashes(read(file)).map(
+        ({ line, text }) => `${file}:${line}: ${text.trim().slice(0, 100)}`,
+      ),
+    );
+
+    expect(
+      hits,
+      "use a colon, a full stop, a comma or a word instead:\n" +
+        hits.join("\n"),
+    ).toEqual([]);
+  });
+});
+
+/**
+ * An archify spec (`*.architecture.json`, anywhere in the tree, as
+ * `check:docs` reads them) is the source of a rendered diagram: its labels
+ * become the frame labels, `<title>` tooltips and `aria-label`s of the HTML
+ * beside it (#745). JSON has no comments, so every line is checked, and a
+ * `\u2014` escape counts the same as the character it decodes to.
+ *
+ * The rendered HTML is not read. Its labels come from the spec, and the
+ * other dashes in it are archify's own stylesheet and viewer script, which
+ * every regeneration writes again byte for byte.
+ */
+const ARCHITECTURE_SPECS = [...TRACKED_FILES].filter(
+  (f) => f.endsWith(".architecture.json") && existsSync(join(ROOT, f)),
+);
+const JSON_DASH = /[\u2013\u2014]|\\u201[34]/i;
+
+function jsonDashes(source: string): Array<{ line: number; text: string }> {
+  return source
+    .split("\n")
+    .flatMap((text, index) =>
+      JSON_DASH.test(text) ? [{ line: index + 1, text }] : [],
+    );
+}
+
+describe("dashes an architecture diagram renders", () => {
+  it("finds a dash written verbatim or as a JSON escape, and not a hyphen", () => {
+    const source = [
+      "{",
+      '  "label": "Developer workstation \u2014 loopback only",',
+      '  "label": "Public ingress \\u2014 tunnel POST only",',
+      '  "note": "5\\u20136 retries",',
+      '  "label": "loopback-only Studio: registered tunnel POST only"',
+      "}",
+    ].join("\n");
+    expect(jsonDashes(source).map((hit) => hit.line)).toEqual([2, 3, 4]);
+  });
+
+  it("no architecture spec carries an em dash or an en dash", () => {
+    // A list that matches nothing passes vacuously, so hold the input too.
+    expect(ARCHITECTURE_SPECS).toContain(
+      "docs/architecture/paypal-studio-runtime.architecture.json",
+    );
+    const hits = ARCHITECTURE_SPECS.flatMap((file) =>
+      jsonDashes(read(file)).map(
+        ({ line, text }) => `${file}:${line}: ${text.trim().slice(0, 100)}`,
+      ),
+    );
+
+    expect(
+      hits,
+      "use a colon, a full stop, a comma or a word instead, then regenerate " +
+        "the diagram (CONTRIBUTING.md, Architecture diagram citations):\n" +
+        hits.join("\n"),
     ).toEqual([]);
   });
 });

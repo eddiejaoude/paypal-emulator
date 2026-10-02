@@ -38,7 +38,7 @@ export function DeleteSavedMethod({
         })
       }
       disabled={isPending}
-      title={`Delete payment token ${tokenId} — fires VAULT.PAYMENT-TOKEN.DELETED, the event that tells your handler to stop charging it`}
+      title={`Delete payment token ${tokenId}: fires VAULT.PAYMENT-TOKEN.DELETED, the event that tells your handler to stop charging it`}
       variant="default"
       size="sm"
     >

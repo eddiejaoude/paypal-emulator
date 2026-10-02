@@ -220,7 +220,7 @@ test.describe("First-run onboarding", () => {
     await form.getByRole("button", { name: "Add sandbox app" }).click();
 
     await expect(form.getByRole("alert")).toHaveText(
-      "Those credentials were refused by PayPal's sandbox. Studio is sandbox-only — check you copied them from the Sandbox tab of your PayPal app, not Live.",
+      "Those credentials were refused by PayPal's sandbox. Studio is sandbox-only. Check you copied them from the Sandbox tab of your PayPal app, not Live.",
       { timeout: 30_000 },
     );
 

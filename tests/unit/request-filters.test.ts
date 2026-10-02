@@ -10,10 +10,16 @@ import {
   apiLogFilterQuery,
   canonicalViewQuery,
   isIdOnlyFilter,
-  MAX_FILTER_VALUE,
   parseApiLogFilter,
   withoutIdFilters,
 } from "@/lib/request-filters";
+import { MAX_PARAM_VALUE } from "@/lib/search-params";
+
+/** One Health page window, as the Health page links with it. */
+const WINDOW = {
+  from: "2026-10-01T09:00:00.000Z",
+  to: "2026-10-01T10:00:00.000Z",
+};
 
 describe("reading a filter from the URL", () => {
   it("keeps the values it recognises and drops the rest", () => {
@@ -57,8 +63,8 @@ describe("reading a filter from the URL", () => {
   });
 
   it("caps an oversized value rather than passing it to a query", () => {
-    const long = "x".repeat(MAX_FILTER_VALUE + 50);
-    expect(parseApiLogFilter({ q: long }).q).toHaveLength(MAX_FILTER_VALUE);
+    const long = "x".repeat(MAX_PARAM_VALUE + 50);
+    expect(parseApiLogFilter({ q: long }).q).toHaveLength(MAX_PARAM_VALUE);
   });
 
   it("ignores a resource kind that arrives without a resource id", () => {
@@ -77,6 +83,25 @@ describe("reading a filter from the URL", () => {
       errorGroup: "0123456789abcdef",
     });
     expect(parseApiLogFilter({ errorGroup: "ORDER-1" })).toEqual({});
+  });
+
+  it("keeps a Health count only with its whole window, and only an API one", () => {
+    expect(parseApiLogFilter({ health: "api:not-found", ...WINDOW })).toEqual({
+      health: "api:not-found",
+      ...WINDOW,
+    });
+    // A count without its window, a window that runs backwards, an outcome
+    // the API metric does not have, and a webhook count, which is the
+    // Webhooks page's to answer: each is dropped whole, never in part.
+    for (const params of [
+      { health: "api:not-found", from: WINDOW.from },
+      { health: "api:not-found", from: WINDOW.to, to: WINDOW.from },
+      { health: "api:teapot", ...WINDOW },
+      { health: "handler:5xx", ...WINDOW },
+      { from: WINDOW.from, to: WINDOW.to },
+    ]) {
+      expect(parseApiLogFilter(params)).toEqual({});
+    }
   });
 });
 
@@ -154,6 +179,24 @@ describe("the active filter chips", () => {
       ["Error group", "0123456789abcdef"],
     ]);
     expect(chips[0]?.removeHref).toBe("/dashboard/requests?requestId=R-1");
+  });
+
+  it("describes a Health count in the header alone, and as one chip beside an id", () => {
+    const count = { health: "api:not-found", ...WINDOW } as const;
+    expect(activeFilters(count)).toEqual([]);
+    expect(isIdOnlyFilter(count)).toBe(true);
+    const chips = activeFilters({ requestId: "R-1", ...count });
+    expect(chips.map((chip) => [chip.label, chip.value])).toEqual([
+      [
+        "Health count",
+        "Not found, 2026-10-01 10:00 to 2026-10-01 11:00 (Europe/London)",
+      ],
+    ]);
+    // Its window leaves with it: a window without its count is no filter.
+    expect(chips[0]?.removeHref).toBe("/dashboard/requests?requestId=R-1");
+    expect(withoutIdFilters({ ...count, status: "failed" })).toEqual({
+      status: "failed",
+    });
   });
 
   it("drops the header's id, kind included, and keeps every other filter", () => {

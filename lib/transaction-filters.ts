@@ -14,10 +14,13 @@
  * 10,000 rows, and "only the denials, in EUR" is a question PayPal can answer
  * far more cheaply than the dashboard can.
  *
- * Client-safe and dependency-free: the filter form (a client component), the
- * sync action and the API client all read the same vocabulary, so a status
- * code offered on screen is one the fetcher will actually send.
+ * Client-safe: its one import, lib/money, is itself import-free. The filter
+ * form (a client component), the sync action and the API client all read the
+ * same vocabulary, so a status code offered on screen is one the fetcher will
+ * actually send.
  */
+
+import { CURRENCY_CODE } from "@/lib/money";
 
 /** The filters, as they travel between the form, the store and the fetcher. */
 export interface TransactionSearchFilters {
@@ -40,10 +43,10 @@ export interface FilterOption {
  * them, with that table's descriptions condensed to a label.
  */
 export const TRANSACTION_STATUS_OPTIONS: readonly FilterOption[] = [
-  { value: "D", label: "D — Denied" },
-  { value: "P", label: "P — Pending" },
-  { value: "S", label: "S — Successful" },
-  { value: "V", label: "V — Reversed" },
+  { value: "D", label: "D: Denied" },
+  { value: "P", label: "P: Pending" },
+  { value: "S", label: "S: Successful" },
+  { value: "V", label: "V: Reversed" },
 ];
 
 /**
@@ -55,13 +58,13 @@ export const TRANSACTION_STATUS_OPTIONS: readonly FilterOption[] = [
  * https://developer.paypal.com/docs/transaction-search/transaction-event-codes/
  */
 export const TRANSACTION_TYPE_OPTIONS: readonly FilterOption[] = [
-  { value: "T0006", label: "T0006 — Express Checkout payment" },
-  { value: "T0007", label: "T0007 — Website Payments Standard payment" },
-  { value: "T0002", label: "T0002 — Subscription payment" },
-  { value: "T0107", label: "T0107 — Payment fee" },
-  { value: "T1106", label: "T1106 — Payment reversal" },
-  { value: "T1107", label: "T1107 — Payment refund" },
-  { value: "T1201", label: "T1201 — Chargeback" },
+  { value: "T0006", label: "T0006: Express Checkout payment" },
+  { value: "T0007", label: "T0007: Website Payments Standard payment" },
+  { value: "T0002", label: "T0002: Subscription payment" },
+  { value: "T0107", label: "T0107: Payment fee" },
+  { value: "T1106", label: "T1106: Payment reversal" },
+  { value: "T1107", label: "T1107: Payment refund" },
+  { value: "T1201", label: "T1201: Chargeback" },
 ];
 
 /** The status codes PayPal documents, for validation. */
@@ -74,9 +77,6 @@ const STATUS_CODES: Record<string, true> = {
 
 /** `T` followed by four digits — PayPal's transaction event code shape. */
 const EVENT_CODE = /^T[0-9]{4}$/;
-
-/** Three ASCII letters — an ISO-4217 code, as PayPal wants it: upper case. */
-const CURRENCY_CODE = /^[A-Z]{3}$/;
 
 /**
  * Normalise one filter set: upper-cased, trimmed, and with anything PayPal

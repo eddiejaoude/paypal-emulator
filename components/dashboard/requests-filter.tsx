@@ -255,6 +255,15 @@ function FilterForm({ filter }: { filter: ApiLogFilter }) {
       {filter.errorGroup && (
         <input type="hidden" name="errorGroup" value={filter.errorGroup} />
       )}
+      {/* A Health count arrives from the Health page the same way, with its
+          window, and the three travel together. */}
+      {filter.health && filter.from && filter.to && (
+        <>
+          <input type="hidden" name="health" value={filter.health} />
+          <input type="hidden" name="from" value={filter.from} />
+          <input type="hidden" name="to" value={filter.to} />
+        </>
+      )}
       <div className="flex items-end">
         <Button type="submit" variant="primary">
           Apply filters

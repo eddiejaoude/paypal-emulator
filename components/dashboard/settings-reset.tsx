@@ -69,7 +69,14 @@ export function ResetButton({ eventCount, mode, orphaned }: Props) {
     setState("loading");
     setError(null);
     try {
-      await resetAllData();
+      const result = await resetAllData();
+      // A refusal deleted nothing (the sandbox snapshot, #292), so its own
+      // sentence is the whole answer.
+      if (!result.success) {
+        setError(result.error ?? "Studio did not reset your data. Try again.");
+        setState("idle");
+        return;
+      }
       setState("done");
       scheduleIdle(() => setState("idle"), 3000);
     } catch (err) {
@@ -78,7 +85,7 @@ export function ResetButton({ eventCount, mode, orphaned }: Props) {
       setError(
         err instanceof Error
           ? err.message
-          : "Reset failed — your data was not fully deleted.",
+          : "Reset failed: your data was not fully deleted.",
       );
       setState("idle");
     }
@@ -115,7 +122,7 @@ export function ResetButton({ eventCount, mode, orphaned }: Props) {
             <span className="font-semibold">
               {mode} environment&apos;s data
             </span>{" "}
-            — synced PayPal records, subscribers,{" "}
+            including synced PayPal records, subscribers,{" "}
             {eventCount > 0
               ? `${eventCount} received webhook event${eventCount !== 1 ? "s" : ""}`
               : "received webhook events"}
