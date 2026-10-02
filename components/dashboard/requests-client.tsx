@@ -656,8 +656,13 @@ export function RequestsClient({
               {/* Named for a screen reader only: each row's expand button
                   carries its own label, so the visible header stays empty,
                   but an unnamed column is announced as nothing (axe
-                  empty-table-header, #640; payments did the same in #514). */}
-              <th className="w-8 px-3 py-3.5">
+                  empty-table-header, #640; payments did the same in #514).
+                  `relative` makes this cell the sr-only label's containing
+                  block, as on the webhooks feed: without it the absolutely
+                  positioned label escapes the overflow-x-auto wrapper, and
+                  only this column's place near the left edge keeps it from
+                  scrolling the whole document sideways on a phone. */}
+              <th className="relative w-8 px-3 py-3.5">
                 <span className="sr-only">Details</span>
               </th>
               <th className="px-4 py-3.5 text-left font-medium text-zinc-400">
