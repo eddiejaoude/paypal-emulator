@@ -1434,6 +1434,11 @@ that ends past the end of its file and a path that is not a file all fail
 the check too. Any `*.architecture.json` in the repository is checked, not
 only the one under `docs/architecture/`.
 
+The spec's labels are copy: they become the diagram's frame labels,
+tooltips and accessible names. `tests/unit/docs-references.test.ts` fails on
+an em dash or an en dash anywhere in a `*.architecture.json`, so write a
+colon or a full stop and regenerate.
+
 ### The claims a path cannot express
 
 `check:docs` sees anything addressable: a link, a route, an anchor, an env
@@ -1453,7 +1458,9 @@ surface:
   `ROW_SHORTCUTS`;
 - every Server Action the palette can invoke is described in
   `/docs/command-palette`; the table is keyed by `CommandActionName`, so
-  adding or removing a verb without touching the page is a type error.
+  adding or removing a verb without touching the page is a type error;
+- no doc, issue templates included, uses an em dash or an en dash outside
+  code, and no architecture spec uses one at all.
 
 It runs in `npm run test:unit`, needs no server, and reads the docs as text
 on purpose: the point is to catch the copy, not the code.
