@@ -36,18 +36,21 @@ function shellQuote(value: string): string {
   return `'${value.replaceAll("'", `'\\''`)}'`;
 }
 
-/**
- * The shell references the credentials are read from. Same names the Postman
- * export declares as its collection variables, so the two substitutions
- * cannot drift apart.
+/*
+ * The shell references the credentials are read from. Both are built from
+ * the names the Postman export declares as its collection variables, so the
+ * two substitutions cannot drift apart.
  */
+
+/** Bearer credential: the access token. */
 const TOKEN_REFERENCE = `$${TOKEN_VARIABLE}`;
 
 /**
- * curl's `-u user:password` is how curl itself builds a Basic header: it
- * base64-encodes the pair, splitting at the first colon (RFC 7617, section
- * 2 forbids a colon in the user id, so that split is the right one). PayPal's
- * own token example passes the pair the same way.
+ * Basic credential, passed with curl's `-u user:password`, which is how curl
+ * itself builds a Basic header: it base64-encodes the pair, splitting at the
+ * first colon (RFC 7617, section 2 forbids a colon in the user id, so that
+ * split is the right one). PayPal's own token example passes the pair the
+ * same way.
  */
 const CLIENT_CREDENTIALS_ARG = `-u "$${CLIENT_ID_VARIABLE}:$${CLIENT_SECRET_VARIABLE}"`;
 
