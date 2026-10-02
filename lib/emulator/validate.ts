@@ -422,10 +422,17 @@ export function validationError(
   return invalidRequest(unique, decoration);
 }
 
-/** The envelope itself, around details that are already unique. */
-function invalidRequest(
+/**
+ * The envelope itself, around details that are already unique.
+ *
+ * `decoration: null` sends `links: []`, which is what a v1 family answers
+ * when its request DESERIALIZER refused the body (#264, #662): see
+ * `LinkDecoration` in lib/emulator/wire.ts and `structureRefusal` in
+ * lib/emulator/openapi/index.ts, its one caller with null.
+ */
+export function invalidRequest(
   details: ValidationDetail[],
-  decoration: LinkDecoration,
+  decoration: LinkDecoration | null,
 ): EmulatorResponse {
   return {
     status: 400,
@@ -439,7 +446,10 @@ function invalidRequest(
       // it goes by API FAMILY: Orders v2's 400 sends `encType`, every v1 400
       // sends `method` (issue #218, both runs). `LinkDecoration` in
       // lib/emulator/wire.ts documents the map.
-      links: [informationLink("INVALID_REQUEST", decoration)],
+      links:
+        decoration === null
+          ? []
+          : [informationLink("INVALID_REQUEST", decoration)],
     },
   };
 }
