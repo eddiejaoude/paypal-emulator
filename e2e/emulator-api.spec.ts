@@ -574,7 +574,7 @@ test.describe("PayPal API emulator — request validation", () => {
 
     // The schema's money pattern catches the value. PayPal's own document is
     // LOOSER about the currency code than PayPal is (length 3, catch-all
-    // pattern), so `usd` is caught by the emulator's own rule instead — and
+    // pattern), so `us1` is caught by the emulator's own rule instead — and
     // the schema gate answers first, so each request shows one of them.
     // Both answer INVALID_PARAMETER_SYNTAX on this family: Orders v2 names
     // the shape, and the hand rule checks a format (#228 moved only
@@ -595,11 +595,32 @@ test.describe("PayPal API emulator — request validation", () => {
       ],
     ]);
 
-    const badCurrency = await request.post(`${MOCK}/v2/checkout/orders`, {
+    // Case is not part of that format here: sandbox creates `usd` and reads
+    // it back `USD` (#741, credentialed), so the emulator does too.
+    const lowerCase = await request.post(`${MOCK}/v2/checkout/orders`, {
       headers: await authed(request),
       data: {
         intent: "CAPTURE",
         purchase_units: [{ amount: { currency_code: "usd", value: "1.00" } }],
+      },
+    });
+    expect(lowerCase.status()).toBe(201);
+    const created = (await lowerCase.json()) as { id: string };
+    const readBack = await request.get(
+      `${MOCK}/v2/checkout/orders/${created.id}`,
+      { headers: await authed(request) },
+    );
+    expect(readBack.status()).toBe(200);
+    const readBody = (await readBack.json()) as {
+      purchase_units: Array<{ amount: { currency_code: string } }>;
+    };
+    expect(at(readBody.purchase_units, 0).amount.currency_code).toBe("USD");
+
+    const badCurrency = await request.post(`${MOCK}/v2/checkout/orders`, {
+      headers: await authed(request),
+      data: {
+        intent: "CAPTURE",
+        purchase_units: [{ amount: { currency_code: "us1", value: "1.00" } }],
       },
     });
     await expectInvalidRequest(badCurrency, [

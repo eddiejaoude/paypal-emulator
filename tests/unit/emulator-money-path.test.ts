@@ -332,16 +332,124 @@ describe("POST /v2/checkout/orders — request validation", () => {
     });
   });
 
-  it("refuses a currency code that is not three upper-case letters", async () => {
+  // Sandbox creates `"usd"` and `"Usd"` on every Orders v2 money object it
+  // was probed on (the amount, a breakdown component, an item's
+  // `unit_amount` and `tax`), reads every one back `"USD"`, and treats `usd`
+  // beside `USD` as one currency (#741, credentialed, 2026-10-02).
+  it("takes a currency code in either case and reads it back upper-cased", async () => {
+    for (const code of ["usd", "Usd"]) {
+      const res = await create({
+        intent: "CAPTURE",
+        purchase_units: [{ amount: { currency_code: code, value: "10.00" } }],
+      });
+      expect(res.status, code).toBe(201);
+      const id = String(body(res).id);
+      expect((await readUnit(id)).amount, code).toEqual({
+        currency_code: "USD",
+        value: "10.00",
+      });
+      expect((await store.getOrderById(id))?.currency, code).toBe("USD");
+    }
+  });
+
+  it("upper-cases the breakdown and item codes, and counts usd and USD as one currency", async () => {
     const res = await create({
       intent: "CAPTURE",
-      purchase_units: [{ amount: { currency_code: "usd", value: "10.00" } }],
+      purchase_units: [
+        {
+          amount: {
+            currency_code: "usd",
+            value: "1.60",
+            breakdown: {
+              item_total: { currency_code: "USD", value: "1.00" },
+              tax_total: { currency_code: "usd", value: "0.10" },
+              shipping: { currency_code: "uSd", value: "0.50" },
+            },
+          },
+          items: [
+            {
+              name: "Sticker",
+              quantity: "1",
+              unit_amount: { currency_code: "usd", value: "1.00" },
+              tax: { currency_code: "usd", value: "0.10" },
+            },
+          ],
+        },
+      ],
     });
-    expect(res.status).toBe(400);
-    expect(details(res)[0]).toMatchObject({
-      field: "/purchase_units/@reference_id=='default'/amount/currency_code",
-      issue: "INVALID_PARAMETER_SYNTAX",
+    expect(res.status).toBe(201);
+    const unit = await readUnit(String(body(res).id));
+    expect(unit.amount).toEqual({
+      currency_code: "USD",
+      value: "1.60",
+      breakdown: {
+        item_total: { currency_code: "USD", value: "1.00" },
+        tax_total: { currency_code: "USD", value: "0.10" },
+        shipping: { currency_code: "USD", value: "0.50" },
+      },
     });
+    expect(unit.items).toMatchObject([
+      {
+        unit_amount: { currency_code: "USD", value: "1.00" },
+        tax: { currency_code: "USD", value: "0.10" },
+      },
+    ]);
+
+    // Upper-casing is not blindness to the currency: `usd` beside `EUR` is
+    // still two, which sandbox answers MULTI_CURRENCY_ORDER.
+    const mixed = await create({
+      intent: "CAPTURE",
+      purchase_units: [
+        {
+          amount: {
+            currency_code: "usd",
+            value: "1.00",
+            breakdown: { item_total: { currency_code: "EUR", value: "1.00" } },
+          },
+        },
+      ],
+    });
+    expect(mixed.status).toBe(422);
+    expect(details(mixed).map((d) => d.issue)).toEqual([
+      "MULTI_CURRENCY_ORDER",
+    ]);
+
+    // Across units the same: `USD` in one and `usd` in the next is a 201.
+    const twoUnits = await create({
+      intent: "CAPTURE",
+      purchase_units: [
+        { reference_id: "a", amount: { currency_code: "USD", value: "1.00" } },
+        { reference_id: "b", amount: { currency_code: "usd", value: "1.00" } },
+      ],
+    });
+    expect(twoUnits.status).toBe(201);
+  });
+
+  it("still refuses a code with a digit, a symbol or a blank in any money field", async () => {
+    for (const code of ["us1", "US$", "U D", "   "]) {
+      const res = await create({
+        intent: "CAPTURE",
+        purchase_units: [
+          {
+            amount: {
+              currency_code: "USD",
+              value: "1.00",
+              breakdown: { item_total: { currency_code: code, value: "1.00" } },
+            },
+          },
+        ],
+      });
+      expect(res.status, code).toBe(400);
+      expect(details(res), code).toMatchObject([
+        {
+          field:
+            "/purchase_units/@reference_id=='default'/amount/breakdown/item_total/currency_code",
+          issue: "INVALID_PARAMETER_SYNTAX",
+          // Echoed as sent: the upper-casing runs after the 400 rules.
+          value: code,
+        },
+      ]);
+    }
   });
 
   // The whole input matrix for the two money fields, end to end through the
@@ -372,8 +480,8 @@ describe("POST /v2/checkout/orders — request validation", () => {
     // with `value: "true"`.
     ["a number", 29, "INVALID_STRING_LENGTH"],
     ["a boolean", true, "INVALID_STRING_LENGTH"],
-    ["lower case", "usd", "INVALID_PARAMETER_SYNTAX"],
     ["a digit", "us1", "INVALID_PARAMETER_SYNTAX"],
+    ["a symbol", "US$", "INVALID_PARAMETER_SYNTAX"],
     ["a space inside", "U D", "INVALID_PARAMETER_SYNTAX"],
     ["four characters", "USDD", "INVALID_STRING_LENGTH"],
   ];
@@ -1362,6 +1470,21 @@ describe("PATCH /v2/checkout/orders/{id}", () => {
     const captured = await capture(id);
     expect(captured.status).toBe(201);
     expect(firstCapture(captured).amount).toEqual(usd("30.00"));
+  });
+
+  it("takes a lower-case code on a replaced amount and reads it back upper-cased", async () => {
+    // Sandbox: 204, then a GET reading `"USD"` (#741, credentialed).
+    const id = await createOrder("25.00");
+    const res = await patch(id, [
+      {
+        op: "replace",
+        path: `${AT}/amount`,
+        value: { currency_code: "usd", value: "31.00" },
+      },
+    ]);
+    expect(res.status).toBe(204);
+    expect((await readUnit(id)).amount).toEqual(usd("31.00"));
+    expect((await store.getOrderById(id))?.currency).toBe("USD");
   });
 
   it("patches an APPROVED order too — PayPal allows CREATED or APPROVED", async () => {

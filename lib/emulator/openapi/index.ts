@@ -28,10 +28,11 @@
  *     decimals for USD-like currencies.
  *   • `amount.currency_code` — the schema is `minLength: 3, maxLength: 3`
  *     with the catch-all pattern `^[\S\s]*$`, so `usd` and `€€€` pass it.
- *     PayPal wants the ISO-4217 code, upper case, everywhere but Invoicing
- *     v2's `detail.currency_code`: sandbox answers 201 to `usd` there (PR
- *     #259), so INVOICE_CURRENCY_CODE in lib/emulator/handlers/invoicing.ts
- *     takes either case and refuses only digits, symbols and blanks.
+ *     PayPal wants the ISO-4217 code, upper case, except on the fields
+ *     sandbox was measured taking `usd` on: Invoicing v2's
+ *     `detail.currency_code` (PR #259) and the Orders v2 amount, breakdown
+ *     and item money (#741). Those pass CURRENCY_CODE_ANY_CASE from
+ *     lib/money.ts, which refuses only digits, symbols and blanks.
  *
  * A request that breaks both a schema rule and a hand rule never reports the
  * same field twice: `validationError` de-duplicates on (field, issue).
