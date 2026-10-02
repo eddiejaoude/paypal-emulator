@@ -159,11 +159,20 @@ const CATALOG: Record<string, CatalogEntry> = {
     fix: "The details entry names the field. Send it; every required field must be present even when it looks optional in your SDK's types.",
     docsUrl: RESPONSES_DOCS,
   },
+  // Every example in `cause` is a measured sandbox refusal with this issue
+  // (credentialed, 2026-10-02, #663): `amount.value: "1,00"` on
+  // POST /v2/checkout/orders, `plan_id: "123"` on POST
+  // /v1/billing/subscriptions, and `items[].quantity: "abc"` on Invoicing v2
+  // (#266). A JSON number in a string field is NOT one: sandbox reads it as
+  // its text (`description: 123` stored "123", `amount.value: 10` was a 201,
+  // #313), and `plan_id: 123` fails only because "123" is not a plan id.
+  // Two causes this used to name are other issues on Orders v2: "12.345" is
+  // 422 DECIMAL_PRECISION, and "usd" is a 201 (#741).
   INVALID_PARAMETER_SYNTAX: {
     meaning: "A field was sent, but not in the format PayPal accepts.",
     cause:
-      "A number where a string is required, an amount with too many decimals, or a currency code that isn't three letters.",
-    fix: 'Match the schema\'s format exactly: amounts are strings like "25.00", currency codes are three upper-case letters.',
+      'The value\'s text breaks the field\'s format: an amount written with a comma ("1,00"), an id that is not in PayPal\'s shape (plan_id "123"), or a quantity with letters in it ("abc"). A number sent where a string is declared is read as its text, so the type alone does not cause this.',
+    fix: 'The details entry names the field and echoes the value PayPal read. Write amounts as plain decimals with a dot ("25.00"), and send ids exactly as PayPal returned them.',
     docsUrl: RESPONSES_DOCS,
   },
   CAPTURE_FULLY_REFUNDED: {
