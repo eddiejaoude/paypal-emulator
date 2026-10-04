@@ -324,11 +324,10 @@ export const KNOWN_DRIFT: readonly KnownDriftRecord[] = [
           "Both surfaces answer 422 UNPROCESSABLE_ENTITY `path` " +
           "NOT_PATCHABLE, and sandbox's detail echoes the refused path as " +
           '`value: "/carrier"` (credentialed run on 2026-10-02, #623). Not ' +
-          "deliberate: it is the 422 patch refusals' missing `value` echo " +
-          "#612 tracks on the order, plan and product routes, and " +
-          "`unprocessable` in lib/emulator/wire.ts carries no `value` " +
-          "until that lands. What would close it: #612, extended to the " +
-          "tracker refusal in lib/emulator/handlers/tracking.ts.",
+          "deliberate: #612 echoes the refused input on the order, plan " +
+          "and product patch refusals, and the tracker's `pathRefusal` in " +
+          "lib/emulator/handlers/tracking.ts does not pass one yet. What " +
+          "would close it: #819.",
       },
     ],
   },

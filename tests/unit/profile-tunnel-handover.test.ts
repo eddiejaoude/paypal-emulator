@@ -108,6 +108,7 @@ vi.mock("@/lib/tunnel-webhook", () => ({
       webhookId,
       activeProfileId: activeProfileIdSync(),
     });
+    return true;
   },
 }));
 

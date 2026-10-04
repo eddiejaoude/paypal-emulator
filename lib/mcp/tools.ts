@@ -335,7 +335,11 @@ export const TOOLS: McpTool[] = [
       "to sync everything, or pass one of " +
       "transactions | plans | webhook_endpoints | webhook_events. A full sync " +
       "attempts each type independently: a result carrying `failures` synced " +
-      "everything except the types named there, so retry only those.",
+      "everything except the types named there, so retry only those. One " +
+      "sync runs per sandbox app at a time: a call arriving while one that " +
+      "covers it is running waits for it and returns its result with " +
+      "`joined: true`; any other overlapping call waits for the running one " +
+      "to finish, then runs.",
     inputSchema: object({
       type: {
         type: "string",
@@ -374,9 +378,9 @@ export const TOOLS: McpTool[] = [
 
       if (args.type !== undefined) {
         const type = reqEnum(args, "type", SYNC_DATA_TYPES);
-        return unwrap(await sync.syncDataType(type));
+        return unwrap(await sync.syncDataType(type, "manual"));
       }
-      return unwrap(await sync.syncAll());
+      return unwrap(await sync.syncAll("manual"));
     },
   },
   {

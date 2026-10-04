@@ -68,7 +68,8 @@ const hoisted = vi.hoisted(() => {
       id: "WH-NEW",
       profileId: "test",
     })),
-    unregisterTunnelWebhook: vi.fn(async () => undefined),
+    // True: the delete went out and the entry is gone.
+    unregisterTunnelWebhook: vi.fn(async () => true),
   };
 });
 
@@ -121,6 +122,7 @@ beforeEach(() => {
     id: "WH-NEW",
     profileId: "test",
   });
+  hoisted.unregisterTunnelWebhook.mockResolvedValue(true);
   hoisted.spawned.length = 0;
   // The receive route's testing seam. Left set (a developer's shell can
   // export it), `getRegisteredTunnelWebhook` would report an endpoint this
@@ -300,7 +302,7 @@ describe("auto-recovery", () => {
  * no path can perform half of it).
  *
  * A webhook endpoint lives inside ONE app, so the delete has to go out under
- * the credentials that created it, while they are still the active ones.
+ * the credentials that created it, before a removal takes them away.
  * Leaving it registered means PayPal keeps delivering to an endpoint the
  * developer has switched away from, it counts against that app's ten-webhook
  * cap with nothing able to remove it, and Studio verifies those deliveries
@@ -388,6 +390,84 @@ describe("moving the registration to another app", () => {
     expect(getTunnelState().webhookError).toMatch(
       /did not register a second endpoint/,
     );
+  });
+
+  it("keeps the registration and its routing when the delete never went out", async () => {
+    await startActive();
+    setTunnelWebhookId("WH-A", "profile-a");
+    // Offline before and after the change: `unregisterTunnelWebhook` sends
+    // nothing and says so, because only the emulator would have answered.
+    hoisted.unregisterTunnelWebhook.mockResolvedValue(false);
+    hoisted.registerTunnelWebhook.mockClear();
+
+    await withTunnelWebhookHandover(
+      { activating: "profile-b" },
+      async () => undefined,
+    );
+
+    // WH-A is still live in A's app and still delivering to this tunnel.
+    // Clearing it here let the claim register a second endpoint at the same
+    // URL under B, and A's deliveries were then verified with B's id and
+    // token.
+    expect(hoisted.registerTunnelWebhook).not.toHaveBeenCalled();
+    expect(getRegisteredTunnelWebhook()).toEqual({
+      id: "WH-A",
+      profileId: "profile-a",
+    });
+    expect(getTunnelState().webhookError).toBeNull();
+  });
+
+  it("moves the registration when the activation itself brings Studio online", async () => {
+    await startActive();
+    setTunnelWebhookId("WH-A", "profile-a");
+    hoisted.registerTunnelWebhook.mockResolvedValueOnce({
+      id: "WH-B",
+      profileId: "profile-b",
+    });
+    // Offline when the handover starts; the change (saving a profile with
+    // `activateAsDataSource`) is what flips the data source to real.
+    let online = false;
+    hoisted.unregisterTunnelWebhook.mockImplementation(async () => online);
+
+    await withTunnelWebhookHandover({ activating: "profile-b" }, async () => {
+      online = true;
+    });
+
+    // Released as A once online, then claimed under B. Kept as it was, the
+    // developer sat online under B with A's endpoint still registered,
+    // nothing in B's app and no error, so B's events never arrived.
+    expect(hoisted.unregisterTunnelWebhook).toHaveBeenLastCalledWith("WH-A");
+    expect(getRegisteredTunnelWebhook()).toEqual({
+      id: "WH-B",
+      profileId: "profile-b",
+    });
+    expect(getTunnelState().webhookError).toBeNull();
+  });
+
+  it("boundary: never retries the delete for a removal, whose owner is gone after it", async () => {
+    await startActive();
+    setTunnelWebhookId("WH-A", "profile-a");
+    hoisted.registerTunnelWebhook.mockClear();
+    // Offline when the removal starts, so the release keeps the entry. After
+    // `apply()` profile-a is no longer stored, and the answer modelled here
+    // is the orphan branch of `unregisterTunnelWebhook`: the entry dropped
+    // with no request. That holds whichever of its guards runs first, so the
+    // handover cannot lean on their order.
+    let removed = false;
+    hoisted.unregisterTunnelWebhook.mockImplementation(async () => removed);
+
+    await withTunnelWebhookHandover({ removing: "profile-a" }, async () => {
+      removed = true;
+    });
+
+    // One attempt, before the change. A retry after it would forget an
+    // endpoint still live in A's app and register a second one beside it.
+    expect(hoisted.unregisterTunnelWebhook).toHaveBeenCalledTimes(1);
+    expect(hoisted.registerTunnelWebhook).not.toHaveBeenCalled();
+    expect(getRegisteredTunnelWebhook()).toEqual({
+      id: "WH-A",
+      profileId: "profile-a",
+    });
   });
 
   it("does nothing at all when the change cannot affect the registration", async () => {

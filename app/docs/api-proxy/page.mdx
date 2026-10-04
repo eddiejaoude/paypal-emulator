@@ -25,6 +25,21 @@ Every call lands on the **API Requests** page, newest first:
 - Expandable request/response bodies, pretty-printed, with copy buttons
 - A **Correlation** panel under each expanded row: the request id, and every PayPal resource the call named
 
+### Searching and filtering the log
+
+The **Search and filter** panel at the top of the API Requests page narrows the log to the calls you are looking for. Every filter is answered over every call Studio keeps (the newest 500), not just the rows on screen, and every filter you add narrows the list further: they combine, they never widen it. Matches come back 20 to a page, and the pager keeps your filters.
+
+- **Search**: any text in the path, the request body, the response body, the debug id or the `PayPal-Request-Id`. Bodies are stored with credentials and personal details already masked, so a masked value is not there to find.
+- **Method**, **Target** (`emulator`, `sandbox` or `cassette`) and **Status**: a status group, where **Failed** is every 4xx and 5xx plus the calls that got no response at all.
+- **Time**: the last 15 minutes, hour, 24 hours or 7 days.
+- **Endpoint**: any part of the path, for example `/capture`.
+- **Error code**: PayPal's identifier for the failure, in any case, matched where the error explainer below reads it: a `details[].issue` such as `INSTRUMENT_DECLINED`, the top-level `name`, or the OAuth `error`.
+- **Debug ID**, **Resource ID** and **PayPal-Request-Id**: one exact value each.
+
+The filters live in the URL, so a filtered investigation survives a refresh and can be opened in another tab. The active filters are listed under the form, each with its own **Remove** link, and **Clear all filters** goes back to the whole log. When nothing matches, the page says so and how to broaden the search.
+
+**Views** are named filters. Two come built in, **Failed calls** and **Failed sandbox captures**. To keep your own, apply some filters, type a name under **Save these filters as a view** and select **Save view**. A view stores the name and the filters and nothing else: no request, no body, no header. Views are kept in Studio's settings file, so they stay when you switch between the emulator and a sandbox app.
+
 ### Following a call to a payment, and back
 
 Expand a row and the Correlation panel lists each order, authorization, capture, refund, subscription or reported transaction the call named, and says where the id was found: in the request path, or in the response body. Every entry links to the other calls that named the same id, and an order or a reported transaction also links straight to its timeline on the Payments page, where Studio holds one stored record for that id as that kind. A payment's own page carries the same link the other way round, under **Recorded API calls**: the newest calls that named that id, and a link to all of them.
@@ -65,6 +80,8 @@ Two calls land in one group only when every one of these matches:
 
 Each group names its failure class (network failure, Studio refusal, authentication, validation, not found, rate limited, server error, or other), shows how many calls it holds and how many calls to that endpoint there were in the window, first and last seen, and its trend between the older and newer half of the window: rising, falling, steady, or new when it has no calls in the older half. Expand it for the catalog's explanation, the latest message in the response, the resources the calls named, and every call in the group. **Show these calls in API Requests** opens the table filtered to exactly that group (`/dashboard/requests?errorGroup=<id>`), where each row expands to its headers and bodies.
 
+The group combines with every other filter on that page like any filter does, so a search, a status or a time window narrows it further, and **Remove the group filter** keeps the rest and drops the group.
+
 Guidance only ever comes from the same catalog the inline explainer uses. A response that names no identifier stays **unknown** and gets no advice, and an identifier the catalog does not cover says so and links PayPal's error reference, rather than falling back to a generic explanation of the status. The inbox is read-only and shows no headers or bodies; credentials are redacted in the log before anything is stored.
 
 ## Comparing a sandbox answer with the emulator
@@ -94,7 +111,7 @@ The [Health page](/dashboard/health) runs readiness checks: whether Studio is se
 
 Every percentage states the count it is out of. A window with fewer than 20 samples, or compared against one with fewer, is labeled **Not enough data to compare** rather than reported as better or worse. A rate has to move by 5 percentage points, and p95 by a factor of 1.25, to count as a change.
 
-Every count links to what it counted: an API class opens API Requests filtered to that class in that window (`?health=api:<class>&from=&to=`), and a webhook count opens the Webhooks feed filtered the same way.
+Every count links to what it counted: an API class opens API Requests filtered to that class in that window (`?health=api:<class>&from=&to=`), and a webhook count opens the Webhooks feed filtered the same way. On API Requests the count combines with every other filter like any filter does, and **Remove the health filter** keeps the rest and drops the count with its window.
 
 Counts are kept per environment, so the emulator and each sandbox profile have separate histories, in 10-minute buckets for **14 days**; older buckets are deleted on the next write, and a factory reset empties them. Seeded sample data and Studio's own connection test are never counted. The request log keeps only the newest 500 calls (plus every call an open recording or a saved journey depends on), and Studio keeps only the newest 5,000 failed or unverified tunnel deliveries, so an older count can link to fewer calls or deliveries than it counted, and the filtered page says so.
 
@@ -151,7 +168,7 @@ Your `Authorization` header is **forwarded but never stored**: recorded headers 
 
 ## Forwarded headers
 
-Request: `authorization`, `content-type`, `accept`, `prefer`, `paypal-request-id`, `paypal-partner-attribution-id`.
+Request: `authorization`, `content-type`, `accept`, `prefer`, `paypal-request-id`, `paypal-partner-attribution-id`, `paypal-mock-response`.
 Response: `content-type`, `paypal-debug-id`, `retry-after`, `x-studio-idempotent-replay`.
 
 Like everything in Studio, the proxy is localhost-only: the tunnel host gate returns an empty 404 for any non-local request, and a request carrying a non-loopback `Origin` header (i.e. one a browser page sent) gets `403 STUDIO_FORBIDDEN_ORIGIN`. Server-side callers send no `Origin`, so they are unaffected.

@@ -147,7 +147,7 @@ describe("a profile switch while a sync is in flight", () => {
     const { withDbEnv } = await openDb();
     const { activeProfileIdSync } = await openStateStore();
 
-    const result = await syncAll();
+    const result = await syncAll("manual");
     expect(result.success).toBe(true);
     // The switch really happened, and it happened before the writes: without
     // that this case proves nothing.
@@ -189,7 +189,7 @@ describe("a profile switch while a sync is in flight", () => {
     const store = await openStore();
     const { withDbEnv } = await openDb();
 
-    const result = await syncDataType("transactions");
+    const result = await syncDataType("transactions", "manual");
     expect(result.success).toBe(true);
 
     const second = await withDbEnv(SECOND, () => store.getSyncedPayments());

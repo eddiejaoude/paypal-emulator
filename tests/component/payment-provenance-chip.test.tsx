@@ -49,7 +49,7 @@ const NOT_COUNTED = /not counted in the Overview figures/;
 /**
  * What each source puts on screen. Written out rather than derived from
  * PAYMENT_PROVENANCE, which would only assert the table against itself: the
- * WORD is the contract, and `proxied` / `fetched` are what the payments page,
+ * WORD is the contract, and `proxied` / `fetched` / `confirmed` are what the payments page,
  * the detail page and the docs all say.
  */
 const CASES: Array<{ source: PaymentSource; chip: string | null }> = [
@@ -57,6 +57,7 @@ const CASES: Array<{ source: PaymentSource; chip: string | null }> = [
   { source: "emulator", chip: null },
   { source: "proxy", chip: "proxied" },
   { source: "orders_api", chip: "fetched" },
+  { source: "webhook", chip: "confirmed" },
 ];
 
 /**

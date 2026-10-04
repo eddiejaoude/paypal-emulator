@@ -369,7 +369,7 @@ describe("the inbox and the Requests table filtered to a group", () => {
       "order ORDER-A",
     ]);
 
-    const filter = { by: "errorGroup" as const, value: group?.id ?? "" };
+    const filter = { errorGroup: group?.id ?? "" };
     const first = await getApiLogPage(filter, { limit: 2, offset: 0 });
     const second = await getApiLogPage(filter, { limit: 2, offset: 2 });
     expect(first.total).toBe(3);
@@ -379,8 +379,16 @@ describe("the inbox and the Requests table filtered to a group", () => {
     ]);
     expect(second.logs.map((log) => log.id)).toEqual(["req-ORDER-A"]);
 
+    // The group composes with every other filter (#354), ANDed like any key.
+    const narrowed = await getApiLogPage(
+      { ...filter, q: "ORDER-B" },
+      { limit: 20, offset: 0 },
+    );
+    expect(narrowed.total).toBe(1);
+    expect(narrowed.logs.map((log) => log.id)).toEqual(["req-ORDER-B"]);
+
     const gone = await getApiLogPage(
-      { by: "errorGroup", value: "0000000000000000" },
+      { errorGroup: "0000000000000000" },
       { limit: 20, offset: 0 },
     );
     expect(gone).toEqual({ logs: [], total: 0 });

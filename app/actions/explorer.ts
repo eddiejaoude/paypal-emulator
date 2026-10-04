@@ -64,6 +64,11 @@ import {
   type ValidationDetail,
 } from "@/lib/emulator/validate";
 import { resolveTestLabMode, type TestLabTarget } from "@/lib/test-lab";
+import {
+  changedScenarioValues,
+  SCENARIO_HEADER,
+  scenarioForOperation,
+} from "@/lib/sandbox-scenarios";
 
 /**
  * An operation id is a key into a fixed table of 102 entries, and the longest
@@ -217,6 +222,23 @@ export async function sendExplorerRequest(
   if (!built.ok) return fail(built.error);
   const request = built.request;
 
+  // A scenario is refused rather than dropped when PayPal does not document
+  // it for this endpoint: recording the call against it would claim a test
+  // that was never run, and sending it without one would hide that the
+  // pairing was wrong. The picker offers no such pairing, so this is the
+  // gate for anything that posts here directly (#351).
+  const scenario =
+    draft.scenarioId === undefined
+      ? null
+      : scenarioForOperation(draft.scenarioId, operation.id);
+  if (draft.scenarioId !== undefined && !scenario) {
+    return fail(
+      `PayPal does not document that test scenario for ${operation.id}, so ` +
+        "the request was not sent. Pick a scenario from the list for this " +
+        "operation, or detach it and send the request as it is.",
+    );
+  }
+
   if (operation.requestBody?.kind === "unsupported") {
     return fail(
       `${operation.id} takes a ` +
@@ -269,6 +291,26 @@ export async function sendExplorerRequest(
       "This operation requires a JSON body, so the request was not sent. " +
         "Add a body and send again.",
     );
+  }
+
+  // The pairing above is all the proxy can check, so the values are checked
+  // here: a scenario still attached after its card name, its body or its
+  // mock header was edited away would be recorded against a test the
+  // request no longer runs. Read off what is sent, the built headers and
+  // the parsed body, not off the draft as typed.
+  if (scenario) {
+    const changed = changedScenarioValues(scenario, {
+      body: parsedBody,
+      headers: request.headers,
+    });
+    if (changed.length > 0) {
+      return fail(
+        `The values the test scenario ${scenario.label} inserted were ` +
+          `changed (${changed.join(", ")}), so the request was not sent: ` +
+          "it would be recorded as a test it no longer runs. Insert the " +
+          "values again, or detach the scenario and send the request as it is.",
+      );
+    }
   }
 
   // Same BY_ID table `catalogOperation` just answered from, so this is the
@@ -422,6 +464,7 @@ export async function sendExplorerRequest(
       headers: {
         ...request.headers,
         authorization: `Bearer ${token}`,
+        ...(draft.scenarioId ? { [SCENARIO_HEADER]: draft.scenarioId } : {}),
       },
       ...(request.body === undefined ? {} : { body: request.body }),
       cache: "no-store",

@@ -11,6 +11,7 @@ import {
   switchToSandbox,
   syncAll,
   syncDataType,
+  syncDueOnResume,
   type SyncResult,
 } from "@/app/actions/sync";
 import {
@@ -22,6 +23,7 @@ import {
   RELOAD_SAMPLES_ACTION,
   SNAPSHOT_LABEL,
   SWITCH_AND_SYNC_ACTION,
+  SYNC_JOINED_NOTICE,
   SYNC_SANDBOX_ACTION,
   snapshotRefusal,
   syncFailureNotice,
@@ -32,6 +34,7 @@ import { settledFocusIsFree } from "@/components/ui/use-server-action";
 import { fmtRelativeTime } from "@/lib/format";
 import type { SyncStatus } from "@/lib/sync-status";
 import type { SyncDataType } from "@/lib/sync-store";
+import { dueResumeTypes } from "@/lib/sync-data-types";
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -165,34 +168,107 @@ export function SyncIndicator({
   // reseed as a successful sync.
   const reloadingSamples = offline && (pinned || !hasProfiles);
 
+  // ── Resume: refresh what is due when this tab comes back ───────────────────
+
+  // Studio calls PayPal on its own only where a manual sync would reach
+  // PayPal without leaving anything: not on the emulator (by choice or by
+  // STUDIO_OFFLINE=1), not with no sandbox profile stored, and not in the
+  // sandbox snapshot, which refuses every sync (#292). All four are on the
+  // status this chip already holds; `offline` covers the first two and is
+  // set whenever the third is, but each is named so a reader does not have
+  // to know that (#334).
+  const resumeRefused = offline || pinned || !hasProfiles || snapshot;
+  // Read at event time, so the listener below is not re-attached (and the
+  // mount check not re-run) every time the 60s tick replaces the status.
+  const statusRef = useRef(status);
+  useEffect(() => {
+    statusRef.current = status;
+  });
+
+  // No timer. A tab that is hidden makes no PayPal call at all; one that
+  // becomes visible, or mounts visible, asks the server to refresh the types
+  // that are due, and only when its own copy of the status says something
+  // is. The server re-checks against the stored timestamps and runs through
+  // the single-flight guard, which is what makes a type sync once when
+  // several tabs come back, not once per tab (app/actions/sync.ts,
+  // syncDueOnResume). Same visibility pattern as the Activity seen-marker
+  // (components/dashboard/seen-marker.tsx).
+  useEffect(() => {
+    if (resumeRefused) return;
+    async function resume() {
+      if (document.visibilityState !== "visible") return;
+      const current = statusRef.current;
+      if (
+        dueResumeTypes(current.meta, current.resumeDueMs, Date.now()).length ===
+        0
+      ) {
+        return;
+      }
+      try {
+        const result = await syncDueOnResume();
+        if (result.synced.length > 0 || result.failures) await fetchStatus();
+      } catch {
+        // Nobody asked for this sync, so there is no one to tell: a failed
+        // run is in Sync History, and the type stays stale on the chip.
+      }
+    }
+    // The mount check waits for the document to finish loading. A sync that
+    // changed rows refreshes the route, and a refresh that lands while the
+    // page is still streaming in competes with its first render: on the
+    // production build that left a second, hidden copy of the page's
+    // content in the DOM. Nothing about an automatic refresh is urgent
+    // enough to race the page the developer just opened.
+    function onLoad() {
+      void resume();
+    }
+    if (document.readyState === "complete") void resume();
+    else window.addEventListener("load", onLoad, { once: true });
+    function onVisibilityChange() {
+      void resume();
+    }
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      window.removeEventListener("load", onLoad);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, [resumeRefused, fetchStatus]);
+
   // ── Sync handlers ──────────────────────────────────────────────────────────
+
+  /**
+   * What a finished manual sync has to say in the panel, if anything: a
+   * failure, a partial run, or that it joined a run already in progress
+   * (a second tab, or an agent's MCP `sync`) rather than starting its own.
+   */
+  function reportSync(result: SyncResult) {
+    const notice = syncFailureNotice(result);
+    if (notice) {
+      setBanner({ tone: result.success ? "warn" : "error", text: notice });
+    } else if (result.joined) {
+      setBanner({ tone: "warn", text: SYNC_JOINED_NOTICE });
+    }
+  }
 
   async function handleSyncAll() {
     setSyncing("all");
     setBanner(null);
     const result: SyncResult = reloadingSamples
       ? await reloadSamples()
-      : await syncAll();
+      : await syncAll("manual");
     setSyncing(null);
     // Success and failure are not the only two answers any more: a run that
     // lost one type wrote the other three, and staying quiet about it would
     // leave one stale data type on screen under a green chip.
-    const notice = syncFailureNotice(result);
-    if (notice) {
-      setBanner({ tone: result.success ? "warn" : "error", text: notice });
-    }
+    reportSync(result);
     await fetchStatus();
   }
 
   async function handleSyncType(type: SyncDataType) {
     setSyncing(type);
     setBanner(null);
-    const result = await syncDataType(type);
+    const result = await syncDataType(type, "manual");
     setSyncing(null);
-    const notice = syncFailureNotice(result);
-    if (notice) {
-      setBanner({ tone: result.success ? "warn" : "error", text: notice });
-    }
+    reportSync(result);
     await fetchStatus();
   }
 

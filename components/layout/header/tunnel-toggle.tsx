@@ -104,7 +104,7 @@ export function TunnelToggle({
       // Auto-sync all data once the tunnel is live so the dashboard shows fresh data
       if (state.active) {
         setSyncPhase("syncing");
-        const sync = await syncAll();
+        const sync = await syncAll("auto");
         // The auto-sync attempts every data type independently, so it can
         // land rows AND lose a type: `syncFailureNotice` gives the failure
         // and the partial one sentence, and null when everything landed.
@@ -136,7 +136,7 @@ export function TunnelToggle({
       setTunnel(await getTunnelStatus());
       if (state.active) {
         setSyncPhase("syncing");
-        const sync = await syncAll();
+        const sync = await syncAll("auto");
         setSyncError(syncFailureNotice(sync));
         if (sync.success) window.dispatchEvent(new Event("paypal:synced"));
       }

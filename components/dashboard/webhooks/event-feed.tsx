@@ -7,6 +7,7 @@
 
 import type { WebhookEventSummary, WebhookDeliveryStatus } from "@/types";
 import { NO_REAL_DELIVERIES } from "@/lib/webhook-health";
+import { FAULT_CASES } from "@/lib/webhook-policy";
 import { fmtTimeWithSeconds } from "@/lib/format";
 import { IconChevron } from "@/components/ui/icons";
 import { Badge } from "@/components/ui/badge";
@@ -62,7 +63,7 @@ export function EventFeed({
           explanation={
             acceptanceRate === null
               ? "Seeded sample deliveries don't count because their outcomes are fixtures. Capture an order from the Test Lab to measure your handler."
-              : `Share of the ${acceptanceOf} real ${acceptanceOf === 1 ? "delivery" : "deliveries"} Studio forwarded that your handler answered 2xx. Seeded samples excluded.`
+              : `Share of the ${acceptanceOf} real ${acceptanceOf === 1 ? "delivery" : "deliveries"} Studio forwarded that your handler answered 2xx. Seeded samples and Test Lab fault tests excluded.`
           }
         >
           {acceptanceRate === null
@@ -142,6 +143,15 @@ export function EventFeed({
                       <span className="font-mono text-xs font-medium text-zinc-300">
                         {event.type}
                       </span>
+                      {event.faultCase && (
+                        <Explanation
+                          wrapperClassName="ml-2"
+                          className="border border-sky-900 bg-sky-950/40 px-1.5 py-0.5 text-[10px] font-medium text-sky-300"
+                          explanation={`Studio-generated test traffic. ${FAULT_CASES[event.faultCase].detail}`}
+                        >
+                          test: {FAULT_CASES[event.faultCase].label}
+                        </Explanation>
+                      )}
                       {event.verification === "failed" && (
                         <Explanation
                           wrapperClassName="ml-2"
@@ -201,7 +211,18 @@ export function EventFeed({
                       </span>
                     </td>
                     <td className="px-5 py-4">
-                      <StatusCell status={event.status} />
+                      <StatusCell
+                        status={event.status}
+                        explanation={
+                          // Only while nothing has been sent: Retry forward
+                          // turns a dropped row into an ordinary delivery,
+                          // and its status tooltip is then the usual one.
+                          event.faultCase === "dropped" &&
+                          event.status === "PENDING"
+                            ? DROPPED_TOOLTIP
+                            : undefined
+                        }
+                      />
                     </td>
                     <td className="px-5 py-4">
                       <span
@@ -250,9 +271,20 @@ const STATUS_TOOLTIPS: Record<WebhookDeliveryStatus, string> = {
   PENDING: "Received by Studio but not forwarded (no STUDIO_FORWARD_URL set).",
 };
 
-function StatusCell({ status }: { status: WebhookDeliveryStatus }) {
+/** A dropped fault test is PENDING for its own reason, not a missing URL. */
+const DROPPED_TOOLTIP =
+  "Dropped on purpose by a Studio-generated test. No HTTP delivery was attempted.";
+
+function StatusCell({
+  status,
+  explanation,
+}: {
+  status: WebhookDeliveryStatus;
+  /** Replaces the status's general tooltip when the row has a more exact one. */
+  explanation?: string | undefined;
+}) {
   return (
-    <Explanation explanation={STATUS_TOOLTIPS[status]}>
+    <Explanation explanation={explanation ?? STATUS_TOOLTIPS[status]}>
       <Badge status={status} />
     </Explanation>
   );

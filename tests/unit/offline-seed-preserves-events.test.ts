@@ -43,7 +43,7 @@ function receivedEvent(id: string, type = "PAYMENT.CAPTURE.COMPLETED") {
 
 beforeAll(async () => {
   const { seedOfflineData } = await import("@/lib/emulator/seed");
-  await seedOfflineData();
+  await seedOfflineData("manual");
 });
 
 describe("seedOfflineData — re-seeding preserves received deliveries", () => {
@@ -65,7 +65,7 @@ describe("seedOfflineData — re-seeding preserves received deliveries", () => {
     expect(sampleCount).toBeGreaterThan(0);
 
     // The offline "Reload samples" action.
-    await seedOfflineData();
+    await seedOfflineData("manual");
 
     const after = await getEvents();
     const ids = after.map((e) => e.id);
@@ -97,7 +97,7 @@ describe("seedOfflineData — re-seeding preserves received deliveries", () => {
       "STALE.SAMPLE",
     );
 
-    await seedOfflineData();
+    await seedOfflineData("manual");
 
     const refreshed = await getEvent(SAMPLE_EVENTS.captureCompleted);
     expect(refreshed?.type).not.toBe("STALE.SAMPLE");
@@ -110,7 +110,7 @@ describe("seedOfflineData — re-seeding preserves received deliveries", () => {
 
     // A leftover from an older Studio version whose sample set was bigger.
     await addEvent(receivedEvent(`${MOCK_EVENT_ID_PREFIX}999`, "OLD.SAMPLE"));
-    await seedOfflineData();
+    await seedOfflineData("manual");
     expect(await getEvent(`${MOCK_EVENT_ID_PREFIX}999`)).toBe(undefined);
   });
 });
@@ -125,7 +125,7 @@ describe("seedOfflineData — the sample dataset is not unseen activity", () => 
     // marking itself seen, a fresh offline install would open on a badge
     // announcing the dataset that shipped with it, and a "Reload samples"
     // click would announce the rows the click had just rewritten.
-    await seedOfflineData();
+    await seedOfflineData("manual");
     expect(await getUnseenActivityCount()).toBe(0);
   });
 });
