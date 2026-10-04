@@ -23,12 +23,21 @@ import ts from "typescript";
  * refusals, tables and usage text are copy a developer reads. Two of those
  * scripts write generated files, so a string there was committed as well as
  * printed.
+ *
+ * `eslint.config.mjs` and `paypal.catalog.ts` join them (#678): the lint
+ * config's messages print on every failing `npm run lint`, and the catalog's
+ * plan names reach PayPal through `npm run catalog apply` and show on the
+ * catalog dashboard.
  */
 
 export const ROOT = join(__dirname, "..", "..");
 const ROOTS = ["app", "lib", "components", "scripts"];
 /** Root files that print copy, read alongside the directories above. */
-const ROOT_FILES = ["vitest.config.ts"];
+const ROOT_FILES = [
+  "vitest.config.ts",
+  "eslint.config.mjs",
+  "paypal.catalog.ts",
+];
 const SOURCE = /\.(?:ts|tsx|mts|js|jsx|mjs|cjs)$/;
 
 /** One string a reader sees, where it is, and what it says. */
