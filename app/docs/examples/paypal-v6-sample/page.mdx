@@ -11,13 +11,14 @@ PayPal publishes a sample integration for its v6 web SDK, [paypal-examples/v6-we
 
 ## What runs offline
 
-| Part of the sample                                                             | Against Studio                       | Why                                                                                                                                          |
-| ------------------------------------------------------------------------------ | ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| The Node server's PayPal calls: token, orders, capture, vault, subscriptions   | Yes                                  | The preload sends them to Studio                                                                                                             |
-| `POST /paypal-api/payments/find-eligible-methods`                              | Not yet: Studio answers `404`        | The emulator does not serve `POST /v2/payments/find-eligible-methods` yet ([emulator coverage](/docs/emulator)); Studio issue #619 tracks it |
-| The PayPal button for one-time payments, subscriptions and saving PayPal       | Yes, with the script tag swapped     | Studio's shim stands in for PayPal's SDK and the buyer approves on Studio's checkout page                                                    |
-| Venmo, Pay Later, PayPal Credit, Apple Pay, Google Pay, card fields and others | No: the shim reports them ineligible | Each depends on a third party or on PayPal's data about a real buyer, so an offline version could only pretend                               |
-| The PayPal button with PayPal's own script tag                                 | No                                   | The v6 web SDK is served by `www.sandbox.paypal.com` and looks the order up there                                                            |
+| Part of the sample                                                                                     | Against Studio                       | Why                                                                                                            |
+| ------------------------------------------------------------------------------------------------------ | ------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
+| The Node server's PayPal calls: token, orders, capture, vault, subscriptions, eligible payment methods | Yes                                  | The preload sends them to Studio                                                                               |
+| The PayPal button for one-time payments, subscriptions and saving PayPal                               | Yes, with the script tag swapped     | Studio's shim stands in for PayPal's SDK and the buyer approves on Studio's checkout page                      |
+| Venmo, Pay Later, PayPal Credit, Apple Pay, Google Pay, card fields and others                         | No: the shim reports them ineligible | Each depends on a third party or on PayPal's data about a real buyer, so an offline version could only pretend |
+| The PayPal button with PayPal's own script tag                                                         | No                                   | The v6 web SDK is served by `www.sandbox.paypal.com` and looks the order up there                              |
+
+The call behind the sample's `POST /paypal-api/payments/find-eligible-methods` route reaches Studio like the others, and the emulator answers it `200` with PayPal as the only eligible method. Venmo, Pay Later, cards, Apple Pay and Google Pay are absent from the answer, which is how PayPal says a method is not eligible, so a page that hydrates from it offers the PayPal button alone ([emulator coverage](/docs/emulator)).
 
 ## Run the server against Studio
 

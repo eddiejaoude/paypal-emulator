@@ -92,10 +92,12 @@ machine, by mode" below. Understanding both helps you judge what matters:
   from the stored rows and put every body through `redactForStorage()`
   again (it is idempotent, so re-running it cannot disagree with what was
   stored) and rewrite every `Authorization` header to its scheme plus
-  `••••••••` (Postman substitutes the `{{PAYPAL_ACCESS_TOKEN}}` variable, so
-  an imported request is runnable once YOU supply the token). Unit tests
-  plant a real-looking bearer token and client secret in a recorded exchange
-  and assert neither survives into either export.
+  `••••••••` (Postman substitutes the `{{PAYPAL_ACCESS_TOKEN}}` variable, or
+  Basic Auth over `{{PAYPAL_CLIENT_ID}}` and `{{PAYPAL_CLIENT_SECRET}}` for
+  the token exchange, so an imported request is runnable once YOU supply the
+  credentials). Unit tests plant a real-looking bearer token and client
+  secret in a recorded exchange and assert neither survives into either
+  export.
 - **The diagnostic bundle is allow-listed, and you approve it before it
   exists as a file.** Settings → **Diagnostic bundle** exports Studio's
   version and mode, a `true`/`false` presence flag per environment variable
@@ -142,7 +144,13 @@ machine, by mode" below. Understanding both helps you judge what matters:
   make Studio the attacker's delivery mechanism. "Received", "verified",
   "forwarded" and "processed" are tracked independently, so a refused
   delivery is never reported as delivered. The rules live in one pure module
-  (`lib/webhook-policy.ts`) and are unit-tested state by state.
+  (`lib/webhook-policy.ts`) and are unit-tested state by state. The one
+  exception is Studio's own: the Test Lab's tampered body and invalid
+  signature fault tests, which Studio builds itself on this machine for your
+  handler, sends once, labels `x-studio-test-case`, and never applies. The
+  emulator's resend route refuses them, and **Retry forward** stays disabled
+  for them unless `STUDIO_FORWARD_UNVERIFIED` is on. A forged delivery Studio
+  received from anyone else is still never forwarded.
 - **A signature that could not be CHECKED is not a signature that failed.**
   When PayPal cannot be reached (network error, token failure, outage,
   unreadable answer), Studio stores the delivery as `verification-pending`,

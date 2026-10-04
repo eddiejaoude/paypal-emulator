@@ -101,7 +101,9 @@ export function EnvToggle({
       window.dispatchEvent(new Event("paypal:synced"));
       if (firstSync) {
         setSyncing(true);
-        const sync = await syncAll();
+        // Studio's call, not one the developer asked for: they asked for a
+        // mode, so Sync History records this first sync as automatic.
+        const sync = await syncAll("auto");
         if (!sync.success) {
           setError(
             `Switched to the ${MODE_LABEL.sandbox}, but the first sync ` +

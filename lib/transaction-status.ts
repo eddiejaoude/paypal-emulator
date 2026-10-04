@@ -20,5 +20,8 @@ const TRANSACTION_STATUS_MAP: Record<string, TransactionStatus> = {
 };
 
 export function mapTransactionStatus(code: string): TransactionStatus {
+  // Own keys only: the map is an object literal, so `toString` would find
+  // Object's member and return a function instead of the fallback.
+  if (!Object.hasOwn(TRANSACTION_STATUS_MAP, code)) return "PENDING";
   return TRANSACTION_STATUS_MAP[code] ?? "PENDING";
 }

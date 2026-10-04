@@ -120,7 +120,18 @@ describe("subscriber action focus at settle (#577)", () => {
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: "Yes, cancel" })).toBeNull(),
     );
-    view.rerender(row({ status: "CANCELLED" }));
+    // The rerender has to be awaited (#720). The confirmation closes in its
+    // own commit, before the transition that clears isPending has rendered.
+    // On a busy machine that transition render can still be in progress
+    // here, and React finishes it before the new props: a default-priority
+    // update does not interrupt a transition. That render reads
+    // useTransition's thenable, and a synchronous act stops flushing once a
+    // render has read a promise and left work queued, so the CANCELLED props
+    // never committed inside it and React warned that the act was not
+    // awaited. An awaited act keeps flushing until nothing is queued.
+    await act(async () => {
+      view.rerender(row({ status: "CANCELLED" }));
+    });
 
     expect(screen.getByText("cancelled")).toBeTruthy();
     expect(document.activeElement).toBe(elsewhere);

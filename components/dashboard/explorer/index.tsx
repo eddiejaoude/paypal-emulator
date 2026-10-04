@@ -47,6 +47,15 @@ import {
   ResponsePane,
   type ExplorerAnswer,
 } from "@/components/dashboard/explorer/response-pane";
+import { ScenarioPicker } from "@/components/dashboard/scenario-picker";
+import {
+  applyScenario,
+  MOCK_OPERATION_EXPLORER_ID,
+  MOCK_RESPONSE_HEADER,
+  scenarioById,
+  scenarioForOperation,
+  scenariosFor,
+} from "@/lib/sandbox-scenarios";
 import { Button } from "@/components/ui/button";
 import { FIELD_CLASS, Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -89,6 +98,35 @@ const REQUEST_ID_PARAMETER: CatalogParameter = {
   schema: { type: "string" },
 };
 
+/**
+ * The negative-testing row, on the operations PayPal documents the header
+ * for. No published document declares it, so without this row a scenario
+ * would write a header the form never showed, and the developer could not
+ * edit or remove the value that decides the answer.
+ * https://developer.paypal.com/tools/sandbox/negative-testing/request-headers/
+ */
+const MOCK_RESPONSE_PARAMETER: CatalogParameter = {
+  name: MOCK_RESPONSE_HEADER,
+  in: "header",
+  required: false,
+  description:
+    "PayPal's negative-testing switch: the sandbox, and Studio's emulator, " +
+    'answer with the error it names, as in {"mock_application_codes":' +
+    '"INSTRUMENT_DECLINED"}. Leave it empty for a normal answer.',
+  schema: { type: "string" },
+};
+
+/** The operations the negative-testing row belongs on. */
+const MOCK_OPERATION_IDS: readonly string[] = Object.values(
+  MOCK_OPERATION_EXPLORER_ID,
+);
+
+/** An order Studio already holds, offered for an Orders `{id}`. */
+export interface KnownOrder {
+  id: string;
+  status: string;
+}
+
 interface Props {
   index: CatalogIndex;
   /**
@@ -99,9 +137,19 @@ interface Props {
   target: TestLabTarget;
   /** The operation named by `?op=`, already validated against the catalog. */
   initialOperationId?: string;
+  /**
+   * The newest orders Studio holds, so an Orders `{id}` can be filled with
+   * one that exists rather than typed from memory.
+   */
+  knownOrders?: readonly KnownOrder[];
 }
 
-export function ExplorerClient({ index, target, initialOperationId }: Props) {
+export function ExplorerClient({
+  index,
+  target,
+  initialOperationId,
+  knownOrders = [],
+}: Props) {
   const searchParams = useSearchParams();
 
   // The selection IS `?op=`, not a copy of it: `window.history.pushState`
@@ -136,6 +184,19 @@ export function ExplorerClient({ index, target, initialOperationId }: Props) {
    * effect below to run in.
    */
   const [retryCount, setRetryCount] = useState(0);
+  /**
+   * The scenario the developer picked for the open operation, "" for none,
+   * or null before they have picked at all, when `?scenario=` decides.
+   */
+  const [scenarioChoice, setScenarioChoice] = useState<string | null>(null);
+  /**
+   * The scenario whose values were last inserted. This, not the picker's
+   * choice, is what the recorded request links back to: a scenario only
+   * describes the request once its values are in it.
+   */
+  const [appliedScenarioId, setAppliedScenarioId] = useState<string | null>(
+    null,
+  );
 
   const searchRef = useRef<HTMLInputElement>(null);
   const summaryRef = useRef<HTMLDivElement>(null);
@@ -204,6 +265,8 @@ export function ExplorerClient({ index, target, initialOperationId }: Props) {
     setPathParams(nextPath);
     setQueryParams(nextQuery);
     setHeaders(nextHeaders);
+    setScenarioChoice(null);
+    setAppliedScenarioId(null);
 
     if (loadedOperation.requestBody?.kind === "json") {
       const seeded = seedRequired(
@@ -267,6 +330,8 @@ export function ExplorerClient({ index, target, initialOperationId }: Props) {
     // address bar. Bodies and headers stay out of it: they carry customer data.
     const query = new URLSearchParams(searchParams.toString());
     query.set("op", id);
+    // A scenario handed over for one operation says nothing about another.
+    query.delete("scenario");
     window.history.pushState(null, "", `/dashboard/explorer?${query}`);
   }
 
@@ -317,9 +382,30 @@ export function ExplorerClient({ index, target, initialOperationId }: Props) {
       queryParams,
       headers,
       ...(bodyText.trim() === "" ? {} : { body: bodyText }),
+      ...(appliedScenarioId ? { scenarioId: appliedScenarioId } : {}),
     }),
-    [operation, pathParams, queryParams, headers, bodyText],
+    [operation, pathParams, queryParams, headers, bodyText, appliedScenarioId],
   );
+
+  /**
+   * Write the chosen scenario's values into the draft, where they stay
+   * visible and editable until Send: the body through the same path a form
+   * edit takes, so the form and the JSON view both show them, and the
+   * header into its own row.
+   *
+   * Refused while the JSON view holds text that does not parse: `bodyValue`
+   * is then the last value that DID parse, and writing the scenario into it
+   * would replace the developer's edit in progress with that older body.
+   */
+  function insertScenario() {
+    if (jsonError) return;
+    const scenario = scenarioById(shownScenarioId);
+    if (!scenario) return;
+    const next = applyScenario(scenario, { body: bodyValue, headers });
+    if (next.body !== bodyValue) editForm(next.body);
+    setHeaders(next.headers);
+    setAppliedScenarioId(scenario.id);
+  }
 
   const build = useMemo(
     () => (operation ? buildExplorerRequest(operation, draft) : null),
@@ -397,16 +483,45 @@ export function ExplorerClient({ index, target, initialOperationId }: Props) {
     const declared = operation.parameters.filter(
       (parameter) => parameter.in === "header",
     );
+    const declares = (name: string) =>
+      declared.some(
+        (parameter) => parameter.name.toLowerCase() === name.toLowerCase(),
+      );
     // The idempotency key belongs on every mutating call, whether or not the
-    // document happens to declare the header for this endpoint. One list, so
-    // the forwarded and the refused rows cannot drift into two renderings.
-    const declaresRequestId = declared.some(
-      (parameter) => parameter.name.toLowerCase() === "paypal-request-id",
-    );
-    return isMutating(operation.method) && !declaresRequestId
-      ? [REQUEST_ID_PARAMETER, ...declared]
-      : declared;
+    // document happens to declare the header for this endpoint, and the
+    // negative-testing switch on every endpoint PayPal documents it for. One
+    // list, so the forwarded and the refused rows cannot drift into two
+    // renderings.
+    return [
+      ...(isMutating(operation.method) && !declares(REQUEST_ID_PARAMETER.name)
+        ? [REQUEST_ID_PARAMETER]
+        : []),
+      ...declared,
+      ...(MOCK_OPERATION_IDS.includes(operation.id) &&
+      !declares(MOCK_RESPONSE_HEADER)
+        ? [MOCK_RESPONSE_PARAMETER]
+        : []),
+    ];
   }, [operation]);
+  const scenarios = operation ? scenariosFor(operation.id) : [];
+  // `?scenario=` preselects a scenario, which is how the Test Lab and a
+  // recorded request hand one over: only one PayPal documents for this
+  // operation, and only picked, so its values wait for "Insert values".
+  const linkedScenario = searchParams.get("scenario");
+  const shownScenarioId =
+    scenarioChoice ??
+    (linkedScenario &&
+    operation &&
+    scenarioForOperation(linkedScenario, operation.id)
+      ? linkedScenario
+      : "");
+  const appliedScenario = appliedScenarioId
+    ? scenarioById(appliedScenarioId)
+    : null;
+  // Studio's own orders are offered for the `{id}` of every Orders call
+  // that addresses one: the only resource ids Studio holds a list of.
+  const ordersPath =
+    operation?.path.startsWith("/v2/checkout/orders/{id}") === true;
 
   return (
     <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_26rem] xl:grid-cols-[minmax(0,1fr)_32rem]">
@@ -591,6 +706,85 @@ export function ExplorerClient({ index, target, initialOperationId }: Props) {
               </div>
             </section>
 
+            {scenarios.length > 0 && (
+              <section
+                aria-labelledby="explorer-scenarios-title"
+                className="rounded-lg border border-zinc-800 bg-zinc-900 p-5"
+              >
+                <SectionLabel
+                  as="h3"
+                  id="explorer-scenarios-title"
+                  className="text-[10px]"
+                >
+                  Test scenarios
+                </SectionLabel>
+                <p className="mt-2 text-xs text-zinc-400">
+                  PayPal&apos;s documented test values for this operation, and
+                  only for this one: each is listed where PayPal documents it.
+                  Pick one to read the answer to expect, then insert its values
+                  into the request below.
+                </p>
+                <div className="mt-3">
+                  <ScenarioPicker
+                    idPrefix="explorer"
+                    scenarios={scenarios}
+                    selectedId={shownScenarioId}
+                    onSelect={setScenarioChoice}
+                    action={(scenario) => (
+                      <>
+                        <Button
+                          variant="primary"
+                          onClick={insertScenario}
+                          disabled={jsonError !== null}
+                          aria-describedby={
+                            jsonError
+                              ? "explorer-scenario-insert-blocked"
+                              : undefined
+                          }
+                        >
+                          {appliedScenarioId === scenario.id
+                            ? "Insert values again"
+                            : "Insert values"}
+                        </Button>
+                        {jsonError && (
+                          <p
+                            id="explorer-scenario-insert-blocked"
+                            className="text-xs text-red-400"
+                          >
+                            The request body is not valid JSON yet. Fix it in
+                            the JSON view to insert these values.
+                          </p>
+                        )}
+                      </>
+                    )}
+                  />
+                </div>
+                {/* Always rendered, so the announcement is heard: a live
+                    region that mounts with its text already in it is not. */}
+                <div role="status" aria-live="polite" className="mt-3">
+                  {appliedScenario && (
+                    <div className="flex flex-wrap items-center gap-3 rounded border border-violet-900/50 bg-violet-950/30 px-3 py-2">
+                      <p className="text-xs text-violet-300">
+                        The request below carries the values of{" "}
+                        <strong className="font-medium">
+                          {appliedScenario.label}
+                        </strong>
+                        . Review or edit them before you send; the recorded
+                        request links back to this scenario.
+                      </p>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setAppliedScenarioId(null)}
+                      >
+                        Detach the scenario
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              </section>
+            )}
+
             <form
               onSubmit={(event) => {
                 event.preventDefault();
@@ -683,6 +877,41 @@ export function ExplorerClient({ index, target, initialOperationId }: Props) {
                                 ? plainText(declared.description)
                                 : "Part of the path, so the request needs it.")}
                           </p>
+                          {ordersPath &&
+                            name === "id" &&
+                            knownOrders.length > 0 && (
+                              <div className="mt-2">
+                                <label
+                                  htmlFor="explorer-known-order"
+                                  className="block text-xs font-medium text-zinc-400"
+                                >
+                                  Known order (optional)
+                                </label>
+                                <Select
+                                  id="explorer-known-order"
+                                  value={
+                                    knownOrders.some(
+                                      (order) => order.id === value,
+                                    )
+                                      ? value
+                                      : ""
+                                  }
+                                  onChange={(event) =>
+                                    setPathParams((previous) => ({
+                                      ...previous,
+                                      [name]: event.target.value,
+                                    }))
+                                  }
+                                >
+                                  <option value="">Choose an order</option>
+                                  {knownOrders.map((order) => (
+                                    <option key={order.id} value={order.id}>
+                                      {order.id} · {order.status}
+                                    </option>
+                                  ))}
+                                </Select>
+                              </div>
+                            )}
                         </div>
                       );
                     })}

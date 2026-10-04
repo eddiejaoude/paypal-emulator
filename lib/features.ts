@@ -461,7 +461,7 @@ export const FEATURES: Feature[] = [
   {
     title: "HAR and Postman export",
     summary:
-      "The recorded calls on screen export as a HAR 1.2 log, or as a Postman Collection v2.1 that runs once you supply your own token, with credentials masked in both.",
+      "The recorded calls on screen export as a HAR 1.2 log, or as a Postman Collection v2.1 that runs once you supply your own token or client pair, with credentials masked in both.",
     href: "/docs/api-proxy",
     area: "Your integration, observed",
   },
@@ -514,6 +514,13 @@ export const FEATURES: Feature[] = [
     summary:
       "Author and send any request in PayPal's published API catalog from inside Studio: the fields are built from the operation's own OpenAPI schema, the call leaves through the recording proxy at whichever API target you are on, and it lands in the request log redacted like every other call.",
     href: "/docs/api-explorer",
+    area: "Tooling & automation",
+  },
+  {
+    title: "Sandbox test scenarios",
+    summary:
+      "PayPal's test cards, rejection triggers, 3D Secure cases and PayPal-Mock-Response codes, offered only on the endpoints PayPal documents them for, with the answer to expect before you send. One action inserts the values into an API Explorer request, and the recorded request links back to the scenario.",
+    href: "/dashboard/explorer",
     area: "Tooling & automation",
   },
   {

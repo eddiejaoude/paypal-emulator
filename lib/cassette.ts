@@ -138,9 +138,11 @@ function normaliseClock(value: unknown, key: string | null): unknown {
     }
     return out;
   }
+  // Own keys only: CLOCK_KEYS is an object literal, so a key named
+  // `constructor` would find Object's member and pass for a clock field.
   if (
     key !== null &&
-    CLOCK_KEYS[key] &&
+    Object.hasOwn(CLOCK_KEYS, key) &&
     typeof value === "string" &&
     ISO_INSTANT.test(value)
   ) {

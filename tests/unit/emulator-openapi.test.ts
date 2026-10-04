@@ -186,8 +186,8 @@ describe("the vendored slices", () => {
     // The gated half of the hand-maintained route list in
     // tests/support/hand-maintained-routes.ts, held against the vendored
     // slices. What it deliberately excludes is the ungated census in the test
-    // below: three routes PayPal publishes no contract for, nine Disputes v1
-    // and four Payouts v1. Every row here has to resolve to a vendored
+    // below: three routes PayPal publishes no contract for, nine Disputes v1,
+    // four Payouts v1 and one Payments v2. Every row here has to resolve to a vendored
     // operation, and the count at the bottom is what stops a route being
     // added to one list and not the other: two rows missing from BOTH lists
     // still satisfied the bijection, which is how the capture and the
@@ -212,16 +212,17 @@ describe("the vendored slices", () => {
     // omission was a decision.
     const ungated = UNGATED_ROUTES;
     // Every route `lib/emulator/handlers/router.ts` serves and the gate does
-    // not: 3 with no contract, 9 Disputes v1, 4 Payouts v1. Add a route to
-    // the router without vendoring it and this number is where it has to be
-    // recorded.
+    // not: 3 with no contract, 9 Disputes v1, 4 Payouts v1, and Payments v2's
+    // find-eligible-methods, vendored with its own gate off (#619). Add a
+    // route to the router without vendoring it and this number is where it
+    // has to be recorded.
     //
     // The twelve rows that used to read "publishes it; blocked on #227" —
     // PATCH order, the two tracking routes and nine Invoicing v2 — are gated
     // rows now. The four Payouts v1 rows stayed ungated and changed REASON:
     // the family is vendored, so it is no longer a gap, and it is ungated on
     // a measurement rather than on nobody having looked.
-    expect(ungated).toHaveLength(16);
+    expect(ungated).toHaveLength(17);
     for (const { method, segments, ungated: why } of ungated) {
       expect(
         findOperation(method, segments),
@@ -1166,7 +1167,8 @@ describe("Subscriptions v1", () => {
     // rows are the recorded divergences:
     //
     //   `capture_type: ""`    INVALID_CAPTURE_TYPE — measured
-    //   `value: ""`, `"   "`  INVALID_PARAMETER_VALUE — measured for `""`
+    //   `value: ""`, `"   "`  INVALID_PARAMETER_VALUE and, beside it,
+    //                         INVALID_CAPTURE_AMOUNT — both measured (#718)
     //   `amount: ""`          sandbox: INVALID_PARAMETER_VALUE
     //   `amount: "29.00"`     sandbox: MALFORMED_REQUEST_JSON
     //   `note: "   "`         three characters, `^.*$`: taken by both
@@ -1186,11 +1188,17 @@ describe("Subscriptions v1", () => {
       [{ capture_type: "" }, [["/capture_type", "INVALID_CAPTURE_TYPE"]]],
       [
         { amount: { currency_code: "USD", value: "" } },
-        [["/amount/value", "INVALID_PARAMETER_VALUE"]],
+        [
+          ["/amount/value", "INVALID_PARAMETER_VALUE"],
+          ["/amount/value", "INVALID_CAPTURE_AMOUNT"],
+        ],
       ],
       [
         { amount: { currency_code: "USD", value: "   " } },
-        [["/amount/value", "INVALID_PARAMETER_VALUE"]],
+        [
+          ["/amount/value", "INVALID_PARAMETER_VALUE"],
+          ["/amount/value", "INVALID_CAPTURE_AMOUNT"],
+        ],
       ],
       [{ amount: "" }, [["/amount", "INVALID_PARAMETER_SYNTAX"]]],
       [{ amount: "29.00" }, [["/amount", "INVALID_PARAMETER_SYNTAX"]]],

@@ -26,6 +26,8 @@ import {
 } from "@/components/dashboard/test-lab/section";
 import type { Report } from "@/components/dashboard/test-lab/response-console";
 import { isSafeHttpUrl } from "@/components/dashboard/test-lab/safe-url";
+import { ScenarioHandoff } from "@/components/dashboard/test-lab/scenario-handoff";
+import { CREATE_ORDER_OPERATION } from "@/lib/sandbox-scenarios";
 import { SectionLabel } from "@/components/ui/section-label";
 
 export function OrdersSection({
@@ -201,6 +203,12 @@ export function OrdersSection({
               )}
           </div>
         </form>
+        <div className="mt-3">
+          <ScenarioHandoff
+            idPrefix="test-lab-create"
+            operationId={CREATE_ORDER_OPERATION}
+          />
+        </div>
       </div>
 
       {/* Divider */}
@@ -275,6 +283,19 @@ export function OrdersSection({
               : "The call failed. See the response for details."}
           </p>
         )}
+        <div className="mt-3">
+          <ScenarioHandoff
+            // Keyed by the step's operation, so switching intent starts the
+            // picker over rather than keeping a choice the new list lacks.
+            key={createdIntent}
+            idPrefix="test-lab-step-two"
+            operationId={
+              createdIntent === "AUTHORIZE"
+                ? "POST /v2/checkout/orders/{id}/authorize"
+                : "POST /v2/checkout/orders/{id}/capture"
+            }
+          />
+        </div>
       </div>
 
       {/* Step 3: Capture or void the authorization (AUTHORIZE intent only) */}

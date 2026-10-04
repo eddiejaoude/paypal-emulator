@@ -10,14 +10,18 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  decideFaultForward,
   decideForward,
   describeOverride,
+  FAULT_CASES,
   forwardBlockReason,
   FORWARD_BLOCK_REASONS,
   isBypassable,
+  isFaultCase,
   resolveUnverifiedForwardOverride,
   UNVERIFIED_FORWARD_ENV,
   type DeliveryOrigin,
+  type FaultCase,
   type ForwardBlockReason,
   type ForwardDecision,
   type EventVerification,
@@ -372,4 +376,64 @@ describe("FORWARD_BLOCK_REASONS — operator-facing copy", () => {
     expect(copy).toContain("you can re-verify it from here");
     expect(copy).toContain("Nothing is forwarded until PayPal answers");
   });
+});
+
+/**
+ * The Test Lab fault cases (#359). The acceptance criterion this pins: no
+ * fault case gets past the fail-closed policy unless it exists to test the
+ * refusal itself.
+ */
+describe("decideFaultForward", () => {
+  const FAULTS = Object.keys(FAULT_CASES) as FaultCase[];
+
+  it("sends a validly signed fault case exactly as the policy sends any local delivery", () => {
+    for (const fault of FAULTS) {
+      expect(decideFaultForward(fault, "studio-signed")).toEqual(
+        decideForward({ verification: "studio-signed", origin: "local" }),
+      );
+    }
+  });
+
+  it("sends a failed signature only for the cases that test the refusal, and keeps the reason", () => {
+    for (const fault of FAULTS) {
+      const decision = decideFaultForward(fault, "failed");
+      expect(decision.forward, fault).toBe(FAULT_CASES[fault].testsRefusal);
+      expect(decision.blockReason).toBe("signature-failed");
+      // Never reported as the STUDIO_FORWARD_UNVERIFIED bypass.
+      expect(decision.overridden).toBe(false);
+    }
+  });
+
+  it("names exactly the two forged cases as refusal tests", () => {
+    expect(FAULTS.filter((fault) => FAULT_CASES[fault].testsRefusal)).toEqual([
+      "tampered-body",
+      "invalid-signature",
+    ]);
+  });
+
+  it("never lets a fault case past a verdict that is not a signature failure", () => {
+    // verification-pending is not a refusal a test may override: it is a
+    // missing answer, exactly as it is for the bypass.
+    for (const fault of FAULTS) {
+      expect(decideFaultForward(fault, "verification-pending").forward).toBe(
+        false,
+      );
+    }
+  });
+});
+
+describe("isFaultCase", () => {
+  it.each(["dropped", "receiver-timeout", "tampered-body"])(
+    "accepts %s",
+    (name) => {
+      expect(isFaultCase(name)).toBe(true);
+    },
+  );
+
+  it.each(["normal", "delayed", "", "toString", "__proto__", "DROPPED"])(
+    "refuses %o, including inherited property names",
+    (name) => {
+      expect(isFaultCase(name)).toBe(false);
+    },
+  );
 });

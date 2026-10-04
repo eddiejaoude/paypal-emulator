@@ -44,7 +44,9 @@ import {
  * PayPal's money `value` pattern — an optionally signed integer or decimal
  * fraction, with the number of decimals left to the currency. Negative is
  * SYNTACTICALLY valid (a fee reversal uses it); a negative order amount is
- * refused at 422 with CANNOT_BE_NEGATIVE, which is what PayPal does.
+ * refused at 422, as PayPal does: CANNOT_BE_ZERO_OR_NEGATIVE on the unit's
+ * own total, CANNOT_BE_NEGATIVE on a breakdown part or item (`bounded` in
+ * `amountIssues`).
  * https://developer.paypal.com/docs/api/orders/v2/#definition-money
  */
 export const MONEY_VALUE = /^((-?[0-9]+)|(-?([0-9]+)?[.][0-9]+))$/;
@@ -267,6 +269,13 @@ export function amountIssues(unit: Json, at: string): UnprocessableDetail[] {
   // `zeroAllowed` is false for the unit's own total only: PayPal refuses an
   // order for nothing, but a zero shipping, handling or discount component is
   // exactly what its own PATCH example sends.
+  //
+  // A value below the floor reports that alone, never DECIMAL_PRECISION
+  // beside it, and the floor reads the value as sent, not rounded to cents.
+  // Measured credentialed on 2026-10-02 (#748): the total "-5.001", "0.000"
+  // and "-0.001" each answered CANNOT_BE_ZERO_OR_NEGATIVE alone, a
+  // breakdown discount "-5.001" CANNOT_BE_NEGATIVE alone, and the total
+  // "0.001" DECIMAL_PRECISION.
   const bounded = (
     field: string,
     money: unknown,
@@ -275,17 +284,8 @@ export function amountIssues(unit: Json, at: string): UnprocessableDetail[] {
     if (money === undefined || money === null) return;
     const minor = minorUnits(money);
     if (minor === null) return;
-    if (decimals(money) > 2) {
-      issues.push({
-        field: `${field}/value`,
-        location: "body",
-        issue: "DECIMAL_PRECISION",
-        description:
-          "If the currency supports decimals, only two decimal place " +
-          "precision is supported.",
-      });
-    }
-    if (minor < 0 || (!zeroAllowed && minor === 0)) {
+    const exact = Number(asObject(money).value);
+    if (exact < 0 || (!zeroAllowed && exact === 0)) {
       issues.push({
         field: `${field}/value`,
         location: "body",
@@ -297,6 +297,15 @@ export function amountIssues(unit: Json, at: string): UnprocessableDetail[] {
             "decimals, only two decimal place precision is supported."
           : "Must be greater than zero. If the currency supports decimals, " +
             "only two decimal place precision is supported.",
+      });
+    } else if (decimals(money) > 2) {
+      issues.push({
+        field: `${field}/value`,
+        location: "body",
+        issue: "DECIMAL_PRECISION",
+        description:
+          "If the currency supports decimals, only two decimal place " +
+          "precision is supported.",
       });
     }
     if (Math.abs(minor) > MAX_MINOR_UNITS) {

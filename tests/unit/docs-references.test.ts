@@ -173,7 +173,9 @@ if (MISSING_DOCS_PAGES.length > 0)
 /**
  * Repo docs, the issue templates and every in-app docs page. A template is
  * a doc too: GitHub pre-fills the issue editor with it, `<!-- -->` hints
- * included, so a reporter reads every line of it while typing (#745).
+ * included, so a reporter reads every line of it while typing (#745). The
+ * chooser's `config.yml` counts the same way: its `about:` line is the copy
+ * a reporter reads beside the templates on the new-issue page.
  */
 const DOC_FILES = [
   "README.md",
@@ -183,7 +185,9 @@ const DOC_FILES = [
   "AGENTS.md",
   "CLAUDE.md",
   ...[...TRACKED_FILES].filter(
-    (f) => f.startsWith(".github/ISSUE_TEMPLATE/") && f.endsWith(".md"),
+    (f) =>
+      f.startsWith(".github/ISSUE_TEMPLATE/") &&
+      (f.endsWith(".md") || f.endsWith(".yml")),
   ),
   ...[...TRACKED_FILES].filter(
     (f) => f.startsWith("app/docs/") && f.endsWith(".mdx"),
@@ -330,10 +334,12 @@ describe("file paths the docs write in backticks", () => {
         (f) => f.startsWith("app/docs/") && f.endsWith(".mdx"),
       ).length,
     );
-    // The template filter keys on `.md`: if the templates move to YAML
-    // issue forms, this fails and the scan has to move with them (#745).
+    // The template filter keys on `.md` and `.yml`: if the templates move
+    // to another format, this fails and the scan has to move with them
+    // (#745). `config.yml` is the chooser's own copy, not a template.
     expect(DOC_FILES).toContain(".github/ISSUE_TEMPLATE/bug_report.md");
     expect(DOC_FILES).toContain(".github/ISSUE_TEMPLATE/feature_request.md");
+    expect(DOC_FILES).toContain(".github/ISSUE_TEMPLATE/config.yml");
     expect(
       DOC_FILES.every((file) => existsSync(join(ROOT, file))),
       "a doc surface named here no longer exists",

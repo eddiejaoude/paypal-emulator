@@ -259,7 +259,10 @@ async function runCommandAction(
         state: await stopPollingAction(),
       });
     case "syncAll":
-      return commandOutcome(def, { kind: "sync", result: await syncAll() });
+      return commandOutcome(def, {
+        kind: "sync",
+        result: await syncAll("manual"),
+      });
     case "switchToSandbox":
       return commandOutcome(def, {
         kind: "sync",

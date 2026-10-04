@@ -651,6 +651,36 @@ const orderSteps: ScenarioStep[] = [
     },
   },
   {
+    name: "create an order with a three-decimal amount",
+    request: (context) => ({
+      method: "POST",
+      path: "/v2/checkout/orders",
+      json: {
+        intent: "CAPTURE",
+        purchase_units: [
+          {
+            reference_id: "default",
+            amount: { currency_code: "USD", value: "12.345" },
+          },
+        ],
+      },
+      requestId: context.requestId("order-three-decimals"),
+    }),
+    expect: (exchange) => {
+      // A well-formed decimal is past the 400 rules on Orders v2, so the
+      // places are a business refusal: 422 DECIMAL_PRECISION on the value,
+      // not 400 INVALID_PARAMETER_SYNTAX (credentialed, 2026-10-02, #748).
+      expect(exchange.status).toBe(422);
+      expect(text(exchange, "name")).toBe("UNPROCESSABLE_ENTITY");
+      expect(issues(exchange)).toContainEqual({
+        field: "/purchase_units/@reference_id=='default'/amount/value",
+        issue: "DECIMAL_PRECISION",
+      });
+      expectDebugId(exchange);
+    },
+    knownDrift: knownDriftFor("create an order with a three-decimal amount"),
+  },
+  {
     name: "create an order with a lower-case currency code",
     request: (context) => ({
       method: "POST",
@@ -2058,6 +2088,92 @@ const webhookSteps: ScenarioStep[] = [
       expect(exchange.status).toBe(400);
       expect(text(exchange, "name")).toBe("INVALID_WEBHOOK_PATCH_REQUEST");
       expect(object(exchange).details).toEqual([]);
+      expectDebugId(exchange);
+    },
+  },
+  {
+    name: "patch the endpoint at a pointer it does not have",
+    request: (context) => ({
+      method: "PATCH",
+      path: `/v1/notifications/webhooks/${context.get("webhookId")}`,
+      json: [{ op: "replace", path: "/nope", value: "x" }],
+    }),
+    expect: (exchange) => {
+      // The emulator answered this `400 INVALID_REQUEST /nope
+      // FIELD_NOT_PATCHABLE` until #692 measured sandbox (credentialed,
+      // 2026-10-02, three probe rounds, the same answer every round): a
+      // `replace` of a pointer the endpoint does not have cannot be
+      // applied, and that is the legacy `400 INVALID_WEBHOOK_PATCH_REQUEST`
+      // with an empty `details[]`, the same envelope as the step above.
+      expect(exchange.status).toBe(400);
+      expect(text(exchange, "name")).toBe("INVALID_WEBHOOK_PATCH_REQUEST");
+      expect(object(exchange).details).toEqual([]);
+      expectDebugId(exchange);
+    },
+  },
+  {
+    name: "add the endpoint's url, which this route applies as a replace",
+    request: (context) => ({
+      method: "PATCH",
+      path: `/v1/notifications/webhooks/${context.get("webhookId")}`,
+      json: [
+        {
+          op: "add",
+          path: "/url",
+          value: `${webhookUrl(context.runId)}/added`,
+        },
+      ],
+    }),
+    expect: (exchange, context) => {
+      // PayPal's description says this route "supports only the replace
+      // operation", and the emulator refused `add` with INVALID_PATCH_OPERATION
+      // on that word. Sandbox answers `200` with the url applied (#692,
+      // credentialed, three probe rounds), so an integration that sends
+      // `add` works there and must work offline too.
+      expect(exchange.status).toBe(200);
+      expect(text(exchange, "url")).toBe(`${webhookUrl(context.runId)}/added`);
+      expect(text(exchange, "id")).toBe(context.get("webhookId"));
+    },
+  },
+  {
+    name: "patch the endpoint with an `op` outside the enum",
+    request: (context) => ({
+      method: "PATCH",
+      path: `/v1/notifications/webhooks/${context.get("webhookId")}`,
+      json: [{ op: 42, path: "/url", value: "https://example.com/x" }],
+    }),
+    expect: (exchange) => {
+      // The webhook twin of the plan route's "patch a plan with an op the
+      // document does not publish", and unlike that one it compares exact:
+      // sandbox answers `400 INVALID_REQUEST /0/op MALFORMED_REQUEST_JSON`
+      // with `links: []` (#692, three probe rounds), and this route's
+      // handler owns `op` so it can say the same (`handlerOwned` in
+      // scripts/vendor-openapi.mjs).
+      expect(exchange.status).toBe(400);
+      expect(issues(exchange)).toEqual([
+        { field: "/0/op", issue: "MALFORMED_REQUEST_JSON" },
+      ]);
+      expectDebugId(exchange);
+    },
+  },
+  {
+    name: "replace the endpoint's url with a number",
+    request: (context) => ({
+      method: "PATCH",
+      path: `/v1/notifications/webhooks/${context.get("webhookId")}`,
+      json: [{ op: "replace", path: "/url", value: 42 }],
+    }),
+    expect: (exchange) => {
+      // A third envelope on this one route (#692, three probe rounds):
+      // `400 VALIDATION_ERROR`, whose `details[].issue` is PROSE on a
+      // slash-less `field`, where the emulator answered `/url
+      // INVALID_PARAMETER_SYNTAX`. A handler that switches on issue NAMES
+      // finds none here.
+      expect(exchange.status).toBe(400);
+      expect(text(exchange, "name")).toBe("VALIDATION_ERROR");
+      expect(issues(exchange)).toEqual([
+        { field: "url", issue: "Not a valid webhook URL" },
+      ]);
       expectDebugId(exchange);
     },
   },

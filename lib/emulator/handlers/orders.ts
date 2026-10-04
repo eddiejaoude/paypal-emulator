@@ -42,6 +42,7 @@ import { openDisputeForOrder } from "@/lib/emulator/handlers/open-dispute";
 import {
   amountIssues,
   amountSyntaxDetails,
+  MONEY_VALUE,
   withUpperCaseCurrencies,
 } from "@/lib/emulator/order-amount";
 import {
@@ -58,7 +59,6 @@ import {
   captureStatusFor,
 } from "@/lib/emulator/handlers/payment-objects";
 import {
-  AMOUNT_VALUE,
   currencyCode,
   invalid,
   matches,
@@ -92,6 +92,7 @@ import type { Order } from "@/types";
 import { nowIso } from "@/lib/now";
 import { sleep } from "@/lib/sleep";
 import { documentedBody } from "@/lib/emulator/openapi";
+import { echoValue } from "@/lib/emulator/openapi/schema";
 
 /**
  * How PayPal addresses one purchase unit in an error path — by its own
@@ -127,11 +128,17 @@ function purchaseUnitDetails(raw: unknown): Array<ValidationDetail | null> {
 
   const amount = asObject(unit.amount);
   return [
+    // PayPal's own money pattern, not the two-decimal AMOUNT_VALUE: sandbox
+    // passes any well-formed decimal through its 400 rules and answers the
+    // value at 422 instead (credentialed, 2026-10-02, #748): "12.345" is
+    // DECIMAL_PRECISION, "-5.00" CANNOT_BE_ZERO_OR_NEGATIVE and ".5" a 201,
+    // while "1,00" and "abc" stay 400 INVALID_PARAMETER_SYNTAX. The 422s
+    // are amountIssues' in lib/emulator/order-amount.ts.
     moneyValue(
       `${at}/amount/value`,
       amount.value,
-      AMOUNT_VALUE,
-      'The order amount, as a numeric string with at most two decimal places, e.g. "25.00".',
+      MONEY_VALUE,
+      'The order amount, as a numeric string, e.g. "25.00".',
       SHAPE_NAMED_ISSUES,
     ),
     // Either case: sandbox creates `"usd"` and `"Usd"` and reads both back
@@ -973,9 +980,16 @@ function applyOperation(
   if (typeof operation.path !== "string") {
     // `path`, not `/0/path`: sandbox names the FIELD here and not its
     // position in the document (#418, measured), which is the same shape its
-    // other patch refusals wear on this route.
+    // other patch refusals wear on this route. It also echoes the offending
+    // input as a string, `value: "42"` for `path: 42` (the credentialed run
+    // of 2026-10-01 at 3e2daec, the #318 run that #612 records), the same
+    // way the gate's walker echoes a value it refuses. The two
+    // string-pointer refusals in `resolveTarget` (no leading `/`, a unit
+    // segment `UNIT_SELECTOR` rejects) carry no `value` because no run has
+    // sent them to sandbox: a measurement gap, not an oversight.
     return unprocessable("INVALID_JSON_POINTER_FORMAT", POINTER_FORMAT, {
       field: "path",
+      value: echoValue(operation.path),
       location: "body",
     });
   }

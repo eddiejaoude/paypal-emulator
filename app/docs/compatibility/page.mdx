@@ -33,7 +33,7 @@ What the guard holds it to:
 - **Both directions of the bijection with the router.** An operation the router serves and the matrix omits fails, and a row for an operation the router does not serve fails. One direction is asked of the same hand-maintained route list the OpenAPI census reads; the other dispatches every row against the router itself and refuses its "No mock handler" answer.
 - **The derived cells, against what they derive from.** The validation column is `findOperation` asked per row, so a row claiming to be ungated while the vendored slices resolve it fails rather than printing a reason that is not true.
 - **The contract column, against the scenarios themselves.** Every step's path is resolved to a row, so a scenario that grows a call this page does not credit fails, and so does a row crediting a scenario no step reaches.
-- **The rendering rule.** No cell may be blank, none may carry a dash as a value, and a row with no comparison must open its last cell with `not verified`.
+- **The rendering rule.** No cell may be blank, none may carry a dash as a value, a row with no comparison must open its last cell with `not verified`, and no backtick may reach a cell as text: a backticked span renders as code, and a backtick with no partner or an empty pair fails.
 - **A cited run exists.** A comparison must name a commit this repository actually contains and a real date that is not in the future, so a record cannot cite a run nobody can go and read.
 
 The rows themselves are hand-maintained, in the sense `tests/support/hand-maintained-routes.ts` means it: nothing below is read out of the router, so an operation added to the router and to no list is held by nothing until that guard runs.

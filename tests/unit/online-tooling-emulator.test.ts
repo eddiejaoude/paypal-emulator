@@ -5,7 +5,7 @@
  *   • GET /v1/reporting/balances       — derived from stored payments, so it
  *                                        never disagrees with the rows on the
  *                                        Payments page
- *   • PATCH /v1/notifications/webhooks/{id} — replace-only, id-preserving
+ *   • PATCH /v1/notifications/webhooks/{id} — replace and add, id-preserving
  *
  * The token inspector's log query rides along here because it reads the same
  * api_logs table the recording proxy writes.
@@ -233,37 +233,270 @@ describe("PATCH /v1/notifications/webhooks/{id}", () => {
     );
   });
 
-  it("refuses a non-replace op, an unpatchable field, and a bad url", async () => {
+  it("applies `add` on /url and /event_types as a replace, keeping the id", async () => {
+    // MEASURED credentialed on 2026-10-02 (#692, three probe rounds, the
+    // same answer every round): sandbox answers both `200` with the value
+    // applied, although PayPal's description says the route supports only
+    // `replace`. An `add` of an unknown top-level member is dropped, so
+    // beside a real change it is still a 200.
     const created = await endpoint();
+    const path = ["v1", "notifications", "webhooks", created.id];
 
-    const wrongOp = await call(
-      "PATCH",
-      ["v1", "notifications", "webhooks", created.id],
-      [{ op: "add", path: "/event_types", value: [] }],
-    );
-    expect(wrongOp.status).toBe(400);
-    expect(
-      at((wrongOp.body as { details: Array<{ issue: string }> }).details, 0)
-        .issue,
-    ).toBe("INVALID_PATCH_OPERATION");
+    const url = await call("PATCH", path, [
+      { op: "add", path: "/url", value: "https://added.example.com/x" },
+      { op: "add", path: "/nope", value: "dropped" },
+    ]);
+    expect(url.status).toBe(200);
+    expect(url.body).toMatchObject({
+      id: created.id,
+      url: "https://added.example.com/x",
+    });
 
-    const wrongField = await call(
-      "PATCH",
-      ["v1", "notifications", "webhooks", created.id],
-      [{ op: "replace", path: "/id", value: "WH-X" }],
-    );
-    expect(wrongField.status).toBe(400);
-    expect(
-      at((wrongField.body as { details: Array<{ issue: string }> }).details, 0)
-        .issue,
-    ).toBe("FIELD_NOT_PATCHABLE");
+    const events = await call("PATCH", path, [
+      {
+        op: "add",
+        path: "/event_types",
+        value: [{ name: "CHECKOUT.ORDER.APPROVED" }],
+      },
+    ]);
+    expect(events.status).toBe(200);
+    expect(events.body).toMatchObject({
+      id: created.id,
+      event_types: [{ name: "CHECKOUT.ORDER.APPROVED" }],
+    });
 
-    const badUrl = await call(
-      "PATCH",
-      ["v1", "notifications", "webhooks", created.id],
-      [{ op: "replace", path: "/url", value: "javascript:alert(1)" }],
+    const stored = (await store.getSyncedWebhookEndpoints()).find(
+      (e) => e.id === created.id,
     );
-    expect(badUrl.status).toBe(400);
+    expect(stored?.url).toBe("https://added.example.com/x");
+    expect(stored?.events).toEqual(["CHECKOUT.ORDER.APPROVED"]);
+  });
+
+  it("boundary, answers the five rows #692 measured exactly as sandbox does", async () => {
+    // MEASURED credentialed on 2026-10-01 (#613's probe) and again on
+    // 2026-10-02 (#692, three probe rounds, the same answer every round).
+    // Three envelopes, and a client reads each differently:
+    //   • the legacy INVALID_WEBHOOK_PATCH_REQUEST, code in `name` and
+    //     `details[]` empty, for a member that cannot be applied;
+    //   • INVALID_REQUEST MALFORMED_REQUEST_JSON at the member's `op`, no
+    //     `value` echoed and `links: []`, the deserializer's refusal;
+    //   • VALIDATION_ERROR, prose issues on a slash-less `field`, for a
+    //     value sandbox will not store.
+    const created = await endpoint();
+    const url = "https://example.com/x";
+    const legacy = {
+      name: "INVALID_WEBHOOK_PATCH_REQUEST",
+      message: "The patch request is malformed",
+      details: [],
+      links: [],
+    };
+    for (const [operations, expected] of [
+      // Not a JSON Pointer, which this route used to call FIELD_NOT_PATCHABLE.
+      [[{ op: "replace", path: "url", value: url }], legacy],
+      // A pointer the endpoint does not have.
+      [[{ op: "replace", path: "/nope", value: "x" }], legacy],
+      [
+        [{ op: 42, path: "/url", value: url }],
+        {
+          name: "INVALID_REQUEST",
+          details: [
+            {
+              field: "/0/op",
+              location: "body",
+              issue: "MALFORMED_REQUEST_JSON",
+              description: "The request JSON is not well formed.",
+            },
+          ],
+          links: [],
+        },
+      ],
+      [
+        [{ op: "replace", path: "/url", value: 42 }],
+        {
+          name: "VALIDATION_ERROR",
+          message: "Invalid data provided",
+          details: [
+            {
+              field: "url",
+              location: "body",
+              issue: "Not a valid webhook URL",
+            },
+          ],
+          links: [],
+        },
+      ],
+    ] as const) {
+      const res = await call(
+        "PATCH",
+        ["v1", "notifications", "webhooks", created.id],
+        operations,
+      );
+      expect(res.status, JSON.stringify(operations)).toBe(400);
+      expect(res.body, JSON.stringify(operations)).toMatchObject(expected);
+      // Equality on `details`, which toMatchObject does not give: the op row
+      // must echo no `value`, and sandbox sends none.
+      expect(res.body, JSON.stringify(operations)).toHaveProperty(
+        "details",
+        expected.details,
+      );
+    }
+    // The fifth row, `add`, is the 200 in the case above.
+    const stored = await store.getSyncedWebhookEndpoints();
+    expect(stored.find((e) => e.id === created.id)?.url).toBe(
+      "https://patch-me.example.com/hooks",
+    );
+  });
+
+  it("boundary, answers /id, /event_types, a no-change and the rule order as sandbox does", async () => {
+    // MEASURED credentialed on 2026-10-02 (#692): the rows the issue asked
+    // to be measured before pinning (`/id`, a bad `/event_types`), plus the
+    // readings that fix the ORDER of the four rules. Every member is
+    // deserialized before any is applied, the members are applied in order,
+    // the result is validated, and only then compared with what is stored.
+    const created = await endpoint();
+    const url = "https://example.com/x";
+    const malformed = { name: "INVALID_WEBHOOK_PATCH_REQUEST", details: [] };
+    const noChange = { name: "WEBHOOK_PATCH_REQUEST_NO_CHANGE", details: [] };
+    const validation = (
+      ...details: Array<[field: string, issue: string]>
+    ): Record<string, unknown> => ({
+      name: "VALIDATION_ERROR",
+      details: details.map(([field, issue]) => ({
+        field,
+        location: "body",
+        issue,
+      })),
+    });
+    const blankName: Array<[string, string]> = [
+      ["event_types[0].name", "Not a valid event name"],
+      ["event_types[0].name", "Required field cannot be blank"],
+    ];
+    const deserializer = (field: string): Record<string, unknown> => ({
+      name: "INVALID_REQUEST",
+      details: [{ field, issue: "MALFORMED_REQUEST_JSON" }],
+      links: [],
+    });
+    for (const [operations, expected] of [
+      // The id is read, never written.
+      [[{ op: "replace", path: "/id", value: "WH-X" }], noChange],
+      [[{ op: "replace", path: "/id", value: 42 }], noChange],
+      [[{ op: "replace", path: "/id", value: {} }], malformed],
+      // A value that is already stored, and an add that is dropped.
+      [
+        [
+          {
+            op: "replace",
+            path: "/url",
+            value: "https://patch-me.example.com/hooks",
+          },
+        ],
+        noChange,
+      ],
+      [[{ op: "add", path: "/nope", value: "x" }], noChange],
+      // `/event_types`: anything but a list of objects cannot be read; an
+      // empty list or a nameless entry is a validation answer.
+      [[{ op: "replace", path: "/event_types", value: 42 }], malformed],
+      [[{ op: "replace", path: "/event_types", value: "X" }], malformed],
+      [[{ op: "replace", path: "/event_types", value: [42] }], malformed],
+      [
+        [{ op: "replace", path: "/event_types", value: [{ name: {} }] }],
+        malformed,
+      ],
+      [
+        [{ op: "replace", path: "/event_types", value: [] }],
+        validation(["event_types", "Minimum one event is required"]),
+      ],
+      [
+        [{ op: "replace", path: "/event_types", value: [{}] }],
+        validation(...blankName),
+      ],
+      [
+        [{ op: "replace", path: "/event_types", value: [{ name: null }] }],
+        validation(...blankName),
+      ],
+      [
+        [{ op: "replace", path: "/event_types", value: [{ name: 42 }] }],
+        validation(["event_types[0].name", "Not a valid event name"]),
+      ],
+      // `/url`: a scalar is validated as the url it is not, a blank one is
+      // blank as well, and `null` or no value at all cannot be applied.
+      [
+        [{ op: "replace", path: "/url", value: true }],
+        validation(["url", "Not a valid webhook URL"]),
+      ],
+      [
+        [{ op: "replace", path: "/url", value: "   " }],
+        validation(
+          ["url", "Required field cannot be blank"],
+          ["url", "Not a valid webhook URL"],
+        ),
+      ],
+      [[{ op: "replace", path: "/url", value: null }], malformed],
+      [[{ op: "replace", path: "/url" }], malformed],
+      [[{ op: "replace", path: "/url", value: { a: 1 } }], malformed],
+      // Pointers that are not one member deep cannot be applied.
+      [[{ op: "add", path: "/url/x", value: "x" }], malformed],
+      [[{ op: "add", path: "nope", value: "x" }], malformed],
+      [[{ op: "add", path: "/nope", value: null }], malformed],
+      // Order: application failures answer ahead of validation, both
+      // validation failures are reported, `event_types` first.
+      [
+        [
+          { op: "replace", path: "/url", value: 42 },
+          { op: "replace", path: "/nope", value: "x" },
+        ],
+        malformed,
+      ],
+      [
+        [
+          { op: "replace", path: "/url", value: "nope" },
+          { op: "replace", path: "/event_types", value: [] },
+        ],
+        validation(
+          ["event_types", "Minimum one event is required"],
+          ["url", "Not a valid webhook URL"],
+        ),
+      ],
+      // Order: the deserializer reads every member first, `op` ahead of
+      // `path` within one. Any string outside the six RFC 6902 names is
+      // the same refusal as a number.
+      [[{ op: "banana", path: "/url", value: url }], deserializer("/0/op")],
+      [[{ op: "Replace", path: "/url", value: url }], deserializer("/0/op")],
+      [
+        [
+          { op: "replace", path: "/nope", value: "x" },
+          { op: 42, path: "/url", value: url },
+        ],
+        deserializer("/1/op"),
+      ],
+      [[{ op: 42, path: {}, value: url }], deserializer("/0/op")],
+      // NOT what sandbox answers (a 500 INTERNAL_SERVICE_ERROR); the refusal
+      // this route always gave, until #760 decides it.
+      [
+        [{ op: "remove", path: "/url" }],
+        {
+          name: "INVALID_REQUEST",
+          details: [{ field: "op", issue: "INVALID_PATCH_OPERATION" }],
+        },
+      ],
+    ] as const) {
+      const res = await call(
+        "PATCH",
+        ["v1", "notifications", "webhooks", created.id],
+        operations,
+      );
+      expect(res.status, JSON.stringify(operations)).toBe(400);
+      expect(res.body, JSON.stringify(operations)).toMatchObject(expected);
+    }
+    // None was applied.
+    const stored = (await store.getSyncedWebhookEndpoints()).find(
+      (e) => e.id === created.id,
+    );
+    expect(stored?.url).toBe("https://patch-me.example.com/hooks");
+    expect(stored?.events).toEqual([
+      "PAYMENT.CAPTURE.COMPLETED",
+      "CHECKOUT.ORDER.APPROVED",
+    ]);
   });
 
   it("boundary, refuses an empty patch with PayPal's own name, and 404s an unknown id", async () => {
@@ -323,7 +556,8 @@ describe("PATCH /v1/notifications/webhooks/{id}", () => {
     //     LEGACY envelope, `400 INVALID_WEBHOOK_PATCH_REQUEST` with an empty
     //     `details[]`, so a client branches on `name` here;
     //   • a structure (`{}`, `["/url"]`) is `400 INVALID_REQUEST` at
-    //     `/0/path`, MALFORMED_REQUEST_JSON, the deserializer's answer.
+    //     `/0/path`, MALFORMED_REQUEST_JSON, the deserializer's answer, with
+    //     `links: []` (#692 observed the empty `links`).
     //
     // A non-object MEMBER is unchanged, `/0 MALFORMED_REQUEST_JSON`, and is
     // held here so the split above cannot take it with it.
@@ -348,6 +582,7 @@ describe("PATCH /v1/notifications/webhooks/{id}", () => {
         {
           name: "INVALID_REQUEST",
           details: [{ field: "/0/path", issue: "MALFORMED_REQUEST_JSON" }],
+          links: [],
         },
       ],
       [
@@ -355,12 +590,14 @@ describe("PATCH /v1/notifications/webhooks/{id}", () => {
         {
           name: "INVALID_REQUEST",
           details: [{ field: "/0/path", issue: "MALFORMED_REQUEST_JSON" }],
+          links: [],
         },
       ],
       // The structure check runs across every member before any is
       // applied, so a structure after a valid replace still answers first,
       // at its own index. Member 0 is measured; `/1/path` is the handler's
-      // inference from the deserializer-layer reading (#613).
+      // inference from the deserializer-layer reading (#613), and #692
+      // measured the same for `op` at `/1/op`.
       [
         [
           { op: "replace", path: "/url", value: "https://example.com/y" },
@@ -371,17 +608,9 @@ describe("PATCH /v1/notifications/webhooks/{id}", () => {
           details: [{ field: "/1/path", issue: "MALFORMED_REQUEST_JSON" }],
         },
       ],
-      // NOT measured: an empty string is a string, so it reaches the
-      // unpatchable-field answer, and the detail names `path` rather than
-      // sending `field: ""`. Sandbox's answer for a non-pointer string is
-      // #692's to measure and replace.
-      [
-        [{ op: "replace", path: "", value: url }],
-        {
-          name: "INVALID_REQUEST",
-          details: [{ field: "path", issue: "FIELD_NOT_PATCHABLE" }],
-        },
-      ],
+      // An empty string is a string, but not a pointer the endpoint has:
+      // the legacy answer too (#692, measured).
+      [[{ op: "replace", path: "", value: url }], legacy],
       [
         ["not an object"],
         {
