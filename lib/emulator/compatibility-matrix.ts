@@ -655,6 +655,45 @@ const TRACKER_PATCH_RUN_624: SandboxComparison = {
     "Nothing else about this operation has been compared",
 };
 
+/**
+ * Measured by hand against sandbox while the route was written, on the base
+ * it was written on: the emulator served nothing there, so the run compared
+ * sandbox's answers with what the handler was then built to answer. A fourth
+ * and a fifth round, in PR #699's review, measured the bodies the first
+ * three left out.
+ */
+const ELIGIBILITY_PROBE: SandboxComparison = {
+  kind: "compared",
+  commit: "0ac8d11",
+  date: "2026-10-01",
+  what:
+    "measured credentialed by hand (#619, three probe rounds, 44 requests) " +
+    "while lib/emulator/handlers/payments.ts was written on 0ac8d11, where " +
+    "this route was not yet served: the answer's shape (eligibility by " +
+    "presence, PayPal with can_be_vaulted, supplementary_data with the " +
+    "buyer's country), the INCLUDE and EXCLUDE constraint, and the envelope, " +
+    "field and issue of the refusals the handler answers. A fourth round " +
+    "(PR #699's review, 27 requests) measured a structure, a null, a number " +
+    "and a boolean in each scalar member of customer and amount, the " +
+    "currency's 422, and bodies that break two layers at once, which is " +
+    "where the order between the layers comes from. A fifth round (PR " +
+    "#699's second review, 50 requests) measured null in every member the " +
+    "handler reads, which sandbox reads as absent, an unknown constraint " +
+    "value beside each other layer's refusal, which it answers last, a " +
+    "null or scalar body, which Studio's route reads as {} (#707), and " +
+    "include_account_details: true, which changes the answer and the " +
+    "refusals (#706). Each refusal is pinned in " +
+    "tests/unit/emulator-find-eligible-methods.test.ts. Not compared: the " +
+    "`links` decoration on the INVALID_REQUEST refusals, the email, phone " +
+    "and channel rules, which well-formed currency codes sandbox supports " +
+    "(#703), and the three structural refusals under " +
+    "payment_source_constraint that no round sent (the constraint that is " +
+    "not an object, payment_sources that is not an array, and a " +
+    "constraint_type or payment source that is an object or array), which " +
+    "follow the measured MALFORMED_REQUEST_JSON answers and are marked " +
+    '"Not measured" in the handler',
+};
+
 // ─── The contract scenarios, by the name they carry ──────────────────────────
 //
 // The guard holds these against CONTRACT_SCENARIOS, so a scenario renamed in
@@ -723,6 +762,16 @@ const PAYOUTS_READ_UNGATED: UngatedValidation = {
     "Payouts v1 is vendored with its gate deliberately off, because sandbox " +
     "answers a payout schema violation VALIDATION_ERROR with prose issue " +
     "strings. A read carries no body to validate",
+};
+
+const ELIGIBILITY_UNGATED: UngatedValidation = {
+  validation: "handwritten",
+  why:
+    "vendored with its own gate off inside the gated Payments v2 slice, " +
+    "because sandbox answers this operation's field rules VALIDATION_ERROR " +
+    "with dotted field paths and its structural ones INVALID_REQUEST " +
+    "MALFORMED_REQUEST_JSON, so lib/emulator/handlers/payments.ts owns every " +
+    "refusal",
 };
 
 // ─── The differences that are decisions, named once where a family shares one ─
@@ -868,6 +917,34 @@ const PLAN_LIST_PRODUCT_FILTER =
   "a row predating the column is in that state, since the seeded sample " +
   "plans all bill for the seeded sample product (#390), so a fresh offline " +
   "Studio answers the filter for that product with its whole sample catalog.";
+
+const ELIGIBILITY_PAYPAL_ONLY =
+  "PayPal is the only eligible method offline: Venmo, Pay Later, PayPal " +
+  "Credit, cards, Apple Pay and Google Pay depend on a buyer, a device or a " +
+  "merchant configuration the emulator does not have, so they are absent.";
+
+const ELIGIBILITY_NO_BUYER_COUNTRY =
+  "supplementary_data.buyer_country_code echoes customer.country_code and is " +
+  "absent when the body names none, where sandbox works the country out " +
+  "from the request.";
+
+const ELIGIBILITY_NO_ACCOUNT_DETAILS =
+  "include_account_details and include_vault_tokens are accepted and add " +
+  "nothing: there is no buyer account to recognize and no vaulted token to " +
+  "return. Sandbox answers include_account_details: true with another " +
+  "PayPal entry and in another refusal envelope, which is not reproduced " +
+  "(#706).";
+
+const ELIGIBILITY_NULL_UNIT =
+  "A purchase unit that is null is refused 400 purchase_units " +
+  "MALFORMED_REQUEST_JSON, as one that is not an object is, where sandbox " +
+  "answers 500 INTERNAL_SERVICE_ERROR: a 500 tells a client to retry a " +
+  "request that can never succeed.";
+
+const ELIGIBILITY_SUPPORTED_CURRENCY =
+  "A well-formed currency code PayPal does not support (`XYZ`) answers 200, " +
+  "where sandbox answers 422 INVALID_CURRENCY_CODE: Studio holds no list of " +
+  "supported currencies (#703).";
 
 // ─── The rows ────────────────────────────────────────────────────────────────
 
@@ -1107,6 +1184,20 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     scenarios: [ORDERS],
     driftFields: ["keyPaths"],
     sandbox: MONEY_PATH_RUN_624,
+  }),
+  row({
+    operation: "POST /v2/payments/find-eligible-methods",
+    ungated: ELIGIBILITY_UNGATED,
+    differences: [
+      ELIGIBILITY_PAYPAL_ONLY,
+      ELIGIBILITY_NO_BUYER_COUNTRY,
+      ELIGIBILITY_NO_ACCOUNT_DETAILS,
+      ELIGIBILITY_SUPPORTED_CURRENCY,
+      ELIGIBILITY_NULL_UNIT,
+    ],
+    scenarios: [],
+    driftFields: [],
+    sandbox: ELIGIBILITY_PROBE,
   }),
 
   // ── Subscriptions v1 ───────────────────────────────────────────────────

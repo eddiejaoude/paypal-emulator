@@ -12,8 +12,8 @@
  * document states it, quoted in the row's `source`. `approximation` means no
  * document states it and Studio picked something defensible: those rows say so
  * in the row itself, because the docs page and a test read the word rather
- * than a comment. Six of the forty-five rows are sourced in every cell and
- * thirty-eight answer a status PayPal never documents, which is the honest
+ * than a comment. Six of the forty-six rows are sourced in every cell and
+ * thirty-nine answer a status PayPal never documents, which is the honest
  * shape of PayPal's published surface rather than a gap in the research
  * (issue #283, and the per-operation census on it).
  *
@@ -199,6 +199,7 @@ const PAYMENTS_NO_WINDOW = `approximation: payments_payment_v2.json declares the
 const REFUND_WINDOW =
   'REST requests, PayPal-Request-Id: "a user calls refund captured payment with the PayPal-Request-Id header that contains a unique user-provided ID. The user can make the call again with the same ID in the PayPal-Request-Id header for up to 45 days." https://developer.paypal.com/api/rest/requests/';
 const PAYMENTS_VOID_NO_STATUS = `approximation: payments_payment_v2.json declares the header for authorizations.void and documents no idempotent example, so the replayed status is Studio's; 204 is what the void itself answers`;
+const PAYMENTS_ELIGIBILITY_NO_HEADER = `approximation: payments_payment_v2.json declares no PayPal-Request-Id on find-eligible-methods, whose only headers are Authorization, PayPal-Auth-Assertion, User-Agent and PayPal-Client-Metadata-Id (${SPECS}/payments_payment_v2.json), so both the replay and its window are Studio's`;
 
 const BILLING_WINDOW = `Subscriptions v1 PayPal-Request-Id: "The server stores keys for 72 hours." ${SPECS}/billing_subscriptions_v1.json`;
 const CATALOG_WINDOW = `Catalog Products v1 PayPal-Request-Id: "The server stores keys for 72 hours." ${SPECS}/catalogs_products_v1.json`;
@@ -440,6 +441,20 @@ export const REPLAY_RULES: readonly ReplayRule[] = [
     rendering: noBody("approximation", PAYMENTS_VOID_NO_STATUS),
     retentionMs: approximate(DEFAULT_RETENTION_MS, PAYMENTS_NO_WINDOW),
     reason: "The void answers 204, and a replay of nothing is still nothing.",
+  }),
+  row({
+    operation: "POST /v2/payments/find-eligible-methods",
+    replayStatus: approximate(200, PAYMENTS_ELIGIBILITY_NO_HEADER),
+    rendering: frozenBody(
+      "approximation",
+      "approximation: the answer is an eligibility verdict computed from the request, and no resource stands behind it to re-read",
+    ),
+    retentionMs: approximate(
+      DEFAULT_RETENTION_MS,
+      PAYMENTS_ELIGIBILITY_NO_HEADER,
+    ),
+    reason:
+      "The emulator's verdict depends on the request alone, so a replay answers what running it again would.",
   }),
   row({
     operation: "POST /v1/billing/subscriptions",
