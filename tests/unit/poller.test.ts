@@ -53,6 +53,7 @@ const hoisted = vi.hoisted(() => ({
     ): Promise<ForwardResult> => ({
       ok: true,
       status: 200,
+      timedOut: false,
       attempt: {
         timestamp: "t",
         targetUrl: "http://localhost:3000/hook",
@@ -84,6 +85,7 @@ vi.mock("@/lib/env", () => ({
 // prints comes from — imports them at module load.
 vi.mock("@/lib/state-store", () => ({
   hasStoredCredentials: hoisted.hasStoredCredentials,
+  sandboxSnapshotActive: () => false,
   // Hoisted, not inline: the cursor key and the anchor are per profile, so
   // the switch tests have to be able to change who is active mid-tick.
   activeProfileIdSync: hoisted.activeProfileIdSync,
@@ -191,6 +193,7 @@ beforeEach(() => {
   hoisted.forwardToApp.mockResolvedValue({
     ok: true,
     status: 200,
+    timedOut: false,
     attempt: {
       timestamp: "t",
       targetUrl: "http://localhost:3000/hook",
@@ -367,6 +370,7 @@ describe("relaying", () => {
     hoisted.forwardToApp.mockResolvedValueOnce({
       ok: false,
       status: 500,
+      timedOut: false,
       attempt: {
         timestamp: "t",
         targetUrl: "http://localhost:3000/hook",
@@ -859,6 +863,7 @@ describe("a profile change while the relay is running", () => {
     forward.resolve({
       ok: true,
       status: 200,
+      timedOut: false,
       attempt: {
         timestamp: "t",
         targetUrl: "http://localhost:3000/hook",

@@ -9,6 +9,10 @@ import { SandboxSection } from "@/components/dashboard/test-lab/section";
 import { useToast } from "@/components/ui/toast";
 import type { JourneyRunResult } from "@/lib/emulator/journeys";
 import { InspectJourneyLink } from "@/components/dashboard/inspect-journey-link";
+import {
+  RESOURCE_KIND_LABELS,
+  resourceRefKey,
+} from "@/lib/request-correlation";
 
 /**
  * Journey cards: one-click multi-step stories. Each run generates a coherent
@@ -117,14 +121,33 @@ export function JourneysSection() {
                       read as one story: the calls, the deliveries that named
                       it and each forwarding attempt (#447). Offered per
                       resource the run reports rather than per journey,
-                      because a run that failed early created fewer. */}
-                  {(result.resources ?? []).map((resource) => (
-                    <InspectJourneyLink
-                      key={`${resource.kind}:${resource.id}`}
-                      id={resource.id}
-                      className="text-[11px]"
-                    />
-                  ))}
+                      because a run that failed early created fewer. One list
+                      item per resource, named by kind and id the way the
+                      API Requests Correlation panel lists them: a dispute
+                      run reports an order and a dispute, and two bare links
+                      side by side read as "Inspect journeyInspect journey"
+                      with nothing saying which opens which (#690). */}
+                  {result.resources && result.resources.length > 0 && (
+                    <ul className="space-y-1 pt-1">
+                      {result.resources.map((resource) => (
+                        <li
+                          key={resourceRefKey(resource.kind, resource.id)}
+                          className="flex flex-wrap items-baseline gap-x-2 text-[11px]"
+                        >
+                          <span className="text-zinc-300">
+                            {RESOURCE_KIND_LABELS[resource.kind]}
+                          </span>
+                          <span className="font-mono break-all text-zinc-300">
+                            {resource.id}
+                          </span>
+                          <InspectJourneyLink
+                            id={resource.id}
+                            className="text-[11px]"
+                          />
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </div>
               ) : (
                 <ol className="mt-4 space-y-1 border-t border-zinc-800 pt-3">

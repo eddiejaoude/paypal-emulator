@@ -2,7 +2,7 @@
   "name": "studio",
   "version": "0.1.0",
   "private": true,
-  "description": "Local developer dashboard for your PayPal integration — inspect orders, subscriptions, webhooks, and customers; test handlers via a built-in stateful PayPal API emulator or a Cloudflare tunnel.",
+  "description": "Local developer dashboard for your PayPal integration: inspect orders, subscriptions, webhooks, and customers; test handlers via a built-in stateful PayPal API emulator or a Cloudflare tunnel.",
   "license": "MIT",
   "engines": {
     "node": ">=24",
@@ -28,10 +28,13 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "check:docs": "node scripts/check-docs.mjs",
+    "clean": "node scripts/clean.mjs",
+    "bundle:routes": "node scripts/route-bundle.mjs",
     "audit:prod": "node scripts/audit-gate.mjs",
     "paypal:drift": "node scripts/openapi-drift.mjs",
     "paypal:vendor": "node scripts/vendor-openapi.mjs",
     "paypal:check": "node scripts/vendor-openapi.mjs --check",
+    "paypal:vendor-sdk": "node scripts/vendor-paypal-sdk.mjs",
     "prepare": "if [ -e .git ]; then git config core.hooksPath .husky; else echo 'prepare: no .git here, so git hooks were not wired'; fi",
     "postinstall": "node scripts/postinstall.cjs",
     "tunnel:install": "node scripts/postinstall.cjs --install",
@@ -78,7 +81,8 @@
     "tailwindcss": "^4",
     "typescript": "^5",
     "vitest": "^4.1.11",
-    "vitest-monocart-coverage": "4.0.2"
+    "vitest-monocart-coverage": "4.0.2",
+    "yaml": "^2.9.0"
   },
   "lint-staged": {
     "*.{ts,tsx,mts,mjs,cjs,js,jsx}": [

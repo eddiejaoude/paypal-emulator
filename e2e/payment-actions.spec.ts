@@ -129,8 +129,22 @@ test.describe("Payments page actions", () => {
 
     await row.getByRole("button", { name: "Capture", exact: true }).click();
     await expect(row.getByText("COMPLETED", { exact: true })).toBeVisible();
-    // A beat for a stray refresh to show up before counting.
-    await page.waitForTimeout(1_500);
+    // The settle signal is the success toast. `PaymentActions.run` pushes it
+    // from the `onSuccess` it hands `useServerAction`
+    // (components/dashboard/payment-actions.tsx), the callback the old
+    // `router.refresh()` ran straight after (a292a29c), so once it is on
+    // screen a refresh, if there is one, has been dispatched. One frame and
+    // one task more let the router turn that dispatch into its GET before
+    // anything is counted (#535).
+    await expect(
+      page.getByRole("status", { name: "Action updates" }),
+    ).toContainText("PAYMENT.CAPTURE.COMPLETED sent");
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) =>
+          requestAnimationFrame(() => setTimeout(resolve, 0)),
+        ),
+    );
 
     expect(actionPosts).toHaveLength(1);
     expect(refreshGets).toEqual([]);
@@ -325,6 +339,10 @@ test.describe("Payments page actions", () => {
       amount: "67.00",
     });
 
+    // Installed before the load so the toast's dismiss timer is the fake one,
+    // and the window focus holds open is crossed below without waiting it out
+    // for real (#535).
+    await page.clock.install();
     await page.goto("/dashboard/payments");
     const row = orderRow(page, id);
     const announced = page.getByRole("status", { name: "Action updates" });
@@ -341,10 +359,11 @@ test.describe("Payments page actions", () => {
     await expect(link).toBeVisible();
 
     // Reachable, not just present: focus holds the dismiss window open. The
-    // wait is the assertion — 4s is the success window, so a card that still
-    // auto-dismissed would be gone by now and the link unclickable.
+    // jump is the assertion: 4s is the success window (SUCCESS_DISMISS_MS,
+    // components/ui/toast.tsx), so a card that still auto-dismissed would be
+    // gone once the clock passes it, and the link unclickable.
     await link.focus();
-    await page.waitForTimeout(5_000);
+    await page.clock.fastForward(5_000);
     await expect(link).toBeFocused();
 
     await link.click();

@@ -36,7 +36,9 @@ import {
   setDataSource,
   hasAnyPayments,
   addSyncRun,
+  mintSyncRunId,
 } from "@/lib/sync-store";
+import type { SyncTrigger } from "@/lib/sync-data-types";
 import { PAYMENT_SOURCES } from "@/types";
 import { addEvents, clearSampleEvents } from "@/lib/webhook-store";
 import { addApiLogs, clearSampleApiLogs } from "@/lib/api-log-store";
@@ -64,7 +66,8 @@ import { sampleReceivedEvents } from "@/lib/sample-events";
 import { buildSampleApiLogs } from "@/lib/sample-requests";
 import { eventBus, REFRESH_UI } from "@/lib/event-bus";
 import { isOffline } from "@/lib/env";
-import { firstRunUnanswered } from "@/lib/state-store";
+import { snapshotRefusal } from "@/lib/mode-copy";
+import { firstRunUnanswered, sandboxSnapshotActive } from "@/lib/state-store";
 import { nowIso } from "@/lib/now";
 
 // ─── Seeding ─────────────────────────────────────────────────────────────────
@@ -73,8 +76,20 @@ import { nowIso } from "@/lib/now";
  * Populate every table with the sample dataset and mark each data type as
  * synced so the dashboard reads from the tables (not the static fallback),
  * letting emulator-created records appear alongside the samples.
+ *
+ * `trigger` is recorded on the run: a "Reload samples" click is `manual`,
+ * the self-heal of an empty store (ensureOfflineSeed) is `auto`.
+ *
+ * Its callers gate it on the mode, and the sandbox snapshot (#292) is gated
+ * here as well, because there the current database is the sandbox app's own
+ * file: sample rows mixed into webhook-only subscriber rows could never be
+ * told apart again (PayPal has no list-subscribers API). A refusal at the
+ * one writer holds whichever caller forgets.
  */
-export async function seedOfflineData(): Promise<void> {
+export async function seedOfflineData(trigger: SyncTrigger): Promise<void> {
+  if (sandboxSnapshotActive()) {
+    throw new Error(snapshotRefusal("Loading sample data"));
+  }
   const startedAt = nowIso();
 
   // "Reload samples" genuinely means everything, orders the developer
@@ -177,7 +192,7 @@ export async function seedOfflineData(): Promise<void> {
   await seedSamplePayouts(dayMs);
 
   await addSyncRun({
-    id: `seed-${Date.now()}`,
+    id: mintSyncRunId("seed"),
     startedAt,
     finishedAt: nowIso(),
     success: true,
@@ -189,6 +204,7 @@ export async function seedOfflineData(): Promise<void> {
       webhook_events: sampleReceivedEvents().length,
     },
     kind: "mock_load",
+    trigger,
   }).catch(() => undefined);
 
   // Mark the store as holding sample data. Without this, a developer who
@@ -246,7 +262,7 @@ async function seedSampleInvoices(dayMs: number): Promise<void> {
     recipient: SAMPLE_EMAILS.acme,
     recipientName: SAMPLE_NAMES.acme,
     items: [
-      { name: "Platform integration — March", quantity: 12, unitAmount: 150 },
+      { name: "Platform integration: March", quantity: 12, unitAmount: 150 },
     ],
     amount: 1800,
     paidAmount: 0,
@@ -333,7 +349,7 @@ async function seedSampleInvoices(dayMs: number): Promise<void> {
     amount: 120,
     paidAmount: 0,
     payments: [],
-    note: `Withdrawn — the engagement was scoped into ${SAMPLE_INVOICE_NUMBERS.draft} instead.`,
+    note: `Withdrawn: the engagement was scoped into ${SAMPLE_INVOICE_NUMBERS.draft} instead.`,
     invoiceDate: dateDaysAgo(18, dayMs),
     dueDate: dateDaysAgo(-12, dayMs),
     createdAt: at(18),
@@ -502,7 +518,7 @@ export async function ensureOfflineSeed(): Promise<void> {
   if (!(await isOffline())) return;
   // Emptiness probe, not a table load — this runs on every emulator request.
   if (!(await hasAnyPayments().catch(() => true))) {
-    await seedOfflineData();
+    await seedOfflineData("auto");
     // Rows written seconds ago; nothing to re-base, now or later this process.
     sampleFreshness ??= Promise.resolve();
     return;

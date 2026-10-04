@@ -129,7 +129,7 @@ export async function readLockfile(): Promise<Lockfile> {
   } catch {
     throw new Error(
       `${path} is corrupt (not valid JSON). Restore it from git or ` +
-        `fix it by hand — refusing to treat it as empty, because that would ` +
+        `fix it by hand. Refusing to treat it as empty, because that would ` +
         `re-create every sandbox plan as a duplicate on the next apply.`,
     );
   }

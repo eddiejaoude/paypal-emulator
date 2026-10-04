@@ -8,7 +8,9 @@ import fs from "node:fs";
 const FILE = process.argv[2] || "playwright-report/results.json";
 
 if (!fs.existsSync(FILE)) {
-  console.log(`No Playwright JSON report at ${FILE} — nothing to flag.`);
+  console.log(
+    `No Playwright JSON report at ${FILE}, so there is nothing to flag.`,
+  );
   process.exit(0);
 }
 
@@ -39,7 +41,7 @@ for (const suite of report.suites || []) walk(suite);
 
 let md = "## Flaky tests (retried but passed)\n\n";
 if (flaky.length === 0) {
-  md += "None — no test needed a retry. \u2705\n";
+  md += "None: no test needed a retry. \u2705\n";
 } else {
   md +=
     "These passed only on retry; `retries: 2` hid the flake. Fix them rather than absorb them.\n\n" +

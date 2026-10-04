@@ -7,14 +7,14 @@ npm run catalog:apply -- offline    # the built-in emulator
 npm run catalog:apply -- sandbox    # your PayPal sandbox
 ```
 
-Everything is reviewable in a PR, every teammate and environment gets the same catalog, and your app never hardcodes a PayPal plan id — it resolves a logical key at runtime. The catalog is the source of truth; **Apply** pushes it to PayPal (or the emulator).
+Everything is reviewable in a PR, every teammate and environment gets the same catalog, and your app never hardcodes a PayPal plan id; it resolves a logical key at runtime. The catalog is the source of truth; **Apply** pushes it to PayPal (or the emulator).
 
 ## The mental model
 
-PayPal has two quirks that make this a **reconcile**, not a sync — apply is create-or-update, never delete:
+PayPal has two quirks that make this a **reconcile**, not a sync, because apply is create-or-update, never delete:
 
 - **Nothing is deleted.** Products persist forever; plans can only be deactivated. Apply never removes anything.
-- **Plans are mostly immutable.** A plan's **price** changes in place (`update-pricing-schemes`), and its **name** and **description** change in place too (`PATCH /v1/billing/plans/{id}`). **Interval, currency, product, and trial** are fixed at creation — changing one means a _new_ plan. A plan that has been **deactivated** in PayPal is reactivated (`/activate`), not recreated.
+- **Plans are mostly immutable.** A plan's **price** changes in place (`update-pricing-schemes`), and its **name** and **description** change in place too (`PATCH /v1/billing/plans/{id}`). **Interval, currency, product, and trial** are fixed at creation, so changing one means a _new_ plan. A plan that has been **deactivated** in PayPal is reactivated (`/activate`), not recreated.
 
 Two shapes follow from that:
 
@@ -23,7 +23,7 @@ Two shapes follow from that:
 | **Product** | one entry under `products`    | one product; its id is **set by us**, identical in every env |
 | **Plan**    | one entry with a `prices` map | **one plan per currency** (a PayPal plan is single-currency) |
 
-So `pro-monthly` priced in USD and EUR is two PayPal plans — `pro-monthly@USD` and `pro-monthly@EUR`.
+So `pro-monthly` priced in USD and EUR is two PayPal plans: `pro-monthly@USD` and `pro-monthly@EUR`.
 
 ## The catalog file
 
@@ -44,7 +44,7 @@ export default defineCatalog({
   plans: {
     "pro-monthly": {
       product: "studio-pro",
-      name: "Pro — Monthly",
+      name: "Pro monthly",
       interval: { unit: "MONTH", count: 1 },
       prices: { USD: 20, EUR: 19 }, // two PayPal plans
       trial: { days: 14, price: 0 }, // free 14-day trial
@@ -60,12 +60,12 @@ The CLI is a thin client to Studio's own API, so there is exactly one code path 
 | Command                           | Does                                                      |
 | --------------------------------- | --------------------------------------------------------- |
 | `npm run catalog:status -- <env>` | in-sync / drift summary (exits non-zero on drift, for CI) |
-| `npm run catalog:plan -- <env>`   | dry-run diff — what apply would change, no writes         |
+| `npm run catalog:plan -- <env>`   | dry-run diff: what apply would change, no writes          |
 | `npm run catalog:apply -- <env>`  | reconcile the environment with the file                   |
 
-You can also do all of this from the **Catalog** page in the dashboard: browse the catalog, see the diff, and click **Apply to offline emulator** or **Apply to sandbox** — the button and the status banner always name the environment they mean.
+You can also do all of this from the **Catalog** page in the dashboard: browse the catalog, see the diff, and click **Apply to offline emulator** or **Apply to sandbox**. The button and the status banner always name the environment they mean.
 
-Both the CLI and the page go through `/api/catalog/*`, which only answers requests addressed to **localhost** and refuses any that carry a non-loopback `Origin` — the same gate the MCP endpoint uses. Apply reconciles a real sandbox, so a page you happen to visit must not be able to drive it.
+Both the CLI and the page go through `/api/catalog/*`, which only answers requests addressed to **localhost** and refuses any that carry a non-loopback `Origin` (the same gate the MCP endpoint uses). Apply reconciles a real sandbox, so a page you happen to visit must not be able to drive it.
 
 ## Resolving ids at runtime
 
@@ -77,14 +77,14 @@ import { planId } from "@/lib/catalog";
 const id = await planId("pro-monthly", "USD"); // resolves for the current mode
 ```
 
-- **Offline** — the id is a pure function of the key (`P-OFFLINE-PRO_MONTHLY-USD`), so it needs no shared state and survives a database reset.
-- **Sandbox** — PayPal assigns the id on create, so apply records it in the lockfile and the resolver reads it back.
+- **Offline**: the id is a pure function of the key (`P-OFFLINE-PRO_MONTHLY-USD`), so it needs no shared state and survives a database reset.
+- **Sandbox**: PayPal assigns the id on create, so apply records it in the lockfile and the resolver reads it back.
 
 If a key has no id yet, `planId` throws a directed error telling you to run `catalog:apply` for that environment.
 
 ## The lockfile
 
-`paypal.catalog.lock.json` is committed next to the catalog. It records the PayPal-assigned **plan** ids per environment, and a sandbox environment is one **profile**, not "sandbox" in general — each profile is a different PayPal account, so a plan created in one does not exist in another:
+`paypal.catalog.lock.json` is committed next to the catalog. It records the PayPal-assigned **plan** ids per environment, and a sandbox environment is one **profile**, not "sandbox" in general. Each profile is a different PayPal account, so a plan created in one does not exist in another:
 
 ```json
 {
@@ -97,8 +97,8 @@ If a key has no id yet, `planId` throws a directed error telling you to run `cat
 }
 ```
 
-- **Offline is absent** — those ids are deterministic.
-- **Products are absent** — their ids are set explicitly on create, so they're the same everywhere and derived from the key (`studio-pro` → `STUDIO_PRO`).
+- **Offline is absent**: those ids are deterministic.
+- **Products are absent**: their ids are set explicitly on create, so they're the same everywhere and derived from the key (`studio-pro` → `STUDIO_PRO`).
 - **A flat `"sandbox"` entry** is what a pre-per-profile Studio wrote. It is still read, and when you have exactly one sandbox profile it is adopted into that profile's slot on first read, so an existing lockfile keeps working and no plan is created twice.
 
 Sharing the catalog file and its lockfile gives a teammate everything they need; they run Apply against their own environment and get the same plans. The slot names your profile id, so a teammate whose profile is named differently applies into a slot of their own rather than reading ids from an account they cannot reach.
@@ -111,19 +111,19 @@ Because apply knows what it last did, `plan` distinguishes an unapplied file edi
 ~ update price of pro-monthly@USD
     25.00 → 20.00 USD (same id)
 ~ update name of pro-annual@USD
-    name: "Pro — Yearly" → "Pro — Annual"
+    name: "Pro yearly" → "Pro annual"
 ↻ activate plan pro-monthly@EUR (INACTIVE here)
 ```
 
 All three apply in place, on the same plan id:
 
-- a **price change** — existing subscribers keep the price they subscribed at; new subscriptions get the new one;
-- a **name or description change** — one PATCH, carrying only the fields that actually moved, so a rename never rewrites a description you didn't touch;
-- a **deactivated plan** — a plan PayPal doesn't hold as `ACTIVE` takes no new subscriptions, so a catalog that declares it is drifted until apply reactivates it. Subscribers and the id are untouched.
+- a **price change**: existing subscribers keep the price they subscribed at; new subscriptions get the new one;
+- a **name or description change**: one PATCH, carrying only the fields that actually moved, so a rename never rewrites a description you didn't touch;
+- a **deactivated plan**: a plan PayPal doesn't hold as `ACTIVE` takes no new subscriptions, so a catalog that declares it is drifted until apply reactivates it. Subscribers and the id are untouched.
 
 ## Immutable changes are blocked
 
-Editing an interval or a trial can't be applied — it would strand current subscribers on the old terms. Apply refuses and explains:
+Editing an interval or a trial can't be applied because it would strand current subscribers on the old terms. Apply refuses and explains:
 
 ```
 ✗ plan pro-monthly@USD needs a revision
@@ -137,7 +137,7 @@ Pointing a plan at a **different product** is refused for the same reason, and t
     product LEGACY_PRO → STUDIO_PRO
 ```
 
-Point the plan back at its original product, or declare a new plan under the new one — current subscribers stay where they are.
+Point the plan back at its original product, or declare a new plan under the new one. Current subscribers stay where they are.
 
 One blocked change refuses the whole apply: half-reconciling would leave the file and the environment disagreeing in a way neither describes. The guided revision flow (a new plan id, deactivate the old, migrate subscribers) is a later phase.
 
@@ -146,16 +146,16 @@ One blocked change refuses the whole apply: half-reconciling would leave the fil
 The **Catalog** page mirrors the CLI and adds a form:
 
 - **Browse** the products and plans in your catalog file, with per-currency prices and trial badges.
-- **Currently in _env_** — the products and plans actually in the environment, pulled back from PayPal (or the emulator) and shown as first-class data: real ids, prices, and status, each tagged **in catalog** or **unmanaged** (exists in the environment but isn't in your file). Plans you apply also appear on the **Subscriptions** page.
+- **Currently in _env_**: the products and plans actually in the environment, pulled back from PayPal (or the emulator) and shown as first-class data: real ids, prices, and status, each tagged **in catalog** or **unmanaged** (exists in the environment but isn't in your file). Plans you apply also appear on the **Subscriptions** page.
 - **Edit** a plan in the form; the `paypal.catalog.ts` source regenerates live, and the code panel shows a **diff of your unsaved changes**.
 - **Save** writes the file; **Copy** hands you the code to paste into a PR yourself.
 - **Apply** reconciles the environment, exactly like the CLI.
 
-Everything on the page reads `paypal.catalog.ts` **from disk**, so a Save (or a hand edit) shows up on the next render even under `next start`. If that file can't be evaluated, the page says so — _"Showing the compiled catalog — paypal.catalog.ts could not be evaluated: …"_ — and the parse error is also warned in the server log. The build-time copy stands in until the file parses again, and Apply would push that copy, so the notice is worth reading before you click.
+Everything on the page reads `paypal.catalog.ts` **from disk**, so a Save (or a hand edit) shows up on the next render even under `next start`. If that file can't be evaluated, the page says so (_"Showing the compiled catalog: paypal.catalog.ts could not be evaluated: …"_), and the parse error is also warned in the server log. The build-time copy stands in until the file parses again, and Apply would push that copy, so the notice is worth reading before you click.
 
 ## CI: fail the build on drift
 
-`catalog:status` exits non-zero when the environment has drifted from the file (or an immutable change is blocked), so a workflow can gate on it. Studio itself must be running — build it once and start it against the offline emulator:
+`catalog:status` exits non-zero when the environment has drifted from the file (or an immutable change is blocked), so a workflow can gate on it. Studio itself must be running, so build it once and start it against the offline emulator:
 
 ```yaml
 # .github/workflows/catalog-drift.yml
@@ -182,8 +182,8 @@ jobs:
       - run: npm run catalog:status -- offline
 ```
 
-Offline state in CI is throwaway, so the interesting assertion is the apply itself: the catalog file is valid, every id derives, and nothing is blocked by an immutable change. To gate on real sandbox drift instead, drop `STUDIO_OFFLINE` and add a sandbox profile to the Studio the workflow starts — credentials come from the dashboard now, so a CI run needs a step that posts them rather than two environment variables.
+Offline state in CI is throwaway, so the interesting assertion is the apply itself: the catalog file is valid, every id derives, and nothing is blocked by an immutable change. To gate on real sandbox drift instead, drop `STUDIO_OFFLINE` and add a sandbox profile to the Studio the workflow starts. Credentials come from the dashboard now, so a CI run needs a step that posts them rather than two environment variables.
 
 ## Not yet
 
-- **`catalog:pull`** (generate a catalog from an existing account) is planned — clean adoption needs environment-specific product id mapping.
+- **`catalog:pull`** (generate a catalog from an existing account) is planned; clean adoption needs environment-specific product id mapping.

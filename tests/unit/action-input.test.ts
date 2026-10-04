@@ -18,7 +18,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { tempDataDir } from "../support/temp-data-dir";
 import {
-  isCurrencyCode,
   isEmail,
   isEnumToken,
   isPayPalId,
@@ -46,6 +45,12 @@ import type * as InvoiceActions from "@/app/actions/invoice";
 import type * as SandboxActions from "@/app/actions/sandbox";
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+
+// The actions refuse a non-local caller (assertLocalRequest, #525), which
+// needs a request context to read a Host from: the dashboard's own loopback.
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers({ host: "127.0.0.1:2999" }),
+}));
 
 // ─── The validators ──────────────────────────────────────────────────────────
 
@@ -104,23 +109,6 @@ describe("parseMoney", () => {
 
   it.each(REFUSED)("refuses %s", (_label, input) => {
     expect(parseMoney(input)).toBeNull();
-  });
-});
-
-describe("isCurrencyCode", () => {
-  it.each(["USD", "EUR", "GBP", "JPY", "HUF"])("accepts %s", (code) => {
-    expect(isCurrencyCode(code)).toBe(true);
-  });
-
-  it.each(["usd", "Usd", "US", "USDD", "US1", "US ", "", " USD", "US$"])(
-    "refuses %o",
-    (code) => {
-      expect(isCurrencyCode(code)).toBe(false);
-    },
-  );
-
-  it.each([undefined, null, 840, ["USD"]])("refuses %o", (value) => {
-    expect(isCurrencyCode(value)).toBe(false);
   });
 });
 

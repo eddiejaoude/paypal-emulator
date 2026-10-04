@@ -25,6 +25,11 @@ vi.mock("@/lib/env", () => ({
 
 import { simulateEventBody, simulatePayPalWebhook } from "@/lib/paypal-api";
 import { WEBHOOK_EVENTS } from "@/types";
+import { tempDataDir } from "../support/temp-data-dir";
+
+// Studio's PayPal client asks state.json whether the sandbox snapshot
+// is on (#292) before every request, so it needs a data dir to ask.
+tempDataDir("simulate-event-request");
 
 /** Bodies PayPal received, in order. */
 let sent: Array<Record<string, unknown>> = [];
@@ -108,7 +113,7 @@ describe("simulatePayPalWebhook", () => {
 
     expect(raw).toEqual({
       message:
-        "Webhook event simulated — PayPal is delivering it to your endpoint.",
+        "Webhook event simulated: PayPal is delivering it to your endpoint.",
     });
   });
 });

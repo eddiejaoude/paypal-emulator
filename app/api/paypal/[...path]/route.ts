@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
 import { getApiBase, isOffline } from "@/lib/env";
-import { addApiLog } from "@/lib/api-log-store";
+import { snapshotRefusal } from "@/lib/mode-copy";
+import { sandboxSnapshotActive } from "@/lib/state-store";
+import { addApiLog, TRUNCATED_SUFFIX } from "@/lib/api-log-store";
+import { apiHealthSamples } from "@/lib/health-history";
+import { recordHealthSamples } from "@/lib/health-history-store";
 import { activeRecordingId, noteFocusOrder } from "@/lib/journey-store";
 import { extractResourceRefs } from "@/lib/request-correlation";
 import { redactForStorage } from "@/lib/redact";
@@ -31,6 +35,11 @@ import {
 } from "@/lib/paypal-http";
 import { insertPayment } from "@/lib/sync-store";
 import { orderFromResponseBody } from "@/lib/order-mapping";
+import {
+  SCENARIO_HEADER,
+  scenarioById,
+  scenarioOperationFor,
+} from "@/lib/sandbox-scenarios";
 
 /**
  * Recording API proxy — point your app here instead of directly at PayPal:
@@ -106,7 +115,7 @@ const ORDER_WRITE_PATH =
 const CREATE_ORDER_PATH = /^v2\/checkout\/orders$/;
 
 function truncate(text: string, max: number): string {
-  return text.length > max ? `${text.slice(0, max)}… [truncated]` : text;
+  return text.length > max ? `${text.slice(0, max)}${TRUNCATED_SUFFIX}` : text;
 }
 
 /**
@@ -226,6 +235,20 @@ async function handle(req: Request): Promise<Response> {
   const crossOrigin = forbiddenOrigin(req, "API proxy");
   if (crossOrigin) return crossOrigin;
 
+  // The sandbox snapshot (#292) forwards nothing and records nothing: a
+  // proxied call would reach PayPal, and its api_logs row (and any observed
+  // order) would be written into the very file the snapshot shows. Before
+  // the body is read, like the Origin gate, because nothing below may run.
+  if (sandboxSnapshotActive()) {
+    return NextResponse.json(
+      {
+        name: "STUDIO_SANDBOX_SNAPSHOT",
+        message: snapshotRefusal("The recording proxy"),
+      },
+      { status: 409 },
+    );
+  }
+
   const url = new URL(req.url);
   const path = url.pathname.replace(/^\/api\/paypal\/?/, "");
   const pathWithQuery = `/${path}${url.search}`;
@@ -249,6 +272,22 @@ async function handle(req: Request): Promise<Response> {
    */
   const sessionId = await activeRecordingId().catch(() => null);
 
+  /**
+   * The API Explorer test scenario this call was sent under (#351), from
+   * Studio's own `x-studio-scenario` header. Like the session id it is
+   * Studio's alone: not in FORWARD_REQUEST_HEADERS, so PayPal never sees it.
+   *
+   * Recorded only when it names a scenario that applies to THIS method and
+   * path. The header can arrive from any local caller, and a row labelled
+   * "declined card" on a call that never carried one is a record that lies.
+   */
+  const scenarioHeader = req.headers.get(SCENARIO_HEADER);
+  const scenario = scenarioHeader ? scenarioById(scenarioHeader) : null;
+  const scenarioId =
+    scenario && scenarioOperationFor(scenario, req.method, `/${path}`)
+      ? scenario.id
+      : undefined;
+
   /** Set once the body has been read — every recording below reads it. */
   let requestLogBody = "";
 
@@ -263,6 +302,12 @@ async function handle(req: Request): Promise<Response> {
     debugId?: string;
     /** Overrides the request's target — the poll-verify answer is Studio's. */
     target?: string;
+    /**
+     * The target's own round trip, set only where the proxy made one and got
+     * an answer. It is the latency the health history's percentiles read
+     * (#353); a call Studio answered itself has no round trip to report.
+     */
+    targetMs?: number;
   }): Promise<void> => {
     const redacted = redactForStorage({
       path: pathWithQuery,
@@ -278,6 +323,14 @@ async function handle(req: Request): Promise<Response> {
       path: pathWithQuery,
       responseBody: redacted.responseBody,
     });
+    const createdAt = nowIso();
+    // The copy the log stores, and the copy the health history classifies:
+    // the same string, so a call's counted class and the class a later read
+    // of its row gives can never disagree.
+    const storedResponseBody = truncate(
+      redacted.responseBody,
+      MAX_RESPONSE_BODY_STORED,
+    );
     await addApiLog({
       id: `req-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       method: req.method,
@@ -306,12 +359,23 @@ async function handle(req: Request): Promise<Response> {
       // than written as `undefined`, so a call recorded with no recording
       // open stores NULL: the absence is the answer (#444).
       ...(sessionId ? { sessionId } : {}),
+      ...(scenarioId ? { scenarioId } : {}),
       requestHeaders: redactedHeaders(req),
       requestBody: truncate(redacted.requestBody, MAX_REQUEST_BODY_STORED),
-      responseBody: truncate(redacted.responseBody, MAX_RESPONSE_BODY_STORED),
+      responseBody: storedResponseBody,
       resourceRefs,
-      createdAt: nowIso(),
+      createdAt,
     }).catch(() => undefined);
+    await recordHealthSamples(
+      apiHealthSamples({
+        at: createdAt,
+        status: outcome.status,
+        responseBody: storedResponseBody,
+        ...(outcome.targetMs === undefined
+          ? {}
+          : { targetMs: outcome.targetMs }),
+      }),
+    );
 
     // An order Studio watched pass through on its way back to the developer's
     // app is real, and Transaction Search will not report it for hours yet —
@@ -619,6 +683,7 @@ async function handle(req: Request): Promise<Response> {
   await record({
     status: res.status,
     durationMs,
+    targetMs: durationMs,
     responseBody: responseLogBody,
     debugId: extractDebugId(responseLogBody, res),
   });

@@ -51,8 +51,6 @@ function ungatedRoute(
 
 /** The reasons, named once so a family's rows cannot disagree about why. */
 const DISPUTES_UNGATED = "Disputes v1 is ungated";
-const DISPUTES_UNVENDORED =
-  "Disputes v1 is ungated; published upstream, not vendored";
 const PAYOUTS_UNGATED =
   "Payouts v1 is ungated: sandbox answers VALIDATION_ERROR";
 
@@ -137,29 +135,19 @@ export const HAND_MAINTAINED_ROUTES: readonly RouterRoute[] = [
   // ── Disputes v1: vendored, gate deliberately off. That API answers
   // validation with VALIDATION_ERROR, not INVALID_REQUEST (the slices'
   // README says so at length, and handlers/disputes.ts sends it), so
-  // gating it would put the wrong envelope name on a real API. The four
-  // vendored operations: ────────────────────────────────────────────────
+  // gating it would put the wrong envelope name on a real API. Every
+  // dispute route the router serves is vendored, so the Explorer's catalog
+  // marks each one served (#695). ──────────────────────────────────────
   ungatedRoute("GET", ["v1", "customer", "disputes"], DISPUTES_UNGATED),
   ungatedRoute(
     "GET",
     ["v1", "customer", "disputes", "PP-D-1"],
     DISPUTES_UNGATED,
   ),
-  ungatedRoute(
-    "POST",
-    ["v1", "customer", "disputes", "PP-D-1", "accept-claim"],
-    DISPUTES_UNGATED,
-  ),
-  ungatedRoute(
-    "POST",
-    ["v1", "customer", "disputes", "PP-D-1", "adjudicate"],
-    DISPUTES_UNGATED,
-  ),
-  // …and the five further actions the router serves, which are published
-  // upstream but would buy no validation while the slice is `gate: false`,
-  // so they are not vendored either.
   ...(
     [
+      "accept-claim",
+      "adjudicate",
       "provide-evidence",
       "send-message",
       "make-offer",
@@ -170,7 +158,7 @@ export const HAND_MAINTAINED_ROUTES: readonly RouterRoute[] = [
     ungatedRoute(
       "POST",
       ["v1", "customer", "disputes", "PP-D-1", action],
-      DISPUTES_UNVENDORED,
+      DISPUTES_UNGATED,
     ),
   ),
 
@@ -199,6 +187,17 @@ export const HAND_MAINTAINED_ROUTES: readonly RouterRoute[] = [
     "POST",
     ["v1", "payments", "payouts-item", "ITEM-1", "cancel"],
     PAYOUTS_UNGATED,
+  ),
+
+  // ── Payments v2 find-eligible-methods: vendored with its own gate off
+  // inside the gated Payments v2 slice. Sandbox answers its field rules
+  // VALIDATION_ERROR with dotted field paths and its structural ones
+  // INVALID_REQUEST MALFORMED_REQUEST_JSON (#619, measured), so
+  // lib/emulator/handlers/payments.ts owns its refusals. ─────────────────
+  ungatedRoute(
+    "POST",
+    ["v2", "payments", "find-eligible-methods"],
+    "Payments v2 find-eligible-methods: sandbox answers VALIDATION_ERROR",
   ),
 ];
 

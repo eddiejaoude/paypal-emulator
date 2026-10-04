@@ -12,7 +12,10 @@ import {
   forwardEnv,
   sandboxAppEnv,
   sdkInit,
+  sdkOfflineRun,
+  sdkShimScriptTag,
   serverAction,
+  studioRedirect,
   webhookHandler,
 } from "@/components/dashboard/connect-snippets";
 import { MODE_CONTROL_LABEL, MODE_LABEL } from "@/lib/mode-copy";
@@ -23,6 +26,10 @@ import { ADD_SANDBOX_HINT } from "@/lib/setup-credentials";
 interface Props {
   mode: StudioMode;
   mockUrl: string;
+  /** Studio's recording proxy, where the SDK preload sends PayPal calls. */
+  proxyUrl: string;
+  /** Studio's v6 web SDK shim, the script a page swaps in to click PayPal's button offline. */
+  sdkShimUrl: string;
   forwardUrl: string;
   /** PayPal webhook id of the tunnel's auto-registered endpoint, if active. */
   tunnelWebhookId: string | null;
@@ -60,7 +67,7 @@ const STEPS = [
 
 type Lang = "sdk" | "fetch" | "action";
 
-const FLAVOURS = [
+const FLAVORS = [
   ["sdk", "Official SDK"],
   ["fetch", "Fetch client (offline)"],
   ["action", "Server Action"],
@@ -68,8 +75,8 @@ const FLAVOURS = [
 
 const stepTabId = (id: number) => `connect-step-tab-${id}`;
 const stepPanelId = (id: number) => `connect-step-panel-${id}`;
-const flavourTabId = (value: Lang) => `connect-flavour-tab-${value}`;
-const flavourPanelId = (value: Lang) => `connect-flavour-panel-${value}`;
+const flavorTabId = (value: Lang) => `connect-flavor-tab-${value}`;
+const flavorPanelId = (value: Lang) => `connect-flavor-panel-${value}`;
 
 // The tablist keyboard layer lives in components/ui/tab-keys.ts — the
 // Settings page is the third tablist to need it (#274).
@@ -77,6 +84,8 @@ const flavourPanelId = (value: Lang) => `connect-flavour-panel-${value}`;
 export function ConnectWizard({
   mode,
   mockUrl,
+  proxyUrl,
+  sdkShimUrl,
   forwardUrl,
   tunnelWebhookId,
 }: Props) {
@@ -112,8 +121,9 @@ export function ConnectWizard({
             <>
               Studio is serving a PayPal API emulator at{" "}
               <code className="font-mono text-zinc-200">{mockUrl}</code>. Build
-              against it with the Fetch client below (no account needed), then
-              switch to the official SDK and PayPal&apos;s sandbox in step 3.
+              against it with the official SDK and a small preload, or with the
+              Fetch client below (no account needed), then switch to
+              PayPal&apos;s sandbox in step 3.
             </>
           ) : (
             <>
@@ -176,26 +186,26 @@ export function ConnectWizard({
           <StepHeading
             n={1}
             title="Set up your PayPal client"
-            sub="Use the official SDK for what you ship. To build offline against Studio's emulator, the Fetch client uses one base URL and needs no account."
+            sub="Use the official SDK for what you ship. To build offline against Studio's emulator, run it with a small preload, or use the Fetch client, which takes one base URL. Neither needs an account."
           />
 
-          {/* Client-flavour sub-tabs */}
+          {/* Client-flavor sub-tabs */}
           <div
             role="tablist"
-            aria-label="Client flavour"
+            aria-label="Client flavor"
             onKeyDown={onTabKeyDown}
             className="flex gap-2"
           >
-            {FLAVOURS.map(([value, label]) => (
+            {FLAVORS.map(([value, label]) => (
               <Button
                 key={value}
                 variant="ghost"
                 size="none"
                 role="tab"
-                id={flavourTabId(value)}
+                id={flavorTabId(value)}
                 aria-selected={lang === value}
                 aria-controls={
-                  lang === value ? flavourPanelId(value) : undefined
+                  lang === value ? flavorPanelId(value) : undefined
                 }
                 tabIndex={lang === value ? 0 : -1}
                 onClick={() => setLang(value)}
@@ -212,16 +222,68 @@ export function ConnectWizard({
 
           <div
             role="tabpanel"
-            id={flavourPanelId(lang)}
-            aria-labelledby={flavourTabId(lang)}
+            id={flavorPanelId(lang)}
+            aria-labelledby={flavorTabId(lang)}
             className="flex flex-col gap-5"
           >
             {lang === "sdk" && (
               <>
                 <SnippetCard code={sdkInit} label="lib/paypal.ts" lang="ts" />
+                <div className="rounded-lg border border-zinc-800 bg-zinc-900 p-4 text-xs text-zinc-400">
+                  <p className="font-medium text-zinc-200">
+                    Run the official SDK offline
+                  </p>
+                  <p className="mt-1.5">
+                    The SDK has no base URL setting, so it always calls
+                    PayPal&apos;s sandbox host. Save this preload in your
+                    app&apos;s root folder and start your app with it: calls to
+                    PayPal&apos;s sandbox API go to Studio instead, and every
+                    other host is left alone. Your code does not change.
+                  </p>
+                </div>
+                <SnippetCard
+                  code={studioRedirect}
+                  label="studio-redirect.mjs"
+                  lang="ts"
+                />
+                <SnippetCard
+                  code={sdkOfflineRun(proxyUrl)}
+                  label="terminal"
+                  lang="bash"
+                />
+                <div className="rounded-lg border border-zinc-800 bg-zinc-900 p-4 text-xs text-zinc-400">
+                  <p className="font-medium text-zinc-200">
+                    Click PayPal&apos;s button offline
+                  </p>
+                  <p className="mt-1.5">
+                    PayPal&apos;s v6 web SDK only runs from paypal.com, so its
+                    button cannot approve an order Studio created. Change one
+                    line, the SDK&apos;s script tag, and Studio&apos;s shim
+                    stands in: the PayPal button opens Studio&apos;s checkout
+                    page and your <code className="font-mono">onApprove</code>{" "}
+                    runs. It covers PayPal one-time payments, subscriptions and
+                    saving PayPal. Every other payment method, Venmo, Pay Later,
+                    Apple Pay, Google Pay and card fields among them, reports
+                    ineligible, so test those against PayPal&apos;s sandbox.
+                  </p>
+                </div>
+                <SnippetCard
+                  code={sdkShimScriptTag(sdkShimUrl)}
+                  label="your checkout page"
+                  lang="html"
+                />
                 <p className="text-xs text-zinc-400">
-                  The official SDK only targets PayPal&apos;s own hosts. For
-                  offline work against the emulator, switch to the{" "}
+                  Running PayPal&apos;s own v6 web SDK sample? The{" "}
+                  <Link
+                    href="/docs/examples/paypal-v6-sample"
+                    className="text-zinc-300 underline underline-offset-2 hover:text-zinc-100"
+                  >
+                    v6 sample recipe
+                  </Link>{" "}
+                  puts the same preload in the sample&apos;s{" "}
+                  <code className="font-mono text-zinc-300">.env</code>, swaps
+                  the script, and lists what the shim does not do. Prefer no
+                  preload? Use the{" "}
                   <Button
                     variant="link"
                     size="none"
@@ -281,7 +343,7 @@ export function ConnectWizard({
           <StepHeading
             n={2}
             title="Receive webhooks locally"
-            sub="Studio delivers events straight to your handler — no tunnel, no public URL, no account."
+            sub="Studio delivers events straight to your handler: no tunnel, no public URL, no account."
           />
 
           <SnippetCard
@@ -294,7 +356,7 @@ export function ConnectWizard({
             <p className="font-medium text-zinc-200">Two ways to fire events</p>
             <ul className="mt-2 space-y-1.5">
               <li>
-                <span className="text-zinc-300">Automatically</span> — capturing
+                <span className="text-zinc-300">Automatically</span>: capturing
                 an order through the emulator fires{" "}
                 <code className="font-mono text-zinc-300">
                   PAYMENT.CAPTURE.COMPLETED
@@ -302,7 +364,7 @@ export function ConnectWizard({
                 at your handler.
               </li>
               <li>
-                <span className="text-zinc-300">Manually</span> — pick any order
+                <span className="text-zinc-300">Manually</span>: pick any order
                 or subscriber in the{" "}
                 <Link
                   href="/dashboard/sandbox"
@@ -327,9 +389,9 @@ export function ConnectWizard({
             your order id in{" "}
             <code className="font-mono text-zinc-400">
               supplementary_data.related_ids.order_id
-            </code>{" "}
-            — so lookups built offline keep resolving after you switch to the
-            real sandbox. Signature verification also passes — the emulator
+            </code>
+            , so lookups built offline keep resolving after you switch to the
+            real sandbox. Signature verification also passes: the emulator
             answers{" "}
             <code className="font-mono text-zinc-400">
               verify-webhook-signature
@@ -350,7 +412,7 @@ export function ConnectWizard({
                 verify-webhook-signature
               </code>{" "}
               with those headers plus the webhook id of the endpoint PayPal
-              delivered to — with the tunnel running, that&apos;s Studio&apos;s
+              delivered to. With the tunnel running, that&apos;s Studio&apos;s
               auto-registered webhook:
             </p>
             {tunnelWebhookId ? (
@@ -363,7 +425,7 @@ export function ConnectWizard({
             ) : (
               <p className="mt-2 text-zinc-400">
                 Start the tunnel (with credentials set) and its webhook id
-                appears here — it&apos;s also shown in the tunnel popover in the
+                appears here. It&apos;s also shown in the tunnel popover in the
                 header.
               </p>
             )}
@@ -374,7 +436,7 @@ export function ConnectWizard({
                 x-studio-signature-verification
               </code>{" "}
               (verified / studio-signed / polled / unverified). A delivery that
-              FAILS verification never reaches this endpoint at all — Studio
+              FAILS verification never reaches this endpoint at all. Studio
               stores it, shows it on the Webhooks page with the reason, and
               stops there.
             </p>
@@ -430,7 +492,7 @@ export function ConnectWizard({
                   PAYPAL_API_BASE=http://localhost:2999/api/paypal
                 </code>{" "}
                 instead and the proxy follows Studio&apos;s own API target, so
-                the calls stay recorded — but the client id and secret above are
+                the calls stay recorded. But the client id and secret above are
                 still the ones your app sends. The proxy relays your{" "}
                 <code className="font-mono text-zinc-300">Authorization</code>{" "}
                 header unchanged; it never signs a call with the sandbox app
@@ -452,14 +514,14 @@ export function ConnectWizard({
             <span className="font-mono text-zinc-300">
               {MODE_CONTROL_LABEL}
             </span>{" "}
-            in the sidebar — adding an app stores and selects it, and does not
+            in the sidebar. Adding an app stores and selects it, and does not
             move Studio off the emulator by itself. Studio keeps its own copy of
             the credentials, so there is no second .env file to edit and nothing
             to restart.
           </p>
 
           <div className="rounded-lg border border-zinc-800 bg-zinc-900 p-4 text-xs text-zinc-400">
-            The calls are identical across environments — only the credentials
+            The calls are identical across environments: only the credentials
             and <code className="font-mono text-zinc-200">PAYPAL_API_BASE</code>{" "}
             differ. Nothing in your integration code changes.
           </div>

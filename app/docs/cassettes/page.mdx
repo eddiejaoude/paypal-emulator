@@ -1,28 +1,28 @@
-# Cassettes — record & replay
+# Cassettes: record & replay
 
-The [recording proxy](/docs/api-proxy) already sees every request your app makes. Cassette mode adds the other half: **record** a sandbox session to a file, then **replay** it offline. Your tests then run against your own account's real response shapes, with no sandbox in the loop — so they stop failing because PayPal was slow, rate-limited, or returned a field the emulator does not model.
+The [recording proxy](/docs/api-proxy) already sees every request your app makes. Cassette mode adds the other half: **record** a sandbox session to a file, then **replay** it offline. Your tests then run against your own account's real response shapes, with no sandbox in the loop, so they stop failing because PayPal was slow, rate-limited, or returned a field the emulator does not model.
 
 ## Three states
 
 Set them under **Settings → Testing → Cassette record & replay**:
 
-| Mode       | Available | What the proxy does                                                                                              |
-| ---------- | --------- | ---------------------------------------------------------------------------------------------------------------- |
-| **Off**    | always    | Forwards and logs as usual.                                                                                      |
-| **Record** | sandbox   | Forwards to PayPal, then appends the exchange to the session's cassette.                                         |
-| **Replay** | offline   | Answers from the recorded cassettes; anything unrecorded falls through to the emulator (or is refused — strict). |
+| Mode       | Available | What the proxy does                                                                                                    |
+| ---------- | --------- | ---------------------------------------------------------------------------------------------------------------------- |
+| **Off**    | always    | Forwards and logs as usual.                                                                                            |
+| **Record** | sandbox   | Forwards to PayPal, then appends the exchange to the session's cassette.                                               |
+| **Replay** | offline   | Answers from the recorded cassettes; anything unrecorded falls through to the emulator (or is refused in strict mode). |
 
-Recording needs a real target, because a recording of the emulator is just the emulator. Replay needs offline, because that is the mode whose target is the emulator — the thing a cassette miss falls back to. Both rules are enforced server-side, not just by a greyed-out radio.
+Recording needs a real target, because a recording of the emulator is just the emulator. Replay needs offline, because that is the mode whose target is the emulator, the thing a cassette miss falls back to. Both rules are enforced server-side, not just by a grayed-out radio.
 
 ## Where cassettes live
 
-One file per recording **session** — the stretch between switching Record on and switching it off:
+One file per recording **session**, the stretch between switching Record on and switching it off:
 
 ```
 .studio/cassettes/2026-03-17T14-23-45-123Z.json
 ```
 
-The file name starts with the instant the session started. If a session opens in the same millisecond as an earlier one — a script or an agent toggling Record — the name gains a `_001` suffix rather than sharing the earlier session's file, so one file still means one session. Restarting the dev server mid-session keeps appending to the same cassette; switching to Off closes it, so the next recording starts a fresh file. A cassette is an ordinary JSON file: copy it into another Studio's data directory (`STUDIO_DATA_DIR`), commit it next to the test that needs it, or hand it to a colleague reproducing your bug.
+The file name starts with the instant the session started. If a session opens in the same millisecond as an earlier one (a script or an agent toggling Record), the name gains a `_001` suffix rather than sharing the earlier session's file, so one file still means one session. Restarting the dev server mid-session keeps appending to the same cassette; switching to Off closes it, so the next recording starts a fresh file. A cassette is an ordinary JSON file: copy it into another Studio's data directory (`STUDIO_DATA_DIR`), commit it next to the test that needs it, or hand it to a colleague reproducing your bug.
 
 ```json
 {
@@ -48,18 +48,18 @@ A textual response is stored verbatim, so replay returns the same bytes; anythin
 
 ## Nothing credential-bearing is recorded
 
-Both bodies go through the same masking the [API Requests](/dashboard/requests) log uses, **before** anything is written: `access_token`, `refresh_token`, `id_token`, `client_secret`, `password`, `security_code`, `payment_source.card.number`, the bank coordinates `account_number`, `routing_number` and `iban`, and any `Authorization` value. A recorded `POST /v1/oauth2/token` keeps `token_type`, `expires_in` and `scope`; the token itself is `••••••••` on disk — and that is also what replay serves back, so a cassette can be committed to a public repository.
+Both bodies go through the same masking the [API Requests](/dashboard/requests) log uses, **before** anything is written: `access_token`, `refresh_token`, `id_token`, `client_secret`, `password`, `security_code`, `payment_source.card.number`, the bank coordinates `account_number`, `routing_number` and `iban`, and any `Authorization` value. A recorded `POST /v1/oauth2/token` keeps `token_type`, `expires_in` and `scope`; the token itself is `••••••••` on disk, and that is also what replay serves back, so a cassette can be committed to a public repository.
 
 Request headers are not recorded at all. They are not part of the match either (see below).
 
 ## What counts as the same call
 
-The match key is **method + path + normalised body**, and it is written into the file so you can read (and grep) it:
+The match key is **method + path + normalized body**, and it is written into the file so you can read (and grep) it:
 
 - **Query parameters** are sorted by name, values kept: `?a=1&b=2` and `?b=2&a=1` are one call.
-- **JSON bodies** are re-serialised with object keys sorted at every depth. Array order is kept — `purchase_units[0]` is not `purchase_units[1]`.
+- **JSON bodies** are re-serialized with object keys sorted at every depth. Array order is kept: `purchase_units[0]` is not `purchase_units[1]`.
 - **Form bodies** have their pairs sorted.
-- **Timestamps** are normalised only where they carry the clock rather than a decision: `create_time`, `update_time`, `request_time`, `transmission_time`, `time_stamp`. A `start_time` you chose, or an invoice date, stays in the key.
+- **Timestamps** are normalized only where they carry the clock rather than a decision: `create_time`, `update_time`, `request_time`, `transmission_time`, `time_stamp`. A `start_time` you chose, or an invoice date, stays in the key.
 - **Ids and amounts stay in the key.** A capture of order A never replays as the answer recorded for order B, and a $10.00 order never replays a $99.00 one.
 - **Headers are not in the key.** The `Authorization` value and `PayPal-Request-Id` change on every run, so keying on them would make every replay a miss.
 - The key is computed from the **redacted** body on both sides, so masking cannot make a recorded call unmatchable.
@@ -84,7 +84,7 @@ When two cassettes hold the same call, the later file wins outright: its takes a
 
 ## Misses, and strict mode
 
-By default a request with no matching entry is simply **forwarded to the emulator** — you can record the two calls you care about and let the emulator answer the rest.
+By default a request with no matching entry is simply **forwarded to the emulator**, so you can record the two calls you care about and let the emulator answer the rest.
 
 Turn on **Strict replay** and an unrecorded request is refused instead:
 
@@ -104,14 +104,14 @@ content-type: application/json
 
 ## Telling a replay apart
 
-Every replayed answer carries `x-studio-cassette: replay`, and its row on the **API Requests** page gets a `cassette` source chip instead of `emulator` — so an answer that came off a recording is never mistaken for one the emulator computed.
+Every replayed answer carries `x-studio-cassette: replay`, and its row on the **API Requests** page gets a `cassette` source chip instead of `emulator`, so an answer that came off a recording is never mistaken for one the emulator computed.
 
 ## A recorded session, end to end
 
 ```bash
 # 1. Studio in Sandbox mode, Settings → Testing → Cassette mode → Record
 curl -X POST localhost:2999/api/paypal/v2/checkout/orders \
-  -H 'authorization: Bearer $PAYPAL_ACCESS_TOKEN' \
+  -H "authorization: Bearer $PAYPAL_ACCESS_TOKEN" \
   -H 'content-type: application/json' \
   --data '{"intent":"CAPTURE","purchase_units":[{"amount":{"currency_code":"USD","value":"42.00"}}]}'
 # …capture it, refund it, then Settings → Testing → Cassette mode → Off

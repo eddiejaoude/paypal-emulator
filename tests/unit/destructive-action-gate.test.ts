@@ -89,7 +89,7 @@ vi.mock("@/lib/poller", () => ({ stopPolling: () => stopPolling() }));
 const registerTunnelWebhook = vi.fn(async () => null);
 vi.mock("@/lib/tunnel-webhook", () => ({
   registerTunnelWebhook: () => registerTunnelWebhook(),
-  unregisterTunnelWebhook: vi.fn(async () => {}),
+  unregisterTunnelWebhook: vi.fn(async () => true),
 }));
 
 const setMcpEnabled = vi.fn(async () => {});
@@ -160,7 +160,7 @@ describe("assertLocalRequest", () => {
 describe("resetAllData", () => {
   it("wipes the store, then reloads the samples, for this machine's own request", async () => {
     const { resetAllData } = await import("@/app/actions/reset");
-    await expect(resetAllData()).resolves.toBeUndefined();
+    await expect(resetAllData()).resolves.toEqual({ success: true });
     expect(resetAllStudioData).toHaveBeenCalledTimes(1);
     // The reseed is part of the action, not of the next page load: a render
     // that lands on the emptied store answers from the pre-sync fallback,

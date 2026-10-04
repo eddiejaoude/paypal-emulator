@@ -189,7 +189,7 @@ export default async function PaymentDetailPage({ params }: PageProps) {
           <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-400">
             <span
               className="rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 uppercase tracking-wider"
-              title="PayPal's transaction_id — what you search for in the PayPal dashboard. PayPal documents that a transaction ID is not unique in the reporting system, so it can cover more than one row."
+              title="PayPal's transaction_id: what you search for in the PayPal dashboard. PayPal documents that a transaction ID is not unique in the reporting system, so it can cover more than one row."
             >
               PayPal transaction ID
             </span>
@@ -199,7 +199,7 @@ export default async function PaymentDetailPage({ params }: PageProps) {
             {payment.eventCode && (
               <span
                 className="font-mono text-zinc-400"
-                title="transaction_event_code — what this particular row records, and the field that tells two rows sharing a transaction_id apart."
+                title="transaction_event_code: what this particular row records, and the field that tells two rows sharing a transaction_id apart."
               >
                 · event {payment.eventCode}
               </span>
@@ -209,7 +209,7 @@ export default async function PaymentDetailPage({ params }: PageProps) {
         <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-400">
           <span
             className="rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 uppercase tracking-wider"
-            title="Studio's key for this row — what addresses it in Studio's URLs and database. It is not a PayPal id; never send it to a PayPal API."
+            title="Studio's key for this row: what addresses it in Studio's URLs and database. It is not a PayPal id; never send it to a PayPal API."
           >
             Studio row key
           </span>
@@ -294,7 +294,7 @@ export default async function PaymentDetailPage({ params }: PageProps) {
           <StatCard
             label="Type"
             value="Transaction"
-            sub="Reported by Transaction Search — no order intent"
+            sub="Reported by Transaction Search: no order intent"
           />
         )}
         <StatCard

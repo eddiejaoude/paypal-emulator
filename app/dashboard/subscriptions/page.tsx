@@ -1,21 +1,27 @@
 import Link from "next/link";
-import { listPlans, listSubscribers } from "@/lib/paypal";
+import { redirect } from "next/navigation";
 import {
-  countActiveSubscribersByPlan,
-  countSubscribers,
-} from "@/lib/sync-store";
+  findSubscriberPage,
+  listPlans,
+  listSubscribersPage,
+} from "@/lib/paypal";
+import { countActiveSubscribersByPlan } from "@/lib/sync-store";
 import { isOffline } from "@/lib/env";
 import { SubscriberActions } from "@/components/dashboard/subscriber-actions";
 import { Badge } from "@/components/ui/badge";
 import { fmtCurrency } from "@/lib/format";
 import { EmptyRow, EmptyPanel } from "@/components/ui/empty-state";
 import { Explanation } from "@/components/ui/explanation";
+import { Pagination } from "@/components/ui/pagination";
+import { ScrollToFragment } from "@/components/ui/scroll-to-fragment";
 
 import type { Metadata } from "next";
 import { navLabel } from "@/components/layout/nav-items";
 import { SectionLabel } from "@/components/ui/section-label";
 import { MoneyCell } from "@/components/ui/money-cell";
 import { nextBillingLabel } from "@/lib/subscription-status";
+import { subscriberRowHref } from "@/lib/subscriber-href";
+import { firstParam } from "@/lib/search-params";
 
 export const metadata: Metadata = { title: navLabel("subscriptions") };
 
@@ -25,22 +31,43 @@ function intervalLabel(interval: string, count: number) {
 }
 
 /**
- * Subscriber rows listed at once. The per-plan counts and the total come from
- * SQL aggregates, so this bounds what is RENDERED without making any figure
- * on the page depend on it.
+ * Subscriber rows per page. The per-plan counts and the pager's total come
+ * from SQL aggregates, so this bounds what is RENDERED without making any
+ * figure on the page depend on it.
  */
-const SUBSCRIBER_ROWS = 100;
+const PAGE_SIZE = 100;
 
-export default async function SubscriptionsPage() {
-  const [plans, subscribers, activeByPlan, totalSubscribers, offline] =
+export default async function SubscriptionsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ page?: string; subscription?: string | string[] }>;
+}) {
+  const { page: pageParam, subscription: rawSubscription } = await searchParams;
+  // A repeated ?subscription= arrives as an array, which a SQL bind rejects
+  // (found in review): firstParam keeps one bounded value.
+  const subscription = firstParam(rawSubscription);
+
+  // ?subscription=<id> is a link to one subscriber (subscriberHref): open the
+  // page that holds its row and land on it, wherever the list has moved it.
+  // An id the list does not hold falls through to the requested page, as the
+  // bare fragment always did.
+  if (subscription) {
+    const holding = await findSubscriberPage(subscription, PAGE_SIZE);
+    if (holding !== null) redirect(subscriberRowHref(subscription, holding));
+  }
+
+  const requestedPage = Math.max(1, parseInt(pageParam ?? "1", 10) || 1);
+
+  const [plans, { subscribers, total, page }, activeByPlan, offline] =
     await Promise.all([
       listPlans(),
-      listSubscribers(SUBSCRIBER_ROWS),
+      // Clamped to the last page by the read itself, which is the only place
+      // the total is known before the rows are.
+      listSubscribersPage(requestedPage, PAGE_SIZE),
       // Live per-plan counts from the subscribers table — PayPal's plans API
       // has no subscriber count (sync stores 0), so plan.subscribers can't be
       // trusted. Counted in SQL, over every row, not just the listed ones.
       countActiveSubscribersByPlan(),
-      countSubscribers(),
       isOffline(),
     ]);
 
@@ -49,6 +76,10 @@ export default async function SubscriptionsPage() {
 
   return (
     <div className="flex flex-col gap-8 p-4 sm:p-6 lg:p-8">
+      {/* A subscriber link (subscriberRowHref) ends on `#<id>`. Opened as a
+          document, the streamed redirect lands at the top without this
+          (#716). */}
+      <ScrollToFragment />
       {/* Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
@@ -222,7 +253,7 @@ export default async function SubscriptionsPage() {
                           which of them applies to this subscriber. */}
                       {sub.statusReason && (
                         <p
-                          className="mt-1 max-w-[16rem] truncate text-[11px] text-zinc-500"
+                          className="mt-1 max-w-[16rem] truncate text-[11px] text-zinc-400"
                           title={sub.statusReason}
                         >
                           {sub.statusReason}
@@ -262,18 +293,20 @@ export default async function SubscriptionsPage() {
               </tbody>
             </table>
           </div>
-          <div className="flex items-center justify-between border-t border-zinc-800 px-5 py-3">
-            <p className="text-xs text-zinc-400">
-              {subscribers.length < totalSubscribers
-                ? `${subscribers.length} of ${totalSubscribers} subscribers`
-                : `${totalSubscribers} subscribers`}
-            </p>
+          <div className="border-t border-zinc-800 px-5 py-3">
             <p className="text-xs text-zinc-400">
               {offline
                 ? "Renew / fail-payment are offline simulations. Suspend, reactivate and cancel fire the same webhooks real PayPal sends"
                 : "Suspend, reactivate and cancel call the real Subscriptions API"}
             </p>
           </div>
+          <Pagination
+            page={page}
+            pageSize={PAGE_SIZE}
+            total={total}
+            basePath="/dashboard/subscriptions"
+            label="subscribers"
+          />
         </div>
       </section>
     </div>

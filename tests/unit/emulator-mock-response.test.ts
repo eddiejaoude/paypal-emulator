@@ -1,6 +1,6 @@
 /**
  * PayPal's `PayPal-Mock-Response` negative-testing header
- * (lib/emulator/failures.ts).
+ * (lib/emulator/failures.ts, over the table in lib/emulator/mock-codes.ts).
  *
  * The claim worth pinning is PARITY, not "an error came back": a code that
  * names a failure a magic amount already produces must answer with the very
@@ -14,13 +14,12 @@
  */
 import { describe, expect, it } from "vitest";
 
+import { mockResponseFailure, scenarioFailure } from "@/lib/emulator/failures";
 import {
   mockCodesFor,
   mockOperationFor,
-  mockResponseFailure,
-  scenarioFailure,
   type MockOperation,
-} from "@/lib/emulator/failures";
+} from "@/lib/emulator/mock-codes";
 
 /** The header exactly as PayPal's own curl example writes it. */
 function mockHeader(code: string): Headers {
@@ -100,6 +99,16 @@ describe("the header itself", () => {
       mockResponseFailure("POST", CAPTURE, mockHeader("NOPE_NOT_REAL")),
     ).toBe(null);
   });
+
+  // The code table is an object literal, so these name properties every
+  // object inherits. PayPal documents none of them, so they are just unknown
+  // codes: the call gets its normal answer rather than a thrown TypeError.
+  it.each(["constructor", "toString", "__proto__", "hasOwnProperty"])(
+    "ignores %s, a key every object inherits",
+    (code) => {
+      expect(mockResponseFailure("POST", CAPTURE, mockHeader(code))).toBe(null);
+    },
+  );
 
   it("ignores a real code on an endpoint PayPal does not document it for", () => {
     // ORDER_ALREADY_CAPTURED is a capture-only failure; authorize has its own.

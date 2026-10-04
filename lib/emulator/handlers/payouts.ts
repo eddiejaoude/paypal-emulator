@@ -69,6 +69,7 @@ import {
 import { WEBHOOK_EVENTS } from "@/types";
 import type { PayoutBatch, PayoutItem, PayoutItemStatus } from "@/types";
 import { nowIso } from "@/lib/now";
+import { roundMinorUnits } from "@/lib/money";
 import { sleep } from "@/lib/sleep";
 
 /** The recipient types PayPal accepts on a payout item. */
@@ -191,7 +192,7 @@ function payoutItemDetails(
     required(
       `${at}/receiver`,
       item.receiver,
-      "Every payout item needs a receiver — who the money goes to.",
+      "Every payout item needs a receiver: who the money goes to.",
     ),
     moneyValue(
       `${at}/amount/value`,
@@ -244,7 +245,7 @@ function duplicateBatch(
           description:
             `A payout with sender_batch_id ${senderBatchId} already exists ` +
             `(${original.id}). PayPal completes a payment only once for a ` +
-            `sender_batch_id used within 30 days — follow the link below ` +
+            `sender_batch_id used within 30 days. Follow the link below ` +
             `rather than retrying.`,
         },
       ],
@@ -284,7 +285,7 @@ export async function handleCreatePayout(
     required(
       "/sender_batch_header/sender_batch_id",
       header.sender_batch_id,
-      "A sender_batch_id is required — it is what makes a payout request idempotent for 30 days.",
+      "A sender_batch_id is required: it is what makes a payout request idempotent for 30 days.",
     ),
     requiredList(
       "/items",
@@ -303,7 +304,9 @@ export async function handleCreatePayout(
     const item = asObject(raw);
     const amount = asObject(item.amount);
     return {
-      amount: Number(amount.value) || 0,
+      // payoutItemDetails refused anything but a finite money string through
+      // moneyValue (lib/emulator/validate.ts), so this parse cannot miss.
+      amount: Number(amount.value),
       currency: String(amount.currency),
       receiver: String(item.receiver),
       recipientType:
@@ -326,8 +329,9 @@ export async function handleCreatePayout(
     };
   });
 
-  const total =
-    Math.round(parsed.reduce((sum, item) => sum + item.amount, 0) * 100) / 100;
+  const total = roundMinorUnits(
+    parsed.reduce((sum, item) => sum + item.amount, 0),
+  );
 
   // The transient scenarios, on the call an integration retries. Keyed by the
   // sender's own batch id so a retry carrying the SAME id gets through — that
@@ -454,5 +458,5 @@ export function payoutBatchFee(batch: PayoutBatch): number {
     (sum, item) => sum + payoutFee(item.amount),
     0,
   );
-  return Math.round(total * 100) / 100;
+  return roundMinorUnits(total);
 }

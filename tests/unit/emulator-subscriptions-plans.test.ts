@@ -526,6 +526,23 @@ describe("POST /v1/billing/subscriptions/{id}/capture", () => {
     ).toEqual({ currency_code: "USD", value: "20.00" });
   });
 
+  it("takes a number on amount.value as the text PayPal keeps of it", async () => {
+    // Sandbox does not refuse `amount.value: 29` on this capture (#313,
+    // credentialed on a malformed id: only the `subscription_id` error came
+    // back, where `value: true` added `/amount/value`). Its deserializer
+    // reads a number into a string field and validates the text, so
+    // `value: 9` charges what `"9"` would, through this family's domain
+    // vocabulary as well as the gate.
+    const id = await subscriptionOwing(29);
+    const res = await capture(id, {
+      ...CHARGE,
+      amount: { currency_code: "USD", value: 9 },
+    });
+    expect(res.status).toBe(202);
+    expect((await store.getSubscriberById(id))?.outstandingBalance).toBe(20);
+    expect(at(await sales.recordedSales(id), 0).amount).toBe(9);
+  });
+
   it("requires note, capture_type and amount", async () => {
     const id = await subscriptionOwing(29);
     const missing = await capture(id, {});
@@ -600,17 +617,91 @@ describe("POST /v1/billing/subscriptions/{id}/capture", () => {
     // shared domain vocabulary, so they read identically whether the schema
     // gate or the handler caught the value (#228).
     const id = await subscriptionOwing(29);
-    for (const value of ["29.000", "-29.00"]) {
+    // A positive value that is only badly formatted carries
+    // INVALID_PARAMETER_VALUE alone at sandbox (#718): `29.000` passes the
+    // published pattern and is the handler's, `1e3` breaks it and is the
+    // gate's.
+    for (const value of ["29.000", "1e3"]) {
       const res = await capture(id, {
         ...CHARGE,
         amount: { currency_code: "USD", value },
       });
-      expect(res.status).toBe(400);
-      expect(details(res)[0]).toMatchObject({
-        field: "/amount/value",
-        issue: "INVALID_PARAMETER_VALUE",
-      });
+      expect(res.status, value).toBe(400);
+      expect(
+        details(res).map((d) => [d.field, d.issue, d.value]),
+        value,
+      ).toEqual([["/amount/value", "INVALID_PARAMETER_VALUE", value]]);
     }
+
+    // Every value that does not parse to an amount greater than zero carries
+    // a second detail: sandbox adds INVALID_CAPTURE_AMOUNT on the same field,
+    // both echoing the value (#318 and #611 measured the negatives, #718 the
+    // rest). Sandbox sends the two in either order from one request to the
+    // next, so the emulator keeps INVALID_PARAMETER_VALUE first, where
+    // `details[0]` always was. The handler catches the first four, which the
+    // published pattern takes; the gate catches the last four, which it
+    // refuses, and answers the same pair.
+    for (const value of [
+      "-29.00",
+      "-0.01",
+      "-29.000",
+      "-0",
+      "-1e3",
+      "abc",
+      "",
+      "   ",
+    ]) {
+      const res = await capture(id, {
+        ...CHARGE,
+        amount: { currency_code: "USD", value },
+      });
+      expect(res.status, value).toBe(400);
+      expect(
+        details(res).map((d) => [d.field, d.issue, d.value]),
+        value,
+      ).toEqual([
+        ["/amount/value", "INVALID_PARAMETER_VALUE", value],
+        ["/amount/value", "INVALID_CAPTURE_AMOUNT", value],
+      ]);
+    }
+
+    // Zero is a well-formed amount of nothing: INVALID_CAPTURE_AMOUNT alone
+    // at sandbox (#718). It used to be a 202 that charged nothing and still
+    // delivered a PAYMENT.SALE.COMPLETED for 0.
+    for (const value of ["0", "0.00"]) {
+      const res = await capture(id, {
+        ...CHARGE,
+        amount: { currency_code: "USD", value },
+      });
+      expect(res.status, value).toBe(400);
+      expect(
+        details(res).map((d) => [d.field, d.issue, d.value]),
+        value,
+      ).toEqual([["/amount/value", "INVALID_CAPTURE_AMOUNT", value]]);
+    }
+    // No refusal above delivered a sale, which is the webhook a capture sends.
+    expect(await sales.recordedSales(id)).toEqual([]);
+
+    // A JSON number is validated as its text (#313), at the gate and in the
+    // handler alike, so the rule reads the same text from either: `-1e-7`
+    // is "-1e-7", which the pattern refuses and is not greater than zero,
+    // and `0` is "0", which the pattern takes and the handler refuses. Not
+    // measured as numbers at sandbox; the text rows above are.
+    for (const [value, issues] of [
+      [-1e-7, ["INVALID_PARAMETER_VALUE", "INVALID_CAPTURE_AMOUNT"]],
+      [0, ["INVALID_CAPTURE_AMOUNT"]],
+    ] as const) {
+      const res = await capture(id, {
+        ...CHARGE,
+        amount: { currency_code: "USD", value },
+      });
+      expect(res.status, String(value)).toBe(400);
+      expect(
+        details(res).map((d) => [d.field, d.issue]),
+        String(value),
+      ).toEqual(issues.map((issue) => ["/amount/value", issue]));
+    }
+    expect(await sales.recordedSales(id)).toEqual([]);
 
     // The three currency codes the probe sent, and the one answer sandbox
     // gave all three of them. `usd` and `"   "` pass the published schema
@@ -636,10 +727,12 @@ describe("POST /v1/billing/subscriptions/{id}/capture", () => {
   });
 
   // The whole input matrix for the capture body's own fields, end to end.
-  // "I measured it" only covers the inputs measured, and the inputs measured
-  // at sandbox were `""`, `"   "`, `usd`, `USDD`, `-29.00` and `29.000`;
-  // these rows carry the rest — absent, null, a number, an object — through
-  // the same route to prove the two gates agree on all of them.
+  // "I measured it" only covers the inputs measured, and the measured inputs
+  // are pinned in the test above (#228, #313, #318, #718); these rows carry
+  // the rest (absent, null, a scalar, an object) through the same route to
+  // prove the two gates agree on all of them. #313 since measured the
+  // scalars: `value: 29` is accepted and `value: true` is refused on
+  // `/amount/value`.
   it("answers one name per field for every way of being wrong", async () => {
     const id = await subscriptionOwing(29);
     const cases: Array<[string, Record<string, unknown>, string, string]> = [
@@ -667,11 +760,14 @@ describe("POST /v1/billing/subscriptions/{id}/capture", () => {
         "/amount/currency_code",
         "INVALID_PARAMETER_VALUE",
       ],
+      // A structure is no value at all: the deserializer refuses it with
+      // MALFORMED_REQUEST_JSON before the family's domain name applies
+      // (#662, measured on this endpoint).
       [
         "object code",
         { currency_code: { code: "USD" }, value: "29.00" },
         "/amount/currency_code",
-        "INVALID_PARAMETER_VALUE",
+        "MALFORMED_REQUEST_JSON",
       ],
       [
         "absent value",
@@ -685,21 +781,17 @@ describe("POST /v1/billing/subscriptions/{id}/capture", () => {
         "/amount/value",
         "MISSING_REQUIRED_PARAMETER",
       ],
+      // A blank value is wrong twice, so it is not a row here: it carries
+      // INVALID_CAPTURE_AMOUNT beside INVALID_PARAMETER_VALUE at sandbox
+      // (#718), and the test above pins both blanks with the other values
+      // that are not greater than zero.
+      //
+      // A NUMBER is no refusal: sandbox reads `value: 29` as the text
+      // `"29"` and passes it on (#313, credentialed), so it is not a row
+      // here. A boolean's text, `"true"`, is outside the domain.
       [
-        "blank value",
-        { currency_code: "USD", value: "" },
-        "/amount/value",
-        "INVALID_PARAMETER_VALUE",
-      ],
-      [
-        "whitespace value",
-        { currency_code: "USD", value: "   " },
-        "/amount/value",
-        "INVALID_PARAMETER_VALUE",
-      ],
-      [
-        "numeric value",
-        { currency_code: "USD", value: 29 },
+        "boolean value",
+        { currency_code: "USD", value: true },
         "/amount/value",
         "INVALID_PARAMETER_VALUE",
       ],
@@ -707,7 +799,7 @@ describe("POST /v1/billing/subscriptions/{id}/capture", () => {
         "object value",
         { currency_code: "USD", value: { amount: "29.00" } },
         "/amount/value",
-        "INVALID_PARAMETER_VALUE",
+        "MALFORMED_REQUEST_JSON",
       ],
     ];
 
@@ -1004,6 +1096,31 @@ describe("PATCH /v1/billing/subscriptions/{id}", () => {
     expect(again.custom_id).toBe("TEAM-42");
   });
 
+  it("drops a field shipping_detail does not declare from a patched address", async () => {
+    // A patch `value` is free-form, so the handler narrows the address
+    // where the create declares it, `subscriber.shipping_address` (#378).
+    const id = await activeSubscription();
+    const res = await patch(id, [
+      {
+        op: "add",
+        path: "/subscriber/shipping_address",
+        value: {
+          ...ADDRESS,
+          address: { ...ADDRESS.address, junk: "kept?" },
+          junk: "kept?",
+        },
+      },
+    ]);
+    expect(res.status).toBe(204);
+
+    const patched = body(
+      await call("GET", ["v1", "billing", "subscriptions", id]),
+    );
+    expect(
+      (patched.subscriber as Record<string, unknown>).shipping_address,
+    ).toEqual(ADDRESS);
+  });
+
   it("boundary, accepts an empty patch with the 204 PayPal answers", async () => {
     // Measured credentialed (#418, three probe rounds): `[]` earns
     // `204 No Content` on this route, where this handler used to answer 422
@@ -1039,16 +1156,22 @@ describe("PATCH /v1/billing/subscriptions/{id}", () => {
     // `/0/op UNSUPPORTED_PATCH_OPERATION` whatever else the member carries.
     // The second case puts the offending member SECOND, because a pointer
     // that always said `/0` would pass a one-member case and tell a caller
-    // sending four operations nothing.
+    // sending four operations nothing. The refused op is echoed as `value`,
+    // as sandbox does on the plan route (#612, 2026-10-01).
     const id = await activeSubscription();
-    for (const [operations, field] of [
-      [[{ op: "move", path: "/custom_id", from: "/quantity" }], "/0/op"],
+    for (const [operations, field, value] of [
+      [
+        [{ op: "move", path: "/custom_id", from: "/quantity" }],
+        "/0/op",
+        "move",
+      ],
       [
         [
           { op: "replace", path: "/quantity", value: "2" },
           { op: "copy", path: "/custom_id", from: "/quantity" },
         ],
         "/1/op",
+        "copy",
       ],
     ] as const) {
       const res = await patch(id, operations);
@@ -1056,6 +1179,7 @@ describe("PATCH /v1/billing/subscriptions/{id}", () => {
       expect(body(res).name, field).toBe("UNPROCESSABLE_ENTITY");
       expect(at(details(res), 0), field).toMatchObject({
         field,
+        value,
         issue: "UNSUPPORTED_PATCH_OPERATION",
       });
     }
@@ -1936,6 +2060,77 @@ describe("the billing cycles a plan declared", () => {
     }
   });
 
+  it("boundary, a field PayPal does not document is accepted and never stored or served", async () => {
+    // Sandbox, measured 2026-10-01: a `junk` key on the plan, on a cycle
+    // and on its pricing scheme is answered 201, and neither the create nor
+    // a later read carries it. Before #378 the stored cycle kept it, so
+    // every read and every list echoed it for the life of the plan.
+    const product = await call("POST", ["v1", "catalogs", "products"], {
+      type: "SERVICE",
+      name: "Junk product",
+    });
+    const created = await call("POST", ["v1", "billing", "plans"], {
+      product_id: body(product).id,
+      name: "Junk",
+      payment_preferences: {},
+      junk: "kept?",
+      billing_cycles: [
+        {
+          ...REGULAR_MONTHLY,
+          sequence: 1,
+          junk: "kept?",
+          pricing_scheme: { ...REGULAR_MONTHLY.pricing_scheme, junk: "kept?" },
+        },
+      ],
+    });
+    expect(created.status).toBe(201);
+    const planId = String(body(created).id);
+
+    const read = await readPlan(planId);
+    const list = await call("GET", ["v1", "billing", "plans"]);
+    const listed = (body(list).plans as Array<Record<string, unknown>>).find(
+      (plan) => plan.id === planId,
+    );
+    for (const [answer, served] of [
+      ["create", body(created)],
+      ["read", body(read)],
+      ["list", listed],
+    ] as const) {
+      expect(JSON.stringify(served), answer).not.toContain("junk");
+    }
+    // Every documented term the cycle carried is still there.
+    expect(cycles(read)).toMatchObject([{ ...REGULAR_MONTHLY, sequence: 1 }]);
+  });
+
+  it("boundary, a plan stored with an unknown key before #378 still reads", async () => {
+    // A data directory written by an earlier build can hold a cycle with a
+    // key the create would now drop. Nothing migrates it, and a read must
+    // not fail on it.
+    const planId = await planDeclaring(
+      [{ ...REGULAR_MONTHLY, sequence: 1 }],
+      "Stored before",
+    );
+    const connection = await db.getDb();
+    await connection.execute({
+      sql: `UPDATE synced_plans SET billing_cycles = ? WHERE id = ?`,
+      args: [
+        JSON.stringify([{ ...REGULAR_MONTHLY, sequence: 1, junk: "kept?" }]),
+        planId,
+      ],
+    });
+
+    const read = await readPlan(planId);
+    expect(read.status).toBe(200);
+    expect(cycles(read)).toMatchObject([{ ...REGULAR_MONTHLY, sequence: 1 }]);
+    const list = await call("GET", ["v1", "billing", "plans"]);
+    expect(list.status).toBe(200);
+    expect(
+      (body(list).plans as Array<Record<string, unknown>>).some(
+        (plan) => plan.id === planId,
+      ),
+    ).toBe(true);
+  });
+
   it("boundary, a caller cannot dictate a pricing scheme's version or timestamps", async () => {
     // PayPal mints those itself and buildPlan stamps them at render time.
     // Stored verbatim, a request body would decide what every later read
@@ -2656,7 +2851,9 @@ describe("PATCH /v1/billing/plans/{id}", () => {
     // `422 UNPROCESSABLE_ENTITY`, field `/0/op`, issue
     // `UNSUPPORTED_PATCH_OPERATION`, and `copy` the same whatever `from`
     // holds, including when it is absent. This emulator answered 422
-    // INVALID_PARAMETER_VALUE with no field at all.
+    // INVALID_PARAMETER_VALUE with no field at all. Since the credentialed
+    // run of 2026-10-01 (#612) sandbox also echoes the refused op as
+    // `value`, `"move"` or `"copy"`.
     const planId = await createPlan();
     for (const operations of [
       [{ op: "move", path: "/description", from: "/name" }],
@@ -2672,6 +2869,7 @@ describe("PATCH /v1/billing/plans/{id}", () => {
       );
       expect(at(details(res), 0), JSON.stringify(operations)).toMatchObject({
         field: "/0/op",
+        value: at(operations, 0).op,
         issue: "UNSUPPORTED_PATCH_OPERATION",
       });
     }
@@ -2977,6 +3175,7 @@ describe("PATCH /v1/catalogs/products/{id}", () => {
       expect(body(res).name, op).toBe("UNPROCESSABLE_ENTITY");
       expect(at(details(res), 0), op).toMatchObject({
         field: "/0/op",
+        value: op,
         issue: "UNSUPPORTED_PATCH_OPERATION",
       });
     }

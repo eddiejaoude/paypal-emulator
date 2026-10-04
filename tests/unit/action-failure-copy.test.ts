@@ -61,6 +61,12 @@ import type * as WebhookActions from "@/app/actions/webhook";
 // the refresh, or is stubbed out of reaching it.
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
+// The actions refuse a non-local caller (assertLocalRequest, #525), which
+// needs a request context to read a Host from: the dashboard's own loopback.
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers({ host: "127.0.0.1:2999" }),
+}));
+
 // The seams: the dependency each action's `try` block reaches first, kept
 // real except in the row that makes it throw. Spread rather than replaced, so
 // every other import from the same module stays the genuine one.

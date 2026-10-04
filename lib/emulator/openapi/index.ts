@@ -14,9 +14,14 @@
  * lib/emulator/handlers/router.ts means adding its operation to
  * scripts/vendor-openapi.mjs and re-running it, or recording the route as a
  * deliberate exception in the census in tests/unit/emulator-openapi.test.ts.
- * A route in neither place is unvalidated and nothing fails: that census is
- * hand-maintained, not read from the router, which is how the capture and the
- * transaction list went ungated (issue #222).
+ * The one route that does both is an operation of a gated slice that sandbox
+ * refuses in another envelope: it is vendored with `gate: false`
+ * (`ungatedOperations` in scripts/vendor-openapi.mjs), so the Explorer
+ * catalog marks it served, this gate skips it, and the census records it as
+ * an exception. `POST /v2/payments/find-eligible-methods` is that route
+ * (#619). A route in none of these places is unvalidated and nothing fails:
+ * that census is hand-maintained, not read from the router, which is how the
+ * capture and the transaction list went ungated (issue #222).
  *
  * What stays hand-written, in lib/emulator/validate.ts and the per-API
  * handlers, is everything the published schema is LOOSER about than PayPal's
@@ -24,17 +29,26 @@
  *
  *   • `amount.value` — the schema's pattern is
  *     `^((-?[0-9]+)|(-?([0-9]+)?[.][0-9]+))$`, which accepts `-5` and
- *     `12.345`. PayPal takes neither: money is non-negative with at most two
- *     decimals for USD-like currencies.
+ *     `12.345`. Orders v2 lets both through its 400 rules too and refuses
+ *     them at 422 (#748); the handlers that check a value against the
+ *     two-decimal, non-negative AMOUNT_VALUE in lib/emulator/validate.ts
+ *     (Subscriptions v1, Invoicing v2, Payouts v1, Disputes v1) refuse
+ *     them at 400.
  *   • `amount.currency_code` — the schema is `minLength: 3, maxLength: 3`
  *     with the catch-all pattern `^[\S\s]*$`, so `usd` and `€€€` pass it.
- *     PayPal wants the ISO-4217 code, upper case.
+ *     PayPal wants the ISO-4217 code, upper case, except on the fields
+ *     sandbox was measured taking `usd` on: Invoicing v2's
+ *     `detail.currency_code` (PR #259) and the Orders v2 amount, breakdown
+ *     and item money (#741). Those pass CURRENCY_CODE_ANY_CASE from
+ *     lib/money.ts, which refuses only digits, symbols and blanks.
  *
  * A request that breaks both a schema rule and a hand rule never reports the
  * same field twice: `validationError` de-duplicates on (field, issue).
  */
 
 import {
+  captureAmount,
+  invalidRequest,
   SHAPE_NAMED_ISSUES,
   SUBSCRIPTIONS_V1_ISSUES,
   V1_PATCH_ISSUES,
@@ -43,11 +57,23 @@ import {
   type ValidationDetail,
 } from "@/lib/emulator/validate";
 import {
-  bodyViolations,
+  bodyVerdict,
+  documentedOnly,
   parameterViolations,
 } from "@/lib/emulator/openapi/schema";
-import type { Schema, Schemas } from "@/lib/emulator/openapi/schema";
-import type { EmulatorResponse, Json } from "@/lib/emulator/wire";
+import type {
+  BodyVerdict,
+  MisplacedStructure,
+  Schema,
+  Schemas,
+} from "@/lib/emulator/openapi/schema";
+import {
+  asObject,
+  debugId,
+  type EmulatorResponse,
+  type Json,
+  type LinkDecoration,
+} from "@/lib/emulator/wire";
 import ordersV2 from "@/lib/emulator/openapi/specs/checkout_orders_v2.json";
 import paymentsV2 from "@/lib/emulator/openapi/specs/payments_payment_v2.json";
 import subscriptionsV1 from "@/lib/emulator/openapi/specs/billing_subscriptions_v1.json";
@@ -69,8 +95,9 @@ interface VendoredParameter {
 /**
  * The body an operation publishes: the JSON schema this gate validates
  * against, or the media types PayPal publishes instead when none of them is
- * `application/json` — Disputes v1's accept-claim is `multipart/form-data`,
- * and it is the only one of the vendored operations.
+ * `application/json`. Three vendored operations carry media types at this
+ * pin, all `multipart/form-data` and all in the ungated Disputes v1 slice:
+ * accept-claim, provide-evidence and send-message.
  *
  * `null` is reserved for an operation that publishes NO body. It used to mean
  * that or "the vendoring script could not read the body", which is how two
@@ -86,6 +113,13 @@ type VendoredBody =
 interface VendoredOperation {
   parameters: VendoredParameter[];
   requestBody: VendoredBody | null;
+  /**
+   * `false` on an operation a gated slice vendors and this gate must leave to
+   * its handler, because sandbox refuses it in another envelope than the one
+   * the rest of its document pins. `POST /v2/payments/find-eligible-methods`
+   * is the one (#619): see its note in scripts/vendor-openapi.mjs.
+   */
+  gate?: false;
 }
 
 export interface VendoredSpec {
@@ -145,14 +179,16 @@ export interface Operation {
  * is not merely unprobed — for Orders v2 it is probed and disagrees, and for
  * the rest the shape names are what they have always answered.
  *
- * On the PATCH-PATH axis, the three slices that publish a `patch` schema and
+ * On the PATCH-PATH axis, the slices that publish a `patch` schema and
  * answer `400 /0/path INVALID_PATCH_PATH` (#418, credentialed): the two
  * Billing v1 patch routes live in billing_subscriptions_v1.json and are
- * carried by the row that was already here, and Catalog Products v1 and
- * Webhooks Management v1 need rows of their own, which is what they have.
- * Orders v2 publishes the fourth `patch` schema and is absent for the same
- * reason as above: it is probed and answers something this gate cannot send
- * (422 `path` INVALID_JSON_POINTER_FORMAT), so its handler owns the field.
+ * carried by the row that was already here, and Catalog Products v1 needs a
+ * row of its own, which is what it has. Orders v2 and Webhooks Management
+ * v1 publish a `patch` too and are absent for the reason above: each is
+ * probed and answers something this gate cannot send, Orders v2 a 422
+ * `path` INVALID_JSON_POINTER_FORMAT (#418) and Webhooks v1 the legacy
+ * `400 INVALID_WEBHOOK_PATCH_REQUEST` (#613, where #418 had measured
+ * INVALID_PATCH_PATH), so each handler owns the field.
  *
  * Invoicing v2 arrived here gated (#227) and is absent for that second
  * reason: nobody has probed it on the issue-name axis, and the shape names
@@ -166,7 +202,6 @@ export interface Operation {
 export const FAMILY_ISSUES: Record<string, IssueVocabulary> = {
   "openapi/billing_subscriptions_v1.json": SUBSCRIPTIONS_V1_ISSUES,
   "openapi/catalogs_products_v1.json": V1_PATCH_ISSUES,
-  "openapi/notifications_webhooks_v1.json": V1_PATCH_ISSUES,
 };
 
 /**
@@ -193,6 +228,7 @@ for (const spec of GATED_SPECS) {
   for (const [template, methods] of Object.entries(spec.paths)) {
     const segments = template.replace(/^\//, "").split("/");
     for (const [method, operation] of Object.entries(methods)) {
+      if (operation.gate === false) continue;
       const shape = `${method.toUpperCase()} ${segments.length}`;
       (BY_SHAPE[shape] ??= []).push({
         id: `${method.toUpperCase()} ${template}`,
@@ -206,13 +242,19 @@ for (const spec of GATED_SPECS) {
   }
 }
 
-/** Every vendored operation, for the tests that audit the router against it. */
+/**
+ * Every operation this gate validates: the gated slices' operations, less the
+ * ones vendored with `gate: false`. The tests audit the router against it.
+ */
 export const ALL_OPERATIONS: Operation[] = Object.values(BY_SHAPE).flat();
 
 /**
- * The vendored operation `segments` addresses, or null when PayPal publishes
- * no contract for it (the token exchange, Studio's approve leg, and every
- * path the router answers with a 404).
+ * The gated operation `segments` addresses, or null when this gate validates
+ * none: PayPal publishes no contract for it (the token exchange, Studio's
+ * approve leg, and every path the router answers with a 404), its slice is
+ * ungated (Disputes v1, Payouts v1), or the operation itself is vendored
+ * with `gate: false` (find-eligible-methods), so its handler owns its
+ * refusals.
  */
 export function findOperation(
   method: string,
@@ -251,22 +293,63 @@ export function specViolations(
   query: URLSearchParams,
 ): ValidationDetail[] {
   const operation = findOperation(method, segments);
-  if (!operation) return [];
+  return operation ? verdictOf(operation, segments, body, query).details : [];
+}
 
+/**
+ * The one operation whose refusal of a field carries a second detail that
+ * no schema rule can name: the subscription capture, where sandbox adds
+ * `/amount/value INVALID_CAPTURE_AMOUNT` to every amount that is not
+ * greater than zero (`captureAmount` in lib/emulator/validate.ts has the
+ * measurements, #718).
+ *
+ * The handler runs that rule on every value the published `money.value`
+ * pattern lets through. The values the pattern refuses (`abc`, `""`,
+ * `"   "`, `-1e3`) never reach it, because this gate answers first, so the
+ * gate runs the same rule beside its own `/amount/value` refusal and the
+ * answer does not depend on which of the two caught the value. Only beside
+ * that refusal: a request this gate refuses for another field alone keeps
+ * the answer it had, because no probe sent a bad amount with a second
+ * broken field.
+ */
+const CAPTURE_SUBSCRIPTION = "POST /v1/billing/subscriptions/{id}/capture";
+
+function verdictOf(
+  operation: Operation,
+  segments: string[],
+  body: Json,
+  query: URLSearchParams,
+): BodyVerdict {
   const details: ValidationDetail[] = [];
 
   // A body published in some other media type carries no schema to walk. Only
   // an ungated slice can hold one, so this branch is not a silent skip: see
   // VendoredBody.
   if (operation.requestBody && "schema" in operation.requestBody) {
-    details.push(
-      ...bodyViolations(
-        operation.requestBody.schema,
-        body,
-        operation.schemas,
-        operation.issues,
-      ),
+    const verdict = bodyVerdict(
+      operation.requestBody.schema,
+      body,
+      operation.schemas,
+      operation.issues,
     );
+    // The deserializer's refusal is the whole answer: sandbox reports no
+    // other field in the body and no path parameter beside it (#264, #662).
+    if (verdict.misplaced !== null) return verdict;
+    details.push(...verdict.details);
+    if (
+      operation.id === CAPTURE_SUBSCRIPTION &&
+      verdict.details.some((detail) => detail.field === "/amount/value")
+    ) {
+      // The walker validated a JSON number as its text (`declaredString` in
+      // ./schema.ts), so this rule reads that same text: `-1e-7` is refused
+      // by the pattern as "-1e-7" and is not greater than zero either.
+      // Numbers only; a boolean's pairing was never measured.
+      const value = asObject(body.amount).value;
+      const amount = captureAmount(
+        typeof value === "number" ? String(value) : value,
+      );
+      if (amount) details.push(amount);
+    }
   }
 
   for (const parameter of operation.parameters) {
@@ -307,7 +390,7 @@ export function specViolations(
     );
   }
 
-  return details;
+  return { details, misplaced: null };
 }
 
 /**
@@ -321,18 +404,152 @@ export function specValidationFailure(
   body: Json,
   query: URLSearchParams,
 ): EmulatorResponse | null {
+  const operation = findOperation(method, segments);
+  if (!operation) return null;
   // Orders v2's 400 is the one PayPal decorates with `encType`; every v1
   // family sends `method` (issue #218). The matched operation names the
   // family, so nothing here has to guess.
   //
-  // One measured exception this does NOT reproduce: PayPal sends no link at
-  // all when the request body failed deserialisation (a structure given a
-  // non-structure). See the LinkDecoration comment in lib/emulator/wire.ts
-  // for the measurement and what closing it would take (#264).
-  const operation = findOperation(method, segments);
-  const ordersV2 = operation?.id.includes("/v2/checkout/orders") === true;
-  return validationError(
-    specViolations(method, segments, body, query),
-    ordersV2 ? "encType" : "method",
+  // One measured exception reproduced for one class only: PayPal sends no
+  // link at all when the request body failed deserialisation. The class is
+  // threaded from the walker for a structure where a string belongs
+  // (`structureRefusal`, #662), and not yet for the reverse direction. See
+  // the LinkDecoration comment in lib/emulator/wire.ts (#264).
+  const decoration = operation.id.includes("/v2/checkout/orders")
+    ? "encType"
+    : "method";
+  const { details, misplaced } = verdictOf(operation, segments, body, query);
+  return misplaced === null
+    ? validationError(details, decoration)
+    : structureRefusal(operation, misplaced, details, decoration);
+}
+
+/** The one Payments v2 route whose deserializer answers in its own envelope. */
+const CAPTURE_REFUND = "POST /v2/payments/captures/{capture_id}/refund";
+
+/**
+ * The deserializer's refusal of a structure where a string belongs, in the
+ * envelope each family answers it with. `details` is its one
+ * MALFORMED_REQUEST_JSON detail; `MisplacedStructure` in
+ * lib/emulator/openapi/schema.ts has the measurements behind the name.
+ *
+ *   v1 families           `400 INVALID_REQUEST` with `links: []`, on every
+ *                         probe for #662 (Catalog Products, Subscriptions,
+ *                         Webhooks), as #264 measured on the deserializer's
+ *                         other refusals.
+ *   Orders v2, Payments   `400 INVALID_REQUEST` KEEPING its
+ *   v2                    `information_link`, measured on both for #662.
+ *                         The decoration is the family's usual one here;
+ *                         sandbox's Payments v2 link carries `encType`
+ *                         where this gate sends `method` on every Payments
+ *                         v2 400, which #732 tracks.
+ *   the capture refund    `400 VALIDATION_ERROR`, verbatim from sandbox for
+ *                         `note_to_payer: []`, `custom_id: []`,
+ *                         `amount.currency_code: []` and a platform fee's
+ *                         `currency_code: {}` (#662): Jackson's own message,
+ *                         the field as a dotted path with an array index
+ *                         spelled `null`
+ *                         (`payment_instruction.platform_fees.null.amount.currency_code`),
+ *                         and a bare-string `information_link`. The
+ *                         authorization capture on the same family answers
+ *                         the INVALID_REQUEST above, so this is the route's
+ *                         and not the family's.
+ *
+ * Invoicing v2 and Vault v3 refuse the sandbox account 403 before
+ * validation; they keep their link by inference from the other v2 family.
+ */
+function structureRefusal(
+  operation: Operation,
+  misplaced: MisplacedStructure,
+  details: ValidationDetail[],
+  decoration: LinkDecoration,
+): EmulatorResponse {
+  if (operation.id === CAPTURE_REFUND) {
+    const token =
+      misplaced.sent === "array"
+        ? "Array value (token `JsonToken.START_ARRAY`)"
+        : "Object value (token `JsonToken.START_OBJECT`)";
+    return {
+      status: 400,
+      body: {
+        name: "VALIDATION_ERROR",
+        details: [
+          {
+            field: misplaced.path
+              .map((step) => (typeof step === "number" ? "null" : step))
+              .join("."),
+            issue: `Cannot deserialize value of type \`java.lang.String\` from ${token}`,
+          },
+        ],
+        message: "Invalid request. See details.",
+        information_link:
+          "https://developer.paypal.com/docs/api/payments/#errors",
+        debug_id: debugId(),
+      },
+    };
+  }
+  return invalidRequest(
+    details,
+    operation.template[0] === "v1" ? null : decoration,
   );
+}
+
+/**
+ * The top-level fields an operation hands its handler exactly as sent,
+ * because narrowing them would break what the handler does with them.
+ * Keyed by `Operation.id`.
+ *
+ *   • `POST /v1/billing/plans` `id`: undeclared, and Studio's own. The
+ *     deterministic `P-OFFLINE-…` plan id catalog-as-code sends when it
+ *     applies offline (lib/catalog/apply.ts), which handleCreatePlan
+ *     honours in that reserved namespace alone and ignores otherwise, so an
+ *     integration's own `id` is still neither stored nor echoed.
+ *   • `POST /v1/notifications/verify-webhook-signature` `webhook_event`:
+ *     declared, but it is the delivery being verified, and the signature
+ *     covers its bytes (the certificate scheme signs the CRC32 of the body,
+ *     re-serialized from this object in handleVerifyWebhookSignature). Any
+ *     member the `event` schema does not declare, removed from it, would
+ *     turn an untampered delivery into FAILURE, where PayPal's instruction
+ *     is to pass the event unmodified.
+ */
+const VERBATIM_FIELDS: Record<string, readonly string[]> = {
+  "POST /v1/billing/plans": ["id"],
+  "POST /v1/notifications/verify-webhook-signature": ["webhook_event"],
+};
+
+/**
+ * The body a handler is given once the gate has accepted it: the request
+ * with every field PayPal's document does not declare removed, because
+ * that is what sandbox does with one (see `documentedOnly`), apart from the
+ * VERBATIM_FIELDS above. Called in `handleEmulatorRequest`, right after
+ * `specValidationFailure`, so every request body the gate validates is
+ * narrowed and no handler has to do it again. A route PayPal publishes no
+ * body schema for is passed through as sent.
+ *
+ * A JSON Patch `value` is free-form in every patch document, so it arrives
+ * whole. The three handlers that store an object from one (an order's
+ * purchase unit, a tracker's items, a subscriber's shipping address) call
+ * this again with the value placed where the create request declares it, so
+ * a patch keeps what a create keeps (#378).
+ */
+export function documentedBody(
+  method: string,
+  segments: string[],
+  body: Json,
+): Json {
+  const operation = findOperation(method, segments);
+  const requestBody = operation?.requestBody;
+  if (!operation || !requestBody || !("schema" in requestBody)) return body;
+  const kept = asObject(
+    documentedOnly(requestBody.schema, body, operation.schemas),
+  );
+  const verbatim = (VERBATIM_FIELDS[operation.id] ?? []).filter(
+    (name) => body[name] !== undefined,
+  );
+  return verbatim.length === 0
+    ? kept
+    : {
+        ...kept,
+        ...Object.fromEntries(verbatim.map((name) => [name, body[name]])),
+      };
 }

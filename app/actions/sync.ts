@@ -7,15 +7,23 @@
  * revalidatePath() ensures server components re-render with fresh data after sync.
  *
  * Data flow:
- *   SyncIndicator button → syncAll() → PayPal API → SQLite
+ *   SyncIndicator button → syncAll("manual") → PayPal API → SQLite
+ *   a tab returning to view → syncDueOnResume() → the same per-type units
  *   lib/paypal.ts functions → check SQLite first → fall back to mock if empty
+ *
+ * Every action goes through `assertLocalRequest`: a sync spends the stored
+ * credentials, and the rest switch the data source or rewrite sync settings,
+ * so a tunnelled or cross-origin caller is refused here rather than left to
+ * proxy.ts alone (#525).
  */
 
 import {
   type ActionResult,
+  assertLocalRequest,
   fail,
   refreshDashboard,
   thrownMessage,
+  refuseInSnapshot,
 } from "@/app/actions/result";
 import {
   getPayPalToken,
@@ -29,11 +37,14 @@ import {
   replacePlans,
   replaceWebhookEndpoints,
   setSyncMeta,
+  getAllSyncMeta,
   getConfig,
   setConfig,
   getTransactionFilters,
   setTransactionFilters,
   addSyncRun,
+  mintSyncRunId,
+  hasSynced,
   getDataSource,
   setDataSource,
   SYNC_DATA_TYPES,
@@ -41,26 +52,39 @@ import {
   type SyncRunCounts,
 } from "@/lib/sync-store";
 import type { TransactionSearchFilters } from "@/lib/transaction-filters";
-import type { SyncTypeFailure } from "@/lib/sync-data-types";
+import {
+  dueResumeTypes,
+  SYNC_TRIGGERS,
+  type ResumeSyncType,
+  type SyncTrigger,
+  type SyncTypeFailure,
+} from "@/lib/sync-data-types";
 import { pinnedOfflineByEnv } from "@/lib/env-flags";
 import {
   describeSyncFailures,
   MODE_CONTROL_LABEL,
   MODE_LABEL,
   OFFLINE_PIN_HINT,
+  SNAPSHOT_LABEL,
   SYNC_NEXT_STEP,
+  SYNC_SANDBOX_ACTION,
 } from "@/lib/mode-copy";
 import { isOffline } from "@/lib/env";
 import {
+  activeProfileIdSync,
   type DataSource,
   hasStoredCredentials,
   resolveDbEnv,
+  sandboxSnapshotActive,
 } from "@/lib/state-store";
-import { withDbEnv } from "@/lib/db";
+import { envDbExists, withDbEnv } from "@/lib/db";
+import { getTunnelState } from "@/lib/tunnel";
+import { getPollerState } from "@/lib/poller";
 import { emitTransfer } from "@/lib/event-bus";
 import { NO_SANDBOX_CREDENTIALS_MESSAGE } from "@/lib/credential-profiles";
 import { DEFAULT_SYNC_DAYS, parseSyncDays } from "@/lib/dashboard-metrics";
 import { seedOfflineData, ensureOfflineSeed } from "@/lib/emulator/seed";
+import { resumeSyncDueMs } from "@/lib/sync-status";
 import { nowIso } from "@/lib/now";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -75,6 +99,23 @@ export type SyncResult = ActionResult<{
    * because rows really were written and rows really are missing.
    */
   failures?: SyncTypeFailure[];
+  /**
+   * Present when this call started no run of its own: a run covering what it
+   * asked for was already in flight for the same sandbox app, so it waited
+   * for that one and this is that run's result (#334). A concurrent call the
+   * running one does not cover waits for it too, then starts its own run.
+   */
+  joined?: true;
+}>;
+
+/**
+ * What a returning tab's check did: the types it synced, which is empty when
+ * nothing was due or Studio refused to call PayPal on its own. A failed type
+ * is reported the way a full sync reports one.
+ */
+export type ResumeSyncResult = ActionResult<{
+  synced: ResumeSyncType[];
+  failures?: SyncTypeFailure[];
 }>;
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -87,6 +128,27 @@ export type SyncResult = ActionResult<{
  */
 async function getSyncDays(): Promise<number> {
   return parseSyncDays(await getConfig("sync_days", String(DEFAULT_SYNC_DAYS)));
+}
+
+/**
+ * The trigger a caller passed, as one of the two Studio records. A Server
+ * Action's arguments cross the network, so a stale bundle or a hand-made POST
+ * can send anything; what cannot be read is recorded as `manual`, the
+ * trigger every run had before the column existed.
+ */
+function parseTrigger(value: unknown): SyncTrigger {
+  return SYNC_TRIGGERS.find((trigger) => trigger === value) ?? "manual";
+}
+
+/** What one unit wrote: the run's counts, and how many rows now differ. */
+interface PullResult {
+  counts: SyncRunCounts;
+  /**
+   * Rows written new, rewritten with different content, removed or
+   * superseded. Zero means the stored data already matched PayPal's answer,
+   * and a run whose units all report zero broadcasts nothing (#334).
+   */
+  changed: number;
 }
 
 /**
@@ -107,7 +169,7 @@ async function getSyncDays(): Promise<number> {
  * Shared with runTypeSync, so the sync menu's per-type button and the full
  * sync cannot disagree about what syncing one type writes.
  */
-const PULL: Record<SyncDataType, (token: string) => Promise<SyncRunCounts>> = {
+const PULL: Record<SyncDataType, (token: string) => Promise<PullResult>> = {
   transactions: async (token) => {
     // The window and the PayPal-side filters are transactions' OWN inputs,
     // read inside the unit: as shared prerequisites of the whole run, an
@@ -118,35 +180,40 @@ const PULL: Record<SyncDataType, (token: string) => Promise<SyncRunCounts>> = {
       getTransactionFilters(),
     ]);
     const items = await fetchPayPalTransactions(token, days, filters);
-    const { removed } = await replacePayments(items, "reporting", [
+    const { removed, changed } = await replacePayments(items, "reporting", [
       "reporting",
     ]);
     await setSyncMeta("transactions", items.length);
     return {
-      transactions: items.length,
-      // Only when it happened: a sync that dropped stored rows — narrowing
-      // the window is the usual cause — says so in the run history instead
-      // of reporting the write and staying quiet about the deletion.
-      ...(removed > 0 && { removed }),
+      counts: {
+        transactions: items.length,
+        // Only when it happened: a sync that dropped stored rows — narrowing
+        // the window is the usual cause — says so in the run history instead
+        // of reporting the write and staying quiet about the deletion.
+        ...(removed > 0 && { removed }),
+      },
+      changed,
     };
   },
   plans: async (token) => {
     const items = await fetchPayPalPlans(token);
-    await replacePlans(items);
+    const { changed } = await replacePlans(items);
     await setSyncMeta("plans", items.length);
-    return { plans: items.length };
+    return { counts: { plans: items.length }, changed };
   },
   webhook_endpoints: async (token) => {
     const items = await fetchPayPalWebhookEndpoints(token);
-    await replaceWebhookEndpoints(items);
+    const { changed } = await replaceWebhookEndpoints(items);
     await setSyncMeta("webhook_endpoints", items.length);
-    return { webhook_endpoints: items.length };
+    return { counts: { webhook_endpoints: items.length }, changed };
   },
-  // Deliveries stay on PayPal: this type only records how many it holds.
+  // Deliveries stay on PayPal: this type only records how many it holds, so
+  // it never changes a row and never asks for a broadcast. The count reaches
+  // the sync menu through that menu's own status fetch.
   webhook_events: async (token) => {
     const items = await fetchPayPalWebhookEvents(token);
     await setSyncMeta("webhook_events", items.length);
-    return { webhook_events: items.length };
+    return { counts: { webhook_events: items.length }, changed: 0 };
   },
 };
 
@@ -155,14 +222,43 @@ const REFRESH_PATHS: Record<SyncDataType, string[]> = {
   transactions: ["/dashboard/payments", "/dashboard"],
   plans: ["/dashboard/subscriptions", "/dashboard"],
   webhook_endpoints: ["/dashboard/webhooks"],
-  // Nothing renders PayPal-side deliveries: their count reaches the sync
-  // menu through that menu's own fetch.
-  webhook_events: [],
+  // Nothing renders PayPal-side deliveries (their count reaches the sync
+  // menu through that menu's own fetch), so the run row on Sync History is
+  // the one thing on screen this sync changes. Without a path a manual run
+  // revalidates nothing and the tab it was pressed from never shows it.
+  webhook_events: ["/dashboard/logs"],
 };
+
+/**
+ * Re-render after a run: the acting tab whenever someone pressed something,
+ * the other tabs only when a row changed.
+ *
+ * `refreshDashboard` does two jobs. Its revalidation re-renders the tab the
+ * Server Action was invoked from, which is how a manual run that found
+ * nothing new still appears in Sync History with its Total syncs, Last
+ * synced and per-type times moved; skipping it left the page the developer
+ * pressed Sync on stale. Its broadcast becomes a `router.refresh()` in every
+ * OTHER open tab (components/layout/header/index.tsx), and a refresh while
+ * someone is typing is how a half-entered sandbox secret gets discarded
+ * (#274). A run whose units changed no row gives the other tabs nothing to
+ * show, so it broadcasts nothing, and one that did broadcasts exactly once
+ * (#334). An automatic run (a returning tab's resume) that changed nothing
+ * stays fully silent: nobody pressed anything, and its chip re-reads the
+ * status after the action returns.
+ */
+function refreshAfterRun(
+  trigger: SyncTrigger,
+  changed: number,
+  paths?: string[],
+): void {
+  const broadcast = changed > 0;
+  if (trigger === "auto" && !broadcast) return;
+  refreshDashboard({ ...(paths && { paths }), broadcast });
+}
 
 /** One unit's outcome, kept attached to the type it belongs to. */
 type PullOutcome =
-  | { ok: true; type: SyncDataType; counts: SyncRunCounts }
+  | ({ ok: true; type: SyncDataType } & PullResult)
   | { ok: false; type: SyncDataType; error: string };
 
 /**
@@ -177,7 +273,7 @@ async function attemptPull(
   token: string,
 ): Promise<PullOutcome> {
   try {
-    return { ok: true, type, counts: await PULL[type](token) };
+    return { ok: true, type, ...(await PULL[type](token)) };
   } catch (err) {
     return {
       ok: false,
@@ -187,17 +283,103 @@ async function attemptPull(
   }
 }
 
+// ─── One sync at a time ──────────────────────────────────────────────────────
+
+/** What a run covers: every type, or one. */
+type SyncScope = "all" | SyncDataType;
+
+interface InFlightSync {
+  scope: SyncScope;
+  result: Promise<SyncResult>;
+}
+
+declare global {
+  // On globalThis for the same reason as the poller's state (lib/poller.ts):
+  // this module is loaded by the Server Action layer AND by the MCP route,
+  // and a guard held in module scope would be one guard per copy.
+  var __studioSyncsInFlight: Map<string, InFlightSync> | undefined;
+}
+
+function syncsInFlight(): Map<string, InFlightSync> {
+  globalThis.__studioSyncsInFlight ??= new Map();
+  return globalThis.__studioSyncsInFlight;
+}
+
+/**
+ * Run `start` unless a sync for the same sandbox app is already running.
+ *
+ * Two tabs, or a click racing the MCP `sync` tool, used to run two syncs at
+ * once against one database file, each deleting and rewriting
+ * `synced_transactions` under the other (#334). The guard sits here, at the
+ * server boundary every caller goes through, rather than in any one client.
+ *
+ * A second call whose scope the running one covers (the same type, or
+ * anything while a full sync runs) JOINS it: it waits and answers with that
+ * run's result, marked `joined`. One the running scope does not cover (a
+ * full sync while one type is syncing, or a different type) WAITS for that
+ * run to finish, whatever its outcome, and then starts its own: joining
+ * would report data it never fetched, and refusing would answer a click with
+ * an error about a run the developer may never have started (a returning
+ * tab's automatic sync, syncDueOnResume).
+ *
+ * After a wait the slot is checked again rather than taken, because another
+ * waiter may have registered first. Each check and its registration happen
+ * with no `await` between them, so two calls arriving together cannot both
+ * see an empty slot.
+ */
+async function singleFlight(
+  profileId: string,
+  scope: SyncScope,
+  start: () => Promise<SyncResult>,
+): Promise<SyncResult> {
+  const inFlight = syncsInFlight();
+  for (
+    let running = inFlight.get(profileId);
+    running;
+    running = inFlight.get(profileId)
+  ) {
+    if (running.scope === "all" || running.scope === scope) {
+      return { ...(await running.result), joined: true };
+    }
+    // Its outcome is its own caller's to report; this call only needs the
+    // tables free.
+    await Promise.allSettled([running.result]);
+  }
+  const result = start();
+  inFlight.set(profileId, { scope, result });
+  try {
+    return await result;
+  } finally {
+    inFlight.delete(profileId);
+  }
+}
+
+/**
+ * The sandbox app a credentialed sync runs as: the active profile. Only
+ * called once hasStoredCredentials() said yes, so there always is one; the
+ * empty-string key is the honest bucket if that ever stops being true.
+ */
+function syncProfileId(): string {
+  return activeProfileIdSync() ?? "";
+}
+
 // ─── Actions ─────────────────────────────────────────────────────────────────
 
 /**
  * Sync all PayPal data types in parallel, INDEPENDENTLY: every type is
  * attempted, whatever the others do, and whatever landed is written and
- * reported. On success, all dashboard pages re-render with the freshly
- * synced data.
+ * reported. A manual run re-renders the tab that asked, and every open tab
+ * re-renders when anything changed (refreshAfterRun).
+ *
+ * `trigger` says who asked, and lands on the run in Sync History: `manual`
+ * for a person or an agent, `auto` when Studio decided to (see
+ * lib/sync-data-types.ts).
  */
-export async function syncAll(): Promise<SyncResult> {
-  const runId = `run-${Date.now()}`;
-  const startedAt = nowIso();
+export async function syncAll(trigger: SyncTrigger): Promise<SyncResult> {
+  await assertLocalRequest("data sync");
+  const recorded = parseTrigger(trigger);
+  const frozen = refuseInSnapshot("Syncing");
+  if (frozen) return frozen;
 
   // Two questions, two answers. Collapsing them is what broke each in turn.
   //
@@ -206,7 +388,7 @@ export async function syncAll(): Promise<SyncResult> {
   // the samples, and webhook deliveries Studio received are left alone (see
   // seedOfflineData).
   if (pinnedOfflineByEnv()) {
-    await seedOfflineData();
+    await seedOfflineData(recorded);
     refreshDashboard({ broadcast: true });
     // The typed nudge (#523): a reseed IS data moving into the stores, so
     // the pulse reports it as the inbound sync it visibly is.
@@ -224,24 +406,46 @@ export async function syncAll(): Promise<SyncResult> {
   // sandbox credentials" banner under a button labelled "Reload samples".
   if (!hasStoredCredentials()) return fail(NO_SANDBOX_CREDENTIALS_MESSAGE);
 
-  // Credentials are present. Pulling real data is the exit from mock mode, so
-  // flip the source to "real" BEFORE calling PayPal — otherwise getApiBase and
-  // getPayPalToken would still resolve to the emulator. Revert on failure so a
-  // transient error doesn't strand the developer out of their working samples.
-  const prevSource = await getDataSource();
-  await setDataSource("real");
+  return singleFlight(syncProfileId(), "all", async () => {
+    // Credentials are present. Pulling real data is the exit from mock mode,
+    // so flip the source to "real" BEFORE calling PayPal — otherwise
+    // getApiBase and getPayPalToken would still resolve to the emulator.
+    // Revert on failure so a transient error doesn't strand the developer out
+    // of their working samples.
+    const prevSource = await getDataSource();
+    await setDataSource("real");
 
-  // The environment is resolved ONCE, here — after the flip, before the token,
-  // so the file and the credentials come from the same instant — and the whole
-  // run is pinned to it. Every store write underneath calls getDb(), which
-  // re-resolved the ACTIVE profile at write time: clicking "Use" on another
-  // profile while a sync was in flight ran profile A's
-  // `DELETE FROM synced_transactions` + inserts against profile B's file and
-  // marked B synced with A's data. `withDbEnv` is AsyncLocalStorage, so the
-  // pin holds across every await in the run, the failure record included —
-  // that row belongs to the environment the sync was attempted against.
-  const env = resolveDbEnv();
-  return withDbEnv(env, () => runFullSync(runId, startedAt, prevSource));
+    // The environment is resolved ONCE, here — after the flip, before the
+    // token, so the file and the credentials come from the same instant — and
+    // the whole run is pinned to it. Every store write underneath calls
+    // getDb(), which re-resolved the ACTIVE profile at write time: clicking
+    // "Use" on another profile while a sync was in flight ran profile A's
+    // `DELETE FROM synced_transactions` + inserts against profile B's file
+    // and marked B synced with A's data. `withDbEnv` is AsyncLocalStorage, so
+    // the pin holds across every await in the run, the failure record
+    // included — that row belongs to the environment the sync was attempted
+    // against.
+    const env = resolveDbEnv();
+    // Stamped here, inside the guard, not at the call: a run that queued
+    // behind another would otherwise report the wait as its Duration in Sync
+    // History. syncDataType and syncDueOnResume stamp it the same way.
+    const run: RunRecord = {
+      id: mintSyncRunId("run"),
+      startedAt: nowIso(),
+      trigger: recorded,
+    };
+    return withDbEnv(env, () => runFullSync(run, prevSource));
+  });
+}
+
+/**
+ * The identity of one run, fixed once the single-flight guard lets it start
+ * (after any wait for another run) and written when it ends.
+ */
+interface RunRecord {
+  id: string;
+  startedAt: string;
+  trigger: SyncTrigger;
 }
 
 /**
@@ -254,18 +458,17 @@ export async function syncAll(): Promise<SyncResult> {
  * broken history write cannot mask the reason the sync itself failed.
  */
 async function abandonRun(
-  runId: string,
-  startedAt: string,
+  run: RunRecord,
   prevSource: DataSource | null,
   error: string,
+  counts: SyncRunCounts = {},
 ): Promise<SyncResult> {
   await addSyncRun({
-    id: runId,
-    startedAt,
+    ...run,
     finishedAt: nowIso(),
     success: false,
     error,
-    counts: {},
+    counts,
     kind: "sync",
   }).catch(() => undefined);
 
@@ -283,8 +486,7 @@ async function abandonRun(
 
 /** The body of {@link syncAll}, pinned to one environment by its caller. */
 async function runFullSync(
-  runId: string,
-  startedAt: string,
+  run: RunRecord,
   prevSource: DataSource | null,
 ): Promise<SyncResult> {
   // The token is the one genuinely SHARED prerequisite: without it there is
@@ -299,7 +501,7 @@ async function runFullSync(
       err,
       SYNC_NEXT_STEP,
     );
-    return abandonRun(runId, startedAt, prevSource, error);
+    return abandonRun(run, prevSource, error);
   }
 
   const outcomes = await Promise.all(
@@ -308,20 +510,18 @@ async function runFullSync(
 
   const counts: SyncRunCounts = {};
   const failures: SyncTypeFailure[] = [];
+  let changed = 0;
   for (const outcome of outcomes) {
-    if (outcome.ok) Object.assign(counts, outcome.counts);
-    else failures.push({ type: outcome.type, error: outcome.error });
+    if (outcome.ok) {
+      Object.assign(counts, outcome.counts);
+      changed += outcome.changed;
+    } else failures.push({ type: outcome.type, error: outcome.error });
   }
 
   // Nothing landed at all: the total failure this action has always reported,
   // revert included.
   if (failures.length === SYNC_DATA_TYPES.length) {
-    return abandonRun(
-      runId,
-      startedAt,
-      prevSource,
-      describeSyncFailures(failures),
-    );
+    return abandonRun(run, prevSource, describeSyncFailures(failures));
   }
 
   // ONE run for one click, holding what actually landed. A partial run is
@@ -329,8 +529,7 @@ async function runFullSync(
   // half-empty sync with a clean tick is how a developer ends up debugging
   // their integration against plans that are hours old.
   await addSyncRun({
-    id: runId,
-    startedAt,
+    ...run,
     finishedAt: nowIso(),
     success: failures.length === 0,
     error: failures.length > 0 ? describeSyncFailures(failures) : null,
@@ -338,8 +537,7 @@ async function runFullSync(
     kind: "sync",
   });
 
-  // Re-render all dashboard pages so they pick up the synced data
-  refreshDashboard({ broadcast: true });
+  refreshAfterRun(run.trigger, changed);
 
   // The typed verdict matches the recorded one (#523): a partial run is
   // failed in history, so it is failed in the pulse too.
@@ -359,39 +557,53 @@ async function runFullSync(
 
 /**
  * Sync a single data type. Useful when only one section needs refreshing.
+ * `trigger` as in {@link syncAll}.
  */
-export async function syncDataType(type: SyncDataType): Promise<SyncResult> {
-  const runId = `run-${Date.now()}`;
-  const startedAt = nowIso();
+export async function syncDataType(
+  type: SyncDataType,
+  trigger: SyncTrigger,
+): Promise<SyncResult> {
+  await assertLocalRequest("data sync");
+  const recorded = parseTrigger(trigger);
+  const frozen = refuseInSnapshot("Syncing");
+  if (frozen) return frozen;
 
   // Offline pinned by the operator → just refresh the offline samples. No
   // stored profile refuses instead, and asking for samples by name is
   // reloadSamples()'s job, not this one — both for the reasons spelled out in
   // syncAll.
   if (pinnedOfflineByEnv()) {
-    await seedOfflineData();
+    await seedOfflineData(recorded);
     refreshDashboard({ broadcast: true });
     emitTransfer({ kind: "sync", direction: "inbound", outcome: "ok" });
     return { success: true, counts: { [type]: 0 } as SyncResult["counts"] };
   }
   if (!hasStoredCredentials()) return fail(NO_SANDBOX_CREDENTIALS_MESSAGE);
 
-  // Pulling real data exits mock mode (see syncAll). Flip first so the API
-  // client resolves to PayPal, not the emulator; revert on failure.
-  const prevSource = await getDataSource();
-  await setDataSource("real");
+  return singleFlight(syncProfileId(), type, async () => {
+    // Pulling real data exits mock mode (see syncAll). Flip first so the API
+    // client resolves to PayPal, not the emulator; revert on failure.
+    const prevSource = await getDataSource();
+    await setDataSource("real");
 
-  // Pinned to one environment for the whole run, exactly as in syncAll and
-  // for the same reason: the token and the file have to be the same profile's.
-  const env = resolveDbEnv();
-  return withDbEnv(env, () => runTypeSync(type, runId, startedAt, prevSource));
+    // Pinned to one environment for the whole run, exactly as in syncAll and
+    // for the same reason: the token and the file have to be the same
+    // profile's.
+    const env = resolveDbEnv();
+    // Stamped after any wait in the guard, as in syncAll.
+    const run: RunRecord = {
+      id: mintSyncRunId("run"),
+      startedAt: nowIso(),
+      trigger: recorded,
+    };
+    return withDbEnv(env, () => runTypeSync(type, run, prevSource));
+  });
 }
 
 /** The body of {@link syncDataType}, pinned to one environment by its caller. */
 async function runTypeSync(
   type: SyncDataType,
-  runId: string,
-  startedAt: string,
+  run: RunRecord,
   prevSource: DataSource | null,
 ): Promise<SyncResult> {
   try {
@@ -403,35 +615,150 @@ async function runTypeSync(
       throw new Error(`Unknown sync type: ${String(type)}`);
     }
 
-    const counts = await PULL[type](await getPayPalToken());
+    const { counts, changed } = await PULL[type](await getPayPalToken());
     await addSyncRun({
-      id: runId,
-      startedAt,
+      ...run,
       finishedAt: nowIso(),
       success: true,
       error: null,
       counts,
       kind: "sync",
     });
-    refreshDashboard({ paths: REFRESH_PATHS[type], broadcast: true });
+    refreshAfterRun(run.trigger, changed, REFRESH_PATHS[type]);
     emitTransfer({ kind: "sync", direction: "inbound", outcome: "ok" });
     return { success: true, counts };
   } catch (err) {
-    const error = thrownMessage(`sync ${type}`, err, SYNC_NEXT_STEP);
     // Record first (into the attempted environment's history), then revert.
-    await addSyncRun({
-      id: runId,
-      startedAt,
-      finishedAt: nowIso(),
-      success: false,
-      error,
-      counts: { [type]: 0 } as Partial<Record<SyncDataType, number>>,
-      kind: "sync",
-    }).catch(() => undefined);
-    if (prevSource === "mock") await setDataSource("mock");
-    emitTransfer({ kind: "sync", direction: "inbound", outcome: "failed" });
-    return { success: false, error };
+    // A failed unit wrote nothing and stamped nothing, so the rows it would
+    // have replaced are still there and the type still reads as stale.
+    return abandonRun(
+      run,
+      prevSource,
+      thrownMessage(`sync ${type}`, err, SYNC_NEXT_STEP),
+      { [type]: 0 },
+    );
   }
+}
+
+/**
+ * Why `type` did not sync in `result`, or null when it did. A joined result
+ * can be a full sync's, which succeeds as a whole while naming this very
+ * type in its `failures`, so `success` alone would claim a type it lost.
+ */
+function typeSyncError(result: SyncResult, type: SyncDataType): string | null {
+  const failure = result.failures?.find((f) => f.type === type);
+  if (failure) return failure.error;
+  return result.success ? null : (result.error ?? SYNC_NEXT_STEP);
+}
+
+/**
+ * What a resume type answers when the sandbox app or the API target moved
+ * while it waited in the guard: it ran nothing, and the resume stops there.
+ */
+const RESUME_TARGET_MOVED =
+  "Nothing synced: the sandbox app or the API target changed while this " +
+  "automatic sync waited for another run.";
+
+/**
+ * Whether Studio has no business calling PayPal on its own right now: the
+ * emulator is answering (by choice or by STUDIO_OFFLINE=1), no sandbox
+ * profile is stored, or the sandbox snapshot (#292) refuses every sync.
+ */
+async function resumeRefused(): Promise<boolean> {
+  return (
+    pinnedOfflineByEnv() ||
+    sandboxSnapshotActive() ||
+    !hasStoredCredentials() ||
+    (await isOffline())
+  );
+}
+
+/**
+ * Refresh the types that are due, because a tab came back into view.
+ *
+ * The header chip calls this on `visibilitychange` to visible (and once when
+ * it mounts visible) instead of running a timer: a hidden tab makes no
+ * PayPal call at all, and nothing ticks while nobody is looking (#334). Only
+ * RESUME_SYNC_TYPES are ever synced here; lib/sync-data-types.ts says why
+ * transactions and webhook_events are not.
+ *
+ * Due-ness is decided HERE, from the stored timestamps, not from whatever the
+ * tab last read. That is what makes a resume sync a type once rather than
+ * once per tab: the second tab to come back finds it fresh and does nothing,
+ * and one arriving while the first is still running joins it through the
+ * same single-flight guard every sync goes through. It is decided again
+ * before each type, because the wait for the previous one may have been a
+ * join on a full sync that refreshed this type too.
+ *
+ * It refuses, quietly and without a PayPal call, in every case where Studio
+ * has no business calling PayPal on its own: the emulator is answering
+ * (offline by choice or by STUDIO_OFFLINE=1) or no sandbox profile is
+ * stored. Those are checked again once the guard lets each type start, and
+ * a type whose sandbox app is no longer the active one stops the resume.
+ * Nothing here flips the data source, since an automatic call must
+ * never be the thing that moves Studio off the emulator. The sandbox
+ * snapshot (#292) refuses it out loud, as it refuses every sync, though the
+ * chip does not ask there.
+ */
+export async function syncDueOnResume(): Promise<ResumeSyncResult> {
+  await assertLocalRequest("data sync");
+  const frozen = refuseInSnapshot("Syncing");
+  if (frozen) return { ...frozen, synced: [] };
+  if (await resumeRefused()) return { success: true, synced: [] };
+
+  // The app whose timestamps say what is due, read in the same instant as
+  // its id. Each type's run resolves its own file again, after the guard.
+  const profileId = syncProfileId();
+  const env = resolveDbEnv();
+  const dueNow = async () =>
+    dueResumeTypes(
+      await withDbEnv(env, () => getAllSyncMeta()),
+      resumeSyncDueMs(),
+      Date.now(),
+    );
+  const due = await dueNow();
+  if (due.length === 0) return { success: true, synced: [] };
+
+  const synced: ResumeSyncType[] = [];
+  const failures: SyncTypeFailure[] = [];
+  // One after another, not in parallel: the guard holds one run per sandbox
+  // app, so a second type started beside the first would only queue behind
+  // it.
+  for (const [index, type] of due.entries()) {
+    if (index > 0 && !(await dueNow()).includes(type)) continue;
+    const result = await singleFlight(profileId, type, async () => {
+      // Checked again here, after any wait in the guard, and the file is
+      // resolved here too, as syncAll and syncDataType resolve theirs. The
+      // wait can last a whole running sync, and getPayPalToken and
+      // getApiBase resolve the ACTIVE profile and mode when they are called:
+      // a Use on another app, or a switch to the emulator, in that window
+      // would write that app's (or the samples') answer into this app's file
+      // and stamp it fresh. The status the tab acted on belongs to an app
+      // Studio is no longer pointed at, so nothing more runs.
+      if (syncProfileId() !== profileId || (await resumeRefused())) {
+        return fail(RESUME_TARGET_MOVED);
+      }
+      const env = resolveDbEnv();
+      return withDbEnv(env, () =>
+        runTypeSync(
+          type,
+          { id: mintSyncRunId("run"), startedAt: nowIso(), trigger: "auto" },
+          // Never "mock" here (resumeRefused() said so just now), so a
+          // failure has no data source to put back.
+          null,
+        ),
+      );
+    });
+    // A joined result carries the same sentence, so a second tab's resume
+    // stops here too.
+    if (result.error === RESUME_TARGET_MOVED) break;
+    const error = typeSyncError(result, type);
+    if (error === null) synced.push(type);
+    else failures.push({ type, error });
+  }
+  return failures.length > 0
+    ? { success: synced.length > 0, synced, failures }
+    : { success: true, synced };
 }
 
 /**
@@ -454,6 +781,9 @@ async function runTypeSync(
  * sample rows into the active profile's database (`sandbox.<profileId>.db`).
  */
 export async function reloadSamples(): Promise<ActionResult> {
+  await assertLocalRequest("sample reload");
+  const frozen = refuseInSnapshot("Reloading samples");
+  if (frozen) return frozen;
   if (!(await isOffline())) {
     return fail(
       `Studio is pointed at PayPal's sandbox, so reseeding here would pour ` +
@@ -462,7 +792,7 @@ export async function reloadSamples(): Promise<ActionResult> {
         `the sidebar first.`,
     );
   }
-  await seedOfflineData();
+  await seedOfflineData("manual");
   refreshDashboard({ broadcast: true });
   emitTransfer({ kind: "sync", direction: "inbound", outcome: "ok" });
   return { success: true };
@@ -478,6 +808,7 @@ export async function reloadSamples(): Promise<ActionResult> {
  * sandbox (with a stored profile) points back at that profile's own file.
  */
 export async function loadMockData(): Promise<void> {
+  await assertLocalRequest("mode switch");
   await setDataSource("mock");
   await ensureOfflineSeed();
   refreshDashboard({ broadcast: true });
@@ -498,11 +829,68 @@ export async function loadMockData(): Promise<void> {
  * operator pinned offline: those used to share one message, which told a
  * developer running with STUDIO_OFFLINE=1 to add credentials they already
  * had. Each refusal now names the thing that actually has to change.
+ *
+ * It is also how the sandbox snapshot is left (#292): "Go back online" is
+ * this action, so leaving is one click and, like every switch here, syncs
+ * nothing. The next sync is the developer's move.
  */
 export async function switchToSandbox(): Promise<SyncResult> {
+  await assertLocalRequest("mode switch");
   if (pinnedOfflineByEnv()) return fail(OFFLINE_PIN_HINT);
   if (!hasStoredCredentials()) return fail(NO_SANDBOX_CREDENTIALS_MESSAGE);
   await setDataSource("real");
+  refreshDashboard({ broadcast: true });
+  return { success: true };
+}
+
+/**
+ * Enter the sandbox snapshot (#292): show the active sandbox app's
+ * last-synced data and make no network calls until the developer leaves.
+ *
+ * Only the data source changes, to "snapshot", which reads the same
+ * `sandbox.<profileId>.db` as "real" (lib/state-store.ts envForDataSource),
+ * so entering is as non-destructive as every other switch here. What the
+ * state refuses is decided per call: lib/paypal-http.ts refuses every PayPal
+ * call, and each mutating Server Action refuses with `refuseInSnapshot`.
+ *
+ * Refused while anything is still talking to PayPal: the tunnel holds a
+ * webhook registered there and the poller asks it for events every few
+ * seconds, and stopping either one is the developer's call, not a side
+ * effect of this one. Refused with nothing synced too, because a snapshot of
+ * nothing would read as "this app has no data" rather than "Studio never
+ * fetched it". Both checks name what to do first.
+ */
+export async function enterSandboxSnapshot(): Promise<ActionResult> {
+  await assertLocalRequest("mode switch");
+  if (pinnedOfflineByEnv()) return fail(OFFLINE_PIN_HINT);
+  const profileId = activeProfileIdSync();
+  if (!profileId) return fail(NO_SANDBOX_CREDENTIALS_MESSAGE);
+
+  const tunnel = getTunnelState();
+  if (tunnel.active || tunnel.reconnecting) {
+    return fail(
+      `The webhook tunnel is running, and it keeps a webhook registered at ` +
+        `PayPal. Stop the tunnel in the header first, then open the ` +
+        `${SNAPSHOT_LABEL.toLowerCase()}.`,
+    );
+  }
+  if (getPollerState().active) {
+    return fail(
+      `Studio is polling PayPal for webhook events. Stop polling in the ` +
+        `header first, then open the ${SNAPSHOT_LABEL.toLowerCase()}.`,
+    );
+  }
+
+  const env = { sandbox: profileId };
+  if (!envDbExists(env) || !(await withDbEnv(env, () => hasSynced()))) {
+    return fail(
+      `Nothing has been synced for this sandbox app yet, so there is no ` +
+        `snapshot to browse. Click ${SYNC_SANDBOX_ACTION} while you are ` +
+        `online first.`,
+    );
+  }
+
+  await setDataSource("snapshot");
   refreshDashboard({ broadcast: true });
   return { success: true };
 }
@@ -520,6 +908,7 @@ export async function switchToSandbox(): Promise<SyncResult> {
  * on screen next to the new setting.
  */
 export async function updateSyncDays(days: number): Promise<void> {
+  await assertLocalRequest("sync setting");
   await setConfig("sync_days", String(parseSyncDays(days)));
   refreshDashboard();
 }
@@ -538,6 +927,7 @@ export async function updateSyncDays(days: number): Promise<void> {
 export async function updateTransactionFilters(
   filters: TransactionSearchFilters,
 ): Promise<ActionResult<{ filters: TransactionSearchFilters }>> {
+  await assertLocalRequest("sync setting");
   // `parseTransactionFilters` trims and upper-cases each field, so a value
   // that is not a string reaches `.trim()` and throws — a Server Action that
   // answers a bad POST with a Next.js digest instead of a reason. Each field

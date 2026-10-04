@@ -17,7 +17,7 @@ const SAMPLE = defineCatalog({
   plans: {
     "pro-monthly": {
       product: "studio-pro",
-      name: "Pro — Monthly",
+      name: "Pro monthly",
       interval: { unit: "MONTH", count: 1 },
       prices: { USD: 20, EUR: 19 },
       trial: { days: 14, price: 0 },
@@ -36,9 +36,19 @@ describe("catalogToCode", () => {
     expect(code).toContain('interval: { unit: "MONTH", count: 1 }');
   });
 
-  it("escapes special characters in names (the em dash survives)", () => {
-    const code = catalogToCode(SAMPLE);
-    expect(code).toContain('name: "Pro — Monthly"');
+  it("escapes quotes in names and keeps non-ASCII characters verbatim", () => {
+    const code = catalogToCode(
+      defineCatalog({
+        ...SAMPLE,
+        plans: {
+          "pro-monthly": {
+            ...SAMPLE.plans["pro-monthly"],
+            name: 'Pro "Plus" café',
+          },
+        },
+      }),
+    );
+    expect(code).toContain('name: "Pro \\"Plus\\" café"');
   });
 });
 

@@ -39,7 +39,12 @@ import {
 import { getVaultTokenById } from "@/lib/vault-store";
 import { mintPaymentToken } from "@/lib/emulator/handlers/vault";
 import { openDisputeForOrder } from "@/lib/emulator/handlers/open-dispute";
-import { amountIssues, amountSyntaxDetails } from "@/lib/emulator/order-amount";
+import {
+  amountIssues,
+  amountSyntaxDetails,
+  MONEY_VALUE,
+  withUpperCaseCurrencies,
+} from "@/lib/emulator/order-amount";
 import {
   getPurchaseUnit,
   setPurchaseUnit,
@@ -47,13 +52,13 @@ import {
   type PurchaseUnitDetail,
 } from "@/lib/emulator/purchase-unit";
 import {
+  authorizationDenied,
   authorizationFor,
   authorizationStatusFor,
   captureFor,
   captureStatusFor,
 } from "@/lib/emulator/handlers/payment-objects";
 import {
-  AMOUNT_VALUE,
   currencyCode,
   invalid,
   matches,
@@ -68,6 +73,7 @@ import {
 } from "@/lib/emulator/validate";
 import {
   asObject,
+  authorizationIdFor,
   buildOrder,
   buildTracker,
   captureIdFor,
@@ -81,9 +87,12 @@ import {
   type UnprocessableDetail,
 } from "@/lib/emulator/wire";
 import { WEBHOOK_EVENTS } from "@/types";
+import { CURRENCY_CODE_ANY_CASE } from "@/lib/money";
 import type { Order } from "@/types";
 import { nowIso } from "@/lib/now";
 import { sleep } from "@/lib/sleep";
+import { documentedBody } from "@/lib/emulator/openapi";
+import { echoValue } from "@/lib/emulator/openapi/schema";
 
 /**
  * How PayPal addresses one purchase unit in an error path — by its own
@@ -119,18 +128,27 @@ function purchaseUnitDetails(raw: unknown): Array<ValidationDetail | null> {
 
   const amount = asObject(unit.amount);
   return [
+    // PayPal's own money pattern, not the two-decimal AMOUNT_VALUE: sandbox
+    // passes any well-formed decimal through its 400 rules and answers the
+    // value at 422 instead (credentialed, 2026-10-02, #748): "12.345" is
+    // DECIMAL_PRECISION, "-5.00" CANNOT_BE_ZERO_OR_NEGATIVE and ".5" a 201,
+    // while "1,00" and "abc" stay 400 INVALID_PARAMETER_SYNTAX. The 422s
+    // are amountIssues' in lib/emulator/order-amount.ts.
     moneyValue(
       `${at}/amount/value`,
       amount.value,
-      AMOUNT_VALUE,
-      'The order amount, as a numeric string with at most two decimal places, e.g. "25.00".',
+      MONEY_VALUE,
+      'The order amount, as a numeric string, e.g. "25.00".',
       SHAPE_NAMED_ISSUES,
     ),
+    // Either case: sandbox creates `"usd"` and `"Usd"` and reads both back
+    // `"USD"` (#741, credentialed), which withUpperCaseCurrencies mirrors.
     currencyCode(
       `${at}/amount/currency_code`,
       amount.currency_code,
       'The three-character ISO-4217 currency code, e.g. "USD".',
       SHAPE_NAMED_ISSUES,
+      CURRENCY_CODE_ANY_CASE,
     ),
     ...amountSyntaxDetails(unit, at),
   ];
@@ -139,7 +157,8 @@ function purchaseUnitDetails(raw: unknown): Array<ValidationDetail | null> {
 /**
  * The 422 money rules for every purchase unit in a request: each unit's own
  * sums, plus the one PayPal applies ACROSS units — an order may not mix
- * currencies, whichever unit the second one appears in.
+ * currencies, whichever unit the second one appears in. `units` have been
+ * through withUpperCaseCurrencies, so `usd` beside `USD` is one currency.
  */
 function purchaseUnitIssues(units: unknown[]): UnprocessableDetail[] {
   const issues = units.flatMap((raw) => {
@@ -295,18 +314,40 @@ async function resolveVaultedSource(
 }
 
 /**
- * The instrument an order was created with is present, so the money moves in
- * the create call — PayPal's single-step flow. Returns the create response.
+ * The instrument an order was created with is present, so PayPal acts on the
+ * order's intent in the create call: a CAPTURE order is charged and an
+ * AUTHORIZE order authorized. Returns the create response.
  *
- * Three outcomes, all documented:
- *   • a rejection trigger in the card's name → `201` whose CAPTURE is
- *     DECLINED, carrying the processor's own response code. PayPal's sample
- *     answers `status: "COMPLETED"` at the order level and DECLINED on the
- *     capture, and an integration that reads only the order status ships the
- *     goods for a payment that never happened.
+ * Measured against sandbox for AUTHORIZE (2026-10-02, #691, the card
+ * `4012888888881881` from lib/test-cards.ts): the create answers `201
+ * COMPLETED`, order links reduced to `self`, with
+ * `purchase_units[0].payments.authorizations[0]` CREATED, and a later
+ * `/authorize` on that order answers `422 ORDER_ALREADY_AUTHORIZED`. PayPal's
+ * card testing page says to call `/authorize` after an AUTHORIZE create
+ * ("Authorize payment", steps 1 and 2:
+ * https://developer.paypal.com/tools/sandbox/card-testing/#authorize-payment),
+ * and sandbox refuses exactly that call; the emulator follows the
+ * measurement, because that refusal is what an integration meets.
+ *
+ * A saved method (`payment_source.card.vault_id`, `payment_source.paypal
+ * .vault_id`, or the `token` shape) is an instrument in hand too, so an
+ * AUTHORIZE order paid with one is authorized here as well. That follows the
+ * card measurement above; no saved method was measured with intent AUTHORIZE.
+ *
+ * Three outcomes, the same for both intents:
+ *   • a rejection trigger in the card's name → `201 COMPLETED` whose CAPTURE
+ *     is DECLINED, or whose AUTHORIZATION is DENIED (measured with
+ *     `CCREJECT-REFUSED` on 2026-10-02, #691), carrying the processor's own
+ *     response code. An integration that reads only the order status ships
+ *     the goods for a payment that never happened.
  *   • a magic amount ending .19 → `422 INSTRUMENT_DECLINED`, Studio's
- *     deterministic decline (lib/emulator/failures.ts). No capture exists.
- *   • anything else → `201 COMPLETED` with a COMPLETED capture inside.
+ *     deterministic decline (lib/emulator/failures.ts). No capture or
+ *     authorization exists. A CAPTURE order's row records the decline; an
+ *     AUTHORIZE order stays APPROVED, as handleCreateOrder inserted it, so
+ *     its authorization 404s on every Payments v2 route and a retried
+ *     `/authorize` meets the same decline.
+ *   • anything else → `201 COMPLETED` with a COMPLETED capture or a CREATED
+ *     authorization inside.
  */
 async function chargeInCreateCall(
   order: Order,
@@ -314,11 +355,15 @@ async function chargeInCreateCall(
   unit: PurchaseUnitDetail,
 ): Promise<EmulatorResponse> {
   const rejection = source.card?.rejection;
+  const authorize = order.intent === "AUTHORIZE";
   if (
     !rejection &&
     failureScenarioFor(order.amount) === "instrument_declined"
   ) {
-    await setPaymentStatus(order.id, "DECLINED");
+    // An AUTHORIZE order keeps its APPROVED row: every reader of one
+    // (authorizationStatusFor, the Payments v2 handlers, /authorize) takes
+    // DECLINED to mean a money step ran, and none did.
+    if (!authorize) await setPaymentStatus(order.id, "DECLINED");
     return unprocessable(
       "INSTRUMENT_DECLINED",
       `The instrument presented was either declined by the processor or bank, or it can't be used for this payment. (Simulated: amounts ending .19 always decline.) Ask the buyer for another card.`,
@@ -326,27 +371,43 @@ async function chargeInCreateCall(
   }
 
   const declined = rejection !== undefined;
-  await setPaymentStatus(order.id, declined ? "DECLINED" : "COMPLETED");
+  const status: Order["status"] = declined
+    ? "DECLINED"
+    : authorize
+      ? "AUTHORIZED"
+      : "COMPLETED";
+  await setPaymentStatus(order.id, status);
+  const settled: Order = { ...order, status };
 
-  // Vault on success, exactly as `store_in_vault: ON_SUCCESS` says: a
-  // declined payment saves nothing.
+  // Vault on success, exactly as `store_in_vault: ON_SUCCESS` says, and an
+  // authorization is a success too: PayPal saves the card "in the response
+  // from the Authorize or Capture request" ("Save cards with the Orders
+  // API"). A declined payment saves nothing.
+  // https://developer.paypal.com/api/orders-v2/save-with-purchase/cards
   const vaulted =
     !declined && source.storeInVault
       ? await vaultOrderSource(order, source)
       : source;
 
-  const captureId = captureIdFor(order.id);
-  fireWebhook(
-    declined ? WEBHOOK_EVENTS.CAPTURE_DENIED : WEBHOOK_EVENTS.CAPTURE_COMPLETED,
-    {
-      id: order.id,
-      type: "order",
-      amount: order.amount,
-      currency: order.currency,
-      customer: order.customer,
-      captureId,
-    },
-  );
+  const resource = {
+    id: order.id,
+    type: "order" as const,
+    amount: order.amount,
+    currency: order.currency,
+    customer: order.customer,
+  };
+  if (!authorize) {
+    fireWebhook(
+      declined
+        ? WEBHOOK_EVENTS.CAPTURE_DENIED
+        : WEBHOOK_EVENTS.CAPTURE_COMPLETED,
+      { ...resource, captureId: captureIdFor(order.id) },
+    );
+  } else if (!declined) {
+    // PayPal publishes no event for a denied authorization: nothing was
+    // reserved, so there is nothing for a handler to release.
+    fireWebhook(WEBHOOK_EVENTS.AUTHORIZATION_CREATED, resource);
+  }
 
   return {
     status: 201,
@@ -358,7 +419,17 @@ async function chargeInCreateCall(
       updateTime: nowIso(),
       unit,
       paymentSource: paymentSourceWire(vaulted),
-      captures: [await captureFor(order, declined ? "DECLINED" : "COMPLETED")],
+      ...(authorize
+        ? {
+            authorizations: [
+              authorizationFor(settled, declined ? "DENIED" : "CREATED"),
+            ],
+          }
+        : {
+            captures: [
+              await captureFor(settled, declined ? "DECLINED" : "COMPLETED"),
+            ],
+          }),
     }),
   };
 }
@@ -454,8 +525,10 @@ export async function handleCreateOrder(body: Json): Promise<EmulatorResponse> {
 
   // The money rules real integrations trip over: a breakdown whose parts do
   // not add up to the total, items whose line totals do not add up to
-  // item_total or tax_total, a second currency anywhere in the order.
-  const issues = purchaseUnitIssues(units);
+  // item_total or tax_total, a second currency anywhere in the order. They
+  // and everything stored read the codes upper-cased, as sandbox does.
+  const canonical = units.map((raw) => withUpperCaseCurrencies(asObject(raw)));
+  const issues = purchaseUnitIssues(canonical);
   if (issues.length > 0) return unprocessableAll(issues);
 
   const parsed = readPaymentSource(body);
@@ -464,7 +537,7 @@ export async function handleCreateOrder(body: Json): Promise<EmulatorResponse> {
   const source = resolved?.source ?? null;
 
   const intent = body.intent === "AUTHORIZE" ? "AUTHORIZE" : "CAPTURE";
-  const amountObj = asObject(asObject(units[0]).amount);
+  const amountObj = asObject(asObject(canonical[0]).amount);
   const value = String(amountObj.value);
   const currency = String(amountObj.currency_code);
 
@@ -481,8 +554,13 @@ export async function handleCreateOrder(body: Json): Promise<EmulatorResponse> {
   const order: Order = {
     kind: "order",
     id,
+    // chargeInCreateCall moves an instrument-present row on, except for an
+    // AUTHORIZE order refused with the .19 decline, which stays APPROVED so
+    // a retried /authorize meets that decline again.
     status: instrumentPresent ? "APPROVED" : "PENDING",
-    amount: parseFloat(value) || 0,
+    // purchaseUnitDetails refused anything but a finite money string through
+    // moneyValue (lib/emulator/validate.ts), so this parse cannot miss.
+    amount: Number(value),
     currency,
     customer: source?.paypal?.email ?? "buyer@personal.example.com",
     createdAt: nowIso(),
@@ -494,12 +572,12 @@ export async function handleCreateOrder(body: Json): Promise<EmulatorResponse> {
   rememberApprovalContext(id, body.application_context);
   if (source) rememberPaymentSource(id, source);
 
-  const detail = detailOf(asObject(units[0]));
+  const detail = detailOf(asObject(canonical[0]));
   setPurchaseUnit(id, detail);
 
-  // Single-step: the instrument is in hand and the intent is to capture, so
-  // PayPal charges it here and answers COMPLETED.
-  if (source && instrumentPresent && intent === "CAPTURE") {
+  // Single-step: the instrument is in hand, so PayPal captures or
+  // authorizes it here, per the intent, and answers COMPLETED.
+  if (source && instrumentPresent) {
     return chargeInCreateCall(order, source, detail);
   }
 
@@ -507,11 +585,7 @@ export async function handleCreateOrder(body: Json): Promise<EmulatorResponse> {
     status: 201,
     body: buildOrder({
       id,
-      status: challengePending
-        ? "PAYER_ACTION_REQUIRED"
-        : instrumentPresent
-          ? "APPROVED"
-          : "CREATED",
+      status: challengePending ? "PAYER_ACTION_REQUIRED" : "CREATED",
       intent,
       amount: order.amount,
       currency,
@@ -816,7 +890,7 @@ function resolveTarget(
       refusal: unprocessable(
         "NOT_PATCHABLE",
         segments[0] === "purchase_units"
-          ? "Cannot be patched — a Studio order carries exactly one " +
+          ? "Cannot be patched: a Studio order carries exactly one " +
               "purchase unit. Patch it through " +
               "/purchase_units/@reference_id=='default'/{field}."
           : "Cannot be patched.",
@@ -879,9 +953,11 @@ function resolveTarget(
  * where sandbox answers `422 path INVALID_JSON_POINTER_FORMAT` (credentialed,
  * three probe rounds), a status no pre-dispatch 400 can carry. So
  * `patch.path` is `handlerOwned` in the checkout_orders_v2 slice, beside
- * `patch.from`, and the refusal below is the measured one. The v1 patch
- * families answer that mistake `400 /0/path INVALID_PATCH_PATH` from the
- * gate: two vocabularies, two answers, neither copied onto the other.
+ * `patch.from`, and the refusal below is the measured one. The Billing and
+ * Catalog v1 patch families answer that mistake `400 /0/path
+ * INVALID_PATCH_PATH` from the gate, and Webhooks v1 (since #613) answers it
+ * from lib/emulator/handlers/webhooks.ts by the JSON type of the `path`:
+ * three vocabularies, three answers, none copied onto another.
  */
 function applyOperation(
   draft: PatchDraft,
@@ -904,9 +980,16 @@ function applyOperation(
   if (typeof operation.path !== "string") {
     // `path`, not `/0/path`: sandbox names the FIELD here and not its
     // position in the document (#418, measured), which is the same shape its
-    // other patch refusals wear on this route.
+    // other patch refusals wear on this route. It also echoes the offending
+    // input as a string, `value: "42"` for `path: 42` (the credentialed run
+    // of 2026-10-01 at 3e2daec, the #318 run that #612 records), the same
+    // way the gate's walker echoes a value it refuses. The two
+    // string-pointer refusals in `resolveTarget` (no leading `/`, a unit
+    // segment `UNIT_SELECTOR` rejects) carry no `value` because no run has
+    // sent them to sandbox: a measurement gap, not an oversight.
     return unprocessable("INVALID_JSON_POINTER_FORMAT", POINTER_FORMAT, {
       field: "path",
+      value: echoValue(operation.path),
       location: "body",
     });
   }
@@ -1026,7 +1109,7 @@ function shippingDetails(
       invalid(
         "INVALID_ARRAY_MAX_ITEMS",
         `${at}/shipping/options`,
-        "The number of items in an array parameter is too large — PayPal " +
+        "The number of items in an array parameter is too large: PayPal " +
           `accepts at most ${SHIPPING_OPTIONS_MAX} shipping options.`,
         options.length,
       ),
@@ -1165,7 +1248,7 @@ export async function handlePatchOrder(
   if (!PATCHABLE_STATUSES[order.status]) {
     return unprocessable(
       "ORDER_ALREADY_COMPLETED",
-      `The order cannot be patched after it is completed — order ${id} is ` +
+      `The order cannot be patched after it is completed: order ${id} is ` +
         `${order.status}. Create a new order for the new amount.`,
       { location: "body" },
     );
@@ -1175,7 +1258,7 @@ export async function handlePatchOrder(
     throw new TypeError(
       "handlePatchOrder was given a body that is not an array of operations. " +
         "PATCH /v2/checkout/orders/{id} is gated on patch_request, which " +
-        "refuses that with MALFORMED_REQUEST_JSON before dispatch — see " +
+        "refuses that with MALFORMED_REQUEST_JSON before dispatch. See " +
         "lib/emulator/openapi/schema.ts.",
     );
   }
@@ -1188,6 +1271,16 @@ export async function handlePatchOrder(
     const refused = applyOperation(draft, operation, index, approved);
     if (refused) return refused;
   }
+  // A patch `value` reaches this handler as sent (`patch_request` declares
+  // it free-form), so the patched unit is narrowed through the create's own
+  // `purchase_units`: an undeclared key in a patched item or address is
+  // neither stored nor read back, as on create (#378).
+  const { purchase_units: narrowed } = documentedBody(
+    "POST",
+    ["v2", "checkout", "orders"],
+    { purchase_units: [draft.unit] },
+  );
+  draft.unit = asObject(Array.isArray(narrowed) ? narrowed[0] : undefined);
 
   // The patched order has to satisfy the rules a create would have applied:
   // an integration that patches its way to a breakdown that does not add up
@@ -1198,6 +1291,9 @@ export async function handlePatchOrder(
     ...shippingDetails(draft.unit, at),
   ]);
   if (refusal) return refusal;
+  // Upper-cased after the 400 rules, so a refusal echoes the code as sent,
+  // and before the 422 rules and the store, as on create.
+  draft.unit = withUpperCaseCurrencies(draft.unit);
 
   const issues = [
     ...purchaseUnitIssues([draft.unit]),
@@ -1207,7 +1303,8 @@ export async function handlePatchOrder(
 
   const amount = asObject(draft.unit.amount);
   await setOrderDetails(id, {
-    amount: parseFloat(String(amount.value)) || 0,
+    // Validated by purchaseUnitDetails above, like the create (#526).
+    amount: Number(amount.value),
     currency: String(amount.currency_code),
     customer: draft.payerEmail,
   });
@@ -1242,18 +1339,18 @@ export async function handleCaptureOrder(
     if (getPaymentSource(order.id)?.card?.challengePending) {
       return unprocessable(
         "PAYER_ACTION_REQUIRED",
-        `Order ${id} is PAYER_ACTION_REQUIRED — the buyer has not completed 3D Secure authentication. Send them to the order's payer-action link (GET /approve?token=${id}) first, then capture with an empty payload.`,
+        `Order ${id} is PAYER_ACTION_REQUIRED: the buyer has not completed 3D Secure authentication. Send them to the order's payer-action link (GET /approve?token=${id}) first, then capture with an empty payload.`,
       );
     }
     return unprocessable(
       "ORDER_NOT_APPROVED",
-      `Order ${id} has not been approved by the buyer. Open the order's approve link (GET /approve?token=${id}) first — offline, visiting it approves instantly.`,
+      `Order ${id} has not been approved by the buyer. Open the order's approve link (GET /approve?token=${id}) first. Offline, visiting it approves instantly.`,
     );
   }
   if (order.status !== "APPROVED") {
     return unprocessable(
       "ORDER_ALREADY_CAPTURED",
-      `Order ${id} cannot be captured — its status is ${order.status}.`,
+      `Order ${id} cannot be captured: its status is ${order.status}.`,
     );
   }
 
@@ -1377,7 +1474,7 @@ export async function handleAuthorizeOrder(
   if (order.intent !== "AUTHORIZE") {
     return unprocessable(
       "ACTION_DOES_NOT_MATCH_INTENT",
-      `Order ${id} was created with intent CAPTURE — call POST ` +
+      `Order ${id} was created with intent CAPTURE. Call POST ` +
         `/v2/checkout/orders/${id}/capture instead.`,
       { location: "body" },
     );
@@ -1386,20 +1483,47 @@ export async function handleAuthorizeOrder(
     return unprocessable(
       "ORDER_NOT_APPROVED",
       `Order ${id} has not been approved by the buyer. Open the order's ` +
-        `approve link (GET /approve?token=${id}) first — offline, visiting ` +
+        `approve link (GET /approve?token=${id}) first. Offline, visiting ` +
         `it approves instantly.`,
     );
   }
+  // A card AUTHORIZE order reaches AUTHORIZED in its create call, so this is
+  // also the refusal an integration meets when it follows PayPal's card
+  // testing page and calls `/authorize` after that create (measured
+  // 2026-10-02, #691; see chargeInCreateCall).
   if (order.status === "AUTHORIZED" || order.status === "VOIDED") {
     return unprocessable(
       "ORDER_ALREADY_AUTHORIZED",
-      `Order ${id} has already been authorized (current status: ${order.status}).`,
+      `Order ${id} has already been authorized (current status: ` +
+        `${order.status}). Its authorization is ${authorizationIdFor(id)}.`,
     );
+  }
+  // A denied authorization leaves the order authorizable. Sandbox answers
+  // `/authorize` on one `201 COMPLETED` with a new authorization, DENIED
+  // again while the card still carries its rejection trigger (measured
+  // 2026-10-02, #691). The emulator's stored card cannot change, so a retry
+  // is always denied, and it keeps one authorization id per order
+  // (ORD-X → AUTH-X) where sandbox mints a new one.
+  if (authorizationDenied(order)) {
+    const source = getPaymentSource(order.id);
+    return {
+      status: 201,
+      body: buildOrder({
+        id: order.id,
+        status: "COMPLETED",
+        currency: order.currency,
+        createTime: order.createdAt,
+        updateTime: nowIso(),
+        unit: getPurchaseUnit(order.id),
+        ...(source ? { paymentSource: paymentSourceWire(source) } : {}),
+        authorizations: [authorizationFor(order, "DENIED")],
+      }),
+    };
   }
   if (order.status !== "APPROVED") {
     return unprocessable(
       "ORDER_ALREADY_CAPTURED",
-      `Order ${id} cannot be authorized — its status is ${order.status}.`,
+      `Order ${id} cannot be authorized: its status is ${order.status}.`,
     );
   }
 

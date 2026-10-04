@@ -75,6 +75,7 @@ import type {
   DisputeStatus,
 } from "@/types";
 import { nowIso } from "@/lib/now";
+import { roundMinorUnits } from "@/lib/money";
 
 /**
  * PayPal's offer types. `REPLACEMENT_WITHOUT_REFUND` moves no money and is
@@ -253,11 +254,11 @@ async function refundDisputedCapture(
   }
 
   const alreadyRefunded = order.refundedAmount ?? 0;
-  const remaining = Math.round((order.amount - alreadyRefunded) * 100) / 100;
+  const remaining = roundMinorUnits(order.amount - alreadyRefunded);
   if (remaining <= 0) return null;
 
   const amount = Math.min(requested ?? remaining, remaining);
-  const newTotal = Math.round((alreadyRefunded + amount) * 100) / 100;
+  const newTotal = roundMinorUnits(alreadyRefunded + amount);
   const fullyRefunded = newTotal >= order.amount - 0.001;
   await setPaymentRefund(
     order.id,

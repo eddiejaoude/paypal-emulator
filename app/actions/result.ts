@@ -10,7 +10,8 @@ import {
   UPSTREAM_TIMEOUT_MS,
 } from "@/lib/paypal-http";
 import { isLocalOrigin, isTunnelRequest } from "@/lib/request-origin";
-import { DEV_SERVER_NEXT_STEP } from "@/lib/mode-copy";
+import { DEV_SERVER_NEXT_STEP, snapshotRefusal } from "@/lib/mode-copy";
+import { sandboxSnapshotActive } from "@/lib/state-store";
 
 /**
  * The shape every Server Action returns: a success flag, an optional error
@@ -206,11 +207,38 @@ export async function requireOffline(
 }
 
 /**
- * The request gate a DESTRUCTIVE or local-control Server Action needs, in the
- * order the two checks must run. Throws when the request may not proceed; a
- * rejected promise is how a Server Action refuses, the way
- * `forbiddenLocalControl()` (lib/request-origin) answers 403 for the route
- * handlers that share these two rules.
+ * The sandbox snapshot gate (#292): the second statement of every Server
+ * Action that calls PayPal or writes the database, right after
+ * `assertLocalRequest`. Returns `null` outside the snapshot (proceed), or a
+ * `fail()` whose sentence names the state, says nothing was changed, and
+ * names the one control that leaves it.
+ *
+ * A refusal rather than a failure: lib/paypal-http.ts already refuses every
+ * outbound call in the snapshot, but a developer who pressed "Capture" should
+ * read why the snapshot said no, not that a network call did not happen.
+ * `what` is the thing they pressed, as a sentence subject ("Syncing").
+ *
+ * tests/unit/snapshot-action-gate.test.ts calls every export of every
+ * "use server" module in the snapshot, so an action that misses this call
+ * fails there by name; the few that may run in a snapshot are listed in that
+ * file, each with its reason.
+ */
+export function refuseInSnapshot(
+  what: string,
+): { success: false; error: string } | null {
+  return sandboxSnapshotActive() ? fail(snapshotRefusal(what)) : null;
+}
+
+/**
+ * The request gate EVERY mutating Server Action runs as its first statement,
+ * before any mode check, in the order the two checks must run. Only an action
+ * that reads and changes nothing may skip it, and it is then named with its
+ * reason in `READ_ONLY` in tests/unit/server-action-local-gate.test.ts. That
+ * spec calls every export of every "use server" module with a tunnelled Host
+ * and with a remote Origin, so an action without this call fails there by
+ * name. Throws when the request may not proceed; a rejected promise is how a
+ * Server Action refuses, the way `forbiddenLocalControl()` (lib/request-origin)
+ * answers 403 for the route handlers that share these two rules.
  *
  *   1. The request must have a loopback Host and no Cloudflare edge headers.
  *      Studio's tunnel is a Cloudflare Quick Tunnel over the WHOLE app, so

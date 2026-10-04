@@ -44,6 +44,7 @@ function call(overrides: Partial<JourneyCall> & { id: string }): JourneyCall {
     durationMs: 412,
     target: "emulator",
     createdAt: STARTED_AT,
+    requestHeaders: {},
     requestBody: "",
     responseBody: "",
     host: "localhost:2999",
@@ -166,6 +167,7 @@ function delivery(
       event_type: "PAYMENT.CAPTURE.COMPLETED",
       resource: { id: CAPTURE_ID, status: "COMPLETED" },
     }),
+    headers: {},
     ...overrides,
   };
 }

@@ -130,7 +130,7 @@ function assetName(platform = process.platform, arch = process.arch) {
   const asset = ASSETS[platform]?.[arch];
   if (!asset) {
     throw new Error(
-      `cloudflared publishes no asset for ${platform}/${arch} — the tunnel feature is unavailable on this platform.`,
+      `cloudflared publishes no asset for ${platform}/${arch}, so the tunnel feature is unavailable on this platform.`,
     );
   }
   return asset;
@@ -155,7 +155,7 @@ function expectedDigest(asset, version, override) {
   }
   if (version !== PINNED_VERSION) {
     throw new VerificationError(
-      `No pinned digest for cloudflared ${version} — scripts/postinstall.cjs pins ${PINNED_VERSION}.\n` +
+      `No pinned digest for cloudflared ${version}: scripts/postinstall.cjs pins ${PINNED_VERSION}.\n` +
         `  Set CLOUDFLARED_SHA256 to the sha256 of ${asset} for that release, or drop CLOUDFLARED_VERSION.\n` +
         `  Digests: ${CHECKSUM_SOURCE.replace(PINNED_VERSION, version)} (assets[].digest)`,
     );
@@ -163,7 +163,7 @@ function expectedDigest(asset, version, override) {
   const digest = DIGESTS[asset];
   if (!digest) {
     throw new VerificationError(
-      `No pinned digest for ${asset} — add it from ${CHECKSUM_SOURCE} (assets[].digest).`,
+      `No pinned digest for ${asset}. Add it from ${CHECKSUM_SOURCE} (assets[].digest).`,
     );
   }
   return digest;
@@ -180,7 +180,7 @@ function verifyDigest(buffer, expected, { asset, url } = {}) {
   const actual = sha256(buffer);
   if (actual !== expected) {
     throw new VerificationError(
-      `SHA-256 mismatch for ${asset ?? "download"} — refusing to install.\n` +
+      `SHA-256 mismatch for ${asset ?? "download"}; refusing to install.\n` +
         `  expected ${expected}\n` +
         `  actual   ${actual}\n` +
         `  from     ${url ?? "(unknown url)"}\n` +
@@ -333,7 +333,7 @@ function auditExistingBinary(
   warn(`  ⚠ Removing untrusted cloudflared at ${binPath}: ${reason}.`);
   warn(
     `  ⚠ The cloudflared npm package's own install script downloads the` +
-      ` latest release with no checksum — those bytes are never trusted here.`,
+      ` latest release with no checksum, so those bytes are never trusted here.`,
   );
   try {
     unlinkSync(binPath);
@@ -390,7 +390,7 @@ async function main() {
     // laptop must not break `npm install` for a feature you may never use.
     console.warn(`  ⚠ cloudflared download failed: ${err.message}`);
     console.warn(
-      `  ⚠ Studio still works — only the tunnel feature needs this binary.`,
+      `  ⚠ Studio still works: only the tunnel feature needs this binary.`,
     );
     console.warn(
       `  ⚠ Retry later with: npm run tunnel:install (e.g. off VPN/proxy)`,

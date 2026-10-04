@@ -136,7 +136,7 @@ test.describe("Landing page", () => {
       page.getByText("Studio polls PayPal for new webhook events"),
     ).toBeVisible();
     await expect(
-      flow.getByText("polled every few seconds — no tunnel"),
+      flow.getByText("polled every few seconds: no tunnel"),
     ).toBeVisible();
     await expect(flow.getByText("webhook deliveries")).toBeHidden();
   });
@@ -288,7 +288,7 @@ test.describe("Landing page diagram under reduced motion", () => {
     // is the authority.
     await page.getByRole("button", { name: "Sandbox · poll mode" }).click();
     await expect(
-      flow.getByText("polled every few seconds — no tunnel"),
+      flow.getByText("polled every few seconds: no tunnel"),
     ).toBeVisible();
     await expect(flow.locator(".react-flow__edge.animated")).toHaveCount(4);
     await expect(flow.getByTestId(/^rf__packet-/)).toHaveCount(0);

@@ -1,5 +1,7 @@
-import type { APIRequestContext } from "@playwright/test";
+import { createClient } from "@libsql/client";
+import type { APIRequestContext, Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
+import { expectNoSeriousA11yViolations } from "./support/axe";
 import { MOCK, authed, capturedOrder } from "./support/api";
 import { focusByTab } from "./support/focus";
 import { SAMPLE_DISPUTES } from "@/lib/sample-ids";
@@ -160,9 +162,6 @@ test.describe("Disputes API", () => {
 
 test.describe("Disputes page", () => {
   test("lists seeded disputes with honest status chips", async ({ page }) => {
-    if (process.env.PW_PR_EVIDENCE === "1") {
-      await page.setViewportSize({ width: 1440, height: 900 });
-    }
     await page.goto("/dashboard/disputes");
     const openRow = page.locator(`tr[id="${SAMPLE_DISPUTES.needsResponse}"]`);
     const openStatus = openRow.getByRole("button", {
@@ -176,11 +175,6 @@ test.describe("Disputes page", () => {
     await focusByTab(page, openStatus);
     await expect(openStatus).toBeFocused();
     await expect(openStatus).toHaveAttribute("aria-expanded", "true");
-    if (process.env.PW_PR_EVIDENCE === "1") {
-      await page.screenshot({
-        path: "test-results/pr-evidence/after/dispute-status-explanation.png",
-      });
-    }
   });
 
   test("Escape dismisses a dispute form and restores trigger focus", async ({
@@ -591,5 +585,148 @@ test.describe("Dispute responses from the dashboard", () => {
     expect(wire.evidences).toMatchObject([
       { evidence_type: "PROOF_OF_FULFILLMENT" },
     ]);
+  });
+});
+
+/**
+ * The list's pager (#533). It used to render the 100 most recently updated
+ * disputes and stop, with a footer that said "100 of 150 disputes" and no way
+ * to reach the other 50.
+ *
+ * The rows are written straight to this server's database, the way the
+ * invoices and payouts pagers seed theirs, rather than opened through the
+ * emulator: a hundred disputes would need a hundred captured orders. They
+ * were last updated in 2001, before every row the suite makes, so they fill
+ * the list from the bottom and no other spec's dispute moves to page 2.
+ * Resolved, so the rows carry no action buttons, except the first row on
+ * page 2, which is left awaiting a response so it has a form to open.
+ *
+ * Removed in afterEach rather than a `finally`: a timeout abandons the body
+ * mid-await, and 100-odd rows left behind would page the list for every
+ * later spec.
+ */
+test.describe("Disputes list paging", () => {
+  const DB = "file:.studio-e2e/offline.db";
+  const TOTAL = 150;
+  const PAGE_SIZE = 100;
+  const ID_PREFIX = "PP-D-PAGER";
+  /** Row `n` of the whole list, counted from the most recently updated. */
+  const rowId = (n: number) => `${ID_PREFIX}${String(n).padStart(5, "0")}`;
+  const row = (page: Page, n: number) => page.locator(`tr[id="${rowId(n)}"]`);
+
+  test.beforeEach(async () => {
+    const db = createClient({ url: DB });
+    try {
+      const existing = Number(
+        (await db.execute("SELECT COUNT(*) AS n FROM disputes")).rows[0]?.n,
+      );
+      // Every row on page 2 has to be one of these, or "row 101" names
+      // whatever the suite happened to create.
+      expect(existing, "disputes before seeding").toBeLessThanOrEqual(
+        PAGE_SIZE,
+      );
+      const rows = [];
+      for (let n = existing + 1; n <= TOTAL; n += 1) {
+        // One second apart, older as n grows, so most-recent-first order is
+        // row order.
+        const at = new Date(Date.UTC(2001, 0, 1) - n * 1000).toISOString();
+        const open = n === PAGE_SIZE + 1;
+        rows.push({
+          sql: `INSERT INTO disputes (id, transaction_id, order_id, reason,
+                  status, life_cycle_stage, outcome, amount, currency,
+                  customer, created_at, updated_at)
+                VALUES (?, ?, ?, 'OTHER', ?, 'INQUIRY', ?, 40, 'USD', ?, ?, ?)`,
+          args: [
+            rowId(n),
+            `CAP-PAGER${n}`,
+            `ORD-PAGER${n}`,
+            open ? "WAITING_FOR_SELLER_RESPONSE" : "RESOLVED",
+            open ? null : "RESOLVED_SELLER_FAVOUR",
+            `row-${n}@pager.example.com`,
+            at,
+            at,
+          ],
+        });
+      }
+      await db.batch(rows, "write");
+    } finally {
+      db.close();
+    }
+  });
+
+  test.afterEach(async () => {
+    const db = createClient({ url: DB });
+    try {
+      await db.execute({
+        sql: "DELETE FROM disputes WHERE id LIKE ?",
+        args: [`${ID_PREFIX}%`],
+      });
+    } finally {
+      db.close();
+    }
+  });
+
+  test("walks to page 2 by keyboard and opens a row from it", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/disputes");
+    const pager = page.getByRole("navigation", {
+      name: "disputes pagination",
+    });
+    await expect(pager).toContainText("1 to 100 of 150 disputes");
+    // The headline counts open and resolved disputes, which depend on the
+    // sample seed, so page 2 has to repeat page 1's rather than match a fixed
+    // string: a page-scoped count would change it.
+    const headline = page.locator("h1 + p");
+    const wholeTable = await headline.textContent();
+    expect(wholeTable).toContain("awaiting a response");
+
+    // The pager is the last stop on the page, so the walk to it is backwards
+    // from the end rather than forwards through 100 rows.
+    const next = pager.getByRole("link", { name: "Next →" });
+    for (let presses = 0; presses < 5; presses += 1) {
+      if (await next.evaluate((node) => node === document.activeElement)) {
+        break;
+      }
+      await page.keyboard.press("Shift+Tab");
+    }
+    await expect(next).toBeFocused();
+    await page.keyboard.press("Enter");
+
+    await expect(page).toHaveURL(/\/dashboard\/disputes\?page=2$/);
+    await expect(pager).toContainText("101 to 150 of 150 disputes");
+    // Announced, not just drawn: the live region is what a screen reader
+    // hears after Next, because focus has nowhere left to go on the last page.
+    const current = pager.getByText("Page 2 of 2");
+    await expect(current).toHaveAttribute("aria-live", "polite");
+    await expect(page.locator("tbody tr")).toHaveCount(TOTAL - PAGE_SIZE);
+    await expect(headline).toHaveText(wholeTable ?? "");
+    await expect(row(page, PAGE_SIZE + 1)).toBeVisible();
+    await expect(row(page, TOTAL)).toBeVisible();
+    await expectNoSeriousA11yViolations(page, "/dashboard/disputes?page=2");
+
+    // Row 101 can be acted on from page 2: its offer form opens by keyboard.
+    const offer = row(page, PAGE_SIZE + 1).getByRole("button", {
+      name: "Offer",
+      exact: true,
+    });
+    await focusByTab(page, offer);
+    await page.keyboard.press("Enter");
+    await expect(
+      row(page, PAGE_SIZE + 1).getByLabel("Offer amount"),
+    ).toBeFocused();
+  });
+
+  test("a page past the end serves the last page, not the empty state", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/disputes?page=99");
+    const pager = page.getByRole("navigation", {
+      name: "disputes pagination",
+    });
+    await expect(pager).toContainText("101 to 150 of 150 disputes");
+    await expect(pager.getByText("Page 2 of 2")).toBeVisible();
+    await expect(row(page, TOTAL)).toBeVisible();
+    await expect(page.getByText("No disputes.")).toHaveCount(0);
   });
 });

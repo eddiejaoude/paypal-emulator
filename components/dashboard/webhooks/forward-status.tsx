@@ -29,9 +29,9 @@ export function ForwardStatus({
           </p>
           <p className="mt-1 text-xs text-amber-200/80">
             Studio could not reach PayPal to check them, so it answered with a
-            retryable status instead of accepting them — PayPal will deliver
-            them again. Open one and choose <strong>Re-verify signature</strong>{" "}
-            to ask PayPal now. Nothing is forwarded or applied until an answer
+            retryable status instead of accepting them. PayPal will deliver them
+            again. Open one and choose <strong>Re-verify signature</strong> to
+            ask PayPal now. Nothing is forwarded or applied until an answer
             arrives.
           </p>
         </div>
@@ -46,7 +46,7 @@ export function ForwardStatus({
           className="rounded-lg border border-red-800 bg-red-950/40 px-4 py-3"
         >
           <p className="text-sm font-medium text-red-300">
-            STUDIO_FORWARD_UNVERIFIED=true — deliveries that fail signature
+            STUDIO_FORWARD_UNVERIFIED=true: deliveries that fail signature
             verification are being forwarded to your app.
           </p>
           <p className="mt-1 text-xs text-red-200/80">
