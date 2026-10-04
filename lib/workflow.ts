@@ -33,7 +33,7 @@
  *     a response body reaches the next step as the mask the log shows.
  */
 
-import { isRecord } from "@/lib/explorer/form";
+import { isRecord } from "@/lib/type-guards";
 import { EXPLORER_HEADERS, headerProblem } from "@/lib/explorer/request";
 import {
   isReplayableMethod,
