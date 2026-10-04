@@ -115,6 +115,21 @@ test("a run of failing calls moves the API count and links to those calls", asyn
   // The expander column was an empty <th> (#640): a minor finding, which
   // the severity-gated audit above only logs.
   await expectNoViolationsOfRule(page, requestsUrl, "empty-table-header");
+
+  // The count composes with the page's own filters (#354): a search inside
+  // it keeps the count and its window, and narrows the list to both.
+  const filters = page.getByRole("region", { name: "Search and filter" });
+  await filters.getByLabel("Search", { exact: true }).fill(`${run}-1`);
+  await filters.getByLabel("Search", { exact: true }).press("Enter");
+  await expect(page).toHaveURL(/[?&]q=.+&health=api%3Anot-found&from=.+&to=/);
+  await expect(
+    page.getByText("Calls behind one health count", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Remove the health filter" }),
+  ).toBeVisible();
+  await expect(page.getByText(`${run}-1`).first()).toBeVisible();
+  await expect(page.getByText(`${run}-0`)).toHaveCount(0);
 });
 
 test("a handler answering 500 counts against the handler, not the API", async ({

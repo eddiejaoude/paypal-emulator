@@ -24,6 +24,11 @@ import {
 import { resendWebhookDelivery } from "@/lib/emulator/events";
 import { getEvent } from "@/lib/webhook-store";
 import {
+  decideForward,
+  FAULT_CASES,
+  FORWARD_BLOCK_REASONS,
+} from "@/lib/webhook-policy";
+import {
   isEmulatorCertUrl,
   PAYPAL_AUTH_ALGO,
   verifyCertDelivery,
@@ -44,6 +49,7 @@ import {
   asObject,
   asString,
   buildWebhookEndpoint,
+  debugId,
   legacyNotFound,
   legacyRefusal,
   notFound,
@@ -484,6 +490,20 @@ export async function handleGetWebhookEvent(
   // knowingly, until a credentialed run says otherwise.
   if (!event) return notFound(`Webhook event ${id} not found`);
 
+  // The two forged fault tests (#359), tampered body and invalid signature,
+  // are events PayPal never sent: Studio built them on this machine to be
+  // refused, applied neither to its own data, and stored them unprocessed.
+  // Serving one here would tell a handler that re-reads the event to check it
+  // that the forgery is genuine. Not found is the honest answer: PayPal holds
+  // no record of it.
+  if (event.faultCase && FAULT_CASES[event.faultCase].testsRefusal) {
+    return notFound(
+      `Webhook event ${id} not found. It is a Studio-generated ` +
+        `${FAULT_CASES[event.faultCase].label} test, built to fail ` +
+        "signature verification, so PayPal holds no record of it.",
+    );
+  }
+
   // A stored body is not guaranteed to be JSON. The ingest route keeps an
   // unparseable delivery VERBATIM on purpose — the malformed bytes are the
   // evidence a developer needs (app/api/webhooks/paypal/route.ts) — so this
@@ -521,6 +541,37 @@ export async function handleResendWebhookEvent(
 ): Promise<EmulatorResponse> {
   const event = await getEvent(id);
   if (!event) return notFound(`Webhook event ${id} not found`);
+
+  // The SAME forward policy the Webhooks drawer's Retry forward obeys
+  // (retryForward in lib/webhook-ingest.ts). This route re-signs the stored
+  // body VALIDLY, so without it a delivery whose signature failed, a
+  // tampered-body fault test included, would go out as a genuine
+  // studio-signed delivery of bytes Studio never applied. The development
+  // bypass is deliberately not consulted: it relays a refused delivery with
+  // its ORIGINAL headers, and a resend would have to forge new ones.
+  const decision = decideForward({
+    verification: event.verification ?? "unverified",
+    origin: event.origin ?? "unknown",
+  });
+  if (!decision.forward) {
+    // Studio's own refusal, under the name and status the retry route uses
+    // (403 STUDIO_FORWARD_BLOCKED), because PayPal has no error for this: it
+    // never holds a forged event to refuse. Laid out like this family's
+    // legacy v1 envelope (legacyRefusal), minus the information_link, which
+    // would point into PayPal's docs for a name PayPal does not define.
+    return {
+      status: 403,
+      body: {
+        name: "STUDIO_FORWARD_BLOCKED",
+        message: decision.blockReason
+          ? FORWARD_BLOCK_REASONS[decision.blockReason]
+          : "Studio will not forward this delivery.",
+        debug_id: debugId(),
+        details: [],
+        links: [],
+      },
+    };
+  }
 
   // Fire-and-forget, like the webhooks the money-moving endpoints emit: a
   // slow handler must never stall the API response.

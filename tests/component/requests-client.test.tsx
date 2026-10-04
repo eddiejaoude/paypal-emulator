@@ -67,7 +67,7 @@ function table(logs: ApiLogEntry[]) {
       version="0.0.0-test"
       resourceRefs={{}}
       timelineRowKeys={{}}
-      filter={null}
+      filter={{}}
       page={1}
       pageSize={20}
       total={logs.length}
@@ -110,7 +110,7 @@ describe("arrival highlight", () => {
         version="0.0.0-test"
         resourceRefs={{}}
         timelineRowKeys={{}}
-        filter={null}
+        filter={{}}
         page={1}
         pageSize={20}
         total={3}
@@ -130,7 +130,7 @@ describe("arrival highlight", () => {
         version="0.0.0-test"
         resourceRefs={{}}
         timelineRowKeys={{}}
-        filter={null}
+        filter={{}}
         page={1}
         pageSize={20}
         total={2}
@@ -155,7 +155,7 @@ describe("arrival highlight", () => {
         version="0.0.0-test"
         resourceRefs={{}}
         timelineRowKeys={{}}
-        filter={null}
+        filter={{}}
         page={1}
         pageSize={20}
         total={1}
@@ -175,7 +175,7 @@ describe("arrival highlight", () => {
         version="0.0.0-test"
         resourceRefs={{}}
         timelineRowKeys={{}}
-        filter={null}
+        filter={{}}
         page={1}
         pageSize={20}
         total={2}
@@ -325,5 +325,45 @@ describe("copy affordances", () => {
     fireEvent.click(chip);
 
     await waitFor(() => expect(writeText).toHaveBeenCalledWith("dbg-replay-1"));
+  });
+});
+
+describe("the test scenario a call was sent under (#351)", () => {
+  function expand(id: string) {
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: `Expand request GET /v2/checkout/orders/${id}`,
+      }),
+    );
+  }
+
+  it("links the recorded call back to its scenario, on the operation it called", () => {
+    table([log("ORD-7", { scenarioId: "mock-INVALID_RESOURCE_ID" })]);
+    expand("ORD-7");
+
+    const link = screen.getByRole("link", {
+      name: "Open the test scenario INVALID_RESOURCE_ID in the API Explorer",
+    });
+    expect(link.getAttribute("href")).toBe(
+      "/dashboard/explorer?op=GET%20%2Fv2%2Fcheckout%2Forders%2F%7Bid%7D&scenario=mock-INVALID_RESOURCE_ID",
+    );
+  });
+
+  it("says so when this build no longer lists the scenario, rather than linking nowhere", () => {
+    table([log("ORD-8", { scenarioId: "mock-RETIRED_CODE" })]);
+    expand("ORD-8");
+
+    expect(
+      screen.getByText(/which this version of Studio no longer lists/),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("link", { name: /Open the test scenario/ }),
+    ).toBeNull();
+  });
+
+  it("says nothing about scenarios for a call sent under none", () => {
+    table([log("ORD-9")]);
+    expand("ORD-9");
+    expect(screen.queryByText(/test scenario/)).toBeNull();
   });
 });

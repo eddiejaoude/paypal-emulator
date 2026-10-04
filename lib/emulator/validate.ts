@@ -549,12 +549,21 @@ export function validationFailure(detail: ValidationDetail): EmulatorResponse {
  * request: a JSON Patch is atomic, so there is nothing to report about the
  * rest of a document that will not be applied.
  *
+ * The detail echoes the refused operation as `value` (`"move"`, `"copy"`):
+ * the credentialed run of 2026-10-01 (at 3e2daec, the #318 run that #612
+ * records) showed sandbox sending it on the plan's `move` and `copy` and the
+ * product's `move`, where earlier runs compared clean without it.
+ *
  * Shared by the plan, subscription and product handlers because the name is
  * the FAMILY's and those three publish the same `patch` schema in two
- * documents. Only the plan route was probed; the other two are that
- * measurement applied to the vocabulary it belongs to, which is the same
- * reasoning `handlerOwned` already rests on, and the contract suite is what
- * will measure them (tests/contract/support/scenarios.ts).
+ * documents. The plan route was probed (above), and the product route is
+ * measured by the contract step `patch a product with move, refused by name
+ * and by pointer` (tests/contract/support/scenarios.ts), run credentialed for
+ * #318 at 3e2daec and for #612 at 35c974e. The subscription route is the
+ * one where the family answer is inferred: no contract step reaches an
+ * ACTIVE subscription with a `move`, so its refusal is that measurement
+ * applied to the vocabulary it belongs to, the same reasoning
+ * `handlerOwned` rests on.
  *
  * Webhooks v1 is deliberately not a caller: it publishes the same `patch`
  * schema but answers its own refusals in the legacy gateway envelope
@@ -578,7 +587,7 @@ export function unsupportedPatchOperation(
     "UNSUPPORTED_PATCH_OPERATION",
     `The operation cannot be honored: PayPal does not support "${String(op)}" ` +
       "on this resource. Send the change as a replace, add or remove.",
-    { field: `/${index}/op`, location: "body" },
+    { field: `/${index}/op`, value: String(op), location: "body" },
   );
 }
 

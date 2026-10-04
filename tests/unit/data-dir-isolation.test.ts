@@ -97,6 +97,7 @@ describe("the data dir a static import chain saw", () => {
       error: null,
       counts: { transactions: 1 },
       kind: "sync",
+      trigger: "manual",
     });
 
     expect(existsSync(join(dir, "offline.db"))).toBe(true);
@@ -173,6 +174,7 @@ describe("a data dir that moves after the first read", () => {
       error: null,
       counts: { transactions: 1 },
       kind: "sync",
+      trigger: "manual",
     });
     const seeded = await getSyncRunTotals();
     expect(seeded.total).toBeGreaterThan(0);

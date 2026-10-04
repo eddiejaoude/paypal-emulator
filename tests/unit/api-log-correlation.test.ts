@@ -136,7 +136,7 @@ describe("the PayPal-Request-Id a call carried", () => {
     await seedOrderSession();
 
     const page = await getApiLogPage(
-      { by: "requestId", value: RETRY_REQUEST_ID },
+      { requestId: RETRY_REQUEST_ID },
       { limit: 20, offset: 0 },
     );
     expect(page.total).toBe(2);
@@ -155,7 +155,7 @@ describe("the PayPal-Request-Id a call carried", () => {
     // An empty filter value is not a filter on the empty string.
     for (const value of ["", "   ", "null"]) {
       const page = await getApiLogPage(
-        { by: "requestId", value },
+        { requestId: value },
         { limit: 20, offset: 0 },
       );
       expect(page.logs.map((log) => log.id)).not.toContain("REQ-NO-HEADER");
@@ -173,20 +173,20 @@ describe("one call by its own row id", () => {
     await addApiLog(recorded({ id: "REQ-ANOTHER" }));
 
     const page = await getApiLogPage(
-      { by: "log", value: "REQ-THE-ONE" },
+      { log: "REQ-THE-ONE" },
       { limit: 20, offset: 0 },
     );
     expect(page).toMatchObject({ total: 1 });
     expect(page.logs.map((log) => log.id)).toEqual(["REQ-THE-ONE"]);
 
     const past = await getApiLogPage(
-      { by: "log", value: "REQ-THE-ONE" },
+      { log: "REQ-THE-ONE" },
       { limit: 20, offset: 20 },
     );
     expect(past).toEqual({ logs: [], total: 1 });
 
     const pruned = await getApiLogPage(
-      { by: "log", value: "REQ-PRUNED" },
+      { log: "REQ-PRUNED" },
       { limit: 20, offset: 0 },
     );
     expect(pruned).toEqual({ logs: [], total: 0 });
@@ -202,7 +202,7 @@ describe("the calls that named a resource", () => {
     await seedOrderSession();
 
     const page = await getApiLogPage(
-      { by: "resource", value: SAMPLE_ORDERS.chenCaptured },
+      { resource: SAMPLE_ORDERS.chenCaptured },
       { limit: 20, offset: 0 },
     );
     expect(page.logs.map((log) => log.id)).toEqual([
@@ -218,11 +218,11 @@ describe("the calls that named a resource", () => {
     await seedOrderSession();
 
     const first = await getApiLogPage(
-      { by: "resource", value: SAMPLE_ORDERS.chenCaptured },
+      { resource: SAMPLE_ORDERS.chenCaptured },
       { limit: 1, offset: 0 },
     );
     const second = await getApiLogPage(
-      { by: "resource", value: SAMPLE_ORDERS.chenCaptured },
+      { resource: SAMPLE_ORDERS.chenCaptured },
       { limit: 1, offset: 1 },
     );
     expect(first.logs.map((log) => log.id)).toEqual(["REQ-CAPTURE-201"]);
@@ -238,7 +238,7 @@ describe("the calls that named a resource", () => {
     await seedOrderSession();
 
     const page = await getApiLogPage(
-      { by: "resource", value: SAMPLE_ORDERS.euro },
+      { resource: SAMPLE_ORDERS.euro },
       { limit: 20, offset: 0 },
     );
     expect(page.logs).toEqual([]);
@@ -299,11 +299,11 @@ describe("the calls that named a resource", () => {
     );
 
     const order = await getApiLogPage(
-      { by: "resource", value: SAMPLE_ORDERS.chenCaptured },
+      { resource: SAMPLE_ORDERS.chenCaptured },
       { limit: 20, offset: 0 },
     );
     const transaction = await getApiLogPage(
-      { by: "resource", value: SAMPLE_TRANSACTIONS.completed },
+      { resource: SAMPLE_TRANSACTIONS.completed },
       { limit: 20, offset: 0 },
     );
     // The reporting call is NOT on the order's list, even though its body
@@ -350,11 +350,11 @@ describe("the calls that named a resource", () => {
     );
 
     const asOrder = await getApiLogPage(
-      { by: "resource", value: shared, kind: "order" },
+      { resource: shared, kind: "order" },
       { limit: 20, offset: 0 },
     );
     const asTransaction = await getApiLogPage(
-      { by: "resource", value: shared, kind: "transaction" },
+      { resource: shared, kind: "transaction" },
       { limit: 20, offset: 0 },
     );
     expect(asOrder.logs.map((log) => log.id)).toEqual([
@@ -377,7 +377,7 @@ describe("the calls that named a resource", () => {
     // Without a kind the Requests page is a log rather than a timeline, so it
     // shows all three and says so in its header.
     const everyKind = await getApiLogPage(
-      { by: "resource", value: shared },
+      { resource: shared },
       { limit: 20, offset: 0 },
     );
     expect(everyKind.total).toBe(3);

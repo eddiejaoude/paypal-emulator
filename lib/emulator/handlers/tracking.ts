@@ -215,7 +215,7 @@ const TRACKER_PATCH_PATHS = ["/status", "/items", "/notify_payer"] as const;
  * PATCH_PATH_REQUIRED, location body, the name the order patch gives a
  * missing path (`applyOperation` in lib/emulator/handlers/orders.ts). The
  * blank one also echoes `value: "   "`, which the emulator does not yet
- * send (known drift, #612). A member with neither `path` nor `value` is 500
+ * send (known drift, #819). A member with neither `path` nor `value` is 500
  * INTERNAL_SERVICE_ERROR there instead; the emulator answers it
  * PATCH_PATH_REQUIRED, the nearest measured refusal, and the compatibility
  * matrix records the difference.

@@ -193,7 +193,7 @@ export function HandlerCoverage({
             <p className="text-xs text-zinc-400">
               Measured against real deliveries to your forward target: an event
               type counts as covered once your handler has returned 2xx for it.
-              Seeded sample events don&apos;t count.
+              Seeded sample events and Test Lab fault tests don&apos;t count.
             </p>
           </div>
           <ul

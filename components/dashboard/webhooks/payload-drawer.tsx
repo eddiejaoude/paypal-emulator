@@ -31,6 +31,14 @@ import { SectionLabel } from "@/components/ui/section-label";
 
 export type ResendState = "idle" | "pending" | "success" | "error";
 
+/**
+ * Why Retry forward is off for a forged fault test that WAS sent, once, on
+ * purpose (decideFaultForward). The ordinary refusal says Studio will not
+ * send it, which the drawer's own fault panel contradicts for this row.
+ */
+const SENT_FAULT_REFUSAL =
+  "Retry is disabled: this test was sent once, and Studio does not resend a delivery whose signature failed.";
+
 export function EventDrawer({
   eventId,
   onClose,
@@ -248,6 +256,14 @@ export function EventDrawer({
   // A delivery the policy refused stays refused: the retry endpoint returns
   // 403 for it, so the button says why instead of pretending it might work.
   const retryRefused = !!event?.blockReason && !overrideActive;
+  // A forged fault test was sent: say what is true of THIS delivery.
+  const sentFaultTest = !!event?.faultCase && event.status !== "BLOCKED";
+  const refusedTitle = sentFaultTest
+    ? SENT_FAULT_REFUSAL
+    : "Studio refused to forward this delivery because it failed signature verification. Retrying cannot change that.";
+  const refusedFooter = sentFaultTest
+    ? SENT_FAULT_REFUSAL
+    : "Retry is disabled: this delivery failed signature verification, so Studio will not send it to your app.";
   // Both footer buttons say "not now" with aria-disabled plus the guard at the
   // top of resend() and reverify(), never the native `disabled`. A browser
   // moves focus off a control that turns disabled while focused, to the
@@ -497,11 +513,7 @@ export function EventDrawer({
               size="lg"
               onClick={() => void resend()}
               aria-disabled={retryUnavailable || undefined}
-              title={
-                retryRefused
-                  ? "Studio refused to forward this delivery because it failed signature verification. Retrying cannot change that."
-                  : undefined
-              }
+              title={retryRefused ? refusedTitle : undefined}
               className="w-full gap-2 rounded-md font-medium"
             >
               <IconRefresh />
@@ -543,7 +555,7 @@ export function EventDrawer({
                 can never stand in for verification.
               </>
             ) : retryRefused ? (
-              "Retry is disabled: this delivery failed signature verification, so Studio will not send it to your app."
+              refusedFooter
             ) : (
               "Re-sends the raw payload to your configured forward target (STUDIO_FORWARD_URL)."
             )}

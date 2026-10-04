@@ -1,17 +1,22 @@
 import { test, expect } from "./support/coverage-fixture";
 
 /**
- * The sync chip (#73 §2.7.4) — the only control that STARTS a sync, and until
- * now asserted to exist and nothing more. It is no longer the only way rows
- * reach the payments table: since #326 the recording proxy writes an order it
- * watched pass through, and the buyer-approval return writes one it fetched,
- * both without a sync and both marked as observations
- * (e2e/sandbox-mode.spec.ts covers that arc, which needs a PayPal that
- * answers). What the chip still owns is the sync itself.
+ * The sync chip (#73 §2.7.4) — the control every sync a person asks for
+ * starts from, and until now asserted to exist and nothing more. It is no
+ * longer the only way rows reach the payments table: since #326 the
+ * recording proxy writes an order it watched pass through, and the
+ * buyer-approval return writes one it fetched, both without a sync and both
+ * marked as observations (e2e/sandbox-mode.spec.ts covers that arc, which
+ * needs a PayPal that answers). Since #334 a verified capture event confirms
+ * a payment the same way, and the chip itself refreshes overdue plans and
+ * webhook endpoints when its tab comes back into view
+ * (e2e/dashboard-freshness.spec.ts). What the chip owns is every sync a
+ * person asks for, and the decision to start the automatic ones.
  *
  * Offline behaviour lives here: the chip's own copy, the full-sync action
  * (which reseeds the samples rather than calling PayPal), the per-type
- * buttons being refused in offline mode, and the two ways the panel closes.
+ * buttons being refused in offline mode, the two ways the panel closes, and
+ * the automatic refresh never firing on the emulator.
  * The credentialed half — a per-type sync that actually syncs, and the error
  * banner — is in sandbox-mode.spec.ts, since neither is reachable without
  * credentials.
@@ -111,5 +116,44 @@ test.describe("Sync indicator, offline", () => {
     await expect(page.getByText(/Window: last \d+ days/)).toBeVisible();
     await page.getByRole("link", { name: "Settings →" }).click();
     await expect(page).toHaveURL(/\/dashboard\/settings/);
+  });
+});
+
+test.describe("Automatic refresh on the emulator (#334)", () => {
+  test("a tab coming back makes no automatic sync request", async ({
+    page,
+  }) => {
+    // This server's STUDIO_RESUME_SYNC_DUE_MS is 0, so every stamped type is
+    // due: the only thing that can keep the chip from asking is its refusal
+    // to call PayPal on its own while the emulator is answering. Server
+    // Actions travel as POSTs carrying a Next-Action header, which is how an
+    // automatic sync would show up here.
+    const actionPosts: string[] = [];
+    page.on("request", (req) => {
+      if (req.method() === "POST" && req.headers()["next-action"]) {
+        actionPosts.push(req.url());
+      }
+    });
+    await page.goto("/dashboard");
+    await expect(
+      page.getByRole("button", { name: /Sample data/ }),
+    ).toBeVisible();
+    // Only what the returns cause is counted: anything the page itself
+    // posts while loading is not the chip's doing.
+    await page.waitForLoadState("networkidle");
+    actionPosts.length = 0;
+
+    for (const state of ["hidden", "visible", "hidden", "visible"] as const) {
+      await page.evaluate((next) => {
+        Object.defineProperty(document, "visibilityState", {
+          configurable: true,
+          get: () => next,
+        });
+        document.dispatchEvent(new Event("visibilitychange"));
+      }, state);
+    }
+    await page.waitForLoadState("networkidle");
+
+    expect(actionPosts).toEqual([]);
   });
 });

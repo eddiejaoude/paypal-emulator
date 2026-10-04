@@ -12,6 +12,7 @@
  * identically.
  */
 
+import { randomBytes } from "node:crypto";
 import {
   addAttempt,
   addEvent,
@@ -32,15 +33,25 @@ import {
   buildForwardHeaders,
   deliveryOrder,
   forwardToApp,
+  FORWARD_TIMEOUT_MS,
   MAX_DELIVERY_DELAY_SECONDS,
+  receiverTimeoutSeconds,
+  STALE_TRANSMISSION_AGE_MS,
   type DeliveryOptions,
 } from "@/lib/forward";
+import {
+  decideFaultForward,
+  FAULT_CASES,
+  type EventVerification,
+  type FaultCase,
+} from "@/lib/webhook-policy";
 
 import { PAYPAL_AUTH_ALGO, signCertDelivery } from "@/lib/emulator/signature";
 import { certificateUrl, EMULATOR_WEBHOOK_ID } from "@/lib/emulator/cert";
 import { getForwardUrl } from "@/lib/env";
 import { isDocumentedSubscriptionStatus } from "@/lib/subscription-status";
 import {
+  asObject,
   authorizationIdFor,
   buildAuthorization,
   buildCapture,
@@ -886,6 +897,175 @@ export async function deliverWebhookBatch(
     if (!stored) delivered.push(envelope.id);
   }
   return outcomes;
+}
+
+/** What a fault case did, on top of what any delivery reports. */
+export interface FaultDeliveryOutcome extends DeliveryOutcome {
+  /** Whether an HTTP request was made at all. False for `dropped`. */
+  attempted: boolean;
+  /** True when Studio stopped waiting at the deadline. */
+  timedOut: boolean;
+  /** The deadline the request had, in seconds. */
+  timeoutSeconds: number;
+  /** The exact bytes sent (or, for `dropped`, the bytes that were not). */
+  wireBody: string;
+}
+
+/**
+ * The body a `tampered-body` delivery sends: the signed one, changed after
+ * signing. The amount when the resource carries one, because an amount
+ * rewritten in transit is the tampering that costs money; the summary
+ * otherwise, so every event type can be tampered with.
+ *
+ * Both money shapes the emulator sends: Payments v2 `{ value,
+ * currency_code }` and the v1 sale and refund `{ total, currency }`
+ * (buildSale, buildSaleRefund in lib/emulator/wire.ts), which every
+ * subscription billing event carries.
+ */
+function tamperedBody(envelope: WebhookEnvelope): string {
+  const amount = asObject(envelope.resource.amount);
+  const key = (["value", "total"] as const).find(
+    (field) => typeof amount[field] === "string",
+  );
+  if (key) {
+    return JSON.stringify({
+      ...envelope,
+      resource: {
+        ...envelope.resource,
+        // 25.00 becomes 125.00: still a valid amount, never the signed one.
+        amount: { ...amount, [key]: `1${String(amount[key])}` },
+      },
+    });
+  }
+  return JSON.stringify({
+    ...envelope,
+    summary: `${envelope.summary} (changed after signing)`,
+  });
+}
+
+/**
+ * Deliver ONE event as a Studio-generated fault case (FaultCase in
+ * lib/webhook-policy.ts, #359), and record it in the feed with the fault
+ * case named, so it reads as Studio's own test traffic.
+ *
+ * Every case goes through the same signing and forwarding code as an
+ * ordinary delivery, changed in exactly one place:
+ *
+ *   dropped            nothing is sent. The row carries the headers the
+ *                      delivery WOULD have had, and no attempt.
+ *   receiver-timeout   sent with the caller's deadline (clamped to at most
+ *                      FORWARD_TIMEOUT_MS), and aborted there.
+ *   stale-timestamp    signed and sent with a transmission time
+ *                      STALE_TRANSMISSION_AGE_MS in the past.
+ *   tampered-body      signed over the envelope, sent with a changed body.
+ *   invalid-signature  the signature header replaced by random bytes of an
+ *                      RSA-2048 signature's length, so a verifier reads a
+ *                      well-formed signature that no key made rather than
+ *                      failing to parse it.
+ *
+ * Whether it may be sent is the forward policy's call (decideFaultForward),
+ * not this function's: only the two cases that test the refusal itself send
+ * what the policy refuses. Each case is one event under one id, because
+ * PayPal would have sent one; a redelivery of the same id is what Retry
+ * forward in the Webhooks drawer is for.
+ */
+export async function deliverFaultCase(
+  forwardUrl: string,
+  envelope: WebhookEnvelope,
+  fault: FaultCase,
+  options: { timeoutSeconds?: number } = {},
+): Promise<FaultDeliveryOutcome> {
+  const now = nowIso();
+  const signedBody = JSON.stringify(envelope);
+  const transmittedAt =
+    fault === "stale-timestamp"
+      ? new Date(Date.parse(now) - STALE_TRANSMISSION_AGE_MS).toISOString()
+      : now;
+  const signed = buildWebhookHeaders(
+    envelope.id,
+    transmittedAt,
+    signedBody,
+    await webhookIdFor(forwardUrl),
+  );
+  const headers =
+    fault === "invalid-signature"
+      ? {
+          ...signed,
+          "paypal-transmission-sig": randomBytes(256).toString("base64"),
+        }
+      : signed;
+  const wireBody =
+    fault === "tampered-body" ? tamperedBody(envelope) : signedBody;
+  const verification: EventVerification = FAULT_CASES[fault].testsRefusal
+    ? "failed"
+    : "studio-signed";
+  const decision = decideFaultForward(fault, verification);
+  const timeoutSeconds =
+    fault === "receiver-timeout"
+      ? receiverTimeoutSeconds(options.timeoutSeconds)
+      : FORWARD_TIMEOUT_MS / 1000;
+
+  const result =
+    fault !== "dropped" && decision.forward
+      ? await forwardToApp(
+          forwardUrl,
+          buildForwardHeaders(
+            headers,
+            {
+              // Studio's verdict, stated as honestly as on any other path: a
+              // handler that trusts this header refuses the forged cases too.
+              "x-studio-signature-verification": verification,
+              "x-studio-mock": "1",
+              // Labels the traffic as Studio's own test, never PayPal's.
+              "x-studio-test-case": fault,
+            },
+            null,
+          ),
+          wireBody,
+          timeoutSeconds * 1000,
+        )
+      : null;
+
+  const studioEvent: ReceivedEvent = {
+    id: envelope.id,
+    type: envelope.event_type,
+    receivedAt: now,
+    headers,
+    // The bytes that went over the wire, so the feed shows exactly what the
+    // handler was given, tampering included.
+    rawBody: wireBody,
+    forwarded: result?.ok ?? false,
+    attempts: result ? [result.attempt] : [],
+    verification,
+    origin: "local",
+    forwardBlockReason: decision.blockReason,
+    // A forged payload is never applied, which is what "failed" promises;
+    // the other cases model an event that really happened.
+    processed: verification !== "failed",
+    faultCase: fault,
+  };
+  await addEvent(studioEvent).catch(() => undefined);
+  eventBus.emit(WEBHOOK_RECEIVED);
+  if (result) {
+    emitTransfer({
+      kind: "webhook",
+      direction: "outbound",
+      outcome: result.ok ? "ok" : "failed",
+    });
+  }
+
+  return {
+    ok: result?.ok ?? false,
+    status: result?.status ?? null,
+    latencyMs: result?.attempt.latencyMs ?? 0,
+    error: result?.attempt.error,
+    eventId: envelope.id,
+    targetUrl: forwardUrl,
+    attempted: result !== null,
+    timedOut: result?.timedOut ?? false,
+    timeoutSeconds,
+    wireBody,
+  };
 }
 
 /**

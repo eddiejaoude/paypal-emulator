@@ -23,6 +23,14 @@
  * is forwarded to PayPal with the developer's credentials attached and is
  * recorded on the API Requests page.
  *
+ * `paypal-mock-response` is PayPal's negative-testing switch: it names an
+ * error for the sandbox to answer with, carries no credential and no
+ * customer data, and Studio only ever targets the sandbox or its own emulator
+ * (`getApiBase`, lib/env.ts), both of which honour it. Dropping it here made
+ * the emulator's own support for the header unreachable through the proxy,
+ * which is the one base URL Studio tells an app to use (#351).
+ * https://developer.paypal.com/tools/sandbox/negative-testing/request-headers/
+ *
  * Client-safe: one array of literal strings, no `server-only` import, so the
  * Explorer's pure request builder can read it in the browser.
  */
@@ -33,6 +41,7 @@ export const FORWARD_REQUEST_HEADERS = [
   "prefer",
   "paypal-request-id",
   "paypal-partner-attribution-id",
+  "paypal-mock-response",
 ] as const;
 
 export type ForwardedRequestHeader = (typeof FORWARD_REQUEST_HEADERS)[number];
