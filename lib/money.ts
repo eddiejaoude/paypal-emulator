@@ -33,12 +33,12 @@ export function roundMinorUnits(value: number): number {
  * ISO-4217 as PayPal wants it: three upper-case letters.
  *
  * The one declaration of what Studio accepts as a currency code (#545). The
- * Server Actions, the emulator's 400 rules, the MCP tools (which also
- * advertise it as a JSON Schema `pattern`), the Transaction Search filters
- * and the catalog all test against this instance, so a change to the rule
- * lands everywhere at once, with the measured exceptions that pass
- * CURRENCY_CODE_ANY_CASE below instead. No `g` flag, so the instance is
- * stateless and safe to share.
+ * Server Actions, the emulator's 400 rules (and the 422 find-eligible-methods
+ * answers, #619), the MCP tools (which also advertise it as a JSON Schema
+ * `pattern`), the Transaction Search filters and the catalog all test
+ * against this instance, so a change to the rule lands everywhere at once,
+ * with the measured exceptions that pass CURRENCY_CODE_ANY_CASE below
+ * instead. No `g` flag, so the instance is stateless and safe to share.
  */
 export const CURRENCY_CODE = /^[A-Z]{3}$/;
 

@@ -20,7 +20,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parse } from "yaml";
-import { isRecord } from "@/lib/explorer/form";
+import { isRecord } from "@/lib/type-guards";
 import { gitSandboxEnv } from "../support/git-sandbox";
 import {
   CONTRACT_REPORT_FILE,
