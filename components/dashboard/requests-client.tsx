@@ -23,6 +23,7 @@ import {
   RESOURCE_SOURCE_LABELS,
   type ResourceRef,
 } from "@/lib/request-correlation";
+import { scenarioById, scenarioOperationFor } from "@/lib/sandbox-scenarios";
 import { buildCurlCommand } from "@/lib/curl";
 import { buildHar, exportFileName } from "@/lib/har";
 import { buildPostmanCollection } from "@/lib/postman";
@@ -188,6 +189,14 @@ function Correlation({
   refs: readonly ResourceRef[];
   rowKeys: Record<string, string>;
 }) {
+  // The scenario the call was sent under, and the Explorer operation it
+  // re-opens in. The proxy only records a scenario that applies to the
+  // call's own method and path, so the operation is always found; a row
+  // from a build that knew a scenario this one does not says so plainly.
+  const scenario = log.scenarioId ? scenarioById(log.scenarioId) : null;
+  const scenarioOperation = scenario
+    ? scenarioOperationFor(scenario, log.method, log.path.split("?")[0] ?? "")
+    : null;
   return (
     <section>
       <SectionLabel as="p" className="mb-1.5">
@@ -220,6 +229,32 @@ function Correlation({
             "Sent with no PayPal-Request-Id, so this call has no idempotency key to group it by."
           )}
         </p>
+        {log.scenarioId && (
+          <p className="text-zinc-400">
+            {scenario && scenarioOperation ? (
+              <>
+                Sent from the API Explorer as the test scenario{" "}
+                <span className="text-zinc-300">{scenario.label}</span>.{" "}
+                <ButtonLink
+                  href={`/dashboard/explorer?op=${encodeURIComponent(scenarioOperation)}&scenario=${encodeURIComponent(scenario.id)}`}
+                  variant="link"
+                  className="text-blue-400 hover:text-blue-300"
+                  aria-label={`Open the test scenario ${scenario.label} in the API Explorer`}
+                >
+                  Open the scenario
+                </ButtonLink>
+              </>
+            ) : (
+              <>
+                Sent as the test scenario{" "}
+                <span className="font-mono text-zinc-300">
+                  {log.scenarioId}
+                </span>
+                , which this version of Studio no longer lists.
+              </>
+            )}
+          </p>
+        )}
         {refs.length === 0 ? (
           <p className="text-zinc-400">
             No order, authorization, capture, refund, subscription or reported

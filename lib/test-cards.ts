@@ -235,8 +235,18 @@ export interface RejectionTrigger {
   trigger: string;
   /** `processor_response.response_code`. */
   responseCode: string;
-  /** PayPal's own code description. */
-  description: string;
+  /** PayPal's own name for the response code. */
+  meaning: string;
+  /**
+   * The same outcome in plain words: the API Explorer's scenario list and
+   * the Test Lab's rejection trigger table both read it from here.
+   */
+  label: string;
+  /**
+   * False where PayPal says not to retry the same card: the decline is about
+   * the card itself, so a retry can only decline again.
+   */
+  retryable: boolean;
 }
 
 /**
@@ -249,43 +259,65 @@ export const REJECTION_TRIGGERS: readonly RejectionTrigger[] = [
   {
     trigger: "CCREJECT-REFUSED",
     responseCode: "0500",
-    description: "DO_NOT_HONOR",
+    meaning: "DO_NOT_HONOR",
+    label: "Card refused by the processor",
+    retryable: true,
   },
   {
     trigger: "CCREJECT-SF",
     responseCode: "9500",
-    description: "SUSPECTED_FRAUD: do not retry the same card",
+    meaning: "SUSPECTED_FRAUD",
+    label: "Suspected fraud",
+    retryable: false,
   },
-  { trigger: "CCREJECT-EC", responseCode: "5400", description: "EXPIRED_CARD" },
+  {
+    trigger: "CCREJECT-EC",
+    responseCode: "5400",
+    meaning: "EXPIRED_CARD",
+    label: "Expired card",
+    retryable: true,
+  },
   {
     trigger: "CCREJECT-IRC",
     responseCode: "5180",
-    description: "INVALID_OR_RESTRICTED_CARD: do not retry the same card",
+    meaning: "INVALID_OR_RESTRICTED_CARD",
+    label: "Invalid or restricted card",
+    retryable: false,
   },
   {
     trigger: "CCREJECT-IF",
     responseCode: "5120",
-    description: "INSUFFICIENT_FUNDS",
+    meaning: "INSUFFICIENT_FUNDS",
+    label: "Insufficient funds",
+    retryable: true,
   },
   {
     trigger: "CCREJECT-LS",
     responseCode: "9520",
-    description: "LOST_OR_STOLEN: do not retry the same card",
+    meaning: "LOST_OR_STOLEN",
+    label: "Lost or stolen card",
+    retryable: false,
   },
   {
     trigger: "CCREJECT-IA",
     responseCode: "1330",
-    description: "INVALID_ACCOUNT",
+    meaning: "INVALID_ACCOUNT",
+    label: "Invalid account",
+    retryable: true,
   },
   {
     trigger: "CCREJECT-BANK_ERROR",
     responseCode: "5100",
-    description: "GENERIC_DECLINE",
+    meaning: "GENERIC_DECLINE",
+    label: "Generic bank decline",
+    retryable: true,
   },
   {
     trigger: "CCREJECT-CVV_F",
     responseCode: "00N7",
-    description: "CVV2_FAILURE_POSSIBLE_RETRY_WITH_CVV",
+    meaning: "CVV2_FAILURE_POSSIBLE_RETRY_WITH_CVV",
+    label: "Security code check failed",
+    retryable: true,
   },
 ];
 
