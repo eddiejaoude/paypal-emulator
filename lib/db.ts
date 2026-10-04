@@ -984,6 +984,13 @@ export async function ensureSchema(db: Client): Promise<void> {
         created_at       TEXT NOT NULL
       )`,
       `CREATE INDEX IF NOT EXISTS idx_al_created_at ON api_logs (created_at DESC)`,
+      // "Which call did PayPal give this debug_id to" — the Requests page's
+      // debug id filter (#354), an equality on a value one call carries. The
+      // only new index that filter set needed: see the note above
+      // getApiLogPage in lib/api-log-store.ts for why method, target and
+      // status have none. NULLs (a call PayPal gave no debug id) never match
+      // `= ?`, so they cost the lookup nothing.
+      `CREATE INDEX IF NOT EXISTS idx_al_debug_id ON api_logs (debug_id)`,
 
       // The explicit resource ids each recorded call names: what links a log
       // row to an order's, a subscription's or a reported transaction's
