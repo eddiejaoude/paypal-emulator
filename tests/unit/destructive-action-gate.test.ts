@@ -89,7 +89,7 @@ vi.mock("@/lib/poller", () => ({ stopPolling: () => stopPolling() }));
 const registerTunnelWebhook = vi.fn(async () => null);
 vi.mock("@/lib/tunnel-webhook", () => ({
   registerTunnelWebhook: () => registerTunnelWebhook(),
-  unregisterTunnelWebhook: vi.fn(async () => {}),
+  unregisterTunnelWebhook: vi.fn(async () => true),
 }));
 
 const setMcpEnabled = vi.fn(async () => {});
