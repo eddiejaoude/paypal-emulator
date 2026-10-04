@@ -4,8 +4,10 @@ import type { Row } from "@libsql/client";
 import { getDb } from "./db";
 import {
   FORWARD_BLOCK_REASONS,
+  isFaultCase,
   type DeliveryOrigin,
   type EventVerification,
+  type FaultCase,
   type ForwardBlockReason,
   type ForwardTrigger,
 } from "./webhook-policy";
@@ -131,6 +133,14 @@ export interface ReceivedEventSummary {
    * errors, so a retroactive "applied" would be a guess.
    */
   processed?: boolean | null;
+  /**
+   * Set when the developer asked Studio for this delivery to go wrong on
+   * purpose (a Test Lab fault case, #359); null for every ordinary delivery.
+   * What makes a deliberately forged or dropped event read as Studio's own
+   * test traffic in the feed, and keeps it out of the handler's acceptance
+   * rate.
+   */
+  faultCase?: FaultCase | null;
 }
 
 /** A stored delivery with the bytes PayPal sent — the drawer's shape. */
@@ -157,7 +167,9 @@ export { MOCK_EVENT_ID_PREFIX, isMockEvent };
  * Envelope id prefix for events fired by the emulator / Sandbox simulator
  * (see buildWebhookEnvelope). Distinct from MOCK_EVENT_ID_PREFIX: these are
  * synthetic deliveries the developer triggered, not seeded samples, and they
- * count as real deliveries everywhere.
+ * count as real deliveries, except a Test Lab fault test (`fault_case`):
+ * the acceptance rate and coverage leave it out, because a handler doing
+ * the right thing with one would otherwise read as failing.
  */
 export const MOCK_DELIVERY_ID_PREFIX = "WH-MOCK-";
 
@@ -221,9 +233,10 @@ const PRUNABLE = `verification NOT IN ('verified', 'studio-signed', 'polled',
 const EVENT_COLUMNS = `id, type, received_at, forwarded, attempts,
   verification, delivery_origin, forward_block_reason, processed_state,
   verification_webhook_id, resource_id, resource_type, related_order_id,
-  related_subscription_id`;
+  related_subscription_id, fault_case`;
 
 function rowToEventSummary(row: Row): ReceivedEventSummary {
+  const fault = row.fault_case ? String(row.fault_case) : "";
   const blocked = row.forward_block_reason
     ? String(row.forward_block_reason)
     : null;
@@ -256,6 +269,9 @@ function rowToEventSummary(row: Row): ReceivedEventSummary {
       row.processed_state === null || row.processed_state === undefined
         ? null
         : Number(row.processed_state) === 1,
+    // An unknown name reads as an ordinary delivery rather than failing
+    // the whole feed read, as parseEnum does for the columns above.
+    faultCase: isFaultCase(fault) ? fault : null,
   };
 }
 
@@ -313,6 +329,7 @@ const INSERT_COLUMN_NAMES = [
   "related_order_id",
   "related_subscription_id",
   "first_seen_at",
+  "fault_case",
 ] as const;
 
 const INSERT_COLUMNS = `(${INSERT_COLUMN_NAMES.join(", ")})`;
@@ -380,6 +397,7 @@ function eventInsertArgs(event: ReceivedEvent) {
     // says it happened. `received_at` is rewritten wholesale by the sample
     // re-base; this is not (see PRESERVED_ON_UPSERT).
     nowIso(),
+    event.faultCase ?? null,
   ];
 }
 
@@ -695,7 +713,7 @@ export interface CoverageStat {
    * payload of this type — see statusFor() in lib/coverage.
    */
   seen: number;
-  /** Real (non-seeded) events of this type received/emitted. */
+  /** Real (non-seeded, non-fault-case) events of this type received/emitted. */
   total: number;
   /** Events the forward target accepted (2xx). */
   accepted: number;
@@ -715,14 +733,17 @@ export interface CoverageStat {
  * excludes seeded MOCK-RCV-* samples — their pre-baked "deliveries" are
  * fixtures, and coverage must reflect the developer's actual handler, not
  * sample history. Emulator/simulator-fired WH-MOCK-* deliveries are real
- * POSTs to the forward target and count. Same rule as lib/webhook-health.
+ * POSTs to the forward target and count — except a Test Lab fault test
+ * (`fault_case`), because a handler doing the right thing with one would
+ * otherwise read as failing. Same rule as lib/webhook-health.
  */
 export async function getCoverageStats(): Promise<CoverageStat[]> {
   const db = await getDb();
   const result = await db.execute({
     sql: `WITH d AS (
             SELECT type,
-                   id NOT LIKE ? ${LIKE_ESCAPE} AS is_real,
+                   (id NOT LIKE ? ${LIKE_ESCAPE} AND fault_case IS NULL)
+                     AS is_real,
                    forwarded,
                    attempts,
                    forward_block_reason,
@@ -1019,6 +1040,11 @@ export async function findEventsByPayloadId(
  *
  * Oldest first: a payment history reads forwards, and the running refund
  * total per sale has to accumulate in delivery order.
+ *
+ * A delivery whose signature FAILED is not part of it. Studio never acts on
+ * a payload it could not authenticate, and the Test Lab's tampered-body and
+ * invalid-signature cases (#359) store exactly that: a forged sale must not
+ * become a payment the subscription's transactions list reports.
  */
 export async function getSubscriptionSaleDeliveries(
   subscriptionId: string,
@@ -1029,12 +1055,14 @@ export async function getSubscriptionSaleDeliveries(
     sql: `WITH sales AS (
             SELECT resource_id FROM webhook_events
              WHERE type = ? AND related_subscription_id = ?
+               AND verification != 'failed'
           )
           SELECT type, raw_body, received_at FROM webhook_events
-           WHERE (type = ? AND related_subscription_id = ?)
+           WHERE verification != 'failed'
+             AND ((type = ? AND related_subscription_id = ?)
               OR (type IN (?, ?)
                   AND json_extract(raw_body, '$.resource.sale_id')
-                      IN (SELECT resource_id FROM sales))
+                      IN (SELECT resource_id FROM sales)))
            ORDER BY received_at ASC`,
     args: [
       WEBHOOK_EVENTS.SALE_COMPLETED,

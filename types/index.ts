@@ -1,6 +1,7 @@
 import type {
   DeliveryOrigin,
   EventVerification,
+  FaultCase,
   ForwardBlockReason,
   ForwardTrigger,
 } from "@/lib/webhook-policy";
@@ -484,6 +485,12 @@ export interface WebhookEvent {
    *           can be claimed. Renders as "Processing history unavailable".
    */
   processed?: boolean | null;
+  /**
+   * The Test Lab fault case this delivery was deliberately made to exercise
+   * (#359), or null for an ordinary delivery. Marks it as Studio-generated
+   * test traffic, and keeps it out of the handler's acceptance rate.
+   */
+  faultCase?: FaultCase | null;
   timestamp: string;
   /**
    * How many times Studio's Retry forward re-sent this delivery. A PayPal

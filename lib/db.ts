@@ -747,7 +747,11 @@ export async function ensureSchema(db: Client): Promise<void> {
         -- whole seeded set; this column is written once, at insert, and the
         -- upsert's SET list excludes it. NULL only on a row migrated in from
         -- before it existed, where reads fall back to received_at.
-        first_seen_at TEXT
+        first_seen_at TEXT,
+        -- The Test Lab fault case this delivery was deliberately made to
+        -- exercise (FaultCase in lib/webhook-policy.ts, #359). NULL for every
+        -- ordinary delivery, which is every row stored before it existed.
+        fault_case TEXT
       )`,
       `CREATE INDEX IF NOT EXISTS idx_we_received_at ON webhook_events (received_at DESC)`,
       `CREATE INDEX IF NOT EXISTS idx_we_type        ON webhook_events (type)`,
@@ -1403,6 +1407,9 @@ export async function ensureSchema(db: Client): Promise<void> {
         WHERE first_seen_at IS NULL`,
     );
   }
+  // Nullable and never backfilled: nothing stored before this build was a
+  // fault case, so NULL is the true answer for every existing row (#359).
+  await addColumn(`ALTER TABLE webhook_events ADD COLUMN fault_case TEXT`);
 
   // The activity watermark starts at the moment this file first opens under
   // a build that has the column, so nothing already stored counts as unseen:

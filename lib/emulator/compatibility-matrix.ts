@@ -828,6 +828,17 @@ const WEBHOOK_PATCH_FAULTS_NOT_COPIED =
   "sandbox stores the change and then answers 404 INVALID_RESOURCE_ID " +
   "(#692, measured; #760 decides each).";
 
+const WEBHOOK_FORGED_TEST_UNKNOWN =
+  "A tampered body or invalid signature Test Lab fault test answers 404 " +
+  "though Studio holds it: Studio built it to fail verification and never " +
+  "applied it, so PayPal would hold no record of it (#359).";
+
+const WEBHOOK_RESEND_FORWARD_POLICY =
+  "A delivery Studio's forward policy refuses, such as one whose signature " +
+  "failed, is refused 403 STUDIO_FORWARD_BLOCKED, a name PayPal does not " +
+  "define: a resend signs the stored body again, validly, so it refuses " +
+  "what Retry forward refuses (#359).";
+
 const TRACKING_ONE_SHIPMENT =
   "Orders v2 tracking only: the standalone /v1/shipping/trackers batch API is " +
   "not served.";
@@ -1329,7 +1340,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
   row({
     operation: "GET /v1/notifications/webhooks-events/{id}",
     ungated: null,
-    differences: [WEBHOOK_NO_DELIVERY],
+    differences: [WEBHOOK_NO_DELIVERY, WEBHOOK_FORGED_TEST_UNKNOWN],
     scenarios: [],
     driftFields: [],
     sandbox: UNVERIFIED,
@@ -1337,7 +1348,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
   row({
     operation: "POST /v1/notifications/webhooks-events/{id}/resend",
     ungated: null,
-    differences: [WEBHOOK_NO_DELIVERY],
+    differences: [WEBHOOK_NO_DELIVERY, WEBHOOK_RESEND_FORWARD_POLICY],
     scenarios: [],
     driftFields: [],
     sandbox: UNVERIFIED,
