@@ -176,6 +176,16 @@ describe("a scalar body", () => {
     expect(answer.body.name).toBe("INVALID_REQUEST");
     expect(answer.body.details).toEqual([MALFORMED]);
   });
+
+  it.each(['"x"', "1", "true"])(
+    "find-eligible-methods answers %s at its measured empty field",
+    async (raw) => {
+      const answer = await send("v2/payments/find-eligible-methods", raw);
+      expect(answer.status).toBe(400);
+      expect(answer.body.name).toBe("INVALID_REQUEST");
+      expect(answer.body.details).toEqual([{ ...MALFORMED, field: "" }]);
+    },
+  );
 });
 
 describe("a null body", () => {
@@ -185,6 +195,28 @@ describe("a null body", () => {
         comparable(await send(path, "")),
       );
     }
+  });
+
+  it.each(["null", "", "   ", undefined])(
+    "find-eligible-methods distinguishes absent-like %s from an object",
+    async (raw) => {
+      const answer = await send("v2/payments/find-eligible-methods", raw);
+      expect(answer.status).toBe(400);
+      expect(answer.body.name).toBe("INVALID_REQUEST");
+      expect(answer.body.details).toEqual([
+        {
+          field: "/",
+          location: "body",
+          issue: "INVALID_PARAMETER_VALUE",
+          description: "The value of a field is invalid.",
+        },
+      ]);
+    },
+  );
+
+  it("find-eligible-methods still accepts an explicit empty object", async () => {
+    const answer = await send("v2/payments/find-eligible-methods", "{}");
+    expect(answer.status).toBe(200);
   });
 
   it("reaches the handler as {}, as a bodiless POST does", async () => {

@@ -171,6 +171,8 @@ export interface EmulatorRequestOptions {
    * (#444).
    */
   headers?: Headers;
+  /** Whether the body is distinct from an absent or explicit `null` body. */
+  bodyPresent?: boolean;
   /**
    * The METADATA of the files a multipart request carried — PayPal's
    * dispute evidence and message endpoints are multipart, with the JSON in
@@ -231,6 +233,12 @@ export async function handleEmulatorRequest(
   // (the token exchange, the approve leg) pass through untouched.
   const refused = specValidationFailure(method, segments, sent, query);
   if (refused) return refused;
+  // This operation owns a measured body envelope that differs from the
+  // generic scalar fallback below, and it distinguishes an absent body from
+  // an explicit empty object. Dispatch it with the parsed value and presence.
+  if (method === "POST" && path === "v2/payments/find-eligible-methods") {
+    return handleFindEligibleMethods(sent, options.bodyPresent ?? true);
+  }
   // A JSON scalar as the whole body (`"x"`, `1`, `true`) is the request
   // deserializer's refusal: `400 INVALID_REQUEST` with
   // `/ MALFORMED_REQUEST_JSON`, on every family sandbox was asked (#707).
@@ -375,13 +383,6 @@ export async function handleEmulatorRequest(
       : segments[2] === "authorizations"
         ? handleGetAuthorization(segments[3])
         : handleGetRefund(segments[3]);
-  }
-
-  // Payments v2 — eligibility. Ungated, so `body` arrives exactly as sent and
-  // the handler owns its refusals, in the envelopes sandbox answers them
-  // with (handlers/payments.ts).
-  if (method === "POST" && path === "v2/payments/find-eligible-methods") {
-    return handleFindEligibleMethods(body);
   }
 
   // Subscriptions — v1 only, exactly like the real API. Accepting v2 here

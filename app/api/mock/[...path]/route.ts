@@ -408,19 +408,21 @@ function jsonObject(text: string): Record<string, unknown> {
 }
 
 /**
- * The parsed request: the JSON body every handler reads, plus the documents
- * a multipart request carried. `documents` is metadata only — name, size and
- * declared type — because that is all a dispute response shows and all
- * Studio has any business keeping.
+ * The parsed request: the JSON body every handler reads, whether it is
+ * distinct from no body, plus the documents a multipart request carried.
+ * `documents` is metadata only: name, size and declared type, because that is
+ * all a dispute response shows and all Studio has any business keeping.
  *
  * `body` is whatever JSON value the request parsed into. An object is the
  * usual case, a JSON Patch body is an array, and a scalar (`"x"`, `1`,
  * `true`) is handed through too: it is the request DESERIALIZER that
  * refuses one, so the gate answers it in the family's own envelope (see
- * `MistypedBody` in lib/emulator/openapi/schema.ts).
+ * `MistypedBody` in lib/emulator/openapi/schema.ts). `bodyPresent` tells the
+ * one route where PayPal distinguishes absent or `null` from `{}`.
  */
 interface ParsedRequest {
   body: unknown;
+  bodyPresent: boolean;
   documents: DisputeDocument[];
 }
 
@@ -430,7 +432,7 @@ async function readBody(
   path: string,
 ): Promise<ParsedRequest | null> {
   if (req.method === "GET" || req.method === "HEAD") {
-    return { body: {}, documents: [] };
+    return { body: {}, bodyPresent: false, documents: [] };
   }
 
   // PayPal's OAuth endpoint is form-encoded — that's how every server SDK
@@ -442,6 +444,7 @@ async function readBody(
   if (FORM_ENCODED_PATHS.has(path) && isFormContentType(contentType)) {
     return {
       body: Object.fromEntries(new URLSearchParams(await req.text())),
+      bodyPresent: true,
       documents: [],
     };
   }
@@ -455,16 +458,17 @@ async function readBody(
     return readMultipartBody(req);
   }
 
-  if (!isJsonContentType(contentType)) return { body: {}, documents: [] };
+  if (!isJsonContentType(contentType)) {
+    return { body: {}, bodyPresent: false, documents: [] };
+  }
   try {
     const text = await req.text();
-    const parsed: unknown = text.trim() ? JSON.parse(text) : null;
-    // No body at all reads as `{}`, and so does a `null` one: sandbox
-    // answers `null` exactly as it answers an empty body, measured for #707
-    // on Orders v2 (create, capture, authorize, PATCH), the capture refund,
-    // the authorization capture, Catalog Products, Billing plans and
-    // subscriptions, Webhooks and Payouts.
-    return { body: parsed ?? {}, documents: [] };
+    const hasJsonText = text.trim().length > 0;
+    const parsed: unknown = hasJsonText ? JSON.parse(text) : null;
+    // Every route but find-eligible-methods reads no body and `null` as `{}`:
+    // sandbox answers both alike on the families measured for #707. The
+    // presence bit lets that one handler reproduce its measured exception.
+    return { body: parsed ?? {}, bodyPresent: parsed !== null, documents: [] };
   } catch {
     return null;
   }
@@ -472,6 +476,7 @@ async function readBody(
 
 async function readMultipartBody(req: Request): Promise<ParsedRequest> {
   let body: Record<string, unknown> = {};
+  let bodyPresent = false;
   const documents: DisputeDocument[] = [];
   try {
     const form = await req.formData();
@@ -480,6 +485,7 @@ async function readMultipartBody(req: Request): Promise<ParsedRequest> {
       // part; a client that gives it a filename arrives as a file. Both are
       // the same JSON part.
       if (field === "input") {
+        bodyPresent = true;
         body = jsonObject(
           typeof value === "string" ? value : await value.text(),
         );
@@ -496,7 +502,7 @@ async function readMultipartBody(req: Request): Promise<ParsedRequest> {
     // A malformed multipart body reads as an empty request, and the
     // handler's own validation answers with PayPal's 400.
   }
-  return { body, documents };
+  return { body, bodyPresent, documents };
 }
 
 /**
@@ -567,6 +573,7 @@ async function routerAnswer(
   path: string,
   segments: string[],
   body: unknown,
+  bodyPresent: boolean,
   documents: DisputeDocument[],
 ): Promise<EmulatorResponse> {
   try {
@@ -581,6 +588,7 @@ async function routerAnswer(
         wantsHtml: req.headers.get("accept")?.includes("text/html") ?? false,
         // Over HTTP the emulator is a PayPal API: the bearer token is checked.
         headers: req.headers,
+        bodyPresent,
         // The files a multipart dispute action carried, as metadata.
         documents,
       },
@@ -736,7 +744,14 @@ async function handle(req: Request): Promise<Response> {
       status,
       body: payload,
       headers,
-    } = await routerAnswer(req, path, segments, parsed.body, parsed.documents);
+    } = await routerAnswer(
+      req,
+      path,
+      segments,
+      parsed.body,
+      parsed.bodyPresent,
+      parsed.documents,
+    );
 
     // Hand the result to a waiting duplicate before shaping our own reply, so
     // it answers from exactly what we produced. Only an outcome the cache
