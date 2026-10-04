@@ -172,11 +172,11 @@ describe("the activity watermark", () => {
     const { countActivityIngestedSince, getActivitySeenAt, markActivitySeen } =
       await import("@/lib/activity-store");
 
-    await seedOfflineData();
+    await seedOfflineData("manual");
     await markActivitySeen();
     const seenAt = await getActivitySeenAt();
 
-    await seedOfflineData();
+    await seedOfflineData("manual");
 
     // The sample events and subscribers the reseed genuinely re-adds are
     // still announced; the payments it merely rewrites are not.

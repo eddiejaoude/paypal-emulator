@@ -90,7 +90,7 @@ const eslintConfig = defineConfig([
               regex: "^@/(?!lib/(mcp(/|$)|sync-data-types$|money$))",
               allowTypeImports: true,
               message:
-                "Static @/ imports are banned in the pure lib/mcp modules (only @/lib/mcp/*, @/lib/sync-data-types and @/lib/money are allowed) — lazy-import via `await import(...)` so the tool registry stays loadable without a database or Next server.",
+                "Static @/ imports are banned in the pure lib/mcp modules (only @/lib/mcp/*, @/lib/sync-data-types and @/lib/money are allowed). Lazy-import via `await import(...)` so the tool registry stays loadable without a database or Next server.",
             },
           ],
         },

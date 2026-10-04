@@ -15,14 +15,14 @@ export default defineCatalog({
   plans: {
     "pro-monthly": {
       product: "studio-pro",
-      name: "Pro — Monthly",
+      name: "Pro monthly",
       interval: { unit: "MONTH", count: 1 },
       prices: { USD: 20, EUR: 19 },
       trial: { days: 14, price: 0 },
     },
     "pro-annual": {
       product: "studio-pro",
-      name: "Pro — Annual",
+      name: "Pro annual",
       interval: { unit: "YEAR", count: 1 },
       prices: { USD: 200, EUR: 190 },
     },

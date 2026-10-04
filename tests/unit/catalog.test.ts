@@ -35,14 +35,14 @@ const SAMPLE = defineCatalog({
   plans: {
     "pro-monthly": {
       product: "studio-pro",
-      name: "Pro — Monthly",
+      name: "Pro monthly",
       interval: { unit: "MONTH", count: 1 },
       prices: { USD: 20, EUR: 19 },
       trial: { days: 14, price: 0 },
     },
     "pro-annual": {
       product: "studio-pro",
-      name: "Pro — Annual",
+      name: "Pro annual",
       interval: { unit: "YEAR", count: 1 },
       prices: { USD: 200 },
     },
@@ -309,7 +309,7 @@ describe("diffCatalog", () => {
     const change = diff.changes.find((c) => c.kind === "plan-update")!;
     expect(change.key).toBe("pro-monthly@USD");
     expect(change.fields).toEqual([
-      { field: "name", from: "Pro (old name)", to: "Pro — Monthly" },
+      { field: "name", from: "Pro (old name)", to: "Pro monthly" },
     ]);
     expect(change.summary).toContain("update name of pro-monthly@USD");
   });
