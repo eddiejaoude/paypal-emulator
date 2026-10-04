@@ -299,10 +299,13 @@ export function legacyRefusal(
  * One failing business rule, in PayPal's `details[]` shape. `field` and
  * `location` are carried when the failure is attributable to one input
  * (PayPal sends them for those, and omits them for state-machine refusals
- * like ORDER_ALREADY_CAPTURED).
+ * like ORDER_ALREADY_CAPTURED). `value` is the offending input as a string,
+ * carried only where PayPal was measured echoing it (#612): sandbox sends
+ * `"42"` for a numeric patch `path`, so the caller stringifies.
  */
 export interface UnprocessableDetail {
   field?: string;
+  value?: string;
   location?: "body" | "path" | "query";
   issue: string;
   description: string;
@@ -323,6 +326,7 @@ export function unprocessableAll(
       name: "UNPROCESSABLE_ENTITY",
       details: details.map((detail) => ({
         ...(detail.field ? { field: detail.field } : {}),
+        ...(detail.value === undefined ? {} : { value: detail.value }),
         ...(detail.location ? { location: detail.location } : {}),
         issue: detail.issue,
         description: detail.description,
@@ -339,7 +343,7 @@ export function unprocessableAll(
 export function unprocessable(
   issue: string,
   description: string,
-  attribution: { field?: string; location?: "body" | "path" | "query" } = {},
+  attribution: Omit<UnprocessableDetail, "issue" | "description"> = {},
 ): EmulatorResponse {
   return unprocessableAll([{ ...attribution, issue, description }]);
 }
@@ -739,12 +743,23 @@ export function buildCapture(input: CaptureInput): Record<string, unknown> {
   };
 }
 
+/**
+ * PayPal's authorization statuses, the ones the emulator reaches. DENIED is a
+ * card the processor refused in the create call: sandbox answers a card
+ * AUTHORIZE order carrying a rejection trigger `201 COMPLETED` with its
+ * authorization DENIED (measured 2026-10-02, #691).
+ * https://developer.paypal.com/docs/api/payments/v2/#definition-authorization_status
+ */
+export type AuthorizationStatus = "CREATED" | "VOIDED" | "CAPTURED" | "DENIED";
+
 export interface AuthorizationInput {
   authorizationId: string;
   orderId?: string;
-  status: "CREATED" | "VOIDED" | "CAPTURED";
+  status: AuthorizationStatus;
   amount: number;
   currency: string;
+  /** The card processor's verdict, as on a capture (see CaptureInput). */
+  processorResponse?: Record<string, string>;
   createTime: string;
   updateTime?: string;
   expirationTime?: string;
@@ -771,6 +786,7 @@ export function buildAuthorization(
     status,
     amount,
     currency,
+    processorResponse,
     createTime,
     updateTime = createTime,
     expirationTime = new Date(
@@ -805,6 +821,7 @@ export function buildAuthorization(
     ...(namesOrder
       ? { supplementary_data: { related_ids: { order_id: orderId } } }
       : {}),
+    ...(processorResponse ? { processor_response: processorResponse } : {}),
     expiration_time: expirationTime,
     create_time: createTime,
     update_time: updateTime,

@@ -42,7 +42,6 @@ import {
   hintText,
   matchViolations,
   singularOf,
-  isRecord,
   optionalFieldOptions,
   plainText,
   refName,
@@ -57,6 +56,7 @@ import type {
   CatalogSchemas,
   ExplorerViolation,
 } from "@/lib/explorer/types";
+import { isRecord } from "@/lib/type-guards";
 
 /**
  * Above this many members an enum grows a typeahead above its select.

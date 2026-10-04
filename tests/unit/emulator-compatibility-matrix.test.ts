@@ -25,8 +25,9 @@
  *    operation the dashboard's sandbox comparison cites.
  *
  * And the rendering rule the issue asked for, which is cheap to state and
- * easy to lose: every cell renders as words. No blank, no dash, and missing
- * evidence reads `not verified`.
+ * easy to lose: every cell renders as words. No blank, no dash, missing
+ * evidence reads `not verified`, and no backtick prints as text or marks an
+ * empty span (#725).
  */
 import { execFileSync } from "node:child_process";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -38,6 +39,7 @@ import {
   MATRIX_FAMILIES,
   MATRIX_TALLY,
   NOT_VERIFIED,
+  cellSpans,
   matrixCells,
   matrixRowFor,
   type MatrixRow,
@@ -422,51 +424,28 @@ describe("the sandbox comparison column", () => {
 
   it("answers item 7 of issue #283 with rows rather than an absence", () => {
     // The money path. Since #624 a card create captures at sandbox, so the
-    // capture, its refund and the tracker routes carry a comparison. The
-    // authorization path does not, because sandbox authorizes a card order
-    // in its create call and the emulator does not (#691), and the page
-    // says those three rows are `not verified` and why. The guard asks for
-    // the same split, so a row that loses its reason, or a run that closes
-    // one without the page being rewritten, fails here.
+    // capture, its refund and the tracker routes carry a comparison; since
+    // #691 a card create authorizes there and here alike, so the
+    // authorization's capture, void and read carry one too, and so does the
+    // order's authorize route, through the refusal sandbox answers a card
+    // order that already authorized.
     const moneyPath = [
-      ["POST", ["v2", "checkout", "orders", "ORDER-1", "authorize"], false],
-      [
-        "POST",
-        ["v2", "payments", "authorizations", "AUTH-1", "capture"],
-        false,
-      ],
-      ["POST", ["v2", "payments", "authorizations", "AUTH-1", "void"], false],
-      ["POST", ["v2", "checkout", "orders", "ORDER-1", "capture"], true],
-      ["POST", ["v2", "payments", "captures", "CAP-1", "refund"], true],
+      ["POST", ["v2", "checkout", "orders", "ORDER-1", "authorize"]],
+      ["POST", ["v2", "payments", "authorizations", "AUTH-1", "capture"]],
+      ["POST", ["v2", "payments", "authorizations", "AUTH-1", "void"]],
+      ["GET", ["v2", "payments", "authorizations", "AUTH-1"]],
+      ["POST", ["v2", "checkout", "orders", "ORDER-1", "capture"]],
+      ["POST", ["v2", "payments", "captures", "CAP-1", "refund"]],
     ] as const;
-    for (const [method, segments, compared] of moneyPath) {
+    for (const [method, segments] of moneyPath) {
       const row = matrixRowFor(method, segments);
       expect(row, `${method} /${segments.join("/")}`).not.toBeNull();
       if (row === null) continue;
-      expect(row.sandbox.kind, row.operation).toBe(
-        compared ? "compared" : "not-verified",
+      expect(row.sandbox.kind, row.operation).toBe("compared");
+      expect(matrixCells(row).at(-1), row.operation).not.toContain(
+        NOT_VERIFIED,
       );
-      const cell = matrixCells(row).at(-1) ?? "";
-      if (!compared) {
-        expect(cell, row.operation).toContain(NOT_VERIFIED);
-        expect(cell, row.operation).toContain("#691");
-      }
     }
-
-    // The other direction, which the first version of this guard left open:
-    // a fourth row carrying the authorization reason, or one of these three
-    // losing it, both passed the loop above while making the page's count
-    // wrong (found in review of the first version).
-    const naming = COMPATIBILITY_MATRIX.filter((row) =>
-      (matrixCells(row).at(-1) ?? "").includes("#691"),
-    ).map((row) => `${row.operation} ${row.sandbox.kind}`);
-    expect(naming.sort()).toEqual(
-      [
-        "POST /v2/checkout/orders/{id}/authorize not-verified",
-        "POST /v2/payments/authorizations/{id}/capture not-verified",
-        "POST /v2/payments/authorizations/{id}/void not-verified",
-      ].sort(),
-    );
   });
 });
 
@@ -491,6 +470,22 @@ describe("how every cell reads", () => {
       // A dash is never a value: an empty field says the word instead.
       expect(text.trim(), where).not.toBe("-");
       expect(text, where).not.toMatch(/[—–]/);
+    }
+  });
+
+  it("leaves no backtick to print as text and no empty code span (#725)", () => {
+    // The evidence prose marks code with Markdown backticks and the page draws
+    // each pair as `<code>`. A backtick with no partner stays in the prose,
+    // where a reader would see it, and an empty pair draws an empty `<code>`
+    // where a word was dropped, so this names the cell that carries either.
+    for (const { row, column, text } of CELLS) {
+      const where = `${row.operation} — ${column}`;
+      const spans = cellSpans(text);
+      expect(spans.map((span) => span.text).join(""), where).not.toContain("`");
+      expect(
+        spans.filter((span) => span.kind === "code" && span.text === ""),
+        where,
+      ).toEqual([]);
     }
   });
 
@@ -541,5 +536,56 @@ describe("how every cell reads", () => {
       if (row.scenarios.length === 0) continue;
       expect(matrixCells(row)[4], row.operation).not.toBe("none");
     }
+  });
+});
+
+describe("how a cell splits into prose and code", () => {
+  it.each([
+    [
+      "no backtick: one prose span",
+      "204 No Content",
+      [["prose", "204 No Content"]],
+    ],
+    [
+      "a pair inside prose",
+      "a `replace` of it",
+      [
+        ["prose", "a "],
+        ["code", "replace"],
+        ["prose", " of it"],
+      ],
+    ],
+    [
+      "code at both ends: no empty prose span",
+      "`/op` to `/0/op`",
+      [
+        ["code", "/op"],
+        ["prose", " to "],
+        ["code", "/0/op"],
+      ],
+    ],
+    [
+      "an unpaired backtick stays in the prose, for the guard to catch",
+      "`from` then ` alone",
+      [
+        ["code", "from"],
+        ["prose", " then ` alone"],
+      ],
+    ],
+    [
+      "an empty pair stays as an empty code span, for the guard to catch",
+      "a `` b",
+      [
+        ["prose", "a "],
+        ["code", ""],
+        ["prose", " b"],
+      ],
+    ],
+    ["one lone backtick", "`", [["prose", "`"]]],
+    ["the empty string", "", []],
+  ])("%s", (_, cell, spans) => {
+    expect(cellSpans(cell).map(({ kind, text }) => [kind, text])).toEqual(
+      spans,
+    );
   });
 });

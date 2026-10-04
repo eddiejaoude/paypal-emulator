@@ -15,7 +15,6 @@ import { describe, expect, it } from "vitest";
 import {
   blankRequiredFields,
   fieldKind,
-  isRecord,
   matchViolations,
   optionalFieldOptions,
   plainText,
@@ -397,15 +396,5 @@ describe("plainText", () => {
   it("answers an empty string for empty prose", () => {
     expect(plainText("")).toBe("");
     expect(plainText("<p></p>")).toBe("");
-  });
-});
-
-describe("isRecord", () => {
-  it("separates an object a form can index from everything else", () => {
-    expect(isRecord({})).toBe(true);
-    expect(isRecord([])).toBe(false);
-    expect(isRecord(null)).toBe(false);
-    expect(isRecord("x")).toBe(false);
-    expect(isRecord(undefined)).toBe(false);
   });
 });

@@ -194,6 +194,26 @@ test.describe("Test Lab", () => {
     await expect(knownOrders).toHaveValue("");
   });
 
+  test("hands a documented test scenario for an order step to the API Explorer", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/sandbox");
+    await page.getByText("Test scenarios for this call").first().click();
+    await page
+      .getByLabel("Test scenario", { exact: true })
+      .first()
+      .selectOption({ label: "Expired card" });
+    await expect(
+      page.getByTestId("test-lab-create-scenario-expected"),
+    ).toContainText("5400 (EXPIRED_CARD)");
+
+    await page.getByRole("link", { name: "Open in API Explorer" }).click();
+    await expect(page).toHaveURL(/\/dashboard\/explorer\?op=/);
+    await expect(page.getByLabel("Test scenario", { exact: true })).toHaveValue(
+      "decline-CCREJECT-EC",
+    );
+  });
+
   test("sandbox account logins are a link, not a second copy of the Accounts page", async ({
     page,
   }) => {

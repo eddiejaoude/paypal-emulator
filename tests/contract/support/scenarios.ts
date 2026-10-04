@@ -9,13 +9,13 @@
  * `201 COMPLETED` and a captured payment (three creates for #433, then a
  * capture, refund, card authorize, authorization capture and void probed for
  * #624), so the Orders v2 scenario now captures an order through a card,
- * tracks it and refunds it. Whether that rests on Advanced Credit and Debit
- * Card being enabled on the app or on sandbox accepting a card without it,
- * the API cannot tell; the dashboard can, and nobody has read it yet.
- * What is still absent: a successful `/capture` or `/authorize` on an
- * order, which needs the buyer approval sandbox cannot give, and the
- * authorization path, because sandbox authorizes a card AUTHORIZE order in
- * its create call and the emulator does not (#691).
+ * tracks it and refunds it. #691 added the authorization path once the
+ * emulator authorized a card AUTHORIZE order in its create call as sandbox
+ * does. Whether that rests on Advanced Credit and Debit Card being enabled
+ * on the app or on sandbox accepting a card without it, the API cannot tell;
+ * the dashboard can, and nobody has read it yet. What is still absent: a
+ * successful `/capture` or `/authorize` on an order, which needs the buyer
+ * approval sandbox cannot give.
  *
  * Two rules for writing a step's `expect`:
  *
@@ -224,13 +224,13 @@ const CONTRACT_CARD = {
 
 /**
  * The first entry of a list inside the order's first purchase unit
- * (`payments.captures`, `shipping.trackers`), or a failure that says what was
- * there instead.
+ * (`payments.captures`, `payments.authorizations`, `shipping.trackers`), or a
+ * failure that says what was there instead.
  */
 function firstInUnit(
   exchange: ContractExchange,
   parent: "payments" | "shipping",
-  list: "captures" | "trackers",
+  list: "captures" | "authorizations" | "trackers",
 ): Record<string, unknown> {
   const units = object(exchange).purchase_units;
   const unit: unknown = Array.isArray(units) ? units[0] : undefined;
@@ -250,6 +250,25 @@ function firstInUnit(
     );
   }
   return first as Record<string, unknown>;
+}
+
+/**
+ * `purchase_units[0].amount.currency_code`, through guards: a body that
+ * dropped any level of it reads as `undefined` and fails the assertion that
+ * asked for it.
+ */
+function firstUnitCurrency(exchange: ContractExchange): unknown {
+  const units = object(exchange).purchase_units;
+  const unit: unknown = Array.isArray(units) ? units[0] : undefined;
+  const amount: unknown =
+    typeof unit === "object" && unit !== null && "amount" in unit
+      ? unit.amount
+      : undefined;
+  return typeof amount === "object" &&
+    amount !== null &&
+    "currency_code" in amount
+    ? amount.currency_code
+    : undefined;
 }
 
 /** A required string id on a nested entry, or a failure naming where. */
@@ -632,6 +651,78 @@ const orderSteps: ScenarioStep[] = [
     },
   },
   {
+    name: "create an order with a three-decimal amount",
+    request: (context) => ({
+      method: "POST",
+      path: "/v2/checkout/orders",
+      json: {
+        intent: "CAPTURE",
+        purchase_units: [
+          {
+            reference_id: "default",
+            amount: { currency_code: "USD", value: "12.345" },
+          },
+        ],
+      },
+      requestId: context.requestId("order-three-decimals"),
+    }),
+    expect: (exchange) => {
+      // A well-formed decimal is past the 400 rules on Orders v2, so the
+      // places are a business refusal: 422 DECIMAL_PRECISION on the value,
+      // not 400 INVALID_PARAMETER_SYNTAX (credentialed, 2026-10-02, #748).
+      expect(exchange.status).toBe(422);
+      expect(text(exchange, "name")).toBe("UNPROCESSABLE_ENTITY");
+      expect(issues(exchange)).toContainEqual({
+        field: "/purchase_units/@reference_id=='default'/amount/value",
+        issue: "DECIMAL_PRECISION",
+      });
+      expectDebugId(exchange);
+    },
+    knownDrift: knownDriftFor("create an order with a three-decimal amount"),
+  },
+  {
+    name: "create an order with a lower-case currency code",
+    request: (context) => ({
+      method: "POST",
+      path: "/v2/checkout/orders",
+      json: {
+        intent: "CAPTURE",
+        purchase_units: [
+          {
+            reference_id: "default",
+            amount: { currency_code: "usd", value: "10.00" },
+          },
+        ],
+      },
+      requestId: context.requestId("order-lower-case-currency"),
+      headers: REPRESENTATION,
+    }),
+    expect: (exchange) => {
+      // 201, where Subscriptions v1 refuses the same value (#228): sandbox
+      // takes the code in either case on Orders v2 and answers it
+      // upper-cased (#741, credentialed). The emulator refused it with
+      // `/amount/currency_code INVALID_PARAMETER_SYNTAX` until #741.
+      expect(exchange.status).toBe(201);
+      expect(text(exchange, "status")).toBe("CREATED");
+      expect(firstUnitCurrency(exchange)).toBe("USD");
+    },
+    capture: (exchange, context) => {
+      context.set("lowerCaseOrderId", text(exchange, "id"));
+    },
+  },
+  {
+    name: "read the lower-case order back",
+    request: (context) => ({
+      method: "GET",
+      path: `/v2/checkout/orders/${context.get("lowerCaseOrderId")}`,
+    }),
+    expect: (exchange) => {
+      // The code is stored upper-cased, not only echoed so by the create.
+      expect(exchange.status).toBe(200);
+      expect(firstUnitCurrency(exchange)).toBe("USD");
+    },
+  },
+  {
     name: "read an order id PayPal never issued",
     request: () => ({
       method: "GET",
@@ -917,7 +1008,163 @@ const orderSteps: ScenarioStep[] = [
       "refund a capture that is already fully refunded",
     ),
   },
+  // ── The authorization path a card reaches without a buyer (#691) ─────────
+  //
+  // Sandbox authorizes an AUTHORIZE order that names a card in its create
+  // call, the way it captures a CAPTURE one, and refuses a later
+  // `/authorize` with ORDER_ALREADY_AUTHORIZED (measured 2026-10-01 for
+  // #624 and 2026-10-02 for #691). PayPal's card testing page tells an
+  // integration to make that refused call ("Authorize payment", steps 1
+  // and 2), which is why the refusal is a step. One authorization is read
+  // and captured; a second is voided, because a captured one cannot be.
+  cardAuthorizeCreate(
+    "create an AUTHORIZE order paid with a card",
+    "cardAuthOrderId",
+    "cardAuthorizationId",
+  ),
+  {
+    name: "authorize an order the card has already authorized",
+    request: (context) => ({
+      method: "POST",
+      path: `/v2/checkout/orders/${context.get("cardAuthOrderId")}/authorize`,
+      json: {},
+      requestId: context.requestId("order-card-authorize-again"),
+    }),
+    expect: (exchange) => {
+      expect(exchange.status).toBe(422);
+      expect(text(exchange, "name")).toBe("UNPROCESSABLE_ENTITY");
+      expect(issues(exchange).map((detail) => detail.issue)).toContain(
+        "ORDER_ALREADY_AUTHORIZED",
+      );
+      expectDebugId(exchange);
+    },
+  },
+  {
+    name: "read the authorization",
+    request: (context) => ({
+      method: "GET",
+      path: `/v2/payments/authorizations/${context.get("cardAuthorizationId")}`,
+    }),
+    expect: (exchange, context) => {
+      expect(exchange.status).toBe(200);
+      expect(text(exchange, "id")).toBe(context.get("cardAuthorizationId"));
+      expect(text(exchange, "status")).toBe("CREATED");
+      // The two links the rest of the flow follows.
+      expect(linkRels(exchange)).toContain("capture");
+      expect(linkRels(exchange)).toContain("void");
+    },
+    knownDrift: knownDriftFor("read the authorization"),
+  },
+  {
+    name: "capture the authorization",
+    request: (context) => ({
+      method: "POST",
+      path: `/v2/payments/authorizations/${context.get("cardAuthorizationId")}/capture`,
+      json: {},
+      requestId: context.requestId("order-card-authorization-capture"),
+      headers: REPRESENTATION,
+    }),
+    expect: (exchange) => {
+      expect(exchange.status).toBe(201);
+      expect(text(exchange, "id")).not.toBe("");
+      expect(text(exchange, "status")).toBe("COMPLETED");
+      expect(linkRels(exchange)).toContain("refund");
+    },
+    capture: (exchange, context) => {
+      const captureId = text(exchange, "id");
+      // The authorization capture moved sandbox money, so the run gives it
+      // back on the way out, as it does the card capture above.
+      context.cleanup.push({
+        description: "refund the authorization capture",
+        request: {
+          method: "POST",
+          path: `/v2/payments/captures/${captureId}/refund`,
+          json: {},
+          requestId: context.requestId("cleanup-authorization-refund"),
+        },
+        tolerate: [422],
+      });
+    },
+    knownDrift: knownDriftFor("capture the authorization"),
+  },
+  cardAuthorizeCreate(
+    "create a second AUTHORIZE order paid with a card, to void",
+    "cardVoidOrderId",
+    "cardVoidAuthorizationId",
+  ),
+  {
+    name: "void the authorization",
+    request: (context) => ({
+      method: "POST",
+      path: `/v2/payments/authorizations/${context.get("cardVoidAuthorizationId")}/void`,
+      requestId: context.requestId("order-card-authorization-void"),
+    }),
+    expect: (exchange) => {
+      // 204 with no body unless the request asks for the representation.
+      expect(exchange.status).toBe(204);
+      expect(exchange.body).toBeNull();
+    },
+  },
 ];
+
+/**
+ * A card AUTHORIZE create, which sandbox authorizes in the call: `201
+ * COMPLETED`, order links reduced to `self`, and the authorization CREATED
+ * inside the purchase unit. Two steps send it, one for the authorization
+ * that is captured and one for the authorization that is voided, so each
+ * `context` key names which.
+ */
+function cardAuthorizeCreate(
+  name: string,
+  orderKey: string,
+  authorizationKey: string,
+): ScenarioStep {
+  return {
+    name,
+    request: (context) => ({
+      method: "POST",
+      path: "/v2/checkout/orders",
+      json: {
+        ...orderBody("AUTHORIZE"),
+        payment_source: { card: CONTRACT_CARD },
+      },
+      requestId: context.requestId(`${orderKey}-create`),
+      headers: REPRESENTATION,
+    }),
+    expect: (exchange) => {
+      expect(exchange.status).toBe(201);
+      // The order is COMPLETED and the authorization inside it CREATED: the
+      // authorization's own status is what an integration branches on,
+      // because a denied card answers COMPLETED at the order level too.
+      expect(text(exchange, "status")).toBe("COMPLETED");
+      const authorization = firstInUnit(exchange, "payments", "authorizations");
+      expect(authorization.status).toBe("CREATED");
+      expect(idOf(authorization, "authorizations[0]")).not.toBe("");
+      expect(linkRels(exchange)).toEqual(["self"]);
+    },
+    capture: (exchange, context) => {
+      context.set(orderKey, text(exchange, "id"));
+      const authorizationId = idOf(
+        firstInUnit(exchange, "payments", "authorizations"),
+        "authorizations[0]",
+      );
+      context.set(authorizationKey, authorizationId);
+      // An authorization the run never captured or voided holds sandbox
+      // funds for 29 days, so void it on the way out. Once the step has
+      // captured or voided it this answers 422, the normal outcome.
+      context.cleanup.push({
+        description: `void ${authorizationKey}`,
+        request: {
+          method: "POST",
+          path: `/v2/payments/authorizations/${authorizationId}/void`,
+          requestId: context.requestId(`cleanup-${authorizationKey}-void`),
+        },
+        tolerate: [422],
+      });
+    },
+    knownDrift: knownDriftFor(name),
+  };
+}
 
 export const ordersScenario: Scenario = {
   name: "Orders v2",

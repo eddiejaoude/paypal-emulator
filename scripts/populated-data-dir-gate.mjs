@@ -88,6 +88,8 @@ async function seed(dataDir) {
 
   const client = createClient({ url: `file:${join(dataDir, "offline.db")}` });
   try {
+    // Column for column what lib/db.ts creates, `trigger` included (#334),
+    // so the seeded file is one the app itself could have written.
     await client.execute(
       `CREATE TABLE IF NOT EXISTS sync_runs (
         id          TEXT PRIMARY KEY,
@@ -96,13 +98,14 @@ async function seed(dataDir) {
         success     INTEGER NOT NULL DEFAULT 1,
         error       TEXT,
         counts      TEXT NOT NULL DEFAULT '{}',
-        kind        TEXT NOT NULL DEFAULT 'sync'
+        kind        TEXT NOT NULL DEFAULT 'sync',
+        trigger     TEXT NOT NULL DEFAULT 'manual'
       )`,
     );
     for (const [id, startedAt, success] of SEEDED_RUNS)
       await client.execute({
-        sql: "INSERT INTO sync_runs (id, started_at, finished_at, success) VALUES (?, ?, ?, ?)",
-        args: [id, startedAt, startedAt, success],
+        sql: "INSERT INTO sync_runs (id, started_at, finished_at, success, trigger) VALUES (?, ?, ?, ?, ?)",
+        args: [id, startedAt, startedAt, success, "manual"],
       });
   } finally {
     // Checkpointed and closed before the fingerprint, so the -wal and -shm

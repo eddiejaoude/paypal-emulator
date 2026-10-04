@@ -447,3 +447,96 @@ async function firstSeenAt(rowKey: string): Promise<string | null> {
   const value = result.rows[0]?.first_seen_at;
   return value == null ? null : String(value);
 }
+
+describe("a payment PayPal confirmed in a capture event (#334)", () => {
+  it("is listed but counted nowhere: not gross, refunds, fees, completed or customer totals", async () => {
+    await store.insertPayment(
+      order({ id: ORDER_ID, amount: 42, status: "COMPLETED", fee: -1.52 }),
+      "webhook",
+    );
+
+    const { revenue, completedPayments } = await store.getPaymentAggregates();
+    expect(revenue).toEqual([]);
+    expect(completedPayments).toBe(0);
+    const records = await store.getCustomerRecords("buyer@example.com");
+    expect(records.spend).toEqual([]);
+    expect(records.totals.completedPayments).toBe(0);
+    const [summary] = await store.getCustomerSummariesPage(10, 0);
+    expect(summary?.spend).toEqual([]);
+    expect(summary?.completedPaymentCount).toBe(0);
+    expect((await store.getPaymentsPage(10, 0)).map((p) => p.id)).toEqual([
+      ORDER_ID,
+    ]);
+  });
+
+  it("is replaced by the reporting row naming its order with ODR, which inherits its ingest time", async () => {
+    await store.insertPayment(order({ id: ORDER_ID }), "webhook");
+    const before = await firstSeenAt(ORDER_ID);
+
+    await store.replacePayments(
+      [
+        reportingRow({
+          id: "TXN-PUBLISHED",
+          paypalReferenceId: ORDER_ID,
+          paypalReferenceType: "ODR",
+        }),
+      ],
+      "reporting",
+      ["reporting"],
+    );
+
+    expect(await store.getPaymentById(ORDER_ID)).toBeNull();
+    expect(await firstSeenAt("TXN-PUBLISHED")).toBe(before);
+  });
+
+  it("boundary: stays when the reporting row names no order", async () => {
+    await store.insertPayment(order({ id: ORDER_ID }), "webhook");
+
+    await store.replacePayments(
+      [reportingRow({ id: "TXN-BARE" })],
+      "reporting",
+      ["reporting"],
+    );
+
+    expect(await store.getPaymentById(ORDER_ID)).toMatchObject({
+      source: "webhook",
+    });
+  });
+});
+
+describe("provenance only moves up (#334)", () => {
+  // The rule is in the upsert, so it holds whichever writer comes second.
+  it.each([
+    ["proxy", "webhook", "webhook"],
+    ["orders_api", "webhook", "webhook"],
+    ["webhook", "proxy", "webhook"],
+    ["webhook", "orders_api", "webhook"],
+    ["proxy", "orders_api", "orders_api"],
+    ["emulator", "webhook", "emulator"],
+    ["webhook", "emulator", "emulator"],
+  ] as const)("%s then %s leaves %s", async (first, second, expected) => {
+    await store.insertPayment(
+      order({ id: ORDER_ID, status: "APPROVED" }),
+      first,
+    );
+    await store.insertPayment(
+      order({ id: ORDER_ID, status: "COMPLETED" }),
+      second,
+    );
+
+    const row = await store.getPaymentById(ORDER_ID);
+    expect(row?.source).toBe(expected);
+    // Only the provenance is protected: the later answer's fields land.
+    expect(row?.status).toBe("COMPLETED");
+  });
+
+  it("keeps the first ingest time through every rewrite", async () => {
+    await store.insertPayment(order({ id: ORDER_ID }), "proxy");
+    const before = await firstSeenAt(ORDER_ID);
+
+    await store.insertPayment(order({ id: ORDER_ID }), "webhook");
+    await store.insertPayment(order({ id: ORDER_ID }), "proxy");
+
+    expect(await firstSeenAt(ORDER_ID)).toBe(before);
+  });
+});

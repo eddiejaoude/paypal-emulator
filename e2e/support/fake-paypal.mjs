@@ -210,6 +210,14 @@ function reportedOrderRow(order, at) {
 }
 
 /**
+ * When the canned plans and the registered endpoint were "created": once, at
+ * boot. PayPal's create_time names when a resource was made, not when it was
+ * listed, and a value that moved on every GET made every re-sync of an
+ * unchanged list a change, so each one refreshed every open tab (#334).
+ */
+const LISTED_CREATE_TIME = new Date().toISOString();
+
+/**
  * The canned plans list. The INACTIVE plan is here on purpose: the dashboard
  * sync filters by status itself (fetchPayPalPlans), so a fixture with only
  * ACTIVE plans would leave that filter unproven.
@@ -232,7 +240,7 @@ function plansPage() {
         status: "ACTIVE",
         product_id: "PROD-FAKE",
         billing_cycles: cycles("31.00"),
-        create_time: new Date().toISOString(),
+        create_time: LISTED_CREATE_TIME,
       },
       {
         id: "P-FAKE-INACTIVE",
@@ -240,7 +248,7 @@ function plansPage() {
         status: "INACTIVE",
         product_id: "PROD-FAKE",
         billing_cycles: cycles("9.00"),
-        create_time: new Date().toISOString(),
+        create_time: LISTED_CREATE_TIME,
       },
     ],
   };
@@ -254,7 +262,7 @@ function webhooksList() {
         id: "WH-FAKE-ENDPOINT",
         url: "https://fake-app.example.com/api/webhooks/paypal",
         event_types: webhookEvents.map((name) => ({ name })),
-        create_time: new Date().toISOString(),
+        create_time: LISTED_CREATE_TIME,
       },
     ],
   };

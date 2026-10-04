@@ -1,6 +1,7 @@
 import {
   MATRIX_BY_FAMILY,
   MATRIX_COLUMNS,
+  cellSpans,
   matrixCells,
 } from "@/lib/emulator/compatibility-matrix";
 
@@ -9,11 +10,13 @@ import {
  * lib/emulator/compatibility-matrix.ts: one table per PayPal API, one row per
  * operation the emulator serves, and every cell the words that module answers.
  * Nothing is formatted here that the module does not already say, so the page
- * and tests/unit/emulator-compatibility-matrix.test.ts cannot disagree.
+ * and tests/unit/emulator-compatibility-matrix.test.ts cannot disagree: the
+ * one piece of markup, a backticked code span in the evidence prose, is split
+ * out by the module's `cellSpans` and only drawn here (#725).
  *
- * The classes mirror the `h2`/`table` mappings in `mdx-components.tsx`, the
- * way components/docs/feature-matrix.tsx does: this sits inside an MDX page,
- * and a raw `<table>` gets none of them. Each table is tied to its heading
+ * The classes mirror the `h2`/`table`/`code` mappings in `mdx-components.tsx`,
+ * the way components/docs/feature-matrix.tsx does: this sits inside an MDX
+ * page, and a raw `<table>` gets none of them. Each table is tied to its heading
  * with `aria-labelledby`, and the operation is the row's own header, so a
  * screen reader announces "POST /v2/checkout/orders" before reading a cell
  * rather than leaving six unlabelled strings in a row.
@@ -73,7 +76,18 @@ export function CompatibilityMatrix() {
                             key={MATRIX_COLUMNS[index + 1] ?? index}
                             className="border-b border-zinc-800/60 px-4 py-2.5 align-top text-xs text-zinc-400"
                           >
-                            {cell}
+                            {cellSpans(cell).map((span, spanIndex) =>
+                              span.kind === "code" ? (
+                                <code
+                                  key={spanIndex}
+                                  className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-[0.85em] text-zinc-200"
+                                >
+                                  {span.text}
+                                </code>
+                              ) : (
+                                span.text
+                              ),
+                            )}
                           </td>
                         ))}
                       </tr>

@@ -17,6 +17,7 @@ import type {
   CatalogSchemas,
   ExplorerViolation,
 } from "@/lib/explorer/types";
+import { isRecord } from "@/lib/type-guards";
 
 const REF_PREFIX = "#/components/schemas/";
 
@@ -58,19 +59,6 @@ export type FieldKind =
   | "boolean"
   /** `type` published as a LIST, which is "any JSON value". See `fieldKind`. */
   | "json";
-
-/**
- * The one record guard the Explorer form pair shares.
- *
- * A draft body is arbitrary developer-authored JSON, so there is no parsed
- * type to consume here: every node the renderer walks is `unknown` until this
- * proves it can be indexed. Exported rather than repeated in the renderer,
- * because two copies of a narrowing guard is how the two files start
- * disagreeing about what an object is.
- */
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 /**
  * What a node IS, once its `$ref` and `allOf` are gone.

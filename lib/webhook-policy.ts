@@ -193,6 +193,129 @@ export function decideForward(input: {
   return { forward: false, blockReason, overridden: false };
 }
 
+// ─── Studio-generated fault cases (#359) ─────────────────────────────────────
+
+/**
+ * A delivery the developer asked Studio to get wrong, from the Test Lab, so a
+ * handler's recovery and rejection paths can be exercised on demand. PayPal's
+ * own simulator cannot do this: its events are tied to no app or real
+ * transaction, cannot be resent, and cannot be checked through the postback
+ * endpoint (https://developer.paypal.com/api/rest/webhooks/simulator).
+ *
+ *   dropped            recorded, never sent: the event PayPal did not deliver.
+ *   receiver-timeout   sent with a short, bounded deadline, so a slow handler
+ *                      is cut off the way an unanswered delivery is.
+ *   stale-timestamp    validly signed, but PAYPAL-TRANSMISSION-TIME is old.
+ *   tampered-body      signed over one body, sent with another.
+ *   invalid-signature  the body is untouched; the signature is not one the
+ *                      signing certificate made.
+ *
+ * Always local and always Studio's own traffic: none of these touch PayPal,
+ * the tunnel, or a delivery Studio received from anyone else.
+ */
+export type FaultCase =
+  | "dropped"
+  | "receiver-timeout"
+  | "stale-timestamp"
+  | "tampered-body"
+  | "invalid-signature";
+
+export interface FaultCaseInfo {
+  /** The short name the feed's chip carries. */
+  label: string;
+  /** What Studio did, in full. Shown in the drawer. */
+  detail: string;
+  /**
+   * The case exists to test a REFUSAL: what it sends does not verify, and a
+   * correct handler refuses it. These are the only deliveries Studio sends
+   * that its own forward policy refuses (see decideFaultForward).
+   */
+  testsRefusal: boolean;
+}
+
+export const FAULT_CASES: Record<FaultCase, FaultCaseInfo> = {
+  dropped: {
+    label: "dropped",
+    detail:
+      "When this test was fired, Studio recorded the event and sent " +
+      "nothing, as if PayPal never delivered it. Studio's stored data " +
+      "moved anyway, so your app has to notice the missing event and read " +
+      "the resource to recover. Retry forward, in this event's drawer on " +
+      "the Webhooks page, is an ordinary delivery of the same event id.",
+    testsRefusal: false,
+  },
+  "receiver-timeout": {
+    label: "receiver timeout",
+    detail:
+      "Studio gave your app the " +
+      "deadline chosen in the Test Lab and recorded what it observed. PayPal " +
+      "treats a delivery it gets no answer to as failed and delivers the " +
+      "same event again. Retry forward, in this event's drawer on the " +
+      "Webhooks page, delivers the same event id again.",
+    testsRefusal: false,
+  },
+  "stale-timestamp": {
+    label: "stale timestamp",
+    detail:
+      "The signature is valid, but " +
+      "PAYPAL-TRANSMISSION-TIME is an hour before the delivery. Only a " +
+      "handler that checks the transmission time refuses it.",
+    testsRefusal: false,
+  },
+  "tampered-body": {
+    label: "tampered body",
+    detail:
+      "Studio signed the original " +
+      "body, then changed the amount (or the summary, for an event with no " +
+      "amount) and sent the changed body with the original signature. A " +
+      "handler that verifies the signature refuses it.",
+    testsRefusal: true,
+  },
+  "invalid-signature": {
+    label: "invalid signature",
+    detail:
+      "The body is untouched, but " +
+      "PAYPAL-TRANSMISSION-SIG was not made by the signing certificate. A " +
+      "handler that verifies the signature refuses it.",
+    testsRefusal: true,
+  },
+};
+
+/** True for the fault-case names, and for nothing else a caller can send. */
+export function isFaultCase(value: string): value is FaultCase {
+  return Object.hasOwn(FAULT_CASES, value);
+}
+
+/**
+ * Whether a fault case may send what it built, judged by the SAME rule every
+ * other delivery is: the policy's own verdict for a local delivery with this
+ * verification. Only a case that exists to test the refusal itself sends a
+ * delivery that verdict refuses, only for a FAILED signature (the refusal
+ * such a case is about), and `blockReason` still records the refusal so the
+ * feed can say so. `overridden` stays false: that flag means the
+ * STUDIO_FORWARD_UNVERIFIED bypass, which is not involved here.
+ *
+ * Why sending those is safe when relaying a forged tunnel delivery is not:
+ * Studio built this payload itself, on this machine, for the developer's own
+ * handler. The fail-closed rule exists so Studio never becomes a delivery
+ * mechanism for somebody ELSE's forgery.
+ */
+export function decideFaultForward(
+  fault: FaultCase,
+  verification: EventVerification,
+): ForwardDecision {
+  const blockReason = forwardBlockReason(verification, "local");
+  if (!blockReason) {
+    return { forward: true, blockReason: null, overridden: false };
+  }
+  return {
+    forward:
+      FAULT_CASES[fault].testsRefusal && blockReason === "signature-failed",
+    blockReason,
+    overridden: false,
+  };
+}
+
 /** The environment variable that requests the bypass. */
 export const UNVERIFIED_FORWARD_ENV = "STUDIO_FORWARD_UNVERIFIED";
 

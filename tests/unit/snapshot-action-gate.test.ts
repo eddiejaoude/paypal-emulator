@@ -110,6 +110,9 @@ const ALLOWED: Readonly<Record<string, string>> = {
   updateChaosSettings: "stores the emulator's chaos settings",
   updateCassetteMode: "stores the proxy's cassette mode",
   updateCassetteStrict: "stores the proxy's cassette strictness",
+  saveRequestViewAction:
+    "stores a named filter query in state.json, read on the Requests page",
+  deleteRequestViewAction: "removes a named filter query from state.json",
   removeCassette: "deletes a cassette file, which is not the database",
   saveCatalogAction: "writes paypal.catalog.ts, the developer's source file",
   toggleMcp: "stores whether the MCP endpoint answers",

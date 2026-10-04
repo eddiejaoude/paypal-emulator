@@ -186,6 +186,15 @@ export const SYNC_NEXT_STEP =
  */
 export const SYNC_FAILED = `Studio could not finish the sync. ${SYNC_NEXT_STEP}`;
 
+/**
+ * What a sync that joined a run already in progress says. Its result is that
+ * run's result, which is why it reports success or failure like any other,
+ * and this sentence is how it says it did not start one of its own.
+ */
+export const SYNC_JOINED_NOTICE =
+  "A sync for this sandbox app was already running, so this one waited " +
+  "for it and shows its result.";
+
 // ─── Partial syncs ────────────────────────────────────────────────────────────
 
 /** The types, listed: "transactions and plans". */

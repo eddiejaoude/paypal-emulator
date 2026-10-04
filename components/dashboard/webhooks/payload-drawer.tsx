@@ -31,6 +31,14 @@ import { SectionLabel } from "@/components/ui/section-label";
 
 export type ResendState = "idle" | "pending" | "success" | "error";
 
+/**
+ * Why Retry forward is off for a forged fault test that WAS sent, once, on
+ * purpose (decideFaultForward). The ordinary refusal says Studio will not
+ * send it, which the drawer's own fault panel contradicts for this row.
+ */
+const SENT_FAULT_REFUSAL =
+  "Retry is disabled: this test was sent once, and Studio does not resend a delivery whose signature failed.";
+
 export function EventDrawer({
   eventId,
   onClose,
@@ -141,6 +149,7 @@ export function EventDrawer({
   }
 
   async function resend() {
+    if (retryUnavailable) return;
     setResendState("pending");
     setResendError("");
     // A retry's own outcome takes the status line; a re-verify answer left on
@@ -190,6 +199,7 @@ export function EventDrawer({
    * in for verification.
    */
   async function reverify() {
+    if (reverifyState === "pending") return;
     setReverifyState("pending");
     setReverifyOutcome(null);
     try {
@@ -246,6 +256,21 @@ export function EventDrawer({
   // A delivery the policy refused stays refused: the retry endpoint returns
   // 403 for it, so the button says why instead of pretending it might work.
   const retryRefused = !!event?.blockReason && !overrideActive;
+  // A forged fault test was sent: say what is true of THIS delivery.
+  const sentFaultTest = !!event?.faultCase && event.status !== "BLOCKED";
+  const refusedTitle = sentFaultTest
+    ? SENT_FAULT_REFUSAL
+    : "Studio refused to forward this delivery because it failed signature verification. Retrying cannot change that.";
+  const refusedFooter = sentFaultTest
+    ? SENT_FAULT_REFUSAL
+    : "Retry is disabled: this delivery failed signature verification, so Studio will not send it to your app.";
+  // Both footer buttons say "not now" with aria-disabled plus the guard at the
+  // top of resend() and reverify(), never the native `disabled`. A browser
+  // moves focus off a control that turns disabled while focused, to the
+  // body, so a keyboard user who pressed Enter landed outside this modal
+  // with the next Tab leaving it (#738). aria-disabled keeps the button
+  // focusable and still announces it as unavailable.
+  const retryUnavailable = resendState === "pending" || retryRefused;
   // A held delivery gets a different action entirely.
   const awaitingVerification = event?.verification === "verification-pending";
   // One status line for both footers. A re-verify that settles the delivery
@@ -459,7 +484,7 @@ export function EventDrawer({
               }
               size="lg"
               onClick={() => void reverify()}
-              disabled={reverifyState === "pending"}
+              aria-disabled={reverifyState === "pending" || undefined}
               data-testid="reverify-button"
               className="w-full gap-2 rounded-md font-medium"
             >
@@ -474,6 +499,9 @@ export function EventDrawer({
               </span>
             </Button>
           ) : (
+            // Deliberately the same element type in the same slot as the
+            // re-verify button above: when a settled answer swaps the
+            // footer, React keeps the one <button> and focus stays on it.
             <Button
               variant={
                 resendState === "success"
@@ -484,12 +512,8 @@ export function EventDrawer({
               }
               size="lg"
               onClick={() => void resend()}
-              disabled={resendState === "pending" || retryRefused}
-              title={
-                retryRefused
-                  ? "Studio refused to forward this delivery because it failed signature verification. Retrying cannot change that."
-                  : undefined
-              }
+              aria-disabled={retryUnavailable || undefined}
+              title={retryRefused ? refusedTitle : undefined}
               className="w-full gap-2 rounded-md font-medium"
             >
               <IconRefresh />
@@ -531,7 +555,7 @@ export function EventDrawer({
                 can never stand in for verification.
               </>
             ) : retryRefused ? (
-              "Retry is disabled: this delivery failed signature verification, so Studio will not send it to your app."
+              refusedFooter
             ) : (
               "Re-sends the raw payload to your configured forward target (STUDIO_FORWARD_URL)."
             )}
