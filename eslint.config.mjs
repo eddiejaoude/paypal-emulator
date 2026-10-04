@@ -90,7 +90,7 @@ const eslintConfig = defineConfig([
               regex: "^@/(?!lib/(mcp(/|$)|sync-data-types$|money$))",
               allowTypeImports: true,
               message:
-                "Static @/ imports are banned in the pure lib/mcp modules (only @/lib/mcp/*, @/lib/sync-data-types and @/lib/money are allowed) — lazy-import via `await import(...)` so the tool registry stays loadable without a database or Next server.",
+                "Static @/ imports are banned in the pure lib/mcp modules (only @/lib/mcp/*, @/lib/sync-data-types and @/lib/money are allowed). Lazy-import via `await import(...)` so the tool registry stays loadable without a database or Next server.",
             },
           ],
         },
@@ -116,6 +116,9 @@ const eslintConfig = defineConfig([
     "test-results/**",
     // The checkout demo is an independent project with its own lint config.
     "examples/nextjs-checkout/**",
+    // PayPal's v6 sample pages, copied verbatim for e2e/sdk-shim.spec.ts
+    // (#620): PayPal's code, held to PayPal's own lint, not ours.
+    "e2e/fixtures/paypal-v6-sample/**",
   ]),
 ]);
 

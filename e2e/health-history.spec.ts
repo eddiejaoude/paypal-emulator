@@ -3,7 +3,10 @@ import type { APIRequestContext, Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { SINK_URL } from "./support/ports";
 import { authed, PROXY } from "./support/api";
-import { expectNoSeriousA11yViolations } from "./support/axe";
+import {
+  expectNoSeriousA11yViolations,
+  expectNoViolationsOfRule,
+} from "./support/axe";
 
 /**
  * The Health page's behavior history (#353), end to end: calls through the
@@ -107,10 +110,26 @@ test("a run of failing calls moves the API count and links to those calls", asyn
   // The link is a soft navigation: the route's title lands a moment after
   // the rows paint. The audit helper waits for that title itself
   // (e2e/support/axe.ts, #508).
-  await expectNoSeriousA11yViolations(
-    page,
-    "/dashboard/requests?health=api:not-found",
-  );
+  const requestsUrl = "/dashboard/requests?health=api:not-found";
+  await expectNoSeriousA11yViolations(page, requestsUrl);
+  // The expander column was an empty <th> (#640): a minor finding, which
+  // the severity-gated audit above only logs.
+  await expectNoViolationsOfRule(page, requestsUrl, "empty-table-header");
+
+  // The count composes with the page's own filters (#354): a search inside
+  // it keeps the count and its window, and narrows the list to both.
+  const filters = page.getByRole("region", { name: "Search and filter" });
+  await filters.getByLabel("Search", { exact: true }).fill(`${run}-1`);
+  await filters.getByLabel("Search", { exact: true }).press("Enter");
+  await expect(page).toHaveURL(/[?&]q=.+&health=api%3Anot-found&from=.+&to=/);
+  await expect(
+    page.getByText("Calls behind one health count", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Remove the health filter" }),
+  ).toBeVisible();
+  await expect(page.getByText(`${run}-1`).first()).toBeVisible();
+  await expect(page.getByText(`${run}-0`)).toHaveCount(0);
 });
 
 test("a handler answering 500 counts against the handler, not the API", async ({
@@ -163,10 +182,10 @@ test("a handler answering 500 counts against the handler, not the API", async ({
       exact: true,
     }),
   ).toBeVisible();
-  await expectNoSeriousA11yViolations(
-    page,
-    "/dashboard/webhooks?health=handler:5xx",
-  );
+  const webhooksUrl = "/dashboard/webhooks?health=handler:5xx";
+  await expectNoSeriousA11yViolations(page, webhooksUrl);
+  // The chevron column was an empty <th> (#640), as on requests above.
+  await expectNoViolationsOfRule(page, webhooksUrl, "empty-table-header");
 
   // Retry the forward: the sink's script has run out, so it answers 200.
   // The 5xx attempt stays in the history, and the delivery now counts as

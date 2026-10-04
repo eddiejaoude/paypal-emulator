@@ -2,7 +2,7 @@
   "name": "studio",
   "version": "0.1.0",
   "private": true,
-  "description": "Local developer dashboard for your PayPal integration — inspect orders, subscriptions, webhooks, and customers; test handlers via a built-in stateful PayPal API emulator or a Cloudflare tunnel.",
+  "description": "Local developer dashboard for your PayPal integration: inspect orders, subscriptions, webhooks, and customers; test handlers via a built-in stateful PayPal API emulator or a Cloudflare tunnel.",
   "license": "MIT",
   "engines": {
     "node": ">=24",
@@ -29,6 +29,7 @@
     "format:check": "prettier --check .",
     "check:docs": "node scripts/check-docs.mjs",
     "clean": "node scripts/clean.mjs",
+    "bundle:routes": "node scripts/route-bundle.mjs",
     "audit:prod": "node scripts/audit-gate.mjs",
     "paypal:drift": "node scripts/openapi-drift.mjs",
     "paypal:vendor": "node scripts/vendor-openapi.mjs",

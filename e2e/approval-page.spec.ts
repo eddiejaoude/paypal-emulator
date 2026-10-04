@@ -1,6 +1,7 @@
 import type { APIRequestContext, Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { MOCK, authed, createOrder, createSubscription } from "./support/api";
+import { SDK_SHIM_ID, SDK_SHIM_PARAMS } from "@/lib/sdk-shim/protocol";
 import { at } from "@/tests/support/at";
 
 /**
@@ -162,5 +163,72 @@ test.describe("Buyer approval page", () => {
       headers: await authed(request),
     });
     expect(((await get.json()) as { status: string }).status).toBe("ACTIVE");
+  });
+
+  test("setup token approval page approves it for exchange without the SDK shim", async ({
+    page,
+    request,
+  }) => {
+    const headers = await authed(request);
+    const created = await request.post(`${MOCK}/v3/vault/setup-tokens`, {
+      headers,
+      data: {
+        payment_source: {
+          paypal: {
+            usage_type: "MERCHANT",
+            experience_context: { vault_instruction: "ON_PAYER_APPROVAL" },
+          },
+        },
+      },
+    });
+    expect(created.status()).toBe(201);
+    const id = String((await created.json()).id);
+
+    await page.goto(`/approve?token=${id}`);
+    await clickUntil(page, "Approve payment", async () => {
+      await expect(page.getByText("Payment method approved")).toBeVisible({
+        timeout: 2_000,
+      });
+    });
+    await expect(
+      page.getByText(
+        /Your server can now exchange the setup token.*the setup token's return_url/,
+      ),
+    ).toBeVisible();
+
+    const get = await request.get(`${MOCK}/v3/vault/setup-tokens/${id}`, {
+      headers,
+    });
+    expect(await get.json()).toMatchObject({ status: "APPROVED" });
+
+    await page.reload();
+    await expect(page.getByText(/Already approved/)).toBeVisible();
+  });
+
+  test("an SDK shim link opened by hand, with no window to tell, follows return_url like any other", async ({
+    page,
+    request,
+    baseURL,
+  }) => {
+    const { id } = await pendingOrder(request, {
+      return_url: `${baseURL}/dashboard/payments?e2e=return`,
+    });
+    const query = new URLSearchParams({
+      token: id,
+      [SDK_SHIM_PARAMS.shim]: SDK_SHIM_ID,
+      [SDK_SHIM_PARAMS.openerOrigin]: "http://localhost:8080",
+    });
+
+    await page.goto(`/approve?${query}`);
+    // The hint and the redirect key on the same fact: no opener, no shim.
+    await expect(
+      page.getByText("Approving redirects to this order's return_url"),
+    ).toBeVisible();
+    await clickUntil(page, "Approve payment", async () => {
+      await page.waitForURL(/e2e=return/, { timeout: 2_000 });
+    });
+    const landed = new URL(page.url());
+    expect(landed.searchParams.get("token")).toBe(id);
+    expect(landed.searchParams.get("PayerID")).toBe("MOCKPAYER123");
   });
 });

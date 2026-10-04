@@ -335,7 +335,11 @@ export const TOOLS: McpTool[] = [
       "to sync everything, or pass one of " +
       "transactions | plans | webhook_endpoints | webhook_events. A full sync " +
       "attempts each type independently: a result carrying `failures` synced " +
-      "everything except the types named there, so retry only those.",
+      "everything except the types named there, so retry only those. One " +
+      "sync runs per sandbox app at a time: a call arriving while one that " +
+      "covers it is running waits for it and returns its result with " +
+      "`joined: true`; any other overlapping call waits for the running one " +
+      "to finish, then runs.",
     inputSchema: object({
       type: {
         type: "string",
@@ -374,9 +378,9 @@ export const TOOLS: McpTool[] = [
 
       if (args.type !== undefined) {
         const type = reqEnum(args, "type", SYNC_DATA_TYPES);
-        return unwrap(await sync.syncDataType(type));
+        return unwrap(await sync.syncDataType(type, "manual"));
       }
-      return unwrap(await sync.syncAll());
+      return unwrap(await sync.syncAll("manual"));
     },
   },
   {
@@ -681,7 +685,7 @@ export const TOOLS: McpTool[] = [
     description:
       "Create a DRAFT invoice against the emulator (POST " +
       "/v2/invoicing/invoices) and fire INVOICING.INVOICE.CREATED. A draft " +
-      "is not billed to anybody until `send_invoice`.",
+      "is not billed to anybody until `send_invoice`. Offline only.",
     inputSchema: object(
       {
         recipientEmail: {
@@ -708,13 +712,22 @@ export const TOOLS: McpTool[] = [
     ),
     handler: async (args) => {
       // The one tool that drives an emulator handler for a WRITE without a
-      // Server Action in between, so the sandbox snapshot's refusal (#292)
-      // has to be asked here: the handler writes through whichever database
-      // is current, and in the snapshot that is the sandbox app's own file.
+      // Server Action in between, so the invoice actions' gates have to be
+      // asked here: the handler writes through whichever database is
+      // current, and outside the emulator that is the sandbox app's own file.
+      // The snapshot's refusal (#292) first, because it names the one way
+      // out of that state; then the actions' offline-only refusal (#668),
+      // because Studio's sync does not mirror PayPal's Invoicing API and an
+      // emulator draft in that file is an invoice PayPal never held.
       const { sandboxSnapshotActive } = await import("@/lib/state-store");
       if (sandboxSnapshotActive()) {
         const { snapshotRefusal } = await import("@/lib/mode-copy");
         throw new Error(snapshotRefusal("Creating an invoice"));
+      }
+      const { isOffline } = await import("@/lib/env");
+      if (!(await isOffline())) {
+        const { INVOICE_OFFLINE_ONLY } = await import("@/lib/mode-copy");
+        throw new Error(INVOICE_OFFLINE_ONLY);
       }
       const { handleCreateInvoice } =
         await import("@/lib/emulator/handlers/invoicing");

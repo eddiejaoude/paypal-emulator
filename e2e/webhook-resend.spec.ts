@@ -1,6 +1,7 @@
 import { createHash, createHmac } from "node:crypto";
 import { type APIRequestContext, type Request } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
+import { expectNoSeriousA11yViolations, fitToViewport } from "./support/axe";
 import { SINK_PORT, SINK_URL } from "./support/ports";
 import { at } from "@/tests/support/at";
 
@@ -58,6 +59,35 @@ async function deliveriesFor(
   );
 }
 
+/** Store a Studio-signed capture delivery under `id`, which passes the policy. */
+async function storeDelivery(
+  request: APIRequestContext,
+  id: string,
+): Promise<void> {
+  const raw = JSON.stringify({
+    id,
+    event_type: "PAYMENT.CAPTURE.COMPLETED",
+    resource_type: "capture",
+    resource: {
+      id: `CAP-${id}`,
+      status: "COMPLETED",
+      amount: { value: "12.00", currency_code: "USD" },
+    },
+  });
+  const time = new Date().toISOString();
+  const res = await request.post(ROUTE, {
+    headers: {
+      "content-type": "application/json",
+      "paypal-transmission-id": id,
+      "paypal-transmission-time": time,
+      "paypal-auth-algo": "SHA256withRSA",
+      "paypal-transmission-sig": sign(id, time, raw),
+    },
+    data: raw,
+  });
+  expect(res.status()).toBe(200);
+}
+
 // Offline Studio seeds its sample dataset on the first dashboard render, and
 // that seed RESETS the event store — so touch the dashboard before storing
 // anything of our own.
@@ -72,29 +102,7 @@ test.describe("Retry forward", () => {
     request,
   }) => {
     const id = `WH-RESEND-${Date.now()}`;
-    const body = {
-      id,
-      event_type: "PAYMENT.CAPTURE.COMPLETED",
-      resource_type: "capture",
-      resource: {
-        id: `CAP-${id}`,
-        status: "COMPLETED",
-        amount: { value: "12.00", currency_code: "USD" },
-      },
-    };
-    const raw = JSON.stringify(body);
-    const time = new Date().toISOString();
-    const res = await request.post(ROUTE, {
-      headers: {
-        "content-type": "application/json",
-        "paypal-transmission-id": id,
-        "paypal-transmission-time": time,
-        "paypal-auth-algo": "SHA256withRSA",
-        "paypal-transmission-sig": sign(id, time, raw),
-      },
-      data: raw,
-    });
-    expect(res.status()).toBe(200);
+    await storeDelivery(request, id);
 
     // The delivery itself is forwarded on receipt (Studio-signed passes the
     // policy). That is the baseline the retry has to move by exactly one.
@@ -173,9 +181,9 @@ test.describe("Retry forward", () => {
     await retry.click();
 
     // The button reports the app's answer, not an optimistic label.
-    await expect(
-      dialog.getByRole("button", { name: "Forwarded!" }),
-    ).toBeVisible({ timeout: 15_000 });
+    await expect(dialog.getByRole("button", { name: "Forwarded" })).toBeVisible(
+      { timeout: 15_000 },
+    );
 
     await expect
       .poll(async () => (await deliveriesFor(request, id)).length, {
@@ -220,6 +228,57 @@ test.describe("Retry forward", () => {
     // The re-forward is the SAME payload, byte for byte — a re-serialised
     // body would break the developer's signature check.
     expect(at(settled, 1).body).toBe(at(settled, 0).body);
+  });
+
+  test("keeps keyboard focus on the button through the forward", async ({
+    page,
+    request,
+  }) => {
+    // Enter on Retry forward must leave focus inside the modal, while the
+    // forward is in flight and once it answers (#738). The PUT is held until
+    // the busy state has been read, so the in-flight focus is asserted, not
+    // raced, and a second Enter in that window must send nothing.
+    const id = `WH-RESEND-KEYS-${Date.now()}`;
+    await storeDelivery(request, id);
+
+    const retries: string[] = [];
+    page.on("request", (req) => {
+      if (req.method() === "PUT" && new URL(req.url()).pathname === ROUTE)
+        retries.push(req.url());
+    });
+    let answer = () => {};
+    const answered = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    await page.route(
+      (url) => url.pathname === ROUTE,
+      async (route) => {
+        if (route.request().method() === "PUT") await answered;
+        await route.fallback();
+      },
+    );
+
+    await page.goto(`/dashboard/webhooks?event=${encodeURIComponent(id)}`);
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("button", { name: /Retry forward/ }).focus();
+    await page.keyboard.press("Enter");
+
+    const busy = dialog.getByRole("button", { name: "Forwarding…" });
+    await expect(busy).toBeFocused();
+    await expect(busy).toBeDisabled();
+    await page.keyboard.press("Enter");
+    answer();
+
+    await expect(dialog.getByRole("button", { name: "Forwarded" })).toBeFocused(
+      { timeout: 15_000 },
+    );
+    expect(retries).toHaveLength(1);
+    await page.keyboard.press("Tab");
+    expect(
+      await page.evaluate(
+        () => document.activeElement?.closest('[role="dialog"]') != null,
+      ),
+    ).toBe(true);
   });
 });
 
@@ -372,6 +431,124 @@ test.describe("Unhappy delivery", () => {
       (b) => b.event_type === FIRST || b.event_type === SECOND,
     );
     expect(mine.slice(-2).map((b) => b.event_type)).toEqual([SECOND, FIRST]);
+  });
+});
+
+/**
+ * Fault tests (#359): the deliveries Studio gets wrong on purpose. Asserted at
+ * the sink for the same reason as the unhappy modes above, then in the feed,
+ * where every one must read as Studio's own test traffic.
+ */
+test.describe("Fault tests", () => {
+  // These tests run axe, and the drawer's rows fade in (#549): audited
+  // mid-fade, a half-transparent attempt row reads as failing contrast.
+  // Reduced motion makes every entry transition a no-op, the setting the
+  // a11y project audits under for the same reason.
+  test.beforeEach(async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+  });
+
+  test("tampered body reaches the handler labeled, fails verification, and is reported", async ({
+    page,
+    request,
+  }) => {
+    const tampered = async () =>
+      (await inbox(request)).filter(
+        (d) => d.headers["x-studio-test-case"] === "tampered-body",
+      );
+    const before = (await tampered()).length;
+
+    await page.goto("/dashboard/sandbox?tab=webhooks");
+    await page
+      .getByLabel("Event type")
+      .selectOption("PAYMENT.CAPTURE.COMPLETED");
+    // The deadline select exists only for a receiver timeout, so the fault
+    // test group and that select are audited together, before switching.
+    await page.getByLabel("Delivery").selectOption("receiver-timeout");
+    await expect(page.getByLabel("Stop waiting after")).toBeVisible();
+    await expectNoSeriousA11yViolations(
+      page,
+      "/dashboard/sandbox?tab=webhooks with a receiver timeout fault test chosen",
+    );
+    await page.getByLabel("Delivery").selectOption("tampered-body");
+    await page.getByRole("button", { name: "Send mock event" }).click();
+
+    // The sink answers 200 to everything, so it is the handler that accepted
+    // a forged payload, and the console has to call that the failure.
+    await expect(
+      page
+        .getByText(/accepted a delivery whose signature does not verify/)
+        .first(),
+    ).toBeVisible({ timeout: 15_000 });
+
+    await expect
+      .poll(async () => (await tampered()).length, { timeout: 10_000 })
+      .toBe(before + 1);
+    const sent = (await tampered()).at(-1);
+    expect(sent?.headers["x-studio-signature-verification"]).toBe("failed");
+    expect(sent?.headers["x-studio-mock"]).toBe("1");
+
+    const envelope: unknown = JSON.parse(sent?.body ?? "{}");
+    const id =
+      envelope !== null &&
+      typeof envelope === "object" &&
+      "id" in envelope &&
+      typeof envelope.id === "string"
+        ? envelope.id
+        : "";
+    expect(id).not.toBe("");
+    await page.goto(`/dashboard/webhooks?event=${encodeURIComponent(id)}`);
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByTestId("fault-case")).toContainText(
+      "Studio-generated test: tampered body",
+    );
+    await expect(dialog.getByTestId("forward-rejection")).toContainText(
+      "Sent despite failing verification",
+    );
+    // The footer agrees with the panel: this test WAS sent, once.
+    await expect(dialog).toContainText(
+      "Retry is disabled: this test was sent once",
+    );
+    // The same axe-core workaround as the a11y spec's drawer audit (#669):
+    // without it color-contrast throws on a payload key and checks nothing.
+    await fitToViewport(page, dialog);
+    await expectNoSeriousA11yViolations(
+      page,
+      "/dashboard/webhooks with a tampered body fault test's drawer open",
+    );
+  });
+
+  test("dropped records the event and sends nothing", async ({
+    page,
+    request,
+  }) => {
+    const EVENT = "PAYMENT.CAPTURE.DENIED";
+    const countFor = async () =>
+      (await inbox(request)).filter((d) => d.body.includes(EVENT)).length;
+    const before = await countFor();
+
+    await page.goto("/dashboard/sandbox?tab=webhooks");
+    await page.getByLabel("Event type").selectOption(EVENT);
+    await page.getByLabel("Delivery").selectOption("dropped");
+    await page.getByRole("button", { name: "Send mock event" }).click();
+    await expect(
+      page.getByText(/no HTTP delivery was attempted/).first(),
+    ).toBeVisible({ timeout: 15_000 });
+
+    // The action returns after its delivery step, so anything it sent has
+    // already landed by now.
+    expect(await countFor()).toBe(before);
+
+    await page.goto("/dashboard/webhooks");
+    await expect(page.getByText("test: dropped").first()).toBeVisible();
+    await expectNoSeriousA11yViolations(
+      page,
+      "/dashboard/webhooks with fault test chips in the feed",
+    );
+    await page.getByText("test: dropped").first().click();
+    await expect(
+      page.getByRole("dialog").getByTestId("fault-case"),
+    ).toContainText("Studio-generated test: dropped");
   });
 });
 

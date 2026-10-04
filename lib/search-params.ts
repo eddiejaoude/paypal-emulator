@@ -6,7 +6,7 @@
  * value this long matches nothing before and after the slice. What it stops
  * is an arbitrarily large query string travelling into a query.
  */
-const MAX_PARAM_VALUE = 256;
+export const MAX_PARAM_VALUE = 256;
 
 /**
  * One value from a query parameter that may legally arrive repeated.

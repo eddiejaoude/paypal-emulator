@@ -78,7 +78,7 @@ export const FEATURES: Feature[] = [
   {
     title: "Partial refunds",
     summary:
-      "Refund a capture in instalments; the emulator tracks the running refunded total and refuses to over-refund with PayPal's own 422.",
+      "Refund a capture in installments; the emulator tracks the running refunded total and refuses to over-refund with PayPal's own 422.",
     href: "/docs/emulator",
     area: "The offline emulator",
   },
@@ -87,6 +87,13 @@ export const FEATURES: Feature[] = [
     summary:
       "An order's approve link opens a mini checkout where the buyer can approve or cancel, redirecting to your return_url or cancel_url, so your onCancel path is testable offline.",
     href: "/docs/emulator",
+    area: "The offline emulator",
+  },
+  {
+    title: "v6 web SDK shim",
+    summary:
+      "Swap one script tag and PayPal's v6 web SDK button runs offline: PayPal one-time payments, subscriptions and saving PayPal open Studio's checkout page as the popup and call your onApprove or onCancel, while every other payment method reports ineligible.",
+    href: "/docs/examples/paypal-v6-sample",
     area: "The offline emulator",
   },
   {
@@ -105,7 +112,7 @@ export const FEATURES: Feature[] = [
     landing: {
       order: 9,
       title: "Idempotency, disputes & more",
-      desc: "PayPal-Request-Id honoured like production, authorize → capture → void, a disputes surface, and a dashboard over all of it, synced into local SQLite.",
+      desc: "PayPal-Request-Id honored like production, authorize → capture → void, a disputes surface, and a dashboard over all of it, synced into local SQLite.",
       href: "/docs",
     },
   },
@@ -138,7 +145,7 @@ export const FEATURES: Feature[] = [
   {
     title: "Chaos settings and PayPal-Mock-Response",
     summary:
-      "Chaos in Settings adds latency, 500s, and 429s with Retry-After across the emulator, which also honours PayPal's own PayPal-Mock-Response header where PayPal documents it.",
+      "Chaos in Settings adds latency, 500s, and 429s with Retry-After across the emulator, which also honors PayPal's own PayPal-Mock-Response header where PayPal documents it.",
     href: "/docs/failure-simulation",
     area: "The offline emulator",
   },
@@ -433,7 +440,7 @@ export const FEATURES: Feature[] = [
   {
     title: "Cassette record & replay",
     summary:
-      "Record a sandbox session through the proxy to a file, then replay it offline byte-for-byte: matched on method, path and normalised body, with credentials masked before the file is written and a strict mode that fails an unrecorded call instead of falling through.",
+      "Record a sandbox session through the proxy to a file, then replay it offline byte-for-byte: matched on method, path and normalized body, with credentials masked before the file is written and a strict mode that fails an unrecorded call instead of falling through.",
     href: "/docs/cassettes",
     area: "Your integration, observed",
   },
@@ -454,7 +461,7 @@ export const FEATURES: Feature[] = [
   {
     title: "HAR and Postman export",
     summary:
-      "The recorded calls on screen export as a HAR 1.2 log, or as a Postman Collection v2.1 that runs once you supply your own token, with credentials masked in both.",
+      "The recorded calls on screen export as a HAR 1.2 log, or as a Postman Collection v2.1 that runs once you supply your own token or client pair, with credentials masked in both.",
     href: "/docs/api-proxy",
     area: "Your integration, observed",
   },
@@ -507,6 +514,13 @@ export const FEATURES: Feature[] = [
     summary:
       "Author and send any request in PayPal's published API catalog from inside Studio: the fields are built from the operation's own OpenAPI schema, the call leaves through the recording proxy at whichever API target you are on, and it lands in the request log redacted like every other call.",
     href: "/docs/api-explorer",
+    area: "Tooling & automation",
+  },
+  {
+    title: "Sandbox test scenarios",
+    summary:
+      "PayPal's test cards, rejection triggers, 3D Secure cases and PayPal-Mock-Response codes, offered only on the endpoints PayPal documents them for, with the answer to expect before you send. One action inserts the values into an API Explorer request, and the recorded request links back to the scenario.",
+    href: "/dashboard/explorer",
     area: "Tooling & automation",
   },
   {

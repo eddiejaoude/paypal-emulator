@@ -15,9 +15,9 @@ Webhooks are where PayPal integrations actually break, and where Studio does the
 
 No tunnel allowed on your network? The chevron next to **Enable tunnel** opens the relay-mode menu: **Poll PayPal** makes Studio pull new events from PayPal's webhook-events API every few seconds (`STUDIO_POLL_INTERVAL_MS`, default 10s) and feed them through the **same pipeline** as tunnel deliveries. They are stored, forwarded to `STUDIO_FORWARD_URL`, processed, visible in the feed. Nothing inbound, no cloudflared, works behind any firewall. The chip turns **orange** while polling; the two modes are mutually exclusive (starting one stops the other).
 
-**Never twice: one row per PayPal event id.** Every delivery, pushed or polled, is stored under the event id inside its body: a `UNIQUE` index, written with `ON CONFLICT DO NOTHING`, so the check and the insert are one atomic statement rather than a look-then-write two concurrent redeliveries could both pass. That is the identity PayPal documents for deduplication and the only one stable across attempts (the `PayPal-Transmission-Id` header names one _attempt_, and PayPal re-signs each one), so a redelivery under a fresh transmission id, or after PayPal rotates its signing certificate, is recognised as the same event, so it is never stored or applied to Studio's tables a second time. A tunnel redelivery of a verified event still reaches your handler, as it would from PayPal directly (see [Acknowledgment and redelivery](#acknowledgment-and-redelivery)). The transmission id stays the row's primary key underneath, so a replay cannot overwrite a stored delivery either. Studio processes an event only when the insert reports that it stored the row, so "one row" and "one processing pass" are the same guarantee, across polls, across tunnel/poll switches, and across restarts. A polled event is forwarded once for the same reason. Each poll re-requests a 60-second overlap window (clock-skew safety) that the id dedup absorbs.
+**Never twice: one row per PayPal event id.** Every delivery, pushed or polled, is stored under the event id inside its body: a `UNIQUE` index, written with `ON CONFLICT DO NOTHING`, so the check and the insert are one atomic statement rather than a look-then-write two concurrent redeliveries could both pass. That is the identity PayPal documents for deduplication and the only one stable across attempts (the `PayPal-Transmission-Id` header names one _attempt_, and PayPal re-signs each one), so a redelivery under a fresh transmission id, or after PayPal rotates its signing certificate, is recognized as the same event, so it is never stored or applied to Studio's tables a second time. A tunnel redelivery of a verified event still reaches your handler, as it would from PayPal directly (see [Acknowledgment and redelivery](#acknowledgment-and-redelivery)). The transmission id stays the row's primary key underneath, so a replay cannot overwrite a stored delivery either. Studio processes an event only when the insert reports that it stored the row, so "one row" and "one processing pass" are the same guarantee, across polls, across tunnel/poll switches, and across restarts. A polled event is forwarded once for the same reason. Each poll re-requests a 60-second overlap window (clock-skew safety) that the id dedup absorbs.
 
-**Verification works, through Studio.** A polled event was never _delivered_, so no PayPal signature exists for it. Studio therefore **signs each forward itself** with the documented offline HMAC scheme (transmission ids prefixed `STUDIO-POLL-`), and the recording proxy recognises that prefix on `verify-webhook-signature` calls and answers them locally with a real HMAC check, so a handler that verifies through Studio's API base (`PAYPAL_API_BASE=http://localhost:2999/api/paypal`, the recommended one-URL setup) gets `SUCCESS` for untampered polled events and `FAILURE` for tampered ones, **exactly like pushed deliveries, with zero dev-only branching**. Locally-answered verifications carry `x-studio-verified-by: studio-poll-signature`; all other verification calls pass through to the real target untouched. A polled forward carries no certificate, so the postback is the path for it; self-verification (below) is for the emulator's own deliveries, which are signed with a real key.
+**Verification works, through Studio.** A polled event was never _delivered_, so no PayPal signature exists for it. Studio therefore **signs each forward itself** with the documented offline HMAC scheme (transmission ids prefixed `STUDIO-POLL-`), and the recording proxy recognizes that prefix on `verify-webhook-signature` calls and answers them locally with a real HMAC check, so a handler that verifies through Studio's API base (`PAYPAL_API_BASE=http://localhost:2999/api/paypal`, the recommended one-URL setup) gets `SUCCESS` for untampered polled events and `FAILURE` for tampered ones, **exactly like pushed deliveries, with zero dev-only branching**. Locally-answered verifications carry `x-studio-verified-by: studio-poll-signature`; all other verification calls pass through to the real target untouched. A polled forward carries no certificate, so the postback is the path for it; self-verification (below) is for the emulator's own deliveries, which are signed with a real key.
 
 The one caveat: a handler that calls PayPal's sandbox hostname _directly_ for verification (bypassing Studio's base URL) can't verify polled events, because PayPal never delivered them. For that setup, branch on the `x-studio-signature-verification: polled` forward header in dev. Events created while polling was **off** are history, not deliveries: enabling poll mode relays from that moment on, like starting a tunnel.
 
@@ -124,9 +124,14 @@ Three guards keep this from becoming a denial-of-service surface:
   park a queue either. Held status is reserved for conditions a retry can
   actually change: network errors, timeouts, token failures, outages.
 - **A different body wearing a held event's id changes nothing.** A redelivery
-  must carry the identical body, certificate and algorithm to count as the same
-  event. Anything else is judged on its own merits and leaves the held row
-  untouched.
+  counts as the same event only when its body bytes are identical to the
+  stored event's. Its signature headers, certificate and algorithm may all
+  differ: PayPal signs each attempt afresh, and a certificate rotation between
+  two attempts of one event must not make the second look like a new delivery.
+  Its own signature is still verified before anything is relayed or promoted.
+  Any other body wearing that id is acknowledged as a duplicate and dropped,
+  never stored or forwarded, and the held row is untouched: the database keeps
+  one stored delivery per event id.
 
 **One honest limit:** the promotion happens once under concurrency, not across a
 crash. If Studio dies between promoting an event to verified and forwarding it,
@@ -269,11 +274,11 @@ test("grants access on capture completed", async () => {
 });
 ```
 
-A single downloaded fixture is the raw webhook **body** only. For signed deliveries (and for the whole catalogue at once), use the library export below.
+A single downloaded fixture is the raw webhook **body** only. For signed deliveries (and for the whole catalog at once), use the library export below.
 
 ## Export fixture library
 
-**Export fixture library**, in the Webhooks page header, saves a zip of **every event type in Studio's tracked catalogue** (one JSON file each), plus a generated `fixtures/index.ts` and a README. It is what the payload drawer's single download is not: the complete set, signed, in one click.
+**Export fixture library**, in the Webhooks page header, saves a zip of **every event type in Studio's tracked catalog** (one JSON file each), plus a generated `fixtures/index.ts` and a README. It is what the payload drawer's single download is not: the complete set, signed, in one click.
 
 Each file carries the delivery as a handler receives it:
 
@@ -321,7 +326,7 @@ Four things worth knowing:
 
 ## Handler coverage report
 
-The Webhooks page leads with a per-event-type verdict on what your handler has _proven_ it can process, across every type in Studio's tracked catalogue (captures, pending settlements, refunds, reversals, denials, subscription lifecycle, plan changes, renewals, expiries, disputes), with the money-handling ones flagged **critical**:
+The Webhooks page leads with a per-event-type verdict on what your handler has _proven_ it can process, across every type in Studio's tracked catalog (captures, pending settlements, refunds, reversals, denials, subscription lifecycle, plan changes, renewals, expiries, disputes), with the money-handling ones flagged **critical**:
 
 | Verdict           | Meaning                                                                                                                                                      |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -337,17 +342,17 @@ Without a `STUDIO_FORWARD_URL` there is nowhere to deliver, so the report says t
 
 Four places answer "is my handler working?": the Overview **Handler Acceptance** card, the Webhooks page's event-feed rate, this report, and the **Recent webhook deliveries** health check. They all read the same function (`lib/webhook-health.ts`), so they cannot disagree:
 
-- Seeded sample events (`MOCK-RCV-…`) never count. Their outcomes are fixtures; measuring them measures the seeder. Deliveries you fire from the Test Lab simulator (`WH-MOCK-…`) are real POSTs to your forward target and do count.
+- Seeded sample events (`MOCK-RCV-…`) never count. Their outcomes are fixtures; measuring them measures the seeder. Deliveries you fire from the Test Lab simulator (`WH-MOCK-…`) are real POSTs to your forward target and do count, except a [fault test](/docs/failure-simulation#fault-tests): a handler doing the right thing with one would otherwise read as failing.
 - Success means Studio forwarded the delivery **and** your handler answered 2xx.
 - The rate covers only deliveries Studio actually offered to your handler. One it refused (failed verification), or one it had nowhere to send, is evidence neither for nor against your handler.
 - "Recent" is the last 30 real deliveries, everywhere.
 - With no real delivery to measure there is no percentage: every surface reads **No real deliveries yet**, and the health check passes rather than blaming your handler for fixture data.
 
-For how that changes over time, the Health page's **Integration behavior** section counts every forward attempt by the class of your handler's answer, and every settled delivery by its verdict, for the last hour, 24 hours or 7 days against the span before, with each count linked to the deliveries behind it. The same seeded samples are left out. See [Health over time](/docs/api-proxy#health-over-time).
+For how that changes over time, the Health page's **Integration behavior** section counts every forward attempt by the class of your handler's answer, and every settled delivery by its verdict, for the last hour, 24 hours or 7 days against the span before, with each count linked to the deliveries behind it. The seeded samples are left out there too. Fault tests are counted there. See [Health over time](/docs/api-proxy#health-over-time).
 
 ## Endpoint management
 
-Endpoints can be created from Studio (the **New endpoint** form, subscribed to the tracked catalogue), listed, edited in place (which events one receives, via `PATCH`, keeping the webhook id every stored delivery refers to) and deleted (two-step confirm; the active tunnel endpoint is protected). The emulator serves the same Webhooks v1 management surface (`POST`/`GET`/`PATCH`/`DELETE /v1/notifications/webhooks`), so integrations that register endpoints programmatically work offline too.
+Endpoints can be created from Studio (the **New endpoint** form, subscribed to the tracked catalog), listed, edited in place (which events one receives, via `PATCH`, keeping the webhook id every stored delivery refers to) and deleted (two-step confirm; the active tunnel endpoint is protected). The emulator serves the same Webhooks v1 management surface (`POST`/`GET`/`PATCH`/`DELETE /v1/notifications/webhooks`), so integrations that register endpoints programmatically work offline too.
 
 ## Renewal payments: the quirk
 

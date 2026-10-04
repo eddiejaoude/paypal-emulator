@@ -17,13 +17,28 @@ The target is the only thing Studio decides. **Your `Authorization` header and b
 
 Every call lands on the **API Requests** page, newest first:
 
-- Method, path + query, colour-coded status, including a distinct **network error** state when the target was unreachable (recorded, and surfaced to your app as a `502`)
+- Method, path + query, color-coded status, including a distinct **network error** state when the target was unreachable (recorded, and surfaced to your app as a `502`)
 - Latency in milliseconds: the round trip to the target, with Studio's own recording left out of it, and zero where Studio answered the call itself (a cassette replay, a strict-replay miss, a body over the size cap, or a poll relay's signature check)
 - A target badge: violet `emulator` or green `sandbox`, so there's never ambiguity about where a response came from
 - **PayPal's `debug_id`**, pulled from the response header or body
 - **The `PayPal-Request-Id` you sent**, when you sent one, stored as a field of its own so the attempt and its retries can be listed together
 - Expandable request/response bodies, pretty-printed, with copy buttons
 - A **Correlation** panel under each expanded row: the request id, and every PayPal resource the call named
+
+### Searching and filtering the log
+
+The **Search and filter** panel at the top of the API Requests page narrows the log to the calls you are looking for. Every filter is answered over every call Studio keeps (the newest 500), not just the rows on screen, and every filter you add narrows the list further: they combine, they never widen it. Matches come back 20 to a page, and the pager keeps your filters.
+
+- **Search**: any text in the path, the request body, the response body, the debug id or the `PayPal-Request-Id`. Bodies are stored with credentials and personal details already masked, so a masked value is not there to find.
+- **Method**, **Target** (`emulator`, `sandbox` or `cassette`) and **Status**: a status group, where **Failed** is every 4xx and 5xx plus the calls that got no response at all.
+- **Time**: the last 15 minutes, hour, 24 hours or 7 days.
+- **Endpoint**: any part of the path, for example `/capture`.
+- **Error code**: PayPal's identifier for the failure, in any case, matched where the error explainer below reads it: a `details[].issue` such as `INSTRUMENT_DECLINED`, the top-level `name`, or the OAuth `error`.
+- **Debug ID**, **Resource ID** and **PayPal-Request-Id**: one exact value each.
+
+The filters live in the URL, so a filtered investigation survives a refresh and can be opened in another tab. The active filters are listed under the form, each with its own **Remove** link, and **Clear all filters** goes back to the whole log. When nothing matches, the page says so and how to broaden the search.
+
+**Views** are named filters. Two come built in, **Failed calls** and **Failed sandbox captures**. To keep your own, apply some filters, type a name under **Save these filters as a view** and select **Save view**. A view stores the name and the filters and nothing else: no request, no body, no header. Views are kept in Studio's settings file, so they stay when you switch between the emulator and a sandbox app.
 
 ### Following a call to a payment, and back
 
@@ -50,7 +65,7 @@ A payment PayPal never reports keeps its row, and two ordinary cases produce one
 
 ## Inline error explainer
 
-Any failed request gets a **"What this error means"** panel under its response body: the matched error code, what it actually means, the likely cause, and the fix, with a PayPal docs link. It decodes the specific `details[].issue` (like `INSTRUMENT_DECLINED` or `ORDER_NOT_APPROVED`), falls back to the top-level error name or OAuth `error`, and when nothing in the body is recognisable it explains the HTTP status class instead. A network-level failure (no response at all) gets its own explanation too. Every business error the emulator can emit is covered, so the unhappy paths you rehearse offline come pre-explained.
+Any failed request gets a **"What this error means"** panel under its response body: the matched error code, what it actually means, the likely cause, and the fix, with a PayPal docs link. It decodes the specific `details[].issue` (like `INSTRUMENT_DECLINED` or `ORDER_NOT_APPROVED`), falls back to the top-level error name or OAuth `error`, and when nothing in the body is recognizable it explains the HTTP status class instead. A network-level failure (no response at all) gets its own explanation too. Every business error the emulator can emit is covered, so the unhappy paths you rehearse offline come pre-explained.
 
 ## Recurring errors
 
@@ -64,6 +79,8 @@ Two calls land in one group only when every one of these matches:
 - **HTTP status**, and **every PayPal identifier** in the body: each `details[].issue`, the top-level `name`, and OAuth's `error`. Two errors are never merged because they share a status.
 
 Each group names its failure class (network failure, Studio refusal, authentication, validation, not found, rate limited, server error, or other), shows how many calls it holds and how many calls to that endpoint there were in the window, first and last seen, and its trend between the older and newer half of the window: rising, falling, steady, or new when it has no calls in the older half. Expand it for the catalog's explanation, the latest message in the response, the resources the calls named, and every call in the group. **Show these calls in API Requests** opens the table filtered to exactly that group (`/dashboard/requests?errorGroup=<id>`), where each row expands to its headers and bodies.
+
+The group combines with every other filter on that page like any filter does, so a search, a status or a time window narrows it further, and **Remove the group filter** keeps the rest and drops the group.
 
 Guidance only ever comes from the same catalog the inline explainer uses. A response that names no identifier stays **unknown** and gets no advice, and an identifier the catalog does not cover says so and links PayPal's error reference, rather than falling back to a generic explanation of the status. The inbox is read-only and shows no headers or bodies; credentials are redacted in the log before anything is stored.
 
@@ -92,21 +109,30 @@ The [Health page](/dashboard/health) runs readiness checks: whether Studio is se
 - **Your webhook handler**: each forward attempt by the class of its answer (2xx, 3xx, 4xx, 5xx, or no answer). A handler answering 500 shows here and nowhere in the API card.
 - **Webhook verification** and **Webhook forwarding**: each real delivery's verdict, and whether the forward policy let it through, counted once the verdict settles, in the bucket of the moment the delivery arrived.
 
-Every percentage states the count it is out of. A window with fewer than 20 samples, or compared against one with fewer, is labelled **Not enough data to compare** rather than reported as better or worse. A rate has to move by 5 percentage points, and p95 by a factor of 1.25, to count as a change.
+Every percentage states the count it is out of. A window with fewer than 20 samples, or compared against one with fewer, is labeled **Not enough data to compare** rather than reported as better or worse. A rate has to move by 5 percentage points, and p95 by a factor of 1.25, to count as a change.
 
-Every count links to what it counted: an API class opens API Requests filtered to that class in that window (`?health=api:<class>&from=&to=`), and a webhook count opens the Webhooks feed filtered the same way.
+Every count links to what it counted: an API class opens API Requests filtered to that class in that window (`?health=api:<class>&from=&to=`), and a webhook count opens the Webhooks feed filtered the same way. On API Requests the count combines with every other filter like any filter does, and **Remove the health filter** keeps the rest and drops the count with its window.
 
 Counts are kept per environment, so the emulator and each sandbox profile have separate histories, in 10-minute buckets for **14 days**; older buckets are deleted on the next write, and a factory reset empties them. Seeded sample data and Studio's own connection test are never counted. The request log keeps only the newest 500 calls (plus every call an open recording or a saved journey depends on), and Studio keeps only the newest 5,000 failed or unverified tunnel deliveries, so an older count can link to fewer calls or deliveries than it counted, and the filtered page says so.
 
 ## Replaying a request: Copy as curl, or edit and resend
 
-Every expanded row has a **Copy as curl** button that rebuilds the recorded request as a runnable command: method, path (query included), forwarded headers, and body. Because the stored `Authorization` value is redacted, the command substitutes `$PAYPAL_ACCESS_TOKEN` instead, so it's safe to paste into a terminal, a bug report, or a script:
+Every expanded row has a **Copy as curl** button that rebuilds the recorded request as a runnable command: method, path (query included), forwarded headers, and body. Because the stored `Authorization` value is redacted, the command reads the token from `$PAYPAL_ACCESS_TOKEN` instead, so it's safe to paste into a terminal, a bug report, or a script. Set the variable first (`export PAYPAL_ACCESS_TOKEN=...`) and the shell fills it in. The credential is the only double-quoted value; every recorded value stays in single quotes, so the shell expands nothing else:
 
 ```bash
 curl -X POST 'http://localhost:2999/api/paypal/v2/checkout/orders' \
-  -H 'authorization: Bearer $PAYPAL_ACCESS_TOKEN' \
+  -H "Authorization: Bearer $PAYPAL_ACCESS_TOKEN" \
   -H 'content-type: application/json' \
   --data '{"intent":"CAPTURE","purchase_units":[{"amount":{"currency_code":"USD","value":"12.34"}}]}'
+```
+
+The token exchange is the exception. A `POST /v1/oauth2/token` row was sent with a `Basic` credential, which is your client id and secret (`base64(client_id:secret)`), not a token, so its command reads `$PAYPAL_CLIENT_ID` and `$PAYPAL_CLIENT_SECRET` instead and passes them with curl's `-u`, which builds the `Basic` header itself. Set both first (`export PAYPAL_CLIENT_ID=... PAYPAL_CLIENT_SECRET=...`); the emulator accepts any non-empty pair, such as `studio-mock`:
+
+```bash
+curl -X POST 'http://localhost:2999/api/paypal/v1/oauth2/token' \
+  -u "$PAYPAL_CLIENT_ID:$PAYPAL_CLIENT_SECRET" \
+  -H 'content-type: application/x-www-form-urlencoded' \
+  --data 'grant_type=client_credentials'
 ```
 
 Replaying through the proxy records the replay too, which is handy for bisecting a failing call one header at a time.
@@ -128,7 +154,7 @@ One request is refused rather than sent:
 The toolbar above the table exports what you are looking at. Tick rows to export a selection; tick nothing and it exports every row shown.
 
 - **Export HAR** writes a HAR 1.2 log (`paypal-studio-requests-….har`), the format browser devtools, Charles, Fiddler and PayPal support all read. Entries are oldest-first, so the file reads as the session: full URL and query, method, forwarded headers, both bodies, the status, and the round trip in `timings.wait`. Studio's own facts (target, `debug_id`, log id) travel in the spec's `_`-prefixed custom field, so a strict importer ignores them.
-- **Export Postman** writes a Collection v2.1 (`paypal-studio-requests-….postman_collection.json`), the transcript you can re-run. The origin becomes `{{baseUrl}}` and the redacted `Authorization` becomes `Bearer {{PAYPAL_ACCESS_TOKEN}}`, both declared as collection variables with the token left **empty**: an imported request runs as soon as you supply your own token, and never before. Each item's description carries what the recording did (status, latency, `debug_id`), which Postman has no field for.
+- **Export Postman** writes a Collection v2.1 (`paypal-studio-requests-….postman_collection.json`), the transcript you can re-run. The origin becomes `{{baseUrl}}` and the redacted `Authorization` becomes `Bearer {{PAYPAL_ACCESS_TOKEN}}`. A token exchange's redacted `Basic` header becomes Postman's Basic Auth helper instead, with `{{PAYPAL_CLIENT_ID}}` as the username and `{{PAYPAL_CLIENT_SECRET}}` as the password. All of them are declared as collection variables with the credentials left **empty**: an imported request runs as soon as you supply your own, and never before. Each item's description carries what the recording did (status, latency, `debug_id`), which Postman has no field for.
 
 Both files are built in the browser from rows the page already has (no endpoint, no upload), and both put every body back through the same redaction that stored it (`lib/redact.ts`, idempotent) and rewrite every `Authorization` header. A support ticket cannot carry your token by accident.
 
@@ -142,7 +168,7 @@ Your `Authorization` header is **forwarded but never stored**: recorded headers 
 
 ## Forwarded headers
 
-Request: `authorization`, `content-type`, `accept`, `prefer`, `paypal-request-id`, `paypal-partner-attribution-id`.
+Request: `authorization`, `content-type`, `accept`, `prefer`, `paypal-request-id`, `paypal-partner-attribution-id`, `paypal-mock-response`.
 Response: `content-type`, `paypal-debug-id`, `retry-after`, `x-studio-idempotent-replay`.
 
 Like everything in Studio, the proxy is localhost-only: the tunnel host gate returns an empty 404 for any non-local request, and a request carrying a non-loopback `Origin` header (i.e. one a browser page sent) gets `403 STUDIO_FORBIDDEN_ORIGIN`. Server-side callers send no `Origin`, so they are unaffected.

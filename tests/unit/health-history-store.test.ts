@@ -117,7 +117,7 @@ describe("API calls through the proxy", () => {
 
     const { getApiLogPage } = await import("@/lib/api-log-store");
     const page = await getApiLogPage(
-      { by: "health", outcome: "not-found", range: ranges.current },
+      { health: "api:not-found", ...ranges.current },
       { limit: 20, offset: 0 },
     );
     expect(page.total).toBe(3);
@@ -127,9 +127,19 @@ describe("API calls through the proxy", () => {
       "/v2/checkout/orders/MISSING-3",
     ]);
 
+    // The count composes with the Requests page's other filters (#354): a
+    // search inside it narrows it to the calls that match both.
+    const narrowed = await getApiLogPage(
+      { q: "MISSING-2", health: "api:not-found", ...ranges.current },
+      { limit: 20, offset: 0 },
+    );
+    expect(narrowed.logs.map((log) => log.path)).toEqual([
+      "/v2/checkout/orders/MISSING-2",
+    ]);
+
     // The window is the count's own: the window before lists nothing.
     const before = await getApiLogPage(
-      { by: "health", outcome: "not-found", range: ranges.previous },
+      { health: "api:not-found", ...ranges.previous },
       { limit: 20, offset: 0 },
     );
     expect(before.total).toBe(0);
@@ -193,13 +203,13 @@ describe("API calls through the proxy", () => {
     const { ranges } = await history();
     const { getApiLogPage } = await import("@/lib/api-log-store");
     const page = await getApiLogPage(
-      { by: "health", outcome: "success", range: ranges.current },
+      { health: "api:success", ...ranges.current },
       { limit: 20, offset: 0 },
     );
     expect(page.total).toBe(held);
     // The last page reaches the oldest call, not a row the read cut off.
     const last = await getApiLogPage(
-      { by: "health", outcome: "success", range: ranges.current },
+      { health: "api:success", ...ranges.current },
       { limit: 20, offset: held - 1 },
     );
     expect(last.logs.map((log) => log.id)).toEqual([`REQ-HELD-${held}`]);

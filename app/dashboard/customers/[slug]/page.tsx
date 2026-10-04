@@ -23,6 +23,7 @@ import { DeleteSavedMethod } from "@/components/dashboard/saved-methods";
 import { SectionLabel } from "@/components/ui/section-label";
 import { MoneyCell } from "@/components/ui/money-cell";
 import { nextBillingLabel } from "@/lib/subscription-status";
+import { subscriberHref } from "@/lib/subscriber-href";
 
 interface PageProps {
   params: Promise<{ slug: string }>;
@@ -583,7 +584,7 @@ export default async function CustomerDetailPage({ params }: PageProps) {
                   >
                     <td className="px-5 py-4">
                       <Link
-                        href={`/dashboard/subscriptions#${sub.id}`}
+                        href={subscriberHref(sub.id)}
                         className="font-mono text-xs font-medium text-zinc-300 hover:text-blue-400 transition-colors"
                         title={sub.id}
                       >

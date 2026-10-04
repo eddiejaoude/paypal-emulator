@@ -27,3 +27,8 @@ docs/architecture/*.html
 # the gate formats and lints Playwright's minified JavaScript (#245).
 playwright-report/
 test-results/
+
+# PayPal's v6 web SDK sample pages, copied verbatim apart from the SDK script
+# src (e2e/support/v6-sample.ts). Reformatting them would make the copy differ
+# from PayPal's in more than the one line the specs claim (#620).
+e2e/fixtures/paypal-v6-sample/

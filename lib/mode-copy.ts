@@ -104,6 +104,22 @@ export const VERIFIED_MEANING =
   "PayPal accepted these credentials when they were last tested. It is a " +
   "record of that test, not a live connection.";
 
+// ─── Emulator-only invoices ───────────────────────────────────────────────────
+
+/**
+ * Why an invoice write is refused outside the emulator. Invoices exist only in
+ * `offline.db`: Studio's sync does not mirror PayPal's Invoicing API, so a
+ * write anywhere else would put an invoice the developer never created at
+ * PayPal into the sandbox app's own file. Shared by the Invoices page's
+ * Server Actions (app/actions/invoice.ts) and the MCP `create_invoice` tool
+ * (lib/mcp/tools.ts), the one invoice write that reaches the emulator
+ * without going through those actions (#668).
+ */
+export const INVOICE_OFFLINE_ONLY =
+  "Invoice actions are offline-only: they drive Studio's emulator, whose " +
+  "invoices exist only in the offline database. Manage real invoices from " +
+  "your PayPal account.";
+
 // ─── Studio's own origin ──────────────────────────────────────────────────────
 
 /**
@@ -169,6 +185,15 @@ export const SYNC_NEXT_STEP =
  * default (components/layout/header/tunnel-toggle.tsx).
  */
 export const SYNC_FAILED = `Studio could not finish the sync. ${SYNC_NEXT_STEP}`;
+
+/**
+ * What a sync that joined a run already in progress says. Its result is that
+ * run's result, which is why it reports success or failure like any other,
+ * and this sentence is how it says it did not start one of its own.
+ */
+export const SYNC_JOINED_NOTICE =
+  "A sync for this sandbox app was already running, so this one waited " +
+  "for it and shows its result.";
 
 // ─── Partial syncs ────────────────────────────────────────────────────────────
 

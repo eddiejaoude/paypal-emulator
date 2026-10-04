@@ -637,7 +637,7 @@ because a red test feels like proof.
   above prints the same path in both `+` and `-` with different hashes, which
   only an in-place rewrite of a pre-existing file can produce, so the artefact
   tells a good seed from a bad one without anyone's account of what they ran.
-  That defence came out of review rather than from the author, and it was
+  That defense came out of review rather than from the author, and it was
   already sitting in output the author had produced and not read as evidence,
   which is the recoverable version of this mistake. A hang is failure output
   too: a seed that took four minutes instead of going red was read as a
@@ -710,11 +710,13 @@ side and the diff.
    and switch to **Sandbox**.
 2. Create a **new sandbox business account** and a **new REST app** on it,
    used for nothing else. The suite creates resources; a throwaway app keeps
-   that residue away from the account you demo Studio with. Advanced Credit
-   and Debit Card is **not** needed. **Invoicing** is: the app's token must
-   carry the `https://uri.paypal.com/services/invoicing` scope, or the first
-   step of the Invoicing v2 scenario answers `403 NOT_AUTHORIZED` and the run
-   stops there.
+   that residue away from the account you demo Studio with. The app must
+   accept a card `payment_source`: the Orders v2 scenario captures and refunds
+   an order paid with a card (see "The money path" below), and an app that
+   refuses the card stops that scenario at its card step. **Invoicing** is
+   needed too: the app's token must carry the
+   `https://uri.paypal.com/services/invoicing` scope, or the first step of the
+   Invoicing v2 scenario answers `403 NOT_AUTHORIZED` and the run stops there.
 3. Put the app's credentials in `.env.contract.local` in the repo root
    (gitignored):
 
@@ -798,8 +800,12 @@ identifiers are a different matter: neither gate masks `merchant_id` or
   payer identity, by shape). `tests/unit/contract-redaction.test.ts` plants
   real-shaped tokens, card numbers, emails and addresses and asserts none of
   them reach the output.
-- **No money moves.** Every call is pre-approval; nothing is captured,
-  refunded or paid out.
+- **Sandbox money only.** Two payments per run are captured with a sandbox
+  test card, one in a card create and one through a card authorization, and
+  both are refunded in full in the same run: the first by a step (and again in
+  cleanup if the run stopped first), the second in cleanup. A third card
+  authorization is voided. Nothing is paid out, and no sandbox call moves real
+  money.
 - **Local state is guarded, not trusted.** The runner loads the same policy
   the offline suites do: `tests/setup.ts` plus the anchored guard aliases in
   `vitest.contract.config.ts`. A contract file that reaches the developer's
@@ -818,14 +824,14 @@ identifiers are a different matter: neither gate masks `merchant_id` or
 Every resource is named `studio-contract-<runid>-…` and every
 `PayPal-Request-Id` carries the same run id.
 
-| Resource          | Cleanup                                                                                                                                                                                  |
-| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Webhook endpoint  | **Deleted** (`DELETE /v1/notifications/webhooks/{id}`). PayPal caps an app at ten, so this one matters.                                                                                  |
-| Billing plan      | **Deactivated**, because PayPal has no plan delete.                                                                                                                                      |
-| Subscription      | Cancelled if it ever became ACTIVE; PayPal refuses to cancel an `APPROVAL_PENDING` one, so it stays until PayPal expires it.                                                             |
-| Catalog product   | **Cannot be removed.** Catalog Products v1 publishes no `DELETE`, so products accumulate (one per run, recognisable by the name prefix). This is the reason for a throwaway account.     |
-| Orders (2)        | **No cleanup API.** Each run creates one CAPTURE and one AUTHORIZE order and leaves both in `CREATED`. Orders v2 publishes no delete, and an unapproved order simply expires on its own. |
-| Draft invoice (4) | **Deleted** (`DELETE /v2/invoicing/invoices/{id}`). Each carries the run's name in `detail.note`.                                                                                        |
+| Resource          | Cleanup                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Webhook endpoint  | **Deleted** (`DELETE /v1/notifications/webhooks/{id}`). PayPal caps an app at ten, so this one matters.                                                                                                                                                                                                                                                                                                                                                                      |
+| Billing plan      | **Deactivated**, because PayPal has no plan delete.                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| Subscription      | Cancelled if it ever became ACTIVE; PayPal refuses to cancel an `APPROVAL_PENDING` one, so it stays until PayPal expires it.                                                                                                                                                                                                                                                                                                                                                 |
+| Catalog product   | **Cannot be removed.** Catalog Products v1 publishes no `DELETE`, so products accumulate (one per run, recognizable by the name prefix). This is the reason for a throwaway account.                                                                                                                                                                                                                                                                                         |
+| Orders (6)        | **No cleanup API.** Each run leaves three orders in `CREATED`: one CAPTURE, one AUTHORIZE, and one CAPTURE created with a lower-case currency code; Orders v2 publishes no delete, and an unapproved order simply expires on its own. The fourth is the card order: captured, given one tracker that the run cancels, and refunded in full. The last two are card AUTHORIZE orders: one authorization is captured and that capture refunded in cleanup, the other is voided. |
+| Draft invoice (4) | **Deleted** (`DELETE /v2/invoicing/invoices/{id}`). Each carries the run's name in `detail.note`.                                                                                                                                                                                                                                                                                                                                                                            |
 
 Cleanup runs in `afterAll`, newest first, and never throws: anything it could
 not undo is printed as a warning instead of masking the failure you are
@@ -833,24 +839,67 @@ reading.
 
 ### What it deliberately does NOT cover
 
-- **Capture, refund and void against sandbox.** All three need buyer approval,
-  and sandbox has no headless way to give it: the approval leg is a browser
-  flow on paypal.com. Card `payment_source` would sidestep it but needs
-  Advanced Credit and Debit Card enabled on the app, which a throwaway app
-  does not have. So the money path stays emulator-only
-  (`tests/unit/emulator-money-path.test.ts` and the Playwright suite), and the
-  one post-create call here is the **refusal**: capturing an unapproved order
-  must answer `422 ORDER_NOT_APPROVED`. Revisit if ACDC is ever enabled.
+- **A capture or an authorize after buyer approval.** Sandbox has no headless
+  way to approve an order: the approval leg is a browser flow on paypal.com.
+  So a successful `POST /v2/checkout/orders/{id}/capture` or `/authorize` is
+  out of reach, and the calls to those routes here are **refusals**:
+  capturing the unapproved wallet order must answer `422 ORDER_NOT_APPROVED`,
+  capturing the card order, which already captured in its create call, must
+  answer `422 ORDER_ALREADY_CAPTURED`, and authorizing a card AUTHORIZE order,
+  which already authorized in its create call, must answer
+  `422 ORDER_ALREADY_AUTHORIZED`. Their success after approval is covered by
+  `tests/unit/emulator-money-path.test.ts` and the Playwright suite.
 - **Real webhook delivery.** Proving a delivery arrives needs a public URL, so
-  the suite contracts endpoint CRUD, the event-type catalogue,
+  the suite contracts endpoint CRUD, the event-type catalog,
   `simulate-event` and `verify-webhook-signature` (a fabricated signature must
   answer `FAILURE`), and registers a deliberately unreachable
   `https://example.com/studio-contract/<runid>`.
 
+### The money path
+
+Sandbox has no headless buyer approval, but a CAPTURE order that names a card
+`payment_source` captures in its create call and answers `201 COMPLETED` with
+the capture inside. The Orders v2 scenario follows that capture: it reads the
+order and the capture back, refuses a second capture
+(`422 ORDER_ALREADY_CAPTURED`), adds a tracker, patches and cancels it, refunds
+the capture in full, reads the refund, and refuses a second refund
+(`422 CAPTURE_FULLY_REFUNDED`).
+
+An AUTHORIZE order that names a card authorizes in its create call the same
+way, answering `201 COMPLETED` with a `CREATED` authorization inside. The
+scenario refuses the `/authorize` PayPal's
+[card testing page](https://developer.paypal.com/tools/sandbox/card-testing/#authorize-payment)
+tells an integration to send next (`422 ORDER_ALREADY_AUTHORIZED`), reads the
+authorization and captures it, then authorizes a second order and voids that
+authorization, because a captured one cannot be voided.
+
+The card is `4012888888881881`, a Visa from PayPal's
+[sandbox test card list](https://developer.paypal.com/tools/sandbox/card-testing/#test-card-numbers),
+expiry `2030-12`, with a US billing address (`CONTRACT_CARD` in
+`tests/contract/support/scenarios.ts`). It is the first approved card in
+`lib/test-cards.ts`, so the emulator treats it as a plain card: no 3D Secure
+case and no rejection trigger.
+
+Checked on **2026-10-01** against the contract app. Three card creates for
+#433 and the requests sent by hand for #624 (a capture, a refund, a card
+authorize, an authorization capture and a void) used `4111111111111111`, which
+PayPal does not list; six runs of the scenario followed, the last four with the
+card above. Sandbox captured, refunded, authorized and voided as asked every
+time. Checked again on **2026-10-02** for #691 with the card above: the
+authorization steps, and by hand a card carrying the `CCREJECT-REFUSED`
+trigger, whose authorization sandbox answers `DENIED`.
+
+What that does not settle is why. The API answers the same whether Advanced
+Credit and Debit Card is enabled on the app or sandbox accepts a card without
+it, and the app's dashboard settings were not read when it was checked. A
+contributor's own throwaway app that refuses the card stops the scenario at
+"create a CAPTURE order paid with a card"; enabling Advanced Credit and Debit
+Card on the app in the developer dashboard is the first thing to try.
+
 ### Reading a drift failure
 
 A failure names the surface, the field and both values, and prints both bodies
-with ids, timestamps and hrefs normalised:
+with ids, timestamps and hrefs normalized:
 
 ```text
 Emulator drift — Orders v2 → create a CAPTURE order
@@ -864,7 +913,7 @@ Only five projected fields are compared: status, the response's key PATHS
 and their elements unioned), `error.name`,
 the `details[].field`/`issue` set and the `links[].rel`/`method` set, because
 those are what an integration branches on. Ids, timestamps, amounts and hrefs
-differ by construction and are normalised, not compared.
+differ by construction and are normalized, not compared.
 
 The two list steps are the exception: sandbox returns every plan and endpoint
 the account holds, so those steps narrow the comparison (`compareSubject`) to
@@ -892,11 +941,24 @@ Two ways to answer one:
 ### Accessibility
 
 `e2e/a11y.spec.ts` runs [`@axe-core/playwright`](https://github.com/dequelabs/axe-core-npm)
-over every route the app ships: the dashboard rail's routes and the docs nav's
-pages are read from the navigation itself, so a new page is audited the moment
-it is linked, plus the landing page, the setup wizard, the buyer approval
-interstitial, and the dialogs (payload drawer, keyboard help, ⌘K palette),
-which axe can only see while they are open.
+over every route the app ships. The route list comes from the filesystem, not
+from the navigation: `e2e/support/routes.ts` reads it from `staticPageRoutes()`
+in `scripts/check-docs.mjs`, the same walk over `app/` the docs check uses, so
+a page added under `app/` is audited whether or not anything links to it. Each
+route runs as its own test named after the route, so a failure says which page
+broke. Routes in `AUDITED_ELSEWHERE` in `e2e/a11y.spec.ts` are skipped by that
+loop because the loop cannot open them as shipped (`/approve` needs an order
+to exist; the two `studio-throw` routes 404 unless the server sets
+`STUDIO_E2E`), and each entry says where the route is audited instead.
+Dynamic routes (a segment such as `[id]`) are not in the list at all:
+dedicated tests in the same spec open them on seeded sample records,
+following a row where that is how a user arrives. The spec also audits the
+interactive states axe can only see while they are open, each opened and
+asserted visible before the audit runs: among them the webhook payload
+drawer, keyboard help, the ⌘K palette, the sandbox switcher, and the
+confirmation dialogs. Each is audited in a test in `e2e/a11y.spec.ts` titled
+for the state it opens, so the spec's test titles are the list of record, not
+this paragraph.
 
 **Serious and critical violations fail the build.** Minor and moderate
 findings are printed to the run log instead: they are advisory, and a gate
@@ -1255,10 +1317,12 @@ gate's numbers are the authoritative ones.
 
 New lines this branch adds under `lib/`, `app/` or `components/` must be **≥80%
 covered** by the merged report. The gate reads `git diff <base>...HEAD`,
-intersects the added lines with the lcov `DA:` records, and fails below 80%
-(files with no coverage record are skipped and named). It writes a markdown
-table to `GITHUB_STEP_SUMMARY` and upserts one PR comment when it runs on a
-GitHub runner; locally it prints the same table to the terminal.
+intersects the added lines with the lcov `DA:` records, and fails below 80%.
+A changed file it cannot measure is skipped and named under its reason: not in
+the merged report at all, or in the report with no `DA:` entry on any added line
+(common for JSX-only edits). It writes a markdown table to `GITHUB_STEP_SUMMARY`
+and upserts one PR comment when it runs on a GitHub runner; locally it prints
+the same table to the terminal.
 
 ## Documentation checks
 
@@ -1372,6 +1436,11 @@ that ends past the end of its file and a path that is not a file all fail
 the check too. Any `*.architecture.json` in the repository is checked, not
 only the one under `docs/architecture/`.
 
+The spec's labels are copy: they become the diagram's frame labels,
+tooltips and accessible names. `tests/unit/docs-references.test.ts` fails on
+an em dash or an en dash anywhere in a `*.architecture.json`, so write a
+colon or a full stop and regenerate.
+
 ### The claims a path cannot express
 
 `check:docs` sees anything addressable: a link, a route, an anchor, an env
@@ -1391,7 +1460,9 @@ surface:
   `ROW_SHORTCUTS`;
 - every Server Action the palette can invoke is described in
   `/docs/command-palette`; the table is keyed by `CommandActionName`, so
-  adding or removing a verb without touching the page is a type error.
+  adding or removing a verb without touching the page is a type error;
+- no doc, issue templates included, uses an em dash or an en dash outside
+  code, and no architecture spec uses one at all.
 
 It runs in `npm run test:unit`, needs no server, and reads the docs as text
 on purpose: the point is to catch the copy, not the code.

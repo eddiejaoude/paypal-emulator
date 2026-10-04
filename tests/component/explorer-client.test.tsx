@@ -52,13 +52,13 @@ const CREATE: CatalogOperationSummary = {
   emulated: true,
 };
 
-const ESCALATE: CatalogOperationSummary = {
-  id: "POST /v1/customer/disputes/{id}/escalate",
+const REQUIRE_EVIDENCE: CatalogOperationSummary = {
+  id: "POST /v1/customer/disputes/{id}/require-evidence",
   family: "customer_disputes_v1",
   method: "POST",
-  path: "/v1/customer/disputes/{id}/escalate",
-  summary: "Escalate dispute to claim",
-  tags: ["disputes"],
+  path: "/v1/customer/disputes/{id}/require-evidence",
+  summary: "Update dispute status",
+  tags: ["disputes-actions"],
   emulated: false,
 };
 
@@ -97,7 +97,7 @@ const INDEX: CatalogIndex = {
       docs: "https://developer.paypal.com/api/catalog-products/v1",
     },
   ],
-  operations: [CREATE, ESCALATE, LIST],
+  operations: [CREATE, REQUIRE_EVIDENCE, LIST],
 };
 
 function operation(
@@ -383,7 +383,7 @@ describe("headers the proxy will not carry", () => {
 describe("why Send is off", () => {
   it("names the media types PayPal publishes instead of JSON", async () => {
     await open(
-      operation(ESCALATE, {
+      operation(REQUIRE_EVIDENCE, {
         requestBody: {
           kind: "unsupported",
           required: true,
@@ -393,46 +393,42 @@ describe("why Send is off", () => {
       "sandbox",
     );
 
-    expect(screen.getByRole("button", { name: ESCALATE.id })).toHaveProperty(
-      "disabled",
-      true,
-    );
+    expect(
+      screen.getByRole("button", { name: REQUIRE_EVIDENCE.id }),
+    ).toHaveProperty("disabled", true);
     expect(screen.getAllByText(/multipart\/form-data/).length).toBeGreaterThan(
       0,
     );
   });
 
   it("names the API target for an operation the emulator does not serve", async () => {
-    await open(operation(ESCALATE));
+    await open(operation(REQUIRE_EVIDENCE));
     fireEvent.change(screen.getByLabelText("id (required)"), {
       target: { value: "PP-D-1" },
     });
 
-    expect(screen.getByRole("button", { name: ESCALATE.id })).toHaveProperty(
-      "disabled",
-      true,
-    );
+    expect(
+      screen.getByRole("button", { name: REQUIRE_EVIDENCE.id }),
+    ).toHaveProperty("disabled", true);
     expect(screen.getByText(/The local emulator does not serve/)).toBeDefined();
     expect(screen.getByText(/API target control in the sidebar/)).toBeDefined();
   });
 
   it("sends the same operation once the target is the sandbox", async () => {
-    await open(operation(ESCALATE), "sandbox");
+    await open(operation(REQUIRE_EVIDENCE), "sandbox");
     fireEvent.change(screen.getByLabelText("id (required)"), {
       target: { value: "PP-D-1" },
     });
-    expect(screen.getByRole("button", { name: ESCALATE.id })).toHaveProperty(
-      "disabled",
-      false,
-    );
+    expect(
+      screen.getByRole("button", { name: REQUIRE_EVIDENCE.id }),
+    ).toHaveProperty("disabled", false);
   });
 
   it("refuses an empty path parameter, in the preview as well as the button", async () => {
-    await open(operation(ESCALATE), "sandbox");
-    expect(screen.getByRole("button", { name: ESCALATE.id })).toHaveProperty(
-      "disabled",
-      true,
-    );
+    await open(operation(REQUIRE_EVIDENCE), "sandbox");
+    expect(
+      screen.getByRole("button", { name: REQUIRE_EVIDENCE.id }),
+    ).toHaveProperty("disabled", true);
     const preview = screen.getByRole("region", { name: "Request" });
     expect(preview.textContent).toContain("id is required");
   });
@@ -518,6 +514,7 @@ describe("sending", () => {
       status: 201,
       responseBody: "{}",
       target: "emulator",
+      durationMs: 12,
     } satisfies ExplorerSendResult);
 
     fireEvent.click(screen.getByRole("button", { name: CREATE.id }));
@@ -641,19 +638,18 @@ describe("parameters", () => {
   });
 
   it("says why a path value cannot be used, where the value is", async () => {
-    await open(operation(ESCALATE), "sandbox");
+    await open(operation(REQUIRE_EVIDENCE), "sandbox");
     fireEvent.change(screen.getByLabelText("id (required)"), {
       target: { value: "PP-D-1/../token" },
     });
     expect(screen.getAllByText(/contains a slash/).length).toBeGreaterThan(0);
-    expect(screen.getByRole("button", { name: ESCALATE.id })).toHaveProperty(
-      "disabled",
-      true,
-    );
+    expect(
+      screen.getByRole("button", { name: REQUIRE_EVIDENCE.id }),
+    ).toHaveProperty("disabled", true);
   });
 
   it("falls back to saying a path parameter is part of the path", async () => {
-    await open(operation(ESCALATE), "sandbox");
+    await open(operation(REQUIRE_EVIDENCE), "sandbox");
     expect(
       screen.getByText("Part of the path, so the request needs it."),
     ).toBeDefined();
@@ -686,6 +682,7 @@ describe("the response pane", () => {
       status: 204,
       responseBody: "",
       target: "emulator",
+      durationMs: 5,
     } satisfies ExplorerSendResult);
 
     fireEvent.click(screen.getByRole("button", { name: CREATE.id }));
@@ -726,6 +723,7 @@ describe("the response pane", () => {
       status: 200,
       responseBody: "not json at all",
       target: "sandbox",
+      durationMs: 87,
     } satisfies ExplorerSendResult);
 
     fireEvent.click(screen.getByRole("button", { name: CREATE.id }));
@@ -884,9 +882,9 @@ describe("the preview a developer reads before sending", () => {
 
 describe("what the operation header says", () => {
   it("sends a developer to the sandbox for an operation the emulator lacks", async () => {
-    await open(operation(ESCALATE));
+    await open(operation(REQUIRE_EVIDENCE));
     const region = screen.getByRole("region", {
-      name: "Escalate dispute to claim",
+      name: "Update dispute status",
     });
     expect(region.textContent).toContain("PayPal sandbox");
     expect(region.textContent).toContain("Disputes v1.11");
@@ -947,6 +945,7 @@ describe("sending from the keyboard", () => {
       status: 201,
       responseBody: "{}",
       target: "emulator",
+      durationMs: 12,
     } satisfies ExplorerSendResult);
 
     const editor = screen.getByLabelText("Request body as JSON");
@@ -973,6 +972,7 @@ describe("sending from the keyboard", () => {
               status: 201,
               responseBody: "{}",
               target: "emulator",
+              durationMs: 12,
             });
         }),
     );
@@ -1017,7 +1017,7 @@ describe("what the document itself declares", () => {
 
   it("shows a path parameter's own description instead of the fallback", async () => {
     await open(
-      operation(ESCALATE, {
+      operation(REQUIRE_EVIDENCE, {
         parameters: [
           {
             name: "id",
@@ -1131,6 +1131,7 @@ describe("the answer pane, status by status", () => {
       status: 422,
       responseBody: '{"name":"UNPROCESSABLE_ENTITY"}',
       target: "sandbox",
+      durationMs: 64,
     });
     expect(pane.textContent).toContain("422");
     expect(pane.textContent).toContain("UNPROCESSABLE_ENTITY");
@@ -1159,6 +1160,7 @@ describe("the answer pane, status by status", () => {
       status: 201,
       responseBody: '{"id":"ORD-1","status":"CREATED"}',
       target: "emulator",
+      durationMs: 12,
     });
     const expand = screen.getByRole("button", { name: "Expand Response" });
     expect(pane.contains(expand)).toBe(true);
@@ -1177,18 +1179,203 @@ describe("the answer pane, status by status", () => {
       status: 204,
       responseBody: "",
       target: "emulator",
+      durationMs: 5,
     });
     expect(
       screen.queryByRole("button", { name: "Expand Response" }),
     ).toBeNull();
   });
+});
 
-  it("falls back to the page's own target when the answer names none", async () => {
-    const pane = await answered({
+describe("test scenarios", () => {
+  const CAPTURE: CatalogOperationSummary = {
+    id: "POST /v2/checkout/orders/{id}/capture",
+    family: "checkout_orders_v2",
+    method: "POST",
+    path: "/v2/checkout/orders/{id}/capture",
+    summary: "Capture payment for order",
+    tags: ["orders"],
+    emulated: true,
+  };
+  const WITH_CAPTURE: CatalogIndex = {
+    ...INDEX,
+    operations: [...INDEX.operations, CAPTURE],
+  };
+  const createOrder = operation(CREATE, {
+    requestBody: {
+      kind: "json",
+      required: true,
+      schema: { type: "object" },
+      examples: [],
+    },
+  });
+  const capture = operation(CAPTURE);
+
+  /** `open`, on an index that also publishes the capture. */
+  async function openScenario(
+    one: CatalogOperation,
+    query: Record<string, string> = {},
+    knownOrders: Array<{ id: string; status: string }> = [],
+  ) {
+    routing.params = new URLSearchParams({ op: one.id, ...query });
+    actions.load.mockResolvedValue({
       success: true,
-      status: 200,
+      detail: detail(one),
+    } satisfies ExplorerOperationResult);
+    render(
+      <ExplorerClient
+        index={WITH_CAPTURE}
+        target="emulator"
+        knownOrders={knownOrders}
+      />,
+    );
+    await act(async () => {});
+  }
+
+  async function sentDraft(): Promise<ExplorerDraft> {
+    actions.send.mockResolvedValue({
+      success: true,
+      status: 201,
       responseBody: "{}",
-    } as ExplorerSendResult);
-    expect(pane.textContent).toContain("Local emulator");
+      target: "emulator",
+      durationMs: 12,
+    } satisfies ExplorerSendResult);
+    fireEvent.click(
+      screen.getByRole("button", { name: /^POST \/v2\/checkout\/orders/ }),
+    );
+    await act(async () => {});
+    return actions.send.mock.calls.at(-1)?.[0] as ExplorerDraft;
+  }
+
+  function optionLabels(): string[] {
+    const select = screen.getByLabelText("Test scenario");
+    return within(select)
+      .getAllByRole("option")
+      .map((option) => option.textContent ?? "");
+  }
+
+  it("states the processor's answer before anything is sent, then inserts values the developer can see", async () => {
+    await openScenario(createOrder);
+
+    fireEvent.change(screen.getByLabelText("Test scenario"), {
+      target: { value: "decline-CCREJECT-IF" },
+    });
+    // The answer, before the call: PayPal's response code for the trigger.
+    expect(
+      screen.getByTestId("explorer-scenario-expected").textContent,
+    ).toContain("processor_response.response_code 5120 (INSUFFICIENT_FUNDS)");
+    expect(actions.send).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Insert values" }));
+
+    // In the draft, where it can be read and changed before Send.
+    const json = (
+      screen.getByLabelText("Request body as JSON") as HTMLTextAreaElement
+    ).value;
+    expect(json).toContain('"name": "CCREJECT-IF"');
+    expect(json).toContain('"number": "4012888888881881"');
+    expect(screen.getByRole("status").textContent).toContain(
+      "carries the values of Insufficient funds",
+    );
+
+    // An edit after insertion is what is sent, still linked to the scenario.
+    fireEvent.change(screen.getByLabelText("Request body as JSON"), {
+      target: { value: json.replace('"USD"', '"EUR"') },
+    });
+    const draft = await sentDraft();
+    expect(draft.scenarioId).toBe("decline-CCREJECT-IF");
+    expect(draft.body).toContain('"EUR"');
+  });
+
+  it("will not insert over a JSON edit that does not parse yet", async () => {
+    await openScenario(createOrder);
+    fireEvent.change(screen.getByLabelText("Test scenario"), {
+      target: { value: "decline-CCREJECT-IF" },
+    });
+
+    const editor = screen.getByLabelText(
+      "Request body as JSON",
+    ) as HTMLTextAreaElement;
+    const halfTyped = '{ "intent": "CAPTURE", "purchase_units": [';
+    fireEvent.change(editor, { target: { value: halfTyped } });
+
+    const insert = screen.getByRole("button", { name: "Insert values" });
+    expect(insert).toHaveProperty("disabled", true);
+    expect(
+      document.getElementById(insert.getAttribute("aria-describedby") ?? "")
+        ?.textContent,
+    ).toContain("The request body is not valid JSON yet.");
+    fireEvent.click(insert);
+    expect(editor.value).toBe(halfTyped);
+
+    // Once it parses, the values go in over the developer's own body.
+    fireEvent.change(editor, { target: { value: '{ "intent": "CAPTURE" }' } });
+    expect(insert).toHaveProperty("disabled", false);
+    fireEvent.click(insert);
+    expect(editor.value).toContain('"name": "CCREJECT-IF"');
+  });
+
+  it("lists only what PayPal documents for the operation", async () => {
+    await openScenario(capture, { scenario: "decline-CCREJECT-IF" });
+
+    const labels = optionLabels();
+    expect(labels).toContain("INSTRUMENT_DECLINED");
+    expect(labels).toContain("ORDER_ALREADY_CAPTURED");
+    // A card-name trigger is a create-order value, and ORDER_ALREADY_AUTHORIZED
+    // an authorize one: neither is offered, even when a link asks for it.
+    expect(labels).not.toContain("Insufficient funds");
+    expect(labels).not.toContain("ORDER_ALREADY_AUTHORIZED");
+    expect(
+      (screen.getByLabelText("Test scenario") as HTMLSelectElement).value,
+    ).toBe("");
+  });
+
+  it("puts a negative-testing code in its own editable header row, and detaches on request", async () => {
+    await openScenario(capture, { scenario: "mock-INSTRUMENT_DECLINED" });
+    expect(
+      (screen.getByLabelText("Test scenario") as HTMLSelectElement).value,
+    ).toBe("mock-INSTRUMENT_DECLINED");
+
+    fireEvent.click(screen.getByRole("button", { name: "Insert values" }));
+    const header = screen.getByLabelText("PayPal-Mock-Response (optional)", {
+      exact: true,
+    }) as HTMLInputElement;
+    expect(header.value).toBe(
+      '{"mock_application_codes":"INSTRUMENT_DECLINED"}',
+    );
+    expect(header.readOnly).toBe(false);
+
+    fireEvent.change(screen.getByLabelText("id (required)"), {
+      target: { value: "ORD-1" },
+    });
+    expect((await sentDraft()).scenarioId).toBe("mock-INSTRUMENT_DECLINED");
+
+    // Detached: the values stay, and the next send claims no scenario.
+    fireEvent.click(
+      screen.getByRole("button", { name: "Detach the scenario" }),
+    );
+    const detached = await sentDraft();
+    expect(detached.scenarioId).toBeUndefined();
+    expect(detached.headers["PayPal-Mock-Response"]).toBe(
+      '{"mock_application_codes":"INSTRUMENT_DECLINED"}',
+    );
+  });
+
+  it("offers no scenarios where PayPal documents none", async () => {
+    await openScenario(operation(LIST));
+    expect(screen.queryByLabelText("Test scenario")).toBeNull();
+    expect(
+      screen.queryByLabelText("PayPal-Mock-Response (optional)"),
+    ).toBeNull();
+  });
+
+  it("fills an order id from the orders Studio holds", async () => {
+    await openScenario(capture, {}, [{ id: "ORD-KNOWN1", status: "APPROVED" }]);
+    fireEvent.change(screen.getByLabelText("Known order (optional)"), {
+      target: { value: "ORD-KNOWN1" },
+    });
+    expect(
+      (screen.getByLabelText("id (required)") as HTMLInputElement).value,
+    ).toBe("ORD-KNOWN1");
   });
 });

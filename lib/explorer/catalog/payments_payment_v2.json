@@ -783,7 +783,7 @@
       "summary": "Find a list of eligible payment methods.",
       "description": "Get a list of eligible payment methods based on the input parameters provided.",
       "tags": ["find-eligible-methods"],
-      "emulated": false,
+      "emulated": true,
       "docs": "https://developer.paypal.com/api/payments/v2/find-eligible-methods",
       "parameters": [
         {

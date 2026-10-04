@@ -68,7 +68,7 @@ beforeAll(async () => {
   const { TRACKED_EVENTS } = await import("@/lib/coverage");
   trackedTypes = TRACKED_EVENTS.map((tracked) => tracked.type);
   const { seedOfflineData } = await import("@/lib/emulator/seed");
-  await seedOfflineData();
+  await seedOfflineData("manual");
   const { signingMaterial } = await import("@/lib/emulator/cert");
   certPem = signingMaterial().certPem;
   library = await import("@/lib/fixture-library");

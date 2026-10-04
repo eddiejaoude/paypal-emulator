@@ -19,6 +19,7 @@ import {
 } from "@/lib/activity-store";
 import { listPayments, listWebhookEvents, listSubscribers } from "@/lib/paypal";
 import { SUBSCRIPTION_STATUS_PRESENTATION } from "@/lib/subscription-status";
+import { subscriberHref } from "@/lib/subscriber-href";
 import { paypalIdFor } from "@/types";
 import type { ActivityItem, ActivityStatus } from "@/types";
 
@@ -130,7 +131,7 @@ export async function getActivityItems(
       kind: "subscriber",
       label: s.email.split("@")[0] ?? s.email,
       sub: s.planName,
-      href: "/dashboard/subscriptions",
+      href: subscriberHref(s.id),
       timestamp: s.createdAt,
       status:
         SUBSCRIBER_STATUS[SUBSCRIPTION_STATUS_PRESENTATION[s.status].color],

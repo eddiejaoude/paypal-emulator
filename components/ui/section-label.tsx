@@ -20,7 +20,10 @@ export const SECTION_LABEL =
  *
  * `as` is what the label MEANS on its page: `h2`/`h3` where it names a region
  * of the document, `p` where it labels a control group and would otherwise
- * inject a heading into the outline. Every call site keeps the element it had.
+ * inject a heading into the outline, and `h1` on the one standalone page whose
+ * title is a label: the buyer approval card on /approve (#670). Every #188
+ * call site kept the element it had; the approval cards moved from `p` to a
+ * heading in #670.
  *
  * `className` is merged with `cn`, so a caller's own utility WINS over the
  * default it conflicts with — `text-[10px]` beats `text-xs`, `font-normal`
@@ -33,7 +36,7 @@ export function SectionLabel({
   className,
   children,
   ...rest
-}: React.ComponentProps<"h2"> & { as?: "h2" | "h3" | "p" }) {
+}: React.ComponentProps<"h2"> & { as?: "h1" | "h2" | "h3" | "p" }) {
   return (
     <Tag className={cn(SECTION_LABEL, className)} {...rest}>
       {children}

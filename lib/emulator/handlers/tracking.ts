@@ -25,7 +25,12 @@ import {
   captureFor,
   captureStatusFor,
 } from "@/lib/emulator/handlers/payment-objects";
-import { oneOf, required, validateOrdersV2 } from "@/lib/emulator/validate";
+import {
+  oneOf,
+  required,
+  validateOrdersV2,
+  type ValidationDetail,
+} from "@/lib/emulator/validate";
 import {
   asObject,
   buildOrder,
@@ -33,8 +38,10 @@ import {
   captureIdFor,
   notFound,
   unprocessable,
+  unprocessableAll,
   type EmulatorResponse,
   type Json,
+  type UnprocessableDetail,
 } from "@/lib/emulator/wire";
 import type { OrderTracker } from "@/types";
 import { nowIso } from "@/lib/now";
@@ -195,13 +202,70 @@ export async function handleAddTracking(
   };
 }
 
+/** The three tracker fields PayPal lets a patch address. */
+const TRACKER_PATCH_PATHS = ["/status", "/items", "/notify_payer"] as const;
+
+/**
+ * Why one patch member cannot name a tracker field, or null when it can.
+ *
+ * Measured credentialed on 2026-10-02 (#717) on captured card orders, each
+ * carrying one tracker: four runs for an absent, empty and null `path`,
+ * three for a blank one. Sandbox answers all four alike: 422
+ * UNPROCESSABLE_ENTITY, field `path` without the index, issue
+ * PATCH_PATH_REQUIRED, location body, the name the order patch gives a
+ * missing path (`applyOperation` in lib/emulator/handlers/orders.ts). The
+ * blank one also echoes `value: "   "`, which the emulator does not yet
+ * send (known drift, #819). A member with neither `path` nor `value` is 500
+ * INTERNAL_SERVICE_ERROR there instead; the emulator answers it
+ * PATCH_PATH_REQUIRED, the nearest measured refusal, and the compatibility
+ * matrix records the difference.
+ *
+ * A path outside the three is 422 `path` NOT_PATCHABLE (#623). A `path`
+ * that is not a string takes that answer too. It reaches this rule because
+ * the checkout_orders_v2 slice hands `path` to the handlers
+ * (scripts/vendor-openapi.mjs), and sandbox answers `path: 42` 500
+ * INTERNAL_SERVICE_ERROR with no details (#433, three runs). That is a
+ * server fault, and copying it would tell a client to retry a request that
+ * can never succeed, so the emulator answers it as sandbox answers an
+ * unpatchable string path, and the compatibility matrix records the
+ * difference.
+ */
+function pathRefusal(
+  patch: Record<string, unknown>,
+  index: number,
+): UnprocessableDetail | null {
+  const where = `operation ${index + 1}`;
+  const { path } = patch;
+  const blank = typeof path === "string" && path.trim() === "";
+  if (path === undefined || path === null || blank) {
+    return {
+      issue: "PATCH_PATH_REQUIRED",
+      field: "path",
+      location: "body",
+      description:
+        "Please specify a 'path' for the field for which the operation " +
+        `needs to be performed (${where}).`,
+    };
+  }
+  if (TRACKER_PATCH_PATHS.some((allowed) => allowed === path)) return null;
+  return {
+    issue: "NOT_PATCHABLE",
+    field: "path",
+    location: "body",
+    description:
+      "Cannot be patched: a tracker patch can address /status, /items or " +
+      `/notify_payer (${where}).`,
+  };
+}
+
 /**
  * Update or cancel a tracker — the `edit` link every tracker carries.
  *
  * A JSON-patch array, of which PayPal supports exactly three paths:
  * `status` (replace, and only to CANCELLED), `items` (replace) and
- * `notify_payer` (replace or add). 204 No Content on success, and 422 when
- * the tracker has already been cancelled.
+ * `notify_payer` (replace or add). 204 No Content on success, 422 when the
+ * tracker has already been cancelled, 422 PATCH_PATH_REQUIRED for a member
+ * with no path and 422 NOT_PATCHABLE for any other path.
  * https://developer.paypal.com/docs/api/orders/v2/#orders_trackers_patch
  */
 export async function handlePatchTracker(
@@ -223,7 +287,18 @@ export async function handlePatchTracker(
   const patches = Array.isArray(body)
     ? body.map((patch) => asObject(patch))
     : [];
-  const invalid = validateOrdersV2([
+  // The refusals run in the order sandbox answers them, each a separate
+  // response rather than one more detail on the last: the operation, then
+  // the path, then the status value. Measured credentialed on 2026-10-02
+  // (#717): sandbox refuses `op: "copy"` with no path at `/op` (422
+  // UNSUPPORTED_PATCH_PARAMETER_VALUE) ahead of the missing path; the
+  // emulator keeps that order but answers 400 `/0/op` INVALID_PARAMETER_VALUE
+  // through `oneOf` below, a name and status it does not yet copy (#780). A
+  // missing path, and an unpatchable one, are refused ahead of `/status` to
+  // SHIPPED whichever member comes first. An operation refusal beside a bad
+  // status was not sent, so operation ahead of status follows from those two
+  // measurements rather than from one of its own.
+  const malformed = validateOrdersV2([
     // An empty array is refused here, unlike on the order patch, which
     // answers the same `[]` 204 (#418). Measured credentialed on 2026-10-01
     // (#433), three runs on three captured orders: sandbox answers this
@@ -240,40 +315,43 @@ export async function handlePatchTracker(
       patches.length ? "present" : undefined,
       "A tracker patch needs at least one operation.",
     ),
-    ...patches.flatMap((patch, index) => [
+    ...patches.map((patch, index) =>
       oneOf(
         `/${index}/op`,
         patch.op,
         ["replace", "add"],
         "Only the replace and add operations are supported on a tracker.",
       ),
-      // A `path` that is not a string reaches this rule because the
-      // checkout_orders_v2 slice hands `path` to the handlers
-      // (scripts/vendor-openapi.mjs). Sandbox answers `path: 42` here
-      // 500 INTERNAL_SERVICE_ERROR with no details (#433, three runs). That
-      // is a server fault, and copying it would tell a client to retry a
-      // request that can never succeed, so the emulator refuses it like any
-      // other unpatchable path and the compatibility matrix records the
-      // difference. How sandbox names an unpatchable STRING path is #623.
-      oneOf(
-        `/${index}/path`,
-        patch.path,
-        ["/status", "/items", "/notify_payer"],
-        "A tracker patch can address /status, /items or /notify_payer.",
-      ),
-      ...(patch.path === "/status"
-        ? [
-            oneOf(
-              `/${index}/value`,
-              patch.value,
-              ["CANCELLED"],
-              "Only patching status to CANCELLED is supported.",
-            ),
-          ]
-        : []),
-    ]),
+    ),
   ]);
-  if (invalid) return invalid;
+  if (malformed) return malformed;
+
+  // One detail per member that cannot name a field, in member order, in a
+  // single 422: sandbox reports a NOT_PATCHABLE member and a member with no
+  // path side by side, in the order they were sent (#717).
+  const pathRefusals = patches
+    .map((patch, index) => pathRefusal(patch, index))
+    .filter((detail): detail is UnprocessableDetail => detail !== null);
+  if (pathRefusals.length) return unprocessableAll(pathRefusals);
+
+  // `/status` and not `/${index}/value`: sandbox names the tracker's own
+  // field, without the patch index, when a status patch carries anything
+  // but CANCELLED (#623, measured 2026-10-01 on a captured card order:
+  // `value: "SHIPPED"` is 400 INVALID_REQUEST `/status`
+  // INVALID_PARAMETER_VALUE, location body).
+  const invalidStatus = validateOrdersV2(
+    patches.map((patch): ValidationDetail | null =>
+      patch.path === "/status"
+        ? oneOf(
+            "/status",
+            patch.value,
+            ["CANCELLED"],
+            "Only patching status to CANCELLED is supported.",
+          )
+        : null,
+    ),
+  );
+  if (invalidStatus) return invalidStatus;
 
   const updated: OrderTracker = { ...tracker, updatedAt: nowIso() };
   for (const patch of patches) {

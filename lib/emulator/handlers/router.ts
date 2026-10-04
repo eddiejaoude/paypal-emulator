@@ -35,6 +35,7 @@ import {
 } from "@/lib/emulator/handlers/orders";
 import {
   handleCaptureAuthorization,
+  handleFindEligibleMethods,
   handleGetAuthorization,
   handleGetCapture,
   handleGetRefund,
@@ -361,6 +362,13 @@ export async function handleEmulatorRequest(
       : segments[2] === "authorizations"
         ? handleGetAuthorization(segments[3])
         : handleGetRefund(segments[3]);
+  }
+
+  // Payments v2 — eligibility. Ungated, so `body` arrives exactly as sent and
+  // the handler owns its refusals, in the envelopes sandbox answers them
+  // with (handlers/payments.ts).
+  if (method === "POST" && path === "v2/payments/find-eligible-methods") {
+    return handleFindEligibleMethods(body);
   }
 
   // Subscriptions — v1 only, exactly like the real API. Accepting v2 here

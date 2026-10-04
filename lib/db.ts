@@ -747,7 +747,11 @@ export async function ensureSchema(db: Client): Promise<void> {
         -- whole seeded set; this column is written once, at insert, and the
         -- upsert's SET list excludes it. NULL only on a row migrated in from
         -- before it existed, where reads fall back to received_at.
-        first_seen_at TEXT
+        first_seen_at TEXT,
+        -- The Test Lab fault case this delivery was deliberately made to
+        -- exercise (FaultCase in lib/webhook-policy.ts, #359). NULL for every
+        -- ordinary delivery, which is every row stored before it existed.
+        fault_case TEXT
       )`,
       `CREATE INDEX IF NOT EXISTS idx_we_received_at ON webhook_events (received_at DESC)`,
       `CREATE INDEX IF NOT EXISTS idx_we_type        ON webhook_events (type)`,
@@ -894,7 +898,7 @@ export async function ensureSchema(db: Client): Promise<void> {
         currency         TEXT NOT NULL DEFAULT 'USD',
         customer         TEXT NOT NULL DEFAULT '',
         -- What a resolution refunded (dispute_outcome.amount_refunded).
-        -- NULL until the dispute resolves, and on a seller-favour outcome,
+        -- NULL until the dispute resolves, and on a seller-favor outcome,
         -- where no money moves.
         refunded_amount  REAL,
         created_at       TEXT NOT NULL,
@@ -978,12 +982,23 @@ export async function ensureSchema(db: Client): Promise<void> {
         -- recorded this call, never sent to PayPal (#444). Added by ALTER
         -- below as well, for a file created before it existed.
         session_id       TEXT,
+        -- The API Explorer test scenario the request was sent under, a
+        -- Studio-local id never sent to PayPal (#351). Added by ALTER below
+        -- as well, for a file created before it existed.
+        scenario_id      TEXT,
         request_headers  TEXT NOT NULL DEFAULT '{}',
         request_body     TEXT NOT NULL DEFAULT '',
         response_body    TEXT NOT NULL DEFAULT '',
         created_at       TEXT NOT NULL
       )`,
       `CREATE INDEX IF NOT EXISTS idx_al_created_at ON api_logs (created_at DESC)`,
+      // "Which call did PayPal give this debug_id to" — the Requests page's
+      // debug id filter (#354), an equality on a value one call carries. The
+      // only new index that filter set needed: see the note above
+      // getApiLogPage in lib/api-log-store.ts for why method, target and
+      // status have none. NULLs (a call PayPal gave no debug id) never match
+      // `= ?`, so they cost the lookup nothing.
+      `CREATE INDEX IF NOT EXISTS idx_al_debug_id ON api_logs (debug_id)`,
 
       // The explicit resource ids each recorded call names: what links a log
       // row to an order's, a subscription's or a reported transaction's
@@ -1074,6 +1089,7 @@ export async function ensureSchema(db: Client): Promise<void> {
       `CREATE INDEX IF NOT EXISTS idx_j_recording ON journeys (recording_id)`,
 
       // Sync run history — one row per syncAll() / seed call, shown on the Sync History page.
+      // `trigger` is who started the run, 'manual' or 'auto' (lib/sync-data-types.ts).
       `CREATE TABLE IF NOT EXISTS sync_runs (
         id          TEXT PRIMARY KEY,
         started_at  TEXT NOT NULL,
@@ -1081,7 +1097,8 @@ export async function ensureSchema(db: Client): Promise<void> {
         success     INTEGER NOT NULL DEFAULT 1,
         error       TEXT,
         counts      TEXT NOT NULL DEFAULT '{}',
-        kind        TEXT NOT NULL DEFAULT 'sync'
+        kind        TEXT NOT NULL DEFAULT 'sync',
+        trigger     TEXT NOT NULL DEFAULT 'manual'
       )`,
       `CREATE INDEX IF NOT EXISTS idx_sr_started_at ON sync_runs (started_at DESC)`,
 
@@ -1215,6 +1232,13 @@ export async function ensureSchema(db: Client): Promise<void> {
   await addColumn(
     `ALTER TABLE sync_runs ADD COLUMN kind TEXT NOT NULL DEFAULT 'sync'`,
   );
+  // No backfill: every run before the column existed was started by someone
+  // pressing Sync or by the seed, and history is disposable (#334). The
+  // column itself is still added, because an existing file without it would
+  // refuse every new run's INSERT.
+  await addColumn(
+    `ALTER TABLE sync_runs ADD COLUMN trigger TEXT NOT NULL DEFAULT 'manual'`,
+  );
   // Provenance on a payment row. 'reporting' is not where every old row came
   // from: the emulator's order handlers and the approval return both wrote
   // here through insertPayment before this column existed. It is the value
@@ -1345,6 +1369,12 @@ export async function ensureSchema(db: Client): Promise<void> {
   // older one.
   await addColumn(`ALTER TABLE api_logs ADD COLUMN session_id TEXT`);
 
+  // The test scenario a call was sent under (#351). Never backfilled: an
+  // older call was sent under none, and a scenario is only ever the one the
+  // developer picked, never one inferred from the values a body happens to
+  // carry. Same shape as session_id above.
+  await addColumn(`ALTER TABLE api_logs ADD COLUMN scenario_id TEXT`);
+
   // The journey summary columns (Decision B, #444 review). Nullable and
   // never backfilled: a journey saved before this build has them NULL, and
   // the list read falls back to building that one journey live rather than
@@ -1396,6 +1426,9 @@ export async function ensureSchema(db: Client): Promise<void> {
         WHERE first_seen_at IS NULL`,
     );
   }
+  // Nullable and never backfilled: nothing stored before this build was a
+  // fault case, so NULL is the true answer for every existing row (#359).
+  await addColumn(`ALTER TABLE webhook_events ADD COLUMN fault_case TEXT`);
 
   // The activity watermark starts at the moment this file first opens under
   // a build that has the column, so nothing already stored counts as unseen:

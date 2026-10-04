@@ -5,6 +5,7 @@ import {
   tokenizeJson,
   tokenizeSnippet,
   tokenizeTs,
+  type SnippetLang,
   type TokenType,
 } from "@/lib/highlight";
 import {
@@ -14,6 +15,7 @@ import {
   sandboxAppEnv,
   sdkInit,
   sdkOfflineRun,
+  sdkShimScriptTag,
   serverAction,
   studioRedirect,
   webhookHandler,
@@ -41,10 +43,14 @@ import {
  * would keep passing after the originals changed.
  */
 
-const SNIPPETS: Record<string, [string, "ts" | "bash"]> = {
+const SNIPPETS: Record<string, [string, SnippetLang]> = {
   sdkInit: [sdkInit, "ts"],
   studioRedirect: [studioRedirect, "ts"],
   sdkOfflineRun: [sdkOfflineRun("http://localhost:2999/api/paypal"), "bash"],
+  sdkShimScriptTag: [
+    sdkShimScriptTag("http://localhost:2999/api/sdk-shim/v6/1/core"),
+    "html",
+  ],
   envOffline: [envOffline("http://localhost:2999/api/mock"), "bash"],
   fetchClient: [fetchClient, "ts"],
   serverAction: [serverAction, "ts"],
@@ -118,10 +124,10 @@ describe("one token vocabulary, three dialects (#188, #400)", () => {
     for (const [name, [code, lang]] of Object.entries(SNIPPETS)) {
       const types = typesIn(tokenizeSnippet(code, lang));
       expect(types, name).not.toContain("punct");
-      // `fn` is the shell dialect's command word. The TypeScript snippets
-      // must never emit it; the shell ones may, and since #308 one does:
-      // the preload's start line runs `npm`.
-      if (lang === "ts") expect(types, name).not.toContain("fn");
+      // `fn` is the shell dialect's command word. The TypeScript and HTML
+      // snippets must never emit it; the shell ones may, and since #308 one
+      // does: the preload's start line runs `npm`.
+      if (lang !== "bash") expect(types, name).not.toContain("fn");
       for (const t of types) seen.add(t);
     }
     // …and the corpus really was scanned. Measured, not assumed: the
@@ -241,6 +247,34 @@ describe("one token vocabulary, three dialects (#188, #400)", () => {
       '"{\\"intent\\":\\"CAPTURE\\"}"',
     );
     expect(tokens.filter((t) => t.type === "string")).toHaveLength(1);
+  });
+
+  it("reads the shim's script tag swap as HTML: comments whole, attribute values quoted", () => {
+    // Under the TypeScript dialect the prose in the two HTML comments lit up
+    // as code (`from` a keyword, `PayPal` a type) and an apostrophe in either
+    // would open a string to the end of the line (#708 review).
+    const tag = sdkShimScriptTag(
+      "http://localhost:2999/api/sdk-shim/v6/1/core",
+    );
+    const tokens = tokenizeSnippet(tag, "html");
+    expect(
+      tokens.filter((t) => t.type === "comment").map((t) => t.text),
+    ).toEqual([
+      "<!-- Before: the v6 web SDK from PayPal, which only runs against paypal.com -->",
+      "<!-- After: the offline shim from Studio. Swap back to test against the sandbox. -->",
+    ]);
+    expect(
+      tokens.filter((t) => t.type === "string").map((t) => t.text),
+    ).toEqual([
+      '"https://www.sandbox.paypal.com/web-sdk/v6/core"',
+      '"onPayPalWebSdkLoaded()"',
+      '"http://localhost:2999/api/sdk-shim/v6/1/core"',
+      '"onPayPalWebSdkLoaded()"',
+    ]);
+    // A quote in text between tags is not an attribute value.
+    expect(typesIn(tokenizeSnippet("<p>Studio's page</p>", "html"))).toEqual([
+      "plain",
+    ]);
   });
 });
 
@@ -456,6 +490,7 @@ describe("the shell dialect (#400)", () => {
       "",
       "   \n\t ",
       "|| && ; () <>",
+      'A="x"y \\\r\nnpm run dev \\',
     ]) {
       expect(
         tokenizeSnippet(code, "bash")
@@ -473,6 +508,64 @@ describe("the shell dialect (#400)", () => {
     expect(shellType(code, "STUDIO_OFFLINE")).toBe("type");
     expect(shellType(code, "STUDIO_FORWARD_URL")).toBe("type");
     expect(shellType(code, "npm")).toBe("fn");
+  });
+
+  it("finds the command after a continued environment prefix (#621)", () => {
+    // The shape a docs fence takes when an env-prefixed command is split
+    // over lines. The backslash is a continuation, not a word: painting it
+    // as the command left `npm` plain.
+    const code =
+      "PAYPAL_API_BASE=http://localhost:2999/api/paypal \\\n" +
+      'NODE_OPTIONS="--import ./studio-redirect.mjs" \\\n' +
+      "npm run dev";
+    const tokens = tokenizeSnippet(code, "bash");
+    expect(tokens.filter((t) => t.type === "fn").map((t) => t.text)).toEqual([
+      "npm",
+    ]);
+    expect(tokens.filter((t) => t.text === "\\").map((t) => t.type)).toEqual([
+      "plain",
+      "plain",
+    ]);
+    expect(shellType(code, '"--import ./studio-redirect.mjs"')).toBe("string");
+    // Windows line endings continue a line too.
+    expect(shellType(code.replaceAll("\n", "\r\n"), "npm")).toBe("fn");
+  });
+
+  it("keeps a continued argument list free of commands (#621)", () => {
+    // The other side of the same rule: after an argument the slot is
+    // already closed, and the continuation must not reopen it.
+    const code = "npm run dev \\\n  --port 3000";
+    expect(
+      typesIn(tokenizeSnippet(code, "bash").filter((t) => t.text !== "npm")),
+    ).not.toContain("fn");
+    expect(shellType(code, "\\")).toBe("plain");
+    expect(shellType(code, "--port")).toBe("literal");
+    // A backslash that ends the block continues nothing and is not a word.
+    expect(shellType("FOO=1 \\", "\\")).toBe("plain");
+    // One that escapes a character is still part of a word.
+    expect(shellType("echo \\$HOME", "\\$HOME")).toBe("plain");
+  });
+
+  it("leaves the command slot open after a quoted environment value (#621)", () => {
+    // A quoted run right after `VAR=` is that assignment's value, not the
+    // first argument of a command that has not started yet.
+    for (const code of [
+      'NODE_OPTIONS="--import ./x.mjs" npm run dev',
+      "NODE_OPTIONS='--import ./x.mjs' npm run dev",
+      'A="x"y B=1 npm run dev',
+    ]) {
+      expect(
+        tokenizeSnippet(code, "bash")
+          .filter((t) => t.type === "fn")
+          .map((t) => t.text),
+        code,
+      ).toEqual(["npm"]);
+    }
+    // After a gap a quoted run is an argument again: it is the command
+    // word's job to close the slot, and a lone quoted word does. In both
+    // shapes the quote is the only thing between an open slot and `npm`.
+    expect(shellType('"./run me.sh" npm', "npm")).toBe("plain");
+    expect(shellType('FOO=1 "./run me.sh" npm', "npm")).toBe("plain");
   });
 });
 
