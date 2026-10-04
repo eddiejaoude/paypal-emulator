@@ -599,8 +599,10 @@ export function unsupportedPatchOperation(
  *
  * Payments v2's gated routes (captures, authorizations, refunds) are decided
  * per route in `specValidationFailure` (lib/emulator/openapi/index.ts, #732).
- * `find-eligible-methods` is ungated (#619), and its handler-owned 400s keep
- * `validationFailure`'s unmeasured `method` decoration.
+ * `find-eligible-methods` is ungated (#619): its handler-owned
+ * `INVALID_REQUEST` 400s keep `validationFailure`'s unmeasured `method`
+ * decoration, while its measured `VALIDATION_ERROR` 400 carries a bare
+ * `information_link` and no `links` array.
  */
 export function validateOrdersV2(
   details: Array<ValidationDetail | null>,

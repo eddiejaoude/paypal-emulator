@@ -124,7 +124,9 @@ const ERROR_DOCS = "https://developer.paypal.com/api/rest/responses/";
  * Payments v2 400 rows; the rest of that family's gated routes serves no 400,
  * and lib/emulator/handlers/payments.ts sends its 404s and 422s with the
  * route's decoration. `find-eligible-methods` is ungated: its handler-owned
- * 400s and 422s keep the `method` default, which its probe did not compare.
+ * `INVALID_REQUEST` 400s and its 422s keep the `method` default, which its
+ * probe did not compare; its measured `VALIDATION_ERROR` 400 carries a bare
+ * `information_link` and no `links` array (#619).
  * Each Payments v2 422 above was measured credentialed on 2026-10-02 on a
  * card order sandbox created for the probe; the authorization capture's
  * `AUTHORIZATION_DENIED` (#691) and the refund's
