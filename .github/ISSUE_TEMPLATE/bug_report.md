@@ -10,7 +10,7 @@ labels: bug
 
 **Mode**
 
-<!-- offline (no credentials) / sandbox / live — the badge in the sidebar footer -->
+<!-- offline (no credentials) / sandbox / live: the badge in the sidebar footer -->
 
 **Steps to reproduce**
 

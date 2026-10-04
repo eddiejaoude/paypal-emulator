@@ -231,6 +231,23 @@ export function paymentSearchHref(id: string): string {
   return `/dashboard/payments?q=${encodeURIComponent(id)}`;
 }
 
+/** The sandbox comparison page (#358): API Requests' second reading of a call. */
+export const COMPARE_WITH_EMULATOR_HREF = "/dashboard/requests/compare";
+
+/**
+ * The comparison of one sandbox recording, and of one emulator recording
+ * beside it when one is chosen. Ids travel in the URL so a comparison can be
+ * linked and reloaded; the page looks each up in the file it belongs to.
+ */
+export function compareWithEmulatorHref(
+  sandboxLogId: string,
+  emulatorLogId?: string,
+): string {
+  const query = new URLSearchParams({ sandbox: sandboxLogId });
+  if (emulatorLogId !== undefined) query.set("emulator", emulatorLogId);
+  return `${COMPARE_WITH_EMULATOR_HREF}?${query.toString()}`;
+}
+
 /**
  * The PayPal collections a path can address, and the kind of resource each
  * one holds. Matched on the normalized path, so the id and the action after
@@ -298,6 +315,27 @@ function readPath(path: string): PathParts | undefined {
     };
   }
   return undefined;
+}
+
+/**
+ * The endpoint a recorded path addresses, with the id in its collection's id
+ * position written as `{id}` and the query string dropped:
+ * `/v2/checkout/orders/5O1…/capture?x=1` is `/v2/checkout/orders/{id}/capture`.
+ *
+ * Positional, from the same COLLECTIONS table extractResourceRefs reads, so
+ * no segment is judged by what it looks like. A path outside those
+ * collections, and any segment past the first id (a tracker id), is kept
+ * exactly as recorded: two calls that differ there stay two endpoints rather
+ * than being merged on a guess. The recurring-error inbox groups on this
+ * (lib/error-groups.ts).
+ */
+export function endpointTemplate(path: string): string {
+  const normalized = path.split("?")[0]?.replace(/^\/+/, "") ?? "";
+  const parts = readPath(path);
+  if (!parts?.resourceId) return `/${normalized}`;
+  const { prefix } = COLLECTIONS[parts.collection];
+  const afterId = normalized.slice(prefix.length + 1 + parts.resourceId.length);
+  return `/${prefix}/{id}${afterId}`;
 }
 
 /**

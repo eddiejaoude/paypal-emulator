@@ -80,14 +80,14 @@ export function chaosFailure(
       retryAfter: settings.retryAfterSeconds,
       reason:
         `(Simulated: Studio's chaos settings throttle ` +
-        `${settings.rateLimitRate}% of emulated calls — honour Retry-After ` +
+        `${settings.rateLimitRate}% of emulated calls: honor Retry-After ` +
         `and retry, or turn chaos off in Settings.)`,
     });
   }
   if (settings.errorRate > 0 && errorRoll * 100 < settings.errorRate) {
     return serverError(
       `(Simulated: Studio's chaos settings fail ${settings.errorRate}% of ` +
-        `emulated calls — retry, or turn chaos off in Settings.)`,
+        `emulated calls: retry, or turn chaos off in Settings.)`,
     );
   }
   return null;

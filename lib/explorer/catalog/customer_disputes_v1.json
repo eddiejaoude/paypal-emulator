@@ -279,7 +279,7 @@
       "summary": "Accept offer to resolve dispute",
       "description": "The customer accepts the offer from merchant to resolve a dispute, by ID. PayPal automatically refunds the amount proposed by merchant to the customer.",
       "tags": ["disputes-actions"],
-      "emulated": false,
+      "emulated": true,
       "docs": "https://developer.paypal.com/api/customer-disputes/v1/disputes-accept-offer",
       "parameters": [
         {
@@ -570,7 +570,7 @@
       "summary": "Escalate dispute to claim",
       "description": "Escalates the dispute, by ID, to a PayPal claim. To make this call, the stage in the dispute lifecycle must be `INQUIRY`.",
       "tags": ["disputes-actions"],
-      "emulated": false,
+      "emulated": true,
       "docs": "https://developer.paypal.com/api/customer-disputes/v1/disputes-escalate",
       "parameters": [
         {
@@ -633,7 +633,7 @@
       "summary": "Make offer to resolve dispute",
       "description": "Makes an offer to the other party to resolve a dispute, by ID. To make this call, the stage in the dispute lifecycle must be `INQUIRY`. If the customer accepts the offer, PayPal automatically makes a refund. Allowed offer_type values for the request is available in dispute details <a href=\"/docs/api/customer-disputes/v1/#definition-allowed_response_options\">allowed response options</a> object.",
       "tags": ["disputes-actions"],
-      "emulated": false,
+      "emulated": true,
       "docs": "https://developer.paypal.com/api/customer-disputes/v1/disputes-make-offer",
       "parameters": [
         {
@@ -701,7 +701,7 @@
       "summary": "Provide evidence",
       "description": "Provides evidence for a dispute, by ID. A merchant can provide evidence for disputes with the <code>WAITING_FOR_SELLER_RESPONSE</code> status while customers can provide evidence for disputes with the <code>WAITING_FOR_BUYER_RESPONSE</code> status. Evidence can be a proof of delivery or proof of refund document or notes, which can include logs. A proof of delivery document includes a tracking number while a proof of refund document includes a refund ID. For other evidence type, notes and documents can be given. Evidences requested from you can be found by checking the type of evidence for the corresponding source under the evidence section of the <a href=\"/docs/api/customer-disputes/v1/#disputes_get\">show dispute details</a> response. The source will be <code>REQUESTED_FROM_SELLER</code> for evidences requested from the merchant while it will be <code>REQUESTED_FROM_BUYER</code> for evidences requested from the customer. For constraints and rules regarding documents, see <a href=\"/docs/integration/direct/customer-disputes/integration-guide/#documents\">documents</a>.<br/>To make this request, specify the evidence in the JSON request body and use the <code>provide-evidence</code> link in the <a href=\"/docs/api/reference/api-responses/#hateoas-links/\">HATEOAS links</a> of the <a href=\"/docs/api/customer-disputes/v1/#disputes_get\">show dispute details</a> response. In case the link is not present in the response, you can't provide evidence for the dispute. For information about dispute reasons, see <a href=\"/docs/integration/direct/customer-disputes/integration-guide/#dispute-reasons\">dispute reasons</a>.",
       "tags": ["disputes-actions"],
-      "emulated": false,
+      "emulated": true,
       "docs": "https://developer.paypal.com/api/customer-disputes/v1/disputes-provide-evidence",
       "parameters": [
         {
@@ -866,7 +866,7 @@
       "summary": "Send message about dispute to other party",
       "description": "Sends a message about a dispute, by ID, to the other party in the dispute. Merchants and customers can only send messages if the `dispute_life_cycle_stage` value is `INQUIRY`. For constraints and rules regarding documents that can be attached as part of the message, see <a href=\"/docs/integration/direct/customer-disputes/integration-guide/#documents\">documents</a>. To send a message, use the <code>send-message</code> link in the <a href=\"/docs/api/reference/api-responses/#hateoas-links/\">HATEOAS links</a> of the <a href=\"/docs/api/customer-disputes/v1/#disputes_get\">show dispute details</a> response and specify the message in the JSON request body. In case the link is not present in the response you can't send a message on the dispute.",
       "tags": ["disputes-actions"],
-      "emulated": false,
+      "emulated": true,
       "docs": "https://developer.paypal.com/api/customer-disputes/v1/disputes-send-message",
       "parameters": [
         {

@@ -235,7 +235,7 @@ test.describe("catalog-as-code (offline)", () => {
       })
     ).json()) as { plans: Array<{ id: string; name: string }> };
     expect(plans.plans.find((p) => p.id === ANNUAL_USD)!.name).toBe(
-      "Pro — Annual",
+      "Pro annual",
     );
 
     const status = (await (

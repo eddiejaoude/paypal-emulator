@@ -1,16 +1,37 @@
 import { ButtonLink } from "@/components/ui/button";
 import {
+  ERROR_INBOX_WINDOW,
   getApiLogPage,
   getApiLogs,
+  getErrorGroup,
   getResourceRefsForLogs,
   resourceKindsForId,
   type ApiLogEntry,
-  type ApiLogFilter,
 } from "@/lib/api-log-store";
+import {
+  apiHealthFilter,
+  apiLogFilterHref,
+  hasApiLogFilter,
+  healthCountLabel,
+  idLookup,
+  isIdOnlyFilter,
+  parseApiLogFilter,
+  REQUESTS_PATH,
+  withoutIdFilters,
+  type ApiLogFilter,
+  type ApiLogFilterKey,
+} from "@/lib/request-filters";
+import { getSavedRequestViews } from "@/lib/request-view-store";
+import {
+  ERROR_INBOX_HREF,
+  errorGroupOutcome,
+  FAILURE_CLASS_LABELS,
+  type ErrorGroup,
+} from "@/lib/error-groups";
 import { getMode } from "@/lib/env";
 import {
+  COMPARE_WITH_EMULATOR_HREF,
   isPaymentRecordKind,
-  isResourceKind,
   NO_TIMELINE_FOR_ID,
   PAYMENT_SEARCH_LABEL,
   paymentSearchHref,
@@ -22,8 +43,10 @@ import {
 import { resolveTimelineRowKeys } from "@/lib/paypal";
 import { CopyButton } from "@/components/ui/copy-button";
 import { RequestsClient } from "@/components/dashboard/requests-client";
+import { RequestsFilter } from "@/components/dashboard/requests-filter";
 import { SeenMarker } from "@/components/dashboard/seen-marker";
 import pkg from "@/package.json";
+import { firstParam } from "@/lib/search-params";
 
 import type { Metadata } from "next";
 import { navLabel } from "@/components/layout/nav-items";
@@ -31,37 +54,11 @@ import { Card } from "@/components/ui/card";
 
 export const metadata: Metadata = { title: navLabel("requests") };
 
-/** Rows per page while the list is filtered to one id. */
+/** Rows per page while the list is filtered. */
 const FILTERED_PAGE_SIZE = 20;
 
 /** Rows shown unfiltered, as the footer says. */
 const RECENT_LIMIT = 100;
-
-/**
- * The longest filter value read from the URL.
- *
- * No id Studio stores approaches it (an order id is 17 characters, the
- * column caps at 64), so slicing here cannot turn one id into another: a
- * value this long matches nothing before and after the slice. What it stops
- * is an arbitrarily large query string travelling into a query.
- */
-const MAX_FILTER_VALUE = 256;
-
-/**
- * One value from a query parameter that may legally arrive repeated.
- *
- * Next types a search parameter `string | string[] | undefined`, and
- * `?resource=a&resource=b` really does arrive as an array: reading it as a
- * string threw a TypeError and rendered the error boundary blaming a
- * corrupted data file (found in review). The first value wins, because a
- * list is one question asked twice.
- */
-function firstParam(value: string | string[] | undefined): string | undefined {
-  const raw = Array.isArray(value) ? value[0] : value;
-  const trimmed = raw?.trim();
-  if (!trimmed) return undefined;
-  return trimmed.slice(0, MAX_FILTER_VALUE);
-}
 
 /**
  * The page number a URL asks for, clamped to one SQLite can offset by.
@@ -89,14 +86,28 @@ function pageParam(value: string | string[] | undefined): number {
  * app actually sent, what came back, how long it took, and PayPal's
  * debug_id when things fail.
  *
- * Two filters narrow it to one id, each backed by an index and paginated in
- * SQL (lib/api-log-store.ts):
+ * Every filter lives in the URL (lib/request-filters.ts says which keys
+ * exist) and is answered in SQL over every retained call, one page at a
+ * time (getApiLogPage in lib/api-log-store.ts). Four of them are how other
+ * pages link here, and the header card describes whichever one is present:
  *
  *   ?resource=<id>   the calls that named a PayPal resource, which is how a
  *                    payment timeline links back to the calls that produced
  *                    it (issue #283 item 14);
  *   ?requestId=<id>  the calls that carried one PayPal-Request-Id, which is
- *                    an attempt and its retries.
+ *                    an attempt and its retries;
+ *   ?errorGroup=<h>  the calls one recurring-error group counted (#355),
+ *                    which is how the inbox links to its raw evidence. The
+ *                    handle is a hash of the group's key, not an id a call
+ *                    carries, so no index answers it: the group is resolved
+ *                    from the in-memory inbox (bounded by
+ *                    ERROR_INBOX_WINDOW, cached per request) and its member
+ *                    ids enter the query as primary keys;
+ *   ?health=api:<outcome>&from=<iso>&to=<iso>
+ *                    the retained calls behind one count on the Health page
+ *                    (#353): a created_at range, classified in JS by the
+ *                    rule the count used (lib/health-history.ts), whose ids
+ *                    enter the query the same way.
  *
  * Visiting is what clears the rail's unseen count for this page:
  * <SeenMarker surface="requests" /> moves the watermark, because a render
@@ -108,34 +119,27 @@ export default async function RequestsPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const params = await searchParams;
-  const resource = firstParam(params.resource);
-  const requestId = firstParam(params.requestId);
-  // The kind a timeline linked here with. An id string is only unique within
-  // a kind, so a timeline names both and gets exactly its own calls; a
-  // developer who typed `?resource=` alone gets every kind that id was named
-  // as, and the header below says which. An unrecognised kind is ignored
-  // rather than trusted: it arrived in a URL.
-  const kindParam = firstParam(params.kind);
-  const kind: ResourceKind | undefined =
-    kindParam && isResourceKind(kindParam) ? kindParam : undefined;
-  // An empty `?resource=` is not a filter on the empty string, which would
-  // match nothing and then say so as though a real id had come up dry.
-  // `resource` wins when both are present: one list answers one question.
-  const filter: ApiLogFilter | null = resource
-    ? { by: "resource", value: resource, ...(kind ? { kind } : {}) }
-    : requestId
-      ? { by: "requestId", value: requestId }
-      : null;
+  // The kind a timeline linked here with rides in `filter.kind`: an id string
+  // is only unique within a kind, so a timeline names both and gets exactly
+  // its own calls, while a developer who typed `?resource=` alone gets every
+  // kind that id was named as, and the header below says which. Every other
+  // filter composes with it (ANDed), so a resource and a request id together
+  // are the calls that match both: the header names the resource and the
+  // request id is a chip, so both are on screen and each can be removed.
+  const filter: ApiLogFilter = parseApiLogFilter(params);
+  const filtered = hasApiLogFilter(filter);
+  const lookup = idLookup(filter);
   const page = pageParam(params.page);
 
-  const [{ logs, total }, mode] = await Promise.all([
-    filter
+  const [{ logs, total }, mode, savedViews] = await Promise.all([
+    filtered
       ? getApiLogPage(filter, {
           limit: FILTERED_PAGE_SIZE,
           offset: (page - 1) * FILTERED_PAGE_SIZE,
         })
       : recentLogs(),
     getMode(),
+    getSavedRequestViews(),
   ]);
   // Every kind this id has been named as, asked of the whole table rather
   // than read off the rows on screen: an id with 24 calls said one kind on
@@ -146,14 +150,31 @@ export default async function RequestsPage({
   // offers no timeline link, because there are two timelines and picking one
   // would be the merge issues #283 and #356 forbid. Empty when nothing
   // matched, which is the only honest answer then.
-  const [refs, filteredKinds] = await Promise.all([
+  const [refs, filteredKinds, group] = await Promise.all([
     getResourceRefsForLogs(logs.map((log) => log.id)),
-    filter?.by === "resource"
-      ? resourceKindsForId(filter.value, kind)
+    filter.resource
+      ? resourceKindsForId(filter.resource, filter.kind)
       : Promise.resolve<ResourceKind[]>([]),
+    // Whenever a group is filtered on, not only when it is the header: as a
+    // chip beside an id it still needs the failure it stands for, because
+    // its handle is a hash nobody can read (review of #354). getErrorInbox is
+    // request-cached, so getApiLogPage's read already paid for this one.
+    filter.errorGroup
+      ? getErrorGroup(filter.errorGroup)
+      : Promise.resolve(undefined),
   ]);
+  const health = apiHealthFilter(filter);
+  // What the chip row says where the URL alone cannot: the group's failure,
+  // or its handle when the group is gone and there is nothing else to say.
+  const chipValues: Partial<Record<ApiLogFilterKey, string>> = group
+    ? { errorGroup: errorGroupDescription(group) }
+    : {};
   const filteredKind: ResourceKind | undefined =
     filteredKinds.length === 1 ? filteredKinds[0] : undefined;
+  // The id header's call count is the list's own total only when the id is
+  // all that is filtered on; with another filter beside it the total is the
+  // narrower answer, and the header says so rather than claiming it.
+  const idOnly = isIdOnlyFilter(filter);
 
   // Where each timeline link goes. A link cannot carry the PayPal id: the
   // route resolves it through getPaymentById, which answers on `row_key`
@@ -169,10 +190,8 @@ export default async function RequestsPage({
   // batch exactly where it is, so the page would still make three reads and
   // one of them would resolve a kind no link asks for (review of #384).
   const headerRef: PaymentRecordRef[] =
-    filter?.by === "resource" &&
-    filteredKind &&
-    isPaymentRecordKind(filteredKind)
-      ? [{ id: filter.value, kind: filteredKind }]
+    filter.resource && filteredKind && isPaymentRecordKind(filteredKind)
+      ? [{ id: filter.resource, kind: filteredKind }]
       : [];
   const timelineRowKeys = await resolveTimelineRowKeys([
     ...Object.values(refs)
@@ -200,7 +219,7 @@ export default async function RequestsPage({
       <div>
         <h1 className="text-xl font-semibold text-zinc-50">API Requests</h1>
         <p className="mt-1 text-sm text-zinc-400">
-          Every call your app makes through Studio&apos;s recording proxy —
+          Every call your app makes through Studio&apos;s recording proxy:
           currently forwarding to{" "}
           <span
             className={
@@ -226,19 +245,80 @@ export default async function RequestsPage({
           answered the call itself: a cassette, a refusal, or a signature it
           verified on its own. Studio&apos;s own recording is not counted in it.
         </p>
+        {!filtered && (
+          <p className="mt-1 text-sm text-zinc-400">
+            Seeing the same failure again and again?{" "}
+            <ButtonLink
+              href={ERROR_INBOX_HREF}
+              variant="link"
+              className="text-blue-400 hover:text-blue-300"
+            >
+              Group recurring errors
+            </ButtonLink>
+          </p>
+        )}
+        {/* The comparison reads both environments' files whatever mode this
+            page is in, so it is offered either way (#358). */}
+        {!filtered && (
+          <p className="mt-1 text-sm text-zinc-400">
+            Seeing different behavior offline and in the sandbox?{" "}
+            <ButtonLink
+              href={COMPARE_WITH_EMULATOR_HREF}
+              variant="link"
+              className="text-blue-400 hover:text-blue-300"
+            >
+              Compare sandbox answers with the emulator
+            </ButtonLink>
+          </p>
+        )}
       </div>
 
-      {filter && (
+      {/* Setup callout */}
+      <Card>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="text-sm font-semibold text-zinc-100">
+              Point your app at the proxy
+            </p>
+            <p className="mt-0.5 text-xs text-zinc-400">
+              One base URL for every mode: offline it hits the emulator, with
+              credentials it forwards to real PayPal. Requests are recorded
+              either way; Authorization values are never stored.
+            </p>
+          </div>
+          {/* min-w-0 + break-all: the env line is 48 characters and would
+              otherwise hold this box at its max-content width, pushing the
+              callout past a 390px viewport. */}
+          <div className="flex min-w-0 items-center gap-2 rounded border border-zinc-700 bg-zinc-950 px-3 py-2">
+            <code className="font-mono text-xs break-all text-zinc-300">
+              {envSnippet}
+            </code>
+            <CopyButton text={envSnippet} label="Copy" size="md" />
+          </div>
+        </div>
+      </Card>
+
+      <RequestsFilter
+        filter={filter}
+        chipValues={chipValues}
+        savedViews={savedViews}
+      />
+
+      {lookup && (
         <Card>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="min-w-0">
               <p className="text-sm font-semibold text-zinc-100">
-                {filter.by === "resource"
+                {lookup === "resource"
                   ? "Calls that named one resource"
-                  : "Calls that carried one request id"}
+                  : lookup === "requestId"
+                    ? "Calls that carried one request id"
+                    : lookup === "errorGroup"
+                      ? "Calls in one error group"
+                      : "Calls behind one health count"}
               </p>
               <p className="mt-0.5 text-xs text-zinc-400">
-                {filter.by === "resource" ? (
+                {filter.resource ? (
                   <>
                     {filteredKinds.length > 0
                       ? `${filteredKinds
@@ -246,25 +326,43 @@ export default async function RequestsPage({
                           .join(" and ")} `
                       : "Resource "}
                     <span className="font-mono break-all text-zinc-300">
-                      {filter.value}
+                      {filter.resource}
                     </span>
                     , named in the path or the response body of{" "}
-                    {total === 1 ? "1 call" : `${total} calls`}. Nothing here is
-                    matched by amount or by time.
+                    {callCount(total, idOnly)}. Nothing here is matched by
+                    amount or by time.
                     {filteredKinds.length > 1 &&
                       " This id names more than one resource, so it has a timeline each: open the one you mean from the call that named it."}
                     {headerRef.length > 0 &&
                       !headerRowKey &&
                       ` ${NO_TIMELINE_FOR_ID}`}
                   </>
-                ) : (
+                ) : lookup === "requestId" ? (
                   <>
                     <span className="font-mono break-all text-zinc-300">
-                      PayPal-Request-Id: {filter.value}
+                      PayPal-Request-Id: {filter.requestId}
                     </span>
-                    , sent with {total === 1 ? "1 call" : `${total} calls`}.
-                    More than one means an attempt and its retries.
+                    , sent with {callCount(total, idOnly)}. More than one means
+                    an attempt and its retries.
                   </>
+                ) : lookup === "health" && health ? (
+                  <>
+                    {healthCountLabel(health)}: {callCount(total, idOnly)},
+                    newest first. Studio keeps the newest {ERROR_INBOX_WINDOW}{" "}
+                    calls, so the Health page can count more than are listed
+                    here.
+                  </>
+                ) : group ? (
+                  <>
+                    {FAILURE_CLASS_LABELS[group.failureClass]}.{" "}
+                    <span className="font-mono break-all text-zinc-300">
+                      {group.method} {group.endpoint}
+                    </span>{" "}
+                    on the {group.target}: {errorGroupOutcome(group)}.{" "}
+                    {callCount(total, idOnly)}, newest first.
+                  </>
+                ) : (
+                  "This error group has no calls in the newest recorded requests. It aged out of the retained window, or the link is from another Studio."
                 )}
               </p>
             </div>
@@ -282,17 +380,50 @@ export default async function RequestsPage({
                   Payments page filtered to this id lists every row that
                   answers to it, which is where a transaction_id covering
                   several reporting rows was resolved by hand before. */}
-              {headerRef.length > 0 && !headerRowKey && (
+              {headerRef[0] && !headerRowKey && (
                 <ButtonLink
-                  href={paymentSearchHref(filter.value)}
+                  href={paymentSearchHref(headerRef[0].id)}
                   variant="link"
                   className="text-xs text-blue-400 hover:text-blue-300"
                 >
                   {PAYMENT_SEARCH_LABEL}
                 </ButtonLink>
               )}
+              {lookup === "errorGroup" && (
+                <ButtonLink
+                  href={ERROR_INBOX_HREF}
+                  variant="link"
+                  className="text-xs text-blue-400 hover:text-blue-300"
+                >
+                  Back to recurring errors
+                </ButtonLink>
+              )}
+              {lookup === "health" && (
+                <ButtonLink
+                  href="/dashboard/health"
+                  variant="link"
+                  className="text-xs text-blue-400 hover:text-blue-300"
+                >
+                  Back to health
+                </ButtonLink>
+              )}
+              {/* With other filters beside the id, the id alone can be
+                  dropped: the chips above remove the others one by one. */}
+              {!idOnly && (
+                <ButtonLink
+                  href={apiLogFilterHref(withoutIdFilters(filter))}
+                  variant="link"
+                  className="text-xs text-blue-400 hover:text-blue-300"
+                >
+                  {lookup === "errorGroup"
+                    ? "Remove the group filter"
+                    : lookup === "health"
+                      ? "Remove the health filter"
+                      : "Remove the id filter"}
+                </ButtonLink>
+              )}
               <ButtonLink
-                href="/dashboard/requests"
+                href={REQUESTS_PATH}
                 variant="link"
                 className="text-xs text-blue-400 hover:text-blue-300"
               >
@@ -302,31 +433,6 @@ export default async function RequestsPage({
           </div>
         </Card>
       )}
-
-      {/* Setup callout */}
-      <Card>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <p className="text-sm font-semibold text-zinc-100">
-              Point your app at the proxy
-            </p>
-            <p className="mt-0.5 text-xs text-zinc-400">
-              One base URL for every mode — offline it hits the emulator, with
-              credentials it forwards to real PayPal. Requests are recorded
-              either way; Authorization values are never stored.
-            </p>
-          </div>
-          {/* min-w-0 + break-all: the env line is 48 characters and would
-              otherwise hold this box at its max-content width, pushing the
-              callout past a 390px viewport. */}
-          <div className="flex min-w-0 items-center gap-2 rounded border border-zinc-700 bg-zinc-950 px-3 py-2">
-            <code className="font-mono text-xs break-all text-zinc-300">
-              {envSnippet}
-            </code>
-            <CopyButton text={envSnippet} label="Copy" size="md" />
-          </div>
-        </div>
-      </Card>
 
       <RequestsClient
         logs={logs}
@@ -350,4 +456,25 @@ export default async function RequestsPage({
 async function recentLogs(): Promise<{ logs: ApiLogEntry[]; total: number }> {
   const logs = await getApiLogs(RECENT_LIMIT);
   return { logs, total: logs.length };
+}
+
+/**
+ * "3 calls", or with another filter beside the id, "3 calls that match every
+ * active filter": the total is then the narrower answer, and stating it as
+ * the id's whole history would be a claim the page did not check.
+ */
+function callCount(total: number, idOnly: boolean): string {
+  if (idOnly) return total === 1 ? "1 call" : `${total} calls`;
+  return total === 1
+    ? "1 call that matches every active filter"
+    : `${total} calls that match every active filter`;
+}
+
+/**
+ * "Not found. GET /v2/checkout/orders/{id} on the emulator: HTTP 404
+ * RESOURCE_NOT_FOUND": the failure a group stands for, in the header's words,
+ * for the chip that names the group when an id holds the header.
+ */
+function errorGroupDescription(group: ErrorGroup): string {
+  return `${FAILURE_CLASS_LABELS[group.failureClass]}. ${group.method} ${group.endpoint} on the ${group.target}: ${errorGroupOutcome(group)}`;
 }

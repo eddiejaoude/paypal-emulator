@@ -2,8 +2,11 @@ import "server-only";
 
 import type { Row } from "@libsql/client";
 import { getDb } from "./db";
+import { roundMinorUnits } from "./money";
 import { parseEnum, parseJson } from "./row-parse";
+import { clampPage } from "./paging";
 import type {
+  CurrencyTotal,
   Invoice,
   InvoiceItem,
   InvoicePayment,
@@ -92,19 +95,53 @@ export async function insertInvoice(invoice: Invoice): Promise<void> {
 }
 
 /**
- * Invoices, newest first (uses idx_inv_created_at).
+ * Invoices, newest first (uses idx_inv_created_at). The id breaks a
+ * created_at tie, so a row can never appear on two pages or on none: the
+ * emulator stamps every create with a millisecond clock, and two in one tick
+ * would otherwise sort however the index yields equal keys.
  *
  * `limit` is a SQL LIMIT, not a slice — same convention as getDisputes: the
  * page lists a bounded set and takes its headline figures from
  * countInvoices() instead of from the rows. A negative limit is unbounded.
+ * `offset` skips that many rows first, so a caller pages with countInvoices
+ * as the total, the same pair getSubscribers and countSubscribers form.
  */
-export async function getInvoices(limit = -1): Promise<Invoice[]> {
+export async function getInvoices(limit = -1, offset = 0): Promise<Invoice[]> {
   const db = await getDb();
   const result = await db.execute({
-    sql: `SELECT ${COLUMNS} FROM invoices ORDER BY created_at DESC LIMIT ?`,
-    args: [limit],
+    sql: `SELECT ${COLUMNS} FROM invoices
+          ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`,
+    args: [limit, offset],
   });
   return result.rows.map(rowToInvoice);
+}
+
+export interface InvoicesPage extends InvoiceCounts {
+  invoices: Invoice[];
+  /** The page served: the one asked for, clamped to 1 through the last. */
+  page: number;
+}
+
+/**
+ * One page of invoices, newest first, with the whole-table counts beside it.
+ *
+ * Counted before it is read so the page can be clamped: a `?page=` past the
+ * end (a stale link, or rows reset since) serves the last page rather than
+ * an empty table under a non-zero total (#531). The same count is the
+ * page's headline, so the figures above the table never become "rows on
+ * this page": two reads, whatever page is asked for.
+ */
+export async function getInvoicesPage(
+  page: number,
+  pageSize: number,
+): Promise<InvoicesPage> {
+  const counts = await countInvoices();
+  const { page: served } = clampPage(page, counts.total, pageSize);
+  return {
+    ...counts,
+    invoices: await getInvoices(pageSize, (served - 1) * pageSize),
+    page: served,
+  };
 }
 
 export async function getInvoiceById(id: string): Promise<Invoice | null> {
@@ -117,34 +154,74 @@ export async function getInvoiceById(id: string): Promise<Invoice | null> {
   return row ? rowToInvoice(row) : null;
 }
 
+export interface InvoiceCounts {
+  total: number;
+  unpaid: number;
+  /**
+   * What the unsettled invoices still owe, one entry per currency, largest
+   * first: never cross-summed, the same rule `spendByCurrency` in
+   * lib/paypal.ts holds for a customer (#596). Ties are broken by currency
+   * code only because SQLite promises no order for GROUP BY output, so two
+   * equal balances would otherwise swap places between renders. Empty when
+   * nothing is owed.
+   */
+  outstanding: CurrencyTotal[];
+  /**
+   * The newest invoice's currency, which a zero outstanding is shown in;
+   * USD on an empty table. Read here rather than from the first row listed,
+   * because on page 2 that row is the 101st newest (#531).
+   */
+  currency: string;
+}
+
 /**
  * How many invoices are on file, how many are still awaiting payment, and how
- * much is outstanding — counted over the WHOLE table, so the headline stays
- * right however few rows the page lists.
+ * much is outstanding in each currency, counted over the WHOLE table, so the
+ * headline stays right however few rows the page lists.
  *
  * "Outstanding" is deliberately amount − paid on the unsettled statuses only:
  * a cancelled invoice is not money the merchant is waiting for.
+ *
+ * One aggregate read grouped by currency, and every figure is derived from
+ * its groups: the counts are their sum, and the newest currency is the group
+ * with the latest created_at. Grouped on UPPER(currency) because Invoicing v2
+ * stores `detail.currency_code` as sent and sandbox accepts "usd" (PR #259),
+ * so "usd" and "USD" are one balance, not two.
  */
-export async function countInvoices(): Promise<{
-  total: number;
-  unpaid: number;
-  outstanding: number;
-}> {
+export async function countInvoices(): Promise<InvoiceCounts> {
   const db = await getDb();
   const result = await db.execute(
-    `SELECT COUNT(*) AS total,
+    `SELECT UPPER(currency) AS currency,
+            COUNT(*) AS total,
             COUNT(CASE WHEN status IN ('SENT','PARTIALLY_PAID')
                        THEN 1 END) AS unpaid,
             COALESCE(SUM(CASE WHEN status IN ('SENT','PARTIALLY_PAID')
-                              THEN amount - paid_amount END), 0) AS outstanding
-       FROM invoices`,
+                              THEN amount - paid_amount END), 0) AS outstanding,
+            MAX(created_at) AS newest
+       FROM invoices
+      GROUP BY UPPER(currency)`,
   );
-  const row = result.rows[0];
-  return {
-    total: Number(row?.total ?? 0),
-    unpaid: Number(row?.unpaid ?? 0),
-    outstanding: Number(row?.outstanding ?? 0),
-  };
+  let total = 0;
+  let unpaid = 0;
+  let currency = "USD";
+  let newest = "";
+  const outstanding: CurrencyTotal[] = [];
+  for (const row of result.rows) {
+    const code = String(row.currency);
+    total += Number(row.total ?? 0);
+    unpaid += Number(row.unpaid ?? 0);
+    const owed = roundMinorUnits(Number(row.outstanding ?? 0));
+    if (owed > 0) outstanding.push({ currency: code, total: owed });
+    const created = String(row.newest ?? "");
+    if (created > newest) {
+      newest = created;
+      currency = code;
+    }
+  }
+  outstanding.sort(
+    (a, b) => b.total - a.total || a.currency.localeCompare(b.currency),
+  );
+  return { total, unpaid, outstanding, currency };
 }
 
 /**
@@ -194,8 +271,9 @@ export async function recordInvoicePayment(
   payment: InvoicePayment,
 ): Promise<Invoice> {
   const payments = [...invoice.payments, payment];
-  const paidAmount =
-    Math.round(payments.reduce((sum, p) => sum + p.amount, 0) * 100) / 100;
+  const paidAmount = roundMinorUnits(
+    payments.reduce((sum, p) => sum + p.amount, 0),
+  );
   const status: InvoiceStatus =
     paidAmount >= invoice.amount ? "PAID" : "PARTIALLY_PAID";
   const updatedAt = nowIso();

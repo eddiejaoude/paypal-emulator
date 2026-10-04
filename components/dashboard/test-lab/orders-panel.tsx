@@ -26,6 +26,8 @@ import {
 } from "@/components/dashboard/test-lab/section";
 import type { Report } from "@/components/dashboard/test-lab/response-console";
 import { isSafeHttpUrl } from "@/components/dashboard/test-lab/safe-url";
+import { ScenarioHandoff } from "@/components/dashboard/test-lab/scenario-handoff";
+import { CREATE_ORDER_OPERATION } from "@/lib/sandbox-scenarios";
 import { SectionLabel } from "@/components/ui/section-label";
 
 export function OrdersSection({
@@ -127,7 +129,7 @@ export function OrdersSection({
       {/* Step 1: Create */}
       <div>
         <SectionLabel as="p" className="mb-3 text-[10px]">
-          Step 1 — Create order
+          Step 1: Create order
         </SectionLabel>
         <form onSubmit={handleCreate} className="flex flex-col gap-3">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -170,10 +172,10 @@ export function OrdersSection({
               }
             >
               <option value="CAPTURE">
-                CAPTURE — charge immediately on approval
+                CAPTURE: charge immediately on approval
               </option>
               <option value="AUTHORIZE">
-                AUTHORIZE — reserve funds, capture later
+                AUTHORIZE: reserve funds, capture later
               </option>
             </Select>
           </div>
@@ -201,6 +203,12 @@ export function OrdersSection({
               )}
           </div>
         </form>
+        <div className="mt-3">
+          <ScenarioHandoff
+            idPrefix="test-lab-create"
+            operationId={CREATE_ORDER_OPERATION}
+          />
+        </div>
       </div>
 
       {/* Divider */}
@@ -210,8 +218,8 @@ export function OrdersSection({
       <div>
         <SectionLabel as="p" className="mb-3 text-[10px]">
           {createdIntent === "AUTHORIZE"
-            ? "Step 2 — Authorize order"
-            : "Step 2 — Capture order"}
+            ? "Step 2: Authorize order"
+            : "Step 2: Capture order"}
         </SectionLabel>
         <form
           onSubmit={
@@ -272,9 +280,22 @@ export function OrdersSection({
           <p className="mt-2 text-xs text-amber-500">
             {captureResult.statusCode === 422
               ? "The order must be in APPROVED status. Make sure your sandbox buyer has approved the order first."
-              : "The call failed — see the response for details."}
+              : "The call failed. See the response for details."}
           </p>
         )}
+        <div className="mt-3">
+          <ScenarioHandoff
+            // Keyed by the step's operation, so switching intent starts the
+            // picker over rather than keeping a choice the new list lacks.
+            key={createdIntent}
+            idPrefix="test-lab-step-two"
+            operationId={
+              createdIntent === "AUTHORIZE"
+                ? "POST /v2/checkout/orders/{id}/authorize"
+                : "POST /v2/checkout/orders/{id}/capture"
+            }
+          />
+        </div>
       </div>
 
       {/* Step 3: Capture or void the authorization (AUTHORIZE intent only) */}
@@ -283,7 +304,7 @@ export function OrdersSection({
           <div className="border-t border-zinc-800/60" />
           <div>
             <SectionLabel as="p" className="mb-3 text-[10px]">
-              Step 3 — Capture or void the authorization
+              Step 3: Capture or void the authorization
             </SectionLabel>
             <div className="flex flex-col gap-3">
               <div>

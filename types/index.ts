@@ -1,7 +1,9 @@
 import type {
   DeliveryOrigin,
   EventVerification,
+  FaultCase,
   ForwardBlockReason,
+  ForwardTrigger,
 } from "@/lib/webhook-policy";
 
 // ─── Payments: two distinct PayPal models ────────────────────────────────────
@@ -101,7 +103,10 @@ export interface PaymentBase {
   /**
    * PayPal's fee for this payment, signed as reported by Transaction
    * Search (negative when deducted, positive when reversed by a refund).
-   * Only present on synced reporting rows.
+   * Present on synced reporting rows, and on an order whose capture PayPal
+   * reported with a `seller_receivable_breakdown` (a capture answer or a
+   * capture event), stored with the same sign so the reporting row that
+   * later supersedes it reads the same.
    */
   fee?: number;
   /**
@@ -186,16 +191,21 @@ export type PaymentRecord = Order | PaymentTransaction;
  *                  hours to publish a transaction.
  *   'orders_api' — an order Studio fetched from the Orders v2 API by id,
  *                  after a buyer approval return (lib/approval-sync.ts).
+ *   'webhook'    — an order a signature-verified (or polled) capture event
+ *                  confirmed: PayPal itself said the money moved, carrying
+ *                  the status and PayPal's fee, still hours ahead of
+ *                  Transaction Search (#334).
  *
- * The last two are observations, not the ledger: they carry no PayPal fee,
- * and the reporting row for the same payment supersedes them when it lands.
- * They are listed and marked, never counted.
+ * The last three are observations, not the ledger: none of them is what
+ * PayPal published, and the reporting row for the same payment supersedes
+ * them when it lands. They are listed and marked, never counted.
  */
 export const PAYMENT_SOURCES = [
   "reporting",
   "emulator",
   "proxy",
   "orders_api",
+  "webhook",
 ] as const;
 
 export type PaymentSource = (typeof PAYMENT_SOURCES)[number];
@@ -219,12 +229,30 @@ export type StoredPayment = PaymentRecord & { source: PaymentSource };
  * PayPal's reporting, and superseded by the reporting row when it lands.
  * Read by the supersede pass in replacePayments, which uses it to decide
  * what a published row is allowed to replace, and by every surface that
- * marks a row, rather than each repeating the two literals.
+ * marks a row, rather than each repeating the literals.
  */
 export const OBSERVED_PAYMENT_SOURCES: readonly PaymentSource[] = [
   "proxy",
   "orders_api",
+  "webhook",
 ];
+
+/**
+ * How much each provenance knows about a payment, highest first: the ledger,
+ * then PayPal's own signed statement that a capture happened, then a
+ * sighting (an answer seen through the proxy, or fetched on an approval
+ * return). A row's provenance only ever moves UP this table: a proxied
+ * answer arriving after a capture event must not relabel a confirmation as a
+ * sighting. Enforced in the store's upsert (lib/sync-store.ts
+ * paymentInsert), so no writer can get it wrong.
+ */
+export const PAYMENT_SOURCE_RANK: Record<PaymentSource, number> = {
+  reporting: 3,
+  emulator: 3,
+  webhook: 2,
+  proxy: 1,
+  orders_api: 1,
+};
 
 /** Narrow a payment row to an Orders v2 order. */
 export function isOrder(payment: PaymentRecord): payment is Order {
@@ -434,6 +462,10 @@ export interface WebhookDeliveryAttempt {
   latencyMs: number;
   url: string;
   error?: string;
+  /** The PayPal transmission id the attempt carried, when it carried one. */
+  transmissionId?: string;
+  /** What sent it; absent on attempts recorded before Studio tracked it. */
+  trigger?: ForwardTrigger;
 }
 
 export interface WebhookEvent {
@@ -479,7 +511,18 @@ export interface WebhookEvent {
    *           can be claimed. Renders as "Processing history unavailable".
    */
   processed?: boolean | null;
+  /**
+   * The Test Lab fault case this delivery was deliberately made to exercise
+   * (#359), or null for an ordinary delivery. Marks it as Studio-generated
+   * test traffic, and keeps it out of the handler's acceptance rate.
+   */
+  faultCase?: FaultCase | null;
   timestamp: string;
+  /**
+   * How many times Studio's Retry forward re-sent this delivery. A PayPal
+   * redelivery is not a retry: it is another delivery, listed in `attempts`
+   * with its own transmission id. See retryCount in lib/event-mapping.ts.
+   */
   retries: number;
   payload: Record<string, unknown>;
   attempts: WebhookDeliveryAttempt[];
@@ -939,7 +982,12 @@ export interface Invoice {
   number: string;
   status: InvoiceStatus;
   currency: string;
-  /** The recipient's email — the join key the Customers page groups on. */
+  /**
+   * The recipient's email: the `primary_recipients[0].billing_info.email_address`
+   * the wire echoes, and the `resource.customer` INVOICING.INVOICE.* events
+   * carry. `""` when the invoice names nobody, which Invoicing v2 accepts
+   * (#265).
+   */
   recipient: string;
   recipientName?: string;
   items: InvoiceItem[];

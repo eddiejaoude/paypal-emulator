@@ -11,8 +11,10 @@
 
 import "server-only";
 
+import { randomUUID } from "node:crypto";
 import type { Row } from "@libsql/client";
 import { getDb, removeOrphanedEnvDbs } from "./db";
+import { roundMinorUnits } from "./money";
 import { parseEnum, parseJson } from "./row-parse";
 import { LIKE_ESCAPE, likeContains } from "./sql-like";
 import { orderRowKey } from "./payment-key";
@@ -28,6 +30,7 @@ import {
   LEDGER_PAYMENT_SOURCES,
   PAYMENT_SOURCES,
   OBSERVED_PAYMENT_SOURCES,
+  PAYMENT_SOURCE_RANK,
 } from "@/types";
 import type {
   Order,
@@ -52,8 +55,8 @@ import type {
 // The tuple lives in a zero-dependency leaf the MCP registry can also import
 // (lib/sync-data-types); imported here for internal use and re-exported so
 // `import { SyncDataType } from "@/lib/sync-store"` keeps working everywhere.
-import { SYNC_DATA_TYPES } from "@/lib/sync-data-types";
-import type { SyncDataType } from "@/lib/sync-data-types";
+import { SYNC_DATA_TYPES, SYNC_TRIGGERS } from "@/lib/sync-data-types";
+import type { SyncDataType, SyncTrigger } from "@/lib/sync-data-types";
 export { SYNC_DATA_TYPES };
 export type { SyncDataType };
 
@@ -65,27 +68,10 @@ export interface SyncMeta {
 
 // ─── Money ───────────────────────────────────────────────────────────────────
 //
-// Amounts are stored as REAL, so a sum of them is a binary floating point
-// sum: 149.99 + 89.00 + 59.00 lands a fraction of a cent off, and the
-// Overview, the customer profiles and the MCP tools all report those sums
-// verbatim. Every aggregate is therefore rounded to the currency's minor
-// units — in SQL where it is summed, and again here where sums are combined.
-//
-// This is a floor, not a fix for the representation: storing minor units as
-// INTEGER is the real answer, and it is a migration of every amount column
-// and every writer. What this guarantees is narrower and worth having on its
-// own: no unrounded float reaches a caller.
-
-/**
- * Round a money figure to two decimal places — the minor units of every
- * currency Studio handles.
- *
- * The one place that knowledge lives. Every JS-side sum of stored amounts
- * ends here, so a caller can never publish `189.99999999999997`.
- */
-export function roundMinorUnits(value: number): number {
-  return Math.round(value * 100) / 100;
-}
+// Amounts are stored as REAL, so the Overview, the customer profiles and the
+// MCP tools would otherwise report float sums verbatim. Every aggregate is
+// rounded to the currency's minor units: in SQL where it is summed, and again
+// here, through roundMinorUnits (lib/money.ts), where sums are combined.
 
 const PAYMENT_STATUSES: readonly PaymentStatus[] = [
   "COMPLETED",
@@ -128,7 +114,19 @@ export async function getAllSyncMeta(): Promise<SyncMeta[]> {
   );
 }
 
-/** Upsert a sync record for a data type, stamping the current time. */
+/**
+ * Upsert a sync record for a data type, stamping the current time.
+ *
+ * The stamp means "Studio asked PayPal at this instant and stored its whole
+ * answer", whatever that answer held. A type PayPal answered with ZERO rows
+ * is stamped exactly like one that returned fifty: an account with no plans
+ * has fresh plan data, it just has none (#334). The header chip reads
+ * nothing else — computeGlobalStatus in lib/sync-status.ts ages each type by
+ * `last_synced` alone and never looks at `record_count` — so a zero-row
+ * answer is green for as long as any other answer would be. Leaving it
+ * unstamped instead would hold the chip red for an empty account forever,
+ * and make every returning tab re-sync a type that has nothing to fetch.
+ */
 export async function setSyncMeta(
   dataType: SyncDataType,
   recordCount: number,
@@ -263,6 +261,12 @@ export async function hasSyncedTransactions(): Promise<boolean> {
  * is a fact about how the row reached Studio, not a field of the PayPal
  * object. Keeping it out of `PaymentRecord` is what stops a caller from
  * constructing a payment that claims a provenance it does not have.
+ *
+ * On a conflict the provenance only moves UP PAYMENT_SOURCE_RANK
+ * (types/index.ts): a proxied answer for an order a capture event already
+ * confirmed updates the row's fields and leaves it `webhook`. The rule lives
+ * in the statement rather than at the call sites so no writer can downgrade
+ * a row by forgetting to check (#334).
  */
 function paymentInsert(
   payment: PaymentRecord,
@@ -297,7 +301,11 @@ function paymentInsert(
             updated_at               = excluded.updated_at,
             intent                   = excluded.intent,
             raw                      = excluded.raw,
-            source                   = excluded.source`,
+            source                   = CASE
+              WHEN ${sourceRankSql("excluded.source")} >= ${sourceRankSql("synced_transactions.source")}
+              THEN excluded.source
+              ELSE synced_transactions.source
+            END`,
     args: [
       // An order's row key is its Orders v2 id; a reporting row's was minted
       // by withRowKey() at the mapping boundary and travels in `id`.
@@ -375,15 +383,21 @@ function paymentRowKey(payment: PaymentRecord): string {
  * reported only what it had written. A superseded observation is not
  * "removed" in that sense: it was replaced by a better record of the same
  * payment, so counting it would report a loss that did not happen.
+ *
+ * `changed` is the other number a caller needs, and a different one: how
+ * many rows now read differently from before the call — written new,
+ * rewritten with different content or provenance, removed, or superseded.
+ * A sync whose answer matched what was stored reports 0, which is what lets
+ * it stay silent instead of re-rendering every open tab (#334).
  */
 export async function replacePayments(
   payments: PaymentRecord[],
   source: PaymentSource,
   owned: readonly PaymentSource[],
-): Promise<{ removed: number }> {
+): Promise<{ removed: number; changed: number }> {
   const db = await getDb();
   const existing = await db.execute(
-    `SELECT row_key, first_seen_at, source FROM synced_transactions`,
+    `SELECT row_key, first_seen_at, source, raw FROM synced_transactions`,
   );
   const incoming = new Set(payments.map(paymentRowKey));
 
@@ -403,6 +417,8 @@ export async function replacePayments(
 
   // Dynamic keys, built per call from whatever is stored.
   const firstSeenAt = new Map<string, string>();
+  // What each stored row says now, to tell a rewrite from a no-op.
+  const storedContent = new Map<string, string>();
   const supersededKeys: string[] = [];
   let removed = 0;
   for (const row of existing.rows) {
@@ -410,6 +426,7 @@ export async function replacePayments(
     const rowSource = parseEnum(row.source, PAYMENT_SOURCES, "reporting");
     const seen = row.first_seen_at ? String(row.first_seen_at) : null;
     if (seen) firstSeenAt.set(key, seen);
+    storedContent.set(key, `${rowSource}\u0000${String(row.raw ?? "")}`);
 
     if (owned.includes(rowSource)) {
       if (!incoming.has(key)) removed += 1;
@@ -422,6 +439,12 @@ export async function replacePayments(
     if (!supersededOrderKeys.has(key)) continue;
     supersededKeys.push(key);
   }
+
+  const rewritten = payments.filter(
+    (payment) =>
+      storedContent.get(paymentRowKey(payment)) !==
+      `${source}\u0000${JSON.stringify(payment)}`,
+  ).length;
 
   // The observation's ingest time belongs to the payment, not to the row
   // that happened to carry it, so the reporting row that replaces it starts
@@ -457,7 +480,7 @@ export async function replacePayments(
     ],
     "write",
   );
-  return { removed };
+  return { removed, changed: removed + supersededKeys.length + rewritten };
 }
 
 /**
@@ -470,6 +493,18 @@ export async function replacePayments(
  */
 function sourceInSql(sources: readonly PaymentSource[]): string {
   return `source IN (${sources.map((source) => `'${source}'`).join(", ")})`;
+}
+
+/**
+ * A provenance column's rank in PAYMENT_SOURCE_RANK, as a SQL expression.
+ * Same safety argument as sourceInSql: the column name and every literal
+ * come from this file and types/index.ts, never from input.
+ */
+function sourceRankSql(column: string): string {
+  const cases = PAYMENT_SOURCES.map(
+    (source) => `WHEN '${source}' THEN ${PAYMENT_SOURCE_RANK[source]}`,
+  ).join(" ");
+  return `(CASE ${column} ${cases} ELSE 0 END)`;
 }
 
 /**
@@ -628,9 +663,14 @@ export async function getCompletedOrderChoices(
 export interface PaymentFilters {
   /**
    * Substring match against Studio's row key, PayPal's transaction_id,
-   * customer email, and display name. Both ids are searched so pasting a
-   * transaction_id from the PayPal dashboard finds every row reported under
-   * it, not just the one whose row key happens to start with it.
+   * customer email, and display name. A key lib/payment-key.ts derives
+   * starts with the row's transaction_id (see the pre-sync search in
+   * lib/paypal.ts, #364), and a row migrated from the pre-row-key shape
+   * keeps that id as its key (lib/db.ts, migratePaymentsTable), so for those
+   * rows the transaction_id clause adds nothing. It stays because
+   * paymentInsert stores whatever key its caller hands it rather than
+   * deriving one, so a pasted transaction_id is matched against the column
+   * that holds PayPal's own id, not against how a writer keyed the row.
    */
   q?: string;
   /** Inclusive ISO dates (yyyy-mm-dd). */
@@ -1014,6 +1054,28 @@ export async function getOrderById(id: string): Promise<Order | null> {
 }
 
 /**
+ * Whether the ledger already holds `orderId`'s payment: a `reporting` row
+ * names it through `paypal_reference_id` with type `ODR`.
+ *
+ * The same rule replacePayments uses to decide which observation a reporting
+ * row replaces, asked from the other side: an observation of an order this
+ * is true for is one the sync has already replaced, so writing it again
+ * lists the payment twice (#334). One idx_st_reference lookup.
+ */
+export async function isOrderReported(orderId: string): Promise<boolean> {
+  const db = await getDb();
+  const result = await db.execute({
+    sql: `SELECT 1 FROM synced_transactions
+           WHERE paypal_reference_id = ?
+             AND paypal_reference_id_type = 'ODR'
+             AND source = 'reporting'
+           LIMIT 1`,
+    args: [orderId],
+  });
+  return result.rows.length > 0;
+}
+
+/**
  * The Transaction Search rows that NAME an order as their reference, through
  * PayPal's own `paypal_reference_id` with type `ODR`.
  *
@@ -1143,8 +1205,35 @@ export async function hasSyncedPlans(): Promise<boolean> {
   return row !== undefined && row.last_synced !== null;
 }
 
-export async function replacePlans(plans: BillingPlan[]): Promise<void> {
+/**
+ * How many rows a whole-table swap changes: ids that are new or whose stored
+ * `raw` differs from what is about to be written, plus ids that go. Each
+ * swap writes `raw` as the JSON of the mapped record, so equal text means
+ * the row would read exactly as it does now (#334).
+ */
+function swapChanges(
+  stored: ReadonlyArray<Row>,
+  incoming: ReadonlyArray<{ id: string; raw: string }>,
+): number {
+  const before = new Map(
+    stored.map((row) => [String(row.id), String(row.raw ?? "")]),
+  );
+  const after = new Set(incoming.map((row) => row.id));
+  const written = incoming.filter((row) => before.get(row.id) !== row.raw);
+  const dropped = [...before.keys()].filter((id) => !after.has(id));
+  return written.length + dropped.length;
+}
+
+/** Swap the stored plans for `plans`; `changed` as in {@link swapChanges}. */
+export async function replacePlans(
+  plans: BillingPlan[],
+): Promise<{ changed: number }> {
   const db = await getDb();
+  const stored = await db.execute(`SELECT id, raw FROM synced_plans`);
+  const changed = swapChanges(
+    stored.rows,
+    plans.map((p) => ({ id: p.id, raw: JSON.stringify(p) })),
+  );
   // Atomic swap — see replacePayments.
   await db.batch(
     [
@@ -1176,6 +1265,7 @@ export async function replacePlans(plans: BillingPlan[]): Promise<void> {
     ],
     "write",
   );
+  return { changed };
 }
 
 export async function getSyncedPlans(limit?: number): Promise<BillingPlan[]> {
@@ -1443,10 +1533,18 @@ export async function hasSyncedWebhookEndpoints(): Promise<boolean> {
   return row !== undefined && row.last_synced !== null;
 }
 
+/** Swap the stored endpoints; `changed` as in {@link swapChanges}. */
 export async function replaceWebhookEndpoints(
   endpoints: WebhookEndpoint[],
-): Promise<void> {
+): Promise<{ changed: number }> {
   const db = await getDb();
+  const stored = await db.execute(
+    `SELECT id, raw FROM synced_webhook_endpoints`,
+  );
+  const changed = swapChanges(
+    stored.rows,
+    endpoints.map((e) => ({ id: e.id, raw: JSON.stringify(e) })),
+  );
   // Atomic swap — see replacePayments.
   await db.batch(
     [
@@ -1465,6 +1563,7 @@ export async function replaceWebhookEndpoints(
     ],
     "write",
   );
+  return { changed };
 }
 
 export async function getSyncedWebhookEndpoints(): Promise<WebhookEndpoint[]> {
@@ -1548,14 +1647,22 @@ function rowToSubscriber(row: Row): Subscriber {
   };
 }
 
-/** All subscribers newest-first, optionally capped (LIMIT in SQL). */
-export async function getSubscribers(limit?: number): Promise<Subscriber[]> {
+/**
+ * Subscribers newest-first, optionally capped (LIMIT in SQL). `offset` skips
+ * that many rows first, so a caller pages with `countSubscribers` as the
+ * total, the same pair getCustomerSummariesPage and countCustomers form.
+ */
+export async function getSubscribers(
+  limit?: number,
+  offset = 0,
+): Promise<Subscriber[]> {
   const db = await getDb();
-  // Negative LIMIT = unbounded; see getSyncedPayments.
+  // Negative LIMIT = unbounded; see getSyncedPayments. The id breaks a
+  // created_at tie, so a row can never appear on two pages or on none.
   const result = await db.execute({
     sql: `SELECT ${SUBSCRIBER_COLUMNS} FROM subscribers
-          ORDER BY created_at DESC LIMIT ?`,
-    args: [limit ?? -1],
+          ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`,
+    args: [limit ?? -1, offset],
   });
   return result.rows.map(rowToSubscriber);
 }
@@ -1629,6 +1736,31 @@ export async function getSubscriberById(
   });
   const row = result.rows[0];
   return row ? rowToSubscriber(row) : null;
+}
+
+/**
+ * Where a stored subscriber sits in getSubscribers' order: how many rows sort
+ * before it, so 0 is the newest. null when no row has the id.
+ *
+ * Counted, not listed: "before" is the same `created_at DESC, id DESC` order
+ * getSubscribers pages by, so a row whose created_at ties another's still
+ * gets the position its page shows it at (#586).
+ */
+export async function getSubscriberPosition(
+  id: string,
+): Promise<number | null> {
+  const db = await getDb();
+  const result = await db.execute({
+    sql: `SELECT COUNT(s.id) AS ahead
+          FROM (SELECT created_at, id FROM subscribers WHERE id = ?) AS t
+          LEFT JOIN subscribers AS s
+            ON s.created_at > t.created_at
+            OR (s.created_at = t.created_at AND s.id > t.id)
+          GROUP BY t.id`,
+    args: [id],
+  });
+  const row = result.rows[0];
+  return row ? Number(row.ahead) : null;
 }
 
 export async function hasSubscribers(): Promise<boolean> {
@@ -2089,14 +2221,19 @@ export interface SyncRun {
   error: string | null;
   counts: SyncRunCounts;
   kind: "sync" | "mock_load";
+  /** Who started it: see SYNC_TRIGGERS. */
+  trigger: SyncTrigger;
 }
 
 export async function addSyncRun(run: SyncRun): Promise<void> {
   const db = await getDb();
+  // A plain INSERT: run ids are minted unique (mintSyncRunId), so a clash is
+  // a bug to hear about, not a row to overwrite. INSERT OR REPLACE is how two
+  // runs started in the same millisecond used to collapse into one (#334).
   await db.execute({
-    sql: `INSERT OR REPLACE INTO sync_runs
-            (id, started_at, finished_at, success, error, counts, kind)
-          VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    sql: `INSERT INTO sync_runs
+            (id, started_at, finished_at, success, error, counts, kind, trigger)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     args: [
       run.id,
       run.startedAt,
@@ -2105,14 +2242,31 @@ export async function addSyncRun(run: SyncRun): Promise<void> {
       run.error,
       JSON.stringify(run.counts),
       run.kind,
+      run.trigger,
     ],
   });
 }
 
+/**
+ * A sync run id no other run can share. `Date.now()` alone gave two runs in
+ * the same millisecond (two tabs, or a click racing the MCP `sync` tool) the
+ * same id, and the history kept one of them. The millisecond stays at the
+ * front so ids still read in start order.
+ */
+export function mintSyncRunId(prefix: "run" | "seed"): string {
+  return `${prefix}-${Date.now()}-${randomUUID().slice(0, 8)}`;
+}
+
+/**
+ * The run history, newest first. Two runs can now share a `started_at` (the
+ * same millisecond, kept as two rows since mintSyncRunId), and SQLite gives
+ * tied rows no order of its own, so the later insert breaks the tie: the
+ * run recorded last reads as the newest.
+ */
 export async function getSyncRuns(limit = 50): Promise<SyncRun[]> {
   const db = await getDb();
   const result = await db.execute({
-    sql: `SELECT * FROM sync_runs ORDER BY started_at DESC LIMIT ?`,
+    sql: `SELECT * FROM sync_runs ORDER BY started_at DESC, rowid DESC LIMIT ?`,
     args: [limit],
   });
   return result.rows.map((row): SyncRun => ({
@@ -2123,6 +2277,7 @@ export async function getSyncRuns(limit = 50): Promise<SyncRun[]> {
     error: row.error ? String(row.error) : null,
     counts: parseJson<SyncRunCounts>(row.counts, {}),
     kind: parseEnum(row.kind, ["sync", "mock_load"] as const, "sync"),
+    trigger: parseEnum(row.trigger, SYNC_TRIGGERS, "manual"),
   }));
 }
 
@@ -2196,6 +2351,7 @@ export async function resetAllStudioData(): Promise<void> {
       `DELETE FROM api_logs`,
       `DELETE FROM api_log_resources`,
       `DELETE FROM journeys`,
+      `DELETE FROM health_buckets`,
     ],
     "write",
   );

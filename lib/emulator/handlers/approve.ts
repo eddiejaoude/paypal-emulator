@@ -31,6 +31,7 @@ import { getVaultTokenById } from "@/lib/vault-store";
 import { approveSetupToken } from "@/lib/emulator/handlers/vault";
 import { notFound, type EmulatorResponse } from "@/lib/emulator/wire";
 import { WEBHOOK_EVENTS } from "@/types";
+import { nextBillingTime } from "@/lib/subscription-status";
 
 /**
  * Simulates the buyer approving an order. Offline there is no checkout UI, so
@@ -44,7 +45,7 @@ export async function handleApprove(
 ): Promise<EmulatorResponse> {
   if (!token) {
     return notFound(
-      "Missing token — expected /approve?token=<order or subscription id>",
+      "Missing token: expected /approve?token=<order or subscription id>",
     );
   }
 
@@ -96,7 +97,7 @@ export async function handleApprove(
       return {
         status: 200,
         body: {
-          message: `Plan change approved — subscription ${token} is now on ${revise.planName} and BILLING.SUBSCRIPTION.UPDATED fired, exactly like production.`,
+          message: `Plan change approved: subscription ${token} is now on ${revise.planName} and BILLING.SUBSCRIPTION.UPDATED fired, exactly like production.`,
         },
       };
     }
@@ -106,19 +107,15 @@ export async function handleApprove(
       // means the buyer's approval does NOT start billing: real PayPal parks
       // the subscription in APPROVED until the clock reaches the start, and
       // fires no ACTIVATED webhook until it activates. Offline, the row's
-      // "Start billing" simulation stands in for that clock. The "—" test
-      // reads historical data, not anything the UI writes now: rows stored
-      // before #337 still hold it. Keep it (#578).
-      const startsLater =
-        sub.nextBillingDate !== "—" &&
-        !Number.isNaN(Date.parse(sub.nextBillingDate)) &&
-        Date.parse(sub.nextBillingDate) > Date.now();
+      // "Start billing" simulation stands in for that clock.
+      const startsAt = nextBillingTime(sub.nextBillingDate);
+      const startsLater = startsAt !== null && startsAt > Date.now();
       if (startsLater) {
         await updateSubscriberStatus(token, "APPROVED", sub.nextBillingDate);
         return {
           status: 200,
           body: {
-            message: `Buyer approval simulated — subscription ${token} is APPROVED and billing starts on ${sub.nextBillingDate}. No BILLING.SUBSCRIPTION.ACTIVATED fires until PayPal activates it, exactly like production.`,
+            message: `Buyer approval simulated: subscription ${token} is APPROVED and billing starts on ${sub.nextBillingDate}. No BILLING.SUBSCRIPTION.ACTIVATED fires until PayPal activates it, exactly like production.`,
           },
         };
       }
@@ -150,7 +147,7 @@ export async function handleApprove(
       return {
         status: 200,
         body: {
-          message: `Buyer approval simulated — subscription ${token} is ACTIVE and BILLING.SUBSCRIPTION.ACTIVATED fired, exactly like production.`,
+          message: `Buyer approval simulated: subscription ${token} is ACTIVE and BILLING.SUBSCRIPTION.ACTIVATED fired, exactly like production.`,
         },
       };
     }
@@ -158,7 +155,7 @@ export async function handleApprove(
       return {
         status: 200,
         body: {
-          message: `Subscription ${token} is already approved — billing starts on ${sub.nextBillingDate}.`,
+          message: `Subscription ${token} is already approved: billing starts on ${sub.nextBillingDate}.`,
         },
       };
     }
@@ -166,14 +163,14 @@ export async function handleApprove(
       return {
         status: 200,
         body: {
-          message: `Subscription ${token} is already active — nothing to approve.`,
+          message: `Subscription ${token} is already active: nothing to approve.`,
         },
       };
     }
     return {
       status: 200,
       body: {
-        message: `Subscription ${token} is ${sub.status} — nothing to approve.`,
+        message: `Subscription ${token} is ${sub.status}: nothing to approve.`,
       },
     };
   }
@@ -194,7 +191,7 @@ export async function handleApprove(
       status: 200,
       body: {
         message:
-          `3D Secure authentication simulated — order ${order.id} is APPROVED ` +
+          `3D Secure authentication simulated: order ${order.id} is APPROVED ` +
           `and payment_source.card.authentication_result reads ` +
           `liability_shift ${shift}` +
           (result?.authenticationStatus
@@ -206,7 +203,7 @@ export async function handleApprove(
           `. Capture it with an empty payload next, exactly like production.` +
           (shift === "POSSIBLE"
             ? ""
-            : " PayPal's own guidance for a liability shift that is not POSSIBLE is not to continue with the authorization — the chargeback stays with you."),
+            : " PayPal's own guidance for a liability shift that is not POSSIBLE is not to continue with the authorization: the chargeback stays with you."),
       },
     };
   }
@@ -216,7 +213,7 @@ export async function handleApprove(
     return {
       status: 200,
       body: {
-        message: `Buyer approval simulated — order ${order.id} is APPROVED. Call POST /v2/checkout/orders/${order.id}/capture next, exactly like production.`,
+        message: `Buyer approval simulated: order ${order.id} is APPROVED. Call POST /v2/checkout/orders/${order.id}/capture next, exactly like production.`,
       },
     };
   }
@@ -224,14 +221,14 @@ export async function handleApprove(
     return {
       status: 200,
       body: {
-        message: `Order ${order.id} is already approved — capture it next.`,
+        message: `Order ${order.id} is already approved: capture it next.`,
       },
     };
   }
   return {
     status: 200,
     body: {
-      message: `Order ${order.id} is ${order.status} — nothing to approve.`,
+      message: `Order ${order.id} is ${order.status}: nothing to approve.`,
     },
   };
 }

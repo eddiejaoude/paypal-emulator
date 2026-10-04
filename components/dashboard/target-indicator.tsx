@@ -12,7 +12,13 @@
 import Link from "next/link";
 import { TEST_LAB_TARGET_LABELS, type TestLabTarget } from "@/lib/test-lab";
 
-/** Per-target paint: the dot, the border, and the two text colours. */
+/**
+ * Per-target paint: the dot, the border, and the two text colours. The card
+ * surface of components/ui/environment-chip.tsx's hues, in the same family as
+ * the chip each target wears beside the console, so the card and the chip
+ * name one place in one colour. The sandbox was amber here until #270; the
+ * reason it is green is written beside that table.
+ */
 export const TARGET_TONE: Record<
   TestLabTarget,
   { box: string; dot: string; title: string; detail: string }
@@ -24,10 +30,10 @@ export const TARGET_TONE: Record<
     detail: "text-violet-400/90",
   },
   sandbox: {
-    box: "border-amber-900/50 bg-amber-950/20",
-    dot: "bg-amber-400",
-    title: "text-amber-300",
-    detail: "text-amber-500",
+    box: "border-green-900/50 bg-green-950/20",
+    dot: "bg-green-400",
+    title: "text-green-300",
+    detail: "text-green-400/90",
   },
 };
 

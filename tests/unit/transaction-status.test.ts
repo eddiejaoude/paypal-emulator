@@ -25,4 +25,13 @@ describe("mapTransactionStatus", () => {
     expect(mapTransactionStatus("F")).toBe("PENDING");
     expect(mapTransactionStatus("T")).toBe("PENDING");
   });
+
+  // The map is an object literal, so a bare index found Object's own members:
+  // "toString" came back as a function, not a TransactionStatus (#719).
+  it.each(["constructor", "toString", "__proto__", "hasOwnProperty"])(
+    "boundary: %s, a key every object inherits, is an unknown code",
+    (code) => {
+      expect(mapTransactionStatus(code)).toBe("PENDING");
+    },
+  );
 });

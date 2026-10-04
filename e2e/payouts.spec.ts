@@ -1,5 +1,7 @@
+import { createClient } from "@libsql/client";
 import type { APIRequestContext, Locator, Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
+import { expectNoSeriousA11yViolations } from "./support/axe";
 import { MOCK, authed } from "./support/api";
 import { focusByTab } from "./support/focus";
 import { SAMPLE_PAYOUT_BATCHES } from "@/lib/sample-ids";
@@ -255,9 +257,6 @@ test.describe("Payouts page", () => {
   test("shows and associates a batch explanation for keyboard users", async ({
     page,
   }) => {
-    if (process.env.PW_PR_EVIDENCE === "1") {
-      await page.setViewportSize({ width: 1440, height: 900 });
-    }
     await page.goto("/dashboard/payouts");
     const row = page
       .locator("tbody tr")
@@ -276,11 +275,6 @@ test.describe("Payouts page", () => {
     await expect(explanation).toBeVisible();
     await expect(explanation).toHaveText(BATCH_PENDING);
     await expect(trigger).toBeFocused();
-    if (process.env.PW_PR_EVIDENCE === "1") {
-      await page.screenshot({
-        path: "test-results/pr-evidence/after/payout-status-explanation.png",
-      });
-    }
     await expect(page.getByTitle(BATCH_PENDING)).toHaveCount(0);
 
     await page.keyboard.press("Escape");
@@ -336,5 +330,163 @@ test.describe("Payouts page", () => {
     await expect(
       page.getByRole("cell").filter({ hasText: bareDash }),
     ).toHaveCount(0);
+  });
+});
+
+/**
+ * The list's pager (#532). It used to render the newest 100 batches and stop,
+ * with a footer that said "150 batches" and no way to reach the other 50.
+ *
+ * The rows are written straight to this server's database, the way the
+ * invoices pager in e2e/invoices.spec.ts seeds its own, rather than created
+ * through the emulator: a hundred creates would fire a hundred batch webhooks
+ * into the shared event feed. They are dated in 2001, older than every row
+ * the suite makes, so they fill the list from the bottom and no other spec's
+ * batch moves to page 2. SUCCESS, so the rows carry no time-travel buttons
+ * and the tab walk stays short; each has the one item a batch always has.
+ *
+ * Removed in afterEach rather than a `finally`: a timeout abandons the body
+ * mid-await, and 100-odd rows left behind would page the list for every
+ * later spec.
+ */
+test.describe("Payouts list paging", () => {
+  const DB = "file:.studio-e2e/offline.db";
+  const TOTAL = 150;
+  const PAGE_SIZE = 100;
+  const ID_PREFIX = "PAYOUT-PAGER-";
+  /** Row `n` of the whole list, counted from the newest. */
+  const rowId = (n: number) => `${ID_PREFIX}${String(n).padStart(5, "0")}`;
+
+  test.beforeEach(async () => {
+    const db = createClient({ url: DB });
+    try {
+      const existing = Number(
+        (await db.execute("SELECT COUNT(*) AS n FROM payout_batches")).rows[0]
+          ?.n,
+      );
+      // Every row on page 2 has to be one of these, or "row 101" names
+      // whatever the suite happened to create.
+      expect(existing, "payout batches before seeding").toBeLessThanOrEqual(
+        PAGE_SIZE,
+      );
+      const rows = [];
+      for (let n = existing + 1; n <= TOTAL; n += 1) {
+        // One second apart, older as n grows, so newest-first order is row
+        // order.
+        const at = new Date(Date.UTC(2001, 0, 1) - n * 1000).toISOString();
+        rows.push(
+          {
+            sql: `INSERT INTO payout_batches (id, status, sender_batch_id,
+                    amount, currency, fees, created_at, updated_at,
+                    completed_at)
+                  VALUES (?, 'SUCCESS', ?, 10, 'USD', 0, ?, ?, ?)`,
+            args: [rowId(n), `pager-${n}`, at, at, at],
+          },
+          {
+            sql: `INSERT INTO payout_items (id, batch_id, status, amount,
+                    currency, receiver, recipient_type, sender_item_id,
+                    transaction_id, created_at, updated_at)
+                  VALUES (?, ?, 'SUCCESS', 10, 'USD', ?, 'EMAIL', ?, ?, ?, ?)`,
+            args: [
+              `${rowId(n)}-ITEM`,
+              rowId(n),
+              `row-${n}@pager.example.com`,
+              `pager-item-${n}`,
+              `TXN-${rowId(n)}`,
+              at,
+              at,
+            ],
+          },
+        );
+      }
+      await db.batch(rows, "write");
+    } finally {
+      db.close();
+    }
+  });
+
+  test.afterEach(async () => {
+    const db = createClient({ url: DB });
+    try {
+      await db.batch(
+        [
+          {
+            sql: "DELETE FROM payout_items WHERE batch_id LIKE ?",
+            args: [`${ID_PREFIX}%`],
+          },
+          {
+            sql: "DELETE FROM payout_batches WHERE id LIKE ?",
+            args: [`${ID_PREFIX}%`],
+          },
+        ],
+        "write",
+      );
+    } finally {
+      db.close();
+    }
+  });
+
+  test("walks to page 2 by keyboard and opens a row from it", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/payouts");
+    const pager = page.getByRole("navigation", {
+      name: "payout batches pagination",
+    });
+    await expect(pager).toContainText("1 to 100 of 150 payout batches");
+
+    // The pager is the last stop on the page, so the walk to it is backwards
+    // from the end rather than forwards through 100 rows.
+    const next = pager.getByRole("link", { name: "Next →" });
+    for (let presses = 0; presses < 5; presses += 1) {
+      if (await next.evaluate((node) => node === document.activeElement)) {
+        break;
+      }
+      await page.keyboard.press("Shift+Tab");
+    }
+    await expect(next).toBeFocused();
+    await page.keyboard.press("Enter");
+
+    await expect(page).toHaveURL(/\/dashboard\/payouts\?page=2$/);
+    await expect(pager).toContainText("101 to 150 of 150 payout batches");
+    // Announced, not just drawn: the live region is what a screen reader
+    // hears after Next, because focus has nowhere left to go on the last page.
+    const current = pager.getByText("Page 2 of 2");
+    await expect(current).toHaveAttribute("aria-live", "polite");
+    await expect(page.locator("tbody tr")).toHaveCount(TOTAL - PAGE_SIZE);
+    // The headline is still every batch's, not the page's.
+    await expect(page.locator("h1 + p")).toContainText("of 150 batches");
+    const first = page.getByRole("row", {
+      name: `Open payout batch ${rowId(PAGE_SIZE + 1)}`,
+    });
+    await expect(first).toBeVisible();
+    await expect(
+      page.getByRole("row", { name: `Open payout batch ${rowId(TOTAL)}` }),
+    ).toBeVisible();
+    await expectNoSeriousA11yViolations(page, "/dashboard/payouts?page=2");
+
+    await focusByTab(page, first);
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(
+      `/dashboard/payouts/${encodeURIComponent(rowId(PAGE_SIZE + 1))}`,
+    );
+    await expect(page.getByRole("heading", { level: 1 })).toContainText(
+      rowId(PAGE_SIZE + 1),
+    );
+  });
+
+  test("a page past the end serves the last page, not an empty table", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/payouts?page=99");
+    const pager = page.getByRole("navigation", {
+      name: "payout batches pagination",
+    });
+    await expect(pager).toContainText("101 to 150 of 150 payout batches");
+    await expect(pager.getByText("Page 2 of 2")).toBeVisible();
+    await expect(
+      page.getByRole("row", { name: `Open payout batch ${rowId(TOTAL)}` }),
+    ).toBeVisible();
+    await expect(page.getByText("No payout batches.")).toHaveCount(0);
   });
 });

@@ -18,6 +18,7 @@
 import type { BillingInterval } from "@/types";
 import { productIdForKey, PRODUCT_TYPES } from "@/lib/catalog/ids";
 import { CatalogError } from "@/lib/catalog/errors";
+import { CURRENCY_CODE } from "@/lib/money";
 
 export { CatalogError };
 
@@ -73,7 +74,7 @@ export function defineCatalog<const T extends CatalogInput>(catalog: T): T {
       );
     }
     if (Object.keys(plan.prices).length === 0) {
-      throw new CatalogError(`Plan "${key}" has no prices — add at least one.`);
+      throw new CatalogError(`Plan "${key}" has no prices. Add at least one.`);
     }
   }
   return catalog;
@@ -141,14 +142,14 @@ export function normalizeCatalog(input: CatalogInput): NormalizedCatalog {
     const type = p.type ?? DEFAULT_TYPE;
     if (!(PRODUCT_TYPES as readonly string[]).includes(type)) {
       throw new CatalogError(
-        `Product "${key}" has type "${type}" — expected one of ` +
+        `Product "${key}" has type "${type}": expected one of ` +
           `${PRODUCT_TYPES.join(", ")}.`,
       );
     }
     const category = p.category ?? DEFAULT_CATEGORY;
     if (!/^[A-Z0-9_]+$/.test(category)) {
       throw new CatalogError(
-        `Product "${key}" has category "${category}" — expected a PayPal ` +
+        `Product "${key}" has category "${category}": expected a PayPal ` +
           `category code like SOFTWARE (uppercase letters, digits, underscores).`,
       );
     }
@@ -184,20 +185,20 @@ export function normalizeCatalog(input: CatalogInput): NormalizedCatalog {
     }
     if (!(INTERVAL_UNITS as readonly string[]).includes(plan.interval?.unit)) {
       throw new CatalogError(
-        `Plan "${planKey}" has interval unit "${String(plan.interval?.unit)}" ` +
-          `— expected one of ${INTERVAL_UNITS.join(", ")}.`,
+        `Plan "${planKey}" has interval unit "${String(plan.interval?.unit)}": ` +
+          `expected one of ${INTERVAL_UNITS.join(", ")}.`,
       );
     }
     const count = plan.interval.count ?? 1;
     if (!Number.isInteger(count) || count < 1) {
       throw new CatalogError(
-        `Plan "${planKey}" has interval count ${count} — must be a positive integer.`,
+        `Plan "${planKey}" has interval count ${count}: must be a positive integer.`,
       );
     }
     if (plan.trial) {
       if (!Number.isInteger(plan.trial.days) || plan.trial.days < 1) {
         throw new CatalogError(
-          `Plan "${planKey}" has trial days ${String(plan.trial.days)} — ` +
+          `Plan "${planKey}" has trial days ${String(plan.trial.days)}: ` +
             `must be a positive integer.`,
         );
       }
@@ -208,15 +209,15 @@ export function normalizeCatalog(input: CatalogInput): NormalizedCatalog {
         trialPrice < 0
       ) {
         throw new CatalogError(
-          `Plan "${planKey}" has trial price ${String(plan.trial.price)} — ` +
+          `Plan "${planKey}" has trial price ${String(plan.trial.price)}: ` +
             `must be a non-negative number.`,
         );
       }
     }
     for (const [currency, price] of Object.entries(plan.prices)) {
-      if (!/^[A-Z]{3}$/.test(currency)) {
+      if (!CURRENCY_CODE.test(currency)) {
         throw new CatalogError(
-          `Plan "${planKey}" has currency "${currency}" — expected a 3-letter ` +
+          `Plan "${planKey}" has currency "${currency}": expected a 3-letter ` +
             `ISO code like USD or EUR.`,
         );
       }
@@ -226,7 +227,7 @@ export function normalizeCatalog(input: CatalogInput): NormalizedCatalog {
         !Number.isFinite(price)
       ) {
         throw new CatalogError(
-          `Plan "${planKey}" has price ${String(price)} for ${currency} — ` +
+          `Plan "${planKey}" has price ${String(price)} for ${currency}: ` +
             `must be a non-negative number.`,
         );
       }

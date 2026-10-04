@@ -37,6 +37,12 @@ tempDataDir("sync-env-pinning", {
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
+// The actions refuse a non-local caller (assertLocalRequest, #525), which
+// needs a request context to read a Host from: the dashboard's own loopback.
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers({ host: "127.0.0.1:2999" }),
+}));
+
 /** The profile each half starts as, and the one it is switched to mid-flight. */
 const FIRST: DbEnv = { sandbox: TEST_PROFILE_ID };
 const SECOND: DbEnv = { sandbox: SECOND_PROFILE_ID };
@@ -141,7 +147,7 @@ describe("a profile switch while a sync is in flight", () => {
     const { withDbEnv } = await openDb();
     const { activeProfileIdSync } = await openStateStore();
 
-    const result = await syncAll();
+    const result = await syncAll("manual");
     expect(result.success).toBe(true);
     // The switch really happened, and it happened before the writes: without
     // that this case proves nothing.
@@ -183,7 +189,7 @@ describe("a profile switch while a sync is in flight", () => {
     const store = await openStore();
     const { withDbEnv } = await openDb();
 
-    const result = await syncDataType("transactions");
+    const result = await syncDataType("transactions", "manual");
     expect(result.success).toBe(true);
 
     const second = await withDbEnv(SECOND, () => store.getSyncedPayments());

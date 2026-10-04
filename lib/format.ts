@@ -15,8 +15,11 @@
  *   fmtCurrency         — "$1,234.56"
  *   fmtDuration         — "1.2s" | "850ms" | "Not finished"
  *   fmtRelativeTime     — "Just now" | "5m ago" | "2h ago" | "3d ago"
+ *   fmtBilledTo         — "Acme Corp" | "ap@acme.example" | "No recipient"
  *   httpStatusClass     — Tailwind text colour for an HTTP status code
  */
+
+import type { Invoice } from "@/types";
 
 /**
  * One ASCII space wherever ICU used a non-breaking one.
@@ -157,6 +160,17 @@ export function fmtCurrencyList(
 ): string {
   if (totals.length === 0) return fmtCurrency(0, fallbackCurrency);
   return totals.map((t) => fmtCurrency(t.total, t.currency)).join(" + ");
+}
+
+/**
+ * Who an invoice is billed to: the name, else the email, else the words.
+ * Invoicing v2 takes an invoice that names nobody (#265), and an empty cell
+ * reads as nothing at all to assistive tech.
+ */
+export function fmtBilledTo(
+  invoice: Pick<Invoice, "recipient" | "recipientName">,
+): string {
+  return invoice.recipientName ?? (invoice.recipient || "No recipient");
 }
 
 /**

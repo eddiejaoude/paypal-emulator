@@ -102,7 +102,7 @@ export function useCatalogEditor(catalog: CatalogInput) {
     run(() => saveCatalogAction(state), {
       onSuccess: () =>
         setSaveMsg(
-          "Saved to paypal.catalog.ts — Apply to push it to the emulator.",
+          "Saved to paypal.catalog.ts. Apply to push it to the emulator.",
         ),
     });
   }

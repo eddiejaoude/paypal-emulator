@@ -104,7 +104,13 @@ export function zipStore(entries: ZipEntry[]): Buffer {
 
     const header = localHeader(nameBytes, crc, content.length);
     parts.push(header, nameBytes, content);
-    central.push(centralEntry(nameBytes, crc, content.length, offset));
+    // The central entry is followed by the name it describes (4.3.12): an
+    // archive written without it lists the next entry's header bytes as the
+    // first entry's name, and `unzip` stops at the second entry.
+    central.push(
+      centralEntry(nameBytes, crc, content.length, offset),
+      nameBytes,
+    );
     offset += header.length + nameBytes.length + content.length;
   }
 

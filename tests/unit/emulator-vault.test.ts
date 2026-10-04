@@ -14,7 +14,8 @@
  *   • the setup token is CONSUMED by the exchange, so one consent cannot mint
  *     two saved methods;
  *   • a plain card order is charged INSIDE the create call (`COMPLETED`, with
- *     the capture in the purchase unit) — there is no approve leg;
+ *     the capture in the purchase unit), or authorized there for intent
+ *     AUTHORIZE, so a later `/authorize` is refused: there is no approve leg;
  *   • a 3D Secure step-up card parks in PAYER_ACTION_REQUIRED with a
  *     `payer-action` link, refuses capture until the buyer authenticates, and
  *     only then reports `authentication_result`;
@@ -27,6 +28,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { tempDataDir } from "../support/temp-data-dir";
 import type * as HandlersModule from "@/lib/emulator/handlers";
 import type * as VaultStoreModule from "@/lib/vault-store";
+import type * as SyncStoreModule from "@/lib/sync-store";
 import type { EmulatorResponse } from "@/lib/emulator/wire";
 import { at } from "../support/at";
 
@@ -38,11 +40,13 @@ tempDataDir("vault", {
 
 let handlers: typeof HandlersModule;
 let vaultStore: typeof VaultStoreModule;
+let syncStore: typeof SyncStoreModule;
 let token: string;
 
 beforeAll(async () => {
   handlers = await import("@/lib/emulator/handlers");
   vaultStore = await import("@/lib/vault-store");
+  syncStore = await import("@/lib/sync-store");
   const { issueToken } = await import("@/lib/emulator/auth");
   token = issueToken().accessToken;
 });
@@ -85,16 +89,18 @@ function card(res: EmulatorResponse): Record<string, unknown> {
   return (source(res).card ?? {}) as Record<string, unknown>;
 }
 
-function captures(res: EmulatorResponse): Array<Record<string, unknown>> {
+/** `purchase_units[0].payments.<list>`, or an empty list. */
+function payments(
+  res: EmulatorResponse,
+  list: "captures" | "authorizations",
+): Array<Record<string, unknown>> {
   const units = body(res).purchase_units;
   const unit = (Array.isArray(units) ? units[0] : {}) as Record<
     string,
     unknown
   >;
-  const payments = (unit.payments ?? {}) as Record<string, unknown>;
-  return Array.isArray(payments.captures)
-    ? (payments.captures as Array<Record<string, unknown>>)
-    : [];
+  const found = ((unit.payments ?? {}) as Record<string, unknown>)[list];
+  return Array.isArray(found) ? (found as Array<Record<string, unknown>>) : [];
 }
 
 /** PayPal's plain approved test card. */
@@ -131,7 +137,6 @@ describe("setup tokens", () => {
           usage_type: "MERCHANT",
           usage_pattern: "SUBSCRIPTION_PREPAID",
           description: "Studio subscription",
-          email_address: "buyer@personal.example.com",
         },
       },
     });
@@ -288,7 +293,7 @@ describe("orders funded by a card", () => {
 
     expect(created.status).toBe(201);
     expect(body(created).status).toBe("COMPLETED");
-    expect(at(captures(created), 0).status).toBe("COMPLETED");
+    expect(at(payments(created, "captures"), 0).status).toBe("COMPLETED");
     expect(card(created).last_digits).toBe("1881");
     expect(card(created).type).toBe("CREDIT");
     // No approve link: there is no buyer leg in a card payment.
@@ -329,7 +334,7 @@ describe("orders funded by a card", () => {
     expect(body(created).status).toBe("PAYER_ACTION_REQUIRED");
     expect(links(created)["payer-action"]).toContain("/approve?token=");
     // Nothing was charged, and no result is reported before the challenge.
-    expect(captures(created)).toHaveLength(0);
+    expect(payments(created, "captures")).toHaveLength(0);
     expect(card(created).authentication_result).toBeUndefined();
 
     const orderId = String(body(created).id);
@@ -362,7 +367,7 @@ describe("orders funded by a card", () => {
       "capture",
     ]);
     expect(captured.status).toBe(201);
-    expect(at(captures(captured), 0).status).toBe("COMPLETED");
+    expect(at(payments(captured, "captures"), 0).status).toBe("COMPLETED");
   });
 
   it("declines the capture — not the order — for a rejection trigger", async () => {
@@ -377,7 +382,7 @@ describe("orders funded by a card", () => {
     expect(created.status).toBe(201);
     // PayPal's own sample: the ORDER reads COMPLETED and the CAPTURE DECLINED.
     expect(body(created).status).toBe("COMPLETED");
-    const capture = at(captures(created), 0);
+    const capture = at(payments(created, "captures"), 0);
     expect(capture.status).toBe("DECLINED");
     expect(capture.processor_response).toEqual({
       avs_code: "G",
@@ -418,24 +423,208 @@ describe("orders funded by a card", () => {
     expect(fields).toContain("/payment_source/card/number");
     expect(fields).toContain("/payment_source/card/expiry");
   });
+});
 
-  it("holds an AUTHORIZE-intent card order for its authorize call", async () => {
+// Sandbox authorizes a card AUTHORIZE order in its create call and refuses a
+// later /authorize (measured 2026-10-02, #691), the way it captures a card
+// CAPTURE order in its create call.
+describe("AUTHORIZE orders funded by a card", () => {
+  const ORDERS = ["v2", "checkout", "orders"];
+  const AUTHORIZATIONS = ["v2", "payments", "authorizations"];
+
+  async function authorizeWithCard(
+    cardSource: Record<string, unknown>,
+    value = "31.00",
+  ): Promise<{ created: EmulatorResponse; orderId: string; authId: string }> {
     const created = await call(
       "POST",
-      ["v2", "checkout", "orders"],
-      orderRequest({ card: PLAIN_CARD }, "31.00", "AUTHORIZE"),
+      ORDERS,
+      orderRequest({ card: cardSource }, value, "AUTHORIZE"),
     );
-    expect(body(created).status).toBe("APPROVED");
-    expect(captures(created)).toHaveLength(0);
+    const authId = String(payments(created, "authorizations")[0]?.id);
+    return { created, orderId: String(body(created).id), authId };
+  }
 
-    const authorized = await call("POST", [
-      "v2",
-      "checkout",
-      "orders",
-      String(body(created).id),
-      "authorize",
+  it("authorizes a plain card in the create call, so /authorize is refused", async () => {
+    const { created, orderId, authId } = await authorizeWithCard(PLAIN_CARD);
+
+    expect(created.status).toBe(201);
+    expect(body(created).status).toBe("COMPLETED");
+    // Order links reduced to `self`: no approve, update or authorize leg.
+    expect(Object.keys(links(created))).toEqual(["self"]);
+    expect(payments(created, "captures")).toHaveLength(0);
+    const authorization = at(payments(created, "authorizations"), 0);
+    expect(authorization.status).toBe("CREATED");
+    expect(authorization.processor_response).toBeUndefined();
+    expect(links({ status: 200, body: authorization })).toMatchObject({
+      capture: expect.stringContaining(`/authorizations/${authId}/capture`),
+      void: expect.stringContaining(`/authorizations/${authId}/void`),
+    });
+
+    const again = await call("POST", [...ORDERS, orderId, "authorize"]);
+    expect(again.status).toBe(422);
+    expect(at(body(again).details as Array<{ issue: string }>, 0).issue).toBe(
+      "ORDER_ALREADY_AUTHORIZED",
+    );
+
+    const read = await call("GET", [...ORDERS, orderId]);
+    expect(body(read).status).toBe("COMPLETED");
+    expect(at(payments(read, "authorizations"), 0).status).toBe("CREATED");
+    const authRead = await call("GET", [...AUTHORIZATIONS, authId]);
+    expect(authRead.status).toBe(200);
+    expect(body(authRead).status).toBe("CREATED");
+  });
+
+  it("captures one create-call authorization and voids another", async () => {
+    const captured = await authorizeWithCard(PLAIN_CARD, "32.00");
+    const capture = await call("POST", [
+      ...AUTHORIZATIONS,
+      captured.authId,
+      "capture",
     ]);
+    expect(capture.status).toBe(201);
+    expect(body(capture).status).toBe("COMPLETED");
+
+    const voided = await authorizeWithCard(PLAIN_CARD, "33.00");
+    const released = await call("POST", [
+      ...AUTHORIZATIONS,
+      voided.authId,
+      "void",
+    ]);
+    expect(released.status).toBe(204);
+    const read = await call("GET", [...AUTHORIZATIONS, voided.authId]);
+    expect(body(read).status).toBe("VOIDED");
+  });
+
+  it("denies the authorization, not the order, for a rejection trigger", async () => {
+    const { created, orderId, authId } = await authorizeWithCard({
+      ...PLAIN_CARD,
+      name: "CCREJECT-REFUSED",
+    });
+
+    expect(created.status).toBe(201);
+    expect(body(created).status).toBe("COMPLETED");
+    const authorization = at(payments(created, "authorizations"), 0);
+    expect(authorization.status).toBe("DENIED");
+    expect(authorization.processor_response).toEqual({
+      avs_code: "G",
+      cvv_code: "P",
+      response_code: "0500",
+    });
+    // Nothing to capture or void on a denied authorization.
+    expect(Object.keys(links({ status: 200, body: authorization }))).toEqual([
+      "self",
+      "up",
+    ]);
+    expect(payments(created, "captures")).toHaveLength(0);
+
+    // Sandbox reads the order back CREATED with the denied authorization on
+    // it and no capture (measured 2026-10-02, #691).
+    const read = await call("GET", [...ORDERS, orderId]);
+    expect(body(read).status).toBe("CREATED");
+    expect(payments(read, "captures")).toHaveLength(0);
+    expect(at(payments(read, "authorizations"), 0).status).toBe("DENIED");
+    const authRead = await call("GET", [...AUTHORIZATIONS, authId]);
+    expect(body(authRead).status).toBe("DENIED");
+    expect(
+      (body(authRead).processor_response as Record<string, string>)
+        .response_code,
+    ).toBe("0500");
+
+    const capture = await call("POST", [...AUTHORIZATIONS, authId, "capture"]);
+    expect(capture.status).toBe(422);
+    expect(at(body(capture).details as Array<{ issue: string }>, 0).issue).toBe(
+      "AUTHORIZATION_DENIED",
+    );
+    const voided = await call("POST", [...AUTHORIZATIONS, authId, "void"]);
+    expect(voided.status).toBe(400);
+    expect(body(voided).name).toBe("TRANSACTION_REFUSED");
+
+    // A retry is a new authorization at sandbox, denied again for the same
+    // card, and the order stays authorizable.
+    const retry = await call("POST", [...ORDERS, orderId, "authorize"]);
+    expect(retry.status).toBe(201);
+    expect(body(retry).status).toBe("COMPLETED");
+    expect(body(retry).create_time).toBe(body(created).create_time);
+    expect(typeof body(retry).update_time).toBe("string");
+    expect(at(payments(retry, "authorizations"), 0).status).toBe("DENIED");
+  });
+
+  it("refuses a card AUTHORIZE order whose amount always declines", async () => {
+    const { created } = await authorizeWithCard(PLAIN_CARD, "64.19");
+    expect(created.status).toBe(422);
+    expect(at(body(created).details as Array<{ issue: string }>, 0).issue).toBe(
+      "INSTRUMENT_DECLINED",
+    );
+
+    // The 422 names no order, so find the row the create inserted. Nothing
+    // was authorized, so every Payments v2 route agrees the authorization
+    // does not exist, and a retried /authorize meets the same decline.
+    const orderId = String(
+      (await syncStore.getPaymentsPage(100, 0)).find((p) => p.amount === 64.19)
+        ?.id,
+    );
+    expect(orderId).toMatch(/^ORD-/);
+    const authId = orderId.replace(/^ORD-/, "AUTH-");
+    for (const [method, action] of [
+      ["GET", []],
+      ["POST", ["capture"]],
+      ["POST", ["void"]],
+    ] as const) {
+      const res = await call(method, [...AUTHORIZATIONS, authId, ...action]);
+      expect(res.status).toBe(404);
+    }
+    const retry = await call("POST", [...ORDERS, orderId, "authorize"]);
+    expect(retry.status).toBe(422);
+    expect(at(body(retry).details as Array<{ issue: string }>, 0).issue).toBe(
+      "INSTRUMENT_DECLINED",
+    );
+  });
+
+  it("parks a 3D Secure step-up card, then authorizes on /authorize", async () => {
+    const { created, orderId } = await authorizeWithCard({
+      ...STEP_UP_CARD,
+      attributes: { verification: { method: "SCA_WHEN_REQUIRED" } },
+    });
+    expect(body(created).status).toBe("PAYER_ACTION_REQUIRED");
+    expect(payments(created, "authorizations")).toHaveLength(0);
+
+    await call("GET", ["approve"], {}, new URLSearchParams({ token: orderId }));
+    const authorized = await call("POST", [...ORDERS, orderId, "authorize"]);
     expect(authorized.status).toBe(201);
+    expect(at(payments(authorized, "authorizations"), 0).status).toBe(
+      "CREATED",
+    );
+  });
+
+  it("keeps a declined capture visible after a step-up card's challenge", async () => {
+    // The create call never charges a step-up card, and `/authorize` after
+    // the challenge does not read the rejection trigger (#775), so this
+    // authorization is CREATED. A declined capture of it (.09) must read
+    // back as that capture, not as a denied authorization.
+    const { orderId } = await authorizeWithCard(
+      {
+        ...STEP_UP_CARD,
+        name: "CCREJECT-REFUSED",
+        attributes: { verification: { method: "SCA_WHEN_REQUIRED" } },
+      },
+      "65.09",
+    );
+    await call("GET", ["approve"], {}, new URLSearchParams({ token: orderId }));
+    const authorized = await call("POST", [...ORDERS, orderId, "authorize"]);
+    const authId = String(at(payments(authorized, "authorizations"), 0).id);
+    const capture = await call("POST", [...AUTHORIZATIONS, authId, "capture"]);
+    expect(body(capture).status).toBe("DECLINED");
+
+    const read = await call("GET", [...ORDERS, orderId]);
+    expect(at(payments(read, "captures"), 0).status).toBe("DECLINED");
+    expect(
+      payments(read, "authorizations").map((auth) => auth.status),
+    ).not.toContain("DENIED");
+    const again = await call("POST", [...AUTHORIZATIONS, authId, "capture"]);
+    expect(at(body(again).details as Array<{ issue: string }>, 0).issue).toBe(
+      "AUTHORIZATION_ALREADY_CAPTURED",
+    );
   });
 });
 
@@ -490,7 +679,7 @@ describe("vaulting through an order", () => {
     );
     expect(repeat.status).toBe(201);
     expect(body(repeat).status).toBe("COMPLETED");
-    expect(at(captures(repeat), 0).status).toBe("COMPLETED");
+    expect(at(payments(repeat, "captures"), 0).status).toBe("COMPLETED");
 
     // And through Orders v2's own token shape, which types a saved wallet as
     // the billing agreement it is.
@@ -540,6 +729,79 @@ describe("vaulting through an order", () => {
     expect(card(repeat).last_digits).toBe("1881");
   });
 
+  it("saves a card on the create-call authorization, and not on a denial", async () => {
+    // PayPal saves the card "in the response from the Authorize or Capture
+    // request" ("Save cards with the Orders API"), so a successful
+    // authorization vaults it and a denied one does not.
+    // https://developer.paypal.com/api/orders-v2/save-with-purchase/cards
+    const vaulting = (name: string) =>
+      call(
+        "POST",
+        ["v2", "checkout", "orders"],
+        orderRequest(
+          {
+            card: {
+              ...PLAIN_CARD,
+              name,
+              attributes: { vault: { store_in_vault: "ON_SUCCESS" } },
+            },
+          },
+          "78.00",
+          "AUTHORIZE",
+        ),
+      );
+
+    const authorized = await vaulting("Ada Lovelace");
+    expect(at(payments(authorized, "authorizations"), 0).status).toBe(
+      "CREATED",
+    );
+    const vault = (card(authorized).attributes as Record<string, unknown>)
+      .vault as Record<string, unknown>;
+    expect(vault.status).toBe("VAULTED");
+    expect(
+      (await vaultStore.getVaultTokenById(String(vault.id)))?.orderId,
+    ).toBe(String(body(authorized).id));
+
+    const denied = await vaulting("CCREJECT-IF");
+    expect(at(payments(denied, "authorizations"), 0).status).toBe("DENIED");
+    expect(card(denied).attributes).toBeUndefined();
+    const all = await vaultStore.getVaultTokens();
+    expect(all.some((t) => t.orderId === String(body(denied).id))).toBe(false);
+  });
+
+  it("authorizes a saved card in the create call for intent AUTHORIZE", async () => {
+    // Not measured on its own: a saved method is an instrument in hand like a
+    // card number, so it follows the card measurement (#691).
+    const saved = await call("POST", ["v3", "vault", "payment-tokens"], {
+      customer: { merchant_customer_id: "authorizer@personal.example.com" },
+      payment_source: { card: PLAIN_CARD },
+    });
+    const created = await call(
+      "POST",
+      ["v2", "checkout", "orders"],
+      orderRequest(
+        { card: { vault_id: String(body(saved).id) } },
+        "66.00",
+        "AUTHORIZE",
+      ),
+    );
+    expect(created.status).toBe(201);
+    expect(body(created).status).toBe("COMPLETED");
+    expect(at(payments(created, "authorizations"), 0).status).toBe("CREATED");
+
+    const again = await call("POST", [
+      "v2",
+      "checkout",
+      "orders",
+      String(body(created).id),
+      "authorize",
+    ]);
+    expect(again.status).toBe(422);
+    expect(at(body(again).details as Array<{ issue: string }>, 0).issue).toBe(
+      "ORDER_ALREADY_AUTHORIZED",
+    );
+  });
+
   it("refuses an order paid with a token that does not exist", async () => {
     const refused = await call(
       "POST",
@@ -565,7 +827,7 @@ describe("vaulting through an order", () => {
       },
     });
 
-    expect(at(captures(created), 0).status).toBe("DECLINED");
+    expect(at(payments(created, "captures"), 0).status).toBe("DECLINED");
     expect(card(created).attributes).toBeUndefined();
     const all = await vaultStore.getVaultTokens();
     expect(all.some((t) => t.orderId === String(body(created).id))).toBe(false);

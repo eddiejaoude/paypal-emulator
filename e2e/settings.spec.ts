@@ -40,7 +40,7 @@ test.describe("Settings & subscriptions pages", () => {
     // A fully supported state, so it gets the violet offline framing rather
     // than a warning that contradicts the offline banner one screen up.
     await expect(
-      page.getByText(`${MODE_LABEL.offline} — no sandbox app needed`),
+      page.getByText(`${MODE_LABEL.offline}: no sandbox app needed`),
     ).toBeVisible();
     await expect(page.getByText("Missing", { exact: true })).not.toBeVisible();
     // The status bar says which sandbox app is selected. There is none.

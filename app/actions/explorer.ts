@@ -33,6 +33,7 @@ import {
   LOOPBACK_TIMEOUT_MS,
   refreshDashboard,
   type ActionResult,
+  refuseInSnapshot,
 } from "@/app/actions/result";
 import { isOffline } from "@/lib/env";
 import { getPayPalToken } from "@/lib/paypal-api";
@@ -63,6 +64,11 @@ import {
   type ValidationDetail,
 } from "@/lib/emulator/validate";
 import { resolveTestLabMode, type TestLabTarget } from "@/lib/test-lab";
+import {
+  changedScenarioValues,
+  SCENARIO_HEADER,
+  scenarioForOperation,
+} from "@/lib/sandbox-scenarios";
 
 /**
  * An operation id is a key into a fixed table of 102 entries, and the longest
@@ -135,19 +141,54 @@ export async function loadExplorerOperation(
   return { success: true, detail };
 }
 
-export type ExplorerSendResult = ActionResult<{
-  status?: number;
+/**
+ * What an answered send carries: the success member of {@link ExplorerSendResult}.
+ * Required exactly where the action's one success `return` always sets the
+ * field; optional only where it spreads the field in when present.
+ */
+type ExplorerAnswerFields = {
+  /** The HTTP status the target answered with. Every answer has one. */
+  status: number;
   /** What the target answered, as text, redacted and truncated for display. */
-  responseBody?: string;
+  responseBody: string;
   /** PayPal's debug id, when the answer carried one. */
   debugId?: string;
-  durationMs?: number;
+  /** The round trip through the loopback proxy, in milliseconds. */
+  durationMs: number;
   /** The idempotency key that was sent, so the UI can deep-link the row. */
   requestId?: string;
-  target?: TestLabTarget;
-  /** Populated only on a refusal this gate produced, never on an HTTP answer. */
-  violations?: ExplorerViolation[];
-}>;
+  /** Where the proxy forwarded the request, read when the answer came back. */
+  target: TestLabTarget;
+};
+
+/**
+ * Split on `success`, so `status` is required exactly where the action sets
+ * it: every answer reports `res.status`, and a send that could not happen is
+ * `success: false`. Each member names the other's fields as `?: undefined`
+ * rather than leaving them out (the answer's `error`, the refusal's answer
+ * fields), so a caller can still read `result.status` or `result.error`
+ * before narrowing and gets `number | undefined` or `string | undefined`
+ * instead of a type error, while neither member can be built carrying them.
+ *
+ * The members are plain object types, not wrapped in `ActionResult<>`: the
+ * wrapper would add nothing to the refusal, whose `success` and `error` are
+ * already declared more tightly, and would let the answer carry an
+ * `error?: string` that the action's one success `return` never sets. Both
+ * members still satisfy `useServerAction`'s
+ * `{ success: boolean; error?: string }`.
+ */
+export type ExplorerSendResult =
+  | ({
+      success: true;
+      error?: undefined;
+      violations?: undefined;
+    } & ExplorerAnswerFields)
+  | ({
+      success: false;
+      error: string;
+      /** Populated only on a refusal this gate produced, never on an HTTP answer. */
+      violations?: ExplorerViolation[];
+    } & { [K in keyof ExplorerAnswerFields]?: undefined });
 
 /**
  * Send one authored request and report what came back.
@@ -161,6 +202,8 @@ export async function sendExplorerRequest(
   draft: ExplorerDraft,
 ): Promise<ExplorerSendResult> {
   await assertLocalRequest("API Explorer");
+  const frozen = refuseInSnapshot("Sending an API Explorer request");
+  if (frozen) return frozen;
 
   const idProblem = operationIdProblem(draft.operationId);
   if (idProblem) return fail(idProblem);
@@ -178,6 +221,23 @@ export async function sendExplorerRequest(
   const built = buildExplorerRequest(operation, draft);
   if (!built.ok) return fail(built.error);
   const request = built.request;
+
+  // A scenario is refused rather than dropped when PayPal does not document
+  // it for this endpoint: recording the call against it would claim a test
+  // that was never run, and sending it without one would hide that the
+  // pairing was wrong. The picker offers no such pairing, so this is the
+  // gate for anything that posts here directly (#351).
+  const scenario =
+    draft.scenarioId === undefined
+      ? null
+      : scenarioForOperation(draft.scenarioId, operation.id);
+  if (draft.scenarioId !== undefined && !scenario) {
+    return fail(
+      `PayPal does not document that test scenario for ${operation.id}, so ` +
+        "the request was not sent. Pick a scenario from the list for this " +
+        "operation, or detach it and send the request as it is.",
+    );
+  }
 
   if (operation.requestBody?.kind === "unsupported") {
     return fail(
@@ -231,6 +291,26 @@ export async function sendExplorerRequest(
       "This operation requires a JSON body, so the request was not sent. " +
         "Add a body and send again.",
     );
+  }
+
+  // The pairing above is all the proxy can check, so the values are checked
+  // here: a scenario still attached after its card name, its body or its
+  // mock header was edited away would be recorded against a test the
+  // request no longer runs. Read off what is sent, the built headers and
+  // the parsed body, not off the draft as typed.
+  if (scenario) {
+    const changed = changedScenarioValues(scenario, {
+      body: parsedBody,
+      headers: request.headers,
+    });
+    if (changed.length > 0) {
+      return fail(
+        `The values the test scenario ${scenario.label} inserted were ` +
+          `changed (${changed.join(", ")}), so the request was not sent: ` +
+          "it would be recorded as a test it no longer runs. Insert the " +
+          "values again, or detach the scenario and send the request as it is.",
+      );
+    }
   }
 
   // Same BY_ID table `catalogOperation` just answered from, so this is the
@@ -384,6 +464,7 @@ export async function sendExplorerRequest(
       headers: {
         ...request.headers,
         authorization: `Bearer ${token}`,
+        ...(draft.scenarioId ? { [SCENARIO_HEADER]: draft.scenarioId } : {}),
       },
       ...(request.body === undefined ? {} : { body: request.body }),
       cache: "no-store",

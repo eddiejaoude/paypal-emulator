@@ -16,9 +16,12 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_SYNC_DAYS } from "@/lib/dashboard-metrics";
-import { SYNC_DATA_TYPES } from "@/lib/sync-data-types";
+import {
+  DEFAULT_RESUME_SYNC_DUE_MS,
+  SYNC_DATA_TYPES,
+} from "@/lib/sync-data-types";
 import type { SyncMeta } from "@/lib/sync-store";
-import { buildSyncStatus } from "@/lib/sync-status";
+import { buildSyncStatus, resumeSyncDueMs } from "@/lib/sync-status";
 import { at } from "../support/at";
 
 /** The store's answers, per test. */
@@ -36,6 +39,7 @@ const h = vi.hoisted(() => ({
 // data dir per use, so the hoisted static import does not freeze it.
 vi.mock("@/lib/state-store", () => ({
   storedProfileCount: (): number => h.profileCount,
+  sandboxSnapshotActive: (): boolean => false,
 }));
 vi.mock("@/lib/env", () => ({
   getMode: async (): Promise<"offline" | "sandbox"> => h.mode,
@@ -202,6 +206,8 @@ describe("whether a sandbox profile is saved", () => {
       "meta",
       "mode",
       "offlinePinned",
+      "resumeDueMs",
+      "snapshot",
       "syncDays",
     ]);
   });
@@ -218,6 +224,38 @@ describe("a database that has no tables yet", () => {
       mode: "offline",
       hasProfiles: false,
       offlinePinned: false,
+      resumeDueMs: DEFAULT_RESUME_SYNC_DUE_MS,
+      snapshot: false,
     });
+  });
+});
+
+describe("a type PayPal answered with zero rows (#334)", () => {
+  it("is as fresh as any other answer: the chip ages it by time alone", async () => {
+    // setSyncMeta stamps an empty answer like a full one, and the chip's
+    // verdict has to agree with that, or an account with no plans reads as
+    // stale forever and every returning tab re-syncs it.
+    h.meta = allAged(5 * MINUTE).map((m) => ({ ...m, recordCount: 0 }));
+    expect((await buildSyncStatus()).globalStatus).toBe("recent");
+  });
+});
+
+describe("the resume due time", () => {
+  const cases: Array<[string, string | undefined, number]> = [
+    ["unset → the default", undefined, DEFAULT_RESUME_SYNC_DUE_MS],
+    ["a whole number of ms", "1500", 1500],
+    ["zero, meaning every resume", "0", 0],
+    ["negative → ignored", "-5", DEFAULT_RESUME_SYNC_DUE_MS],
+    ["a fraction → ignored", "1.5", DEFAULT_RESUME_SYNC_DUE_MS],
+    ["not a number → ignored", "soon", DEFAULT_RESUME_SYNC_DUE_MS],
+    ["empty → the default", "", DEFAULT_RESUME_SYNC_DUE_MS],
+  ];
+  afterEach(() => {
+    delete process.env.STUDIO_RESUME_SYNC_DUE_MS;
+  });
+  it.each(cases)("%s", (_name, raw, expected) => {
+    if (raw === undefined) delete process.env.STUDIO_RESUME_SYNC_DUE_MS;
+    else process.env.STUDIO_RESUME_SYNC_DUE_MS = raw;
+    expect(resumeSyncDueMs()).toBe(expected);
   });
 });

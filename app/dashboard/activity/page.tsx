@@ -62,7 +62,7 @@ export default async function ActivityPage({
       <div>
         <h1 className="text-xl font-semibold text-zinc-50">Activity</h1>
         <p className="mt-1 text-sm text-zinc-400">
-          Payments, webhook deliveries and subscribers, newest first — the same
+          Payments, webhook deliveries and subscribers, newest first. The same
           feed the sidebar shows, including everything you did yourself.
         </p>
       </div>
@@ -153,7 +153,7 @@ export default async function ActivityPage({
           label="items"
           hint={
             items.length === ACTIVITY_FEED_MAX
-              ? `newest ${ACTIVITY_FEED_MAX} — Payments, Webhooks and Subscriptions hold the full history`
+              ? `newest ${ACTIVITY_FEED_MAX}: Payments, Webhooks and Subscriptions hold the full history`
               : undefined
           }
         />

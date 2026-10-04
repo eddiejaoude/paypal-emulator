@@ -57,21 +57,6 @@ export function redactBody(path: string, body: unknown): string {
 }
 
 /**
- * One value inside a diff line — a status, an error name, a link rel, an id.
- *
- * Gate 1 works on bodies, not scalars, so a bare value goes through gate 2
- * only. That is the right gate for it: the values a diff prints are short
- * (`VALIDATION_ERROR`, `/purchase_units/@reference_id=='default'/amount`),
- * and what could hide in one is a token or an email, which is precisely what
- * `scrub` removes.
- */
-export function redactValue(value: unknown): string {
-  if (value === undefined) return "(absent)";
-  const text = typeof value === "string" ? value : JSON.stringify(value);
-  return scrub(text ?? "null");
-}
-
-/**
  * Request headers as they may be logged: the Authorization value loses its
  * secret and keeps its scheme, and every other value is scrubbed by shape.
  */

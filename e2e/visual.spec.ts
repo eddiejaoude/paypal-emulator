@@ -46,12 +46,15 @@ import type {
 // `colorScheme` and `reducedMotion` are pinned on the project itself
 // (playwright.config.ts) rather than in this file, beside the frozen clock,
 // at DIFFERENT depths — `colorScheme` under `use`, `reducedMotion` under
-// `use.contextOptions`, which is the only place @playwright/test 1.62 reads
-// it from. Neither is what holds these eight shots still: `toHaveScreenshot`
-// defaults to `animations: "disabled"`, so the matcher has already dealt
-// with every CSS animation in frame before it compares a byte. Measured —
-// these baselines were taken under the flat spelling, i.e. with the
-// preference never applied, and they are byte-identical with it applied.
+// `use.contextOptions`. @playwright/test 1.63 also accepts `reducedMotion`
+// directly under `use`; the nested form is kept because it is the one the
+// committed baselines were last regenerated under. Neither is what holds
+// these eight shots still: `toHaveScreenshot` defaults to
+// `animations: "disabled"`, so the matcher has already dealt with every CSS
+// animation in frame before it compares a byte. Measured — the first
+// baselines were taken on 1.62 under the flat spelling, which that version
+// dropped, i.e. with the preference never applied, and they were
+// byte-identical with it applied.
 //
 // "Dealt with" is not "left alone", and that is why the preference matters:
 // the matcher FINISHES finite animations, which fires their `animationend`,
@@ -435,15 +438,14 @@ test.describe("Visual regression", () => {
   });
 
   // The one project option no screenshot can vouch for: whether the context
-  // actually asked for reduced motion. It is a browser CONTEXT option, so in
-  // @playwright/test 1.62 it lives under `use.contextOptions`. Spelled
-  // directly under `use` it is dropped on the floor, and the `satisfies
-  // PlaywrightTestProject["use"]` now on that literal is what makes the
-  // wrong spelling a compile error rather than a silent no-op. This test
-  // covers what the type cannot: whether Playwright DELIVERED the option to
-  // the context. Nothing else in this file can see it: every shot looks
-  // identical either way, which is exactly why the config was wrong for so
-  // long (#216).
+  // actually asked for reduced motion. The project sets it under
+  // `use.contextOptions`, which @playwright/test 1.63 reads as the default of
+  // its top-level `reducedMotion` option, so both spellings type-check and a
+  // misspelt key is what `satisfies PlaywrightTestProject["use"]` turns into
+  // a compile error. This test covers what the type cannot: whether
+  // Playwright DELIVERED the option to the context. Nothing else in this file
+  // can see it: every shot looks identical either way, which is exactly why
+  // the config was wrong for so long (#216).
   test("the project runs with prefers-reduced-motion: reduce", async ({
     page,
     browser,
@@ -749,6 +751,10 @@ test.describe("Visual regression", () => {
     });
 
     // ── The baseline this is compared against ────────────────────────────
+    //
+    // Retaken at #578 for a content change: the Handler Acceptance figure
+    // changed from a dash to "Not measured". The md5s below identify the #432
+    // render and no longer match this file.
     //
     // Regenerated at #432. The committed one was reproducible by no
     // configuration this machine can launch, and what stopped reproducing

@@ -96,17 +96,32 @@ async function sinkDeliveriesFor(
 }
 
 /**
- * Wait for the sink's inbox to settle on a count. A FRESH delivery's forward
- * is queued rather than awaited (PayPal acknowledges on a ~30s clock that a
- * slow handler must not spend), so arrivals are asserted by polling. The
- * recovery paths — a redelivery promoting a held row, and the re-verify
- * PATCH — still await their forward, so a plain read is conclusive there.
+ * Wait for the sink's inbox to settle on a count. A tunnel delivery's forward
+ * is awaited before PayPal gets its answer (#345), so a plain read after the
+ * POST is already conclusive; polling stays for the few specs that assert a
+ * count after something other than the delivery itself.
  */
 function expectSinkDeliveriesFor(request: APIRequestContext, eventId: string) {
   return expect.poll(
     async () => (await sinkDeliveriesFor(request, eventId)).length,
     { timeout: 10_000 },
   );
+}
+
+/**
+ * Script the sink's next answers for one event: a number is the status it
+ * answers with, "hang" accepts the request and never answers. Every delivery
+ * after the script runs out gets a 200 again.
+ */
+async function scriptHandler(
+  request: APIRequestContext,
+  eventId: string,
+  answers: (number | "hang")[],
+): Promise<void> {
+  const res = await request.post(`${SINK_URL}/_answer`, {
+    data: { eventId, answers },
+  });
+  expect(res.ok()).toBe(true);
 }
 
 test.describe("Tunnel deliveries with a registered webhook", () => {
@@ -282,7 +297,7 @@ test.describe("Tunnel deliveries with a registered webhook", () => {
     await setPayPalMode(request, "SUCCESS");
   });
 
-  test("a held delivery is forwarded exactly once when PayPal later verifies it", async ({
+  test("a held delivery is forwarded when PayPal later verifies it, and so is every later attempt", async ({
     request,
   }) => {
     // 1. The outage: PayPal cannot be reached, so Studio holds the event.
@@ -310,15 +325,16 @@ test.describe("Tunnel deliveries with a registered webhook", () => {
     expect(recovered.verification).toBe("verified");
     expect(recovered.recovered).toBe(true);
 
-    // The app gets it — once.
+    // The app gets it.
     const delivered = await sinkDeliveriesFor(request, eventId);
     expect(delivered).toHaveLength(1);
     expect(at(delivered, 0).headers["x-studio-signature-verification"]).toBe(
       "verified",
     );
 
-    // 3. A third attempt (PayPal did not see the 200 in time) changes
-    //    nothing: settled events are acknowledged and dropped.
+    // 3. A third attempt (PayPal did not see the 200 in time) reaches the
+    //    app as well, exactly as it would with no Studio in between, so a
+    //    handler's de-duplication is exercised by the real thing.
     const third = await request.post(
       ROUTE,
       delivery(eventId, `tx3-${eventId}`),
@@ -327,7 +343,9 @@ test.describe("Tunnel deliveries with a registered webhook", () => {
     expect(((await third.json()) as { duplicate?: boolean }).duplicate).toBe(
       true,
     );
-    expect(await sinkDeliveriesFor(request, eventId)).toHaveLength(1);
+    const all = await sinkDeliveriesFor(request, eventId);
+    expect(all).toHaveLength(2);
+    expect(at(all, 1).headers["paypal-transmission-id"]).toBe(`tx3-${eventId}`);
   });
 
   test("a held delivery that later FAILS verification stays unforwarded", async ({
@@ -352,7 +370,7 @@ test.describe("Tunnel deliveries with a registered webhook", () => {
     await setPayPalMode(request, "SUCCESS");
   });
 
-  test("a duplicate of a verified delivery is not forwarded or processed again", async ({
+  test("a redelivery of a verified delivery is verified for itself and forwarded again", async ({
     request,
   }) => {
     await setPayPalMode(request, "SUCCESS");
@@ -360,8 +378,6 @@ test.describe("Tunnel deliveries with a registered webhook", () => {
     await request.post(ROUTE, delivery(eventId, `tx1-${eventId}`));
     await expectSinkDeliveriesFor(request, eventId).toBe(1);
 
-    // A settled event is recognised BEFORE PayPal is asked anything, so a
-    // redelivery storm cannot become a storm of verification calls.
     const countVerifications = async () =>
       (
         (await (await request.get(`${FAKE_PAYPAL_URL}/_mode`)).json()) as {
@@ -375,8 +391,72 @@ test.describe("Tunnel deliveries with a registered webhook", () => {
       delivery(eventId, `tx2-${eventId}`),
     );
     expect(again.status()).toBe(200);
+    // The attempt's own signature is what the forward vouches for, so it is
+    // asked about once; the body alone proves nothing about these headers.
+    expect(await countVerifications()).toBe(before + 1);
+    const delivered = await sinkDeliveriesFor(request, eventId);
+    expect(delivered).toHaveLength(2);
+    expect(at(delivered, 1).headers["paypal-transmission-id"]).toBe(
+      `tx2-${eventId}`,
+    );
+  });
+
+  test("a handler that fails is reported to PayPal, and PayPal's redelivery recovers it", async ({
+    request,
+    page,
+  }) => {
+    await setPayPalMode(request, "SUCCESS");
+    const eventId = `WH-HANDLER-500-${Date.now()}`;
+    await scriptHandler(request, eventId, [500]);
+
+    // A 2xx here would tell PayPal the event was handled while the app
+    // refused it, and PayPal would never try again.
+    const first = await request.post(
+      ROUTE,
+      delivery(eventId, `tx1-${eventId}`),
+    );
+    expect(first.status()).toBe(502);
     expect(await sinkDeliveriesFor(request, eventId)).toHaveLength(1);
-    expect(await countVerifications()).toBe(before);
+
+    const second = await request.post(
+      ROUTE,
+      delivery(eventId, `tx2-${eventId}`),
+    );
+    expect(second.status()).toBe(200);
+    const delivered = await sinkDeliveriesFor(request, eventId);
+    expect(delivered).toHaveLength(2);
+    // The exact bytes PayPal signed, both times.
+    expect(at(delivered, 1).body).toBe(at(delivered, 0).body);
+
+    // The drawer tells PayPal's redelivery apart from the original, and does
+    // not count it as a retry: Studio re-sent nothing.
+    await page.goto(`/dashboard/webhooks?event=tx1-${eventId}`);
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByTestId("attempt-source")).toHaveText([
+      `Delivery, transmission tx1-${eventId}`,
+      `Delivery, transmission tx2-${eventId}`,
+    ]);
+    const retries = dialog
+      .getByText("Retries", { exact: true })
+      .locator("xpath=following-sibling::p");
+    await expect(retries).toHaveText(["0", "retries recorded"]);
+  });
+
+  test("a handler that never answers is reported inside PayPal's window", async ({
+    request,
+  }) => {
+    await setPayPalMode(request, "SUCCESS");
+    const eventId = `WH-HANDLER-HANG-${Date.now()}`;
+    await scriptHandler(request, eventId, ["hang"]);
+
+    const started = Date.now();
+    const res = await request.post(ROUTE, delivery(eventId, `tx-${eventId}`));
+    const elapsedMs = Date.now() - started;
+
+    expect(res.status()).toBe(502);
+    // The 5s forward timeout, far inside PayPal's ~30s.
+    expect(elapsedMs).toBeGreaterThanOrEqual(5000);
+    expect(elapsedMs).toBeLessThan(15_000);
   });
 
   test("a different body wearing a held event's id never touches the held row", async ({
@@ -603,6 +683,89 @@ test.describe("What the Webhooks page shows", () => {
       dialog.getByText(/manual retry can never stand in for verification/),
     ).toBeVisible();
   });
+
+  test("keeps PayPal's answer on screen after re-verify settles a held delivery", async ({
+    request,
+    page,
+  }) => {
+    // Settling reloads the event as no longer held, which swaps the footer
+    // from re-verify to retry; the answer has to survive that swap (#651).
+    await setPayPalMode(request, "ERROR");
+    const heldId = `WH-UI-SETTLE-${Date.now()}`;
+    await request.post(ROUTE, delivery(heldId, `tx-${heldId}`));
+    await setPayPalMode(request, "SUCCESS");
+
+    await page.goto(`/dashboard/webhooks?event=tx-${heldId}`);
+    const dialog = page.getByRole("dialog");
+    await dialog.getByTestId("reverify-button").click();
+
+    await expect(
+      dialog.getByRole("button", { name: /Retry forward/ }),
+    ).toBeVisible();
+    await expect(dialog.getByTestId("reverify-button")).toHaveCount(0);
+    await expect(dialog.getByRole("status")).toHaveText(
+      "Verified by PayPal and forwarded to your app.",
+    );
+    await expectSinkDeliveriesFor(request, heldId).toBe(1);
+  });
+});
+
+test.describe("Keyboard focus through re-verify", () => {
+  // Enter on the footer button must leave focus inside the modal: while
+  // PayPal is being asked, and after the answer settles the delivery and the
+  // footer swaps from re-verify to retry (#738). A FAILURE verdict swaps to
+  // a refused retry, which is the state a native `disabled` would drop focus
+  // from, so both verdicts are walked.
+  for (const { mode, verdict } of [
+    { mode: "SUCCESS", verdict: "verified" },
+    { mode: "FAILURE", verdict: "failed" },
+  ] as const) {
+    test(`keeps focus in the drawer when PayPal's answer is ${verdict}`, async ({
+      request,
+      page,
+    }) => {
+      await setPayPalMode(request, "ERROR");
+      const heldId = `WH-UI-KEYS-${verdict.toUpperCase()}-${Date.now()}`;
+      await request.post(ROUTE, delivery(heldId, `tx-${heldId}`));
+      await setPayPalMode(request, mode);
+
+      // The re-verify request is held until the busy state has been read,
+      // so the in-flight focus is asserted, not raced.
+      let answer = () => {};
+      const answered = new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+      await page.route(
+        (url) => url.pathname === ROUTE,
+        async (route) => {
+          if (route.request().method() === "PATCH") await answered;
+          await route.fallback();
+        },
+      );
+
+      await page.goto(`/dashboard/webhooks?event=tx-${heldId}`);
+      const dialog = page.getByRole("dialog");
+      const reverify = dialog.getByTestId("reverify-button");
+      await reverify.focus();
+      await page.keyboard.press("Enter");
+
+      await expect(reverify).toContainText("Asking PayPal");
+      await expect(reverify).toBeFocused();
+      await expect(reverify).toBeDisabled();
+      answer();
+
+      const retry = dialog.getByRole("button", { name: /Retry forward/ });
+      await expect(retry).toBeVisible();
+      await expect(retry).toBeFocused();
+      await page.keyboard.press("Tab");
+      expect(
+        await page.evaluate(
+          () => document.activeElement?.closest('[role="dialog"]') != null,
+        ),
+      ).toBe(true);
+      await setPayPalMode(request, "SUCCESS");
+    });
+  }
 });
 
 test.describe("Poll mode against the same server", () => {
@@ -659,12 +822,10 @@ test.describe("Poll mode against the same server", () => {
 
     // Stop the relay so it cannot keep polling behind later tests. The
     // control lives in the chip's popover, so open that first.
-    await page
-      .getByRole("button", { name: /Polling PayPal|Polling —/ })
-      .click();
+    await page.getByRole("button", { name: /Polling PayPal|Polling:/ }).click();
     await page.getByRole("button", { name: "Stop polling" }).click();
     await expect(
-      page.getByRole("button", { name: /Polling PayPal|Polling —/ }),
+      page.getByRole("button", { name: /Polling PayPal|Polling:/ }),
     ).toHaveCount(0);
 
     // ...and the stored event reads honestly in the feed.

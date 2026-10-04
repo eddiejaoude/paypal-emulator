@@ -17,14 +17,19 @@
  *
  * Mode-awareness is the point: journeys are offline-only (they fabricate
  * history), sync and poll-mode are online-only (there is nothing to pull
- * offline), and the rest are offered everywhere.
+ * offline), and the rest are offered everywhere. The sandbox snapshot (#292)
+ * is the exception to "everywhere": it refuses every call and every write,
+ * so it is offered only the verb that leaves it.
  */
 
 import { WEBHOOK_EVENTS } from "@/types";
 import { JOURNEY_CATALOG } from "@/lib/journey-catalog";
 import {
   describeSyncPartial,
+  ENTER_SNAPSHOT_ACTION,
+  LEAVE_SNAPSHOT_ACTION,
   SCENARIO_STOPPED,
+  SNAPSHOT_LABEL,
   SYNC_FAILED,
 } from "@/lib/mode-copy";
 // Type-only: erased at compile time, so the "use server" modules these result
@@ -37,10 +42,18 @@ import type { JourneyRunResult } from "@/lib/emulator/journeys";
 import type { CatalogApplyActionResult } from "@/app/actions/catalog";
 import type { SearchItem } from "@/app/api/studio/search/route";
 
-/** Studio's operating mode, as reported by /api/studio/sync-status. */
-export type StudioMode = "offline" | "sandbox";
+/**
+ * Studio's operating mode as the palette offers verbs for it: the mode
+ * /api/studio/sync-status reports, or "snapshot" while that status says the
+ * sandbox snapshot is on (#292). Only the palette needs the third value: the
+ * snapshot's rows are the sandbox's, but the verbs it can run are not.
+ */
+export type StudioMode = "offline" | "sandbox" | "snapshot";
 
-/** Every mode — the default for verbs that work in both. */
+/**
+ * Both API targets — the default for verbs that work in both. Not the
+ * snapshot, which refuses every one of them.
+ */
 export const ALL_MODES: readonly StudioMode[] = ["offline", "sandbox"];
 /** Modes where the PayPal API is reachable (tunnel, poll, sync). */
 export const ONLINE_MODES: readonly StudioMode[] = ["sandbox"];
@@ -61,6 +74,7 @@ export type CommandActionName =
   | "stopPollingAction"
   | "syncAll"
   | "switchToSandbox"
+  | "enterSandboxSnapshot"
   | "loadMockData"
   | "sandboxCreateOrder"
   | "sandboxFireMockWebhook"
@@ -214,6 +228,22 @@ export const COMMAND_ACTION_DEFS: readonly CommandActionDef[] = [
     keywords: "environment emulator mock",
     action: "loadMockData",
     modes: ONLINE_MODES,
+  },
+  {
+    id: "snapshot-enter",
+    label: ENTER_SNAPSHOT_ACTION,
+    sub: "Browse this sandbox app's synced data with no PayPal calls",
+    keywords: "offline snapshot read-only frozen network plane",
+    action: "enterSandboxSnapshot",
+    modes: ["sandbox"],
+  },
+  {
+    id: "snapshot-leave",
+    label: LEAVE_SNAPSHOT_ACTION,
+    sub: `Leave the ${SNAPSHOT_LABEL.toLowerCase()}. Nothing syncs`,
+    keywords: "online sandbox snapshot leave exit",
+    action: "switchToSandbox",
+    modes: ["snapshot"],
   },
   {
     id: "sample-reload",
@@ -378,7 +408,13 @@ export function commandOutcome(
       if (!result.success) {
         return {
           ok: false,
-          message: result.error || (syncing ? SYNC_FAILED : MODE_SWITCH_FAILED),
+          message:
+            result.error ||
+            (syncing
+              ? SYNC_FAILED
+              : def.id === "snapshot-enter"
+                ? `Studio could not open the ${SNAPSHOT_LABEL.toLowerCase()}. ${MESSAGELESS_NEXT_STEP}`
+                : MODE_SWITCH_FAILED),
         };
       }
       // A sync that lost a data type must not read as a clean success, for
@@ -387,9 +423,20 @@ export function commandOutcome(
       if (result.failures && result.failures.length > 0) {
         return { ok: false, message: describeSyncPartial(result.failures) };
       }
-      return syncing
-        ? { ok: true, message: "Synced real PayPal data." }
-        : { ok: true, message: "Switched to Sandbox mode." };
+      if (syncing) return { ok: true, message: "Synced real PayPal data." };
+      if (def.id === "snapshot-enter") {
+        return {
+          ok: true,
+          message: `Opened the ${SNAPSHOT_LABEL.toLowerCase()}. Studio makes no PayPal calls until you click ${LEAVE_SNAPSHOT_ACTION}.`,
+        };
+      }
+      if (def.id === "snapshot-leave") {
+        return {
+          ok: true,
+          message: "Back on PayPal's sandbox. Nothing was synced.",
+        };
+      }
+      return { ok: true, message: "Switched to Sandbox mode." };
     }
     case "sandbox": {
       const { result } = raw;
@@ -405,7 +452,7 @@ export function commandOutcome(
         const orderId = result.meta?.orderId;
         return {
           ok: true,
-          message: orderId ? `Order created — ${orderId}` : "Order created.",
+          message: orderId ? `Order created: ${orderId}` : "Order created.",
           ...(orderId
             ? {
                 link: {
@@ -458,7 +505,7 @@ export function commandOutcome(
       }
       return {
         ok: true,
-        message: `Catalog applied — ${result.applied?.length ?? 0} change(s).`,
+        message: `Catalog applied: ${result.applied?.length ?? 0} change(s).`,
         link: { href: "/dashboard/catalog", label: "View catalog" },
       };
     }

@@ -105,6 +105,7 @@ export const DIAGNOSTIC_ENV_VARS = [
   "STUDIO_PAYPAL_API_BASE",
   "STUDIO_TUNNEL_WEBHOOK_ID",
   "STUDIO_POLL_INTERVAL_MS",
+  "STUDIO_RESUME_SYNC_DUE_MS",
   "STUDIO_DATA_DIR",
   "STUDIO_CATALOG_FILE",
   "STUDIO_CATALOG_LOCKFILE",
@@ -160,6 +161,8 @@ export interface BundleSyncRun {
   error: string | null;
   counts: Partial<Record<(typeof SYNC_COUNT_KEYS)[number], number>>;
   kind: string;
+  /** Who started the run, `manual` or `auto` (#334). */
+  trigger: string;
 }
 
 export interface BundleHealthCheck {
@@ -290,6 +293,7 @@ export function redactBundle(sources: DiagnosticSources): DiagnosticBundle {
         error: scrubOrNull(run.error),
         counts,
         kind: scrub(String(run.kind)),
+        trigger: scrub(String(run.trigger)),
       };
     }),
     health: sources.health.map((check) => ({

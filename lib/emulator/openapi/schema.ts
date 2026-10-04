@@ -58,14 +58,27 @@ export interface Schema {
 }
 
 /**
- * The description the two refusals that are about the BODY rather than about
- * a field in it carry: app/api/mock/[...path]/route.ts sends this exact text
- * for a body it could not parse, `bodyViolations` sends it for a body that
- * parsed into the wrong JSON type, and the walker sends it for a JSON-patch
- * member that is not an object (MISMATCH_ISSUES). PayPal's own, verbatim from
- * its `MALFORMED_REQUEST_JSON` example.
+ * The description every `MALFORMED_REQUEST_JSON` refusal carries, PayPal's
+ * own, verbatim from its `MALFORMED_REQUEST_JSON` example. Three places in
+ * the gate send it:
+ *
+ *   app/api/mock/[...path]/route.ts   this exact text, for a body it could
+ *                                     not parse.
+ *   `bodyVerdict`                     for a body that parsed into the wrong
+ *                                     JSON type (`field: "/"`), and for a
+ *                                     structure where a string belongs, at
+ *                                     that field (`/description`,
+ *                                     `/billing_cycles/0/tenure_type`; see
+ *                                     `MisplacedStructure`).
+ *   the walker                        for a JSON-patch member that is not an
+ *                                     object, at that member
+ *                                     (MISMATCH_ISSUES).
+ *
+ * So the refusal can be about the body or about one field in it. Exported
+ * for the one handler that answers the same issue itself: a webhook patch
+ * `path` that is a structure (lib/emulator/handlers/webhooks.ts, #613).
  */
-const MALFORMED_BODY = "The request JSON is not well formed.";
+export const MALFORMED_BODY = "The request JSON is not well formed.";
 
 /**
  * PayPal's descriptions for the issues a schema violation can raise, verbatim
@@ -182,10 +195,11 @@ const MISMATCH_ISSUES: Record<string, ValidationIssue> = {
 /**
  * The one wrong-typed value whose name is the FAMILY's rather than the
  * type's, so it comes from `IssueVocabulary.patchPath` instead of the table
- * above: a patch `path` that is not a string. The four v1 patch families
- * answer `400 /0/path INVALID_PATCH_PATH` and Orders v2 answers
- * `422 path INVALID_JSON_POINTER_FORMAT` from its handler (#418, measured);
- * lib/emulator/validate.ts carries both readings.
+ * above: a patch `path` that is not a string. The Billing and Catalog v1
+ * patch routes answer `400 /0/path INVALID_PATCH_PATH` (#418, measured).
+ * Orders v2 answers `422 path INVALID_JSON_POINTER_FORMAT` and Webhooks v1
+ * the legacy `400 INVALID_WEBHOOK_PATCH_REQUEST` (#418 and #613, measured),
+ * both from their handlers; lib/emulator/validate.ts carries the readings.
  */
 const PATCH_PATH_TYPE = "patch/path";
 
@@ -201,8 +215,65 @@ export const DOMAIN_KEYS: readonly string[] = [
   PATCH_PATH_TYPE,
 ];
 
-/** How PayPal echoes an offending value back in `details[].value`. */
-function echo(value: unknown): string {
+/**
+ * The text PayPal keeps of a JSON number or boolean sent where the document
+ * declares a string, or `value` itself when it is anything else.
+ *
+ * PayPal's request deserializer coerces a scalar into a string field and
+ * then validates the text, so `name: 123` is the name `"123"`: no
+ * refusal, and the string's own rules (length, pattern, enum) still apply
+ * to the text. Measured credentialed against sandbox for #313, each probe a
+ * refusal kept alive by one other broken field so it created nothing, and
+ * the field under test absent from `details[]` with a number and with a
+ * boolean:
+ *
+ *   Catalog Products v1   `name`, `description`; `category: 123` is
+ *                         `/category INVALID_PARAMETER_VALUE`, the coerced
+ *                         text missing the enum; `home_url: 12.50` is
+ *                         `/home_url INVALID_PARAMETER_SYNTAX` with
+ *                         `value: "12.50"`, the text missing the URL rule.
+ *                         `description: 123` with a valid body was a 201
+ *                         that stored and read back `"description": "123"`.
+ *   Subscriptions v1      plan `name` and `description`; subscription
+ *                         `plan_id: 123` and `plan_id: true` answer exactly
+ *                         what `plan_id: "123"` does.
+ *   Orders v2             `purchase_units[].description`, and
+ *                         `amount.value: 10` is accepted.
+ *   Payments v2           refund `note_to_payer`.
+ *   Webhooks v1           `url` and `event_types[].name` answer as their
+ *                         text does.
+ *   Invoicing v2          `items[].quantity: 2` is a 201 stored as `"2"`
+ *                         (PR #259), recorded in lib/emulator/handlers/
+ *                         invoicing.ts before this rule existed.
+ *
+ * Six families, both API generations, one answer, so it is the walker's
+ * rule and not a family's. Vault v3 is the one gated family it is inferred
+ * for: the sandbox account is refused 403 NOT_AUTHORIZED before
+ * validation, so it cannot be probed. A structure where a string belongs is
+ * NOT coerced: `name: []` and `name: {}` are refused (MALFORMED_REQUEST_JSON
+ * at sandbox), by `misplacedStructure` below, before the walker runs.
+ *
+ * `String()` spells a number the way JavaScript does, where PayPal keeps
+ * the token as sent, because the body was parsed before the gate saw it.
+ * So the text can differ from PayPal's: trailing zeros go (`12.50` is
+ * `"12.5"` here and `"12.50"` there), an exponent is respelled (`1e3` is
+ * `"1000"`), `-0` is `"0"`, and an integer past 2^53 has already lost
+ * precision in `JSON.parse` (`12345678901234567890` is
+ * `"12345678901234567000"`), so a long numeric reference sent as a number
+ * is stored with different digits from the ones sent.
+ */
+function declaredString(value: unknown): unknown {
+  return typeof value === "number" || typeof value === "boolean"
+    ? String(value)
+    : value;
+}
+
+/**
+ * How PayPal echoes an offending value back in `details[].value`. Exported
+ * for the handler-owned refusals that echo one too (the Orders v2 pointer
+ * type in lib/emulator/handlers/orders.ts, #612).
+ */
+export function echoValue(value: unknown): string {
   if (typeof value === "string") return value;
   if (value === null || typeof value !== "object") return String(value);
   return JSON.stringify(value);
@@ -216,7 +287,7 @@ function detail(
 ): ValidationDetail {
   return {
     field,
-    ...(value === undefined ? {} : { value: echo(value) }),
+    ...(value === undefined ? {} : { value: echoValue(value) }),
     location,
     issue,
     description: DESCRIPTIONS[issue] ?? "The value of a field is invalid.",
@@ -358,7 +429,7 @@ interface Context {
 }
 
 /**
- * Walk `value` against `schema`, appending a detail per violation.
+ * Walk `sent` against `schema`, appending a detail per violation.
  *
  * `type` is the vendored TYPE this value is validated against, which is what
  * DOMAIN_TYPES and TYPE_ISSUES are keyed by: a schema's own `$ref` name where
@@ -371,7 +442,7 @@ interface Context {
  */
 function walk(
   schema: Schema,
-  value: unknown,
+  sent: unknown,
   field: string,
   context: Context,
   type?: string,
@@ -400,6 +471,15 @@ function walk(
       : here === PATCH_PATH_TYPE
         ? (vocabulary.patchPath ?? undefined)
         : MISMATCH_ISSUES[here];
+  // A scalar where a string is declared is validated as the text PayPal
+  // keeps of it (see `declaredString`). Not where this family names a
+  // non-string by its own rule: a v1 patch `path` of `42` is
+  // INVALID_PATCH_PATH at sandbox (#418), an answer the text `"42"` would
+  // lose, because the slice puts no pattern on `path`.
+  const value =
+    resolved.type === "string" && mismatch === undefined
+      ? declaredString(sent)
+      : sent;
 
   for (const branch of resolved.allOf ?? []) {
     walk(branch, value, field, context, here);
@@ -522,6 +602,10 @@ function walk(
 
     case "string": {
       if (value === undefined) break;
+      // What still reaches this is a scalar the family names by its own
+      // rule, a v1 patch `path` of `42` (INVALID_PATCH_PATH): any other
+      // number or boolean became its text above, and a structure never gets
+      // here from a body, because `bodyVerdict` answers it first (#662).
       if (typeof value !== "string") {
         out.push(
           detail(
@@ -620,6 +704,128 @@ function walk(
 }
 
 /**
+ * A JSON array or object sent where the document declares a string: the
+ * one refusal PayPal's request DESERIALIZER answers before its validator
+ * reads anything else in the request.
+ *
+ * Measured credentialed against sandbox for #662 (2026-10-01 and
+ * 2026-10-02), each probe kept from creating anything by a second broken
+ * field or by an id that names nothing:
+ *
+ *   Catalog Products v1   `{ name: [], type: "BOGUS" }` is `400
+ *                         INVALID_REQUEST` with `/name
+ *                         MALFORMED_REQUEST_JSON` ALONE: the `/type`
+ *                         refusal is not reported. `name: {}` answers the
+ *                         same. With `description: []` sent before
+ *                         `name: []` the one detail is `/description`, so
+ *                         the first structure in the BODY's member order
+ *                         answers, not the first in the document's.
+ *   Subscriptions v1      a plan `name`, a billing cycle's `tenure_type`
+ *                         (`/billing_cycles/0/tenure_type`, an index where
+ *                         the walker addresses a cycle `@sequence==1`), a
+ *                         subscription `plan_id`, and a plan or product
+ *                         patch member's `op` and `path` (`/0/op`,
+ *                         `/0/path`).
+ *   Webhooks v1           `event_types: [{ name: [] }]` is
+ *                         `/event_types/0/name`.
+ *   Orders v2             `intent`, and a purchase unit's `custom_id`,
+ *                         `invoice_id`, `reference_id` and
+ *                         `amount.currency_code`, and
+ *                         `payment_source.paypal.email_address`, each alone
+ *                         and indexed (`/purchase_units/0/custom_id`).
+ *   Payments v2           an authorization capture's `invoice_id`.
+ *
+ * None of those answers echoes a `value`. The name is MALFORMED_REQUEST_JSON
+ * everywhere the gate's envelope is sent; what differs by family is the
+ * envelope around it, which lib/emulator/openapi/index.ts decides
+ * (`structureRefusal`). Invoicing v2 and Vault v3 refuse the sandbox
+ * account 403 NOT_AUTHORIZED before validation, so for them this is
+ * inferred from the shared layer, as `declaredString` is.
+ *
+ * One measured answer is recorded rather than reproduced: Orders v2 reads a
+ * structure in a purchase unit's `description`, `soft_descriptor` or item
+ * `name` without refusing it, loses the members after it, and answers what
+ * is then missing (`/purchase_units/0/amount MISSING_REQUIRED_PARAMETER`).
+ * The row for `POST /v2/checkout/orders` in
+ * lib/emulator/compatibility-matrix.ts says why.
+ *
+ * A JSON number or boolean is not a structure, it is its text
+ * (`declaredString`), and `null` is an absent field.
+ *
+ * The pre-pass covers fields the document declares a string, and only
+ * those. A structure in an `integer`, `number` or `boolean` field (a cycle's
+ * `total_cycles: []`, a plan's `payment_preferences.auto_bill_outstanding:
+ * {}`) is the same direction on a non-string scalar, but it is unmeasured,
+ * so it is still the walker's: `INVALID_PARAMETER_SYNTAX`, the family's
+ * link kept, and the rest of the body reported beside it.
+ */
+export interface MisplacedStructure {
+  /** The member names and array indexes that reach it, outermost first. */
+  readonly path: readonly (string | number)[];
+  /** Which structure was sent: Payments v2's refund names it. */
+  readonly sent: "array" | "object";
+}
+
+/** The first `MisplacedStructure` in `body`, in its own member order. */
+function misplacedStructure(
+  schema: Schema,
+  body: unknown,
+  schemas: Schemas,
+): MisplacedStructure | null {
+  const path: (string | number)[] = [];
+  const sent = firstMisplaced([schema], body, path, schemas);
+  return sent === null ? null : { path, sent };
+}
+
+/** Depth first; `path` is left pointing at the structure it finds. */
+function firstMisplaced(
+  candidates: Schema[],
+  value: unknown,
+  path: (string | number)[],
+  schemas: Schemas,
+): MisplacedStructure["sent"] | null {
+  if (value === null || typeof value !== "object") return null;
+  const branches = candidates.flatMap((schema) => branchesOf(schema, schemas));
+  if (declaresString(branches))
+    return Array.isArray(value) ? "array" : "object";
+
+  if (Array.isArray(value)) {
+    const items = branches.flatMap((branch) =>
+      branch.items ? [branch.items] : [],
+    );
+    if (items.length === 0) return null;
+    for (let index = 0; index < value.length; index++) {
+      path.push(index);
+      const sent = firstMisplaced(items, value[index], path, schemas);
+      if (sent !== null) return sent;
+      path.pop();
+    }
+    return null;
+  }
+
+  const declared = propertiesOf(branches);
+  for (const [name, member] of Object.entries(value)) {
+    const property = declared.get(name);
+    if (property === undefined) continue;
+    path.push(name);
+    const sent = firstMisplaced(property, member, path, schemas);
+    if (sent !== null) return sent;
+    path.pop();
+  }
+  return null;
+}
+
+/** What `bodyVerdict` found, and whether the deserializer answered it. */
+export interface BodyVerdict {
+  readonly details: ValidationDetail[];
+  /**
+   * Set when `details` is the deserializer's one refusal of a structure
+   * where a string belongs, which is answered in its own envelope.
+   */
+  readonly misplaced: MisplacedStructure | null;
+}
+
+/**
  * Validate a request body against a slice's schema. `field` starts empty, so
  * every path reads as PayPal writes it: `/intent`, not `intent`.
  *
@@ -641,6 +847,9 @@ function walk(
  * `field` from lib/emulator/handlers/orders.ts. Neither pointer is the
  * measured one; all three routes now send it.
  *
+ * A structure where a string belongs is the next answer, and the only one:
+ * see `MisplacedStructure`.
+ *
  * The `knownDrift` note on the subscription capture is about a wrong-typed
  * FIELD (`amount: "29.00"`), a different condition from the body's own type
  * and not evidence about this one. Re-measured in #264: sandbox names
@@ -648,12 +857,12 @@ function walk(
  * `field` at all, so the difference from this condition is the issue name
  * rather than the presence of a pointer.
  */
-export function bodyViolations(
+export function bodyVerdict(
   schema: Schema,
   body: unknown,
   schemas: Schemas,
   vocabulary: IssueVocabulary,
-): ValidationDetail[] {
+): BodyVerdict {
   const declared = deref(schema, schemas).type;
   if (body !== undefined && (declared === "array" || declared === "object")) {
     const sent =
@@ -663,20 +872,152 @@ export function bodyViolations(
           ? "array"
           : "object";
     if (sent !== declared) {
-      return [
+      return {
+        details: [
+          {
+            field: "/",
+            location: "body",
+            issue: "MALFORMED_REQUEST_JSON",
+            description: MALFORMED_BODY,
+          },
+        ],
+        misplaced: null,
+      };
+    }
+  }
+
+  const misplaced = misplacedStructure(schema, body, schemas);
+  if (misplaced !== null) {
+    return {
+      details: [
         {
-          field: "/",
+          field: `/${misplaced.path.join("/")}`,
           location: "body",
           issue: "MALFORMED_REQUEST_JSON",
           description: MALFORMED_BODY,
         },
-      ];
-    }
+      ],
+      misplaced,
+    };
   }
 
   const out: ValidationDetail[] = [];
   walk(schema, body, "", { schemas, location: "body", out, vocabulary });
-  return out;
+  return { details: out, misplaced: null };
+}
+
+/** `bodyVerdict`'s details, for a caller that sends no envelope. */
+export function bodyViolations(
+  schema: Schema,
+  body: unknown,
+  schemas: Schemas,
+  vocabulary: IssueVocabulary,
+): ValidationDetail[] {
+  return bodyVerdict(schema, body, schemas, vocabulary).details;
+}
+
+/**
+ * `schema` and every `allOf` branch under it, each resolved: the schemas
+ * whose `properties` and `items` together say what a value may hold.
+ */
+function branchesOf(schema: Schema, schemas: Schemas): Schema[] {
+  const resolved = deref(schema, schemas);
+  return [
+    resolved,
+    ...(resolved.allOf ?? []).flatMap((branch) => branchesOf(branch, schemas)),
+  ];
+}
+
+/**
+ * Whether a value lands in a string field: one answer for the coercion of a
+ * scalar (`declaredOnly`) and the refusal of a structure (`firstMisplaced`),
+ * so the two cannot disagree about which fields are strings.
+ */
+function declaresString(branches: Schema[]): boolean {
+  return branches.some((branch) => branch.type === "string");
+}
+
+/**
+ * Every property the branches declare. One declared in more than one branch
+ * keeps every declaration, so a nested field either one names survives.
+ */
+function propertiesOf(branches: Schema[]): Map<string, Schema[]> {
+  const declared = new Map<string, Schema[]>();
+  for (const branch of branches) {
+    for (const [name, property] of Object.entries(branch.properties ?? {})) {
+      const seen = declared.get(name);
+      if (seen) seen.push(property);
+      else declared.set(name, [property]);
+    }
+  }
+  return declared;
+}
+
+function declaredOnly(
+  candidates: Schema[],
+  value: unknown,
+  schemas: Schemas,
+): unknown {
+  const branches = candidates.flatMap((schema) => branchesOf(schema, schemas));
+
+  if (Array.isArray(value)) {
+    const items = branches.flatMap((branch) =>
+      branch.items ? [branch.items] : [],
+    );
+    return items.length === 0
+      ? value
+      : value.map((member) => declaredOnly(items, member, schemas));
+  }
+  if (value === null || typeof value !== "object") {
+    return declaresString(branches) ? declaredString(value) : value;
+  }
+
+  const declared = propertiesOf(branches);
+  // An object that declares no properties is free-form, the way PayPal
+  // writes one (a Webhooks v1 `event.resource` is `{ type: "object" }`):
+  // there is no list to hold its members to.
+  if (declared.size === 0) return value;
+
+  const kept: Record<string, unknown> = {};
+  for (const [name, member] of Object.entries(value)) {
+    const property = declared.get(name);
+    if (property) kept[name] = declaredOnly(property, member, schemas);
+  }
+  return kept;
+}
+
+/**
+ * `body` with every member the schema does not declare removed, at every
+ * depth: what PayPal keeps of a request it has accepted.
+ *
+ * PayPal's runtime neither refuses an undocumented field nor stores one.
+ * Measured against sandbox on 2026-10-01 (#378): `POST
+ * /v1/catalogs/products` with `junk: "kept?"` at the top level, and `POST
+ * /v1/billing/plans` and `POST /v2/checkout/orders` with it at the top level
+ * and inside a nested object (a billing cycle, its `pricing_scheme`, a
+ * purchase unit), all answered 201, and neither the create nor a later read
+ * carried `junk` anywhere. No request schema in the vendored slices sets
+ * `additionalProperties: false`, so a refusal would be invented, and
+ * refusing a field sandbox accepts is the opposite failure. Keeping it would
+ * let a handler store it and serve it on every later read, which is how a
+ * plan's billing cycle echoed an unknown key for its whole life (#378).
+ *
+ * Run on a body the gate accepted, or on a JSON Patch `value` a handler
+ * places where the create request declares it. A number or boolean where a
+ * string is declared becomes its text, because that is what PayPal stores
+ * (`declaredString`, #313), so no handler sees `name: 123` where sandbox
+ * keeps `"123"`. Any other member of the wrong type is returned as it is,
+ * so narrowing never hides a mistake the handler's own checks would name.
+ * `oneOf` is not in the vendored slices and no request schema in them uses
+ * `anyOf` outside a `not`, so `properties` plus `allOf` is every way they
+ * declare a field.
+ */
+export function documentedOnly(
+  schema: Schema,
+  body: unknown,
+  schemas: Schemas,
+): unknown {
+  return declaredOnly([schema], body, schemas);
 }
 
 /**

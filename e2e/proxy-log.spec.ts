@@ -22,6 +22,8 @@ import { SAMPLE_ORDERS, SAMPLE_RETRY_REQUEST_ID } from "@/lib/sample-ids";
  * mint a real token and send it, exactly as an SDK pointed at the proxy would.
  *
  * @action replayRecordedRequest
+ * @action saveRequestViewAction
+ * @action deleteRequestViewAction
  * @route /api/paypal/[...path]
  * @route /api/studio/requests/seen
  */
@@ -219,6 +221,97 @@ test.describe("Recording API proxy", () => {
     await expect(
       panel.getByRole("link", { name: "PayPal docs →" }),
     ).toBeVisible();
+  });
+
+  test("recurring failures group into one inbox entry that opens exactly its calls", async ({
+    page,
+    request,
+  }) => {
+    // The same PayPal issue on two different orders: one endpoint once the
+    // order id is folded, so one group however many other suites added to it.
+    const ids: string[] = [];
+    for (const amount of ["33.00", "34.00"]) {
+      const { id } = await createOrder(request, { base: PROXY, amount });
+      const capture = await request.post(
+        `${PROXY}/v2/checkout/orders/${id}/capture`,
+        { headers: await authed(request) },
+      );
+      expect(capture.status()).toBe(422);
+      ids.push(id);
+    }
+
+    await page.goto("/dashboard/requests");
+    await page.getByRole("link", { name: "Group recurring errors" }).click();
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Recurring errors" }),
+    ).toBeVisible();
+    await expectNoSeriousA11yViolations(page, "/dashboard/requests/errors");
+
+    const group = page
+      .getByTestId("error-group")
+      .filter({ hasText: "/v2/checkout/orders/{id}/capture" })
+      .filter({ hasText: "ORDER_NOT_APPROVED" })
+      .filter({ hasText: "Recording proxy" });
+    await expect(group).toHaveCount(1);
+    // Keyboard first: the summary is the disclosure's control.
+    await group.locator("summary").focus();
+    await page.keyboard.press("Enter");
+    await expect(group.getByText("Every call in this group")).toBeVisible();
+    for (const id of ids) {
+      await expect(
+        group.getByText(`/v2/checkout/orders/${id}/capture`, { exact: true }),
+      ).toBeVisible();
+    }
+    await expect(
+      group.getByText("ORDER_NOT_APPROVED", { exact: true }).last(),
+    ).toBeVisible();
+    await expect(group.getByText(/Likely cause:/)).toBeVisible();
+
+    const members = await group.locator("tbody tr").count();
+    await group
+      .getByRole("link", { name: /^Show these \d+ calls? in API Requests$/ })
+      .click();
+    await expect(page).toHaveURL(
+      /\/dashboard\/requests\?errorGroup=[0-9a-f]{16}$/,
+    );
+    await expect(page.getByText("Calls in one error group")).toBeVisible();
+    const rows = page
+      .locator("tbody tr")
+      .filter({ hasText: "/v2/checkout/orders/" });
+    await expect(rows).toHaveCount(Math.min(members, 20));
+    for (const id of ids) {
+      await expect(
+        rows.filter({ hasText: `/v2/checkout/orders/${id}/capture` }),
+      ).toHaveCount(1);
+    }
+
+    // Beside an id the header names the id and the group is a chip, named by
+    // the failure it stands for rather than by its handle, a hash nobody can
+    // read.
+    const handle = new URL(page.url()).searchParams.get("errorGroup") ?? "";
+    await page.goto(
+      `/dashboard/requests?resource=${ids[0]}&errorGroup=${handle}`,
+    );
+    await expect(page.getByText("Calls that named one resource")).toBeVisible();
+    const chips = page.getByRole("list", { name: "Active filters" });
+    await expect(
+      chips.getByText(
+        /POST \/v2\/checkout\/orders\/\{id\}\/capture on the .+: HTTP 422 ORDER_NOT_APPROVED/,
+      ),
+    ).toBeVisible();
+    await expect(chips).not.toContainText(handle);
+  });
+
+  test("an error group link that names no group says so and offers the inbox", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/requests?errorGroup=0000000000000000");
+    await expect(
+      page.getByText("No recorded call belongs to this error group now."),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "Open recurring errors" }),
+    ).toHaveAttribute("href", "/dashboard/requests/errors");
   });
 
   test("the setup callout shows the one-URL config", async ({ page }) => {
@@ -495,8 +588,21 @@ test.describe("Correlating calls with a resource", () => {
         page.getByRole("link", { name: `Open the timeline for ${id}` }),
       ).toHaveAttribute("href", `/dashboard/payments/${reportingRowKey}`);
 
+      // A SOFT navigation: the panel above only opens once the page has
+      // hydrated, so Enter is the router's. app/dashboard/loading.tsx lets
+      // the router commit the URL with its skeleton before the server has
+      // rendered the page, so waitForURL resolves on "Loading", and the 5s
+      // the content assertion below gets was also paying for that render.
+      // On a loaded full gate it did not cover it (#508). The skeleton
+      // leaving is the soft navigation's equivalent of a hard one's `load`
+      // event, and waitFor holds no budget of its own (the action timeout,
+      // unset here, as waitForURL's navigation timeout is), so the
+      // assertions below measure the page, not the machine.
       await timeline.press("Enter");
       await page.waitForURL(`**/dashboard/payments/${reportingRowKey}`);
+      await page
+        .getByTestId("dashboard-loading")
+        .waitFor({ state: "detached" });
       // The reporting row, told from the order by what only it shows.
       await expect(
         page.getByText("PayPal transaction ID", { exact: true }),
@@ -635,6 +741,105 @@ test.describe("Correlating calls with a resource", () => {
   });
 });
 
+test.describe("Searching and filtering the request log", () => {
+  // The seeded capture PayPal refused because the buyer had not approved the
+  // order: a failed call with an error code, a debug id and an endpoint of
+  // its own, so every filter below can find it without depending on what
+  // another spec in this project recorded.
+  const CAPTURE_PATH = `/v2/checkout/orders/${SAMPLE_ORDERS.chenCaptured}/capture`;
+  const SAMPLE_DEBUG_ID = "mock-SAMPLE0422";
+
+  test("filters compose in the URL, survive a reload and clear from the keyboard", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/requests");
+    const filters = page.getByRole("region", { name: "Search and filter" });
+    await filters.getByLabel("Status", { exact: true }).selectOption("failed");
+    await filters
+      .getByLabel("Error code", { exact: true })
+      .fill("order_not_approved");
+    await filters.getByLabel("Endpoint", { exact: true }).fill(CAPTURE_PATH);
+    await filters.getByLabel("Endpoint", { exact: true }).press("Enter");
+
+    await expect(page).toHaveURL(
+      `/dashboard/requests?status=failed&endpoint=${encodeURIComponent(CAPTURE_PATH)}&errorCode=order_not_approved`,
+    );
+    const rows = page.locator("tbody tr");
+    await expect(rows.filter({ hasText: SAMPLE_DEBUG_ID })).toHaveCount(1);
+    // The successful capture of the same order shares the endpoint and is
+    // kept out by the status and the error code together.
+    await expect(rows.filter({ hasText: "201" })).toHaveCount(0);
+
+    // A reload asks the same question again: the URL is the filter.
+    await page.reload();
+    await expect(filters.getByLabel("Endpoint", { exact: true })).toHaveValue(
+      CAPTURE_PATH,
+    );
+    await expect(rows.filter({ hasText: SAMPLE_DEBUG_ID })).toHaveCount(1);
+
+    // One chip per filter, each removable on its own.
+    await filters
+      .getByRole("link", { name: "Remove the status filter" })
+      .press("Enter");
+    await expect(page).toHaveURL(
+      `/dashboard/requests?endpoint=${encodeURIComponent(CAPTURE_PATH)}&errorCode=order_not_approved`,
+    );
+    await expect(rows.filter({ hasText: SAMPLE_DEBUG_ID })).toHaveCount(1);
+
+    await filters
+      .getByRole("link", { name: "Clear all filters" })
+      .press("Enter");
+    await expect(page).toHaveURL("/dashboard/requests");
+    await expect(filters.getByLabel("Endpoint", { exact: true })).toHaveValue(
+      "",
+    );
+  });
+
+  test("a filter nothing matches says how to broaden it, and passes the audit", async ({
+    page,
+  }) => {
+    const url = "/dashboard/requests?q=no-call-ever-said-this-354&since=15m";
+    await page.goto(url);
+    await expect(
+      page.getByText("No recorded calls match every active filter."),
+    ).toBeVisible();
+    await expect(
+      page.getByText(/Remove a filter above, pick a longer time window/),
+    ).toBeVisible();
+    await expectNoSeriousA11yViolations(page, url);
+  });
+
+  test("a saved view keeps the filters under a name, and can be deleted", async ({
+    page,
+  }) => {
+    await page.goto(`/dashboard/requests?debugId=${SAMPLE_DEBUG_ID}`);
+    const filters = page.getByRole("region", { name: "Search and filter" });
+    await filters
+      .getByLabel("Save these filters as a view", { exact: true })
+      .fill("Refused sample capture");
+    await filters.getByRole("button", { name: "Save view" }).click();
+    const view = filters.getByRole("link", { name: "Refused sample capture" });
+    await expect(view).toBeVisible();
+
+    await filters.getByRole("link", { name: "Clear all filters" }).click();
+    await expect(page).toHaveURL("/dashboard/requests");
+    await view.click();
+    await expect(page).toHaveURL(
+      `/dashboard/requests?debugId=${SAMPLE_DEBUG_ID}`,
+    );
+    await expect(
+      page.locator("tbody tr").filter({ hasText: SAMPLE_DEBUG_ID }),
+    ).toHaveCount(1);
+
+    await filters
+      .getByRole("button", {
+        name: "Delete the saved view Refused sample capture",
+      })
+      .click();
+    await expect(view).toHaveCount(0);
+  });
+});
+
 test.describe("Edit and resend", () => {
   test("an edited replay is sent through the proxy and recorded as a new request", async ({
     page,
@@ -710,6 +915,45 @@ test.describe("Edit and resend", () => {
     // Its credential is a Basic pair Studio never stored, so there is nothing
     // to replay it with — said on the row rather than failing on send.
     await expect(page.getByText("Not replayable")).toBeVisible();
+  });
+});
+
+test.describe("Recorded request as code", () => {
+  test("a recorded call is written as an SDK call, and the token exchange says why it is not", async ({
+    page,
+    request,
+  }) => {
+    await createOrder(request, { base: PROXY, amount: "53.53" });
+
+    await page.goto("/dashboard/requests");
+    const row = page
+      .locator("tbody tr")
+      .filter({ hasText: "/v2/checkout/orders" })
+      .first();
+    await row.getByRole("button", { name: /Expand request POST/ }).click();
+    await page.getByRole("button", { name: "Show code", exact: true }).click();
+
+    const sdk = page.getByRole("tabpanel", { name: "TypeScript SDK" });
+    await expect(sdk).toContainText("OrdersController.createOrder");
+    await expect(sdk).toContainText('value: "53.53"');
+    // The recorded Authorization is a mask, and no mask or token is copied
+    // into code a developer pastes.
+    await expect(sdk).not.toContainText("Bearer");
+
+    await request.post(`${PROXY}/v1/oauth2/token?e2e-code=1`, {
+      headers: { Authorization: `Basic ${BASIC}` },
+      form: { grant_type: "client_credentials" },
+    });
+    await page.reload();
+    const token = page
+      .locator("tbody tr")
+      .filter({ hasText: "/v1/oauth2/token?e2e-code=1" })
+      .first();
+    await token.getByRole("button", { name: /Expand request POST/ }).click();
+    await page.getByRole("button", { name: "Show code", exact: true }).click();
+    await expect(
+      page.getByRole("tabpanel", { name: "TypeScript SDK" }),
+    ).toContainText("requests and renews its own access token");
   });
 });
 
@@ -812,11 +1056,15 @@ test.describe("Exports", () => {
       key: "authorization",
       value: "Bearer {{PAYPAL_ACCESS_TOKEN}}",
     });
-    // The variable ships EMPTY: the collection is runnable once the developer
-    // supplies their own token, and never before.
-    expect(
-      collection.variable.find((v) => v.key === "PAYPAL_ACCESS_TOKEN")?.value,
-    ).toBe("");
+    // The variables ship EMPTY: the collection is runnable once the developer
+    // supplies their own credentials, and never before.
+    for (const key of [
+      "PAYPAL_ACCESS_TOKEN",
+      "PAYPAL_CLIENT_ID",
+      "PAYPAL_CLIENT_SECRET",
+    ]) {
+      expect(collection.variable.find((v) => v.key === key)?.value).toBe("");
+    }
     expect(saved).not.toContain(token);
   });
 });

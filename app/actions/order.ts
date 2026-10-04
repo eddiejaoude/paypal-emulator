@@ -19,17 +19,24 @@
  * so a sandbox app's database holds them too (#326). The Payments row hides
  * its buttons on that target for the same reason (#335) — hiding is not
  * enforcement, this is.
+ *
+ * Offline-only gates the mode, not the caller, so every action also goes
+ * through `assertLocalRequest`: a tunnelled or cross-origin caller must not
+ * move money in the developer's local data either (#525).
  */
 
 import { isOffline } from "@/lib/env";
 import {
   type ActionResult,
+  assertLocalRequest,
   fail,
   failThrown,
   refreshDashboard,
+  refuseInSnapshot,
 } from "@/app/actions/result";
 import { setPaymentStatus, getPaymentById } from "@/lib/sync-store";
 import { isPayPalId, parseMoney } from "@/lib/action-input";
+import { roundMinorUnits } from "@/lib/money";
 import {
   getPayPalToken,
   capturePayPalOrder,
@@ -42,6 +49,9 @@ import { emitWebhook } from "@/lib/emulator/events";
 import { authorizationIdFor, captureIdFor } from "@/lib/emulator/wire";
 import { WEBHOOK_EVENTS, isOrder } from "@/types";
 import type { Order } from "@/types";
+
+/** Names the surface in `assertLocalRequest`'s refusal. */
+const SURFACE = "payment action";
 
 export type OrderActionResult = ActionResult<{
   /**
@@ -71,12 +81,12 @@ function paymentLink(orderId: string): { href: string; hrefLabel: string } {
 }
 
 const OFFLINE_ONLY =
-  "Order actions are offline-only — they drive Studio's emulator, whose " +
+  "Order actions are offline-only: they drive Studio's emulator, whose " +
   "capture and authorization ids are derived from the order id and mean " +
   "nothing to real PayPal. Manage real payments from your PayPal account.";
 
 const NOT_AN_ID =
-  "That is not a payment id — ids are letters, digits, hyphens and " +
+  "That is not a payment id: ids are letters, digits, hyphens and " +
   "underscores. Open the payment from the Payments table and try again.";
 
 /**
@@ -107,7 +117,7 @@ async function requireOrder(
     return {
       error:
         `${id} is a Transaction Search reporting row, not an Orders v2 order. ` +
-        `Its id is a transaction_id — not necessarily a capture id — so Studio ` +
+        `Its id is a transaction_id (not necessarily a capture id), so Studio ` +
         `won't call order or capture endpoints with it. Manage the underlying ` +
         `payment from your PayPal account.`,
     };
@@ -145,6 +155,9 @@ async function run(
 export async function captureOrderAction(
   orderId: string,
 ): Promise<OrderActionResult> {
+  await assertLocalRequest(SURFACE);
+  const frozen = refuseInSnapshot("Capturing an order");
+  if (frozen) return frozen;
   return run(orderId, WEBHOOK_EVENTS.CAPTURE_COMPLETED, (token) =>
     capturePayPalOrder(token, orderId),
   );
@@ -159,6 +172,9 @@ export async function refundOrderAction(
   orderId: string,
   amount?: number,
 ): Promise<OrderActionResult> {
+  await assertLocalRequest(SURFACE);
+  const frozen = refuseInSnapshot("Refunding a capture");
+  if (frozen) return frozen;
   const guard = await requireOrder(orderId);
   if (guard.error !== undefined) {
     return fail(guard.error);
@@ -181,8 +197,9 @@ export async function refundOrderAction(
     // emulator refuses it too (REFUND_AMOUNT_EXCEEDED) — this is what keeps
     // the request off the wire, and it is the only place the ceiling can be
     // named in the developer's own currency.
-    const remaining =
-      Math.round((order.amount - (order.refundedAmount ?? 0)) * 100) / 100;
+    const remaining = roundMinorUnits(
+      order.amount - (order.refundedAmount ?? 0),
+    );
     if (Number(value) > remaining) {
       return fail(
         `A refund of ${value} exceeds the ${remaining.toFixed(2)} ${order.currency} still refundable on ${orderId}.`,
@@ -219,6 +236,9 @@ export async function settleCaptureAction(
   orderId: string,
   outcome: "complete" | "deny",
 ): Promise<OrderActionResult> {
+  await assertLocalRequest(SURFACE);
+  const frozen = refuseInSnapshot("Settling a capture");
+  if (frozen) return frozen;
   const guard = await requireOrder(orderId);
   if (guard.error !== undefined) {
     return fail(guard.error);
@@ -231,7 +251,7 @@ export async function settleCaptureAction(
   const order = guard.order;
   try {
     if (order.status !== "PENDING_SETTLEMENT") {
-      return fail(`Nothing to settle — status is ${order.status}`);
+      return fail(`Nothing to settle: status is ${order.status}`);
     }
 
     const resource = {
@@ -263,6 +283,9 @@ export async function settleCaptureAction(
 export async function authorizeOrderAction(
   orderId: string,
 ): Promise<OrderActionResult> {
+  await assertLocalRequest(SURFACE);
+  const frozen = refuseInSnapshot("Authorizing an order");
+  if (frozen) return frozen;
   return run(orderId, WEBHOOK_EVENTS.AUTHORIZATION_CREATED, (token) =>
     authorizePayPalOrder(token, orderId),
   );
@@ -272,6 +295,9 @@ export async function authorizeOrderAction(
 export async function captureAuthorizationAction(
   orderId: string,
 ): Promise<OrderActionResult> {
+  await assertLocalRequest(SURFACE);
+  const frozen = refuseInSnapshot("Capturing an authorization");
+  if (frozen) return frozen;
   // `authorizationIdFor` is emulator-derived; `run` goes through requireOrder,
   // which refuses outside offline mode, so this id only ever reaches the
   // emulator that minted it.
@@ -284,6 +310,9 @@ export async function captureAuthorizationAction(
 export async function voidAuthorizationAction(
   orderId: string,
 ): Promise<OrderActionResult> {
+  await assertLocalRequest(SURFACE);
+  const frozen = refuseInSnapshot("Voiding an authorization");
+  if (frozen) return frozen;
   // Emulator-derived id, offline-gated by requireOrder — see above.
   return run(orderId, WEBHOOK_EVENTS.AUTHORIZATION_VOIDED, (token) =>
     voidAuthorizationById(token, authorizationIdFor(orderId)),

@@ -76,9 +76,11 @@ vi.mock("@/lib/db", async (importOriginal) => ({
 
 /** Positional args of the api_logs INSERT, in column order. */
 const TARGET_ARG = 5;
+const REQUEST_HEADERS_ARG = 7;
 const REQUEST_BODY_ARG = 8;
 const RESPONSE_BODY_ARG = 9;
 const REQUEST_ID_ARG = 11;
+const SCENARIO_ARG = 13;
 
 /** The target column of the recorded api_logs row. */
 function loggedTarget(): string {
@@ -344,6 +346,67 @@ describe("what gets recorded", () => {
     const stored = storedLog();
     expect(stored.requestBody).toBe("<binary image/png, 7 bytes>");
     expect(stored.responseBody).toBe("<binary image/png, 7 bytes>");
+  });
+
+  it("forwards PayPal's negative-testing header and records it with the call", async () => {
+    // The emulator and the sandbox both honour PayPal-Mock-Response, and the
+    // proxy is the base URL Studio tells an app to use: dropping the header
+    // here made the documented negative-testing path unreachable (#351).
+    fetchMock.mockResolvedValue(new Response("{}", { status: 422 }));
+    const mock = '{"mock_application_codes":"INSTRUMENT_DECLINED"}';
+
+    await post(
+      proxyRequest("v2/checkout/orders/ORD-1/capture", {
+        headers: { "paypal-mock-response": mock },
+      }),
+    );
+
+    const forwarded = fetchMock.mock.calls[0]?.[1] as {
+      headers: Record<string, string>;
+    };
+    expect(forwarded.headers["paypal-mock-response"]).toBe(mock);
+    expect(
+      JSON.parse(String(loggedInsert().args[REQUEST_HEADERS_ARG])) as Record<
+        string,
+        string
+      >,
+    ).toMatchObject({ "paypal-mock-response": mock });
+  });
+
+  it("records the test scenario a call was sent under, and never forwards it", async () => {
+    fetchMock.mockResolvedValue(new Response("{}", { status: 422 }));
+
+    await post(
+      proxyRequest("v2/checkout/orders/ORD-1/capture", {
+        headers: { "x-studio-scenario": "mock-INSTRUMENT_DECLINED" },
+      }),
+    );
+
+    expect(loggedInsert().args[SCENARIO_ARG]).toBe("mock-INSTRUMENT_DECLINED");
+    const forwarded = fetchMock.mock.calls[0]?.[1] as {
+      headers: Record<string, string>;
+    };
+    expect(Object.keys(forwarded.headers)).not.toContain("x-studio-scenario");
+  });
+
+  it("records no scenario the call could not have been", async () => {
+    // The header can come from any local caller, so a row is only labelled
+    // with a scenario PayPal documents for this very method and path.
+    const cases: Array<[path: string, scenario: string]> = [
+      // A card decline, on a capture: PayPal documents it on create only.
+      ["v2/checkout/orders/ORD-1/capture", "decline-CCREJECT-IF"],
+      // Not a scenario at all, and an inherited key that is not one either.
+      ["v2/checkout/orders", "decline-NOPE"],
+      ["v2/checkout/orders", "constructor"],
+    ];
+    for (const [path, scenario] of cases) {
+      hoisted.executed.length = 0;
+      fetchMock.mockResolvedValue(new Response("{}", { status: 201 }));
+      await post(
+        proxyRequest(path, { headers: { "x-studio-scenario": scenario } }),
+      );
+      expect(loggedInsert().args[SCENARIO_ARG], scenario).toBeNull();
+    }
   });
 });
 
