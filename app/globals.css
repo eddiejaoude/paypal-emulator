@@ -358,7 +358,7 @@
      SAME specificity as this override (two classes, one type), and both rules
      are unlayered, so the cascade falls through to source order. Its
      stylesheet is imported by the diagram component
-     (components/landing/flow-diagram-inner.tsx line 14) and Next emits it in a
+     (components/landing/flow-diagram-inner.tsx line 17) and Next emits it in a
      chunk that loads AFTER this file, so at equal specificity source order
      handed the win to dashdraw and four animations kept running under reduce
      (#252). Proven by document.getAnimations() in e2e/visual.spec.ts, not by a
