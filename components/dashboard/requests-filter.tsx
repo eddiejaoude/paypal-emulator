@@ -266,6 +266,9 @@ function FilterForm({ filter }: { filter: ApiLogFilter }) {
       {filter.errorGroup && (
         <input type="hidden" name="errorGroup" value={filter.errorGroup} />
       )}
+      {/* A workflow step links one exact proxy row, so the id rides along
+          until the header or its chip removes it. */}
+      {filter.log && <input type="hidden" name="log" value={filter.log} />}
       {/* A Health count arrives from the Health page the same way, with its
           window, and the three travel together. */}
       {filter.health && filter.from && filter.to && (

@@ -229,6 +229,16 @@ test.describe("Workflows", () => {
     await expect(page.getByRole("main")).toContainText(
       `/v2/checkout/orders/${orderId}/capture`,
     );
+    // Applying another filter keeps the workflow's exact-row lookup. The
+    // filter form submits from FormData, so the linked log id must ride as a
+    // hidden input rather than disappear on the first investigation.
+    const filters = page.getByRole("region", { name: "Search and filter" });
+    await filters.getByLabel("Status", { exact: true }).selectOption("failed");
+    await filters.getByRole("button", { name: "Apply filters" }).click();
+    await expect(page).toHaveURL(/\?status=failed&log=req-/);
+    await expect(
+      page.getByText(/1 call that matches every active filter/),
+    ).toBeVisible();
     await page.goto(runUrl);
 
     await page.getByRole("button", { name: "Retry from step 3" }).click();
