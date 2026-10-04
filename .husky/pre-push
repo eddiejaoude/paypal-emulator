@@ -83,7 +83,7 @@ run() {
 pushing=0
 refs=0
 if [ "$#" -eq 0 ]; then
-	printf '\033[1m[pre-push]\033[0m No remote argument (run by hand) — gating HEAD %s.\n' \
+	printf '\033[1m[pre-push]\033[0m No remote argument (run by hand): gating HEAD %s.\n' \
 		"$(git rev-parse --short HEAD)"
 	pushing=1
 else
@@ -92,7 +92,7 @@ else
 		case "$local_sha" in
 		*[!0]*) ;;
 		*)
-			printf '\033[1m[pre-push]\033[0m %s is being deleted — nothing to prove.\n' "$remote_ref"
+			printf '\033[1m[pre-push]\033[0m %s is being deleted: nothing to prove.\n' "$remote_ref"
 			continue
 			;;
 		esac
@@ -107,12 +107,12 @@ else
 		# misleading reason is what teaches people --no-verify.
 		case "$remote_ref" in
 		refs/tags/*)
-			printf '\033[1m[pre-push]\033[0m %s is a tag — nothing lands on a branch, nothing to prove.\n' "$remote_ref"
+			printf '\033[1m[pre-push]\033[0m %s is a tag: nothing lands on a branch, nothing to prove.\n' "$remote_ref"
 			continue
 			;;
 		esac
 		if [ "$local_sha" = "$remote_sha" ]; then
-			printf '\033[1m[pre-push]\033[0m %s is already at %s — nothing to prove.\n' \
+			printf '\033[1m[pre-push]\033[0m %s is already at %s: nothing to prove.\n' \
 				"$remote_ref" "$(git rev-parse --short "$local_sha")"
 			continue
 		fi
@@ -124,12 +124,12 @@ else
 		pushing=$((pushing + 1))
 	done
 	if [ "$refs" -eq 0 ]; then
-		printf '\033[1m[pre-push]\033[0m %s has nothing to push — no gates to run.\n' "$1"
+		printf '\033[1m[pre-push]\033[0m %s has nothing to push: no gates to run.\n' "$1"
 	fi
 fi
 
 if [ "$pushing" -eq 0 ]; then
-	printf '\n\033[1m[pre-push]\033[0m Nothing to prove — allowing the push without running the gates.\n'
+	printf '\n\033[1m[pre-push]\033[0m Nothing to prove. Allowing the push without running the gates.\n'
 	exit 0
 fi
 

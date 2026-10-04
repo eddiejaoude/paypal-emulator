@@ -1,5 +1,5 @@
 import { test, expect } from "./support/coverage-fixture";
-import { createOrder } from "./support/api";
+import { MOCK, authed, createOrder, disputedCapture } from "./support/api";
 import { MODE_LABEL } from "@/lib/mode-copy";
 import { NO_CALLS_FOR_ID } from "@/lib/request-correlation";
 
@@ -388,21 +388,144 @@ test.describe("API Explorer", () => {
     ).toHaveCount(0);
   });
 
+  test("sends a dispute action the emulator serves, escalate included", async ({
+    page,
+    request,
+  }) => {
+    // The router serves the merchant's dispute responses, so the catalog has
+    // to say so: Send stays on and the call reaches the emulator (#695). A
+    // .79 capture disputes itself, which gives escalate an inquiry to act on.
+    const { disputeId } = await disputedCapture(request, { amount: "25.79" });
+
+    const escalate = "POST /v1/customer/disputes/{id}/escalate";
+    await page.goto(permalink(escalate));
+    await expect(
+      page.getByText("The local emulator serves this operation"),
+    ).toBeVisible();
+    await page.getByLabel("id (required)", { exact: true }).fill(disputeId);
+    await page.getByRole("tab", { name: "JSON" }).click();
+    await page
+      .getByLabel("Request body as JSON")
+      .fill(JSON.stringify({ note: "The buyer has not responded." }));
+
+    await page.getByRole("button", { name: escalate }).click();
+    const response = page.getByRole("region", { name: "Response" });
+    await expect(response).toContainText("200", { timeout: 15_000 });
+    await expect(response).toContainText(MODE_LABEL.offline);
+
+    // The emulator acted on it: the inquiry is now a claim.
+    const detail = await request.get(
+      `${MOCK}/v1/customer/disputes/${disputeId}`,
+      { headers: await authed(request) },
+    );
+    expect(await detail.json()).toMatchObject({
+      dispute_life_cycle_stage: "CHARGEBACK",
+    });
+  });
+
   test("keeps an operation the emulator does not serve, and says why Send is off", async ({
     page,
   }) => {
-    await page.goto(permalink("POST /v1/customer/disputes/{id}/escalate"));
+    // require-evidence is published and takes a JSON body, so the emulator
+    // not serving it is the one reason Send is off.
+    const requireEvidence = "POST /v1/customer/disputes/{id}/require-evidence";
+    await page.goto(permalink(requireEvidence));
     await page.getByLabel("id (required)", { exact: true }).fill("PP-D-1");
 
-    const send = page.getByRole("button", {
-      name: "POST /v1/customer/disputes/{id}/escalate",
-    });
+    const send = page.getByRole("button", { name: requireEvidence });
     await expect(send).toBeDisabled();
     await expect(
-      page.getByText(
-        `The local emulator does not serve POST /v1/customer/disputes/{id}/escalate`,
-      ),
+      page.getByText(`The local emulator does not serve ${requireEvidence}`),
     ).toBeVisible();
     await expect(page.getByText(MODE_LABEL.sandbox).first()).toBeVisible();
+  });
+
+  test("runs a documented card decline from a test scenario, and the recorded call links back to it", async ({
+    page,
+  }) => {
+    await page.goto(permalink(CREATE_ORDER));
+    await expect(
+      page.getByRole("heading", { name: "Create order" }),
+    ).toBeVisible();
+
+    // The answer is on screen before anything is sent.
+    await page
+      .getByLabel("Test scenario", { exact: true })
+      .selectOption({ label: "Insufficient funds" });
+    await expect(page.getByTestId("explorer-scenario-expected")).toContainText(
+      "processor_response.response_code 5120 (INSUFFICIENT_FUNDS)",
+    );
+
+    await page.getByRole("button", { name: "Insert values" }).click();
+    await expect(
+      page
+        .getByRole("status")
+        .filter({ hasText: "carries the values of Insufficient funds" }),
+    ).toBeVisible();
+    // Visible, and editable, before Send.
+    await page.getByRole("tab", { name: "JSON" }).click();
+    await expect(page.getByLabel("Request body as JSON")).toHaveValue(
+      /"name": "CCREJECT-IF"/,
+    );
+
+    const requestId = await page
+      .getByLabel("PayPal-Request-Id (optional)", { exact: true })
+      .inputValue();
+    await page.getByRole("button", { name: CREATE_ORDER }).click();
+
+    // The emulator's answer is the one the scenario promised.
+    const response = page.getByRole("region", { name: "Response" });
+    await expect(response).toContainText("201", { timeout: 15_000 });
+    await expect(response).toContainText("DECLINED");
+    await expect(response).toContainText("5120");
+
+    await page.getByRole("link", { name: "Open in API Requests" }).click();
+    await expect(page).toHaveURL(
+      `/dashboard/requests?requestId=${encodeURIComponent(requestId)}`,
+    );
+    await page
+      .getByRole("button", { name: `Expand request ${CREATE_ORDER}` })
+      .first()
+      .click();
+    await page
+      .getByRole("link", {
+        name: "Open the test scenario Insufficient funds in the API Explorer",
+      })
+      .click();
+    await expect(page).toHaveURL(/scenario=decline-CCREJECT-IF/);
+    await expect(page.getByLabel("Test scenario", { exact: true })).toHaveValue(
+      "decline-CCREJECT-IF",
+    );
+  });
+
+  test("sends PayPal's negative-testing header through the proxy on the endpoints it applies to", async ({
+    page,
+    request,
+  }) => {
+    const order = await createOrder(request, { amount: "42.00" });
+    const capture = "POST /v2/checkout/orders/{id}/capture";
+
+    await page.goto(
+      `${permalink(capture)}&scenario=${encodeURIComponent("mock-INSTRUMENT_DECLINED")}`,
+    );
+    await page.getByLabel("id (required)", { exact: true }).fill(order.id);
+    // A card trigger belongs on create order: the capture never offers one.
+    await expect(
+      page
+        .getByLabel("Test scenario", { exact: true })
+        .locator("option", { hasText: "Insufficient funds" }),
+    ).toHaveCount(0);
+    await expect(page.getByTestId("explorer-scenario-expected")).toContainText(
+      "HTTP 422 naming INSTRUMENT_DECLINED",
+    );
+    await page.getByRole("button", { name: "Insert values" }).click();
+    await expect(
+      page.getByLabel("PayPal-Mock-Response (optional)", { exact: true }),
+    ).toHaveValue('{"mock_application_codes":"INSTRUMENT_DECLINED"}');
+
+    await page.getByRole("button", { name: capture }).click();
+    const response = page.getByRole("region", { name: "Response" });
+    await expect(response).toContainText("422", { timeout: 15_000 });
+    await expect(response).toContainText("INSTRUMENT_DECLINED");
   });
 });

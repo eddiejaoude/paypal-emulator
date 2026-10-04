@@ -32,14 +32,19 @@
  * the action's own source.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { revalidatePath } from "next/cache";
 import { tempDataDir, TEST_PROFILE_ID } from "../support/temp-data-dir";
 import {
   clearStoredProfiles,
   restoreStoredProfile,
+  setStoredProfiles,
+  testProfile,
 } from "../support/credential-profiles";
 import { json, recordFetch } from "../support/fetch-recorder";
+import { dueResumeTypes } from "@/lib/sync-data-types";
 import type { SyncDataType, SyncRun } from "@/lib/sync-store";
 import type * as PayPalApi from "@/lib/paypal-api";
+import type * as SyncDataTypes from "@/lib/sync-data-types";
 
 tempDataDir("sync-actions", {
   environment: null,
@@ -65,6 +70,14 @@ vi.mock("@/lib/paypal-api", async (importOriginal) => {
   return { ...actual, getPayPalToken: vi.fn(actual.getPayPalToken) };
 });
 
+// Spied and left genuine, so a test can tell when a returning tab's resume
+// has read what is due: after its own refusal checks, and on its way into the
+// single-flight guard.
+vi.mock("@/lib/sync-data-types", async (importOriginal) => {
+  const actual = await importOriginal<typeof SyncDataTypes>();
+  return { ...actual, dueResumeTypes: vi.fn(actual.dueResumeTypes) };
+});
+
 // Deferred so tempDataDir() has set STUDIO_DATA_DIR before these modules
 // first read it.
 const {
@@ -72,6 +85,7 @@ const {
   switchToSandbox,
   syncAll,
   syncDataType,
+  syncDueOnResume,
   updateSyncDays,
   updateTransactionFilters,
 } = await import("@/app/actions/sync");
@@ -91,8 +105,10 @@ const {
   setTransactionFilters,
   SYNC_DATA_TYPES,
 } = await import("@/lib/sync-store");
-const { getDataSource, setDataSource } = await import("@/lib/state-store");
-const { withDbEnv } = await import("@/lib/db");
+const { ACTIVE_PROFILE_KEY, getDataSource, setDataSource } =
+  await import("@/lib/state-store");
+const { getDb, withDbEnv } = await import("@/lib/db");
+const { eventBus, REFRESH_UI } = await import("@/lib/event-bus");
 const { NO_SANDBOX_CREDENTIALS_MESSAGE } =
   await import("@/lib/credential-profiles");
 const { OFFLINE_PIN_HINT } = await import("@/lib/mode-copy");
@@ -224,6 +240,7 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -232,7 +249,7 @@ describe("syncAll", () => {
   it("stores every data type and records the run", async () => {
     stubPayPal();
 
-    const result = await syncAll();
+    const result = await syncAll("manual");
 
     expect(result).toEqual({
       success: true,
@@ -265,7 +282,7 @@ describe("syncAll", () => {
     vi.stubEnv("STUDIO_OFFLINE", "1");
     const before = nowIso();
 
-    expect(await syncAll()).toEqual({ success: true, counts: {} });
+    expect(await syncAll("manual")).toEqual({ success: true, counts: {} });
 
     // The reseed is witnessed by the run IT records (`kind: "mock_load"`, see
     // lib/emulator/seed.ts), not by rows existing: the offline database may
@@ -287,7 +304,7 @@ describe("syncAll", () => {
     await clearStoredProfiles();
     await setDataSource("mock");
 
-    expect(await syncAll()).toEqual({
+    expect(await syncAll("manual")).toEqual({
       success: false,
       error: NO_SANDBOX_CREDENTIALS_MESSAGE,
     });
@@ -314,7 +331,7 @@ describe("syncAll", () => {
     for (const type of SYNC_DATA_TYPES) await setSyncMeta(type, UNTOUCHED);
     stubPayPal("/v1/reporting/transactions");
 
-    const result = await syncAll();
+    const result = await syncAll("manual");
 
     // Partial, and honest about both halves.
     expect(result.success).toBe(true);
@@ -363,7 +380,7 @@ describe("syncAll", () => {
     await setDataSource("mock");
     stubPayPal("/v1/reporting/transactions");
 
-    const result = await syncAll();
+    const result = await syncAll("manual");
 
     expect(result.success).toBe(true);
     expect(result.failures?.map((f) => f.type)).toEqual(["transactions"]);
@@ -381,7 +398,7 @@ describe("syncAll", () => {
     await setDataSource("mock");
     stubPayPal("/v1/");
 
-    const result = await syncAll();
+    const result = await syncAll("manual");
 
     expect(result.success).toBe(false);
     expect(result.error).toBeTruthy();
@@ -396,7 +413,7 @@ describe("syncAll", () => {
     await setDataSource("real");
     stubPayPal("/v1/");
 
-    await syncAll();
+    await syncAll("manual");
 
     const run = await lastSandboxRun();
     expect(run?.success).toBe(false);
@@ -418,7 +435,7 @@ describe("syncAll", () => {
       throw "the mint vanished";
     });
 
-    const result = await syncAll();
+    const result = await syncAll("manual");
 
     const expected =
       "Studio could not get an access token for the sync. Check the " +
@@ -440,7 +457,10 @@ describe("syncDataType", () => {
     // the wrong slice, or reported another type's count, is what this holds.
     stubPayPal();
 
-    expect(await syncDataType(type)).toEqual({ success: true, counts });
+    expect(await syncDataType(type, "manual")).toEqual({
+      success: true,
+      counts,
+    });
     expect((await lastSandboxRun())?.counts).toEqual(counts);
   });
 
@@ -453,6 +473,7 @@ describe("syncDataType", () => {
 
     const result = await syncDataType(
       "subscribers" as Parameters<typeof syncDataType>[0],
+      "manual",
     );
 
     expect(result.success).toBe(false);
@@ -471,7 +492,7 @@ describe("syncDataType", () => {
       throw "the mint vanished";
     });
 
-    const result = await syncDataType("plans");
+    const result = await syncDataType("plans", "manual");
 
     expect(result).toEqual({
       success: false,
@@ -487,7 +508,7 @@ describe("syncDataType", () => {
     vi.stubEnv("STUDIO_OFFLINE", "1");
     const before = nowIso();
 
-    expect(await syncDataType("plans")).toEqual({
+    expect(await syncDataType("plans", "manual")).toEqual({
       success: true,
       counts: { plans: 0 },
     });
@@ -504,7 +525,7 @@ describe("syncDataType", () => {
     forbidNetwork();
     await clearStoredProfiles();
 
-    expect(await syncDataType("plans")).toEqual({
+    expect(await syncDataType("plans", "manual")).toEqual({
       success: false,
       error: NO_SANDBOX_CREDENTIALS_MESSAGE,
     });
@@ -656,11 +677,582 @@ describe("the active profile the run is pinned to", () => {
     // sync-env-pinning.test.ts drives the mid-flight switch itself.
     stubPayPal();
 
-    await syncDataType("plans");
+    await syncDataType("plans", "manual");
 
     expect(await getConfig("active_credential_profile", "")).toBe(
       TEST_PROFILE_ID,
     );
     expect((await getSyncedPlans()).map((p) => p.id)).toEqual(["P-SYNCED-1"]);
   });
+});
+
+// ─── #334: one sync at a time, honest history, quiet runs, resume ────────────
+
+/** Every run in the sandbox profile's history, newest first. */
+async function sandboxRuns(): Promise<SyncRun[]> {
+  return withDbEnv({ sandbox: TEST_PROFILE_ID }, () => getSyncRuns(100));
+}
+
+/**
+ * PayPal answering every sync route, with the token exchange held until the
+ * returned `release` is called: the window in which a second call arrives
+ * while the first is still running. `broken` as in {@link stubPayPal}.
+ */
+function stubPayPalHeld(broken?: string): {
+  release: () => void;
+  calls: string[];
+} {
+  const gate = Promise.withResolvers<void>();
+  const calls: string[] = [];
+  recordFetch(async (call) => {
+    calls.push(call.url);
+    if (call.url.includes("/v1/oauth2/token")) {
+      await gate.promise;
+      return json(200, { access_token: "A21AA-token", expires_in: 0 });
+    }
+    if (broken && call.url.includes(broken)) {
+      return json(500, { name: "INTERNAL_SERVICE_ERROR" });
+    }
+    if (call.url.includes("/v1/reporting/transactions")) {
+      return json(200, TRANSACTION_PAGE);
+    }
+    if (call.url.includes("/v1/notifications/webhooks-events")) {
+      return json(200, EVENT_PAGE);
+    }
+    if (call.url.includes("/v1/notifications/webhooks")) {
+      return json(200, ENDPOINT_PAGE);
+    }
+    if (call.url.includes("/v1/billing/plans")) return json(200, PLAN_PAGE);
+    throw new Error(`no stubbed answer for ${call.url}`);
+  });
+  return { release: gate.resolve, calls };
+}
+
+/** How many token exchanges a recorded run made: one per started sync. */
+function tokenExchanges(calls: readonly string[]): number {
+  return calls.filter((url) => url.includes("/v1/oauth2/token")).length;
+}
+
+/**
+ * A frozen `Date` an hour in the past, for a test about when a queued run's
+ * history row starts. Only `Date` is faked, so nothing else changes pace, and
+ * an hour back keeps these rows older than every other test's, which read the
+ * history newest first. `moveOn` steps it a minute forward; `ranHere` picks
+ * out the rows stamped inside that minute.
+ */
+function pastClock(): {
+  moveOn: () => void;
+  ranHere: (run: SyncRun) => boolean;
+} {
+  const start = Date.now() - 60 * 60_000;
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(start);
+  return {
+    moveOn: () => vi.setSystemTime(start + 60_000),
+    ranHere: (run) => Date.parse(run.startedAt) <= start + 60_000,
+  };
+}
+
+describe("one sync per sandbox app at a time (#334)", () => {
+  it("a second full sync joins the running one and says so", async () => {
+    const { release, calls } = stubPayPalHeld();
+    const before = (await sandboxRuns()).length;
+
+    const first = syncAll("manual");
+    const second = syncAll("manual");
+    release();
+    const [a, b] = await Promise.all([first, second]);
+
+    expect(a.joined).toBeUndefined();
+    expect(b).toEqual({ ...a, joined: true });
+    // One run, not two: one token exchange and one history row.
+    expect(tokenExchanges(calls)).toBe(1);
+    expect((await sandboxRuns()).length).toBe(before + 1);
+  });
+
+  it("a type sync joins a running full sync, which covers it", async () => {
+    const { release, calls } = stubPayPalHeld();
+
+    const full = syncAll("manual");
+    const plans = syncDataType("plans", "manual");
+    release();
+
+    expect((await plans).joined).toBe(true);
+    expect((await full).success).toBe(true);
+    expect(tokenExchanges(calls)).toBe(1);
+  });
+
+  it("boundary: a full sync while one type runs waits for it, then runs its own", async () => {
+    // Joining would hand back a plans-only result as if everything synced,
+    // and refusing would blame the developer's click on a run they may never
+    // have started (a returning tab's automatic sync).
+    const { release, calls } = stubPayPalHeld();
+    const before = (await sandboxRuns()).length;
+    const clock = pastClock();
+
+    const plans = syncDataType("plans", "auto");
+    const full = syncAll("manual");
+    // Once the plans run is at PayPal the full sync has arrived and is
+    // waiting; a stamp taken on arrival would read a minute early.
+    await vi.waitFor(() => expect(tokenExchanges(calls)).toBe(1));
+    clock.moveOn();
+    release();
+    const [a, b] = await Promise.all([plans, full]);
+
+    expect(a).toEqual({ success: true, counts: { plans: 1 } });
+    expect(b.success).toBe(true);
+    expect(b.joined).toBeUndefined();
+    expect(b.counts).toMatchObject({ plans: 1, webhook_endpoints: 1 });
+    // Two runs, one after the other: two token exchanges, two history rows.
+    expect(tokenExchanges(calls)).toBe(2);
+    expect((await sandboxRuns()).length).toBe(before + 2);
+    // The full sync's row starts where its wait ended, so Sync History's
+    // Duration is its run alone. A missing row parses to NaN and fails.
+    const runs = (await sandboxRuns()).filter(clock.ranHere);
+    expect(
+      Date.parse(runs.find((r) => r.trigger === "manual")?.startedAt ?? ""),
+    ).toBeGreaterThanOrEqual(
+      Date.parse(runs.find((r) => r.trigger === "auto")?.finishedAt ?? ""),
+    );
+  });
+
+  it("boundary: a different type while one runs waits for it, then runs its own", async () => {
+    const { release, calls } = stubPayPalHeld();
+    const clock = pastClock();
+
+    const plans = syncDataType("plans", "manual");
+    const endpoints = syncDataType("webhook_endpoints", "manual");
+    await vi.waitFor(() => expect(tokenExchanges(calls)).toBe(1));
+    clock.moveOn();
+    release();
+
+    expect(await plans).toEqual({ success: true, counts: { plans: 1 } });
+    expect(await endpoints).toEqual({
+      success: true,
+      counts: { webhook_endpoints: 1 },
+    });
+    expect(tokenExchanges(calls)).toBe(2);
+    const runs = (await sandboxRuns()).filter(clock.ranHere);
+    expect(
+      Date.parse(
+        runs.find((r) => "webhook_endpoints" in r.counts)?.startedAt ?? "",
+      ),
+    ).toBeGreaterThanOrEqual(
+      Date.parse(runs.find((r) => "plans" in r.counts)?.finishedAt ?? ""),
+    );
+  });
+
+  it("starts the waiting run even when the one it waited for failed", async () => {
+    const { release } = stubPayPalHeld("/v1/billing/plans");
+
+    const plans = syncDataType("plans", "manual");
+    const endpoints = syncDataType("webhook_endpoints", "manual");
+    release();
+
+    expect((await plans).success).toBe(false);
+    expect(await endpoints).toEqual({
+      success: true,
+      counts: { webhook_endpoints: 1 },
+    });
+  });
+
+  it("frees the slot when a run fails, so the next one starts", async () => {
+    stubPayPal("/v1/billing/plans");
+    expect((await syncDataType("plans", "manual")).success).toBe(false);
+
+    stubPayPal();
+    const next = await syncDataType("plans", "manual");
+    expect(next).toEqual({ success: true, counts: { plans: 1 } });
+  });
+});
+
+describe("the run history (#334)", () => {
+  it("keeps two runs started in the same millisecond as two rows", async () => {
+    // The id was `run-${Date.now()}` into an INSERT OR REPLACE, so the
+    // second run overwrote the first and the history lost one.
+    stubPayPal();
+    vi.spyOn(Date, "now").mockReturnValue(1_790_000_000_000);
+    const before = await sandboxRuns();
+
+    await syncDataType("plans", "manual");
+    await syncDataType("webhook_endpoints", "manual");
+
+    const after = await sandboxRuns();
+    expect(after.length).toBe(before.length + 2);
+    const added = after.filter((run) => !before.some((b) => b.id === run.id));
+    expect(new Set(added.map((run) => run.id)).size).toBe(2);
+  });
+
+  it.each([
+    ["manual", "manual"],
+    ["auto", "auto"],
+    // A stale bundle or a hand-made POST: recorded as the trigger every run
+    // had before the column existed, never stored verbatim.
+    ["bogus", "manual"],
+  ] as const)("records trigger %s as %s", async (sent, recorded) => {
+    stubPayPal();
+
+    await syncAll(sent as Parameters<typeof syncAll>[0]);
+
+    expect((await lastSandboxRun())?.trigger).toBe(recorded);
+  });
+});
+
+describe("a run that changed nothing (#334)", () => {
+  /** REFRESH_UI broadcasts emitted while `run` runs. */
+  async function broadcastsDuring(run: () => Promise<unknown>) {
+    let count = 0;
+    const onRefresh = () => {
+      count += 1;
+    };
+    eventBus.on(REFRESH_UI, onRefresh);
+    try {
+      await run();
+    } finally {
+      eventBus.off(REFRESH_UI, onRefresh);
+    }
+    return count;
+  }
+
+  /** The revalidations made while `run` runs: what re-renders the acting tab. */
+  async function revalidatedDuring(run: () => Promise<unknown>) {
+    vi.mocked(revalidatePath).mockClear();
+    await run();
+    return vi.mocked(revalidatePath).mock.calls;
+  }
+
+  it("broadcasts exactly once when a full sync changed rows", async () => {
+    stubPayPal();
+    await withDbEnv({ sandbox: TEST_PROFILE_ID }, () => replacePlans([]));
+
+    expect(await broadcastsDuring(() => syncAll("manual"))).toBe(1);
+  });
+
+  it("does not broadcast when PayPal's answer matches what is stored", async () => {
+    stubPayPal();
+    await syncAll("manual");
+
+    // The same answer again: every tab would re-render for nothing.
+    expect(await broadcastsDuring(() => syncAll("manual"))).toBe(0);
+    expect(await broadcastsDuring(() => syncDataType("plans", "manual"))).toBe(
+      0,
+    );
+  });
+
+  it("broadcasts once for a type sync whose rows changed", async () => {
+    stubPayPal();
+    await syncAll("manual");
+    await withDbEnv({ sandbox: TEST_PROFILE_ID }, () =>
+      replaceWebhookEndpoints([]),
+    );
+
+    expect(
+      await broadcastsDuring(() => syncDataType("webhook_endpoints", "manual")),
+    ).toBe(1);
+  });
+
+  it("boundary: a count-only webhook_events sync never broadcasts", async () => {
+    // It stores no rows, so nothing any page renders can have changed.
+    stubPayPal();
+
+    expect(
+      await broadcastsDuring(() => syncDataType("webhook_events", "manual")),
+    ).toBe(0);
+  });
+
+  it("still re-renders the tab a manual sync was pressed from", async () => {
+    // Nothing at PayPal changed, but the run is new in Sync History, and the
+    // page it was pressed from has to show it without a reload.
+    stubPayPal();
+    await syncAll("manual");
+
+    expect(await revalidatedDuring(() => syncAll("manual"))).toEqual([
+      ["/dashboard", "layout"],
+    ]);
+    expect(
+      await revalidatedDuring(() => syncDataType("plans", "manual")),
+    ).toEqual([["/dashboard/subscriptions"], ["/dashboard"]]);
+    // Boundary: a count-only type changes no row any page lists, so the run
+    // row is all it has to show.
+    expect(
+      await revalidatedDuring(() => syncDataType("webhook_events", "manual")),
+    ).toEqual([["/dashboard/logs"]]);
+  });
+
+  it("boundary: an automatic run that changed nothing re-renders nothing", async () => {
+    // Nobody pressed anything, so no tab is waiting on it.
+    stubPayPal();
+    await syncAll("manual");
+
+    expect(
+      await revalidatedDuring(() => syncDataType("plans", "auto")),
+    ).toEqual([]);
+  });
+});
+
+describe("syncDueOnResume (#334)", () => {
+  const MINUTE = 60_000;
+
+  /** Stamp a type as synced `ago` ms before now, in the sandbox file. */
+  async function syncedAgo(type: SyncDataType, ago: number): Promise<void> {
+    await withDbEnv({ sandbox: TEST_PROFILE_ID }, async () => {
+      const db = await getDb();
+      await db.execute({
+        sql: `INSERT OR REPLACE INTO sync_meta (data_type, last_synced, record_count)
+              VALUES (?, ?, 1)`,
+        args: [type, new Date(Date.now() - ago).toISOString()],
+      });
+    });
+  }
+
+  async function sandboxMeta(type: SyncDataType): Promise<string | null> {
+    const meta = await withDbEnv({ sandbox: TEST_PROFILE_ID }, () =>
+      getAllSyncMeta(),
+    );
+    return meta.find((m) => m.dataType === type)?.lastSynced ?? null;
+  }
+
+  beforeEach(async () => {
+    vi.stubEnv("STUDIO_RESUME_SYNC_DUE_MS", String(5 * MINUTE));
+    for (const type of SYNC_DATA_TYPES) await syncedAgo(type, 10 * MINUTE);
+  });
+
+  it("syncs the overdue plans and endpoints, and never transactions", async () => {
+    const calls = recordFetchAll();
+
+    const result = await syncDueOnResume();
+
+    expect(result).toEqual({
+      success: true,
+      synced: ["plans", "webhook_endpoints"],
+    });
+    // Transactions are three hours behind at PayPal whatever Studio does,
+    // and the deliveries count would be a PayPal call caused by a poll.
+    expect(calls.some((url) => url.includes("/v1/reporting/"))).toBe(false);
+    expect(calls.some((url) => url.includes("webhooks-events"))).toBe(false);
+    const added = (await sandboxRuns()).slice(0, 2);
+    expect(added.map((run) => run.trigger)).toEqual(["auto", "auto"]);
+    expect(added.map((run) => run.counts)).toEqual(
+      expect.arrayContaining([{ plans: 1 }, { webhook_endpoints: 1 }]),
+    );
+  });
+
+  it("boundary: a type synced less than the due time ago is left alone", async () => {
+    await syncedAgo("plans", 5 * MINUTE - 1000);
+    await syncedAgo("webhook_endpoints", MINUTE);
+    forbidNetwork();
+
+    expect(await syncDueOnResume()).toEqual({ success: true, synced: [] });
+  });
+
+  it("boundary: a type that never synced is not due", async () => {
+    // Fetching data for the first time is the developer's call.
+    await withDbEnv({ sandbox: TEST_PROFILE_ID }, async () => {
+      const db = await getDb();
+      await db.execute(
+        `DELETE FROM sync_meta WHERE data_type IN ('plans', 'webhook_endpoints')`,
+      );
+    });
+    forbidNetwork();
+
+    expect(await syncDueOnResume()).toEqual({ success: true, synced: [] });
+  });
+
+  it("syncs a type once when a second tab comes back after the first", async () => {
+    stubPayPal();
+    expect((await syncDueOnResume()).synced).toHaveLength(2);
+
+    // The second tab's copy of the status still says overdue; the server's
+    // does not, so it does nothing.
+    forbidNetwork();
+    expect(await syncDueOnResume()).toEqual({ success: true, synced: [] });
+  });
+
+  it("two tabs coming back together fetch each type once", async () => {
+    const { release, calls } = stubPayPalHeld();
+
+    const first = syncDueOnResume();
+    const second = syncDueOnResume();
+    release();
+    await Promise.all([first, second]);
+
+    const fetched = (fragment: string) =>
+      calls.filter(
+        (url) => url.includes(fragment) && !url.includes("webhooks-events"),
+      ).length;
+    expect(fetched("/v1/billing/plans")).toBe(1);
+    expect(fetched("/v1/notifications/webhooks")).toBe(1);
+  });
+
+  /**
+   * A tab coming back while a manual full sync is still running. The full
+   * sync is held at its token exchange and let go only once the resume has
+   * read the clock to decide what is due, so the resume finds it running and
+   * joins it rather than finding everything already fresh.
+   */
+  async function resumeDuringFullSync(broken?: string) {
+    const { release, calls } = stubPayPalHeld(broken);
+    const runs = (await sandboxRuns()).length;
+    const full = syncAll("manual");
+    await vi.waitFor(() => expect(tokenExchanges(calls)).toBe(1));
+    const now = Date.now;
+    vi.spyOn(Date, "now").mockImplementation(() => {
+      release();
+      return now();
+    });
+    const resume = await syncDueOnResume();
+    await full;
+    return {
+      resume,
+      tokens: tokenExchanges(calls),
+      runs: (await sandboxRuns()).length - runs,
+    };
+  }
+
+  it("a tab coming back during a full sync joins it and starts nothing more", async () => {
+    const { resume, tokens, runs } = await resumeDuringFullSync();
+
+    // Plans joined the full sync; endpoints were fresh by the time the
+    // resume looked at them again, so no second run of its own.
+    expect(resume).toEqual({ success: true, synced: ["plans"] });
+    expect(tokens).toBe(1);
+    expect(runs).toBe(1);
+  });
+
+  it("boundary: a joined full sync that lost the type reports it as failed, not synced", async () => {
+    const { resume, tokens } = await resumeDuringFullSync("/v1/billing/plans");
+
+    expect(resume.synced).toEqual([]);
+    expect(resume.failures?.map((f) => f.type)).toEqual(["plans"]);
+    expect(resume.success).toBe(false);
+    expect(tokens).toBe(1);
+  });
+
+  it.each([
+    [
+      "the emulator is answering by choice",
+      async () => {
+        await setDataSource("mock");
+      },
+    ],
+    [
+      "STUDIO_OFFLINE=1 pins the emulator",
+      async () => {
+        vi.stubEnv("STUDIO_OFFLINE", "1");
+      },
+    ],
+    [
+      "no sandbox profile is stored",
+      async () => {
+        await clearStoredProfiles();
+      },
+    ],
+  ])("makes no PayPal call when %s", async (_name, arrange) => {
+    await arrange();
+    forbidNetwork();
+    const runs = (await sandboxRuns()).length;
+
+    expect(await syncDueOnResume()).toEqual({ success: true, synced: [] });
+    expect((await sandboxRuns()).length).toBe(runs);
+  });
+
+  it.each([
+    [
+      "Studio switched to the emulator",
+      async () => {
+        await setDataSource("mock");
+      },
+    ],
+    [
+      "another sandbox app became the active one",
+      async () => {
+        await setStoredProfiles([
+          testProfile(),
+          testProfile({ id: "second-sandbox", label: "Second sandbox" }),
+        ]);
+        await setConfig(ACTIVE_PROFILE_KEY, "second-sandbox");
+      },
+    ],
+  ])(
+    "boundary: runs nothing when %s while it waited for another run",
+    async (_name, move) => {
+      // getPayPalToken and getApiBase resolve the active app and mode when
+      // they are called, so a resume that pinned its file before the wait
+      // wrote the new app's (or the samples') plans into this app's file.
+      const { release, calls } = stubPayPalHeld();
+      const runs = (await sandboxRuns()).length;
+      const plansSince = await sandboxMeta("plans");
+      const reads = vi.mocked(dueResumeTypes).mock.calls.length;
+
+      const endpoints = syncDataType("webhook_endpoints", "manual");
+      await vi.waitFor(() => expect(tokenExchanges(calls)).toBe(1));
+      const resume = syncDueOnResume();
+      // Plans is due and waits behind the endpoints run, which is held.
+      await vi.waitFor(() =>
+        expect(vi.mocked(dueResumeTypes).mock.calls.length).toBe(reads + 1),
+      );
+      await move();
+      release();
+      await endpoints;
+
+      expect(await resume).toEqual({ success: true, synced: [] });
+      expect(await sandboxMeta("plans")).toBe(plansSince);
+      const added = (await sandboxRuns()).slice(
+        0,
+        (await sandboxRuns()).length - runs,
+      );
+      expect(added.map((run) => run.trigger)).toEqual(["manual"]);
+      await setConfig(ACTIVE_PROFILE_KEY, TEST_PROFILE_ID);
+    },
+  );
+
+  it("does not move Studio off the emulator", async () => {
+    await setDataSource("mock");
+    forbidNetwork();
+
+    await syncDueOnResume();
+
+    expect(await getDataSource()).toBe("mock");
+  });
+
+  it("a failed automatic sync keeps the rows, is recorded as automatic, and leaves the type stale", async () => {
+    stubPayPal();
+    await syncDataType("plans", "manual");
+    await syncedAgo("plans", 10 * MINUTE);
+    const staleSince = await sandboxMeta("plans");
+    stubPayPal("/v1/billing/plans");
+
+    const result = await syncDueOnResume();
+
+    expect(result.synced).toEqual(["webhook_endpoints"]);
+    expect(result.failures?.map((f) => f.type)).toEqual(["plans"]);
+    const plans = await withDbEnv({ sandbox: TEST_PROFILE_ID }, () =>
+      getSyncedPlans(),
+    );
+    expect(plans.map((p) => p.id)).toEqual(["P-SYNCED-1"]);
+    expect(await sandboxMeta("plans")).toBe(staleSince);
+    const failed = (await sandboxRuns()).find(
+      (run) => !run.success && run.counts.plans === 0,
+    );
+    expect(failed?.trigger).toBe("auto");
+    // Nothing to put back: an automatic sync never flipped the source.
+    expect(await getDataSource()).toBe("real");
+  });
+
+  /** PayPal answering everything, with every URL it was asked recorded. */
+  function recordFetchAll(): string[] {
+    const urls: string[] = [];
+    recordFetch((call) => {
+      urls.push(call.url);
+      if (call.url.includes("/v1/oauth2/token")) {
+        return json(200, { access_token: "A21AA-token", expires_in: 0 });
+      }
+      if (call.url.includes("/v1/notifications/webhooks")) {
+        return json(200, ENDPOINT_PAGE);
+      }
+      if (call.url.includes("/v1/billing/plans")) return json(200, PLAN_PAGE);
+      throw new Error(`no stubbed answer for ${call.url}`);
+    });
+    return urls;
+  }
 });

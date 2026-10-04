@@ -151,7 +151,7 @@ beforeAll(async () => {
   const { insertPayment } = await import("@/lib/sync-store");
   db = await getDb();
 
-  await seedOfflineData();
+  await seedOfflineData("manual");
   await backDateEverything();
   // A seeded delivery whose body carries payload timestamps, aged with the
   // rest of the dataset and signed exactly as the seeder signs — so the

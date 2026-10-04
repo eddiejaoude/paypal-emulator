@@ -23,6 +23,9 @@
  *      nowhere to go, is not evidence about the handler either way.
  *   4. With no real delivery to measure there is no rate: `null`, which every
  *      surface renders as NO_REAL_DELIVERIES rather than 0% or a failure.
+ *   5. A Test Lab fault case (#359) never counts either. It is built to be
+ *      refused or cut off, so a handler that does the right thing with it
+ *      would read as failing. Same exclusion as getCoverageStats().
  */
 
 import { MOCK_EVENT_ID_PREFIX } from "@/lib/sample-ids";
@@ -47,6 +50,8 @@ export interface DeliveryOutcome {
   attempted: boolean;
   /** The forward policy refused to relay it — the handler never saw it. */
   refused: boolean;
+  /** A deliberate Test Lab fault case, not evidence about the handler. */
+  faultCase: boolean;
 }
 
 /**
@@ -59,12 +64,14 @@ export function outcomeOfStored(e: {
   forwarded: boolean;
   attempts: readonly unknown[];
   forwardBlockReason?: string | null;
+  faultCase?: string | null;
 }): DeliveryOutcome {
   return {
     id: e.id,
     accepted: e.forwarded,
     attempted: e.attempts.length > 0,
     refused: Boolean(e.forwardBlockReason) && e.attempts.length === 0,
+    faultCase: Boolean(e.faultCase),
   };
 }
 
@@ -74,13 +81,14 @@ export function outcomeOfStored(e: {
  * BLOCKED is exactly "refused before any attempt".
  */
 export function outcomeOfWebhookEvent(
-  e: Pick<WebhookEvent, "id" | "status">,
+  e: Pick<WebhookEvent, "id" | "status" | "faultCase">,
 ): DeliveryOutcome {
   return {
     id: e.id,
     accepted: e.status === "DELIVERED",
     attempted: e.status === "DELIVERED" || e.status === "FAILED",
     refused: e.status === "BLOCKED",
+    faultCase: Boolean(e.faultCase),
   };
 }
 
@@ -136,6 +144,9 @@ export function webhookHealth(
       skippedSeeded++;
       continue;
     }
+    // Before the window, like the samples: a burst of fault tests must not
+    // push the developer's real deliveries out of it.
+    if (d.faultCase) continue;
     if (window != null && considered >= window) continue;
     considered++;
     // Acceptance is only ever counted inside an attempt, so `rejected` can

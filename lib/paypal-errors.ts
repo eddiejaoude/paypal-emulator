@@ -154,6 +154,13 @@ const CATALOG: Record<string, CatalogEntry> = {
     fix: "Send a positive amount with at most two decimal places.",
     docsUrl: RESPONSES_DOCS,
   },
+  DECIMAL_PRECISION: {
+    meaning: "The amount carries more decimal places than the currency allows.",
+    cause:
+      'A value with three or more decimal places ("12.345") on an order total, a breakdown part, an item price or a refund amount.',
+    fix: 'Round to two decimal places before sending ("12.35").',
+    docsUrl: RESPONSES_DOCS,
+  },
   INVALID_PARAMETER_VALUE: {
     meaning: "A parameter's value is not acceptable.",
     cause:
@@ -177,17 +184,18 @@ const CATALOG: Record<string, CatalogEntry> = {
   // #313), and `plan_id: 123` fails only because "123" is not a plan id.
   // Two causes this used to name are not this issue at sandbox on Orders v2:
   // "12.345" is a different one (422 DECIMAL_PRECISION) and "usd" is
-  // accepted (201, read back "USD"). The emulator still differs on both: it
-  // refuses "12.345" with 400 INVALID_PARAMETER_SYNTAX (#748) and "usd" too
-  // (#741), so offline those two still land on this card. An array or object
-  // where a string belongs is not this issue on either side any more:
-  // sandbox answers MALFORMED_REQUEST_JSON in a 400 INVALID_REQUEST, and
-  // since #662 so does the emulator (`bodyVerdict` in
-  // lib/emulator/openapi/schema.ts refuses it before the walker runs), so it
-  // lands on the INVALID_REQUEST card below. The one exception is the capture
-  // refund: its 400 VALIDATION_ERROR (`structureRefusal` in
-  // lib/emulator/openapi/index.ts) names nothing this catalog has, so it gets
-  // the 400 status fallback.
+  // accepted (201, read back "USD"). The emulator now matches sandbox on
+  // both, so neither lands here on either side: since #748 it answers
+  // "12.345" with 422 DECIMAL_PRECISION (that card), and since #741 it
+  // answers "usd" 201 and reads the code back upper-cased
+  // (`CURRENCY_CODE_ANY_CASE` in lib/money.ts). An array or object where a
+  // string belongs is not this issue on either side any more: sandbox
+  // answers MALFORMED_REQUEST_JSON in a 400 INVALID_REQUEST, and since #662
+  // so does the emulator (`bodyVerdict` in lib/emulator/openapi/schema.ts
+  // refuses it before the walker runs), so it lands on the INVALID_REQUEST
+  // card below. The one exception is the capture refund: its 400
+  // VALIDATION_ERROR (`structureRefusal` in lib/emulator/openapi/index.ts)
+  // names nothing this catalog has, so it gets the 400 status fallback.
   INVALID_PARAMETER_SYNTAX: {
     meaning: "A field was sent, but not in the format PayPal accepts.",
     cause:
@@ -439,6 +447,9 @@ export function errorIdentifiers(responseBody: string): string[] {
  * gets a miss it can state, not generic advice dressed as specific.
  */
 export function catalogExplanation(code: string): ErrorExplanation | undefined {
+  // Own keys only: CATALOG is an object literal, so an issue named
+  // `constructor` would find Object's member and pass for an explanation.
+  if (!Object.hasOwn(CATALOG, code)) return undefined;
   const entry = CATALOG[code];
   return entry ? { code, ...entry } : undefined;
 }

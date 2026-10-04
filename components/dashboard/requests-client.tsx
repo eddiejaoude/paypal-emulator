@@ -2,7 +2,15 @@
 
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
-import type { ApiLogEntry, ApiLogFilter } from "@/lib/api-log-store";
+import type { ApiLogEntry } from "@/lib/api-log-store";
+import {
+  apiLogFilterHref,
+  apiLogFilterParams,
+  hasApiLogFilter,
+  isIdOnlyFilter,
+  REQUESTS_PATH,
+  type ApiLogFilter,
+} from "@/lib/request-filters";
 import {
   isPaymentRecordKind,
   NO_CALLS_FOR_ID,
@@ -15,11 +23,11 @@ import {
   RESOURCE_SOURCE_LABELS,
   type ResourceRef,
 } from "@/lib/request-correlation";
+import { scenarioById, scenarioOperationFor } from "@/lib/sandbox-scenarios";
 import { buildCurlCommand } from "@/lib/curl";
 import { buildHar, exportFileName } from "@/lib/har";
 import { buildPostmanCollection } from "@/lib/postman";
 import { ERROR_INBOX_HREF } from "@/lib/error-groups";
-import { healthFilterParams } from "@/lib/health-history";
 import { explainPayPalError } from "@/lib/paypal-errors";
 import { fmtTimeWithSeconds, httpStatusClass } from "@/lib/format";
 import { ErrorExplanationCard } from "@/components/dashboard/error-explanation-card";
@@ -81,7 +89,9 @@ function proxyOrigin(): string {
 /**
  * Rebuild a recorded request as a runnable curl command against the proxy.
  * The stored Authorization value is redacted, so the command reads the token
- * from $PAYPAL_ACCESS_TOKEN, which the shell expands — safe to paste anywhere.
+ * from $PAYPAL_ACCESS_TOKEN (or, for the token exchange's Basic credential,
+ * $PAYPAL_CLIENT_ID and $PAYPAL_CLIENT_SECRET), which the shell expands —
+ * safe to paste anywhere.
  */
 function curlFor(log: ApiLogEntry): string {
   return buildCurlCommand({
@@ -109,24 +119,6 @@ function download(fileName: string, text: string, type: string): void {
 
 /** `freshIds` at rest: one shared empty Set, so clearing it never re-renders. */
 const NO_FRESH: ReadonlySet<string> = new Set();
-
-/** The query parameter a filtered list is addressed by, for its links. */
-function filterParams(filter: ApiLogFilter): Record<string, string> {
-  switch (filter.by) {
-    case "resource":
-      return { resource: filter.value };
-    case "requestId":
-      return { requestId: filter.value };
-    case "errorGroup":
-      return { errorGroup: filter.value };
-    case "health":
-      return healthFilterParams({
-        metric: "api",
-        outcome: filter.outcome,
-        range: filter.range,
-      });
-  }
-}
 
 function pretty(text: string): string {
   try {
@@ -197,6 +189,14 @@ function Correlation({
   refs: readonly ResourceRef[];
   rowKeys: Record<string, string>;
 }) {
+  // The scenario the call was sent under, and the Explorer operation it
+  // re-opens in. The proxy only records a scenario that applies to the
+  // call's own method and path, so the operation is always found; a row
+  // from a build that knew a scenario this one does not says so plainly.
+  const scenario = log.scenarioId ? scenarioById(log.scenarioId) : null;
+  const scenarioOperation = scenario
+    ? scenarioOperationFor(scenario, log.method, log.path.split("?")[0] ?? "")
+    : null;
   return (
     <section>
       <SectionLabel as="p" className="mb-1.5">
@@ -229,6 +229,32 @@ function Correlation({
             "Sent with no PayPal-Request-Id, so this call has no idempotency key to group it by."
           )}
         </p>
+        {log.scenarioId && (
+          <p className="text-zinc-400">
+            {scenario && scenarioOperation ? (
+              <>
+                Sent from the API Explorer as the test scenario{" "}
+                <span className="text-zinc-300">{scenario.label}</span>.{" "}
+                <ButtonLink
+                  href={`/dashboard/explorer?op=${encodeURIComponent(scenarioOperation)}&scenario=${encodeURIComponent(scenario.id)}`}
+                  variant="link"
+                  className="text-blue-400 hover:text-blue-300"
+                  aria-label={`Open the test scenario ${scenario.label} in the API Explorer`}
+                >
+                  Open the scenario
+                </ButtonLink>
+              </>
+            ) : (
+              <>
+                Sent as the test scenario{" "}
+                <span className="font-mono text-zinc-300">
+                  {log.scenarioId}
+                </span>
+                , which this version of Studio no longer lists.
+              </>
+            )}
+          </p>
+        )}
         {refs.length === 0 ? (
           <p className="text-zinc-400">
             No order, authorization, capture, refund, subscription or reported
@@ -529,7 +555,7 @@ function ExportToolbar({
           )
         }
         disabled={chosen.length === 0}
-        title="Postman Collection v2.1: runnable once you set PAYPAL_ACCESS_TOKEN"
+        title="Postman Collection v2.1: runnable once you set PAYPAL_ACCESS_TOKEN, or PAYPAL_CLIENT_ID and PAYPAL_CLIENT_SECRET for a token exchange"
       >
         Export Postman
       </Button>
@@ -565,8 +591,8 @@ export function RequestsClient({
    * row's transaction_id (issue #384).
    */
   timelineRowKeys: Record<string, string>;
-  /** The id this list is narrowed to, or null for the newest calls. */
-  filter: ApiLogFilter | null;
+  /** What this list is narrowed to; `{}` for the newest calls. */
+  filter: ApiLogFilter;
   page: number;
   pageSize: number;
   /** Matches in the whole table while filtered; rows on screen otherwise. */
@@ -615,15 +641,20 @@ export function RequestsClient({
   }, [logs, scheduleFade]);
 
   // Which "nothing here" a filtered list is showing. A `?page=` past the end
-  // is a fault in the REQUEST and must not read as "this id matched nothing",
-  // which is a claim about the data (the same distinction the Payments table
-  // draws).
+  // is a fault in the REQUEST and must not read as "these filters matched
+  // nothing", which is a claim about the data (the same distinction the
+  // Payments table draws).
+  const filtered = hasApiLogFilter(filter);
+  const idOnly = isIdOnlyFilter(filter);
   const lastPage = Math.max(1, Math.ceil(total / pageSize));
   const pageOutOfRange = total > 0 && page > lastPage;
-  const filterQuery = filter ? filterParams(filter) : null;
-  const filterHref = filterQuery
-    ? `/dashboard/requests?${new URLSearchParams(filterQuery).toString()}`
-    : "/dashboard/requests";
+  const filterHref = apiLogFilterHref(filter);
+  // An error group alone has its own empty state: the group is the inbox's,
+  // and the way back is there rather than to the whole log.
+  const groupOnly = idOnly && filter.errorGroup !== undefined;
+  // So has a Health count alone: the count outlives the rows, and the way
+  // back is the Health page.
+  const healthOnly = idOnly && filter.health !== undefined;
 
   return (
     <div className="rounded-lg border border-zinc-800 bg-zinc-900">
@@ -690,7 +721,7 @@ export function RequestsClient({
               (pageOutOfRange ? (
                 <EmptyRow
                   colSpan={8}
-                  message={`Page ${page} doesn't exist: this ${filter?.by === "errorGroup" ? "group has" : filter?.by === "health" ? "window has" : "id matched"} ${total} ${total === 1 ? "call" : "calls"} across ${lastPage} ${lastPage === 1 ? "page" : "pages"}.`}
+                  message={`Page ${page} doesn't exist: ${groupOnly ? "this group has" : healthOnly ? "this window has" : idOnly ? "this id matched" : "these filters matched"} ${total} ${total === 1 ? "call" : "calls"} across ${lastPage} ${lastPage === 1 ? "page" : "pages"}.`}
                   hint={
                     <ButtonLink
                       href={filterHref}
@@ -701,7 +732,7 @@ export function RequestsClient({
                     </ButtonLink>
                   }
                 />
-              ) : filter?.by === "errorGroup" ? (
+              ) : groupOnly ? (
                 <EmptyRow
                   colSpan={8}
                   message="No recorded call belongs to this error group now."
@@ -715,7 +746,7 @@ export function RequestsClient({
                     </ButtonLink>
                   }
                 />
-              ) : filter?.by === "health" ? (
+              ) : healthOnly ? (
                 <EmptyRow
                   colSpan={8}
                   // The count outlives the rows: the history keeps fourteen
@@ -731,7 +762,7 @@ export function RequestsClient({
                     </ButtonLink>
                   }
                 />
-              ) : filter ? (
+              ) : idOnly ? (
                 <EmptyRow
                   colSpan={8}
                   // The stated empty state for a correlation lookup: the id
@@ -740,12 +771,36 @@ export function RequestsClient({
                   message={NO_CALLS_FOR_ID}
                   hint={
                     <ButtonLink
-                      href="/dashboard/requests"
+                      href={REQUESTS_PATH}
                       variant="link"
                       className="text-blue-400 hover:text-blue-300"
                     >
                       Clear this filter
                     </ButtonLink>
+                  }
+                />
+              ) : filtered ? (
+                <EmptyRow
+                  colSpan={8}
+                  // Every filter is ANDed, so the way out of an empty answer
+                  // is always fewer or wider filters. The search runs over
+                  // every call Studio keeps, so an older call being gone is
+                  // the one other reason worth naming.
+                  message="No recorded calls match every active filter."
+                  hint={
+                    <>
+                      Remove a filter above, pick a longer time window, or
+                      search for part of an id instead of all of it. Studio
+                      keeps the newest 500 calls, so an older one is no longer
+                      here to find.{" "}
+                      <ButtonLink
+                        href={REQUESTS_PATH}
+                        variant="link"
+                        className="text-blue-400 hover:text-blue-300"
+                      >
+                        Clear all filters
+                      </ButtonLink>
+                    </>
                   }
                 />
               ) : (
@@ -984,15 +1039,15 @@ export function RequestsClient({
           </tbody>
         </table>
       </div>
-      {filter ? (
+      {filtered ? (
         <Pagination
           page={page}
           pageSize={pageSize}
           total={total}
-          basePath="/dashboard/requests"
+          basePath={REQUESTS_PATH}
           label="recorded calls"
           hint="click a row for headers, bodies and what it is correlated with"
-          extraParams={filterParams(filter)}
+          extraParams={apiLogFilterParams(filter)}
         />
       ) : (
         <div className="border-t border-zinc-800 px-5 py-3">

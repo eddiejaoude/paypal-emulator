@@ -139,6 +139,29 @@ export const KNOWN_DRIFT: readonly KnownDriftRecord[] = [
   },
   {
     scenario: ORDERS,
+    step: "create an order with a three-decimal amount",
+    operation: "POST /v2/checkout/orders",
+    entries: [
+      {
+        field: "keyPaths",
+        sandbox: "only sandbox: details[].value",
+        emulator: "only emulator: details[].location",
+        note:
+          "Both surfaces answer 422 UNPROCESSABLE_ENTITY " +
+          "`/purchase_units/@reference_id=='default'/amount/value` " +
+          "DECIMAL_PRECISION, and sandbox's detail echoes " +
+          '`value: "12.345"` and carries no `location` (credentialed run ' +
+          "on 2026-10-02, #748). Sandbox answers every Orders v2 amount " +
+          "422 measured that day with the same four keys, while " +
+          "`amountIssues` in lib/emulator/order-amount.ts writes " +
+          '`location: "body"` on each and `unprocessableAll` in ' +
+          "lib/emulator/wire.ts carries no `value`. Not deliberate. What " +
+          "would close it: #810.",
+      },
+    ],
+  },
+  {
+    scenario: ORDERS,
     step: "create a CAPTURE order paid with a card",
     operation: "POST /v2/checkout/orders",
     entries: [
@@ -213,11 +236,10 @@ export const KNOWN_DRIFT: readonly KnownDriftRecord[] = [
           "Both surfaces answer 422 UNPROCESSABLE_ENTITY `path` " +
           "NOT_PATCHABLE, and sandbox's detail echoes the refused path as " +
           '`value: "/carrier"` (credentialed run on 2026-10-02, #623). Not ' +
-          "deliberate: it is the 422 patch refusals' missing `value` echo " +
-          "#612 tracks on the order, plan and product routes, and " +
-          "`unprocessable` in lib/emulator/wire.ts carries no `value` " +
-          "until that lands. What would close it: #612, extended to the " +
-          "tracker refusal in lib/emulator/handlers/tracking.ts.",
+          "deliberate: #612 echoes the refused input on the order, plan " +
+          "and product patch refusals, and the tracker's `pathRefusal` in " +
+          "lib/emulator/handlers/tracking.ts does not pass one yet. What " +
+          "would close it: #819.",
       },
     ],
   },
@@ -310,7 +332,12 @@ export const KNOWN_DRIFT: readonly KnownDriftRecord[] = [
           "family's vocabulary, not a wrong answer, and renaming it globally " +
           "would break the family that is already right. What would close " +
           "it: a per-family name for an enum violation, measured on more " +
-          "than one enum per family.",
+          "than one enum per family. #692 is a second v1 reading of the " +
+          "same `op` enum: the webhook patch route answers `/0/op " +
+          "MALFORMED_REQUEST_JSON` with `links: []` too. #692 answers it " +
+          "per route, in the webhook handler (`patch.op` is `handlerOwned` " +
+          "in the Webhooks v1 slice), not in the gate: it is still the one " +
+          "enum, so the gate still says INVALID_PARAMETER_VALUE here.",
       },
       {
         field: "links",

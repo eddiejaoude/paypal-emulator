@@ -7,7 +7,7 @@ labels: enhancement
 **What's the developer problem?**
 
 <!-- e.g. "I can't test how my handler reacts to a declined capture without
-     a real card that declines" — the pain first, the solution second. -->
+     a real card that declines". The pain first, the solution second. -->
 
 **Proposed solution**
 

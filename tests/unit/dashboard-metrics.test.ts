@@ -342,6 +342,7 @@ function run(id: string, success: boolean): SyncRun {
     error: success ? null : "PayPal 500",
     counts: { transactions: 3 },
     kind: "sync",
+    trigger: "manual",
   };
 }
 

@@ -5,10 +5,11 @@
  * code (#545): the Server Actions, the emulator's 400 rules, the MCP tools,
  * the Transaction Search filters and the catalog all test against its
  * CURRENCY_CODE, so this table is the contract every one of those sites
- * inherits, except Invoicing v2's `detail.currency_code`. That one rule
- * passes its own case-insensitive INVOICE_CURRENCY_CODE
- * (lib/emulator/handlers/invoicing.ts), measured accepting "usd" in sandbox
- * (PR #259, #265), so the `refuses "usd"` row below does not describe it.
+ * inherits, except the fields sandbox was measured taking "usd" on
+ * (Invoicing v2's `detail.currency_code`, PR #259 and #265; the Orders v2
+ * amount, breakdown and item money, #741). Those pass the case-blind
+ * CURRENCY_CODE_ANY_CASE instead, so the `refuses "usd"` row below does not
+ * describe them.
  * Three upper-case letters and nothing more: not a supported currency list,
  * and nothing that is not a string.
  */

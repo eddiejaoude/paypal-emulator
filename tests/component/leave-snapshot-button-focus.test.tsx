@@ -12,7 +12,7 @@
  * fails if the button is not passed as its own to `settledFocusIsFree`.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { SyncResult } from "@/app/actions/sync";
 import { LeaveSnapshotButton } from "@/components/layout/leave-snapshot-button";
@@ -66,6 +66,10 @@ describe("leave snapshot focus at settle (#577)", () => {
     pending.resolve({ success: true });
 
     await screen.findByRole("button", { name: LEAVE_SNAPSHOT_ACTION });
+    // The button coming back is the settled commit, which can reach the DOM
+    // before the restore effect on `isPending` runs (#743). Flush it, so the
+    // assertion checks that effect's decision and not the moment before it.
+    await act(async () => {});
     expect(document.activeElement).toBe(elsewhere);
   });
 
@@ -78,6 +82,8 @@ describe("leave snapshot focus at settle (#577)", () => {
     pending.resolve({ success: false, error: "Studio could not switch." });
 
     await screen.findByRole("alert");
+    // Same settled commit as above: flush the restore effect first (#743).
+    await act(async () => {});
     expect(document.activeElement).toBe(elsewhere);
   });
 });

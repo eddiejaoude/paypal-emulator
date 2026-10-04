@@ -54,8 +54,11 @@ const RAW = `https://raw.githubusercontent.com/${UPSTREAM_REPO}/${SPEC_COMMIT}/o
 /**
  * The emulated surface, spec by spec: every (method, path template) that
  * `lib/emulator/handlers/router.ts` routes and PayPal publishes a contract
- * for. Adding a route to the router means adding it here — the vendored
- * slice is what makes it validated.
+ * for. Adding a route to the router means adding it here. `operations` is
+ * what is SERVED: the Explorer catalog marks those operations emulated.
+ * `operations` less `ungatedOperations`, on a slice that is not
+ * `gate: false` as a whole, is what is VALIDATED: the vendored slice is what
+ * the pre-dispatch gate checks a request against.
  *
  * Be precise about what guards that, because the imprecise version is what
  * issue #222 was: `tests/unit/emulator-openapi.test.ts` holds TWO lists —
@@ -79,11 +82,14 @@ const RAW = `https://raw.githubusercontent.com/${UPSTREAM_REPO}/${SPEC_COMMIT}/o
  *                           chain reads. Webhooks Management publishes no
  *                           such operation at all — the cert is served from
  *                           PayPal's REST host outside that document.
- *   The five further dispute actions the router serves — provide-evidence,
- *                           send-message, make-offer, accept-offer,
- *                           escalate — are published, but Disputes v1 is
- *                           ungated wholesale (`gate: false` below), so
- *                           vendoring them would buy no validation.
+ *
+ * The five further dispute actions the router serves (provide-evidence,
+ * send-message, make-offer, accept-offer, escalate) ARE listed, in the
+ * Disputes v1 slice below. That slice is ungated wholesale, so vendoring
+ * them buys no validation; what it buys is the Explorer catalog's
+ * `emulated: true`, which `catalogOf` reads from this same list. Leaving
+ * them out told the Explorer the emulator could not serve routes it does
+ * (#695).
  *
  * tests/unit/emulator-openapi.test.ts lists every ungated route one by one,
  * with the reason on each row, so the operation count above cannot imply a
@@ -181,6 +187,31 @@ const SLICES = [
     file: "payments_payment_v2.json",
     out: "payments_payment_v2",
     docs: "https://developer.paypal.com/api/payments/v2",
+    // `find-eligible-methods` is vendored for the record, served, and NOT
+    // gated (`ungatedOperations`), because sandbox does not answer its schema
+    // violations with the `INVALID_REQUEST` envelope the rest of this
+    // document pins. Measured credentialed against api-m.sandbox.paypal.com
+    // on 2026-10-01 (#619):
+    //
+    //   customer.country_code "USA" → 400 {"name":"VALIDATION_ERROR",
+    //     "message":"Invalid request. See details.",
+    //     "details":[{"field":"customer.country_code",
+    //                 "issue":"INVALID_STRING_LENGTH"},
+    //                {"field":"customer.country_code",
+    //                 "issue":"INVALID_PARAMETER_SYNTAX"}], …}
+    //   purchase_units []        → 400 VALIDATION_ERROR
+    //     `eligibility_purchase_unit_requests` INVALID_ARRAY_LENGTH
+    //   purchase_units "x"       → 400 INVALID_REQUEST `purchase_units`
+    //     MALFORMED_REQUEST_JSON
+    //
+    // Two envelopes, dotted field paths, and field names that are not the
+    // document's (`eligibility_purchase_unit_requests`). Gating the operation
+    // would answer all three `INVALID_REQUEST` with `/customer/country_code`
+    // style pointers, which is the wrong envelope on the first two, so
+    // lib/emulator/handlers/payments.ts owns its refusals, as Disputes v1 and
+    // Payouts v1 handlers own theirs. Vendoring it anyway is what marks it
+    // served in the API Explorer catalog, which reads this list.
+    ungatedOperations: [["post", "/v2/payments/find-eligible-methods"]],
     operations: [
       ["get", "/v2/payments/authorizations/{authorization_id}"],
       ["post", "/v2/payments/authorizations/{authorization_id}/capture"],
@@ -188,6 +219,7 @@ const SLICES = [
       ["get", "/v2/payments/captures/{capture_id}"],
       ["post", "/v2/payments/captures/{capture_id}/refund"],
       ["get", "/v2/payments/refunds/{refund_id}"],
+      ["post", "/v2/payments/find-eligible-methods"],
     ],
   },
   {
@@ -301,14 +333,23 @@ const SLICES = [
     // lib/emulator/handlers/disputes.ts already does (tests/unit/
     // dispute-store.test.ts asserts it). Gating this slice would put the
     // wrong envelope name on a real API, so dispute requests stay validated
-    // by their handlers and the slice is here for the record — and for the
-    // day PayPal wires `error_400` into these responses.
+    // by their handlers and the slice is here for the record, for the day
+    // PayPal wires `error_400` into these responses, and for the Explorer:
+    // every action the router serves is listed so the catalog marks it
+    // `emulated`, the same list deciding both (#695). provide-evidence and
+    // send-message publish multipart bodies, which an ungated slice may
+    // vendor (see `sliceOf`).
     gate: false,
     operations: [
       ["get", "/v1/customer/disputes"],
       ["get", "/v1/customer/disputes/{id}"],
       ["post", "/v1/customer/disputes/{id}/accept-claim"],
       ["post", "/v1/customer/disputes/{id}/adjudicate"],
+      ["post", "/v1/customer/disputes/{id}/provide-evidence"],
+      ["post", "/v1/customer/disputes/{id}/send-message"],
+      ["post", "/v1/customer/disputes/{id}/make-offer"],
+      ["post", "/v1/customer/disputes/{id}/accept-offer"],
+      ["post", "/v1/customer/disputes/{id}/escalate"],
     ],
   },
   {
@@ -344,9 +385,23 @@ const SLICES = [
     // answers both readings. Unlike the Orders v2 entry above, this one
     // reaches one route: the endpoint patch is the only operation in this
     // document that vendors `patch_request`.
+    //
+    // `patch.op` too, since #692. The gate answered an `op` outside the
+    // enum (`42`, `"banana"`, `"Replace"`) `/0/op INVALID_PARAMETER_VALUE`
+    // with an information link; sandbox answers every one of them
+    // `400 /0/op MALFORMED_REQUEST_JSON` with `links: []`, the
+    // deserializer's refusal, and checks it on every member before applying
+    // any (credentialed, 2026-10-02: `42` in three probe rounds, the two
+    // strings in one, the same answer every time). The type and the
+    // enum go, and the handler re-states both. `required: ["op"]` sits on
+    // the `patch` object rather than on the property, so it stays, and a
+    // member with no `op` is still the gate's `/0/op
+    // MISSING_REQUIRED_PARAMETER`, where sandbox answers the legacy
+    // INVALID_WEBHOOK_PATCH_REQUEST: #760 tracks that row.
     handlerOwned: [
       ["patch", "from"],
       ["patch", "path"],
+      ["patch", "op"],
     ],
     operations: [
       ["post", "/v1/notifications/webhooks"],
@@ -869,11 +924,11 @@ function resolvedRequestBody(doc, operation, id) {
  * `resolvedRequestBody` above owns what `null` means and what throws. What is
  * decided here is the vendored shape: a schema pruned to the gate's keyword
  * set, or the media types themselves for a body PayPal publishes only in
- * another one. Disputes v1 accepts `multipart/form-data` on accept-claim and
- * nothing else, so the slice says "there is a body here and it is not JSON"
- * where it used to say "there is no body". The gate validates JSON, so
- * `sliceOf` refuses that answer on a GATED slice rather than skipping the
- * body quietly.
+ * another one. Disputes v1 accepts `multipart/form-data` and nothing else on
+ * accept-claim, provide-evidence and send-message, so the slice says "there
+ * is a body here and it is not JSON" where it used to say "there is no
+ * body". The gate validates JSON, so `sliceOf` refuses that answer on a
+ * GATED slice rather than skipping the body quietly.
  */
 export function requestBodyOf(doc, operation, needed, id) {
   const resolved = resolvedRequestBody(doc, operation, id);
@@ -941,6 +996,27 @@ function envelopeOf(doc, slice) {
 export function sliceOf(doc, slice) {
   const needed = new Set();
   const paths = {};
+  // An operation the router serves inside a gated family whose sandbox answers
+  // refuse it in another envelope. It is vendored, so the Explorer catalog
+  // marks it served, and it carries `gate: false`, so
+  // lib/emulator/openapi/index.ts leaves it to its handler. Each slice's note
+  // says what was measured.
+  const ungated = new Set(
+    (slice.ungatedOperations ?? []).map(
+      ([method, template]) => `${method} ${template}`,
+    ),
+  );
+  for (const key of ungated) {
+    if (
+      !slice.operations.some(
+        ([method, template]) => `${method} ${template}` === key,
+      )
+    ) {
+      throw new Error(
+        `${slice.file}: ungated ${key} is not one of the slice's operations`,
+      );
+    }
+  }
   for (const [method, template] of slice.operations) {
     const pathItem = doc.paths?.[template];
     const operation = pathItem?.[method];
@@ -954,14 +1030,15 @@ export function sliceOf(doc, slice) {
     // The gate speaks JSON, so a gated operation whose body is published in
     // some other media type would be dispatched with nothing validating it —
     // the same hole a null body was (#257), one media type along. Disputes
-    // v1's accept-claim is the one such operation, and its slice is not
-    // gated; a gated family that grows one fails the refresh here, where a
-    // person decides whether the handler owns that body or the route leaves
-    // the emulated surface.
-    if (requestBody?.mediaTypes !== undefined && slice.gate !== false) {
+    // v1's accept-claim, provide-evidence and send-message are the three such
+    // operations, and their slice is not gated; a gated family that grows
+    // one fails the refresh here, where a person decides whether the handler
+    // owns that body or the route leaves the emulated surface.
+    const gated = slice.gate !== false && !ungated.has(`${method} ${template}`);
+    if (requestBody?.mediaTypes !== undefined && gated) {
       throw new Error(
         `${id} publishes its body as ${requestBody.mediaTypes.join(", ")} ` +
-          `and this slice is gated, but the pre-dispatch gate validates ` +
+          `and this operation is gated, but the pre-dispatch gate validates ` +
           `application/json, so the route would report as gated with nothing ` +
           `checking its body`,
       );
@@ -970,6 +1047,7 @@ export function sliceOf(doc, slice) {
     paths[template][method] = {
       parameters: parametersOf(doc, pathItem, operation, needed),
       requestBody,
+      ...(slice.gate !== false && !gated ? { gate: false } : {}),
     };
   }
 
@@ -1012,8 +1090,8 @@ export function sliceOf(doc, slice) {
   // deletes and which handler stands in for them, or points at the note
   // that says it: the Products v1 entry defers to the earlier v1 patch
   // notes rather than repeating them, and so does the Webhooks Management
-  // v1 entry for `patch.from`, while its `patch.path` carries a note of its
-  // own (#613).
+  // v1 entry for `patch.from`, while its `patch.path` and `patch.op` carry
+  // notes of their own (#613, #692).
   for (const [schemaName, property] of slice.handlerOwned ?? []) {
     const target = declaredProperty(schemas[schemaName], property);
     if (target === undefined || Object.keys(target).length === 0) {
@@ -1160,9 +1238,12 @@ export function catalogRequestBodyOf(doc, operation, needed, id) {
  * the emulator's slice leaves behind — including the operations the emulator
  * does not route, which is most of the point.
  *
- * `emulated` comes from the slice's own `operations` list, the same list that
- * decides what is validated, so the Explorer's "this one needs the PayPal
- * sandbox" cannot drift from what the emulator actually serves.
+ * `emulated` comes from the slice's own `operations` list, the list of what
+ * the emulator serves, so the Explorer's "this one needs the PayPal sandbox"
+ * cannot drift from what the emulator actually serves. That list less
+ * `ungatedOperations` (and nothing on a `gate: false` slice) is what the
+ * pre-dispatch gate validates; an operation can be served without being
+ * validated, never the other way round.
  */
 function catalogOf(doc, slice) {
   const routed = new Set(
@@ -1245,9 +1326,9 @@ const README = (
 The request contracts \`lib/emulator/openapi/\` validates emulated requests
 against, sliced out of PayPal's published OpenAPI documents. Not every
 emulated request meets one: two of the families below are vendored with their
-gate off (see Deliberate omissions), and some routes the emulator serves have
-no slice here at all, either because PayPal publishes no contract for them or
-because slicing one would buy nothing while their family is ungated.
+gate off, one operation is vendored with its own gate off (see Deliberate
+omissions), and some routes the emulator serves have
+no slice here at all, because PayPal publishes no contract for them.
 \`tests/unit/emulator-openapi.test.ts\` lists every ungated route with its
 reason.
 
@@ -1289,11 +1370,12 @@ inferred from a missing key: \`null\` when the operation publishes no body at
 all, \`{ schema }\` for the \`application/json\` schema this gate validates
 against, and \`{ mediaTypes }\` for a body PayPal publishes only in some
 other type. The third answer belongs to an ungated slice alone, and
-\`POST /v1/customer/disputes/{id}/accept-claim\` (\`multipart/form-data\`) is
-the only operation with it at this pin: \`npm run paypal:vendor\` fails
-rather than let a gated family vendor a body the gate would skip, and it
-fails the same way on an \`application/json\` entry that carries no schema,
-because a route cannot report as gated while nothing checks its body.
+\`POST /v1/customer/disputes/{id}/accept-claim\`, \`…/provide-evidence\` and
+\`…/send-message\` (\`multipart/form-data\`) are the only operations with it
+at this pin: \`npm run paypal:vendor\` fails rather than let a gated family
+vendor a body the gate would skip, and it fails the same way on an
+\`application/json\` entry that carries no schema, because a route cannot
+report as gated while nothing checks its body.
 
 The API Explorer's catalog records the same fact in its own vocabulary,
 \`requestBody.kind: "json" | "unsupported"\` with the media types named
@@ -1333,8 +1415,18 @@ gate only has to know whether there is a schema to walk.
   was briefly gated on the strength of its 400 responses' *description*
   matching \`error_400\`'s; a description is boilerplate prose and binds
   nothing, and the credentialed run above is what settled it.
-  \`POST /v1/customer/disputes/{id}/accept-claim\` has no body schema here
-  for a second reason: PayPal publishes only \`multipart/form-data\` for it.
+  \`POST /v1/customer/disputes/{id}/accept-claim\`, \`…/provide-evidence\`
+  and \`…/send-message\` have no body schema here for a second reason:
+  PayPal publishes only \`multipart/form-data\` for them.
+- **\`POST /v2/payments/find-eligible-methods\`, on its own.** It sits in
+  the gated Payments v2 slice with \`gate: false\` on the operation, so the
+  Explorer catalog marks it served while the pre-dispatch gate leaves it to
+  \`lib/emulator/handlers/payments.ts\`. Sandbox answers its field rules
+  \`VALIDATION_ERROR\` with dotted field paths (\`customer.country_code\`)
+  and names of its own (\`eligibility_purchase_unit_requests\`), and its
+  structural refusals \`INVALID_REQUEST\` \`MALFORMED_REQUEST_JSON\`
+  (#619, measured 2026-10-01). The gate would answer every one of them
+  \`INVALID_REQUEST\` with JSON pointers.
 - **\`order_tracker_request.capture_id\`'s width and prefix.** It keeps
   \`required\` and \`type\` and loses \`minLength: 1\`, \`maxLength: 50\` and
   \`^[a-zA-Z0-9]*$\`, for the reason parameter patterns go: the emulator's
@@ -1447,9 +1539,10 @@ Keys kept on a schema node: the slices' validation set (\`$ref\`, \`type\`,
 is invented.
 
 \`emulated\` is the one derived field, and it is derived from the \`operations\`
-list in \`scripts/vendor-openapi.mjs\`, the same list that decides which
-requests the emulator validates, so it cannot claim coverage the emulator
-does not have.
+list in \`scripts/vendor-openapi.mjs\`, the list of what the emulator serves,
+so it cannot claim coverage the emulator does not have. Being served is not
+being validated: the pre-dispatch gate checks that list less a slice's
+\`ungatedOperations\`, and nothing on a slice that is \`gate: false\` as a whole.
 
 ## What is deliberately not here
 

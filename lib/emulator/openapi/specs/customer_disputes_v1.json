@@ -114,10 +114,185 @@
           }
         }
       }
+    },
+    "/v1/customer/disputes/{id}/provide-evidence": {
+      "post": {
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "mediaTypes": ["multipart/form-data"]
+        }
+      }
+    },
+    "/v1/customer/disputes/{id}/send-message": {
+      "post": {
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "mediaTypes": ["multipart/form-data"]
+        }
+      }
+    },
+    "/v1/customer/disputes/{id}/make-offer": {
+      "post": {
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "schema": {
+            "$ref": "#/components/schemas/make_offer"
+          }
+        }
+      }
+    },
+    "/v1/customer/disputes/{id}/accept-offer": {
+      "post": {
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "schema": {
+            "$ref": "#/components/schemas/accept_offer"
+          }
+        }
+      }
+    },
+    "/v1/customer/disputes/{id}/escalate": {
+      "post": {
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "schema": {
+            "$ref": "#/components/schemas/escalate"
+          }
+        }
+      }
     }
   },
   "components": {
     "schemas": {
+      "accept_offer": {
+        "type": "object",
+        "properties": {
+          "note": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000,
+            "pattern": "^(.|\\r?\\n)*$"
+          }
+        }
+      },
+      "address_details": {
+        "type": "object",
+        "properties": {
+          "street_number": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "street_name": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "street_type": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "delivery_service": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "building_name": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "sub_building": {
+            "type": "string",
+            "maxLength": 100
+          }
+        }
+      },
+      "address_portable": {
+        "type": "object",
+        "properties": {
+          "address_line_1": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "address_line_2": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "address_line_3": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "admin_area_4": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "admin_area_3": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "admin_area_2": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "admin_area_1": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "postal_code": {
+            "type": "string",
+            "maxLength": 60
+          },
+          "country_code": {
+            "$ref": "#/components/schemas/country_code"
+          },
+          "address_details": {
+            "$ref": "#/components/schemas/address_details"
+          }
+        },
+        "required": ["country_code"]
+      },
       "adjudicate": {
         "type": "object",
         "properties": {
@@ -130,6 +305,85 @@
           }
         },
         "required": ["adjudication_outcome"]
+      },
+      "buyer_escalation_reason": {},
+      "country_code": {
+        "type": "string",
+        "maxLength": 2,
+        "minLength": 2,
+        "pattern": "^([A-Z]{2}|C2)$"
+      },
+      "currency_code": {
+        "type": "string",
+        "minLength": 3,
+        "maxLength": 3
+      },
+      "escalate": {
+        "type": "object",
+        "properties": {
+          "note": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000,
+            "pattern": "^(.|\\r?\\n)*$"
+          },
+          "buyer_escalation_reason": {
+            "$ref": "#/components/schemas/buyer_escalation_reason"
+          }
+        }
+      },
+      "make_offer": {
+        "type": "object",
+        "properties": {
+          "note": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000,
+            "pattern": "^(.|\\r?\\n)*$"
+          },
+          "offer_amount": {
+            "$ref": "#/components/schemas/money"
+          },
+          "return_shipping_address": {
+            "$ref": "#/components/schemas/address_portable"
+          },
+          "invoice_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 127,
+            "pattern": "^.*$"
+          },
+          "offer_type": {
+            "$ref": "#/components/schemas/offer_type"
+          }
+        },
+        "required": ["note", "offer_type"]
+      },
+      "money": {
+        "type": "object",
+        "properties": {
+          "currency_code": {
+            "$ref": "#/components/schemas/currency_code"
+          },
+          "value": {
+            "type": "string",
+            "maxLength": 32,
+            "pattern": "^((-?[0-9]+)|(-?([0-9]+)?[.][0-9]+))$"
+          }
+        },
+        "required": ["currency_code", "value"]
+      },
+      "offer_type": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 255,
+        "pattern": "^[0-9A-Z_]+$",
+        "enum": [
+          "REFUND",
+          "REFUND_WITH_RETURN",
+          "REFUND_WITH_REPLACEMENT",
+          "REPLACEMENT_WITHOUT_REFUND"
+        ]
       }
     }
   }

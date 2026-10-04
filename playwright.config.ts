@@ -295,7 +295,10 @@ const dedicatedProjects = [
   {
     name: "tunnel",
     port: TUNNEL_PORT,
-    testMatch: /webhook-tunnel-verification\.spec\.ts/,
+    // dashboard-freshness rides this server because it is the one with both
+    // halves of #334: a PayPal that verifies a capture delivery, and one that
+    // answers the plans and endpoints a returning tab re-syncs.
+    testMatch: /(webhook-tunnel-verification|dashboard-freshness)\.spec\.ts/,
   },
   {
     name: "sandbox",
@@ -659,6 +662,10 @@ const suite = defineConfig({
         // belt and braces — and it is what keeps the first-run gate quiet.
         STUDIO_OFFLINE: "1",
         STUDIO_FORWARD_URL: "",
+        // Every synced type is due the moment it is stamped, so the chip's
+        // refusal to call PayPal on its own offline is what sync-indicator
+        // .spec.ts actually observes, rather than nothing being due (#334).
+        STUDIO_RESUME_SYNC_DUE_MS: "0",
         STUDIO_MOCK_URL: `http://127.0.0.1:${PORT}/api/mock`,
         // Catalog "Save" writes here (throwaway dir), never the real
         // paypal.catalog.ts the repo commits.
@@ -793,6 +800,9 @@ const suite = defineConfig({
         STUDIO_PAYPAL_API_BASE: `http://127.0.0.1:${FAKE_PAYPAL_PORT}`,
         STUDIO_TUNNEL_WEBHOOK_ID: "WH-E2E-TUNNEL",
         STUDIO_FORWARD_URL: SINK_HOOK_URL,
+        // Two seconds instead of five minutes, so dashboard-freshness.spec.ts
+        // can see a returning tab re-sync an overdue type (#334).
+        STUDIO_RESUME_SYNC_DUE_MS: "2000",
         STUDIO_MOCK_URL: `http://127.0.0.1:${TUNNEL_PORT}/api/mock`,
         STUDIO_CATALOG_FILE: ".studio-tunnel/paypal.catalog.generated.ts",
       },

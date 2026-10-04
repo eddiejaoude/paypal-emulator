@@ -39,7 +39,12 @@ import {
 import { getVaultTokenById } from "@/lib/vault-store";
 import { mintPaymentToken } from "@/lib/emulator/handlers/vault";
 import { openDisputeForOrder } from "@/lib/emulator/handlers/open-dispute";
-import { amountIssues, amountSyntaxDetails } from "@/lib/emulator/order-amount";
+import {
+  amountIssues,
+  amountSyntaxDetails,
+  MONEY_VALUE,
+  withUpperCaseCurrencies,
+} from "@/lib/emulator/order-amount";
 import {
   getPurchaseUnit,
   setPurchaseUnit,
@@ -54,7 +59,6 @@ import {
   captureStatusFor,
 } from "@/lib/emulator/handlers/payment-objects";
 import {
-  AMOUNT_VALUE,
   currencyCode,
   invalid,
   matches,
@@ -83,10 +87,12 @@ import {
   type UnprocessableDetail,
 } from "@/lib/emulator/wire";
 import { WEBHOOK_EVENTS } from "@/types";
+import { CURRENCY_CODE_ANY_CASE } from "@/lib/money";
 import type { Order } from "@/types";
 import { nowIso } from "@/lib/now";
 import { sleep } from "@/lib/sleep";
 import { documentedBody } from "@/lib/emulator/openapi";
+import { echoValue } from "@/lib/emulator/openapi/schema";
 
 /**
  * How PayPal addresses one purchase unit in an error path — by its own
@@ -122,18 +128,27 @@ function purchaseUnitDetails(raw: unknown): Array<ValidationDetail | null> {
 
   const amount = asObject(unit.amount);
   return [
+    // PayPal's own money pattern, not the two-decimal AMOUNT_VALUE: sandbox
+    // passes any well-formed decimal through its 400 rules and answers the
+    // value at 422 instead (credentialed, 2026-10-02, #748): "12.345" is
+    // DECIMAL_PRECISION, "-5.00" CANNOT_BE_ZERO_OR_NEGATIVE and ".5" a 201,
+    // while "1,00" and "abc" stay 400 INVALID_PARAMETER_SYNTAX. The 422s
+    // are amountIssues' in lib/emulator/order-amount.ts.
     moneyValue(
       `${at}/amount/value`,
       amount.value,
-      AMOUNT_VALUE,
-      'The order amount, as a numeric string with at most two decimal places, e.g. "25.00".',
+      MONEY_VALUE,
+      'The order amount, as a numeric string, e.g. "25.00".',
       SHAPE_NAMED_ISSUES,
     ),
+    // Either case: sandbox creates `"usd"` and `"Usd"` and reads both back
+    // `"USD"` (#741, credentialed), which withUpperCaseCurrencies mirrors.
     currencyCode(
       `${at}/amount/currency_code`,
       amount.currency_code,
       'The three-character ISO-4217 currency code, e.g. "USD".',
       SHAPE_NAMED_ISSUES,
+      CURRENCY_CODE_ANY_CASE,
     ),
     ...amountSyntaxDetails(unit, at),
   ];
@@ -142,7 +157,8 @@ function purchaseUnitDetails(raw: unknown): Array<ValidationDetail | null> {
 /**
  * The 422 money rules for every purchase unit in a request: each unit's own
  * sums, plus the one PayPal applies ACROSS units — an order may not mix
- * currencies, whichever unit the second one appears in.
+ * currencies, whichever unit the second one appears in. `units` have been
+ * through withUpperCaseCurrencies, so `usd` beside `USD` is one currency.
  */
 function purchaseUnitIssues(units: unknown[]): UnprocessableDetail[] {
   const issues = units.flatMap((raw) => {
@@ -518,8 +534,10 @@ export async function handleCreateOrder(body: Json): Promise<EmulatorResponse> {
 
   // The money rules real integrations trip over: a breakdown whose parts do
   // not add up to the total, items whose line totals do not add up to
-  // item_total or tax_total, a second currency anywhere in the order.
-  const issues = purchaseUnitIssues(units);
+  // item_total or tax_total, a second currency anywhere in the order. They
+  // and everything stored read the codes upper-cased, as sandbox does.
+  const canonical = units.map((raw) => withUpperCaseCurrencies(asObject(raw)));
+  const issues = purchaseUnitIssues(canonical);
   if (issues.length > 0) return unprocessableAll(issues);
 
   const parsed = readPaymentSource(body);
@@ -528,7 +546,7 @@ export async function handleCreateOrder(body: Json): Promise<EmulatorResponse> {
   const source = resolved?.source ?? null;
 
   const intent = body.intent === "AUTHORIZE" ? "AUTHORIZE" : "CAPTURE";
-  const amountObj = asObject(asObject(units[0]).amount);
+  const amountObj = asObject(asObject(canonical[0]).amount);
   const value = String(amountObj.value);
   const currency = String(amountObj.currency_code);
 
@@ -563,7 +581,7 @@ export async function handleCreateOrder(body: Json): Promise<EmulatorResponse> {
   rememberApprovalContext(id, body.application_context);
   if (source) rememberPaymentSource(id, source);
 
-  const detail = detailOf(asObject(units[0]));
+  const detail = detailOf(asObject(canonical[0]));
   setPurchaseUnit(id, detail);
 
   // Single-step: the instrument is in hand, so PayPal captures or
@@ -1001,9 +1019,16 @@ function applyOperation(
   if (typeof operation.path !== "string") {
     // `path`, not `/0/path`: sandbox names the FIELD here and not its
     // position in the document (#418, measured), which is the same shape its
-    // other patch refusals wear on this route.
+    // other patch refusals wear on this route. It also echoes the offending
+    // input as a string, `value: "42"` for `path: 42` (the credentialed run
+    // of 2026-10-01 at 3e2daec, the #318 run that #612 records), the same
+    // way the gate's walker echoes a value it refuses. The two
+    // string-pointer refusals in `resolveTarget` (no leading `/`, a unit
+    // segment `UNIT_SELECTOR` rejects) carry no `value` because no run has
+    // sent them to sandbox: a measurement gap, not an oversight.
     return unprocessable("INVALID_JSON_POINTER_FORMAT", POINTER_FORMAT, {
       field: "path",
+      value: echoValue(operation.path),
       location: "body",
     });
   }
@@ -1305,6 +1330,9 @@ export async function handlePatchOrder(
     ...shippingDetails(draft.unit, at),
   ]);
   if (refusal) return refusal;
+  // Upper-cased after the 400 rules, so a refusal echoes the code as sent,
+  // and before the 422 rules and the store, as on create.
+  draft.unit = withUpperCaseCurrencies(draft.unit);
 
   const issues = [
     ...purchaseUnitIssues([draft.unit]),

@@ -44,7 +44,7 @@ export default defineCatalog({
   plans: {
     "pro-monthly": {
       product: "studio-pro",
-      name: "Pro — Monthly",
+      name: "Pro monthly",
       interval: { unit: "MONTH", count: 1 },
       prices: { USD: 20, EUR: 19 }, // two PayPal plans
       trial: { days: 14, price: 0 }, // free 14-day trial
@@ -111,7 +111,7 @@ Because apply knows what it last did, `plan` distinguishes an unapplied file edi
 ~ update price of pro-monthly@USD
     25.00 → 20.00 USD (same id)
 ~ update name of pro-annual@USD
-    name: "Pro — Yearly" → "Pro — Annual"
+    name: "Pro yearly" → "Pro annual"
 ↻ activate plan pro-monthly@EUR (INACTIVE here)
 ```
 

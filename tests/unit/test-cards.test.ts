@@ -179,7 +179,7 @@ describe("rejectionTriggerFor", () => {
 
   it("takes the first field that carries a trigger", () => {
     const found = rejectionTriggerFor(["CCREJECT-IF", "CCREJECT-LS"]);
-    expect(found?.description).toBe("INSUFFICIENT_FUNDS");
+    expect(found?.meaning).toBe("INSUFFICIENT_FUNDS");
   });
 
   it("skips empty and absent fields instead of matching on them", () => {

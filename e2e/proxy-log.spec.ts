@@ -22,6 +22,8 @@ import { SAMPLE_ORDERS, SAMPLE_RETRY_REQUEST_ID } from "@/lib/sample-ids";
  * mint a real token and send it, exactly as an SDK pointed at the proxy would.
  *
  * @action replayRecordedRequest
+ * @action saveRequestViewAction
+ * @action deleteRequestViewAction
  * @route /api/paypal/[...path]
  * @route /api/studio/requests/seen
  */
@@ -282,6 +284,22 @@ test.describe("Recording API proxy", () => {
         rows.filter({ hasText: `/v2/checkout/orders/${id}/capture` }),
       ).toHaveCount(1);
     }
+
+    // Beside an id the header names the id and the group is a chip, named by
+    // the failure it stands for rather than by its handle, a hash nobody can
+    // read.
+    const handle = new URL(page.url()).searchParams.get("errorGroup") ?? "";
+    await page.goto(
+      `/dashboard/requests?resource=${ids[0]}&errorGroup=${handle}`,
+    );
+    await expect(page.getByText("Calls that named one resource")).toBeVisible();
+    const chips = page.getByRole("list", { name: "Active filters" });
+    await expect(
+      chips.getByText(
+        /POST \/v2\/checkout\/orders\/\{id\}\/capture on the .+: HTTP 422 ORDER_NOT_APPROVED/,
+      ),
+    ).toBeVisible();
+    await expect(chips).not.toContainText(handle);
   });
 
   test("an error group link that names no group says so and offers the inbox", async ({
@@ -723,6 +741,105 @@ test.describe("Correlating calls with a resource", () => {
   });
 });
 
+test.describe("Searching and filtering the request log", () => {
+  // The seeded capture PayPal refused because the buyer had not approved the
+  // order: a failed call with an error code, a debug id and an endpoint of
+  // its own, so every filter below can find it without depending on what
+  // another spec in this project recorded.
+  const CAPTURE_PATH = `/v2/checkout/orders/${SAMPLE_ORDERS.chenCaptured}/capture`;
+  const SAMPLE_DEBUG_ID = "mock-SAMPLE0422";
+
+  test("filters compose in the URL, survive a reload and clear from the keyboard", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/requests");
+    const filters = page.getByRole("region", { name: "Search and filter" });
+    await filters.getByLabel("Status", { exact: true }).selectOption("failed");
+    await filters
+      .getByLabel("Error code", { exact: true })
+      .fill("order_not_approved");
+    await filters.getByLabel("Endpoint", { exact: true }).fill(CAPTURE_PATH);
+    await filters.getByLabel("Endpoint", { exact: true }).press("Enter");
+
+    await expect(page).toHaveURL(
+      `/dashboard/requests?status=failed&endpoint=${encodeURIComponent(CAPTURE_PATH)}&errorCode=order_not_approved`,
+    );
+    const rows = page.locator("tbody tr");
+    await expect(rows.filter({ hasText: SAMPLE_DEBUG_ID })).toHaveCount(1);
+    // The successful capture of the same order shares the endpoint and is
+    // kept out by the status and the error code together.
+    await expect(rows.filter({ hasText: "201" })).toHaveCount(0);
+
+    // A reload asks the same question again: the URL is the filter.
+    await page.reload();
+    await expect(filters.getByLabel("Endpoint", { exact: true })).toHaveValue(
+      CAPTURE_PATH,
+    );
+    await expect(rows.filter({ hasText: SAMPLE_DEBUG_ID })).toHaveCount(1);
+
+    // One chip per filter, each removable on its own.
+    await filters
+      .getByRole("link", { name: "Remove the status filter" })
+      .press("Enter");
+    await expect(page).toHaveURL(
+      `/dashboard/requests?endpoint=${encodeURIComponent(CAPTURE_PATH)}&errorCode=order_not_approved`,
+    );
+    await expect(rows.filter({ hasText: SAMPLE_DEBUG_ID })).toHaveCount(1);
+
+    await filters
+      .getByRole("link", { name: "Clear all filters" })
+      .press("Enter");
+    await expect(page).toHaveURL("/dashboard/requests");
+    await expect(filters.getByLabel("Endpoint", { exact: true })).toHaveValue(
+      "",
+    );
+  });
+
+  test("a filter nothing matches says how to broaden it, and passes the audit", async ({
+    page,
+  }) => {
+    const url = "/dashboard/requests?q=no-call-ever-said-this-354&since=15m";
+    await page.goto(url);
+    await expect(
+      page.getByText("No recorded calls match every active filter."),
+    ).toBeVisible();
+    await expect(
+      page.getByText(/Remove a filter above, pick a longer time window/),
+    ).toBeVisible();
+    await expectNoSeriousA11yViolations(page, url);
+  });
+
+  test("a saved view keeps the filters under a name, and can be deleted", async ({
+    page,
+  }) => {
+    await page.goto(`/dashboard/requests?debugId=${SAMPLE_DEBUG_ID}`);
+    const filters = page.getByRole("region", { name: "Search and filter" });
+    await filters
+      .getByLabel("Save these filters as a view", { exact: true })
+      .fill("Refused sample capture");
+    await filters.getByRole("button", { name: "Save view" }).click();
+    const view = filters.getByRole("link", { name: "Refused sample capture" });
+    await expect(view).toBeVisible();
+
+    await filters.getByRole("link", { name: "Clear all filters" }).click();
+    await expect(page).toHaveURL("/dashboard/requests");
+    await view.click();
+    await expect(page).toHaveURL(
+      `/dashboard/requests?debugId=${SAMPLE_DEBUG_ID}`,
+    );
+    await expect(
+      page.locator("tbody tr").filter({ hasText: SAMPLE_DEBUG_ID }),
+    ).toHaveCount(1);
+
+    await filters
+      .getByRole("button", {
+        name: "Delete the saved view Refused sample capture",
+      })
+      .click();
+    await expect(view).toHaveCount(0);
+  });
+});
+
 test.describe("Edit and resend", () => {
   test("an edited replay is sent through the proxy and recorded as a new request", async ({
     page,
@@ -939,11 +1056,15 @@ test.describe("Exports", () => {
       key: "authorization",
       value: "Bearer {{PAYPAL_ACCESS_TOKEN}}",
     });
-    // The variable ships EMPTY: the collection is runnable once the developer
-    // supplies their own token, and never before.
-    expect(
-      collection.variable.find((v) => v.key === "PAYPAL_ACCESS_TOKEN")?.value,
-    ).toBe("");
+    // The variables ship EMPTY: the collection is runnable once the developer
+    // supplies their own credentials, and never before.
+    for (const key of [
+      "PAYPAL_ACCESS_TOKEN",
+      "PAYPAL_CLIENT_ID",
+      "PAYPAL_CLIENT_SECRET",
+    ]) {
+      expect(collection.variable.find((v) => v.key === key)?.value).toBe("");
+    }
     expect(saved).not.toContain(token);
   });
 });

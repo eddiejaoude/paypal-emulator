@@ -10,6 +10,11 @@
  * two cannot drift apart, and so it stays testable without a network or a
  * database: nothing here reads the environment or writes anything.
  *
+ * A capture event is the fourth way in (lib/webhook-processing.ts): PayPal
+ * telling Studio a capture happened. It is mapped here too, by
+ * {@link orderFromCapture}, so the order row it confirms is built by the
+ * same rules as the one the proxy or the approval return would have written.
+ *
  * Nothing is invented. An intent PayPal did not report is not guessed from the
  * endpoint that was called, and a missing payer email stays empty rather than
  * becoming a placeholder that the Customers page would then group people
@@ -23,6 +28,35 @@ import { nowIso } from "@/lib/now";
 interface WireAmount {
   value?: string;
   currency_code?: string;
+}
+
+/**
+ * What PayPal says a capture left the merchant with. Only the fee is read:
+ * the gross is the capture's own amount, and the net follows from the two.
+ * https://developer.paypal.com/docs/api/payments/v2/#definition-seller_receivable_breakdown
+ */
+interface WireReceivable {
+  paypal_fee?: WireAmount;
+}
+
+/**
+ * PayPal's fee on a capture, signed the way Transaction Search reports it
+ * (negative: money PayPal kept), or undefined when there is none to read.
+ *
+ * The fee is dropped, not converted, when its currency is not the payment's:
+ * money never travels without its currency, and a row whose fee is in
+ * another one would put two currencies into one figure.
+ */
+export function captureFee(
+  receivable: WireReceivable | undefined,
+  currency: string,
+): number | undefined {
+  const fee = receivable?.paypal_fee;
+  if (typeof fee?.value !== "string" || fee.currency_code !== currency) {
+    return undefined;
+  }
+  const value = Number.parseFloat(fee.value);
+  return Number.isFinite(value) ? -Math.abs(value) : undefined;
 }
 
 /**
@@ -42,7 +76,10 @@ export interface OrderWireResponse {
   purchase_units?: Array<{
     amount?: WireAmount;
     payments?: {
-      captures?: Array<{ amount?: WireAmount }>;
+      captures?: Array<{
+        amount?: WireAmount;
+        seller_receivable_breakdown?: WireReceivable;
+      }>;
       authorizations?: Array<{ amount?: WireAmount }>;
     };
   }>;
@@ -128,6 +165,13 @@ export function orderFromDetail(detail: OrderWireResponse): Order | null {
   const value = Number.parseFloat(amount.value);
   if (!Number.isFinite(value)) return null;
   const email = detail.payer?.email_address;
+  // A capture answer (and a GET of a captured order) reports what PayPal
+  // charged for it. Stored, so an order the proxy saw captured already
+  // carries the fee the reporting row will (#334).
+  const fee = captureFee(
+    unit?.payments?.captures?.[0]?.seller_receivable_breakdown,
+    amount.currency_code,
+  );
   return {
     kind: "order",
     id: detail.id,
@@ -139,6 +183,114 @@ export function orderFromDetail(detail: OrderWireResponse): Order | null {
     createdAt:
       typeof detail.create_time === "string" ? detail.create_time : nowIso(),
     intent: detail.intent === "AUTHORIZE" ? "AUTHORIZE" : "CAPTURE",
+    ...(fee !== undefined && { fee }),
+  };
+}
+
+// ─── Capture events ──────────────────────────────────────────────────────────
+
+/**
+ * The `resource` of a PAYMENT.CAPTURE.* event: a Payments v2 capture, typed
+ * only as far as it is read. Unvalidated, like a proxied body: it comes out
+ * of a webhook payload, so every field is checked before it is used.
+ * https://developer.paypal.com/docs/api/payments/v2/#captures_get
+ */
+export interface CaptureWireResource {
+  id?: unknown;
+  status?: unknown;
+  amount?: WireAmount;
+  seller_receivable_breakdown?: WireReceivable;
+  supplementary_data?: {
+    related_ids?: { order_id?: unknown; authorization_id?: unknown };
+  };
+  create_time?: unknown;
+}
+
+/**
+ * A capture's status as a payment row status, or null for one Studio does
+ * not model (PayPal's `FAILED`): a status that is not stored is not guessed.
+ * https://developer.paypal.com/docs/api/payments/v2/#definition-capture_status
+ */
+function captureStatusFromWire(status: unknown): PaymentStatus | null {
+  switch (status) {
+    case "COMPLETED":
+    case "PENDING":
+    case "DECLINED":
+    case "PARTIALLY_REFUNDED":
+    case "REFUNDED":
+      return status;
+    default:
+      return null;
+  }
+}
+
+/**
+ * The order a capture belongs to, as PayPal names it:
+ * `supplementary_data.related_ids.order_id`. Null when the capture does not
+ * say, which an emulator capture of its own order never does and a real one
+ * of an order always does.
+ */
+export function captureOrderId(resource: CaptureWireResource): string | null {
+  const id = resource.supplementary_data?.related_ids?.order_id;
+  return typeof id === "string" && id.length > 0 ? id : null;
+}
+
+/**
+ * The order row a capture event describes, or null when the event does not
+ * carry what a row needs (a status Studio models, and money with its
+ * currency).
+ *
+ * With `stored`, the order Studio already holds, the event CONFIRMS it: its
+ * status and PayPal's fee are the event's, and everything the capture does
+ * not know (the order's total, the payer, when the order was created, its
+ * intent) stays as stored. Without it the row is written from the capture
+ * alone, inventing nothing: no payer email (the Customers page would group
+ * people under a placeholder), the capture's amount, and AUTHORIZE only when
+ * PayPal named the authorization this capture settled.
+ */
+export function orderFromCapture(
+  resource: CaptureWireResource,
+  orderId: string,
+  stored: Order | null,
+): Order | null {
+  const status = captureStatusFromWire(resource.status);
+  const amount = resource.amount;
+  if (
+    status === null ||
+    typeof amount?.value !== "string" ||
+    typeof amount.currency_code !== "string"
+  ) {
+    return null;
+  }
+  const value = Number.parseFloat(amount.value);
+  if (!Number.isFinite(value)) return null;
+
+  if (stored) {
+    const fee = captureFee(
+      resource.seller_receivable_breakdown,
+      stored.currency,
+    );
+    return { ...stored, status, ...(fee !== undefined && { fee }) };
+  }
+  const fee = captureFee(
+    resource.seller_receivable_breakdown,
+    amount.currency_code,
+  );
+  const authorizationId =
+    resource.supplementary_data?.related_ids?.authorization_id;
+  return {
+    kind: "order",
+    id: orderId,
+    status,
+    amount: value,
+    currency: amount.currency_code,
+    customer: "",
+    createdAt:
+      typeof resource.create_time === "string"
+        ? resource.create_time
+        : nowIso(),
+    intent: typeof authorizationId === "string" ? "AUTHORIZE" : "CAPTURE",
+    ...(fee !== undefined && { fee }),
   };
 }
 

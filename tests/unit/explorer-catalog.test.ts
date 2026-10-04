@@ -107,10 +107,10 @@ describe("the generated catalog index", () => {
 
 describe("emulator coverage", () => {
   // `emulated` is generated from the same `operations` list in
-  // scripts/vendor-openapi.mjs that decides which requests the emulator
-  // validates, so this asserts the two artifacts still agree rather than
-  // re-deriving the list by hand — the hand-maintained census is exactly the
-  // defect issue #222 was about.
+  // scripts/vendor-openapi.mjs that the vendored slices are written from
+  // (every vendored operation, gated or not), so this asserts the two
+  // artifacts still agree rather than re-deriving the list by hand — the
+  // hand-maintained census is exactly the defect issue #222 was about.
   it("marks an operation emulated when, and only when, a slice vendors it", () => {
     const vendored = new Set<string>();
     for (const spec of VENDORED_SPECS) {
