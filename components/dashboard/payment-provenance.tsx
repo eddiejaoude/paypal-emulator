@@ -24,7 +24,7 @@ export interface PaymentProvenance {
 }
 
 /**
- * Both observed sources say the same thing about the money, so they say it in
+ * The two SIGHTINGS say the same thing about the money, so they say it in
  * the same words. Three hours is PayPal's own documented reporting delay for
  * Transaction Search, which is the whole reason an observed row exists.
  */
@@ -53,13 +53,21 @@ const NOT_COUNTED =
  *                as an echo of the status instead of a claim about
  *                provenance. `fetched` says what Studio did, which is the
  *                fact the chip exists to state.
+ *   `confirmed`  PayPal itself said the capture happened, in a webhook
+ *                delivery whose signature it verified (or one Studio polled
+ *                from PayPal's own event API). Past participle like the other
+ *                two, and a stronger word on purpose: this row is not a
+ *                sighting of the developer's traffic, it is PayPal's own
+ *                statement, with PayPal's fee on it. Its tooltip says so
+ *                instead of reusing the sightings' sentence (#334).
  *
- * Both wear `waiting`, the badge surface's "in flight, waiting on PayPal"
- * hue, because that is exactly the state: the payment is real and Studio is
- * waiting for PayPal's ledger to catch up. Not `unknown` (Studio knows
- * precisely what this row is) and not `inert` (nothing here is over). Sharing
- * one hue is badge.tsx's rule: the hue carries the outcome, the label tells
- * two rows with the same outcome apart.
+ * All three wear `waiting`, the badge surface's "in flight, waiting on
+ * PayPal" hue, because that is exactly the state: the payment is real and
+ * Studio is waiting for PayPal's ledger to catch up. Not `unknown` (Studio
+ * knows precisely what this row is) and not `inert` (nothing here is over).
+ * Sharing one hue is badge.tsx's rule: the hue carries the outcome, the label
+ * tells rows with the same outcome apart. A confirmation's outcome is the
+ * same as a sighting's (real, not counted yet), so its hue is too.
  */
 export const PAYMENT_PROVENANCE: Record<
   PaymentSource,
@@ -82,6 +90,15 @@ export const PAYMENT_PROVENANCE: Record<
       "Studio fetched this order from the Orders API when the buyer returned " +
       "from approval, before PayPal's reporting API published it. " +
       NOT_COUNTED,
+  },
+  webhook: {
+    label: "confirmed",
+    hue: "waiting",
+    tooltip:
+      "PayPal confirmed this capture in a verified webhook event, with its " +
+      "status and fee. Transaction Search can take up to three hours to " +
+      "publish it, so until then it is listed here but not counted in the " +
+      "Overview figures.",
   },
 };
 

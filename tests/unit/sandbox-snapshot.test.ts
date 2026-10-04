@@ -200,7 +200,7 @@ describe("the snapshot's file", () => {
     // gate still cannot pour samples into this file.
     const { seedOfflineData, ensureOfflineSeed } =
       await import("@/lib/emulator/seed");
-    await expect(seedOfflineData()).rejects.toThrow(/sandbox snapshot/);
+    await expect(seedOfflineData("manual")).rejects.toThrow(/sandbox snapshot/);
     await ensureOfflineSeed();
 
     // An emulator create, as a developer's app would send it.

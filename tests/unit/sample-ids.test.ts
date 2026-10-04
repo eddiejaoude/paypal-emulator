@@ -74,7 +74,7 @@ tempDataDir("sample-ids", {
 // dir per use, so a static import would work too.
 beforeAll(async () => {
   const { seedOfflineData } = await import("@/lib/emulator/seed");
-  await seedOfflineData();
+  await seedOfflineData("manual");
 });
 
 /** Repo root: this file is `<root>/tests/unit/sample-ids.test.ts`. */

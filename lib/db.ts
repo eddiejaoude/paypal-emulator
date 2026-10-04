@@ -1089,6 +1089,7 @@ export async function ensureSchema(db: Client): Promise<void> {
       `CREATE INDEX IF NOT EXISTS idx_j_recording ON journeys (recording_id)`,
 
       // Sync run history — one row per syncAll() / seed call, shown on the Sync History page.
+      // `trigger` is who started the run, 'manual' or 'auto' (lib/sync-data-types.ts).
       `CREATE TABLE IF NOT EXISTS sync_runs (
         id          TEXT PRIMARY KEY,
         started_at  TEXT NOT NULL,
@@ -1096,7 +1097,8 @@ export async function ensureSchema(db: Client): Promise<void> {
         success     INTEGER NOT NULL DEFAULT 1,
         error       TEXT,
         counts      TEXT NOT NULL DEFAULT '{}',
-        kind        TEXT NOT NULL DEFAULT 'sync'
+        kind        TEXT NOT NULL DEFAULT 'sync',
+        trigger     TEXT NOT NULL DEFAULT 'manual'
       )`,
       `CREATE INDEX IF NOT EXISTS idx_sr_started_at ON sync_runs (started_at DESC)`,
 
@@ -1229,6 +1231,13 @@ export async function ensureSchema(db: Client): Promise<void> {
   };
   await addColumn(
     `ALTER TABLE sync_runs ADD COLUMN kind TEXT NOT NULL DEFAULT 'sync'`,
+  );
+  // No backfill: every run before the column existed was started by someone
+  // pressing Sync or by the seed, and history is disposable (#334). The
+  // column itself is still added, because an existing file without it would
+  // refuse every new run's INSERT.
+  await addColumn(
+    `ALTER TABLE sync_runs ADD COLUMN trigger TEXT NOT NULL DEFAULT 'manual'`,
   );
   // Provenance on a payment row. 'reporting' is not where every old row came
   // from: the emulator's order handlers and the approval return both wrote
