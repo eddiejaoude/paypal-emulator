@@ -121,13 +121,15 @@ const ERROR_DOCS = "https://developer.paypal.com/api/rest/responses/";
  *     route.
  *
  * `ROUTE_DECORATION` in lib/emulator/openapi/index.ts carries the two
- * Payments v2 400 rows; the rest of that family serves no gated 400, and
- * lib/emulator/handlers/payments.ts sends its 404s and 422s with the
- * route's decoration. Each Payments v2 422 above was measured
- * credentialed on 2026-10-02 on a card order sandbox created for the
- * probe; the authorization capture's `AUTHORIZATION_DENIED` (#691) and the
- * refund's `CAPTURE_STATUS_NOT_COMPLETED` were not, and take their route's
- * decoration by inference.
+ * Payments v2 400 rows; the rest of that family's gated routes serves no 400,
+ * and lib/emulator/handlers/payments.ts sends its 404s and 422s with the
+ * route's decoration. `find-eligible-methods` is ungated: its handler-owned
+ * 400s and 422s keep the `method` default, which its probe did not compare.
+ * Each Payments v2 422 above was measured credentialed on 2026-10-02 on a
+ * card order sandbox created for the probe; the authorization capture's
+ * `AUTHORIZATION_DENIED` (#691) and the refund's
+ * `CAPTURE_STATUS_NOT_COMPLETED` were not, and take their route's decoration
+ * by inference.
  *
  * The rule above is by family because #218 probed missing and out-of-range
  * fields. It does NOT hold for a request whose BODY failed deserialisation:

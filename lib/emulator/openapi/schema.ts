@@ -783,7 +783,9 @@ function walk(
  * body; Invoicing v2 and Vault v3 refuse the sandbox account 403 first, so
  * for them it is inferred from the shared layer. A JavaScript number has no
  * fraction to tell `1.0` from `1`, so the first reads as true here where
- * Jackson refuses it.
+ * Jackson refuses it. Required booleans sent as `""` or `"null"` are also
+ * unmeasured: this gate sees the raw string as present before `declaredOnly`
+ * stores the value Jackson read as null.
  *
  * A structure in an `integer` or `number` field (a cycle's
  * `total_cycles: []`) is the same direction on a non-string scalar, but it

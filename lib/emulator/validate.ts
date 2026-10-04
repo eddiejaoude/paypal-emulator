@@ -597,9 +597,10 @@ export function unsupportedPatchOperation(
  * the information link with `encType` instead of `method` — including the
  * shipment-tracking routes, which hang off an order.
  *
- * Payments v2 (captures, authorizations, refunds) is decided per route in
- * `specValidationFailure` (lib/emulator/openapi/index.ts, #732); its
- * handlers send no 400 INVALID_REQUEST of their own.
+ * Payments v2's gated routes (captures, authorizations, refunds) are decided
+ * per route in `specValidationFailure` (lib/emulator/openapi/index.ts, #732).
+ * `find-eligible-methods` is ungated (#619), and its handler-owned 400s keep
+ * `validationFailure`'s unmeasured `method` decoration.
  */
 export function validateOrdersV2(
   details: Array<ValidationDetail | null>,
