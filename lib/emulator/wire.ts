@@ -292,10 +292,13 @@ export function legacyRefusal(
  * One failing business rule, in PayPal's `details[]` shape. `field` and
  * `location` are carried when the failure is attributable to one input
  * (PayPal sends them for those, and omits them for state-machine refusals
- * like ORDER_ALREADY_CAPTURED).
+ * like ORDER_ALREADY_CAPTURED). `value` is the offending input as a string,
+ * carried only where PayPal was measured echoing it (#612): sandbox sends
+ * `"42"` for a numeric patch `path`, so the caller stringifies.
  */
 export interface UnprocessableDetail {
   field?: string;
+  value?: string;
   location?: "body" | "path" | "query";
   issue: string;
   description: string;
@@ -316,6 +319,7 @@ export function unprocessableAll(
       name: "UNPROCESSABLE_ENTITY",
       details: details.map((detail) => ({
         ...(detail.field ? { field: detail.field } : {}),
+        ...(detail.value === undefined ? {} : { value: detail.value }),
         ...(detail.location ? { location: detail.location } : {}),
         issue: detail.issue,
         description: detail.description,
@@ -332,7 +336,7 @@ export function unprocessableAll(
 export function unprocessable(
   issue: string,
   description: string,
-  attribution: { field?: string; location?: "body" | "path" | "query" } = {},
+  attribution: Omit<UnprocessableDetail, "issue" | "description"> = {},
 ): EmulatorResponse {
   return unprocessableAll([{ ...attribution, issue, description }]);
 }

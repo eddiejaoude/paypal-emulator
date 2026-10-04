@@ -1878,15 +1878,29 @@ describe("PATCH /v2/checkout/orders/{id}", () => {
     // (lib/emulator/openapi/schema.ts, the `object` case's property loop
     // skips null), and the handler is what makes the answer the same for
     // all four here.
+    //
+    // Each one is echoed back as `value`, as a string: sandbox sends
+    // `value: "42"` for `path: 42` (credentialed run of 2026-10-01, #612).
+    // The other three follow the walker's echo for a value it refuses,
+    // JSON for an object or an array and `"null"` for null.
     const id = await createOrder("25.00");
-    for (const path of [42, { pointer: `${AT}/amount` }, [AT], null]) {
+    for (const [path, value] of [
+      [42, "42"],
+      [
+        { pointer: `${AT}/amount` },
+        JSON.stringify({ pointer: `${AT}/amount` }),
+      ],
+      [[AT], JSON.stringify([AT])],
+      [null, "null"],
+    ] as const) {
       const res = await patch(id, [
         { op: "replace", path, value: usd("27.00") },
       ]);
-      expect(res.status, JSON.stringify(path)).toBe(422);
-      expect(body(res).name, JSON.stringify(path)).toBe("UNPROCESSABLE_ENTITY");
-      expect(at(details(res), 0), JSON.stringify(path)).toMatchObject({
+      expect(res.status, value).toBe(422);
+      expect(body(res).name, value).toBe("UNPROCESSABLE_ENTITY");
+      expect(at(details(res), 0), value).toMatchObject({
         field: "path",
+        value,
         issue: "INVALID_JSON_POINTER_FORMAT",
       });
     }
