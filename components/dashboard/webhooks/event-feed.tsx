@@ -7,6 +7,7 @@
 
 import type { WebhookEventSummary, WebhookDeliveryStatus } from "@/types";
 import { NO_REAL_DELIVERIES } from "@/lib/webhook-health";
+import { FAULT_CASES } from "@/lib/webhook-policy";
 import { fmtTimeWithSeconds } from "@/lib/format";
 import { IconChevron } from "@/components/ui/icons";
 import { Badge } from "@/components/ui/badge";
@@ -25,6 +26,7 @@ export function EventFeed({
   acceptanceRate,
   acceptanceOf,
   seededSamples,
+  filterParams,
   onSelect,
 }: {
   /** One page of events, payload-free — the drawer fetches full details. */
@@ -43,6 +45,11 @@ export function EventFeed({
    * of "no real deliveries yet".
    */
   seededSamples: number;
+  /**
+   * The query a narrowed feed is addressed by (a Health page count, #353),
+   * kept on every page link. Absent for the whole feed.
+   */
+  filterParams?: Record<string, string> | undefined;
   /** Open this event in the payload drawer. */
   onSelect: (id: string) => void;
 }) {
@@ -56,7 +63,7 @@ export function EventFeed({
           explanation={
             acceptanceRate === null
               ? "Seeded sample deliveries don't count because their outcomes are fixtures. Capture an order from the Test Lab to measure your handler."
-              : `Share of the ${acceptanceOf} real ${acceptanceOf === 1 ? "delivery" : "deliveries"} Studio forwarded that your handler answered 2xx. Seeded samples excluded.`
+              : `Share of the ${acceptanceOf} real ${acceptanceOf === 1 ? "delivery" : "deliveries"} Studio forwarded that your handler answered 2xx. Seeded samples and Test Lab fault tests excluded.`
           }
         >
           {acceptanceRate === null
@@ -91,17 +98,38 @@ export function EventFeed({
                 <th className="min-w-[9.5rem] whitespace-nowrap px-5 py-3.5 text-left font-medium text-zinc-400">
                   Timestamp
                 </th>
-                <th className="px-5 py-3.5 text-left font-medium text-zinc-400" />
+                {/* Named for a screen reader only: the chevron is a cue
+                    for the row, which opens the event's drawer, so the
+                    visible header stays empty, but an unnamed column is
+                    announced as nothing (axe empty-table-header, #640).
+                    `relative` makes this cell the sr-only label's
+                    containing block. Without it the absolutely positioned
+                    label escapes the overflow-x-auto wrapper, sits at the
+                    table's right edge, and scrolls the whole document
+                    sideways on a phone. */}
+                <th className="relative px-5 py-3.5 text-left font-medium text-zinc-400">
+                  <span className="sr-only">Details</span>
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-800">
-              {events.length === 0 && (
-                <EmptyRow
-                  colSpan={6}
-                  message="No events received yet."
-                  hint="Start the tunnel or fire a test event from the Test Lab."
-                />
-              )}
+              {events.length === 0 &&
+                (filterParams ? (
+                  <EmptyRow
+                    colSpan={6}
+                    // The count outlives the rows it counted only where
+                    // pruneUnauthenticatedTunnelEvents (lib/webhook-store)
+                    // sweeps them; a factory reset empties the history too.
+                    message="No stored delivery matches this count."
+                    hint="Studio keeps only the newest failed or unverified tunnel deliveries, so these have been pruned."
+                  />
+                ) : (
+                  <EmptyRow
+                    colSpan={6}
+                    message="No events received yet."
+                    hint="Start the tunnel or fire a test event from the Test Lab."
+                  />
+                ))}
               <RovingRowsProvider count={events.length}>
                 {events.map((event, i) => (
                   <RovingRow
@@ -115,6 +143,15 @@ export function EventFeed({
                       <span className="font-mono text-xs font-medium text-zinc-300">
                         {event.type}
                       </span>
+                      {event.faultCase && (
+                        <Explanation
+                          wrapperClassName="ml-2"
+                          className="border border-sky-900 bg-sky-950/40 px-1.5 py-0.5 text-[10px] font-medium text-sky-300"
+                          explanation={`Studio-generated test traffic. ${FAULT_CASES[event.faultCase].detail}`}
+                        >
+                          test: {FAULT_CASES[event.faultCase].label}
+                        </Explanation>
+                      )}
                       {event.verification === "failed" && (
                         <Explanation
                           wrapperClassName="ml-2"
@@ -174,7 +211,18 @@ export function EventFeed({
                       </span>
                     </td>
                     <td className="px-5 py-4">
-                      <StatusCell status={event.status} />
+                      <StatusCell
+                        status={event.status}
+                        explanation={
+                          // Only while nothing has been sent: Retry forward
+                          // turns a dropped row into an ordinary delivery,
+                          // and its status tooltip is then the usual one.
+                          event.faultCase === "dropped" &&
+                          event.status === "PENDING"
+                            ? DROPPED_TOOLTIP
+                            : undefined
+                        }
+                      />
                     </td>
                     <td className="px-5 py-4">
                       <span
@@ -204,6 +252,7 @@ export function EventFeed({
           basePath="/dashboard/webhooks"
           label="events"
           hint="click an event to inspect payload and delivery history"
+          {...(filterParams ? { extraParams: filterParams } : {})}
         />
       </div>
     </section>
@@ -222,9 +271,20 @@ const STATUS_TOOLTIPS: Record<WebhookDeliveryStatus, string> = {
   PENDING: "Received by Studio but not forwarded (no STUDIO_FORWARD_URL set).",
 };
 
-function StatusCell({ status }: { status: WebhookDeliveryStatus }) {
+/** A dropped fault test is PENDING for its own reason, not a missing URL. */
+const DROPPED_TOOLTIP =
+  "Dropped on purpose by a Studio-generated test. No HTTP delivery was attempted.";
+
+function StatusCell({
+  status,
+  explanation,
+}: {
+  status: WebhookDeliveryStatus;
+  /** Replaces the status's general tooltip when the row has a more exact one. */
+  explanation?: string | undefined;
+}) {
   return (
-    <Explanation explanation={STATUS_TOOLTIPS[status]}>
+    <Explanation explanation={explanation ?? STATUS_TOOLTIPS[status]}>
       <Badge status={status} />
     </Explanation>
   );

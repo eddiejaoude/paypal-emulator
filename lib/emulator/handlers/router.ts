@@ -23,7 +23,7 @@ import {
   type EmulatorResponse,
   type Json,
 } from "@/lib/emulator/wire";
-import { specValidationFailure } from "@/lib/emulator/openapi";
+import { documentedBody, specValidationFailure } from "@/lib/emulator/openapi";
 import { mockResponseFailure } from "@/lib/emulator/failures";
 import { handleToken } from "@/lib/emulator/handlers/oauth";
 import {
@@ -35,6 +35,7 @@ import {
 } from "@/lib/emulator/handlers/orders";
 import {
   handleCaptureAuthorization,
+  handleFindEligibleMethods,
   handleGetAuthorization,
   handleGetCapture,
   handleGetRefund,
@@ -210,7 +211,7 @@ function hasSegments<N extends number>(
 export async function handleEmulatorRequest(
   method: string,
   segments: string[],
-  body: Json,
+  sent: Json,
   query: URLSearchParams = new URLSearchParams(),
   options: EmulatorRequestOptions = {},
 ): Promise<EmulatorResponse> {
@@ -229,8 +230,16 @@ export async function handleEmulatorRequest(
   // OpenAPI document for this operation before any handler runs, exactly
   // where production validates it. Routes PayPal publishes no contract for
   // (the token exchange, the approve leg) pass through untouched.
-  const invalid = specValidationFailure(method, segments, body, query);
+  const invalid = specValidationFailure(method, segments, sent, query);
   if (invalid) return invalid;
+  // What the handlers see of an accepted body: the fields PayPal's document
+  // declares, and no others, because sandbox accepts an undocumented field
+  // and keeps none of it (#378). Every handler below reads `body`, never
+  // `sent`. A JSON Patch `value` is free-form, so the handlers that store an
+  // object from one narrow it the same way where they write it (see
+  // documentedBody). None of them can store or echo a key PayPal would not
+  // answer.
+  const body = documentedBody(method, segments, sent);
 
   // Negative-testing gate — PayPal's own `PayPal-Mock-Response` header, which
   // names the error to simulate. It sits AFTER the spec gate so a malformed
@@ -353,6 +362,13 @@ export async function handleEmulatorRequest(
       : segments[2] === "authorizations"
         ? handleGetAuthorization(segments[3])
         : handleGetRefund(segments[3]);
+  }
+
+  // Payments v2 — eligibility. Ungated, so `body` arrives exactly as sent and
+  // the handler owns its refusals, in the envelopes sandbox answers them
+  // with (handlers/payments.ts).
+  if (method === "POST" && path === "v2/payments/find-eligible-methods") {
+    return handleFindEligibleMethods(body);
   }
 
   // Subscriptions — v1 only, exactly like the real API. Accepting v2 here

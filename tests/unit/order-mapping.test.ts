@@ -135,6 +135,45 @@ describe("orderFromResponseBody", () => {
     });
   });
 
+  it.each([
+    [
+      "the fee PayPal reported, signed as Transaction Search signs it",
+      "GBP",
+      -1.73,
+    ],
+    [
+      "no fee when it is in another currency than the payment",
+      "EUR",
+      undefined,
+    ],
+  ] as const)(
+    "reads %s from a capture's receivable breakdown (#334)",
+    (_case, feeCurrency, fee) => {
+      const row = orderFromResponseBody(
+        JSON.stringify({
+          id: ORDER_ID,
+          status: "COMPLETED",
+          purchase_units: [
+            {
+              payments: {
+                captures: [
+                  {
+                    amount: { value: "42.50", currency_code: "GBP" },
+                    seller_receivable_breakdown: {
+                      paypal_fee: { value: "1.73", currency_code: feeCurrency },
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+      );
+
+      expect(row?.fee).toBe(fee);
+    },
+  );
+
   it("reads the amount an authorize response reports under payments.authorizations", () => {
     const row = orderFromResponseBody(
       JSON.stringify({

@@ -12,8 +12,8 @@
  * document states it, quoted in the row's `source`. `approximation` means no
  * document states it and Studio picked something defensible: those rows say so
  * in the row itself, because the docs page and a test read the word rather
- * than a comment. Six of the forty-five rows are sourced in every cell and
- * thirty-eight answer a status PayPal never documents, which is the honest
+ * than a comment. Six of the forty-six rows are sourced in every cell and
+ * thirty-nine answer a status PayPal never documents, which is the honest
  * shape of PayPal's published surface rather than a gap in the research
  * (issue #283, and the per-operation census on it).
  *
@@ -92,9 +92,11 @@
  *    replay test here replays immediately, and the one credentialed sandbox
  *    comparison (tests/contract/support/scenarios.ts) replays an order create
  *    before anything happens to the order. The current-state decision rests on
- *    the guideline sentence quoted above and on nothing else. It cannot be
- *    measured against the sandbox either: that needs buyer approval, and
- *    "sandbox has no headless way to give it" (CONTRIBUTING.md).
+ *    the guideline sentence quoted above and on nothing else. It used to be
+ *    out of reach because changing an order needed buyer approval; since
+ *    #624 a card create captures without one ("The money path" in
+ *    CONTRIBUTING.md), so replaying a card create after its refund would
+ *    measure it. Nobody has sent that request yet.
  *
  * Retention is per-API because PayPal says it is: "To determine whether your
  * API supports it and for information about how long the server stores the ID,
@@ -191,12 +193,13 @@ const ORDERS_TRACK_200 = `approximation: the 200 this document publishes for ord
 const ORDERS_TRACK_CURRENT_STATE = `approximation: the guideline sentence behind every current-state row is about PayPal-Request-Id, which this operation does not declare, so re-reading the order is Studio's choice, taken to match the orders rows beside it (${SPECS}/checkout_orders_v2.json)`;
 const ORDERS_TRACK_KEY = `approximation: orders.track.create declares no PayPal-Request-Id at all, its parameters being id, authorization and paypal_auth_assertion, because "Idempotency for trackers is based on the capture_id and tracking_number combination sent in the request body" (${SPECS}/checkout_orders_v2.json), so the header path is Studio's, on the default window`;
 
-const PAYMENTS_CAPTURE_200 = `Payments v2 authorizations.capture: "Demonstrates an idempotent capture request where the same PayPal-Request-Id is used, resulting in a 200 OK response with existing capture details." ${SPECS}/payments_payment_v2.json — the guideline's worked example keeps 201 for this same call (https://developer.paypal.com/reference/guidelines/idempotency/); the per-API document wins, see this file's header`;
+const PAYMENTS_CAPTURE_200 = `Payments v2 authorizations.capture: "Demonstrates an idempotent capture request where the same PayPal-Request-Id is used, resulting in a 200 OK response with existing capture details." ${SPECS}/payments_payment_v2.json: the guideline's worked example keeps 201 for this same call (https://developer.paypal.com/reference/guidelines/idempotency/), but the per-API document wins, see this file's header`;
 const PAYMENTS_REFUND_200 = `Payments v2 captures.refund: "Demonstrates an idempotent refund request where the same PayPal-Request-Id is used, resulting in a 200 OK response with the existing refund details." ${SPECS}/payments_payment_v2.json`;
 const PAYMENTS_NO_WINDOW = `approximation: payments_payment_v2.json declares the PayPal-Request-Id header for this operation and states no retention anywhere, so Studio keeps its default window`;
 const REFUND_WINDOW =
   'REST requests, PayPal-Request-Id: "a user calls refund captured payment with the PayPal-Request-Id header that contains a unique user-provided ID. The user can make the call again with the same ID in the PayPal-Request-Id header for up to 45 days." https://developer.paypal.com/api/rest/requests/';
 const PAYMENTS_VOID_NO_STATUS = `approximation: payments_payment_v2.json declares the header for authorizations.void and documents no idempotent example, so the replayed status is Studio's; 204 is what the void itself answers`;
+const PAYMENTS_ELIGIBILITY_NO_HEADER = `approximation: payments_payment_v2.json declares no PayPal-Request-Id on find-eligible-methods, whose only headers are Authorization, PayPal-Auth-Assertion, User-Agent and PayPal-Client-Metadata-Id (${SPECS}/payments_payment_v2.json), so both the replay and its window are Studio's`;
 
 const BILLING_WINDOW = `Subscriptions v1 PayPal-Request-Id: "The server stores keys for 72 hours." ${SPECS}/billing_subscriptions_v1.json`;
 const CATALOG_WINDOW = `Catalog Products v1 PayPal-Request-Id: "The server stores keys for 72 hours." ${SPECS}/catalogs_products_v1.json`;
@@ -207,12 +210,12 @@ const CATALOG_NO_HEADER = `approximation: catalogs_products_v1.json declares Pay
 const ORDERS_NO_HEADER = `approximation: checkout_orders_v2.json declares no PayPal-Request-Id on this PATCH, so both the replay and its window are Studio's`;
 const SUBSCRIPTION_CAPTURE_NO_STATUS = `approximation: the document publishes a 200 and a 202 for subscriptions.capture and states no replay status (${SPECS}/billing_subscriptions_v1.json); 202 is what the capture itself answers`;
 
-const VAULT_WINDOW = `Payment Tokens v3 PayPal-Request-Id: "The server stores keys for 3 hours." ${SPECS}/vault_payment_tokens_v3.json — SHORTER than Studio's default, so a vault replay stops before an orders one would`;
+const VAULT_WINDOW = `Payment Tokens v3 PayPal-Request-Id: "The server stores keys for 3 hours." ${SPECS}/vault_payment_tokens_v3.json: SHORTER than Studio's default, so a vault replay stops before an orders one would`;
 const VAULT_SETUP_200 = `Payment Tokens v3 setup-tokens.create 200: "Idempotent response for a successful creation of setup token." ${SPECS}/vault_payment_tokens_v3.json`;
 const VAULT_PAYMENT_200 = `Payment Tokens v3 payment-tokens.create 200: "Idempotent response for a successful creation of payment token." ${SPECS}/vault_payment_tokens_v3.json`;
 
 const PAYOUTS_WINDOW = `Payouts v1 PayPal-Request-Id: "The server stores keys for 30 days." ${SPECS}/payments_payouts_batch_v1.json`;
-const PAYOUTS_NO_STATUS = `approximation: payments_payouts_batch_v1.json documents the 201 create and no replay status — its duplicate protection is documented on sender_batch_id instead — so 200 is Studio's`;
+const PAYOUTS_NO_STATUS = `approximation: payments_payouts_batch_v1.json documents the 201 create and no replay status (its duplicate protection is documented on sender_batch_id instead), so 200 is Studio's`;
 const PAYOUTS_ITEM_NO_HEADER = `approximation: payouts-item.cancel declares no PayPal-Request-Id (${SPECS}/payments_payouts_batch_v1.json), so both the replay and its window are Studio's`;
 
 /**
@@ -438,6 +441,20 @@ export const REPLAY_RULES: readonly ReplayRule[] = [
     rendering: noBody("approximation", PAYMENTS_VOID_NO_STATUS),
     retentionMs: approximate(DEFAULT_RETENTION_MS, PAYMENTS_NO_WINDOW),
     reason: "The void answers 204, and a replay of nothing is still nothing.",
+  }),
+  row({
+    operation: "POST /v2/payments/find-eligible-methods",
+    replayStatus: approximate(200, PAYMENTS_ELIGIBILITY_NO_HEADER),
+    rendering: frozenBody(
+      "approximation",
+      "approximation: the answer is an eligibility verdict computed from the request, and no resource stands behind it to re-read",
+    ),
+    retentionMs: approximate(
+      DEFAULT_RETENTION_MS,
+      PAYMENTS_ELIGIBILITY_NO_HEADER,
+    ),
+    reason:
+      "The emulator's verdict depends on the request alone, so a replay answers what running it again would.",
   }),
   row({
     operation: "POST /v1/billing/subscriptions",

@@ -10,8 +10,9 @@
 import type { WebhookEvent, WebhookDeliveryStatus } from "@/types";
 import { InspectJourneyLink } from "@/components/dashboard/inspect-journey-link";
 import { CopyButton } from "@/components/ui/copy-button";
+import { SectionLabel } from "@/components/ui/section-label";
 import { fmtDateTimeShort } from "@/lib/format";
-import { FORWARD_BLOCK_REASONS } from "@/lib/webhook-policy";
+import { FAULT_CASES, FORWARD_BLOCK_REASONS } from "@/lib/webhook-policy";
 import {
   verificationChip,
   verificationDetail,
@@ -135,8 +136,8 @@ function stagesFor(event: WebhookEvent): PipelineStage[] {
         event.processed === true
           ? "Studio applied this event to its own tables."
           : event.processed === false
-            ? "Studio did not apply this event to its own tables — it only acts on events PayPal confirmed, or that it fetched itself."
-            : "This event predates Studio tracking whether it applied events, and the code that stored it swallowed processing errors — so neither answer can be claimed.",
+            ? "Studio did not apply this event to its own tables: it only acts on events PayPal confirmed, or that it fetched itself."
+            : "This event predates Studio tracking whether it applied events, and the code that stored it swallowed processing errors, so neither answer can be claimed.",
     },
   ];
 }
@@ -208,9 +209,12 @@ export function EventMeta({ event }: { event: WebhookEvent }) {
           <div className="mt-2 grid gap-2 sm:grid-cols-2">
             {event.resourceId ? (
               <div className="rounded border border-zinc-800 bg-zinc-950/60 p-2">
-                <p className="text-[10px] uppercase tracking-wide text-zinc-500">
+                <SectionLabel
+                  as="p"
+                  className="text-[10px] font-normal tracking-wide"
+                >
                   {event.resourceType || "Resource"}
-                </p>
+                </SectionLabel>
                 <div className="mt-1 flex min-w-0 items-center gap-2">
                   <p className="min-w-0 truncate font-mono text-xs text-zinc-300">
                     {event.resourceId}
@@ -228,9 +232,12 @@ export function EventMeta({ event }: { event: WebhookEvent }) {
             ) : null}
             {event.relatedOrderId && (
               <div className="rounded border border-zinc-800 bg-zinc-950/60 p-2">
-                <p className="text-[10px] uppercase tracking-wide text-zinc-500">
+                <SectionLabel
+                  as="p"
+                  className="text-[10px] font-normal tracking-wide"
+                >
                   Order
-                </p>
+                </SectionLabel>
                 <div className="mt-1 flex min-w-0 items-center gap-2">
                   <p className="min-w-0 truncate font-mono text-xs text-zinc-300">
                     {event.relatedOrderId}
@@ -248,9 +255,12 @@ export function EventMeta({ event }: { event: WebhookEvent }) {
             )}
             {event.relatedSubscriptionId && (
               <div className="rounded border border-zinc-800 bg-zinc-950/60 p-2">
-                <p className="text-[10px] uppercase tracking-wide text-zinc-500">
+                <SectionLabel
+                  as="p"
+                  className="text-[10px] font-normal tracking-wide"
+                >
                   Subscription
-                </p>
+                </SectionLabel>
                 <div className="mt-1 flex min-w-0 items-center gap-2">
                   <p className="min-w-0 truncate font-mono text-xs text-zinc-300">
                     {event.relatedSubscriptionId}
@@ -276,7 +286,7 @@ export function EventMeta({ event }: { event: WebhookEvent }) {
           >
             {event.retries}
           </p>
-          <p className="mt-1 text-xs text-zinc-500">
+          <p className="mt-1 text-xs text-zinc-400">
             {event.retries === 1 ? "retry recorded" : "retries recorded"}
           </p>
         </div>
@@ -288,6 +298,20 @@ export function EventMeta({ event }: { event: WebhookEvent }) {
           {verificationDetail(event)}
         </p>
       </div>
+
+      {event.faultCase && (
+        <div
+          className="col-span-2 rounded-lg border border-sky-900 bg-sky-950/30 px-3 py-2.5"
+          data-testid="fault-case"
+        >
+          <p className="text-xs font-medium text-sky-300">
+            Studio-generated test: {FAULT_CASES[event.faultCase].label}
+          </p>
+          <p className="mt-1 text-xs text-sky-200/80">
+            {FAULT_CASES[event.faultCase].detail}
+          </p>
+        </div>
+      )}
 
       {event.blockReason && (
         <div
@@ -301,12 +325,26 @@ export function EventMeta({ event }: { event: WebhookEvent }) {
           <p className="text-xs font-medium text-orange-300">
             {event.status === "BLOCKED"
               ? "Not forwarded to your app"
-              : "Forwarded despite failing verification"}
+              : event.faultCase
+                ? "Sent despite failing verification"
+                : "Forwarded despite failing verification"}
           </p>
-          <p className="mt-1 text-xs text-orange-200/80">
-            {FORWARD_BLOCK_REASONS[event.blockReason]}
-          </p>
-          {event.status !== "BLOCKED" && (
+          {event.faultCase && event.status !== "BLOCKED" ? (
+            // FORWARD_BLOCK_REASONS says the delivery was held back, which
+            // is the policy's verdict but not what happened to this one. A
+            // fault case can only carry a block reason when its signature
+            // failed (decideFaultForward), so the sentence names that.
+            <p className="mt-1 text-xs text-orange-200/80">
+              Studio&apos;s forward policy refuses a delivery whose signature
+              fails verification. This test sends it anyway, because your
+              handler&apos;s refusal is what it tests.
+            </p>
+          ) : (
+            <p className="mt-1 text-xs text-orange-200/80">
+              {FORWARD_BLOCK_REASONS[event.blockReason]}
+            </p>
+          )}
+          {event.status !== "BLOCKED" && !event.faultCase && (
             <p className="mt-1 text-xs text-red-300">
               Relayed because STUDIO_FORWARD_UNVERIFIED=true. Unset it to
               restore the fail-closed default.

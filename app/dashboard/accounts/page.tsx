@@ -88,7 +88,7 @@ export default async function AccountsPage() {
               Testing Tools → Sandbox Accounts
             </strong>{" "}
             in the developer portal to view emails, set passwords, and create
-            new business or personal accounts — then use them at
+            new business or personal accounts. Then use them at
             sandbox.paypal.com.
           </p>
         </div>
@@ -129,7 +129,7 @@ export default async function AccountsPage() {
           >
             <div>
               <p className="text-sm font-medium text-zinc-200">
-                Developer portal — Accounts
+                Developer portal: Accounts
               </p>
               <p className="mt-0.5 text-xs text-zinc-400">
                 View emails, reset passwords, and manage sandbox accounts
@@ -146,11 +146,15 @@ export default async function AccountsPage() {
         <p className="mb-3 text-xs text-zinc-400">
           Studio&apos;s emulator answers these numbers the way sandbox does, so
           a card integration is testable offline: pass one as{" "}
-          <code className="font-mono text-[10px]">payment_source.card</code> on{" "}
-          <Link href="/dashboard/sandbox">Test Lab</Link> &rarr; Orders, or in
-          your own create-order call. Use a future expiry and any 3-digit CVV.
-          The <Link href="/docs/vault">vault and card flows</Link> page walks
-          the whole path.
+          <code className="font-mono text-[10px]">payment_source.card</code> in
+          your own create-order call, or pick it from{" "}
+          <Link href="/dashboard/explorer?op=POST%20%2Fv2%2Fcheckout%2Forders">
+            API Explorer &rarr; Create order &rarr; Test scenarios
+          </Link>
+          , which inserts the number and shows the answer to expect. Use a
+          future expiry and any 3-digit CVV. The{" "}
+          <Link href="/docs/vault">vault and card flows</Link> page walks the
+          whole path.
         </p>
         <div className="overflow-x-auto rounded-lg border border-zinc-800 bg-zinc-900">
           <table className="w-full min-w-[36rem] text-sm">
@@ -240,7 +244,8 @@ export default async function AccountsPage() {
                     {trigger.responseCode}
                   </td>
                   <td className="px-5 py-3 text-xs text-zinc-400">
-                    {trigger.description}
+                    {trigger.meaning}
+                    {!trigger.retryable && ". Do not retry the same card."}
                   </td>
                 </tr>
               ))}
@@ -259,7 +264,7 @@ export default async function AccountsPage() {
             "Create an order or subscription in the Test Lab.",
             "Copy the approve URL from the result and open it in a browser.",
             "Log in with the personal (buyer) sandbox account credentials.",
-            "Approve the payment — PayPal will fire a webhook to your registered endpoint.",
+            "Approve the payment. PayPal will fire a webhook to your registered endpoint.",
           ].map((step, i) => (
             <li key={i} className="flex items-start gap-3">
               <span className="flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full border border-zinc-700 bg-zinc-800 font-mono text-xs text-zinc-400">

@@ -8,6 +8,7 @@ import {
   describeSyncPartial,
   MODE_CONTROL_LABEL,
   MODE_LABEL,
+  SNAPSHOT_LABEL,
   SYNC_SANDBOX_ACTION,
   type StudioMode,
 } from "@/lib/mode-copy";
@@ -27,6 +28,12 @@ interface Props {
    * data instead of empty dashboards.
    */
   targetNeverSynced?: boolean;
+  /**
+   * True in the sandbox snapshot (#292). The badge names the snapshot rather
+   * than "PayPal sandbox", which would claim the calls the snapshot refuses;
+   * the layout passes it locked, with the way out as the reason.
+   */
+  snapshot?: boolean;
 }
 
 const DOT: Record<StudioMode, string> = {
@@ -63,6 +70,7 @@ export function EnvToggle({
   switchable,
   lockReason,
   targetNeverSynced = false,
+  snapshot = false,
 }: Props) {
   const toast = useToast();
   const [isPending, startTransition] = useTransition();
@@ -93,7 +101,9 @@ export function EnvToggle({
       window.dispatchEvent(new Event("paypal:synced"));
       if (firstSync) {
         setSyncing(true);
-        const sync = await syncAll();
+        // Studio's call, not one the developer asked for: they asked for a
+        // mode, so Sync History records this first sync as automatic.
+        const sync = await syncAll("auto");
         if (!sync.success) {
           setError(
             `Switched to the ${MODE_LABEL.sandbox}, but the first sync ` +
@@ -167,10 +177,12 @@ export function EnvToggle({
   const badge = (
     <span
       data-testid="env-badge"
-      className={`flex items-center gap-1.5 whitespace-nowrap font-mono text-[11px] font-medium ${TEXT[mode]}`}
+      className={`flex items-center gap-1.5 whitespace-nowrap font-mono text-[11px] font-medium ${snapshot ? "text-amber-400" : TEXT[mode]}`}
     >
-      <span className={`h-1.5 w-1.5 flex-shrink-0 rounded-full ${DOT[mode]}`} />
-      {MODE_LABEL[mode]}
+      <span
+        className={`h-1.5 w-1.5 flex-shrink-0 rounded-full ${snapshot ? "bg-amber-400" : DOT[mode]}`}
+      />
+      {snapshot ? SNAPSHOT_LABEL : MODE_LABEL[mode]}
     </span>
   );
 

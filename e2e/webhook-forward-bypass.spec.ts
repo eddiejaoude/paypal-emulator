@@ -63,9 +63,10 @@ async function sinkDeliveries(
 }
 
 /**
- * Wait for the sink's inbox to settle on a count. The receive route queues
- * the forward rather than awaiting it (PayPal acknowledges on a ~30s clock
- * that a slow handler must not spend), so arrivals are asserted by polling.
+ * Wait for the sink's inbox to settle on a count. These deliveries arrive on
+ * loopback, whose forward is queued rather than awaited because nothing
+ * redelivers a loopback delivery (queueForwardStored in
+ * lib/webhook-ingest.ts), so arrivals are asserted by polling.
  */
 function expectSinkDeliveries(request: APIRequestContext, id: string) {
   return expect.poll(async () => (await sinkDeliveries(request, id)).length, {
@@ -152,7 +153,7 @@ test.describe("STUDIO_FORWARD_UNVERIFIED bypass", () => {
   test("the health check reports the policy as bypassed", async ({ page }) => {
     await page.goto("/dashboard/health");
     await expect(
-      page.getByText(/Webhook forward policy — BYPASSED/),
+      page.getByText(/Webhook forward policy: BYPASSED/),
     ).toBeVisible();
     await expect(page.getByText(/Development only/)).toBeVisible();
   });

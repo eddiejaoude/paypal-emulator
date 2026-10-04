@@ -19,6 +19,8 @@ import {
 // Type-only: lib/forward is server-only, and an erased import pulls in
 // nothing at runtime.
 import type { DeliveryMode } from "@/lib/forward";
+// Pure (no server-only), so the fault-case vocabulary is safe to ship here.
+import { isFaultCase, type FaultCase } from "@/lib/webhook-policy";
 import {
   Label,
   SubmitButton,
@@ -84,9 +86,21 @@ function buildResourceOptions(
 
 const DELIVERY_MODES: ReadonlyArray<{ value: DeliveryMode; label: string }> = [
   { value: "normal", label: "Once, immediately (normal)" },
-  { value: "duplicate", label: "Twice — duplicate delivery" },
+  { value: "duplicate", label: "Twice: duplicate delivery" },
   { value: "out-of-order", label: "Two events, delivered in reverse" },
   { value: "delayed", label: "Delayed by N seconds" },
+];
+
+/**
+ * The fault tests (#359), in their own group so a deliberately broken
+ * delivery can never be mistaken for one of PayPal's ordinary behaviors.
+ */
+const FAULT_MODES: ReadonlyArray<{ value: FaultCase; label: string }> = [
+  { value: "dropped", label: "Dropped: never delivered" },
+  { value: "receiver-timeout", label: "Receiver timeout: stop waiting early" },
+  { value: "stale-timestamp", label: "Stale timestamp: signed an hour ago" },
+  { value: "tampered-body", label: "Tampered body: original signature" },
+  { value: "invalid-signature", label: "Invalid signature" },
 ];
 
 /**
@@ -96,14 +110,31 @@ const DELIVERY_MODES: ReadonlyArray<{ value: DeliveryMode; label: string }> = [
  */
 const DELAY_CHOICES = [5, 15, 30, 60] as const;
 
+/**
+ * Receiver deadlines, all shorter than the ordinary 5s ceiling so a handler
+ * can be made to miss one with a short sleep. The server clamps anything
+ * else to that ceiling (lib/forward.ts).
+ */
+const TIMEOUT_CHOICES = [1, 2, 3] as const;
+
 const DELIVERY_HINTS: Record<DeliveryMode, string> = {
-  normal: "One delivery, straight away — what a healthy PayPal does.",
+  normal: "One delivery, straight away: what a healthy PayPal does.",
   duplicate:
     "The same event id, POSTed twice. A handler without de-duplication will process it twice; the Webhooks feed records both attempts on one event.",
   "out-of-order":
-    "Both events are applied to Studio's data in order, then delivered in reverse — the second one arrives first, as PayPal's unordered delivery can.",
+    "Both events are applied to Studio's data in order, then delivered in reverse: the second one arrives first, as PayPal's unordered delivery can.",
   delayed:
     "Fires in the background after the delay, so your handler sees it long after the API call that caused it returned.",
+  dropped:
+    "Studio records the event and sends nothing, as if PayPal never delivered it. Studio's data still moves, so your app has to notice the missing event and read the resource.",
+  "receiver-timeout":
+    "Studio waits only this long for your app to answer, then aborts the request and records a timeout. Retry forward, in the event's drawer on the Webhooks page, delivers the same event id again, as PayPal does.",
+  "stale-timestamp":
+    "A valid signature, over a transmission time one hour before the delivery. Only a handler that checks PAYPAL-TRANSMISSION-TIME refuses it.",
+  "tampered-body":
+    "Studio signs the event, then changes the amount (or the summary) and sends the changed body with the original signature. Your handler should refuse it. Studio does not apply it to its own data.",
+  "invalid-signature":
+    "The body is untouched, but the signature was not made by the signing certificate. Your handler should refuse it. Studio does not apply it to its own data.",
 };
 
 // ─── Webhook simulator section ────────────────────────────────────────────────
@@ -163,11 +194,13 @@ export function WebhookSection({
     events[1]?.value ?? events[0]?.value ?? "",
   );
   const [delaySeconds, setDelaySeconds] = useState(5);
+  const [timeoutSeconds, setTimeoutSeconds] = useState(2);
 
   const delivery: MockDelivery = {
     mode,
     ...(mode === "out-of-order" ? { secondEventType } : {}),
     ...(mode === "delayed" ? { delaySeconds } : {}),
+    ...(mode === "receiver-timeout" ? { timeoutSeconds } : {}),
   };
 
   // Direct mock POST seeded with real resource data
@@ -185,7 +218,7 @@ export function WebhookSection({
     <SandboxSection
       id="simulator"
       title="Webhook Simulator"
-      description="Fire a test event seeded with real data from Studio — your handler gets a payload it can actually look up."
+      description="Fire a test event seeded with real data from Studio: your handler gets a payload it can actually look up."
     >
       <form onSubmit={handleMockSubmit} className="flex flex-col gap-3">
         {/* Event type */}
@@ -208,7 +241,7 @@ export function WebhookSection({
         <div>
           <Label htmlFor="sandbox-resource">
             {resourceCategory === "order" ? "Order" : "Subscription"}{" "}
-            <span className="text-zinc-400">— embedded in payload</span>
+            <span className="text-zinc-400">(embedded in payload)</span>
           </Label>
           {resourceOptions.length > 0 ? (
             <>
@@ -235,8 +268,8 @@ export function WebhookSection({
             <div className="mt-1.5 rounded border border-zinc-800 bg-zinc-950/40 px-3 py-2.5">
               <p className="text-xs text-zinc-400">
                 No {resourceCategory === "order" ? "payments" : "subscriptions"}{" "}
-                in Studio yet — a mock resource ID will be used. Sync your
-                PayPal data to pick a real one.
+                in Studio yet. A mock resource ID will be used. Sync your PayPal
+                data to pick a real one.
               </p>
             </div>
           )}
@@ -247,7 +280,7 @@ export function WebhookSection({
           <Label htmlFor="sandbox-delivery-mode">
             Delivery{" "}
             <span className="text-zinc-400">
-              — PayPal is at-least-once and unordered
+              (PayPal is at-least-once and unordered)
             </span>
           </Label>
           <Select
@@ -260,13 +293,20 @@ export function WebhookSection({
                 {option.label}
               </option>
             ))}
+            <optgroup label="Fault tests (Studio-generated)">
+              {FAULT_MODES.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </optgroup>
           </Select>
 
           {mode === "out-of-order" && (
             <div className="mt-2">
               <Label htmlFor="sandbox-second-event">
                 Second event{" "}
-                <span className="text-zinc-400">— delivered FIRST</span>
+                <span className="text-zinc-400">(delivered FIRST)</span>
               </Label>
               <Select
                 id="sandbox-second-event"
@@ -299,9 +339,35 @@ export function WebhookSection({
             </div>
           )}
 
+          {mode === "receiver-timeout" && (
+            <div className="mt-2">
+              <Label htmlFor="sandbox-receiver-timeout">
+                Stop waiting after
+              </Label>
+              <Select
+                id="sandbox-receiver-timeout"
+                value={String(timeoutSeconds)}
+                onChange={(e) => setTimeoutSeconds(Number(e.target.value))}
+              >
+                {TIMEOUT_CHOICES.map((seconds) => (
+                  <option key={seconds} value={seconds}>
+                    {seconds} {seconds === 1 ? "second" : "seconds"}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          )}
+
           <p className="mt-1.5 text-[11px] text-zinc-400">
             {DELIVERY_HINTS[mode]}
           </p>
+          {isFaultCase(mode) && (
+            <p className="mt-1 text-[11px] text-zinc-400">
+              Studio-generated test traffic: sent with an{" "}
+              <code className="font-mono">x-studio-test-case</code> header and
+              labeled as a test in the Webhooks feed.
+            </p>
+          )}
         </div>
 
         {/* Send button */}

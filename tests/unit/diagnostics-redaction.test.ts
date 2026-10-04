@@ -131,6 +131,7 @@ beforeAll(async () => {
     error: `401 from https://admin:${CLIENT_SECRET}@api.example.com/v1/x -H 'Authorization: Bearer ${BEARER}' -H 'Cookie: ${COOKIE}' payer=${PAYER_EMAIL} card=${CARD} address="${ADDRESS}"`,
     counts: { transactions: 3, removed: 1 },
     kind: "sync",
+    trigger: "auto",
   };
   await store.addSyncRun(run);
 
@@ -247,6 +248,7 @@ describe("the bundle built from planted sources", () => {
       id: "RUN-1",
       success: false,
       kind: "sync",
+      trigger: "auto",
       counts: { transactions: 3, removed: 1 },
     });
     expect(at(bundle.syncRuns, 0).error).toContain("401 from");
@@ -451,6 +453,7 @@ describe("redactBundle", () => {
         error: null,
         counts: {},
         kind: "sync" as const,
+        trigger: "manual" as const,
       })),
       apiRequests: Array.from({ length: API_REQUEST_LIMIT + 5 }, (_, n) => ({
         id: `REQ-${n}`,

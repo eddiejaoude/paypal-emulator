@@ -6,6 +6,7 @@ import { Header } from "@/components/layout/header";
 import { NavDrawerProvider } from "@/components/layout/nav-drawer";
 import { KeyboardShortcuts } from "@/components/layout/keyboard-shortcuts";
 import { PreservedStateNotice } from "@/components/layout/preserved-state-notice";
+import { LeaveSnapshotButton } from "@/components/layout/leave-snapshot-button";
 import { ToastProvider } from "@/components/ui/toast";
 import { profileVerification } from "@/components/dashboard/credential-profile-identity";
 import { isOffline } from "@/lib/env";
@@ -15,17 +16,21 @@ import {
   type DbEnv,
   firstRunUnanswered,
   hasStoredCredentials,
+  sandboxSnapshotActive,
 } from "@/lib/state-store";
 import { listProfileSummaries } from "@/lib/credential-profiles";
 import { ADD_SANDBOX_HINT } from "@/lib/setup-credentials";
 import {
   describeSyncCoverage,
+  LEAVE_SNAPSHOT_ACTION,
   MODE_CONTROL_LABEL,
   MODE_LABEL,
   OFFLINE_PIN_HINT,
+  SNAPSHOT_LABEL,
   SWITCH_AND_SYNC_ACTION,
   SYNC_SANDBOX_ACTION,
 } from "@/lib/mode-copy";
+import { fmtDateTimeFull } from "@/lib/format";
 import type { SyncDataType } from "@/lib/sync-data-types";
 import { hasSynced } from "@/lib/sync-store";
 import { buildSyncStatus } from "@/lib/sync-status";
@@ -44,7 +49,7 @@ import { PageTransition } from "@/components/layout/page-transition";
 // ─── Data source alert ────────────────────────────────────────────────────────
 
 type DataSourceState =
-  "offline" | "no-profiles" | "pinned" | "never-synced" | "synced";
+  "offline" | "no-profiles" | "pinned" | "snapshot" | "never-synced" | "synced";
 
 /** Accessible name of the strip's landmark, whatever state it is in. */
 const STRIP_LANDMARK = "Data source";
@@ -63,6 +68,10 @@ const STRIP_LANDMARK = "Data source";
  *                  switch control, and under the pin all of them refuse
  *   never-synced — Studio is ALREADY on PayPal's sandbox, and nothing has
  *                  been pulled into that profile's database yet
+ *   snapshot     — the sandbox snapshot (#292): this profile's last-synced
+ *                  rows with no network. Its own strip, and never dismissed
+ *                  by being "synced", because a stale snapshot that reads
+ *                  as live data is the one thing the state may not do
  *   synced       — real data loaded, nothing shown
  *
  * `no-profiles` is only reachable AFTER a data source has been chosen: with
@@ -82,6 +91,7 @@ function DataSourceAlert({
   state,
   hasProfiles,
   coverage,
+  snapshot,
 }: {
   state: DataSourceState;
   /** Pinned with nothing stored still needs the "add one" half of the story. */
@@ -92,8 +102,67 @@ function DataSourceAlert({
    * outcome: naming only the gap claims a clean database that has rows in it.
    */
   coverage: { synced: SyncDataType[]; missing: SyncDataType[] };
+  /**
+   * For the `snapshot` strip: which sandbox app the rows belong to, and when
+   * the newest of them was synced (null only if the file was emptied after
+   * the snapshot opened, which the strip then says).
+   */
+  snapshot: { profileLabel: string; lastSynced: string | null };
 }) {
   if (state === "synced") return null;
+
+  if (state === "snapshot") {
+    return (
+      <div
+        role="region"
+        aria-label={STRIP_LANDMARK}
+        data-testid="snapshot-strip"
+        className="flex items-center gap-3 border-b border-amber-900/40 bg-amber-950/20 px-5 py-2.5"
+      >
+        {/* Camera icon: a picture taken at one moment. */}
+        <svg
+          width="13"
+          height="13"
+          viewBox="0 0 16 16"
+          fill="none"
+          aria-hidden
+          className="flex-shrink-0 text-amber-400"
+        >
+          <path
+            d="M2 5.5h2.5L6 3.5h4l1.5 2H14v7H2v-7Z"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            strokeLinejoin="round"
+          />
+          <circle cx="8" cy="9" r="2" stroke="currentColor" strokeWidth="1.5" />
+        </svg>
+        <p className="min-w-0 flex-1 text-xs text-amber-200/90">
+          <span className="font-semibold">
+            {SNAPSHOT_LABEL} of {snapshot.profileLabel}.
+          </span>{" "}
+          {snapshot.lastSynced ? (
+            <>
+              Last synced{" "}
+              <time dateTime={snapshot.lastSynced}>
+                {fmtDateTimeFull(snapshot.lastSynced)}
+              </time>
+              .
+            </>
+          ) : (
+            "Nothing synced is stored for this sandbox app."
+          )}{" "}
+          Studio is showing this sandbox app&apos;s last-synced data and makes
+          no PayPal calls. Actions that call PayPal or change data are off until
+          you click{" "}
+          <span className="font-mono text-amber-100">
+            {LEAVE_SNAPSHOT_ACTION}
+          </span>
+          , which syncs nothing.
+        </p>
+        <LeaveSnapshotButton />
+      </div>
+    );
+  }
 
   // The three emulator states share one strip: with no stored sandbox app
   // there is nothing for Studio to authenticate as, so the mode resolver
@@ -322,6 +391,9 @@ export default async function DashboardLayout({
   }
 
   const offline = await isOffline();
+  // The sandbox snapshot (#292): read synchronously beside the mode, because
+  // the strip, the sidebar badge and the API target lock all answer from it.
+  const snapshot = sandboxSnapshotActive();
 
   // Offline: the SELF-HEAL for a store emptied while this process lives, not
   // the guarantee that a render finds one populated. This await orders
@@ -342,7 +414,11 @@ export default async function DashboardLayout({
   // are sync reads, so this stays above the awaits and decides whether the
   // sandbox probe runs.
   const forcedOfflineEnv = pinnedOfflineByEnv();
-  const envSwitchable = !forcedOfflineEnv && hasStoredCredentials();
+  // Locked in the snapshot too: the toggle's sandbox half is a switch to the
+  // live sandbox and its emulator half a reseed, and leaving the snapshot
+  // has one control of its own, on the strip, that does neither.
+  const envSwitchable =
+    !forcedOfflineEnv && hasStoredCredentials() && !snapshot;
   // Rendered as VISIBLE text under the locked badge, so each has to be a
   // complete instruction: the pin names the variable AND the restart
   // (`pinnedOfflineByEnv()` reads process.env), the other names the control.
@@ -350,7 +426,9 @@ export default async function DashboardLayout({
     ? undefined
     : forcedOfflineEnv
       ? OFFLINE_PIN_HINT
-      : `No sandbox app is stored, so there is nowhere to switch to. Add one ${ADD_SANDBOX_HINT}.`;
+      : snapshot
+        ? `Studio makes no PayPal calls in the ${SNAPSHOT_LABEL.toLowerCase()}. Click ${LEAVE_SNAPSHOT_ACTION} above the page to switch.`
+        : `No sandbox app is stored, so there is nowhere to switch to. Add one ${ADD_SANDBOX_HINT}.`;
 
   // The header's sync chip renders the sync status, and the data-source alert
   // below reads the same meta — one DB read, not one per consumer. The
@@ -418,7 +496,9 @@ export default async function DashboardLayout({
   // The sidebar fetches it after the shell paints, then uses this key to throw
   // that result away when a switch or credential test changes the context.
   const healthContextKey = JSON.stringify([
-    offline ? "offline" : "sandbox",
+    // The snapshot answers the health checks without PayPal, so its verdict
+    // is a different target's and must not outlive it.
+    offline ? "offline" : snapshot ? "snapshot" : "sandbox",
     activeProfile?.id ?? null,
     activeProfile?.lastTestedAt ?? null,
     activeProfile?.lastTestOk ?? null,
@@ -451,9 +531,22 @@ export default async function DashboardLayout({
       ? "no-profiles"
       : offline
         ? "offline"
-        : neverSynced
-          ? "never-synced"
-          : "synced";
+        : snapshot
+          ? "snapshot"
+          : neverSynced
+            ? "never-synced"
+            : "synced";
+
+  // The newest sync across every type: the moment the snapshot's freshest
+  // rows were fetched. Compared as instants, not as strings.
+  const lastSynced = syncStatus.meta.reduce<string | null>(
+    (newest, m) =>
+      m.lastSynced !== null &&
+      (newest === null || Date.parse(m.lastSynced) > Date.parse(newest))
+        ? m.lastSynced
+        : newest,
+    null,
+  );
 
   return (
     // One toast host for the whole dashboard: every row action below reports
@@ -485,6 +578,7 @@ export default async function DashboardLayout({
             envSwitchable={envSwitchable}
             envLockReason={envLockReason}
             envTargetNeverSynced={sandboxNeverSynced}
+            envSnapshot={snapshot}
           />
           {/* min-w-0 so a wide table inside <main> scrolls in its own wrapper
               instead of stretching this column past the viewport. */}
@@ -525,6 +619,11 @@ export default async function DashboardLayout({
               state={dataSourceState}
               hasProfiles={profiles.length > 0}
               coverage={syncCoverage}
+              snapshot={{
+                profileLabel:
+                  activeProfile?.label ?? "the selected sandbox app",
+                lastSynced,
+              }}
             />
             {/* tabIndex 0, not -1: -1 was enough for the skip link to MOVE
                 focus here (without it Chrome only shifts the

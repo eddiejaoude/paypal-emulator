@@ -6,7 +6,11 @@
  */
 
 import { headers } from "next/headers";
-import { assertLocalRequest, refreshDashboard } from "@/app/actions/result";
+import {
+  assertLocalRequest,
+  refreshDashboard,
+  refuseInSnapshot,
+} from "@/app/actions/result";
 import { DEV_SERVER_NEXT_STEP } from "@/lib/mode-copy";
 import { isOffline } from "@/lib/env";
 import { runJourney, type JourneyRunResult } from "@/lib/emulator/journeys";
@@ -26,6 +30,8 @@ export async function runJourneyAction(
   // app/actions/explorer.ts, app/actions/journey-recording.ts): the throw is
   // how a Server Action refuses, and the tunnel is the reason it must.
   await assertLocalRequest("scenario run");
+  const frozen = refuseInSnapshot("Running a scenario");
+  if (frozen) return refuse(journeyId, frozen.error);
 
   if (!(await isOffline())) {
     return refuse(

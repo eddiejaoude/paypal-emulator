@@ -134,7 +134,7 @@ export function AppIndicator({ initial }: { initial: ForwardTargetHealth }) {
       <Link
         {...transferAttrs}
         href="/dashboard/webhooks"
-        title={`STUDIO_FORWARD_UNVERIFIED=true — deliveries that FAIL signature verification are being forwarded to ${health.url ?? "your app"}. Development only; unset it to restore the fail-closed default.`}
+        title={`STUDIO_FORWARD_UNVERIFIED=true: deliveries that FAIL signature verification are being forwarded to ${health.url ?? "your app"}. Development only; unset it to restore the fail-closed default.`}
         className="toolbar-chip flex items-center gap-1.5 rounded-full border border-red-800 bg-red-950/40 px-3 py-1.5 text-xs text-red-400 hover:bg-red-950/60"
       >
         {glyph}
@@ -150,7 +150,7 @@ export function AppIndicator({ initial }: { initial: ForwardTargetHealth }) {
     return (
       <div
         {...transferAttrs}
-        title={`Forwarding incoming PayPal webhook events to ${health.url} — checking whether your dev server is responding.`}
+        title={`Forwarding incoming PayPal webhook events to ${health.url}. Checking whether your dev server is responding.`}
         className="flex items-center gap-1.5 rounded-full border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-400 transition-colors"
       >
         {glyph}

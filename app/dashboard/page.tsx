@@ -258,7 +258,7 @@ function BalanceCard({ balance }: { balance: BalanceCardData }) {
 
       <p className="mt-2 text-xs text-zinc-400">
         {balance.lastRefreshTime
-          ? `PayPal last refreshed these at ${fmtDateTimeShort(balance.lastRefreshTime)} — balances can lag up to three hours.`
+          ? `PayPal last refreshed these at ${fmtDateTimeShort(balance.lastRefreshTime)}. Balances can lag up to three hours.`
           : "Balances can lag up to three hours behind real time."}
       </p>
     </Card>

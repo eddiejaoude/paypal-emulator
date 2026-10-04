@@ -4,6 +4,7 @@ import { CatalogApply } from "@/components/dashboard/catalog-apply";
 import { CatalogEditor } from "@/components/dashboard/catalog";
 import { fmtCurrency } from "@/lib/format";
 import { catalogTargetLabel } from "@/lib/catalog/present";
+import { LEAVE_SNAPSHOT_ACTION, SNAPSHOT_LABEL } from "@/lib/mode-copy";
 import type { StudioMode } from "@/lib/env";
 import type { NormalizedPlan } from "@/lib/catalog/schema";
 import type { Change } from "@/lib/catalog/diff";
@@ -49,7 +50,7 @@ function StatusBanner({
     },
     drift: {
       cls: "border-amber-900/60 bg-amber-950/30 text-amber-400",
-      text: `Drifted from ${target} — ${counts?.create ?? 0} to create, ${counts?.update ?? 0} to change. Apply to reconcile.`,
+      text: `Drifted from ${target}: ${counts?.create ?? 0} to create, ${counts?.update ?? 0} to change. Apply to reconcile.`,
     },
     "never-applied": neverApplied,
     blocked: {
@@ -71,6 +72,13 @@ function StatusBanner({
     misconfigured: {
       cls: "border-red-900/60 bg-red-950/30 text-red-400",
       text: "Studio cannot use the catalog file it was pointed at.",
+    },
+    // The sandbox snapshot (#292): an expected state, not a failure. The
+    // catalog below is the file; what waits is the comparison with PayPal
+    // and Apply, and the sentence says which control ends the wait.
+    snapshot: {
+      cls: "border-amber-900/60 bg-amber-950/30 text-amber-400",
+      text: `${SNAPSHOT_LABEL}: your catalog is shown without comparing it with ${target}, and Apply is off. Click ${LEAVE_SNAPSHOT_ACTION} to compare and apply.`,
     },
   };
   const s = map[status] ?? neverApplied;
@@ -164,14 +172,16 @@ export default async function CatalogPage() {
           <p className="mt-1 max-w-xl text-sm text-zinc-400">
             Your products and plans as code, in{" "}
             <span className="font-mono text-zinc-400">paypal.catalog.ts</span>.
-            Apply makes an environment match the file — the same as{" "}
+            Apply makes an environment match the file: the same as{" "}
             <span className="font-mono text-zinc-400">
               npm run catalog:apply
             </span>
             .
           </p>
         </div>
-        {!hasError && <CatalogApply status={view.status} mode={view.mode} />}
+        {!hasError && view.status !== "snapshot" && (
+          <CatalogApply status={view.status} mode={view.mode} />
+        )}
       </div>
 
       {/* The catalog on this page is NOT the file on disk — say so loudly.
@@ -180,7 +190,7 @@ export default async function CatalogPage() {
           own edited file. */}
       {view.sourceError && (
         <div className="rounded-md border border-amber-900/60 bg-amber-950/30 px-4 py-2.5 text-sm text-amber-400">
-          Showing the compiled catalog — paypal.catalog.ts could not be
+          Showing the compiled catalog. paypal.catalog.ts could not be
           evaluated:{" "}
           <span className="font-mono text-amber-300">{view.sourceError}</span>
         </div>
@@ -354,7 +364,7 @@ export default async function CatalogPage() {
                           colSpan={6}
                           className="px-4 py-6 text-center text-xs text-zinc-400"
                         >
-                          No plans in {view.mode} yet — apply the catalog to
+                          No plans in {view.mode} yet. Apply the catalog to
                           create them.
                         </td>
                       </tr>

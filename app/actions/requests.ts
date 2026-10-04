@@ -32,6 +32,7 @@ import {
   LOOPBACK_TIMEOUT_MS,
   refreshDashboard,
   type ActionResult,
+  refuseInSnapshot,
 } from "@/app/actions/result";
 import { headerProblem } from "@/lib/explorer/request";
 import {
@@ -41,6 +42,8 @@ import {
   parseHeaderLines,
   TOKEN_EXCHANGE_PATH,
 } from "@/lib/replay";
+import { deleteRequestView, saveRequestView } from "@/lib/request-view-store";
+import { REQUESTS_PATH } from "@/lib/request-filters";
 
 export interface ReplayRequestInput {
   method: string;
@@ -67,6 +70,8 @@ export async function replayRecordedRequest(
   input: ReplayRequestInput,
 ): Promise<ReplayRequestResult> {
   await assertLocalRequest("request replay");
+  const frozen = refuseInSnapshot("Replaying a request");
+  if (frozen) return frozen;
 
   const method = input.method.trim().toUpperCase();
   if (!isReplayableMethod(method)) {
@@ -161,4 +166,35 @@ export async function replayRecordedRequest(
         : responseBody,
     ...(debugId ? { debugId } : {}),
   };
+}
+
+// ─── Saved views (#354) ──────────────────────────────────────────────────────
+//
+// A saved view is a name and a filter query in state.json
+// (lib/request-view-store.ts). Gated like the replay: it writes the
+// developer's own settings file, which a page reached through the tunnel or
+// from another origin has no business doing.
+
+export async function saveRequestViewAction(
+  name: unknown,
+  query: unknown,
+): Promise<ActionResult> {
+  await assertLocalRequest("saved request views");
+  if (typeof name !== "string" || typeof query !== "string") {
+    return fail("A view needs a name and the filters to save, both as text.");
+  }
+  const outcome = await saveRequestView(name, query);
+  if (!outcome.saved) return fail(outcome.reason);
+  refreshDashboard({ paths: [REQUESTS_PATH] });
+  return { success: true };
+}
+
+export async function deleteRequestViewAction(
+  id: unknown,
+): Promise<ActionResult> {
+  await assertLocalRequest("saved request views");
+  if (typeof id !== "string") return fail("Name the view to delete by its id.");
+  await deleteRequestView(id);
+  refreshDashboard({ paths: [REQUESTS_PATH] });
+  return { success: true };
 }

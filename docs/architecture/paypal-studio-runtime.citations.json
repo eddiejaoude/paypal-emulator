@@ -1,0 +1,43 @@
+{
+  "paypal-sandbox": {
+    "Sandbox API base": "return \"https://api-m.sandbox.paypal.com\";",
+    "Webhook modes": "### Testing webhooks end-to-end"
+  },
+  "cloudflare-tunnel": {
+    "Tunnel lifecycle": "Cloudflare Quick Tunnel manager, with automatic recovery.",
+    "Loopback target": "const TUNNEL_TARGET = `http://127.0.0.1:${DEFAULT_PORT}`;"
+  },
+  "webhook-route": {
+    "Origin and profile routing": "const owner = registered.profileId ?? activeProfileIdSync();",
+    "Public body limit": "const MAX_BODY_BYTES = 1_000_000;"
+  },
+  "verification-policy": {
+    "Origin-specific verification": "export async function resolveVerification(",
+    "Verification and decision": "const decision = decideForward({"
+  },
+  "local-store": {
+    "Per-environment SQLite": "one database file PER",
+    "Shared state file": "It's a tiny JSON file (.studio/state.json).",
+    "Persist-first delivery": "// Persist BEFORE forwarding."
+  },
+  "forwarder": {
+    "Queued forwarding": "export function queueForwardStored(",
+    "Forward request": "export async function forwardToApp("
+  },
+  "developer-app": {
+    "Forward target": "export function getForwardUrl(): string {",
+    "Handler configuration": "STUDIO_FORWARD_URL=http://localhost:3000/api/webhooks/paypal"
+  },
+  "poll-relay": {
+    "Polling and dedupe": "Dedup, in three layers (events must never be forwarded twice):",
+    "Poll startup": "export async function startPolling(): Promise<PollerState> {"
+  },
+  "studio-ui": {
+    "SSE refresh contract": "The client then calls router.refresh()",
+    "Dashboard entry": "export default async function OverviewPage()"
+  },
+  "offline-emulator": {
+    "Offline mode": "export async function isOffline(): Promise<boolean> {",
+    "Emulator runtime": "A local **PayPal API emulator** is served at"
+  }
+}

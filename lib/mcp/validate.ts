@@ -1,11 +1,14 @@
 /**
  * Pure argument validation + result-unwrapping helpers for the MCP tools.
  *
- * Kept in their own module (no imports) so they're unit-testable in isolation
- * and so the tool registry stays free of heavy dependencies. Every thrown
- * Error here surfaces to the agent as an `isError` tool result, so the messages
- * are written for a machine caller to act on.
+ * Kept in their own module (its one import is lib/money, an import-free leaf)
+ * so they're unit-testable in isolation and so the tool registry stays free
+ * of heavy dependencies. Every thrown Error here surfaces to the agent as an
+ * `isError` tool result, so the messages are written for a machine caller to
+ * act on.
  */
+
+import { CURRENCY_CODE } from "@/lib/money";
 
 // ─── Shared patterns ───────────────────────────────────────────────────────────
 
@@ -17,9 +20,6 @@
  * No `g` flag, so the instance is stateless and safe to share.
  */
 export const MONEY_RE = /^[0-9]+(\.[0-9]{1,2})?$/;
-
-/** 3-letter upper-case ISO currency code — advertised as a `pattern` too. */
-export const CURRENCY_RE = /^[A-Z]{3}$/;
 
 // ─── Argument parsing ──────────────────────────────────────────────────────────
 
@@ -115,7 +115,7 @@ export function optCurrency(
 ): string {
   const v = args[key];
   if (v === undefined || v === null) return fallback;
-  if (typeof v !== "string" || !CURRENCY_RE.test(v)) {
+  if (typeof v !== "string" || !CURRENCY_CODE.test(v)) {
     throw new Error(`Invalid ${key}: use a 3-letter ISO code like "USD"`);
   }
   return v;

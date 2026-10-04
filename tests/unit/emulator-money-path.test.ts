@@ -319,30 +319,192 @@ describe("POST /v2/checkout/orders — request validation", () => {
     );
   });
 
-  it("refuses a value that is not PayPal's two-decimal money string", async () => {
+  // Every row is sandbox's answer to the same create, credentialed on
+  // 2026-10-02 (#748): a well-formed decimal passes the 400 rules whatever
+  // its places or sign, and the 422 rules answer it, the sign alone when
+  // both apply. ".5" is a 201 there and here.
+  const AMOUNT_422: Array<[string, string]> = [
+    ["12.345", "DECIMAL_PRECISION"],
+    ["12.3456789", "DECIMAL_PRECISION"],
+    ["0.001", "DECIMAL_PRECISION"],
+    ["-5.00", "CANNOT_BE_ZERO_OR_NEGATIVE"],
+    ["-5.001", "CANNOT_BE_ZERO_OR_NEGATIVE"],
+    ["-0.001", "CANNOT_BE_ZERO_OR_NEGATIVE"],
+    ["0.000", "CANNOT_BE_ZERO_OR_NEGATIVE"],
+  ];
+  for (const [value, expected] of AMOUNT_422) {
+    it(`answers amount.value ${value} with 422 ${expected}, as sandbox does`, async () => {
+      const res = await create({
+        intent: "CAPTURE",
+        purchase_units: [{ amount: { currency_code: "USD", value } }],
+      });
+      expect(res.status).toBe(422);
+      expect(body(res).name).toBe("UNPROCESSABLE_ENTITY");
+      expect(details(res).map((d) => [d.field, d.issue])).toEqual([
+        ["/purchase_units/@reference_id=='default'/amount/value", expected],
+      ]);
+    });
+  }
+
+  it("creates an order for a value with no leading digit, as sandbox does", async () => {
     const res = await create({
       intent: "CAPTURE",
-      purchase_units: [{ amount: { currency_code: "USD", value: "12.345" } }],
+      purchase_units: [{ amount: { currency_code: "USD", value: ".5" } }],
     });
-    expect(res.status).toBe(400);
-    expect(details(res)[0]).toMatchObject({
-      field: "/purchase_units/@reference_id=='default'/amount/value",
-      issue: "INVALID_PARAMETER_SYNTAX",
-      value: "12.345",
-    });
+    expect(res.status).toBe(201);
   });
 
-  it("refuses a currency code that is not three upper-case letters", async () => {
+  // Sandbox creates `"usd"` and `"Usd"` on every Orders v2 money object it
+  // was probed on (the amount, a breakdown component, an item's
+  // `unit_amount` and `tax`), reads every one back `"USD"`, and treats `usd`
+  // beside `USD` as one currency (#741, credentialed, 2026-10-02).
+  it("takes a currency code in either case and reads it back upper-cased", async () => {
+    for (const code of ["usd", "Usd"]) {
+      const res = await create({
+        intent: "CAPTURE",
+        purchase_units: [{ amount: { currency_code: code, value: "10.00" } }],
+      });
+      expect(res.status, code).toBe(201);
+      const id = String(body(res).id);
+      expect((await readUnit(id)).amount, code).toEqual({
+        currency_code: "USD",
+        value: "10.00",
+      });
+      expect((await store.getOrderById(id))?.currency, code).toBe("USD");
+    }
+  });
+
+  it("upper-cases the breakdown and item codes, and counts usd and USD as one currency", async () => {
     const res = await create({
       intent: "CAPTURE",
-      purchase_units: [{ amount: { currency_code: "usd", value: "10.00" } }],
+      purchase_units: [
+        {
+          amount: {
+            currency_code: "usd",
+            value: "1.60",
+            breakdown: {
+              item_total: { currency_code: "USD", value: "1.00" },
+              tax_total: { currency_code: "usd", value: "0.10" },
+              shipping: { currency_code: "uSd", value: "0.50" },
+            },
+          },
+          items: [
+            {
+              name: "Sticker",
+              quantity: "1",
+              unit_amount: { currency_code: "usd", value: "1.00" },
+              tax: { currency_code: "usd", value: "0.10" },
+            },
+          ],
+        },
+      ],
     });
-    expect(res.status).toBe(400);
-    expect(details(res)[0]).toMatchObject({
-      field: "/purchase_units/@reference_id=='default'/amount/currency_code",
-      issue: "INVALID_PARAMETER_SYNTAX",
+    expect(res.status).toBe(201);
+    const unit = await readUnit(String(body(res).id));
+    expect(unit.amount).toEqual({
+      currency_code: "USD",
+      value: "1.60",
+      breakdown: {
+        item_total: { currency_code: "USD", value: "1.00" },
+        tax_total: { currency_code: "USD", value: "0.10" },
+        shipping: { currency_code: "USD", value: "0.50" },
+      },
     });
+    expect(unit.items).toMatchObject([
+      {
+        unit_amount: { currency_code: "USD", value: "1.00" },
+        tax: { currency_code: "USD", value: "0.10" },
+      },
+    ]);
+
+    // Upper-casing is not blindness to the currency: `usd` beside `EUR` is
+    // still two, which sandbox answers MULTI_CURRENCY_ORDER.
+    const mixed = await create({
+      intent: "CAPTURE",
+      purchase_units: [
+        {
+          amount: {
+            currency_code: "usd",
+            value: "1.00",
+            breakdown: { item_total: { currency_code: "EUR", value: "1.00" } },
+          },
+        },
+      ],
+    });
+    expect(mixed.status).toBe(422);
+    expect(details(mixed).map((d) => d.issue)).toEqual([
+      "MULTI_CURRENCY_ORDER",
+    ]);
+
+    // Across units the same: `USD` in one and `usd` in the next is a 201.
+    const twoUnits = await create({
+      intent: "CAPTURE",
+      purchase_units: [
+        { reference_id: "a", amount: { currency_code: "USD", value: "1.00" } },
+        { reference_id: "b", amount: { currency_code: "usd", value: "1.00" } },
+      ],
+    });
+    expect(twoUnits.status).toBe(201);
   });
+
+  type Money = { currency_code: string; value: string };
+  type MoneyUnit = {
+    amount: Money & { breakdown: { item_total: Money; tax_total: Money } };
+    items: [{ name: string; quantity: string; unit_amount: Money; tax: Money }];
+  };
+
+  // Each money object this change widens, by the path the 400 names it and a
+  // setter that puts the bad code on it in an otherwise valid unit.
+  const WIDENED_FIELDS: Array<
+    [string, (unit: MoneyUnit, code: string) => void]
+  > = [
+    ["amount", (u, code) => (u.amount.currency_code = code)],
+    [
+      "amount/breakdown/item_total",
+      (u, code) => (u.amount.breakdown.item_total.currency_code = code),
+    ],
+    [
+      "items/0/unit_amount",
+      (u, code) => (u.items[0].unit_amount.currency_code = code),
+    ],
+    ["items/0/tax", (u, code) => (u.items[0].tax.currency_code = code)],
+  ];
+
+  for (const [path, setCode] of WIDENED_FIELDS) {
+    it(`still refuses a code with a digit, a symbol or a blank on ${path}`, async () => {
+      for (const code of ["us1", "US$", "U D", "   "]) {
+        const unit: MoneyUnit = {
+          amount: {
+            currency_code: "USD",
+            value: "1.10",
+            breakdown: {
+              item_total: { currency_code: "USD", value: "1.00" },
+              tax_total: { currency_code: "USD", value: "0.10" },
+            },
+          },
+          items: [
+            {
+              name: "Sticker",
+              quantity: "1",
+              unit_amount: { currency_code: "USD", value: "1.00" },
+              tax: { currency_code: "USD", value: "0.10" },
+            },
+          ],
+        };
+        setCode(unit, code);
+        const res = await create({ intent: "CAPTURE", purchase_units: [unit] });
+        expect(res.status, code).toBe(400);
+        expect(details(res), code).toMatchObject([
+          {
+            field: `/purchase_units/@reference_id=='default'/${path}/currency_code`,
+            issue: "INVALID_PARAMETER_SYNTAX",
+            // Echoed as sent: the upper-casing runs after the 400 rules.
+            value: code,
+          },
+        ]);
+      }
+    });
+  }
 
   // The whole input matrix for the two money fields, end to end through the
   // route rather than through either gate alone — because which gate answers
@@ -366,12 +528,14 @@ describe("POST /v2/checkout/orders — request validation", () => {
     // with the name Orders v2 was measured giving a length.
     ["empty", "", "INVALID_STRING_LENGTH"],
     ["whitespace", "   ", "INVALID_PARAMETER_SYNTAX"],
-    ["a number", 29, "INVALID_PARAMETER_SYNTAX"],
-    ["an object", { code: "USD" }, "INVALID_PARAMETER_SYNTAX"],
-    ["an array", ["USD"], "INVALID_PARAMETER_SYNTAX"],
-    ["a boolean", true, "INVALID_PARAMETER_SYNTAX"],
-    ["lower case", "usd", "INVALID_PARAMETER_SYNTAX"],
+    // A scalar is checked as its text, the way sandbox deserializes it
+    // (#313): `29` is the two-character `"29"` and `true` the
+    // four-character `"true"`, which sandbox answered INVALID_STRING_LENGTH
+    // with `value: "true"`.
+    ["a number", 29, "INVALID_STRING_LENGTH"],
+    ["a boolean", true, "INVALID_STRING_LENGTH"],
     ["a digit", "us1", "INVALID_PARAMETER_SYNTAX"],
+    ["a symbol", "US$", "INVALID_PARAMETER_SYNTAX"],
     ["a space inside", "U D", "INVALID_PARAMETER_SYNTAX"],
     ["four characters", "USDD", "INVALID_STRING_LENGTH"],
   ];
@@ -383,11 +547,15 @@ describe("POST /v2/checkout/orders — request validation", () => {
     // rather than a length.
     ["empty", "", "INVALID_PARAMETER_SYNTAX"],
     ["whitespace", "   ", "INVALID_PARAMETER_SYNTAX"],
-    ["a number", 29, "INVALID_PARAMETER_SYNTAX"],
-    ["an object", { value: "29.00" }, "INVALID_PARAMETER_SYNTAX"],
-    ["an array", ["29.00"], "INVALID_PARAMETER_SYNTAX"],
+    // A number is no refusal at all: sandbox takes `value: 10` as `"10"`
+    // (#313), so it is the success test below rather than a row here.
+    // `true` is the text `"true"`, which misses the money pattern.
     ["a boolean", true, "INVALID_PARAMETER_SYNTAX"],
-    ["three decimals", "29.000", "INVALID_PARAMETER_SYNTAX"],
+    // Not a decimal at all, which sandbox refuses at 400 with this issue
+    // (#663, #748). A decimal with too many places is a 422 instead: see
+    // AMOUNT_422 above.
+    ["a comma", "1,00", "INVALID_PARAMETER_SYNTAX"],
+    ["letters", "abc", "INVALID_PARAMETER_SYNTAX"],
   ];
 
   for (const [field, matrix] of [
@@ -412,6 +580,49 @@ describe("POST /v2/checkout/orders — request validation", () => {
       });
     }
   }
+
+  it("answers a structure on either money field as the parser's refusal, by index", async () => {
+    // An object or array where the document says string fails PayPal's
+    // deserializer: Orders v2 answers `/purchase_units/0/amount/currency_code
+    // MALFORMED_REQUEST_JSON` alone, indexed rather than by reference_id
+    // (#662, credentialed).
+    for (const field of ["currency_code", "value"] as const) {
+      for (const structure of [{ code: "USD" }, ["USD"]]) {
+        const res = await create({
+          intent: "CAPTURE",
+          purchase_units: [
+            {
+              amount: {
+                currency_code: "USD",
+                value: "10.00",
+                [field]: structure,
+              },
+            },
+          ],
+        });
+        expect(res.status).toBe(400);
+        expect(details(res).map((d) => [d.field, d.issue])).toEqual([
+          [`/purchase_units/0/amount/${field}`, "MALFORMED_REQUEST_JSON"],
+        ]);
+      }
+    }
+  });
+
+  it("takes a number on amount.value as the text PayPal keeps of it", async () => {
+    // Sandbox accepts `amount.value: 10` on this create (#313,
+    // credentialed): its deserializer reads a number into a string field
+    // and validates the text. So the order is the one `"10"` creates.
+    const amountOf = async (value: unknown) => {
+      const res = await create({
+        intent: "CAPTURE",
+        purchase_units: [{ amount: { currency_code: "USD", value } }],
+      });
+      expect(res.status).toBe(201);
+      const [unit] = body(res).purchase_units as Array<{ amount: unknown }>;
+      return unit?.amount;
+    };
+    expect(await amountOf(10)).toEqual(await amountOf("10"));
+  });
 
   it("reports a missing value and a missing currency together", async () => {
     const res = await create({
@@ -1216,6 +1427,20 @@ describe("POST /v2/checkout/orders — amount breakdown and items", () => {
     const nothing = await create(orderWith({ amount: usd("0.00") }));
     expect(nothing.status).toBe(422);
     expect(issues(nothing)).toEqual(["CANNOT_BE_ZERO_OR_NEGATIVE"]);
+
+    // Below zero AND past two places names the sign alone, as sandbox did
+    // for this discount (credentialed, 2026-10-02, #748).
+    const both = await create(
+      orderWith({
+        amount: {
+          ...usd("10.00"),
+          breakdown: { item_total: usd("15.00"), discount: usd("-5.001") },
+        },
+      }),
+    );
+    expect(both.status).toBe(422);
+    expect(issues(both)).not.toContain("DECIMAL_PRECISION");
+    expect(issues(both)).toContain("CANNOT_BE_NEGATIVE");
   });
 
   it("refuses an item with no name, and a quantity that is not a count", async () => {
@@ -1317,6 +1542,21 @@ describe("PATCH /v2/checkout/orders/{id}", () => {
     const captured = await capture(id);
     expect(captured.status).toBe(201);
     expect(firstCapture(captured).amount).toEqual(usd("30.00"));
+  });
+
+  it("takes a lower-case code on a replaced amount and reads it back upper-cased", async () => {
+    // Sandbox: 204, then a GET reading `"USD"` (#741, credentialed).
+    const id = await createOrder("25.00");
+    const res = await patch(id, [
+      {
+        op: "replace",
+        path: `${AT}/amount`,
+        value: { currency_code: "usd", value: "31.00" },
+      },
+    ]);
+    expect(res.status).toBe(204);
+    expect((await readUnit(id)).amount).toEqual(usd("31.00"));
+    expect((await store.getOrderById(id))?.currency).toBe("USD");
   });
 
   it("patches an APPROVED order too — PayPal allows CREATED or APPROVED", async () => {
@@ -1476,6 +1716,49 @@ describe("PATCH /v2/checkout/orders/{id}", () => {
     expect((await store.getOrderById(id))?.amount).toBe(205);
   });
 
+  it("drops a field the create request does not declare from a patch value", async () => {
+    // A patch `value` is free-form in `patch_request`, so the router keeps
+    // it whole; the handler narrows the patched unit the way a create is
+    // narrowed, and nothing undeclared is stored or read back (#378).
+    const id = await createOrder("100.00");
+    const res = await patch(id, [
+      {
+        op: "add",
+        path: `${AT}/items`,
+        value: [
+          {
+            name: "T-Shirt",
+            unit_amount: usd("100.00"),
+            quantity: "1",
+            junk: "kept?",
+          },
+        ],
+      },
+      {
+        op: "replace",
+        path: `${AT}/amount`,
+        value: {
+          ...usd("100.00"),
+          breakdown: { item_total: usd("100.00"), junk: "kept?" },
+          junk: "kept?",
+        },
+      },
+      {
+        op: "add",
+        path: `${AT}/shipping/address`,
+        value: { country_code: "US", junk: "kept?" },
+      },
+    ]);
+    expect(res.status).toBe(204);
+
+    const unit = await readUnit(id);
+    expect(JSON.stringify(unit)).not.toContain("junk");
+    expect(unit.items).toEqual([
+      { name: "T-Shirt", unit_amount: usd("100.00"), quantity: "1" },
+    ]);
+    expect(unit.shipping).toEqual({ address: { country_code: "US" } });
+  });
+
   it("re-validates the money AFTER the document is applied", async () => {
     const id = await createOrder("100.00");
     const res = await patch(id, [
@@ -1579,10 +1862,12 @@ describe("PATCH /v2/checkout/orders/{id}", () => {
     // The row that separates this family from the v1 ones: sandbox answers
     // `path: 42` here `422 UNPROCESSABLE_ENTITY`, field `path`, issue
     // `INVALID_JSON_POINTER_FORMAT` (#418, credentialed), where plans,
-    // subscriptions, products and webhooks answer
-    // `400 /0/path INVALID_PATCH_PATH` from the gate. Both readings are in
-    // the tree and neither is copied onto the other: `patch.path` is
-    // `handlerOwned` in this slice, so the handler answers it.
+    // subscriptions and products (Billing and Catalog v1) answer
+    // `400 /0/path INVALID_PATCH_PATH` from the gate, and webhooks (since
+    // #613) answer from their own handler by the JSON type of the `path`.
+    // Each reading is in the tree and none is copied onto another:
+    // `patch.path` is `handlerOwned` in this slice, so the handler answers
+    // it.
     //
     // `42` is the MEASURED type. The object, the array and `null` are this
     // handler's extension of it and nobody has sent them to sandbox, so a
@@ -1593,15 +1878,29 @@ describe("PATCH /v2/checkout/orders/{id}", () => {
     // (lib/emulator/openapi/schema.ts, the `object` case's property loop
     // skips null), and the handler is what makes the answer the same for
     // all four here.
+    //
+    // Each one is echoed back as `value`, as a string: sandbox sends
+    // `value: "42"` for `path: 42` (credentialed run of 2026-10-01, #612).
+    // The other three follow the walker's echo for a value it refuses,
+    // JSON for an object or an array and `"null"` for null.
     const id = await createOrder("25.00");
-    for (const path of [42, { pointer: `${AT}/amount` }, [AT], null]) {
+    for (const [path, value] of [
+      [42, "42"],
+      [
+        { pointer: `${AT}/amount` },
+        JSON.stringify({ pointer: `${AT}/amount` }),
+      ],
+      [[AT], JSON.stringify([AT])],
+      [null, "null"],
+    ] as const) {
       const res = await patch(id, [
         { op: "replace", path, value: usd("27.00") },
       ]);
-      expect(res.status, JSON.stringify(path)).toBe(422);
-      expect(body(res).name, JSON.stringify(path)).toBe("UNPROCESSABLE_ENTITY");
-      expect(at(details(res), 0), JSON.stringify(path)).toMatchObject({
+      expect(res.status, value).toBe(422);
+      expect(body(res).name, value).toBe("UNPROCESSABLE_ENTITY");
+      expect(at(details(res), 0), value).toMatchObject({
         field: "path",
+        value,
         issue: "INVALID_JSON_POINTER_FORMAT",
       });
     }

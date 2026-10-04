@@ -146,12 +146,12 @@ interface ImmutableBlock {
 
 const REVISE_DETAIL =
   "PayPal locks this field after creation. Applying would strand current " +
-  "subscribers — revise into a new plan instead (a later phase).";
+  "subscribers. Revise into a new plan instead (a later phase).";
 
 const PRODUCT_MOVE_DETAIL =
   "A plan's product is fixed at creation: PATCH can't move it and PayPal has " +
   "no re-parent call. Point the plan back at its original product, or declare " +
-  "a new plan under the new product — current subscribers stay on the old one.";
+  "a new plan under the new product: current subscribers stay on the old one.";
 
 function planImmutableBlock(
   desired: NormalizedPlan,
@@ -256,7 +256,7 @@ export function diffCatalog(
         resource: "product",
         key: product.key,
         id: product.id,
-        summary: `product ${product.key} — up to date`,
+        summary: `product ${product.key}: up to date`,
       });
     } else {
       changes.push({
@@ -319,7 +319,7 @@ export function diffCatalog(
         liveStatus: liveP.status,
         detail:
           "The catalog declares a sellable plan, but PayPal holds this one " +
-          `as ${liveP.status} — no new subscription can be created against ` +
+          `as ${liveP.status}: no new subscription can be created against ` +
           "it. Apply reactivates it (same id, same subscribers).",
       });
     }
@@ -359,7 +359,7 @@ export function diffCatalog(
         resource: "plan",
         key: plan.key,
         id,
-        summary: `plan ${plan.key} — up to date`,
+        summary: `plan ${plan.key}: up to date`,
       });
     }
   }

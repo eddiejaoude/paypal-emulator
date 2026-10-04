@@ -27,6 +27,7 @@ function delivery(
     accepted: false,
     attempted: false,
     refused: false,
+    faultCase: false,
     ...facts,
   };
 }
@@ -131,6 +132,25 @@ describe("webhookHealth", () => {
     expect(health.rejected).toBe(1);
     expect(health.rate).toBe(50);
   });
+  it("leaves Test Lab fault tests out of the rate and the window", () => {
+    // A correct handler REFUSES a tampered body, so counting fault tests
+    // would mark it failing; and a burst of them must not push the
+    // developer's real deliveries out of the window either (#359).
+    const health = webhookHealth(
+      [
+        delivery("WH-MOCK-FAULT-1", { attempted: true, faultCase: true }),
+        delivery("WH-MOCK-FAULT-2", { attempted: true, faultCase: true }),
+        accepted("WH-1"),
+        accepted("WH-2"),
+      ],
+      2,
+    );
+
+    expect(health.considered).toBe(2);
+    expect(health.attempted).toBe(2);
+    expect(health.rejected).toBe(0);
+    expect(health.rate).toBe(100);
+  });
 });
 
 describe("mapping deliveries onto the shared facts", () => {
@@ -147,6 +167,7 @@ describe("mapping deliveries onto the shared facts", () => {
       accepted: true,
       attempted: true,
       refused: false,
+      faultCase: false,
     });
 
     // Refused before any attempt — the handler never saw it.
@@ -162,6 +183,7 @@ describe("mapping deliveries onto the shared facts", () => {
       accepted: false,
       attempted: false,
       refused: true,
+      faultCase: false,
     });
 
     // The development bypass relayed a refused delivery: it HAS attempts, so
@@ -178,6 +200,7 @@ describe("mapping deliveries onto the shared facts", () => {
       accepted: true,
       attempted: true,
       refused: false,
+      faultCase: false,
     });
   });
 
@@ -187,18 +210,21 @@ describe("mapping deliveries onto the shared facts", () => {
       accepted: true,
       attempted: true,
       refused: false,
+      faultCase: false,
     });
     expect(outcomeOfWebhookEvent({ id: "WH-2", status: "FAILED" })).toEqual({
       id: "WH-2",
       accepted: false,
       attempted: true,
       refused: false,
+      faultCase: false,
     });
     expect(outcomeOfWebhookEvent({ id: "WH-3", status: "BLOCKED" })).toEqual({
       id: "WH-3",
       accepted: false,
       attempted: false,
       refused: true,
+      faultCase: false,
     });
     // Received, nowhere to send it: not evidence about the handler.
     expect(outcomeOfWebhookEvent({ id: "WH-4", status: "PENDING" })).toEqual({
@@ -206,6 +232,7 @@ describe("mapping deliveries onto the shared facts", () => {
       accepted: false,
       attempted: false,
       refused: false,
+      faultCase: false,
     });
   });
 });

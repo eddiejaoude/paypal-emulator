@@ -1,10 +1,20 @@
 "use server";
 
+/**
+ * Test Lab Server Actions: real sandbox orders, authorizations and
+ * subscriptions minted with the stored credentials, plus simulated and mock
+ * webhooks. Every one goes through `assertLocalRequest`, so a tunnelled or
+ * cross-origin caller is refused here rather than left to proxy.ts alone
+ * (#525).
+ */
+
 import { getForwardUrl, getApprovalReturnUrls } from "@/lib/env";
 import {
   type ActionResult,
+  assertLocalRequest,
   refreshDashboard,
   thrownMessage,
+  refuseInSnapshot,
 } from "@/app/actions/result";
 import {
   getPayPalToken,
@@ -19,13 +29,14 @@ import {
 } from "@/lib/paypal-api";
 import {
   buildWebhookEnvelope,
+  deliverFaultCase,
   deliverWebhookBatch,
   applyLifecycleTransition,
   type EmulatorResource,
 } from "@/lib/emulator/events";
 import { MAX_DELIVERY_DELAY_SECONDS, type DeliveryMode } from "@/lib/forward";
+import { FAULT_CASES, isFaultCase, type FaultCase } from "@/lib/webhook-policy";
 import {
-  isCurrencyCode,
   isEmail,
   isPayPalId,
   isTrackedEventType,
@@ -33,6 +44,7 @@ import {
   parseMoney,
   parseText,
 } from "@/lib/action-input";
+import { isCurrencyCode } from "@/lib/money";
 
 // ─── Shared result type ───────────────────────────────────────────────────────
 
@@ -73,12 +85,15 @@ function refuse(
 
 /** What the developer is told when an id could not be one. */
 const ID_REFUSAL =
-  "That is not a PayPal id — ids are letters, digits, hyphens and " +
+  "That is not a PayPal id: ids are letters, digits, hyphens and " +
   "underscores. Paste the id from the create response.";
 
 /** What they are told when the event type is not one Studio can fire. */
 const EVENT_TYPE_REFUSAL =
   "Unknown event type. Pick one of the event types Studio tracks.";
+
+/** Names the surface in `assertLocalRequest`'s refusal. */
+const SURFACE = "Test Lab";
 
 // ─── Orders ───────────────────────────────────────────────────────────────────
 
@@ -87,6 +102,9 @@ export async function sandboxCreateOrder(
   currency: string,
   intent: "CAPTURE" | "AUTHORIZE",
 ): Promise<SandboxResult> {
+  await assertLocalRequest(SURFACE);
+  const frozen = refuseInSnapshot("Creating a sandbox order");
+  if (frozen) return refuse("/v2/checkout/orders", frozen.error);
   const endpoint = "/v2/checkout/orders";
   // Parsed, not forwarded: `amount` arrives from a public POST of its own, and
   // this body goes to Orders v2 at PayPal — an unvalidated value would create
@@ -198,6 +216,9 @@ async function sandboxOrderMutation(
 export async function sandboxCaptureOrder(
   orderId: string,
 ): Promise<SandboxResult> {
+  await assertLocalRequest(SURFACE);
+  const frozen = refuseInSnapshot("Capturing a sandbox order");
+  if (frozen) return refuse("/v2/checkout/orders/{id}/capture", frozen.error);
   if (!isPayPalId(orderId)) {
     return refuse("/v2/checkout/orders/{id}/capture", ID_REFUSAL);
   }
@@ -216,6 +237,9 @@ export async function sandboxCaptureOrder(
 export async function sandboxAuthorizeOrder(
   orderId: string,
 ): Promise<SandboxResult> {
+  await assertLocalRequest(SURFACE);
+  const frozen = refuseInSnapshot("Authorizing a sandbox order");
+  if (frozen) return refuse("/v2/checkout/orders/{id}/authorize", frozen.error);
   if (!isPayPalId(orderId)) {
     return refuse("/v2/checkout/orders/{id}/authorize", ID_REFUSAL);
   }
@@ -231,6 +255,11 @@ export async function sandboxAuthorizeOrder(
 export async function sandboxCaptureAuthorization(
   authorizationId: string,
 ): Promise<SandboxResult> {
+  await assertLocalRequest(SURFACE);
+  const frozen = refuseInSnapshot("Capturing an authorization");
+  if (frozen) {
+    return refuse("/v2/payments/authorizations/{id}/capture", frozen.error);
+  }
   if (!isPayPalId(authorizationId)) {
     return refuse("/v2/payments/authorizations/{id}/capture", ID_REFUSAL);
   }
@@ -246,6 +275,11 @@ export async function sandboxCaptureAuthorization(
 export async function sandboxVoidAuthorization(
   authorizationId: string,
 ): Promise<SandboxResult> {
+  await assertLocalRequest(SURFACE);
+  const frozen = refuseInSnapshot("Voiding an authorization");
+  if (frozen) {
+    return refuse("/v2/payments/authorizations/{id}/void", frozen.error);
+  }
   if (!isPayPalId(authorizationId)) {
     return refuse("/v2/payments/authorizations/{id}/void", ID_REFUSAL);
   }
@@ -265,6 +299,9 @@ export async function sandboxCreateSubscription(
   givenName: string,
   surname: string,
 ): Promise<SandboxResult> {
+  await assertLocalRequest(SURFACE);
+  const frozen = refuseInSnapshot("Creating a sandbox subscription");
+  if (frozen) return refuse("/v1/billing/subscriptions", frozen.error);
   const endpoint = "/v1/billing/subscriptions";
   if (!isPayPalId(planId)) {
     return refuse(endpoint, `Pick a billing plan. ${ID_REFUSAL}`);
@@ -338,6 +375,9 @@ export async function sandboxSimulateWebhook(
   webhookId: string,
   eventType: string,
 ): Promise<SandboxResult> {
+  await assertLocalRequest(SURFACE);
+  const frozen = refuseInSnapshot("Simulating a webhook");
+  if (frozen) return refuse("/v1/notifications/simulate-event", frozen.error);
   const endpoint = "/v1/notifications/simulate-event";
   if (!isPayPalId(webhookId)) {
     return refuse(endpoint, `Pick a registered endpoint. ${ID_REFUSAL}`);
@@ -379,6 +419,11 @@ export interface MockDelivery {
   secondEventType?: string;
   /** `delayed` holds the delivery back this long. */
   delaySeconds?: number;
+  /**
+   * `receiver-timeout` waits this long for an answer before giving up, at
+   * most FORWARD_TIMEOUT_MS (lib/forward.ts clamps it).
+   */
+  timeoutSeconds?: number;
 }
 
 /**
@@ -391,6 +436,11 @@ const DELIVERY_MODES: Record<DeliveryMode, true> = {
   duplicate: true,
   "out-of-order": true,
   delayed: true,
+  dropped: true,
+  "receiver-timeout": true,
+  "stale-timestamp": true,
+  "tampered-body": true,
+  "invalid-signature": true,
 };
 
 /** The events a delivery covers, in the order they HAPPENED. */
@@ -421,6 +471,9 @@ export async function sandboxFireMockWebhook(
   resource?: SandboxResource,
   delivery?: MockDelivery,
 ): Promise<SandboxResult> {
+  await assertLocalRequest(SURFACE);
+  const frozen = refuseInSnapshot("Firing a mock webhook");
+  if (frozen) return refuse(getForwardUrl(), frozen.error);
   const forwardUrl = getForwardUrl();
   if (!forwardUrl) {
     return {
@@ -448,6 +501,16 @@ export async function sandboxFireMockWebhook(
     !isTrackedEventType(delivery.secondEventType)
   ) {
     return refuse(forwardUrl, `Second event: ${EVENT_TYPE_REFUSAL}`);
+  }
+
+  if (delivery && isFaultCase(delivery.mode)) {
+    return fireFaultCase(
+      forwardUrl,
+      eventType,
+      resource,
+      delivery.mode,
+      delivery.timeoutSeconds,
+    );
   }
 
   const sequence = eventSequence(eventType, delivery);
@@ -480,7 +543,7 @@ export async function sandboxFireMockWebhook(
       method: "POST",
       requestBody,
       responseBody: {
-        message: `Queued — delivering in ${seconds}s. Studio's stored data already moved.`,
+        message: `Queued: delivering in ${seconds}s. Studio's stored data already moved.`,
       },
       meta: { delivery: `delayed ${seconds}s`, ...resourceMeta(resource) },
     };
@@ -498,25 +561,7 @@ export async function sandboxFireMockWebhook(
       endpoint: forwardUrl,
       method: "POST",
       requestBody,
-      // `status === null` is no response at all, so the next step is the
-      // target rather than Studio, and Studio's sentence LEADS rather than
-      // standing behind a `||`. lib/forward.ts does not phrase this failure
-      // usefully: it hands undici's "fetch failed" through
-      // (lib/paypal-http.ts is where that surfaces for the API client) or
-      // "Network error" for a non-Error value (lib/forward.ts:104), and
-      // either of those would have won a `||` and buried the only actionable
-      // half (#495 review, 4046468042). The transport's own words are kept
-      // AFTER it rather than dropped, because one of them is worth reading:
-      // the timeout, which lib/forward.ts:106 writes as
-      // `Request timed out after ${FORWARD_TIMEOUT_MS / 1000}s`. Named as the
-      // interpolation and not as a number, because a comment that quotes the
-      // value drifts the moment FORWARD_TIMEOUT_MS changes, and one that
-      // quoted the wrong value was this branch's round 2 finding
-      // (#495 review, 4046799906).
-      error:
-        "Your app did not answer that delivery. Check that it is running " +
-        "at STUDIO_FORWARD_URL, then send again." +
-        (failed.error ? ` The transport reported: ${failed.error}.` : ""),
+      error: unansweredError(failed.error),
     };
   }
 
@@ -557,12 +602,165 @@ export async function sandboxFireMockWebhook(
 /** What the response console says about a delivery that succeeded. */
 function deliveredMessage(mode: DeliveryMode, count: number): string {
   if (mode === "duplicate") {
-    return `Delivered to forward URL ${count} times — same event id, so a handler without de-duplication will process it twice.`;
+    return `Delivered to forward URL ${count} times: same event id, so a handler without de-duplication will process it twice.`;
   }
   if (mode === "out-of-order") {
-    return `Delivered ${count} events to forward URL in REVERSE order — the later event arrived first.`;
+    return `Delivered ${count} events to forward URL in REVERSE order: the later event arrived first.`;
   }
   return "Delivered to forward URL.";
+}
+
+/**
+ * The refusal for a delivery the developer's app did not answer at all.
+ *
+ * `status === null` is no response at all, so the next step is the target
+ * rather than Studio, and Studio's sentence LEADS rather than standing behind
+ * a `||`. lib/forward.ts does not phrase this failure usefully: it hands
+ * undici's "fetch failed" through (lib/paypal-http.ts is where that surfaces
+ * for the API client) or "Network error" for a non-Error value, and either
+ * of those would have won a `||` and buried the only actionable half (#495
+ * review, 4046468042). The transport's own words are kept AFTER it rather
+ * than dropped, because one of them is worth reading: the timeout, which
+ * lib/forward.ts writes as `Request timed out after ${timeoutMs / 1000}s`.
+ * Named as the interpolation and not as a number, because a comment that
+ * quotes the value drifts the moment the deadline changes, and one that
+ * quoted the wrong value was this branch's round 2 finding (#495 review,
+ * 4046799906).
+ */
+function unansweredError(transportError: string | undefined): string {
+  return (
+    "Your app did not answer that delivery. Check that it is running " +
+    "at STUDIO_FORWARD_URL, then send again." +
+    (transportError ? ` The transport reported: ${transportError}.` : "")
+  );
+}
+
+/**
+ * One Studio-generated fault case (#359): deliver it, then say what the
+ * developer's app did with it in the terms of what the case tests.
+ *
+ * Studio's data moves only for a case that models an event PayPal really
+ * sent (dropped, timed out, stale). A tampered or forged payload is not a
+ * state change, and Studio never applies one, so its transition is skipped.
+ *
+ * For the two forged cases a REFUSAL is the passing result, so `success`
+ * reports whether the handler refused: an app that accepts a payload whose
+ * signature does not verify has the bug these cases exist to find.
+ */
+async function fireFaultCase(
+  forwardUrl: string,
+  eventType: string,
+  resource: SandboxResource | undefined,
+  fault: FaultCase,
+  timeoutSeconds: number | undefined,
+): Promise<SandboxResult> {
+  const { label, testsRefusal } = FAULT_CASES[fault];
+  if (!testsRefusal) await applyLifecycleTransition(eventType, resource);
+  const envelope = buildWebhookEnvelope(eventType, resource);
+  const outcome = await deliverFaultCase(forwardUrl, envelope, fault, {
+    timeoutSeconds,
+  });
+  refreshDashboard();
+
+  const heading = `Studio-generated test: ${label}.`;
+  const base = {
+    endpoint: forwardUrl,
+    method: "POST" as const,
+    // What the handler was given, tampering included.
+    requestBody: JSON.parse(outcome.wireBody) as unknown,
+    ...(outcome.status === null ? {} : { statusCode: outcome.status }),
+    meta: {
+      delivery: fault,
+      traffic: "Studio-generated test",
+      eventId: outcome.eventId,
+      ...resourceMeta(resource),
+    },
+  };
+
+  if (!outcome.attempted) {
+    return {
+      ...base,
+      success: true,
+      responseBody: {
+        message:
+          `${heading} The event is in the Webhooks feed, and no HTTP ` +
+          "delivery was attempted. Studio's stored data already moved, so " +
+          "your app has to notice the missing event and read the resource " +
+          "to recover.",
+      },
+    };
+  }
+
+  if (outcome.timedOut) {
+    return {
+      ...base,
+      success: true,
+      responseBody: {
+        message:
+          `${heading} Your app did not answer within ` +
+          `${outcome.timeoutSeconds}s, so Studio stopped waiting and ` +
+          "recorded the delivery as failed. PayPal delivers an event it got " +
+          "no answer to again, with the same id: Retry forward, in the " +
+          "event's drawer on the Webhooks page, does that here.",
+      },
+    };
+  }
+
+  if (outcome.status === null) {
+    return { ...base, success: false, error: unansweredError(outcome.error) };
+  }
+
+  if (fault === "receiver-timeout") {
+    return {
+      ...base,
+      success: true,
+      responseBody: {
+        message:
+          `${heading} Your app answered ${outcome.status} in ` +
+          `${outcome.latencyMs}ms, inside the ${outcome.timeoutSeconds}s ` +
+          "deadline, so no timeout happened. Make the handler take longer " +
+          "than the deadline to exercise its timeout path.",
+      },
+    };
+  }
+
+  if (fault === "stale-timestamp") {
+    return {
+      ...base,
+      success: true,
+      responseBody: {
+        message: outcome.ok
+          ? `${heading} Your app accepted it (${outcome.status}). The ` +
+            "signature is valid and only the transmission time is an hour " +
+            "old, so only a handler that checks PAYPAL-TRANSMISSION-TIME " +
+            "refuses it."
+          : `${heading} Your app refused it (${outcome.status}): the ` +
+            "signature is valid, and the transmission time is an hour old.",
+      },
+    };
+  }
+
+  // tampered-body and invalid-signature: refusing is the pass.
+  const why =
+    fault === "tampered-body"
+      ? "its body no longer matches its signature"
+      : "its signature was not made by the signing certificate";
+  if (outcome.ok) {
+    const error =
+      `${heading} Your app accepted a delivery whose signature does not ` +
+      `verify (${outcome.status}): ${why}. Verify PAYPAL-TRANSMISSION-SIG ` +
+      "before acting on a webhook, and refuse this one.";
+    return { ...base, success: false, error, responseBody: { message: error } };
+  }
+  return {
+    ...base,
+    success: true,
+    responseBody: {
+      message:
+        `${heading} Your app refused it (${outcome.status}), which is the ` +
+        `expected outcome: ${why}.`,
+    },
+  };
 }
 
 /** The resource chips the response console highlights, when there is one. */

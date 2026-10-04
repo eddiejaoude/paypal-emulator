@@ -2,14 +2,20 @@
  * The contracts themselves — every call this suite makes, and what must be
  * true of the answer on BOTH surfaces.
  *
- * Scope is the maintainer's, recorded on issue #1: everything a merchant's
- * server does BEFORE the buyer approves. Capture, refund and void are
- * deliberately absent — sandbox has no headless buyer approval, and a card
- * `payment_source` needs Advanced Credit and Debit Card on the app, so those
- * flows stay emulator-only (they are covered by tests/unit/emulator-*.test.ts
- * and the Playwright suite). The one post-create money call here is the
- * REFUSAL: capturing an order the buyer has not approved, which is reachable
- * and is the 422 an integration must handle.
+ * Scope was the maintainer's, recorded on issue #1: everything a merchant's
+ * server does BEFORE the buyer approves, because sandbox has no headless
+ * buyer approval. #624 widened it to the money path a card reaches without
+ * one: on 2026-10-01 the contract app answered a card `payment_source` with
+ * `201 COMPLETED` and a captured payment (three creates for #433, then a
+ * capture, refund, card authorize, authorization capture and void probed for
+ * #624), so the Orders v2 scenario now captures an order through a card,
+ * tracks it and refunds it. #691 added the authorization path once the
+ * emulator authorized a card AUTHORIZE order in its create call as sandbox
+ * does. Whether that rests on Advanced Credit and Debit Card being enabled
+ * on the app or on sandbox accepting a card without it, the API cannot tell;
+ * the dashboard can, and nobody has read it yet. What is still absent: a
+ * successful `/capture` or `/authorize` on an order, which needs the buyer
+ * approval sandbox cannot give.
  *
  * Two rules for writing a step's `expect`:
  *
@@ -39,7 +45,8 @@
 
 import { expect } from "vitest";
 import { WEBHOOK_EVENTS } from "@/types";
-import type { Scenario, ScenarioStep } from "./scenario";
+import { knownDriftFor } from "@/lib/emulator/known-drift";
+import type { Scenario, ScenarioContext, ScenarioStep } from "./scenario";
 import type { ContractExchange } from "./exchange";
 
 // ─── Reading a response ──────────────────────────────────────────────────────
@@ -189,6 +196,88 @@ function orderBody(intent: "CAPTURE" | "AUTHORIZE"): Record<string, unknown> {
       },
     ],
   };
+}
+
+/**
+ * The card both surfaces charge in the money-path steps: a Visa from
+ * PayPal's own sandbox test card list, the first approved card in
+ * lib/test-cards.ts, so the emulator treats it as a plain card (no 3D Secure
+ * case, and no rejection trigger in the name). #433's creates and #624's
+ * probes used 4111111111111111, which sandbox also captures but PayPal does
+ * not list; the contract steps send a card PayPal documents. A sandbox card
+ * moves no money, and the redaction gate masks the number in everything the
+ * suite prints (tests/contract/support/redact.ts).
+ * https://developer.paypal.com/tools/sandbox/card-testing/#test-card-numbers
+ */
+const CONTRACT_CARD = {
+  number: "4012888888881881",
+  expiry: "2030-12",
+  name: "Studio Contract",
+  billing_address: {
+    address_line_1: "1 Main St",
+    admin_area_2: "San Jose",
+    admin_area_1: "CA",
+    postal_code: "95131",
+    country_code: "US",
+  },
+};
+
+/**
+ * The first entry of a list inside the order's first purchase unit
+ * (`payments.captures`, `payments.authorizations`, `shipping.trackers`), or a
+ * failure that says what was there instead.
+ */
+function firstInUnit(
+  exchange: ContractExchange,
+  parent: "payments" | "shipping",
+  list: "captures" | "authorizations" | "trackers",
+): Record<string, unknown> {
+  const units = object(exchange).purchase_units;
+  const unit: unknown = Array.isArray(units) ? units[0] : undefined;
+  const container: unknown =
+    typeof unit === "object" && unit !== null && parent in unit
+      ? (unit as Record<string, unknown>)[parent]
+      : undefined;
+  const entries: unknown =
+    typeof container === "object" && container !== null && list in container
+      ? (container as Record<string, unknown>)[list]
+      : undefined;
+  const first: unknown = Array.isArray(entries) ? entries[0] : undefined;
+  if (typeof first !== "object" || first === null) {
+    throw new Error(
+      `Expected purchase_units[0].${parent}.${list}[0], got ` +
+        `${JSON.stringify(container)?.slice(0, 120)}`,
+    );
+  }
+  return first as Record<string, unknown>;
+}
+
+/**
+ * `purchase_units[0].amount.currency_code`, through guards: a body that
+ * dropped any level of it reads as `undefined` and fails the assertion that
+ * asked for it.
+ */
+function firstUnitCurrency(exchange: ContractExchange): unknown {
+  const units = object(exchange).purchase_units;
+  const unit: unknown = Array.isArray(units) ? units[0] : undefined;
+  const amount: unknown =
+    typeof unit === "object" && unit !== null && "amount" in unit
+      ? unit.amount
+      : undefined;
+  return typeof amount === "object" &&
+    amount !== null &&
+    "currency_code" in amount
+    ? amount.currency_code
+    : undefined;
+}
+
+/** A required string id on a nested entry, or a failure naming where. */
+function idOf(entry: Record<string, unknown>, where: string): string {
+  const id = entry.id;
+  if (typeof id !== "string" || id === "") {
+    throw new Error(`Expected a non-empty ${where}.id, got ${String(id)}`);
+  }
+  return id;
 }
 
 /**
@@ -404,8 +493,10 @@ const orderSteps: ScenarioStep[] = [
     }),
     expect: (exchange) => {
       // This family's own reading, measured (#418): 422 and the FIELD named
-      // without its index, where the v1 families answer
-      // `400 /0/path INVALID_PATCH_PATH`. The emulator answers it from
+      // without its index, where the Billing and Catalog v1 families answer
+      // `400 /0/path INVALID_PATCH_PATH` from the gate and Webhooks v1
+      // (since #613) answers by the JSON type of the `path` from its own
+      // handler. The emulator answers it from
       // lib/emulator/handlers/orders.ts, which had this refusal written all
       // along and could not reach it while the vendored `patch.path` type
       // made the gate answer a 400 first.
@@ -438,24 +529,9 @@ const orderSteps: ScenarioStep[] = [
       );
       expectDebugId(exchange);
     },
-    knownDrift: [
-      {
-        field: "error.details",
-        note:
-          "Sandbox points at `/op` and the emulator at `/0/op` for an `op` " +
-          "outside the document's six, under the same 400 INVALID_REQUEST " +
-          "envelope and the same INVALID_PARAMETER_VALUE name (#418, " +
-          "measured). The NAME is why this route is not the plan route's " +
-          "twin: there sandbox says MALFORMED_REQUEST_JSON at `/0/op`, so " +
-          "the two families disagree about the name AND the pointer, in " +
-          "opposite directions. Not closed because the pointer comes from " +
-          "the walker in lib/emulator/openapi/schema.ts, which addresses " +
-          "every array member by index across every slice, and dropping the " +
-          "index for this one type would need a per-type pointer rule " +
-          "measured on more than one array. What would close it: that " +
-          "measurement, which is the shape #318 is for.",
-      },
-    ],
+    knownDrift: knownDriftFor(
+      "patch an order with an op the document does not publish",
+    ),
   },
   {
     name: "patch an order with a member that is not an object",
@@ -477,36 +553,9 @@ const orderSteps: ScenarioStep[] = [
       });
       expectDebugId(exchange);
     },
-    knownDrift: [
-      {
-        field: "links",
-        note:
-          "PREDICTED, not measured: the #418 probe recorded the status, the " +
-          "field and the issue on this row and not the links. Sandbox omits " +
-          "links exactly when the request body failed DESERIALISATION, " +
-          "measured on the plan route's identical body and on the " +
-          "subscription capture's wrong-typed `amount`, and the emulator " +
-          "attaches its `information_link` in every case. This entry is the " +
-          "prediction written down where the first credentialed run of this " +
-          "step will judge it: if sandbox sends a link here the run fails " +
-          "on an entry that matched nothing, which is the outcome that " +
-          "teaches something. Closing it means threading the failure CLASS " +
-          "from the object and array cases in " +
-          "lib/emulator/openapi/schema.ts through to the link decoration, " +
-          "which closes it on every route at once (#264).",
-      },
-      {
-        field: "keyPaths",
-        note:
-          "The `links` difference one level down (`links[].href`, " +
-          "`links[].method`, `links[].rel`), plus `details[].value`: the " +
-          "emulator echoes the offending member and a deserialisation " +
-          "answer carries no `value`. Recorded separately because the " +
-          "projection compares key paths in their own comparison, so " +
-          "recording the cause alone leaves the run red on its consequence " +
-          "(#264). Predicted on the same evidence as the entry above.",
-      },
-    ],
+    knownDrift: knownDriftFor(
+      "patch an order with a member that is not an object",
+    ),
   },
   {
     name: "capture an order the buyer has not approved",
@@ -602,6 +651,78 @@ const orderSteps: ScenarioStep[] = [
     },
   },
   {
+    name: "create an order with a three-decimal amount",
+    request: (context) => ({
+      method: "POST",
+      path: "/v2/checkout/orders",
+      json: {
+        intent: "CAPTURE",
+        purchase_units: [
+          {
+            reference_id: "default",
+            amount: { currency_code: "USD", value: "12.345" },
+          },
+        ],
+      },
+      requestId: context.requestId("order-three-decimals"),
+    }),
+    expect: (exchange) => {
+      // A well-formed decimal is past the 400 rules on Orders v2, so the
+      // places are a business refusal: 422 DECIMAL_PRECISION on the value,
+      // not 400 INVALID_PARAMETER_SYNTAX (credentialed, 2026-10-02, #748).
+      expect(exchange.status).toBe(422);
+      expect(text(exchange, "name")).toBe("UNPROCESSABLE_ENTITY");
+      expect(issues(exchange)).toContainEqual({
+        field: "/purchase_units/@reference_id=='default'/amount/value",
+        issue: "DECIMAL_PRECISION",
+      });
+      expectDebugId(exchange);
+    },
+    knownDrift: knownDriftFor("create an order with a three-decimal amount"),
+  },
+  {
+    name: "create an order with a lower-case currency code",
+    request: (context) => ({
+      method: "POST",
+      path: "/v2/checkout/orders",
+      json: {
+        intent: "CAPTURE",
+        purchase_units: [
+          {
+            reference_id: "default",
+            amount: { currency_code: "usd", value: "10.00" },
+          },
+        ],
+      },
+      requestId: context.requestId("order-lower-case-currency"),
+      headers: REPRESENTATION,
+    }),
+    expect: (exchange) => {
+      // 201, where Subscriptions v1 refuses the same value (#228): sandbox
+      // takes the code in either case on Orders v2 and answers it
+      // upper-cased (#741, credentialed). The emulator refused it with
+      // `/amount/currency_code INVALID_PARAMETER_SYNTAX` until #741.
+      expect(exchange.status).toBe(201);
+      expect(text(exchange, "status")).toBe("CREATED");
+      expect(firstUnitCurrency(exchange)).toBe("USD");
+    },
+    capture: (exchange, context) => {
+      context.set("lowerCaseOrderId", text(exchange, "id"));
+    },
+  },
+  {
+    name: "read the lower-case order back",
+    request: (context) => ({
+      method: "GET",
+      path: `/v2/checkout/orders/${context.get("lowerCaseOrderId")}`,
+    }),
+    expect: (exchange) => {
+      // The code is stored upper-cased, not only echoed so by the create.
+      expect(exchange.status).toBe(200);
+      expect(firstUnitCurrency(exchange)).toBe("USD");
+    },
+  },
+  {
     name: "read an order id PayPal never issued",
     request: () => ({
       method: "GET",
@@ -617,7 +738,433 @@ const orderSteps: ScenarioStep[] = [
       expectDebugId(exchange);
     },
   },
+  // ── The money path a card reaches without a buyer (#624) ─────────────────
+  //
+  // Sandbox captures a CAPTURE order that names a card in its create call
+  // and answers `201 COMPLETED` with the capture inside, so no approval leg
+  // is needed. Measured on 2026-10-01 against the contract app. Everything
+  // after the create hangs off its capture: the capture read, a tracker on
+  // the order, and a full refund with the refusal of a second one.
+  {
+    name: "create a CAPTURE order paid with a card",
+    request: (context) => ({
+      method: "POST",
+      path: "/v2/checkout/orders",
+      json: {
+        ...orderBody("CAPTURE"),
+        payment_source: { card: CONTRACT_CARD },
+      },
+      requestId: context.requestId("order-card-capture-create"),
+      headers: REPRESENTATION,
+    }),
+    expect: (exchange) => {
+      expect(exchange.status).toBe(201);
+      // The order is COMPLETED and so is the capture inside it. An
+      // integration that reads only the order status ships goods for a
+      // declined card, so the capture's own status is what it branches on.
+      expect(text(exchange, "status")).toBe("COMPLETED");
+      const capture = firstInUnit(exchange, "payments", "captures");
+      expect(capture.status).toBe("COMPLETED");
+      // Every later step addresses the capture by this id, so its absence
+      // fails here, with the response printed, rather than in `capture`.
+      expect(idOf(capture, "captures[0]")).not.toBe("");
+      expect(linkRels(exchange)).toContain("self");
+      expect(linkRels(exchange)).not.toContain("approve");
+    },
+    capture: (exchange, context) => {
+      context.set("cardOrderId", text(exchange, "id"));
+      const captureId = idOf(
+        firstInUnit(exchange, "payments", "captures"),
+        "captures[0]",
+      );
+      context.set("cardCaptureId", captureId);
+      // A run that stops before the refund step leaves a captured order
+      // behind, so refund it on the way out. After the step's own refund
+      // this answers 422 CAPTURE_FULLY_REFUNDED, the normal outcome.
+      context.cleanup.push({
+        description: "refund the card capture",
+        request: {
+          method: "POST",
+          path: `/v2/payments/captures/${captureId}/refund`,
+          json: {},
+          requestId: context.requestId("cleanup-card-refund"),
+        },
+        tolerate: [422],
+      });
+    },
+    knownDrift: knownDriftFor("create a CAPTURE order paid with a card"),
+  },
+  {
+    name: "read the card order back",
+    request: (context) => ({
+      method: "GET",
+      path: `/v2/checkout/orders/${context.get("cardOrderId")}`,
+    }),
+    expect: (exchange, context) => {
+      expect(exchange.status).toBe(200);
+      expect(text(exchange, "status")).toBe("COMPLETED");
+      expect(firstInUnit(exchange, "payments", "captures").id).toBe(
+        context.get("cardCaptureId"),
+      );
+    },
+    knownDrift: knownDriftFor("read the card order back"),
+  },
+  {
+    name: "capture an order the card has already paid for",
+    request: (context) => ({
+      method: "POST",
+      path: `/v2/checkout/orders/${context.get("cardOrderId")}/capture`,
+      json: {},
+      requestId: context.requestId("order-card-capture-again"),
+    }),
+    expect: (exchange) => {
+      // The refusal an integration meets when it treats a card create like
+      // the wallet flow and captures again: the money already moved.
+      expect(exchange.status).toBe(422);
+      expect(text(exchange, "name")).toBe("UNPROCESSABLE_ENTITY");
+      expect(issues(exchange).map((detail) => detail.issue)).toContain(
+        "ORDER_ALREADY_CAPTURED",
+      );
+      expectDebugId(exchange);
+    },
+  },
+  {
+    name: "read the capture",
+    request: (context) => ({
+      method: "GET",
+      path: `/v2/payments/captures/${context.get("cardCaptureId")}`,
+    }),
+    expect: (exchange, context) => {
+      expect(exchange.status).toBe(200);
+      expect(text(exchange, "id")).toBe(context.get("cardCaptureId"));
+      expect(text(exchange, "status")).toBe("COMPLETED");
+      // The link a refund follows.
+      expect(linkRels(exchange)).toContain("refund");
+    },
+    knownDrift: knownDriftFor("read the capture"),
+  },
+  {
+    name: "add a tracker to the captured order",
+    request: (context) => ({
+      method: "POST",
+      path: `/v2/checkout/orders/${context.get("cardOrderId")}/track`,
+      json: {
+        capture_id: context.get("cardCaptureId"),
+        tracking_number: `STUDIO${context.runId.toUpperCase()}`,
+        carrier: "FEDEX",
+      },
+      requestId: context.requestId("order-card-track"),
+    }),
+    expect: (exchange, context) => {
+      expect(exchange.status).toBe(201);
+      expect(text(exchange, "id")).toBe(context.get("cardOrderId"));
+      // The tracker's id is what its own PATCH addresses, so the order the
+      // track call answers with has to carry it.
+      const tracker = firstInUnit(exchange, "shipping", "trackers");
+      expect(idOf(tracker, "trackers[0]")).not.toBe("");
+      expect(tracker.status).toBe("SHIPPED");
+    },
+    capture: (exchange, context) => {
+      context.set(
+        "cardTrackerId",
+        idOf(firstInUnit(exchange, "shipping", "trackers"), "trackers[0]"),
+      );
+    },
+    knownDrift: knownDriftFor("add a tracker to the captured order"),
+  },
+  {
+    name: "patch the tracker's notify_payer",
+    request: (context) => ({
+      method: "PATCH",
+      path:
+        `/v2/checkout/orders/${context.get("cardOrderId")}/trackers/` +
+        context.get("cardTrackerId"),
+      json: [{ op: "replace", path: "/notify_payer", value: true }],
+      requestId: context.requestId("order-card-tracker-notify"),
+    }),
+    expect: (exchange) => {
+      expect(exchange.status).toBe(204);
+      expect(exchange.body).toBeNull();
+    },
+  },
+  // The two refusals #623 measured by hand, between the notify_payer patch
+  // and the cancel because the tracker is still SHIPPED here: a cancelled
+  // tracker answers 422 CANNOT_PATCH_CANCELLED_TRACKER ahead of either.
+  {
+    name: "patch the tracker's carrier, a path outside the three",
+    request: (context) => ({
+      method: "PATCH",
+      path:
+        `/v2/checkout/orders/${context.get("cardOrderId")}/trackers/` +
+        context.get("cardTrackerId"),
+      json: [{ op: "replace", path: "/carrier", value: "DHL" }],
+      requestId: context.requestId("order-card-tracker-carrier"),
+    }),
+    expect: (exchange) => {
+      // A tracker patch addresses `/status`, `/items` and `/notify_payer`
+      // alone. Anything else is a 422 that names the FIELD without its
+      // index (#623), the order patch's shape for a path it will not
+      // patch, not one more 400 detail at `/0/path`.
+      expect(exchange.status).toBe(422);
+      expect(text(exchange, "name")).toBe("UNPROCESSABLE_ENTITY");
+      expect(issues(exchange)).toContainEqual({
+        field: "path",
+        issue: "NOT_PATCHABLE",
+      });
+      expectDebugId(exchange);
+    },
+    knownDrift: knownDriftFor(
+      "patch the tracker's carrier, a path outside the three",
+    ),
+  },
+  {
+    name: "patch the tracker's status to SHIPPED",
+    request: (context) => ({
+      method: "PATCH",
+      path:
+        `/v2/checkout/orders/${context.get("cardOrderId")}/trackers/` +
+        context.get("cardTrackerId"),
+      json: [{ op: "replace", path: "/status", value: "SHIPPED" }],
+      requestId: context.requestId("order-card-tracker-shipped"),
+    }),
+    expect: (exchange) => {
+      // CANCELLED is the one status a patch may set. Anything else is a 400
+      // at the tracker's own `/status`, not at the member's `/0/value`
+      // (#623).
+      expect(exchange.status).toBe(400);
+      expect(text(exchange, "name")).toBe("INVALID_REQUEST");
+      expect(issues(exchange)).toContainEqual({
+        field: "/status",
+        issue: "INVALID_PARAMETER_VALUE",
+      });
+      expectDebugId(exchange);
+    },
+  },
+  {
+    name: "cancel the tracker",
+    request: (context) => ({
+      method: "PATCH",
+      path:
+        `/v2/checkout/orders/${context.get("cardOrderId")}/trackers/` +
+        context.get("cardTrackerId"),
+      json: [{ op: "replace", path: "/status", value: "CANCELLED" }],
+      requestId: context.requestId("order-card-tracker-cancel"),
+    }),
+    expect: (exchange) => {
+      expect(exchange.status).toBe(204);
+      expect(exchange.body).toBeNull();
+    },
+  },
+  {
+    name: "refund the capture in full",
+    request: (context) => ({
+      method: "POST",
+      path: `/v2/payments/captures/${context.get("cardCaptureId")}/refund`,
+      json: {},
+      requestId: context.requestId("order-card-refund"),
+      headers: REPRESENTATION,
+    }),
+    expect: (exchange) => {
+      expect(exchange.status).toBe(201);
+      expect(text(exchange, "id")).not.toBe("");
+      expect(text(exchange, "status")).toBe("COMPLETED");
+    },
+    capture: (exchange, context) => {
+      context.set("cardRefundId", text(exchange, "id"));
+    },
+  },
+  {
+    name: "read the refund",
+    request: (context) => ({
+      method: "GET",
+      path: `/v2/payments/refunds/${context.get("cardRefundId")}`,
+    }),
+    expect: (exchange, context) => {
+      expect(exchange.status).toBe(200);
+      expect(text(exchange, "id")).toBe(context.get("cardRefundId"));
+      expect(text(exchange, "status")).toBe("COMPLETED");
+    },
+    knownDrift: knownDriftFor("read the refund"),
+  },
+  {
+    name: "refund a capture that is already fully refunded",
+    request: (context) => ({
+      method: "POST",
+      path: `/v2/payments/captures/${context.get("cardCaptureId")}/refund`,
+      json: {},
+      // A request id of its own: reusing the refund's would replay that
+      // 201 rather than ask again.
+      requestId: context.requestId("order-card-refund-again"),
+    }),
+    expect: (exchange) => {
+      expect(exchange.status).toBe(422);
+      expect(text(exchange, "name")).toBe("UNPROCESSABLE_ENTITY");
+      expect(issues(exchange).map((detail) => detail.issue)).toContain(
+        "CAPTURE_FULLY_REFUNDED",
+      );
+      expectDebugId(exchange);
+    },
+    knownDrift: knownDriftFor(
+      "refund a capture that is already fully refunded",
+    ),
+  },
+  // ── The authorization path a card reaches without a buyer (#691) ─────────
+  //
+  // Sandbox authorizes an AUTHORIZE order that names a card in its create
+  // call, the way it captures a CAPTURE one, and refuses a later
+  // `/authorize` with ORDER_ALREADY_AUTHORIZED (measured 2026-10-01 for
+  // #624 and 2026-10-02 for #691). PayPal's card testing page tells an
+  // integration to make that refused call ("Authorize payment", steps 1
+  // and 2), which is why the refusal is a step. One authorization is read
+  // and captured; a second is voided, because a captured one cannot be.
+  cardAuthorizeCreate(
+    "create an AUTHORIZE order paid with a card",
+    "cardAuthOrderId",
+    "cardAuthorizationId",
+  ),
+  {
+    name: "authorize an order the card has already authorized",
+    request: (context) => ({
+      method: "POST",
+      path: `/v2/checkout/orders/${context.get("cardAuthOrderId")}/authorize`,
+      json: {},
+      requestId: context.requestId("order-card-authorize-again"),
+    }),
+    expect: (exchange) => {
+      expect(exchange.status).toBe(422);
+      expect(text(exchange, "name")).toBe("UNPROCESSABLE_ENTITY");
+      expect(issues(exchange).map((detail) => detail.issue)).toContain(
+        "ORDER_ALREADY_AUTHORIZED",
+      );
+      expectDebugId(exchange);
+    },
+  },
+  {
+    name: "read the authorization",
+    request: (context) => ({
+      method: "GET",
+      path: `/v2/payments/authorizations/${context.get("cardAuthorizationId")}`,
+    }),
+    expect: (exchange, context) => {
+      expect(exchange.status).toBe(200);
+      expect(text(exchange, "id")).toBe(context.get("cardAuthorizationId"));
+      expect(text(exchange, "status")).toBe("CREATED");
+      // The two links the rest of the flow follows.
+      expect(linkRels(exchange)).toContain("capture");
+      expect(linkRels(exchange)).toContain("void");
+    },
+    knownDrift: knownDriftFor("read the authorization"),
+  },
+  {
+    name: "capture the authorization",
+    request: (context) => ({
+      method: "POST",
+      path: `/v2/payments/authorizations/${context.get("cardAuthorizationId")}/capture`,
+      json: {},
+      requestId: context.requestId("order-card-authorization-capture"),
+      headers: REPRESENTATION,
+    }),
+    expect: (exchange) => {
+      expect(exchange.status).toBe(201);
+      expect(text(exchange, "id")).not.toBe("");
+      expect(text(exchange, "status")).toBe("COMPLETED");
+      expect(linkRels(exchange)).toContain("refund");
+    },
+    capture: (exchange, context) => {
+      const captureId = text(exchange, "id");
+      // The authorization capture moved sandbox money, so the run gives it
+      // back on the way out, as it does the card capture above.
+      context.cleanup.push({
+        description: "refund the authorization capture",
+        request: {
+          method: "POST",
+          path: `/v2/payments/captures/${captureId}/refund`,
+          json: {},
+          requestId: context.requestId("cleanup-authorization-refund"),
+        },
+        tolerate: [422],
+      });
+    },
+    knownDrift: knownDriftFor("capture the authorization"),
+  },
+  cardAuthorizeCreate(
+    "create a second AUTHORIZE order paid with a card, to void",
+    "cardVoidOrderId",
+    "cardVoidAuthorizationId",
+  ),
+  {
+    name: "void the authorization",
+    request: (context) => ({
+      method: "POST",
+      path: `/v2/payments/authorizations/${context.get("cardVoidAuthorizationId")}/void`,
+      requestId: context.requestId("order-card-authorization-void"),
+    }),
+    expect: (exchange) => {
+      // 204 with no body unless the request asks for the representation.
+      expect(exchange.status).toBe(204);
+      expect(exchange.body).toBeNull();
+    },
+  },
 ];
+
+/**
+ * A card AUTHORIZE create, which sandbox authorizes in the call: `201
+ * COMPLETED`, order links reduced to `self`, and the authorization CREATED
+ * inside the purchase unit. Two steps send it, one for the authorization
+ * that is captured and one for the authorization that is voided, so each
+ * `context` key names which.
+ */
+function cardAuthorizeCreate(
+  name: string,
+  orderKey: string,
+  authorizationKey: string,
+): ScenarioStep {
+  return {
+    name,
+    request: (context) => ({
+      method: "POST",
+      path: "/v2/checkout/orders",
+      json: {
+        ...orderBody("AUTHORIZE"),
+        payment_source: { card: CONTRACT_CARD },
+      },
+      requestId: context.requestId(`${orderKey}-create`),
+      headers: REPRESENTATION,
+    }),
+    expect: (exchange) => {
+      expect(exchange.status).toBe(201);
+      // The order is COMPLETED and the authorization inside it CREATED: the
+      // authorization's own status is what an integration branches on,
+      // because a denied card answers COMPLETED at the order level too.
+      expect(text(exchange, "status")).toBe("COMPLETED");
+      const authorization = firstInUnit(exchange, "payments", "authorizations");
+      expect(authorization.status).toBe("CREATED");
+      expect(idOf(authorization, "authorizations[0]")).not.toBe("");
+      expect(linkRels(exchange)).toEqual(["self"]);
+    },
+    capture: (exchange, context) => {
+      context.set(orderKey, text(exchange, "id"));
+      const authorizationId = idOf(
+        firstInUnit(exchange, "payments", "authorizations"),
+        "authorizations[0]",
+      );
+      context.set(authorizationKey, authorizationId);
+      // An authorization the run never captured or voided holds sandbox
+      // funds for 29 days, so void it on the way out. Once the step has
+      // captured or voided it this answers 422, the normal outcome.
+      context.cleanup.push({
+        description: `void ${authorizationKey}`,
+        request: {
+          method: "POST",
+          path: `/v2/payments/authorizations/${authorizationId}/void`,
+          requestId: context.requestId(`cleanup-${authorizationKey}-void`),
+        },
+        tolerate: [422],
+      });
+    },
+    knownDrift: knownDriftFor(name),
+  };
+}
 
 export const ordersScenario: Scenario = {
   name: "Orders v2",
@@ -671,6 +1218,53 @@ const billingSteps: ScenarioStep[] = [
     // (lib/emulator/handlers/plans.ts), PayPal a 400 with a field-attributed
     // issue. Asserted as a refusal; the diff carries the difference.
     expect: expectRefusal,
+  },
+  {
+    name: "create a product with a number for its name",
+    request: (context) => ({
+      method: "POST",
+      path: "/v1/catalogs/products",
+      // Sandbox takes a JSON number or boolean where the document says
+      // string and keeps its text: `description: 123` was a 201 that stored
+      // and read back `"123"` (#313, credentialed). A `type` outside its
+      // enum keeps this step a refusal, so a run leaves no product behind:
+      // Catalog Products v1 has no DELETE, and a numeric name cannot carry
+      // the `studio-contract` prefix. The refusal names `/type` alone on
+      // both surfaces, which is the measurement: neither scalar is a
+      // syntax error.
+      json: { name: 313, description: true, type: "STUDIO_CONTRACT" },
+      requestId: context.requestId("product-number-name"),
+    }),
+    expect: (exchange) => {
+      expect(exchange.status).toBe(400);
+      expect(issues(exchange)).toEqual([
+        { field: "/type", issue: "INVALID_PARAMETER_VALUE" },
+      ]);
+      expectDebugId(exchange);
+    },
+  },
+  {
+    name: "create a product with an array for its name",
+    request: (context) => ({
+      method: "POST",
+      path: "/v1/catalogs/products",
+      // The other direction from the step above: an array where the
+      // document says string fails PayPal's deserializer, which answers
+      // `/name MALFORMED_REQUEST_JSON` alone, with no `value` and
+      // `links: []` (#662, credentialed). The `type` outside its enum is
+      // the second mistake that answer hides, and it keeps the step a
+      // refusal if the deserializer ever lets the array through, so a run
+      // leaves no product behind either way.
+      json: { name: [], type: "STUDIO_CONTRACT" },
+      requestId: context.requestId("product-array-name"),
+    }),
+    expect: (exchange) => {
+      expect(exchange.status).toBe(400);
+      expect(issues(exchange)).toEqual([
+        { field: "/name", issue: "MALFORMED_REQUEST_JSON" },
+      ]);
+      expectDebugId(exchange);
+    },
   },
   {
     name: "create a plan",
@@ -753,6 +1347,38 @@ const billingSteps: ScenarioStep[] = [
         field: "/billing_cycles",
         issue: "MISSING_REQUIRED_PARAMETER",
       });
+      expectDebugId(exchange);
+    },
+  },
+  {
+    name: "create a plan with a number for its name",
+    request: (context) => ({
+      method: "POST",
+      path: "/v1/billing/plans",
+      // The plan half of #313's measurement: a number for `name` and
+      // `description` is no syntax error on Subscriptions v1 either. The
+      // two missing objects keep it a refusal, so no plan is created.
+      json: {
+        product_id: context.get("productId"),
+        name: 313,
+        description: 313,
+      },
+      requestId: context.requestId("plan-number-name"),
+    }),
+    expect: (exchange) => {
+      expect(exchange.status).toBe(400);
+      // Sandbox lists the two in either order from one request to the next.
+      const named = issues(exchange);
+      expect(named).toHaveLength(2);
+      expect(named).toEqual(
+        expect.arrayContaining([
+          { field: "/billing_cycles", issue: "MISSING_REQUIRED_PARAMETER" },
+          {
+            field: "/payment_preferences",
+            issue: "MISSING_REQUIRED_PARAMETER",
+          },
+        ]),
+      );
       expectDebugId(exchange);
     },
   },
@@ -852,47 +1478,9 @@ const billingSteps: ScenarioStep[] = [
       expect(issues(exchange).map((one) => one.field)).toContain("/0/op");
       expectDebugId(exchange);
     },
-    knownDrift: [
-      {
-        field: "error.details",
-        note:
-          "Sandbox calls an `op` outside the enum MALFORMED_REQUEST_JSON and " +
-          "the emulator calls it INVALID_PARAMETER_VALUE, both at `/0/op` " +
-          "with the same 400 INVALID_REQUEST envelope (#257, measured). Not " +
-          "closed here because the emulator answers INVALID_PARAMETER_VALUE " +
-          "to EVERY enum violation on every family, and Orders v2 is measured " +
-          "answering exactly that for the same mistake on its own patch " +
-          "route (`/op INVALID_PARAMETER_VALUE`, same run): this is one " +
-          "family's vocabulary, not a wrong answer, and renaming it globally " +
-          "would break the family that is already right. What would close " +
-          "it: a per-family name for an enum violation, measured on more " +
-          "than one enum per family, which is the shape #318 is for.",
-      },
-      {
-        field: "links",
-        note:
-          "Sandbox sends `links: []` here and the emulator attaches its " +
-          "`information_link` (#257, measured). This is the discriminator " +
-          "the subscription-capture entry below already names, corroborated " +
-          "on a route it was not measured on: sandbox omits links exactly " +
-          "when the request body failed DESERIALISATION, and its own answer " +
-          "here is MALFORMED_REQUEST_JSON, which is that layer saying so. " +
-          "Not closed for the same reason as there, that the emulator drops " +
-          "the class before the envelope, and closing it in one place would " +
-          "close it in both.",
-      },
-      {
-        field: "keyPaths",
-        note:
-          "The `links` difference one level down (`links[].href`, " +
-          "`links[].method`, `links[].rel`), plus `details[].value`: the " +
-          "emulator echoes the offending `banana` and sandbox's " +
-          "deserialisation answer carries no `value` at all. Recorded " +
-          "separately because the projection compares key paths in their own " +
-          "comparison, so recording the cause alone leaves the run red on " +
-          "its consequence (#264).",
-      },
-    ],
+    knownDrift: knownDriftFor(
+      "patch a plan with an op the document does not publish",
+    ),
   },
   {
     // The third refusal #257 moved to the gate, and the one whose
@@ -920,29 +1508,9 @@ const billingSteps: ScenarioStep[] = [
       });
       expectDebugId(exchange);
     },
-    knownDrift: [
-      {
-        field: "links",
-        note:
-          "Sandbox sends `links: []` here and the emulator attaches its " +
-          "`information_link`, the same discriminator as the enum entry " +
-          "above and on the same route: sandbox omits links exactly when " +
-          "the request body failed DESERIALISATION, and its own answer here " +
-          "is MALFORMED_REQUEST_JSON, which is that layer saying so. " +
-          "Closing it in one place closes it in both.",
-      },
-      {
-        field: "keyPaths",
-        note:
-          "The `links` difference one level down (`links[].href`, " +
-          "`links[].method`, `links[].rel`), plus `details[].value`: the " +
-          "emulator echoes the offending member and sandbox's " +
-          "deserialisation answer carries no `value` at all. Recorded " +
-          "separately because the projection compares key paths in their " +
-          "own comparison, so recording the cause alone leaves the run red " +
-          "on its consequence (#264).",
-      },
-    ],
+    knownDrift: knownDriftFor(
+      "patch a plan with a member that is not an object",
+    ),
   },
   {
     name: "patch a plan with an empty patch array, the no-op boundary",
@@ -1235,19 +1803,19 @@ const billingSteps: ScenarioStep[] = [
   // What IS reachable is the VALIDATION layer, on both surfaces, because both
   // refuse a malformed body before they look the subscription up. That is how
   // the #228 probe measured this endpoint at all, so the three steps below
-  // send three of the bodies it sent: the one whose name the emulator now
-  // matches, and the two whose names it deliberately does not. A recorded
+  // send three of the bodies it sent: the two whose names the emulator now
+  // matches, and the one whose name it deliberately does not. A recorded
   // difference belongs in the MACHINERY, not in a comment — a `knownDrift`
   // entry prints on every green run and fails the moment the surfaces agree,
-  // where a comment can only rot. And the entry for `amount.value` is how the
-  // one datum still missing arrives: the diff will print sandbox's own
-  // `field=… issue=INVALID_CAPTURE_AMOUNT`, which is exactly what the
-  // emulator cannot emit without inventing a field.
+  // where a comment can only rot. The negative-amount step's entry is how
+  // the one datum #228 could not collect arrived: the diff printed sandbox's
+  // own `field=/amount/value issue=INVALID_CAPTURE_AMOUNT` (#318), the
+  // emulator now emits that pair (#611), and the entry is gone.
   //
-  // Neither entry declares `error.name`, and that is measured rather than
-  // hoped: both surfaces answer `INVALID_REQUEST` on this family's 400 (the
-  // plan step above carries the derivation). An entry for it would be stale
-  // on arrival, and a stale entry hard-fails.
+  // The string-amount entry does not declare `error.name`, and that is
+  // measured rather than hoped: both surfaces answer `INVALID_REQUEST` on
+  // this family's 400 (the plan step above carries the derivation). An
+  // entry for it would be stale on arrival, and a stale entry hard-fails.
   //
   // The one thing still recorded in prose, because no step can carry it: the
   // emulator refuses an ABSENT `note`, an absent `capture_type` and
@@ -1309,60 +1877,9 @@ const billingSteps: ScenarioStep[] = [
       // below, so it is not asserted here.
       expect(issues(exchange).length).toBeGreaterThan(0);
     },
-    knownDrift: [
-      {
-        field: "error.details",
-        note:
-          'Sandbox answers `amount: ""` with INVALID_PARAMETER_VALUE and ' +
-          '`amount: "29.00"` with MALFORMED_REQUEST_JSON: two answers to one ' +
-          "mistake, a string where an object belongs, split by whether the " +
-          "string is empty (#228, measured). Both name `/amount` (#228 " +
-          "recorded no `field` on the non-empty answer and sandbox names one " +
-          "today, re-measured in #264), and BOTH come from in front of the " +
-          "REST validator: neither carries the malformed `subscription_id` " +
-          "detail every other answer to this request has, which is why the " +
-          "`links` entry below covers the empty-string case too. The " +
-          "emulator names the field and calls both INVALID_PARAMETER_SYNTAX, " +
-          "the answer it gives every wrong-typed object on every family. " +
-          "Closing it would mean renaming every object-typed field from one " +
-          "measurement of one field on one endpoint. What would close it: " +
-          "the same probe over object-typed fields on several endpoints.",
-      },
-      {
-        field: "links",
-        note:
-          "Sandbox sends `links: []` here and the emulator attaches its " +
-          "`information_link` (#264, measured). Neither per endpoint nor a " +
-          "change since #218: the same endpoint carries the link on four " +
-          "other errors, two of which are the steps either side of this one. " +
-          "The discriminator is the LAYER that answered, not the family and " +
-          "not the issue name: sandbox omits links exactly when the request " +
-          "body failed deserialisation, here `amount` as a string and on " +
-          "`POST /v1/billing/plans` `billing_cycles` as a string, and in " +
-          "neither case did it reach path validation. A wrong-typed SCALAR " +
-          "keeps the link: `POST /v1/billing/subscriptions` with " +
-          "`plan_id: 123` answered `/plan_id INVALID_PARAMETER_SYNTAX` WITH " +
-          "`information_link` (measured in the same probe), so the rule is " +
-          "a structure given a non-structure. Not closed here because the " +
-          "emulator drops that class before the envelope: the `object` and " +
-          "`array` cases in lib/emulator/openapi/schema.ts know it and " +
-          "`detail()` does not carry it. What would close it: thread the " +
-          "class from those two cases through to the link decoration.",
-      },
-      {
-        field: "keyPaths",
-        note:
-          "The `links` difference one level down: with no links array, " +
-          "sandbox's body carries no `links[].href`, `links[].method` or " +
-          "`links[].rel`. Recorded separately because the projection " +
-          "compares key paths in their own comparison, so recording the " +
-          "cause alone leaves the run red on its consequence (#264). Note " +
-          "that an entry is matched by FIELD, so while this one is here any " +
-          "other key-path difference on this response reads as known: that " +
-          "is the projection's shape, not this step's, and #318 is where a " +
-          "value-anchored entry would be decided.",
-      },
-    ],
+    knownDrift: knownDriftFor(
+      "capture a subscription with amount sent as a string",
+    ),
   },
   {
     name: "capture a subscription with a negative amount",
@@ -1380,28 +1897,19 @@ const billingSteps: ScenarioStep[] = [
     }),
     expect: (exchange) => {
       expect(exchange.status).toBe(400);
-      // The name both surfaces agree on, measured (#228). What they do not
-      // agree on is how MANY details, which is the entry below.
+      // Both details sandbox sends, on both surfaces: the name they always
+      // agreed on (#228) and the capture endpoint's own, whose `field` #318
+      // measured. Sandbox sends the two in either order from one request to
+      // the next (#611 probe), so membership is asserted, not position.
       expect(issues(exchange)).toContainEqual({
         field: "/amount/value",
         issue: "INVALID_PARAMETER_VALUE",
       });
+      expect(issues(exchange)).toContainEqual({
+        field: "/amount/value",
+        issue: "INVALID_CAPTURE_AMOUNT",
+      });
     },
-    knownDrift: [
-      {
-        field: "error.details",
-        note:
-          "Sandbox sends a SECOND detail here, INVALID_CAPTURE_AMOUNT, " +
-          "alongside the INVALID_PARAMETER_VALUE both surfaces agree on " +
-          "(#228, measured). The probe recorded the name but not the " +
-          "`field` it carried, and this projection compares `field` + " +
-          "`issue` pairs, so emitting it with a guessed field would trade a " +
-          "missing detail for a wrong one. This entry is how the missing " +
-          "datum arrives: the diff prints sandbox's own pair. When it does, " +
-          "emit the detail in lib/emulator/handlers/subscriptions.ts and " +
-          "delete this entry — the suite fails if it is left behind.",
-      },
-    ],
   },
   {
     name: "deactivate the plan",
@@ -1552,11 +2060,11 @@ const webhookSteps: ScenarioStep[] = [
       // those three accept one, and a shared rule would have flattened this
       // route with them: it is the boundary that keeps the change honest.
       //
-      // MEASURED here: the status and the code. INFERRED: that the code
-      // sits in the envelope's `name` with an empty `details[]`, which is
-      // why the assertion reads `name` rather than `issues()`. The
-      // reasoning is this family's own 404, observed doing exactly that
-      // (#218 B.2); this step is what judges it.
+      // The code sits in the envelope's `name` with an empty `details[]`,
+      // which is why the assertion reads `name` rather than `issues()`.
+      // #418 measured the status and the code and inferred the envelope
+      // from this family's own 404 (#218 B.2); #613's probe observed it,
+      // `details: []` in all three rounds.
       expect(exchange.status).toBe(400);
       expect(text(exchange, "name")).toBe("WEBHOOK_PATCH_REQUEST_NO_CHANGE");
       expectDebugId(exchange);
@@ -1570,16 +2078,105 @@ const webhookSteps: ScenarioStep[] = [
       json: [{ op: "replace", path: 42, value: "https://example.com/x" }],
     }),
     expect: (exchange) => {
-      // The fourth v1 patch family on #418's item 4. The probe measured
-      // `400 /0/path INVALID_PATCH_PATH` on the v1 families and the suite
-      // was pinning three of them, so this step is what turns the webhook
-      // route from a probe recollection into a comparison (review of PR
-      // #436).
+      // The fourth v1 patch family on #418's item 4, which measured it as
+      // the other three's `400 /0/path INVALID_PATCH_PATH`. Sandbox no
+      // longer answers that here: on 2026-10-01 this step failed on the
+      // sandbox side before any comparison, and #613's probe (credentialed,
+      // three rounds, the same answer every round) measured a scalar `path`
+      // as the LEGACY envelope, `400 INVALID_WEBHOOK_PATCH_REQUEST` with an
+      // empty `details[]`, the same shape as the no-op step above. So the
+      // assertion reads `name`, and `details[]` being empty is part of what
+      // an integration meets: a handler that reads `details[0].issue` here
+      // finds nothing.
       expect(exchange.status).toBe(400);
-      expect(issues(exchange)).toContainEqual({
-        field: "/0/path",
-        issue: "INVALID_PATCH_PATH",
-      });
+      expect(text(exchange, "name")).toBe("INVALID_WEBHOOK_PATCH_REQUEST");
+      expect(object(exchange).details).toEqual([]);
+      expectDebugId(exchange);
+    },
+  },
+  {
+    name: "patch the endpoint at a pointer it does not have",
+    request: (context) => ({
+      method: "PATCH",
+      path: `/v1/notifications/webhooks/${context.get("webhookId")}`,
+      json: [{ op: "replace", path: "/nope", value: "x" }],
+    }),
+    expect: (exchange) => {
+      // The emulator answered this `400 INVALID_REQUEST /nope
+      // FIELD_NOT_PATCHABLE` until #692 measured sandbox (credentialed,
+      // 2026-10-02, three probe rounds, the same answer every round): a
+      // `replace` of a pointer the endpoint does not have cannot be
+      // applied, and that is the legacy `400 INVALID_WEBHOOK_PATCH_REQUEST`
+      // with an empty `details[]`, the same envelope as the step above.
+      expect(exchange.status).toBe(400);
+      expect(text(exchange, "name")).toBe("INVALID_WEBHOOK_PATCH_REQUEST");
+      expect(object(exchange).details).toEqual([]);
+      expectDebugId(exchange);
+    },
+  },
+  {
+    name: "add the endpoint's url, which this route applies as a replace",
+    request: (context) => ({
+      method: "PATCH",
+      path: `/v1/notifications/webhooks/${context.get("webhookId")}`,
+      json: [
+        {
+          op: "add",
+          path: "/url",
+          value: `${webhookUrl(context.runId)}/added`,
+        },
+      ],
+    }),
+    expect: (exchange, context) => {
+      // PayPal's description says this route "supports only the replace
+      // operation", and the emulator refused `add` with INVALID_PATCH_OPERATION
+      // on that word. Sandbox answers `200` with the url applied (#692,
+      // credentialed, three probe rounds), so an integration that sends
+      // `add` works there and must work offline too.
+      expect(exchange.status).toBe(200);
+      expect(text(exchange, "url")).toBe(`${webhookUrl(context.runId)}/added`);
+      expect(text(exchange, "id")).toBe(context.get("webhookId"));
+    },
+  },
+  {
+    name: "patch the endpoint with an `op` outside the enum",
+    request: (context) => ({
+      method: "PATCH",
+      path: `/v1/notifications/webhooks/${context.get("webhookId")}`,
+      json: [{ op: 42, path: "/url", value: "https://example.com/x" }],
+    }),
+    expect: (exchange) => {
+      // The webhook twin of the plan route's "patch a plan with an op the
+      // document does not publish", and unlike that one it compares exact:
+      // sandbox answers `400 INVALID_REQUEST /0/op MALFORMED_REQUEST_JSON`
+      // with `links: []` (#692, three probe rounds), and this route's
+      // handler owns `op` so it can say the same (`handlerOwned` in
+      // scripts/vendor-openapi.mjs).
+      expect(exchange.status).toBe(400);
+      expect(issues(exchange)).toEqual([
+        { field: "/0/op", issue: "MALFORMED_REQUEST_JSON" },
+      ]);
+      expectDebugId(exchange);
+    },
+  },
+  {
+    name: "replace the endpoint's url with a number",
+    request: (context) => ({
+      method: "PATCH",
+      path: `/v1/notifications/webhooks/${context.get("webhookId")}`,
+      json: [{ op: "replace", path: "/url", value: 42 }],
+    }),
+    expect: (exchange) => {
+      // A third envelope on this one route (#692, three probe rounds):
+      // `400 VALIDATION_ERROR`, whose `details[].issue` is PROSE on a
+      // slash-less `field`, where the emulator answered `/url
+      // INVALID_PARAMETER_SYNTAX`. A handler that switches on issue NAMES
+      // finds none here.
+      expect(exchange.status).toBe(400);
+      expect(text(exchange, "name")).toBe("VALIDATION_ERROR");
+      expect(issues(exchange)).toEqual([
+        { field: "url", issue: "Not a valid webhook URL" },
+      ]);
       expectDebugId(exchange);
     },
   },
@@ -1700,10 +2297,166 @@ export const webhookScenario: Scenario = {
   steps: webhookSteps,
 };
 
+// ─── Invoicing v2 ────────────────────────────────────────────────────────────
+//
+// Issue #265. Three requests Studio used to refuse and sandbox answers 201 to
+// (PR #259, credentialed): a blank item name, an invoice with no items and
+// nobody to bill, and a lower-case `detail.currency_code`. The rules went;
+// these steps are what keeps the claim measured, because a comment saying
+// "PayPal refuses this" is exactly what was wrong the first time. The last
+// step is the control: a genuinely malformed invoice must still be refused,
+// or "takes a blank name" has quietly become "takes anything".
+//
+// Every draft is deleted in cleanup. Sandbox needs the app's token to carry
+// the Invoicing scope. When #265 landed the contract app's did not (#416):
+// the first step answered 403 NOT_AUTHORIZED and the run stopped there, so
+// no later step, the `{}` control included, has been sent to sandbox yet.
+
+/** A recipient address nothing will ever be delivered to (RFC 2606). */
+const INVOICE_RECIPIENT = "studio-contract-buyer@example.com";
+
+/** One line item, `.00` cents. */
+const INVOICE_ITEM = {
+  name: "Contract item",
+  quantity: "1",
+  unit_amount: { currency_code: "USD", value: "10.00" },
+};
+
+/**
+ * A draft's `detail`, carrying this run's name in `note` so a draft cleanup
+ * missed is recognisable in the sandbox account.
+ */
+function invoiceDetail(
+  context: ScenarioContext,
+  label: string,
+  currencyCode = "USD",
+): Record<string, unknown> {
+  return { currency_code: currencyCode, note: context.name(label) };
+}
+
+/** The 201 every create below owes, on both surfaces. */
+function expectDraft(exchange: ContractExchange): void {
+  expect(exchange.status).toBe(201);
+  expect(text(exchange, "id")).not.toBe("");
+  expect(text(exchange, "status")).toBe("DRAFT");
+}
+
+/** Delete the draft a create made, in cleanup. */
+function deleteDraft(
+  exchange: ContractExchange,
+  context: ScenarioContext,
+): void {
+  const id = text(exchange, "id");
+  context.cleanup.push({
+    description: `delete draft invoice ${id}`,
+    request: { method: "DELETE", path: `/v2/invoicing/invoices/${id}` },
+  });
+}
+
+const invoicingSteps: ScenarioStep[] = [
+  {
+    name: "create a draft invoice",
+    request: (context) => ({
+      method: "POST",
+      path: "/v2/invoicing/invoices",
+      json: {
+        detail: invoiceDetail(context, "invoice"),
+        primary_recipients: [
+          { billing_info: { email_address: INVOICE_RECIPIENT } },
+        ],
+        items: [INVOICE_ITEM],
+      },
+      headers: REPRESENTATION,
+    }),
+    expect: expectDraft,
+    capture: deleteDraft,
+  },
+  {
+    name: "create an invoice whose item name is blank",
+    request: (context) => ({
+      method: "POST",
+      path: "/v2/invoicing/invoices",
+      json: {
+        detail: invoiceDetail(context, "invoice-blank-item-name"),
+        primary_recipients: [
+          { billing_info: { email_address: INVOICE_RECIPIENT } },
+        ],
+        items: [{ ...INVOICE_ITEM, name: "   " }],
+      },
+      headers: REPRESENTATION,
+    }),
+    // 201, stored as " " (PR #259). The emulator refused it with
+    // `/items/0/name MISSING_REQUIRED_PARAMETER` until #265.
+    expect: expectDraft,
+    capture: deleteDraft,
+  },
+  {
+    name: "create an invoice with no items and nobody to bill",
+    request: (context) => ({
+      method: "POST",
+      path: "/v2/invoicing/invoices",
+      json: { detail: invoiceDetail(context, "invoice-empty") },
+      headers: REPRESENTATION,
+    }),
+    // 201 (PR #259). The document's `item_list` and `recipient_info_list`
+    // are both `minItems: 0`; the emulator refused the absence of either
+    // until #265.
+    expect: expectDraft,
+    capture: deleteDraft,
+  },
+  {
+    name: "create an invoice with a lower-case currency code",
+    request: (context) => ({
+      method: "POST",
+      path: "/v2/invoicing/invoices",
+      json: {
+        detail: invoiceDetail(context, "invoice-lower-case", "usd"),
+        primary_recipients: [
+          { billing_info: { email_address: INVOICE_RECIPIENT } },
+        ],
+        items: [INVOICE_ITEM],
+      },
+      headers: REPRESENTATION,
+    }),
+    // 201 (PR #259), where Subscriptions v1 refuses the same value. The
+    // emulator refused it with `/detail/currency_code
+    // INVALID_PARAMETER_SYNTAX` until #265.
+    expect: expectDraft,
+    capture: deleteDraft,
+  },
+  {
+    name: "create an invoice with no detail, which is refused",
+    request: () => ({
+      method: "POST",
+      path: "/v2/invoicing/invoices",
+      json: {},
+    }),
+    expect: (exchange) => {
+      // The control. Measured (PR #259): `400 INVALID_REQUEST` with
+      // `/detail MISSING_REQUIRED_PARAMETER`, the one field `invoice`
+      // requires. Answered offline by the vendored slice's gate, before the
+      // handler runs.
+      expect(exchange.status).toBe(400);
+      expect(text(exchange, "name")).toBe("INVALID_REQUEST");
+      expect(issues(exchange)).toContainEqual({
+        field: "/detail",
+        issue: "MISSING_REQUIRED_PARAMETER",
+      });
+      expectDebugId(exchange);
+    },
+  },
+];
+
+export const invoicingScenario: Scenario = {
+  name: "Invoicing v2",
+  steps: invoicingSteps,
+};
+
 /** Every scenario, in the order a run executes them. */
 export const CONTRACT_SCENARIOS: readonly Scenario[] = [
   oauthScenario,
   ordersScenario,
   billingScenario,
   webhookScenario,
+  invoicingScenario,
 ];

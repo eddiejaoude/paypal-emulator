@@ -4,9 +4,12 @@ import type { Row } from "@libsql/client";
 import { getDb } from "./db";
 import {
   FORWARD_BLOCK_REASONS,
+  isFaultCase,
   type DeliveryOrigin,
   type EventVerification,
+  type FaultCase,
   type ForwardBlockReason,
+  type ForwardTrigger,
 } from "./webhook-policy";
 import { isMockEvent } from "./webhook-health";
 import { MOCK_EVENT_ID_PREFIX } from "./sample-ids";
@@ -15,6 +18,14 @@ import { LIKE_ESCAPE, likeContains, likeStartsWith } from "./sql-like";
 import { extractEventRefs } from "./event-mapping";
 import { WEBHOOK_EVENTS } from "@/types";
 import { nowIso } from "@/lib/now";
+import {
+  attemptHealthSample,
+  deliveryHealthSamples,
+  type HandlerOutcome,
+  type HealthSample,
+  type WebhookHealthFilter,
+} from "./health-history";
+import { recordHealthSamples } from "./health-history-store";
 
 /**
  * Webhook event store — backed by the current environment's SQLite file.
@@ -30,6 +41,18 @@ export interface ForwardAttempt {
   status: number | null;
   latencyMs: number;
   error?: string;
+  /**
+   * The `paypal-transmission-id` this forward carried: which PayPal attempt
+   * it relayed. A PayPal redelivery carries a new one; Studio's retry
+   * re-sends the stored one. Absent when the forward carried none, and on
+   * attempts recorded before #345.
+   */
+  transmissionId?: string;
+  /**
+   * What sent it (see ForwardTrigger). Absent on attempts recorded before
+   * #345.
+   */
+  trigger?: ForwardTrigger;
 }
 
 /**
@@ -70,7 +93,10 @@ export interface ReceivedEventSummary {
    * `processed`.
    */
   forwarded: boolean;
-  /** One entry per forward attempt (initial + any retries triggered from the UI). */
+  /**
+   * One entry per forward attempt, oldest first: the first delivery, each
+   * PayPal redelivery relayed, and each retry from the UI.
+   */
   attempts: ForwardAttempt[];
   /** Signature verification result. Optional on write; defaults to "unverified". */
   verification?: EventVerification;
@@ -107,6 +133,14 @@ export interface ReceivedEventSummary {
    * errors, so a retroactive "applied" would be a guess.
    */
   processed?: boolean | null;
+  /**
+   * Set when the developer asked Studio for this delivery to go wrong on
+   * purpose (a Test Lab fault case, #359); null for every ordinary delivery.
+   * What makes a deliberately forged or dropped event read as Studio's own
+   * test traffic in the feed, and keeps it out of the handler's acceptance
+   * rate.
+   */
+  faultCase?: FaultCase | null;
 }
 
 /** A stored delivery with the bytes PayPal sent — the drawer's shape. */
@@ -133,7 +167,9 @@ export { MOCK_EVENT_ID_PREFIX, isMockEvent };
  * Envelope id prefix for events fired by the emulator / Sandbox simulator
  * (see buildWebhookEnvelope). Distinct from MOCK_EVENT_ID_PREFIX: these are
  * synthetic deliveries the developer triggered, not seeded samples, and they
- * count as real deliveries everywhere.
+ * count as real deliveries, except a Test Lab fault test (`fault_case`):
+ * the acceptance rate and coverage leave it out, because a handler doing
+ * the right thing with one would otherwise read as failing.
  */
 export const MOCK_DELIVERY_ID_PREFIX = "WH-MOCK-";
 
@@ -197,9 +233,10 @@ const PRUNABLE = `verification NOT IN ('verified', 'studio-signed', 'polled',
 const EVENT_COLUMNS = `id, type, received_at, forwarded, attempts,
   verification, delivery_origin, forward_block_reason, processed_state,
   verification_webhook_id, resource_id, resource_type, related_order_id,
-  related_subscription_id`;
+  related_subscription_id, fault_case`;
 
 function rowToEventSummary(row: Row): ReceivedEventSummary {
+  const fault = row.fault_case ? String(row.fault_case) : "";
   const blocked = row.forward_block_reason
     ? String(row.forward_block_reason)
     : null;
@@ -232,6 +269,9 @@ function rowToEventSummary(row: Row): ReceivedEventSummary {
       row.processed_state === null || row.processed_state === undefined
         ? null
         : Number(row.processed_state) === 1,
+    // An unknown name reads as an ordinary delivery rather than failing
+    // the whole feed read, as parseEnum does for the columns above.
+    faultCase: isFaultCase(fault) ? fault : null,
   };
 }
 
@@ -289,6 +329,7 @@ const INSERT_COLUMN_NAMES = [
   "related_order_id",
   "related_subscription_id",
   "first_seen_at",
+  "fault_case",
 ] as const;
 
 const INSERT_COLUMNS = `(${INSERT_COLUMN_NAMES.join(", ")})`;
@@ -356,6 +397,7 @@ function eventInsertArgs(event: ReceivedEvent) {
     // says it happened. `received_at` is rewritten wholesale by the sample
     // re-base; this is not (see PRESERVED_ON_UPSERT).
     nowIso(),
+    event.faultCase ?? null,
   ];
 }
 
@@ -407,10 +449,32 @@ export function eventUpserts(events: ReceivedEvent[]) {
  * Insert a received event, refreshing the stored row when it is already
  * there. Used by the emulator and the sample-data seeder, where re-running
  * intentionally refreshes the fixed-id sample rows.
+ *
+ * The emulator calls this once per event it fires, so that is when the
+ * delivery reaches the health history. The seeder writes through addEvents,
+ * and its fixed-id samples are excluded by id regardless.
  */
 export async function addEvent(event: ReceivedEvent): Promise<void> {
   const db = await getDb();
   await db.execute(eventUpsert(event));
+  await recordHealthSamples(storedDeliverySamples(event));
+}
+
+/**
+ * What a newly stored delivery adds to the health history (#353): its
+ * verdict, once it has one, and any forward attempt it was stored with. A
+ * seeded sample adds nothing, the exclusion lib/webhook-health.ts makes.
+ */
+function storedDeliverySamples(event: ReceivedEvent): HealthSample[] {
+  if (isMockEvent(event)) return [];
+  return [
+    ...deliveryHealthSamples({
+      verification: event.verification ?? "unverified",
+      blocked: Boolean(event.forwardBlockReason),
+      receivedAt: event.receivedAt,
+    }),
+    ...event.attempts.map(attemptHealthSample),
+  ];
 }
 
 /**
@@ -486,6 +550,7 @@ export async function addEventIfNew(event: ReceivedEvent): Promise<boolean> {
     args: eventInsertArgs(event),
   });
   if (result.rowsAffected === 0) return false;
+  await recordHealthSamples(storedDeliverySamples(event));
 
   // Bounded storage for the one surface the internet can reach. Runs only
   // when the row just written is itself prunable, so a verified delivery
@@ -565,6 +630,80 @@ export async function getEventsPage(opts: {
   return result.rows.map(rowToEventSummary);
 }
 
+/**
+ * The status predicate for one handler class, over an attempt's JSON. The
+ * same split handlerOutcome (lib/health-history.ts) counts by: a fetch
+ * status is always 200 to 599, so "5xx" is everything outside 200 to 499.
+ */
+const HANDLER_STATUS_SQL: Record<HandlerOutcome, string> = {
+  "2xx": "BETWEEN 200 AND 299",
+  "3xx": "BETWEEN 300 AND 399",
+  "4xx": "BETWEEN 400 AND 499",
+  "5xx": "NOT BETWEEN 200 AND 499",
+  "no-answer": "IS NULL",
+};
+
+/**
+ * One page of the stored deliveries a health count came from (#353), newest
+ * first, with how many there are.
+ *
+ * The window is the count's own: a verdict was counted in the bucket of the
+ * moment its delivery arrived, so verdicts filter on `received_at`, while a
+ * handler answer was counted in the bucket of its attempt, so those filter on
+ * the attempt's timestamp and list each delivery with at least one such
+ * attempt. An attempt cannot precede its delivery, so `received_at < to`
+ * bounds the scan the JSON test runs over. Seeded samples are excluded here
+ * as they are from the counts.
+ */
+export async function getEventsForHealth(
+  filter: WebhookHealthFilter,
+  page: { limit: number; offset: number },
+): Promise<{ events: ReceivedEventSummary[]; total: number }> {
+  const db = await getDb();
+  const { from, to } = filter.range;
+  let predicate: string;
+  let args: string[];
+  switch (filter.metric) {
+    case "verification":
+      predicate = `verification = ? AND received_at >= ? AND received_at < ?`;
+      args = [filter.outcome, from, to];
+      break;
+    case "forward-policy":
+      predicate = `verification <> 'verification-pending'
+                   AND forward_block_reason IS ${filter.outcome === "refused" ? "NOT NULL" : "NULL"}
+                   AND received_at >= ? AND received_at < ?`;
+      args = [from, to];
+      break;
+    case "handler":
+      predicate = `received_at < ?
+                   AND EXISTS (
+                     SELECT 1 FROM json_each(webhook_events.attempts) AS attempt
+                      WHERE json_extract(attempt.value, '$.timestamp') >= ?
+                        AND json_extract(attempt.value, '$.timestamp') < ?
+                        AND json_extract(attempt.value, '$.status')
+                            ${HANDLER_STATUS_SQL[filter.outcome]})`;
+      args = [to, from, to];
+      break;
+  }
+  const where = `WHERE id NOT LIKE ? ${LIKE_ESCAPE} AND ${predicate}`;
+  const whereArgs = [likeStartsWith(MOCK_EVENT_ID_PREFIX), ...args];
+  const [result, count] = await Promise.all([
+    db.execute({
+      sql: `SELECT ${EVENT_COLUMNS} FROM webhook_events ${where}
+            ORDER BY received_at DESC, id LIMIT ? OFFSET ?`,
+      args: [...whereArgs, page.limit, page.offset],
+    }),
+    db.execute({
+      sql: `SELECT COUNT(*) AS count FROM webhook_events ${where}`,
+      args: whereArgs,
+    }),
+  ]);
+  return {
+    events: result.rows.map(rowToEventSummary),
+    total: Number(count.rows[0]?.count ?? 0),
+  };
+}
+
 /** Per-event-type delivery aggregate for the handler coverage report. */
 export interface CoverageStat {
   type: string;
@@ -574,7 +713,7 @@ export interface CoverageStat {
    * payload of this type — see statusFor() in lib/coverage.
    */
   seen: number;
-  /** Real (non-seeded) events of this type received/emitted. */
+  /** Real (non-seeded, non-fault-case) events of this type received/emitted. */
   total: number;
   /** Events the forward target accepted (2xx). */
   accepted: number;
@@ -594,14 +733,17 @@ export interface CoverageStat {
  * excludes seeded MOCK-RCV-* samples — their pre-baked "deliveries" are
  * fixtures, and coverage must reflect the developer's actual handler, not
  * sample history. Emulator/simulator-fired WH-MOCK-* deliveries are real
- * POSTs to the forward target and count. Same rule as lib/webhook-health.
+ * POSTs to the forward target and count — except a Test Lab fault test
+ * (`fault_case`), because a handler doing the right thing with one would
+ * otherwise read as failing. Same rule as lib/webhook-health.
  */
 export async function getCoverageStats(): Promise<CoverageStat[]> {
   const db = await getDb();
   const result = await db.execute({
     sql: `WITH d AS (
             SELECT type,
-                   id NOT LIKE ? ${LIKE_ESCAPE} AS is_real,
+                   (id NOT LIKE ? ${LIKE_ESCAPE} AND fault_case IS NULL)
+                     AS is_real,
                    forwarded,
                    attempts,
                    forward_block_reason,
@@ -770,34 +912,32 @@ export async function getSampleDeliveries(): Promise<ReceivedEvent[]> {
  * Flips `forwarded = true` only when the attempt returned 2xx — the app
  * accepted the event. A 4xx is the handler rejecting it, which must show as
  * a failure. Once delivered, a later failed retry doesn't un-deliver it.
+ *
+ * One UPDATE that appends in SQL, not a read followed by a write: attempts
+ * of one event can land together (a tunnel redelivery relayed while an
+ * earlier attempt is still in flight, #345), and a read-modify-write keeps
+ * only the last of them.
  */
 export async function addAttempt(
   id: string,
   attempt: ForwardAttempt,
 ): Promise<void> {
   const db = await getDb();
-
-  // Load current attempts so we can append
+  const accepted =
+    attempt.status !== null && attempt.status >= 200 && attempt.status < 300;
   const result = await db.execute({
-    sql: `SELECT attempts, forwarded FROM webhook_events WHERE id = ? LIMIT 1`,
-    args: [id],
+    sql: `UPDATE webhook_events
+             SET attempts = json_insert(attempts, '$[#]', json(?)),
+                 forwarded = CASE WHEN ? THEN 1 ELSE forwarded END
+           WHERE id = ?`,
+    args: [JSON.stringify(attempt), accepted ? 1 : 0, id],
   });
-  if (!result.rows[0]) return;
-
-  const current = JSON.parse(
-    String(result.rows[0].attempts),
-  ) as ForwardAttempt[];
-  current.push(attempt);
-
-  const wasForwarded = Number(result.rows[0].forwarded) === 1;
-  const nowForwarded =
-    wasForwarded ||
-    (attempt.status !== null && attempt.status >= 200 && attempt.status < 300);
-
-  await db.execute({
-    sql: `UPDATE webhook_events SET attempts = ?, forwarded = ? WHERE id = ?`,
-    args: [JSON.stringify(current), nowForwarded ? 1 : 0, id],
-  });
+  // Every attempt is one handler answer in the health history (#353), in the
+  // bucket of the attempt itself: a retry an hour later is evidence about
+  // the handler an hour later.
+  if (result.rowsAffected > 0 && !isMockEvent({ id })) {
+    await recordHealthSamples([attemptHealthSample(attempt)]);
+  }
 }
 
 /**
@@ -900,6 +1040,11 @@ export async function findEventsByPayloadId(
  *
  * Oldest first: a payment history reads forwards, and the running refund
  * total per sale has to accumulate in delivery order.
+ *
+ * A delivery whose signature FAILED is not part of it. Studio never acts on
+ * a payload it could not authenticate, and the Test Lab's tampered-body and
+ * invalid-signature cases (#359) store exactly that: a forged sale must not
+ * become a payment the subscription's transactions list reports.
  */
 export async function getSubscriptionSaleDeliveries(
   subscriptionId: string,
@@ -910,12 +1055,14 @@ export async function getSubscriptionSaleDeliveries(
     sql: `WITH sales AS (
             SELECT resource_id FROM webhook_events
              WHERE type = ? AND related_subscription_id = ?
+               AND verification != 'failed'
           )
           SELECT type, raw_body, received_at FROM webhook_events
-           WHERE (type = ? AND related_subscription_id = ?)
+           WHERE verification != 'failed'
+             AND ((type = ? AND related_subscription_id = ?)
               OR (type IN (?, ?)
                   AND json_extract(raw_body, '$.resource.sale_id')
-                      IN (SELECT resource_id FROM sales))
+                      IN (SELECT resource_id FROM sales)))
            ORDER BY received_at ASC`,
     args: [
       WEBHOOK_EVENTS.SALE_COMPLETED,
@@ -940,7 +1087,10 @@ export async function getSubscriptionSaleDeliveries(
  * point: two concurrent redeliveries of the same event both verify with
  * PayPal, and both then try to promote the row. SQLite settles it — only the
  * caller whose UPDATE reports a changed row gets `true` and goes on to
- * forward and process, so the app sees the event exactly once.
+ * process the event, so Studio applies it exactly once. Forwarding is per
+ * attempt, not per promotion: every verified attempt, the loser of this
+ * UPDATE included, is relayed to the app (see redelivery in
+ * lib/webhook-ingest.ts), as PayPal would have delivered each of them.
  *
  * `headers` replaces the stored ones when given: for a PayPal REDELIVERY the
  * attempt that verified carries its own transmission id, time and signature,
@@ -965,11 +1115,15 @@ export async function resolvePendingVerification(
   },
 ): Promise<boolean> {
   const db = await getDb();
+  // RETURNING the receipt time: a settled verdict is counted in the bucket
+  // of the moment the delivery arrived (#353), so the Webhooks list a health
+  // count links to, filtered on received_at, holds exactly what it counted.
   const result = next.headers
     ? await db.execute({
         sql: `UPDATE webhook_events
                  SET verification = ?, forward_block_reason = ?, headers = ?
-               WHERE id = ? AND verification = 'verification-pending'`,
+               WHERE id = ? AND verification = 'verification-pending'
+           RETURNING received_at`,
         args: [
           next.verification,
           next.blockReason,
@@ -980,10 +1134,22 @@ export async function resolvePendingVerification(
     : await db.execute({
         sql: `UPDATE webhook_events
                  SET verification = ?, forward_block_reason = ?
-               WHERE id = ? AND verification = 'verification-pending'`,
+               WHERE id = ? AND verification = 'verification-pending'
+           RETURNING received_at`,
         args: [next.verification, next.blockReason, id],
       });
-  return result.rowsAffected > 0;
+  const settled = result.rows[0];
+  if (!settled) return false;
+  if (!isMockEvent({ id })) {
+    await recordHealthSamples(
+      deliveryHealthSamples({
+        verification: next.verification,
+        blocked: next.blockReason !== null,
+        receivedAt: String(settled.received_at),
+      }),
+    );
+  }
+  return true;
 }
 
 /** How many stored deliveries are still waiting on a verification answer. */

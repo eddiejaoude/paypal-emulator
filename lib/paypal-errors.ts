@@ -45,7 +45,9 @@ export interface ErrorExplanation {
 
 type CatalogEntry = Omit<ErrorExplanation, "code">;
 
-const RESPONSES_DOCS = "https://developer.paypal.com/api/rest/responses/";
+/** PayPal's reference for every REST error shape and status. */
+export const RESPONSES_DOCS =
+  "https://developer.paypal.com/api/rest/responses/";
 const ORDERS_DOCS = "https://developer.paypal.com/docs/api/orders/v2/";
 const SUBSCRIPTIONS_DOCS =
   "https://developer.paypal.com/docs/api/subscriptions/v1/";
@@ -59,14 +61,14 @@ const FUNDING_FAILURE_DOCS =
  * PayPal sends, so a lookup in them can always miss.
  */
 const RATE_LIMIT_REACHED: CatalogEntry = {
-  meaning: "Too many requests — PayPal is throttling this app.",
+  meaning: "Too many requests: PayPal is throttling this app.",
   cause: "Request bursts, tight retry loops, or polling without backoff.",
   fix: "Honor the Retry-After header, back off exponentially, and KEEP the same PayPal-Request-Id on the retry so it can't double-create. (Studio's emulator simulates this with amounts ending in .29.)",
   docsUrl: RESPONSES_DOCS,
 };
 
 const NO_RESPONSE: CatalogEntry = {
-  meaning: "The request never reached its target — no HTTP response at all.",
+  meaning: "The request never reached its target: no HTTP response at all.",
   cause:
     "Offline: the emulator isn't running (is Studio up?). Online: no network route to PayPal, or a proxy/firewall in the way.",
   fix: "Check Studio is running and the machine can reach the target, then retry.",
@@ -80,7 +82,7 @@ const CATALOG: Record<string, CatalogEntry> = {
       "The buyer's funding source (card, balance, or bank) declined the payment.",
     cause:
       "Insufficient funds, card restrictions, or a risk decline. In Studio's emulator: any amount ending in .19.",
-    fix: "Restart the approval so the buyer can pick another funding source, then capture again. Never blind-retry the same instrument — this is the documented recoverable decline.",
+    fix: "Restart the approval so the buyer can pick another funding source, then capture again. Never blind-retry the same instrument. This is the documented recoverable decline.",
     docsUrl: FUNDING_FAILURE_DOCS,
   },
   ORDER_NOT_APPROVED: {
@@ -88,7 +90,7 @@ const CATALOG: Record<string, CatalogEntry> = {
       "Capture or authorize was called before the buyer approved the order.",
     cause:
       "Skipping the approval step, or racing capture before onApprove fired.",
-    fix: "Send the buyer to the order's approve link and only capture afterwards. Offline, open the approve link — scripts approve instantly, browsers get the approval page.",
+    fix: "Send the buyer to the order's approve link and only capture afterwards. Offline, open the approve link: scripts approve instantly, browsers get the approval page.",
     docsUrl: ORDERS_DOCS,
   },
   ORDER_ALREADY_CAPTURED: {
@@ -100,8 +102,9 @@ const CATALOG: Record<string, CatalogEntry> = {
   },
   ORDER_ALREADY_AUTHORIZED: {
     meaning: "This order already has an authorization.",
-    cause: "Authorize called twice on the same AUTHORIZE-intent order.",
-    fix: "Use the existing authorization id — capture or void it.",
+    cause:
+      "Authorize called on an order that already has an authorization: called twice, or called after a card AUTHORIZE create, which authorizes in the create call.",
+    fix: "Use the existing authorization id: capture or void it.",
     docsUrl: ORDERS_DOCS,
   },
   AUTHORIZATION_ALREADY_CAPTURED: {
@@ -111,16 +114,23 @@ const CATALOG: Record<string, CatalogEntry> = {
     docsUrl: ORDERS_DOCS,
   },
   AUTHORIZATION_VOIDED: {
-    meaning:
-      "This authorization was voided — the reserved funds were released.",
+    meaning: "This authorization was voided: the reserved funds were released.",
     cause: "Capturing after a void, or double-voiding.",
     fix: "A voided authorization is terminal. Create a new order and authorization if you still need to charge.",
+    docsUrl: ORDERS_DOCS,
+  },
+  AUTHORIZATION_DENIED: {
+    meaning:
+      "The card processor denied this authorization, so no funds are reserved.",
+    cause:
+      "Capturing an authorization whose status is DENIED, which a card AUTHORIZE create answers when the processor refuses the card.",
+    fix: "Check the authorization's status and processor_response before capturing. Ask the buyer for another card and create a new order.",
     docsUrl: ORDERS_DOCS,
   },
   PREVIOUSLY_CAPTURED: {
     meaning: "You tried to void an authorization that was already captured.",
     cause: "Void and capture raced, or the wrong authorization id was voided.",
-    fix: "Once captured, the money moved — refund the capture instead of voiding.",
+    fix: "Once captured, the money moved. Refund the capture instead of voiding.",
     docsUrl: ORDERS_DOCS,
   },
   REFUND_AMOUNT_EXCEEDED: {
@@ -128,7 +138,7 @@ const CATALOG: Record<string, CatalogEntry> = {
       "The refund is larger than what remains refundable on this capture.",
     cause:
       "Refunding the full amount after partial refunds already claimed part of it, or a double-fired refund.",
-    fix: "Refund at most capture amount minus what was already refunded — the error text states the remaining balance.",
+    fix: "Refund at most capture amount minus what was already refunded. The error text states the remaining balance.",
     docsUrl: ORDERS_DOCS,
   },
   CAPTURE_STATUS_NOT_COMPLETED: {
@@ -144,31 +154,59 @@ const CATALOG: Record<string, CatalogEntry> = {
     fix: "Send a positive amount with at most two decimal places.",
     docsUrl: RESPONSES_DOCS,
   },
+  DECIMAL_PRECISION: {
+    meaning: "The amount carries more decimal places than the currency allows.",
+    cause:
+      'A value with three or more decimal places ("12.345") on an order total, a breakdown part, an item price or a refund amount.',
+    fix: 'Round to two decimal places before sending ("12.35").',
+    docsUrl: RESPONSES_DOCS,
+  },
   INVALID_PARAMETER_VALUE: {
     meaning: "A parameter's value is not acceptable.",
     cause:
       "A reference that doesn't exist (e.g. an unknown plan_id on revise) or a value outside the allowed set.",
-    fix: "The description names the parameter — verify the id/value exists in this environment.",
+    fix: "The description names the parameter. Verify the id/value exists in this environment.",
     docsUrl: RESPONSES_DOCS,
   },
   MISSING_REQUIRED_PARAMETER: {
     meaning: "A field the endpoint requires was not sent.",
     cause:
-      "An incomplete request body — e.g. creating an order without intent or purchase_units, or suspending a subscription without a reason.",
+      "An incomplete request body, e.g. creating an order without intent or purchase_units, or suspending a subscription without a reason.",
     fix: "The details entry names the field. Send it; every required field must be present even when it looks optional in your SDK's types.",
     docsUrl: RESPONSES_DOCS,
   },
+  // Every example in `cause` is a measured sandbox refusal with this issue
+  // (credentialed, 2026-10-02, #663): `amount.value: "1,00"` on
+  // POST /v2/checkout/orders, `plan_id: "123"` on POST
+  // /v1/billing/subscriptions, and `items[].quantity: "abc"` on Invoicing v2
+  // (#266). A JSON number in a string field is NOT one: sandbox reads it as
+  // its text (`description: 123` stored "123", `amount.value: 10` was a 201,
+  // #313), and `plan_id: 123` fails only because "123" is not a plan id.
+  // Two causes this used to name are not this issue at sandbox on Orders v2:
+  // "12.345" is a different one (422 DECIMAL_PRECISION) and "usd" is
+  // accepted (201, read back "USD"). The emulator now matches sandbox on
+  // both, so neither lands here on either side: since #748 it answers
+  // "12.345" with 422 DECIMAL_PRECISION (that card), and since #741 it
+  // answers "usd" 201 and reads the code back upper-cased
+  // (`CURRENCY_CODE_ANY_CASE` in lib/money.ts). An array or object where a
+  // string belongs is not this issue on either side any more: sandbox
+  // answers MALFORMED_REQUEST_JSON in a 400 INVALID_REQUEST, and since #662
+  // so does the emulator (`bodyVerdict` in lib/emulator/openapi/schema.ts
+  // refuses it before the walker runs), so it lands on the INVALID_REQUEST
+  // card below. The one exception is the capture refund: its 400
+  // VALIDATION_ERROR (`structureRefusal` in lib/emulator/openapi/index.ts)
+  // names nothing this catalog has, so it gets the 400 status fallback.
   INVALID_PARAMETER_SYNTAX: {
     meaning: "A field was sent, but not in the format PayPal accepts.",
     cause:
-      "A number where a string is required, an amount with too many decimals, or a currency code that isn't three letters.",
-    fix: 'Match the schema\'s format exactly — amounts are strings like "25.00", currency codes are three upper-case letters.',
+      'The value\'s text breaks the field\'s format: an amount written with a comma ("1,00"), an id that is not in PayPal\'s shape (plan_id "123"), or a quantity with letters in it ("abc"). A number sent where a string is declared is read as its text, so the type alone does not cause this.',
+    fix: 'The details entry names the field and echoes the value PayPal read. Write amounts as plain decimals with a dot ("25.00"), and send ids exactly as PayPal returned them.',
     docsUrl: RESPONSES_DOCS,
   },
   CAPTURE_FULLY_REFUNDED: {
     meaning: "This capture has already been fully refunded.",
     cause: "A duplicate refund request.",
-    fix: "Nothing left to refund — treat as success if your records show the refund.",
+    fix: "Nothing left to refund. Treat as success if your records show the refund.",
     docsUrl: ORDERS_DOCS,
   },
   ACTION_DOES_NOT_MATCH_INTENT: {
@@ -181,7 +219,7 @@ const CATALOG: Record<string, CatalogEntry> = {
   DUPLICATE_INVOICE_ID: {
     meaning: "A payment with this invoice_id already exists.",
     cause:
-      "Reusing an invoice_id — PayPal enforces them as an idempotency guard against double-charging.",
+      "Reusing an invoice_id: PayPal enforces them as an idempotency guard against double-charging.",
     fix: "If this is a retry, look up the original payment. If it's a new sale, use a fresh invoice_id.",
     docsUrl: ORDERS_DOCS,
   },
@@ -220,7 +258,7 @@ const CATALOG: Record<string, CatalogEntry> = {
   COMPLIANCE_VIOLATION: {
     meaning: "The transaction violates a compliance rule.",
     cause:
-      "Regulatory restrictions — often country/currency combinations or restricted goods.",
+      "Regulatory restrictions, often country/currency combinations or restricted goods.",
     fix: "Not retryable. Review the payer/payee countries and currency; contact PayPal if unexpected.",
     docsUrl: RESPONSES_DOCS,
   },
@@ -235,7 +273,7 @@ const CATALOG: Record<string, CatalogEntry> = {
     meaning: "The subscription's current status doesn't allow that action.",
     cause:
       "Suspending a non-ACTIVE subscription, activating a non-SUSPENDED one, or acting on a CANCELLED or EXPIRED one (both terminal).",
-    fix: "Fetch the subscription first and branch on its status — only ACTIVE can suspend, only SUSPENDED can activate, cancel works from APPROVAL_PENDING/APPROVED/ACTIVE/SUSPENDED, and nothing works on CANCELLED or EXPIRED.",
+    fix: "Fetch the subscription first and branch on its status: only ACTIVE can suspend, only SUSPENDED can activate, cancel works from APPROVAL_PENDING/APPROVED/ACTIVE/SUSPENDED, and nothing works on CANCELLED or EXPIRED.",
     docsUrl: SUBSCRIPTIONS_DOCS,
   },
   AGREEMENT_ALREADY_CANCELLED: {
@@ -255,7 +293,7 @@ const CATALOG: Record<string, CatalogEntry> = {
   WEBHOOK_NUMBER_LIMIT_EXCEEDED: {
     meaning: "This PayPal app already has the maximum of 10 webhook endpoints.",
     cause:
-      "Leftover registrations — often dead tunnel URLs from previous sessions or other tools.",
+      "Leftover registrations, often dead tunnel URLs from previous sessions or other tools.",
     fix: "Delete stale endpoints on the Webhooks page (Studio auto-sweeps only the ones it created), then register again.",
     docsUrl: RESPONSES_DOCS,
   },
@@ -264,7 +302,7 @@ const CATALOG: Record<string, CatalogEntry> = {
     meaning: "PayPal rejected the credentials on this request.",
     cause:
       "Wrong or expired client id/secret, an expired access token, or credentials copied from the wrong tab of the developer dashboard.",
-    fix: "Open the sandbox switcher in the header (or Settings → Sandbox profiles) and check the active profile's pair came from the Sandbox tab of your app in developer.paypal.com → Apps & Credentials, then press Test credentials to prove the pair — the next call re-authenticates on its own.",
+    fix: "Open the sandbox switcher in the header (or Settings → Sandbox profiles) and check the active profile's pair came from the Sandbox tab of your app in developer.paypal.com → Apps & Credentials, then press Test credentials to prove the pair. The next call re-authenticates on its own.",
     docsUrl: AUTH_DOCS,
   },
   invalid_client: {
@@ -277,7 +315,7 @@ const CATALOG: Record<string, CatalogEntry> = {
   NOT_AUTHORIZED: {
     meaning: "The credentials are valid but not allowed to do this.",
     cause:
-      "The app lacks a required feature or scope — e.g. Transaction Search not enabled, or a partner-only endpoint.",
+      "The app lacks a required feature or scope, e.g. Transaction Search not enabled, or a partner-only endpoint.",
     fix: "Enable the feature on your app in the developer dashboard (changes take a few minutes), or check the endpoint's required scopes.",
     docsUrl: RESPONSES_DOCS,
   },
@@ -304,15 +342,16 @@ const CATALOG: Record<string, CatalogEntry> = {
   },
   INVALID_REQUEST: {
     meaning: "The request body or parameters are malformed.",
-    cause: "Missing required fields, wrong types, or invalid combinations.",
-    fix: "Compare the request against the endpoint's schema — the details array names the exact field when PayPal can tell.",
+    cause:
+      "Missing required fields, an object or array where a single value belongs (or the reverse), or invalid combinations.",
+    fix: "Compare the request against the endpoint's schema. The details array names the exact field when PayPal can tell.",
     docsUrl: RESPONSES_DOCS,
   },
   RATE_LIMIT_REACHED,
   INTERNAL_SERVICE_ERROR: {
     meaning: "Something failed on PayPal's side.",
-    cause: "A transient upstream failure — not your request.",
-    fix: "Retry with backoff, reusing the same PayPal-Request-Id. If it persists, quote the debug_id to PayPal support — it's their lookup key. (Emulator: amounts ending in .59 fail once, then succeed.)",
+    cause: "A transient upstream failure, not your request.",
+    fix: "Retry with backoff, reusing the same PayPal-Request-Id. If it persists, quote the debug_id to PayPal support: it's their lookup key. (Emulator: amounts ending in .59 fail once, then succeed.)",
     docsUrl: RESPONSES_DOCS,
   },
 };
@@ -320,40 +359,40 @@ const CATALOG: Record<string, CatalogEntry> = {
 /** Fallbacks when the body carries no recognisable identifier. */
 const STATUS_FALLBACKS: Record<string, CatalogEntry> = {
   "400": {
-    meaning: "Bad request — PayPal couldn't process the request as sent.",
+    meaning: "Bad request: PayPal couldn't process the request as sent.",
     cause: "Malformed JSON, missing fields, or invalid parameter values.",
     fix: "Check the request body against the endpoint's schema.",
     docsUrl: RESPONSES_DOCS,
   },
   "401": {
-    meaning: "Unauthenticated — the request's credentials were rejected.",
+    meaning: "Unauthenticated: the request's credentials were rejected.",
     cause: "Missing/expired access token or wrong client credentials.",
     fix: "Fetch a fresh token; verify credentials match the environment.",
     docsUrl: AUTH_DOCS,
   },
   "403": {
-    meaning: "Forbidden — authenticated, but not allowed.",
+    meaning: "Forbidden: authenticated, but not allowed.",
     cause: "The app lacks a feature/scope, or the resource isn't yours.",
     fix: "Check the app's enabled features in the developer dashboard.",
     docsUrl: RESPONSES_DOCS,
   },
   "404": {
-    meaning: "Not found — the path or resource doesn't exist.",
+    meaning: "Not found: the path or resource doesn't exist.",
     cause: "A wrong URL path, a stale id, or the wrong environment.",
     fix: "Verify the endpoint path and that the id exists in this environment.",
     docsUrl: RESPONSES_DOCS,
   },
   "409": {
-    meaning: "Conflict — the resource is in a state that blocks this action.",
+    meaning: "Conflict: the resource is in a state that blocks this action.",
     cause: "Concurrent updates or an action raced against a state change.",
     fix: "Re-fetch the resource and retry against its current state.",
     docsUrl: RESPONSES_DOCS,
   },
   "422": {
     meaning:
-      "Business validation failed — the request is well-formed but not allowed.",
+      "Business validation failed: the request is well-formed but not allowed.",
     cause: "A lifecycle or business rule (the details array usually names it).",
-    fix: "Read details[].issue and description — they identify the exact rule.",
+    fix: "Read details[].issue and description. They identify the exact rule.",
     docsUrl: RESPONSES_DOCS,
   },
   "429": RATE_LIMIT_REACHED,
@@ -364,6 +403,61 @@ const STATUS_FALLBACKS: Record<string, CatalogEntry> = {
     docsUrl: RESPONSES_DOCS,
   },
   "0": NO_RESPONSE,
+};
+
+/**
+ * The identifiers a PayPal-shaped error body carries, in the order they
+ * explain it: every `details[].issue` (the specific business error), then the
+ * top-level `name`, then OAuth's `error`. Deduplicated, and empty for a body
+ * that is not JSON or names nothing, which is the honest answer for a shape
+ * nobody recognizes.
+ *
+ * Shared by the per-request explainer below and the recurring-error inbox
+ * (lib/error-groups.ts), so a call is grouped under exactly the identifiers
+ * its explanation is looked up by.
+ */
+export function errorIdentifiers(responseBody: string): string[] {
+  const candidates: string[] = [];
+  try {
+    const parsed = JSON.parse(responseBody) as {
+      name?: unknown;
+      error?: unknown;
+      details?: unknown;
+    };
+    if (Array.isArray(parsed.details)) {
+      for (const d of parsed.details as Array<{ issue?: unknown }>) {
+        if (typeof d?.issue === "string" && d.issue) candidates.push(d.issue);
+      }
+    }
+    if (typeof parsed.name === "string" && parsed.name) {
+      candidates.push(parsed.name);
+    }
+    if (typeof parsed.error === "string" && parsed.error) {
+      candidates.push(parsed.error);
+    }
+  } catch {
+    // non-JSON body: no identifiers, which callers state rather than guess
+  }
+  return [...new Set(candidates)];
+}
+
+/**
+ * The catalog's explanation of one identifier, or undefined when Studio has
+ * none. Never a status fallback: a caller that must not guess (the inbox)
+ * gets a miss it can state, not generic advice dressed as specific.
+ */
+export function catalogExplanation(code: string): ErrorExplanation | undefined {
+  // Own keys only: CATALOG is an object literal, so an issue named
+  // `constructor` would find Object's member and pass for an explanation.
+  if (!Object.hasOwn(CATALOG, code)) return undefined;
+  const entry = CATALOG[code];
+  return entry ? { code, ...entry } : undefined;
+}
+
+/** The explanation for a call that never got an HTTP response at all. */
+export const NO_RESPONSE_EXPLANATION: ErrorExplanation = {
+  code: "NO_RESPONSE",
+  ...NO_RESPONSE,
 };
 
 /**
@@ -379,36 +473,16 @@ export function explainPayPalError(
     return [];
   }
   if (httpStatus === 0) {
-    return [{ code: "NO_RESPONSE", ...NO_RESPONSE }];
-  }
-
-  const candidates: string[] = [];
-  try {
-    const parsed = JSON.parse(responseBody) as {
-      name?: unknown;
-      error?: unknown;
-      details?: Array<{ issue?: unknown }>;
-    };
-    for (const d of parsed.details ?? []) {
-      if (typeof d.issue === "string") candidates.push(d.issue);
-    }
-    if (typeof parsed.name === "string") candidates.push(parsed.name);
-    if (typeof parsed.error === "string") candidates.push(parsed.error);
-  } catch {
-    // non-JSON body — fall through to the status fallback
+    return [NO_RESPONSE_EXPLANATION];
   }
 
   // Candidates are collected details-first, so specific issues explain
   // before generic top-level names; codes without a catalog entry (like the
   // envelope name UNPROCESSABLE_ENTITY) simply don't match.
-  const seen = new Set<string>();
-  const explanations: ErrorExplanation[] = [];
-  for (const code of candidates) {
-    if (seen.has(code)) continue;
-    seen.add(code);
-    const entry = CATALOG[code];
-    if (entry) explanations.push({ code, ...entry });
-  }
+  const explanations = errorIdentifiers(responseBody).flatMap((code) => {
+    const explanation = catalogExplanation(code);
+    return explanation ? [explanation] : [];
+  });
 
   if (explanations.length === 0) {
     const key = httpStatus >= 500 ? "5xx" : String(httpStatus);
@@ -416,7 +490,7 @@ export function explainPayPalError(
       STATUS_FALLBACKS[key] ??
       ({
         meaning: "The request failed.",
-        cause: "An error status without a recognisable PayPal error body.",
+        cause: "An error status without a recognizable PayPal error body.",
         fix: "Inspect the response body above; the docs cover PayPal's error format.",
         docsUrl: RESPONSES_DOCS,
       } satisfies CatalogEntry);

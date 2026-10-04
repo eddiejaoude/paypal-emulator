@@ -398,7 +398,7 @@ export const mockPlans: BillingPlan[] = [
     id: SAMPLE_PLANS.legacyBasic,
     productId: SAMPLE_PRODUCTS.studioSaas,
     name: SAMPLE_PLAN_NAMES.legacyBasic,
-    description: "Deprecated starter plan — no new signups",
+    description: "Deprecated starter plan, closed to new signups",
     price: 5.0,
     currency: "USD",
     interval: "MONTH",
@@ -411,7 +411,7 @@ export const mockPlans: BillingPlan[] = [
     id: SAMPLE_PLANS.snackBoxWeekly,
     productId: SAMPLE_PRODUCTS.studioSaas,
     name: SAMPLE_PLAN_NAMES.snackBoxWeekly,
-    description: "Weekly billing — renewal time-travel advances by 7 days",
+    description: "Weekly billing, so renewal time-travel advances by 7 days",
     price: 12.0,
     currency: "USD",
     interval: "WEEK",
@@ -578,7 +578,7 @@ export const mockPaymentTimelines: Record<
     },
     {
       label: "Payment authorized",
-      detail: "Funds reserved — capture or void the authorization",
+      detail: "Funds reserved: capture or void the authorization",
       timestamp: hoursAgo(4),
       type: "info",
     },
@@ -586,7 +586,7 @@ export const mockPaymentTimelines: Record<
   [SAMPLE_ORDERS.magicDecline]: [
     {
       label: "Order created",
-      detail: "Intent: CAPTURE · $10.19 USD — capture always declines",
+      detail: "Intent: CAPTURE · $10.19 USD (capture always declines)",
       timestamp: hoursAgo(6),
       type: "info",
     },
@@ -594,7 +594,7 @@ export const mockPaymentTimelines: Record<
   [SAMPLE_ORDERS.magicRetry]: [
     {
       label: "Order created",
-      detail: "Intent: CAPTURE · $10.29 USD — first capture rate-limits",
+      detail: "Intent: CAPTURE · $10.29 USD (first capture rate-limits)",
       timestamp: hoursAgo(7),
       type: "info",
     },
@@ -720,7 +720,7 @@ export const mockPaymentTimelines: Record<
     },
     {
       label: "Capture failed",
-      detail: "INSTRUMENT_DECLINED — card refused by issuer",
+      detail: "INSTRUMENT_DECLINED: card refused by issuer",
       timestamp: "2026-06-11T10:17:55Z",
       type: "error",
     },
@@ -798,7 +798,7 @@ export const mockPaymentTimelines: Record<
     },
     {
       label: "Capture failed",
-      detail: "INSTRUMENT_DECLINED — card refused by issuer",
+      detail: "INSTRUMENT_DECLINED: card refused by issuer",
       timestamp: "2026-04-01T09:05:46Z",
       type: "error",
     },
