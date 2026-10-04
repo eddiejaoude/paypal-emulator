@@ -5,6 +5,7 @@ import {
   SYNC_DATA_TYPES,
 } from "@/lib/sync-store";
 import type { SyncRun, SyncDataType, SyncRunCounts } from "@/lib/sync-store";
+import { SYNC_TRIGGER_LABEL } from "@/lib/sync-data-types";
 import { getPaymentDataScope } from "@/lib/paypal";
 import { fmtDateTimeFull, fmtDuration } from "@/lib/format";
 import {
@@ -74,6 +75,12 @@ function RunRow({ run }: { run: SyncRun }) {
       </td>
       <td className="px-5 py-4 text-xs text-zinc-400">
         {fmtDateTimeFull(run.startedAt)}
+      </td>
+      {/* Who started it. An automatic run (a tab returning to view, a relay
+          starting, the seed healing an empty store) is Studio's own
+          activity, not the developer pressing Sync again (#334). */}
+      <td className="px-5 py-4 text-xs text-zinc-400">
+        {SYNC_TRIGGER_LABEL[run.trigger]}
       </td>
       <td className="px-5 py-4 font-mono text-xs text-zinc-400">
         {fmtDuration(run.startedAt, run.finishedAt)}
@@ -223,7 +230,7 @@ export default async function SyncHistoryPage() {
         <SectionLabel className="mb-3">Run history</SectionLabel>
         <div className="rounded-lg border border-zinc-800 bg-zinc-900">
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[42rem] text-sm">
+            <table className="w-full min-w-[48rem] text-sm">
               <thead>
                 <tr className="border-b border-zinc-800">
                   <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
@@ -231,6 +238,9 @@ export default async function SyncHistoryPage() {
                   </th>
                   <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
                     Started
+                  </th>
+                  <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
+                    Trigger
                   </th>
                   <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
                     Duration
@@ -243,7 +253,7 @@ export default async function SyncHistoryPage() {
               <tbody className="divide-y divide-zinc-800">
                 {runs.length === 0 && (
                   <EmptyRow
-                    colSpan={4}
+                    colSpan={5}
                     message="No sync runs yet."
                     hint="Click Sync in the header to fetch your first batch of PayPal data."
                   />

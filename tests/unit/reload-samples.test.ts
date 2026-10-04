@@ -94,7 +94,7 @@ describe("reloadSamples in the offline-by-choice state", () => {
   it("does not make syncAll a way to get real data without a profile", async () => {
     // The refusal the MCP `sync` tool's own description promises. Reload
     // samples got its own action precisely so this one could keep saying no.
-    expect(await syncAll()).toEqual({
+    expect(await syncAll("manual")).toEqual({
       success: false,
       error: NO_SANDBOX_CREDENTIALS_MESSAGE,
     });

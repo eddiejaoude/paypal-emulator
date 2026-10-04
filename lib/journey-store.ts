@@ -685,7 +685,7 @@ export async function journeyEvidenceForResource(
   const [kinds, seedPage, delivery, call] = await Promise.all([
     resourceKindsForId(trimmed),
     getApiLogPage(
-      { by: "resource", value: trimmed },
+      { resource: trimmed },
       { limit: MAX_JOURNEY_CALLS, offset: 0 },
     ),
     getEvent(trimmed),
@@ -771,7 +771,7 @@ export async function journeyEvidenceForResource(
   const orderPage =
     orderId && orderId !== trimmed
       ? await getApiLogPage(
-          { by: "resource", value: orderId },
+          { resource: orderId },
           { limit: MAX_JOURNEY_CALLS, offset: 0 },
         )
       : { logs: [], total: 0 };

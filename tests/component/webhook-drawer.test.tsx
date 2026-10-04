@@ -3,8 +3,9 @@
  * four independent delivery states, evidence links for the ids the payload
  * carries, an optimistic row while a retry is in flight, retry feedback
  * whose geometry cannot move, the re-verify button's failure feedback
- * (#573), and a settled re-verify outcome that survives the footer swap
- * (#651).
+ * (#573), a settled re-verify outcome that survives the footer swap
+ * (#651), and focus that stays on the footer button through either action
+ * (#738).
  *
  * jsdom cannot see a media query or play a transition, so what is asserted
  * here is the mechanism, not the pixels: the `starting:` entry styles and
@@ -442,6 +443,39 @@ describe("the retry button's fixed feedback", () => {
     );
   });
 
+  it("keeps focus on the busy retry button and sends one forward for two presses", async () => {
+    let resolveForward: (res: Response) => void = () => {};
+    fetchMock.mockImplementation(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolveForward = resolve;
+        }),
+    );
+    await openDrawer(event());
+    const retry = screen.getByRole("button", { name: /Retry forward/ });
+    retry.focus();
+
+    fireEvent.click(retry);
+
+    expect(retry.textContent).toContain("Forwarding…");
+    // A browser moves focus off a control that turns `disabled` while
+    // focused, out of the dialog (#738), so busy is aria-disabled instead.
+    expect(retry.hasAttribute("disabled")).toBe(false);
+    expect(retry.getAttribute("aria-disabled")).toBe("true");
+    expect(document.activeElement).toBe(retry);
+    fireEvent.click(retry);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      resolveForward(
+        new Response(JSON.stringify({ ok: true }), { status: 200 }),
+      );
+    });
+    await waitFor(() => expect(retry.textContent).toContain("Forwarded"));
+    expect(retry.getAttribute("aria-disabled")).toBeNull();
+    expect(document.activeElement).toBe(retry);
+  });
+
   it("announces the full fallback when a failed route response carries an empty message", async () => {
     fetchMock.mockResolvedValue(
       new Response(JSON.stringify({ message: "" }), { status: 500 }),
@@ -513,14 +547,39 @@ describe("the retry button's fixed feedback", () => {
       }),
     );
 
-    expect(
-      screen
-        .getByRole("button", { name: /Retry forward/ })
-        .getAttribute("disabled"),
-    ).not.toBeNull();
+    const retry = screen.getByRole("button", { name: /Retry forward/ });
+    expect(retry.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(retry);
     expect(screen.getByText(/Retry is disabled/)).toBeTruthy();
     expect(fetchMock).not.toHaveBeenCalled();
   });
+
+  // A forged fault test (#359) WAS sent, once, on purpose, and the fault
+  // panel above says so: the footer must not claim Studio will not send it.
+  it.each([
+    ["a sent forged fault test", "FAILED", "tampered-body", /sent once/],
+    ["a refused delivery", "BLOCKED", null, /will not send it to your app/],
+  ] as const)(
+    "explains the disabled retry truthfully for %s",
+    async (_name, status, faultCase, footer) => {
+      await openDrawer(
+        event({
+          status,
+          verification: "failed",
+          blockReason: "signature-failed",
+          faultCase,
+        }),
+      );
+      const retry = screen.getByRole("button", { name: /Retry forward/ });
+      expect(retry.getAttribute("aria-disabled")).toBe("true");
+      expect(screen.getByText(footer)).toBeTruthy();
+      expect(
+        screen.queryByText(
+          status === "BLOCKED" ? /sent once/ : /will not send it to your app/,
+        ),
+      ).toBeNull();
+    },
+  );
 
   it("offers re-verify, not retry, on a held delivery", async () => {
     await openDrawer(event({ verification: "verification-pending" }));
@@ -581,6 +640,37 @@ describe("the re-verify button's failure feedback", () => {
       ),
     );
   });
+
+  it("keeps focus on the busy button and asks PayPal once for two presses", async () => {
+    let resolveAnswer: (res: Response) => void = () => {};
+    fetchMock.mockImplementation(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolveAnswer = resolve;
+        }),
+    );
+    await openDrawer(held());
+    const reverify = screen.getByTestId("reverify-button");
+    reverify.focus();
+
+    fireEvent.click(reverify);
+
+    expect(reverify.textContent).toContain("Asking PayPal…");
+    expect(reverify.hasAttribute("disabled")).toBe(false);
+    expect(reverify.getAttribute("aria-disabled")).toBe("true");
+    expect(document.activeElement).toBe(reverify);
+    fireEvent.click(reverify);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      resolveAnswer(new Response(JSON.stringify({}), { status: 503 }));
+    });
+    await waitFor(() =>
+      expect(reverify.textContent).toContain("Re-verify signature"),
+    );
+    expect(reverify.getAttribute("aria-disabled")).toBeNull();
+    expect(document.activeElement).toBe(reverify);
+  });
 });
 
 describe("the re-verify outcome once PayPal settles the delivery", () => {
@@ -633,8 +723,10 @@ describe("the re-verify outcome once PayPal settles the delivery", () => {
       fetchMock.mockResolvedValue(
         new Response(JSON.stringify(answer), { status: 200 }),
       );
+      const reverify = screen.getByTestId("reverify-button");
+      reverify.focus();
 
-      fireEvent.click(screen.getByTestId("reverify-button"));
+      fireEvent.click(reverify);
 
       await waitFor(() =>
         expect(
@@ -645,6 +737,13 @@ describe("the re-verify outcome once PayPal settles the delivery", () => {
       expect(screen.queryByTestId("reverify-button")).toBeNull();
       expect(screen.getByRole("status")).toBe(status);
       expect(status.textContent).toBe(text);
+      // The swap keeps the one footer button, focus included: a remount, or
+      // a refused retry that turned `disabled`, would drop it out of the
+      // dialog (#738).
+      const retry = screen.getByRole("button", { name: /Retry forward/ });
+      expect(retry).toBe(reverify);
+      expect(retry.hasAttribute("disabled")).toBe(false);
+      expect(document.activeElement).toBe(retry);
     },
   );
 

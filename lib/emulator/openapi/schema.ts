@@ -268,8 +268,12 @@ function declaredString(value: unknown): unknown {
     : value;
 }
 
-/** How PayPal echoes an offending value back in `details[].value`. */
-function echo(value: unknown): string {
+/**
+ * How PayPal echoes an offending value back in `details[].value`. Exported
+ * for the handler-owned refusals that echo one too (the Orders v2 pointer
+ * type in lib/emulator/handlers/orders.ts, #612).
+ */
+export function echoValue(value: unknown): string {
   if (typeof value === "string") return value;
   if (value === null || typeof value !== "object") return String(value);
   return JSON.stringify(value);
@@ -283,7 +287,7 @@ function detail(
 ): ValidationDetail {
   return {
     field,
-    ...(value === undefined ? {} : { value: echo(value) }),
+    ...(value === undefined ? {} : { value: echoValue(value) }),
     location,
     issue,
     description: DESCRIPTIONS[issue] ?? "The value of a field is invalid.",

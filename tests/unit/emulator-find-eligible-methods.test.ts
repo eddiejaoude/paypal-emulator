@@ -185,6 +185,11 @@ describe("find-eligible-methods refuses a malformed structure", () => {
       "purchase_units",
     ],
     [
+      "a purchase unit that is null",
+      { purchase_units: [null] },
+      "purchase_units",
+    ],
+    [
       "an amount that is not an object",
       { purchase_units: [{ amount: "x" }] },
       "purchase_units.amount",
@@ -234,6 +239,26 @@ describe("find-eligible-methods refuses a malformed structure", () => {
       "a flag that is not a boolean",
       withPreferences({ include_account_details: "yes" }),
       "preferences.include_account_details",
+    ],
+    [
+      "a constraint type that is a structure",
+      withPreferences({
+        payment_source_constraint: {
+          constraint_type: {},
+          payment_sources: ["PAYPAL"],
+        },
+      }),
+      "preferences.payment_source_constraint.constraint_type",
+    ],
+    [
+      "a payment source that is a structure",
+      withPreferences({
+        payment_source_constraint: {
+          constraint_type: "INCLUDE",
+          payment_sources: ["PAYPAL", []],
+        },
+      }),
+      "preferences.payment_source_constraint.payment_sources",
     ],
   ])("400 MALFORMED_REQUEST_JSON for %s", async (_name, payload, field) => {
     const res = await find(payload);
@@ -564,6 +589,23 @@ describe("find-eligible-methods refuses one layer at a time", () => {
       }
     },
   );
+
+  it("refuses a structure in the constraint first, ahead of the 422s", async () => {
+    for (const constraint of [
+      { constraint_type: [], payment_sources: ["PAYPAL"] },
+      { constraint_type: "INCLUDE", payment_sources: [{}] },
+    ]) {
+      const res = await find({
+        customer: { country_code: "C2" },
+        purchase_units: [{ amount: { currency_code: "usd", value: "1.00" } }],
+        preferences: { payment_source_constraint: constraint },
+      });
+      expect(res.status).toBe(400);
+      expect(body(res).details).toEqual([
+        expect.objectContaining({ issue: "MALFORMED_REQUEST_JSON" }),
+      ]);
+    }
+  });
 });
 
 describe("find-eligible-methods with include_account_details: true", () => {

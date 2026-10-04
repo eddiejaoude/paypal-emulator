@@ -6,8 +6,8 @@ The request contracts `lib/emulator/openapi/` validates emulated requests
 against, sliced out of PayPal's published OpenAPI documents. Not every
 emulated request meets one: two of the families below are vendored with their
 gate off, one operation is vendored with its own gate off (see Deliberate
-omissions), and some routes the emulator serves have no slice here at all,
-because PayPal publishes no contract for them.
+omissions), and some routes the emulator serves have
+no slice here at all, because PayPal publishes no contract for them.
 `tests/unit/emulator-openapi.test.ts` lists every ungated route with its
 reason.
 
@@ -21,7 +21,7 @@ reason.
 | `billing_subscriptions_v1`  | `openapi/billing_subscriptions_v1.json`  | 1.8         |         16 |  33,297 | `ef9d5dd5d81fba9d…` |
 | `catalogs_products_v1`      | `openapi/catalogs_products_v1.json`      | 1.0         |          4 |  20,057 | `32a729f6373cf2f2…` |
 | `customer_disputes_v1`      | `openapi/customer_disputes_v1.json`      | 1.11        |          9 |   9,279 | `a72134c1a48d800f…` |
-| `notifications_webhooks_v1` | `openapi/notifications_webhooks_v1.json` | 1.11        |          8 |   8,429 | `4702a4c2601a087c…` |
+| `notifications_webhooks_v1` | `openapi/notifications_webhooks_v1.json` | 1.11        |          8 |   8,315 | `4702a4c2601a087c…` |
 | `vault_payment_tokens_v3`   | `openapi/vault_payment_tokens_v3.json`   | 3.4         |          6 |  22,125 | `acac6fb026868e36…` |
 | `reporting_transactions_v1` | `openapi/reporting_transactions_v1.json` | 1.9         |          1 |     930 | `40f2af0c02c204dd…` |
 | `invoicing_v2`              | `openapi/invoicing_v2.json`              | 2.6         |          9 |  31,731 | `b38ec179b0a904ee…` |
@@ -110,12 +110,12 @@ gate only has to know whether there is a schema to walk.
 - **`POST /v2/payments/find-eligible-methods`, on its own.** It sits in
   the gated Payments v2 slice with `gate: false` on the operation, so the
   Explorer catalog marks it served while the pre-dispatch gate leaves it to
-  `lib/emulator/handlers/payments.ts`. Sandbox answers its field rules
-  `VALIDATION_ERROR` with dotted field paths (`customer.country_code`)
-  and names of its own (`eligibility_purchase_unit_requests`), and its
-  structural refusals `INVALID_REQUEST` `MALFORMED_REQUEST_JSON`
-  (#619, measured 2026-10-01). The gate would answer every one of them
-  `INVALID_REQUEST` with JSON pointers.
+  `lib/emulator/handlers/payments.ts`. Without
+  `include_account_details: true`, sandbox answers field rules
+  `VALIDATION_ERROR`; with it, sandbox answers them `INVALID_REQUEST`.
+  Both paths use dotted field paths instead of the gate's JSON pointers, and
+  the account-details path carries `links: []` on each detail instead of the
+  gate's `information_link` (#619 and #706, measured 2026-10-01).
 - **`order_tracker_request.capture_id`'s width and prefix.** It keeps
   `required` and `type` and loses `minLength: 1`, `maxLength: 50` and
   `^[a-zA-Z0-9]*$`, for the reason parameter patterns go: the emulator's

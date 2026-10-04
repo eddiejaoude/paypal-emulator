@@ -26,6 +26,12 @@ export interface ExplorerDraft {
   headers: Record<string, string>;
   /** The body as authored, JSON text. Absent for an operation with no body. */
   body?: string;
+  /**
+   * The test scenario whose values were inserted (lib/sandbox-scenarios.ts).
+   * Not part of the request PayPal sees: the Server Action names it to the
+   * recording proxy so the recorded row links back to it.
+   */
+  scenarioId?: string;
 }
 
 /**
@@ -44,6 +50,7 @@ export const EXPLORER_HEADERS = [
   "PayPal-Request-Id",
   "Prefer",
   "PayPal-Partner-Attribution-Id",
+  "PayPal-Mock-Response",
 ] as const;
 
 export type ExplorerHeader = (typeof EXPLORER_HEADERS)[number];

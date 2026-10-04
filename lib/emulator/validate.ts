@@ -37,9 +37,10 @@ import { CURRENCY_CODE } from "@/lib/money";
  * refuses outright. `INVALID_CAPTURE_TYPE` is the one name that belongs to a
  * single request TYPE rather than to a shape; TYPE_ISSUES in
  * lib/emulator/openapi/schema.ts says why it is not a handler's.
- * `INVALID_CAPTURE_AMOUNT` is the other capture-only name, and it IS a
- * handler's: no schema rule can see that a value is negative, so
- * lib/emulator/handlers/subscriptions.ts adds it. The last
+ * `INVALID_CAPTURE_AMOUNT` is the other capture-only name, and its rule is
+ * `captureAmount` below: no schema rule can see that a value is not greater
+ * than zero, so lib/emulator/handlers/subscriptions.ts runs it, and the
+ * pre-dispatch gate runs it beside its own refusal of the field. The last
  * four name a JSON-PATCH failure. Three of them belong to
  * `PATCH /v2/checkout/orders/{id}`, whose request IS a document edit, so
  * "you cannot patch that field" and "that operation cannot be honored" are
@@ -61,8 +62,8 @@ import { CURRENCY_CODE } from "@/lib/money";
  * `INVALID_STRING_LENGTH` and `INVALID_PARAMETER_VALUE` the published shapes
  * imply. A measurement of the runtime outranks an example in a document,
  * because the runtime is what an integration meets. The same endpoint sends
- * `/amount/value INVALID_CAPTURE_AMOUNT` beside INVALID_PARAMETER_VALUE for
- * a negative amount (#318 measured the pair, #611 emits it).
+ * `/amount/value INVALID_CAPTURE_AMOUNT` for every amount that is not
+ * greater than zero (#318 measured it for a negative, #718 for the rest).
  *
  * `INVALID_PATCH_PATH` is measured too, on the v1 patch routes (issue #418,
  * credentialed, three probe rounds): a patch `path` that is not a string
@@ -347,10 +348,12 @@ function inDomain(
 /**
  * The ISO-4217 code a money object carries, as a domain.
  *
- * `pattern` defaults to PayPal's upper-case form. A family measured taking
+ * `pattern` defaults to PayPal's upper-case form. A field measured taking
  * another case passes its own, the way `moneyValue` takes the caller's:
- * Invoicing v2 answers 201 to `detail.currency_code: "usd"` (PR #259,
- * credentialed; #265), where Subscriptions v1 refuses the same value.
+ * Invoicing v2's `detail.currency_code` (PR #259, #265) and the Orders v2
+ * amount, breakdown and item money (#741) answer 201 to `"usd"`, where
+ * Subscriptions v1 refuses the same value. Those pass
+ * CURRENCY_CODE_ANY_CASE from lib/money.ts.
  */
 export function currencyCode(
   field: string,
@@ -399,6 +402,58 @@ export function moneyValue(
 }
 
 /**
+ * The subscription capture's own word for an amount it cannot collect:
+ * `/amount/value INVALID_CAPTURE_AMOUNT` for a present value that does not
+ * parse to an amount greater than zero.
+ *
+ * Measured credentialed against sandbox on 2026-10-02, on
+ * `POST /v1/billing/subscriptions/{id}/capture` (#318 recorded the negative
+ * pair, #611 re-probed it, #718 probed the rest; every value twice):
+ *
+ *   `-29.00`, `-0.01`, `-5`, `-.5`,   INVALID_PARAMETER_VALUE and
+ *   `-29.000`, `-0`, `-1e3`, `abc`,   INVALID_CAPTURE_AMOUNT
+ *   `""`, `"   "`
+ *   `0`, `0.00`                       INVALID_CAPTURE_AMOUNT alone
+ *   `29.000`, `1e3`                   INVALID_PARAMETER_VALUE alone
+ *
+ * So the rule is "not greater than zero", and a blank or non-numeric value
+ * is not, while a positive value that is only badly formatted is not this
+ * rule's. `Number` reads `""` and `"   "` as 0 and `abc` as NaN, and
+ * `!(n > 0)` is true for both, which is the measured answer. Each detail
+ * echoes the value. Sandbox's ORDER between the two details is not stable
+ * (the same `-29.00` came back in both orders across six identical
+ * requests), so callers list this rule after the value's own, which keeps
+ * INVALID_PARAMETER_VALUE at `details[0]`, where it was before this rule
+ * existed.
+ *
+ * Two callers, one rule. The handler runs it on every value the published
+ * `money.value` pattern lets through (`0`, `-0`, `-29.00`); the pattern
+ * refuses `abc`, blanks and exponent notation before dispatch, so the gate
+ * runs it too, beside that refusal (CAPTURE_SUBSCRIPTION in
+ * lib/emulator/openapi/index.ts).
+ *
+ * A value that is not a string is left alone: absence is
+ * MISSING_REQUIRED_PARAMETER's, a number arrives as its text (the handler
+ * reads the walker's `declaredString` output in
+ * lib/emulator/openapi/schema.ts, and the gate turns a number into the same
+ * text before calling), and what sandbox pairs with a boolean's text was
+ * not measured.
+ *
+ * The description is Studio's: sandbox sends the message key
+ * `subscription.capture.amount.invalid`, and nothing branches on it.
+ */
+export function captureAmount(value: unknown): ValidationDetail | null {
+  return typeof value === "string" && !(Number(value) > 0)
+    ? invalid(
+        "INVALID_CAPTURE_AMOUNT",
+        "/amount/value",
+        "The capture amount must be greater than zero.",
+        value,
+      )
+    : null;
+}
+
+/**
  * PayPal's `400 INVALID_REQUEST` for a list of details, or null when the list
  * is empty and the request may proceed.
  *
@@ -433,8 +488,11 @@ export function validationError(
  *
  * `decoration: null` sends `links: []`, which is what a v1 family answers
  * when its request DESERIALIZER refused the body (#264, #662): see
- * `LinkDecoration` in lib/emulator/wire.ts and `structureRefusal` in
- * lib/emulator/openapi/index.ts, its one caller with null.
+ * `LinkDecoration` in lib/emulator/wire.ts. Two callers pass null, both
+ * standing in for that deserializer: `structureRefusal` in
+ * lib/emulator/openapi/index.ts for the slice's own checks, and
+ * `malformedMember` in lib/emulator/handlers/webhooks.ts for the webhook
+ * patch fields the slice hands to the handler (#692).
  */
 export function invalidRequest(
   details: ValidationDetail[],
@@ -491,19 +549,30 @@ export function validationFailure(detail: ValidationDetail): EmulatorResponse {
  * request: a JSON Patch is atomic, so there is nothing to report about the
  * rest of a document that will not be applied.
  *
+ * The detail echoes the refused operation as `value` (`"move"`, `"copy"`):
+ * the credentialed run of 2026-10-01 (at 3e2daec, the #318 run that #612
+ * records) showed sandbox sending it on the plan's `move` and `copy` and the
+ * product's `move`, where earlier runs compared clean without it.
+ *
  * Shared by the plan, subscription and product handlers because the name is
  * the FAMILY's and those three publish the same `patch` schema in two
- * documents. Only the plan route was probed; the other two are that
- * measurement applied to the vocabulary it belongs to, which is the same
- * reasoning `handlerOwned` already rests on, and the contract suite is what
- * will measure them (tests/contract/support/scenarios.ts).
+ * documents. The plan route was probed (above), and the product route is
+ * measured by the contract step `patch a product with move, refused by name
+ * and by pointer` (tests/contract/support/scenarios.ts), run credentialed for
+ * #318 at 3e2daec and for #612 at 35c974e. The subscription route is the
+ * one where the family answer is inferred: no contract step reaches an
+ * ACTIVE subscription with a `move`, so its refusal is that measurement
+ * applied to the vocabulary it belongs to, the same reasoning
+ * `handlerOwned` rests on.
  *
  * Webhooks v1 is deliberately not a caller: it publishes the same `patch`
  * schema but answers its own refusals in the legacy gateway envelope
  * (`WEBHOOK_PATCH_REQUEST_NO_CHANGE` in #418, `INVALID_WEBHOOK_PATCH_REQUEST`
- * in #613), and no probe has sent it a `move`. Its handler keeps the
- * refusal it has always answered rather than borrowing a name from a route
- * it was not measured on.
+ * in #613), and #692's probe found it APPLYING `move` and `copy` rather
+ * than refusing them by name: a `move` of `/url` onto itself is a
+ * no-change there. Its handler keeps the refusal it has always answered
+ * until #760 decides those rows, rather than borrowing this name from a
+ * route that answers them differently.
  */
 export function unsupportedPatchOperation(
   operations: readonly unknown[],
@@ -518,7 +587,7 @@ export function unsupportedPatchOperation(
     "UNSUPPORTED_PATCH_OPERATION",
     `The operation cannot be honored: PayPal does not support "${String(op)}" ` +
       "on this resource. Send the change as a replace, add or remove.",
-    { field: `/${index}/op`, location: "body" },
+    { field: `/${index}/op`, value: String(op), location: "body" },
   );
 }
 

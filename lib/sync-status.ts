@@ -21,6 +21,7 @@ import {
 import { sandboxSnapshotActive, storedProfileCount } from "@/lib/state-store";
 import { getAllSyncMeta, getConfig } from "@/lib/sync-store";
 import type { SyncMeta, SyncDataType } from "@/lib/sync-store";
+import { DEFAULT_RESUME_SYNC_DUE_MS } from "@/lib/sync-data-types";
 
 export interface SyncStatus {
   meta: SyncMeta[];
@@ -47,6 +48,12 @@ export interface SyncStatus {
    */
   offlinePinned: boolean;
   /**
+   * How old a resume type's last sync may get before a returning tab asks
+   * for it again (lib/sync-data-types.ts). On the status so the chip and
+   * the server read one number, and so a test can shorten both at once.
+   */
+  resumeDueMs: number;
+  /**
    * True in the sandbox snapshot (#292). `mode` stays "sandbox", because the
    * rows are the sandbox app's own; this is what turns the chip's sync
    * buttons into the way back online, since every sync would be refused.
@@ -58,6 +65,23 @@ export interface SyncStatus {
 const STALE_MS = 60 * 60 * 1000; // 1 hour  → green below, orange above
 const RED_MS = 24 * 60 * 60 * 1000; // 24 hours → red above
 
+/**
+ * The resume due time: DEFAULT_RESUME_SYNC_DUE_MS, or STUDIO_RESUME_SYNC_DUE_MS
+ * when that is a whole number of milliseconds, 0 or more. A test seam like
+ * STUDIO_POLL_INTERVAL_MS: the default is a five minute wait, which no test
+ * can afford. Anything else set there is ignored rather than guessed at.
+ */
+export function resumeSyncDueMs(): number {
+  const raw = process.env.STUDIO_RESUME_SYNC_DUE_MS?.trim();
+  if (!raw || !/^\d+$/.test(raw)) return DEFAULT_RESUME_SYNC_DUE_MS;
+  return Number(raw);
+}
+
+/**
+ * The chip's colour, from `last_synced` alone. A type PayPal answered with
+ * zero rows is as fresh as any other answer: setSyncMeta in lib/sync-store.ts
+ * stamps it either way, and says why (#334).
+ */
 function computeGlobalStatus(meta: SyncMeta[]): SyncStatus["globalStatus"] {
   const now = Date.now();
   const total = meta.length;
@@ -110,6 +134,7 @@ export async function buildSyncStatus(): Promise<SyncStatus> {
       // `envForDataSource` resolves the mode with, so the chip's action and
       // the database file can never disagree about the pin.
       offlinePinned: pinnedOfflineByEnv(),
+      resumeDueMs: resumeSyncDueMs(),
       snapshot: sandboxSnapshotActive(),
     };
   } catch {
@@ -123,6 +148,7 @@ export async function buildSyncStatus(): Promise<SyncStatus> {
       // pin honestly too: claiming a pin that is not set would offer
       // "Reload samples" to someone who could actually switch.
       offlinePinned: pinnedOfflineByEnv(),
+      resumeDueMs: resumeSyncDueMs(),
       // Not asked again: state.json is one of the reads that may have
       // thrown to get here. The layout's strip reads it on its own, and that
       // strip carries the way out of a snapshot.

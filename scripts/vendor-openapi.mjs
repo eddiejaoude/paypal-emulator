@@ -188,29 +188,25 @@ const SLICES = [
     out: "payments_payment_v2",
     docs: "https://developer.paypal.com/api/payments/v2",
     // `find-eligible-methods` is vendored for the record, served, and NOT
-    // gated (`ungatedOperations`), because sandbox does not answer its schema
-    // violations with the `INVALID_REQUEST` envelope the rest of this
-    // document pins. Measured credentialed against api-m.sandbox.paypal.com
-    // on 2026-10-01 (#619):
+    // gated (`ungatedOperations`), because the gate cannot reproduce either
+    // response envelope. Measured credentialed against
+    // api-m.sandbox.paypal.com on 2026-10-01 (#619, #706):
     //
-    //   customer.country_code "USA" → 400 {"name":"VALIDATION_ERROR",
-    //     "message":"Invalid request. See details.",
-    //     "details":[{"field":"customer.country_code",
-    //                 "issue":"INVALID_STRING_LENGTH"},
-    //                {"field":"customer.country_code",
-    //                 "issue":"INVALID_PARAMETER_SYNTAX"}], …}
-    //   purchase_units []        → 400 VALIDATION_ERROR
-    //     `eligibility_purchase_unit_requests` INVALID_ARRAY_LENGTH
-    //   purchase_units "x"       → 400 INVALID_REQUEST `purchase_units`
-    //     MALFORMED_REQUEST_JSON
+    //   include_account_details absent, customer.country_code "USA"
+    //     → 400 VALIDATION_ERROR at `customer.country_code`
+    //   include_account_details true, customer.country_code "USA"
+    //     → 400 INVALID_REQUEST at `customer.country_code`, with `links: []`
+    //       on each detail and no top-level `information_link`
+    //   purchase_units "x"
+    //     → 400 INVALID_REQUEST `purchase_units` MALFORMED_REQUEST_JSON
     //
-    // Two envelopes, dotted field paths, and field names that are not the
-    // document's (`eligibility_purchase_unit_requests`). Gating the operation
-    // would answer all three `INVALID_REQUEST` with `/customer/country_code`
-    // style pointers, which is the wrong envelope on the first two, so
-    // lib/emulator/handlers/payments.ts owns its refusals, as Disputes v1 and
-    // Payouts v1 handlers own theirs. Vendoring it anyway is what marks it
-    // served in the API Explorer catalog, which reads this list.
+    // Both field-rule paths use dotted fields (including
+    // `eligibility_purchase_unit_requests` without account details) rather
+    // than the document's JSON pointers. Gating would answer every case
+    // `INVALID_REQUEST` with `/customer/country_code` style pointers and an
+    // `information_link`, so lib/emulator/handlers/payments.ts owns both
+    // envelopes. Vendoring the operation still marks it served in the API
+    // Explorer catalog, which reads this list.
     ungatedOperations: [["post", "/v2/payments/find-eligible-methods"]],
     operations: [
       ["get", "/v2/payments/authorizations/{authorization_id}"],
@@ -385,9 +381,23 @@ const SLICES = [
     // answers both readings. Unlike the Orders v2 entry above, this one
     // reaches one route: the endpoint patch is the only operation in this
     // document that vendors `patch_request`.
+    //
+    // `patch.op` too, since #692. The gate answered an `op` outside the
+    // enum (`42`, `"banana"`, `"Replace"`) `/0/op INVALID_PARAMETER_VALUE`
+    // with an information link; sandbox answers every one of them
+    // `400 /0/op MALFORMED_REQUEST_JSON` with `links: []`, the
+    // deserializer's refusal, and checks it on every member before applying
+    // any (credentialed, 2026-10-02: `42` in three probe rounds, the two
+    // strings in one, the same answer every time). The type and the
+    // enum go, and the handler re-states both. `required: ["op"]` sits on
+    // the `patch` object rather than on the property, so it stays, and a
+    // member with no `op` is still the gate's `/0/op
+    // MISSING_REQUIRED_PARAMETER`, where sandbox answers the legacy
+    // INVALID_WEBHOOK_PATCH_REQUEST: #760 tracks that row.
     handlerOwned: [
       ["patch", "from"],
       ["patch", "path"],
+      ["patch", "op"],
     ],
     operations: [
       ["post", "/v1/notifications/webhooks"],
@@ -1076,8 +1086,8 @@ export function sliceOf(doc, slice) {
   // deletes and which handler stands in for them, or points at the note
   // that says it: the Products v1 entry defers to the earlier v1 patch
   // notes rather than repeating them, and so does the Webhooks Management
-  // v1 entry for `patch.from`, while its `patch.path` carries a note of its
-  // own (#613).
+  // v1 entry for `patch.from`, while its `patch.path` and `patch.op` carry
+  // notes of their own (#613, #692).
   for (const [schemaName, property] of slice.handlerOwned ?? []) {
     const target = declaredProperty(schemas[schemaName], property);
     if (target === undefined || Object.keys(target).length === 0) {
@@ -1313,8 +1323,8 @@ The request contracts \`lib/emulator/openapi/\` validates emulated requests
 against, sliced out of PayPal's published OpenAPI documents. Not every
 emulated request meets one: two of the families below are vendored with their
 gate off, one operation is vendored with its own gate off (see Deliberate
-omissions), and some routes the emulator serves have no slice here at all,
-because PayPal publishes no contract for them.
+omissions), and some routes the emulator serves have
+no slice here at all, because PayPal publishes no contract for them.
 \`tests/unit/emulator-openapi.test.ts\` lists every ungated route with its
 reason.
 
@@ -1407,12 +1417,12 @@ gate only has to know whether there is a schema to walk.
 - **\`POST /v2/payments/find-eligible-methods\`, on its own.** It sits in
   the gated Payments v2 slice with \`gate: false\` on the operation, so the
   Explorer catalog marks it served while the pre-dispatch gate leaves it to
-  \`lib/emulator/handlers/payments.ts\`. Sandbox answers its field rules
-  \`VALIDATION_ERROR\` with dotted field paths (\`customer.country_code\`)
-  and names of its own (\`eligibility_purchase_unit_requests\`), and its
-  structural refusals \`INVALID_REQUEST\` \`MALFORMED_REQUEST_JSON\`
-  (#619, measured 2026-10-01). The gate would answer every one of them
-  \`INVALID_REQUEST\` with JSON pointers.
+  \`lib/emulator/handlers/payments.ts\`. Without
+  \`include_account_details: true\`, sandbox answers field rules
+  \`VALIDATION_ERROR\`; with it, sandbox answers them \`INVALID_REQUEST\`.
+  Both paths use dotted field paths instead of the gate's JSON pointers, and
+  the account-details path carries \`links: []\` on each detail instead of the
+  gate's \`information_link\` (#619 and #706, measured 2026-10-01).
 - **\`order_tracker_request.capture_id\`'s width and prefix.** It keeps
   \`required\` and \`type\` and loses \`minLength: 1\`, \`maxLength: 50\` and
   \`^[a-zA-Z0-9]*$\`, for the reason parameter patterns go: the emulator's

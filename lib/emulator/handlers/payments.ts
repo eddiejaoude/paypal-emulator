@@ -24,6 +24,7 @@ import {
 } from "@/lib/emulator/failures";
 import { openDisputeForOrder } from "@/lib/emulator/handlers/open-dispute";
 import {
+  authorizationDenied,
   authorizationFor,
   authorizationStatusFor,
   captureFor,
@@ -35,6 +36,7 @@ import {
   buildRefund,
   captureIdFor,
   debugId,
+  legacyRefusal,
   notFound,
   orderIdForAuthorization,
   orderIdForCapture,
@@ -75,6 +77,15 @@ export async function handleCaptureAuthorization(
   // No AUTHORIZED order behind this id → the authorization doesn't exist.
   if (!order || order.status === "PENDING" || order.status === "APPROVED") {
     return notFound(`Authorization ${authorizationId} not found`);
+  }
+  // Measured 2026-10-02 (#691) on a card AUTHORIZE order whose card carried
+  // `CCREJECT-REFUSED`: sandbox refuses to capture the DENIED authorization
+  // with this 422.
+  if (authorizationDenied(order)) {
+    return unprocessable(
+      "AUTHORIZATION_DENIED",
+      `Authorization ${authorizationId} was denied by the card processor, so there is nothing to capture. Ask the buyer for another card and create a new order.`,
+    );
   }
   if (order.status === "VOIDED") {
     return unprocessable(
@@ -147,6 +158,18 @@ export async function handleVoidAuthorization(
   const order = await orderForAuthorization(authorizationId);
   if (!order || order.status === "PENDING" || order.status === "APPROVED") {
     return notFound(`Authorization ${authorizationId} not found`);
+  }
+  // Measured 2026-10-02 (#691): sandbox answers a void of a DENIED
+  // authorization `400 TRANSACTION_REFUSED` in the legacy envelope, the code
+  // as `name` and no `details[].issue`. Sandbox's body carries no `details`
+  // or `links` keys at all, where legacyRefusal sends both empty; a client
+  // branching on `name` reads the two the same.
+  if (authorizationDenied(order)) {
+    return legacyRefusal(
+      400,
+      "TRANSACTION_REFUSED",
+      `Authorization ${authorizationId} was denied by the card processor, so no funds are reserved and there is nothing to void.`,
+    );
   }
   if (order.status === "VOIDED") {
     return unprocessable(
@@ -551,6 +574,20 @@ function eligibilityStructureFailure(body: unknown): EmulatorResponse | null {
   // measured member of this body answers MALFORMED_REQUEST_JSON.
   const sources = constraint.payment_sources;
   if (sources !== undefined && !Array.isArray(sources)) {
+    return malformed("preferences.payment_source_constraint.payment_sources");
+  }
+  // Not measured: a structure where the deserializer met the text of
+  // `constraint_type` or of a payment source, which every measured member of
+  // this body answers MALFORMED_REQUEST_JSON (`country_code: {}`,
+  // `value: []`, `currency_code: {}`). The constraint layer sees only text,
+  // so an unknown name is still its INVALID_PARAMETER_VALUE, and so is a
+  // null source, which is measured.
+  if (typeof constraint.constraint_type === "object") {
+    return malformed("preferences.payment_source_constraint.constraint_type");
+  }
+  if (
+    sources?.some((source) => typeof source === "object" && source !== null)
+  ) {
     return malformed("preferences.payment_source_constraint.payment_sources");
   }
   return null;

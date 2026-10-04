@@ -37,14 +37,26 @@ export function roundMinorUnits(value: number): number {
  * answers, #619), the MCP tools (which also advertise it as a JSON Schema
  * `pattern`), the Transaction Search filters and the catalog all test
  * against this instance, so a change to the rule lands everywhere at once,
- * with one measured exception: Invoicing v2's `detail.currency_code` 400
- * rule passes its own case-insensitive `INVOICE_CURRENCY_CODE`
- * (lib/emulator/handlers/invoicing.ts), because sandbox was measured
- * accepting lower case there (PR #259, #265), and it will not follow a
- * change made here. No `g` flag, so the instance is stateless and safe to
- * share.
+ * with the measured exceptions that pass CURRENCY_CODE_ANY_CASE below
+ * instead. No `g` flag, so the instance is stateless and safe to share.
  */
 export const CURRENCY_CODE = /^[A-Z]{3}$/;
+
+/**
+ * Three letters in either case: the 400 rule for the PayPal fields sandbox
+ * was measured taking a lower-case code on, and nowhere else.
+ *
+ *   - Invoicing v2 `detail.currency_code`: 201 to `"usd"` (PR #259, #265).
+ *   - Orders v2 `amount`, `amount.breakdown.*`, `items[].unit_amount` and
+ *     `items[].tax`: 201 to `"usd"` and `"Usd"`, on create and on a patched
+ *     amount, every one read back upper-cased (#741, 2026-10-02).
+ *
+ * Subscriptions v1 answers `"usd"` INVALID_PARAMETER_VALUE (#228), and an
+ * Orders v2 `shipping.options[].amount` answers it 422 (#741, #799), so case is a
+ * rule per field, never a global one. A digit, a symbol or a blank stays
+ * refused everywhere.
+ */
+export const CURRENCY_CODE_ANY_CASE = /^[A-Za-z]{3}$/;
 
 /**
  * A three-letter upper-case currency code. Not a supported-currency list:
