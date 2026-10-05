@@ -38,7 +38,8 @@ export type NavKey =
   | "requests"
   | "health"
   | "logs"
-  | "accounts";
+  | "accounts"
+  | "sandboxes";
 
 export interface NavItem {
   key: NavKey;
@@ -216,6 +217,13 @@ export const navItems: readonly NavItem[] = [
     href: "/dashboard/health",
     group: "Observe",
     shortcut: "h",
+  },
+  {
+    key: "sandboxes",
+    label: "Sandboxes",
+    href: "/dashboard/sandboxes",
+    group: "Observe",
+    shortcut: "x",
   },
   {
     key: "logs",

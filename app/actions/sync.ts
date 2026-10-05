@@ -27,10 +27,13 @@ import {
 } from "@/app/actions/result";
 import {
   getPayPalToken,
+  getPayPalTokenForProfile,
+  fetchPayPalBalances,
   fetchPayPalTransactions,
   fetchPayPalPlans,
   fetchPayPalWebhookEndpoints,
   fetchPayPalWebhookEvents,
+  type AccountBalances,
 } from "@/lib/paypal-api";
 import {
   replacePayments,
@@ -42,6 +45,9 @@ import {
   setConfig,
   getTransactionFilters,
   setTransactionFilters,
+  getSyncedPayments,
+  getSyncedPlans,
+  getSyncedWebhookEndpoints,
   addSyncRun,
   mintSyncRunId,
   hasSynced,
@@ -81,11 +87,30 @@ import { envDbExists, withDbEnv } from "@/lib/db";
 import { getTunnelState } from "@/lib/tunnel";
 import { getPollerState } from "@/lib/poller";
 import { emitTransfer } from "@/lib/event-bus";
-import { NO_SANDBOX_CREDENTIALS_MESSAGE } from "@/lib/credential-profiles";
+import {
+  NO_SANDBOX_CREDENTIALS_MESSAGE,
+  listProfileSummaries,
+} from "@/lib/credential-profiles";
 import { DEFAULT_SYNC_DAYS, parseSyncDays } from "@/lib/dashboard-metrics";
 import { seedOfflineData, ensureOfflineSeed } from "@/lib/emulator/seed";
 import { resumeSyncDueMs } from "@/lib/sync-status";
 import { nowIso } from "@/lib/now";
+import {
+  classifyComparable,
+  comparablePlan,
+  comparableTransaction,
+  comparableWebhookEndpoint,
+  transactionsInComparisonScope,
+  type ComparableCollectionResult,
+} from "@/lib/sandbox-comparison";
+import { scrubPathAware } from "@/lib/scrub";
+import type {
+  BillingPlan,
+  PaymentTransaction,
+  StoredPayment,
+  WebhookEndpoint,
+  WebhookEvent,
+} from "@/types";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -143,79 +168,396 @@ function parseTrigger(value: unknown): SyncTrigger {
 /** What one unit wrote: the run's counts, and how many rows now differ. */
 interface PullResult {
   counts: SyncRunCounts;
-  /**
-   * Rows written new, rewritten with different content, removed or
-   * superseded. Zero means the stored data already matched PayPal's answer,
-   * and a run whose units all report zero broadcasts nothing (#334).
-   */
   changed: number;
 }
 
-/**
- * One data type's fetch and its store write, as a single unit that either
- * lands both or reports itself.
- *
- * They are paired here BECAUSE they have to fail together. The full sync used
- * to fetch all four types in one `Promise.all` and write them in a second, so
- * the first rejection abandoned three finished fetches AND every write: one
- * broken type (a sandbox without Transaction Search enabled answers 403 for
- * transactions and serves plans happily) wrote nothing at all, was recorded as
- * a total failure, and left the developer syncing the other three by hand.
- *
- * `setSyncMeta` belongs to the unit for the same reason: a type is stamped as
- * synced only when its own rows landed, so a partial run cannot claim a
- * timestamp for data it never fetched.
- *
- * Shared with runTypeSync, so the sync menu's per-type button and the full
- * sync cannot disagree about what syncing one type writes.
- */
-const PULL: Record<SyncDataType, (token: string) => Promise<PullResult>> = {
-  transactions: async (token) => {
-    // The window and the PayPal-side filters are transactions' OWN inputs,
-    // read inside the unit: as shared prerequisites of the whole run, an
-    // unreadable `sync_days` or a bad stored filter stopped plans and both
-    // webhook types as well, none of which sends either value to PayPal.
+export interface RemoteSyncData {
+  transactions: PaymentTransaction[];
+  plans: BillingPlan[];
+  webhook_endpoints: WebhookEndpoint[];
+  webhook_events: number;
+}
+
+type FetchedSyncData = {
+  transactions: PaymentTransaction[];
+  plans: BillingPlan[];
+  webhook_endpoints: WebhookEndpoint[];
+  webhook_events: WebhookEvent[];
+};
+
+const FETCH_SYNC_DATA = {
+  transactions: async (token: string, pinnedSandbox: boolean) => {
     const [days, filters] = await Promise.all([
       getSyncDays(),
       getTransactionFilters(),
     ]);
-    const items = await fetchPayPalTransactions(token, days, filters);
-    const { removed, changed } = await replacePayments(items, "reporting", [
-      "reporting",
-    ]);
-    await setSyncMeta("transactions", items.length);
-    return {
-      counts: {
-        transactions: items.length,
-        // Only when it happened: a sync that dropped stored rows — narrowing
-        // the window is the usual cause — says so in the run history instead
-        // of reporting the write and staying quiet about the deletion.
-        ...(removed > 0 && { removed }),
-      },
-      changed,
-    };
+    return fetchPayPalTransactions(token, days, filters, {
+      sandbox: pinnedSandbox,
+    });
   },
-  plans: async (token) => {
-    const items = await fetchPayPalPlans(token);
-    const { changed } = await replacePlans(items);
-    await setSyncMeta("plans", items.length);
-    return { counts: { plans: items.length }, changed };
-  },
-  webhook_endpoints: async (token) => {
-    const items = await fetchPayPalWebhookEndpoints(token);
-    const { changed } = await replaceWebhookEndpoints(items);
-    await setSyncMeta("webhook_endpoints", items.length);
-    return { counts: { webhook_endpoints: items.length }, changed };
-  },
-  // Deliveries stay on PayPal: this type only records how many it holds, so
-  // it never changes a row and never asks for a broadcast. The count reaches
-  // the sync menu through that menu's own status fetch.
-  webhook_events: async (token) => {
-    const items = await fetchPayPalWebhookEvents(token);
-    await setSyncMeta("webhook_events", items.length);
-    return { counts: { webhook_events: items.length }, changed: 0 };
-  },
+  plans: (token: string, pinnedSandbox: boolean) =>
+    fetchPayPalPlans(token, { sandbox: pinnedSandbox }),
+  webhook_endpoints: (token: string, pinnedSandbox: boolean) =>
+    fetchPayPalWebhookEndpoints(token, { sandbox: pinnedSandbox }),
+  webhook_events: async (token: string, pinnedSandbox: boolean) =>
+    fetchPayPalWebhookEvents(token, { sandbox: pinnedSandbox }),
+} satisfies {
+  [K in SyncDataType]: (
+    token: string,
+    pinnedSandbox: boolean,
+  ) => Promise<FetchedSyncData[K]>;
 };
+
+export const ALL_SANDBOX_CONCURRENCY = 2;
+
+export interface SandboxComparisonResult {
+  success: boolean;
+  profileId: string;
+  checkedAt: string;
+  error?: string;
+  transactions?: ComparableCollectionResult;
+  plans?: ComparableCollectionResult;
+  webhookEndpoints?: ComparableCollectionResult;
+  balances?: AccountBalances;
+}
+
+export interface SandboxSyncOutcome {
+  profileId: string;
+  checkedAt: string;
+  success: boolean;
+  counts?: SyncRunCounts;
+  failures?: SyncTypeFailure[];
+  error?: string;
+}
+
+export type AllSandboxResult<T> = ActionResult<{ outcomes: T[] }>;
+
+function safeProfileError(error: unknown, fallback: string): string {
+  const message =
+    error instanceof Error && error.message ? error.message : fallback;
+  return scrubPathAware(message);
+}
+
+async function storedProfileId(value: unknown): Promise<string | null> {
+  if (typeof value !== "string" || value === "offline") return null;
+  const profiles = await listProfileSummaries();
+  return profiles.some((profile) => profile.id === value) ? value : null;
+}
+
+async function localComparableData(profileId: string): Promise<{
+  transactions: PaymentTransaction[];
+  plans: BillingPlan[];
+  endpoints: WebhookEndpoint[];
+}> {
+  if (!envDbExists({ sandbox: profileId })) {
+    return { transactions: [], plans: [], endpoints: [] };
+  }
+  return withDbEnv({ sandbox: profileId }, async () => {
+    const [payments, plans, endpoints] = await Promise.all([
+      getSyncedPayments(),
+      getSyncedPlans(),
+      getSyncedWebhookEndpoints(),
+    ]);
+    return {
+      transactions: payments.filter(
+        (payment): payment is StoredPayment & PaymentTransaction =>
+          payment.kind === "transaction" && payment.source === "reporting",
+      ),
+      plans,
+      endpoints,
+    };
+  });
+}
+
+async function compareStoredProfile(
+  profileId: string,
+): Promise<SandboxComparisonResult> {
+  const checkedAt = nowIso();
+  try {
+    const [token, local, days, filters] = await Promise.all([
+      getPayPalTokenForProfile(profileId),
+      localComparableData(profileId),
+      getSyncDays(),
+      getTransactionFilters(),
+    ]);
+    const [transactions, plans, endpoints, balances] = await Promise.all([
+      fetchPayPalTransactions(token, days, filters, { sandbox: true }),
+      fetchPayPalPlans(token, { sandbox: true }),
+      fetchPayPalWebhookEndpoints(token, { sandbox: true }),
+      fetchPayPalBalances(token, { sandbox: true }),
+    ]);
+    const localTransactions = transactionsInComparisonScope(
+      local.transactions,
+      {
+        days,
+        filters,
+        checkedAt,
+      },
+    );
+    return {
+      success: true,
+      profileId,
+      checkedAt,
+      transactions: classifyComparable(
+        localTransactions.map(comparableTransaction),
+        transactions.map(comparableTransaction),
+      ),
+      plans: classifyComparable(
+        local.plans.map(comparablePlan),
+        plans.map(comparablePlan),
+      ),
+      webhookEndpoints: classifyComparable(
+        local.endpoints.map(comparableWebhookEndpoint),
+        endpoints.map(comparableWebhookEndpoint),
+      ),
+      balances,
+    };
+  } catch (error) {
+    return {
+      success: false,
+      profileId,
+      checkedAt,
+      error: safeProfileError(error, "Studio could not check this sandbox."),
+    };
+  }
+}
+
+async function syncStoredProfile(
+  profileId: string,
+  scope: "all" | SyncDataType,
+): Promise<SandboxSyncOutcome> {
+  const checkedAt = nowIso();
+  const run: RunRecord = {
+    id: mintSyncRunId("run"),
+    startedAt: checkedAt,
+    trigger: "manual",
+  };
+  return withDbEnv({ sandbox: profileId }, async () => {
+    try {
+      const token = await getPayPalTokenForProfile(profileId);
+      const types = scope === "all" ? SYNC_DATA_TYPES : [scope];
+      const outcomes: PullOutcome[] = [];
+      for (const type of types) {
+        try {
+          outcomes.push({
+            ok: true,
+            type,
+            ...(await pullDataType(type, token, true)),
+          });
+        } catch (error) {
+          outcomes.push({
+            ok: false,
+            type,
+            error: safeProfileError(error, `Studio could not sync ${type}.`),
+          });
+        }
+      }
+      const counts: SyncRunCounts = {};
+      const failures: SyncTypeFailure[] = [];
+      let changed = 0;
+      for (const outcome of outcomes) {
+        if (outcome.ok) {
+          Object.assign(counts, outcome.counts);
+          changed += outcome.changed;
+        } else {
+          failures.push({ type: outcome.type, error: outcome.error });
+        }
+      }
+      await addSyncRun({
+        ...run,
+        finishedAt: nowIso(),
+        success: failures.length === 0,
+        error: failures.length > 0 ? describeSyncFailures(failures) : null,
+        counts,
+        kind: "sync",
+      });
+      if (changed > 0) refreshDashboard({ broadcast: true });
+      return {
+        profileId,
+        checkedAt,
+        success: failures.length < types.length,
+        counts,
+        ...(failures.length > 0 && { failures }),
+        ...(failures.length === types.length && {
+          error: describeSyncFailures(failures),
+        }),
+      };
+    } catch (error) {
+      const message = safeProfileError(
+        error,
+        "Studio could not sync this sandbox.",
+      );
+      await addSyncRun({
+        ...run,
+        finishedAt: nowIso(),
+        success: false,
+        error: message,
+        counts: {},
+        kind: "sync",
+      }).catch(() => undefined);
+      return { profileId, checkedAt, success: false, error: message };
+    }
+  });
+}
+
+async function boundedProfiles<T>(
+  profileIds: readonly string[],
+  run: (profileId: string) => Promise<T>,
+): Promise<T[]> {
+  const outcomes: T[] = [];
+  for (
+    let offset = 0;
+    offset < profileIds.length;
+    offset += ALL_SANDBOX_CONCURRENCY
+  ) {
+    const batch = profileIds.slice(offset, offset + ALL_SANDBOX_CONCURRENCY);
+    outcomes.push(...(await Promise.all(batch.map(run))));
+  }
+  return outcomes;
+}
+
+export async function checkSandboxProfile(
+  profileId: string,
+): Promise<SandboxComparisonResult> {
+  await assertLocalRequest("sandbox comparison");
+  const frozen = refuseInSnapshot("Checking PayPal");
+  if (frozen) {
+    return {
+      success: false,
+      profileId: typeof profileId === "string" ? profileId : "",
+      checkedAt: nowIso(),
+      error: frozen.error,
+    };
+  }
+  const stored = await storedProfileId(profileId);
+  return stored
+    ? compareStoredProfile(stored)
+    : {
+        success: false,
+        profileId: typeof profileId === "string" ? profileId : "",
+        checkedAt: nowIso(),
+        error: "Choose a stored sandbox profile to check.",
+      };
+}
+
+export async function checkAllSandboxProfiles(): Promise<
+  AllSandboxResult<SandboxComparisonResult>
+> {
+  await assertLocalRequest("sandbox comparison");
+  const frozen = refuseInSnapshot("Checking PayPal");
+  if (frozen) return { ...frozen, outcomes: [] };
+  const profileIds = (await listProfileSummaries()).map(
+    (profile) => profile.id,
+  );
+  return {
+    success: true,
+    outcomes: await boundedProfiles(profileIds, compareStoredProfile),
+  };
+}
+
+export async function syncSandboxProfile(
+  profileId: string,
+  scope: "all" | SyncDataType = "all",
+): Promise<SandboxSyncOutcome> {
+  await assertLocalRequest("sandbox sync");
+  const frozen = refuseInSnapshot("Syncing a sandbox");
+  if (frozen) {
+    return {
+      profileId: typeof profileId === "string" ? profileId : "",
+      checkedAt: nowIso(),
+      success: false,
+      error: frozen.error,
+    };
+  }
+  const stored = await storedProfileId(profileId);
+  if (!stored || (scope !== "all" && !SYNC_DATA_TYPES.includes(scope))) {
+    return {
+      profileId: typeof profileId === "string" ? profileId : "",
+      checkedAt: nowIso(),
+      success: false,
+      error: "Choose a stored sandbox profile and supported data type to sync.",
+    };
+  }
+
+  let outcome: SandboxSyncOutcome | null = null;
+  await singleFlight(stored, scope, async () => {
+    outcome = await syncStoredProfile(stored, scope);
+    return {
+      success: outcome.success,
+      ...(outcome.counts && { counts: outcome.counts }),
+      ...(outcome.failures && { failures: outcome.failures }),
+      ...(outcome.error && { error: outcome.error }),
+    };
+  });
+  return (
+    outcome ?? {
+      profileId: stored,
+      checkedAt: nowIso(),
+      success: false,
+      error: "Studio could not read the completed sandbox sync result.",
+    }
+  );
+}
+
+export async function syncAllSandboxProfiles(): Promise<
+  AllSandboxResult<SandboxSyncOutcome>
+> {
+  await assertLocalRequest("sandbox sync");
+  const frozen = refuseInSnapshot("Syncing sandboxes");
+  if (frozen) return { ...frozen, outcomes: [] };
+  const profileIds = (await listProfileSummaries()).map(
+    (profile) => profile.id,
+  );
+  return {
+    success: true,
+    outcomes: await boundedProfiles(profileIds, (profileId) =>
+      syncStoredProfile(profileId, "all"),
+    ),
+  };
+}
+
+async function pullDataType(
+  type: SyncDataType,
+  token: string,
+  pinnedSandbox = false,
+): Promise<PullResult> {
+  switch (type) {
+    case "transactions": {
+      const items = await FETCH_SYNC_DATA.transactions(token, pinnedSandbox);
+      const { removed, changed } = await replacePayments(items, "reporting", [
+        "reporting",
+      ]);
+      await setSyncMeta("transactions", items.length);
+      return {
+        counts: {
+          transactions: items.length,
+          ...(removed > 0 && { removed }),
+        },
+        changed,
+      };
+    }
+    case "plans": {
+      const items = await FETCH_SYNC_DATA.plans(token, pinnedSandbox);
+      const { changed } = await replacePlans(items);
+      await setSyncMeta("plans", items.length);
+      return { counts: { plans: items.length }, changed };
+    }
+    case "webhook_endpoints": {
+      const items = await FETCH_SYNC_DATA.webhook_endpoints(
+        token,
+        pinnedSandbox,
+      );
+      const { changed } = await replaceWebhookEndpoints(items);
+      await setSyncMeta("webhook_endpoints", items.length);
+      return { counts: { webhook_endpoints: items.length }, changed };
+    }
+    case "webhook_events": {
+      const items = await FETCH_SYNC_DATA.webhook_events(token, pinnedSandbox);
+      await setSyncMeta("webhook_events", items.length);
+      return { counts: { webhook_events: items.length }, changed: 0 };
+    }
+  }
+}
 
 /** The pages one type's rows appear on, revalidated after a per-type sync. */
 const REFRESH_PATHS: Record<SyncDataType, string[]> = {
@@ -273,7 +615,7 @@ async function attemptPull(
   token: string,
 ): Promise<PullOutcome> {
   try {
-    return { ok: true, type, ...(await PULL[type](token)) };
+    return { ok: true, type, ...(await pullDataType(type, token)) };
   } catch (err) {
     return {
       ok: false,
@@ -615,7 +957,10 @@ async function runTypeSync(
       throw new Error(`Unknown sync type: ${String(type)}`);
     }
 
-    const { counts, changed } = await PULL[type](await getPayPalToken());
+    const { counts, changed } = await pullDataType(
+      type,
+      await getPayPalToken(),
+    );
     await addSyncRun({
       ...run,
       finishedAt: nowIso(),

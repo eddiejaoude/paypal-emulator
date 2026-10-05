@@ -64,6 +64,7 @@ describe("the shared nav list", () => {
       "Webhooks",
       "API Requests",
       "Health",
+      "Sandboxes",
       "Sync History",
     ]);
   });
@@ -129,6 +130,7 @@ describe("the shared nav list", () => {
       requests: true,
       health: true,
       logs: true,
+      sandboxes: true,
       accounts: true,
     };
 

@@ -92,6 +92,7 @@ const NAV_ICONS: Record<NavKey, ReactNode> = {
   health: <IconHealth />,
   logs: <IconLogs />,
   accounts: <IconAccounts />,
+  sandboxes: <IconSandbox />,
 };
 
 /**

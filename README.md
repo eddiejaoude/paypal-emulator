@@ -264,6 +264,19 @@ Deleting a profile keeps its database file: tick **Also delete its data** in the
 
 Two settings shape what that fetch asks for. The **sync window** (Settings → Webhooks & sync) is how many days back Transaction Search covers, and the **transaction filters** on the Payments page (status, event type, currency) are PayPal's own `transaction_status` / `transaction_type` / `transaction_currency` parameters. They narrow what PayPal RETURNS, so a row they exclude is never fetched and never stored; the line under the controls always names what the next sync will ask for. They are saved as settings rather than put in the URL, precisely because they act on the next fetch and not on the table you are looking at.
 
+The **Sandboxes** page compares every stored sandbox app without changing the
+active dashboard. It renders each existing local `sandbox.<profileId>.db` first;
+an app with no file reads **Never synced** and the page does not create one.
+**Check PayPal** is observational: it fetches transactions in the configured
+sync window and filters, plans, webhook endpoints and remote-only balances,
+then labels the checked result with its timestamp. **Sync this sandbox** fetches
+again and applies the current PayPal answer through the normal replacement,
+sync metadata and history path. Subscribers, received deliveries and API
+request history stay local evidence and are labeled **Not comparable** because
+PayPal exposes no equivalent list API. Check all and Sync all use bounded
+execution, preserve each app's result when another fails, and never activate a
+profile. **Open sandbox** is the explicit whole-dashboard switch.
+
 The **Overview** also shows your account balance per currency, from `GET /v1/reporting/balances`, the one figure on that page that comes from PayPal rather than from the rows Studio synced. PayPal states that balances can lag up to three hours, so the card prints the `last_refresh_time` it was given. Offline the emulator answers it from the payments Studio holds, and the card says `emulator` so the number is never mistaken for a real account.
 
 ### Credentials: sandbox profiles, the inspector, and the test

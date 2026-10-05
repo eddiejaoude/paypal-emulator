@@ -54,6 +54,10 @@ import { TEST_LAB_TABS } from "@/lib/test-lab";
 /** Every static page route in app/, whether or not a nav links to it. */
 const PAGE_ROUTES: string[] = appPageRoutes();
 
+// `/dashboard/sandboxes` is discovered by this filesystem-derived list. Its
+// initial local-only state is covered by the generic route audit below; the
+// focused Sandboxes spec covers the action result states.
+
 /**
  * The routes the generic loop cannot simply open, and where each is audited
  * instead. Keyed by route so an exemption for a page that no longer exists is

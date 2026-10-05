@@ -177,6 +177,15 @@ export async function getApiBase(): Promise<string> {
 }
 
 /**
+ * The sandbox base independent of the active API target. All-profile work uses
+ * it so a check cannot be redirected to the emulator merely because another
+ * tab changed the dashboard target. The loopback test seam remains honored.
+ */
+export function getSandboxApiBase(): string {
+  return getApiBaseOverride() ?? "https://api-m.sandbox.paypal.com";
+}
+
+/**
  * Deliberate test seam: point Studio's PayPal client at a local stand-in.
  *
  * Webhook signature verification is a security path, and the only way to
