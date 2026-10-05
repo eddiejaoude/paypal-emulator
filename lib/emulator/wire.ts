@@ -122,8 +122,9 @@ const ERROR_DOCS = "https://developer.paypal.com/api/rest/responses/";
  * `ROUTE_DECORATION` in lib/emulator/openapi/index.ts carries all six
  * Payments v2 routes: the two gated schema 400s, the router's unmeasured
  * wrong-top-level-body 400 on the void, and the three GET rows that complete
- * the map but cannot receive body refusals because the router does not parse
- * GET bodies. The void uses the same route rule as its measured 404s and 422s.
+ * the map but cannot receive body refusals because `readBody` in
+ * app/api/mock/[...path]/route.ts drops a GET body before the router runs.
+ * The void uses the same route rule as its measured 404s and 422s.
  * lib/emulator/handlers/payments.ts sends its 404s and 422s with that
  * decoration. `MOCK_ROUTE_DECORATION` in lib/emulator/failures.ts does the
  * 422 and linked non-400 envelopes. `find-eligible-methods` is ungated: its
