@@ -9,22 +9,21 @@
  *
  * Tracking is not cosmetic here. PayPal's Seller Protection covers an Item
  * Not Received claim only when the merchant can show proof of shipment or
- * delivery, so adding a tracker moves the capture's `seller_protection` from
- * PARTIALLY_ELIGIBLE (unauthorised transactions only) to ELIGIBLE — the
- * difference between winning and losing the dispute a .79 capture opens.
+ * delivery, so adding a tracker moves a PayPal wallet capture's
+ * `seller_protection` from PARTIALLY_ELIGIBLE (unauthorised transactions
+ * only) to ELIGIBLE — the difference between winning and losing the dispute
+ * a .79 capture opens. A card capture is NOT_ELIGIBLE before and after a
+ * tracker (sellerProtection in lib/emulator/wire.ts, #693).
  */
 
 import { getOrderById } from "@/lib/sync-store";
 import {
   getTrackerById,
-  getTrackersForOrder,
   trackerIdFor,
   upsertTracker,
 } from "@/lib/tracking-store";
-import {
-  captureFor,
-  captureStatusFor,
-} from "@/lib/emulator/handlers/payment-objects";
+import { captureStatusFor } from "@/lib/emulator/handlers/payment-objects";
+import { orderReadBody } from "@/lib/emulator/handlers/orders";
 import {
   oneOf,
   required,
@@ -33,8 +32,6 @@ import {
 } from "@/lib/emulator/validate";
 import {
   asObject,
-  buildOrder,
-  buildTracker,
   captureIdFor,
   notFound,
   unprocessable,
@@ -91,45 +88,6 @@ function trackerRequestErrors(body: Json) {
         ]
       : []),
   ]);
-}
-
-/** The order, with its tracker list, as the track response shapes it. */
-async function trackedOrderBody(
-  orderId: string,
-): Promise<Record<string, unknown>> {
-  const [order, trackers] = await Promise.all([
-    getOrderById(orderId),
-    getTrackersForOrder(orderId),
-  ]);
-  // Only ever called for an order that was just read, so this cannot fail;
-  // the guard keeps the types honest rather than covering a real case.
-  if (!order) return {};
-
-  const captureStatus = captureStatusFor(order);
-
-  return buildOrder({
-    id: order.id,
-    status: "COMPLETED",
-    currency: order.currency,
-    payerEmail: order.customer,
-    createTime: order.createdAt,
-    updateTime: nowIso(),
-    // Rebuilt after the write, so the seller_protection block in the
-    // response is the one the tracker just earned.
-    ...(captureStatus
-      ? { captures: [await captureFor(order, captureStatus)] }
-      : {}),
-    trackers: trackers.map((tracker) =>
-      buildTracker({
-        id: tracker.id,
-        orderId: tracker.orderId,
-        status: tracker.status,
-        items: tracker.items,
-        createTime: tracker.createdAt,
-        updateTime: tracker.updatedAt,
-      }),
-    ),
-  });
 }
 
 /**
@@ -198,7 +156,9 @@ export async function handleAddTracking(
   return {
     // A repeat of the same pair created nothing this time.
     status: existing ? 200 : 201,
-    body: await trackedOrderBody(order.id),
+    // The order as a read reports it, rebuilt after the write so the
+    // capture's seller_protection is the one the tracker just earned.
+    body: await orderReadBody(order),
   };
 }
 

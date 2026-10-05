@@ -35,6 +35,18 @@ const ORDERS = "Orders v2";
 const BILLING = "Catalog products, billing plans and subscriptions";
 
 /**
+ * What sandbox adds to a card order that is not the order's: the issuer's
+ * BIN details, the account's soft descriptor and the risk engine's verdict.
+ * The same line on every card order step that answers with the order.
+ */
+const CARD_ORDER_ACCOUNT_OUTPUT =
+  "only sandbox: payment_source.card.bin_details, " +
+  "purchase_units[].soft_descriptor, " +
+  "purchase_units[].supplementary_data, " +
+  "purchase_units[].supplementary_data.risk, " +
+  "purchase_units[].supplementary_data.risk.risk_level_indicator";
+
+/**
  * One card AUTHORIZE create, sent by two steps (one authorization is
  * captured, the other voided), so one copy of what it measured.
  */
@@ -42,10 +54,7 @@ const CARD_AUTHORIZE_CREATE_DRIFT: readonly KnownDrift[] = [
   {
     field: "keyPaths",
     sandbox:
-      "only sandbox: intent, payment_source.card.bin_details, " +
-      "purchase_units[].amount, " +
-      "purchase_units[].amount.currency_code, " +
-      "purchase_units[].amount.value, " +
+      "only sandbox: payment_source.card.bin_details, " +
       "purchase_units[].payments.authorizations[].network_transaction_reference, " +
       "purchase_units[].payments.authorizations[].network_transaction_reference.id, " +
       "purchase_units[].payments.authorizations[].network_transaction_reference.network, " +
@@ -62,18 +71,18 @@ const CARD_AUTHORIZE_CREATE_DRIFT: readonly KnownDrift[] = [
       "purchase_units[].payments.authorizations[].supplementary_data.related_ids, " +
       "purchase_units[].payments.authorizations[].supplementary_data.related_ids.order_id",
     note:
-      "The card CAPTURE create's differences, on the authorization: " +
-      "`chargeInCreateCall` in lib/emulator/handlers/orders.ts builds the " +
-      "order without `intent` and the amount, and `buildAuthorization` in " +
-      "lib/emulator/wire.ts sends no `network_transaction_reference` or " +
-      "`processor_response` on a successful card (sandbox answers A, M, " +
-      "0000), answers seller protection PARTIALLY_ELIGIBLE with " +
-      "`dispute_categories` where sandbox answers NOT_ELIGIBLE, and puts " +
-      "the order id in `supplementary_data`, which sandbox's authorization " +
-      "inside the order omits. `bin_details` and `soft_descriptor` are " +
-      "account output, as on the capture create. Measured the same in each " +
-      "create of the credentialed runs of 2026-10-02 (#691). Not " +
-      "deliberate. What would close it: #693.",
+      "The card CAPTURE create's old differences, on the authorization: " +
+      "`buildAuthorization` in lib/emulator/wire.ts sends no " +
+      "`network_transaction_reference` or `processor_response` on a " +
+      "successful card (sandbox answers A, M, 0000), answers seller " +
+      "protection PARTIALLY_ELIGIBLE with `dispute_categories` where " +
+      "sandbox answers NOT_ELIGIBLE, and puts the order id in " +
+      "`supplementary_data`, which sandbox's authorization inside the " +
+      "order omits. `bin_details` and `soft_descriptor` are account " +
+      "output, as on the capture create. Measured the same in each create " +
+      "of the credentialed runs of 2026-10-02 (#691); `intent` and the " +
+      "amount, which those runs also found missing, are on the order since " +
+      "#693. Not deliberate. What would close it: #791.",
   },
 ];
 
@@ -158,46 +167,24 @@ export const KNOWN_DRIFT: readonly KnownDriftRecord[] = [
     entries: [
       {
         field: "keyPaths",
-        sandbox:
-          "only sandbox: intent, payment_source.card.bin_details, " +
-          "purchase_units[].amount, " +
-          "purchase_units[].amount.currency_code, " +
-          "purchase_units[].amount.value, " +
-          "purchase_units[].payments.captures[].network_transaction_reference, " +
-          "purchase_units[].payments.captures[].network_transaction_reference.id, " +
-          "purchase_units[].payments.captures[].network_transaction_reference.network, " +
-          "purchase_units[].payments.captures[].processor_response, " +
-          "purchase_units[].payments.captures[].processor_response.avs_code, " +
-          "purchase_units[].payments.captures[].processor_response.cvv_code, " +
-          "purchase_units[].payments.captures[].processor_response.response_code, " +
-          "purchase_units[].soft_descriptor, " +
-          "purchase_units[].supplementary_data, " +
-          "purchase_units[].supplementary_data.risk, " +
-          "purchase_units[].supplementary_data.risk.risk_level_indicator",
-        emulator:
-          "only emulator: " +
-          "purchase_units[].payments.captures[].seller_protection.dispute_categories, " +
-          "purchase_units[].payments.captures[].seller_protection.dispute_categories[], " +
-          "purchase_units[].payments.captures[].supplementary_data, " +
-          "purchase_units[].payments.captures[].supplementary_data.related_ids, " +
-          "purchase_units[].payments.captures[].supplementary_data.related_ids.order_id",
+        sandbox: CARD_ORDER_ACCOUNT_OUTPUT,
+        emulator: "only emulator: (nothing extra)",
         note:
-          "Measured in four credentialed runs on 2026-10-01 (#624), the " +
-          "same each time and with both cards the runs sent. Not " +
-          "deliberate, and #693 holds the fixes. `chargeInCreateCall` in " +
-          "lib/emulator/handlers/orders.ts builds the order without " +
-          "`intent` and `purchase_units[].amount`, which the wallet " +
-          "create carries. Sandbox puts `network_transaction_reference` " +
-          "and `processor_response` on a successful card capture, where " +
-          "the emulator sends `processor_response` only for a declined " +
-          "card, and answers the capture's seller protection NOT_ELIGIBLE " +
-          "with no `dispute_categories`, where the emulator answers " +
-          "PARTIALLY_ELIGIBLE with them. The capture inside the order " +
-          "carries no `supplementary_data` at sandbox, though the capture " +
-          "read on its own does. `bin_details` (empty here), " +
-          "`soft_descriptor` (the account's) and " +
-          "`supplementary_data.risk` are account and risk-engine output. " +
-          "What would close it: #693.",
+          "Deliberate. What is left once #693 closed the rest is output " +
+          "of the sandbox account and of PayPal's risk engine, not of the " +
+          "order (credentialed runs on 2026-10-01 and 2026-10-02, the same " +
+          "each time). `payment_source.card.bin_details` is the issuer's " +
+          "BIN record and arrives empty (`{}`) for this card, so copying it " +
+          "would teach nothing and a real card's contents would be " +
+          "invented. `soft_descriptor` is the account's own setting (the " +
+          "contract app's reads `TEST STORE`); the emulator echoes the one " +
+          "a request sets and has no account default to report. " +
+          "`supplementary_data.risk.risk_level_indicator` is the risk " +
+          "engine's verdict (`HIGH_RISK` on every run), and a value the " +
+          "emulator made up would read as a judgment about the buyer. What " +
+          "would close it: an account setting for the soft descriptor and " +
+          "a deliberate choice to model risk, neither of which this " +
+          "emulator has.",
       },
     ],
   },
@@ -208,59 +195,13 @@ export const KNOWN_DRIFT: readonly KnownDriftRecord[] = [
     entries: [
       {
         field: "keyPaths",
-        sandbox:
-          "only sandbox: payment_source.card.bin_details, " +
-          "purchase_units[].payments.captures[].network_transaction_reference, " +
-          "purchase_units[].payments.captures[].network_transaction_reference.id, " +
-          "purchase_units[].payments.captures[].network_transaction_reference.network, " +
-          "purchase_units[].payments.captures[].processor_response, " +
-          "purchase_units[].payments.captures[].processor_response.avs_code, " +
-          "purchase_units[].payments.captures[].processor_response.cvv_code, " +
-          "purchase_units[].payments.captures[].processor_response.response_code, " +
-          "purchase_units[].soft_descriptor, " +
-          "purchase_units[].supplementary_data, " +
-          "purchase_units[].supplementary_data.risk, " +
-          "purchase_units[].supplementary_data.risk.risk_level_indicator",
-        emulator:
-          "only emulator: payer, payer.email_address, " +
-          "purchase_units[].payments.captures[].seller_protection.dispute_categories, " +
-          "purchase_units[].payments.captures[].seller_protection.dispute_categories[], " +
-          "purchase_units[].payments.captures[].supplementary_data, " +
-          "purchase_units[].payments.captures[].supplementary_data.related_ids, " +
-          "purchase_units[].payments.captures[].supplementary_data.related_ids.order_id",
+        sandbox: CARD_ORDER_ACCOUNT_OUTPUT,
+        emulator: "only emulator: (nothing extra)",
         note:
-          "The create's differences less `intent` and `amount`, which the " +
-          "emulator's read carries (four credentialed runs on 2026-10-01 " +
-          "(#624)). One more: the emulator reports a `payer` on a card " +
-          "order, and sandbox reports none, because no PayPal account " +
-          "paid. What would close it: #693.",
-      },
-    ],
-  },
-  {
-    scenario: ORDERS,
-    step: "read the capture",
-    operation: "GET /v2/payments/captures/{id}",
-    entries: [
-      {
-        field: "keyPaths",
-        sandbox:
-          "only sandbox: network_transaction_reference, " +
-          "network_transaction_reference.id, " +
-          "network_transaction_reference.network, payee, " +
-          "payee.email_address, payee.merchant_id, processor_response, " +
-          "processor_response.avs_code, processor_response.cvv_code, " +
-          "processor_response.response_code",
-        emulator:
-          "only emulator: seller_protection.dispute_categories, " +
-          "seller_protection.dispute_categories[]",
-        note:
-          "Sandbox's capture read carries " +
-          "`network_transaction_reference`, `payee` and " +
-          "`processor_response`, and the emulator's carries " +
-          "`seller_protection.dispute_categories`, which sandbox does not " +
-          "send for a card capture (four credentialed runs on 2026-10-01 " +
-          "(#624)). What would close it: #693.",
+          "Deliberate, and the create's entry above says why: the BIN " +
+          "details, the account's soft descriptor and the risk verdict " +
+          "are account and risk-engine output (credentialed runs on " +
+          "2026-10-01 and 2026-10-02).",
       },
     ],
   },
@@ -271,43 +212,14 @@ export const KNOWN_DRIFT: readonly KnownDriftRecord[] = [
     entries: [
       {
         field: "keyPaths",
-        sandbox:
-          "only sandbox: intent, payment_source, payment_source.card, " +
-          "payment_source.card.bin_details, payment_source.card.brand, " +
-          "payment_source.card.expiry, payment_source.card.last_digits, " +
-          "payment_source.card.name, payment_source.card.type, " +
-          "purchase_units[].amount, " +
-          "purchase_units[].amount.currency_code, " +
-          "purchase_units[].amount.value, " +
-          "purchase_units[].payments.captures[].network_transaction_reference, " +
-          "purchase_units[].payments.captures[].network_transaction_reference.id, " +
-          "purchase_units[].payments.captures[].network_transaction_reference.network, " +
-          "purchase_units[].payments.captures[].processor_response, " +
-          "purchase_units[].payments.captures[].processor_response.avs_code, " +
-          "purchase_units[].payments.captures[].processor_response.cvv_code, " +
-          "purchase_units[].payments.captures[].processor_response.response_code, " +
-          "purchase_units[].shipping.trackers[].notify_payer, " +
-          "purchase_units[].soft_descriptor, " +
-          "purchase_units[].supplementary_data, " +
-          "purchase_units[].supplementary_data.risk, " +
-          "purchase_units[].supplementary_data.risk.risk_level_indicator",
-        emulator:
-          "only emulator: payer, payer.email_address, " +
-          "purchase_units[].payments.captures[].seller_protection.dispute_categories, " +
-          "purchase_units[].payments.captures[].seller_protection.dispute_categories[], " +
-          "purchase_units[].payments.captures[].supplementary_data, " +
-          "purchase_units[].payments.captures[].supplementary_data.related_ids, " +
-          "purchase_units[].payments.captures[].supplementary_data.related_ids.order_id, " +
-          "purchase_units[].shipping.trackers[].create_time, " +
-          "purchase_units[].shipping.trackers[].update_time",
+        sandbox: CARD_ORDER_ACCOUNT_OUTPUT,
+        emulator: "only emulator: (nothing extra)",
         note:
-          "The track call answers with the order, and `trackedOrderBody` " +
-          "in lib/emulator/handlers/tracking.ts builds it without " +
-          "`intent`, the amount or `payment_source`, with a `payer` no " +
-          "account approved, and with tracker `create_time` and " +
-          "`update_time` that sandbox does not send there; the capture's " +
-          "differences are the create's (four credentialed runs on " +
-          "2026-10-01 (#624)). What would close it: #693.",
+          "Deliberate. The track call answers with the order as a read " +
+          "reports it (`orderReadBody` in " +
+          "lib/emulator/handlers/orders.ts, #693), so what remains is the " +
+          "read's own entry above: account and risk-engine output " +
+          "(credentialed runs on 2026-10-01 and 2026-10-02).",
       },
     ],
   },
@@ -328,44 +240,6 @@ export const KNOWN_DRIFT: readonly KnownDriftRecord[] = [
           "and product patch refusals, and the tracker's `pathRefusal` in " +
           "lib/emulator/handlers/tracking.ts does not pass one yet. What " +
           "would close it: #819.",
-      },
-    ],
-  },
-  {
-    scenario: ORDERS,
-    step: "read the refund",
-    operation: "GET /v2/payments/refunds/{id}",
-    entries: [
-      {
-        field: "keyPaths",
-        sandbox: "only sandbox: payer, payer.email_address, payer.merchant_id",
-        emulator: "only emulator: (nothing extra)",
-        note:
-          "Sandbox's refund read carries a `payer` block " +
-          "(`email_address`, `merchant_id`) the emulator does not send " +
-          "(four credentialed runs on 2026-10-01 (#624)). What would " +
-          "close it: #693.",
-      },
-    ],
-  },
-  {
-    scenario: ORDERS,
-    step: "refund a capture that is already fully refunded",
-    operation: "POST /v2/payments/captures/{id}/refund",
-    entries: [
-      {
-        field: "keyPaths",
-        sandbox: "only sandbox: (nothing extra)",
-        emulator: "only emulator: links[].method",
-        note:
-          "Both surfaces answer 422 CAPTURE_FULLY_REFUNDED with an " +
-          "`information_link`, and sandbox's link carries no `method` " +
-          "(four credentialed runs on 2026-10-01 (#624)). The `links` " +
-          "projection reads a missing method as GET, so only the key " +
-          "paths differ. What would close it: no `method` on the " +
-          "emulator's `information_link` for this refusal, measured on " +
-          "other refusals first, because the other recorded Orders v2 " +
-          "refusals carry one at sandbox (#693).",
       },
     ],
   },
@@ -411,7 +285,7 @@ export const KNOWN_DRIFT: readonly KnownDriftRecord[] = [
           "NOT_ELIGIBLE with no `dispute_categories` where " +
           "`buildAuthorization` answers PARTIALLY_ELIGIBLE with them " +
           "(credentialed runs of 2026-10-02, #691). Not deliberate. What " +
-          "would close it: #693.",
+          "would close it: #791.",
       },
     ],
   },
@@ -422,24 +296,13 @@ export const KNOWN_DRIFT: readonly KnownDriftRecord[] = [
     entries: [
       {
         field: "keyPaths",
-        sandbox:
-          "only sandbox: network_transaction_reference, " +
-          "network_transaction_reference.id, " +
-          "network_transaction_reference.network, " +
-          "seller_receivable_breakdown.exchange_rate",
-        emulator:
-          "only emulator: seller_protection.dispute_categories, " +
-          "seller_protection.dispute_categories[], supplementary_data, " +
-          "supplementary_data.related_ids, " +
-          "supplementary_data.related_ids.order_id",
+        sandbox: "only sandbox: seller_receivable_breakdown.exchange_rate",
+        emulator: "only emulator: (nothing extra)",
         note:
-          "Sandbox's capture of a card authorization carries " +
-          "`network_transaction_reference` and an empty " +
-          "`seller_receivable_breakdown.exchange_rate`, and no " +
-          "`supplementary_data`, where `captureFor` sends the order id " +
-          "there; seller protection differs as on the card capture " +
-          "(credentialed runs of 2026-10-02, #691). Not deliberate. What " +
-          "would close it: #693.",
+          "Sandbox's capture of a card authorization carries an empty " +
+          "`seller_receivable_breakdown.exchange_rate` (credentialed runs " +
+          "of 2026-10-02, #691). Not deliberate. What would close it: " +
+          "#791.",
       },
     ],
   },

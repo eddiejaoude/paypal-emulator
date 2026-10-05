@@ -8,12 +8,13 @@
  * on purpose, so a test measures the colours the classes actually mean rather
  * than re-deriving them from whatever CSS a build happens to emit.
  *
- * It lives here rather than inside one test file because three suites now
+ * It lives here rather than inside one test file because four suites now
  * measure the same palette: tests/unit/badge-contrast.test.ts for the status
  * badges, tests/unit/diff-row-contrast.test.ts for the code block's diff
- * rows (#402), and tests/component/environment-hues.test.tsx for the
- * environment chips (#270). Two contrast implementations are how two tests
- * come to disagree about what 4.5:1 means.
+ * rows (#402), tests/component/environment-hues.test.tsx for the
+ * environment chips (#270), and tests/component/timeline-kind-pill.test.tsx
+ * for the customer timeline's kind pills (#674). Two contrast implementations
+ * are how two tests come to disagree about what 4.5:1 means.
  *
  * The browser-side measurement in e2e/dashboard.spec.ts is deliberately NOT
  * this code: it reads what Chromium painted, composited through the real
@@ -37,6 +38,7 @@ export const PALETTE: Record<string, Oklch> = {
   "amber-900": [0.414, 0.112, 45.904],
   "amber-950": [0.279, 0.077, 45.635],
   "blue-400": [0.707, 0.165, 254.624],
+  "blue-950": [0.282, 0.091, 267.935],
   "emerald-400": [0.765, 0.177, 163.223],
   "emerald-500": [0.696, 0.17, 162.48],
   "emerald-950": [0.262, 0.051, 172.552],
@@ -49,6 +51,8 @@ export const PALETTE: Record<string, Oklch> = {
   "orange-400": [0.75, 0.183, 55.934],
   "orange-900": [0.408, 0.123, 38.172],
   "orange-950": [0.266, 0.079, 36.259],
+  "purple-400": [0.714, 0.203, 305.504],
+  "purple-950": [0.291, 0.149, 302.717],
   "red-400": [0.704, 0.191, 22.216],
   "red-500": [0.637, 0.237, 25.331],
   "red-900": [0.396, 0.141, 25.723],
@@ -131,6 +135,9 @@ export interface Layer {
   alpha: number;
 }
 
+/** A palette colour after its prefix: `red-950`, or `red-950/40`. */
+const SHADE = /^[a-z]+-\d+(?:\/\d+)?$/;
+
 /**
  * The `<prefix>-*` colour class inside a class string, or a failure naming
  * what it searched. `bg-red-950/40` reads as `red-950` at alpha 0.4.
@@ -138,15 +145,20 @@ export interface Layer {
  * A class string is the input rather than a bare shade because a class string
  * is what a component holds: a test asks the component what it paints instead
  * of restating it, so a recolour fails the measurement rather than passing a
- * stale one.
+ * stale one. Only `<prefix>-<family>-<step>[/<alpha>]` counts, because a
+ * component's string also carries sizes under the same prefix: `text-sm` and
+ * `text-[9px]` are not a shade.
  */
 export function colorLayer(classes: string, prefix: string): Layer {
+  const start = prefix.length + 1;
   const found = classes
     .split(/\s+/)
-    .find((cls) => cls.startsWith(`${prefix}-`))
-    ?.slice(prefix.length + 1);
+    .find((cls) => cls.startsWith(`${prefix}-`) && SHADE.test(cls.slice(start)))
+    ?.slice(start);
   if (found === undefined) {
-    throw new Error(`Expected a ${prefix}-* class in "${classes}"`);
+    throw new Error(
+      `Expected a ${prefix}-<family>-<step> class in "${classes}"`,
+    );
   }
   const [shade = "", slash] = found.split("/");
   return { shade, alpha: slash === undefined ? 1 : fraction(slash, found) };

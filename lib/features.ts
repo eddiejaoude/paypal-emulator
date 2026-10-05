@@ -159,7 +159,7 @@ export const FEATURES: Feature[] = [
   {
     title: "Shipment tracking and seller protection",
     summary:
-      "POST /v2/checkout/orders/{id}/track adds a tracker to a capture, idempotent on capture id + tracking number, and moves the capture's seller_protection from PARTIALLY_ELIGIBLE to ELIGIBLE: the proof of shipment an Item Not Received claim needs.",
+      "POST /v2/checkout/orders/{id}/track adds a tracker to a capture, idempotent on capture id + tracking number, and moves a PayPal wallet capture's seller_protection from PARTIALLY_ELIGIBLE to ELIGIBLE: the proof of shipment an Item Not Received claim needs. A card capture stays NOT_ELIGIBLE, as sandbox answers it.",
     href: "/docs/disputes",
     area: "The offline emulator",
   },

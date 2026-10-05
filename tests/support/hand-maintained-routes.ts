@@ -190,14 +190,15 @@ export const HAND_MAINTAINED_ROUTES: readonly RouterRoute[] = [
   ),
 
   // ── Payments v2 find-eligible-methods: vendored with its own gate off
-  // inside the gated Payments v2 slice. Sandbox answers its field rules
-  // VALIDATION_ERROR with dotted field paths and its structural ones
-  // INVALID_REQUEST MALFORMED_REQUEST_JSON (#619, measured), so
-  // lib/emulator/handlers/payments.ts owns its refusals. ─────────────────
+  // inside the gated Payments v2 slice. Sandbox answers field rules without
+  // account details VALIDATION_ERROR and with account details INVALID_REQUEST.
+  // Both use dotted fields, and the latter uses per-detail links instead of
+  // the gate's JSON pointers and information_link, so the handler owns both
+  // envelopes (#619 and #706, measured). ───────────────────────────────────
   ungatedRoute(
     "POST",
     ["v2", "payments", "find-eligible-methods"],
-    "Payments v2 find-eligible-methods: sandbox answers VALIDATION_ERROR",
+    "Payments v2 find-eligible-methods: sandbox uses distinct dotted-path envelopes",
   ),
 ];
 

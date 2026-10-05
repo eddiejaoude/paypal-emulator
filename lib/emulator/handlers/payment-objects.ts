@@ -7,19 +7,23 @@
  * import between the two API modules.
  */
 
+import { createHash } from "node:crypto";
 import {
   authorizationIdFor,
   buildAuthorization,
   buildCapture,
   captureIdFor,
+  payeeOf,
   type AuthorizationStatus,
   type CaptureStatus,
+  type CaptureView,
 } from "@/lib/emulator/wire";
 import { captureHasShipment } from "@/lib/tracking-store";
 import {
   getPaymentSource,
   processorResponseFor,
 } from "@/lib/emulator/payment-source";
+import { getPurchaseUnit } from "@/lib/emulator/purchase-unit";
 import type { Order } from "@/types";
 import { nowIso } from "@/lib/now";
 
@@ -77,37 +81,87 @@ export function captureStatusFor(order: Order): CaptureStatus | null {
 }
 
 /**
- * The order's capture, as every response that carries one shapes it.
+ * The account this order's money went to: the purchase unit's `payee`, as
+ * the order reports it, which a capture read and a refund read repeat.
+ */
+export function payeeFor(order: Order): Record<string, unknown> {
+  return payeeOf(getPurchaseUnit(order.id).payee);
+}
+
+/**
+ * The card network's reference for a charge: fifteen digits, the shape
+ * sandbox sends for a Visa (#693, measured 2026-10-02; the value itself is
+ * the network's and never the same twice). Derived from the capture id so
+ * every response that carries the capture carries the same reference.
+ */
+function networkTransactionIdFor(captureId: string): string {
+  // Twelve hex digits stay under 2^48, inside both a safe integer and
+  // fifteen decimal digits.
+  const digest = createHash("sha256").update(captureId).digest("hex");
+  return String(parseInt(digest.slice(0, 12), 16)).padStart(15, "0");
+}
+
+/**
+ * The order's capture, as every response that carries one shapes it, in the
+ * document `view` names (wire.ts, CaptureView): inside the order, on its
+ * own with `supplementary_data` and `payee`, or as an authorization's
+ * capture answers.
  *
  * Async because the capture's `seller_protection` depends on whether the
  * shipment was ever tracked: PayPal's Item Not Received cover needs proof of
- * shipment or delivery, so a capture with a live tracker is ELIGIBLE and one
- * without is PARTIALLY_ELIGIBLE. Reading that here rather than taking it as
- * an argument is what keeps the capture inside an order, the capture on its
- * own, and the capture in a track response from ever disagreeing.
+ * shipment or delivery, so a wallet capture with a live tracker is ELIGIBLE
+ * and one without is PARTIALLY_ELIGIBLE. Reading that here rather than
+ * taking it as an argument is what keeps the capture inside an order, the
+ * capture on its own, and the capture in a track response from ever
+ * disagreeing.
  *
- * A card capture also carries the processor's verdict — the `response_code`
- * that says WHY it was refused (lib/emulator/payment-source.ts). Read from
- * the same place for the same reason: the decline reason in the create
- * response and in a later `GET /v2/payments/captures/{id}` must agree.
+ * A card capture also carries the processor's verdict
+ * (processorResponseFor in lib/emulator/payment-source.ts), which follows
+ * `status`, and while it is COMPLETED the network's reference for it; seller
+ * protection does not cover it at all. Read from the same place for the
+ * same reason: the create response and a later
+ * `GET /v2/payments/captures/{id}` must agree. An authorization's capture
+ * leaves out an approval, which belongs to the authorization (CaptureView).
  */
 export async function captureFor(
   order: Order,
   status: CaptureStatus,
+  view: CaptureView,
 ): Promise<Record<string, unknown>> {
   const captureId = captureIdFor(order.id);
-  const rejection = getPaymentSource(order.id)?.card?.rejection;
+  const card = getPaymentSource(order.id)?.card;
+  const declined = status === "DECLINED";
+  const verdict =
+    card && (declined || view !== "authorization")
+      ? processorResponseFor(card, declined)
+      : undefined;
   return buildCapture({
     captureId,
     orderId: order.id,
     status,
     amount: order.amount,
     currency: order.currency,
+    view,
+    ...(view === "payments" ? { payee: payeeFor(order) } : {}),
     hasShipment: await captureHasShipment(captureId),
     // The emulator's only PENDING capture is the simulated eCheck.
     ...(status === "PENDING" ? { statusReason: "ECHECK" } : {}),
-    ...(status === "DECLINED" && rejection
-      ? { processorResponse: processorResponseFor(rejection) }
+    ...(card
+      ? {
+          fundedByCard: true,
+          ...(verdict ? { processorResponse: verdict } : {}),
+          // Sandbox drops the reference once the capture is refunded
+          // (measured on REFUNDED; PARTIALLY_REFUNDED is unmeasured and
+          // follows it, since the refund is what removes it).
+          ...(status === "COMPLETED"
+            ? {
+                networkTransactionReference: {
+                  id: networkTransactionIdFor(captureId),
+                  network: card.brand,
+                },
+              }
+            : {}),
+        }
       : {}),
     createTime: order.createdAt,
     updateTime: nowIso(),
@@ -149,16 +203,16 @@ export function authorizationFor(
   order: Order,
   status: AuthorizationStatus,
 ): Record<string, unknown> {
-  const rejection = getPaymentSource(order.id)?.card?.rejection;
+  const card = getPaymentSource(order.id)?.card;
+  const verdict =
+    status === "DENIED" && card ? processorResponseFor(card, true) : undefined;
   return buildAuthorization({
     authorizationId: authorizationIdFor(order.id),
     orderId: order.id,
     status,
     amount: order.amount,
     currency: order.currency,
-    ...(status === "DENIED" && rejection
-      ? { processorResponse: processorResponseFor(rejection) }
-      : {}),
+    ...(verdict ? { processorResponse: verdict } : {}),
     createTime: order.createdAt,
     updateTime: nowIso(),
   });

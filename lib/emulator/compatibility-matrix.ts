@@ -235,18 +235,57 @@ const ORDERS_RUN_624 = {
     "four earlier the same day that measured the known drift",
 } as const;
 
-const ORDERS_CREATE_RUN_624: SandboxComparison = {
+/**
+ * The credentialed runs that closed the card money path's drift (#693).
+ * Every one on 2026-10-02 (UTC), on #693's branch, cut from 46f67a5:
+ *
+ *   • at the base, the Orders v2 scenario passed 24 of 25 steps with #624's
+ *     known drift printed as known, and a probe (no step carries it) read
+ *     what the scenario does not: the order and the capture after a tracker,
+ *     the capture after a full refund, a refund larger than the capture,
+ *     and the same card sent without a billing address;
+ *   • with the emulator fixed and the entries not yet rewritten, the three
+ *     card steps that answer with the order printed only the account and
+ *     risk-engine fields, and the capture read, the refund read and the
+ *     second refund failed on their now-stale entries, as the suite is
+ *     built to;
+ *   • with the entries rewritten, 24 of 25 again, every card step green;
+ *   • after main's #691 (1bf9ada) was merged into the branch, bringing the
+ *     card authorization steps, 30 of 31: the card AUTHORIZE create carries
+ *     `intent` and the amount too, and what its steps still print is the
+ *     authorization's own drift, recorded against #791.
+ *
+ * The one failure in every run is the order patch whose `path` is not a
+ * string, on the `details[].value` difference #612 tracks, the same step
+ * #624's runs failed. Cited at 46f67a5 for the reason ORDERS_RUN_624 gives:
+ * a branch head does not survive a squash merge.
+ */
+const ORDERS_RUN_693 = {
+  commit: "46f67a5",
+  date: "2026-10-02",
+  run:
+    "credentialed Orders v2 runs for #693 (executed on that issue's branch " +
+    "and cited at 46f67a5, the main commit it was cut from): green on every " +
+    "step named here, with the remaining differences recorded as known drift",
+} as const;
+
+const ORDERS_CREATE_RUN_693: SandboxComparison = {
   kind: "compared",
-  commit: ORDERS_RUN_624.commit,
-  date: ORDERS_RUN_624.date,
+  commit: ORDERS_RUN_693.commit,
+  date: ORDERS_RUN_693.date,
   what:
-    `${ORDERS_RUN_624.run}. The wallet create, its replay and its read ` +
+    `${ORDERS_RUN_693.run}. The wallet create, its replay and its read ` +
     "compared exact, as they did in run five (f6a31c0, 2026-09-13). The " +
-    "card create and its read, the first steps to send a card " +
-    "`payment_source`, agree on status, links and the 201 COMPLETED order " +
-    "with a COMPLETED capture inside, and differ on key paths recorded as " +
-    "known drift: sandbox's `intent`, amount, `network_transaction_reference` " +
-    "and `processor_response` among them (#693)",
+    "card create and its read agree on status, links and key paths but " +
+    "three that are the sandbox account's and its risk engine's rather than " +
+    "the order's (`bin_details`, `soft_descriptor` and " +
+    "`supplementary_data.risk`), recorded as deliberate known drift. The " +
+    "capture inside carries the processor's verdict and the network's " +
+    "reference, is NOT_ELIGIBLE for seller protection, and the order names " +
+    "no payer, as at sandbox. The card AUTHORIZE create, sent twice, " +
+    "agrees on status, links (`self` alone), `intent` and the amount; the " +
+    "authorization inside differs on key paths recorded as known drift " +
+    "(#791)",
 };
 
 const ORDERS_CAPTURE_RUN_624: SandboxComparison = {
@@ -262,34 +301,33 @@ const ORDERS_CAPTURE_RUN_624: SandboxComparison = {
     "card order never reaches it because the create call captures",
 };
 
-const MONEY_PATH_RUN_624: SandboxComparison = {
+const MONEY_PATH_RUN_693: SandboxComparison = {
   kind: "compared",
-  commit: ORDERS_RUN_624.commit,
-  date: ORDERS_RUN_624.date,
+  commit: ORDERS_RUN_693.commit,
+  date: ORDERS_RUN_693.date,
   what:
-    `${ORDERS_RUN_624.run}. On a capture made by a card create (the Visa ` +
+    `${ORDERS_RUN_693.run}. On a capture made by a card create (the Visa ` +
     "`4012888888881881` from PayPal's sandbox test card list, as " +
     'CONTRIBUTING.md "The money path" says): the capture read, a full ' +
     "refund, the refund read and a second refund refused 422 " +
-    "CAPTURE_FULLY_REFUNDED. Status, error " +
-    "name, details and links compared exact on every step, and the refund " +
-    "itself exact on key paths too. The reads and the second refund differ " +
-    "on key paths recorded as known drift (#693): sandbox's capture carries " +
-    "`payee`, `processor_response` and `network_transaction_reference`, its " +
-    "refund a `payer`, and its `information_link` no `method`",
+    "CAPTURE_FULLY_REFUNDED, all exact on status, error name, details, " +
+    "links and key paths. The capture read carries `payee` and " +
+    "`supplementary_data`, the refund read a `payer`, and this route's " +
+    "`information_link` no `method`, which a probe in the same runs found " +
+    "on REFUND_AMOUNT_EXCEEDED too",
 };
 
-const TRACK_RUN_624: SandboxComparison = {
+const TRACK_RUN_693: SandboxComparison = {
   kind: "compared",
-  commit: ORDERS_RUN_624.commit,
-  date: ORDERS_RUN_624.date,
+  commit: ORDERS_RUN_693.commit,
+  date: ORDERS_RUN_693.date,
   what:
-    `${ORDERS_RUN_624.run}. A tracker added to a capture made by a card ` +
-    "create answers 201 with the order and the tracker under " +
-    "`purchase_units[].shipping.trackers[]` on both surfaces. The order " +
-    "around it differs on key paths recorded as known drift (#693): the " +
-    "emulator's lacks `intent`, the amount and `payment_source`, and adds a " +
-    "`payer`. The capture_id rule measured for PR #259 (7ae0cf7, " +
+    `${ORDERS_RUN_693.run}. A tracker added to a capture made by a card ` +
+    "create answers 201 with the order as a read reports it and the " +
+    "tracker under `purchase_units[].shipping.trackers[]`, with " +
+    "`notify_payer` and no timestamps, on both surfaces. The order differs " +
+    "only on the read's deliberate known drift (the account's and the risk " +
+    "engine's fields). The capture_id rule measured for PR #259 (7ae0cf7, " +
     '2026-09-06) still holds: sandbox refuses capture_id "CAP-STUDIO-1" ' +
     "with INVALID_REQUEST /capture_id INVALID_PARAMETER_SYNTAX, and the " +
     "vendored slice drops that pattern on purpose so the emulator's own " +
@@ -527,20 +565,6 @@ const ORDERS_RUN_691 = {
     "authorization steps among them, green on every step named here",
 } as const;
 
-const ORDERS_CREATE_RUN_691: SandboxComparison = {
-  kind: "compared",
-  commit: ORDERS_RUN_691.commit,
-  date: ORDERS_RUN_691.date,
-  what:
-    `${ORDERS_RUN_691.run}. The card AUTHORIZE create, sent twice, agrees ` +
-    "on status, links (`self` alone) and the 201 COMPLETED order with a " +
-    "CREATED authorization inside, and differs on key paths recorded as " +
-    "known drift: sandbox's `intent`, amount, and the authorization's " +
-    "`network_transaction_reference` and `processor_response` among them " +
-    "(#693). The wallet create, its replay and the card CAPTURE create " +
-    "printed the answers #624's runs recorded (0ac8d11, 2026-10-01)",
-};
-
 const ORDER_AUTHORIZE_RUN_691: SandboxComparison = {
   kind: "compared",
   commit: ORDERS_RUN_691.commit,
@@ -566,7 +590,7 @@ const AUTHORIZATION_READ_RUN_691: SandboxComparison = {
     "200 CREATED with its `capture` and `void` links on both surfaces. " +
     "Sandbox also offers `reauthorize`, which Studio does not serve, and " +
     "carries `network_transaction_reference`, `payee` and " +
-    "`processor_response`: both recorded as known drift (#693)",
+    "`processor_response`: both recorded as known drift (#791)",
 };
 
 const AUTHORIZATION_CAPTURE_RUN_691: SandboxComparison = {
@@ -576,7 +600,10 @@ const AUTHORIZATION_CAPTURE_RUN_691: SandboxComparison = {
   what:
     `${ORDERS_RUN_691.run}. Capturing the authorization a card create made ` +
     "answers 201 COMPLETED with a `refund` link; status and links exact, key " +
-    "paths recorded as known drift (#693). Measured by hand the same day: " +
+    "paths recorded as known drift (#791), which since #693 is only " +
+    "sandbox's empty `seller_receivable_breakdown.exchange_rate` (the " +
+    "Orders v2 run on #693's branch after #691 merged into it, the same " +
+    "day). Measured by hand the same day: " +
     "capturing a DENIED card authorization is 422 AUTHORIZATION_DENIED, as " +
     "the emulator answers",
 };
@@ -660,7 +687,7 @@ const TRACKER_PATCH_RUN_624: SandboxComparison = {
  * it was written on: the emulator served nothing there, so the run compared
  * sandbox's answers with what the handler was then built to answer. A fourth
  * and a fifth round, in PR #699's review, measured the bodies the first
- * three left out.
+ * three left out, and a sixth (#706) the account-details path.
  */
 const ELIGIBILITY_PROBE: SandboxComparison = {
   kind: "compared",
@@ -682,9 +709,17 @@ const ELIGIBILITY_PROBE: SandboxComparison = {
     "value beside each other layer's refusal, which it answers last, a " +
     "null or scalar body, which Studio's route reads as {} (#707), and " +
     "include_account_details: true, which changes the answer and the " +
-    "refusals (#706). Each refusal is pinned in " +
+    "refusals. A sixth round (#706, 95 requests) measured that path: its " +
+    "answer with and without a country and beside each constraint, every " +
+    "field rule with its full path, location and description, the order " +
+    "between its layers, its payment_sources cap (100, found by bisection " +
+    "on both paths: #758), C2, and repeated bodies, whose detail order " +
+    "changes between requests on both paths. Every body it measured " +
+    "answered eligible_in_paypal_network and recommended false, and none " +
+    "named a buyer's email or phone. Each refusal is pinned in " +
     "tests/unit/emulator-find-eligible-methods.test.ts. Not compared: the " +
-    "`links` decoration on the INVALID_REQUEST refusals, the email, phone " +
+    "`links` decoration on the structure layer's MALFORMED_REQUEST_JSON and " +
+    "the constraint's INVALID_PARAMETER_VALUE refusals, the email, phone " +
     "and channel rules, which well-formed currency codes sandbox supports " +
     "(#703), and the three structural refusals under " +
     "payment_source_constraint that no round sent (the constraint that is " +
@@ -929,11 +964,11 @@ const ELIGIBILITY_NO_BUYER_COUNTRY =
   "from the request.";
 
 const ELIGIBILITY_NO_ACCOUNT_DETAILS =
-  "include_account_details and include_vault_tokens are accepted and add " +
-  "nothing: there is no buyer account to recognize and no vaulted token to " +
-  "return. Sandbox answers include_account_details: true with another " +
-  "PayPal entry and in another refusal envelope, which is not reproduced " +
-  "(#706).";
+  "A buyer sandbox may recognize by email or phone is never recognized " +
+  "offline: with include_account_details: true, eligible_in_paypal_network " +
+  "and recommended are always false, as there is no buyer account to " +
+  "recognize. include_vault_tokens is accepted and adds nothing: there is " +
+  "no vaulted token to return.";
 
 const ELIGIBILITY_NULL_UNIT =
   "A purchase unit that is null is refused 400 purchase_units " +
@@ -1080,7 +1115,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     differences: [ORDERS_ONE_UNIT, ORDERS_FREE_TEXT_STRUCTURE],
     scenarios: [ORDERS],
     driftFields: ["keyPaths"],
-    sandbox: ORDERS_CREATE_RUN_691,
+    sandbox: ORDERS_CREATE_RUN_693,
   }),
   row({
     operation: "GET /v2/checkout/orders/{id}",
@@ -1088,7 +1123,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     differences: [ORDERS_ONE_UNIT],
     scenarios: [OAUTH, ORDERS],
     driftFields: ["keyPaths"],
-    sandbox: ORDERS_CREATE_RUN_624,
+    sandbox: ORDERS_CREATE_RUN_693,
   }),
   row({
     operation: "POST /v2/checkout/orders/{id}/capture",
@@ -1120,7 +1155,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     differences: [TRACKING_ONE_SHIPMENT, TRACKING_CAPTURE_ID_WIDER],
     scenarios: [ORDERS],
     driftFields: ["keyPaths"],
-    sandbox: TRACK_RUN_624,
+    sandbox: TRACK_RUN_693,
   }),
   row({
     operation: "PATCH /v2/checkout/orders/{id}/trackers/{tracker}",
@@ -1142,8 +1177,8 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     ungated: null,
     differences: [],
     scenarios: [ORDERS],
-    driftFields: ["keyPaths"],
-    sandbox: MONEY_PATH_RUN_624,
+    driftFields: [],
+    sandbox: MONEY_PATH_RUN_693,
   }),
   row({
     operation: "POST /v2/payments/authorizations/{id}/capture",
@@ -1166,8 +1201,8 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     ungated: null,
     differences: [],
     scenarios: [ORDERS],
-    driftFields: ["keyPaths"],
-    sandbox: MONEY_PATH_RUN_624,
+    driftFields: [],
+    sandbox: MONEY_PATH_RUN_693,
   }),
   row({
     operation: "GET /v2/payments/authorizations/{id}",
@@ -1182,8 +1217,8 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     ungated: null,
     differences: [],
     scenarios: [ORDERS],
-    driftFields: ["keyPaths"],
-    sandbox: MONEY_PATH_RUN_624,
+    driftFields: [],
+    sandbox: MONEY_PATH_RUN_693,
   }),
   row({
     operation: "POST /v2/payments/find-eligible-methods",

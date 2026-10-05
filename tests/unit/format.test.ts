@@ -4,6 +4,7 @@ import {
   fmtDateTimeFull,
   fmtDateTimeMedium,
   fmtDateTimeShort,
+  fmtDuration,
   fmtTimeWithSeconds,
 } from "@/lib/format";
 
@@ -20,6 +21,22 @@ describe("fmtCurrencyList", () => {
 
   it("renders a zero in the fallback currency for an empty list", () => {
     expect(fmtCurrencyList([])).toBe("$0.00");
+  });
+});
+
+describe("fmtDuration", () => {
+  const START = "2026-09-30T12:00:00.000Z";
+
+  it("switches from milliseconds to seconds at exactly one second", () => {
+    expect(fmtDuration(START, "2026-09-30T12:00:00.999Z")).toBe("999ms");
+    expect(fmtDuration(START, "2026-09-30T12:00:01.000Z")).toBe("1.0s");
+    expect(fmtDuration(START, "2026-09-30T12:00:01.240Z")).toBe("1.2s");
+  });
+
+  it("says a run with no end is not finished, in words and never a dash", () => {
+    // #578: this lands in a Sync History cell, where a lone dash reads as
+    // nothing at all to assistive tech.
+    expect(fmtDuration(START, null)).toBe("Not finished");
   });
 });
 

@@ -60,10 +60,13 @@ function simulateHref(type: string): string {
 function StatusDetail({ row }: { row: CoverageRow }) {
   switch (row.status) {
     case "covered":
+      // The "last" clause only when there is a time to show: a bare dash in
+      // its place reads as nothing at all to assistive tech (#578).
       return (
         <span className="text-xs text-zinc-400">
-          Accepted {row.accepted}× · last{" "}
-          {row.lastAcceptedAt ? fmtDateTimeMedium(row.lastAcceptedAt) : "—"}
+          Accepted {row.accepted}×
+          {row.lastAcceptedAt &&
+            ` · last ${fmtDateTimeMedium(row.lastAcceptedAt)}`}
         </span>
       );
     case "failing":
@@ -167,7 +170,9 @@ export function HandlerCoverage({
             {criticalGaps > 0 ? ` · ${criticalGaps} critical gaps` : ""}
           </span>
         ) : (
-          <span className="text-xs text-zinc-400">Not measured yet</span>
+          // One phrase for "nothing to measure", shared with the Overview
+          // Handler Acceptance card (#578).
+          <span className="text-xs text-zinc-400">Not measured</span>
         )}
       </div>
 
