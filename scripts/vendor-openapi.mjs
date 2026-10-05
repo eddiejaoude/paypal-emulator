@@ -188,29 +188,25 @@ const SLICES = [
     out: "payments_payment_v2",
     docs: "https://developer.paypal.com/api/payments/v2",
     // `find-eligible-methods` is vendored for the record, served, and NOT
-    // gated (`ungatedOperations`), because sandbox does not answer its schema
-    // violations with the `INVALID_REQUEST` envelope the rest of this
-    // document pins. Measured credentialed against api-m.sandbox.paypal.com
-    // on 2026-10-01 (#619):
+    // gated (`ungatedOperations`), because the gate cannot reproduce either
+    // response envelope. Measured credentialed against
+    // api-m.sandbox.paypal.com on 2026-10-01 (#619, #706):
     //
-    //   customer.country_code "USA" → 400 {"name":"VALIDATION_ERROR",
-    //     "message":"Invalid request. See details.",
-    //     "details":[{"field":"customer.country_code",
-    //                 "issue":"INVALID_STRING_LENGTH"},
-    //                {"field":"customer.country_code",
-    //                 "issue":"INVALID_PARAMETER_SYNTAX"}], …}
-    //   purchase_units []        → 400 VALIDATION_ERROR
-    //     `eligibility_purchase_unit_requests` INVALID_ARRAY_LENGTH
-    //   purchase_units "x"       → 400 INVALID_REQUEST `purchase_units`
-    //     MALFORMED_REQUEST_JSON
+    //   include_account_details absent, customer.country_code "USA"
+    //     → 400 VALIDATION_ERROR at `customer.country_code`
+    //   include_account_details true, customer.country_code "USA"
+    //     → 400 INVALID_REQUEST at `customer.country_code`, with `links: []`
+    //       on each detail and no top-level `information_link`
+    //   purchase_units "x"
+    //     → 400 INVALID_REQUEST `purchase_units` MALFORMED_REQUEST_JSON
     //
-    // Two envelopes, dotted field paths, and field names that are not the
-    // document's (`eligibility_purchase_unit_requests`). Gating the operation
-    // would answer all three `INVALID_REQUEST` with `/customer/country_code`
-    // style pointers, which is the wrong envelope on the first two, so
-    // lib/emulator/handlers/payments.ts owns its refusals, as Disputes v1 and
-    // Payouts v1 handlers own theirs. Vendoring it anyway is what marks it
-    // served in the API Explorer catalog, which reads this list.
+    // Both field-rule paths use dotted fields (including
+    // `eligibility_purchase_unit_requests` without account details) rather
+    // than the document's JSON pointers. Gating would answer every case
+    // `INVALID_REQUEST` with `/customer/country_code` style pointers and an
+    // `information_link`, so lib/emulator/handlers/payments.ts owns both
+    // envelopes. Vendoring the operation still marks it served in the API
+    // Explorer catalog, which reads this list.
     ungatedOperations: [["post", "/v2/payments/find-eligible-methods"]],
     operations: [
       ["get", "/v2/payments/authorizations/{authorization_id}"],
@@ -1421,12 +1417,12 @@ gate only has to know whether there is a schema to walk.
 - **\`POST /v2/payments/find-eligible-methods\`, on its own.** It sits in
   the gated Payments v2 slice with \`gate: false\` on the operation, so the
   Explorer catalog marks it served while the pre-dispatch gate leaves it to
-  \`lib/emulator/handlers/payments.ts\`. Sandbox answers its field rules
-  \`VALIDATION_ERROR\` with dotted field paths (\`customer.country_code\`)
-  and names of its own (\`eligibility_purchase_unit_requests\`), and its
-  structural refusals \`INVALID_REQUEST\` \`MALFORMED_REQUEST_JSON\`
-  (#619, measured 2026-10-01). The gate would answer every one of them
-  \`INVALID_REQUEST\` with JSON pointers.
+  \`lib/emulator/handlers/payments.ts\`. Without
+  \`include_account_details: true\`, sandbox answers field rules
+  \`VALIDATION_ERROR\`; with it, sandbox answers them \`INVALID_REQUEST\`.
+  Both paths use dotted field paths instead of the gate's JSON pointers, and
+  the account-details path carries \`links: []\` on each detail instead of the
+  gate's \`information_link\` (#619 and #706, measured 2026-10-01).
 - **\`order_tracker_request.capture_id\`'s width and prefix.** It keeps
   \`required\` and \`type\` and loses \`minLength: 1\`, \`maxLength: 50\` and
   \`^[a-zA-Z0-9]*$\`, for the reason parameter patterns go: the emulator's

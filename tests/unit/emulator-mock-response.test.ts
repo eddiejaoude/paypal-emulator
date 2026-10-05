@@ -196,6 +196,30 @@ describe("the documented envelopes", () => {
     expect(String(body.debug_id)).toMatch(/^mock-/);
   });
 
+  it("links a refund route 422 as that route's own refusals do", () => {
+    // handleRefundCapture's 422s carry no `method` (#693, measured), so a
+    // mocked one on the same route must not either; elsewhere it stays.
+    const refund = ["v2", "payments", "captures", "CAP-1", "refund"];
+    const mocked = mockResponseFailure(
+      "POST",
+      refund,
+      mockHeader("CAPTURE_FULLY_REFUNDED"),
+    )!;
+    expect(bodyOf(mocked).links).toEqual([
+      {
+        href: expect.stringContaining("#error-CAPTURE_FULLY_REFUNDED"),
+        rel: "information_link",
+      },
+    ]);
+    const shared = mockHeader("CANNOT_BE_ZERO_OR_NEGATIVE");
+    expect(bodyOf(mockResponseFailure("POST", refund, shared)!).links).toEqual([
+      expect.not.objectContaining({ method: expect.anything() }),
+    ]);
+    expect(bodyOf(mockResponseFailure("POST", CREATE, shared)!).links).toEqual([
+      expect.objectContaining({ method: "GET" }),
+    ]);
+  });
+
   it("answers a schema issue in the same 400 the emulator's own validation sends", () => {
     const response = mockResponseFailure(
       "POST",

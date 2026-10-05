@@ -1192,7 +1192,7 @@ describe("buildEventEnvelope", () => {
 // ─── Shipment tracker ────────────────────────────────────────────────────────
 
 describe("buildTracker", () => {
-  it("carries PayPal's tracker fields and links to the order and itself", () => {
+  it("carries the fields sandbox sends and links to the order and itself", () => {
     const tracker = pin(
       "tracker",
       buildTracker({
@@ -1200,17 +1200,19 @@ describe("buildTracker", () => {
         orderId: "ORD-TRK001",
         status: "SHIPPED",
         items: [{ name: "T-Shirt", sku: "sku02", quantity: "1" }],
-        createTime: NOW,
+        notifyPayer: false,
       }),
     );
+    // No timestamps, though the document's `tracker` inherits them, and a
+    // `notify_payer` it names only on the request: sandbox's tracker (#693).
     expect(Object.keys(tracker).sort()).toEqual([
-      "create_time",
       "id",
       "items",
       "links",
+      "notify_payer",
       "status",
-      "update_time",
     ]);
+    expect(tracker.notify_payer).toBe(false);
     // `up` to the order, `edit` to the tracker's own PATCH — PayPal's pair.
     expect(rels(tracker)).toEqual(["up", "edit"]);
     expect(links(tracker)[1]).toEqual({
@@ -1256,6 +1258,32 @@ describe("sellerProtection", () => {
     });
     expect(untracked.seller_protection).toEqual(sellerProtection(false));
     expect(shipped.seller_protection).toEqual(sellerProtection(true));
+  });
+});
+
+describe("buildCapture views", () => {
+  const input = {
+    captureId: "CAP-VIEW01",
+    orderId: "ORD-VIEW01",
+    status: "COMPLETED" as const,
+    amount: 10,
+    currency: "USD",
+    payee: { email_address: "merchant@business.example.com" },
+    createTime: NOW,
+  };
+
+  it("names the order and the payee on its own, and neither inside the order", () => {
+    const alone = buildCapture({ ...input, view: "payments" });
+    expect(alone.supplementary_data).toEqual({
+      related_ids: { order_id: "ORD-VIEW01" },
+    });
+    expect(alone.payee).toEqual(input.payee);
+
+    const nested = buildCapture({ ...input, view: "order" });
+    expect(nested).not.toHaveProperty("supplementary_data");
+    expect(nested).not.toHaveProperty("payee");
+    // The `up` link to the order stays: sandbox's nested capture has it.
+    expect(rels(nested)).toContain("up");
   });
 });
 
