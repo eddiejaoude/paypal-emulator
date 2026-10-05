@@ -99,10 +99,6 @@ export default async function CustomersPage({
               <RovingRowsProvider count={customers.length}>
                 {customers.map((customer, i) => {
                   const hasActiveSub = customer.activePlanNames.length > 0;
-                  const planSummary =
-                    customer.activePlanNames.length > 0
-                      ? customer.activePlanNames.join(", ")
-                      : "—";
 
                   return (
                     <ClickableTr
@@ -152,20 +148,29 @@ export default async function CustomersPage({
 
                       {/* Active plan */}
                       <td className="px-5 py-4 max-w-[180px]">
-                        {planSummary === "—" ? (
-                          <span className="text-zinc-400">—</span>
-                        ) : (
+                        {hasActiveSub ? (
                           <span className="text-xs text-zinc-300 line-clamp-2">
-                            {planSummary}
+                            {customer.activePlanNames.join(", ")}
                           </span>
+                        ) : (
+                          <span className="text-zinc-400">None</span>
                         )}
                       </td>
 
-                      {/* Total spend — one amount per currency, never summed */}
+                      {/* Total spend — one amount per currency, never summed.
+                          "None" rather than a dash: a lone dash in a cell reads
+                          as nothing at all to assistive tech (#578). Sans,
+                          muted and normal weight like the plan cell's "None",
+                          so a scan down the column does not read the word as
+                          a figure. */}
                       <MoneyCell>
-                        {customer.spend.length > 0
-                          ? fmtCurrencyList(customer.spend)
-                          : "—"}
+                        {customer.spend.length > 0 ? (
+                          fmtCurrencyList(customer.spend)
+                        ) : (
+                          <span className="font-sans font-normal text-zinc-400">
+                            None
+                          </span>
+                        )}
                       </MoneyCell>
 
                       {/* Last active */}

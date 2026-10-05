@@ -51,7 +51,9 @@ test.describe("Handler coverage", () => {
     // neither the chip strip nor the cards behind it: none of it says
     // anything about the developer's handler in this state.
     await expect(section.getByText(/critical gaps/)).toHaveCount(0);
-    await expect(section.getByText("Not measured yet")).toBeVisible();
+    await expect(
+      section.getByText("Not measured", { exact: true }),
+    ).toBeVisible();
     await expect(section.getByText("PAYMENT.CAPTURE.COMPLETED")).toHaveCount(0);
     await expect(section.getByTestId("coverage-chips")).toHaveCount(0);
     await expect(section.getByTestId("coverage-detail")).toHaveCount(0);
