@@ -37,6 +37,10 @@ import { replayRecordedRequest } from "@/app/actions/requests";
 vi.mock("@/app/actions/requests", () => ({
   replayRecordedRequest: vi.fn(),
 }));
+// The same for the row's "Add to workflow" form (#361).
+vi.mock("@/app/actions/workflow", () => ({
+  addStepToWorkflow: vi.fn(),
+}));
 
 /** A recorded call, with the fields the table reads filled in. */
 function log(id: string, over: Partial<ApiLogEntry> = {}): ApiLogEntry {

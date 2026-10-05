@@ -64,6 +64,7 @@ import {
 import type {
   BodyVerdict,
   MisplacedValue,
+  MistypedBody,
   Schema,
   Schemas,
 } from "@/lib/emulator/openapi/schema";
@@ -284,12 +285,13 @@ function pathValue(
 /**
  * Every way `segments`/`body`/`query` breaks the published contract, as
  * PayPal's `details[]` entries. Empty when the request conforms — or when
- * PayPal publishes no contract for the route.
+ * PayPal publishes no contract for the route. `body` is any parsed JSON
+ * value: a scalar is a body too, and the contract refuses it.
  */
 export function specViolations(
   method: string,
   segments: string[],
-  body: Json,
+  body: unknown,
   query: URLSearchParams,
 ): ValidationDetail[] {
   const operation = findOperation(method, segments);
@@ -317,7 +319,7 @@ const CAPTURE_SUBSCRIPTION = "POST /v1/billing/subscriptions/{id}/capture";
 function verdictOf(
   operation: Operation,
   segments: string[],
-  body: Json,
+  body: unknown,
   query: URLSearchParams,
 ): BodyVerdict {
   const details: ValidationDetail[] = [];
@@ -333,8 +335,11 @@ function verdictOf(
       operation.issues,
     );
     // The deserializer's refusal is the whole answer: sandbox reports no
-    // other field in the body and no path parameter beside it (#264, #662).
-    if (verdict.misplaced !== null) return verdict;
+    // other field in the body and no path parameter beside it (#264, #662,
+    // #707).
+    if (verdict.misplaced !== null || verdict.mistyped !== null) {
+      return verdict;
+    }
     details.push(...verdict.details);
     if (
       operation.id === CAPTURE_SUBSCRIPTION &&
@@ -344,7 +349,7 @@ function verdictOf(
       // ./schema.ts), so this rule reads that same text: `-1e-7` is refused
       // by the pattern as "-1e-7" and is not greater than zero either.
       // Numbers only; a boolean's pairing was never measured.
-      const value = asObject(body.amount).value;
+      const value = asObject(asObject(body).amount).value;
       const amount = captureAmount(
         typeof value === "number" ? String(value) : value,
       );
@@ -390,7 +395,7 @@ function verdictOf(
     );
   }
 
-  return { details, misplaced: null };
+  return { details, misplaced: null, mistyped: null };
 }
 
 /**
@@ -401,22 +406,33 @@ function verdictOf(
 export function specValidationFailure(
   method: string,
   segments: string[],
-  body: Json,
+  body: unknown,
   query: URLSearchParams,
 ): EmulatorResponse | null {
   const operation = findOperation(method, segments);
   if (!operation) return null;
   // By family otherwise: Orders v2's 400 is decorated with `encType`, every
-  // v1 family's with `method` (issue #218). See the LinkDecoration comment
-  // in lib/emulator/wire.ts (#264), and `deserializerRefusal` below for the
-  // v1 deserializer's `links: []`.
+  // v1 family's with `method` (issue #218). Payments v2 is route-specific
+  // (#732). See the LinkDecoration comment in lib/emulator/wire.ts (#264),
+  // and `deserializerRefusal` below for the v1 deserializer's `links: []`.
+  //
+  // Two measured deserializer classes bypass ordinary validation: a value
+  // the declared field type cannot read (#662, #732), and a body of the
+  // wrong JSON type (#707). A scalar where a structure belongs inside the
+  // body remains with the walker. See the LinkDecoration comment.
   const decoration =
     ROUTE_DECORATION[operation.id] ??
     (operation.id.includes("/v2/checkout/orders") ? "encType" : "method");
-  const { details, misplaced } = verdictOf(operation, segments, body, query);
-  return misplaced === null
+  const { details, misplaced, mistyped } = verdictOf(
+    operation,
+    segments,
+    body,
+    query,
+  );
+  const refused = misplaced ?? mistyped;
+  return refused === null
     ? validationError(details, decoration)
-    : deserializerRefusal(operation, misplaced, details, decoration);
+    : deserializerRefusal(operation, refused, details, decoration);
 }
 
 /** The one Payments v2 route whose deserializer answers in its own envelope. */
@@ -451,63 +467,49 @@ const ROUTE_DECORATION: Record<string, LinkDecoration> = {
 };
 
 /**
- * The deserializer's refusal of a value it could not read into the declared
- * type, in the envelope each family answers it with. `details` is its one
- * detail, MALFORMED_REQUEST_JSON for a structure or a fraction where a
+ * The deserializer's refusal, of a value the declared field type could not
+ * read or of the body's own JSON type, in the envelope each family answers
+ * it with. `MisplacedValue` and `MistypedBody` in
+ * lib/emulator/openapi/schema.ts carry the measured classes. A misplaced
+ * field is MALFORMED_REQUEST_JSON for a structure or fraction where a
  * boolean belongs, or INVALID_PARAMETER_VALUE for text no boolean is read
- * from; `MisplacedValue` in lib/emulator/openapi/schema.ts has the
- * measurements behind all three.
+ * from; a mistyped body is MALFORMED_REQUEST_JSON.
  *
  *   v1 families           `400 INVALID_REQUEST` with `links: []`, on every
  *                         probe for #662 (Catalog Products, Subscriptions,
- *                         Webhooks), as #264 measured on the deserializer's
+ *                         Webhooks), #707 (the same three and their patch
+ *                         routes), as #264 measured on the deserializer's
  *                         other refusals, and for a plan's
  *                         `quantity_supported: "notbool"` (#732).
  *   Orders v2, Payments   `400 INVALID_REQUEST` KEEPING its
- *   v2                    `information_link`, measured on both for #662
- *                         and #732, with the route's usual decoration.
- *   the capture refund    `400 VALIDATION_ERROR`, verbatim from sandbox for
- *                         `note_to_payer: []`, `custom_id: []`,
- *                         `amount.currency_code: []` and a platform fee's
- *                         `currency_code: {}` (#662): Jackson's own message,
- *                         the field as a dotted path with an array index
- *                         spelled `null`
- *                         (`payment_instruction.platform_fees.null.amount.currency_code`),
- *                         and a bare-string `information_link`. The
- *                         authorization capture on the same family answers
- *                         the INVALID_REQUEST above, so this is the route's
- *                         and not the family's. The refund declares no
- *                         boolean, so a structure is all it can refuse here.
+ *   v2                    `information_link`, measured on both for #662,
+ *                         #707 and #732, with the route's usual decoration.
+ *   the capture refund    `400 VALIDATION_ERROR`, Jackson's own message
+ *                         verbatim from sandbox (`refundIssue`), and a
+ *                         bare-string `information_link`. A field-level
+ *                         structure names its dotted path (#662); a body of
+ *                         the wrong JSON type names what Jackson met (#707).
+ *                         The authorization capture on the same family
+ *                         answers the INVALID_REQUEST above, so this is the
+ *                         route's and not the family's. The refund declares
+ *                         no boolean, so it has no boolean refusal here.
  *
  * Invoicing v2 and Vault v3 refuse the sandbox account 403 before
  * validation; they keep their link by inference from the other v2 family.
  */
 function deserializerRefusal(
   operation: Operation,
-  misplaced: MisplacedValue,
+  refused: MisplacedValue | MistypedBody,
   details: ValidationDetail[],
   decoration: LinkDecoration,
 ): EmulatorResponse {
-  if (
-    operation.id === CAPTURE_REFUND &&
-    (misplaced.sent === "array" || misplaced.sent === "object")
-  ) {
-    const token =
-      misplaced.sent === "array"
-        ? "Array value (token `JsonToken.START_ARRAY`)"
-        : "Object value (token `JsonToken.START_OBJECT`)";
+  const refund = operation.id === CAPTURE_REFUND ? refundIssue(refused) : null;
+  if (refund !== null) {
     return {
       status: 400,
       body: {
         name: "VALIDATION_ERROR",
-        details: [
-          {
-            field: misplaced.path
-              .map((step) => (typeof step === "number" ? "null" : step))
-              .join("."),
-            issue: `Cannot deserialize value of type \`java.lang.String\` from ${token}`,
-          },
-        ],
+        details: [refund],
         message: "Invalid request. See details.",
         information_link:
           "https://developer.paypal.com/docs/api/payments/#errors",
@@ -519,6 +521,143 @@ function deserializerRefusal(
     details,
     operation.template[0] === "v1" ? null : decoration,
   );
+}
+
+/** The refund's request type, as Jackson names it. */
+const REFUND_REQUEST = "`com.paypal.merchant.payment.model.v2.RefundRequest`";
+
+/**
+ * The capture refund's one `VALIDATION_ERROR` detail: Jackson's message,
+ * verbatim from sandbox, and the field as a dotted path.
+ *
+ * A misplaced structure (#662: `note_to_payer: []`, `custom_id: []`,
+ * `amount.currency_code: []` and a platform fee's `currency_code: {}`)
+ * names its field with an array index spelled `null`
+ * (`payment_instruction.platform_fees.null.amount.currency_code`). A
+ * mistyped body (#707) names the empty field and says what it met: `[]`
+ * and `[1]` are an Array value; `"x"`, `"it's"` and `"a\"b"` a String
+ * value quoted as decoded; `""` and `"  "` the same empty-String coercion;
+ * `true` and `false` a boolean value; `1` and `-3` an int, `9999999999` a
+ * long, `100000000000000000000` a BigInteger and `1.5` a double.
+ *
+ * Null when there is no measured message for it, and the caller sends the
+ * family's own envelope instead: an object or `null` as the whole body
+ * (the refund's body IS an object, and app/api/mock reads a `null` body as
+ * an absent one).
+ */
+function refundIssue(
+  refused: MisplacedValue | MistypedBody,
+): { field: string; issue: string } | null {
+  if ("path" in refused) {
+    const token =
+      refused.sent === "array"
+        ? "Array value (token `JsonToken.START_ARRAY`)"
+        : "Object value (token `JsonToken.START_OBJECT`)";
+    return {
+      field: refused.path
+        .map((step) => (typeof step === "number" ? "null" : step))
+        .join("."),
+      issue: `Cannot deserialize value of type \`java.lang.String\` from ${token}`,
+    };
+  }
+  const { sent } = refused;
+  if (Array.isArray(sent)) {
+    return {
+      field: "",
+      issue: `Cannot deserialize value of type ${REFUND_REQUEST} from Array value (token \`JsonToken.START_ARRAY\`)`,
+    };
+  }
+  if (typeof sent === "string" && sent.trim() === "") {
+    return {
+      field: "",
+      issue: `Cannot coerce empty String ("") to ${REFUND_REQUEST} value (but could if coercion was enabled using \`CoercionConfig\`)`,
+    };
+  }
+  const met = jacksonScalar(sent);
+  if (met === null) return null;
+  return {
+    field: "",
+    issue: `Cannot construct instance of ${REFUND_REQUEST} (although at least one Creator exists): no ${met.argument}-argument constructor/factory method to deserialize from ${met.value}`,
+  };
+}
+
+/**
+ * How Jackson names a JSON scalar it could not build an object from: the
+ * constructor argument it looked for, and the value as it prints it. A
+ * number is an `int` when it fits 32 bits, a `long` when it fits 64, a
+ * `BigInteger` beyond that, and a `double` when it has a fraction, which
+ * Java prints its own way (see javaDouble).
+ *
+ * Measured on the refund (#707), except where JSON.parse cannot see the
+ * text Jackson reads, so the emulator answers from the parsed value:
+ *
+ *   • A whole number Jackson reads as a double from its text is an
+ *     integer to JSON.parse. `1.0` and `1e2` are doubles to Jackson
+ *     (`1.0`, `100.0`, measured) and are named int here; `1e23` and
+ *     `1.7976931348623157e308` are doubles to Jackson (`1.0E23`,
+ *     `1.7976931348623157E308`, measured) and are named BigInteger here,
+ *     printed in full (`100000000000000000000000` and 309 digits).
+ *   • An integer past 2^53 arrives already rounded to a double. Sandbox
+ *     prints the digits sent (`9007199254740993`, and `9223372036854775807`
+ *     as a long, both measured). Here the first prints `9007199254740992`,
+ *     and Long.MAX_VALUE rounds up to 2^63, so it is named BigInteger and
+ *     prints `9223372036854776000` (toLocaleString prints the shortest
+ *     round-trip digits and pads with zeros). The digits below are the
+ *     double's, not the request's.
+ */
+function jacksonScalar(
+  sent: unknown,
+): { argument: string; value: string } | null {
+  if (typeof sent === "string") {
+    return { argument: "String", value: `String value ('${sent}')` };
+  }
+  if (typeof sent === "boolean") {
+    return {
+      argument: "boolean/Boolean",
+      value: `boolean value (${String(sent)})`,
+    };
+  }
+  if (typeof sent !== "number") return null;
+  if (!Number.isInteger(sent)) {
+    return {
+      argument: "double/Double",
+      value: `Number value (${javaDouble(sent)})`,
+    };
+  }
+  const argument =
+    sent >= -(2 ** 31) && sent < 2 ** 31
+      ? "int/Int"
+      : sent >= -(2 ** 63) && sent < 2 ** 63
+        ? "long/Long"
+        : "BigInteger";
+  // The parsed double written out in full, where String() would switch to
+  // `1e+21` past 10^21: its shortest round-trip digits padded with zeros
+  // (the request's digits only up to 2^53, see above).
+  const digits = sent.toLocaleString("en-US", { useGrouping: false });
+  return { argument, value: `Number value (${digits})` };
+}
+
+/**
+ * Java's `Double.toString` for a number with a fraction: plain decimal from
+ * 10^-3 up to 10^7, and otherwise its scientific form, which always carries
+ * a fraction digit and writes the exponent without a `+`. Measured on the
+ * refund (#707): `0.0001` is `1.0E-4`, `-0.0001` is `-1.0E-4`, `12345678.5`
+ * is `1.23456785E7`, `2e-7` is `2.0E-7`, and `0.002`, `0.1` stay plain.
+ * A whole number in scientific form never reaches this (see jacksonScalar).
+ *
+ * The digits are JavaScript's shortest round-trip digits, which matched
+ * every value measured; that Java's are the same everywhere is inferred
+ * (only JDK 19 and later guarantee shortest digits, JDK-4511638). One
+ * measured case differs: Java's minimum of two digits picks the closer
+ * two-digit value for Double.MIN_VALUE, so sandbox prints `5e-324` as
+ * `4.9E-324` where this prints `5.0E-324`.
+ */
+function javaDouble(value: number): string {
+  const magnitude = Math.abs(value);
+  if (magnitude >= 1e-3 && magnitude < 1e7) return String(value);
+  const [mantissa = "", exponent = ""] = value.toExponential().split("e");
+  const digits = mantissa.includes(".") ? mantissa : `${mantissa}.0`;
+  return `${digits}E${exponent.replace("+", "")}`;
 }
 
 /**

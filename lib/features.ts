@@ -517,6 +517,13 @@ export const FEATURES: Feature[] = [
     area: "Tooling & automation",
   },
   {
+    title: "Saved API workflows",
+    summary:
+      "Save a PayPal lifecycle as ordered requests, built from recorded calls or Explorer drafts, with {{variable}} values extracted from one answer for the next request, assertions on status, fields, response schema, latency and webhooks, a pause for buyer approval, and a retry from the first failure that resends each step's PayPal-Request-Id. Runs go through the recording proxy to the emulator or the sandbox, never live PayPal, and a run offline says which steps have only emulator evidence behind them.",
+    href: "/docs/workflows",
+    area: "Tooling & automation",
+  },
+  {
     title: "Sandbox test scenarios",
     summary:
       "PayPal's test cards, rejection triggers, 3D Secure cases and PayPal-Mock-Response codes, offered only on the endpoints PayPal documents them for, with the answer to expect before you send. One action inserts the values into an API Explorer request, and the recorded request links back to the scenario.",
