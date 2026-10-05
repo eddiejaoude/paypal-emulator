@@ -452,10 +452,11 @@ const CAPTURE_REFUND = "POST /v2/payments/captures/{capture_id}/refund";
  *                         (MISSING_REQUIRED_PARAMETER).
  *
  * This gate itself answers the two schema 400 rows above. A body of the
- * wrong top-level JSON type can also make the void or one of the three reads
- * earn the router's fallback 400 (#707). That fallback uses this same route
- * map, so those unmeasured answers carry `none`, by inference from each
- * route's measured 404 and the void's measured 422s. Sandbox's own answer
+ * wrong top-level JSON type can also make the void earn the router's fallback
+ * 400 (#707). That fallback uses this same route map, so the unmeasured answer
+ * carries `none`, by inference from the route's measured 404 and 422s. The
+ * three GET rows complete the family's route map but cannot reach the body
+ * fallback because `readBody` does not parse GET bodies. Sandbox's own answer
  * to an authorization capture's pattern, length and required refusals is a
  * different layer altogether (`INVALID_ARGUMENT` with Java field names and
  * no decoration either), which #795 tracks; until then the gate answers
@@ -565,6 +566,7 @@ function refundIssue(
   refused: MisplacedValue | MistypedBody,
 ): { field: string; issue: string } | null {
   if ("path" in refused) {
+    if (refused.sent !== "array" && refused.sent !== "object") return null;
     const token =
       refused.sent === "array"
         ? "Array value (token `JsonToken.START_ARRAY`)"
