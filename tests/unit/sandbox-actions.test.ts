@@ -13,12 +13,9 @@ vi.mock("next/headers", () => ({
   headers: async () => new Headers({ host: "127.0.0.1:2999" }),
 }));
 
-const {
-  ALL_SANDBOX_CONCURRENCY,
-  checkAllSandboxProfiles,
-  checkSandboxProfile,
-  syncSandboxProfile,
-} = await import("@/app/actions/sync");
+const { checkAllSandboxProfiles, checkSandboxProfile, syncSandboxProfile } =
+  await import("@/app/actions/sync");
+const { ALL_SANDBOX_CONCURRENCY } = await import("@/lib/sandbox-comparison");
 const { clearPayPalToken } = await import("@/lib/paypal-api");
 const { withDbEnv } = await import("@/lib/db");
 const { activeProfileIdSync, setConfig, ACTIVE_PROFILE_KEY } =

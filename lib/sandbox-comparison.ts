@@ -1,3 +1,6 @@
+/** Maximum profiles checked or synced concurrently by an all-sandbox action. */
+export const ALL_SANDBOX_CONCURRENCY = 2;
+
 import type { TransactionSearchFilters } from "@/lib/transaction-filters";
 import type { BillingPlan, PaymentTransaction, WebhookEndpoint } from "@/types";
 

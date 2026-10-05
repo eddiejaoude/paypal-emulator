@@ -96,6 +96,7 @@ import { seedOfflineData, ensureOfflineSeed } from "@/lib/emulator/seed";
 import { resumeSyncDueMs } from "@/lib/sync-status";
 import { nowIso } from "@/lib/now";
 import {
+  ALL_SANDBOX_CONCURRENCY,
   classifyComparable,
   comparablePlan,
   comparableTransaction,
@@ -207,8 +208,6 @@ const FETCH_SYNC_DATA = {
     pinnedSandbox: boolean,
   ) => Promise<FetchedSyncData[K]>;
 };
-
-export const ALL_SANDBOX_CONCURRENCY = 2;
 
 export interface SandboxComparisonResult {
   success: boolean;
