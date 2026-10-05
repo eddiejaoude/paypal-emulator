@@ -159,8 +159,9 @@ const ENVELOPE_MESSAGES: Record<
 
 /**
  * The link decoration a mocked refusal inherits from its route. Payments v2
- * varies by route, so both its 422 and 404 envelopes must follow the same map
- * as refusals produced by the store. Orders v2 keeps the shared default.
+ * varies by route, so its 422 and linked 404, 401, 403, and 409 envelopes
+ * follow the same map as refusals produced by the store. The 401, 403, and
+ * 409 shapes are unmeasured. Orders v2 keeps the shared default.
  */
 const MOCK_ROUTE_DECORATION: Partial<Record<MockOperation, LinkDecoration>> = {
   "payments.authorizations.get": "none",
