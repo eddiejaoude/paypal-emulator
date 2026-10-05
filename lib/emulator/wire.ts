@@ -119,12 +119,13 @@ const ERROR_DOCS = "https://developer.paypal.com/api/rest/responses/";
  *     emulator still sends as `AUTHORIZATION_VOIDED` until #769), and the
  *     family's 404 on every route.
  *
- * `ROUTE_DECORATION` in lib/emulator/openapi/index.ts carries the two
- * Payments v2 400 rows; the rest of that family's gated routes serves no 400,
- * and lib/emulator/handlers/payments.ts sends its 404s and 422s with the
- * route's decoration. `MOCK_ROUTE_DECORATION` in lib/emulator/failures.ts
- * does the same on every Payments v2 route for its 422 and linked non-400
- * envelopes. `find-eligible-methods` is ungated: its
+ * `ROUTE_DECORATION` in lib/emulator/openapi/index.ts carries all six
+ * Payments v2 routes: the two gated schema 400s and the router's unmeasured
+ * wrong-top-level-body 400 on the void and reads use the same route rule as
+ * their measured 404s and 422s. lib/emulator/handlers/payments.ts sends its
+ * 404s and 422s with that decoration. `MOCK_ROUTE_DECORATION` in
+ * lib/emulator/failures.ts does the same on every Payments v2 route for its
+ * 422 and linked non-400 envelopes. `find-eligible-methods` is ungated: its
  * handler-owned `INVALID_REQUEST` 400s and its 422s keep the `method`
  * default, which its probe did not compare; its measured `VALIDATION_ERROR`
  * 400 carries a bare `information_link` and no `links` array (#619).
