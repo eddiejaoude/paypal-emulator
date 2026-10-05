@@ -338,6 +338,8 @@ export async function getApiLogs(limit = 100): Promise<ApiLogEntry[]> {
 //     share an id: an attempt and its retries;
 //   • debug id — idx_al_debug_id (debug_id), for the same reason: the value
 //     is one call's, so the equality is the selective half;
+//   • Studio log id — api_logs' primary key, for the exact row a workflow
+//     run linked from `x-studio-log-id` (#361);
 //   • time window — idx_al_created_at (created_at DESC), a range scan that
 //     already runs newest first, so only the id tie-break is sorted.
 //
@@ -493,6 +495,10 @@ function filterWhere(
   if (filter.requestId !== undefined) {
     clauses.push("request_id = ?");
     args.push(filter.requestId);
+  }
+  if (filter.log !== undefined) {
+    clauses.push("id = ?");
+    args.push(filter.log);
   }
   for (const ids of members) {
     clauses.push(`id IN (${ids.map(() => "?").join(", ")})`);

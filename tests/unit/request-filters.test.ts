@@ -78,6 +78,12 @@ describe("reading a filter from the URL", () => {
     ).toEqual({ resource: "5O190127" });
   });
 
+  it("keeps a workflow's recorded call id as an exact filter", () => {
+    expect(parseApiLogFilter({ log: "req-1-abc" })).toEqual({
+      log: "req-1-abc",
+    });
+  });
+
   it("keeps an error group handle only in the inbox's shape", () => {
     expect(parseApiLogFilter({ errorGroup: "0123456789abcdef" })).toEqual({
       errorGroup: "0123456789abcdef",
@@ -123,6 +129,7 @@ describe("writing a filter back to the URL", () => {
       errorCode: "INSTRUMENT_DECLINED",
       resource: "5O190127",
       kind: "order",
+      log: "req-1-abc",
     });
     const params = Object.fromEntries(
       new URLSearchParams(apiLogFilterQuery(filter)),

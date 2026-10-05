@@ -14,7 +14,7 @@ import {
 } from "@/lib/emulator/signature";
 import { eventBus, emitTransfer, REFRESH_UI } from "@/lib/event-bus";
 import { forbiddenOrigin } from "@/lib/request-origin";
-import { FORWARD_REQUEST_HEADERS } from "@/lib/proxy-headers";
+import { FORWARD_REQUEST_HEADERS, LOG_ID_HEADER } from "@/lib/proxy-headers";
 import { CASSETTE_MISS_STATUS, cassetteMissBody } from "@/lib/cassette";
 import {
   type CassetteHeaderValue,
@@ -272,6 +272,8 @@ async function handle(req: Request): Promise<Response> {
    */
   const sessionId = await activeRecordingId().catch(() => null);
 
+  /** The row every `record()` below writes, named on the answer too. */
+  const logId = `req-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   /**
    * The API Explorer test scenario this call was sent under (#351), from
    * Studio's own `x-studio-scenario` header. Like the session id it is
@@ -332,7 +334,7 @@ async function handle(req: Request): Promise<Response> {
       MAX_RESPONSE_BODY_STORED,
     );
     await addApiLog({
-      id: `req-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      id: logId,
       method: req.method,
       path: pathWithQuery,
       status: outcome.status,
@@ -487,7 +489,7 @@ async function handle(req: Request): Promise<Response> {
     await record({ status: 413, durationMs: 0, responseBody });
     return new NextResponse(responseBody, {
       status: 413,
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", [LOG_ID_HEADER]: logId },
     });
   }
   requestLogBody = bodyForLog(
@@ -537,6 +539,7 @@ async function handle(req: Request): Promise<Response> {
         headers: {
           "content-type": "application/json",
           "x-studio-verified-by": "studio-poll-signature",
+          [LOG_ID_HEADER]: logId,
         },
       });
     }
@@ -584,6 +587,7 @@ async function handle(req: Request): Promise<Response> {
       const headers: Record<string, string> = { ...hit.headers };
       setCassetteHeader(headers, "replay");
       noteUnreadableCassettes(headers);
+      headers[LOG_ID_HEADER] = logId;
       if (hit.status === 204 || bytes.byteLength === 0) {
         return new NextResponse(null, { status: hit.status, headers });
       }
@@ -605,6 +609,7 @@ async function handle(req: Request): Promise<Response> {
       });
       const headers: Record<string, string> = {
         "content-type": "application/json",
+        [LOG_ID_HEADER]: logId,
       };
       setCassetteHeader(headers, "miss");
       noteUnreadableCassettes(headers);
@@ -671,7 +676,7 @@ async function handle(req: Request): Promise<Response> {
           : "STUDIO_PROXY_ERROR",
         message,
       },
-      { status: 502 },
+      { status: 502, headers: { [LOG_ID_HEADER]: logId } },
     );
   }
   const durationMs = Date.now() - start;
@@ -693,6 +698,7 @@ async function handle(req: Request): Promise<Response> {
     const value = res.headers.get(name);
     if (value) responseHeaders[name] = value;
   }
+  responseHeaders[LOG_ID_HEADER] = logId;
 
   // A miss that fell through to the emulator is still an answer built in
   // replay mode, so it names the unreadable entries too: the request that

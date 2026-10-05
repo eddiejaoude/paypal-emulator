@@ -117,6 +117,11 @@ export interface ApiLogFilter {
   /** The PayPal-Request-Id the call was sent with, exactly. */
   requestId?: string;
   /**
+   * One recorded call by Studio's own row id. Workflow runs use this to link
+   * each step to the exact proxy row named by `x-studio-log-id` (#361).
+   */
+  log?: string;
+  /**
    * The handle the recurring-error inbox gave one group (#355): the calls
    * that group counted. A hash of the group's key, not an id a call carries.
    */
@@ -171,6 +176,7 @@ export const FILTER_KEYS = [
   "resource",
   "kind",
   "requestId",
+  "log",
   "errorGroup",
   "health",
   "from",
@@ -232,6 +238,7 @@ export function parseApiLogFilter(params: SearchParamsRecord): ApiLogFilter {
     resource,
     kind: resource && kind && isResourceKind(kind) ? kind : undefined,
     requestId: text("requestId"),
+    log: text("log"),
     // A handle that is not the inbox's shape is dropped rather than looked
     // up, the same as an unknown kind.
     errorGroup:
@@ -287,10 +294,10 @@ export function hasApiLogFilter(filter: ApiLogFilter): boolean {
 /**
  * The lookup the page describes in its own header, with the links that belong
  * to it, rather than as a chip: the one id a payment timeline, a journey, a
- * Correlation panel or the recurring-error inbox links here with, or the one
- * count the Health page links here with. A resource (with its kind) when
- * there is one, else a request id, else an error group, else a health count
- * (with its window).
+ * workflow run, a Correlation panel or the recurring-error inbox links here
+ * with, or the one count the Health page links here with. A resource (with
+ * its kind) when there is one, else a request id, else a log id, else an
+ * error group, else a health count (with its window).
  *
  * Exactly one, never two: with `?resource=` and `?requestId=` together the
  * header names the resource, so the request id is an ordinary chip the reader
@@ -300,9 +307,10 @@ export function hasApiLogFilter(filter: ApiLogFilter): boolean {
  */
 export function idLookup(
   filter: ApiLogFilter,
-): "resource" | "requestId" | "errorGroup" | "health" | undefined {
+): "resource" | "requestId" | "log" | "errorGroup" | "health" | undefined {
   if (filter.resource !== undefined) return "resource";
   if (filter.requestId !== undefined) return "requestId";
+  if (filter.log !== undefined) return "log";
   if (filter.errorGroup !== undefined) return "errorGroup";
   if (filter.health !== undefined) return "health";
   return undefined;
@@ -344,6 +352,7 @@ export const FILTER_LABELS: Record<ApiLogFilterKey, string> = {
   resource: "Resource ID",
   kind: "Resource kind",
   requestId: "PayPal-Request-Id",
+  log: "Recorded call",
   errorGroup: "Error group",
   health: "Health count",
   from: "From",

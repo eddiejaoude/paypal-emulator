@@ -116,6 +116,13 @@ const ALLOWED: Readonly<Record<string, string>> = {
   removeCassette: "deletes a cassette file, which is not the database",
   saveCatalogAction: "writes paypal.catalog.ts, the developer's source file",
   toggleMcp: "stores whether the MCP endpoint answers",
+  // Workflow authoring (#361): a definition is a file in <data dir>/workflows,
+  // not a database row, and none of these sends anything.
+  createWorkflow: "writes one workflow file; the database is untouched",
+  saveWorkflowDefinition:
+    "rewrites one workflow file; the database is untouched",
+  addStepToWorkflow:
+    "reads one recorded call and appends it to a workflow file; nothing is sent",
 };
 
 const ACTIONS_DIR = "app/actions";

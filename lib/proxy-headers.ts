@@ -45,3 +45,13 @@ export const FORWARD_REQUEST_HEADERS = [
 ] as const;
 
 export type ForwardedRequestHeader = (typeof FORWARD_REQUEST_HEADERS)[number];
+
+/**
+ * The RESPONSE header naming the API Requests row a proxied call was recorded
+ * as, on every answer the proxy records. A saved workflow (#361) links each
+ * step's result to exactly the row its call produced, including a GET that
+ * carries no PayPal-Request-Id to match on. Studio's own id, never sent to
+ * the target: it names a local row, the way `x-studio-cassette` names a
+ * local file. Here rather than in the route for the reason above.
+ */
+export const LOG_ID_HEADER = "x-studio-log-id";

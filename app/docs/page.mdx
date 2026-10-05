@@ -37,6 +37,7 @@ Using `/api/paypal` (the [recording proxy](/docs/api-proxy)) means every call yo
 | **Recording proxy**    | One base URL for every mode, with every request/response recorded ([details](/docs/api-proxy))                                                                                                                                                                                                                                                                                                   |
 | **Recorded journeys**  | One real checkout recorded through the proxy, read back as six steps that each name the evidence which settled them ([details](/docs/journeys))                                                                                                                                                                                                                                                  |
 | **API Explorer**       | Every operation PayPal publishes for those ten APIs, as a form built from their own OpenAPI documents, sent at whichever target is set ([details](/docs/api-explorer))                                                                                                                                                                                                                           |
+| **Workflows**          | Your own saved sequence of requests, with values carried between steps, assertions on every answer and a pause for buyer approval, rerun against either target ([details](/docs/workflows))                                                                                                                                                                                                      |
 
 ## The seeded dataset
 
@@ -57,6 +58,7 @@ A runnable application, not a snippet: `examples/nextjs-checkout` is a separate 
 - [Compatibility evidence](/docs/compatibility): what is actually known about each operation the emulator serves, one row each, with what validates the request, which differences are deliberate, and the last sandbox comparison
 - [Tunnel, forwarding & verification](/docs/webhooks): testing your webhook handler for real
 - [Recorded journeys](/docs/journeys): record one checkout through the proxy, then read back what each step proves and what it leaves out
+- [Workflows](/docs/workflows): save a create, approve, capture and refund sequence once, with assertions on every answer, and run it again against either target
 - [Command palette](/docs/command-palette): ⌘K reaches every page, developer action and record without touching the sidebar
 - [Keyboard shortcuts](/docs/keyboard): the `g`-then-letter, `j`/`k` and `?` bindings the whole dashboard answers to
 - [Catalog-as-code](/docs/catalog): commit your products and billing plans to your repo, then make any environment match the file

@@ -164,6 +164,35 @@ describe("the PayPal-Request-Id a call carried", () => {
   });
 });
 
+describe("one call by its own row id", () => {
+  it("answers exactly that call, and nothing once it is gone or paged past", async () => {
+    // The link a workflow run gives each step (#361): the proxy names the
+    // row in x-studio-log-id, and a GET step carries no request id to match.
+    const { addApiLog, getApiLogPage } = await import("@/lib/api-log-store");
+    await addApiLog(recorded({ id: "REQ-THE-ONE" }));
+    await addApiLog(recorded({ id: "REQ-ANOTHER" }));
+
+    const page = await getApiLogPage(
+      { log: "REQ-THE-ONE" },
+      { limit: 20, offset: 0 },
+    );
+    expect(page).toMatchObject({ total: 1 });
+    expect(page.logs.map((log) => log.id)).toEqual(["REQ-THE-ONE"]);
+
+    const past = await getApiLogPage(
+      { log: "REQ-THE-ONE" },
+      { limit: 20, offset: 20 },
+    );
+    expect(past).toEqual({ logs: [], total: 1 });
+
+    const pruned = await getApiLogPage(
+      { log: "REQ-PRUNED" },
+      { limit: 20, offset: 0 },
+    );
+    expect(pruned).toEqual({ logs: [], total: 0 });
+  });
+});
+
 describe("the calls that named a resource", () => {
   it("returns every call that named the id, newest first, with the total", async () => {
     // Three calls, one order: the create that succeeded and the capture name

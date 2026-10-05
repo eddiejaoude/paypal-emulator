@@ -218,6 +218,42 @@ export function IconExplorer() {
     </svg>
   );
 }
+/**
+ * Workflows: one step leading into the next, joined by an arrow. Not
+ * the Journeys glyph: a journey is a record of what happened, a workflow is
+ * a sequence the developer runs.
+ */
+export function IconWorkflows() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden>
+      <rect
+        x="1.5"
+        y="1.5"
+        width="5"
+        height="4"
+        rx="1"
+        stroke="currentColor"
+        strokeWidth="1.5"
+      />
+      <rect
+        x="9.5"
+        y="10.5"
+        width="5"
+        height="4"
+        rx="1"
+        stroke="currentColor"
+        strokeWidth="1.5"
+      />
+      <path
+        d="M4 5.5v3.5a1.5 1.5 0 0 0 1.5 1.5h4M8 9l1.5 1.5L8 12"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
 export function IconAccounts() {
   return (
     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden>
