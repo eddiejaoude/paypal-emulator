@@ -56,25 +56,15 @@ function only(container: HTMLElement): Element {
   return el;
 }
 
-/**
- * One `<prefix>-<family>-<step>` colour layer of a class string. Only colour
- * classes go to `colorLayer`, which takes the first `text-*` it meets: these
- * chips lead with `text-[10px]` and the card with `text-sm`, both sizes.
- */
-function layer(classes: string, prefix: "border" | "bg" | "text") {
-  const colours = classes.split(/\s+/).filter((cls) => COLOUR.test(cls));
-  return colorLayer(colours.join(" "), prefix);
-}
-
 /** `bg-*` composited over `backdrop`, the way the browser paints it. */
 function fill(classes: string, backdrop: Rgb): Rgb {
-  const { shade, alpha } = layer(classes, "bg");
+  const { shade, alpha } = colorLayer(classes, "bg");
   return over(srgb(shade), backdrop, alpha);
 }
 
 /** `text-*` composited over `bg`, honouring a slash opacity on the text. */
 function ink(classes: string, bg: Rgb): Rgb {
-  const { shade, alpha } = layer(classes, "text");
+  const { shade, alpha } = colorLayer(classes, "text");
   return over(srgb(shade), bg, alpha);
 }
 
@@ -89,9 +79,10 @@ describe("environment hues (#270)", () => {
       // All three layers, so a chip that dropped its border or fill is not
       // passed on the strength of its text alone.
       for (const prefix of ["border", "bg", "text"] as const) {
-        expect(layer(chip.className, prefix).shade, `${env} ${prefix}`).toMatch(
-          new RegExp(`^${FAMILY[env]}-\\d+$`),
-        );
+        expect(
+          colorLayer(chip.className, prefix).shade,
+          `${env} ${prefix}`,
+        ).toMatch(new RegExp(`^${FAMILY[env]}-\\d+$`));
       }
       cleanup();
     }

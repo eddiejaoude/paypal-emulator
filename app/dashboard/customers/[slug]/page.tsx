@@ -14,6 +14,7 @@ import {
 } from "@/lib/format";
 import { Badge } from "@/components/ui/badge";
 import { PaymentProvenanceChip } from "@/components/dashboard/payment-provenance";
+import { TimelineKindPill } from "@/components/dashboard/timeline-kind-pill";
 import { StatCard } from "@/components/ui/stat-card";
 import { EmptyRow, EmptyPanel } from "@/components/ui/empty-state";
 import { isOrder, paypalIdFor } from "@/types";
@@ -46,12 +47,6 @@ const LABEL: Record<CustomerTimelineEvent["color"], string> = {
   blue: "text-blue-400",
   orange: "text-orange-400",
   zinc: "text-zinc-400",
-};
-
-const KIND_PILL: Record<CustomerTimelineEvent["kind"], string> = {
-  payment: "border-zinc-800   bg-zinc-900   text-zinc-400",
-  subscription: "border-blue-900/60  bg-blue-950/30  text-blue-500",
-  webhook: "border-purple-900/60 bg-purple-950/30 text-purple-500",
 };
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -294,11 +289,7 @@ export default async function CustomerDetailPage({ params }: PageProps) {
                     <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-0.5">
                       <div className="flex flex-wrap items-center gap-2">
                         {/* Kind pill */}
-                        <span
-                          className={`rounded border px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wider ${KIND_PILL[ev.kind]}`}
-                        >
-                          {ev.kind}
-                        </span>
+                        <TimelineKindPill kind={ev.kind} />
 
                         {/* Label — link if href present */}
                         {ev.href ? (
