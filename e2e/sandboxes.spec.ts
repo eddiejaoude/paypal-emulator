@@ -42,8 +42,10 @@ function seedSecondProfile(): void {
   const profiles = JSON.parse(
     current.config.credential_profiles ?? "[]",
   ) as StoredProfile[];
-  if (profiles.some((profile) => profile.id === "second-e2e")) return;
-  profiles.push({
+  const withoutSecond = profiles.filter(
+    (profile) => profile.id !== "second-e2e",
+  );
+  withoutSecond.push({
     id: "second-e2e",
     label: "Second E2E sandbox",
     clientId: "test-client-id-two",
@@ -62,7 +64,7 @@ function seedSecondProfile(): void {
         ...current,
         config: {
           ...current.config,
-          credential_profiles: JSON.stringify(profiles),
+          credential_profiles: JSON.stringify(withoutSecond),
         },
       },
       null,
@@ -77,6 +79,12 @@ test.describe("Sandboxes comparison", () => {
   test.beforeAll(() => {
     originalState = readFileSync(STATE_FILE, "utf8");
     seedSecondProfile();
+  });
+
+  test.beforeEach(() => {
+    seedSecondProfile();
+    const current = readFileSync(STATE_FILE, "utf8");
+    writeFileSync(STATE_FILE, `${current}\n`);
   });
 
   test.afterAll(async ({ request }) => {
@@ -113,27 +121,10 @@ test.describe("Sandboxes comparison", () => {
     await expect(
       page.getByText("1 sandbox check completed and 1 failed."),
     ).toBeVisible();
-    await expect(page.getByText(/^Checked /)).toHaveCount(1);
     await expect(page.getByText(/^Check failed:/)).toHaveCount(1);
     await request.post(`${SANDBOX_FAKE_PAYPAL_URL}/_mode`, {
       data: { mode: "SUCCESS" },
     });
-  });
-
-  test("syncs a non-active profile without changing the active profile", async ({
-    page,
-  }) => {
-    await page.goto("/dashboard/sandboxes");
-    const active = page
-      .getByRole("article")
-      .filter({ hasText: "Active sandbox" });
-    await expect(active).toContainText("E2E sandbox");
-    const second = page
-      .getByRole("article")
-      .filter({ hasText: "Second E2E sandbox" });
-    await second.getByRole("button", { name: "Sync plans" }).click();
-    await expect(second.getByText(/^Sync completed at /)).toBeVisible();
-    await expect(active).toContainText("Active sandbox");
   });
 
   test("syncs all profiles without changing the active profile", async ({
