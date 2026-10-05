@@ -19,9 +19,14 @@ import {
 } from "@/lib/emulator/auth";
 import { CERT_PATH } from "@/lib/emulator/cert";
 import { asObject, notFound, type EmulatorResponse } from "@/lib/emulator/wire";
-import { documentedBody, specValidationFailure } from "@/lib/emulator/openapi";
+import {
+  documentedBody,
+  findOperation,
+  operationLinkDecoration,
+  specValidationFailure,
+} from "@/lib/emulator/openapi";
 import { MALFORMED_BODY } from "@/lib/emulator/openapi/schema";
-import { invalid, validationFailure } from "@/lib/emulator/validate";
+import { invalid, invalidRequest } from "@/lib/emulator/validate";
 import { mockResponseFailure } from "@/lib/emulator/failures";
 import { handleToken } from "@/lib/emulator/handlers/oauth";
 import {
@@ -249,8 +254,10 @@ export async function handleEmulatorRequest(
   // detail in its own VALIDATION_ERROR envelope, which every Payouts
   // refusal here already differs on.
   if (sent === null || typeof sent !== "object") {
-    return validationFailure(
-      invalid("MALFORMED_REQUEST_JSON", "/", MALFORMED_BODY),
+    const operation = findOperation(method, segments);
+    return invalidRequest(
+      [invalid("MALFORMED_REQUEST_JSON", "/", MALFORMED_BODY)],
+      operation === null ? "method" : operationLinkDecoration(operation),
     );
   }
   // What the handlers see of an accepted body: the fields PayPal's document

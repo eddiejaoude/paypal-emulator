@@ -420,9 +420,7 @@ export function specValidationFailure(
   // the declared field type cannot read (#662, #732), and a body of the
   // wrong JSON type (#707). A scalar where a structure belongs inside the
   // body remains with the walker. See the LinkDecoration comment.
-  const decoration =
-    ROUTE_DECORATION[operation.id] ??
-    (operation.id.includes("/v2/checkout/orders") ? "encType" : "method");
+  const decoration = operationLinkDecoration(operation);
   const { details, misplaced, mistyped } = verdictOf(
     operation,
     segments,
@@ -453,18 +451,36 @@ const CAPTURE_REFUND = "POST /v2/payments/captures/{capture_id}/refund";
  *                         with no `currency_code`
  *                         (MISSING_REQUIRED_PARAMETER).
  *
- * The family's other routes cannot earn this 400: the void and the three
- * reads publish no body and a bare string id, so the gate passes them and
- * a missing id is `notFound`'s 404. Sandbox's own answer to an
- * authorization capture's pattern, length and required refusals is a
+ * This gate itself answers the two schema 400 rows above. A body of the
+ * wrong top-level JSON type can also make the void or one of the three reads
+ * earn the router's fallback 400 (#707). That fallback uses this same route
+ * map, so those unmeasured answers carry `none`, by inference from each
+ * route's measured 404 and the void's measured 422s. Sandbox's own answer
+ * to an authorization capture's pattern, length and required refusals is a
  * different layer altogether (`INVALID_ARGUMENT` with Java field names and
  * no decoration either), which #795 tracks; until then the gate answers
  * them in the shape that route's deserializer refusals take.
  */
 const ROUTE_DECORATION: Record<string, LinkDecoration> = {
+  "GET /v2/payments/authorizations/{authorization_id}": "none",
   "POST /v2/payments/authorizations/{authorization_id}/capture": "encType",
+  "POST /v2/payments/authorizations/{authorization_id}/void": "none",
+  "GET /v2/payments/captures/{capture_id}": "none",
   [CAPTURE_REFUND]: "none",
+  "GET /v2/payments/refunds/{refund_id}": "none",
 };
+
+/**
+ * The information-link decoration for an operation's ordinary refusal.
+ * Exported for the router's wrong-top-level-body fallback, which runs after
+ * the spec gate but must answer with the same route decoration.
+ */
+export function operationLinkDecoration(operation: Operation): LinkDecoration {
+  return (
+    ROUTE_DECORATION[operation.id] ??
+    (operation.id.includes("/v2/checkout/orders") ? "encType" : "method")
+  );
+}
 
 /**
  * The deserializer's refusal, of a value the declared field type could not

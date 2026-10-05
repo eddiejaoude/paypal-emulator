@@ -168,6 +168,24 @@ describe("a scalar body", () => {
     },
   );
 
+  it("decorates an authorization void scalar refusal like the route", async () => {
+    // #707 did not probe this bodiless operation with a body, so the 400 is
+    // inferred from the route's measured 404 and 422 decoration (#732).
+    const answer = await send(
+      "v2/payments/authorizations/AUTH-NOPE/void",
+      '"x"',
+    );
+    expect(answer.status).toBe(400);
+    expect(answer.body.name).toBe("INVALID_REQUEST");
+    expect(answer.body.details).toEqual([MALFORMED]);
+    expect(answer.body.links).toEqual([
+      {
+        href: "https://developer.paypal.com/api/rest/responses/#error-INVALID_REQUEST",
+        rel: "information_link",
+      },
+    ]);
+  });
+
   it("is refused at / on a route the gate does not hold, not read as {}", async () => {
     // Payouts v1 is vendored with its gate off, so the router answers it.
     // An empty object here is refused field by field instead.
