@@ -11,8 +11,7 @@ import { test, expect } from "./support/coverage-fixture";
 const STATE_FILE = ".studio-sandbox/state.json";
 
 interface StoredState {
-  credential_profiles: string;
-  active_profile_id: string;
+  config: Record<string, string>;
   [key: string]: unknown;
 }
 
@@ -35,7 +34,9 @@ function state(): StoredState {
 
 function seedSecondProfile(): void {
   const current = state();
-  const profiles = JSON.parse(current.credential_profiles) as StoredProfile[];
+  const profiles = JSON.parse(
+    current.config.credential_profiles ?? "[]",
+  ) as StoredProfile[];
   if (profiles.some((profile) => profile.id === "second-e2e")) return;
   profiles.push({
     id: "second-e2e",
@@ -51,7 +52,17 @@ function seedSecondProfile(): void {
   });
   writeFileSync(
     STATE_FILE,
-    `${JSON.stringify({ ...current, credential_profiles: JSON.stringify(profiles) }, null, 2)}\n`,
+    `${JSON.stringify(
+      {
+        ...current,
+        config: {
+          ...current.config,
+          credential_profiles: JSON.stringify(profiles),
+        },
+      },
+      null,
+      2,
+    )}\n`,
   );
 }
 
