@@ -627,9 +627,8 @@ describe("PATCH /v2/checkout/orders/{id}/trackers/{tracker_id}", () => {
 
     // A `from` the gate used to refuse: applied, as sandbox applies it,
     // because no handler on this route reads the field. The patch targets
-    // `/items` rather than `/notify_payer` so the read-back
-    // can see it: the tracker wire shape carries the items and not the
-    // notify flag, so "applied" is checkable there and only there.
+    // `/items` rather than `/notify_payer` so the existing read-back
+    // assertion can see the nested replacement directly.
     const wrongTypedFrom = await call("PATCH", trackerPath, [
       { op: "replace", path: "/items", value: [{ name: "Patched" }], from: 42 },
     ]);

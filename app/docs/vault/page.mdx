@@ -130,7 +130,7 @@ and answers `COMPLETED` with the capture in the purchase unit. Intent
 `AUTHORIZE` authorizes it and answers `COMPLETED` with a `CREATED`
 authorization in the purchase unit, ready to capture or void through
 `/v2/payments/authorizations/{id}`. There is no `approve` link, because there
-is no buyer leg.
+is no buyer leg, and no `payer` on the order, because no PayPal account paid.
 
 Do not call `/v2/checkout/orders/{id}/authorize` after a card `AUTHORIZE`
 create. PayPal's
@@ -138,6 +138,13 @@ create. PayPal's
 shows that call, but sandbox refuses it with `422 ORDER_ALREADY_AUTHORIZED`
 because the create call already authorized (measured on 2026-10-02), and the
 emulator answers the same.
+
+The capture carries what sandbox's processor reports for an approved card:
+`processor_response` with `cvv_code: "M"`, `response_code: "0000"` and, when
+the request sent a `billing_address`, `avs_code: "A"`, plus the network's
+`network_transaction_reference` until the capture is refunded. Its
+`seller_protection` is `NOT_ELIGIBLE`: Seller Protection covers PayPal wallet
+payments, not cards.
 
 Three things can happen instead, all of them PayPal's own behaviour:
 

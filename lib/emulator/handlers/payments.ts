@@ -29,6 +29,7 @@ import {
   authorizationStatusFor,
   captureFor,
   captureStatusFor,
+  payeeFor,
 } from "@/lib/emulator/handlers/payment-objects";
 import {
   asObject,
@@ -124,7 +125,10 @@ export async function handleCaptureAuthorization(
       customer: order.customer,
       captureId,
     });
-    return { status: 201, body: await captureFor(order, "DECLINED") };
+    return {
+      status: 201,
+      body: await captureFor(order, "DECLINED", "authorization"),
+    };
   }
 
   await setPaymentStatus(order.id, "COMPLETED");
@@ -145,7 +149,10 @@ export async function handleCaptureAuthorization(
     ).catch(() => undefined);
   }
 
-  return { status: 201, body: await captureFor(order, "COMPLETED") };
+  return {
+    status: 201,
+    body: await captureFor(order, "COMPLETED", "authorization"),
+  };
 }
 
 /**
@@ -204,6 +211,11 @@ export async function handleVoidAuthorization(
  *   • amount > remaining    → 422 REFUND_AMOUNT_EXCEEDED
  *   • already fully refunded → 422 CAPTURE_FULLY_REFUNDED
  *   • capture still settling (eCheck) → 422 CAPTURE_STATUS_NOT_COMPLETED
+ *
+ * Every 422 here links its `information_link` with neither `method` nor
+ * `encType`, which is how sandbox answers this route (LinkDecoration in
+ * lib/emulator/wire.ts; the first two refusals are measured, the other two
+ * follow the route).
  */
 export async function handleRefundCapture(
   captureId: string,
@@ -225,12 +237,16 @@ export async function handleRefundCapture(
     return unprocessable(
       "CAPTURE_FULLY_REFUNDED",
       `Capture ${captureId} has already been fully refunded.`,
+      {},
+      "none",
     );
   }
   if (order.status === "PENDING_SETTLEMENT") {
     return unprocessable(
       "CAPTURE_STATUS_NOT_COMPLETED",
       `Cannot initiate a refund as capture ${captureId} is pending settlement (eCheck). Settle it first, then refund.`,
+      {},
+      "none",
     );
   }
   if (order.status !== "COMPLETED" && order.status !== "PARTIALLY_REFUNDED") {
@@ -254,6 +270,8 @@ export async function handleRefundCapture(
       return unprocessable(
         "CANNOT_BE_ZERO_OR_NEGATIVE",
         "The refund amount must be greater than zero.",
+        {},
+        "none",
       );
     }
     refundValue = roundMinorUnits(refundValue);
@@ -261,6 +279,8 @@ export async function handleRefundCapture(
       return unprocessable(
         "REFUND_AMOUNT_EXCEEDED",
         `The refund amount must be less than or equal to the capture amount that has not yet been refunded. Remaining: ${remaining.toFixed(2)} ${order.currency}.`,
+        {},
+        "none",
       );
     }
   }
@@ -322,7 +342,7 @@ export async function handleGetCapture(
   if (!order || !status) {
     return notFound(`Capture ${captureId} not found`);
   }
-  return { status: 200, body: await captureFor(order, status) };
+  return { status: 200, body: await captureFor(order, status, "payments") };
 }
 
 /**
@@ -372,6 +392,8 @@ export async function handleGetRefund(
       currency: order.currency,
       totalRefunded: refund.totalRefunded,
       createTime: order.createdAt,
+      // The merchant account the refund is paid from (RefundInput).
+      payer: payeeFor(order),
     }),
   };
 }
