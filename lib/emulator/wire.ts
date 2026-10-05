@@ -97,24 +97,45 @@ const ERROR_DOCS = "https://developer.paypal.com/api/rest/responses/";
 /**
  * How PayPal decorates the `information_link` on an error envelope — its own
  * inconsistency, mapped by two credentialed runs of the contract suite
- * (issue #218). The split is by API FAMILY, not by status:
+ * (issue #218). The split is by API FAMILY, not by status, apart from
+ * Payments v2, which splits by ROUTE (#732):
  *
- *   • `encType` — Orders v2's `400 INVALID_REQUEST`, and only that: it
+ *   • `encType` — Orders v2's `400 INVALID_REQUEST`, and everything
+ *     Payments v2's authorization capture refuses with a body: its 400
+ *     (`invoice_id: []`, `final_capture: "notbool"`) and its 422s
+ *     (`AUTHORIZATION_ALREADY_CAPTURED`, `AUTHORIZATION_VOIDED`), #732. It
  *     carries `"encType": "application/json"` and no `method`.
  *   • `method`  — everything else PayPal answered. Orders v2's own 404 and
  *     422, and EVERY v1 error including the 400s from
  *     `POST /v1/catalogs/products`, `POST /v1/billing/plans` and
  *     `POST /v1/billing/subscriptions`, carry `"method": "GET"`.
  *   • `none`    — the gateway's own 401 `AUTHENTICATION_FAILURE`, which
- *     never reaches the REST layer, carries neither. So do the refusals of
- *     `POST /v2/payments/captures/{id}/refund` measured so far: its 422
- *     CAPTURE_FULLY_REFUNDED and REFUND_AMOUNT_EXCEEDED (#693, 2026-10-01
- *     and 2026-10-02) and its validator's 400 (#732, which the emulator
- *     still decorates), where the same family's authorization capture and
- *     Orders v2's 422s carry a key. So on Payments v2 the split is by
- *     route: `handleRefundCapture` sends every 422 it answers bare, and so
- *     does the `PayPal-Mock-Response` simulator on that route
- *     (mockCodeFailure in lib/emulator/failures.ts).
+ *     never reaches the REST layer, carries neither, and so does the rest
+ *     of Payments v2 (#732): the capture refund's 400 (`amount.value:
+ *     "BOGUS"`, an over-long `invoice_id` or `note_to_payer`, an amount
+ *     with no `currency_code`) and its 422s (`REFUND_AMOUNT_EXCEEDED`,
+ *     `CANNOT_BE_ZERO_OR_NEGATIVE`, `CAPTURE_FULLY_REFUNDED`), the void's
+ *     422s (`PREVIOUSLY_CAPTURED`, and `PREVIOUSLY_VOIDED`, which the
+ *     emulator still sends as `AUTHORIZATION_VOIDED` until #769), and the
+ *     family's 404 on every route.
+ *
+ * `ROUTE_DECORATION` in lib/emulator/openapi/index.ts carries all six
+ * Payments v2 routes: the two gated schema 400s, the router's unmeasured
+ * wrong-top-level-body 400 on the void, and the three GET rows that complete
+ * the map but cannot receive body refusals because `readBody` in
+ * app/api/mock/[...path]/route.ts drops a GET body before the router runs.
+ * The void uses the same route rule as its measured 404s and 422s.
+ * lib/emulator/handlers/payments.ts sends its 404s and 422s with that
+ * decoration. `MOCK_ROUTE_DECORATION` in lib/emulator/failures.ts does the
+ * 422 and linked non-400 envelopes. `find-eligible-methods` is ungated: its
+ * handler-owned `INVALID_REQUEST` 400s and its 422s keep the `method`
+ * default, which its probe did not compare; its measured `VALIDATION_ERROR`
+ * 400 carries a bare `information_link` and no `links` array (#619).
+ * Each Payments v2 422 above was measured credentialed on 2026-10-02 on a
+ * card order sandbox created for the probe; the authorization capture's
+ * `AUTHORIZATION_DENIED` (#691) and the refund's
+ * `CAPTURE_STATUS_NOT_COMPLETED` were not, and take their route's decoration
+ * by inference.
  *
  * The rule above is by family because #218 probed missing and out-of-range
  * fields. It does NOT hold for a request whose BODY failed deserialisation:
@@ -142,17 +163,19 @@ const ERROR_DOCS = "https://developer.paypal.com/api/rest/responses/";
  * where a string belongs answers `MALFORMED_REQUEST_JSON` with `links: []`
  * on the v1 families (Catalog Products, Subscriptions, Webhooks), and with
  * the link KEPT on Orders v2 and Payments v2, so on those two the layer
- * does not decide the link.
+ * does not decide the link. #732 measured the same of a boolean field: a
+ * structure, a fraction or a string no boolean is read from
+ * (`quantity_supported: "notbool"`) is refused alone, with `links: []` on
+ * Subscriptions v1 and the link kept on Orders v2 and Payments v2.
  *
- * That direction is now answered as measured for string fields:
- * `misplacedStructure` in lib/emulator/openapi/schema.ts finds it before
- * the walker runs, and `deserializerRefusal` in lib/emulator/openapi/index.ts
- * sends a v1 family's answer with no link. The same direction on an
- * `integer`, `number` or `boolean` field (`total_cycles: []`) is
- * unmeasured and left to the walker, whose scalar cases push
- * `INVALID_PARAMETER_SYNTAX` with the family's link; `MisplacedStructure`
- * names that boundary. The first direction is not answered as measured
- * either: the walker's `object` and `array` cases push
+ * Both are now answered as measured: `misplacedValue` in
+ * lib/emulator/openapi/schema.ts finds them before the walker runs, and
+ * `deserializerRefusal` in lib/emulator/openapi/index.ts sends a v1
+ * family's answer with no link. The same direction on an `integer` or
+ * `number` field (`total_cycles: []`) is unmeasured and left to the walker,
+ * whose scalar cases push `INVALID_PARAMETER_SYNTAX` with the family's
+ * link; `MisplacedValue` names that boundary. The first direction is not
+ * answered as measured either: the walker's `object` and `array` cases push
  * `INVALID_PARAMETER_SYNTAX` for a value that is not one, and `detail()`
  * does not carry which case produced it, so the class is known where it is
  * detected and dropped before the envelope is built. The emulator
@@ -191,18 +214,16 @@ export function informationLink(
   };
 }
 
-/** PayPal's own wording when an id names nothing. */
-const INVALID_RESOURCE_ID_DESCRIPTION =
-  "Specified resource ID does not exist. Please check the resource ID and try again.";
-
 /**
  * PayPal-shaped 404. `message` says which id was wrong (more useful than
  * PayPal's generic sentence); `details[].issue` carries the machine-readable
- * INVALID_RESOURCE_ID an integration actually branches on.
+ * INVALID_RESOURCE_ID an integration actually branches on, with PayPal's own
+ * wording when an id names nothing. `decoration` is the family's (see
+ * `LinkDecoration`): Payments v2 sends `none`.
  */
 export function notFound(
   message: string,
-  description: string = INVALID_RESOURCE_ID_DESCRIPTION,
+  decoration: LinkDecoration = "method",
 ): EmulatorResponse {
   return {
     status: 404,
@@ -210,8 +231,14 @@ export function notFound(
       name: "RESOURCE_NOT_FOUND",
       message,
       debug_id: debugId(),
-      details: [{ issue: "INVALID_RESOURCE_ID", description }],
-      links: [informationLink("INVALID_RESOURCE_ID")],
+      details: [
+        {
+          issue: "INVALID_RESOURCE_ID",
+          description:
+            "Specified resource ID does not exist. Please check the resource ID and try again.",
+        },
+      ],
+      links: [informationLink("INVALID_RESOURCE_ID", decoration)],
     },
   };
 }
@@ -323,7 +350,8 @@ export interface UnprocessableDetail {
  * PayPal-shaped 422 carrying EVERY failing rule, with one `information_link`
  * per issue — how PayPal answers an order whose breakdown and whose item
  * totals are both wrong. An emulator that reported one at a time would make
- * an integration round-trip once per line of its cart.
+ * an integration round-trip once per line of its cart. `decoration` is the
+ * family's, or on Payments v2 the route's (see `LinkDecoration`).
  */
 export function unprocessableAll(
   details: UnprocessableDetail[],

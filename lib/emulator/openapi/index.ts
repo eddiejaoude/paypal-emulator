@@ -63,7 +63,7 @@ import {
 } from "@/lib/emulator/openapi/schema";
 import type {
   BodyVerdict,
-  MisplacedStructure,
+  MisplacedValue,
   MistypedBody,
   Schema,
   Schemas,
@@ -411,19 +411,16 @@ export function specValidationFailure(
 ): EmulatorResponse | null {
   const operation = findOperation(method, segments);
   if (!operation) return null;
-  // Orders v2's 400 is the one PayPal decorates with `encType`; every v1
-  // family sends `method` (issue #218). The matched operation names the
-  // family, so nothing here has to guess.
+  // By family otherwise: Orders v2's 400 is decorated with `encType`, every
+  // v1 family's with `method` (issue #218). Payments v2 is route-specific
+  // (#732). See the LinkDecoration comment in lib/emulator/wire.ts (#264),
+  // and `deserializerRefusal` below for the v1 deserializer's `links: []`.
   //
-  // One measured exception reproduced for two classes: PayPal sends no
-  // link at all when the request body failed deserialisation. The classes
-  // are threaded from the gate for a structure where a string belongs
-  // (#662) and for a body of the wrong JSON type (#707), and not yet for a
-  // scalar where a structure belongs inside the body. See the
-  // LinkDecoration comment in lib/emulator/wire.ts (#264).
-  const decoration = operation.id.includes("/v2/checkout/orders")
-    ? "encType"
-    : "method";
+  // Two measured deserializer classes bypass ordinary validation: a value
+  // the declared field type cannot read (#662, #732), and a body of the
+  // wrong JSON type (#707). A scalar where a structure belongs inside the
+  // body remains with the walker. See the LinkDecoration comment.
+  const decoration = operationLinkDecoration(operation);
   const { details, misplaced, mistyped } = verdictOf(
     operation,
     segments,
@@ -440,36 +437,86 @@ export function specValidationFailure(
 const CAPTURE_REFUND = "POST /v2/payments/captures/{capture_id}/refund";
 
 /**
- * The deserializer's refusal, of a structure where a string belongs or of
- * the body's own JSON type, in the envelope each family answers it with.
- * `details` is its one MALFORMED_REQUEST_JSON detail; `MisplacedStructure`
- * and `MistypedBody` in lib/emulator/openapi/schema.ts have the
- * measurements behind the name.
+ * The decoration on a gated 400's `information_link` where it goes by
+ * ROUTE rather than by family. Payments v2 is split, measured for #732
+ * (credentialed, on ids that name nothing):
+ *
+ *   the authorization     `encType`, like Orders v2: `invoice_id: []`
+ *   capture               (MALFORMED_REQUEST_JSON) and `final_capture:
+ *                         "notbool"` (INVALID_PARAMETER_VALUE).
+ *   the capture refund    no `method` and no `encType`: `amount.value:
+ *                         "BOGUS"` (INVALID_PARAMETER_SYNTAX),
+ *                         `invoice_id` and `note_to_payer` past their
+ *                         length (INVALID_STRING_LENGTH), and an amount
+ *                         with no `currency_code`
+ *                         (MISSING_REQUIRED_PARAMETER).
+ *
+ * This gate itself answers the two schema 400 rows above. A body of the
+ * wrong top-level JSON type can also make the void earn the router's fallback
+ * 400 (#707). That fallback uses this same route map, so the unmeasured answer
+ * carries `none`, by inference from the route's measured 404 and 422s. The
+ * three GET rows complete the family's route map but cannot reach the body
+ * fallback because `readBody` does not parse GET bodies. Sandbox's own answer
+ * to an authorization capture's pattern, length and required refusals is a
+ * different layer altogether (`INVALID_ARGUMENT` with Java field names and
+ * no decoration either), which #795 tracks; until then the gate answers
+ * them in the shape that route's deserializer refusals take.
+ */
+const ROUTE_DECORATION: Record<string, LinkDecoration> = {
+  "GET /v2/payments/authorizations/{authorization_id}": "none",
+  "POST /v2/payments/authorizations/{authorization_id}/capture": "encType",
+  "POST /v2/payments/authorizations/{authorization_id}/void": "none",
+  "GET /v2/payments/captures/{capture_id}": "none",
+  [CAPTURE_REFUND]: "none",
+  "GET /v2/payments/refunds/{refund_id}": "none",
+};
+
+/**
+ * The information-link decoration for an operation's ordinary refusal.
+ * Exported for the router's wrong-top-level-body fallback, which runs after
+ * the spec gate but must answer with the same route decoration.
+ */
+export function operationLinkDecoration(operation: Operation): LinkDecoration {
+  return (
+    ROUTE_DECORATION[operation.id] ??
+    (operation.id.includes("/v2/checkout/orders") ? "encType" : "method")
+  );
+}
+
+/**
+ * The deserializer's refusal, of a value the declared field type could not
+ * read or of the body's own JSON type, in the envelope each family answers
+ * it with. `MisplacedValue` and `MistypedBody` in
+ * lib/emulator/openapi/schema.ts carry the measured classes. A misplaced
+ * field is MALFORMED_REQUEST_JSON for a structure or fraction where a
+ * boolean belongs, or INVALID_PARAMETER_VALUE for text no boolean is read
+ * from; a mistyped body is MALFORMED_REQUEST_JSON.
  *
  *   v1 families           `400 INVALID_REQUEST` with `links: []`, on every
  *                         probe for #662 (Catalog Products, Subscriptions,
- *                         Webhooks) and #707 (the same three, and their
- *                         patch routes), as #264 measured on the
- *                         deserializer's other refusals.
+ *                         Webhooks), #707 (the same three and their patch
+ *                         routes), as #264 measured on the deserializer's
+ *                         other refusals, and for a plan's
+ *                         `quantity_supported: "notbool"` (#732).
  *   Orders v2, Payments   `400 INVALID_REQUEST` KEEPING its
- *   v2                    `information_link`, measured on both for #662 and
- *                         #707. The decoration is the family's usual one
- *                         here; sandbox's Payments v2 link carries `encType`
- *                         where this gate sends `method` on every Payments
- *                         v2 400, which #732 tracks.
+ *   v2                    `information_link`, measured on both for #662,
+ *                         #707 and #732, with the route's usual decoration.
  *   the capture refund    `400 VALIDATION_ERROR`, Jackson's own message
  *                         verbatim from sandbox (`refundIssue`), and a
- *                         bare-string `information_link`. The
- *                         authorization capture on the same family answers
- *                         the INVALID_REQUEST above, so this is the route's
- *                         and not the family's.
+ *                         bare-string `information_link`. A field-level
+ *                         structure names its dotted path (#662); a body of
+ *                         the wrong JSON type names what Jackson met (#707).
+ *                         The authorization capture on the same family
+ *                         answers the INVALID_REQUEST above, so this is the
+ *                         route's and not the family's. The refund declares
+ *                         no boolean, so it has no boolean refusal here.
  *
  * Invoicing v2 and Vault v3 refuse the sandbox account 403 before
  * validation; they keep their link by inference from the other v2 family.
  */
 function deserializerRefusal(
   operation: Operation,
-  refused: MisplacedStructure | MistypedBody,
+  refused: MisplacedValue | MistypedBody,
   details: ValidationDetail[],
   decoration: LinkDecoration,
 ): EmulatorResponse {
@@ -516,9 +563,10 @@ const REFUND_REQUEST = "`com.paypal.merchant.payment.model.v2.RefundRequest`";
  * an absent one).
  */
 function refundIssue(
-  refused: MisplacedStructure | MistypedBody,
+  refused: MisplacedValue | MistypedBody,
 ): { field: string; issue: string } | null {
   if ("path" in refused) {
+    if (refused.sent !== "array" && refused.sent !== "object") return null;
     const token =
       refused.sent === "array"
         ? "Array value (token `JsonToken.START_ARRAY`)"

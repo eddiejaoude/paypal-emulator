@@ -7,6 +7,7 @@ import {
   serverError,
   unprocessable,
   type EmulatorResponse,
+  type LinkDecoration,
 } from "@/lib/emulator/wire";
 import { invalid, validationFailure } from "@/lib/emulator/validate";
 import {
@@ -157,26 +158,30 @@ const ENVELOPE_MESSAGES: Record<
 };
 
 /**
- * The response one documented code names, built from its envelope.
- *
- * A 422 on the refund route links its `information_link` with no `method`,
- * as `handleRefundCapture` answers its own (LinkDecoration in
- * lib/emulator/wire.ts): the measurement is the route's, so a refusal the
- * header asks for there has the same link as one the store produces.
+ * The link decoration a mocked refusal inherits from its route. Payments v2
+ * varies by route, so its 422 and linked 404, 401, 403, and 409 envelopes
+ * follow the same map as refusals produced by the store. The 401, 403, and
+ * 409 shapes are unmeasured. Orders v2 keeps the shared default.
  */
+const MOCK_ROUTE_DECORATION: Partial<Record<MockOperation, LinkDecoration>> = {
+  "payments.authorizations.get": "none",
+  "payments.authorizations.capture": "encType",
+  "payments.authorizations.void": "none",
+  "payments.captures.get": "none",
+  "payments.captures.refund": "none",
+  "payments.refunds.get": "none",
+};
+
+/** The response one documented code names, built from its envelope. */
 function mockCodeFailure(
   entry: MockCode,
   code: string,
   operation: MockOperation,
 ): EmulatorResponse {
   if ("scenario" in entry) return scenarioFailure(entry.scenario);
+  const decoration = MOCK_ROUTE_DECORATION[operation] ?? "method";
   if (entry.envelope === "UNPROCESSABLE_ENTITY") {
-    return unprocessable(
-      code,
-      entry.description,
-      {},
-      operation === "payments.captures.refund" ? "none" : "method",
-    );
+    return unprocessable(code, entry.description, {}, decoration);
   }
   if (entry.envelope === "INVALID_REQUEST") {
     // The 400 envelope is validate.ts's, so a mocked schema failure is
@@ -196,7 +201,7 @@ function mockCodeFailure(
       message: ENVELOPE_MESSAGES[entry.envelope],
       debug_id: debugId(),
       details: [{ issue: code, description: entry.description }],
-      links: [informationLink(code)],
+      links: [informationLink(code, decoration)],
     },
   };
 }

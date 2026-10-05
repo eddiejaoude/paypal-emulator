@@ -77,8 +77,13 @@ export async function handleCaptureAuthorization(
   const order = await orderForAuthorization(authorizationId);
   // No AUTHORIZED order behind this id → the authorization doesn't exist.
   if (!order || order.status === "PENDING" || order.status === "APPROVED") {
-    return notFound(`Authorization ${authorizationId} not found`);
+    return notFound(`Authorization ${authorizationId} not found`, "none");
   }
+  // Each 422 on this route carries its link with `encType`, as its 400 does
+  // (`LinkDecoration` in lib/emulator/wire.ts): measured for #732 on
+  // `AUTHORIZATION_VOIDED` and `AUTHORIZATION_ALREADY_CAPTURED`;
+  // `AUTHORIZATION_DENIED` takes the route's decoration by inference.
+  //
   // Measured 2026-10-02 (#691) on a card AUTHORIZE order whose card carried
   // `CCREJECT-REFUSED`: sandbox refuses to capture the DENIED authorization
   // with this 422.
@@ -86,18 +91,24 @@ export async function handleCaptureAuthorization(
     return unprocessable(
       "AUTHORIZATION_DENIED",
       `Authorization ${authorizationId} was denied by the card processor, so there is nothing to capture. Ask the buyer for another card and create a new order.`,
+      {},
+      "encType",
     );
   }
   if (order.status === "VOIDED") {
     return unprocessable(
       "AUTHORIZATION_VOIDED",
       `Authorization ${authorizationId} has been voided and can no longer be captured.`,
+      {},
+      "encType",
     );
   }
   if (order.status !== "AUTHORIZED") {
     return unprocessable(
       "AUTHORIZATION_ALREADY_CAPTURED",
       `Authorization ${authorizationId} has already been captured.`,
+      {},
+      "encType",
     );
   }
 
@@ -164,7 +175,7 @@ export async function handleVoidAuthorization(
 ): Promise<EmulatorResponse> {
   const order = await orderForAuthorization(authorizationId);
   if (!order || order.status === "PENDING" || order.status === "APPROVED") {
-    return notFound(`Authorization ${authorizationId} not found`);
+    return notFound(`Authorization ${authorizationId} not found`, "none");
   }
   // Measured 2026-10-02 (#691): sandbox answers a void of a DENIED
   // authorization `400 TRANSACTION_REFUSED` in the legacy envelope, the code
@@ -178,16 +189,24 @@ export async function handleVoidAuthorization(
       `Authorization ${authorizationId} was denied by the card processor, so no funds are reserved and there is nothing to void.`,
     );
   }
+  // This route's 422s carry their link with neither `method` nor `encType`
+  // (`LinkDecoration` in lib/emulator/wire.ts, measured for #732). Sandbox
+  // names the second void `PREVIOUSLY_VOIDED`; it is sent here as
+  // `AUTHORIZATION_VOIDED` until #769.
   if (order.status === "VOIDED") {
     return unprocessable(
       "AUTHORIZATION_VOIDED",
       `Authorization ${authorizationId} has already been voided.`,
+      {},
+      "none",
     );
   }
   if (order.status !== "AUTHORIZED") {
     return unprocessable(
       "PREVIOUSLY_CAPTURED",
       `Authorization ${authorizationId} has been captured and can no longer be voided.`,
+      {},
+      "none",
     );
   }
 
@@ -230,9 +249,14 @@ export async function handleRefundCapture(
   const order = orderId ? await getOrderById(orderId) : null;
   if (!order) {
     // Real PayPal 404s an unknown capture id rather than faking success.
-    return notFound(`Capture ${captureId} not found`);
+    return notFound(`Capture ${captureId} not found`, "none");
   }
 
+  // This route's 422s carry their link with neither `method` nor `encType`
+  // (`LinkDecoration` in lib/emulator/wire.ts): measured for #624 and #732
+  // on `CAPTURE_FULLY_REFUNDED`, `CANNOT_BE_ZERO_OR_NEGATIVE` and
+  // `REFUND_AMOUNT_EXCEEDED`; `CAPTURE_STATUS_NOT_COMPLETED` takes the
+  // route's decoration by inference.
   if (order.status === "REFUNDED") {
     return unprocessable(
       "CAPTURE_FULLY_REFUNDED",
@@ -252,6 +276,7 @@ export async function handleRefundCapture(
   if (order.status !== "COMPLETED" && order.status !== "PARTIALLY_REFUNDED") {
     return notFound(
       `Capture ${captureId} not found: order ${order.id} is ${order.status}, so nothing was captured.`,
+      "none",
     );
   }
 
@@ -340,7 +365,7 @@ export async function handleGetCapture(
   const order = orderId ? await getOrderById(orderId) : null;
   const status = order ? captureStatusFor(order) : null;
   if (!order || !status) {
-    return notFound(`Capture ${captureId} not found`);
+    return notFound(`Capture ${captureId} not found`, "none");
   }
   return { status: 200, body: await captureFor(order, status, "payments") };
 }
@@ -355,7 +380,7 @@ export async function handleGetAuthorization(
   const order = await orderForAuthorization(authorizationId);
   const status = order ? authorizationStatusFor(order) : null;
   if (!order || !status) {
-    return notFound(`Authorization ${authorizationId} not found`);
+    return notFound(`Authorization ${authorizationId} not found`, "none");
   }
   return { status: 200, body: authorizationFor(order, status) };
 }
@@ -376,11 +401,12 @@ export async function handleGetRefund(
 ): Promise<EmulatorResponse> {
   const refund = parseRefundId(refundId);
   const order = refund ? await getOrderById(refund.orderId) : null;
-  if (!refund || !order) return notFound(`Refund ${refundId} not found`);
+  if (!refund || !order)
+    return notFound(`Refund ${refundId} not found`, "none");
 
   // A window the capture never reached is a refund that never happened.
   if ((order.refundedAmount ?? 0) + 0.001 < refund.totalRefunded) {
-    return notFound(`Refund ${refundId} not found`);
+    return notFound(`Refund ${refundId} not found`, "none");
   }
 
   return {
