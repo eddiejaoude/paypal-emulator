@@ -660,7 +660,7 @@ const TRACKER_PATCH_RUN_624: SandboxComparison = {
  * it was written on: the emulator served nothing there, so the run compared
  * sandbox's answers with what the handler was then built to answer. A fourth
  * and a fifth round, in PR #699's review, measured the bodies the first
- * three left out.
+ * three left out, and a sixth (#706) the account-details path.
  */
 const ELIGIBILITY_PROBE: SandboxComparison = {
   kind: "compared",
@@ -682,9 +682,17 @@ const ELIGIBILITY_PROBE: SandboxComparison = {
     "value beside each other layer's refusal, which it answers last, a " +
     "null or scalar body, which Studio's route reads as {} (#707), and " +
     "include_account_details: true, which changes the answer and the " +
-    "refusals (#706). Each refusal is pinned in " +
+    "refusals. A sixth round (#706, 95 requests) measured that path: its " +
+    "answer with and without a country and beside each constraint, every " +
+    "field rule with its full path, location and description, the order " +
+    "between its layers, its payment_sources cap (100, found by bisection " +
+    "on both paths: #758), C2, and repeated bodies, whose detail order " +
+    "changes between requests on both paths. Every body it measured " +
+    "answered eligible_in_paypal_network and recommended false, and none " +
+    "named a buyer's email or phone. Each refusal is pinned in " +
     "tests/unit/emulator-find-eligible-methods.test.ts. Not compared: the " +
-    "`links` decoration on the INVALID_REQUEST refusals, the email, phone " +
+    "`links` decoration on the structure layer's MALFORMED_REQUEST_JSON and " +
+    "the constraint's INVALID_PARAMETER_VALUE refusals, the email, phone " +
     "and channel rules, which well-formed currency codes sandbox supports " +
     "(#703), and the three structural refusals under " +
     "payment_source_constraint that no round sent (the constraint that is " +
@@ -929,11 +937,11 @@ const ELIGIBILITY_NO_BUYER_COUNTRY =
   "from the request.";
 
 const ELIGIBILITY_NO_ACCOUNT_DETAILS =
-  "include_account_details and include_vault_tokens are accepted and add " +
-  "nothing: there is no buyer account to recognize and no vaulted token to " +
-  "return. Sandbox answers include_account_details: true with another " +
-  "PayPal entry and in another refusal envelope, which is not reproduced " +
-  "(#706).";
+  "A buyer sandbox may recognize by email or phone is never recognized " +
+  "offline: with include_account_details: true, eligible_in_paypal_network " +
+  "and recommended are always false, as there is no buyer account to " +
+  "recognize. include_vault_tokens is accepted and adds nothing: there is " +
+  "no vaulted token to return.";
 
 const ELIGIBILITY_NULL_UNIT =
   "A purchase unit that is null is refused 400 purchase_units " +
