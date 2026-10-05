@@ -117,12 +117,25 @@ test.describe("Sandboxes comparison", () => {
       data: { mode: "SUCCESS", refuseClientId: "test-client-id-two" },
     });
     await page.goto("/dashboard/sandboxes");
+    const active = page.getByRole("article").filter({
+      has: page.getByRole("heading", { name: "E2E sandbox", exact: true }),
+    });
+    const second = page.getByRole("article").filter({
+      has: page.getByRole("heading", {
+        name: "Second E2E sandbox",
+        exact: true,
+      }),
+    });
     await page.getByRole("button", { name: "Check all sandboxes" }).click();
     await expect(
-      page.getByText("1 sandbox check completed and 1 failed."),
+      page.getByText("1 sandbox check completed and 1 failed.", {
+        exact: true,
+      }),
     ).toBeVisible();
     await expect(page.getByText(/^Checked /)).toHaveCount(1);
     await expect(page.getByText(/^Check failed:/)).toHaveCount(1);
+    await expect(active.getByText(/^Checked /)).toBeVisible();
+    await expect(second.getByText(/^Check failed:/)).toBeVisible();
     await request.post(`${SANDBOX_FAKE_PAYPAL_URL}/_mode`, {
       data: { mode: "SUCCESS" },
     });
@@ -155,12 +168,24 @@ test.describe("Sandboxes comparison", () => {
     page,
   }) => {
     await page.goto("/dashboard/sandboxes");
+    const active = page.getByRole("article").filter({
+      has: page.getByRole("heading", { name: "E2E sandbox", exact: true }),
+    });
+    const second = page.getByRole("article").filter({
+      has: page.getByRole("heading", {
+        name: "Second E2E sandbox",
+        exact: true,
+      }),
+    });
+    await expect(active).toContainText("Active sandbox");
+    await expect(second).toContainText("Stored sandbox");
     await page.getByRole("button", { name: "Sync all sandboxes" }).click();
     await expect(
-      page.getByText(/sandbox syncs completed|All sandbox syncs completed/),
+      page.getByText("All sandbox syncs completed.", { exact: true }),
     ).toBeVisible();
-    await expect(
-      page.getByRole("article").filter({ hasText: "Active sandbox" }),
-    ).toContainText("E2E sandbox");
+    await expect(active.getByText(/^Sync completed at /)).toBeVisible();
+    await expect(second.getByText(/^Sync completed at /)).toBeVisible();
+    await expect(active).toContainText("Active sandbox");
+    await expect(second).toContainText("Stored sandbox");
   });
 });
