@@ -52,12 +52,13 @@ curl -s -X POST "$PAYPAL_API_BASE/v1/customer/disputes/PP-D-XXXX/provide-evidenc
 
 ## Shipment tracking and seller protection
 
-PayPal's Seller Protection covers an Unauthorized Transaction claim on an eligible **or** partially eligible payment, but an Item Not Received claim only when you can show proof of shipment or delivery. The emulator models exactly that:
+PayPal's Seller Protection covers an Unauthorized Transaction claim on an eligible **or** partially eligible payment, but an Item Not Received claim only when you can show proof of shipment or delivery. The emulator models exactly that for a PayPal wallet payment:
 
 - A fresh capture reads `seller_protection: { status: "PARTIALLY_ELIGIBLE", dispute_categories: ["UNAUTHORIZED_TRANSACTION"] }`.
 - `POST /v2/checkout/orders/{id}/track` with `{ capture_id, tracking_number, carrier }` adds a tracker and the same capture then reads `ELIGIBLE` with both dispute categories: in the track response, in `GET /v2/checkout/orders/{id}`, and in `GET /v2/payments/captures/{id}`.
 - Re-posting the same `capture_id` + `tracking_number` returns `200` and the same tracker (PayPal's idempotency rule); a new tracking number is a second shipment and returns `201`.
-- Trackers appear on the order under `purchase_units[].shipping.trackers[]`, each with an `id` of `<capture_id>-<tracking_number>` and an `edit` link to `PATCH /v2/checkout/orders/{id}/trackers/{tracker_id}`, which cancels a tracker (`[{"op":"replace","path":"/status","value":"CANCELLED"}]` → `204`) or replaces its `items`/`notify_payer`. A cancelled tracker proves nothing, so the capture drops back to `PARTIALLY_ELIGIBLE`.
+- Trackers appear on the order under `purchase_units[].shipping.trackers[]`, each with an `id` of `<capture_id>-<tracking_number>`, its `notify_payer` setting and an `edit` link to `PATCH /v2/checkout/orders/{id}/trackers/{tracker_id}`, which cancels a tracker (`[{"op":"replace","path":"/status","value":"CANCELLED"}]` → `204`) or replaces its `items`/`notify_payer`. A cancelled tracker proves nothing, so the capture drops back to `PARTIALLY_ELIGIBLE`.
+- A capture paid with a card reads `seller_protection: { status: "NOT_ELIGIBLE" }` with no dispute categories, before a tracker and after one, as sandbox answers it. Seller Protection covers PayPal wallet payments; a card dispute is the card network's chargeback.
 - The tracker patch refuses with the names PayPal's sandbox uses: a status other than `CANCELLED` is `400 INVALID_PARAMETER_VALUE` at `/status`, a member with no `path` (or an empty, blank or `null` one) is `422 PATCH_PATH_REQUIRED` at `path`, and any path outside `/status`, `/items` and `/notify_payer` is `422 NOT_PATCHABLE` at `path`. One `422` lists every member that cannot name a field, in the order sent, and nothing in the request is applied. A `path` that is not a string gets the `NOT_PATCHABLE` answer, where sandbox answers `500`.
 
 ## The Disputes page

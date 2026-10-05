@@ -66,10 +66,11 @@ export interface Schema {
  *                                     not parse.
  *   `bodyVerdict`                     for a body that parsed into the wrong
  *                                     JSON type (`field: "/"`), and for a
- *                                     structure where a string belongs, at
- *                                     that field (`/description`,
+ *                                     structure where a string or a boolean
+ *                                     belongs, at that field
+ *                                     (`/description`,
  *                                     `/billing_cycles/0/tenure_type`; see
- *                                     `MisplacedStructure`).
+ *                                     `MisplacedValue`).
  *   the walker                        for a JSON-patch member that is not an
  *                                     object, at that member
  *                                     (MISMATCH_ISSUES).
@@ -251,7 +252,7 @@ export const DOMAIN_KEYS: readonly string[] = [
  * for: the sandbox account is refused 403 NOT_AUTHORIZED before
  * validation, so it cannot be probed. A structure where a string belongs is
  * NOT coerced: `name: []` and `name: {}` are refused (MALFORMED_REQUEST_JSON
- * at sandbox), by `misplacedStructure` below, before the walker runs.
+ * at sandbox), by `misplacedValue` below, before the walker runs.
  *
  * `String()` spells a number the way JavaScript does, where PayPal keeps
  * the token as sent, because the body was parsed before the gate saw it.
@@ -463,7 +464,7 @@ function walk(
   // shape name the branches below would send and is outranked by `domain`.
   // Only the two patch rows use it, so it is read at the `object` and
   // `string` mismatches alone: `patch` is an object and `patch/path` a
-  // string, and threading it through the array, number and boolean branches
+  // string, and threading it through the array and number branches
   // would be a parameter no key can reach.
   const mismatch =
     here === undefined
@@ -691,22 +692,19 @@ function walk(
       break;
     }
 
-    case "boolean": {
-      if (value === undefined) break;
-      if (typeof value !== "boolean") {
-        out.push(
-          detail("INVALID_PARAMETER_SYNTAX", field, context.location, value),
-        );
-      }
-      break;
-    }
+    // No `boolean` case: what a body sends where a boolean belongs is
+    // decided before the walker runs (`misplacedValue`), because sandbox's
+    // deserializer answers it (#732), and a query value is read by
+    // `parameterViolations`. Whatever reaches here is one PayPal reads as a
+    // boolean.
   }
 }
 
 /**
- * A JSON array or object sent where the document declares a string: the
- * one refusal PayPal's request DESERIALIZER answers before its validator
- * reads anything else in the request.
+ * A value sandbox's request DESERIALIZER refuses, before its validator
+ * reads anything else in the request: a JSON array or object where the
+ * document declares a string or a boolean, or, where it declares a boolean,
+ * a value no boolean is read from.
  *
  * Measured credentialed against sandbox for #662 (2026-10-01 and
  * 2026-10-02), each probe kept from creating anything by a second broken
@@ -738,7 +736,7 @@ function walk(
  * None of those answers echoes a `value`. The name is MALFORMED_REQUEST_JSON
  * everywhere the gate's envelope is sent; what differs by family is the
  * envelope around it, which lib/emulator/openapi/index.ts decides
- * (`structureRefusal`). Invoicing v2 and Vault v3 refuse the sandbox
+ * (`deserializerRefusal`). Invoicing v2 and Vault v3 refuse the sandbox
  * account 403 NOT_AUTHORIZED before validation, so for them this is
  * inferred from the shared layer, as `declaredString` is.
  *
@@ -752,42 +750,97 @@ function walk(
  * A JSON number or boolean is not a structure, it is its text
  * (`declaredString`), and `null` is an absent field.
  *
- * The pre-pass covers fields the document declares a string, and only
- * those. A structure in an `integer`, `number` or `boolean` field (a cycle's
- * `total_cycles: []`, a plan's `payment_preferences.auto_bill_outstanding:
- * {}`) is the same direction on a non-string scalar, but it is unmeasured,
- * so it is still the walker's: `INVALID_PARAMETER_SYNTAX`, the family's
- * link kept, and the rest of the body reported beside it.
+ * A boolean field is the same layer, measured credentialed for #732
+ * (2026-10-02), each probe on an id that names nothing or with a second
+ * broken field:
+ *
+ *   Payments v2           an authorization capture's `final_capture`:
+ *                         `"notbool"`, `"tRuE"`, `"yes"`, `"1"` and `"0"`
+ *                         are `INVALID_PARAMETER_VALUE` WITH the `value`
+ *                         echoed; `1.5`, `[]` and `{}` are
+ *                         MALFORMED_REQUEST_JSON with none; `true`,
+ *                         `"TRUE"`, `"True"`, `"False"`, `"FALSE"`,
+ *                         `" true"`, `""`, `"null"`, `0`, `1`, `2` and `-1`
+ *                         passed to the id lookup (404). That is Jackson's
+ *                         own reading: an integer is false at zero and true
+ *                         otherwise, and text is trimmed and read as
+ *                         `true`/`True`/`TRUE`, `false`/`False`/`FALSE`, or
+ *                         null when it is empty or `null`.
+ *   Orders v2             a tracker's `notify_payer: "notbool"`, and a
+ *                         shipping option's `selected: "notbool"` sent
+ *                         beside `intent: "BOGUS"`, which went unreported.
+ *   Subscriptions v1      a plan's `quantity_supported` and
+ *                         `payment_preferences.auto_bill_outstanding`, each
+ *                         `"notbool"` with required fields missing that
+ *                         went unreported; `quantity_supported: []` is
+ *                         MALFORMED_REQUEST_JSON, and `"true"` and `2` are
+ *                         accepted (the missing fields are then reported).
+ *
+ * Each was the only detail, and the first such value in the BODY's member
+ * order answers whichever kind it is: `{ quantity_supported: "notbool",
+ * name: [] }` names `/quantity_supported`, the reverse order names `/name`.
+ * Catalog Products v1 and Webhooks v1 declare no boolean in a request
+ * body; Invoicing v2 and Vault v3 refuse the sandbox account 403 first, so
+ * for them it is inferred from the shared layer. A JavaScript number has no
+ * fraction to tell `1.0` from `1`, so the first reads as true here where
+ * Jackson refuses it. Required booleans sent as `""` or `"null"` are also
+ * unmeasured: this gate sees the raw string as present before `declaredOnly`
+ * stores the value Jackson read as null.
+ *
+ * A structure in an `integer` or `number` field (a cycle's
+ * `total_cycles: []`) is the same direction on a non-string scalar, but it
+ * is unmeasured, so it is still the walker's: `INVALID_PARAMETER_SYNTAX`,
+ * the family's link kept, and the rest of the body reported beside it.
  */
-export interface MisplacedStructure {
+export interface MisplacedValue {
   /** The member names and array indexes that reach it, outermost first. */
   readonly path: readonly (string | number)[];
-  /** Which structure was sent: Payments v2's refund names it. */
-  readonly sent: "array" | "object";
+  /**
+   * What was sent: a structure, or where a boolean belongs a `number` with
+   * a fraction or a `string` no boolean is read from. Payments v2's refund
+   * names the structure, and declares no boolean.
+   */
+  readonly sent: "array" | "object" | "number" | "string";
+  /** The value itself, which the `string` refusal echoes. */
+  readonly value: unknown;
 }
 
-/** The first `MisplacedStructure` in `body`, in its own member order. */
-function misplacedStructure(
+/** The first `MisplacedValue` in `body`, in its own member order. */
+function misplacedValue(
   schema: Schema,
   body: unknown,
   schemas: Schemas,
-): MisplacedStructure | null {
+): MisplacedValue | null {
   const path: (string | number)[] = [];
-  const sent = firstMisplaced([schema], body, path, schemas);
-  return sent === null ? null : { path, sent };
+  const found = firstMisplaced([schema], body, path, schemas);
+  return found === null ? null : { path, ...found };
 }
 
-/** Depth first; `path` is left pointing at the structure it finds. */
+/** Depth first; `path` is left pointing at the value it finds. */
 function firstMisplaced(
   candidates: Schema[],
   value: unknown,
   path: (string | number)[],
   schemas: Schemas,
-): MisplacedStructure["sent"] | null {
-  if (value === null || typeof value !== "object") return null;
+): Pick<MisplacedValue, "sent" | "value"> | null {
+  if (value === null || value === undefined) return null;
   const branches = candidates.flatMap((schema) => branchesOf(schema, schemas));
-  if (declaresString(branches))
-    return Array.isArray(value) ? "array" : "object";
+  if (declaresString(branches)) {
+    if (typeof value !== "object") return null;
+    return { sent: Array.isArray(value) ? "array" : "object", value };
+  }
+  if (branches.some((branch) => branch.type === "boolean")) {
+    if (readAsBoolean(value) !== undefined) return null;
+    const sent = Array.isArray(value)
+      ? "array"
+      : typeof value === "object"
+        ? "object"
+        : typeof value === "string"
+          ? "string"
+          : "number";
+    return { sent, value };
+  }
+  if (typeof value !== "object") return null;
 
   if (Array.isArray(value)) {
     const items = branches.flatMap((branch) =>
@@ -796,8 +849,8 @@ function firstMisplaced(
     if (items.length === 0) return null;
     for (let index = 0; index < value.length; index++) {
       path.push(index);
-      const sent = firstMisplaced(items, value[index], path, schemas);
-      if (sent !== null) return sent;
+      const found = firstMisplaced(items, value[index], path, schemas);
+      if (found !== null) return found;
       path.pop();
     }
     return null;
@@ -808,21 +861,75 @@ function firstMisplaced(
     const property = declared.get(name);
     if (property === undefined) continue;
     path.push(name);
-    const sent = firstMisplaced(property, member, path, schemas);
-    if (sent !== null) return sent;
+    const found = firstMisplaced(property, member, path, schemas);
+    if (found !== null) return found;
     path.pop();
   }
   return null;
+}
+
+/**
+ * The boolean sandbox reads from a value sent where one is declared, `null`
+ * for one it reads as absent, or `undefined` when it reads none and the
+ * deserializer refuses the request. See `MisplacedValue` for the probes.
+ */
+function readAsBoolean(value: unknown): boolean | null | undefined {
+  if (typeof value === "boolean") return value;
+  if (typeof value === "number") {
+    return Number.isInteger(value) ? value !== 0 : undefined;
+  }
+  if (typeof value !== "string") return undefined;
+  const text = value.trim();
+  if (text === "true" || text === "True" || text === "TRUE") return true;
+  if (text === "false" || text === "False" || text === "FALSE") return false;
+  if (text === "" || text === "null") return null;
+  return undefined;
+}
+
+/**
+ * A body that parsed into a different JSON type from the one its document
+ * declares: a scalar or an array where the request is an object, or an
+ * object or a scalar where a JSON Patch array belongs. Like a
+ * `MisplacedValue` it is the DESERIALIZER's refusal, so it is the whole
+ * answer and it takes the same envelope (`deserializerRefusal` in
+ * lib/emulator/openapi/index.ts).
+ *
+ * Measured credentialed against sandbox for #707 (2026-10-02), each probe
+ * kept from creating anything by the refusal itself or by an id that names
+ * nothing: `"x"`, `1`, `true`, `false` and `[]` as the whole body are
+ * `400 INVALID_REQUEST` with `/ MALFORMED_REQUEST_JSON` alone and
+ * `links: []` on `POST /v1/catalogs/products`, `POST /v1/billing/plans`,
+ * `POST /v1/billing/subscriptions` and `POST /v1/notifications/webhooks`,
+ * and so are `{}`, `"x"` and `1` on the product and plan PATCH routes. The
+ * same bodies KEEP the `information_link` on `POST /v2/checkout/orders`,
+ * its `capture`, `authorize` and PATCH, and
+ * `POST /v2/payments/authorizations/{id}/capture`. The capture refund
+ * answers in its own `VALIDATION_ERROR` envelope, as it does for a
+ * misplaced value.
+ *
+ * A `null` body never gets here from a request: sandbox answers it exactly
+ * as it answers no body at all, measured on every route above, so
+ * app/api/mock/[...path]/route.ts reads it as one.
+ */
+export interface MistypedBody {
+  /** The body as parsed: Payments v2's refund quotes it. */
+  readonly sent: unknown;
 }
 
 /** What `bodyVerdict` found, and whether the deserializer answered it. */
 export interface BodyVerdict {
   readonly details: ValidationDetail[];
   /**
-   * Set when `details` is the deserializer's one refusal of a structure
-   * where a string belongs, which is answered in its own envelope.
+   * Set when `details` is the deserializer's one refusal of a value it
+   * could not read into the declared type, which is answered in its own
+   * envelope.
    */
-  readonly misplaced: MisplacedStructure | null;
+  readonly misplaced: MisplacedValue | null;
+  /**
+   * Set when `details` is the deserializer's refusal of the body's own JSON
+   * type, answered in the same envelope.
+   */
+  readonly mistyped: MistypedBody | null;
 }
 
 /**
@@ -834,10 +941,11 @@ export interface BodyVerdict {
  * family.
  *
  * A body that is not the JSON TYPE the document declares — an object where
- * `patch_request` says array — is `MALFORMED_REQUEST_JSON` against the body
- * itself, not a violation of a field in it. The pointer is `"/"`, measured
- * on the route whose vendoring raised the question: sandbox answers
- * `PATCH /v2/checkout/orders/{id}` with an object body
+ * `patch_request` says array, a scalar where the request is an object — is
+ * `MALFORMED_REQUEST_JSON` against the body itself, not a violation of a
+ * field in it. The pointer is `"/"`, measured on the route whose vendoring
+ * raised the question: sandbox answers `PATCH /v2/checkout/orders/{id}` with
+ * an object body
  * `{"field":"/","location":"body","issue":"MALFORMED_REQUEST_JSON",
  * "description":"The request JSON is not well formed."}`, and Payouts v1
  * answers a `[]` body the same `"/"` under its own envelope (PR #259,
@@ -845,10 +953,12 @@ export interface BodyVerdict {
  * `INVALID_PARAMETER_SYNTAX` with `field: ""` from the walker on the two
  * patch routes that were gated, and `MALFORMED_REQUEST_JSON` with no
  * `field` from lib/emulator/handlers/orders.ts. Neither pointer is the
- * measured one; all three routes now send it.
+ * measured one; all three routes now send it. #707 measured the scalar
+ * bodies and the envelope: see `MistypedBody`.
  *
- * A structure where a string belongs is the next answer, and the only one:
- * see `MisplacedStructure`.
+ * A structure where a string or a boolean belongs, and a value no boolean
+ * is read from where one belongs, are the next answer, and the only one:
+ * see `MisplacedValue`.
  *
  * The `knownDrift` note on the subscription capture is about a wrong-typed
  * FIELD (`amount: "29.00"`), a different condition from the body's own type
@@ -882,28 +992,33 @@ export function bodyVerdict(
           },
         ],
         misplaced: null,
+        mistyped: { sent: body },
       };
     }
   }
 
-  const misplaced = misplacedStructure(schema, body, schemas);
+  const misplaced = misplacedValue(schema, body, schemas);
   if (misplaced !== null) {
+    const field = `/${misplaced.path.join("/")}`;
     return {
       details: [
-        {
-          field: `/${misplaced.path.join("/")}`,
-          location: "body",
-          issue: "MALFORMED_REQUEST_JSON",
-          description: MALFORMED_BODY,
-        },
+        misplaced.sent === "string"
+          ? detail("INVALID_PARAMETER_VALUE", field, "body", misplaced.value)
+          : {
+              field,
+              location: "body",
+              issue: "MALFORMED_REQUEST_JSON",
+              description: MALFORMED_BODY,
+            },
       ],
       misplaced,
+      mistyped: null,
     };
   }
 
   const out: ValidationDetail[] = [];
   walk(schema, body, "", { schemas, location: "body", out, vocabulary });
-  return { details: out, misplaced: null };
+  return { details: out, misplaced: null, mistyped: null };
 }
 
 /** `bodyVerdict`'s details, for a caller that sends no envelope. */
@@ -930,8 +1045,10 @@ function branchesOf(schema: Schema, schemas: Schemas): Schema[] {
 
 /**
  * Whether a value lands in a string field: one answer for the coercion of a
- * scalar (`declaredOnly`) and the refusal of a structure (`firstMisplaced`),
- * so the two cannot disagree about which fields are strings.
+ * scalar (`declaredOnly`) and the refusal of a value (`firstMisplaced`), so
+ * the two cannot disagree about which fields are strings. Both ask it
+ * before they ask whether the field is a boolean, so a field declaring
+ * both is read as text by each.
  */
 function declaresString(branches: Schema[]): boolean {
   return branches.some((branch) => branch.type === "string");
@@ -969,7 +1086,15 @@ function declaredOnly(
       : value.map((member) => declaredOnly(items, member, schemas));
   }
   if (value === null || typeof value !== "object") {
-    return declaresString(branches) ? declaredString(value) : value;
+    if (declaresString(branches)) return declaredString(value);
+    // What sandbox stores of `"TRUE"` or `1` is the boolean it read, and of
+    // `""` an absent field; the gate has already refused anything it reads
+    // none from.
+    if (branches.some((branch) => branch.type === "boolean")) {
+      const read = readAsBoolean(value);
+      return read === undefined ? value : read;
+    }
+    return value;
   }
 
   const declared = propertiesOf(branches);
@@ -1025,6 +1150,13 @@ export function documentedOnly(
  * parameter the spec types `integer` or `boolean` is checked as the wire
  * spelling of one — `page_size=abc` is a syntax error, `page_size=0` is a
  * value error.
+ *
+ * A boolean that is not one is a value error, not a syntax error: sandbox
+ * answered `total_required=notbool`, `=yes` and `=1` with `total_required
+ * INVALID_PARAMETER_VALUE` on Catalog Products v1 and Subscriptions v1
+ * (#732, credentialed), the name the body's deserializer gives the same
+ * mistake (`MisplacedValue`). Which spellings sandbox reads as a boolean
+ * here is wider than `true` and `false`, and is #797.
  */
 export function parameterViolations(
   schema: Schema,
@@ -1050,10 +1182,8 @@ export function parameterViolations(
 
   if (resolved.type === "boolean") {
     if (raw !== "true" && raw !== "false") {
-      out.push(detail("INVALID_PARAMETER_SYNTAX", name, location, raw));
-      return out;
+      out.push(detail("INVALID_PARAMETER_VALUE", name, location, raw));
     }
-    walk(resolved, raw === "true", name, context);
     return out;
   }
 

@@ -487,9 +487,9 @@ export function validationError(
  * The envelope itself, around details that are already unique.
  *
  * `decoration: null` sends `links: []`, which is what a v1 family answers
- * when its request DESERIALIZER refused the body (#264, #662): see
+ * when its request DESERIALIZER refused the body (#264, #662, #707, #732): see
  * `LinkDecoration` in lib/emulator/wire.ts. Two callers pass null, both
- * standing in for that deserializer: `structureRefusal` in
+ * standing in for that deserializer: `deserializerRefusal` in
  * lib/emulator/openapi/index.ts for the slice's own checks, and
  * `malformedMember` in lib/emulator/handlers/webhooks.ts for the webhook
  * patch fields the slice hands to the handler (#692).
@@ -508,8 +508,9 @@ export function invalidRequest(
       details,
       // Which decoration the link carries is PayPal's own inconsistency, and
       // it goes by API FAMILY: Orders v2's 400 sends `encType`, every v1 400
-      // sends `method` (issue #218, both runs). `LinkDecoration` in
-      // lib/emulator/wire.ts documents the map.
+      // sends `method` (issue #218, both runs), and Payments v2 splits by
+      // route (#732). `LinkDecoration` in lib/emulator/wire.ts documents the
+      // map.
       links:
         decoration === null
           ? []
@@ -596,9 +597,12 @@ export function unsupportedPatchOperation(
  * the information link with `encType` instead of `method` — including the
  * shipment-tracking routes, which hang off an order.
  *
- * Payments v2 (captures, authorizations, refunds) deliberately stays with
- * `method`: its 400 was never observed, and guessing that `/v2/` alone
- * decides would be inventing a shape.
+ * Payments v2's gated routes (captures, authorizations, refunds) are decided
+ * per route in `specValidationFailure` (lib/emulator/openapi/index.ts, #732).
+ * `find-eligible-methods` is ungated (#619): its handler-owned
+ * `INVALID_REQUEST` 400s keep `validationFailure`'s unmeasured `method`
+ * decoration, while its measured `VALIDATION_ERROR` 400 carries a bare
+ * `information_link` and no `links` array.
  */
 export function validateOrdersV2(
   details: Array<ValidationDetail | null>,

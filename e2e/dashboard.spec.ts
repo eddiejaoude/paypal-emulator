@@ -180,6 +180,9 @@ test.describe("Dashboard shell & offline mode", () => {
     // so, instead of averaging the fixtures into a percentage (the old card
     // read "Webhook Success 75% · Last 30 days" here).
     await expect(acceptance).toContainText("No real deliveries yet");
+    // The figure is a word, not a lone dash (#578), and the same phrase the
+    // Handler Coverage strip uses when there is nothing to measure.
+    await expect(acceptance).toContainText("Not measured");
     await expect(acceptance).not.toContainText("%");
     await expect(acceptance).not.toContainText("Last 30 days");
     await expect(page.getByText("Webhook Success")).toHaveCount(0);

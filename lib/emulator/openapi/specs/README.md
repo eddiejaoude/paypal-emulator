@@ -110,12 +110,12 @@ gate only has to know whether there is a schema to walk.
 - **`POST /v2/payments/find-eligible-methods`, on its own.** It sits in
   the gated Payments v2 slice with `gate: false` on the operation, so the
   Explorer catalog marks it served while the pre-dispatch gate leaves it to
-  `lib/emulator/handlers/payments.ts`. Sandbox answers its field rules
-  `VALIDATION_ERROR` with dotted field paths (`customer.country_code`)
-  and names of its own (`eligibility_purchase_unit_requests`), and its
-  structural refusals `INVALID_REQUEST` `MALFORMED_REQUEST_JSON`
-  (#619, measured 2026-10-01). The gate would answer every one of them
-  `INVALID_REQUEST` with JSON pointers.
+  `lib/emulator/handlers/payments.ts`. Without
+  `include_account_details: true`, sandbox answers field rules
+  `VALIDATION_ERROR`; with it, sandbox answers them `INVALID_REQUEST`.
+  Both paths use dotted field paths instead of the gate's JSON pointers, and
+  the account-details path carries `links: []` on each detail instead of the
+  gate's `information_link` (#619 and #706, measured 2026-10-01).
 - **`order_tracker_request.capture_id`'s width and prefix.** It keeps
   `required` and `type` and loses `minLength: 1`, `maxLength: 50` and
   `^[a-zA-Z0-9]*$`, for the reason parameter patterns go: the emulator's

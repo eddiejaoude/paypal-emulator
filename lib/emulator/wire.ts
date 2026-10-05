@@ -97,16 +97,45 @@ const ERROR_DOCS = "https://developer.paypal.com/api/rest/responses/";
 /**
  * How PayPal decorates the `information_link` on an error envelope — its own
  * inconsistency, mapped by two credentialed runs of the contract suite
- * (issue #218). The split is by API FAMILY, not by status:
+ * (issue #218). The split is by API FAMILY, not by status, apart from
+ * Payments v2, which splits by ROUTE (#732):
  *
- *   • `encType` — Orders v2's `400 INVALID_REQUEST`, and only that: it
+ *   • `encType` — Orders v2's `400 INVALID_REQUEST`, and everything
+ *     Payments v2's authorization capture refuses with a body: its 400
+ *     (`invoice_id: []`, `final_capture: "notbool"`) and its 422s
+ *     (`AUTHORIZATION_ALREADY_CAPTURED`, `AUTHORIZATION_VOIDED`), #732. It
  *     carries `"encType": "application/json"` and no `method`.
  *   • `method`  — everything else PayPal answered. Orders v2's own 404 and
  *     422, and EVERY v1 error including the 400s from
  *     `POST /v1/catalogs/products`, `POST /v1/billing/plans` and
  *     `POST /v1/billing/subscriptions`, carry `"method": "GET"`.
  *   • `none`    — the gateway's own 401 `AUTHENTICATION_FAILURE`, which
- *     never reaches the REST layer, carries neither.
+ *     never reaches the REST layer, carries neither, and so does the rest
+ *     of Payments v2 (#732): the capture refund's 400 (`amount.value:
+ *     "BOGUS"`, an over-long `invoice_id` or `note_to_payer`, an amount
+ *     with no `currency_code`) and its 422s (`REFUND_AMOUNT_EXCEEDED`,
+ *     `CANNOT_BE_ZERO_OR_NEGATIVE`, `CAPTURE_FULLY_REFUNDED`), the void's
+ *     422s (`PREVIOUSLY_CAPTURED`, and `PREVIOUSLY_VOIDED`, which the
+ *     emulator still sends as `AUTHORIZATION_VOIDED` until #769), and the
+ *     family's 404 on every route.
+ *
+ * `ROUTE_DECORATION` in lib/emulator/openapi/index.ts carries all six
+ * Payments v2 routes: the two gated schema 400s, the router's unmeasured
+ * wrong-top-level-body 400 on the void, and the three GET rows that complete
+ * the map but cannot receive body refusals because `readBody` in
+ * app/api/mock/[...path]/route.ts drops a GET body before the router runs.
+ * The void uses the same route rule as its measured 404s and 422s.
+ * lib/emulator/handlers/payments.ts sends its 404s and 422s with that
+ * decoration. `MOCK_ROUTE_DECORATION` in lib/emulator/failures.ts does the
+ * 422 and linked non-400 envelopes. `find-eligible-methods` is ungated: its
+ * handler-owned `INVALID_REQUEST` 400s and its 422s keep the `method`
+ * default, which its probe did not compare; its measured `VALIDATION_ERROR`
+ * 400 carries a bare `information_link` and no `links` array (#619).
+ * Each Payments v2 422 above was measured credentialed on 2026-10-02 on a
+ * card order sandbox created for the probe; the authorization capture's
+ * `AUTHORIZATION_DENIED` (#691) and the refund's
+ * `CAPTURE_STATUS_NOT_COMPLETED` were not, and take their route's decoration
+ * by inference.
  *
  * The rule above is by family because #218 probed missing and out-of-range
  * fields. It does NOT hold for a request whose BODY failed deserialisation:
@@ -134,17 +163,19 @@ const ERROR_DOCS = "https://developer.paypal.com/api/rest/responses/";
  * where a string belongs answers `MALFORMED_REQUEST_JSON` with `links: []`
  * on the v1 families (Catalog Products, Subscriptions, Webhooks), and with
  * the link KEPT on Orders v2 and Payments v2, so on those two the layer
- * does not decide the link.
+ * does not decide the link. #732 measured the same of a boolean field: a
+ * structure, a fraction or a string no boolean is read from
+ * (`quantity_supported: "notbool"`) is refused alone, with `links: []` on
+ * Subscriptions v1 and the link kept on Orders v2 and Payments v2.
  *
- * That direction is now answered as measured for string fields:
- * `misplacedStructure` in lib/emulator/openapi/schema.ts finds it before
- * the walker runs, and `structureRefusal` in lib/emulator/openapi/index.ts
- * sends a v1 family's answer with no link. The same direction on an
- * `integer`, `number` or `boolean` field (`total_cycles: []`) is
- * unmeasured and left to the walker, whose scalar cases push
- * `INVALID_PARAMETER_SYNTAX` with the family's link; `MisplacedStructure`
- * names that boundary. The first direction is not answered as measured
- * either: the walker's `object` and `array` cases push
+ * Both are now answered as measured: `misplacedValue` in
+ * lib/emulator/openapi/schema.ts finds them before the walker runs, and
+ * `deserializerRefusal` in lib/emulator/openapi/index.ts sends a v1
+ * family's answer with no link. The same direction on an `integer` or
+ * `number` field (`total_cycles: []`) is unmeasured and left to the walker,
+ * whose scalar cases push `INVALID_PARAMETER_SYNTAX` with the family's
+ * link; `MisplacedValue` names that boundary. The first direction is not
+ * answered as measured either: the walker's `object` and `array` cases push
  * `INVALID_PARAMETER_SYNTAX` for a value that is not one, and `detail()`
  * does not carry which case produced it, so the class is known where it is
  * detected and dropped before the envelope is built. The emulator
@@ -153,6 +184,13 @@ const ERROR_DOCS = "https://developer.paypal.com/api/rest/responses/";
  * tests/contract/support/scenarios.ts. Closing it means threading that
  * class from those two cases the way #662 threads its own, not inventing
  * a discriminator.
+ *
+ * The body ITSELF in the wrong JSON type (`"x"`, `1`, `[]` where the request
+ * is an object, `{}` where a JSON Patch array belongs) is the same layer,
+ * measured in #707 on the same families with the same split: `links: []`
+ * on the v1 families, the link kept on Orders v2 and Payments v2.
+ * `MistypedBody` in lib/emulator/openapi/schema.ts carries that class to
+ * the same envelope.
  *
  * Named rather than inlined so a reader of any one envelope can see that the
  * difference is PayPal's and not this emulator's.
@@ -176,18 +214,16 @@ export function informationLink(
   };
 }
 
-/** PayPal's own wording when an id names nothing. */
-const INVALID_RESOURCE_ID_DESCRIPTION =
-  "Specified resource ID does not exist. Please check the resource ID and try again.";
-
 /**
  * PayPal-shaped 404. `message` says which id was wrong (more useful than
  * PayPal's generic sentence); `details[].issue` carries the machine-readable
- * INVALID_RESOURCE_ID an integration actually branches on.
+ * INVALID_RESOURCE_ID an integration actually branches on, with PayPal's own
+ * wording when an id names nothing. `decoration` is the family's (see
+ * `LinkDecoration`): Payments v2 sends `none`.
  */
 export function notFound(
   message: string,
-  description: string = INVALID_RESOURCE_ID_DESCRIPTION,
+  decoration: LinkDecoration = "method",
 ): EmulatorResponse {
   return {
     status: 404,
@@ -195,8 +231,14 @@ export function notFound(
       name: "RESOURCE_NOT_FOUND",
       message,
       debug_id: debugId(),
-      details: [{ issue: "INVALID_RESOURCE_ID", description }],
-      links: [informationLink("INVALID_RESOURCE_ID")],
+      details: [
+        {
+          issue: "INVALID_RESOURCE_ID",
+          description:
+            "Specified resource ID does not exist. Please check the resource ID and try again.",
+        },
+      ],
+      links: [informationLink("INVALID_RESOURCE_ID", decoration)],
     },
   };
 }
@@ -308,10 +350,12 @@ export interface UnprocessableDetail {
  * PayPal-shaped 422 carrying EVERY failing rule, with one `information_link`
  * per issue — how PayPal answers an order whose breakdown and whose item
  * totals are both wrong. An emulator that reported one at a time would make
- * an integration round-trip once per line of its cart.
+ * an integration round-trip once per line of its cart. `decoration` is the
+ * family's, or on Payments v2 the route's (see `LinkDecoration`).
  */
 export function unprocessableAll(
   details: UnprocessableDetail[],
+  decoration: LinkDecoration = "method",
 ): EmulatorResponse {
   return {
     status: 422,
@@ -327,7 +371,7 @@ export function unprocessableAll(
       message:
         "The requested action could not be performed, semantically incorrect, or failed business validation.",
       debug_id: debugId(),
-      links: details.map((detail) => informationLink(detail.issue)),
+      links: details.map((detail) => informationLink(detail.issue, decoration)),
     },
   };
 }
@@ -337,8 +381,9 @@ export function unprocessable(
   issue: string,
   description: string,
   attribution: Omit<UnprocessableDetail, "issue" | "description"> = {},
+  decoration: LinkDecoration = "method",
 ): EmulatorResponse {
-  return unprocessableAll([{ ...attribution, issue, description }]);
+  return unprocessableAll([{ ...attribution, issue, description }], decoration);
 }
 
 /**
@@ -429,6 +474,23 @@ export const MERCHANT_BUSINESS_NAME = "PayPal Studio Merchant";
  * it for a real account.
  */
 export const MERCHANT_ID = "STUDMERCHANT2";
+
+/**
+ * The account a payment goes to, as `payee` reports it on a purchase unit,
+ * a capture read and (as `payer`) a refund read. The emulator has one
+ * merchant, so a `payee` the caller named on the purchase unit wins on the
+ * fields it set and the account's own id fills the rest: offline there is
+ * no second account whose merchant id could be looked up (issue #218 C).
+ */
+export function payeeOf(
+  named?: Record<string, unknown>,
+): Record<string, unknown> {
+  return {
+    email_address: MERCHANT_EMAIL,
+    merchant_id: MERCHANT_ID,
+    ...named,
+  };
+}
 
 /**
  * The merchant's contact number, in PayPal's `phone` shape — what a
@@ -593,23 +655,33 @@ export function parseRefundId(refundId: string): {
 /**
  * PayPal's seller-protection block, and what a shipment does to it.
  *
- * The emulator's captures are PayPal-wallet payments, so they are covered —
- * but not equally for both claim types. PayPal's Seller Protection program
- * requires the payment to be marked "eligible" or "partially eligible" for
- * an Unauthorized Transaction claim, and "eligible" for an Item Not
- * Received claim, which additionally requires proof of shipment or
- * delivery. So a capture with no tracker covers UNAUTHORIZED_TRANSACTION
- * only, and adding tracking (POST /v2/checkout/orders/{id}/track) is what
- * earns ELIGIBLE and Item Not Received cover — the whole point of putting a
- * tracking number on a shipment before a dispute arrives.
+ * A PayPal-wallet capture is covered, but not equally for both claim types.
+ * PayPal's Seller Protection program requires the payment to be marked
+ * "eligible" or "partially eligible" for an Unauthorized Transaction claim,
+ * and "eligible" for an Item Not Received claim, which additionally
+ * requires proof of shipment or delivery. So a wallet capture with no
+ * tracker covers UNAUTHORIZED_TRANSACTION only, and adding tracking
+ * (POST /v2/checkout/orders/{id}/track) is what earns ELIGIBLE and Item Not
+ * Received cover — the whole point of putting a tracking number on a
+ * shipment before a dispute arrives.
+ *
+ * A CARD capture is not a PayPal-wallet payment, and the program covers
+ * none of it: sandbox answers a captured card NOT_ELIGIBLE with no
+ * `dispute_categories`, before a tracker and after one (#693, credentialed
+ * runs on 2026-10-01 and 2026-10-02). A card dispute is the card network's
+ * chargeback, which this block does not describe.
  *
  * https://www.paypal.com/us/legalhub/paypal/seller-protection
  * https://developer.paypal.com/docs/api/payments/v2/#definition-seller_protection
  */
-export function sellerProtection(hasShipment: boolean): {
+export function sellerProtection(
+  hasShipment: boolean,
+  fundedByCard = false,
+): {
   status: string;
-  dispute_categories: string[];
+  dispute_categories?: string[];
 } {
+  if (fundedByCard) return { status: "NOT_ELIGIBLE" };
   return hasShipment
     ? {
         status: "ELIGIBLE",
@@ -630,6 +702,27 @@ export function sellerProtection(hasShipment: boolean): {
 export type CaptureStatus =
   "COMPLETED" | "DECLINED" | "PENDING" | "PARTIALLY_REFUNDED" | "REFUNDED";
 
+/**
+ * Which document's capture this is. Orders v2 nests a `capture` in the
+ * order's `purchase_units[].payments.captures[]`, and its schema has no
+ * `supplementary_data` and no `payee`: the order around it is the parent
+ * and the purchase unit names the payee. Payments v2 answers a `capture-2`
+ * on its own (`GET /v2/payments/captures/{id}`, a webhook resource), which
+ * adds both. Sandbox agrees with the documents: a card capture inside the
+ * order carries neither, and the same capture read on its own carries both
+ * (#693, measured 2026-10-01).
+ *
+ * `"authorization"` is the 201 of `POST /v2/payments/authorizations/{id}/
+ * capture`, which the document types as a `capture-2` but sandbox answers
+ * with neither field, and with no `processor_response` on an approved
+ * card: the card was verified when it was authorized, and the
+ * authorization carries that verdict (#691's three credentialed runs on
+ * 2026-10-02, recorded on #693). So it is shaped like the capture inside
+ * the order, and captureFor leaves out the approval.
+ * https://developer.paypal.com/docs/api/payments/v2/#captures_get
+ */
+export type CaptureView = "order" | "payments" | "authorization";
+
 export interface CaptureInput {
   captureId: string;
   /** The order this capture belongs to, when it has one. */
@@ -637,6 +730,14 @@ export interface CaptureInput {
   status: CaptureStatus;
   amount: number;
   currency: string;
+  /** Defaults to "payments", the shape a capture has on its own. */
+  view?: CaptureView;
+  /**
+   * The account the money went to, as `payee` reports it. Sent on a
+   * Payments v2 read only (see CaptureView): a webhook resource has not
+   * been measured carrying one, so it is opt-in rather than the default.
+   */
+  payee?: Record<string, unknown>;
   /** PENDING only — PayPal's reason code (the emulator simulates ECHECK). */
   statusReason?: string;
   finalCapture?: boolean;
@@ -646,22 +747,39 @@ export interface CaptureInput {
    * false: nothing has been shipped at the moment a capture is created.
    */
   hasShipment?: boolean;
+  /** True for a card capture, which seller protection does not cover. */
+  fundedByCard?: boolean;
   /**
    * The card processor's own verdict — `avs_code`, `cvv_code` and the
-   * `response_code` that says WHY a card was refused. Present only on a card
-   * capture: the wallet flow has no processor to report, and PayPal's own
-   * decline sample carries exactly these three fields.
+   * `response_code`. Present only on a card capture, approved or refused:
+   * the wallet flow has no processor to report.
    * https://developer.paypal.com/docs/api/orders/v2/#definition-processor_response
    */
   processorResponse?: Record<string, string>;
+  /**
+   * The card network's own reference for the charge. Sandbox sends it on a
+   * COMPLETED card capture and drops it once the capture is refunded (#693,
+   * measured 2026-10-02), so the caller decides when it applies.
+   * https://developer.paypal.com/docs/api/orders/v2/#definition-network_transaction_reference
+   */
+  networkTransactionReference?: { id: string; network: string };
   createTime: string;
   updateTime?: string;
 }
 
 /**
- * A Payments v2 capture — the object in `purchase_units[].payments.captures[]`
- * of a capture response, the body of `GET /v2/payments/captures/{id}`, and the
- * `resource` of every PAYMENT.CAPTURE.COMPLETED / DECLINED / PENDING event.
+ * A capture — the object in `purchase_units[].payments.captures[]` of an
+ * order (`view: "order"`), the body of `GET /v2/payments/captures/{id}` and
+ * the `resource` of every PAYMENT.CAPTURE.COMPLETED / DECLINED / PENDING
+ * event (`view: "payments"`), and the 201 of an authorization's capture
+ * (`view: "authorization"`; see CaptureView).
+ *
+ * A card order's event resource (buildResourcePayload in
+ * lib/emulator/events.ts) takes one card field from the stored payment
+ * source, `fundedByCard`, so its seller protection agrees with the API on
+ * what a dispute can claim. It carries no `processor_response` and no
+ * `network_transaction_reference`: neither has been measured on a webhook,
+ * so the event keeps the wallet shape there.
  *
  * Field set: https://developer.paypal.com/docs/api/payments/v2/#captures_get
  * COMPLETED / DECLINED / PENDING samples (the fee breakdown is present on a
@@ -675,10 +793,14 @@ export function buildCapture(input: CaptureInput): Record<string, unknown> {
     status,
     amount,
     currency,
+    view = "payments",
+    payee,
     statusReason,
     finalCapture = true,
     hasShipment = false,
+    fundedByCard = false,
     processorResponse,
+    networkTransactionReference,
     createTime,
     updateTime = createTime,
   } = input;
@@ -715,7 +837,7 @@ export function buildCapture(input: CaptureInput): Record<string, unknown> {
     ...(statusReason ? { status_details: { reason: statusReason } } : {}),
     amount: money(amount, currency),
     final_capture: finalCapture,
-    seller_protection: sellerProtection(hasShipment),
+    seller_protection: sellerProtection(hasShipment, fundedByCard),
     // PENDING money has not settled, so no receivable exists yet.
     ...(status === "PENDING"
       ? {}
@@ -726,8 +848,12 @@ export function buildCapture(input: CaptureInput): Record<string, unknown> {
             net_amount: money(Math.max(0, amount - fee), currency),
           },
         }),
-    ...(namesOrder
+    ...(namesOrder && view === "payments"
       ? { supplementary_data: { related_ids: { order_id: orderId } } }
+      : {}),
+    ...(payee && view === "payments" ? { payee } : {}),
+    ...(networkTransactionReference
+      ? { network_transaction_reference: networkTransactionReference }
       : {}),
     ...(processorResponse ? { processor_response: processorResponse } : {}),
     create_time: createTime,
@@ -832,6 +958,13 @@ export interface RefundInput {
   totalRefunded: number;
   createTime: string;
   updateTime?: string;
+  /**
+   * Who pays the refund: the merchant account, in `payee`'s two fields.
+   * Sandbox sends it on `GET /v2/payments/refunds/{id}` and not on the
+   * refund's own 201 (#693, measured 2026-10-01 and 2026-10-02), so only
+   * the read passes one.
+   */
+  payer?: Record<string, unknown>;
 }
 
 /**
@@ -855,6 +988,7 @@ export function buildRefund(input: RefundInput): Record<string, unknown> {
     totalRefunded,
     createTime,
     updateTime = createTime,
+    payer,
   } = input;
 
   return {
@@ -875,6 +1009,7 @@ export function buildRefund(input: RefundInput): Record<string, unknown> {
     },
     create_time: createTime,
     update_time: updateTime,
+    ...(payer ? { payer } : {}),
     links: [
       selfLink(`${getMockPublicUrl()}/v2/payments/refunds/${refundId}`),
       selfLink(
@@ -1148,15 +1283,8 @@ export function buildOrder(input: OrderInput): Record<string, unknown> {
             }),
         // EVERY purchase unit carries a payee on sandbox — the account the
         // money is going to, which a marketplace integration reads to check
-        // it is charging on behalf of the right seller. The emulator has one
-        // merchant, so a `payee` the caller named wins on the fields it set
-        // and the account's own id fills the rest: offline there is no second
-        // account whose merchant id could be looked up (issue #218 C).
-        payee: {
-          email_address: MERCHANT_EMAIL,
-          merchant_id: MERCHANT_ID,
-          ...unit?.payee,
-        },
+        // it is charging on behalf of the right seller (see payeeOf).
+        payee: payeeOf(unit?.payee),
         ...(unit?.description ? { description: unit.description } : {}),
         ...(unit?.custom_id ? { custom_id: unit.custom_id } : {}),
         ...(unit?.invoice_id ? { invoice_id: unit.invoice_id } : {}),
@@ -1194,39 +1322,39 @@ export interface TrackerInput {
   orderId: string;
   status: "SHIPPED" | "CANCELLED";
   items?: Array<Record<string, unknown>>;
-  createTime: string;
-  updateTime?: string;
+  /** Whether PayPal emails the payer the tracking details. */
+  notifyPayer: boolean;
 }
 
 /**
  * One tracker inside `purchase_units[].shipping.trackers[]` — the object
- * `POST /v2/checkout/orders/{id}/track` answers with.
+ * `POST /v2/checkout/orders/{id}/track` answers with, and an order read
+ * repeats.
  *
- * Field set and link pair (`up` to the order, `edit` to the tracker's own
- * PATCH) come from PayPal's own response sample:
+ * Link pair (`up` to the order, `edit` to the tracker's own PATCH) from
+ * PayPal's own response sample:
  * https://developer.paypal.com/docs/api/orders/v2/#orders_track
+ *
+ * The field set is sandbox's rather than the document's. The `tracker`
+ * schema inherits `activity_timestamps`, and sandbox sends neither
+ * `create_time` nor `update_time` on a tracker, in the track response or in
+ * the order read after it; it does send `notify_payer`, which the schema
+ * names only on the request, `false` when the request left it out (#693,
+ * measured 2026-10-01 and 2026-10-02).
  */
 export function buildTracker(input: TrackerInput): Record<string, unknown> {
-  const {
-    id,
-    orderId,
-    status,
-    items,
-    createTime,
-    updateTime = createTime,
-  } = input;
+  const { id, orderId, status, items, notifyPayer } = input;
   const orderHref = `${getMockPublicUrl()}/v2/checkout/orders/${orderId}`;
 
   return {
     id,
     status,
     ...(items?.length ? { items } : {}),
-    create_time: createTime,
-    update_time: updateTime,
     links: [
       selfLink(orderHref, "up", "GET"),
       selfLink(`${orderHref}/trackers/${id}`, "edit", "PATCH"),
     ],
+    notify_payer: notifyPayer,
   };
 }
 

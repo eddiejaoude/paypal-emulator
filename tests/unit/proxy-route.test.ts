@@ -410,6 +410,41 @@ describe("what gets recorded", () => {
   });
 });
 
+describe("the recorded row, named on the answer", () => {
+  it("puts the api_logs id it wrote in x-studio-log-id, forwarded or refused", async () => {
+    // A workflow step links to exactly the row its call produced (#361),
+    // which a GET carrying no PayPal-Request-Id could not do any other way.
+    fetchMock.mockResolvedValue(
+      new Response(JSON.stringify({ id: "ORD-1" }), {
+        status: 201,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+    const forwarded = await post(
+      proxyRequest("v2/checkout/orders", {
+        headers: { "content-type": "application/json" },
+        body: "{}",
+      }),
+    );
+    expect(forwarded.headers.get("x-studio-log-id")).toBe(
+      loggedInsert().args[0],
+    );
+
+    hoisted.executed.length = 0;
+    const refused = await post(
+      proxyRequest("v2/checkout/orders", {
+        headers: { "content-type": "application/json" },
+        body: "x".repeat(1_100_000),
+      }),
+    );
+    expect(refused.status).toBe(413);
+    expect(refused.headers.get("x-studio-log-id")).toBe(loggedInsert().args[0]);
+    expect(refused.headers.get("x-studio-log-id")).not.toBe(
+      forwarded.headers.get("x-studio-log-id"),
+    );
+  });
+});
+
 describe("limits", () => {
   it("answers 413 for a request body over the cap", async () => {
     const res = await post(

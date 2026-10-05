@@ -29,6 +29,7 @@ import {
   authorizationStatusFor,
   captureFor,
   captureStatusFor,
+  payeeFor,
 } from "@/lib/emulator/handlers/payment-objects";
 import {
   asObject,
@@ -76,8 +77,13 @@ export async function handleCaptureAuthorization(
   const order = await orderForAuthorization(authorizationId);
   // No AUTHORIZED order behind this id → the authorization doesn't exist.
   if (!order || order.status === "PENDING" || order.status === "APPROVED") {
-    return notFound(`Authorization ${authorizationId} not found`);
+    return notFound(`Authorization ${authorizationId} not found`, "none");
   }
+  // Each 422 on this route carries its link with `encType`, as its 400 does
+  // (`LinkDecoration` in lib/emulator/wire.ts): measured for #732 on
+  // `AUTHORIZATION_VOIDED` and `AUTHORIZATION_ALREADY_CAPTURED`;
+  // `AUTHORIZATION_DENIED` takes the route's decoration by inference.
+  //
   // Measured 2026-10-02 (#691) on a card AUTHORIZE order whose card carried
   // `CCREJECT-REFUSED`: sandbox refuses to capture the DENIED authorization
   // with this 422.
@@ -85,18 +91,24 @@ export async function handleCaptureAuthorization(
     return unprocessable(
       "AUTHORIZATION_DENIED",
       `Authorization ${authorizationId} was denied by the card processor, so there is nothing to capture. Ask the buyer for another card and create a new order.`,
+      {},
+      "encType",
     );
   }
   if (order.status === "VOIDED") {
     return unprocessable(
       "AUTHORIZATION_VOIDED",
       `Authorization ${authorizationId} has been voided and can no longer be captured.`,
+      {},
+      "encType",
     );
   }
   if (order.status !== "AUTHORIZED") {
     return unprocessable(
       "AUTHORIZATION_ALREADY_CAPTURED",
       `Authorization ${authorizationId} has already been captured.`,
+      {},
+      "encType",
     );
   }
 
@@ -124,7 +136,10 @@ export async function handleCaptureAuthorization(
       customer: order.customer,
       captureId,
     });
-    return { status: 201, body: await captureFor(order, "DECLINED") };
+    return {
+      status: 201,
+      body: await captureFor(order, "DECLINED", "authorization"),
+    };
   }
 
   await setPaymentStatus(order.id, "COMPLETED");
@@ -145,7 +160,10 @@ export async function handleCaptureAuthorization(
     ).catch(() => undefined);
   }
 
-  return { status: 201, body: await captureFor(order, "COMPLETED") };
+  return {
+    status: 201,
+    body: await captureFor(order, "COMPLETED", "authorization"),
+  };
 }
 
 /**
@@ -157,7 +175,7 @@ export async function handleVoidAuthorization(
 ): Promise<EmulatorResponse> {
   const order = await orderForAuthorization(authorizationId);
   if (!order || order.status === "PENDING" || order.status === "APPROVED") {
-    return notFound(`Authorization ${authorizationId} not found`);
+    return notFound(`Authorization ${authorizationId} not found`, "none");
   }
   // Measured 2026-10-02 (#691): sandbox answers a void of a DENIED
   // authorization `400 TRANSACTION_REFUSED` in the legacy envelope, the code
@@ -171,16 +189,24 @@ export async function handleVoidAuthorization(
       `Authorization ${authorizationId} was denied by the card processor, so no funds are reserved and there is nothing to void.`,
     );
   }
+  // This route's 422s carry their link with neither `method` nor `encType`
+  // (`LinkDecoration` in lib/emulator/wire.ts, measured for #732). Sandbox
+  // names the second void `PREVIOUSLY_VOIDED`; it is sent here as
+  // `AUTHORIZATION_VOIDED` until #769.
   if (order.status === "VOIDED") {
     return unprocessable(
       "AUTHORIZATION_VOIDED",
       `Authorization ${authorizationId} has already been voided.`,
+      {},
+      "none",
     );
   }
   if (order.status !== "AUTHORIZED") {
     return unprocessable(
       "PREVIOUSLY_CAPTURED",
       `Authorization ${authorizationId} has been captured and can no longer be voided.`,
+      {},
+      "none",
     );
   }
 
@@ -204,6 +230,11 @@ export async function handleVoidAuthorization(
  *   • amount > remaining    → 422 REFUND_AMOUNT_EXCEEDED
  *   • already fully refunded → 422 CAPTURE_FULLY_REFUNDED
  *   • capture still settling (eCheck) → 422 CAPTURE_STATUS_NOT_COMPLETED
+ *
+ * Every 422 here links its `information_link` with neither `method` nor
+ * `encType`, which is how sandbox answers this route (LinkDecoration in
+ * lib/emulator/wire.ts; the first two refusals are measured, the other two
+ * follow the route).
  */
 export async function handleRefundCapture(
   captureId: string,
@@ -218,24 +249,34 @@ export async function handleRefundCapture(
   const order = orderId ? await getOrderById(orderId) : null;
   if (!order) {
     // Real PayPal 404s an unknown capture id rather than faking success.
-    return notFound(`Capture ${captureId} not found`);
+    return notFound(`Capture ${captureId} not found`, "none");
   }
 
+  // This route's 422s carry their link with neither `method` nor `encType`
+  // (`LinkDecoration` in lib/emulator/wire.ts): measured for #624 and #732
+  // on `CAPTURE_FULLY_REFUNDED`, `CANNOT_BE_ZERO_OR_NEGATIVE` and
+  // `REFUND_AMOUNT_EXCEEDED`; `CAPTURE_STATUS_NOT_COMPLETED` takes the
+  // route's decoration by inference.
   if (order.status === "REFUNDED") {
     return unprocessable(
       "CAPTURE_FULLY_REFUNDED",
       `Capture ${captureId} has already been fully refunded.`,
+      {},
+      "none",
     );
   }
   if (order.status === "PENDING_SETTLEMENT") {
     return unprocessable(
       "CAPTURE_STATUS_NOT_COMPLETED",
       `Cannot initiate a refund as capture ${captureId} is pending settlement (eCheck). Settle it first, then refund.`,
+      {},
+      "none",
     );
   }
   if (order.status !== "COMPLETED" && order.status !== "PARTIALLY_REFUNDED") {
     return notFound(
       `Capture ${captureId} not found: order ${order.id} is ${order.status}, so nothing was captured.`,
+      "none",
     );
   }
 
@@ -254,6 +295,8 @@ export async function handleRefundCapture(
       return unprocessable(
         "CANNOT_BE_ZERO_OR_NEGATIVE",
         "The refund amount must be greater than zero.",
+        {},
+        "none",
       );
     }
     refundValue = roundMinorUnits(refundValue);
@@ -261,6 +304,8 @@ export async function handleRefundCapture(
       return unprocessable(
         "REFUND_AMOUNT_EXCEEDED",
         `The refund amount must be less than or equal to the capture amount that has not yet been refunded. Remaining: ${remaining.toFixed(2)} ${order.currency}.`,
+        {},
+        "none",
       );
     }
   }
@@ -320,9 +365,9 @@ export async function handleGetCapture(
   const order = orderId ? await getOrderById(orderId) : null;
   const status = order ? captureStatusFor(order) : null;
   if (!order || !status) {
-    return notFound(`Capture ${captureId} not found`);
+    return notFound(`Capture ${captureId} not found`, "none");
   }
-  return { status: 200, body: await captureFor(order, status) };
+  return { status: 200, body: await captureFor(order, status, "payments") };
 }
 
 /**
@@ -335,7 +380,7 @@ export async function handleGetAuthorization(
   const order = await orderForAuthorization(authorizationId);
   const status = order ? authorizationStatusFor(order) : null;
   if (!order || !status) {
-    return notFound(`Authorization ${authorizationId} not found`);
+    return notFound(`Authorization ${authorizationId} not found`, "none");
   }
   return { status: 200, body: authorizationFor(order, status) };
 }
@@ -356,11 +401,12 @@ export async function handleGetRefund(
 ): Promise<EmulatorResponse> {
   const refund = parseRefundId(refundId);
   const order = refund ? await getOrderById(refund.orderId) : null;
-  if (!refund || !order) return notFound(`Refund ${refundId} not found`);
+  if (!refund || !order)
+    return notFound(`Refund ${refundId} not found`, "none");
 
   // A window the capture never reached is a refund that never happened.
   if ((order.refundedAmount ?? 0) + 0.001 < refund.totalRefunded) {
-    return notFound(`Refund ${refundId} not found`);
+    return notFound(`Refund ${refundId} not found`, "none");
   }
 
   return {
@@ -372,6 +418,8 @@ export async function handleGetRefund(
       currency: order.currency,
       totalRefunded: refund.totalRefunded,
       createTime: order.createdAt,
+      // The merchant account the refund is paid from (RefundInput).
+      payer: payeeFor(order),
     }),
   };
 }
@@ -407,8 +455,17 @@ export async function handleGetRefund(
 // unknown constraint type or payment source beside a three-letter country,
 // a lower-case currency or `C2` answers the other refusal.
 //
-// Not reproduced: `include_account_details: true` puts sandbox on another
-// path, whose refusals and answer differ from these (#706).
+// `include_account_details: true` puts sandbox on another path (#706,
+// measured 2026-10-01). Its structure layer, its currency refusal and its
+// constraint-value refusal are the ones above, in the same order, but its
+// field rules answer in the INVALID_REQUEST envelope under full dotted
+// paths (`purchase_units[0].amount.value`), with `location` and, for every
+// issue but a missing member, a description. It caps `payment_sources` at
+// 100, measured (the path above keeps the document's 75, which sandbox
+// does not enforce either: #758). It does not refuse `C2`. Its answer adds
+// `eligible_in_paypal_network` and `recommended` to PayPal's entry and
+// leaves `supplementary_data` out. A `false` flag answers as an absent one
+// does, measured.
 
 /** The payment sources `preferences.payment_source_constraint` may name. */
 const PAYMENT_SOURCES: Record<string, true> = {
@@ -433,6 +490,22 @@ const MONEY_VALUE = /^((-?[0-9]+)|(-?([0-9]+)?[.][0-9]+))$/;
 
 const PURCHASE_UNITS_MAX = 10;
 const PAYMENT_SOURCES_MAX = 75;
+/** Measured on the account-details path: 100 answered 200, 101 refused. */
+const ACCOUNT_DETAILS_PAYMENT_SOURCES_MAX = 100;
+
+/**
+ * Sandbox's description for each field-rule issue on the account-details
+ * path, measured. A missing member's detail carries no description.
+ */
+const ACCOUNT_DETAILS_DESCRIPTIONS: Partial<Record<EligibilityIssue, string>> =
+  {
+    INVALID_PARAMETER_SYNTAX:
+      "The value of a field does not conform to the expected format.",
+    INVALID_STRING_LENGTH:
+      "The value of a field is either too short or too long.",
+    INVALID_ARRAY_LENGTH:
+      "The number of items in an array parameter is too small or too large.",
+  };
 
 /**
  * Sandbox's description for an enum value the payment-source constraint does
@@ -486,8 +559,8 @@ function malformed(field: string): EmulatorResponse {
  * them at once.
  */
 function eligibilityStructureFailure(body: unknown): EmulatorResponse | null {
-  // `[]`, `"x"` and `1` measured. Only `[]` reaches here: app/api/mock reads
-  // a body that is not a JSON object or array as `{}` (#707).
+  // `[]`, `"x"` and `1` measured. The route preserves every parsed JSON type,
+  // so all three reach this handler and PayPal's empty field is reproduced.
   if (!isRecord(body)) return malformed("");
 
   const { customer, purchase_units: units, preferences } = body;
@@ -574,8 +647,13 @@ type EligibilityIssue =
   | "INVALID_STRING_LENGTH"
   | "INVALID_ARRAY_LENGTH";
 
+/**
+ * One failing field rule, named by the member's full dotted path
+ * (`purchase_units[1].amount.value`). The account-details path answers it
+ * under that path; the validator's path renames it (`validatorFieldName`).
+ */
 interface EligibilityDetail {
-  field: string;
+  path: string;
   issue: EligibilityIssue;
 }
 
@@ -593,13 +671,14 @@ function scalarText(value: unknown): string | undefined {
 }
 
 /**
- * Every field rule the (structurally sound) body breaks. The field names are
- * sandbox's, not the document's: `eligibility_purchase_unit_requests` for
- * `purchase_units`, and the bare leaf (`currency_code`, `value`,
- * `payment_sources`) for everything below `customer`.
+ * Every field rule the (structurally sound) body breaks, in the handler's
+ * order: sandbox's order between them changes from one request to the next
+ * on both paths, measured by repeating one body. Only the payment-source
+ * cap differs between the paths, so the caller names it.
  */
 function eligibilityFieldViolations(
   body: Record<string, unknown>,
+  paymentSourcesMax: number,
 ): EligibilityDetail[] {
   const details: EligibilityDetail[] = [];
   const customer = isRecord(body.customer) ? body.customer : {};
@@ -608,91 +687,113 @@ function eligibilityFieldViolations(
     // `"USA"` and `true` answer both issues; `"us"` and `12` the syntax alone.
     if (country.length !== 2) {
       details.push({
-        field: "customer.country_code",
+        path: "customer.country_code",
         issue: "INVALID_STRING_LENGTH",
       });
     }
     if (!COUNTRY_CODE.test(country)) {
       details.push({
-        field: "customer.country_code",
+        path: "customer.country_code",
         issue: "INVALID_PARAMETER_SYNTAX",
       });
     }
   }
 
-  const units = Array.isArray(body.purchase_units)
-    ? body.purchase_units.filter(isRecord)
-    : null;
+  const units = Array.isArray(body.purchase_units) ? body.purchase_units : [];
   // `[]` and eleven units both measured.
-  if (units && (units.length === 0 || units.length > PURCHASE_UNITS_MAX)) {
-    details.push({
-      field: "eligibility_purchase_unit_requests",
-      issue: "INVALID_ARRAY_LENGTH",
-    });
+  if (
+    Array.isArray(body.purchase_units) &&
+    (units.length === 0 || units.length > PURCHASE_UNITS_MAX)
+  ) {
+    details.push({ path: "purchase_units", issue: "INVALID_ARRAY_LENGTH" });
   }
-  for (const unit of units ?? []) {
-    if (!isRecord(unit.amount)) continue;
+  units.forEach((unit, index) => {
+    if (!isRecord(unit) || !isRecord(unit.amount)) return;
+    const amount = `purchase_units[${index}].amount`;
     const currency = scalarText(unit.amount.currency_code);
     // `null` measured as missing; `"US"`, `12` and `true` as the length.
     if (currency === undefined) {
       details.push({
-        field: "currency_code",
+        path: `${amount}.currency_code`,
         issue: "MISSING_REQUIRED_PARAMETER",
       });
     } else if (currency.length !== 3) {
-      details.push({ field: "currency_code", issue: "INVALID_STRING_LENGTH" });
+      details.push({
+        path: `${amount}.currency_code`,
+        issue: "INVALID_STRING_LENGTH",
+      });
     }
     // An absent, null or empty value is answered 200, and so are `100` and
     // `1.5` as numbers, whose text the pattern accepts. `true` and `false`
     // are refused, as their text is not a number.
     const value = scalarText(unit.amount.value);
     if (value !== undefined && value !== "" && !MONEY_VALUE.test(value)) {
-      details.push({ field: "value", issue: "INVALID_PARAMETER_SYNTAX" });
+      details.push({
+        path: `${amount}.value`,
+        issue: "INVALID_PARAMETER_SYNTAX",
+      });
     }
-  }
+  });
 
   const preferences = isRecord(body.preferences) ? body.preferences : {};
   const constraint = preferences.payment_source_constraint;
   if (isRecord(constraint)) {
+    const path = "preferences.payment_source_constraint";
     if (constraint.constraint_type === undefined) {
       details.push({
-        field: "constraint_type",
+        path: `${path}.constraint_type`,
         issue: "MISSING_REQUIRED_PARAMETER",
       });
     }
     const sources = constraint.payment_sources;
     if (sources === undefined) {
       details.push({
-        field: "payment_sources",
+        path: `${path}.payment_sources`,
         issue: "MISSING_REQUIRED_PARAMETER",
       });
     } else if (
       Array.isArray(sources) &&
-      (sources.length === 0 || sources.length > PAYMENT_SOURCES_MAX)
+      (sources.length === 0 || sources.length > paymentSourcesMax)
     ) {
-      details.push({ field: "payment_sources", issue: "INVALID_ARRAY_LENGTH" });
+      details.push({
+        path: `${path}.payment_sources`,
+        issue: "INVALID_ARRAY_LENGTH",
+      });
     }
   }
+  return details;
+}
 
-  // Two purchase units missing a currency are one detail at sandbox, whose
-  // field names carry no index.
-  const seen = new Set<string>();
-  return details.filter(({ field, issue }) => {
-    const key = `${field} ${issue}`;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
+/**
+ * The name sandbox's validator gives a member, which is not the document's:
+ * `customer.country_code` whole, `eligibility_purchase_unit_requests` for
+ * `purchase_units`, and the bare leaf (`currency_code`, `value`,
+ * `payment_sources`) for every other member.
+ */
+function validatorFieldName(path: string): string {
+  if (path === "customer.country_code") return path;
+  if (path === "purchase_units") return "eligibility_purchase_unit_requests";
+  return path.slice(path.lastIndexOf(".") + 1);
 }
 
 /**
  * The validator's refusal, in the envelope sandbox answers it with: no
  * `location` or `description` per detail, a sentence of its own for the
- * message, and `information_link` as a bare string.
+ * message, and `information_link` as a bare string. Two purchase units
+ * missing a currency are one detail, as the field names carry no index.
  */
 function eligibilityValidationError(
-  details: EligibilityDetail[],
+  violations: EligibilityDetail[],
 ): EmulatorResponse {
+  const seen = new Set<string>();
+  const details: { field: string; issue: EligibilityIssue }[] = [];
+  for (const { path, issue } of violations) {
+    const field = validatorFieldName(path);
+    const key = `${field} ${issue}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    details.push({ field, issue });
+  }
   return {
     status: 400,
     body: {
@@ -707,17 +808,68 @@ function eligibilityValidationError(
 }
 
 /**
- * `POST /v2/payments/find-eligible-methods`.
+ * The account-details path's refusal of the same rules: INVALID_REQUEST,
+ * each detail under its full dotted path with `location`, its issue's
+ * description when sandbox sends one, and the empty `links` sandbox sends
+ * on every detail; no `links` beside them. Every unit is its own detail,
+ * since the paths carry the index (two units missing a currency measured).
+ */
+function accountDetailsValidationError(
+  violations: EligibilityDetail[],
+): EmulatorResponse {
+  return {
+    status: 400,
+    body: {
+      name: "INVALID_REQUEST",
+      message:
+        "Request is not well-formed, syntactically incorrect, or violates schema.",
+      details: violations.map(({ path, issue }) => {
+        const description = ACCOUNT_DETAILS_DESCRIPTIONS[issue];
+        return {
+          field: path,
+          location: "body",
+          issue,
+          ...(description === undefined ? {} : { description }),
+          links: [],
+        };
+      }),
+      debug_id: debugId(),
+    },
+  };
+}
+
+/**
+ * `POST /v2/payments/find-eligible-methods`. `bodyPresent` is false for no
+ * JSON body or an explicit `null`; unlike the other measured routes, sandbox
+ * distinguishes both states from an explicit `{}` (#707).
  * https://developer.paypal.com/api/payments/v2/find-eligible-methods
  */
-export function handleFindEligibleMethods(body: unknown): EmulatorResponse {
+export function handleFindEligibleMethods(
+  body: unknown,
+  bodyPresent = true,
+): EmulatorResponse {
+  if (!bodyPresent || body === null) {
+    return validationFailure(
+      invalid("INVALID_PARAMETER_VALUE", "/", INVALID_VALUE),
+    );
+  }
   const bound = withoutNullMembers(body);
   const malformedBody = eligibilityStructureFailure(bound);
   if (malformedBody) return malformedBody;
   const request = isRecord(bound) ? bound : {};
+  const preferences = isRecord(request.preferences) ? request.preferences : {};
+  // The structure layer has made the flag a boolean or absent.
+  const accountDetails = preferences.include_account_details === true;
 
-  const violations = eligibilityFieldViolations(request);
-  if (violations.length > 0) return eligibilityValidationError(violations);
+  const violations = eligibilityFieldViolations(
+    request,
+    accountDetails ? ACCOUNT_DETAILS_PAYMENT_SOURCES_MAX : PAYMENT_SOURCES_MAX,
+  );
+  if (violations.length > 0) {
+    return accountDetails
+      ? accountDetailsValidationError(violations)
+      : eligibilityValidationError(violations);
+  }
 
   // A three-character code that is not three upper-case letters passes the
   // field rules and fails here, for the first unit that carries one:
@@ -749,8 +901,10 @@ export function handleFindEligibleMethods(body: unknown): EmulatorResponse {
 
   const customer = isRecord(request.customer) ? request.customer : {};
   const country = scalarText(customer.country_code);
-  // `C2` passes the pattern and fails here, measured.
-  if (country === "C2") {
+  // `C2` passes the pattern and fails here, measured. The account-details
+  // path answers it 200, and an unknown constraint value beside it with that
+  // value's refusal, both measured.
+  if (country === "C2" && !accountDetails) {
     return unprocessableAll([
       {
         field: "customer/country_code",
@@ -762,7 +916,6 @@ export function handleFindEligibleMethods(body: unknown): EmulatorResponse {
     ]);
   }
 
-  const preferences = isRecord(request.preferences) ? request.preferences : {};
   const constraint = isRecord(preferences.payment_source_constraint)
     ? preferences.payment_source_constraint
     : null;
@@ -778,6 +931,28 @@ export function handleFindEligibleMethods(body: unknown): EmulatorResponse {
   const paypalEligible =
     constraint === null ||
     (constraint.constraint_type === "INCLUDE" ? named : !named);
+
+  if (accountDetails) {
+    // Measured with and without `customer.country_code`, on an empty body,
+    // and beside every constraint above: PayPal's entry gains the two flags
+    // and the answer carries no `supplementary_data`. Sandbox answered both
+    // flags false on every body measured, none of which named a buyer, and
+    // the emulator has no buyer account for them to recognize.
+    return {
+      status: 200,
+      body: {
+        eligible_methods: paypalEligible
+          ? {
+              paypal: {
+                can_be_vaulted: true,
+                eligible_in_paypal_network: false,
+                recommended: false,
+              },
+            }
+          : {},
+      },
+    };
+  }
 
   return {
     status: 200,

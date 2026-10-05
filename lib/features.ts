@@ -159,7 +159,7 @@ export const FEATURES: Feature[] = [
   {
     title: "Shipment tracking and seller protection",
     summary:
-      "POST /v2/checkout/orders/{id}/track adds a tracker to a capture, idempotent on capture id + tracking number, and moves the capture's seller_protection from PARTIALLY_ELIGIBLE to ELIGIBLE: the proof of shipment an Item Not Received claim needs.",
+      "POST /v2/checkout/orders/{id}/track adds a tracker to a capture, idempotent on capture id + tracking number, and moves a PayPal wallet capture's seller_protection from PARTIALLY_ELIGIBLE to ELIGIBLE: the proof of shipment an Item Not Received claim needs. A card capture stays NOT_ELIGIBLE, as sandbox answers it.",
     href: "/docs/disputes",
     area: "The offline emulator",
   },
@@ -514,6 +514,13 @@ export const FEATURES: Feature[] = [
     summary:
       "Author and send any request in PayPal's published API catalog from inside Studio: the fields are built from the operation's own OpenAPI schema, the call leaves through the recording proxy at whichever API target you are on, and it lands in the request log redacted like every other call.",
     href: "/docs/api-explorer",
+    area: "Tooling & automation",
+  },
+  {
+    title: "Saved API workflows",
+    summary:
+      "Save a PayPal lifecycle as ordered requests, built from recorded calls or Explorer drafts, with {{variable}} values extracted from one answer for the next request, assertions on status, fields, response schema, latency and webhooks, a pause for buyer approval, and a retry from the first failure that resends each step's PayPal-Request-Id. Runs go through the recording proxy to the emulator or the sandbox, never live PayPal, and a run offline says which steps have only emulator evidence behind them.",
+    href: "/docs/workflows",
     area: "Tooling & automation",
   },
   {

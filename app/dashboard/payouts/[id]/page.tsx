@@ -68,11 +68,15 @@ export default async function PayoutBatchPage({ params }: PageProps) {
           ["Fees", fmtCurrency(batch.fees, batch.currency)],
           ["Items", String(batch.items.length)],
           ["Created", fmtDateTimeMedium(batch.createdAt)],
+          // A word for each empty field, never a bare dash: inside a <dd> or a
+          // cell a lone dash reads as nothing at all to assistive tech (#578).
           [
             "Completed",
-            batch.completedAt ? fmtDateTimeMedium(batch.completedAt) : "—",
+            batch.completedAt
+              ? fmtDateTimeMedium(batch.completedAt)
+              : "Not completed",
           ],
-          ["Email subject", batch.emailSubject ?? "—"],
+          ["Email subject", batch.emailSubject ?? "None"],
           ["Updated", fmtDateTimeMedium(batch.updatedAt)],
         ].map(([label, value]) => (
           <div
@@ -152,7 +156,7 @@ export default async function PayoutBatchPage({ params }: PageProps) {
                     )}
                   </td>
                   <td className="px-5 py-3 font-mono text-[11px] text-zinc-400">
-                    {item.transactionId ?? "—"}
+                    {item.transactionId ?? "None"}
                   </td>
                   <td className="px-5 py-3">
                     <PayoutItemActions itemId={item.id} status={item.status} />

@@ -88,14 +88,21 @@ function pageParam(value: string | string[] | undefined): number {
  *
  * Every filter lives in the URL (lib/request-filters.ts says which keys
  * exist) and is answered in SQL over every retained call, one page at a
- * time (getApiLogPage in lib/api-log-store.ts). Four of them are how other
- * pages link here, and the header card describes whichever one is present:
+ * time (getApiLogPage in lib/api-log-store.ts). Five of them are how other
+ * pages link here, and the header card describes whichever one is present.
+ * The first three name one id carried by a call and are answered by an
+ * index:
  *
  *   ?resource=<id>   the calls that named a PayPal resource, which is how a
  *                    payment timeline links back to the calls that produced
  *                    it (issue #283 item 14);
  *   ?requestId=<id>  the calls that carried one PayPal-Request-Id, which is
  *                    an attempt and its retries;
+ *   ?log=<id>        one recorded call by Studio's own row id, which is how
+ *                    a workflow run links each step to its call (#361).
+ *
+ * The other two name a set that is resolved to primary keys first:
+ *
  *   ?errorGroup=<h>  the calls one recurring-error group counted (#355),
  *                    which is how the inbox links to its raw evidence. The
  *                    handle is a hash of the group's key, not an id a call
@@ -313,9 +320,11 @@ export default async function RequestsPage({
                   ? "Calls that named one resource"
                   : lookup === "requestId"
                     ? "Calls that carried one request id"
-                    : lookup === "errorGroup"
-                      ? "Calls in one error group"
-                      : "Calls behind one health count"}
+                    : lookup === "log"
+                      ? "One recorded call"
+                      : lookup === "errorGroup"
+                        ? "Calls in one error group"
+                        : "Calls behind one health count"}
               </p>
               <p className="mt-0.5 text-xs text-zinc-400">
                 {filter.resource ? (
@@ -344,6 +353,17 @@ export default async function RequestsPage({
                     </span>
                     , sent with {callCount(total, idOnly)}. More than one means
                     an attempt and its retries.
+                  </>
+                ) : lookup === "log" ? (
+                  <>
+                    <span className="font-mono break-all text-zinc-300">
+                      {filter.log}
+                    </span>
+                    {idOnly
+                      ? total === 1
+                        ? ", as the proxy recorded it."
+                        : ", which is no longer recorded: the log keeps the newest 500 calls."
+                      : `, ${callCount(total, idOnly)}.`}
                   </>
                 ) : lookup === "health" && health ? (
                   <>

@@ -752,6 +752,10 @@ test.describe("Visual regression", () => {
 
     // ── The baseline this is compared against ────────────────────────────
     //
+    // Retaken at #578 for a content change: the Handler Acceptance figure
+    // changed from a dash to "Not measured". The md5s below identify the #432
+    // render and no longer match this file.
+    //
     // Regenerated at #432. The committed one was reproducible by no
     // configuration this machine can launch, and what stopped reproducing
     // it is NOT identified — so read the window below before concluding

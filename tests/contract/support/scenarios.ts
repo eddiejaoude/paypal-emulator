@@ -841,7 +841,6 @@ const orderSteps: ScenarioStep[] = [
       // The link a refund follows.
       expect(linkRels(exchange)).toContain("refund");
     },
-    knownDrift: knownDriftFor("read the capture"),
   },
   {
     name: "add a tracker to the captured order",
@@ -984,7 +983,6 @@ const orderSteps: ScenarioStep[] = [
       expect(text(exchange, "id")).toBe(context.get("cardRefundId"));
       expect(text(exchange, "status")).toBe("COMPLETED");
     },
-    knownDrift: knownDriftFor("read the refund"),
   },
   {
     name: "refund a capture that is already fully refunded",
@@ -1004,9 +1002,6 @@ const orderSteps: ScenarioStep[] = [
       );
       expectDebugId(exchange);
     },
-    knownDrift: knownDriftFor(
-      "refund a capture that is already fully refunded",
-    ),
   },
   // ── The authorization path a card reaches without a buyer (#691) ─────────
   //

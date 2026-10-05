@@ -196,6 +196,58 @@ describe("the documented envelopes", () => {
     expect(String(body.debug_id)).toMatch(/^mock-/);
   });
 
+  it("links Payments v2 refusals as each route's own refusals do", () => {
+    const cases: Array<
+      [
+        method: string,
+        path: string[],
+        code: string,
+        decoration: { encType?: string; method?: string },
+      ]
+    > = [
+      [
+        "POST",
+        ["v2", "payments", "authorizations", "AUTH-1", "capture"],
+        "AUTHORIZATION_VOIDED",
+        { encType: "application/json" },
+      ],
+      [
+        "POST",
+        ["v2", "payments", "authorizations", "AUTH-1", "void"],
+        "PREVIOUSLY_CAPTURED",
+        {},
+      ],
+      [
+        "POST",
+        ["v2", "payments", "captures", "CAP-1", "refund"],
+        "CAPTURE_FULLY_REFUNDED",
+        {},
+      ],
+      [
+        "GET",
+        ["v2", "payments", "captures", "CAP-1"],
+        "INVALID_RESOURCE_ID",
+        {},
+      ],
+    ];
+
+    for (const [method, path, code, decoration] of cases) {
+      const response = mockResponseFailure(method, path, mockHeader(code))!;
+      expect(bodyOf(response).links, `${method} /${path.join("/")}`).toEqual([
+        {
+          href: expect.stringContaining(`#error-${code}`),
+          rel: "information_link",
+          ...decoration,
+        },
+      ]);
+    }
+
+    const shared = mockHeader("CANNOT_BE_ZERO_OR_NEGATIVE");
+    expect(bodyOf(mockResponseFailure("POST", CREATE, shared)!).links).toEqual([
+      expect.objectContaining({ method: "GET" }),
+    ]);
+  });
+
   it("answers a schema issue in the same 400 the emulator's own validation sends", () => {
     const response = mockResponseFailure(
       "POST",

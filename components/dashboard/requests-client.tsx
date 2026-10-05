@@ -46,6 +46,7 @@ import { IconChevron } from "@/components/ui/icons";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { CopyButton } from "@/components/ui/copy-button";
 import { EmptyRow } from "@/components/ui/empty-state";
+import { AddToWorkflow } from "@/components/dashboard/workflows/add-to-workflow";
 import { FIELD_CLASS, Input } from "@/components/ui/input";
 import { JsonBlock } from "@/components/ui/json-view";
 import { RovingRow, RovingRowsProvider } from "@/components/ui/roving-rows";
@@ -600,6 +601,7 @@ export function RequestsClient({
 }) {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [replayingId, setReplayingId] = useState<string | null>(null);
+  const [addingId, setAddingId] = useState<string | null>(null);
   const [codeId, setCodeId] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [freshIds, setFreshIds] = useState<ReadonlySet<string>>(NO_FRESH);
@@ -961,18 +963,32 @@ export function RequestsClient({
                                       Not replayable
                                     </span>
                                   ) : (
-                                    <Button
-                                      onClick={() =>
-                                        setReplayingId((prev) =>
-                                          prev === log.id ? null : log.id,
-                                        )
-                                      }
-                                      aria-expanded={replayingId === log.id}
-                                    >
-                                      {replayingId === log.id
-                                        ? "Hide replay"
-                                        : "Replay"}
-                                    </Button>
+                                    <>
+                                      <Button
+                                        onClick={() =>
+                                          setAddingId((prev) =>
+                                            prev === log.id ? null : log.id,
+                                          )
+                                        }
+                                        aria-expanded={addingId === log.id}
+                                      >
+                                        {addingId === log.id
+                                          ? "Hide add to workflow"
+                                          : "Add to workflow"}
+                                      </Button>
+                                      <Button
+                                        onClick={() =>
+                                          setReplayingId((prev) =>
+                                            prev === log.id ? null : log.id,
+                                          )
+                                        }
+                                        aria-expanded={replayingId === log.id}
+                                      >
+                                        {replayingId === log.id
+                                          ? "Hide replay"
+                                          : "Replay"}
+                                      </Button>
+                                    </>
                                   )}
                                   {/* A sandbox answer, or a cassette replay
                                       of one, can be held against the
@@ -1013,6 +1029,12 @@ export function RequestsClient({
                                   idPrefix={`request-code-${log.id}`}
                                 />
                               </section>
+                            )}
+                            {addingId === log.id && (
+                              <AddToWorkflow
+                                source={{ kind: "recorded", logId: log.id }}
+                                className="rounded-lg border border-zinc-800 bg-zinc-950 p-3"
+                              />
                             )}
                             {replayingId === log.id && (
                               <ReplayEditor log={log} />

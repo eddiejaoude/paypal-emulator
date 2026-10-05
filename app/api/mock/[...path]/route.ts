@@ -408,24 +408,31 @@ function jsonObject(text: string): Record<string, unknown> {
 }
 
 /**
- * The parsed request: the JSON body every handler reads, plus the documents
- * a multipart request carried. `documents` is metadata only — name, size and
- * declared type — because that is all a dispute response shows and all
- * Studio has any business keeping.
+ * The parsed request: the JSON body every handler reads, whether it is
+ * distinct from no body, plus the documents a multipart request carried.
+ * `documents` is metadata only: name, size and declared type, because that is
+ * all a dispute response shows and all Studio has any business keeping.
  *
- * `body` is null when the request DECLARED JSON and sent something that is
- * not: unparseable text, or a scalar where PayPal's schema has an object or
- * an array. A JSON Patch body is an array, and an array is handed through as
- * it arrived.
+ * `body` is whatever JSON value the request parsed into. An object is the
+ * usual case, a JSON Patch body is an array, and a scalar (`"x"`, `1`,
+ * `true`) is handed through too: it is the request DESERIALIZER that
+ * refuses one, so the gate answers it in the family's own envelope (see
+ * `MistypedBody` in lib/emulator/openapi/schema.ts). `bodyPresent` tells the
+ * one route where PayPal distinguishes absent or `null` from `{}`.
  */
 interface ParsedRequest {
-  body: Record<string, unknown> | null;
+  body: unknown;
+  bodyPresent: boolean;
   documents: DisputeDocument[];
 }
 
-async function readBody(req: Request, path: string): Promise<ParsedRequest> {
+/** The request's body, or null when it DECLARED JSON and is not JSON. */
+async function readBody(
+  req: Request,
+  path: string,
+): Promise<ParsedRequest | null> {
   if (req.method === "GET" || req.method === "HEAD") {
-    return { body: {}, documents: [] };
+    return { body: {}, bodyPresent: false, documents: [] };
   }
 
   // PayPal's OAuth endpoint is form-encoded — that's how every server SDK
@@ -437,6 +444,7 @@ async function readBody(req: Request, path: string): Promise<ParsedRequest> {
   if (FORM_ENCODED_PATHS.has(path) && isFormContentType(contentType)) {
     return {
       body: Object.fromEntries(new URLSearchParams(await req.text())),
+      bodyPresent: true,
       documents: [],
     };
   }
@@ -450,28 +458,25 @@ async function readBody(req: Request, path: string): Promise<ParsedRequest> {
     return readMultipartBody(req);
   }
 
-  if (!isJsonContentType(contentType)) return { body: {}, documents: [] };
-  // A declared JSON body that is not JSON — or is a scalar where PayPal's
-  // schema has an object or an array — reads as null, which the caller
-  // answers with PayPal's 400 MALFORMED_REQUEST_JSON.
+  if (!isJsonContentType(contentType)) {
+    return { body: {}, bodyPresent: false, documents: [] };
+  }
   try {
     const text = await req.text();
-    if (!text.trim()) return { body: {}, documents: [] };
-    const parsed: unknown = JSON.parse(text);
-    return {
-      body:
-        parsed && typeof parsed === "object"
-          ? (parsed as Record<string, unknown>)
-          : null,
-      documents: [],
-    };
+    const hasJsonText = text.trim().length > 0;
+    const parsed: unknown = hasJsonText ? JSON.parse(text) : null;
+    // Every route but find-eligible-methods reads no body and `null` as `{}`:
+    // sandbox answers both alike on the families measured for #707. The
+    // presence bit lets that one handler reproduce its measured exception.
+    return { body: parsed ?? {}, bodyPresent: parsed !== null, documents: [] };
   } catch {
-    return { body: null, documents: [] };
+    return null;
   }
 }
 
 async function readMultipartBody(req: Request): Promise<ParsedRequest> {
   let body: Record<string, unknown> = {};
+  let bodyPresent = false;
   const documents: DisputeDocument[] = [];
   try {
     const form = await req.formData();
@@ -480,6 +485,7 @@ async function readMultipartBody(req: Request): Promise<ParsedRequest> {
       // part; a client that gives it a filename arrives as a file. Both are
       // the same JSON part.
       if (field === "input") {
+        bodyPresent = true;
         body = jsonObject(
           typeof value === "string" ? value : await value.text(),
         );
@@ -496,7 +502,7 @@ async function readMultipartBody(req: Request): Promise<ParsedRequest> {
     // A malformed multipart body reads as an empty request, and the
     // handler's own validation answers with PayPal's 400.
   }
-  return { body, documents };
+  return { body, bodyPresent, documents };
 }
 
 /**
@@ -566,7 +572,8 @@ async function routerAnswer(
   req: Request,
   path: string,
   segments: string[],
-  body: Record<string, unknown>,
+  body: unknown,
+  bodyPresent: boolean,
   documents: DisputeDocument[],
 ): Promise<EmulatorResponse> {
   try {
@@ -581,6 +588,7 @@ async function routerAnswer(
         wantsHtml: req.headers.get("accept")?.includes("text/html") ?? false,
         // Over HTTP the emulator is a PayPal API: the bearer token is checked.
         headers: req.headers,
+        bodyPresent,
         // The files a multipart dispute action carried, as metadata.
         documents,
       },
@@ -711,12 +719,12 @@ async function handle(req: Request): Promise<Response> {
   }
 
   try {
-    const { body, documents } = await readBody(req, path);
+    const parsed = await readBody(req, path);
     // PayPal answers a body it cannot parse with 400 INVALID_REQUEST /
     // MALFORMED_REQUEST_JSON. The emulator used to read one as `{}` and then
     // report every required field as missing, which turns a one-character
     // client bug into a schema hunt.
-    if (body === null) {
+    if (parsed === null) {
       const malformed = validationFailure(
         invalid(
           "MALFORMED_REQUEST_JSON",
@@ -724,10 +732,11 @@ async function handle(req: Request): Promise<Response> {
           "The request JSON is not well formed.",
         ),
       ).body;
-      // Malformed input creates nothing and is not cached, so a concurrent
+      // Unparseable input creates nothing and is not cached, so a concurrent
       // duplicate must re-execute rather than be handed this 400: a
       // sequential duplicate of the same request re-executes too, and the two
-      // have to agree. null says exactly that.
+      // have to agree. null says exactly that. A scalar body parses, so its
+      // 400 comes from the router below and is cached like any other (#707).
       settleReservation?.(null);
       return NextResponse.json(malformed, { status: 400 });
     }
@@ -735,7 +744,14 @@ async function handle(req: Request): Promise<Response> {
       status,
       body: payload,
       headers,
-    } = await routerAnswer(req, path, segments, body, documents);
+    } = await routerAnswer(
+      req,
+      path,
+      segments,
+      parsed.body,
+      parsed.bodyPresent,
+      parsed.documents,
+    );
 
     // Hand the result to a waiting duplicate before shaping our own reply, so
     // it answers from exactly what we produced. Only an outcome the cache

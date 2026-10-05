@@ -7,6 +7,7 @@ import {
   serverError,
   unprocessable,
   type EmulatorResponse,
+  type LinkDecoration,
 } from "@/lib/emulator/wire";
 import { invalid, validationFailure } from "@/lib/emulator/validate";
 import {
@@ -22,6 +23,7 @@ import {
   mockOperationFor,
   type MockCode,
   type MockEnvelope,
+  type MockOperation,
 } from "@/lib/emulator/mock-codes";
 
 // The scenario names and the cents that select them live in a leaf module so
@@ -155,11 +157,31 @@ const ENVELOPE_MESSAGES: Record<
     "The server has detected a conflict while processing this request.",
 };
 
+/**
+ * The link decoration a mocked refusal inherits from its route. Payments v2
+ * varies by route, so its 422 and linked 404, 401, 403, and 409 envelopes
+ * follow the same map as refusals produced by the store. The 401, 403, and
+ * 409 shapes are unmeasured. Orders v2 keeps the shared default.
+ */
+const MOCK_ROUTE_DECORATION: Partial<Record<MockOperation, LinkDecoration>> = {
+  "payments.authorizations.get": "none",
+  "payments.authorizations.capture": "encType",
+  "payments.authorizations.void": "none",
+  "payments.captures.get": "none",
+  "payments.captures.refund": "none",
+  "payments.refunds.get": "none",
+};
+
 /** The response one documented code names, built from its envelope. */
-function mockCodeFailure(entry: MockCode, code: string): EmulatorResponse {
+function mockCodeFailure(
+  entry: MockCode,
+  code: string,
+  operation: MockOperation,
+): EmulatorResponse {
   if ("scenario" in entry) return scenarioFailure(entry.scenario);
+  const decoration = MOCK_ROUTE_DECORATION[operation] ?? "method";
   if (entry.envelope === "UNPROCESSABLE_ENTITY") {
-    return unprocessable(code, entry.description);
+    return unprocessable(code, entry.description, {}, decoration);
   }
   if (entry.envelope === "INVALID_REQUEST") {
     // The 400 envelope is validate.ts's, so a mocked schema failure is
@@ -179,7 +201,7 @@ function mockCodeFailure(entry: MockCode, code: string): EmulatorResponse {
       message: ENVELOPE_MESSAGES[entry.envelope],
       debug_id: debugId(),
       details: [{ issue: code, description: entry.description }],
-      links: [informationLink(code)],
+      links: [informationLink(code, decoration)],
     },
   };
 }
@@ -209,5 +231,5 @@ export function mockResponseFailure(
   if (!Object.hasOwn(MOCK_CODES, code)) return null;
   const entry = MOCK_CODES[code];
   if (!entry || !entry.operations.includes(operation)) return null;
-  return mockCodeFailure(entry, code);
+  return mockCodeFailure(entry, code, operation);
 }
