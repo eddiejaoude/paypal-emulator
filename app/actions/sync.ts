@@ -235,7 +235,7 @@ function safeProfileError(error: unknown, fallback: string): string {
 }
 
 async function storedProfileId(value: unknown): Promise<string | null> {
-  if (typeof value !== "string" || value === "offline") return null;
+  if (typeof value !== "string") return null;
   const profiles = await listProfileSummaries();
   return profiles.some((profile) => profile.id === value) ? value : null;
 }

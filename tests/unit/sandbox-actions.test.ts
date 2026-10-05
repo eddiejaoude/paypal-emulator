@@ -28,7 +28,9 @@ const { clearPayPalToken } = await import("@/lib/paypal-api");
 const { withDbEnv } = await import("@/lib/db");
 const { activeProfileIdSync, setConfig, ACTIVE_PROFILE_KEY } =
   await import("@/lib/state-store");
-const { getSyncRuns } = await import("@/lib/sync-store");
+const { getSyncRuns, getSyncedPlans } = await import("@/lib/sync-store");
+
+const THIRD_PROFILE_ID = "test-three";
 
 function response(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -37,9 +39,13 @@ function response(body: unknown, status = 200): Response {
   });
 }
 
-function stubPayPal(options: { failSecond?: boolean; hold?: boolean } = {}): {
+function stubPayPal(
+  options: { failSecond?: boolean; hold?: boolean; plans?: unknown[] } = {},
+): {
   release: () => void;
+  active: () => number;
   maxActive: () => number;
+  authorizations: string[];
 } {
   let release: () => void = () => undefined;
   let barrier: Promise<void> = Promise.resolve();
@@ -50,6 +56,7 @@ function stubPayPal(options: { failSecond?: boolean; hold?: boolean } = {}): {
   }
   let active = 0;
   let peak = 0;
+  const authorizations: string[] = [];
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
@@ -60,6 +67,7 @@ function stubPayPal(options: { failSecond?: boolean; hold?: boolean } = {}): {
         await barrier;
         active -= 1;
         const auth = new Headers(init?.headers).get("Authorization") ?? "";
+        authorizations.push(auth);
         const second = auth.includes(
           Buffer.from("test-client-id-two").toString("base64"),
         );
@@ -80,7 +88,7 @@ function stubPayPal(options: { failSecond?: boolean; hold?: boolean } = {}): {
         });
       }
       if (url.includes("/v1/billing/plans")) {
-        return response({ plans: [], total_pages: 1 });
+        return response({ plans: options.plans ?? [], total_pages: 1 });
       }
       if (url.includes("/v1/notifications/webhooks-events")) {
         return response({ events: [] });
@@ -91,7 +99,12 @@ function stubPayPal(options: { failSecond?: boolean; hold?: boolean } = {}): {
       throw new Error(`Unexpected request ${url}`);
     }),
   );
-  return { release, maxActive: () => peak };
+  return {
+    release,
+    active: () => active,
+    maxActive: () => peak,
+    authorizations,
+  };
 }
 
 beforeEach(async () => {
@@ -106,41 +119,65 @@ beforeEach(async () => {
 });
 describe("all-sandbox actions", () => {
   it("pins credentials and local data while the active profile switches mid-run", async () => {
-    let switched = false;
+    // Three profiles, so the active one is never the profile being synced:
+    // TEST is active when the sync starts and THIRD once the token exchange
+    // has run. Credentials read from the active profile would send TEST's
+    // client id, and data written to the active file at either moment would
+    // land in TEST's or THIRD's database instead of SECOND's.
+    await setStoredProfiles([
+      testProfile(),
+      testProfile({ id: SECOND_PROFILE_ID, clientId: "test-client-id-two" }),
+      testProfile({ id: THIRD_PROFILE_ID, clientId: "test-client-id-three" }),
+    ]);
     let basicAuthorization = "";
-    stubPayPal();
-    const fetchMock = vi.mocked(fetch);
-    fetchMock.mockImplementationOnce(async (_input, init) => {
+    stubPayPal({
+      plans: [
+        {
+          id: "P-SECOND",
+          name: "Second sandbox plan",
+          status: "ACTIVE",
+          create_time: "2026-10-01T00:00:00Z",
+        },
+      ],
+    });
+    vi.mocked(fetch).mockImplementationOnce(async (_input, init) => {
       basicAuthorization =
         new Headers(init?.headers).get("Authorization") ?? "";
-      await setConfig(ACTIVE_PROFILE_KEY, TEST_PROFILE_ID);
-      switched = true;
+      await setConfig(ACTIVE_PROFILE_KEY, THIRD_PROFILE_ID);
       return response({ access_token: "token-two", expires_in: 3600 });
     });
+    expect(activeProfileIdSync()).toBe(TEST_PROFILE_ID);
     const outcome = await syncSandboxProfile(SECOND_PROFILE_ID, "plans");
-    expect(switched).toBe(true);
+    expect(activeProfileIdSync()).toBe(THIRD_PROFILE_ID);
     expect(basicAuthorization).toBe(
       `Basic ${Buffer.from("test-client-id-two:test-secret").toString("base64")}`,
     );
     expect(outcome.success).toBe(true);
-    expect(activeProfileIdSync()).toBe(TEST_PROFILE_ID);
-    expect(
-      await withDbEnv({ sandbox: TEST_PROFILE_ID }, () => getSyncRuns(10)),
-    ).toEqual([]);
-    expect(
-      await withDbEnv({ sandbox: SECOND_PROFILE_ID }, () => getSyncRuns(10)),
-    ).toHaveLength(1);
+    const local = (profileId: string) =>
+      withDbEnv({ sandbox: profileId }, async () => ({
+        runs: (await getSyncRuns(10)).length,
+        plans: (await getSyncedPlans()).map((plan) => plan.id),
+      }));
+    expect(await local(SECOND_PROFILE_ID)).toEqual({
+      runs: 1,
+      plans: ["P-SECOND"],
+    });
+    expect(await local(TEST_PROFILE_ID)).toEqual({ runs: 0, plans: [] });
+    expect(await local(THIRD_PROFILE_ID)).toEqual({ runs: 0, plans: [] });
   });
 
   it("checks three profiles with at most the named concurrency bound", async () => {
     await setStoredProfiles([
       testProfile(),
       testProfile({ id: SECOND_PROFILE_ID, clientId: "test-client-id-two" }),
-      testProfile({ id: "test-three", clientId: "test-client-id-three" }),
+      testProfile({ id: THIRD_PROFILE_ID, clientId: "test-client-id-three" }),
     ]);
     const held = stubPayPal({ hold: true });
     const pending = checkAllSandboxProfiles();
-    await Promise.resolve();
+    // The barrier holds every token exchange until the first batch is in
+    // flight; a pool that started a third profile early would be holding
+    // three by the time this sees the bound.
+    await vi.waitFor(() => expect(held.active()).toBe(ALL_SANDBOX_CONCURRENCY));
     held.release();
     const result = await pending;
     expect(result.outcomes).toHaveLength(3);
@@ -157,22 +194,81 @@ describe("all-sandbox actions", () => {
     expect(result.outcomes[1]?.error).not.toContain("test-secret");
   });
 
-  it("sync all continues after one profile fails", async () => {
+  it("sync all continues with the next batch after one profile fails", async () => {
+    // The failing profile is first and enough profiles follow it that at
+    // least one runs in a batch started after the failure.
+    const after = [
+      TEST_PROFILE_ID,
+      ...Array.from(
+        { length: ALL_SANDBOX_CONCURRENCY - 1 },
+        (_, index) => `test-after-${index}`,
+      ),
+    ];
+    await setStoredProfiles([
+      testProfile({ id: SECOND_PROFILE_ID, clientId: "test-client-id-two" }),
+      ...after.map((id) => testProfile({ id })),
+    ]);
     stubPayPal({ failSecond: true });
     const result = await syncAllSandboxProfiles();
-    expect(result.outcomes).toHaveLength(2);
-    expect(result.outcomes.map((outcome) => outcome.success)).toEqual([
-      true,
-      false,
-    ]);
+    expect(
+      result.outcomes.map((outcome) => [outcome.profileId, outcome.success]),
+    ).toEqual([[SECOND_PROFILE_ID, false], ...after.map((id) => [id, true])]);
   });
 
-  it("rejects the emulator id without opening offline data", async () => {
+  it("checks and syncs a stored profile whose id is offline in its own file", async () => {
+    // A profile labeled "Offline" is minted the id `offline`. Its data lives
+    // in sandbox.offline.db, never in the emulator's offline.db.
+    await setStoredProfiles([
+      testProfile(),
+      testProfile({ id: "offline", clientId: "test-client-id-offline" }),
+    ]);
+    const paypal = stubPayPal({
+      plans: [
+        {
+          id: "P-OFFLINE-PROFILE",
+          name: "Offline profile plan",
+          status: "ACTIVE",
+          create_time: "2026-10-01T00:00:00Z",
+        },
+      ],
+    });
+    expect(await checkSandboxProfile("offline")).toMatchObject({
+      success: true,
+      profileId: "offline",
+    });
+    clearPayPalToken();
+    expect(await syncSandboxProfile("offline", "plans")).toMatchObject({
+      success: true,
+      profileId: "offline",
+    });
+    const ownCredentials = `Basic ${Buffer.from("test-client-id-offline:test-secret").toString("base64")}`;
+    expect(paypal.authorizations).toEqual([ownCredentials, ownCredentials]);
+    const local = async () => ({
+      runs: (await getSyncRuns(10)).length,
+      plans: (await getSyncedPlans()).map((plan) => plan.id),
+    });
+    expect(await withDbEnv({ sandbox: "offline" }, local)).toEqual({
+      runs: 1,
+      plans: ["P-OFFLINE-PROFILE"],
+    });
+    expect(await withDbEnv("offline", local)).toEqual({ runs: 0, plans: [] });
+  });
+
+  it("refuses an id that names no stored profile, including the emulator's, before any PayPal call", async () => {
     vi.unstubAllGlobals();
     const fetchSpy = vi.spyOn(globalThis, "fetch");
     fetchSpy.mockClear();
-    const result = await checkSandboxProfile("offline");
-    expect(result.success).toBe(false);
+    for (const id of ["missing", "offline"]) {
+      expect(await checkSandboxProfile(id)).toMatchObject({
+        success: false,
+        error: "Choose a stored sandbox profile to check.",
+      });
+      expect(await syncSandboxProfile(id)).toMatchObject({
+        success: false,
+        error:
+          "Choose a stored sandbox profile and supported data type to sync.",
+      });
+    }
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
