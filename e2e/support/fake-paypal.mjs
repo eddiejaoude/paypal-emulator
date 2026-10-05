@@ -591,10 +591,14 @@ createServer((req, res) => {
       // request that left Studio, which is the thing being measured.
       tokenRequests += 1;
       const authorization = String(req.headers.authorization ?? "");
+      const encoded = authorization.startsWith("Basic ")
+        ? authorization.slice("Basic ".length)
+        : "";
+      const clientId = Buffer.from(encoded, "base64")
+        .toString("utf8")
+        .split(":", 1)[0];
       const refusedClient =
-        refusedClientId !== null &&
-        authorization ===
-          `Basic ${Buffer.from(`${refusedClientId}:test-secret-two`).toString("base64")}`;
+        refusedClientId !== null && clientId === refusedClientId;
       if (mode === "TOKEN_ERROR") {
         return json(res, 500, { error: "server_error" });
       }

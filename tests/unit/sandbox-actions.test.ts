@@ -107,17 +107,23 @@ beforeEach(async () => {
 describe("all-sandbox actions", () => {
   it("pins credentials and local data while the active profile switches mid-run", async () => {
     let switched = false;
+    let basicAuthorization = "";
     stubPayPal();
     const fetchMock = vi.mocked(fetch);
-    fetchMock.mockImplementationOnce(async () => {
-      await setConfig(ACTIVE_PROFILE_KEY, SECOND_PROFILE_ID);
+    fetchMock.mockImplementationOnce(async (_input, init) => {
+      basicAuthorization =
+        new Headers(init?.headers).get("Authorization") ?? "";
+      await setConfig(ACTIVE_PROFILE_KEY, TEST_PROFILE_ID);
       switched = true;
       return response({ access_token: "token-two", expires_in: 3600 });
     });
     const outcome = await syncSandboxProfile(SECOND_PROFILE_ID, "plans");
     expect(switched).toBe(true);
+    expect(basicAuthorization).toBe(
+      `Basic ${Buffer.from("test-client-id-two:test-secret").toString("base64")}`,
+    );
     expect(outcome.success).toBe(true);
-    expect(activeProfileIdSync()).toBe(SECOND_PROFILE_ID);
+    expect(activeProfileIdSync()).toBe(TEST_PROFILE_ID);
     expect(
       await withDbEnv({ sandbox: TEST_PROFILE_ID }, () => getSyncRuns(10)),
     ).toEqual([]);

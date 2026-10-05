@@ -111,10 +111,11 @@ export function SandboxComparison({
         ),
       );
       const failures = result.outcomes.filter((item) => !item.success).length;
+      const succeeded = result.outcomes.length - failures;
       setStatus(
         failures === 0
           ? "All sandbox checks completed."
-          : `${result.outcomes.length - failures} sandbox checks completed and ${failures} failed.`,
+          : `${succeeded} sandbox check${succeeded === 1 ? "" : "s"} completed and ${failures} failed.`,
       );
     });
   };
@@ -142,10 +143,11 @@ export function SandboxComparison({
         ),
       );
       const failures = result.outcomes.filter((item) => !item.success).length;
+      const succeeded = result.outcomes.length - failures;
       setStatus(
         failures === 0
           ? "All sandbox syncs completed."
-          : `${result.outcomes.length - failures} sandbox syncs completed and ${failures} failed.`,
+          : `${succeeded} sandbox sync${succeeded === 1 ? "" : "s"} completed and ${failures} failed.`,
       );
     });
   };
@@ -212,12 +214,13 @@ export function SandboxComparison({
                   ? "Local snapshot available"
                   : "Never synced"}
               </p>
-              {summary.syncMeta.length > 0 && (
+              {summary.hasSynced && (
                 <p className="mt-1 text-xs text-zinc-400">
                   {summary.syncMeta
+                    .filter((meta) => meta.lastSynced !== null)
                     .map(
                       (meta) =>
-                        `${SYNC_DATA_TYPE_LABEL[meta.dataType]}: ${meta.lastSynced ? fmtDateTimeMedium(meta.lastSynced) : "never"}`,
+                        `${SYNC_DATA_TYPE_LABEL[meta.dataType]}: ${fmtDateTimeMedium(meta.lastSynced ?? "")}`,
                     )
                     .join(" · ")}
                 </p>

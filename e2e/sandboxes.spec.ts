@@ -111,7 +111,7 @@ test.describe("Sandboxes comparison", () => {
     await page.goto("/dashboard/sandboxes");
     await page.getByRole("button", { name: "Check all sandboxes" }).click();
     await expect(
-      page.getByText("1 sandbox checks completed and 1 failed."),
+      page.getByText("1 sandbox check completed and 1 failed."),
     ).toBeVisible();
     await expect(page.getByText(/^Checked /)).toHaveCount(1);
     await expect(page.getByText(/^Check failed:/)).toHaveCount(1);

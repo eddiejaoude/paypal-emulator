@@ -19,10 +19,10 @@ export type SyncDataType = (typeof SYNC_DATA_TYPES)[number];
 
 /** Sentence-case labels shared by every per-type sync control and result. */
 export const SYNC_DATA_TYPE_LABEL: Record<SyncDataType, string> = {
-  transactions: "transactions",
-  plans: "plans",
-  webhook_endpoints: "webhook endpoints",
-  webhook_events: "PayPal delivery count",
+  transactions: "Transactions",
+  plans: "Subscription plans",
+  webhook_endpoints: "Webhook endpoints",
+  webhook_events: "Webhook deliveries (PayPal-side)",
 };
 
 /**

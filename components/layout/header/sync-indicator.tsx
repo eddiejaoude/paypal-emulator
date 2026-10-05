@@ -1,5 +1,7 @@
 "use client";
 
+import { SYNC_DATA_TYPE_LABEL } from "@/lib/sync-data-types";
+
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Button, type ButtonVariant } from "@/components/ui/button";
@@ -50,13 +52,6 @@ function entryStatus(lastSynced: string | null): "never" | "stale" | "recent" {
 }
 
 // ─── Config ───────────────────────────────────────────────────────────────────
-
-const TYPE_LABELS: Record<SyncDataType, string> = {
-  transactions: "Transactions",
-  plans: "Subscription Plans",
-  webhook_endpoints: "Webhook Endpoints",
-  webhook_events: "Webhook Deliveries (PayPal-side)",
-};
 
 const TYPE_SUB: Record<SyncDataType, string> = {
   transactions: "Payments from Transaction Search",
@@ -574,7 +569,7 @@ export function SyncIndicator({
                     />
                     <div className="min-w-0">
                       <p className="text-xs font-medium text-zinc-300">
-                        {TYPE_LABELS[m.dataType]}
+                        {SYNC_DATA_TYPE_LABEL[m.dataType]}
                       </p>
                       <p className="text-[10px] text-zinc-400 truncate">
                         {m.recordCount > 0

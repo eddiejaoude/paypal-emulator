@@ -282,6 +282,7 @@ async function compareStoredProfile(
       fetchPayPalWebhookEndpoints(token, { sandbox: true }),
       fetchPayPalBalances(token, { sandbox: true }),
     ] as const);
+    const resourceCount = settled.length;
     const failures: NonNullable<SandboxComparisonResult["failures"]> = [];
     const failed = (
       resource: NonNullable<
@@ -313,7 +314,7 @@ async function compareStoredProfile(
       },
     );
     return {
-      success: failures.length < 4,
+      success: failures.length < resourceCount,
       profileId,
       checkedAt,
       ...(transactions.status === "fulfilled" && {
@@ -336,7 +337,7 @@ async function compareStoredProfile(
       }),
       ...(balances.status === "fulfilled" && { balances: balances.value }),
       ...(failures.length > 0 && { failures }),
-      ...(failures.length === 4 && {
+      ...(failures.length === resourceCount && {
         error: "Every PayPal comparison failed.",
       }),
     };
@@ -399,7 +400,15 @@ async function syncStoredProfile(
         counts,
         kind: "sync",
       });
-      refreshAfterRun("manual", changed);
+      const active = activeProfileIdSync() === profileId;
+      refreshAfterRun(
+        "manual",
+        changed,
+        scope === "all"
+          ? ["/dashboard/sandboxes"]
+          : [...REFRESH_PATHS[scope], "/dashboard/sandboxes"],
+        active,
+      );
       emitTransfer({
         kind: "sync",
         direction: "inbound",
@@ -648,8 +657,9 @@ function refreshAfterRun(
   trigger: SyncTrigger,
   changed: number,
   paths?: string[],
+  allowBroadcast = true,
 ): void {
-  const broadcast = changed > 0;
+  const broadcast = allowBroadcast && changed > 0;
   if (trigger === "auto" && !broadcast) return;
   refreshDashboard({ ...(paths && { paths }), broadcast });
 }
