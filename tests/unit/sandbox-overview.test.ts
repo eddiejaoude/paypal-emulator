@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { tempDataDir } from "../support/temp-data-dir";
 
 tempDataDir("sandbox-overview", { credentials: true });
@@ -10,12 +10,6 @@ const { setSyncMeta } = await import("@/lib/sync-store");
 const { TEST_PROFILE_ID } = await import("../support/temp-data-dir");
 
 const profilePath = envDbPath({ sandbox: TEST_PROFILE_ID });
-
-afterEach(async () => {
-  if (existsSync(profilePath)) {
-    await withDbEnv({ sandbox: TEST_PROFILE_ID }, async () => undefined);
-  }
-});
 
 describe("sandbox local summaries", () => {
   it("reports a never-synced profile without creating its database", async () => {

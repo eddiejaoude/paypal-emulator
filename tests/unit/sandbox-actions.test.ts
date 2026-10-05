@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { tempDataDir } from "../support/temp-data-dir";
-import { SECOND_PROFILE_ID, TEST_PROFILE_ID } from "../support/temp-data-dir";
+import {
+  SECOND_PROFILE_ID,
+  TEST_PROFILE_ID,
+  tempDataDir,
+} from "../support/temp-data-dir";
+import { setStoredProfiles, testProfile } from "../support/credential-profiles";
 
 tempDataDir("sandbox-actions", {
   environment: "sandbox",
@@ -13,14 +17,18 @@ vi.mock("next/headers", () => ({
   headers: async () => new Headers({ host: "127.0.0.1:2999" }),
 }));
 
-const { checkAllSandboxProfiles, checkSandboxProfile, syncSandboxProfile } =
-  await import("@/app/actions/sync");
+const {
+  checkAllSandboxProfiles,
+  checkSandboxProfile,
+  syncAllSandboxProfiles,
+  syncSandboxProfile,
+} = await import("@/app/actions/sync");
 const { ALL_SANDBOX_CONCURRENCY } = await import("@/lib/sandbox-comparison");
 const { clearPayPalToken } = await import("@/lib/paypal-api");
 const { withDbEnv } = await import("@/lib/db");
 const { activeProfileIdSync, setConfig, ACTIVE_PROFILE_KEY } =
   await import("@/lib/state-store");
-const { getSyncRuns, getSyncedPlans } = await import("@/lib/sync-store");
+const { getSyncRuns } = await import("@/lib/sync-store");
 
 function response(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -90,17 +98,26 @@ beforeEach(async () => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   clearPayPalToken();
+  await setStoredProfiles([
+    testProfile(),
+    testProfile({ id: SECOND_PROFILE_ID, clientId: "test-client-id-two" }),
+  ]);
   await setConfig(ACTIVE_PROFILE_KEY, TEST_PROFILE_ID);
 });
 describe("all-sandbox actions", () => {
-  it("pins credentials and local data to a non-active profile during an active switch", async () => {
+  it("pins credentials and local data while the active profile switches mid-run", async () => {
+    let switched = false;
     stubPayPal();
+    const fetchMock = vi.mocked(fetch);
+    fetchMock.mockImplementationOnce(async () => {
+      await setConfig(ACTIVE_PROFILE_KEY, SECOND_PROFILE_ID);
+      switched = true;
+      return response({ access_token: "token-two", expires_in: 3600 });
+    });
     const outcome = await syncSandboxProfile(SECOND_PROFILE_ID, "plans");
+    expect(switched).toBe(true);
     expect(outcome.success).toBe(true);
-    expect(activeProfileIdSync()).toBe(TEST_PROFILE_ID);
-    expect(
-      await withDbEnv({ sandbox: SECOND_PROFILE_ID }, getSyncedPlans),
-    ).toEqual([]);
+    expect(activeProfileIdSync()).toBe(SECOND_PROFILE_ID);
     expect(
       await withDbEnv({ sandbox: TEST_PROFILE_ID }, () => getSyncRuns(10)),
     ).toEqual([]);
@@ -109,17 +126,19 @@ describe("all-sandbox actions", () => {
     ).toHaveLength(1);
   });
 
-  it("checks every profile with bounded concurrency", async () => {
+  it("checks three profiles with at most the named concurrency bound", async () => {
+    await setStoredProfiles([
+      testProfile(),
+      testProfile({ id: SECOND_PROFILE_ID, clientId: "test-client-id-two" }),
+      testProfile({ id: "test-three", clientId: "test-client-id-three" }),
+    ]);
     const held = stubPayPal({ hold: true });
     const pending = checkAllSandboxProfiles();
     await Promise.resolve();
     held.release();
     const result = await pending;
-    expect(result.outcomes).toHaveLength(2);
-    expect(held.maxActive()).toBeLessThanOrEqual(ALL_SANDBOX_CONCURRENCY);
-    expect(
-      result.outcomes.every((outcome) => outcome.checkedAt.length > 0),
-    ).toBe(true);
+    expect(result.outcomes).toHaveLength(3);
+    expect(held.maxActive()).toBe(ALL_SANDBOX_CONCURRENCY);
   });
 
   it("preserves one successful check when another profile fails", async () => {
@@ -130,6 +149,16 @@ describe("all-sandbox actions", () => {
       false,
     ]);
     expect(result.outcomes[1]?.error).not.toContain("test-secret");
+  });
+
+  it("sync all continues after one profile fails", async () => {
+    stubPayPal({ failSecond: true });
+    const result = await syncAllSandboxProfiles();
+    expect(result.outcomes).toHaveLength(2);
+    expect(result.outcomes.map((outcome) => outcome.success)).toEqual([
+      true,
+      false,
+    ]);
   });
 
   it("rejects the emulator id without opening offline data", async () => {

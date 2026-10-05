@@ -1,5 +1,6 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { test, expect } from "./support/coverage-fixture";
+import { SANDBOX_FAKE_PAYPAL_URL } from "./support/ports";
 
 /**
  * @action checkSandboxProfile
@@ -9,6 +10,10 @@ import { test, expect } from "./support/coverage-fixture";
  */
 
 const STATE_FILE = ".studio-sandbox/state.json";
+const SECOND_DB = ".studio-sandbox/sandbox.second-e2e.db";
+const SECOND_DB_WAL = `${SECOND_DB}-wal`;
+const SECOND_DB_SHM = `${SECOND_DB}-shm`;
+let originalState = "";
 
 interface StoredState {
   config: Record<string, string>;
@@ -69,7 +74,20 @@ function seedSecondProfile(): void {
 test.describe.configure({ mode: "serial" });
 
 test.describe("Sandboxes comparison", () => {
-  test.beforeAll(() => seedSecondProfile());
+  test.beforeAll(() => {
+    originalState = readFileSync(STATE_FILE, "utf8");
+    seedSecondProfile();
+  });
+
+  test.afterAll(async ({ request }) => {
+    writeFileSync(STATE_FILE, originalState);
+    rmSync(SECOND_DB, { force: true });
+    rmSync(SECOND_DB_WAL, { force: true });
+    rmSync(SECOND_DB_SHM, { force: true });
+    await request.post(`${SANDBOX_FAKE_PAYPAL_URL}/_mode`, {
+      data: { mode: "SUCCESS" },
+    });
+  });
 
   test("checks one profile and exposes a checked timestamp", async ({
     page,
@@ -83,16 +101,23 @@ test.describe("Sandboxes comparison", () => {
     await expect(card.getByText("Balances: remote-only")).toBeVisible();
   });
 
-  test("checks all profiles and keeps independent outcomes", async ({
+  test("checks all profiles and keeps one success beside one failure", async ({
     page,
+    request,
   }) => {
+    await request.post(`${SANDBOX_FAKE_PAYPAL_URL}/_mode`, {
+      data: { mode: "SUCCESS", refuseClientId: "test-client-id-two" },
+    });
     await page.goto("/dashboard/sandboxes");
     await page.getByRole("button", { name: "Check all sandboxes" }).click();
     await expect(
-      page.getByText(/sandbox checks completed|All sandbox checks completed/),
+      page.getByText("1 sandbox checks completed and 1 failed."),
     ).toBeVisible();
-    await expect(page.getByRole("article")).toHaveCount(2);
-    await expect(page.getByText(/^Checked /)).toHaveCount(2);
+    await expect(page.getByText(/^Checked /)).toHaveCount(1);
+    await expect(page.getByText(/^Check failed:/)).toHaveCount(1);
+    await request.post(`${SANDBOX_FAKE_PAYPAL_URL}/_mode`, {
+      data: { mode: "SUCCESS" },
+    });
   });
 
   test("syncs a non-active profile without changing the active profile", async ({
