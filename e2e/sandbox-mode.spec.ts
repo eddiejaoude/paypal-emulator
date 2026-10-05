@@ -234,7 +234,7 @@ test.describe("Sandbox mode", () => {
     // here; offline it is refused, which is what sync-indicator.spec.ts pins.
     const plansIndex = before.meta.findIndex((m) => m.dataType === "plans");
     expect(plansIndex).toBeGreaterThanOrEqual(0);
-    await expect(page.getByText("Subscription Plans")).toBeVisible();
+    await expect(page.getByText("Subscription plans")).toBeVisible();
     const perType = page
       .getByRole("button", { name: "Sync", exact: true })
       .nth(plansIndex);

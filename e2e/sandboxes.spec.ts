@@ -121,10 +121,34 @@ test.describe("Sandboxes comparison", () => {
     await expect(
       page.getByText("1 sandbox check completed and 1 failed."),
     ).toBeVisible();
+    await expect(page.getByText(/^Checked /)).toHaveCount(1);
     await expect(page.getByText(/^Check failed:/)).toHaveCount(1);
     await request.post(`${SANDBOX_FAKE_PAYPAL_URL}/_mode`, {
       data: { mode: "SUCCESS" },
     });
+  });
+
+  test("syncs a non-active profile without changing the active profile", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/sandboxes");
+    const active = page.getByRole("article").filter({
+      has: page.getByRole("heading", { name: "E2E sandbox", exact: true }),
+    });
+    const second = page.getByRole("article").filter({
+      has: page.getByRole("heading", {
+        name: "Second E2E sandbox",
+        exact: true,
+      }),
+    });
+    await expect(active).toContainText("Active sandbox");
+    await expect(second).toContainText("Stored sandbox");
+    await second
+      .getByRole("button", { name: "Sync Subscription plans" })
+      .click();
+    await expect(second.getByText(/^Sync completed at /)).toBeVisible();
+    await expect(active).toContainText("Active sandbox");
+    await expect(second).toContainText("Stored sandbox");
   });
 
   test("syncs all profiles without changing the active profile", async ({
