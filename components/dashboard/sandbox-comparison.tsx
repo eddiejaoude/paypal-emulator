@@ -13,22 +13,21 @@ import { switchCredentialProfile } from "@/app/actions/credentials";
 import { Button } from "@/components/ui/button";
 import { COMPARISON_LABELS } from "@/lib/sandbox-comparison";
 import { fmtDateTimeMedium } from "@/lib/format";
-import { SYNC_DATA_TYPES, type SyncDataType } from "@/lib/sync-data-types";
+import {
+  SYNC_DATA_TYPES,
+  SYNC_DATA_TYPE_LABEL,
+  type SyncDataType,
+} from "@/lib/sync-data-types";
 import type { SandboxLocalSummary } from "@/lib/sandbox-overview";
-
-const TYPE_LABELS: Record<SyncDataType, string> = {
-  transactions: "Transactions",
-  plans: "Plans",
-  webhook_endpoints: "Webhook endpoints",
-  webhook_events: "PayPal delivery count",
-};
 
 function resultState(
   result: SandboxComparisonResult | undefined,
   key: "transactions" | "plans" | "webhookEndpoints",
 ): string {
   if (!result) return "Not checked";
-  if (!result.success) return "Check failed";
+  if (result.failures?.some((failure) => failure.resource === key)) {
+    return "Check failed";
+  }
   const comparison = result[key];
   return comparison ? COMPARISON_LABELS[comparison.state] : "Not checked";
 }
@@ -39,7 +38,7 @@ function ProfileResult({
   result: SandboxComparisonResult | undefined;
 }) {
   if (!result) return <p className="text-xs text-zinc-400">Not checked</p>;
-  if (!result.success) {
+  if (!result.success && !result.failures) {
     return <p className="text-xs text-red-300">Check failed: {result.error}</p>;
   }
   return (
@@ -50,6 +49,11 @@ function ProfileResult({
           {fmtDateTimeMedium(result.checkedAt)}
         </time>
       </p>
+      {result.failures?.map((failure) => (
+        <p key={failure.resource} className="text-xs text-red-300">
+          {failure.resource}: Check failed. {failure.error}
+        </p>
+      ))}
       {result.balances && (
         <div className="rounded border border-zinc-800 bg-zinc-950/50 p-3 text-xs">
           <p className="font-medium text-zinc-200">Balances: remote-only</p>
@@ -98,9 +102,7 @@ export function SandboxComparison({
 
   const runCheckAll = () => {
     setResults({});
-    setStatus(
-      `Checking ${summaries.length} sandboxes with bounded concurrency.`,
-    );
+    setStatus(`Checking ${summaries.length} sandboxes with PayPal.`);
     startTransition(async () => {
       const result = await checkAllSandboxProfiles();
       setResults(
@@ -119,7 +121,7 @@ export function SandboxComparison({
 
   const runSync = (profileId: string, scope: "all" | SyncDataType) => {
     setStatus(
-      `Syncing ${scope === "all" ? "one sandbox" : TYPE_LABELS[scope]}.`,
+      `Syncing ${scope === "all" ? "one sandbox" : SYNC_DATA_TYPE_LABEL[scope]}.`,
     );
     startTransition(async () => {
       const result = await syncSandboxProfile(profileId, scope);
@@ -131,9 +133,7 @@ export function SandboxComparison({
   };
 
   const runSyncAll = () => {
-    setStatus(
-      `Syncing ${summaries.length} sandboxes with bounded concurrency.`,
-    );
+    setStatus(`Syncing ${summaries.length} sandboxes.`);
     startTransition(async () => {
       const result = await syncAllSandboxProfiles();
       setSyncResults(
@@ -208,10 +208,27 @@ export function SandboxComparison({
               </div>
 
               <p className="mt-4 text-sm text-zinc-300">
-                {summary.databaseExists
-                  ? "Local database available"
+                {summary.hasSynced
+                  ? "Local snapshot available"
                   : "Never synced"}
               </p>
+              {summary.syncMeta.length > 0 && (
+                <p className="mt-1 text-xs text-zinc-400">
+                  {summary.syncMeta
+                    .map(
+                      (meta) =>
+                        `${SYNC_DATA_TYPE_LABEL[meta.dataType]}: ${meta.lastSynced ? fmtDateTimeMedium(meta.lastSynced) : "never"}`,
+                    )
+                    .join(" · ")}
+                </p>
+              )}
+              {summary.lastFailedSync && (
+                <p className="mt-1 text-xs text-red-300">
+                  Last failed sync at{" "}
+                  {fmtDateTimeMedium(summary.lastFailedSync.at)}:{" "}
+                  {summary.lastFailedSync.error}
+                </p>
+              )}
 
               <dl className="mt-4 grid grid-cols-2 gap-2 text-xs sm:grid-cols-3">
                 {[
@@ -253,13 +270,30 @@ export function SandboxComparison({
                 <ProfileResult result={result} />
               </div>
               {syncResult && (
-                <p
-                  className={`mt-3 text-xs ${syncResult.success ? "text-green-300" : "text-red-300"}`}
-                >
-                  Sync {syncResult.success ? "completed" : "failed"} at{" "}
-                  {fmtDateTimeMedium(syncResult.checkedAt)}
-                  {syncResult.error ? `: ${syncResult.error}` : ""}
-                </p>
+                <div className="mt-3 text-xs">
+                  <p
+                    className={
+                      syncResult.success && !syncResult.failures
+                        ? "text-green-300"
+                        : "text-red-300"
+                    }
+                  >
+                    Sync{" "}
+                    {syncResult.failures
+                      ? "partly completed"
+                      : syncResult.success
+                        ? "completed"
+                        : "failed"}{" "}
+                    at {fmtDateTimeMedium(syncResult.checkedAt)}
+                    {syncResult.error ? `: ${syncResult.error}` : ""}
+                  </p>
+                  {syncResult.failures?.map((failure) => (
+                    <p key={failure.type} className="mt-1 text-red-300">
+                      {SYNC_DATA_TYPE_LABEL[failure.type]} failed:{" "}
+                      {failure.error}
+                    </p>
+                  ))}
+                </div>
               )}
 
               <div className="mt-5 flex flex-wrap gap-2">
@@ -288,6 +322,7 @@ export function SandboxComparison({
                 </Button>
               </div>
               <div
+                role="group"
                 className="mt-2 flex flex-wrap gap-2"
                 aria-label={`Sync one data type for ${summary.profile.label}`}
               >
@@ -299,7 +334,7 @@ export function SandboxComparison({
                     disabled={pending}
                     onClick={() => runSync(summary.profile.id, type)}
                   >
-                    Sync {TYPE_LABELS[type].toLowerCase()}
+                    Sync {SYNC_DATA_TYPE_LABEL[type]}
                   </Button>
                 ))}
               </div>

@@ -140,10 +140,8 @@ export function comparableWebhookEndpoint(
     id: endpoint.id,
     url: endpoint.url,
     events: [...endpoint.events].sort(),
-    createdAt: endpoint.createdAt,
   };
 }
-
 const FILTER_STATUS: Record<string, PaymentTransaction["status"]> = {
   S: "COMPLETED",
   P: "PENDING",

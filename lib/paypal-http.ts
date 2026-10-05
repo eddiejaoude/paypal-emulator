@@ -172,12 +172,10 @@ export interface PayPalRequestInit {
   validate?: (data: unknown) => string | null;
   /**
    * Absolute API base for this one request, instead of the current mode's
-   * (`getApiBase()`). Exactly one caller: the save-time credential proof in
-   * app/actions/credentials.ts, which must reach PayPal's SANDBOX token
-   * endpoint even while Studio is offline — offline resolves the base to the
-   * local emulator, which accepts any non-empty pair, so proving credentials
-   * through it would prove nothing and store a live pair as if PayPal had
-   * blessed it.
+   * (`getApiBase()`). Credential proof and named-profile comparison/sync use
+   * this to reach PayPal sandbox independently of the active dashboard target.
+   * Callers may only supply bases already resolved by Studio's environment
+   * fence; `apiRequestUrl` still enforces that every path remains inside it.
    */
   baseUrl?: string;
 }

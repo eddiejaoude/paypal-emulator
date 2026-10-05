@@ -172,13 +172,6 @@ interface PullResult {
   changed: number;
 }
 
-export interface RemoteSyncData {
-  transactions: PaymentTransaction[];
-  plans: BillingPlan[];
-  webhook_endpoints: WebhookEndpoint[];
-  webhook_events: number;
-}
-
 type FetchedSyncData = {
   transactions: PaymentTransaction[];
   plans: BillingPlan[];
@@ -218,6 +211,10 @@ export interface SandboxComparisonResult {
   plans?: ComparableCollectionResult;
   webhookEndpoints?: ComparableCollectionResult;
   balances?: AccountBalances;
+  failures?: Array<{
+    resource: "transactions" | "plans" | "webhookEndpoints" | "balances";
+    error: string;
+  }>;
 }
 
 export interface SandboxSyncOutcome {
@@ -279,12 +276,34 @@ async function compareStoredProfile(
       getSyncDays(),
       getTransactionFilters(),
     ]);
-    const [transactions, plans, endpoints, balances] = await Promise.all([
+    const settled = await Promise.allSettled([
       fetchPayPalTransactions(token, days, filters, { sandbox: true }),
       fetchPayPalPlans(token, { sandbox: true }),
       fetchPayPalWebhookEndpoints(token, { sandbox: true }),
       fetchPayPalBalances(token, { sandbox: true }),
-    ]);
+    ] as const);
+    const failures: NonNullable<SandboxComparisonResult["failures"]> = [];
+    const failed = (
+      resource: NonNullable<
+        SandboxComparisonResult["failures"]
+      >[number]["resource"],
+      reason: unknown,
+    ) => {
+      failures.push({
+        resource,
+        error: safeProfileError(reason, `Studio could not check ${resource}.`),
+      });
+    };
+    const transactions = settled[0];
+    const plans = settled[1];
+    const endpoints = settled[2];
+    const balances = settled[3];
+    if (transactions.status === "rejected")
+      failed("transactions", transactions.reason);
+    if (plans.status === "rejected") failed("plans", plans.reason);
+    if (endpoints.status === "rejected")
+      failed("webhookEndpoints", endpoints.reason);
+    if (balances.status === "rejected") failed("balances", balances.reason);
     const localTransactions = transactionsInComparisonScope(
       local.transactions,
       {
@@ -294,22 +313,32 @@ async function compareStoredProfile(
       },
     );
     return {
-      success: true,
+      success: failures.length < 4,
       profileId,
       checkedAt,
-      transactions: classifyComparable(
-        localTransactions.map(comparableTransaction),
-        transactions.map(comparableTransaction),
-      ),
-      plans: classifyComparable(
-        local.plans.map(comparablePlan),
-        plans.map(comparablePlan),
-      ),
-      webhookEndpoints: classifyComparable(
-        local.endpoints.map(comparableWebhookEndpoint),
-        endpoints.map(comparableWebhookEndpoint),
-      ),
-      balances,
+      ...(transactions.status === "fulfilled" && {
+        transactions: classifyComparable(
+          localTransactions.map(comparableTransaction),
+          transactions.value.map(comparableTransaction),
+        ),
+      }),
+      ...(plans.status === "fulfilled" && {
+        plans: classifyComparable(
+          local.plans.map(comparablePlan),
+          plans.value.map(comparablePlan),
+        ),
+      }),
+      ...(endpoints.status === "fulfilled" && {
+        webhookEndpoints: classifyComparable(
+          local.endpoints.map(comparableWebhookEndpoint),
+          endpoints.value.map(comparableWebhookEndpoint),
+        ),
+      }),
+      ...(balances.status === "fulfilled" && { balances: balances.value }),
+      ...(failures.length > 0 && { failures }),
+      ...(failures.length === 4 && {
+        error: "Every PayPal comparison failed.",
+      }),
     };
   } catch (error) {
     return {
@@ -370,7 +399,12 @@ async function syncStoredProfile(
         counts,
         kind: "sync",
       });
-      if (changed > 0) refreshDashboard({ broadcast: true });
+      refreshAfterRun("manual", changed);
+      emitTransfer({
+        kind: "sync",
+        direction: "inbound",
+        outcome: failures.length === 0 ? "ok" : "failed",
+      });
       return {
         profileId,
         checkedAt,
@@ -420,12 +454,12 @@ export async function checkSandboxProfile(
 ): Promise<SandboxComparisonResult> {
   await assertLocalRequest("sandbox comparison");
   const frozen = refuseInSnapshot("Checking PayPal");
-  if (frozen) {
+  if (frozen || pinnedOfflineByEnv()) {
     return {
       success: false,
       profileId: typeof profileId === "string" ? profileId : "",
       checkedAt: nowIso(),
-      error: frozen.error,
+      error: frozen?.error ?? OFFLINE_PIN_HINT,
     };
   }
   const stored = await storedProfileId(profileId);
@@ -445,6 +479,9 @@ export async function checkAllSandboxProfiles(): Promise<
   await assertLocalRequest("sandbox comparison");
   const frozen = refuseInSnapshot("Checking PayPal");
   if (frozen) return { ...frozen, outcomes: [] };
+  if (pinnedOfflineByEnv()) {
+    return { success: false, error: OFFLINE_PIN_HINT, outcomes: [] };
+  }
   const profileIds = (await listProfileSummaries()).map(
     (profile) => profile.id,
   );
@@ -460,12 +497,12 @@ export async function syncSandboxProfile(
 ): Promise<SandboxSyncOutcome> {
   await assertLocalRequest("sandbox sync");
   const frozen = refuseInSnapshot("Syncing a sandbox");
-  if (frozen) {
+  if (frozen || pinnedOfflineByEnv()) {
     return {
       profileId: typeof profileId === "string" ? profileId : "",
       checkedAt: nowIso(),
       success: false,
-      error: frozen.error,
+      error: frozen?.error ?? OFFLINE_PIN_HINT,
     };
   }
   const stored = await storedProfileId(profileId);
@@ -477,25 +514,23 @@ export async function syncSandboxProfile(
       error: "Choose a stored sandbox profile and supported data type to sync.",
     };
   }
-
-  let outcome: SandboxSyncOutcome | null = null;
-  await singleFlight(stored, scope, async () => {
-    outcome = await syncStoredProfile(stored, scope);
+  const result = await singleFlight(stored, scope, async () => {
+    const started = await syncStoredProfile(stored, scope);
     return {
-      success: outcome.success,
-      ...(outcome.counts && { counts: outcome.counts }),
-      ...(outcome.failures && { failures: outcome.failures }),
-      ...(outcome.error && { error: outcome.error }),
+      success: started.success,
+      ...(started.counts && { counts: started.counts }),
+      ...(started.failures && { failures: started.failures }),
+      ...(started.error && { error: started.error }),
     };
   });
-  return (
-    outcome ?? {
-      profileId: stored,
-      checkedAt: nowIso(),
-      success: false,
-      error: "Studio could not read the completed sandbox sync result.",
-    }
-  );
+  return {
+    profileId: stored,
+    checkedAt: nowIso(),
+    success: result.success,
+    ...(result.counts && { counts: result.counts }),
+    ...(result.failures && { failures: result.failures }),
+    ...(result.error && { error: result.error }),
+  };
 }
 
 export async function syncAllSandboxProfiles(): Promise<
@@ -504,14 +539,36 @@ export async function syncAllSandboxProfiles(): Promise<
   await assertLocalRequest("sandbox sync");
   const frozen = refuseInSnapshot("Syncing sandboxes");
   if (frozen) return { ...frozen, outcomes: [] };
+  if (pinnedOfflineByEnv()) {
+    return { success: false, error: OFFLINE_PIN_HINT, outcomes: [] };
+  }
   const profileIds = (await listProfileSummaries()).map(
     (profile) => profile.id,
   );
   return {
     success: true,
-    outcomes: await boundedProfiles(profileIds, (profileId) =>
-      syncStoredProfile(profileId, "all"),
-    ),
+    outcomes: await boundedProfiles(profileIds, async (profileId) => {
+      let outcome: SandboxSyncOutcome | null = null;
+      const result = await singleFlight(profileId, "all", async () => {
+        outcome = await syncStoredProfile(profileId, "all");
+        return {
+          success: outcome.success,
+          ...(outcome.counts && { counts: outcome.counts }),
+          ...(outcome.failures && { failures: outcome.failures }),
+          ...(outcome.error && { error: outcome.error }),
+        };
+      });
+      return (
+        outcome ?? {
+          profileId,
+          checkedAt: nowIso(),
+          success: result.success,
+          ...(result.counts && { counts: result.counts }),
+          ...(result.failures && { failures: result.failures }),
+          ...(result.error && { error: result.error }),
+        }
+      );
+    }),
   };
 }
 

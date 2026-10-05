@@ -23,7 +23,7 @@ describe("sandbox local summaries", () => {
     const summaries = await listSandboxLocalSummaries();
     expect(summaries).toHaveLength(1);
     expect(summaries[0]).toMatchObject({
-      databaseExists: false,
+      hasSynced: false,
       syncMeta: [],
       counts: {
         transactions: 0,
@@ -42,7 +42,7 @@ describe("sandbox local summaries", () => {
       setSyncMeta("plans", 3),
     );
     const [summary] = await listSandboxLocalSummaries();
-    expect(summary?.databaseExists).toBe(true);
+    expect(summary?.hasSynced).toBe(true);
     expect(
       summary?.syncMeta.find((meta) => meta.dataType === "plans"),
     ).toMatchObject({ recordCount: 3 });

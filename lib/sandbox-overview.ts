@@ -28,7 +28,7 @@ export interface SandboxLocalCounts {
 
 export interface SandboxLocalSummary {
   profile: CredentialProfileSummary;
-  databaseExists: boolean;
+  hasSynced: boolean;
   syncMeta: SyncMeta[];
   lastFailedSync: { at: string; error: string } | null;
   counts: SandboxLocalCounts;
@@ -57,7 +57,7 @@ export async function listSandboxLocalSummaries(): Promise<
       if (!envDbExists({ sandbox: profile.id })) {
         return {
           profile,
-          databaseExists: false,
+          hasSynced: false,
           syncMeta: [],
           lastFailedSync: null,
           counts: EMPTY_COUNTS,
@@ -87,7 +87,7 @@ export async function listSandboxLocalSummaries(): Promise<
         const failed = runs.find((run) => !run.success);
         return {
           profile,
-          databaseExists: true,
+          hasSynced: syncMeta.some((meta) => meta.lastSynced !== null),
           syncMeta,
           lastFailedSync:
             failed?.error === null || failed === undefined

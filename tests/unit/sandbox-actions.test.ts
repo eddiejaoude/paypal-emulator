@@ -140,4 +140,20 @@ describe("all-sandbox actions", () => {
     expect(result.success).toBe(false);
     expect(fetchSpy).not.toHaveBeenCalled();
   });
+
+  it("refuses named-profile work while STUDIO_OFFLINE pins the emulator", async () => {
+    process.env.STUDIO_OFFLINE = "1";
+    try {
+      const fetchSpy = vi.spyOn(globalThis, "fetch");
+      expect((await checkSandboxProfile(TEST_PROFILE_ID)).error).toContain(
+        "STUDIO_OFFLINE",
+      );
+      expect((await syncSandboxProfile(TEST_PROFILE_ID)).error).toContain(
+        "STUDIO_OFFLINE",
+      );
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      delete process.env.STUDIO_OFFLINE;
+    }
+  });
 });
